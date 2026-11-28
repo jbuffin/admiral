@@ -431,7 +431,7 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
   const chatCue = readFileSync(cue, 'utf8');
   const transcript = chatTranscriptPath(a, fleet, 'ship');
   writeFileSync(transcript, '');
-  writeFileSync(cue, `event SessionStart ${JSON.stringify({ transcript_path: transcript, source: 'startup' })}\n${sailOff ? 'exit 0\n' : ''}`);
+  writeFileSync(cue, `event SessionStart ${JSON.stringify({ transcript_path: transcript, source: 'startup' })}\n${sailOff ? 'wait go\nexit 0\n' : ''}`);
   let ship!: LaunchedShip;
   await expect
     .poll(async () => {
@@ -447,9 +447,14 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
       return res.status === 503 ? 'not known yet' : `${res.status} ${ship ? 'launched' : await res.text()}`;
     })
     .toMatch(/^201 launched$/);
+  // A ship that sails off leaves the list within the sail-off delay, so it exits only once the list has shown it.
+  if (sailOff) {
+    await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined && existsSync(join(a.home, 'rec', ship.session, 'recorded'))).toBe(true);
+    writeFileSync(join(a.home, 'rec', ship.session, 'go'), '');
+  }
   await expect.poll(() => existsSync(join(a.home, 'rec', ship.session, 'cues-done'))).toBe(true);
   writeFileSync(cue, chatCue);
-  await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined).toBe(true);
+  if (!sailOff) await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined).toBe(true);
   return ship;
 }
 
