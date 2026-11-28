@@ -331,7 +331,7 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   // A pair of the two left launches from the page: one request with both URLs, the dirs call names the slice's order, one ship.
   await press(pick('Annex vents'));
   await press(pick('Annex pumps'));
-  // The next harness started waits for `go`, then exits clean: its ship sails off after the 1 s delay.
+  // The next harness started waits for `go`, then exits clean: its ship sails off after the sail-off delay.
   writeFileSync(join(admiral.home, 'cue'), 'wait go\nexit 0\n');
   const sliceDirs = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/v1/launch-orders/dirs');
   await press(ready.getByRole('button', { name: 'Launch slice (2)' }));

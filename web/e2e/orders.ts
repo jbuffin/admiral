@@ -832,6 +832,6 @@ async function chainedGroups(page: Page, a: Admiral, press: (l: Locator) => Prom
   await expect(main.getByRole('button', { name: 'Collapse Stack #5' })).toHaveCount(1);
   await expect(stackButton(main)).toHaveCount(0);
   await expect(chainGroupRows(page)).toHaveCount(1);
-  // stackLinkCalls lists every call, so a link from the view or from Cancel would have failed the poll above.
+  // stackLinkCalls lists every call, so this length check also catches a stray link from the view or from Cancel.
   expect(stackLinkCalls(a), 'one link, not one per tap or refresh').toHaveLength(1);
 }

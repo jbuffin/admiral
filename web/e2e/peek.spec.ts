@@ -47,9 +47,9 @@ test('Peek opens a stop on its last turn with the answer card and the message bo
   await peek.getByRole('button', { name: 'Green', exact: true }).tap();
   await expect.poll(() => received(admiral, ship)).toBe('2');
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: ship.name })).toContainText('Back underway');
-  await page.clock.fastForward(INBOX_HOLD_MS);
   await expect(peekOf(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
+  await page.clock.fastForward(INBOX_HOLD_MS);
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: ship.name })).toHaveCount(0);
 });
 
