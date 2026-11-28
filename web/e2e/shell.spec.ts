@@ -190,8 +190,15 @@ test('a ship\'s view opens on its conversation, follows the transcript live, joi
 
   // Only the Terminal tab joins the bridge, and what is typed there reaches the pane. Leaving it closes the socket.
   const joined = page.waitForEvent('websocket', (ws) => /\/bridge\//.test(ws.url()));
+  // The link drops input until the server's join answer has come.
+  const accepted = new Promise<void>((resolve) => {
+    page.on('websocket', (ws) => {
+      if (/\/bridge\//.test(ws.url())) ws.on('framereceived', (f) => typeof f.payload === 'string' && /"type":\s*"join"/.test(f.payload) && resolve());
+    });
+  });
   await viewTab(page, 'Terminal').tap();
   const bridge = await joined;
+  await accepted;
   expect(new URL(bridge.url()).pathname).toBe(`/ws/v1/bridge/${encodeURIComponent(login.session)}`);
   await expect(viewPanel(page).locator('.xterm')).toBeVisible();
   // Safari zooms the page when a focused input's font is under 16px.

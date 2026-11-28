@@ -54,6 +54,8 @@ type Service struct {
 	Afloat func(session string) bool
 	// TypeResume types only while the ship waits at its prompt because its turn ended.
 	TypeResume func(session, text string) (afloat, typed bool, err error)
+	// AwaitHost holds a wake proposal's launch until the ships host's first read, outside the answer lock; nil never waits.
+	AwaitHost AwaitHostFunc
 	// LaunchProposal starts a feedback round for a wake proposal.
 	LaunchProposal LaunchProposalFunc
 	// LaunchRoutine runs a routine proposal.

@@ -256,8 +256,8 @@ func TestAnswerAllRefusesInTheOrderTheCodeReachesTheErrors(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		a.mux.ServeHTTP(rec, req)
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("answer = %d %s, want 503", rec.Code, rec.Body)
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "context canceled") {
+			t.Errorf("answer = %d %s, want 503 naming the ended request", rec.Code, rec.Body)
 		}
 	})
 	t.Run("a PR that lost its feedback since the page showed the button is 409", func(t *testing.T) {

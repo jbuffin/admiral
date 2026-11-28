@@ -50,6 +50,9 @@ func WriteWakeProposal(home, id string, p WakeProposal) error {
 	})
 }
 
+// AwaitHostFunc waits for the ships host's first read. status is 0 once it has read, else the refusal's HTTP status with msg when ctx ends first.
+type AwaitHostFunc func(ctx context.Context) (status int, msg string)
+
 // refusedError is the launch hook's refusal, with the status the route answers.
 type refusedError struct {
 	status int
@@ -65,6 +68,11 @@ var errStaleEvents = &refusedError{http.StatusConflict, "the item's events are n
 func (s *Service) LaunchProposalItem(ctx context.Context, id string, shown []string) (any, error) {
 	if s.LaunchProposal == nil {
 		return nil, &refusedError{http.StatusNotImplemented, "launching a proposal is not wired"}
+	}
+	if s.AwaitHost != nil {
+		if status, msg := s.AwaitHost(ctx); status != 0 {
+			return nil, &refusedError{status, msg}
+		}
 	}
 	var ship any
 	err := s.writeAnswered(AdmiralSession, id, KindWakeProposal, func(it Item) (any, []outcomes.Record, error) {

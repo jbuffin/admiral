@@ -152,7 +152,7 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 	}
 	// The wait holds no lock and no reservation, and comes before admit so the cap counts real ships.
 	if needsHost(req) {
-		if lerr := s.awaitHost(ctx); lerr != nil {
+		if lerr := s.AwaitHost(ctx); lerr != nil {
 			return Ship{}, lerr
 		}
 	}
@@ -410,9 +410,9 @@ func checkScout(req launcher.Request) *launcher.Error {
 	return nil
 }
 
-// awaitHost holds a request until the host's first read lands or the request ends. Without tmux the host never reads,
+// AwaitHost holds a request until the host's first read lands or the request ends. Without tmux the host never reads,
 // so there is nothing to wait for and the caller goes on to its own 503.
-func (s *Service) awaitHost(ctx context.Context) *launcher.Error {
+func (s *Service) AwaitHost(ctx context.Context) *launcher.Error {
 	if s.Launcher.Tmux == "" {
 		return nil
 	}

@@ -396,6 +396,16 @@ export async function launchShip(
     skill: { kind: req.skill ?? 'none' },
     ...(req.order ? { source: req.source ?? 'orders', order_id: req.order, ...(req.anyway && { anyway: true }) } : { text: req.text ?? 'Go.' }),
   };
+  if (req.order) {
+    // A launch names an order the source has to have loaded already.
+    const key = req.source ?? 'orders';
+    await expect
+      .poll(async () => {
+        const sources = (await (await fetch(`${a.url}api/v1/sources`)).json()) as { key: string; views?: { orders?: { id: string }[] }[] }[];
+        return sources.find((s) => s.key === key)?.views?.some((v) => v.orders?.some((o) => o.id === req.order)) ?? false;
+      }, { message: `source ${key} lists order ${req.order}` })
+      .toBe(true);
+  }
   const res = await fetch(`${a.url}api/v1/ships`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   expect(res.status, await res.clone().text()).toBe(201);
   const got = (await res.json()) as LaunchedShip & { ship?: LaunchedShip };
@@ -439,6 +449,8 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
   }
   await expect.poll(() => existsSync(join(a.home, 'rec', ship.session, 'cues-done'))).toBe(true);
   writeFileSync(cue, chatCue);
+  // The next launch from the same chat message is refused while this ship still holds it.
+  if (sailOff) await expect.poll(async () => (await listShips(a)).some((s) => s.session === ship.session), { message: 'the ship has sailed off' }).toBe(false);
   if (!sailOff) await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined).toBe(true);
   return ship;
 }

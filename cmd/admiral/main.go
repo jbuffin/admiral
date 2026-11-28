@@ -431,6 +431,12 @@ func serve(args []string) error {
 		return ok && (sh.Status == ships.StatusUnderway || sh.Status == ships.StatusNeedsYou)
 	}
 	inboxService.TypeResume = shipService.TypeResume
+	inboxService.AwaitHost = func(ctx context.Context) (int, string) {
+		if lerr := shipService.AwaitHost(ctx); lerr != nil {
+			return lerr.Status, lerr.Msg
+		}
+		return 0, ""
+	}
 	inboxService.LaunchProposal = func(ctx context.Context, p inbox.WakeProposal) (any, int, string) {
 		got, lerr := shipService.LaunchProposal(ctx, p)
 		if lerr != nil {
