@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,7 +17,7 @@ import (
 func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, sock := wrapperRig(t, tmux)
+	tmp, sock := tmuxRig(t, tmux)
 	dir := filepath.Join(tmp, "fmt#{pane_id}x")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -57,7 +58,7 @@ func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
 func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, sock := wrapperRig(t, tmux)
+	tmp, sock := tmuxRig(t, tmux)
 	env := map[string]string{}
 	for i := range 400 {
 		env[fmt.Sprintf("SHORT_%03d", i)] = "v" + strconv.Itoa(i)
@@ -87,7 +88,7 @@ func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
 func TestALaunchOutlastsTmuxFailingToOpenAPtyOnce(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, sock := wrapperRig(t, tmux)
+	tmp, sock := tmuxRig(t, tmux)
 	// The first respawn of each pane fails the way tmux reports macOS's ENXIO; every other call is the real tmux.
 	flaky := filepath.Join(tmp, "flaky-tmux")
 	script := `#!/bin/sh
