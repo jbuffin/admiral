@@ -130,6 +130,19 @@ var fixedTimeoutShapes = []struct {
 	{"web/e2e/6-slow.spec.ts", "test('a', async () => {\n  test.slow();\n});\n", 2},
 	{"web/e2e/7-multiline.spec.ts", "await expect(x).toBeVisible({\n  timeout: 5_000,\n});\n", 2},
 	{"web/e2e/8-wait-for.spec.ts", "await loc.waitFor({ state: 'visible', timeout: 5_000 });\n", 1},
+	{"web/e2e/9-test-info.spec.ts", "test('a', async ({}, testInfo) => {\n  testInfo.setTimeout(60_000);\n});\n", 2},
+	{"web/e2e/10-info-call.spec.ts", "test('a', async () => {\n  test.info().setTimeout(60_000);\n});\n", 2},
+	{"web/e2e/11-info-slow.spec.ts", "test('a', async ({}, testInfo) => {\n  testInfo.slow();\n});\n", 2},
+	{"web/e2e/12-describe-slow.spec.ts", "test.describe('g', () => {\n  test.describe.slow();\n});\n", 2},
+	{"web/e2e/13-page-default.spec.ts", "await page.goto('/');\npage.setDefaultTimeout(30_000);\n", 2},
+	{"web/e2e/14-context-default.spec.ts", "await page.goto('/');\ncontext.setDefaultTimeout(30_000);\n", 2},
+	{"web/e2e/15-nav-default.spec.ts", "await page.goto('/');\npage.setDefaultNavigationTimeout(30_000);\n", 2},
+	{"web/e2e/16-action-use.spec.ts", "import { test } from './fixtures';\ntest.use({ actionTimeout: 15_000 });\n", 2},
+	{"web/e2e/17-nav-use.spec.ts", "import { test } from './fixtures';\ntest.use({ navigationTimeout: 15_000 });\n", 2},
+	{"web/e2e/18-shorthand.spec.ts", "const timeout = 60_000;\nawait expect(x).toBeVisible({ timeout });\n", 2},
+	{"web/e2e/19-configure.spec.ts", "test.describe.configure({ timeout });\n", 1},
+	{"web/e2e/20-space-colon.spec.ts", "await expect(x).toBeVisible({ timeout : 5_000 });\n", 1},
+	{"web/e2e/21-quoted.spec.ts", "await expect(x).toBeVisible({ 'timeout': 5_000 });\n", 1},
 }
 
 func fixedTimeoutBad() map[string]string {
@@ -174,6 +187,8 @@ var checkCases = []check{
 				"ADMIRAL_TAILSCALE_SERVE_TIMEOUT: '2s',",
 				"// Close the test's pages so whatever it awaits fails now, not at its timeout.",
 				"throw new Error('gave up at the timeout');",
+				"const timeout = deadline - now;",
+				"await sleep(timeout);",
 				"",
 			}, "\n"),
 			"web/src/x.ts": "await expect(x).toBeVisible({ timeout: 15_000 });\ntest.setTimeout(1000);\ntest.slow();\n",
