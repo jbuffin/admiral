@@ -719,7 +719,7 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   seedFleets(admiral, { live: true, chat: true });
   chatSays(admiral, 'harbor', [line.user('Where are the ships'), line.assistant('Two are **afloat**.'), line.assistant(HOSTILE), line.assistant(`AdmiralBot status\n\n${TABLE}`)]);
   chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
-  await admiral.start({ env: withFakeGh(admiral) });
+  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_CHAT_WATCH_EVERY: '50ms' } });
   const watch = watchPage(page, admiral.url);
   const login = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', order: 'ord-login' });
   seedInboxItem(admiral, login.session, {
