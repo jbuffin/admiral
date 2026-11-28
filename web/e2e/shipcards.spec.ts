@@ -52,7 +52,7 @@ test("a moored ship and then a sailed-off one each post one card in their own fl
     .poll(async () => {
       await fetch(`${admiral.url}api/v1/moored/refresh`, { method: 'POST' });
       return main.getByText('Sailed off', { exact: true }).count();
-    }, { timeout: 30_000 })
+    })
     .toBe(1);
   await expect(main.getByText('Moored', { exact: true })).toHaveCount(1);
   await expect(main.getByText('Sailed off', { exact: true })).toHaveCount(1);

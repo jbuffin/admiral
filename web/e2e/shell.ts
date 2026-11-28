@@ -431,7 +431,7 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
   const chatCue = readFileSync(cue, 'utf8');
   const transcript = chatTranscriptPath(a, fleet, 'ship');
   writeFileSync(transcript, '');
-  writeFileSync(cue, `event SessionStart ${JSON.stringify({ transcript_path: transcript, source: 'startup' })}\n${sailOff ? 'exit 0\n' : ''}`);
+  writeFileSync(cue, `event SessionStart ${JSON.stringify({ transcript_path: transcript, source: 'startup' })}\n${sailOff ? 'wait go\nexit 0\n' : ''}`);
   let ship!: LaunchedShip;
   await expect
     .poll(async () => {
@@ -447,9 +447,14 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
       return res.status === 503 ? 'not known yet' : `${res.status} ${ship ? 'launched' : await res.text()}`;
     })
     .toMatch(/^201 launched$/);
+  // A ship that sails off leaves the list within the sail-off delay, so it exits only once the list has shown it.
+  if (sailOff) {
+    await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined && existsSync(join(a.home, 'rec', ship.session, 'recorded'))).toBe(true);
+    writeFileSync(join(a.home, 'rec', ship.session, 'go'), '');
+  }
   await expect.poll(() => existsSync(join(a.home, 'rec', ship.session, 'cues-done'))).toBe(true);
   writeFileSync(cue, chatCue);
-  await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined).toBe(true);
+  if (!sailOff) await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined).toBe(true);
   return ship;
 }
 
@@ -475,7 +480,7 @@ export function addGitHubSource(a: Admiral) {
 }
 
 /** Start environment for a moored journey: LIVE_ENV's hour-long sail-off delay would also keep the ship from mooring. */
-export const mooringEnv = (a: Admiral) => ({ ...withFakeGh(a), ADMIRAL_SAIL_OFF_DELAY: '200ms' });
+export const mooringEnv = (a: Admiral) => ({ ...withFakeGh(a), ADMIRAL_SAIL_OFF_DELAY: '200ms', ADMIRAL_SHIP_SETTLE_GRACE: '3s' });
 
 /** The resume text a moored ship's report carries unless a test says otherwise: a skill's own resume invocation. */
 export const RESUME = '/commodore resume run-7';
@@ -501,7 +506,7 @@ async function mooreWith(a: Admiral, ship: LaunchedShip, prs: number[], opts: { 
     writeFileSync(findings!, opts.findings);
   }
   writeFileSync(join(rec, 'go'), '');
-  await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status, { timeout: 30_000 }).toBe('moored');
+  await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status).toBe('moored');
 }
 
 /** What `gh api repos/acme/api/stacks/<n>` answers: the stack's layers, bottom first, each open or closed. */
@@ -522,7 +527,7 @@ export function readyToWake(a: Admiral, ship: LaunchedShip) {
 
 /** The prompt a woken ship's harness started with: its last argument, which the fake harness records once it is up. */
 export async function wokenPrompt(a: Admiral, ship: LaunchedShip): Promise<string> {
-  await expect.poll(() => existsSync(join(a.home, 'rec', ship.session, 'recorded')), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => existsSync(join(a.home, 'rec', ship.session, 'recorded'))).toBe(true);
   return readFileSync(join(a.home, 'rec', ship.session, 'argv'), 'utf8').split('\0').slice(0, -1).pop()!;
 }
 
@@ -601,7 +606,7 @@ export async function readyOnTheServer(a: Admiral, ship: LaunchedShip, method?: 
       const res = await fetch(`${a.url}api/v1/ships`);
       const got = ((await res.json()) as { ships: (ShipJSON & { stack_ready?: boolean; merge_method?: string })[] }).ships.find((s) => s.session === ship.session);
       return { ready: got?.stack_ready === true, method: method === undefined ? undefined : got?.merge_method };
-    }, { timeout: 30_000 })
+    })
     .toEqual({ ready: true, method });
 }
 

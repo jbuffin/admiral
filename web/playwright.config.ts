@@ -13,6 +13,8 @@ const phoneSpecs = /-phone\.spec\.ts$/;
 export default defineConfig({
   testDir: './e2e',
   retries: 0,
+  // 0 makes an assertion wait for its condition until the test's own deadline, the one clock a test has.
+  expect: { timeout: 0 },
   workers: process.env.CI ? undefined : 2,
   reporter: [['list']],
   use: {

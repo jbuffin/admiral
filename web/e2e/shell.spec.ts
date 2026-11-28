@@ -90,7 +90,7 @@ test('the shell navigates its surfaces, lists the chosen fleet\'s ships live and
   await expect(group(page, 'Underway')).toContainText(login.name);
   await expect(main.locator('.ship-group').getByRole('heading', { level: 2 })).toHaveText([/^Underway\s*2$/, /^Anchored\s*1$/]);
   await say(admiral, login, 'Rebasing onto main');
-  await expect(row(page, login)).toContainText('Rebasing onto main', { timeout: 15_000 });
+  await expect(row(page, login)).toContainText('Rebasing onto main');
   await expect(row(page, login)).not.toContainText('Which branch should I rebase onto?');
 
   // Opening a ship is a navigation in the page: Back returns to the list without a reload, and the keyboard opens a row too.
@@ -162,12 +162,12 @@ test('a ship\'s view opens on its conversation, follows the transcript live, joi
 
   // A line appended to the transcript shows without a reload.
   await appendLines(admiral, login, [line.assistant('Appended while the view was open')]);
-  await expect(viewPanel(page)).toContainText('Appended while the view was open', { timeout: 15_000 });
+  await expect(viewPanel(page)).toContainText('Appended while the view was open');
 
   // A table in a reply shows as a table, and a table wider than the column scrolls inside its own box.
   await appendLines(admiral, login, [line.assistant(`Fleet status\n\n${TABLE}\n\n${WIDE_TABLE}`)]);
   const tables = viewPanel(page).locator('table');
-  await expect(tables).toHaveCount(2, { timeout: 15_000 });
+  await expect(tables).toHaveCount(2);
   await expect(tables.first().locator('th')).toHaveText(['Ship', 'Status']);
   await expect(tables.first().locator('td')).toHaveText(['Alpha', 'afloat', 'Bravo', 'anchored']);
   const box = tables.nth(1).locator('xpath=..');
@@ -284,10 +284,10 @@ test('talking to a ship: the box sends, the message shows dimmed until the conve
   await expect(interruptButton(page)).toBeEnabled();
   // The bubble waits for the harness's record, which the fake writes two seconds after the server accepted the message, not for the 200.
   await expect(sentBubble(page, 'Please rebase onto main')).toBeVisible();
-  await expect.poll(() => recordedInTranscript(admiral, chat, 'Please rebase onto main'), { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => recordedInTranscript(admiral, chat, 'Please rebase onto main')).toBe(true);
   await expect(sentBubble(page, 'Please rebase onto main')).toHaveCount(0);
   await expect(viewPanel(page).getByText('Please rebase onto main', { exact: true })).toHaveCount(1);
-  await expect(viewPanel(page)).toContainText('Aye, rebasing now', { timeout: 15_000 });
+  await expect(viewPanel(page)).toContainText('Aye, rebasing now');
   expect(received(admiral, chat)).toContain('Please rebase onto main');
   await page.unroute('**/api/v1/ships/*/messages');
 
@@ -420,7 +420,7 @@ test('a ship launched in a checkout names its folder as its repo, and a flotilla
 
   // The boat's subscription pushes a line appended to its transcript.
   boatSays(admiral, lead, 'rev', [line.assistant('Appended to the boat while the view was open')]);
-  await expect(viewPanel(page)).toContainText('Appended to the boat while the view was open', { timeout: 15_000 });
+  await expect(viewPanel(page)).toContainText('Appended to the boat while the view was open');
 
   // A message from the box reaches the boat's pane and not the ship's.
   await messageBox(page).fill('Check the lexer too');
@@ -429,7 +429,7 @@ test('a ship launched in a checkout names its folder as its repo, and a flotilla
   await expect.poll(() => boatReceived(admiral, lead, 'rev')).toContain('Check the lexer too');
   expect(received(admiral, lead)).not.toContain('Check the lexer too');
   boatSays(admiral, lead, 'rev', [line.user('Check the lexer too')]);
-  await expect(sentBubble(page, 'Check the lexer too')).toHaveCount(0, { timeout: 15_000 });
+  await expect(sentBubble(page, 'Check the lexer too')).toHaveCount(0);
   await expect(viewPanel(page).getByText('Check the lexer too', { exact: true })).toHaveCount(1);
 
   // Interrupt presses Esc in the boat's pane.
@@ -515,10 +515,10 @@ test('a Copilot ship shows its conversation in the Conversation tab, shows a lin
   await expect(viewPanel(page)).not.toContainText('No conversation for this harness');
 
   writeFileSync(join(admiral.home, 'rec', pilot.session, 'more'), '');
-  await expect(viewPanel(page)).toContainText('Appended while the view was open', { timeout: 15_000 });
+  await expect(viewPanel(page)).toContainText('Appended while the view was open');
 
   const choice = (name: string) => viewPanel(page).getByRole('button', { name, exact: true });
-  await expect(choice('Blue')).toBeVisible({ timeout: 15_000 });
+  await expect(choice('Blue')).toBeVisible();
   await choice('Green').tap();
   await expect.poll(() => received(admiral, pilot)).toBe('\x1b[B\r');
   await expect(choice('Green')).toHaveCount(0);
@@ -529,7 +529,7 @@ test('a Copilot ship shows its conversation in the Conversation tab, shows a lin
   await expect(sentBubble(page, 'Please rebase onto main')).toBeVisible();
   await expect.poll(() => received(admiral, pilot)).toContain('Please rebase onto main');
   writeFileSync(join(admiral.home, 'rec', pilot.session, 'echo'), '');
-  await expect(sentBubble(page, 'Please rebase onto main')).toHaveCount(0, { timeout: 15_000 });
+  await expect(sentBubble(page, 'Please rebase onto main')).toHaveCount(0);
   await expect(viewPanel(page).getByText('Please rebase onto main')).toHaveCount(1);
 
   // Hand to Commodore asks the ship for an issue, then relaunches it as Commodore under the same name; a Codex ship shows why it cannot.
@@ -684,7 +684,7 @@ test.describe('installed app', () => {
       const first = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cue: `wait go\n${permission}\n` });
       await expect.poll(() => existsSync(rec(first, 'recorded'))).toBe(true);
       writeFileSync(rec(first, 'go'), '');
-      await expect(page.getByRole('status').getByRole('button', { name: new RegExp(first.name) })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole('status').getByRole('button', { name: new RegExp(first.name) })).toBeVisible();
       await holds(() => fake.requests.length === 0, 'a push went out while the window was watching');
 
       // Unwatched: the page goes away, and the next stop pushes once, encrypted to the subscription, naming the ship.
@@ -693,7 +693,7 @@ test.describe('installed app', () => {
       const second = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cue: `wait go\n${permission}\n` });
       await expect.poll(() => existsSync(rec(second, 'recorded'))).toBe(true);
       writeFileSync(rec(second, 'go'), '');
-      await expect.poll(() => fake.requests.length, { timeout: 15_000 }).toBe(1);
+      await expect.poll(() => fake.requests.length).toBe(1);
       const push = fake.requests[0];
       expect(push.method).toBe('POST');
       expect(push.path).toBe('/sub/mac');
@@ -906,8 +906,8 @@ test("a scout AdmiralBot sends for the engineer's request shows its launch line,
   expect(findings, 'the scout env names a findings path').toBeTruthy();
   writeFileSync(findings!, 'The newest error is a tide gauge timeout.');
   writeFileSync(join(rec, session, 'go'), '');
-  await expect(main.getByText('Sailed off', { exact: true })).toHaveCount(1, { timeout: 30_000 });
-  await expect.poll(() => /\[Report: [^\]]+\][^\r]*\r/.test(chatReceived(admiral, 'harbor')), { timeout: 30_000 }).toBe(true);
+  await expect(main.getByText('Sailed off', { exact: true })).toHaveCount(1);
+  await expect.poll(() => /\[Report: [^\]]+\][^\r]*\r/.test(chatReceived(admiral, 'harbor'))).toBe(true);
   const turn = chatReceived(admiral, 'harbor').split('\r').find((x) => x.includes('[Report: ')) ?? '';
   chatSays(admiral, 'harbor', [line.user(turn.trim()), line.assistant('The newest error is a **tide gauge** timeout.')]);
   const thread = main.locator('[data-thread]');
@@ -943,15 +943,15 @@ test("scouts launched together report in one turn naming each, while a quick shi
   const second = await launchAsAdmiralBot(admiral, 'harbor', 'Read the tide table and report the newest error.', 'to read the tide table', true, true);
   const quick = await launchAsAdmiralBot(admiral, 'harbor', 'Fix the harbour log typo.', 'to fix the typo', true);
   // Each scout and the quick ship get a card as they end; none of their report turns reaches the chat while the engineer's turn is open.
-  await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(3, { timeout: 30_000 });
+  await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(3);
   expect(chatReceived(admiral, 'harbor')).not.toContain('[Report: ');
   chatTurnEnds(admiral, 'harbor');
   const turns = () => chatReceived(admiral, 'harbor').split('\r').filter((x) => x.includes('[Report: '));
-  await expect.poll(() => turns().length, { timeout: 30_000 }).toBe(1);
+  await expect.poll(() => turns().length).toBe(1);
   chatPrompts(admiral, 'harbor');
   chatTurnEnds(admiral, 'harbor', 'report-start');
   chatTurnEnds(admiral, 'harbor', 'report-end');
-  await expect.poll(() => turns().length, { timeout: 30_000 }).toBe(2);
+  await expect.poll(() => turns().length).toBe(2);
   const group = turns().filter((x) => x.includes(`ship: ${first.session}`));
   expect(group).toHaveLength(1);
   expect(group[0]).toContain(`ship: ${second.session}`);
@@ -976,7 +976,7 @@ test("AdmiralBot's own waiting question is in the chat's rail, opens in Peek bes
     .toBe(true);
   chatAsks(admiral, 'harbor', 'q1', 'Which panel?', ['Freeform', 'Work queue']);
   const rail = main.getByRole('listitem').filter({ hasText: 'AdmiralBot' }).filter({ hasText: 'Which panel?' });
-  await expect(rail).toHaveCount(1, { timeout: 15_000 });
+  await expect(rail).toHaveCount(1);
   await rail.getByRole('link').tap();
   await expect(page).toHaveURL(new RegExp(`/app/chat/harbor/item/${encodeURIComponent('_chat-harbor')}/q1`));
   const peek = page.getByRole('region', { name: 'Peek' });

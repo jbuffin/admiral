@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/chatlog"
+	"github.com/jbuffin/admiral/internal/delay"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -31,7 +32,7 @@ const (
 )
 
 // ShipSettleGrace is how long a clean end waits for a moor before the ship counts as sailed off; the ships service moors a ship with open PRs a few seconds after it ends.
-const ShipSettleGrace = 15 * time.Second
+var ShipSettleGrace = delay.From("ADMIRAL_SHIP_SETTLE_GRACE", 15*time.Second)
 
 // ShipCardPR is a PR a ship card links to.
 type ShipCardPR struct {

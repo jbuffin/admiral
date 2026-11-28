@@ -32,7 +32,7 @@ async function polledWithAnswer(a: Admiral, ship: LaunchedShip, number: number) 
       const got = (await listShips(a)).find((s) => s.session === ship.session);
       const pr = got?.prs?.find((p) => p.url === `${PR_BASE}/${number}`);
       return pr === undefined || pr.review === '' ? 'not polled yet' : pr.answer ? 'answer' : 'no answer';
-    }, { timeout: 30_000 })
+    })
     .toBe('answer');
 }
 
@@ -90,7 +90,7 @@ export async function mergeFromThePRTab(page: Page, a: Admiral, opts: { phone: b
   await expect(merge).toHaveAttribute('aria-busy', 'true');
   await expect(unfollow).toBeDisabled();
   await expect.poll(() => mergeCalls(a)).toEqual([['pr', 'merge', `${PR_BASE}/7`, '--squash']]);
-  await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status ?? 'gone', { timeout: 30_000 }).not.toBe('moored');
+  await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status ?? 'gone').not.toBe('moored');
   expect(mergeCalls(a), 'one merge, not one per render or poll').toHaveLength(1);
 }
 
@@ -106,7 +106,7 @@ export async function fixSheetFitsThePhone(page: Page, a: Admiral) {
       await fetch(`${a.url}api/v1/moored/refresh`, { method: 'POST' });
       const pr = (await listShips(a)).find((s) => s.session === ship.session)?.prs?.find((p) => p.url === `${PR_BASE}/8`);
       return pr?.review ?? '';
-    }, { timeout: 30_000 })
+    })
     .not.toBe('');
   const command = `${RESUME} feedback round 1 on ${PR_BASE}/8`;
 
@@ -186,7 +186,7 @@ export async function updateBranchFromThePRTab(page: Page, a: Admiral, opts: { p
     .poll(async () => {
       await fetch(`${a.url}api/v1/moored/refresh`, { method: 'POST' });
       return (await listShips(a)).find((s) => s.session === ship.session)?.prs?.find((p) => p.url === `${PR_BASE}/7`)?.review ?? '';
-    }, { timeout: 30_000 })
+    })
     .not.toBe('');
 
   const panel = await openPRTab(page, a, ship, opts);

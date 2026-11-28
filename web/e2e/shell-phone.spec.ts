@@ -169,7 +169,7 @@ test('on the phone, the launch form fits, a ship takes a message by button, its 
   await sendButton(page).tap();
   await expect(viewPanel(page).getByText('Please rebase onto main', { exact: true })).toHaveCount(1);
   await expect(sentBubble(page, 'Please rebase onto main')).toHaveCount(0);
-  await expect(viewPanel(page)).toContainText('Aye, rebasing now', { timeout: 15_000 });
+  await expect(viewPanel(page)).toContainText('Aye, rebasing now');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   for (const name of ['Return to port', 'Hand to Commodore', 'Stop ship']) {
     const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
