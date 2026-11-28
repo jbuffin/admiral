@@ -50,6 +50,7 @@ func waitDead(t *testing.T, h *Host, name string) Session {
 }
 
 func TestEndHarnessTermsTheShipsProcessGroupKeepsThePaneAndNotesWhy(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	// the child sleeps in the pane's process group, so ending only the shell's pid would leave it running
 	startShip(t, h, "polite", "sleep 600 & wait")
@@ -72,6 +73,7 @@ func TestEndHarnessTermsTheShipsProcessGroupKeepsThePaneAndNotesWhy(t *testing.T
 }
 
 func TestEndHarnessKillsAProcessThatIgnoresTermOnceTheGraceIsUp(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	startShip(t, h, "stubborn", `trap '' TERM; while :; do sleep 1; done`)
 	if err := h.Sync(ctx); err != nil {
@@ -91,6 +93,7 @@ func TestEndHarnessKillsAProcessThatIgnoresTermOnceTheGraceIsUp(t *testing.T) {
 }
 
 func TestEndHarnessOnAShipThatIsNotListedIsAnError(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	if err := h.EndHarness(ctx, "nobody", "wall_clock:60", time.Second); err == nil {
 		t.Error("EndHarness of an unlisted ship answered nil, want an error")
@@ -124,6 +127,7 @@ func waitGone(t *testing.T, pid int) {
 }
 
 func TestEndHarnessKillsAChildThatIgnoresTermAndHupInTheSameGroup(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	file := filepath.Join(t.TempDir(), "child.pid")
 	startShip(t, h, "dodger", `(trap '' TERM HUP; exec sleep 600) & echo $! > `+file+`; wait`)
@@ -138,6 +142,7 @@ func TestEndHarnessKillsAChildThatIgnoresTermAndHupInTheSameGroup(t *testing.T) 
 }
 
 func TestEndHarnessKillsADescendantInItsOwnProcessGroup(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	if _, err := exec.LookPath("perl"); err != nil {
 		t.Skip("no perl to start a process in its own group")
@@ -155,6 +160,7 @@ func TestEndHarnessKillsADescendantInItsOwnProcessGroup(t *testing.T) {
 }
 
 func TestEndHarnessOnAPaneThatHadAlreadyEndedSaysSo(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	startShip(t, h, "gone", "sleep 1; exit 1")
 	waitDead(t, h, "gone")

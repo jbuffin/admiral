@@ -10,13 +10,13 @@ import (
 )
 
 func TestReadLivePanesFindsShipAndChatPanesButNotCrewBoats(t *testing.T) {
+	t.Parallel()
 	tmux := needTmux(t)
 	tmp, err := os.MkdirTemp("/tmp", "sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sock := filepath.Join(tmp, "tmux.sock")
-	t.Setenv("TMUX_TMPDIR", tmp)
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(tmp)

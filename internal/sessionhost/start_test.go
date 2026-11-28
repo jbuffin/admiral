@@ -15,13 +15,13 @@ import (
 // A ship's directory and arguments reach the harness as written, though tmux
 // format-expands -c and reads a trailing ; as a command separator.
 func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
+	t.Parallel()
 	tmux := needTmux(t)
 	tmp, err := os.MkdirTemp("/tmp", "sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sock := filepath.Join(tmp, "tmux.sock")
-	t.Setenv("TMUX_TMPDIR", tmp)
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(tmp)
@@ -61,13 +61,13 @@ func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
 
 // tmux's server takes at most 1000 arguments in one message, and each variable is a command of its own.
 func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
+	t.Parallel()
 	tmux := needTmux(t)
 	tmp, err := os.MkdirTemp("/tmp", "sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sock := filepath.Join(tmp, "tmux.sock")
-	t.Setenv("TMUX_TMPDIR", tmp)
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(tmp)
@@ -96,13 +96,13 @@ func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
 
 // macOS sometimes fails to open a pty for a new pane under load; a launch tries again rather than failing the ship.
 func TestALaunchOutlastsTmuxFailingToOpenAPtyOnce(t *testing.T) {
+	t.Parallel()
 	tmux := needTmux(t)
 	tmp, err := os.MkdirTemp("/tmp", "sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sock := filepath.Join(tmp, "tmux.sock")
-	t.Setenv("TMUX_TMPDIR", tmp)
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(tmp)

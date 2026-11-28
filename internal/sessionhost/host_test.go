@@ -13,6 +13,7 @@ import (
 
 // Every bell counts, not just the first.
 func TestBellsAndPaneDeath(t *testing.T) {
+	t.Parallel()
 	tmux := needTmux(t)
 	dir, err := os.MkdirTemp("/tmp", "sh")
 	if err != nil {
@@ -23,7 +24,6 @@ func TestBellsAndPaneDeath(t *testing.T) {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(dir)
 	})
-	t.Setenv("TMUX_TMPDIR", dir)
 	run := func(args ...string) {
 		t.Helper()
 		if out, err := exec.Command(tmux, append([]string{"-S", sock}, args...)...).CombinedOutput(); err != nil {
@@ -89,7 +89,6 @@ func testHost(t *testing.T) (*Host, context.Context) {
 		t.Fatal(err)
 	}
 	sock := filepath.Join(dir, "tmux.sock")
-	t.Setenv("TMUX_TMPDIR", dir)
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(dir)
@@ -108,6 +107,7 @@ func testHost(t *testing.T) (*Host, context.Context) {
 
 // tmux can answer before the command sees the cancellation, and then it returns its own reply.
 func TestCancelledCommandDoesNotShiftReplies(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	for i := 0; i < 5; i++ {
 		dead, cancel := context.WithCancel(context.Background())
@@ -205,6 +205,7 @@ func TestParseRowsFoldsCrewWithoutLeaking(t *testing.T) {
 // tmux stops a command list at its first failing command and answers it with one %error,
 // so the list's replies are fewer than its commands.
 func TestFailedListDoesNotShiftReplies(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	const target = `-t "=nosuchsession:"`
 	failing := []string{"set-option -p " + target + " @admiral-reason x", "set-option -p " + target + " @admiral-state y"}
@@ -233,6 +234,7 @@ func TestFailedListDoesNotShiftReplies(t *testing.T) {
 }
 
 func TestShipWithCrewWindow(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	run := func(args ...string) {
 		t.Helper()
@@ -291,6 +293,7 @@ func TestShipWithCrewWindow(t *testing.T) {
 
 // A key sent to a boat that never ran a hook must leave it started, or it would read as not started again.
 func TestStampPaneActivityMakesABoatStarted(t *testing.T) {
+	t.Parallel()
 	h, ctx := testHost(t)
 	run := func(args ...string) {
 		t.Helper()
