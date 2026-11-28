@@ -741,6 +741,9 @@ export function seedTurn(a: Admiral, ship: LaunchedShip) {
 export const shipOption = (a: Admiral, ship: LaunchedShip, name: string) => tmux(a, 'show-options', '-v', '-t', ship.session, `@admiral-${name}`).stdout.trim();
 export const paneSize = (a: Admiral, ship: LaunchedShip) => tmux(a, 'display', '-p', '-t', ship.session, '#{window_width}x#{window_height}').stdout.trim();
 
+/** How long the inbox keeps an answered row before it leaves (`HOLD_MS` in web/src/app/inbox.ts); a test that installs the page clock fast-forwards it instead of waiting. */
+export const INBOX_HOLD_MS = 5_000;
+
 /** Asserts that `ok` stays true for `ms`: the way to show that something does not happen. */
 export async function holds(ok: () => boolean | Promise<boolean>, what: string, ms = 1500) {
   const end = Date.now() + ms;
