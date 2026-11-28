@@ -3,6 +3,7 @@ package checks_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,6 +117,29 @@ type check struct {
 	clean      map[string]string
 }
 
+// fixedTimeoutShapes is every way a spec can pass its own deadline: file, content and the line the rule must name.
+var fixedTimeoutShapes = []struct {
+	path, body string
+	line       int
+}{
+	{"web/e2e/1-assertion.spec.ts", "await page.goto('/');\nawait expect(x).toContainText('x', { timeout: 15_000 });\n", 2},
+	{"web/e2e/2-poll.spec.ts", "await expect.poll(async () => y, { timeout: 60_000, intervals: [500, 1000, 2000] }).toContain('p');\n", 1},
+	{"web/e2e/3-poll-tail.ts", "await expect.poll(async () => {\n  return 1;\n}, { timeout: 30_000 }).toBe(1);\n", 3},
+	{"web/e2e/4-set-timeout.spec.ts", "test('a', async () => {\n  test.setTimeout(120_000);\n});\n", 2},
+	{"web/e2e/5-variable.spec.ts", "const wait = 5000;\nawait expect(x).toBeVisible({ timeout: wait });\n", 2},
+	{"web/e2e/6-slow.spec.ts", "test('a', async () => {\n  test.slow();\n});\n", 2},
+	{"web/e2e/7-multiline.spec.ts", "await expect(x).toBeVisible({\n  timeout: 5_000,\n});\n", 2},
+	{"web/e2e/8-wait-for.spec.ts", "await loc.waitFor({ state: 'visible', timeout: 5_000 });\n", 1},
+}
+
+func fixedTimeoutBad() map[string]string {
+	files := map[string]string{}
+	for _, sh := range fixedTimeoutShapes {
+		files[sh.path] = sh.body
+	}
+	return files
+}
+
 var checkCases = []check{
 	{
 		name: "issue-number-in-comment",
@@ -136,6 +160,24 @@ var checkCases = []check{
 		bad:   map[string]string{"web/e2e/a.spec.ts": "await page.goto('/');\nawait page.waitForTimeout(500);\n"},
 		want:  "web/e2e/a.spec.ts:2:",
 		clean: map[string]string{"web/e2e/a.spec.ts": "await page.goto('/');\n", "web/src/x.ts": "page.waitForTimeout(500);\n"},
+	},
+	{
+		name: "playwright-fixed-timeout",
+		hint: "rely on the test's one deadline; fix what shows progress late instead of raising a wait",
+		bad:  fixedTimeoutBad(),
+		want: "web/e2e/1-assertion.spec.ts:2:",
+		clean: map[string]string{
+			"web/e2e/fixtures.ts": strings.Join([]string{
+				"await new Promise((r) => setTimeout(r, 100));",
+				"const hard = setTimeout(() => proc.kill('SIGKILL'), 3000);",
+				"clearTimeout(hard);",
+				"ADMIRAL_TAILSCALE_SERVE_TIMEOUT: '2s',",
+				"// Close the test's pages so whatever it awaits fails now, not at its timeout.",
+				"throw new Error('gave up at the timeout');",
+				"",
+			}, "\n"),
+			"web/src/x.ts": "await expect(x).toBeVisible({ timeout: 15_000 });\ntest.setTimeout(1000);\ntest.slow();\n",
+		},
 	},
 	{
 		name: "playwright-own-browser",
@@ -209,6 +251,19 @@ func TestCheckPassesQuietlyOnNearMisses(t *testing.T) {
 				t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 			}
 		})
+	}
+}
+
+func TestPlaywrightFixedTimeoutNamesEveryShape(t *testing.T) {
+	res := run(t, fixtureRepo(t, fixedTimeoutBad()), "scripts/checks/playwright-fixed-timeout.sh")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr: %s", res.code, res.stderr)
+	}
+	for _, sh := range fixedTimeoutShapes {
+		hit := fmt.Sprintf("%s:%d:", sh.path, sh.line)
+		if !strings.Contains(res.stderr, hit) {
+			t.Errorf("stderr lacks %q:\n%s", hit, res.stderr)
+		}
 	}
 }
 
