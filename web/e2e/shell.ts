@@ -479,8 +479,8 @@ export function addGitHubSource(a: Admiral) {
   a.fakeGh().token('', 'fake-token-work-1');
 }
 
-/** Start environment for a moored journey: LIVE_ENV's hour-long sail-off delay would also keep the ship from mooring. */
-export const mooringEnv = (a: Admiral) => ({ ...withFakeGh(a), ADMIRAL_SAIL_OFF_DELAY: '200ms', ADMIRAL_SHIP_SETTLE_GRACE: '3s' });
+/** Start environment for a moored journey: LIVE_ENV's hour-long sail-off delay would also keep the ship from mooring. A journey whose ships never moor passes a short `settleGrace`, since a sailed-off card waits it out. */
+export const mooringEnv = (a: Admiral, settleGrace = '3s') => ({ ...withFakeGh(a), ADMIRAL_SAIL_OFF_DELAY: '200ms', ADMIRAL_SHIP_SETTLE_GRACE: settleGrace });
 
 /** The resume text a moored ship's report carries unless a test says otherwise: a skill's own resume invocation. */
 export const RESUME = '/commodore resume run-7';

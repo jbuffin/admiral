@@ -879,7 +879,7 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
 
 test("a scout AdmiralBot sends for the engineer's request shows its launch line, sails off with findings, and gets AdmiralBot's reply to its report turn threaded under its ship card, the turn behind a closed disclosure", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true, mcpChat: 'harbor' });
-  await admiral.start({ env: mooringEnv(admiral) });
+  await admiral.start({ env: mooringEnv(admiral, '300ms') });
   const watch = watchPage(page, admiral.url);
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const main = page.getByRole('main');
@@ -931,7 +931,7 @@ test("a scout AdmiralBot sends for the engineer's request shows its launch line,
 test("scouts launched together report in one turn naming each, while a quick ship from the same prompt reports in its own", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true, turnChat: 'harbor' });
   chatSays(admiral, 'harbor', [line.user('Look into the harbour log with two scouts and a quick ship')]);
-  await admiral.start({ env: mooringEnv(admiral) });
+  await admiral.start({ env: mooringEnv(admiral, '300ms') });
   const watch = watchPage(page, admiral.url);
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const main = page.getByRole('main');
