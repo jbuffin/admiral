@@ -93,8 +93,8 @@ func TestCrewBridge(t *testing.T) {
 	w.cueFleets(map[string][]string{"one": {"hook working", "wait go", "exit 1"}})
 	w.start()
 	ship, shipPane := w.crewShip("one", "alpha")
-	a := w.crewBoat(ship.Session, "scout", "claude")
-	b := w.crewBoat(ship.Session, "cook", "claude")
+	a := w.seenBoat(w.crewBoat(ship.Session, "scout", "claude"))
+	b := w.seenBoat(w.crewBoat(ship.Session, "cook", "claude"))
 	shipWin, aWin, bWin := w.winOf(shipPane), w.winOf(a.pane), w.winOf(b.pane)
 
 	t.Run("a new ship bridge follows the ship after the current window moves to a crew window", func(t *testing.T) {
@@ -278,7 +278,7 @@ func TestCrewBridge(t *testing.T) {
 
 	t.Run("a boat closed and relaunched under its name inside one poll closes the old bridge", func(t *testing.T) {
 		w := w.at(t)
-		old := w.crewBoat(ship.Session, "relay", "claude")
+		old := w.seenBoat(w.crewBoat(ship.Session, "relay", "claude"))
 		w.waitShip(ship.Session, "relay", crewIs("relay", "underway"))
 		oldBridge, _ := w.dialCrew(t, ship.Session, "relay", 80, 24)
 		oldWin := w.winOf(old.pane)
@@ -298,6 +298,7 @@ func TestCrewBridge(t *testing.T) {
 			t.Fatalf("the relaunched boat has the old window %s", oldWin)
 		}
 		w.waitPaneWorking(fresh.pane)
+		w.seenBoat(fresh)
 		// A poll between the close and the launch drops relay and the handshake answers 404 until the next one, so wait for the listing before each dial; the snapshot may still hold the old window, so dial again until the new window's output arrives.
 		w.paneWriteID(fresh.pane, "RELAY-NEW-LIVE\r\n")
 		w.waitCapture(fresh.pane, "RELAY-NEW-LIVE")
@@ -387,7 +388,7 @@ func TestCrewBridgeSharesOneControlClient(t *testing.T) {
 	w.cueFleets(map[string][]string{"one": {"hook working", "wait go", "exit 1"}})
 	w.start()
 	ship, shipPane := w.crewShip("one", "alpha")
-	a := w.crewBoat(ship.Session, "scout", "claude")
+	a := w.seenBoat(w.crewBoat(ship.Session, "scout", "claude"))
 	shipWin := w.winOf(shipPane)
 	w.waitShip(ship.Session, "scout", crewIs("scout", "underway"))
 	// A first client sizes the ship's window and detaches; the next client to

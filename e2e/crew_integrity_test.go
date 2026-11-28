@@ -41,9 +41,9 @@ func TestCrewNamesAreNotForged(t *testing.T) {
 	w.start()
 	ship, shipPane := w.crewShip("one", "alpha")
 	victim, _ := w.crewShip("one", "bravo") // the ship the forged row names
-	scout := w.crewBoat(ship.Session, "scout", "claude")
-	cook := w.crewBoat(ship.Session, "cook", "claude")
-	mallory := w.crewBoat(ship.Session, "mallory", "claude")
+	scout := w.seenBoat(w.crewBoat(ship.Session, "scout", "claude"))
+	cook := w.seenBoat(w.crewBoat(ship.Session, "cook", "claude"))
+	mallory := w.seenBoat(w.crewBoat(ship.Session, "mallory", "claude"))
 	w.waitShip(ship.Session, "three crew boats", func(s apiShip) bool { return len(s.Crew) == 3 })
 
 	t.Run("a newline in a boat's name does not forge a crew boat on another pane", func(t *testing.T) {
