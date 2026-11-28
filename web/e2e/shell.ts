@@ -396,18 +396,10 @@ export async function launchShip(
     skill: { kind: req.skill ?? 'none' },
     ...(req.order ? { source: req.source ?? 'orders', order_id: req.order, ...(req.anyway && { anyway: true }) } : { text: req.text ?? 'Go.' }),
   };
-  // Admiral answers 503 until it has read the tmux server's sessions.
-  let ship!: LaunchedShip;
-  await expect
-    .poll(async () => {
-      const res = await fetch(`${a.url}api/v1/ships`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (res.status === 201) {
-        const got = (await res.json()) as LaunchedShip & { ship?: LaunchedShip };
-        ship = got.ship ?? got;
-      }
-      return res.status === 503 ? 'not known yet' : `${res.status} ${ship ? 'launched' : await res.text()}`;
-    })
-    .toMatch(/^201 launched$/);
+  const res = await fetch(`${a.url}api/v1/ships`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  expect(res.status, await res.clone().text()).toBe(201);
+  const got = (await res.json()) as LaunchedShip & { ship?: LaunchedShip };
+  const ship = got.ship ?? got;
   if (req.exit !== undefined) {
     const want = req.exit === 0 ? 'sailing_off' : 'anchored';
     await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status).toBe(want);
@@ -432,21 +424,14 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
   const transcript = chatTranscriptPath(a, fleet, 'ship');
   writeFileSync(transcript, '');
   writeFileSync(cue, `event SessionStart ${JSON.stringify({ transcript_path: transcript, source: 'startup' })}\n${sailOff ? 'wait go\nexit 0\n' : ''}`);
-  let ship!: LaunchedShip;
-  await expect
-    .poll(async () => {
-      const res = await fetch(`${a.url}api/v1/ships`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Admiral-Actor': token },
-        body: JSON.stringify({ fleet, harness: 'claude', dir, skill: { kind: 'none' }, text, reason, ...(scout && { autopilot: true, scout: true }) }),
-      });
-      if (res.status === 201) {
-        const got = (await res.json()) as LaunchedShip & { ship?: LaunchedShip };
-        ship = got.ship ?? got;
-      }
-      return res.status === 503 ? 'not known yet' : `${res.status} ${ship ? 'launched' : await res.text()}`;
-    })
-    .toMatch(/^201 launched$/);
+  const res = await fetch(`${a.url}api/v1/ships`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admiral-Actor': token },
+    body: JSON.stringify({ fleet, harness: 'claude', dir, skill: { kind: 'none' }, text, reason, ...(scout && { autopilot: true, scout: true }) }),
+  });
+  expect(res.status, await res.clone().text()).toBe(201);
+  const got = (await res.json()) as LaunchedShip & { ship?: LaunchedShip };
+  const ship = got.ship ?? got;
   // A ship that sails off leaves the list within the sail-off delay, so it exits only once the list has shown it.
   if (sailOff) {
     await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined && existsSync(join(a.home, 'rec', ship.session, 'recorded'))).toBe(true);

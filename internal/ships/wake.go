@@ -32,6 +32,9 @@ type undoFunc func()
 // resume text wakes bare: the text alone is the prompt, and with none the harness starts idle, waiting for a message.
 // Like a hand launch it counts toward the cap and is never blocked by it.
 func (s *Service) Wake(ctx context.Context, session, text string) (Ship, *launcher.Error) {
+	if lerr := s.awaitHost(ctx); lerr != nil {
+		return Ship{}, lerr
+	}
 	t := strings.TrimSpace(text)
 	prompt := func(rec moor.Record, doc string) string {
 		p := t
@@ -410,6 +413,9 @@ func answerPrompt(rec moor.Record, pr string) string {
 // answerReview is the feedback round on one PR, started by hand: the automatic round's work for pr, launched attended.
 // The state it saves comes from the stored poll answers and the wake state read under wakeMu, so a stale page cannot hand it old events.
 func (s *Service) answerReview(ctx context.Context, session, pr string) (Ship, *launcher.Error) {
+	if lerr := s.awaitHost(ctx); lerr != nil {
+		return Ship{}, lerr
+	}
 	prompt := func(rec moor.Record) string { return answerPrompt(rec, pr) }
 	write := s.roundHook(func(rec moor.Record, cur moor.WakeState) (moor.WakeState, string, *launcher.Error) {
 		if !slices.Contains(rec.PRs, pr) {
@@ -499,6 +505,9 @@ func (s *Service) answerAllPrompt(rec moor.Record, st *moor.DetailStack) string 
 // answerAll is the Answer all reviews wake, started by hand: one new Commodore run on the stack, launched attended.
 // It bumps the round once and advances every open PR's cursor, and writes no feedback file because the run reads GitHub itself.
 func (s *Service) answerAll(ctx context.Context, session string, stack *moor.DetailStack) (Ship, *launcher.Error) {
+	if lerr := s.awaitHost(ctx); lerr != nil {
+		return Ship{}, lerr
+	}
 	write := s.roundHook(func(rec moor.Record, cur moor.WakeState) (moor.WakeState, string, *launcher.Error) {
 		if _, ok := commodoreToken(rec.Resume); !ok {
 			return moor.WakeState{}, "", notCommodore(rec.Session)
@@ -621,6 +630,9 @@ func (s *Service) serveAnswerReview(w http.ResponseWriter, r *http.Request) {
 // the record reviews or the stack its order named; the launcher builds the prompt from that URL and the Commodore
 // name the wake resolves, as a fresh launch does.
 func (s *Service) Rereview(ctx context.Context, session, url string) (Ship, *launcher.Error) {
+	if lerr := s.awaitHost(ctx); lerr != nil {
+		return Ship{}, lerr
+	}
 	check := func(rec moor.Record) *launcher.Error {
 		if rec.Skill.Kind != "commodore" {
 			return &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " was not launched as Commodore, so it cannot be re-reviewed"}

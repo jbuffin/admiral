@@ -16,7 +16,7 @@ import (
 func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, sock := tmuxRig(t, tmux)
+	tmp, sock := wrapperRig(t, tmux)
 	dir := filepath.Join(tmp, "fmt#{pane_id}x")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
 func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, sock := tmuxRig(t, tmux)
+	tmp, sock := wrapperRig(t, tmux)
 	env := map[string]string{}
 	for i := range 400 {
 		env[fmt.Sprintf("SHORT_%03d", i)] = "v" + strconv.Itoa(i)
@@ -87,7 +87,7 @@ func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
 func TestALaunchOutlastsTmuxFailingToOpenAPtyOnce(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, sock := tmuxRig(t, tmux)
+	tmp, sock := wrapperRig(t, tmux)
 	// The first respawn of each pane fails the way tmux reports macOS's ENXIO; every other call is the real tmux.
 	flaky := filepath.Join(tmp, "flaky-tmux")
 	script := `#!/bin/sh
@@ -121,8 +121,8 @@ exec ` + tmux + ` "$@"
 	}
 }
 
-// tmuxRig is a real tmux on a private socket, reached through a wrapper script the test writes.
-func tmuxRig(t *testing.T, wrapper func(tmux string) string) (Server, string) {
+// wrapperRig is a real tmux on a private socket, reached through a wrapper script the test writes.
+func wrapperRig(t *testing.T, wrapper func(tmux string) string) (Server, string) {
 	t.Helper()
 	tmux := needTmux(t)
 	tmp, err := os.MkdirTemp("/tmp", "sh")
@@ -144,7 +144,7 @@ func tmuxRig(t *testing.T, wrapper func(tmux string) string) (Server, string) {
 
 // The wrapper kills the placeholder after new-session and holds the next call until its pane is dead or gone, the worst case of a placeholder that exits at once.
 func TestASessionWhosePlaceholderExitsAtOnceIsStillLaunchable(t *testing.T) {
-	s, _ := tmuxRig(t, func(tmux string) string {
+	s, _ := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
 case " $* " in
 *" new-session "*) exec ` + tmux + ` "$@";;
@@ -170,7 +170,7 @@ exec ` + tmux + ` "$@"
 }
 
 func TestAFailedStartNamesWhatTmuxSawOfTheSession(t *testing.T) {
-	s, _ := tmuxRig(t, func(tmux string) string {
+	s, _ := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
 case " $* " in
 *" history-limit "*) echo "no such session: =ship:" >&2; exit 1;;
