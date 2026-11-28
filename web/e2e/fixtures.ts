@@ -220,7 +220,6 @@ class Instance implements Admiral {
       this.proc = proc;
       let out = '';
       let running = false;
-      const timer = setTimeout(() => fail(new Error(`admiral did not print its URL: ${out}`)), 15_000);
       proc.once('error', fail);
       // An exit stopServer did not ask for fails the test: before the URL, the
       // start fails; after it, the test's open pages close and teardown reports it.
@@ -241,7 +240,6 @@ class Instance implements Admiral {
         // The first start reports the LAN port the kernel gave; a restart asks for that port and reports nothing.
         const lanPort = /e2e LAN port: (\d+)/.exec(out)?.[1] ?? (this.lanPort === '0' ? '' : this.lanPort);
         if (this.lan && (!other || !lanPort)) return;
-        clearTimeout(timer);
         running = true;
         this.url = m[1];
         // A restart comes back on the same port.

@@ -45,10 +45,10 @@ test('Peek opens a stop on its last turn with the answer card and the message bo
 
   await peek.getByRole('button', { name: 'Green', exact: true }).tap();
   await expect.poll(() => received(admiral, ship)).toBe('2');
-  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: ship.name })).toContainText('Back underway', { timeout: 15_000 });
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: ship.name })).toContainText('Back underway');
   await expect(peekOf(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
-  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: ship.name })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: ship.name })).toHaveCount(0);
 });
 
 const itemRow = (page: Page, title: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: title });
@@ -71,7 +71,7 @@ test('J and K move the selection and open that row’s Peek, Enter opens the bri
     seedInboxItem(admiral, visitor.session, { id, kind: 'question', title: `Question ${id}`, question: { questions: [{ id: 'p', text: `Text of ${id}`, options: [{ label: 'Yes' }, { label: 'No' }] }] } });
   }
   await page.goto(admiral.url + 'app/inbox?fleet=alpha');
-  await expect(itemRow(page, 'Question q-one')).toBeVisible({ timeout: 15_000 });
+  await expect(itemRow(page, 'Question q-one')).toBeVisible();
   await expect(itemRow(page, 'Question q-two')).toBeVisible();
 
   await page.keyboard.press('j');
@@ -117,7 +117,7 @@ test('the tab title counts a needs-you stop and an Inbox item, keeps counting th
   setReason(admiral, stop, 'question');
   setState(admiral, stop, 'needs_you');
   await page.goto(admiral.url + 'app/inbox?fleet=alpha');
-  await expect(page).toHaveTitle('(2) Admiral', { timeout: 15_000 });
+  await expect(page).toHaveTitle('(2) Admiral');
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', /^data:image\/svg\+xml,/);
 
   await page.goto(admiral.url + `app/ships/${encodeURIComponent(stop.session)}?fleet=alpha`);
@@ -128,7 +128,7 @@ test('the tab title counts a needs-you stop and an Inbox item, keeps counting th
     .poll(async () => ((await (await page.request.get(admiral.url + 'api/v1/ships')).json()) as { ships: { session: string; seen?: boolean }[] }).ships.find((s) => s.session === stop.session)?.seen)
     .toBe(true);
   // The Inbox hides a seen stop, so its row going means the page has the push that follows the seen mark.
-  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: stop.name })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: stop.name })).toHaveCount(0);
   await expect(page).toHaveTitle('(2) Admiral');
 
   await page.goto(admiral.url + `app/ships/${encodeURIComponent(visitor.session)}?fleet=alpha`);
@@ -170,7 +170,7 @@ test("AdmiralBot's waiting question shows in the Inbox as AdmiralBot's, is answe
   await page.goto(admiral.url + 'app/inbox?fleet=harbor');
 
   const row = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Which panel?' });
-  await expect(row).toContainText('AdmiralBot', { timeout: 15_000 });
+  await expect(row).toContainText('AdmiralBot');
   await expect(row).toContainText('Harborlight');
   // Chat items are never ships: the Ships surface does not count or list them.
   await page.getByRole('navigation').getByRole('link', { name: 'Ships', exact: true }).tap();
@@ -190,7 +190,7 @@ test("AdmiralBot's waiting question shows in the Inbox as AdmiralBot's, is answe
   expect(chatAnswerFile(admiral, 'lagoon', 'q2')).toBeUndefined();
   await expect(peekOf(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
-  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Which panel?' })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Which panel?' })).toHaveCount(0);
 
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   await expect(page.getByRole('main')).toContainText('You answered: Freeform');
@@ -209,7 +209,7 @@ test("a chat question withdrawn while its Peek is open stays open on a plain not
   await expect(chat.getByRole('main')).toContainText('Which panel?');
   await page.goto(admiral.url + 'app/inbox?fleet=harbor');
   const row = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Which panel?' });
-  await expect(row).toContainText('AdmiralBot', { timeout: 15_000 });
+  await expect(row).toContainText('AdmiralBot');
   await row.getByRole('link').tap();
   const peek = peekOf(page);
   await peek.getByRole('radio', { name: 'Freeform' }).tap();
@@ -218,7 +218,7 @@ test("a chat question withdrawn while its Peek is open stays open on a plain not
   await chat.getByRole('main').getByRole('button', { name: 'New chat', exact: true }).tap();
   await expect(chat.getByRole('main').getByText(/^New chat · /)).toHaveCount(1);
   const send = peek.getByRole('button', { name: 'Send answers' });
-  await expect(peek.getByRole('alert')).toHaveText('AdmiralBot withdrew this question.', { timeout: 15_000 });
+  await expect(peek.getByRole('alert')).toHaveText('AdmiralBot withdrew this question.');
   await expect(send).toBeDisabled();
   await expect(peek).not.toContainText('_chat');
   expect(chatAnswerFile(admiral, 'harbor', 'q1')).toBeUndefined();
@@ -234,7 +234,7 @@ test("a chat question answered elsewhere while its Peek is open stays open on a 
   chatAsks(admiral, 'harbor', 'q1', 'Which panel?', ['Freeform', 'Work queue']);
   await page.goto(admiral.url + 'app/inbox?fleet=harbor');
   const row = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Which panel?' });
-  await expect(row).toContainText('AdmiralBot', { timeout: 15_000 });
+  await expect(row).toContainText('AdmiralBot');
   await row.getByRole('link').tap();
   const peek = peekOf(page);
   await peek.getByRole('radio', { name: 'Freeform' }).tap();
@@ -242,13 +242,12 @@ test("a chat question answered elsewhere while its Peek is open stays open on a 
   // The chat's own card answers it first.
   const r = await page.request.post(admiral.url + 'api/chat/harbor/questions/q1/answer', { data: { answers: { '1': { choice: 'Work queue' } } } });
   expect(r.ok()).toBe(true);
-  await expect(peek.getByRole('alert')).toHaveText('This question was already answered.', { timeout: 15_000 });
+  await expect(peek.getByRole('alert')).toHaveText('This question was already answered.');
   await expect(peek.getByRole('button', { name: 'Send answers' })).toBeDisabled();
   expect(chatAnswerFile(admiral, 'harbor', 'q1')?.answers['1']?.choice).toBe('Work queue');
 });
 
 test('Peek opens an event proposal with the untrusted summary, Mute rule by sender adds a skip that shows on the Limits page and can be removed, and an A0 card shows in chat marked untrusted', async ({ page, admiral }) => {
-  test.setTimeout(150_000);
   const claude = probeableClaude(admiral);
   seedFleets(admiral, { live: true, claude: claude.dock });
   addGitHubSource(admiral);
@@ -283,7 +282,7 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
   await form.getByLabel('Name').fill('Review watch');
   await form.getByRole('radio', { name: 'An event' }).tap();
   const when = form.getByLabel('When');
-  await expect(when.locator('option', { hasText: 'Review requested of you' })).toHaveCount(1, { timeout: 30_000 });
+  await expect(when.locator('option', { hasText: 'Review requested of you' })).toHaveCount(1);
   await when.selectOption({ label: 'Review requested of you' });
   // a slip to a schedule and back keeps the event chosen
   await form.getByRole('radio', { name: 'A schedule' }).tap();
@@ -310,7 +309,7 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
     await page.request.post(admiral.url + 'api/sources/gh/refresh', { data: {} });
     const runs = (await (await page.request.get(admiral.url + `api/fleets/zulu/routines/${routine}/runs`)).json()) as { runs: { outcome: string }[] | null };
     return (runs.runs ?? []).map((r) => r.outcome);
-  }, { timeout: 60_000, intervals: [500, 1000, 2000] }).toContain('proposed');
+  }, { intervals: [500, 1000, 2000] }).toContain('proposed');
   await page.goto(admiral.url + `app/routines/${routine}?fleet=zulu`);
   const recent = page.getByRole('region', { name: 'Recent runs' });
   await expect(recent).toContainText('T3');
@@ -432,7 +431,7 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
   await promoteCard().getByRole('button', { name: 'Promote', exact: true }).tap();
   await expect(promoteCard()).toContainText('That ship can push and open PRs.');
   await promoteCard().getByRole('button', { name: 'Confirm promote', exact: true }).tap();
-  await expect.poll(promotedShip, { timeout: 30_000 }).not.toBe('');
+  await expect.poll(promotedShip).not.toBe('');
   const heir = await promotedShip();
   expect(heir).not.toBe(second.session);
   await expect(promoteCard()).toContainText(`Promoted to ${heir}`);
@@ -448,7 +447,6 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
 });
 
 test('an allow rule proposed after a hand-allowed prompt is added from Peek, lands in allow-rules.json, and the next ship in that checkout launches with it', async ({ page, admiral }) => {
-  test.setTimeout(120_000);
   seedFleets(admiral, { live: true });
   await admiral.start({ env: withFakeGh(admiral) });
   const repo = join(admiral.home, 'journey-repo');
@@ -460,7 +458,7 @@ test('an allow rule proposed after a hand-allowed prompt is added from Peek, lan
 
   await page.goto(admiral.url + 'app/inbox?fleet=zulu');
   const row = itemRow(page, 'proposes 1 allow rule for Westwind');
-  await expect(row).toHaveCount(1, { timeout: 30_000 });
+  await expect(row).toHaveCount(1);
   await expect(row).toContainText('Admiral');
   await row.getByRole('link').tap();
   const peek = peekOf(page);
@@ -469,8 +467,8 @@ test('an allow rule proposed after a hand-allowed prompt is added from Peek, lan
   await expect(peek.getByRole('button', { name: 'Send' })).toBeDisabled();
   await peek.getByRole('button', { name: 'Add' }).tap();
   await peek.getByRole('button', { name: 'Send' }).tap();
-  await expect(itemRow(page, 'Allow rules sent: 1 added, 0 skipped')).toBeVisible({ timeout: 15_000 });
-  await expect(itemRow(page, 'proposes 1 allow rule')).toHaveCount(0, { timeout: 15_000 });
+  await expect(itemRow(page, 'Allow rules sent: 1 added, 0 skipped')).toBeVisible();
+  await expect(itemRow(page, 'proposes 1 allow rule')).toHaveCount(0);
 
   const rulesFile = join(admiral.home, 'allow-rules.json');
   await expect.poll(() => existsSync(rulesFile) && readFileSync(rulesFile, 'utf8').includes('Bash(gh pr view:*)')).toBe(true);

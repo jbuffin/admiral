@@ -28,7 +28,7 @@ test('on the phone, a stop opens in Peek, is answered there, and the list comes 
   await expect(peekOf(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
   await expect(page.getByRole('navigation').getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
-  await expect(listRow(page, ship.name)).toHaveCount(0, { timeout: 15_000 });
+  await expect(listRow(page, ship.name)).toHaveCount(0);
 });
 
 test('on the phone, a crew member item shows its whole definition and Keep and Drop stay reachable', async ({ page, admiral }) => {

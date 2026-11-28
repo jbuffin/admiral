@@ -55,6 +55,8 @@ An E2E test is reliable when:
 
 A flaky test is a bug. Find the race and fix it. Never add a retry, a longer timeout or a skip to make it pass, and prove a fix with repeated runs.
 
+A Playwright test has one clock, its own deadline (30 s). `web/playwright.config.ts` sets `expect.timeout` to 0, so an assertion or poll waits on its condition until the test ends, and a spec passes no `{ timeout: N }` and calls no `test.setTimeout` (`make check` fails one). A wait that runs long means the page or server shows progress late: fix that, or make the production delay injectable (list below).
+
 Playwright drives the new shell at `/app/` only; the old UI is frozen and has no browser tests.
 
 ## How the tests are set up
