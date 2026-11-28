@@ -430,8 +430,7 @@ type prJSON struct {
 	Responded bool   `json:"responded"`
 }
 
-// send waits out the 503 a launch gets before the host's first tmux read, as a client does: Admiral prints its URLs
-// before that read lands, and a busy Mac widens the gap.
+// send sends once: a launch or wake that arrives before the host's first tmux read waits for it.
 func send(t *testing.T, method, url string, body any) (code int, data string) {
 	t.Helper()
 	var b []byte
@@ -441,11 +440,7 @@ func send(t *testing.T, method, url string, body any) (code int, data string) {
 			t.Fatal(err)
 		}
 	}
-	eventually(t, method+" "+url+" past the host's first read", func() (bool, string) {
-		code, data = sendOnce(t, method, url, b)
-		return code != http.StatusServiceUnavailable || !strings.Contains(data, "ships are not known yet"), data
-	})
-	return code, data
+	return sendOnce(t, method, url, b)
 }
 
 func sendOnce(t *testing.T, method, url string, body []byte) (int, string) {

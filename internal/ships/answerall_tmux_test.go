@@ -246,12 +246,18 @@ func TestAnswerAllRefusesInTheOrderTheCodeReachesTheErrors(t *testing.T) {
 			t.Errorf("answer = %d %s, want 409 for the wake in progress", rec.Code, rec.Body)
 		}
 	})
-	t.Run("ships that are not known yet is 503", func(t *testing.T) {
+	t.Run("ships that are not known yet is 503 once the request ends", func(t *testing.T) {
 		a := newAnswerRig(t, 3)
 		a.stacked(t, "/commodore resume run-7")
 		a.s.Host = sessionhost.New("tmux", t.TempDir()+"/tmux.sock") // never run: not ready
-		if rec := a.answerStack(stackBody); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("answer = %d %s, want 503", rec.Code, rec.Body)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // the wake waits for the host's first read until the request ends
+		req := httptest.NewRequest("POST", "/api/ships/saltpaw/answer-review", strings.NewReader(stackBody)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		a.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "context canceled") {
+			t.Errorf("answer = %d %s, want 503 naming the ended request", rec.Code, rec.Body)
 		}
 	})
 	t.Run("a PR that lost its feedback since the page showed the button is 409", func(t *testing.T) {

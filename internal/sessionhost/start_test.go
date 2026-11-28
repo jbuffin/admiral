@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -121,8 +122,8 @@ exec ` + tmux + ` "$@"
 	}
 }
 
-// tmuxRig is a real tmux on a private socket, reached through a wrapper script the test writes.
-func tmuxRig(t *testing.T, wrapper func(tmux string) string) (Server, string) {
+// wrapperRig is a real tmux on a private socket, reached through a wrapper script the test writes.
+func wrapperRig(t *testing.T, wrapper func(tmux string) string) (Server, string) {
 	t.Helper()
 	tmux := needTmux(t)
 	tmp, err := os.MkdirTemp("/tmp", "sh")
@@ -144,7 +145,7 @@ func tmuxRig(t *testing.T, wrapper func(tmux string) string) (Server, string) {
 
 // The wrapper kills the placeholder after new-session and holds the next call until its pane is dead or gone, the worst case of a placeholder that exits at once.
 func TestASessionWhosePlaceholderExitsAtOnceIsStillLaunchable(t *testing.T) {
-	s, _ := tmuxRig(t, func(tmux string) string {
+	s, _ := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
 case " $* " in
 *" new-session "*) exec ` + tmux + ` "$@";;
@@ -170,7 +171,7 @@ exec ` + tmux + ` "$@"
 }
 
 func TestAFailedStartNamesWhatTmuxSawOfTheSession(t *testing.T) {
-	s, _ := tmuxRig(t, func(tmux string) string {
+	s, _ := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
 case " $* " in
 *" history-limit "*) echo "no such session: =ship:" >&2; exit 1;;

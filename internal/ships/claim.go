@@ -151,12 +151,9 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 		return Ship{}, lerr
 	}
 	// The wait holds no lock and no reservation, and comes before admit so the cap counts real ships.
-	// Without tmux the host never reads, so that launch goes on to its 503.
-	if needsHost(req) && s.Launcher.Tmux != "" {
-		select {
-		case <-s.Host.Ready():
-		case <-ctx.Done():
-			return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: ctx.Err().Error(), Wait: WaitHost, Cause: launcher.CauseHost}
+	if needsHost(req) {
+		if lerr := s.AwaitHost(ctx); lerr != nil {
+			return Ship{}, lerr
 		}
 	}
 	if req.Clone {
@@ -411,4 +408,18 @@ func checkScout(req launcher.Request) *launcher.Error {
 		return &launcher.Error{Status: http.StatusBadRequest, Msg: "a scout takes no " + what + ": it works freeform in the fleet's existing checkout"}
 	}
 	return nil
+}
+
+// AwaitHost holds a request until the host's first read lands or the request ends. Without tmux the host never reads,
+// so there is nothing to wait for and the caller goes on to its own 503.
+func (s *Service) AwaitHost(ctx context.Context) *launcher.Error {
+	if s.Launcher.Tmux == "" {
+		return nil
+	}
+	select {
+	case <-s.Host.Ready():
+		return nil
+	case <-ctx.Done():
+		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: ctx.Err().Error(), Wait: WaitHost, Cause: launcher.CauseHost}
+	}
 }

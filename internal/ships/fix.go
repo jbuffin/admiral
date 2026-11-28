@@ -50,6 +50,9 @@ func (s *Service) fixHook(pr string) func(moor.Record, string) (undoFunc, error)
 
 // fixWake is the Fix PR / Fix stack wake, started by hand: one feedback round on the lowest PR with a merge problem, for the whole ship.
 func (s *Service) fixWake(ctx context.Context, session string) (Ship, *launcher.Error) {
+	if lerr := s.AwaitHost(ctx); lerr != nil {
+		return Ship{}, lerr
+	}
 	if _, live := s.find(session); live {
 		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " is live, and only a moored ship can be fixed"}
 	}
