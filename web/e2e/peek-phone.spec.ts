@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { crewNote, seedAdHocMember, seedCrew } from './crew';
 import { expect, test } from './fixtures';
-import { appendLines, launchShip, line, received, rowLink, seedFleets, setReason, setState, withFakeGh } from './shell';
+import { appendLines, INBOX_HOLD_MS, launchShip, line, received, rowLink, seedFleets, setReason, setState, withFakeGh } from './shell';
 
 const peekOf = (page: Page) => page.getByRole('region', { name: 'Peek' });
 const listRow = (page: Page, text: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: text });
@@ -13,6 +13,7 @@ test('on the phone, a stop opens in Peek, is answered there, and the list comes 
   await appendLines(admiral, ship, [line.user('Pick a colour for the banner'), line.ask('toolu_q1', [{ question: 'Which colour?', options: ['Red', 'Green', 'Blue'] }])]);
   setReason(admiral, ship, 'question');
   setState(admiral, ship, 'needs_you');
+  await page.clock.install();
   await page.goto(admiral.url + 'app/inbox?fleet=zulu');
 
   await rowLink(page, ship).tap();
@@ -28,6 +29,7 @@ test('on the phone, a stop opens in Peek, is answered there, and the list comes 
   await expect(peekOf(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
   await expect(page.getByRole('navigation').getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
+  await page.clock.fastForward(INBOX_HOLD_MS);
   await expect(listRow(page, ship.name)).toHaveCount(0);
 });
 

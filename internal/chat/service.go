@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/chatlog"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/conversation"
+	"github.com/jbuffin/admiral/internal/delay"
 	"github.com/jbuffin/admiral/internal/findings"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -51,6 +52,9 @@ const CopilotTrustFolder = "Copilot is asking whether to trust this folder: open
 const Unreadable = "Admiral can't read this chat's transcript"
 
 const optionEvery = 200 * time.Millisecond
+
+// watchEvery is how often Run rereads each running chat's transcript when no host event woke it.
+var watchEvery = delay.From("ADMIRAL_CHAT_WATCH_EVERY", 500*time.Millisecond)
 
 // HistoryWindow is how many of a fleet's newest log entries the session serves: as many as the
 // old chat's transcript tail, so a page holds the same amount whatever the log's age.
@@ -332,7 +336,7 @@ func (s *Service) Run(ctx context.Context) {
 		}()
 	}
 	defer done.Wait()
-	tick := time.NewTicker(500 * time.Millisecond)
+	tick := time.NewTicker(watchEvery)
 	defer tick.Stop()
 	for {
 		select {

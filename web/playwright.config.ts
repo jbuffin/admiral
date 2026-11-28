@@ -15,7 +15,7 @@ export default defineConfig({
   retries: 0,
   // 0 makes an assertion wait for its condition until the test's own deadline, the one clock a test has.
   expect: { timeout: 0 },
-  workers: process.env.CI ? undefined : 2,
+  workers: process.env.CI ? undefined : 3,
   reporter: [['list']],
   use: {
     // The journeys fake the API with page.route, which a worker would bypass; the install journeys allow it.

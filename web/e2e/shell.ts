@@ -479,8 +479,8 @@ export function addGitHubSource(a: Admiral) {
   a.fakeGh().token('', 'fake-token-work-1');
 }
 
-/** Start environment for a moored journey: LIVE_ENV's hour-long sail-off delay would also keep the ship from mooring. */
-export const mooringEnv = (a: Admiral) => ({ ...withFakeGh(a), ADMIRAL_SAIL_OFF_DELAY: '200ms', ADMIRAL_SHIP_SETTLE_GRACE: '3s' });
+/** Start environment for a moored journey: LIVE_ENV's hour-long sail-off delay would also keep the ship from mooring. A journey whose ships never moor passes a short `settleGrace`, since a sailed-off card waits it out. */
+export const mooringEnv = (a: Admiral, settleGrace = '3s') => ({ ...withFakeGh(a), ADMIRAL_SAIL_OFF_DELAY: '200ms', ADMIRAL_SHIP_SETTLE_GRACE: settleGrace });
 
 /** The resume text a moored ship's report carries unless a test says otherwise: a skill's own resume invocation. */
 export const RESUME = '/commodore resume run-7';
@@ -740,6 +740,9 @@ export function seedTurn(a: Admiral, ship: LaunchedShip) {
 /** A ship's own `@admiral-<name>` session option, such as where Return to port has got to. */
 export const shipOption = (a: Admiral, ship: LaunchedShip, name: string) => tmux(a, 'show-options', '-v', '-t', ship.session, `@admiral-${name}`).stdout.trim();
 export const paneSize = (a: Admiral, ship: LaunchedShip) => tmux(a, 'display', '-p', '-t', ship.session, '#{window_width}x#{window_height}').stdout.trim();
+
+/** How long the inbox keeps an answered row before it leaves (`HOLD_MS` in web/src/app/inbox.ts); a test that installs the page clock fast-forwards it instead of waiting. */
+export const INBOX_HOLD_MS = 5_000;
 
 /** Asserts that `ok` stays true for `ms`: the way to show that something does not happen. */
 export async function holds(ok: () => boolean | Promise<boolean>, what: string, ms = 1500) {

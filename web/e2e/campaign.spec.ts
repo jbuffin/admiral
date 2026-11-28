@@ -9,7 +9,7 @@ import { seedInboxItem, skillPicker, watchPage, withFakeGh } from './shell';
 test('on the iPad, a person follows a campaign by searching for it and another by its reference, sees each child\'s status and mode, launches a ready child, is refused a second launch, unfollows it and finds it under Ended; Follow on an order opens its campaign', async ({ page, admiral }) => {
   seedCampaignFleet(admiral);
   seedCampaignCreate(admiral, { children: false });
-  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_SAIL_OFF_DELAY: '1s' } });
+  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_SAIL_OFF_DELAY: '200ms' } });
   await githubReady(admiral);
   await proveJudge(page, admiral.url);
   const watch = watchPage(page, admiral.url);
@@ -331,7 +331,7 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   // A pair of the two left launches from the page: one request with both URLs, the dirs call names the slice's order, one ship.
   await press(pick('Annex vents'));
   await press(pick('Annex pumps'));
-  // The next harness started waits for `go`, then exits clean: its ship sails off after the 1 s delay.
+  // The next harness started waits for `go`, then exits clean: its ship sails off after the sail-off delay.
   writeFileSync(join(admiral.home, 'cue'), 'wait go\nexit 0\n');
   const sliceDirs = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/v1/launch-orders/dirs');
   await press(ready.getByRole('button', { name: 'Launch slice (2)' }));

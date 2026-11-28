@@ -69,7 +69,7 @@ Keep the `@critical` set to the flows Admiral cannot ship broken. The release ru
 
 ### Running the tests on a Mac
 
-- Run one Playwright suite at a time on a machine. Several runs at once (each with its own WebKit workers and trace screenshots) can exhaust WindowServer's IOSurfaces and crash it, which logs you out. Local runs use 2 workers and no trace screenshots (`web/playwright.config.ts`); CI keeps the defaults.
+- Run one Playwright suite at a time on a machine. Several runs at once (each with its own WebKit workers and trace screenshots) can exhaust WindowServer's IOSurfaces and crash it, which logs you out. Local runs use 3 workers and no trace screenshots (`web/playwright.config.ts`); CI keeps the defaults.
 - Admiral's tmux server outlives Admiral by design. A test that starts Admiral must stop it before `tmux -S <home>/tmux.sock kill-server`, or Admiral starts a new tmux and it leaks. In Go, register the kill-server cleanup before `t.Cleanup(stop)`; `stop` in `web/e2e/fixtures.ts` does this for Playwright.
 - After seeding state through the API or a file (an order, a ship, a config edit), wait for the change to show in the API or the page before reading it. Reading it once right away races the source's refresh.
 - Give fake secrets in tests plain values such as `fake-token-work-2`, or the `decoy-secret-<hex>` form that `.gitleaks.toml` allowlists. A key-shaped value such as `ghp_…` fails the secret scan, and clearing it from the branch takes a history rewrite.

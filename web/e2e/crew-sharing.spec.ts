@@ -75,6 +75,7 @@ test('a member is published to a new share repo, republished with its diff, and 
   await main.getByRole('button', { name: 'Edit', exact: true }).click();
   await main.getByLabel(/pick me when/i).fill(`Pick for rigging, twice. ${LONG}`);
   await main.getByRole('button', { name: 'Save' }).click();
+  await expect(main.getByRole('button', { name: 'Save' })).toHaveCount(0);
   await main.getByRole('button', { name: 'Share' }).click();
   await expect(page.getByText('Replaces the published version')).toBeVisible();
   await expect(page.locator('[data-kind="del"]').first()).toBeVisible();

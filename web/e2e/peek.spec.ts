@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { proveJudge } from './crew';
-import { probeableClaude, addGitHubSource, appendLines, launchShip, line, received, rowLink, seedFleets, seedInboxItem, seedReviewTarget, setReason, setState, withFakeGh, seedReviewRequest, gitCheckout, chatAnswerFile, chatAsks, chatSays } from './shell';
+import { INBOX_HOLD_MS, probeableClaude, addGitHubSource, appendLines, launchShip, line, received, rowLink, seedFleets, seedInboxItem, seedReviewTarget, setReason, setState, withFakeGh, seedReviewRequest, gitCheckout, chatAnswerFile, chatAsks, chatSays } from './shell';
 
 const peekOf = (page: Page) => page.getByRole('region', { name: 'Peek' });
 
@@ -25,6 +25,7 @@ test('Peek opens a stop on its last turn with the answer card and the message bo
   ]);
   setReason(admiral, ship, 'question');
   setState(admiral, ship, 'needs_you');
+  await page.clock.install();
   await page.goto(admiral.url + 'app/inbox?fleet=zulu');
 
   await rowLink(page, ship).tap();
@@ -48,6 +49,7 @@ test('Peek opens a stop on its last turn with the answer card and the message bo
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: ship.name })).toContainText('Back underway');
   await expect(peekOf(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
+  await page.clock.fastForward(INBOX_HOLD_MS);
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: ship.name })).toHaveCount(0);
 });
 

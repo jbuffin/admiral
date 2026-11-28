@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fakeGhTrees, issueNode } from './campaign';
 import { proveJudge } from './crew';
 import type { Admiral } from './fixtures';
-import { addGitHubSource, holds, launchShip, orderPane, seedFleets, stackAnswer, stackLinkCalls } from './shell';
+import { addGitHubSource, launchShip, orderPane, seedFleets, stackAnswer, stackLinkCalls } from './shell';
 
 const H = 3600_000;
 const D = 24 * H;
@@ -805,7 +805,7 @@ async function chainedGroups(page: Page, a: Admiral, press: (l: Locator) => Prom
   await expect(own).toHaveCount(1);
   await expect(theirs).toHaveCount(1);
   await expect(stackButton(main)).toHaveCount(1);
-  await holds(() => stackLinkCalls(a).length === 0, 'a view of chained PRs links nothing');
+  expect(stackLinkCalls(a), 'a view of chained PRs links nothing').toEqual([]);
 
   // The layers sit under the group bottom first, each launching as a single PR.
   const own3 = ['Store the ledger', 'Serve the ledger', 'Show the ledger'];
@@ -821,7 +821,7 @@ async function chainedGroups(page: Page, a: Admiral, press: (l: Locator) => Prom
   await expect(sheet.getByRole('listitem')).toHaveText([/#61\s+ledger-db\s+→\s+main/, /#62\s+ledger-api\s+→\s+ledger-db/, /#63\s+ledger-ui\s+→\s+ledger-api/]);
   await press(sheet.getByRole('button', { name: 'Cancel', exact: true }));
   await expect(sheet).toHaveCount(0);
-  await holds(() => stackLinkCalls(a).length === 0, 'Cancel links nothing');
+  expect(stackLinkCalls(a), 'Cancel links nothing').toEqual([]);
 
   writeFileSync(join(a.fakeGh().dir, 'stack_link.number'), '5\n');
   await press(stackButton(own));
@@ -832,5 +832,6 @@ async function chainedGroups(page: Page, a: Admiral, press: (l: Locator) => Prom
   await expect(main.getByRole('button', { name: 'Collapse Stack #5' })).toHaveCount(1);
   await expect(stackButton(main)).toHaveCount(0);
   await expect(chainGroupRows(page)).toHaveCount(1);
+  // stackLinkCalls lists every call, so this length check also catches a stray link from the view or from Cancel.
   expect(stackLinkCalls(a), 'one link, not one per tap or refresh').toHaveLength(1);
 }

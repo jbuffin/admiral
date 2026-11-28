@@ -71,13 +71,14 @@ The e2e harness shortens Admiral's production delays through environment variabl
 
 - `ADMIRAL_WAKE_DEBOUNCE` (10 min): how long the newest waking event must have waited before a moored ship wakes. The e2e sets it small and writes the review's `submittedAt` just after the ship moors (`fakeGH.prEvents`).
 - `ADMIRAL_SAIL_OFF_DELAY` (3 s): every Admiral in the suite runs with `sailOff` (1 s).
-- `ADMIRAL_SHIP_SETTLE_GRACE` (15 s): how long a clean end waits for a moor before its ship card says sailed off. The Playwright `mooringEnv` sets `3s`.
+- `ADMIRAL_SHIP_SETTLE_GRACE` (15 s): how long a clean end waits for a moor before its ship card says sailed off. The Playwright `mooringEnv` defaults to `3s`, and scout journeys whose ships never moor pass `300ms`.
 - `ADMIRAL_NO_HOOK_WAIT` (10 s): set only by the tests of the no-hook rule.
 - `ADMIRAL_CALL_TIMEOUT` (10 s, a plugin's time to answer): set only by the tests of a hung plugin.
 - `ADMIRAL_BRIDGE_IDLE` (30 s): set only by the tests of the bridge's linger.
 - `ADMIRAL_WALL_CLOCK_MINUTE` (1 min): the unit of a fleet's `wall_clock_minutes`, which is also what sets how soon the scheduler checks a worker ship's deadline. The wall-clock e2e sets `3s`.
 - `ADMIRAL_CHAT_RESET_IDLE` (10 min): AdmiralBot's short idle window before a scheduled reset; the long window is 6 times it. Set only by the tests of scheduled resets.
 - `ADMIRAL_CHAT_FLUSH_WAIT` (3 min): how long a reset or an idle New chat waits for the hidden flush turn. Set only by the tests of an abandoned flush.
+- `ADMIRAL_CHAT_WATCH_EVERY` (500 ms): how often each running chat's transcript is reread when no host event woke it, which is how long a line written to a chat transcript takes to reach the page. The Chat surface journey sets `50ms`.
 - `ADMIRAL_CAMPAIGN_PAGE_FLOOR` (30 s): how often, at most, opening a campaign's page rereads its tree. Set by AdmiralBot's campaign journey, which closes the campaign and opens the page to see it end.
 - `ADMIRAL_UPDATE_FIRST_CHECK` (1 min): how long after start the update check makes its first request. Set by the update badge journey, with the two seam variables below.
 
