@@ -475,7 +475,7 @@ export function addGitHubSource(a: Admiral) {
 }
 
 /** Start environment for a moored journey: LIVE_ENV's hour-long sail-off delay would also keep the ship from mooring. */
-export const mooringEnv = (a: Admiral) => ({ ...withFakeGh(a), ADMIRAL_SAIL_OFF_DELAY: '200ms' });
+export const mooringEnv = (a: Admiral) => ({ ...withFakeGh(a), ADMIRAL_SAIL_OFF_DELAY: '200ms', ADMIRAL_SHIP_SETTLE_GRACE: '3s' });
 
 /** The resume text a moored ship's report carries unless a test says otherwise: a skill's own resume invocation. */
 export const RESUME = '/commodore resume run-7';

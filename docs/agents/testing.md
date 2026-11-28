@@ -71,6 +71,7 @@ The e2e harness shortens Admiral's production delays through environment variabl
 
 - `ADMIRAL_WAKE_DEBOUNCE` (10 min): how long the newest waking event must have waited before a moored ship wakes. The e2e sets it small and writes the review's `submittedAt` just after the ship moors (`fakeGH.prEvents`).
 - `ADMIRAL_SAIL_OFF_DELAY` (3 s): every Admiral in the suite runs with `sailOff` (1 s).
+- `ADMIRAL_SHIP_SETTLE_GRACE` (15 s): how long a clean end waits for a moor before its ship card says sailed off. The Playwright `mooringEnv` sets `3s`.
 - `ADMIRAL_NO_HOOK_WAIT` (10 s): set only by the tests of the no-hook rule.
 - `ADMIRAL_CALL_TIMEOUT` (10 s, a plugin's time to answer): set only by the tests of a hung plugin.
 - `ADMIRAL_BRIDGE_IDLE` (30 s): set only by the tests of the bridge's linger.
