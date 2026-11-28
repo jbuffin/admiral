@@ -173,9 +173,10 @@ type Event struct {
 }
 
 type Host struct {
-	sock string
-	tmux string // the tmux binary
-	env  []string
+	sock      string
+	tmux      string // the tmux binary
+	env       []string
+	pollEvery time.Duration // how often a quiet host reads again; tests shorten it
 
 	mu       sync.Mutex
 	sessions map[string]Session
@@ -204,7 +205,7 @@ func New(tmux, sock string) *Host {
 			env = append(env, kv)
 		}
 	}
-	return &Host{sock: sock, tmux: tmux, env: env, sessions: map[string]Session{},
+	return &Host{sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, sessions: map[string]Session{},
 		subs: map[chan Event]struct{}{}, wake: make(chan struct{}, 1), ready: make(chan struct{})}
 }
 
@@ -346,7 +347,7 @@ func (h *Host) connect(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 		case <-h.wake:
-		case <-time.After(PollInterval):
+		case <-time.After(h.pollEvery):
 		case err := <-parsed:
 			return fmt.Errorf("control connection closed: %v", err)
 		}
