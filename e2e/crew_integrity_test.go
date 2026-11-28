@@ -41,9 +41,9 @@ func TestCrewNamesAreNotForged(t *testing.T) {
 	w.start()
 	ship, shipPane := w.crewShip("one", "alpha")
 	victim, _ := w.crewShip("one", "bravo") // the ship the forged row names
-	scout := w.crewBoat(ship.Session, "scout", "claude")
-	cook := w.crewBoat(ship.Session, "cook", "claude")
-	mallory := w.crewBoat(ship.Session, "mallory", "claude")
+	scout := w.seenBoat(w.crewBoat(ship.Session, "scout", "claude"))
+	cook := w.seenBoat(w.crewBoat(ship.Session, "cook", "claude"))
+	mallory := w.seenBoat(w.crewBoat(ship.Session, "mallory", "claude"))
 	w.waitShip(ship.Session, "three crew boats", func(s apiShip) bool { return len(s.Crew) == 3 })
 
 	t.Run("a newline in a boat's name does not forge a crew boat on another pane", func(t *testing.T) {
@@ -69,11 +69,11 @@ func TestCrewNamesAreNotForged(t *testing.T) {
 		name := "\xff\n" + forgedRow(victim.Session, shipPane) + "\n"
 		// -u: without it a client in a plain locale rewrites the invalid byte.
 		w.mustTmux("-u", "set-option", "-w", "-t", w.winOf(mallory.pane), "@admiral-crew-name", name)
-		deadline := time.Now().Add(2 * time.Second) // four polls
-		for time.Now().Before(deadline) {
+		// Four crew polls.
+		holdClean(t, 2*time.Second, func() string {
 			w.noForgedBoat(t, victim.Session)
-			time.Sleep(200 * time.Millisecond)
-		}
+			return ""
+		})
 		// The ship's crew is read level-triggered, so the next subtest needs no wait for the restored name to be read.
 		w.mustTmux("set-option", "-w", "-t", w.winOf(mallory.pane), "@admiral-crew-name", "mallory")
 	})

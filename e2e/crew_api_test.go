@@ -209,6 +209,13 @@ func (w *world) crewBoat(session, name, harness string) crewPane {
 	return p
 }
 
+// seenBoat gives a launched boat its first hook: without one, Admiral reads the boat as not_started once its no-hook wait passes.
+func (w *world) seenBoat(p crewPane) crewPane {
+	w.t.Helper()
+	w.hookAt(p.pane, "UserPromptSubmit", hookPrompt)
+	return p
+}
+
 func (w *world) hookAt(pane, event, stdin string) {
 	w.t.Helper()
 	r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sock() + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
