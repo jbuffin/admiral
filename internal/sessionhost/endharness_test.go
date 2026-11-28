@@ -43,7 +43,7 @@ func waitDead(t *testing.T, h *Host, name string) Session {
 		if s, ok := sessionNamed(h, name); ok && s.PaneDead {
 			return s
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(testPoll)
 	}
 	t.Fatalf("%s's pane never died", name)
 	return Session{}
@@ -162,7 +162,8 @@ func TestEndHarnessKillsADescendantInItsOwnProcessGroup(t *testing.T) {
 func TestEndHarnessOnAPaneThatHadAlreadyEndedSaysSo(t *testing.T) {
 	t.Parallel()
 	h, ctx := testHost(t)
-	startShip(t, h, "gone", "sleep 1; exit 1")
+	startShip(t, h, "gone", gate(h, "exit")+"; exit 1")
+	signal(t, h, "exit")
 	waitDead(t, h, "gone")
 	err := h.EndHarness(ctx, "gone", "wall_clock:60", time.Second)
 	if !errors.Is(err, ErrPaneDead) {

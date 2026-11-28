@@ -14,40 +14,31 @@ import (
 // Every bell counts, not just the first.
 func TestBellsAndPaneDeath(t *testing.T) {
 	t.Parallel()
-	tmux := needTmux(t)
-	dir, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(dir, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
+	h, _ := testHost(t)
+	events, cancel := h.Subscribe()
+	defer cancel()
 	run := func(args ...string) {
 		t.Helper()
-		if out, err := exec.Command(tmux, append([]string{"-S", sock}, args...)...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(h.tmux, append([]string{"-S", h.sock}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("tmux %v: %v\n%s", args, err, out)
 		}
 	}
 
-	h := New(tmux, sock)
-	events, cancel := h.Subscribe()
-	defer cancel()
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go h.Run(ctx)
-	select {
-	case <-h.Ready():
-	case <-time.After(10 * time.Second):
-		t.Fatal("the host never read the sessions")
-	}
-
-	run("new-session", "-d", "-s", "bell", "sh", "-c", `sleep 2; printf '\a'; sleep 1; printf '\a'; sleep 1; exit 3`)
+	// Each step waits at a gate, so nothing happens before the host has seen the session and the test has set remain-on-exit.
+	run("new-session", "-d", "-s", "bell", "sh", "-c", gate(h, "first")+`; printf '\a'; `+gate(h, "second")+`; printf '\a'; `+gate(h, "exit")+`; exit 3`)
 	run("set-option", "-p", "-t", "bell:", "remain-on-exit", "on")
-	run("new-session", "-d", "-s", "killed", "sh", "-c", "sleep 3; kill -KILL $$")
+	run("new-session", "-d", "-s", "killed", "sh", "-c", gate(h, "kill")+"; kill -KILL $$")
 	run("set-option", "-p", "-t", "killed:", "remain-on-exit", "on")
 	run("set-option", "-t", "bell:", "@admiral-name", "Bell")
+	listed := time.Now().Add(10 * time.Second)
+	for len(h.Sessions()) < 1 {
+		if time.Now().After(listed) {
+			t.Fatal("the host never listed the bell session")
+		}
+		time.Sleep(testPoll)
+	}
+	signal(t, h, "first")
+	signal(t, h, "kill")
 
 	bells, died, signalled := 0, false, false
 	deadline := time.After(10 * time.Second)
@@ -57,6 +48,12 @@ func TestBellsAndPaneDeath(t *testing.T) {
 			switch {
 			case ev.Kind == Bell && ev.Session == "bell":
 				bells++
+				// The next bell waits for this one to be seen, so each is counted on its own.
+				if bells == 1 {
+					signal(t, h, "second")
+				} else if bells == 2 {
+					signal(t, h, "exit")
+				}
 			case ev.Kind == PaneDied && ev.Session == "bell" && ev.Status == 3 && ev.Signal == "":
 				died = true
 			case ev.Kind == PaneDied && ev.Session == "killed":
@@ -65,6 +62,36 @@ func TestBellsAndPaneDeath(t *testing.T) {
 		case <-deadline:
 			t.Fatalf("within 10s: bells = %d (want 2), exit status seen = %v, signal seen = %v", bells, died, signalled)
 		}
+	}
+}
+
+// tmuxRig makes a short-pathed dir for one test's tmux server and kills the server when the test ends.
+func tmuxRig(t *testing.T, tmux string) (dir, sock string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock = filepath.Join(dir, "tmux.sock")
+	t.Cleanup(func() {
+		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
+		_ = os.RemoveAll(dir)
+	})
+	return dir, sock
+}
+
+// testPoll is how often a test host reads when nothing wakes it.
+const testPoll = 20 * time.Millisecond
+
+// gate is a shell command that blocks until signal(ch) runs, so a fixture's order doesn't depend on sleeps.
+func gate(h *Host, ch string) string {
+	return "'" + h.tmux + "' -S '" + h.sock + "' wait-for " + ch
+}
+
+func signal(t *testing.T, h *Host, ch string) {
+	t.Helper()
+	if out, err := exec.Command(h.tmux, "-S", h.sock, "wait-for", "-S", ch).CombinedOutput(); err != nil {
+		t.Fatalf("tmux wait-for -S %s: %v\n%s", ch, err, out)
 	}
 }
 
@@ -84,16 +111,9 @@ func needTmux(t *testing.T) string {
 func testHost(t *testing.T) (*Host, context.Context) {
 	t.Helper()
 	tmux := needTmux(t)
-	dir, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(dir, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
+	_, sock := tmuxRig(t, tmux)
 	h := New(tmux, sock)
+	h.pollEvery = testPoll
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go h.Run(ctx)
@@ -247,10 +267,11 @@ func TestShipWithCrewWindow(t *testing.T) {
 	run("new-session", "-d", "-s", "ship", "sleep", "60")
 	run("set-option", "-t", "=ship:", "@admiral-name", "Ship")
 	run("set-option", "-t", "=ship:", "@admiral-harness", "claude")
-	run("new-window", "-t", "=ship:", "-n", "mate", "sh", "-c", `sleep 1; printf '\a'; sleep 60`) // not -d: the crew window is current
+	run("new-window", "-t", "=ship:", "-n", "mate", "sh", "-c", gate(h, "bell")+`; printf '\a'; sleep 60`) // not -d: the crew window is current
 	run("set-option", "-w", "-t", "=ship:mate", "monitor-bell", "on")
 	run("set-option", "-w", "-t", "=ship:mate", "@admiral-crew-name", "mate")
 	run("set-option", "-w", "-t", "=ship:mate", "@admiral-harness", "codex")
+	signal(t, h, "bell")
 	if err := h.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}

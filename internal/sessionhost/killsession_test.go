@@ -2,24 +2,13 @@ package sessionhost
 
 import (
 	"context"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"testing"
 )
 
 func TestKillSessionCountsASessionThatIsAlreadyGoneAsDone(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(tmp, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
+	tmp, sock := tmuxRig(t, tmux)
 	s := NewServer(tmux, sock)
 	ctx := context.Background()
 

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,15 +16,7 @@ import (
 func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(tmp, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
+	tmp, sock := tmuxRig(t, tmux)
 	dir := filepath.Join(tmp, "fmt#{pane_id}x")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -38,7 +29,10 @@ func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	var got []byte
+	var (
+		got []byte
+		err error
+	)
 	for got, err = os.ReadFile(out); err != nil; got, err = os.ReadFile(out) {
 		if time.Now().After(deadline) {
 			t.Fatal("the harness never ran")
@@ -63,15 +57,7 @@ func TestStartSessionPassesDirAndArgsLiterally(t *testing.T) {
 func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(tmp, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
+	tmp, sock := tmuxRig(t, tmux)
 	env := map[string]string{}
 	for i := range 400 {
 		env[fmt.Sprintf("SHORT_%03d", i)] = "v" + strconv.Itoa(i)
@@ -82,7 +68,10 @@ func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	var got []byte
+	var (
+		got []byte
+		err error
+	)
 	for got, err = os.ReadFile(out); err != nil; got, err = os.ReadFile(out) {
 		if time.Now().After(deadline) {
 			t.Fatal("the harness never ran")
@@ -98,15 +87,7 @@ func TestStartSessionCarriesAnEnvironmentOfManyShortVariables(t *testing.T) {
 func TestALaunchOutlastsTmuxFailingToOpenAPtyOnce(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
-	tmp, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(tmp, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
+	tmp, sock := tmuxRig(t, tmux)
 	// The first respawn of each pane fails the way tmux reports macOS's ENXIO; every other call is the real tmux.
 	flaky := filepath.Join(tmp, "flaky-tmux")
 	script := `#!/bin/sh
