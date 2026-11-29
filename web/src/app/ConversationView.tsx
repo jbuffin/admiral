@@ -8,6 +8,7 @@ import type { Conversation } from './conversation';
 import { renderMarkdown } from './markdown';
 import { QuestionCall } from './QuestionCall';
 import { resetLabel } from './chat';
+import { MessageTime } from './MessageTime';
 import { blocksOf, capOutput, roundLabel, roundNote, toolRowLabel, workingLabel } from './turns';
 
 function Output({ text, error }: { text: string; error?: boolean }) {
@@ -55,8 +56,20 @@ function FoldedTools({ calls, durationMs }: { calls: Item[]; durationMs: number 
 }
 
 function Message({ item }: { item: Item }) {
-  if (item.kind === 'user') return <div class="msg user">{item.text}</div>;
-  if (item.kind === 'assistant') return <div class="msg assistant md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text ?? '') }} />;
+  if (item.kind === 'user')
+    return (
+      <div class="msg user">
+        <span class="msg-text">{item.text}</span>
+        <MessageTime at={item.at} />
+      </div>
+    );
+  if (item.kind === 'assistant')
+    return (
+      <div class="msg assistant">
+        <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text ?? '') }} />
+        <MessageTime at={item.at} />
+      </div>
+    );
   if (item.kind === 'compaction')
     return (
       <div class="compaction" role="separator">

@@ -12,6 +12,7 @@ import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch }
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { KEYS, touchKeyboard } from '../keys';
 import { commitmentCardView, launchLineView, needsTerminal, shipCardView, questionEyebrow, resetLabel, threadOf, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
+import { MessageTime } from './MessageTime';
 import { Row, useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
 import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
@@ -313,10 +314,14 @@ function MessageView({ item, linkShips, fleet, flash }: { item: ThreadMessage; l
   if (item.report) return <ReportSent item={item} flash={flash} />;
   return item.role === 'user' ? (
     <div class={`msg user${cls}`} data-message-id={item.id}>
-      {item.text.replace(NEED_HEADER, '')}
+      <span class="msg-text">{item.text.replace(NEED_HEADER, '')}</span>
+      <MessageTime at={item.at} />
     </div>
   ) : (
-    <div class={`msg assistant md${cls}`} data-message-id={item.id} dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text, { ships: linkShips, fleet, at: item.at, search: fleetSearch.value }) }} />
+    <div class={`msg assistant${cls}`} data-message-id={item.id}>
+      <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text, { ships: linkShips, fleet, at: item.at, search: fleetSearch.value }) }} />
+      <MessageTime at={item.at} />
+    </div>
   );
 }
 

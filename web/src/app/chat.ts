@@ -194,6 +194,20 @@ export function clockTime(at: string | undefined): string {
   return Number.isNaN(t) ? '' : new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+const dayIndex = (d: Date) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+
+/** A message's time by age in local calendar days: the clock today, Yesterday, the weekday within a week, else the date and clock. */
+export function messageTime(at: string | undefined, now: Date = new Date()): string {
+  const t = at ? Date.parse(at) : NaN;
+  if (Number.isNaN(t)) return '';
+  const d = new Date(t);
+  const back = dayIndex(now) - dayIndex(d);
+  if (back <= 0) return clockTime(at);
+  if (back === 1) return 'Yesterday';
+  if (back < 7) return d.toLocaleDateString([], { weekday: 'long' });
+  return d.toLocaleString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}), hour: 'numeric', minute: '2-digit' });
+}
+
 /** A reset marker's line: its text, then the time. */
 export function resetLabel(text: string, at: string | undefined): string {
   const time = clockTime(at);
