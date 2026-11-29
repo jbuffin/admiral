@@ -143,14 +143,14 @@ test('a refused or lost send shows an error beside the box and keeps the text', 
   expect(box.value).toBe('Keep this text');
   expect(box.readOnly).toBe(false);
   expect(send().getAttribute('aria-busy')).not.toBe('true');
-  expect(screen.queryByText('Keep this text', { selector: '.msg .msg-text, .msg .md' })).toBeNull();
+  expect(screen.queryByText('Keep this text', { selector: '.msg' })).toBeNull();
 
   lose = true;
   fireEvent.click(send());
   await waitFor(() => expect(screen.getByRole('alert').textContent).not.toBe('This ship is not taking messages.'));
   expect(screen.getByRole('alert').textContent).not.toBe('');
   expect(box.value).toBe('Keep this text');
-  expect(screen.queryByText('Keep this text', { selector: '.msg .msg-text, .msg .md' })).toBeNull();
+  expect(screen.queryByText('Keep this text', { selector: '.msg' })).toBeNull();
 });
 
 const pointer = (coarse: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('coarse') ? coarse : !q.includes('coarse'), addEventListener() {}, removeEventListener() {} }));

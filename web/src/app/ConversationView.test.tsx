@@ -42,8 +42,8 @@ test('a message with no time shows no time element', () => {
 
 test('a tool call and a notice show no message time', () => {
   const { container } = view([
-    { id: 't1', kind: 'tool', name: 'Bash', summary: 'ls', at: '2026-01-02T14:02:00Z' },
+    { id: 't1', kind: 'tool_call', at: '2026-01-02T14:02:00Z', tool: { name: 'Bash', summary: 'ls', done: true } },
     { id: 'n1', kind: 'notice', text: 'Heads up', at: '2026-01-02T14:02:00Z' },
-  ] as unknown as Item[]);
+  ]);
   expect(container.querySelector('time.msg-time')).toBeNull();
 });
