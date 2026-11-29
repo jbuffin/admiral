@@ -49,9 +49,12 @@ lint-docs:
 	sh scripts/lint-agent-docs_test.sh
 
 # The Go e2e tests run in parallel, E2E_PARALLEL at a time (each starts its
-# own Admiral and tmux server). Twelve is the fastest setting that passes
-# run after run on a 16-core Mac.
-E2E_PARALLEL ?= 12
+# own Admiral and tmux server). Twelve was the fastest setting that passed run
+# after run on a 16-core Mac, so the default keeps that share: 3/4 of the cores
+# (at least 1), or 12 when the core count can't be read.
+ifeq ($(origin E2E_PARALLEL),undefined)
+E2E_PARALLEL := $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null); if [ "$$n" -ge 1 ] 2>/dev/null; then p=$$((n * 3 / 4)); echo $$((p > 0 ? p : 1)); else echo 12; fi)
+endif
 # The Go e2e suite's one clock: its waits have no budgets of their own, so a hang
 # fails here, with the stuck Admirals' goroutines in the log.
 E2E_TIMEOUT ?= 20m

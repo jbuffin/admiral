@@ -63,7 +63,7 @@ Playwright drives the new shell at `/app/` only; the old UI is frozen and has no
 
 Admiral keeps its data in `$ADMIRAL_HOME` (default `~/.admiral/`). Every test starts the binary with a fresh temporary one on a free port, so tests never touch yours.
 
-Every Go e2e test owns its home, tmux socket and port, so the tests run in parallel: each top-level test calls `t.Parallel()`, and `make e2e` runs `E2E_PARALLEL` (12) at a time, the fastest setting that passes run after run on a 16-core Mac. The packaging tests stay serial, because they run `make release` in the checkout.
+Every Go e2e test owns its home, tmux socket and port, so the tests run in parallel: each top-level test calls `t.Parallel()`, and `make e2e` runs `E2E_PARALLEL` at a time: 3/4 of the cores, at least 1, or 12 when the core count can't be read (12 on a 16-core Mac, the fastest setting that passed run after run there). Set `E2E_PARALLEL=n` to override it. The packaging tests stay serial, because they run `make release` in the checkout.
 
 GitHub's `macos-latest` runner has 3 CPU cores and 7 GB ([runner specs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)), and races that this Mac's 16 cores hide show up there. Before you merge a change to waits, to parallelism, or a race fix, run the macOS workflow on your branch 2–3 times: `gh workflow run macos.yml --ref <branch>` (or Run workflow on the Actions tab), then `gh run watch`. A race fails only some runs. A red run is a bug to fix, never a rerun. Loading this Mac with CPU hogs, even with `GOMAXPROCS=3`, passed 10 runs out of 10 while the runner failed about half of main's pushes, so it is no stand-in for the runner.
 
