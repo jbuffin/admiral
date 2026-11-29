@@ -1323,7 +1323,7 @@ func TestAdmiralBot_AQuickShipFollowsAdmiralsClosingStepsToAPRAndMoors(t *testin
 		return found
 	}
 	promptOf := func(s shipJSON) string {
-		args := strings.Split(strings.TrimSuffix(w.waitFile(s.Session, "argv"), "\x00"), "\x00")
+		args := w.record(s.Session).argv
 		return args[len(args)-1]
 	}
 
