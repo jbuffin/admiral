@@ -190,3 +190,19 @@ test("a fleet digest's typed turn sits behind the collapsed disclosure and its r
   expect(document.querySelector('[data-thread]')).toBeNull();
   expect(byId('d2')?.querySelector('strong')?.textContent).toBe('moored');
 });
+
+const stampOf = (msg: HTMLElement | null, at: string) => {
+  const time = msg?.querySelector('time.msg-time') as HTMLTimeElement | null;
+  expect(time).not.toBeNull();
+  expect(time!.getAttribute('datetime')).toBe(at);
+  expect(time!.textContent?.trim()).not.toBe('');
+  expect(msg!.lastElementChild).toBe(time);
+};
+
+test('a top-level engineer message and a reply under a ship card each show a time', async () => {
+  chatWith([entry('u1', '2026-01-02T03:04:00Z', { role: 'user', text: 'hello there' }), shipCard, turn(), reply()]);
+  await shown(ready);
+  await waitFor(() => expect(byId('u1')).not.toBeNull());
+  stampOf(byId('u1'), '2026-01-02T03:04:00Z');
+  stampOf(byId('r1'), '2026-01-02T03:05:30Z');
+});
