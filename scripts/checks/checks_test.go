@@ -240,6 +240,14 @@ var checkCases = []check{
 		},
 	},
 	{
+		name: "install-scripts",
+		hint: "read each package's install script below, then add it to the list in scripts/checks/install-scripts.sh",
+		bad:  map[string]string{"web/package-lock.json": lockWith("node_modules/esbuild", "node_modules/evil")},
+		want: "node_modules/evil",
+		clean: map[string]string{"web/package-lock.json": lockWith("node_modules/esbuild", "node_modules/fsevents",
+			"node_modules/vite/node_modules/fsevents")},
+	},
+	{
 		name: "gofmt",
 		hint: "run gofmt -w on these files",
 		bad:  map[string]string{"internal/a b.go": "package a\n\nfunc f( ) {}\n"},
@@ -249,6 +257,15 @@ var checkCases = []check{
 			"web/notes.txt": "func f( ) {}\n",
 		},
 	},
+}
+
+// lockWith is a lock file whose listed packages run an install script and one more does not.
+func lockWith(withScript ...string) string {
+	pkgs := []string{`"": {"name": "web"}`, `"node_modules/plain": {"version": "1.0.0"}`}
+	for _, p := range withScript {
+		pkgs = append(pkgs, fmt.Sprintf(`%q: {"hasInstallScript": true}`, p))
+	}
+	return "{\"packages\": {" + strings.Join(pkgs, ", ") + "}}\n"
 }
 
 // ownClockBad is one line per shape e2e-own-clock must flag in an e2e Go file.
@@ -460,10 +477,17 @@ func TestRunnerFailsAndPrintsEveryFailingHint(t *testing.T) {
 }
 
 func TestRunnerPassesOnACleanRepo(t *testing.T) {
-	dir := runnerRepo(t, map[string]string{"web/e2e/a.spec.ts": "await page.goto('/');\n"})
+	dir := runnerRepo(t, map[string]string{"web/e2e/a.spec.ts": "await page.goto('/');\n", "web/package-lock.json": lockWith()})
 	res := exec1(t, dir, midday, "sh", "scripts/lint-comments.sh")
 	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+func TestInstallScriptsFailsWhenTheLockIsNotTracked(t *testing.T) {
+	res := run(t, fixtureRepo(t, map[string]string{"web/a.txt": "x\n"}), "scripts/checks/install-scripts.sh")
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "install-scripts: web/package-lock.json is not tracked") {
+		t.Fatalf("exit %d, want 1 naming the untracked lock\nstderr: %s", res.code, res.stderr)
 	}
 }
 

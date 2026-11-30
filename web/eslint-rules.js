@@ -85,4 +85,62 @@ const noDeferral = {
   },
 };
 
-export default { rules: { 'no-raw-effect': noRawEffect, 'no-deferral': noDeferral } };
+const MARKDOWN_RENDERERS = new Set(['renderMarkdown', 'renderRestrictedMarkdown', 'renderRestrictedInline', 'approvalMarkdown']);
+const HTML_PROPERTIES = new Set(['innerHTML', 'outerHTML']);
+const HTML_METHODS = new Set(['insertAdjacentHTML', 'createContextualFragment', 'setHTMLUnsafe']);
+const HTML_WRITERS = new Set(['write', 'writeln']);
+
+const memberName = (member) => {
+  if (!member.computed) return propertyName(member);
+  const p = member.property;
+  return p.type === 'TemplateLiteral' && p.expressions.length === 0 ? p.quasis[0].value.cooked : propertyName(member);
+};
+
+const keyName = (property) => {
+  if (property.computed) return '';
+  if (property.key.type === 'Identifier') return property.key.name;
+  return property.key.type === 'Literal' ? String(property.key.value) : '';
+};
+
+// The whole __html value must be one call of a markdown renderer.
+const isRenderedMarkdown = (value) => {
+  if (!value || value.type !== 'ObjectExpression' || value.properties.length !== 1) return false;
+  const [property] = value.properties;
+  if (property.type !== 'Property' || keyName(property) !== '__html') return false;
+  const call = unwrap(property.value);
+  return call.type === 'CallExpression' && unwrap(call.callee).type === 'Identifier' && MARKDOWN_RENDERERS.has(unwrap(call.callee).name);
+};
+
+const noRawHtml = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    const report = (node, what) =>
+      context.report({ node, message: `${what} puts HTML on the page without the shared renderer. Render markdown with renderMarkdown (web/src/app/markdown.ts), or its restricted variants for short text.` });
+    return {
+      JSXAttribute(node) {
+        const name = node.name.type === 'JSXIdentifier' ? node.name.name : '';
+        if (name === 'srcDoc') return report(node, 'srcDoc');
+        if (name !== 'dangerouslySetInnerHTML') return;
+        const container = node.value;
+        if (container?.type !== 'JSXExpressionContainer' || !isRenderedMarkdown(unwrap(container.expression))) report(node, 'dangerouslySetInnerHTML with a value that is not one markdown renderer call');
+      },
+      Property(node) {
+        if (keyName(node) === 'dangerouslySetInnerHTML' && !isRenderedMarkdown(unwrap(node.value))) report(node, 'dangerouslySetInnerHTML with a value that is not one markdown renderer call');
+      },
+      AssignmentExpression(node) {
+        const left = unwrap(node.left);
+        if (left.type === 'MemberExpression' && HTML_PROPERTIES.has(memberName(left))) report(node, `An assignment to ${memberName(left)}`);
+      },
+      CallExpression(node) {
+        const callee = unwrap(node.callee);
+        if (callee.type !== 'MemberExpression') return;
+        const name = memberName(callee);
+        const object = unwrap(callee.object);
+        if (HTML_METHODS.has(name)) report(node, name);
+        else if (HTML_WRITERS.has(name) && object.type === 'Identifier' && object.name === 'document') report(node, `document.${name}`);
+      },
+    };
+  },
+};
+
+export default { rules: { 'no-raw-effect': noRawEffect, 'no-deferral': noDeferral, 'no-raw-html': noRawHtml } };
