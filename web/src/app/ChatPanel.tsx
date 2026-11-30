@@ -312,6 +312,11 @@ const NEED_HEADER = /^\[Need card: [^\n]*\]\n\n/;
 // A report row is Admiral's own turn, not a bubble.
 const bubbleOf = (i: ThreadItem | ThreadMessage) => (i.kind === 'message' && !i.report ? { sender: i.role, at: i.at } : null);
 
+const replies = (thread: ThreadMessage[]) => {
+  const timed = timedBubbles(thread, bubbleOf);
+  return thread.map((m, n) => [m, timed[n]] as const);
+};
+
 function MessageView({ item, linkShips, fleet, flash, timed }: { item: ThreadMessage; linkShips: ReturnType<typeof shipsOfLinkSet>; fleet: string; flash: boolean; timed: boolean }) {
   const cls = flash ? ' flash' : '';
   if (item.report) return <ReportSent item={item} flash={flash} />;
@@ -366,7 +371,6 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [items.length, working]);
   const timed = timedBubbles(items, bubbleOf);
-  const replyTimed = items.map((i) => (i.kind === 'ship' && i.thread ? timedBubbles(i.thread, bubbleOf) : []));
   return (
     <div
       class="convo"
@@ -384,7 +388,7 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
       }}
     >
       {items.length === 0 && !working ? <p class="line">No messages yet.</p> : null}
-      {items.map((i, at) =>
+      {items.map((i, idx) =>
         i.kind === 'reset' || i.kind === 'interrupted' ? (
           <div key={i.id} class="compaction" role="separator">
             <span>{resetLabel(i.text, i.at)}</span>
@@ -402,8 +406,8 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
         ) : i.kind === 'ship' && i.thread?.length ? (
           <div key={i.id} class="report-thread" data-thread={i.id}>
             <ShipCardView item={i} />
-            {i.thread.map((m, n) => (
-              <MessageView key={m.id} item={m} linkShips={linkShips} fleet={fleet} flash={flashId === m.id} timed={replyTimed[at][n]} />
+            {replies(i.thread).map(([m, timed]) => (
+              <MessageView key={m.id} item={m} linkShips={linkShips} fleet={fleet} flash={flashId === m.id} timed={timed} />
             ))}
           </div>
         ) : i.kind === 'ship' ? (
@@ -415,7 +419,7 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
         ) : i.kind === 'need' ? (
           <NeedCardView key={i.id} item={i} chat={chat} fleet={fleet} />
         ) : (
-          <MessageView key={i.id} item={i} linkShips={linkShips} fleet={fleet} flash={flashId === i.id} timed={timed[at]} />
+          <MessageView key={i.id} item={i} linkShips={linkShips} fleet={fleet} flash={flashId === i.id} timed={timed[idx]} />
         ),
       )}
       {working ? <p class="working">{workingLabel([], Date.now())}</p> : null}

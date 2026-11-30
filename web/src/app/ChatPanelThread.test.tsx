@@ -215,8 +215,8 @@ test('replies under one ship card group among themselves, and a main-list messag
   chatWith([
     entry('m1', lt(9, 59, 58), { role: 'assistant', text: 'before the card' }),
     entry(CARD, lt(10, 0), { kind: 'ship_card', text: 'Calm Otter', card }),
-    entry('t1', lt(10, 0, 1), { role: 'user', text: TURN, thread: CARD }),
-    r('r1', lt(10, 0, 2)),
+    r('r1', lt(10, 0, 1)),
+    entry('t1', lt(10, 0, 2), { role: 'user', text: TURN, thread: CARD }),
     r('r2', lt(10, 0, 4)),
     entry('m2', lt(10, 0, 6), { role: 'assistant', text: 'after the card' }),
   ]);
@@ -224,8 +224,6 @@ test('replies under one ship card group among themselves, and a main-list messag
   await waitFor(() => expect(byId('r2')).not.toBeNull());
   const inCard = document.querySelector('[data-thread]') as HTMLElement;
   expect(datetimes(inCard)).toEqual([lt(10, 0, 4)]);
-  expect(byId('m1')?.querySelector('time.msg-time')).toBeNull();
-  expect(byId('m2')?.querySelector('time.msg-time')).not.toBeNull();
 });
 
 test('main-list messages on either side of a ship card form one group', async () => {

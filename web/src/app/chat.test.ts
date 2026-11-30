@@ -296,6 +296,10 @@ describe('which bubbles show a time', () => {
     expect(shown([{ who: 'a', at: t(10, 0) }, { who: 'a', at: 'not a date' }, { who: 'a', at: t(10, 1) }])).toEqual([true, false, true]);
   });
 
+  it('splits two same-sender bubbles whose times run backwards by more than five minutes', () => {
+    expect(shown([{ who: 'a', at: t(10, 10) }, { who: 'a', at: t(10, 0) }])).toEqual([true, true]);
+  });
+
   it('shows no time on a non-bubble and handles an empty list', () => {
     expect(shown([{ who: null, at: t(10, 0) }])).toEqual([false]);
     expect(shown([])).toEqual([]);

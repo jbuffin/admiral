@@ -224,7 +224,7 @@ export function timedBubbles<T>(items: readonly T[], bubble: (item: T) => { send
     const row = rows[i];
     if (!row) continue;
     if (!Number.isNaN(row.t)) {
-      const joined = next && next.sender === row.sender && !Number.isNaN(next.t) && next.t - row.t <= GROUP_GAP_MS && dayIndex(new Date(next.t)) === dayIndex(new Date(row.t));
+      const joined = next && next.sender === row.sender && !Number.isNaN(next.t) && Math.abs(next.t - row.t) <= GROUP_GAP_MS && dayIndex(new Date(next.t)) === dayIndex(new Date(row.t));
       shown[i] = !joined;
     }
     next = row;

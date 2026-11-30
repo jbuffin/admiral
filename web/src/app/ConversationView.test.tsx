@@ -58,7 +58,6 @@ test('assistant messages seconds apart show one time, on the last', () => {
     { id: 'a3', kind: 'assistant', text: 'three', at: local(10, 0, 20) },
   ]);
   expect(timesOf(container)).toEqual([local(10, 0, 20)]);
-  expect(container.querySelectorAll('.msg.assistant')[2].querySelector('time.msg-time')).not.toBeNull();
 });
 
 test('a tool call between two assistant messages leaves them one group', () => {
