@@ -8,7 +8,7 @@ vi.hoisted(() => {
 });
 
 
-import { commitmentCardView, messageTime, needsTerminal, resetLabel, threadOf, youAnswered, type ChatSnapshot, type ThreadItem } from './chat';
+import { commitmentCardView, messageTime, needsTerminal, resetLabel, threadOf, timedBubbles, youAnswered, type ChatSnapshot, type ThreadItem } from './chat';
 import { chatSettingsPath, shipPath } from './router';
 
 const card = (id: string) => ({ version: 1, id, session: '_chat-harbor', kind: 'question' as const, created: '2026-01-02T03:04:05Z', title: 'Which panel?', question: { questions: [] } });
@@ -257,5 +257,47 @@ describe('the message time', () => {
     expect(messageTime(undefined, now)).toBe('');
     expect(messageTime('', now)).toBe('');
     expect(messageTime('not a date', now)).toBe('');
+  });
+});
+
+describe('which bubbles show a time', () => {
+  type Row = { who: string | null; at?: string };
+  const t = (h: number, m: number, sec = 0, day = 17) => new Date(2026, 5, day, h, m, sec).toISOString();
+  const bubble = (r: Row) => (r.who ? { sender: r.who, at: r.at } : null);
+  const shown = (rows: Row[]) => timedBubbles(rows, bubble);
+
+  it('shows only the last of three assistant messages seconds apart', () => {
+    expect(shown([{ who: 'a', at: t(10, 0, 0) }, { who: 'a', at: t(10, 0, 10) }, { who: 'a', at: t(10, 0, 20) }])).toEqual([false, false, true]);
+  });
+
+  it('lets a non-bubble between two close bubbles leave them one group', () => {
+    expect(shown([{ who: 'a', at: t(10, 0) }, { who: null, at: t(10, 1) }, { who: 'a', at: t(10, 2) }])).toEqual([false, false, true]);
+  });
+
+  it('starts a new group when the sender changes', () => {
+    expect(shown([{ who: 'u', at: t(10, 0) }, { who: 'a', at: t(10, 0, 5) }])).toEqual([true, true]);
+  });
+
+  it('splits on a gap over five minutes and keeps exactly five together', () => {
+    expect(shown([{ who: 'a', at: t(10, 0) }, { who: 'a', at: t(10, 6) }])).toEqual([true, true]);
+    expect(shown([{ who: 'a', at: t(10, 0) }, { who: 'a', at: t(10, 5) }])).toEqual([false, true]);
+  });
+
+  it('measures the gap from the previous bubble, not the first', () => {
+    expect(shown([{ who: 'a', at: t(10, 0) }, { who: 'a', at: t(10, 4) }, { who: 'a', at: t(10, 8) }])).toEqual([false, false, true]);
+  });
+
+  it('splits at a change of local calendar day even within five minutes', () => {
+    expect(shown([{ who: 'a', at: t(23, 58, 0, 16) }, { who: 'a', at: t(0, 1, 0, 17) }])).toEqual([true, true]);
+  });
+
+  it('gives a bubble with no usable time no time and ends the group around it', () => {
+    expect(shown([{ who: 'a', at: t(10, 0) }, { who: 'a' }, { who: 'a', at: t(10, 1) }])).toEqual([true, false, true]);
+    expect(shown([{ who: 'a', at: t(10, 0) }, { who: 'a', at: 'not a date' }, { who: 'a', at: t(10, 1) }])).toEqual([true, false, true]);
+  });
+
+  it('shows no time on a non-bubble and handles an empty list', () => {
+    expect(shown([{ who: null, at: t(10, 0) }])).toEqual([false]);
+    expect(shown([])).toEqual([]);
   });
 });
