@@ -240,6 +240,35 @@ var checkCases = []check{
 		},
 	},
 	{
+		name: "inner-html",
+		hint: "render markdown with renderMarkdown (web/src/app/markdown.ts) and never assign HTML directly",
+		bad: map[string]string{
+			"web/src/app/A.tsx": "const a = <div dangerouslySetInnerHTML={{ __html: raw }} />;\n",
+			"web/src/app/B.tsx": "const b = <div dangerouslySetInnerHTML={{ __html: marked(x) }} />;\n",
+			"web/src/app/c.ts":  "el.innerHTML = x;\nel.outerHTML = x;\nel.insertAdjacentHTML('beforeend', x);\n",
+		},
+		want: "web/src/app/A.tsx:1:",
+		clean: map[string]string{
+			"web/src/app/A.tsx": strings.Join([]string{
+				"const a = <div dangerouslySetInnerHTML={{ __html: renderMarkdown(x) }} />;",
+				"const b = <div dangerouslySetInnerHTML={{ __html: renderRestrictedMarkdown(x) }} />;",
+				"const c = <div dangerouslySetInnerHTML={{ __html: renderRestrictedInline(x) }} />;",
+				"const d = <div dangerouslySetInnerHTML={{ __html: approvalMarkdown(x) }} />;",
+				"",
+			}, "\n"),
+			"web/src/app/A.test.tsx": "el.innerHTML = x;\n",
+			"web/src/other.ts":       "el.innerHTML = x;\n",
+		},
+	},
+	{
+		name: "install-scripts",
+		hint: "read each package's install script below, then add it to the list in scripts/checks/install-scripts.sh",
+		bad:  map[string]string{"web/package-lock.json": lockWith("node_modules/esbuild", "node_modules/evil")},
+		want: "node_modules/evil",
+		clean: map[string]string{"web/package-lock.json": lockWith("node_modules/esbuild", "node_modules/fsevents",
+			"node_modules/vite/node_modules/fsevents")},
+	},
+	{
 		name: "gofmt",
 		hint: "run gofmt -w on these files",
 		bad:  map[string]string{"internal/a b.go": "package a\n\nfunc f( ) {}\n"},
@@ -249,6 +278,15 @@ var checkCases = []check{
 			"web/notes.txt": "func f( ) {}\n",
 		},
 	},
+}
+
+// lockWith is a lock file whose listed packages run an install script and one more does not.
+func lockWith(withScript ...string) string {
+	pkgs := []string{`"": {"name": "web"}`, `"node_modules/plain": {"version": "1.0.0"}`}
+	for _, p := range withScript {
+		pkgs = append(pkgs, fmt.Sprintf(`%q: {"hasInstallScript": true}`, p))
+	}
+	return "{\"packages\": {" + strings.Join(pkgs, ", ") + "}}\n"
 }
 
 // ownClockBad is one line per shape e2e-own-clock must flag in an e2e Go file.

@@ -8,6 +8,7 @@ The Go packages and what each owns, and the top-level directories. Read it to fi
   - `internal/home` finds `$ADMIRAL_HOME`.
   - `internal/crew` resolves crew members and their notes from layer directories it is handed (read-only; it reads no environment variable).
   - `internal/launcher` resolves a launch's pinned members over the built-in (the installed Commodore's `crew/`, found by `skillindex.CommodoreDir`), fleet and repo layers.
+  - `skillindex.List(harness, env, dir)` with an empty `dir` reads no project skills and no project plugin settings, so `""` asks for user and plugin skills only.
   - `internal/launchorders` lists the members a launch could pin.
   - `internal/crewapi` serves a fleet's Crew page (`/api/fleets/<key>/crew`), drafts a new member from a description with one judge call (`draft.go`, prompt `crewwriter.md`; the call is the `Service.Judge` seam, `judge.Run` when nil).
   - `internal/crewapi` also holds the write side of the crew directory: fleet member files and notes, written atomically through `Lstat`-checked paths that refuse a link (`ApplyNotes`, `KeepAdHoc` and `DropAdHoc` are what `internal/inbox` calls to write kept crew notes and ad hoc members, all under one `writeMu` hold and all-or-nothing: they plan every write in memory, refuse a misfit before writing, and put back what they wrote if a later write fails; `AppendNote` adds one note; they make the crew directories themselves).
