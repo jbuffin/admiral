@@ -38,4 +38,9 @@ export default [
     ignores: [...tests, 'src/app/hooks/**'],
     rules: { 'admiral/no-raw-effect': 'error' },
   },
+  {
+    files: ['src/app/**/*.{ts,tsx}'],
+    ignores: tests,
+    rules: { 'admiral/no-raw-html': 'error' },
+  },
 ];

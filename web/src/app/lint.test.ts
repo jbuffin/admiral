@@ -168,6 +168,53 @@ describe('TypeScript syntax', () => {
   });
 });
 
+describe('raw HTML ban', () => {
+  const RULE = 'admiral/no-raw-html';
+  const prop = (value: string) => `export const a = <div dangerouslySetInnerHTML={{ __html: ${value} }} />;`;
+  const banned: [string, string][] = [
+    ['an unrendered value', prop('raw')],
+    ['a renderer-lookalike call', prop('renderMarkdownUnsafe(x)')],
+    ['a renderer call with something added', prop('renderMarkdown(x) + raw')],
+    ['a renderer call with a replace chained on', prop(`renderMarkdown(x).replace('a', raw)`)],
+    ['a renderer call inside another call', prop('wrap(renderMarkdown(x))')],
+    ['a renderer called as a member', prop('md.renderMarkdown(x)')],
+    ['a renderer call beside a second key', `export const a = <div dangerouslySetInnerHTML={{ __html: renderMarkdown(x), extra: 1 }} />;`],
+    ['a prop that is not an inline object', `const h = { __html: renderMarkdown(x) };\nexport const a = <div dangerouslySetInnerHTML={h} />;`],
+    ['the prop in an h() props object', `export const a = h('div', { dangerouslySetInnerHTML: { __html: raw } });`],
+    ['an innerHTML assignment', `el.innerHTML = x;`],
+    ['an innerHTML +=', `el.innerHTML += x;`],
+    ['a bracketed innerHTML assignment', `el['innerHTML'] = x;`],
+    ['an outerHTML assignment', `el.outerHTML = x;`],
+    ['insertAdjacentHTML', `el.insertAdjacentHTML('beforeend', x);`],
+    ['createContextualFragment', `range.createContextualFragment(x);`],
+    ['setHTMLUnsafe', `el.setHTMLUnsafe(x);`],
+    ['document.write', `document.write(x);`],
+    ['srcDoc', `export const a = <iframe srcDoc={x} />;`],
+    ['an allowed prop and a second sink on one line', `${prop('renderMarkdown(x)')} el.innerHTML = raw;`],
+  ];
+  for (const [what, code] of banned) {
+    it(`bans ${what} in the new shell`, async () => {
+      const found = withRule(await lint(code, 'src/app/Example.tsx'), RULE);
+      expect(found.length).toBeGreaterThan(0);
+      expect(found[0].severity).toBe(2);
+      expect(found[0].message).toContain('renderMarkdown');
+    });
+  }
+
+  const allowed = ['renderMarkdown', 'renderRestrictedMarkdown', 'renderRestrictedInline', 'approvalMarkdown'].map((fn) => prop(`${fn}(x, { a: 1 })`));
+  for (const code of [...allowed, prop('renderMarkdown(x as string)'), `export const a = h('div', { dangerouslySetInnerHTML: { __html: renderMarkdown(x) } });`, `el.textContent = x;`]) {
+    it(`allows ${code}`, async () => {
+      expect(withRule(await lint(code, 'src/app/Example.tsx'), RULE)).toEqual([]);
+    });
+  }
+
+  for (const path of ['src/app/Example.test.tsx', 'src/Example.tsx']) {
+    it(`leaves ${path} alone`, async () => {
+      expect(withRule(await lint(`el.innerHTML = x;\n${prop('raw')}`, path), RULE)).toEqual([]);
+    });
+  }
+});
+
 describe('exceptions list', () => {
   it('holds no entry under src/app/hooks/', () => {
     const list = JSON.parse(readFileSync(resolve(web, 'eslint-suppressions.json'), 'utf8')) as Record<string, unknown>;

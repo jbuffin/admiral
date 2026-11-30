@@ -240,27 +240,6 @@ var checkCases = []check{
 		},
 	},
 	{
-		name: "inner-html",
-		hint: "render markdown with renderMarkdown (web/src/app/markdown.ts) and never assign HTML directly",
-		bad: map[string]string{
-			"web/src/app/A.tsx": "const a = <div dangerouslySetInnerHTML={{ __html: raw }} />;\n",
-			"web/src/app/B.tsx": "const b = <div dangerouslySetInnerHTML={{ __html: marked(x) }} />;\n",
-			"web/src/app/c.ts":  "el.innerHTML = x;\nel.outerHTML = x;\nel.insertAdjacentHTML('beforeend', x);\n",
-		},
-		want: "web/src/app/A.tsx:1:",
-		clean: map[string]string{
-			"web/src/app/A.tsx": strings.Join([]string{
-				"const a = <div dangerouslySetInnerHTML={{ __html: renderMarkdown(x) }} />;",
-				"const b = <div dangerouslySetInnerHTML={{ __html: renderRestrictedMarkdown(x) }} />;",
-				"const c = <div dangerouslySetInnerHTML={{ __html: renderRestrictedInline(x) }} />;",
-				"const d = <div dangerouslySetInnerHTML={{ __html: approvalMarkdown(x) }} />;",
-				"",
-			}, "\n"),
-			"web/src/app/A.test.tsx": "el.innerHTML = x;\n",
-			"web/src/other.ts":       "el.innerHTML = x;\n",
-		},
-	},
-	{
 		name: "install-scripts",
 		hint: "read each package's install script below, then add it to the list in scripts/checks/install-scripts.sh",
 		bad:  map[string]string{"web/package-lock.json": lockWith("node_modules/esbuild", "node_modules/evil")},
@@ -498,10 +477,17 @@ func TestRunnerFailsAndPrintsEveryFailingHint(t *testing.T) {
 }
 
 func TestRunnerPassesOnACleanRepo(t *testing.T) {
-	dir := runnerRepo(t, map[string]string{"web/e2e/a.spec.ts": "await page.goto('/');\n"})
+	dir := runnerRepo(t, map[string]string{"web/e2e/a.spec.ts": "await page.goto('/');\n", "web/package-lock.json": lockWith()})
 	res := exec1(t, dir, midday, "sh", "scripts/lint-comments.sh")
 	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+func TestInstallScriptsFailsWhenTheLockIsNotTracked(t *testing.T) {
+	res := run(t, fixtureRepo(t, map[string]string{"web/a.txt": "x\n"}), "scripts/checks/install-scripts.sh")
+	if res.code != 1 || !strings.HasPrefix(res.stderr, "install-scripts: web/package-lock.json is not tracked") {
+		t.Fatalf("exit %d, want 1 naming the untracked lock\nstderr: %s", res.code, res.stderr)
 	}
 }
 
