@@ -15,3 +15,35 @@ test('a ship conversation shows an interrupted item as a divider with its time',
   expect(divider.textContent).toMatch(/^Interrupted · \S+/);
   expect(document.body.textContent).toContain('Back again');
 });
+
+const view = (list: Item[]) => render(<ConversationView conv={{ state: 'ok', items: list, more: false }} harness="claude" working={false} card={{ kind: 'none' }} session="calm-otter" loadOlder={() => {}} />);
+
+test('a user and an assistant message each show a time under their text', () => {
+  const { container } = view([
+    { id: 'u1', kind: 'user', text: 'Do the thing', at: '2026-01-02T14:02:00Z' },
+    { id: 'a1', kind: 'assistant', text: 'Done **now**', at: '2026-01-02T14:03:00Z' },
+  ]);
+  for (const [cls, at, body] of [['user', '2026-01-02T14:02:00Z', '.msg-text'], ['assistant', '2026-01-02T14:03:00Z', '.md']] as const) {
+    const bubble = container.querySelector(`.msg.${cls}`) as HTMLElement;
+    const time = bubble.querySelector('time.msg-time') as HTMLTimeElement;
+    expect(time.getAttribute('datetime')).toBe(at);
+    expect(time.textContent?.trim()).not.toBe('');
+    expect(bubble.querySelector(body)).not.toBeNull();
+    expect(bubble.lastElementChild).toBe(time);
+    expect(time.compareDocumentPosition(bubble.querySelector(body)!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  }
+});
+
+test('a message with no time shows no time element', () => {
+  const { container } = view([{ id: 'u1', kind: 'user', text: 'Do the thing' }, { id: 'a1', kind: 'assistant', text: 'Back again' }]);
+  expect(container.querySelector('.msg')).not.toBeNull();
+  expect(container.querySelector('time')).toBeNull();
+});
+
+test('a tool call and a notice show no message time', () => {
+  const { container } = view([
+    { id: 't1', kind: 'tool_call', at: '2026-01-02T14:02:00Z', tool: { name: 'Bash', summary: 'ls', done: true } },
+    { id: 'n1', kind: 'notice', text: 'Heads up', at: '2026-01-02T14:02:00Z' },
+  ]);
+  expect(container.querySelector('time.msg-time')).toBeNull();
+});

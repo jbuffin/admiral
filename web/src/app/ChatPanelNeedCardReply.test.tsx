@@ -148,7 +148,7 @@ test("the engineer's card reply shows in the thread as their own words, without 
   await waitFor(() => expect(document.querySelector('[data-message-id="e1"]')).not.toBeNull());
   const msg = document.querySelector('[data-message-id="e1"]') as HTMLElement;
   expect(msg.classList.contains('user')).toBe(true);
-  expect(msg.textContent?.trim()).toBe('go with Harbor');
+  expect(msg.querySelector('.msg-text')?.textContent?.trim()).toBe('go with Harbor');
   expect(document.body.textContent).not.toContain('Need card:');
 });
 

@@ -8,7 +8,7 @@ vi.hoisted(() => {
 });
 
 
-import { commitmentCardView, needsTerminal, resetLabel, threadOf, youAnswered, type ChatSnapshot, type ThreadItem } from './chat';
+import { commitmentCardView, messageTime, needsTerminal, resetLabel, threadOf, youAnswered, type ChatSnapshot, type ThreadItem } from './chat';
 import { chatSettingsPath, shipPath } from './router';
 
 const card = (id: string) => ({ version: 1, id, session: '_chat-harbor', kind: 'question' as const, created: '2026-01-02T03:04:05Z', title: 'Which panel?', question: { questions: [] } });
@@ -202,5 +202,60 @@ describe('a commitment card', () => {
   it('points an aged card to the fleet\'s AdmiralBot page, where Cancel is, and no other outcome', () => {
     expect(commitmentCardView(itemOf('aged'), 'harbor').settingsHref).toBe(chatSettingsPath('harbor'));
     for (const o of ['launched', 'reminded', 'cant_run', 'dropped'] as const) expect(commitmentCardView(itemOf(o), 'harbor').settingsHref).toBe('');
+  });
+});
+
+describe('the message time', () => {
+  const now = new Date(2026, 5, 17, 15, 30);
+  const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m, d, h, min);
+  const iso = (d: Date) => d.toISOString();
+  const clock = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const weekday = (d: Date) => d.toLocaleDateString([], { weekday: 'long' });
+  const dated = (d: Date) =>
+    d.toLocaleString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}), hour: 'numeric', minute: '2-digit' });
+
+  it('shows just the time for any moment today', () => {
+    for (const d of [at(2026, 5, 17, 0, 0), at(2026, 5, 17, 9, 5), at(2026, 5, 17, 23, 59)]) expect(messageTime(iso(d), now)).toBe(clock(d));
+  });
+
+  it('shows just the time for a moment after now, as clock skew', () => {
+    const d = at(2026, 5, 17, 15, 31);
+    expect(messageTime(iso(d), now)).toBe(clock(d));
+  });
+
+  it('says Yesterday for any moment on the previous calendar day', () => {
+    expect(messageTime(iso(at(2026, 5, 16, 23, 59)), now)).toBe('Yesterday');
+    expect(messageTime(iso(at(2026, 5, 16, 0, 0)), now)).toBe('Yesterday');
+  });
+
+  it('shows the weekday from 2 to 6 calendar days back', () => {
+    for (const back of [2, 6]) {
+      const d = at(2026, 5, 17 - back, 8, 15);
+      expect(messageTime(iso(d), now)).toBe(weekday(d));
+    }
+  });
+
+  it('shows the date and time from 7 calendar days back, and not the weekday', () => {
+    const d = at(2026, 5, 10, 8, 15);
+    expect(messageTime(iso(d), now)).toBe(dated(d));
+    expect(messageTime(iso(d), now)).not.toBe(weekday(d));
+  });
+
+  it('leaves the year out for an older message in the same year', () => {
+    const d = at(2026, 0, 5, 9, 30);
+    expect(messageTime(iso(d), now)).toBe(dated(d));
+    expect(messageTime(iso(d), now)).not.toContain('2026');
+  });
+
+  it('includes the year for a message from an earlier year', () => {
+    const d = at(2025, 11, 30, 9, 30);
+    expect(messageTime(iso(d), now)).toBe(dated(d));
+    expect(messageTime(iso(d), now)).toContain('2025');
+  });
+
+  it('shows nothing for a missing or unparseable time', () => {
+    expect(messageTime(undefined, now)).toBe('');
+    expect(messageTime('', now)).toBe('');
+    expect(messageTime('not a date', now)).toBe('');
   });
 });

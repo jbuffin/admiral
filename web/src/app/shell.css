@@ -484,6 +484,8 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .convo-card code { overflow-wrap: anywhere; }
 .msg { max-width: 100%; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
 .msg.user { align-self: flex-end; max-width: 85%; padding: 8px 12px; white-space: pre-wrap; border-radius: var(--shape-radius-lg); background: var(--color-sel); }
+.msg-time { display: block; margin-top: 0.25em; font-size: var(--font-size-meta); color: var(--color-muted); text-align: left; }
+.msg.user .msg-time { text-align: right; }
 .msg.note { color: var(--color-muted); white-space: pre-wrap; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
