@@ -47,3 +47,24 @@ test('a tool call and a notice show no message time', () => {
   ]);
   expect(container.querySelector('time.msg-time')).toBeNull();
 });
+
+const local = (h: number, m: number, sec = 0) => new Date(2026, 0, 2, h, m, sec).toISOString();
+const timesOf = (container: Element) => [...container.querySelectorAll('time.msg-time')].map((t) => t.getAttribute('datetime'));
+
+test('assistant messages seconds apart show one time, on the last', () => {
+  const { container } = view([
+    { id: 'a1', kind: 'assistant', text: 'one', at: local(10, 0, 0) },
+    { id: 'a2', kind: 'assistant', text: 'two', at: local(10, 0, 10) },
+    { id: 'a3', kind: 'assistant', text: 'three', at: local(10, 0, 20) },
+  ]);
+  expect(timesOf(container)).toEqual([local(10, 0, 20)]);
+});
+
+test('a tool call between two assistant messages leaves them one group', () => {
+  const { container } = view([
+    { id: 'a1', kind: 'assistant', text: 'one', at: local(10, 0) },
+    { id: 't1', kind: 'tool_call', at: local(10, 1), tool: { name: 'Bash', summary: 'ls', done: true } },
+    { id: 'a2', kind: 'assistant', text: 'two', at: local(10, 2) },
+  ]);
+  expect(timesOf(container)).toEqual([local(10, 2)]);
+});

@@ -206,3 +206,46 @@ test('a top-level engineer message and a reply under a ship card each show a tim
   stampOf(byId('u1'), '2026-01-02T03:04:00Z');
   stampOf(byId('r1'), '2026-01-02T03:05:30Z');
 });
+
+const lt = (h: number, m: number, sec = 0) => new Date(2026, 0, 2, h, m, sec).toISOString();
+const datetimes = (root: ParentNode) => [...root.querySelectorAll('time.msg-time')].map((t) => t.getAttribute('datetime'));
+
+test('replies under one ship card group among themselves, and a main-list message beside the card stays out', async () => {
+  const r = (id: string, at: string) => entry(id, at, { role: 'assistant', text: `reply ${id}`, thread: CARD });
+  chatWith([
+    entry('m1', lt(9, 59, 58), { role: 'assistant', text: 'before the card' }),
+    entry(CARD, lt(10, 0), { kind: 'ship_card', text: 'Calm Otter', card }),
+    r('r1', lt(10, 0, 1)),
+    entry('t1', lt(10, 0, 2), { role: 'user', text: TURN, thread: CARD }),
+    r('r2', lt(10, 0, 4)),
+    entry('m2', lt(10, 0, 6), { role: 'assistant', text: 'after the card' }),
+  ]);
+  await shown(ready);
+  await waitFor(() => expect(byId('r2')).not.toBeNull());
+  const inCard = document.querySelector('[data-thread]') as HTMLElement;
+  expect(datetimes(inCard)).toEqual([lt(10, 0, 4)]);
+});
+
+test('main-list messages on either side of a ship card form one group', async () => {
+  chatWith([
+    entry('m1', lt(9, 59, 58), { role: 'assistant', text: 'before the card' }),
+    entry(CARD, lt(10, 0), { kind: 'ship_card', text: 'Calm Otter', card }),
+    entry('m2', lt(10, 0, 6), { role: 'assistant', text: 'after the card' }),
+  ]);
+  await shown(ready);
+  await waitFor(() => expect(byId('m2')).not.toBeNull());
+  expect(byId('m1')?.querySelector('time.msg-time')).toBeNull();
+  expect(byId('m2')?.querySelector('time.msg-time')).not.toBeNull();
+});
+
+test('a Report sent to AdmiralBot row between two AdmiralBot messages leaves them one group', async () => {
+  chatWith([
+    entry('d2', lt(10, 0, 0), { role: 'assistant', text: 'first', thread: DIGEST_ID }),
+    entry('d1', lt(10, 0, 3), { role: 'user', text: DIGEST_TURN, thread: DIGEST_ID }),
+    entry('d3', lt(10, 0, 6), { role: 'assistant', text: 'second', thread: DIGEST_ID }),
+  ]);
+  await shown(ready);
+  await waitFor(() => expect(byId('d3')).not.toBeNull());
+  expect(screen.getByRole('button', { name: 'Report sent to AdmiralBot' })).not.toBeNull();
+  expect(datetimes(document.body)).toEqual([lt(10, 0, 6)]);
+});

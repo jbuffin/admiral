@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import type { Conversation } from './conversation';
 import { renderMarkdown } from './markdown';
 import { QuestionCall } from './QuestionCall';
-import { resetLabel } from './chat';
+import { resetLabel, timedBubbles } from './chat';
 import { MessageTime } from './MessageTime';
 import { blocksOf, capOutput, roundLabel, roundNote, toolRowLabel, workingLabel } from './turns';
 
@@ -55,19 +55,19 @@ function FoldedTools({ calls, durationMs }: { calls: Item[]; durationMs: number 
   );
 }
 
-function Message({ item }: { item: Item }) {
+function Message({ item, timed }: { item: Item; timed: boolean }) {
   if (item.kind === 'user')
     return (
       <div class="msg user">
         <span class="msg-text">{item.text}</span>
-        <MessageTime at={item.at} />
+        {timed ? <MessageTime at={item.at} /> : null}
       </div>
     );
   if (item.kind === 'assistant')
     return (
       <div class="msg assistant">
         <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text ?? '') }} />
-        <MessageTime at={item.at} />
+        {timed ? <MessageTime at={item.at} /> : null}
       </div>
     );
   if (item.kind === 'compaction')
@@ -201,6 +201,7 @@ function ConversationBody({ conv, harness, anchored = false, working, noneTitle,
   if (conv.state === 'gone') return <Card title="Conversation no longer available" />;
 
   const blocks = blocksOf(conv.items);
+  const timed = timedBubbles(blocks, (b) => (b.kind === 'item' && (b.item.kind === 'user' || b.item.kind === 'assistant') ? { sender: b.item.kind, at: b.item.at } : null));
   return (
     <div
       class="convo"
@@ -221,7 +222,7 @@ function ConversationBody({ conv, harness, anchored = false, working, noneTitle,
             <QuestionCall key={b.item.id} items={conv.items.filter((x) => x.kind === 'question' && callId(x.id) === callId(b.item.id))} card={card} session={session} crew={crew} openTerminal={openTerminal} />
           ) : null
         ) : b.kind === 'item' ? (
-          <Message key={b.item.id} item={b.item} />
+          <Message key={b.item.id} item={b.item} timed={timed[i]} />
         ) : b.durationMs !== undefined ? (
           <FoldedTools key={b.calls[0].id} calls={b.calls} durationMs={b.durationMs} />
         ) : (
