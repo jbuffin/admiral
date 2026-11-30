@@ -583,33 +583,19 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	// launch has ADMIRAL_AUTOPILOT and ADMIRAL_LOW_STAKES=advisor, and a launch with pins has ADMIRAL_RUN_CREW, even if
 	// the fleet's env or Admiral's own environment (which the tmux server
 	// inherits) sets them.
+	ours, err := ownedEnvFor(req, runCrew, env)
+	if err != nil {
+		return nil, err
+	}
 	var unset []string
-	ours := map[string]string{}
-	if req.Autopilot {
-		ours["ADMIRAL_AUTOPILOT"] = "1"
-		ours["ADMIRAL_LOW_STAKES"] = "advisor"
+	for k, v := range ours {
+		env[k] = v
 	}
-	if runCrew != "" {
-		ours["ADMIRAL_RUN_CREW"] = runCrew
-	}
-	if req.Scout {
-		// The guard reads the checkout from here, so it is the resolved path the ship really works in.
-		resolved, err := resolveScoutDir(req.Dir)
-		if err != nil {
-			return nil, refuse(http.StatusBadRequest, "a scout's directory cannot be resolved: %v", err)
+	for _, k := range ownedEnv {
+		if _, ok := ours[k]; !ok {
+			delete(env, k)
+			unset = append(unset, k)
 		}
-		ours[ScoutEnv] = resolved
-	}
-	if req.Context != "" {
-		ours["ADMIRAL_CONTEXT"] = env["ADMIRAL_CONTEXT"]
-	}
-	for _, k := range []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv} {
-		if v, ok := ours[k]; ok {
-			env[k] = v
-			continue
-		}
-		delete(env, k)
-		unset = append(unset, k)
 	}
 	if restricted {
 		unset = append(unset, ScrubRestrictedEnv(env)...)
@@ -918,6 +904,33 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 	env["ADMIRAL_FINDINGS"] = findings
 	env["ADMIRAL_INBOX"] = inbox + string(os.PathSeparator)
 	return nil
+}
+
+// ownedEnv is every name a launch owns: it sets the ones it needs and unsets the rest.
+var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv}
+
+// ownedEnvFor is the owned names this launch sets, with their values.
+func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string]string, error) {
+	ours := map[string]string{}
+	if req.Autopilot {
+		ours["ADMIRAL_AUTOPILOT"] = "1"
+		ours["ADMIRAL_LOW_STAKES"] = "advisor"
+	}
+	if runCrew != "" {
+		ours["ADMIRAL_RUN_CREW"] = runCrew
+	}
+	if req.Scout {
+		// The guard reads the checkout from here, so it is the resolved path the ship really works in.
+		resolved, err := resolveScoutDir(req.Dir)
+		if err != nil {
+			return nil, refuse(http.StatusBadRequest, "a scout's directory cannot be resolved: %v", err)
+		}
+		ours[ScoutEnv] = resolved
+	}
+	if req.Context != "" {
+		ours["ADMIRAL_CONTEXT"] = env["ADMIRAL_CONTEXT"]
+	}
+	return ours, nil
 }
 
 // writeContext puts a woken ship's context document beside its report, after shipContract cleared the old one.
