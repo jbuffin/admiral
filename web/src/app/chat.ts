@@ -208,6 +208,30 @@ export function messageTime(at: string | undefined, now: Date = new Date()): str
   return d.toLocaleString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}), hour: 'numeric', minute: '2-digit' });
 }
 
+const GROUP_GAP_MS = 5 * 60 * 1000;
+
+/** Which items show their time: the last bubble of each run from one sender, each within five minutes of the one before and on the same local day. Non-bubbles (`bubble` returns null) sit inside a run; a bubble with no usable time shows none and ends the run. */
+export function timedBubbles<T>(items: readonly T[], bubble: (item: T) => { sender: string; at: string | undefined } | null): boolean[] {
+  const rows = items.map((item) => {
+    const b = bubble(item);
+    if (!b) return null;
+    const t = b.at ? Date.parse(b.at) : NaN;
+    return { sender: b.sender, t };
+  });
+  const shown = new Array<boolean>(rows.length).fill(false);
+  let next: (typeof rows)[number] = null;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (!row) continue;
+    if (!Number.isNaN(row.t)) {
+      const joined = next && next.sender === row.sender && !Number.isNaN(next.t) && next.t - row.t <= GROUP_GAP_MS && dayIndex(new Date(next.t)) === dayIndex(new Date(row.t));
+      shown[i] = !joined;
+    }
+    next = row;
+  }
+  return shown;
+}
+
 /** A reset marker's line: its text, then the time. */
 export function resetLabel(text: string, at: string | undefined): string {
   const time = clockTime(at);

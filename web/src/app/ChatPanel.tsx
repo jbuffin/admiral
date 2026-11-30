@@ -11,7 +11,7 @@ import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { KEYS, touchKeyboard } from '../keys';
-import { commitmentCardView, launchLineView, needsTerminal, shipCardView, questionEyebrow, resetLabel, threadOf, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
+import { commitmentCardView, launchLineView, needsTerminal, shipCardView, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
 import { MessageTime } from './MessageTime';
 import { Row, useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
 import { MuteRule } from './MuteRule';
@@ -309,18 +309,21 @@ function ReportSent({ item, flash }: { item: ThreadMessage; flash: boolean }) {
 // The server opens a reply under a need card with a header line the engineer never typed.
 const NEED_HEADER = /^\[Need card: [^\n]*\]\n\n/;
 
-function MessageView({ item, linkShips, fleet, flash }: { item: ThreadMessage; linkShips: ReturnType<typeof shipsOfLinkSet>; fleet: string; flash: boolean }) {
+// A report row is Admiral's own turn, not a bubble.
+const bubbleOf = (i: ThreadItem | ThreadMessage) => (i.kind === 'message' && !i.report ? { sender: i.role, at: i.at } : null);
+
+function MessageView({ item, linkShips, fleet, flash, timed }: { item: ThreadMessage; linkShips: ReturnType<typeof shipsOfLinkSet>; fleet: string; flash: boolean; timed: boolean }) {
   const cls = flash ? ' flash' : '';
   if (item.report) return <ReportSent item={item} flash={flash} />;
   return item.role === 'user' ? (
     <div class={`msg user${cls}`} data-message-id={item.id}>
       <span class="msg-text">{item.text.replace(NEED_HEADER, '')}</span>
-      <MessageTime at={item.at} />
+      {timed ? <MessageTime at={item.at} /> : null}
     </div>
   ) : (
     <div class={`msg assistant${cls}`} data-message-id={item.id}>
       <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text, { ships: linkShips, fleet, at: item.at, search: fleetSearch.value }) }} />
-      <MessageTime at={item.at} />
+      {timed ? <MessageTime at={item.at} /> : null}
     </div>
   );
 }
@@ -362,6 +365,8 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [items.length, working]);
+  const timed = timedBubbles(items, bubbleOf);
+  const replyTimed = items.map((i) => (i.kind === 'ship' && i.thread ? timedBubbles(i.thread, bubbleOf) : []));
   return (
     <div
       class="convo"
@@ -379,7 +384,7 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
       }}
     >
       {items.length === 0 && !working ? <p class="line">No messages yet.</p> : null}
-      {items.map((i) =>
+      {items.map((i, at) =>
         i.kind === 'reset' || i.kind === 'interrupted' ? (
           <div key={i.id} class="compaction" role="separator">
             <span>{resetLabel(i.text, i.at)}</span>
@@ -397,8 +402,8 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
         ) : i.kind === 'ship' && i.thread?.length ? (
           <div key={i.id} class="report-thread" data-thread={i.id}>
             <ShipCardView item={i} />
-            {i.thread.map((m) => (
-              <MessageView key={m.id} item={m} linkShips={linkShips} fleet={fleet} flash={flashId === m.id} />
+            {i.thread.map((m, n) => (
+              <MessageView key={m.id} item={m} linkShips={linkShips} fleet={fleet} flash={flashId === m.id} timed={replyTimed[at][n]} />
             ))}
           </div>
         ) : i.kind === 'ship' ? (
@@ -410,7 +415,7 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
         ) : i.kind === 'need' ? (
           <NeedCardView key={i.id} item={i} chat={chat} fleet={fleet} />
         ) : (
-          <MessageView key={i.id} item={i} linkShips={linkShips} fleet={fleet} flash={flashId === i.id} />
+          <MessageView key={i.id} item={i} linkShips={linkShips} fleet={fleet} flash={flashId === i.id} timed={timed[at]} />
         ),
       )}
       {working ? <p class="working">{workingLabel([], Date.now())}</p> : null}
