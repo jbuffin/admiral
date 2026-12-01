@@ -228,7 +228,7 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
 }
 
 // The root's mode and skill come from its labels and change nothing a hand launch does, so its sheet only reads them.
-function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { campaign: Campaign; node: CampaignNode; canStart: boolean; onClose: () => void; onLaunch: (startAnyway: boolean, another?: boolean) => void; onSaved: (c: Campaign) => void }) {
+function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { campaign: Campaign; node: CampaignNode; canStart: boolean; onClose: () => void; onLaunch: (how: { startAnyway: boolean; another?: boolean }) => void; onSaved: (c: Campaign) => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saveOverride = async (mode: Mode | null) => {
@@ -241,7 +241,7 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   };
   const status = node.status ?? 'ready';
   const canLaunch = canStart && !campaign.ended && (status === 'ready' || status === 'claimed-no-ship');
-  const ship = status === 'underway' ? (shipOfChild(node, ships.value) ?? ships.value.find((s) => s.name === node.ship)) : undefined;
+  const ship = status === 'underway' ? (shipOfChild(node, ships.value) ?? ships.value.find((s) => s.name === node.ship || s.session === node.ship)) : undefined;
   const canLaunchAnother = !!ship && canStart && !campaign.ended;
   return (
     <Sheet label={node.title} onClose={onClose}>
@@ -307,15 +307,20 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
         {canLaunch || canLaunchAnother ? <p class="note">A launch from here runs with you watching, with autopilot off.</p> : null}
         <div class="actions">
           <Button label="Close" onClick={onClose} />
-          {canLaunchAnother ? <Button label="Launch another ship" onClick={() => onLaunch(false, true)} /> : null}
+          {canLaunchAnother ? <Button label="Launch another ship" onClick={() => onLaunch({ startAnyway: false, another: true })} /> : null}
           {ship ? (
             <Button
               variant="primary"
               label="Open bridge"
-              onClick={() => go(shipPath(ship.session), bridgeSearch(ship.fleet))}
+              href={shipPath(ship.session) + bridgeSearch(ship.fleet)}
+              onClick={(e) => {
+                if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                go(shipPath(ship.session), bridgeSearch(ship.fleet));
+              }}
             />
           ) : null}
-          {canLaunch ? <Button variant="primary" label={status === 'claimed-no-ship' ? 'Start anyway' : 'Launch'} onClick={() => onLaunch(status === 'claimed-no-ship')} /> : null}
+          {canLaunch ? <Button variant="primary" label={status === 'claimed-no-ship' ? 'Start anyway' : 'Launch'} onClick={() => onLaunch({ startAnyway: status === 'claimed-no-ship' })} /> : null}
         </div>
       </Actions>
     </Sheet>
@@ -619,8 +624,8 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
           node={picked}
           canStart={canStart}
           onClose={() => setPickedUrl('')}
-          onLaunch={(startAnyway, another) => {
-            setLaunching({ node: picked, startAnyway, another });
+          onLaunch={(how) => {
+            setLaunching({ node: picked, ...how });
             setPickedUrl('');
           }}
           onSaved={(c) => {

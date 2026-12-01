@@ -17,6 +17,7 @@ import {
 } from "./CampaignPage";
 import { campaignList, endedOpen } from "./campaignsLink";
 import { fleets } from "./fleets";
+import { bridgeSearch } from "./peekLink";
 import { go } from "./router";
 import { resources, ships } from "./shipsLink";
 
@@ -588,10 +589,13 @@ const childSheet = async () => {
 };
 
 test("an underway child with a ship in the list opens a dialog whose primary button is Open bridge, and it goes to that ship's bridge", async () => {
-  serveChild({ status: "underway", ship: "Saltpaw" });
+  serveChild({ status: "underway", ship: "Someone Else" });
   ships.value = [crewShip()];
   const sheet = await childSheet();
-  fireEvent.click(within(sheet).getByRole("button", { name: "Open bridge" }));
+  const link = within(sheet).getByRole("link", { name: "Open bridge" });
+  expect(link.classList.contains("primary")).toBe(true);
+  expect(link.getAttribute("href")).toBe("/app/ships/saltpaw" + bridgeSearch("zulu"));
+  fireEvent.click(link);
   expect(location.pathname).toBe("/app/ships/saltpaw");
 });
 
@@ -613,7 +617,7 @@ test("a ready child's dialog keeps Close and Launch, with no Open bridge and no 
   const sheet = await childSheet();
   expect(within(sheet).getByRole("button", { name: "Close" })).toBeTruthy();
   expect(within(sheet).getByRole("button", { name: "Launch" })).toBeTruthy();
-  expect(within(sheet).queryByRole("button", { name: "Open bridge" })).toBeNull();
+  expect(within(sheet).queryByRole("link", { name: "Open bridge" })).toBeNull();
   expect(within(sheet).queryByRole("button", { name: "Launch another ship" })).toBeNull();
 });
 
@@ -621,14 +625,22 @@ test("an underway child whose ship is moored still shows Open bridge", async () 
   serveChild({ status: "underway", ship: "Saltpaw" });
   ships.value = [crewShip({ status: "moored" })];
   const sheet = await childSheet();
-  expect(within(sheet).getByRole("button", { name: "Open bridge" })).toBeTruthy();
+  expect(within(sheet).getByRole("link", { name: "Open bridge" })).toBeTruthy();
 });
 
 test("an underway child held by a ship that is not a campaign ship shows Open bridge to that ship's bridge, found by the child's ship name", async () => {
   serveChild({ status: "underway", ship: "Saltpaw" });
   ships.value = [crewShip({ session: "orders-1", source: "orders", url: undefined, issues: undefined })];
   const sheet = await childSheet();
-  fireEvent.click(within(sheet).getByRole("button", { name: "Open bridge" }));
+  fireEvent.click(within(sheet).getByRole("link", { name: "Open bridge" }));
+  expect(location.pathname).toBe("/app/ships/orders-1");
+});
+
+test("an underway child held by a nameless ship shows Open bridge to it, found by the child's ship session", async () => {
+  serveChild({ status: "underway", ship: "orders-1" });
+  ships.value = [crewShip({ session: "orders-1", name: "", source: "orders", url: undefined, issues: undefined })];
+  const sheet = await childSheet();
+  fireEvent.click(within(sheet).getByRole("link", { name: "Open bridge" }));
   expect(location.pathname).toBe("/app/ships/orders-1");
 });
 
@@ -636,13 +648,13 @@ test("an underway child whose ship is not in the ship list shows no Open bridge"
   serveChild({ status: "underway", ship: "Saltpaw" });
   ships.value = [];
   const sheet = await childSheet();
-  expect(within(sheet).queryByRole("button", { name: "Open bridge" })).toBeNull();
+  expect(within(sheet).queryByRole("link", { name: "Open bridge" })).toBeNull();
 });
 
 test("on an ended campaign an underway child with a ship shows Open bridge and no Launch another ship", async () => {
   serveChild({ status: "underway", ship: "Saltpaw" }, { ended: true, end_reason: "ended" });
   ships.value = [crewShip()];
   const sheet = await childSheet();
-  expect(within(sheet).getByRole("button", { name: "Open bridge" })).toBeTruthy();
+  expect(within(sheet).getByRole("link", { name: "Open bridge" })).toBeTruthy();
   expect(within(sheet).queryByRole("button", { name: "Launch another ship" })).toBeNull();
 });

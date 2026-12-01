@@ -146,7 +146,7 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(grill).not.toContainText('/tdd');
   // The child has a ship now, so the dialog's primary action is Open bridge, with Launch another ship beside it.
   await expect(grill.getByRole('button', { name: 'Launch another ship' })).toBeVisible();
-  await press(grill.getByRole('button', { name: 'Open bridge' }));
+  await press(grill.getByRole('link', { name: 'Open bridge' }));
   await expect(page).toHaveURL(new RegExp(`/app/ships/${(await shipsOf())[0]!.session}`));
   await page.goBack();
   await expect(group('Ready, with you').getByRole('listitem').filter({ hasText: T.grill })).toBeVisible();

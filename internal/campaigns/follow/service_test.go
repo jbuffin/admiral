@@ -722,6 +722,19 @@ func sliceBody(issues ...int) map[string]any {
 	return map[string]any{"issues": urls, "harness": "claude", "dir": "/work/x"}
 }
 
+func TestASliceLaunchIgnoresAnyway(t *testing.T) {
+	r := newRig(t, sliceTree())
+	c := r.follow(rootURL)
+	body := sliceBody(31, 32)
+	body["anyway"] = true
+	if code, msg := r.launch(c.ID, body); code != http.StatusCreated {
+		t.Fatalf("slice launch = %d %s, want 201", code, msg)
+	}
+	if got := r.launches(); len(got) != 1 || got[0].Anyway {
+		t.Errorf("Launch got %+v, want one request with Anyway false", got)
+	}
+}
+
 func TestLaunchASliceStartsOneCommodoreShipHoldingEveryChildAndNamingThemInItsText(t *testing.T) {
 	r := newRig(t, sliceTree())
 	c := r.follow(rootURL)
