@@ -198,13 +198,37 @@ describe('createInboxQueue', () => {
     }
   });
 
-  it('leaves out a stop the engineer has seen, without a fold, and lists the next stop', () => {
+  it('keeps a stop the engineer has seen in its oldest-first place, marked seen, while an unseen one is not', () => {
     const q = createInboxQueue();
-    q.sync({ items: [], ships: [ship('a', 'alpha', 'needs_you', { stop_since: at(1) })] }, T0);
-    q.sync({ items: [], ships: [ship('a', 'alpha', 'needs_you', { stop_since: at(1), seen: true })] }, T0 + 1000);
-    expect(keys(q)).toEqual([]);
+    const items = [item('x', 'r-old', at(0)), item('y', 'r-new', at(5))];
+    q.sync({ items, ships: [ship('a', 'alpha', 'needs_you', { stop_since: at(2) }), ship('b', 'alpha', 'needs_you', { stop_since: at(3) })] }, T0);
+    expect(keys(q)).toEqual(['item:x/r-old', 'stop:a', 'stop:b', 'item:y/r-new']);
+    q.sync({ items, ships: [ship('a', 'alpha', 'needs_you', { stop_since: at(2), seen: true }), ship('b', 'alpha', 'needs_you', { stop_since: at(3) })] }, T0 + 1000);
+    expect(q.entries().map((e) => [e.key, e.folded, e.ship?.seen === true])).toEqual([
+      ['item:x/r-old', null, false],
+      ['stop:a', null, true],
+      ['stop:b', null, false],
+      ['item:y/r-new', null, false],
+    ]);
+  });
+
+  it('lists a ship that stops again after a seen stop as unseen', () => {
+    const q = createInboxQueue();
+    q.sync({ items: [], ships: [ship('a', 'alpha', 'needs_you', { stop_since: at(1), seen: true })] }, T0);
+    expect(q.entries().map((e) => [e.key, e.ship?.seen === true])).toEqual([['stop:a', true]]);
     q.sync({ items: [], ships: [ship('a', 'alpha', 'needs_you', { stop_since: at(3) })] }, T0 + 2000);
+    expect(q.entries().map((e) => [e.key, e.folded, e.ship?.seen === true])).toEqual([['stop:a', null, false]]);
+  });
+
+  it('folds a seen stop as back underway when its ship resumes, and keeps it listed until then', () => {
+    const q = createInboxQueue();
+    q.sync({ items: [], ships: [ship('a', 'alpha', 'needs_you', { stop_since: at(1), seen: true })] }, T0);
+    q.sync({ items: [], ships: [ship('a', 'alpha', 'needs_you', { stop_since: at(1), seen: true })] }, T0 + 500);
     expect(q.entries().map((e) => [e.key, e.folded])).toEqual([['stop:a', null]]);
+    q.sync({ items: [], ships: [ship('a', 'alpha', 'underway')] }, T0 + 1000);
+    expect(q.entries().map((e) => [e.key, e.folded])).toEqual([['stop:a', 'Back underway']]);
+    q.tick(T0 + 1000 + HOLD_MS);
+    expect(keys(q)).toEqual([]);
   });
 
   it('drops a stop silently when its ship leaves any other way', () => {

@@ -113,7 +113,7 @@ test('a ship with an open Inbox item says so on its view, and Go to Inbox lands 
   await expect(peekOf(page)).toContainText('Two small fixes');
 });
 
-test('the tab title counts a needs-you stop and an Inbox item, keeps counting the stop once seen, and drops the item when it is removed', async ({ page, admiral }) => {
+test('the tab title counts a needs-you stop and an Inbox item, keeps counting and listing the stop once seen, and drops the item when it is removed', async ({ page, admiral }) => {
   const visitor = await visitorWithReview(admiral);
   const stop = await launchShip(admiral, { fleet: 'alpha', harness: 'codex' });
   setReason(admiral, stop, 'question');
@@ -129,8 +129,12 @@ test('the tab title counts a needs-you stop and an Inbox item, keeps counting th
   await expect
     .poll(async () => ((await (await page.request.get(admiral.url + 'api/v1/ships')).json()) as { ships: { session: string; seen?: boolean }[] }).ships.find((s) => s.session === stop.session)?.seen)
     .toBe(true);
-  // The Inbox hides a seen stop, so its row going means the page has the push that follows the seen mark.
-  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: stop.name })).toHaveCount(0);
+  // The row's name gains "seen" only once the page has the push that follows the seen mark.
+  const rows = page.getByRole('main').getByRole('listitem');
+  await expect(rows.filter({ hasText: stop.name }).getByRole('link', { name: /seen/i })).toBeVisible();
+  await expect(rows.filter({ hasText: 'Review the visitor diff' }).getByRole('link', { name: /seen/i })).toHaveCount(0);
+  await expect(rows.filter({ hasText: 'Review the visitor diff' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: stop.name }).getByText(/seen/i)).toHaveCount(0);
   await expect(page).toHaveTitle('(2) Admiral');
 
   await page.goto(admiral.url + `app/ships/${encodeURIComponent(visitor.session)}?fleet=alpha`);

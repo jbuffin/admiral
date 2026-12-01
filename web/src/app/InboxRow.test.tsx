@@ -273,3 +273,17 @@ test('the italic name comes from the item data, so a name with markup or asteris
   expect(title.querySelector('b, img')).toBeNull();
   expect(title.textContent!.trim()).toBe(`${name} ended without filing a campaign`);
 });
+
+test('a seen stop row names itself seen to a reader with no visible label, and an unseen stop does not', () => {
+  const stop = (seen: boolean) =>
+    ({ key: 'stop:s-zulu', type: 'stop', session: 's-zulu', folded: null, since: 0, fleet: westwind, ship: { session: 's-zulu', name: 'Ship zulu', status: 'needs_you', reason: 'question', seen } }) as unknown as Entry;
+  const { unmount } = row(stop(false));
+  expect(screen.getByRole('link').getAttribute('href')).toBe('/app/inbox/s-zulu');
+  expect(screen.queryByRole('link', { name: /seen/i })).toBeNull();
+  unmount();
+
+  row(stop(true));
+  expect(screen.getByRole('link', { name: /seen/i }).getAttribute('href')).toBe('/app/inbox/s-zulu');
+  expect(screen.getByRole('link', { name: /Ship zulu/ })).toBeTruthy();
+  expect(screen.getByRole('listitem').textContent).not.toMatch(/seen/i);
+});
