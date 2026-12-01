@@ -130,7 +130,7 @@ function useSkillList(route: string | undefined, wanted: boolean) {
 let menuIds = 0;
 
 /** One line that grows with its text, up to a third of the screen, with Send inside it; Enter sends and Shift+Enter breaks the line. With `skills`, a box that starts with the harness's mark offers its skills above it, as the terminal does. */
-export function MessageField({ label, placeholder, text, setText, send, disabled, canSend, busy = false, locked = false, focus = false, primary = false, skills }: { label: string; placeholder: string; text: string; setText: (t: string) => void; send: () => unknown; disabled: boolean; canSend: boolean; busy?: boolean; locked?: boolean; focus?: boolean; primary?: boolean; skills?: string }) {
+export function MessageField({ label, placeholder, text, setText, send, disabled, canSend, busy = false, locked = false, focus = false, primary = false, skills, onFocusChange }: { label: string; placeholder: string; text: string; setText: (t: string) => void; send: () => unknown; disabled: boolean; canSend: boolean; busy?: boolean; locked?: boolean; focus?: boolean; primary?: boolean; skills?: string; onFocusChange?: (focused: boolean) => void }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const focused = useRef(false);
   useEffect(() => {
@@ -209,7 +209,8 @@ export function MessageField({ label, placeholder, text, setText, send, disabled
   };
 
   return (
-    <div class="msg-field">
+    // Send keeps the box focused, or the tab bar coming back on the blur moves the button out from under the tap.
+    <div class="msg-field" onMouseDown={onFocusChange ? (e) => e.target !== field.current && e.preventDefault() : undefined}>
       {open ? (
         <ul ref={menu} id={menuId} class="skill-menu" role="listbox" aria-label="Skills">
           {matches.map((s) => (
@@ -263,9 +264,11 @@ export function MessageField({ label, placeholder, text, setText, send, disabled
         onKeyUp={readCaret}
         onClick={readCaret}
         onBlur={(e) => {
+          onFocusChange?.(false);
           if (!(e.relatedTarget instanceof Node && menu.current?.contains(e.relatedTarget))) setDismissed(query);
         }}
         onFocus={() => {
+          onFocusChange?.(true);
           setDismissed(null);
           field.current?.scrollIntoView({ block: 'nearest' });
         }}
@@ -286,7 +289,7 @@ export function InterruptButton({ target, box }: { target: Target; box: ReturnTy
 }
 
 /** The box under the Conversation tab: a message to the ship or the picked boat, and a dimmed bubble per message until the conversation shows it. Interrupt goes over the box unless the view puts it beside its tabs. */
-export function Composer({ target, box, interrupt = true, focus = false, primary = false }: { target: Target; box: ReturnType<typeof useComposer>; interrupt?: boolean; focus?: boolean; primary?: boolean }) {
+export function Composer({ target, box, interrupt = true, focus = false, primary = false, onFocusChange }: { target: Target; box: ReturnType<typeof useComposer>; interrupt?: boolean; focus?: boolean; primary?: boolean; onFocusChange?: (focused: boolean) => void }) {
   const { state } = target;
   const { text, setText, bubbles, error, send, sending, waking } = box;
   return (
@@ -319,6 +322,7 @@ export function Composer({ target, box, interrupt = true, focus = false, primary
         canSend={text.trim() !== ''}
         focus={focus}
         primary={primary}
+        onFocusChange={onFocusChange}
         skills={boatRoutes(target.session, target.crew).skills}
       />
     </div>

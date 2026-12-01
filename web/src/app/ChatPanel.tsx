@@ -24,6 +24,9 @@ import { NeedCardView } from './NeedCards';
 import { PeekQuestions } from './PeekQuestions';
 import { useChat } from './useChat';
 import { MessageField } from './Composer';
+import { MenuItem, MoreMenu } from './MoreMenu';
+import { isPending } from './busy';
+import { useHideTabBar } from './tabBar';
 import { workingLabel } from './turns';
 import type { Surface } from './surfaces';
 import { blankDraft } from '../questions';
@@ -427,7 +430,8 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
   );
 }
 
-function ChatComposer({ chat, fleet }: { chat: Chat; fleet: string }) {
+function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: string; phone: boolean }) {
+  const hideTabBar = useHideTabBar(phone);
   const { text, setText, send, sending, error, snap, interrupt } = chat;
   const running = snap?.state === 'working' || snap?.state === 'waiting';
   return (
@@ -442,19 +446,19 @@ function ChatComposer({ chat, fleet }: { chat: Chat; fleet: string }) {
           <Button label="Interrupt" variant="quiet" disabled={sending} pending={['fleet', fleet, 'interrupt']} onClick={interrupt} />
         </div>
       ) : null}
-      <MessageField label="Message AdmiralBot" placeholder="Ask AdmiralBot" text={text} setText={setText} send={() => void send()} disabled={false} canSend={!sending && text.trim() !== ''} primary />
+      <MessageField label="Message AdmiralBot" placeholder="Ask AdmiralBot" text={text} setText={setText} send={() => void send()} disabled={false} canSend={!sending && text.trim() !== ''} primary onFocusChange={hideTabBar} />
     </div>
   );
 }
 
+const openTerminal = (fleet: string) => go(chatTerminalPath(fleet), fleetSearch.value);
+
 function OpenTerminal({ fleet }: { fleet: string }) {
-  return (
-    <Button label="Open terminal" onClick={() => go(chatTerminalPath(fleet), fleetSearch.value)} />
-  );
+  return <Button label="Open terminal" onClick={() => openTerminal(fleet)} />;
 }
 
 /** The fleet's chat session through the bridge, in place of its conversation. */
-function ChatTerminal({ fleet, head }: { fleet: string; head: (action: ComponentChildren) => ComponentChildren }) {
+function ChatTerminal({ fleet, head }: { fleet: string; head: (buttons: ComponentChildren, items?: ComponentChildren, busy?: boolean) => ComponentChildren }) {
   const back = () => go('/app/chat', fleetSearch.value);
   const { host, link, linkState, activity } = useBridgeTerminal({
     session: `_chat-${fleet}`,
@@ -471,9 +475,7 @@ function ChatTerminal({ fleet, head }: { fleet: string; head: (action: Component
   };
   return (
     <>
-      {head(
-        <Button label="Back to chat" onClick={back} />,
-      )}
+      {head(<Button label="Back to chat" onClick={back} />, <MenuItem label="Back to chat" onSelect={back} />)}
       <section class={linkState === 'reconnecting' ? 'term-body dim' : 'term-body'}>
         <div class="term-host" ref={host} />
       </section>
@@ -491,7 +493,7 @@ function ChatTerminal({ fleet, head }: { fleet: string; head: (action: Component
   );
 }
 
-function Conversation({ fleet, head }: { fleet: string; head: (action: ComponentChildren) => ComponentChildren }) {
+function Conversation({ fleet, phone, head }: { fleet: string; phone: boolean; head: (buttons: ComponentChildren, items?: ComponentChildren, busy?: boolean) => ComponentChildren }) {
   const chat = useChat(fleet);
   const { snap } = chat;
   const items = snap ? threadOf(snap) : [];
@@ -502,6 +504,11 @@ function Conversation({ fleet, head }: { fleet: string; head: (action: Component
           {snap?.running ? <OpenTerminal fleet={fleet} /> : null}
           <Button label="New chat" busy={chat.resetting} pending={['fleet', fleet, 'new-chat']} onClick={() => chat.newChat()} />
         </>,
+        <>
+          {snap?.running ? <MenuItem label="Open terminal" onSelect={() => openTerminal(fleet)} /> : null}
+          <MenuItem label="New chat" onSelect={() => chat.newChat()} />
+        </>,
+        chat.resetting || isPending(['fleet', fleet, 'new-chat']),
       )}
       {snap?.error ? (
         <p class="msg-note">
@@ -509,7 +516,7 @@ function Conversation({ fleet, head }: { fleet: string; head: (action: Component
         </p>
       ) : null}
       {snap ? <Thread items={items} working={snap.state === 'working'} chat={chat} fleet={fleet} /> : <p class="line">Loading…</p>}
-      <ChatComposer chat={chat} fleet={fleet} />
+      <ChatComposer chat={chat} fleet={fleet} phone={phone} />
     </>
   );
 }
@@ -582,13 +589,13 @@ export function ChatPanel({ surface, title, phone }: { surface: Surface; title: 
   }, [stray]);
   if (!fleet) return null;
   const Heading = title ? 'h1' : 'h2';
-  const head = (action: ComponentChildren) => (
+  const head = (buttons: ComponentChildren, items?: ComponentChildren, busy = false) => (
     <div class="chat-head">
       <Heading class="chat-title">
         <span class="dot" style={{ background: fleetPaint(fleet).fill }} aria-hidden="true" />
         <span class="chat-title-text">AdmiralBot · {fleet.name} fleet</span>
       </Heading>
-      <div class="chat-actions">{action}</div>
+      <div class="chat-actions">{phone && items ? <MoreMenu busy={busy}>{() => items}</MoreMenu> : buttons}</div>
     </div>
   );
   return (
@@ -597,7 +604,7 @@ export function ChatPanel({ surface, title, phone }: { surface: Surface; title: 
         {fleet.chat.on && chatTerminalOf(loc.value.path) === fleet.key ? (
           <ChatTerminal key={fleet.key} fleet={fleet.key} head={head} />
         ) : fleet.chat.on ? (
-          <Conversation key={fleet.key} fleet={fleet.key} head={head} />
+          <Conversation key={fleet.key} fleet={fleet.key} phone={phone} head={head} />
         ) : (
           <>
             {head(null)}
