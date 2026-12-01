@@ -146,3 +146,42 @@ test('off the phone a moored ship shows Wake, Open in VS Code and Stop ship as b
   view(ship({ status: 'moored' }), { phone: false, editors: null });
   for (const name of ['Wake', 'Open in VS Code', 'Stop ship']) expect(screen.getByRole('button', { name })).toBeTruthy();
 });
+
+test('while the ship wakes its Wake item is disabled and does nothing', () => {
+  const wake = vi.fn();
+  view(ship({ status: 'moored' }), { wake, waking: true });
+  menu();
+  const item = screen.getByRole('menuitem', { name: 'Wake' });
+  expect(item.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(item);
+  expect(wake).not.toHaveBeenCalled();
+});
+
+test('while the ship is handed to Commodore the Hand item is disabled and opens nothing', () => {
+  view(ship({ handing: true }));
+  menu();
+  const item = screen.getByRole('menuitem', { name: 'Hand to Commodore' });
+  expect(item.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(item);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('while the ship returns to port its Return item is disabled and opens nothing', () => {
+  view(ship({ returning: true }));
+  menu();
+  const item = screen.getByRole('menuitem', { name: 'Return to port' });
+  expect(item.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(item);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('the menu owns only its items: a tooltip sits beside its item in a presentation wrapper', async () => {
+  view(ship(), { editors: { local: false, vscode: { installed: true } } });
+  menu();
+  const item = await screen.findByRole('menuitem', { name: 'Open in VS Code' });
+  await waitFor(() => expect(item.getAttribute('aria-disabled')).toBe('true'));
+  fireEvent.click(item);
+  const tip = screen.getByRole('tooltip');
+  expect(tip.parentElement?.getAttribute('role')).toBe('none');
+  expect(tip.parentElement?.parentElement?.getAttribute('role')).toBe('menu');
+});

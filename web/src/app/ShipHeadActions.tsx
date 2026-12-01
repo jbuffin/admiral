@@ -164,15 +164,15 @@ function ShipHeadMenu({ ship, editors, wake, waking }: { ship: Ship; editors: Ed
   const hand = useHandToCommodore(ship);
   const wakeKey = ['ship', ship.session, 'wake'] as const;
   const showReturn = !moored && !noReturn(ship);
-    const busy = waking || isPending(wakeKey) || (showReturn && (!!ship.returning || isPending(ret.key))) || isPending(stop.key) || (hand.act.show && (!!hand.act.busy || isPending(hand.key)));
+  const busy = waking || isPending(wakeKey) || (showReturn && (!!ship.returning || isPending(ret.key))) || isPending(stop.key) || (hand.act.show && (!!hand.act.busy || isPending(hand.key)));
   return (
     <div class="ship-actions">
       <MoreMenu busy={busy}>
         {() => (
           <>
-            {moored ? <MenuItem label="Wake" onSelect={() => void runPending(wakeKey, () => wake())} /> : null}
-            {showReturn ? <MenuItem label="Return to port" onSelect={ret.ask} /> : null}
-            {hand.act.show ? <MenuItem label={HAND_LABEL} onSelect={hand.ask} disabled={!!hand.act.refusal} reason={hand.act.refusal} /> : null}
+            {moored ? <MenuItem label="Wake" onSelect={() => void runPending(wakeKey, () => wake())} disabled={waking || isPending(wakeKey)} /> : null}
+            {showReturn ? <MenuItem label="Return to port" onSelect={ret.ask} disabled={!!ship.returning || isPending(ret.key)} /> : null}
+            {hand.act.show ? <MenuItem label={HAND_LABEL} onSelect={hand.ask} disabled={!!hand.act.refusal || !!hand.act.busy || isPending(hand.key)} reason={hand.act.refusal} /> : null}
             <OpenInVSCode ship={ship} editors={editors} phone />
             <MenuItem label="Stop ship" onSelect={stop.ask} />
           </>

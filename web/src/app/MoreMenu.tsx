@@ -8,8 +8,9 @@ const CloseMenu = createContext<() => void>(() => {});
 
 /** The ⋯ button and its menu panel: keys, outside press and the busy spinner. The items are the caller's. */
 export function MoreMenu({ busy = false, disabled = false, small, children }: { busy?: boolean; disabled?: boolean; small?: boolean; children: (close: () => void) => ComponentChildren }) {
-  const [wanted, setOpen] = useState(false);
-  const open = wanted && !disabled;
+  const [open, setOpen] = useState(false);
+  // Adjusting state while rendering: a menu that goes disabled while open closes for good and does not reopen when re-enabled.
+  if (disabled && open) setOpen(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -31,7 +32,7 @@ export function MoreMenu({ busy = false, disabled = false, small, children }: { 
         aria-expanded={open}
         aria-busy={busy ? 'true' : undefined}
         disabled={disabled}
-        onClick={() => setOpen(!wanted)}
+        onClick={() => setOpen(!open)}
       >
         ⋯{busy ? <span class="spinner" aria-hidden="true" /> : null}
       </button>
@@ -58,9 +59,20 @@ export function MenuItem({ label, onSelect, href, link = href !== undefined, dis
   };
   const body = <span class="menu-name">{label}</span>;
   return (
-    <>
+    <div role="none">
       {link ? (
-        <a {...props} {...(disabled || !href ? {} : { href })} tabIndex={disabled ? -1 : undefined} onClick={disabled ? () => setTipShown(true) : close}>
+        <a
+          {...props}
+          {...(disabled || !href ? {} : { href })}
+          tabIndex={disabled ? -1 : undefined}
+          onClick={disabled ? () => setTipShown(true) : close}
+          onKeyDown={(e) => {
+            if (disabled && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              setTipShown(true);
+            }
+          }}
+        >
           {body}
         </a>
       ) : (
@@ -81,6 +93,6 @@ export function MenuItem({ label, onSelect, href, link = href !== undefined, dis
           {reason}
         </p>
       ) : null}
-    </>
+    </div>
   );
 }

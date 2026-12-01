@@ -158,3 +158,10 @@ test('on the phone with VS Code installed here the item links to the ship folder
   fireEvent.click(item);
   expect(screen.queryByRole('tooltip')).toBeNull();
 });
+
+test('on the phone Enter and Space on the disabled item show the reason', async () => {
+  const item = await phoneItem(ship(), editors(false, true));
+  await waitFor(() => expect(item.getAttribute('aria-disabled')).toBe('true'));
+  fireEvent.keyDown(item, { key: 'Enter' });
+  expect(screen.getByRole('tooltip').textContent).toBe(REMOTE);
+});

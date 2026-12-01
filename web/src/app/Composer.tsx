@@ -6,6 +6,7 @@ import { boatRoutes } from './flotilla';
 import { Icon } from './Icon';
 import { bubblesShowing, snapshotOf, type BoxState, type Send } from './messageBox';
 import { touchKeyboard } from '../keys';
+import { useReleaseFocusWhen } from './hooks/focus';
 import { editable, usePrimaryPaste } from './hooks/primaryPaste';
 import { acceptSkill, matchSkills, skillQuery, type SkillList } from './skillMenu';
 
@@ -133,6 +134,7 @@ let menuIds = 0;
 export function MessageField({ label, placeholder, text, setText, send, disabled, canSend, busy = false, locked = false, focus = false, primary = false, skills, onFocusChange }: { label: string; placeholder: string; text: string; setText: (t: string) => void; send: () => unknown; disabled: boolean; canSend: boolean; busy?: boolean; locked?: boolean; focus?: boolean; primary?: boolean; skills?: string; onFocusChange?: (focused: boolean) => void }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const focused = useRef(false);
+  useReleaseFocusWhen(disabled, onFocusChange);
   useEffect(() => {
     if (!focus || disabled || focused.current) return;
     // A late enable must not take focus from an open sheet, which gets another try, or from a field the engineer moved to.
@@ -210,7 +212,7 @@ export function MessageField({ label, placeholder, text, setText, send, disabled
 
   return (
     // Send keeps the box focused, or the tab bar coming back on the blur moves the button out from under the tap.
-    <div class="msg-field" onMouseDown={onFocusChange ? (e) => e.target !== field.current && e.preventDefault() : undefined}>
+    <div class="msg-field" onMouseDown={onFocusChange ? (e) => e.target instanceof Element && e.target.closest('button') && e.preventDefault() : undefined}>
       {open ? (
         <ul ref={menu} id={menuId} class="skill-menu" role="listbox" aria-label="Skills">
           {matches.map((s) => (

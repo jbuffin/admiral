@@ -978,3 +978,20 @@ test('the ⋯ trigger is disabled on a row whose id is . like its buttons are', 
   expect(screen.queryByRole('menu')).toBeNull();
   expect(posts).toHaveLength(0);
 });
+
+test('a menu open when the page goes into error stays closed once the page recovers', async () => {
+  let state = 'ready';
+  server({ page: () => menuPage({ actions: [ping, snooze] }, state)() });
+  open('ready');
+  fireEvent.click(trigger(await rowItem()));
+  await screen.findByRole('menu');
+  state = 'error';
+  sources.value = [source(2, 'error')];
+  await screen.findByText('plugin crashed');
+  expect(screen.queryByRole('menu')).toBeNull();
+  state = 'ready';
+  sources.value = [source(3, 'ready')];
+  await waitFor(() => expect(screen.queryByText('plugin crashed')).toBeNull());
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(trigger(await rowItem()).getAttribute('aria-expanded')).toBe('false');
+});
