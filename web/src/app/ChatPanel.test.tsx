@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import type { InboxItem } from './inbox';
@@ -98,4 +98,63 @@ test("a paste with nothing editable focused fills AdmiralBot's message box", asy
 
   expect(paste(document.body, 'ask about the ferry')).toBe(false);
   expect(box.value).toBe('ask about the ferry');
+});
+
+const head = () => document.querySelector('.chat-head') as HTMLElement;
+const menuTrigger = () => within(head()).getByRole('button', { name: 'More actions' });
+const menuItems = () => within(screen.getByRole('menu', { name: 'More actions' })).getAllByRole('menuitem').map((i) => i.textContent?.trim());
+
+// Each test gets its own fleet: New chat's busy state is keyed by fleet and outlasts the request.
+let nth = 0;
+const chatOn = async (running: boolean, phone = true) => {
+  const key = `menu${++nth}`;
+  const posts: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') posts.push(url);
+    return url.endsWith('/session') ? new Response(JSON.stringify({ fleet: key, running, state: 'idle', messages: [], questions: [] })) : new Response('{}');
+  });
+  fleets.value = [fleet(key, 'Homeport', { on: true })];
+  loc.value = { path: '/app/chat', search: `?fleet=${key}` };
+  render(<ChatPanel surface={surface} title phone={phone} />);
+  await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
+  return { key, posts };
+};
+
+test("on the phone AdmiralBot's head has one More actions menu holding Open terminal and New chat, with no buttons of its own", async () => {
+  await chatOn(true);
+  expect(within(head()).queryByRole('button', { name: 'Open terminal' })).toBeNull();
+  expect(within(head()).queryByRole('button', { name: 'New chat' })).toBeNull();
+  expect(menuTrigger().getAttribute('aria-haspopup')).toBe('menu');
+  fireEvent.click(menuTrigger());
+  expect(menuItems()).toEqual(['Open terminal', 'New chat']);
+});
+
+test('on the phone a chat that is not running offers only New chat in the menu', async () => {
+  await chatOn(false);
+  fireEvent.click(menuTrigger());
+  expect(menuItems()).toEqual(['New chat']);
+});
+
+test('choosing Open terminal in the menu opens the fleet\'s terminal and closes the menu', async () => {
+  const { key } = await chatOn(true);
+  fireEvent.click(menuTrigger());
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Open terminal' }));
+  expect(loc.value.path).toBe(`/app/chat/${key}/terminal`);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+test('choosing New chat in the menu starts a new chat and closes the menu', async () => {
+  const { key, posts } = await chatOn(true);
+  fireEvent.click(menuTrigger());
+  fireEvent.click(screen.getByRole('menuitem', { name: 'New chat' }));
+  await waitFor(() => expect(posts).toEqual([`/api/v1/chat/${key}/new`]));
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+test('off the phone the head keeps Open terminal and New chat as buttons with no menu', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  await chatOn(true, false);
+  expect(within(head()).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
+  expect(within(head()).getByRole('button', { name: 'New chat' })).toBeTruthy();
+  expect(within(head()).queryByRole('button', { name: 'More actions' })).toBeNull();
 });

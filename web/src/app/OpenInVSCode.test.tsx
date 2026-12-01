@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import { OpenInVSCode, OpenInVSCodeNote, useEditors } from './OpenInVSCode';
@@ -113,4 +113,48 @@ test('a ship whose path is not absolute or is missing gets no enabled link, besi
   await waitFor(() => expect(screen.getByTestId('good').querySelector('a')?.getAttribute('href')).toBe('vscode://file/Users/me/my%20repo/'));
   expect(screen.getByTestId('relative').querySelector('a[href]')).toBeNull();
   expect(screen.getByTestId('none').querySelector('a[href]')).toBeNull();
+});
+
+const phoneItem = (s: Ship, answer: ReturnType<typeof editors>) => {
+  stub(answer);
+  function PhoneBar() {
+    const e = useEditors();
+    return <OpenInVSCode ship={s} editors={e} phone />;
+  }
+  render(<PhoneBar />);
+  return screen.findByRole('menuitem', { name: 'Open in VS Code' });
+};
+
+test('on the phone a remote request gets a disabled item, and tapping it shows the reason as a tooltip with no note line', async () => {
+  const item = await phoneItem(ship(), editors(false, true));
+  await waitFor(() => expect(item.getAttribute('aria-disabled')).toBe('true'));
+  expect(item.getAttribute('href')).toBeNull();
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.click(item);
+  const tip = screen.getByRole('tooltip');
+  expect(tip.textContent).toBe(REMOTE);
+  expect(item.getAttribute('aria-describedby')).toBe(tip.id);
+  expect(screen.getAllByText(REMOTE)).toHaveLength(1);
+});
+
+test('on the phone a Mac without VS Code gets the install reason as a tooltip', async () => {
+  const item = await phoneItem(ship(), editors(true, false));
+  await waitFor(() => expect(item.getAttribute('aria-disabled')).toBe('true'));
+  fireEvent.click(item);
+  expect(screen.getByRole('tooltip').textContent).toBe(MISSING);
+});
+
+test('on the phone, while the answer is loading, tapping the disabled item shows no reason', async () => {
+  const item = await phoneItem(ship(), (() => new Promise<Response>(() => undefined)) as never);
+  expect(item.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(item);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+});
+
+test('on the phone with VS Code installed here the item links to the ship folder and has no tooltip', async () => {
+  const item = await phoneItem(ship(), editors(true, true));
+  await waitFor(() => expect(item.getAttribute('href')).toBe('vscode://file/Users/me/my%20repo/'));
+  expect(item.getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(item);
+  expect(screen.queryByRole('tooltip')).toBeNull();
 });

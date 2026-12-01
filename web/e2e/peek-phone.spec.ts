@@ -20,6 +20,11 @@ test('on the phone, a stop opens in Peek, is answered there, and the list comes 
   const peek = peekOf(page);
   await expect(peek).toBeVisible();
   await expect(peek.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  // A peek's box is not a chat screen's: focusing it leaves the tab bar where it is.
+  await peek.getByRole('textbox', { name: 'Message' }).tap();
+  await expect(peek.getByRole('textbox', { name: 'Message' })).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeInViewport();
+  await peek.getByRole('textbox', { name: 'Message' }).blur();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   const green = peek.getByRole('button', { name: 'Green', exact: true });
   await expect(green).toBeInViewport();
