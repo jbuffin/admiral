@@ -272,6 +272,41 @@ func TestLaunchRefusesWhatIsNotLaunchable(t *testing.T) {
 	}
 }
 
+func TestLaunchAnywayOnAChildWithAShipPassesAnywayOn(t *testing.T) {
+	r := newRig(t, fixtureTree())
+	c := r.follow(rootURL)
+	r.mu.Lock()
+	r.claims[issURL(21)] = "bold-heron"
+	r.mu.Unlock()
+	body := map[string]any{"child_url": issURL(21), "harness": "claude", "dir": "/work/x"}
+	if code, msg := r.launch(c.ID, body); code != http.StatusConflict || !strings.Contains(msg, "already has a ship") {
+		t.Errorf("launch without anyway = %d %s, want 409 already has a ship", code, msg)
+	}
+	if got := r.launches(); len(got) != 0 {
+		t.Fatalf("the refused launch reached Launch: %v", got)
+	}
+	body["anyway"] = true
+	if code, msg := r.launch(c.ID, body); code != http.StatusCreated {
+		t.Fatalf("launch with anyway = %d %s, want 201", code, msg)
+	}
+	got := r.launches()
+	if len(got) != 1 || !got[0].Anyway {
+		t.Errorf("Launch got %+v, want one request with Anyway true", got)
+	}
+}
+
+func TestOrdinaryLaunchOfAReadyChildRecordsAnywayFalse(t *testing.T) {
+	r := newRig(t, fixtureTree())
+	c := r.follow(rootURL)
+	if code, msg := r.launch(c.ID, map[string]any{"child_url": issURL(21), "harness": "claude", "dir": "/work/x"}); code != http.StatusCreated {
+		t.Fatalf("launch = %d %s, want 201", code, msg)
+	}
+	got := r.launches()
+	if len(got) != 1 || got[0].Anyway {
+		t.Errorf("Launch got %+v, want one request with Anyway false", got)
+	}
+}
+
 func TestLaunchRereadsWhenTheLastReadIsOverAMinuteOld(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
