@@ -74,6 +74,7 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
         ) : null}
       </div>
       {age ? <span class="inbox-age">{age}</span> : null}
+      {seen ? <span class="visually-hidden">, seen</span> : null}
     </>
   );
   if (e.folded !== null) {
@@ -108,7 +109,6 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
       ) : (
         <a
           class={seen ? 'ship-link inbox-link inbox-seen' : 'ship-link inbox-link'}
-          aria-label={seen ? [rowShip(e), rowVerb(e), ...titleLines(e, title, shipTitle), 'seen'].join(', ') : undefined}
           href={href + search}
           aria-current={selected ? 'true' : undefined}
           onClick={(ev) => {

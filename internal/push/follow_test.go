@@ -727,9 +727,11 @@ func TestASeenStopThatPushedSendsOneClearWithTheCountUnchanged(t *testing.T) {
 func TestASeenStopThatNeverPushedSendsNoClear(t *testing.T) {
 	r := newFollowRig(t)
 	live := r.follower()
-	r.w.Ships([]ships.Ship{needsYou("Dory", "stop"), working("Nemo")})
+	// An engineer watching the page is alerted, not pushed, so the stop never enters the pushed set.
+	r.watching.Store(true)
+	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), working("Nemo")})
 	r.wantNext(live, "attention")
-	seen := needsYou("Dory", "stop")
+	seen := needsYou("Dory", "question")
 	seen.Seen = true
 	r.w.Ships([]ships.Ship{seen, working("Nemo")})
 	r.quiet(live)

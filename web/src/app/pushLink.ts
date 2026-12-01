@@ -10,7 +10,7 @@ interface Registration {
   getNotifications(): Promise<{ data: unknown; close(): void }[]>;
 }
 
-/** Closes the shown notifications whose entry is gone, matching on each one's payload; answering a stop sends no push, so this is the only way they leave. */
+/** Closes the shown notifications whose entry is gone or whose ship stop the engineer has seen, matching on each one's payload. */
 async function closeStale(): Promise<void> {
   if (!('serviceWorker' in navigator)) return;
   const reg = (await navigator.serviceWorker.getRegistration('/app/')) as unknown as Registration | undefined;

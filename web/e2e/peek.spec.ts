@@ -134,7 +134,6 @@ test('the tab title counts a needs-you stop and an Inbox item, keeps counting an
   await expect(rows.filter({ hasText: stop.name }).getByRole('link', { name: /seen/i })).toBeVisible();
   await expect(rows.filter({ hasText: 'Review the visitor diff' }).getByRole('link', { name: /seen/i })).toHaveCount(0);
   await expect(rows.filter({ hasText: 'Review the visitor diff' })).toHaveCount(1);
-  await expect(rows.filter({ hasText: stop.name }).getByText(/seen/i)).toHaveCount(0);
   await expect(page).toHaveTitle('(2) Admiral');
 
   await page.goto(admiral.url + `app/ships/${encodeURIComponent(visitor.session)}?fleet=alpha`);
