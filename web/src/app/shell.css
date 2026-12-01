@@ -512,7 +512,8 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .md pre .hljs-number, .md pre .hljs-literal, .md pre .hljs-symbol, .md pre .hljs-deletion, .md pre .hljs-variable, .md pre .hljs-template-variable { color: var(--color-terminal-error); }
 .md pre .hljs-title, .md pre .hljs-name, .md pre .hljs-function, .md pre .hljs-emphasis { color: var(--color-terminal-sys); }
 .md pre .hljs-strong, .md pre .hljs-title { font-weight: 600; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Fixed, not absolute: with no positioned ancestor an absolute label lengthens the document; fixed never does. */
+.visually-hidden { position: fixed; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .q-card { align-items: stretch; }
 .q-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .q-record .q-block + .q-block { padding-top: 10px; border-top: 1px solid var(--color-line2); }
