@@ -68,6 +68,7 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   // The head is one row: Back, the name and the More actions menu sit side by side, and no action button has a row of its own.
   const head = '.ship-view-head';
   const headMore = headMenu(page, head);
+  await expect(headMore).toBeVisible();
   const [headBack, nameBox, moreBox] = [await page.locator(head).getByRole('link', { name: 'Back' }).boundingBox(), await page.locator(head).getByRole('heading').first().boundingBox(), await headMore.boundingBox()];
   for (const box of [nameBox!, moreBox!]) expect(box.y + box.height / 2, 'on the back link\'s row').toBeLessThan(headBack!.y + headBack!.height);
   for (const name of ['Return to port', 'Hand to Commodore', 'Open in VS Code', 'Stop ship']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
@@ -270,9 +271,8 @@ test("on the phone, the Chat tab shows the fleet's AdmiralBot conversation and i
   await expect(page.getByRole('heading', { name: 'AdmiralBot · Harborlight fleet' })).toBeVisible();
   // The title keeps the fleet's name, with one More actions menu beside it on the same row.
   expect(await page.locator('.chat-title-text').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await expect(main.getByRole('button', { name: 'Open terminal', exact: true })).toHaveCount(0);
-  await expect(main.getByRole('button', { name: 'New chat', exact: true })).toHaveCount(0);
   const chatMore = headMenu(page, '.chat-head');
+  await expect(chatMore).toBeVisible();
   const [titleBox, chatMoreBox] = [await page.locator('.chat-title-text').boundingBox(), await chatMore.boundingBox()];
   expect(chatMoreBox!.y + chatMoreBox!.height / 2, 'on the title\'s row').toBeLessThan(titleBox!.y + titleBox!.height);
   await chatMore.tap();
@@ -280,6 +280,8 @@ test("on the phone, the Chat tab shows the fleet's AdmiralBot conversation and i
   await expect(page.getByRole('menuitem', { name: 'New chat', exact: true })).toBeVisible();
   await chatMore.tap();
   await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: 'Open terminal', exact: true })).toHaveCount(0);
+  await expect(main.getByRole('button', { name: 'New chat', exact: true })).toHaveCount(0);
   await expect(main).toContainText('Where are the ships');
   await expect(main.locator('strong', { hasText: 'afloat' })).toBeVisible();
   await expect(main.getByText('Inbox · All fleets · oldest first')).toHaveCount(0);
@@ -316,6 +318,7 @@ test("on the phone, a chat held before its first SessionStart opens its terminal
   await expect(main.locator('.xterm')).toBeVisible();
   await expect(main.getByText('Inbox · All fleets · oldest first')).toHaveCount(0);
   const back = main.getByRole('menuitem', { name: 'Back to chat', exact: true });
+  await expect(headMenu(page, '.chat-head')).toBeVisible();
   await expect(main.getByRole('button', { name: 'Back to chat', exact: true })).toHaveCount(0);
   await headMenu(page, '.chat-head').tap();
   expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
