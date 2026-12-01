@@ -144,7 +144,12 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(grill).toContainText('/wayfinder');
   await expect(grill).not.toContainText('overridden');
   await expect(grill).not.toContainText('/tdd');
-  await page.keyboard.press('Escape');
+  // The child has a ship now, so the dialog's primary action is Open bridge, with Launch another ship beside it.
+  await expect(grill.getByRole('button', { name: 'Launch another ship' })).toBeVisible();
+  await press(grill.getByRole('link', { name: 'Open bridge' }));
+  await expect(page).toHaveURL(new RegExp(`/app/ships/${(await shipsOf())[0]!.session}`));
+  await page.goBack();
+  await expect(group('Ready, with you').getByRole('listitem').filter({ hasText: T.grill })).toBeVisible();
 
   // A second launch of a child someone else started meanwhile is refused with the server's message, which names the ship.
   await press(row(T.rover).getByRole('button').first());
