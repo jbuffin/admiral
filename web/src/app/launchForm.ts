@@ -139,6 +139,7 @@ export interface CampaignLaunchState {
   clone: boolean;
   cloneRepo?: string;
   startAnyway: boolean;
+  another?: boolean;
   model: string;
   effort: string;
   /** The skill picked for this launch only; a child takes it, a slice never does. */
@@ -167,6 +168,7 @@ export function campaignLaunch(form: CampaignLaunchState): { path: string; body:
       harness: form.harness,
       ...(form.clone ? { clone: true, ...(form.cloneRepo && { clone_repo: form.cloneRepo }) } : { dir: form.dir }),
       ...(form.startAnyway && { start_anyway: true }),
+      ...(form.another && !form.issues && { anyway: true }),
       ...(form.model && { model: form.model }),
       ...(form.effort && { effort: form.effort }),
     },

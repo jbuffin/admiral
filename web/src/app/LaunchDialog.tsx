@@ -52,6 +52,8 @@ export interface CampaignChildRef {
   skill?: SkillView;
   labels?: string[];
   startAnyway: boolean;
+  /** Launch although a ship already holds the child. */
+  another?: boolean;
 }
 
 const NONE = NO_DIR;
@@ -246,7 +248,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setError('');
     const effortNow = efforts.includes(effort) ? effort : '';
     const sent = campaign
-      ? campaignLaunch({ campaignId: campaign.campaignId, ...(campaign.issues ? { issues: campaign.issues } : { childUrl: campaign.url }), harness, dir: cloning ? '' : dir, clone: cloning, cloneRepo: cloning ? clone!.repo : undefined, startAnyway: campaign.startAnyway, model, effort: effortNow, ...(skills && { skill: s }) })
+      ? campaignLaunch({ campaignId: campaign.campaignId, ...(campaign.issues ? { issues: campaign.issues } : { childUrl: campaign.url }), harness, dir: cloning ? '' : dir, clone: cloning, cloneRepo: cloning ? clone!.repo : undefined, startAnyway: campaign.startAnyway, another: campaign.another, model, effort: effortNow, ...(skills && { skill: s }) })
       : { path: '/ships', body: launchBody({
       fleet: fleet.key,
       harness,

@@ -356,6 +356,7 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		Clone       bool     `json:"clone"`
 		CloneRepo   string   `json:"clone_repo"` // the repo the form showed, as for POST /api/ships
 		StartAnyway bool     `json:"start_anyway"`
+		Anyway      bool     `json:"anyway"` // launch although a ship already holds the child
 		Model       string   `json:"model"`
 		Effort      string   `json:"effort"`
 		Skill       *struct {
@@ -390,13 +391,13 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := launcher.Request{
-		Fleet: f.Fleet, Harness: body.Harness, Dir: body.Dir, Clone: body.Clone, CloneRepo: body.CloneRepo, Model: body.Model, Effort: body.Effort}
+		Fleet: f.Fleet, Harness: body.Harness, Dir: body.Dir, Clone: body.Clone, CloneRepo: body.CloneRepo, Model: body.Model, Effort: body.Effort, Anyway: body.Anyway && body.Issues == nil}
 	var got any
 	var lerr *launcher.Error
 	if body.Issues != nil {
 		got, lerr = s.launchSlice(r.Context(), f, body.Issues, req)
 	} else {
-		got, lerr = s.launch(r.Context(), f, body.ChildURL, body.StartAnyway, pick, req)
+		got, lerr = s.launch(r.Context(), f, body.ChildURL, body.StartAnyway, body.Anyway, pick, req)
 	}
 	if lerr != nil {
 		writeError(w, lerr.Status, lerr.Msg)
@@ -405,12 +406,12 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
 }
 
-func (s *Service) launch(ctx context.Context, f Followed, childURL string, startAnyway bool, pick *launcher.Skill, req launcher.Request) (any, *launcher.Error) {
+func (s *Service) launch(ctx context.Context, f Followed, childURL string, startAnyway, anyway bool, pick *launcher.Skill, req launcher.Request) (any, *launcher.Error) {
 	// the page's statuses are those of the last read, so a stale read is renewed first; a failed renewal keeps the last
 	_ = s.rereadIfOlder(ctx, f.ID, launchFresh)
 	f, _ = s.Store.Get(f.ID)
 	n := find(s.view(f).Root, childURL)
-	if lerr := launchable(n, "that issue", startAnyway); lerr != nil {
+	if lerr := launchable(n, "that issue", startAnyway, anyway); lerr != nil {
 		return nil, lerr
 	}
 	req.Source, req.OrderID = SourceKey, OrderID(f.ID, n.URL)
@@ -463,7 +464,7 @@ func refuseSkillKind(w http.ResponseWriter, kind string) bool {
 }
 
 // launchable is the refusal for a child that cannot be launched now; what names the child in the message.
-func launchable(n *campaigns.Node, what string, startAnyway bool) *launcher.Error {
+func launchable(n *campaigns.Node, what string, startAnyway, anyway bool) *launcher.Error {
 	switch {
 	case n == nil:
 		return orderError(http.StatusNotFound, what+" is not in this campaign")
@@ -471,7 +472,7 @@ func launchable(n *campaigns.Node, what string, startAnyway bool) *launcher.Erro
 		return orderError(http.StatusBadRequest, what+" is a parent; launch one of its children")
 	case n.Status == campaigns.Done:
 		return orderError(http.StatusConflict, what+" is done")
-	case n.Status == campaigns.Underway:
+	case n.Status == campaigns.Underway && !anyway:
 		return orderError(http.StatusConflict, what+" already has a ship ("+n.Ship+")")
 	case n.Status == campaigns.Blocked:
 		urls := make([]string, 0, len(n.Blockers))
@@ -518,7 +519,7 @@ func (s *Service) launchSlice(ctx context.Context, f Followed, issues []string, 
 		if n != nil && n.Root {
 			return nil, orderError(http.StatusBadRequest, rootInSlice(u))
 		}
-		if lerr := launchable(n, u, false); lerr != nil {
+		if lerr := launchable(n, u, false, false); lerr != nil {
 			return nil, lerr
 		}
 		switch {

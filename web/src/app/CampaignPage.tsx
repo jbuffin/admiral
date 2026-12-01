@@ -40,6 +40,7 @@ import { surfaceById } from './surfaces';
 import { IssueLabels } from './IssueLabels';
 import { LaunchForm } from './LaunchDialog';
 import { campaignPath, go, shipPath } from './router';
+import { bridgeSearch } from './peekLink';
 import { Sheet } from './Sheet';
 import { commitmentMarks } from './chatSettings';
 import { ships } from './shipsLink';
@@ -227,7 +228,7 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
 }
 
 // The root's mode and skill come from its labels and change nothing a hand launch does, so its sheet only reads them.
-function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { campaign: Campaign; node: CampaignNode; canStart: boolean; onClose: () => void; onLaunch: (anyway: boolean) => void; onSaved: (c: Campaign) => void }) {
+function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { campaign: Campaign; node: CampaignNode; canStart: boolean; onClose: () => void; onLaunch: (startAnyway: boolean, another?: boolean) => void; onSaved: (c: Campaign) => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saveOverride = async (mode: Mode | null) => {
@@ -240,6 +241,8 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   };
   const status = node.status ?? 'ready';
   const canLaunch = canStart && !campaign.ended && (status === 'ready' || status === 'claimed-no-ship');
+  const ship = status === 'underway' ? (shipOfChild(node, ships.value) ?? ships.value.find((s) => s.name === node.ship)) : undefined;
+  const canLaunchAnother = !!ship && canStart && !campaign.ended;
   return (
     <Sheet label={node.title} onClose={onClose}>
       <Actions class="detail">
@@ -301,9 +304,17 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
             {error}
           </p>
         ) : null}
-        {canLaunch ? <p class="note">A launch from here runs with you watching, with autopilot off.</p> : null}
+        {canLaunch || canLaunchAnother ? <p class="note">A launch from here runs with you watching, with autopilot off.</p> : null}
         <div class="actions">
           <Button label="Close" onClick={onClose} />
+          {canLaunchAnother ? <Button label="Launch another ship" onClick={() => onLaunch(false, true)} /> : null}
+          {ship ? (
+            <Button
+              variant="primary"
+              label="Open bridge"
+              onClick={() => go(shipPath(ship.session), bridgeSearch(ship.fleet))}
+            />
+          ) : null}
           {canLaunch ? <Button variant="primary" label={status === 'claimed-no-ship' ? 'Start anyway' : 'Launch'} onClick={() => onLaunch(status === 'claimed-no-ship')} /> : null}
         </div>
       </Actions>
@@ -364,7 +375,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [missing, setMissing] = useState('');
   const [pickedUrl, setPickedUrl] = useState('');
-  const [launching, setLaunching] = useState<{ node: CampaignNode; anyway: boolean; slice?: CampaignNode[] } | null>(null);
+  const [launching, setLaunching] = useState<{ node: CampaignNode; startAnyway: boolean; another?: boolean; slice?: CampaignNode[] } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [followChangeError, setFollowChangeError] = useState('');
@@ -595,7 +606,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
             )}
             {g.key === 'ready-without-you' && checked.length >= 2 ? (
               <div class="slice-bar">
-                <Button variant="primary" label={`Launch slice (${checked.length})`} onClick={() => setLaunching({ node: children.find((c) => c.url === checked[0])!, anyway: false, slice: checked.map((u) => children.find((c) => c.url === u)!) })} />
+                <Button variant="primary" label={`Launch slice (${checked.length})`} onClick={() => setLaunching({ node: children.find((c) => c.url === checked[0])!, startAnyway: false, slice: checked.map((u) => children.find((c) => c.url === u)!) })} />
                 <Button variant="quiet" label="Clear" onClick={() => setSelected([])} />
               </div>
             ) : null}
@@ -608,8 +619,8 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
           node={picked}
           canStart={canStart}
           onClose={() => setPickedUrl('')}
-          onLaunch={(anyway) => {
-            setLaunching({ node: picked, anyway });
+          onLaunch={(startAnyway, another) => {
+            setLaunching({ node: picked, startAnyway, another });
             setPickedUrl('');
           }}
           onSaved={(c) => {
@@ -621,7 +632,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
       {launching && fleet && fleet.docks.length > 0 ? (
         <LaunchForm
           fleet={fleet}
-          campaign={{ campaignId: campaign.id, url: launching.node.url, ...(launching.slice && { issues: launching.slice.map((c) => c.url) }), title: launching.slice ? `${launching.slice.length} children: ${launching.node.title}` : launching.node.title, mode: launching.node.mode ?? 'with-you', skill: launching.node.skill, ...(!launching.slice && { labels: launching.node.labels }), startAnyway: launching.anyway }}
+          campaign={{ campaignId: campaign.id, url: launching.node.url, ...(launching.slice && { issues: launching.slice.map((c) => c.url) }), title: launching.slice ? `${launching.slice.length} children: ${launching.node.title}` : launching.node.title, mode: launching.node.mode ?? 'with-you', skill: launching.node.skill, ...(!launching.slice && { labels: launching.node.labels }), startAnyway: launching.startAnyway, another: launching.another }}
           onClose={() => setLaunching(null)}
           onLaunched={() => {
             if (launching.slice) setSelected([]);
