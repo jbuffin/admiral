@@ -3,10 +3,13 @@ import { alertDestination } from './alerts';
 import type { InboxItem } from './inbox';
 import { pushTargetOfData } from './pushTarget';
 
-/** The shown notifications whose entry is gone, by the payload each carries: an item's tag and a crew boat's have the same shape. */
+/** The shown notifications whose entry is gone, or whose ship stop is seen, by the payload each carries: an item's tag and a crew boat's have the same shape. */
 export function staleNotices<N extends { data: unknown }>(shown: N[], now: { ships: Ship[]; items: InboxItem[] }): N[] {
   return shown.filter((n) => {
     const target = pushTargetOfData(n.data);
-    return target !== null && alertDestination(target, now) === '/app/inbox';
+    if (target === null) return false;
+    const shipStop = target.target === 'peek' && target.item === undefined && target.crew === undefined && !target.merge;
+    if (shipStop && now.ships.some((s) => s.session === target.session && s.status === 'needs_you' && s.seen)) return true;
+    return alertDestination(target, now) === '/app/inbox';
   });
 }

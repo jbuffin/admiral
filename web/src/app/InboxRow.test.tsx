@@ -286,4 +286,5 @@ test('a seen stop row names itself seen to a reader with no visible label, and a
   expect(screen.getByRole('link', { name: /seen/i }).getAttribute('href')).toBe('/app/inbox/s-zulu');
   expect(screen.getByRole('link', { name: /Ship zulu/ })).toBeTruthy();
   expect(screen.getByRole('listitem').textContent).not.toMatch(/seen/i);
+  expect(screen.getByRole('link').classList.contains('inbox-seen')).toBe(true);
 });

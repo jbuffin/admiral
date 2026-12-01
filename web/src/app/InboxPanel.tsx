@@ -53,6 +53,7 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
   const search = fleetSearch.value;
   const target: PeekTarget = targetOf(e);
   const href = peekHref?.(target) ?? peekPath(target);
+  const seen = e.type === 'stop' && !e.crew && e.ship?.seen === true;
   const body = (
     <>
       {fleet && phone ? <span class="ship-bar" style={{ background: fleet.fill }} aria-hidden="true" /> : null}
@@ -106,7 +107,8 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
         </>
       ) : (
         <a
-          class="ship-link inbox-link"
+          class={seen ? 'ship-link inbox-link inbox-seen' : 'ship-link inbox-link'}
+          aria-label={seen ? [rowShip(e), rowVerb(e), ...titleLines(e, title, shipTitle), 'seen'].join(', ') : undefined}
           href={href + search}
           aria-current={selected ? 'true' : undefined}
           onClick={(ev) => {
