@@ -290,8 +290,7 @@ a { color: inherit; text-decoration: none; }
 .ship-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ship-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; max-width: 30%; font-size: var(--font-size-meta); color: var(--color-muted); }
 .ship-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-/* Relative so its visually-hidden label is clipped inside it. */
-.ship-repo { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; font-family: var(--font-mono); font-size: var(--font-size-mono); color: var(--color-text2); }
+.ship-repo {overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; font-family: var(--font-mono); font-size: var(--font-size-mono); color: var(--color-text2); }
 .ship-order, .ship-tail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-meta); color: var(--color-muted); }
 .ship-tail, .ship-order .mono { font-family: var(--font-mono); font-size: var(--font-size-mono); }
 .ship-order .mono { color: var(--color-muted); }
@@ -476,8 +475,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .term-box .xterm { padding: 8px 12px; }
 .term-box .xterm-viewport { background-color: var(--color-term) !important; }
 
-/* Positioned so a visually-hidden label inside it is placed and clipped here; otherwise it lengthens the page. */
-.convo { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; user-select: text; -webkit-user-select: text; }
+.convo {display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; user-select: text; -webkit-user-select: text; }
 .convo-older { align-self: center; }
 .convo-card { padding: 16px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-lg); display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .convo-card-title { margin: 0; font-weight: 600; }
@@ -512,7 +510,8 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .md pre .hljs-number, .md pre .hljs-literal, .md pre .hljs-symbol, .md pre .hljs-deletion, .md pre .hljs-variable, .md pre .hljs-template-variable { color: var(--color-terminal-error); }
 .md pre .hljs-title, .md pre .hljs-name, .md pre .hljs-function, .md pre .hljs-emphasis { color: var(--color-terminal-sys); }
 .md pre .hljs-strong, .md pre .hljs-title { font-weight: 600; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Fixed, not absolute: with no positioned ancestor an absolute label lengthens the document; fixed never does. */
+.visually-hidden { position: fixed; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .q-card { align-items: stretch; }
 .q-block { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .q-record .q-block + .q-block { padding-top: 10px; border-top: 1px solid var(--color-line2); }
