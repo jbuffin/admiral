@@ -67,12 +67,12 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   await expect(viewTab(page, 'Conversation')).toHaveAttribute('aria-selected', 'true');
   // The head is one row: Back, the name and the More actions menu sit side by side, and no action button has a row of its own.
   const head = '.ship-view-head';
-  const more = headMenu(page, head);
-  const [backBox, nameBox, moreBox] = [await page.locator(head).getByRole('link', { name: 'Back' }).boundingBox(), await page.locator(head).getByRole('heading').first().boundingBox(), await more.boundingBox()];
-  for (const box of [nameBox!, moreBox!]) expect(box.y + box.height / 2, 'on the back link\'s row').toBeLessThan(backBox!.y + backBox!.height);
+  const headMore = headMenu(page, head);
+  const [headBack, nameBox, moreBox] = [await page.locator(head).getByRole('link', { name: 'Back' }).boundingBox(), await page.locator(head).getByRole('heading').first().boundingBox(), await headMore.boundingBox()];
+  for (const box of [nameBox!, moreBox!]) expect(box.y + box.height / 2, 'on the back link\'s row').toBeLessThan(headBack!.y + headBack!.height);
   for (const name of ['Return to port', 'Hand to Commodore', 'Open in VS Code', 'Stop ship']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
   // VS Code is missing on this Mac: the item is disabled, and tapping it gives the reason as a tooltip in place of a note line.
-  await more.tap();
+  await headMore.tap();
   const vscode = page.getByRole('menuitem', { name: 'Open in VS Code', exact: true });
   await expect(vscode).toHaveAttribute('aria-disabled', 'true');
   await vscode.tap();
@@ -81,7 +81,7 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   await expect(vscode).toHaveAttribute('aria-describedby', (await reason.getAttribute('id'))!);
   await expect(page.getByText("VS Code isn't installed on this Mac.")).toHaveCount(1);
   await expect(page.getByRole('menu', { name: 'More actions' })).toBeVisible();
-  await more.tap();
+  await headMore.tap();
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expectSeededTurn(page);
   await viewTab(page, 'PR').tap();
