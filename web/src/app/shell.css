@@ -66,6 +66,8 @@ a { color: inherit; text-decoration: none; }
   background: var(--color-panel); border: 1px solid var(--color-line2); border-radius: var(--shape-radius-lg);
   box-shadow: 0 8px 24px var(--color-shadow);
 }
+.menu-item[aria-disabled='true'] { color: var(--color-muted); cursor: default; }
+.menu-tip { margin: 0 10px 6px; font-size: var(--font-size-meta); color: var(--color-muted); }
 .menu-item[aria-checked='true'] { background: var(--color-sel); color: var(--color-text); }
 .menu-note { margin: 6px 10px 4px; font-size: var(--font-size-meta); color: var(--color-muted); }
 
@@ -111,6 +113,7 @@ a { color: inherit; text-decoration: none; }
 .phone-header .switcher { margin: 0; flex: none; max-width: 60%; }
 .phone-header h1 { margin: 0; }
 .phone .panel { flex: 1; margin: 0 8px; padding: 20px 18px; }
+.tabbar[hidden] { display: none; }
 .tabbar {
   display: flex; padding: 6px calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
 }
@@ -1334,7 +1337,7 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
 .phone .ship-view-head .ship-clock { order: 3; }
 .phone .ship-view-head .ship-repo { order: 5; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phone .ship-view-head .ship-order { order: 6; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-meta); color: var(--color-text2); }
-.phone .ship-view-head .ship-actions { order: 7; }
+.phone .ship-view-head .ship-actions { order: 3; flex: none; margin-left: 0; }
 .phone .ship-view-head .hand-note { order: 8; }
 /* The moored card in the conversation already says so. */
 .phone .ship-view.on-conversation .moored-info > .line { display: none; }

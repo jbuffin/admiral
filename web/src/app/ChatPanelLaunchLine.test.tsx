@@ -90,7 +90,7 @@ test('a launch with no launch text has no disclosure', async () => {
   ships.value = [live()];
   await line('Sent a');
   expect(screen.queryByRole('button', { name: /launch text/i })).toBeNull();
-  expect(document.querySelector('[aria-expanded]')).toBeNull();
+  expect(document.querySelector('.chat-card [aria-expanded]')).toBeNull();
 });
 
 test("the ship's name links to it while it is afloat", async () => {

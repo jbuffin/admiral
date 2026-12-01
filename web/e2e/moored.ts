@@ -79,7 +79,15 @@ export async function mergeFromThePRTab(page: Page, a: Admiral, opts: { phone: b
   await expect(panel).toContainText('squash');
   await expect(panel.getByRole('button', { name: /Merge up to/ })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
-  await expect(wakeButton(page)).toHaveCount(1);
+  if (opts.phone) {
+    const more = page.locator('.ship-view-head').getByRole('button', { name: 'More actions', exact: true });
+    await more.tap();
+    await expect(page.getByRole('menuitem', { name: 'Wake', exact: true })).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  } else {
+    await expect(wakeButton(page)).toHaveCount(1);
+  }
   await expect(page.getByRole('alert')).toHaveCount(0);
   if (opts.phone) expect(await noHorizontalScroll(page)).toBe(true);
 

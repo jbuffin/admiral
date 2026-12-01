@@ -293,3 +293,28 @@ test('a paste a primary box took is not inserted again by another primary box', 
   expect(first.value).toBe('taken once');
   expect(second.value).toBe('');
 });
+
+function Held({ disabled, seen }: { disabled: boolean; seen: boolean[] }) {
+  return <MessageField label="Message" placeholder="Message" text="" setText={() => {}} send={() => {}} disabled={disabled} canSend onFocusChange={(f) => seen.push(f)} />;
+}
+
+test('a focused box that becomes disabled, or goes away, releases its focus without a blur', async () => {
+  const seen: boolean[] = [];
+  const { rerender, unmount } = render(<Held disabled={false} seen={seen} />);
+  fireEvent.focus(screen.getByRole('textbox', { name: 'Message' }));
+  expect(seen.at(-1)).toBe(true);
+  rerender(<Held disabled seen={seen} />);
+  expect(seen.at(-1)).toBe(false);
+  seen.push(true);
+  unmount();
+  await waitFor(() => expect(seen.at(-1)).toBe(false));
+});
+
+test('tapping Send keeps the box focused, and tapping elsewhere in the field does not', () => {
+  render(<Held disabled={false} seen={[]} />);
+  const field = document.querySelector('.msg-field') as HTMLElement;
+  const send = screen.getByRole('button', { name: 'Send' });
+  expect(fireEvent.mouseDown(send)).toBe(false);
+  expect(fireEvent.mouseDown(screen.getByRole('textbox', { name: 'Message' }))).toBe(true);
+  expect(fireEvent.mouseDown(field)).toBe(true);
+});

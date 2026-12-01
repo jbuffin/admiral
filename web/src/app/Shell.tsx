@@ -40,6 +40,7 @@ import { watchAttention } from './attention';
 import { watchPush } from './pushLink';
 import { parseBuildStamp } from './buildCheck';
 import { ShipView } from './ShipView';
+import { tabBarHidden } from './tabBar';
 import { UpdateBadge } from './UpdateBadge';
 import { emptyLine, moreItems, navItems, PHONE_TABS, SURFACES, surfaceById, type NavItem, type Surface } from './surfaces';
 
@@ -165,7 +166,7 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
 
 function Panel({ surface, title, phone }: { surface: Surface; title: boolean; phone?: boolean }) {
   const session = shipSession(loc.value.path);
-  if (session !== null) return <ShipView session={session} title={title} />;
+  if (session !== null) return <ShipView session={session} title={title} phone={!!phone} />;
   if (surface.id === 'inbox') return <InboxPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'chat') return <ChatPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'ships') return <ShipsPanel surface={surface} title={title} />;
@@ -251,7 +252,7 @@ function PhoneShell({ surface, mod }: { surface: Surface; mod: ModuleView | null
         </header>
       )}
       <Stage surface={surface} mod={mod} title={false} phone />
-      <nav class="tabbar" aria-label="Main">
+      <nav class="tabbar" aria-label="Main" hidden={tabBarHidden.value}>
         {PHONE_TABS.map((id) => (
           <Link key={id} surface={surfaceById(id)} class="tab">
             <Icon name={id} size={20} />

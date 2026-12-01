@@ -1,6 +1,5 @@
-import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call, probeShipList, SLOW_TIMEOUT_MS, type CrewBoat, type Ship } from './api';
+import { probeShipList, type CrewBoat, type Ship } from './api';
 import { isRunning, runningFor } from './shipList';
 import { useNow } from './useNow';
 import { ShipOrder, ShipRepo } from './ShipOrder';
@@ -8,7 +7,6 @@ import { followConversation, type Conversation } from './conversation';
 import { cardFor } from './answerCard';
 import { ConversationView } from './ConversationView';
 import { hasConversationAdapter } from './conversationGate';
-import { Actions, Button } from './Button';
 import { InboxWaiting } from './InboxWaiting';
 import { DraftingLine } from './DraftingLine';
 import { Composer, InterruptButton, useComposer, type Target } from './Composer';
@@ -23,11 +21,10 @@ import { useSeenOnLeave } from './seen';
 import { NO_RESUME_NOTE, reviews } from './moored';
 import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
-import { Sheet, useCancelFocus } from './Sheet';
-import { HandToCommodore } from './HandAction';
 import { handAction, handFailure } from './hand';
-import { OpenPRs } from './OpenPRs';
-import { OpenInVSCode, OpenInVSCodeNote, useEditors } from './OpenInVSCode';
+import { ShipHeadActions } from './ShipHeadActions';
+import { OpenInVSCodeNote, useEditors } from './OpenInVSCode';
+import { useHideTabBar } from './tabBar';
 import { fleetSearch } from './fleets';
 import { crewFromSearch } from './peekLink';
 import { go, loc, surfacePath } from './router';
@@ -58,132 +55,6 @@ function BackLink({ label }: { label: string }) {
     >
       {label}
     </a>
-  );
-}
-
-interface ShipActionProps {
-  ship: Ship;
-  label: string;
-  variant: 'primary' | 'danger';
-  cls: string;
-  action: string;
-  question: string;
-  done: (moored: boolean) => void;
-  // The ship's own state while the transition runs, past the request's answer.
-  busy?: boolean;
-  busyLabel: string;
-  // The sheet offers Moor beside the ending when the ship has open PRs as it opens.
-  moor: { end: string; endVariant?: 'danger'; explain: ComponentChildren };
-}
-
-function ShipAction({ ship, label, variant, cls, action, question, done, busy: shipBusy, busyLabel, moor }: ShipActionProps) {
-  const [asking, setAsking] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-  // Frozen when the sheet opens, so a tap aimed at one button never lands on another that appeared meanwhile.
-  const [prs, setPrs] = useState<string[]>([]);
-  const withMoor = prs.length > 0;
-  const key = ['ship', ship.session, action] as const;
-  useCancelFocus(asking);
-  const run = async (moored = false) => {
-    setSending(true);
-    setError('');
-    const r = await call('POST', `/ships/${encodeURIComponent(ship.session)}/${action}`, moored ? { moor: true } : undefined, undefined, moored ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
-    setSending(false);
-    if (!r.ok) return setError(r.error);
-    setAsking(false);
-    done(moored);
-  };
-  return (
-    <>
-      <Button
-        label={label}
-        variant={variant}
-        class={cls}
-        busyLabel={busyLabel}
-        busy={shipBusy}
-        pending={key}
-        onClick={() => {
-          setError('');
-          setPrs(ship.open_prs ?? []);
-          setAsking(true);
-        }}
-      />
-      {asking ? (
-        <Sheet label={label} kind="launch-backdrop stop-backdrop" onClose={() => !sending && setAsking(false)}>
-          {withMoor ? (
-            <>
-              <OpenPRs name={ship.name} urls={prs} />
-              <p class="line">{moor.explain}</p>
-            </>
-          ) : (
-            <p class="line">{question}</p>
-          )}
-          {error ? (
-            <p class="launch-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <Actions class="launch-foot">
-            <Button label="Cancel" onClick={() => setAsking(false)} />
-            <Button label={withMoor ? moor.end : label} variant={withMoor ? moor.endVariant : variant} pending={key} onClick={() => run()} />
-            {withMoor ? <Button label="Moor" variant="primary" pending={['ship', ship.session, 'moor']} onClick={() => run(true)} /> : null}
-          </Actions>
-        </Sheet>
-      ) : null}
-    </>
-  );
-}
-
-function ReturnToPort({ ship }: { ship: Ship }) {
-  return (
-    <ShipAction
-      ship={ship}
-      label="Return to port"
-      variant="primary"
-      cls="return-port"
-      action="return"
-      busy={ship.returning}
-      busyLabel="Returning to port"
-      question={`Return ${ship.name} to port? Once its turn ends it's told to clean up after itself, and then it's stopped with its crew.`}
-      done={(moored) => moored && back()}
-      moor={{
-        end: 'Return to port',
-        explain: (
-          <>
-            <strong>Moor</strong> ends the session now with no clean-up prompt and keeps the PRs. <strong>Return to port</strong> tells it to clean up, then stops it and forgets the PRs.
-          </>
-        ),
-      }}
-    />
-  );
-}
-
-function StopShip({ ship }: { ship: Ship }) {
-  return (
-    <ShipAction
-      ship={ship}
-      label="Stop ship"
-      variant="danger"
-      cls="stop-ship"
-      action="stop"
-      busyLabel="Stopping"
-      question={
-        ship.status === 'moored'
-          ? `Stop ${ship.name} for good? Admiral forgets it; its PRs stay open on GitHub.`
-          : `Stop ${ship.name}? Its harness and crew end now.`
-      }
-      done={back}
-      moor={{
-        end: 'Stop for good',
-        endVariant: 'danger',
-        explain: (
-          <>
-            <strong>Moor</strong> ends the session now and keeps the PRs; the ship wakes when reviews come in. <strong>Stop for good</strong> ends it and forgets them.
-          </>
-        ),
-      }}
-    />
   );
 }
 
@@ -360,7 +231,8 @@ const openTab = (): Tab => {
   return Object.hasOwn(OPEN_TAB, v) ? OPEN_TAB[v] : 'Conversation';
 };
 
-function ShipTabs({ ship, title }: { ship: Ship; title: boolean }) {
+function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: boolean }) {
+  const hideTabBar = useHideTabBar(phone);
   const [tab, setTabNow] = useState<Tab>(openTab);
   const [crew, setCrewNow] = useState<string | null>(() => crewFromSearch(loc.value.search));
   // Boarding focuses the message box once: moving between tabs or boats afterwards is not a boarding.
@@ -414,21 +286,8 @@ function ShipTabs({ ship, title }: { ship: Ship; title: boolean }) {
         <ShipRepo ship={ship} />
         <ShipOrder ship={ship} />
         <RunningClock ship={ship} />
-        {moored ? (
-          <div class="ship-actions">
-            <Button label="Wake" variant="primary" class="stop-ship" busyLabel="Waking" busy={box.waking} pending={['ship', ship.session, 'wake']} onClick={() => box.wake()} />
-            <OpenInVSCode ship={ship} editors={editors} />
-            <StopShip ship={ship} />
-          </div>
-        ) : (
-          <div class="ship-actions">
-            {ship.status === 'anchored' || ship.status === 'sailing_off' || ship.carries_prs ? null : <ReturnToPort ship={ship} />}
-            <HandToCommodore ship={ship} />
-            <OpenInVSCode ship={ship} editors={editors} />
-            <StopShip ship={ship} />
-          </div>
-        )}
-        <OpenInVSCodeNote ship={ship} editors={editors} />
+        <ShipHeadActions ship={ship} editors={editors} phone={phone} wake={() => box.wake()} waking={box.waking} />
+        {phone ? null : <OpenInVSCodeNote ship={ship} editors={editors} />}
         <DraftingLine ship={ship} />
         {!moored && handAction(ship).show && ship.hand_refusal ? <p class="note hand-note">{ship.hand_refusal}</p> : null}
         {!moored && handFailure(ship) ? (
@@ -490,7 +349,7 @@ function ShipTabs({ ship, title }: { ship: Ship; title: boolean }) {
               )}
             </div>
             <InboxWaiting session={ship.session} />
-            <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary />
+            <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />
           </>
         ) : tab === 'Terminal' ? (
           <TerminalTab ship={ship} boat={boat} />
@@ -505,7 +364,7 @@ function ShipTabs({ ship, title }: { ship: Ship; title: boolean }) {
 }
 
 /** One ship: Conversation, Terminal, PR and Agents. The view opens on Conversation, or on Terminal, PR or Agents when the URL says `?tab=terminal`, `?tab=pr` or `?tab=agents`. */
-export function ShipView({ session, title }: { session: string; title: boolean }) {
+export function ShipView({ session, title, phone }: { session: string; title: boolean; phone: boolean }) {
   const ship = ships.value.find((s) => s.session === session);
   if (!ship) {
     // The list has not arrived yet, or the ship left it: sailed off, dismissed or stopped.
@@ -524,7 +383,7 @@ export function ShipView({ session, title }: { session: string; title: boolean }
   }
   return (
     <main class="panel ship-main-view">
-      <ShipTabs key={session} ship={ship} title={title} />
+      <ShipTabs key={session} ship={ship} title={title} phone={phone} />
     </main>
   );
 }

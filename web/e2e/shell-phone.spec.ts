@@ -3,9 +3,20 @@ import { expect, test } from './fixtures';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { seedOrders } from './orders';
 import { join } from 'node:path';
-import { AGENT_CUES, HOME, WORK, boatReceived, chip, expectSeededTurn, interruptButton, launchCrew, LAUNCH_MODELS, launchFromTheShell, launchShip, line, messageBox, outcomeEvents, paneSize, received, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setState, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, chatReceived, chatSays, chatSession, chatStarts, expectReachable, openPreferences, preferencesBack, touchTap } from './shell';
+import { AGENT_CUES, HOME, WORK, boatReceived, chip, expectSeededTurn, interruptButton, launchCrew, LAUNCH_MODELS, launchFromTheShell, launchShip, line, messageBox, outcomeEvents, paneSize, received, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setState, shipViewUrl, stopDialog, viewPanel, viewTab, watchPage, withFakeGh, chatReceived, chatSays, chatSession, chatStarts, expectReachable, openPreferences, preferencesBack, touchTap } from './shell';
 
 const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name, exact: true });
+
+// Whatever hides the bar (display, visibility or off the screen), what counts is whether a person can see it.
+const tabBarShown = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector('nav.tabbar');
+    if (!bar) return false;
+    const box = bar.getBoundingClientRect();
+    const style = getComputedStyle(bar);
+    return style.display !== 'none' && style.visibility !== 'hidden' && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight;
+  });
+const headMenu = (page: Page, head: string) => page.locator(head).getByRole('button', { name: 'More actions', exact: true });
 
 test('on the phone, the tab bar and More reach every surface, the Ships tab lists the fleet\'s ships and the Fleets sheet switches fleets', { tag: '@critical' }, async ({ page, admiral }) => {
   seedFleets(admiral, { live: true });
@@ -54,11 +65,25 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   await rowLink(page, login).tap();
   await expect(page).toHaveURL(shipViewUrl(admiral, login));
   await expect(viewTab(page, 'Conversation')).toHaveAttribute('aria-selected', 'true');
-  // The phone header orders its children by hand: the note sits below the ship's name, not above Back.
-  const note = page.getByText("VS Code isn't installed on this Mac.");
-  await expect(note).toBeVisible();
-  const [nameBox, noteBox] = [await page.locator('.ship-view-head').getByRole('heading').first().boundingBox(), await note.boundingBox()];
-  expect(noteBox!.y).toBeGreaterThan(nameBox!.y + nameBox!.height - 1);
+  // The head is one row: Back, the name and the More actions menu sit side by side, and no action button has a row of its own.
+  const head = '.ship-view-head';
+  const headMore = headMenu(page, head);
+  await expect(headMore).toBeVisible();
+  const [headBack, nameBox, moreBox] = [await page.locator(head).getByRole('link', { name: 'Back' }).boundingBox(), await page.locator(head).getByRole('heading').first().boundingBox(), await headMore.boundingBox()];
+  for (const box of [nameBox!, moreBox!]) expect(box.y + box.height / 2, 'on the back link\'s row').toBeLessThan(headBack!.y + headBack!.height);
+  for (const name of ['Return to port', 'Hand to Commodore', 'Open in VS Code', 'Stop ship']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  // VS Code is missing on this Mac: the item is disabled, and tapping it gives the reason as a tooltip in place of a note line.
+  await headMore.tap();
+  const vscode = page.getByRole('menuitem', { name: 'Open in VS Code', exact: true });
+  await expect(vscode).toHaveAttribute('aria-disabled', 'true');
+  await vscode.tap({ force: true });
+  const reason = page.getByRole('tooltip');
+  await expect(reason).toHaveText("VS Code isn't installed on this Mac.");
+  await expect(vscode).toHaveAttribute('aria-describedby', (await reason.getAttribute('id'))!);
+  await expect(page.getByText("VS Code isn't installed on this Mac.")).toHaveCount(1);
+  await expect(page.getByRole('menu', { name: 'More actions' })).toBeVisible();
+  await headMore.tap();
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await expectSeededTurn(page);
   await viewTab(page, 'PR').tap();
   await expect(viewPanel(page)).toContainText('No pull request yet. A PR shows here as soon as the ship or its crew opens one.');
@@ -158,6 +183,16 @@ test('on the phone, the launch form fits, a ship takes a message by button, its 
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await rowLink(page, chat).tap();
   await expect(messageBox(page)).toBeEnabled();
+  // The tab bar is gone while the box has focus and back when focus leaves; whether the box took focus on opening is read from the page.
+  const boxFocused = () => messageBox(page).evaluate((el) => el === document.activeElement);
+  await expect.poll(() => tabBarShown(page)).toBe(!(await boxFocused()));
+  await messageBox(page).blur();
+  await expect.poll(() => tabBarShown(page)).toBe(true);
+  await messageBox(page).tap();
+  await expect(messageBox(page)).toBeFocused();
+  await expect.poll(() => tabBarShown(page)).toBe(false);
+  await messageBox(page).blur();
+  await expect.poll(() => tabBarShown(page)).toBe(true);
   // Every view tab and the Agents count are on screen at first sight, with no swipe.
   const agentsTab = viewTab(page, 'Agents');
   await expect(agentsTab.locator('.tab-count')).toBeVisible();
@@ -171,12 +206,17 @@ test('on the phone, the launch form fits, a ship takes a message by button, its 
   await expect(sentBubble(page, 'Please rebase onto main')).toHaveCount(0);
   await expect(viewPanel(page)).toContainText('Aye, rebasing now');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  // The ship's actions are one tap away in the More actions menu, each item on screen and wide enough to tap.
+  const shipMore = headMenu(page, '.ship-view-head');
+  await shipMore.tap();
   for (const name of ['Return to port', 'Hand to Commodore', 'Stop ship']) {
-    const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+    const box = (await page.getByRole('menuitem', { name, exact: true }).boundingBox())!;
     expect(box.x, `${name} starts on screen`).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width, `${name} ends on screen`).toBeLessThanOrEqual(page.viewportSize()!.width);
     expect(box.width, `${name} is wide enough to tap`).toBeGreaterThanOrEqual(44);
   }
+  await shipMore.tap();
+  await expect(page.getByRole('menu')).toHaveCount(0);
 
   // The Agents tab fits the phone and shows the subagents and background shells.
   await viewTab(page, 'Agents').tap();
@@ -205,7 +245,10 @@ test('on the phone, the launch form fits, a ship takes a message by button, its 
   await expect(viewPanel(page)).toContainText('Aye, rebasing now');
   await interruptButton(page).tap();
   await expect.poll(() => received(admiral, chat)).toContain('\x1b');
-  await stopShipButton(page).tap();
+  await shipMore.tap();
+  await page.getByRole('menuitem', { name: 'Stop ship', exact: true }).tap();
+  await expect(stopDialog(page)).toBeVisible();
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await stopDialog(page).getByRole('button', { name: 'Stop ship' }).tap();
   await expect(page.getByRole('heading', { name: 'Ships', exact: true })).toBeVisible();
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: chat.name })).toHaveCount(0);
@@ -226,10 +269,19 @@ test("on the phone, the Chat tab shows the fleet's AdmiralBot conversation and i
   await tab(page, 'Chat').tap();
   const main = page.getByRole('main');
   await expect(page.getByRole('heading', { name: 'AdmiralBot · Harborlight fleet' })).toBeVisible();
-  // The title keeps the fleet's name, with the header's two buttons beside it.
+  // The title keeps the fleet's name, with one More actions menu beside it on the same row.
   expect(await page.locator('.chat-title-text').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await expect(main.getByRole('button', { name: 'Open terminal', exact: true }).first()).toBeVisible();
-  await expect(main.getByRole('button', { name: 'New chat', exact: true })).toBeVisible();
+  const chatMore = headMenu(page, '.chat-head');
+  await expect(chatMore).toBeVisible();
+  const [titleBox, chatMoreBox] = [await page.locator('.chat-title-text').boundingBox(), await chatMore.boundingBox()];
+  expect(chatMoreBox!.y + chatMoreBox!.height / 2, 'on the title\'s row').toBeLessThan(titleBox!.y + titleBox!.height);
+  await chatMore.tap();
+  await expect(page.getByRole('menuitem', { name: 'Open terminal', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'New chat', exact: true })).toBeVisible();
+  await chatMore.tap();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: 'Open terminal', exact: true })).toHaveCount(0);
+  await expect(main.getByRole('button', { name: 'New chat', exact: true })).toHaveCount(0);
   await expect(main).toContainText('Where are the ships');
   await expect(main.locator('strong', { hasText: 'afloat' })).toBeVisible();
   await expect(main.getByText('Inbox · All fleets · oldest first')).toHaveCount(0);
@@ -239,6 +291,10 @@ test("on the phone, the Chat tab shows the fleet's AdmiralBot conversation and i
   const tabBar = (await page.getByRole('navigation', { name: 'Main' }).boundingBox())!;
   expect(tabBar.y - (field.y + field.height), 'the box sits on the tab bar').toBeLessThanOrEqual(10);
   await box.fill('How many are underway?');
+  await expect(box).toBeFocused();
+  await expect.poll(() => tabBarShown(page)).toBe(false);
+  await box.blur();
+  await expect.poll(() => tabBarShown(page)).toBe(true);
   const send = main.getByRole('button', { name: 'Send', exact: true });
   expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await send.tap();
@@ -261,9 +317,14 @@ test("on the phone, a chat held before its first SessionStart opens its terminal
   await expect(page).toHaveURL(/\/app\/chat\/lagoon\/terminal/);
   await expect(main.locator('.xterm')).toBeVisible();
   await expect(main.getByText('Inbox · All fleets · oldest first')).toHaveCount(0);
-  const back = main.getByRole('button', { name: 'Back to chat', exact: true });
+  const back = main.getByRole('menuitem', { name: 'Back to chat', exact: true });
+  await expect(headMenu(page, '.chat-head')).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Back to chat', exact: true })).toHaveCount(0);
+  await headMenu(page, '.chat-head').tap();
   expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await headMenu(page, '.chat-head').tap();
+  await expect(page.getByRole('menu')).toHaveCount(0);
 
   await expect.poll(() => existsSync(join(admiral.home, 'rec', chatSession('lagoon'), 'recording'))).toBe(true);
   await main.getByRole('button', { name: 'Send Enter' }).tap();
@@ -271,6 +332,7 @@ test("on the phone, a chat held before its first SessionStart opens its terminal
 
   await page.reload();
   await expect(main.locator('.xterm')).toBeVisible();
+  await headMenu(page, '.chat-head').tap();
   await back.tap();
   await expect(page).not.toHaveURL(/\/terminal/);
   await expect(main.locator('.xterm')).toHaveCount(0);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { call, type Ship } from './api';
 import { Button } from './Button';
+import { MenuItem } from './MoreMenu';
 
 export interface Editors {
   local: boolean;
@@ -32,16 +33,23 @@ export function vscodeUrl(path: string): string | null {
 }
 
 // The control and its note are separate so the note can sit under the header's actions; the header asks once with useEditors and gives both the answer.
-export function OpenInVSCode({ ship, editors }: { ship: Ship; editors: Editors | null }) {
+export function OpenInVSCode({ ship, editors, phone = false }: { ship: Ship; editors: Editors | null; phone?: boolean }) {
   const url = vscodeUrl(folder(ship) ?? '');
   if (!url) return null;
   const open = !!editors && editors.local && editors.vscode.installed;
+  if (phone) return <MenuItem label="Open in VS Code" link href={open ? url : undefined} disabled={!open} reason={unavailable(editors)} />;
   return <Button label="Open in VS Code" class="open-in-vscode" href={open ? url : undefined} disabled={!open} />;
 }
 
+function unavailable(editors: Editors | null): string | undefined {
+  if (!editors) return undefined;
+  if (!editors.local) return 'Not available for remote users yet.';
+  if (!editors.vscode.installed) return "VS Code isn't installed on this Mac.";
+  return undefined;
+}
+
 export function OpenInVSCodeNote({ ship, editors }: { ship: Ship; editors: Editors | null }) {
-  if (!editors || !vscodeUrl(folder(ship) ?? '')) return null;
-  if (!editors.local) return <p class="note hand-note">Not available for remote users yet.</p>;
-  if (!editors.vscode.installed) return <p class="note hand-note">VS Code isn&apos;t installed on this Mac.</p>;
-  return null;
+  if (!vscodeUrl(folder(ship) ?? '')) return null;
+  const reason = unavailable(editors);
+  return reason ? <p class="note hand-note">{reason}</p> : null;
 }
