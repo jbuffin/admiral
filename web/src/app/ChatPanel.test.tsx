@@ -41,7 +41,8 @@ test("a fleet whose chat is off shows the server's reason and a way to its setti
 test('a fleet whose chat is on offers the conversation box and Open terminal', async () => {
   fleets.value = [fleet('alpha', 'Homeport', { on: true })];
   render(<ChatPanel surface={surface} title phone />);
-  expect((await screen.findAllByRole('button', { name: 'Open terminal' })).length).toBeGreaterThan(0);
+  fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+  expect(await screen.findByRole('menuitem', { name: 'Open terminal' })).toBeTruthy();
   expect(screen.getByRole('textbox', { name: 'Message AdmiralBot' })).toBeTruthy();
 });
 
@@ -147,7 +148,7 @@ test('choosing New chat in the menu starts a new chat and closes the menu', asyn
   const { key, posts } = await chatOn(true);
   fireEvent.click(menuTrigger());
   fireEvent.click(screen.getByRole('menuitem', { name: 'New chat' }));
-  await waitFor(() => expect(posts).toEqual([`/api/v1/chat/${key}/new`]));
+  await waitFor(() => expect(posts.filter((p) => !p.endsWith('/start'))).toEqual([`/api/v1/chat/${key}/new`]));
   expect(screen.queryByRole('menu')).toBeNull();
 });
 

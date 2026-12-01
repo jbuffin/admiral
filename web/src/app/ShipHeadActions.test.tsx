@@ -6,7 +6,9 @@ import { ShipHeadActions } from './ShipHeadActions';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const ship = (over: Partial<Ship> = {}) => ({ session: 's-1', name: 'Zulu', status: 'underway', dir: '/Users/me/repo', crew: [], ...over }) as Ship;
+// A session of its own per ship: a confirmed Stop leaves its pending spinner behind for a while, and it must not rename Stop ship in later tests.
+let sessions = 0;
+const ship = (over: Partial<Ship> = {}) => ({ session: `s-${++sessions}`, name: 'Zulu', status: 'underway', dir: '/Users/me/repo', crew: [], ...over }) as Ship;
 const here: Editors = { local: true, vscode: { installed: true } };
 
 function stub() {
@@ -81,7 +83,8 @@ test('the trigger shows busy while the ship wakes', () => {
 
 test('choosing Stop ship closes the menu and asks first, and nothing is stopped until it is confirmed', async () => {
   const posts = stub();
-  view(ship());
+  const s = ship();
+  view(s);
   menu();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop ship' }));
   const dialog = await screen.findByRole('dialog', { name: 'Stop ship' });
@@ -96,7 +99,7 @@ test('choosing Stop ship closes the menu and asks first, and nothing is stopped 
   menu();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop ship' }));
   fireEvent.click(within(await screen.findByRole('dialog', { name: 'Stop ship' })).getByRole('button', { name: 'Stop ship' }));
-  await waitFor(() => expect(posts).toEqual(['/api/v1/ships/s-1/stop']));
+  await waitFor(() => expect(posts).toEqual([`/api/v1/ships/${s.session}/stop`]));
 });
 
 test('choosing Hand to Commodore closes the menu and opens its confirmation', async () => {

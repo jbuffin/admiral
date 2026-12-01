@@ -76,7 +76,7 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   await headMore.tap();
   const vscode = page.getByRole('menuitem', { name: 'Open in VS Code', exact: true });
   await expect(vscode).toHaveAttribute('aria-disabled', 'true');
-  await vscode.tap();
+  await vscode.tap({ force: true });
   const reason = page.getByRole('tooltip');
   await expect(reason).toHaveText("VS Code isn't installed on this Mac.");
   await expect(vscode).toHaveAttribute('aria-describedby', (await reason.getAttribute('id'))!);
