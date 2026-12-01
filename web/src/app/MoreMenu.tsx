@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useContext, useId, useRef, useState } from 'preact/hooks';
 import { useListKeys } from './Sheet';
 import { useOutsidePress } from './useOutsidePress';
 
@@ -8,7 +8,8 @@ const CloseMenu = createContext<() => void>(() => {});
 
 /** The ⋯ button and its menu panel: keys, outside press and the busy spinner. The items are the caller's. */
 export function MoreMenu({ busy = false, disabled = false, small, children }: { busy?: boolean; disabled?: boolean; small?: boolean; children: (close: () => void) => ComponentChildren }) {
-  const [open, setOpen] = useState(false);
+  const [wanted, setOpen] = useState(false);
+  const open = wanted && !disabled;
   const wrap = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -18,9 +19,6 @@ export function MoreMenu({ busy = false, disabled = false, small, children }: { 
   };
   useListKeys(panel, open, () => close());
   useOutsidePress(open, [wrap], () => close(false));
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
   const pick = () => close(false);
   return (
     <span ref={wrap} class="mmenu">
@@ -33,7 +31,7 @@ export function MoreMenu({ busy = false, disabled = false, small, children }: { 
         aria-expanded={open}
         aria-busy={busy ? 'true' : undefined}
         disabled={disabled}
-        onClick={() => setOpen(!open)}
+        onClick={() => setOpen(!wanted)}
       >
         ⋯{busy ? <span class="spinner" aria-hidden="true" /> : null}
       </button>

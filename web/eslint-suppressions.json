@@ -250,7 +250,7 @@
   },
   "src/app/ModuleActions.tsx": {
     "admiral/no-raw-effect": {
-      "count": 4
+      "count": 3
     },
     "react-hooks/exhaustive-deps": {
       "count": 1
