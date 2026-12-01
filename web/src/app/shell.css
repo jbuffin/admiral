@@ -667,6 +667,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .inbox-fleet { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-meta); color: var(--color-muted); }
 .inbox-age { flex: none; align-self: flex-start; padding-top: 4px; font-size: var(--font-size-meta); color: var(--color-muted); }
 .inbox-body { margin: 0 0 8px 15px; overflow-wrap: anywhere; color: var(--color-text2); }
+.inbox-seen, .inbox-seen .ship-name, .inbox-seen .inbox-verb, .inbox-seen .inbox-title { color: var(--color-muted); }
 .inbox-folded { display: flex; align-items: center; gap: 8px; min-height: var(--shape-min-touch-target); color: var(--color-muted); animation: inbox-fold 0.25s ease-out, inbox-slide 0.45s ease-in 4.55s forwards; overflow: hidden; }
 .inbox-confirm { flex: 1; }
 @keyframes inbox-fold { from { opacity: 1; } to { opacity: 0.7; } }

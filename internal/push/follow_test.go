@@ -705,3 +705,34 @@ func TestAFollowerThatCannotKeepUpIsClosedAndTheSinkNeverBlocks(t *testing.T) {
 		}
 	}
 }
+
+func TestASeenStopThatPushedSendsOneClearWithTheCountUnchanged(t *testing.T) {
+	r := newFollowRig(t)
+	live := r.follower()
+	r.ask("Dory")
+	pushed := r.wantNext(live, "push")
+
+	seen := needsYou("Dory", "question")
+	seen.Seen = true
+	r.w.Ships([]ships.Ship{seen, working("Nemo")})
+	m := r.wantNext(live, "push_clear")
+	if m["tag"] != pushed["tag"] || m["tag"] != "s-Dory" || m.num("attention") != 1 {
+		t.Fatalf("clear %v, want tag s-Dory and attention 1 as the push had", m)
+	}
+
+	r.w.Ships([]ships.Ship{seen, working("Nemo")})
+	r.quiet(live)
+}
+
+func TestASeenStopThatNeverPushedSendsNoClear(t *testing.T) {
+	r := newFollowRig(t)
+	live := r.follower()
+	// An engineer watching the page is alerted, not pushed, so the stop never enters the pushed set.
+	r.watching.Store(true)
+	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), working("Nemo")})
+	r.wantNext(live, "attention")
+	seen := needsYou("Dory", "question")
+	seen.Seen = true
+	r.w.Ships([]ships.Ship{seen, working("Nemo")})
+	r.quiet(live)
+}

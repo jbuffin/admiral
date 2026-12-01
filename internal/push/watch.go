@@ -309,6 +309,13 @@ func (w *Watcher) Ships(list []ships.Ship) {
 		live[k+":ready"] = true
 	}
 	cleared := takeCleared(w.pushedShips, live)
+	// A stop the engineer has seen stays in the Inbox and the count, but its notification is done.
+	for _, sh := range list {
+		if ev, ok := w.pushedShips[sh.Session]; ok && sh.Status == ships.StatusNeedsYou && sh.Seen {
+			cleared = append(cleared, ev)
+			delete(w.pushedShips, sh.Session)
+		}
+	}
 	w.lastShips = list
 	both := w.inboxSeen
 	items := w.lastItems

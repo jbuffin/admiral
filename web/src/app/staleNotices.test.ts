@@ -35,6 +35,19 @@ describe('which shown notifications to close when the app opens', () => {
     expect(staleNotices([answered], { ships: [ship({ status: 'underway' })], items: [] })).toEqual([answered]);
   });
 
+  it('closes a ship stop once it is seen, though it still waits in the Inbox', () => {
+    const stop = note('s1', { target: 'peek', session: 's1' });
+    expect(staleNotices([stop], { ships: [ship({ seen: true })], items: [] })).toEqual([stop]);
+  });
+
+  it('keeps the notification of an item and of a crew boat on a ship whose stop is seen', () => {
+    const crew = [{ name: 'abc', status: 'needs_you', reason: 'question' }] as Ship['crew'];
+    const now = { ships: [ship({ seen: true, crew })], items: [item('q-1')] };
+    const a = note('s1/q-1', { target: 'peek', session: 's1', item: 'q-1' });
+    const b = note('s1/abc', { target: 'peek', session: 's1', crew: 'abc' });
+    expect(staleNotices([a, b], now)).toEqual([]);
+  });
+
   it('closes none while nothing has been shown', () => {
     expect(staleNotices([], { ships: [], items: [] })).toEqual([]);
   });
