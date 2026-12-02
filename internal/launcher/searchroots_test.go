@@ -136,8 +136,11 @@ func TestAQuickShipsLaunchTextTellsItToLookInTheSearchRootsThenWorktreeThenClone
 			t.Errorf("section = %q, want it to contain %q", got, want)
 		}
 	}
-	if !strings.Contains(got, "belongs to another ship: never reuse, reset or delete it") {
-		t.Errorf("section = %q, want the rule that an existing branch or path is another ship's", got)
+	if !strings.Contains(got, "you made it earlier in this voyage, work in it; do not make it again") {
+		t.Errorf("section = %q, want the ship's own branch or path reused", got)
+	}
+	if !strings.Contains(got, "did not make it, it belongs to another ship: never reuse, reset or delete it; stop and say so") {
+		t.Errorf("section = %q, want one the ship did not make left to its owner", got)
 	}
 	if !strings.Contains(got, "'"+filepath.Join(filepath.Dir(strings.TrimSpace(got[strings.Index(got, "worktree Admiral made at ")+len("worktree Admiral made at "):strings.Index(got, ". The directory")])), out.Session)+"-<repo>'") {
 		t.Errorf("section = %q, want the second worktree's path quoted", got)
