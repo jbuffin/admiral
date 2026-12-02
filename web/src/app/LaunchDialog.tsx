@@ -27,6 +27,7 @@ import { CheckoutSelect, CLONE, DockPicker, ModelEffortPair, NO_DIR, ResourcesPi
 import { LaunchSkillPicker } from './LaunchSkillPicker';
 import { LaunchCommodoreOffer } from './LaunchCommodoreOffer';
 import { useCommodoreRun } from './useCommodoreRun';
+import { StationLoadPrototype } from './StationLoadPrototype';
 
 export interface OrderRef {
   source: string;
@@ -291,6 +292,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           </p>
         ))}
         <div class="launch-body">
+          {import.meta.env.DEV ? <StationLoadPrototype /> : null}
           <DockPicker docks={fleet.docks} harness={harness} onChange={setHarness} />
 
           {campaign ? null : (
