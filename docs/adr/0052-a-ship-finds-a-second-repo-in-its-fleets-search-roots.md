@@ -24,4 +24,4 @@ A quick ship works in a worktree Admiral made under `$ADMIRAL_HOME/worktrees/` (
 
 - ADR 0043 preferred an Admiral worktree to "the launch text asking the ship to make one", because that is a prompt rule on an unattended ship. This rule is that kind, accepted for the second repository only, where Admiral can't know the repository in advance. The ship's own worktree stays Admiral's.
 - The second repo's worktree isn't removed at return to port, and nothing else removes it. A follow-up can.
-- A relaunch keeps the section from its first launch in its conversation and gets no new one.
+- A relaunch gets no new section. A woken ship starts a fresh session without its earlier conversation, so it has the two env names but not the section. Adding the rule to wake launches is a follow-up.
