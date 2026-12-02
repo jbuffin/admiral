@@ -136,6 +136,12 @@ func TestAQuickShipsLaunchTextTellsItToLookInTheSearchRootsThenWorktreeThenClone
 			t.Errorf("section = %q, want it to contain %q", got, want)
 		}
 	}
+	if !strings.Contains(got, "belongs to another ship: never reuse, reset or delete it") {
+		t.Errorf("section = %q, want the rule that an existing branch or path is another ship's", got)
+	}
+	if !strings.Contains(got, "'"+filepath.Join(filepath.Dir(strings.TrimSpace(got[strings.Index(got, "worktree Admiral made at ")+len("worktree Admiral made at "):strings.Index(got, ". The directory")])), out.Session)+"-<repo>'") {
+		t.Errorf("section = %q, want the second worktree's path quoted", got)
+	}
 	if strings.Index(got, "$ADMIRAL_SEARCH_ROOTS") > strings.Index(got, "$ADMIRAL_CLONE_ROOT") {
 		t.Errorf("section = %q, want the search roots before the clone root", got)
 	}
@@ -229,5 +235,21 @@ func TestARelaunchInItsExistingWorktreeGetsNoOtherRepositoriesSection(t *testing
 	}
 	if text := p.lastArg(t); strings.Contains(text, section) {
 		t.Errorf("a relaunch's launch text = %q, want no %q section: it reuses the worktree", text, section)
+	}
+}
+
+func TestARefusedOverLongOrderLeavesNoBranchAndNoWorktree(t *testing.T) {
+	t.Parallel()
+	p, _, _ := worktreeRig(t)
+	req := p.noSkill()
+	req.Text = strings.Repeat("x", 40000)
+	if _, err := p.l.Launch(req); err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Fatalf("Launch = %v, want the too-long refusal", err)
+	}
+	if got := git(t, p.work, "branch", "--list", "admiral/*"); got != "" {
+		t.Errorf("a refused launch left branches %q in the checkout", got)
+	}
+	if got := worktreePaths(t, p.work); len(got) != 1 {
+		t.Errorf("a refused launch left worktrees %v", got)
 	}
 }

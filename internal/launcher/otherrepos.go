@@ -22,8 +22,7 @@ func fleetRepoRoots(fleet config.Fleet) (roots, clone string) {
 		repofinder.CloneRoot(fleet.CloneRoot, fleet.SearchRoots, home)
 }
 
-// withOtherRepositories puts the rule for reaching a second repository after the launch text Admiral built; a launch that sets its own text keeps it,
-// and one with no text starts the harness with none.
+// A launch with no text of its own starts the harness with none, so it gets no section.
 func withOtherRepositories(req Request, prompt, worktree, session string) string {
 	if req.Prompt != "" || req.Bare || prompt == "" {
 		return prompt
@@ -32,7 +31,8 @@ func withOtherRepositories(req Request, prompt, worktree, session string) string
 	section := "## Other repositories\n\n" +
 		"You work in a worktree Admiral made at " + worktree + ". The directory beside it, " + dir + ", is Admiral's: do not look there for other repositories or put them there. " +
 		"When the work needs another repository, first look for a checkout of it in the directories $ADMIRAL_SEARCH_ROOTS lists (up to two levels down; its origin remote names the repository). " +
-		"If one is there, fetch it, then run `git worktree add -b admiral/" + session + " " + filepath.Join(dir, session) + "-<repo> origin/<default branch>` from it and work in that worktree. " +
+		"If one is there, fetch it, then run `git worktree add -b admiral/" + session + " '" + filepath.Join(dir, session) + "-<repo>' origin/<default branch>` from it and work in that worktree. " +
+		"If that branch or path already exists in the repository, it belongs to another ship: never reuse, reset or delete it; stop and say so. " +
 		"Never switch branches or commit in that checkout itself. " +
 		"Clone into $ADMIRAL_CLONE_ROOT only when no checkout exists, then work in a worktree of that clone the same way."
 	return prompt + "\n\n" + section
