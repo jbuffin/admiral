@@ -181,6 +181,8 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	delete(env, "ADMIRAL_CREW_DIR")
 	delete(env, "ADMIRAL_MISSIONS_DIR")
 	delete(env, "ADMIRAL_RUN_CREW")
+	delete(env, SearchRootsEnv)
+	delete(env, CloneRootEnv)
 	delete(env, "PATH")
 	if sessionScout != "" {
 		// Passed with -e so a `tmux set-environment -u` on the session cannot strip them.
@@ -193,7 +195,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	clear := append([]string(nil), shipEnvNames...)
 	if shipDock, ok := fleet.Harness(shipHarness); ok {
 		for k := range shipDock.Env {
-			if _, set := dock.Env[k]; !set && k != "PATH" && k != "ADMIRAL_CREW_DIR" && k != "ADMIRAL_MISSIONS_DIR" && k != "ADMIRAL_RUN_CREW" && k != ScoutEnv && !slices.Contains(clear, k) {
+			if _, set := dock.Env[k]; !set && k != "PATH" && k != "ADMIRAL_CREW_DIR" && k != "ADMIRAL_MISSIONS_DIR" && k != "ADMIRAL_RUN_CREW" && k != SearchRootsEnv && k != CloneRootEnv && k != ScoutEnv && !slices.Contains(clear, k) {
 				clear = append(clear, k)
 			}
 		}
