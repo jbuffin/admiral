@@ -26,9 +26,21 @@ var allOptions = []string{"@admiral-name", "@admiral-fleet", "@admiral-fleet-nam
 
 var codexHooks = []string{"Interrupt", "PermissionRequest", "PostToolUse", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"}
 
-// promptOf extracts the prompt argument from a harness's argv and checks the
-// Admiral-owned part of the command line around it.
+// promptOf is the prompt argument without the Other repositories section Admiral adds to a worktree ship's launch text.
 func promptOf(t *testing.T, w *world, r record) string {
+	t.Helper()
+	text := rawPromptOf(t, w, r)
+	head, rest, found := strings.Cut(text, "\n\n## Other repositories\n")
+	if !found {
+		return text
+	}
+	if _, after, more := strings.Cut(rest, "\n\n## "); more {
+		return head + "\n\n## " + after
+	}
+	return head
+}
+
+func rawPromptOf(t *testing.T, w *world, r record) string {
 	t.Helper()
 	argv := r.argv
 	last := argv[len(argv)-1]

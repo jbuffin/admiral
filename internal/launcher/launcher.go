@@ -428,6 +428,8 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if req.Drafting && localOnly {
 		return nil, refuse(http.StatusBadRequest, "campaigns need a GitHub repo, and %s has no GitHub origin", req.Dir)
 	}
+	// The closing steps stay last, so a section for the worktree goes in before them.
+	beforeSteps := prompt
 	prompt = withClosingSteps(req, prompt, localOnly)
 	flags, known := l.hookFlags(req.Harness)
 	if !known {
@@ -452,11 +454,9 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		return appendPrompt(argv, prompt, req.dockLaunch())
 	}
 	// An event ship's checkout and prompt depend on its session, so they come after nameFor; so does a drafting ship's.
+	// A ship's own prompt waits for its worktree, whose path the Other repositories section names.
 	if !restricted && !evented {
 		argv = append(argv, flags...)
-		if !req.Drafting {
-			argv = addPrompt(argv, prompt)
-		}
 	}
 	if req.Harness == "codex" {
 		sock, err := codexpane.SocketPath(os.Getuid())
@@ -504,9 +504,12 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		if err := os.Remove(ref); err != nil && !os.IsNotExist(err) {
 			return nil, refuse(http.StatusInternalServerError, "could not clear %s: %v", ref, err)
 		}
-		argv = addPrompt(argv, withCampaignRef(prompt, ref))
-		if err := tooLong(); err != nil {
-			return nil, err
+		prompt, beforeSteps = withCampaignRef(prompt, ref), withCampaignRef(beforeSteps, ref)
+		if restricted || evented {
+			argv = addPrompt(argv, prompt)
+			if err := tooLong(); err != nil {
+				return nil, err
+			}
 		}
 	}
 	launched := false
@@ -557,6 +560,15 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		if localOnly {
 			opts = append(opts, [2]string{"local-only", "1"})
 		}
+		if wt != "" && req.Session == "" {
+			prompt = withClosingSteps(req, withOtherRepositories(req, beforeSteps, wt, session), localOnly)
+		}
+	}
+	if !restricted && !evented {
+		argv = addPrompt(argv, prompt)
+		if err := tooLong(); err != nil {
+			return nil, err
+		}
 	}
 	if req.Before != nil {
 		if err := req.Before(req.Dir); err != nil {
@@ -565,6 +577,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 	if err := l.shipContract(env, session, fleet.Key); err != nil {
 		return nil, err
+	}
+	if !restricted {
+		roots, clone := fleetRepoRoots(fleet)
+		env[SearchRootsEnv], env[CloneRootEnv] = roots, clone
 	}
 	if req.Context != "" {
 		if err := l.writeContext(env, session, req.Context); err != nil {
@@ -907,7 +923,7 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 }
 
 // ownedEnv is every name a launch owns: it sets the ones it needs and unsets the rest.
-var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv}
+var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, SearchRootsEnv, CloneRootEnv}
 
 // ownedEnvFor is the owned names this launch sets, with their values.
 func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string]string, error) {
@@ -929,6 +945,11 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 	}
 	if req.Context != "" {
 		ours["ADMIRAL_CONTEXT"] = env["ADMIRAL_CONTEXT"]
+	}
+	for _, k := range []string{SearchRootsEnv, CloneRootEnv} {
+		if req.Restricted == "" && env[k] != "" {
+			ours[k] = env[k]
+		}
 	}
 	return ours, nil
 }

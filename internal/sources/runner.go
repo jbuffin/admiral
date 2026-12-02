@@ -51,7 +51,8 @@ type runner struct {
 
 	// stackChecker is the supervisor's, set before the runner starts.
 	stackChecker moor.StackChecker
-	workers      *sync.WaitGroup // the supervisor's, passed to the GitHub source
+	workers      *sync.WaitGroup                      // the supervisor's, passed to the GitHub source
+	after        func(time.Duration) <-chan time.Time // the restart wait; tests drive it by hand
 
 	mu          sync.Mutex
 	def         config.Source
@@ -98,8 +99,11 @@ type pulls struct {
 	pageRows    map[string]bool
 }
 
-func newRunner(ctx context.Context, home string, cfg func() *config.Config, def config.Source, notify func(), onEvent func(Event), prev *runner, stackChecker moor.StackChecker, workers *sync.WaitGroup) *runner {
-	r := &runner{stackChecker: stackChecker, workers: workers, home: home, key: def.Key, cfg: cfg, ctx: ctx, def: def, notify: notify, onEvent: onEvent, done: make(chan struct{}),
+func newRunner(ctx context.Context, home string, cfg func() *config.Config, def config.Source, notify func(), onEvent func(Event), prev *runner, stackChecker moor.StackChecker, workers *sync.WaitGroup, after func(time.Duration) <-chan time.Time) *runner {
+	if after == nil {
+		after = time.After
+	}
+	r := &runner{stackChecker: stackChecker, workers: workers, after: after, home: home, key: def.Key, cfg: cfg, ctx: ctx, def: def, notify: notify, onEvent: onEvent, done: make(chan struct{}),
 		restartCh: make(chan struct{}, 1), wake: make(chan struct{}, 1), state: StateStarting, caps: []string{}}
 	go func() {
 		if prev != nil {
@@ -163,17 +167,14 @@ func (r *runner) loop() {
 			}
 		}
 		r.logf("%v; restarting in %s", err, backoff)
-		timer := time.NewTimer(backoff)
 		select {
-		case <-timer.C:
+		case <-r.after(backoff):
 			backoff = min(backoff*2, maxBackoff)
 		case <-r.restartCh:
 			backoff = firstBackoff
 		case <-r.ctx.Done():
-			timer.Stop()
 			return
 		}
-		timer.Stop()
 	}
 }
 
@@ -189,9 +190,10 @@ func (r *runner) fail(err error) {
 
 func (r *runner) session() (ranFor time.Duration, restarted bool, err error) {
 	ctx, cancel := context.WithCancel(r.ctx)
-	defer cancel()
 	var byRequest atomic.Bool
+	watched := make(chan struct{})
 	go func() {
+		defer close(watched)
 		select {
 		case <-r.restartCh:
 			byRequest.Store(true)
@@ -199,7 +201,12 @@ func (r *runner) session() (ranFor time.Duration, restarted bool, err error) {
 		case <-ctx.Done():
 		}
 	}()
-	defer func() { restarted = byRequest.Load() && r.ctx.Err() == nil }()
+	// Joined, so a watcher still running cannot take a Restart meant for the wait that follows.
+	defer func() {
+		cancel()
+		<-watched
+		restarted = byRequest.Load() && r.ctx.Err() == nil
+	}()
 
 	r.mu.Lock()
 	r.state, r.errMsg, r.auth, r.ready = StateStarting, "", nil, false

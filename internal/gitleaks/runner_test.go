@@ -178,31 +178,43 @@ func TestAScanThatRunsOutOfTimeFailsAndIsStopped(t *testing.T) {
 	}
 }
 
-func TestATimeoutKillsTheProcessesAWrapperForked(t *testing.T) {
+func TestAnEndedScanKillsTheProcessesAWrapperForked(t *testing.T) {
 	bin, pidFile := t.TempDir(), filepath.Join(t.TempDir(), "pid")
 	script := "#!/bin/sh\n[ \"$1\" = version ] && echo 8.21.2 && exit 0\nsleep 600 &\necho $! > \"$PIDFILE\"\nwait\n"
 	if err := os.WriteFile(filepath.Join(bin, "gitleaks"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runner := gitleaks.Runner{Env: []string{"PATH=" + bin + ":/usr/bin:/bin", "PIDFILE=" + pidFile}, Timeout: 300 * time.Millisecond}
-	if got := runner.Scan(context.Background(), []byte("a\n")); got.State != gitleaks.Failed {
-		t.Fatalf("result = %+v, want failed", got)
-	}
-	raw, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatal(err)
+	// The scan ends when the test cancels it, after the wrapper has forked, so the shell's start-up speed can't matter.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runner := gitleaks.Runner{Env: []string{"PATH=" + bin + ":/usr/bin:/bin", "PIDFILE=" + pidFile}}
+	result := make(chan gitleaks.Result, 1)
+	go func() { result <- runner.Scan(ctx, []byte("a\n")) }()
+	pid := 0
+	for pid == 0 {
+		select {
+		case got := <-result:
+			t.Fatalf("the scan ended before the wrapper forked: %+v", got)
+		case <-time.After(20 * time.Millisecond):
+		}
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			// A pid file read before the echo finishes is empty or partial; the newline ends it.
+			if line, ok := strings.CutSuffix(string(raw), "\n"); ok {
+				pid, _ = strconv.Atoi(line)
+			}
+		}
 	}
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	cancel()
+	if got := <-result; got.State != gitleaks.Failed {
+		t.Fatalf("result = %+v, want failed", got)
+	}
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if syscall.Kill(pid, 0) != nil {
 			return
 		}
 	}
-	t.Errorf("the forked sleep (pid %d) outlived the timeout", pid)
+	t.Errorf("the forked sleep (pid %d) outlived the scan", pid)
 }
 
 func TestARelativePathEntryIsNotSearched(t *testing.T) {

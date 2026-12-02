@@ -36,7 +36,13 @@ func TestAdmiralOwnedEnvIsAlwaysUnset(t *testing.T) {
 	}
 	plain := p.recorded(t, "claude")
 	for _, k := range ownedEnv {
-		if v, ok := plain[k]; ok {
+		v, ok := plain[k]
+		switch {
+		case k == SearchRootsEnv || k == CloneRootEnv:
+			if v == fleetSays || v == serverSays {
+				t.Errorf("a plain launch has %s=%q from outside, want its fleet's own", k, v)
+			}
+		case ok:
 			t.Errorf("a plain launch has %s=%q, want it unset", k, v)
 		}
 	}

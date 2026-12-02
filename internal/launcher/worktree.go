@@ -264,7 +264,11 @@ func (l *Launcher) shipWorktree(req Request, session, tracking string) (path str
 		return "", undo, refuse(http.StatusBadRequest, "no worktree for the ship: %v", err)
 	}
 	checkout := req.Dir
-	return path, func() { RemoveWorktree(home, session, checkout) }, nil
+	return path, func() {
+		RemoveWorktree(home, session, checkout)
+		// Add refused an existing branch, so this one is the launch's own; a refused launch leaves none.
+		_, _ = boundedGit(0, checkout, "branch", "-D", "admiral/"+session)
+	}, nil
 }
 
 // fetchForWorktree fetches origin for a fresh no-skill or drafting launch that will get a worktree, before the launch lock is taken.
