@@ -7,11 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+var restartDelay = regexp.MustCompile(`source a: .*; restarting in (\S+)`)
 
 func TestSourceHandshakeAndRefresh(t *testing.T) {
 	t.Parallel()
@@ -254,11 +257,17 @@ func TestSourceCrashRecovery(t *testing.T) {
 	w.wantConflict(w.srcReq(http.MethodDelete, "/a/orders/o1", nil))
 	w.wantConflict(w.srcReq(http.MethodPost, "/a/refresh", map[string]any{}))
 
-	starts := p.waitStarts(4)
-	n := len(starts)
-	g1, g2 := starts[n-2]-starts[n-3], starts[n-1]-starts[n-2]
-	if g1 < 0.8 || g2 < g1+0.5 {
-		t.Errorf("gaps between restarts = %.2fs then %.2fs, want growing gaps of about 1 s doubling", g1, g2)
+	// The delays Admiral chose, not the gaps between the plugin's own start times, which add the process's start-up time.
+	var delays []string
+	eventually(t, "three restart delays in Admiral's log", func() (bool, string) {
+		delays = nil
+		for _, m := range restartDelay.FindAllStringSubmatch(w.in.stderrBuf.String(), -1) {
+			delays = append(delays, m[1])
+		}
+		return len(delays) >= 3, strings.Join(delays, " ")
+	})
+	if !reflect.DeepEqual(delays[:3], []string{"1s", "2s", "4s"}) {
+		t.Errorf("restart delays = %v, want 1s, 2s, 4s: a delay that starts at 1 s and doubles", delays)
 	}
 
 	before := len(p.starts())
