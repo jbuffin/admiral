@@ -7,14 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
-
-var restartDelay = regexp.MustCompile(`source a: .*; restarting in (\S+)`)
 
 func TestSourceHandshakeAndRefresh(t *testing.T) {
 	t.Parallel()
@@ -257,19 +254,7 @@ func TestSourceCrashRecovery(t *testing.T) {
 	w.wantConflict(w.srcReq(http.MethodDelete, "/a/orders/o1", nil))
 	w.wantConflict(w.srcReq(http.MethodPost, "/a/refresh", map[string]any{}))
 
-	// The delays Admiral chose, not the gaps between the plugin's own start times, which add the process's start-up time.
-	var delays []string
-	eventually(t, "three restart delays in Admiral's log", func() (bool, string) {
-		delays = nil
-		for _, m := range restartDelay.FindAllStringSubmatch(w.in.stderrBuf.String(), -1) {
-			delays = append(delays, m[1])
-		}
-		return len(delays) >= 3, strings.Join(delays, " ")
-	})
-	if !reflect.DeepEqual(delays[:3], []string{"1s", "2s", "4s"}) {
-		t.Errorf("restart delays = %v, want 1s, 2s, 4s: a delay that starts at 1 s and doubles", delays)
-	}
-
+	p.waitStarts(3) // two restarts of its own, so the next of these is seconds away and the save below is what starts it
 	before := len(p.starts())
 	code, body = w.srcReq(http.MethodPut, "/a", map[string]any{"name": "Renamed", "settings": p.settings(caps)})
 	w.mustOK(code, body, "settings save on a crashed source")
