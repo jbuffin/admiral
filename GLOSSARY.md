@@ -173,6 +173,14 @@ The fleet the engineer picks (the first in the configuration until they do), whi
 **Fleet color**:
 The color that identifies a fleet everywhere: its marina sign, the stripe on each of its ships and crew boats, and the launch orders header.
 
+**Station**:
+A Mac running Admiral that ships can run on. Stations pair into one group: a Mac that pairs with any station joins them all, and every station's dashboard shows the ships of every station, each marked with the short name of the station it runs on. A station's name is one the engineer can edit, starting as the Mac's computer name.
+_Avoid_: paired server, server, target, host, node, port
+
+**Home station**:
+The station the engineer picks for launches to run on unless launch orders names another. It is one value shared by every station, not a role: no station is a hub.
+_Avoid_: main server, primary, default target
+
 **Usage**:
 What a harness reports a session used: tokens and plan quota. All three harnesses report it.
 _Avoid_: cost, budget
