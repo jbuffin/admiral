@@ -166,6 +166,16 @@ func TestAViewedMooredShipStaysViewedAcrossARestartThatHasNotPolledYet(t *testin
 	wantCounts(t, conn, 2, 0, "once the poll answered")
 }
 
+func TestASeenReadyToMergeEntryLeavesTheCountAndTheBadge(t *testing.T) {
+	ready := ships.Ship{Session: "r", Status: "moored", StackReady: true, PolledAt: polledAt}
+	v := newViewRig(t, t.TempDir(), []ships.Ship{ready}, []inbox.Item{question("1")})
+	conn := v.window()
+	wantCounts(t, conn, 2, 2, "on connect")
+	ready.ReadySeen = true
+	v.setShips([]ships.Ship{ready})
+	wantCounts(t, conn, 1, 1, "once the ready entry is seen")
+}
+
 func unknownStop(session string) ships.Ship {
 	s := stoppedAt(session, "2026-12-01T12:34:56Z")
 	s.StopUnknown = true

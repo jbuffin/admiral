@@ -21,6 +21,8 @@ func TestCount(t *testing.T) {
 	sailing := ships.Ship{Session: "s", Status: "sailing_off", Crew: []ships.CrewBoat{{Name: "x", Status: "needs_you"}}}
 	underwayWithBoat := ships.Ship{Session: "u", Status: "underway", Crew: []ships.CrewBoat{{Name: "x", Status: "needs_you"}}}
 	ready := ships.Ship{Session: "r", Status: "moored", StackReady: true, PRs: []moor.PR{{URL: "p1", State: "OPEN"}}}
+	seenReady := ready
+	seenReady.ReadySeen = true
 	reviewedReady := ships.Ship{Session: "r", Status: "moored", StackReady: true, PRs: []moor.PR{{URL: "p1", State: "OPEN"}, {URL: "p2", State: "MERGED", Reviewing: true}}}
 	liveReady := ships.Ship{Session: "r", Status: "underway", StackReady: true}
 	reReview := ships.Ship{Session: "v", Status: "moored", PRs: []moor.PR{{URL: "p1", State: "OPEN", Reviewing: true, Responded: true}}}
@@ -48,6 +50,7 @@ func TestCount(t *testing.T) {
 		{"a waiting boat on an underway ship counts", []ships.Ship{underwayWithBoat}, nil, 1},
 		{"a boat on a sailing-off ship does not", []ships.Ship{sailing}, nil, 0},
 		{"a moored ship whose stack is ready counts", []ships.Ship{ready}, nil, 1},
+		{"a ready entry that has been seen does not, and the question beside it still does", []ships.Ship{seenReady}, []inbox.Item{question}, 1},
 		{"a ready stack that isn't moored does not", []ships.Ship{liveReady}, nil, 0},
 		{"any reviewing PR, open or not, keeps a ship from ready", []ships.Ship{reviewedReady}, nil, 0},
 		{"a moored ship with a responded open reviewed PR is a re-review", []ships.Ship{reReview}, nil, 1},
