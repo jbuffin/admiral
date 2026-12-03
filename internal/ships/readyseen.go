@@ -40,20 +40,30 @@ func (s *Service) saveReadySeen() error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(s.Launcher.Home, readySeenFile)
-	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
+	// A fresh temp file (mode 0600): a fixed name could be a planted link.
+	f, err := os.CreateTemp(s.Launcher.Home, "ready-seen-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(path+".tmp", path)
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), filepath.Join(s.Launcher.Home, readySeenFile))
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
 
 // forgetReadySeen makes the ship's next Ready to merge a new entry; the caller holds mooredMu.
 func (s *Service) forgetReadySeen(session string) {
-	if _, ok := s.readySeen[session]; !ok {
+	was, ok := s.readySeen[session]
+	if !ok {
 		return
 	}
 	delete(s.readySeen, session)
 	if err := s.saveReadySeen(); err != nil {
+		s.readySeen[session] = was // memory keeps saying what a restart would read
 		fmt.Fprintf(s.log(), "admiral: ship %s: its seen Ready to merge entry cannot be cleared: %v\n", session, err)
 	}
 }
@@ -90,6 +100,30 @@ func (s *Service) markReadySeen(session, mooredAt string) (changed bool, err err
 
 func reviewsAny(prs []moor.PR) bool {
 	return slices.ContainsFunc(prs, func(p moor.PR) bool { return p.Reviewing })
+}
+
+// definitelyNotReady says the stack cannot merge for a reason GitHub has stated, not only because it is still working one out.
+func definitelyNotReady(prs []moor.PR) bool {
+	if ready, _ := moor.StackReady(prs); ready {
+		return false
+	}
+	open := false
+	for _, p := range prs {
+		if p.State != "OPEN" {
+			continue
+		}
+		open = true
+		if p.ConflictsWithBase != "" || !p.Ready && !undecided(p.MergeReasons) {
+			return true
+		}
+	}
+	return !open
+}
+
+// undecided allows checks_failing beside unknown: a check the base does not require refuses nothing.
+func undecided(reasons []string) bool {
+	return slices.Contains(reasons, "unknown") &&
+		!slices.ContainsFunc(reasons, func(r string) bool { return r != "unknown" && r != "checks_failing" })
 }
 
 var errNotReady = errors.New("not ready to merge")

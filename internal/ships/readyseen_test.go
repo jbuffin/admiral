@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -174,6 +175,79 @@ func TestReadySeenIsForgottenOnceTheShipIsPolledNotReady(t *testing.T) {
 	after := f.restarted(t, g)
 	after.s.PollMoored(context.Background())
 	after.wantReadySeen(t, "Saltpaw", false, "ready again, after a restart")
+}
+
+func TestReadySeenHoldsWhileGitHubHasNotSaidWhetherTheStackMerges(t *testing.T) {
+	t.Parallel()
+	f, g, _ := seenReadyShip(t)
+	unknown := readyStatus()
+	unknown.Mergeable, unknown.MergeState = "UNKNOWN", "UNKNOWN"
+	g.set(prSeven, unknown)
+	f.s.PollMoored(context.Background())
+	f.wantReadySeen(t, "Saltpaw", true, "polled with mergeability unknown")
+
+	g.set(prSeven, readyStatus())
+	f.s.PollMoored(context.Background())
+	f.wantReadySeen(t, "Saltpaw", true, "ready again after unknown")
+	if got := f.listed(t)["Saltpaw"]; got["stack_ready"] != true {
+		t.Errorf("stack_ready = %v, want true", got["stack_ready"])
+	}
+
+	// A failing check the base does not require leaves a PR ready, so it is no refusal while the rest is unknown.
+	optional := unknown
+	optional.Checks = "FAILURE"
+	g.set(prSeven, optional)
+	f.s.PollMoored(context.Background())
+	f.wantReadySeen(t, "Saltpaw", true, "unknown with a failing check")
+
+	// An unknown answer that also names a real refusal is a definite not-ready.
+	unknown.Review = "CHANGES_REQUESTED"
+	g.set(prSeven, unknown)
+	f.s.PollMoored(context.Background())
+	f.wantReadySeen(t, "Saltpaw", false, "unknown with changes requested")
+}
+
+func TestReadySeenStaysAsStoredWhenItCannotBeCleared(t *testing.T) {
+	t.Parallel()
+	f, g, _ := seenReadyShip(t)
+	if err := os.Chmod(f.home, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(f.home, 0o700) })
+	blocked := readyStatus()
+	blocked.Checks, blocked.MergeState = "PENDING", "BLOCKED"
+	g.set(prSeven, blocked)
+	f.s.PollMoored(context.Background())
+	f.wantReadySeen(t, "Saltpaw", true, "the store could not be written")
+
+	if err := os.Chmod(f.home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.restarted(t, g).wantReadySeen(t, "Saltpaw", true, "after a restart, as stored")
+}
+
+func TestReadySeenDoesNotWriteThroughAPlantedLink(t *testing.T) {
+	t.Parallel()
+	g := &pollGitHub{}
+	g.set(prSeven, readyStatus())
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	session := f.moor(t, "Saltpaw", "work", prSeven)
+	f.s.PollMoored(context.Background())
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(f.home, "ready-seen.json.tmp")); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := f.readySeen(session, f.mooredAt(t, "Saltpaw")); rec.Code != http.StatusNoContent {
+		t.Fatalf("ready-seen = %d %s, want 204", rec.Code, rec.Body)
+	}
+	if got, err := os.ReadFile(victim); err != nil || string(got) != "untouched" {
+		t.Errorf("the linked file = %q (%v), want untouched", got, err)
+	}
+	f.restarted(t, g).wantReadySeen(t, "Saltpaw", true, "after a restart")
 }
 
 func TestReadySeenBelongsToOneMooring(t *testing.T) {

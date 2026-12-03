@@ -331,7 +331,7 @@ func (s *Service) storePoll(r moor.Record, p polled) ([]moor.PR, bool) {
 	p.feedback = s.polls()[r.Session].feedback // until decide counts again, so the list does not drop the bar between the two
 	s.polls()[r.Session] = p
 	prs := s.prsOf(r)
-	if ready, _ := moor.StackReady(prs); !ready || reviewsAny(prs) {
+	if definitelyNotReady(prs) {
 		s.forgetReadySeen(r.Session)
 	}
 	return prs, true

@@ -4,9 +4,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import type { Entry } from './inbox';
 import { Peek } from './Peek';
+import { loc } from './router';
 import { ships } from './shipsLink';
 
 const start = ships.value;
+const startLoc = loc.value;
 let posts: { path: string; body: unknown }[] = [];
 beforeEach(() => {
   posts = [];
@@ -22,6 +24,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   ships.value = start;
+  loc.value = startLoc;
 });
 
 const MOORED_AT = '2026-12-01T10:00:00Z';
@@ -82,6 +85,16 @@ test('leaving Peek on a stop marks the stop seen and not any ready entry', async
   ships.value = [ship];
   open({ key: 'stop:calm-otter', type: 'stop', session: 'calm-otter', ship, folded: null, since: 0 } as unknown as Entry).unmount();
   await waitFor(() => expect(posts.map((p) => p.path)).toContain('/api/v1/ships/calm-otter/seen'));
+
+  await leaveAReadyEntry('witness');
+  expect(readySeen().filter((p) => p.path.includes('calm-otter'))).toEqual([]);
+});
+
+test('a Peek remounted while the path still names the entry marks nothing', async () => {
+  const ship = shipOf('calm-otter');
+  ships.value = [ship];
+  loc.value = { path: '/app/inbox/calm-otter/merge', search: '' };
+  open(mergeEntry(ship)).unmount();
 
   await leaveAReadyEntry('witness');
   expect(readySeen().filter((p) => p.path.includes('calm-otter'))).toEqual([]);

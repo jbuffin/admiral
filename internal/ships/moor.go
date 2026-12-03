@@ -205,7 +205,6 @@ func (s *Service) setMoored(rec moor.Record) {
 	}
 	delete(s.running, rec.Session)
 	delete(s.mooredPolls, rec.Session) // a poll answered for an earlier ship of this session says nothing of this one
-	s.forgetReadySeen(rec.Session)
 	if covers(live, rec.PRs) { // a fresh poll shows its chips and authors before the first moored poll
 		s.polls()[rec.Session] = live
 	}

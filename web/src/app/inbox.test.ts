@@ -344,6 +344,17 @@ describe('createInboxQueue: ready to merge', () => {
     expect(keys(q).sort()).toEqual(['item:b/q-1', 'merge:a']);
   });
 
+  it('shows a seen entry again once a later poll serves the same mooring ready and unseen, though the tab missed the polls between', () => {
+    const polled = (polledAt: string, seen?: boolean) => ready('a', { moored_at: '2026-12-01T10:00:00Z', polled_at: polledAt, ...(seen ? { ready_seen: true } : {}) } as Partial<Ship>);
+    const q = createInboxQueue();
+    q.sync({ items: [], ships: [polled('2026-12-01T10:05:00Z', true)] }, T0);
+    q.sync({ items: [], ships: [polled('2026-12-01T10:05:00Z')] }, T0 + 1000);
+    expect(keys(q)).toEqual([]);
+
+    q.sync({ items: [], ships: [polled('2026-12-01T10:09:00Z')] }, T0 + 2000);
+    expect(keys(q)).toEqual(['merge:a']);
+  });
+
   it('lists no merge entry for a ship first served already seen', () => {
     const q = createInboxQueue();
     q.sync({ items: [], ships: [ready('a', { ready_seen: true } as Partial<Ship>)] }, T0);

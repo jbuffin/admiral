@@ -114,8 +114,13 @@ export function createInboxQueue() {
   const merged = new Set<string>();
   const stopFirstSeen = new Map<string, number>();
   const mergeFirstSeen = new Map<string, number>();
-  // The mooring each ship's ready entry was seen in, so a stale push without ready_seen can't bring it back.
-  const seenMerge = new Map<string, string>();
+  // The mooring and poll each ship's ready entry was seen at, so a stale push without ready_seen can't bring it back.
+  // A later poll without it means the server dropped the mark, however many pushes were missed.
+  const seenMerge = new Map<string, { mooredAt: string; polledAt: string }>();
+  const stillSeen = (s: Ship, mk: string) => {
+    const seen = seenMerge.get(mk);
+    return seen !== undefined && seen.mooredAt === (s.moored_at ?? '') && (s.polled_at ?? '') <= seen.polledAt;
+  };
   // Re-reviewed ships a stale push may still serve moored and responded: they stay out until that stops.
   // Keyed to the mooring the entry was folded under: a later mooring is a new round, however many pushes were missed.
   const reReviewed = new Map<string, string>();
@@ -136,7 +141,7 @@ export function createInboxQueue() {
         out.push({ key, type: 'stop', session: s.session, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
       }
       const mk = mergeKey(s);
-      if (readyToMerge(s) && seenMerge.get(mk) !== (s.moored_at ?? '') && !merged.has(mk) && !held.has(mk)) {
+      if (readyToMerge(s) && !stillSeen(s, mk) && !merged.has(mk) && !held.has(mk)) {
         out.push({ key: mk, type: 'merge', session: s.session, ship: s, folded: null, since: mergeFirstSeen.get(mk) ?? 0, fleet: shipFleet(s) });
       }
       const rk = rereviewKey(s);
@@ -176,12 +181,11 @@ export function createInboxQueue() {
       for (const s of next.ships) {
         const mk = mergeKey(s);
         if (readyToMerge(s)) {
-          if (s.ready_seen) seenMerge.set(mk, s.moored_at ?? '');
+          if (s.ready_seen) seenMerge.set(mk, { mooredAt: s.moored_at ?? '', polledAt: s.polled_at ?? '' });
           if (!mergeFirstSeen.has(mk)) mergeFirstSeen.set(mk, now);
         } else {
           mergeFirstSeen.delete(mk);
           merged.delete(mk);
-          seenMerge.delete(mk);
         }
         const rk = rereviewKey(s);
         if (needsReReview(s)) {
