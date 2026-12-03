@@ -34,6 +34,7 @@ ADR 0034 said that if auto-merge were ever wanted, it would come back as a per-f
 - A merge can happen with no one watching. What guards it is what GitHub requires of the PR, so a repository with no required reviews or checks merges as soon as the PR is mergeable.
 - A ready PR merges before a feedback round it was also due.
 - A switch can be on with nothing ever landing: a PR opened before the ship's first launch (one it was launched on), or any PR of a ship with no recorded first launch, waits for the engineer, with one log line.
+- A campaign child first launched before its commitment was recorded in `state.json` lands only through its own switch.
 - An agent can run `tmux set-option` on its own session, so no tmux option is read as the switch.
 - A PR the same `gh` user opened after the ship's first launch, by the engineer or by another ship, still passes the check if the ship names it.
 - The store is files under `$ADMIRAL_HOME`, which a ship's user account can write. The running server holds both in memory, so an edit would count only after a restart; the next write by the server replaces it.
