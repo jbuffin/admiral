@@ -90,6 +90,7 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - `/sources` (Plugin sources, no GitHub card).
   - `/fleet`, `/capabilities` and `/usage`, plus `/app/preferences/admiral/all-usage` for all fleets.
   - `/app/preferences/admiral/notifications` and `/app/preferences/admiral/remote` (bare `/app/preferences` redirects to the active fleet's, without changing `?fleet=`).
+  - `/app/preferences/admiral/stations` (`StationsPage.tsx`) is a global page like those: this Mac and its paired stations (reloaded every 30 s, since the server asks each station per request), rename, Join stations (a pairing code, never the `/pair` URL) and Add a station.
   - `/app`, `/app/` and unknown paths redirect to `/app/inbox` with `replaceState`, keeping the query.
 - The Routines screen (`RoutinesPage.tsx`, over the pure helpers in `routines.ts` and `cron.ts`) lists the active fleet's routines from `GET /api/v1/fleets/<key>/routines` with a plain-words When, its last run (from `last_run` on the list) and a switch that turns it on or off, and opens a routine at `/app/routines/<id>` (a new one at `/app/routines/new`, which opens a kept AdmiralBot draft from `?draft=<id>` into the unsaved form, or the empty form with a note when it has expired; the phone shows list or detail, as Crew does).
   - The form edits only the fields `routines.Launch` holds, offers only docks that passed `autopilot.guard_hook` with a judge set (`autopilotDocks`) and says why when none qualify, and keeps showing the stored Before acting.

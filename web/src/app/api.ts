@@ -1019,9 +1019,12 @@ export interface DiscoveredMac {
   reason: string;
 }
 
-const notBuilt = async <T>(): Promise<Result<T>> => ({ ok: false, error: 'not built' });
-
-export const fetchStations = () => notBuilt<StationsView>();
-export const renameStation = (_id: string, _name: string) => notBuilt<{ id: string; name: string }>();
-export const fetchDiscovered = () => notBuilt<DiscoveredMac[]>();
-export const addStation = (_name: string, _code: string) => notBuilt<{ station: { id: string; name: string } }>();
+// Station records, not ships, so these paths are not built by shipAddress.ts.
+const STATIONS = '/stations';
+export const fetchStations = () => call<StationsView>('GET', STATIONS);
+export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
+export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
+  const r = await call<{ discovered: DiscoveredMac[] }>('GET', `${STATIONS}/discovered`);
+  return r.ok ? { ok: true, data: r.data.discovered } : r;
+}
+export const addStation = (name: string, code: string) => call<{ station: { id: string; name: string } }>('POST', STATIONS, { name, code });
