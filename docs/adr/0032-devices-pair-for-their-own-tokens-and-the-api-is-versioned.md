@@ -1,6 +1,6 @@
 # 32. Devices pair for their own tokens; the API is versioned
 
-Status: accepted, amended by [ADR 0036](0036-the-classic-view-stays-as-a-dashboard.md) (the old UI stays at `/classic/` as a dashboard, with the unversioned `/api` and `/ws`)
+Status: accepted, amended by [ADR 0036](0036-the-classic-view-stays-as-a-dashboard.md) (the old UI stays at `/classic/` as a dashboard, with the unversioned `/api` and `/ws`), and by [ADR 0054](0054-stations-pair-with-a-device-code-and-hold-tokens-bound-to-their-mac.md) (the same code pairs a station, and `/api/version` answers an allowed Tailscale login without a token)
 
 ## Context
 
