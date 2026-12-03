@@ -4,7 +4,9 @@ import { AllowRulesBody } from './PeekAllowRules';
 import { blankReview, CampaignDraftBody, Failure, FindingsBody, ReviewBody, RoutineProposalBody, useFindings, type Acting } from './PeekItem';
 import { PeekQuestions } from './PeekQuestions';
 import { markHidden } from './crewItems';
-import { fleets } from './fleets';
+import { fleets, fleetSearch } from './fleets';
+import { go } from './router';
+import { shipPath } from './shipAddress';
 import { ships, inboxItems } from './shipsLink';
 import { blankDraft } from '../questions';
 import type { Entry, InboxItem } from './inbox';
@@ -80,9 +82,9 @@ function StopCardBody({ id, card, chat }: { id: string; card: StopCard; chat: Ch
         </Actions>
       ) : (
         <>
-          <textarea class="inbox-note" value={text} rows={2} aria-label="Next prompt" onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)} />
+          <textarea class="inbox-note" value={text} rows={2} placeholder="Next prompt for the ship" aria-label="Next prompt" onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)} />
           <Actions class="inbox-send-row">
-            <Button disabled={busy || text.trim() === ''} onClick={() => void chat.answerNeed(id, { text })} label="Send" variant="primary" />
+            <Button disabled={busy || text.trim() === ''} onClick={() => void chat.answerNeed(id, { text })} label="Send to ship" variant="primary" />
           </Actions>
         </>
       )}
@@ -92,11 +94,11 @@ function StopCardBody({ id, card, chat }: { id: string; card: StopCard; chat: Ch
 }
 
 /** A reply in words under the card, for the engineer to talk it over with AdmiralBot before acting on the card's buttons. */
-function ReplyBox({ id, chat }: { id: string; chat: Chat }) {
+function ReplyBox({ id, chat, placeholder }: { id: string; chat: Chat; placeholder: string }) {
   const r = chat.replies[id] ?? { text: '', sending: false, error: '' };
   return (
     <div class="chat-card-reply">
-      <textarea class="inbox-note" value={r.text} rows={2} placeholder="Reply to AdmiralBot" aria-label="Reply to AdmiralBot" onInput={(e) => chat.editReply(id, (e.currentTarget as HTMLTextAreaElement).value)} />
+      <textarea class="inbox-note" value={r.text} rows={2} placeholder={placeholder} aria-label="Reply to AdmiralBot" onInput={(e) => chat.editReply(id, (e.currentTarget as HTMLTextAreaElement).value)} />
       <Actions class="inbox-send-row">
         <Button disabled={r.sending || r.text.trim() === ''} onClick={() => void chat.replyNeed(id)} label="Send reply" />
       </Actions>
@@ -110,7 +112,7 @@ const repliable = (card: NeedCard) => card.item_kind !== 'not_started' && !(card
 
 function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: string }) {
   const card = item.card;
-  const reply = repliable(card) ? <ReplyBox id={item.id} chat={chat} /> : null;
+  const reply = repliable(card) ? <ReplyBox id={item.id} chat={chat} placeholder={card.item_kind === 'stop' ? 'Or ask AdmiralBot about it' : 'Reply to AdmiralBot'} /> : null;
   const acting = useNeedActing(item.id, chat);
   const session = 'ship' in card ? card.ship : '_admiral';
   const joined = inboxItems.value.find((i) => i.session === session && i.id === card.item);
@@ -121,7 +123,8 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: st
   const stable = held.current;
   const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', session, id: stable.item, item: itemOf(stable, joined, fleet), folded: null, since: 0, fleet: { key: fleet, name: fleetName, color: '' } }), [item.id, session, stable, joined, fleet, fleetName]);
   const title = markHidden(item.text).text;
-  const name = ships.value.find((s) => s.session === session)?.name || session;
+  const listed = ships.value.find((s) => s.session === session);
+  const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
   if (card.item_kind === 'permission' || card.item_kind === 'stop' || card.item_kind === 'not_started') {
@@ -129,6 +132,20 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: st
       <div class="convo-card chat-card">
         <p class="chat-card-eyebrow">{eyebrow}</p>
         <p class="line">{title}{card.tool && !title.includes(card.tool) ? ` (${card.tool})` : ''}</p>
+        {card.item_kind === 'stop' ? <p class="line">{"It's waiting for its next prompt."}</p> : null}
+        {listed ? (
+          <Button
+            label={`Open ship ${name}`}
+            href={shipPath({ session }) + fleetSearch.value}
+            onClick={(e) => {
+              if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              go(shipPath({ session }), fleetSearch.value);
+            }}
+          >
+            Open ship
+          </Button>
+        ) : null}
         <StopCardBody id={item.id} card={card} chat={chat} />
         {reply}
       </div>
