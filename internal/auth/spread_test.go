@@ -669,7 +669,7 @@ func TestSpreadStationsThatCannotApplyEachOtherStillBackOff(t *testing.T) {
 	}
 }
 
-// repair records a new token for station from to call station to with, on the sides named.
+// repair replaces holder's record of other: held is the token holder calls with, minted the one it accepts.
 func (g *group) repair(holder, other, held, minted string) {
 	g.t.Helper()
 	o := g.members[other]
@@ -693,7 +693,7 @@ func TestSpreadSendsWithTheTokenHeldAtDelivery(t *testing.T) {
 }
 
 func TestSpreadRetriesAStationThatRefusesTheToken(t *testing.T) {
-	for name, status := range map[string]int{"401 from the station": 0, "403 answers": http.StatusForbidden} {
+	for name, status := range map[string]int{"b holds another token": 0, "403 answers": http.StatusForbidden} {
 		t.Run(name, func(t *testing.T) {
 			g := newGroup(t, "a", "b")
 			// With no status set, b has not yet recorded the token a holds.
@@ -713,4 +713,22 @@ func TestSpreadRetriesAStationThatRefusesTheToken(t *testing.T) {
 			g.wantApplied("b", "once b takes the token", "a:one")
 		})
 	}
+}
+
+func TestSpreadDeliversWhileReceiving(t *testing.T) {
+	g := newGroup(t, "a", "b")
+	g.send("a", "b", "from-a")
+	g.send("b", "a", "from-b")
+	var wg sync.WaitGroup
+	for _, k := range []string{"a", "b"} {
+		a := g.auth(k)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a.DeliverDue(t.Context())
+		}()
+	}
+	wg.Wait()
+	g.wantApplied("a", "after both passes", "b:from-b")
+	g.wantApplied("b", "after both passes", "a:from-a")
 }
