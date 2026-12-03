@@ -21,8 +21,11 @@ function statusLine(s: StationStatus | PairedStation): string {
 }
 
 function tailnetHost(remote: RemoteView | null): string {
-  return remote?.tailscale && remote.url ? new URL(remote.url).host : '';
+  return remote?.tailscale && remote.url ? new URL(remote.url).hostname : '';
 }
+
+// A paired station chooses its own tailnet name, so invisible or reordering characters must not show.
+const dnsShaped = (name: string) => (/^[A-Za-z0-9.-]+$/.test(name) ? name : '');
 
 interface RowProps {
   station: StationStatus | PairedStation;
@@ -149,7 +152,7 @@ function RemoteAccessLink() {
   );
 }
 
-function AddPanel({ tailscaleOff, onClose, onAdded, onResult }: { tailscaleOff: boolean; onClose: () => void; onAdded: () => void; onResult: OnResult }) {
+function AddPanel({ offerRemote, onClose, onAdded, onResult }: { offerRemote: boolean;onClose: () => void; onAdded: () => void; onResult: OnResult }) {
   const [found, setFound] = useState<Result<DiscoveredMac[]> | null>(null);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -157,11 +160,15 @@ function AddPanel({ tailscaleOff, onClose, onAdded, onResult }: { tailscaleOff: 
   const [adding, setAdding] = useState(false);
 
   useWatch(() => {
+    let live = true;
     void fetchDiscovered().then((r) => {
+      if (!live) return;
       onResult(r);
       setFound(r);
     });
-    return () => {};
+    return () => {
+      live = false;
+    };
   });
 
   const add = async (e: Event) => {
@@ -184,7 +191,7 @@ function AddPanel({ tailscaleOff, onClose, onAdded, onResult }: { tailscaleOff: 
       ) : !found.ok ? (
         <>
           <p class="note error-text">{found.error}</p>
-          {tailscaleOff ? <RemoteAccessLink /> : null}
+          {offerRemote ? <RemoteAccessLink /> : null}
         </>
       ) : found.data.length === 0 ? (
         <p class="line">No Macs were found. Type a tailnet name instead.</p>
@@ -226,10 +233,13 @@ export function Stations() {
     if (line) setSignedOut(line);
   };
   const latest = useRef(0);
-  const reload = async () => {
+  // Kept so that reloads called by hand are dropped after unmount too.
+  const pollLive = useRef(() => true);
+  const reload = async (isLive = pollLive.current) => {
+    pollLive.current = isLive;
     const seq = ++latest.current;
     const r = await fetchStations();
-    if (seq !== latest.current) return;
+    if (!isLive() || seq !== latest.current) return;
     onResult(r);
     if (r.ok) {
       setView(r.data);
@@ -237,11 +247,15 @@ export function Stations() {
     } else setListError(r.error);
   };
   useWatch(() => {
+    let live = true;
     void fetchRemote().then((r) => {
+      if (!live) return;
       onResult(r);
       if (r.ok) setRemote(r.data);
     });
-    return () => {};
+    return () => {
+      live = false;
+    };
   });
   usePollUntil(reload, [], { everyMs: RELOAD_MS, active: !signedOut });
 
@@ -274,7 +288,7 @@ export function Stations() {
               key={s.id}
               station={s}
               thisMac={s.id === view.self.id}
-              tailnetName={s.id === view.self.id ? tailnetHost(remote) : (s as PairedStation).node}
+              tailnetName={s.id === view.self.id ? tailnetHost(remote) : dnsShaped((s as PairedStation).node)}
               others={all.filter((o) => o.id !== s.id)}
               onRenamed={renamed}
               onResult={onResult}
@@ -286,7 +300,7 @@ export function Stations() {
       )}
       {view && view.stations.length === 0 ? <Join onResult={onResult} /> : null}
       {adding ? (
-        <AddPanel tailscaleOff={remote?.tailscale === false} onClose={() => setAdding(false)} onAdded={() => (setAdding(false), void reload())} onResult={onResult} />
+        <AddPanel offerRemote={remote?.tailscale !== true} onClose={() => setAdding(false)} onAdded={() => (setAdding(false), void reload())} onResult={onResult} />
       ) : (
         <Button label="Add a station" onClick={() => setAdding(true)} />
       )}

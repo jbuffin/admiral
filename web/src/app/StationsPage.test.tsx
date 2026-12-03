@@ -45,7 +45,7 @@ const ok = <T,>(data: T) => ({ ok: true as const, data });
 const view = (stations: api.PairedStation[], me = self) => ok({ self: me, stations });
 const never = <T,>() => new Promise<T>(() => {});
 const remote = (tailscale: boolean) =>
-  ok({ tailscale, allowedLogins: [], url: tailscale ? 'https://studio.tailnet.ts.net/' : '', serveOff: '', listenExplicit: false, checks: [] });
+  ok({ tailscale, allowedLogins: [], url: tailscale ? 'https://studio.tailnet.ts.net:8443/' : '', serveOff: '', listenExplicit: false, checks: [] });
 const mac = (shortName: string, over: Partial<api.DiscoveredMac> = {}): api.DiscoveredMac => ({
   dnsName: `${shortName}.tailnet.ts.net`,
   shortName,
@@ -89,6 +89,7 @@ test('This Mac comes first, marked, with its tailnet name, version, ship count a
   render(<Stations />);
   const me = await findRow('Studio');
   await waitFor(() => expect(text(me)).toContain('studio.tailnet.ts.net'));
+  expect(text(me)).not.toContain('8443');
   expect(text(me)).toContain('This Mac');
   expect(text(me)).toContain('0.43.0');
   expect(text(me)).toMatch(/2 ships/);
@@ -113,6 +114,12 @@ test('an online station shows its tailnet name, Online, version, ship count and 
   expect(text(dock)).toContain('Work Fleet');
   expect(text(dock)).not.toContain('Needs update');
   expect(dock.classList.contains('offline')).toBe(false);
+});
+
+test.each(['dock\u200B.tailnet.ts.net', 'dock\u202E.tailnet.ts.net'])('a tailnet name holding invisible characters is not shown (%j)', async (node) => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ node })]));
+  render(<Stations />);
+  expect(text(await findRow('Dock'))).not.toContain('tailnet.ts.net');
 });
 
 test('an offline station is a dimmed row with when it was seen and what it last gave', async () => {
@@ -348,4 +355,24 @@ test('a discovery refused with Tailscale mode off shows the error and points to 
   expect(await panel.findByText('Tailscale mode is off')).toBeTruthy();
   const link = await panel.findByRole('link', { name: /Remote access/ });
   expect(link.getAttribute('href')).toMatch(/^\/app\/preferences\/admiral\/remote/);
+});
+
+test('a refused discovery points to Remote access before the Tailscale mode is known', async () => {
+  vi.mocked(api.fetchRemote).mockImplementation(never);
+  vi.mocked(api.fetchDiscovered).mockResolvedValue({ ok: false, status: 400, error: 'Tailscale mode is off' });
+  render(<Stations />);
+  const panel = await openAdd();
+  expect(await panel.findByRole('link', { name: /Remote access/ })).toBeTruthy();
+});
+
+test('a discovery answer that arrives after the panel is closed is dropped', async () => {
+  let answer!: (r: api.Result<never>) => void;
+  vi.mocked(api.fetchDiscovered).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  render(<Stations />);
+  const panel = await openAdd();
+  await waitFor(() => expect(api.fetchDiscovered).toHaveBeenCalled());
+  fireEvent.click(panel.getByRole('button', { name: 'Cancel' }));
+  await screen.findByRole('button', { name: 'Add a station' });
+  await act(async () => answer({ ok: false, status: 401, error: 'unauthorized' }));
+  expect(screen.queryByText(SIGNED_OUT_LINE)).toBeNull();
 });
