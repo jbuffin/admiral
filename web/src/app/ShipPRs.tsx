@@ -366,6 +366,8 @@ export function PRTab({ ship }: { ship: Ship }) {
   const action = reviewBar ? 'none' : stackBarAction(shape, ship.status);
   const choice = mergeFor(shape, prs, current, !!ship.stack_ready);
   const justMerged = mergedAll || merged.has(current.url);
+  // On a ship that also reviews, the server takes only one of its own PRs by name; its stack and ready answers count the reviewed ones.
+  const noMerge = !!current.reviewing || (reviews(ship) && !justMerged && choice.kind !== 'pr');
   const ownDraft = hasOwnDraft(prs, details);
   const markLines = ownOpen(prs).map((p): ReadyLine => {
     const state = reviewState(p, details[p.url]);
@@ -507,9 +509,9 @@ export function PRTab({ ship }: { ship: Ship }) {
           </div>
         ) : null}
         {moored && !current.reviewing && showAnswerReview(current, ship.fix) ? <FeedbackBar key={current.url} ship={ship} pr={current} locked={acting} onBusy={setActing} /> : null}
-        {moored && (mergeError || (!reviews(ship) && (justMerged || choice.kind !== 'none' || choice.note))) ? (
+        {moored && (mergeError || (!noMerge && (justMerged || choice.kind !== 'none' || choice.note))) ? (
           <div class="peek-form">
-            {reviews(ship) ? null : justMerged ? (
+            {noMerge ? null : justMerged ? (
               current.state === 'MERGED' ? null : <p class="line">Merged</p>
             ) : choice.kind === 'none' ? (
               <div class="peek-merge">
@@ -518,7 +520,7 @@ export function PRTab({ ship }: { ship: Ship }) {
             ) : (
               <MergeControl key={current.url} ship={ship} pr={choice.kind === 'pr' ? current.url : undefined} stack={choice.kind === 'stack'} onMerged={onMerged} onError={failMerge} stale={mergeStale} onStale={setMergeStale} locked={acting} onBusy={setActing} />
             )}
-            {mergeStale && (reviews(ship) || justMerged || choice.kind === 'none') ? (
+            {mergeStale && (noMerge || justMerged || choice.kind === 'none') ? (
               <div class="peek-merge">
                 <Button label="Reload" onClick={() => location.reload()} />
               </div>

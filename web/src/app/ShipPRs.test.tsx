@@ -142,8 +142,9 @@ test('a review-only ship gets no Auto-merge switch', () => {
   expect(autoSwitch()).toBeTruthy();
   view.unmount();
 
-  render(<PRTab ship={shipWith('auto-reviewing', { prs: [{ ...readyPR('auto-reviewing'), reviewing: true }] })} />);
+  render(<PRTab ship={shipWith('auto-reviewing', { stack_ready: true, prs: [{ ...readyPR('auto-reviewing'), reviewing: true }] })} />);
   expect(screen.queryByRole('switch', { name: 'Auto-merge' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
 });
 
 test.each([
@@ -219,6 +220,26 @@ test('a ship with its own PR and one it reviews keeps the switch', () => {
   const own = readyPR('auto-mixed');
   render(<PRTab ship={shipWith('auto-mixed', { prs: [own, { ...own, url: own.url.replace(/7$/, '8'), reviewing: true }] })} />);
   expect(autoSwitch()).toBeTruthy();
+});
+
+test('a mixed ship merges its own PR from that sub-tab, and offers nothing on the reviewed one', async () => {
+  const sent = serveAuto();
+  const own = { ...readyPR('merge-mixed'), ready: true };
+  const reviewed = { ...own, url: own.url.replace(/7$/, '8'), reviewing: true };
+  render(<PRTab ship={shipWith('merge-mixed', { prs: [own, reviewed] })} />);
+  const merge = await screen.findByRole('button', { name: 'Merge' });
+  expect(screen.queryByRole('button', { name: "Don't follow reviews" })).toBeNull();
+
+  fireEvent.click(merge);
+  await waitFor(() => expect(posts(sent).filter((s) => s.path.endsWith('/merge'))).toHaveLength(1));
+  const post = posts(sent).find((s) => s.path.endsWith('/merge'))!;
+  expect(JSON.parse(post.body)).toEqual({ pr: own.url });
+  expect(post.token).toBe(TOKEN);
+
+  const other = screen.getByRole('tab', { selected: false });
+  fireEvent.click(other);
+  await waitFor(() => expect(other.getAttribute('aria-selected')).toBe('true'));
+  expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
 });
 
 test('a switch refused for an old merge token says to reload', async () => {
