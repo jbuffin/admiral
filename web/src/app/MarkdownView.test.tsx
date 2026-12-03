@@ -31,22 +31,22 @@ test('a one-line block has a Copy code button that copies its line', async () =>
 test('after a copy the button says Copied and changes its icon, then goes back', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   render(<MarkdownView src={'```\nmake check\n```'} />);
-  const button = () => screen.getByRole('button', { name: 'Copy code' });
-  const before = button().outerHTML;
-  fireEvent.click(button());
+  const button = screen.getByRole('button', { name: 'Copy code' });
+  const before = button.outerHTML;
+  fireEvent.click(button);
   await flush();
   expect(copied()).toBe(true);
-  expect(button().outerHTML).not.toBe(before);
+  expect(button.outerHTML).not.toBe(before);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(10_000);
   });
   expect(copied()).toBe(false);
-  expect(button().outerHTML).toBe(before);
+  expect(button.outerHTML).toBe(before);
 });
 
 test('a refused clipboard selects the code instead', async () => {
   writeText.mockRejectedValue(new Error('denied'));
-  render(<MarkdownView src={'Run:\n\n```\nmake check\nmake e2e\n```'} />);
+  render(<MarkdownView src={'Run:\n\n    make check\n    make e2e\n'} />);
   fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
   await waitFor(() => expect(document.getSelection()?.toString().replace(/\n$/, '')).toBe('make check\nmake e2e'));
   expect(copied()).toBe(false);
@@ -63,9 +63,14 @@ test('inline code is a focusable button that Enter and Space copy', async () => 
   const code = screen.getByRole('button', { name: /copy/i });
   expect(code.textContent).toBe('make check');
   expect(code.tabIndex).toBe(0);
-  fireEvent.keyDown(code, { key: 'Enter' });
-  await waitFor(() => expect(writeText.mock.calls).toEqual([['make check']]));
-  fireEvent.keyDown(code, { key: ' ' });
+  const press = (key: string) => {
+    fireEvent.keyDown(code, { key });
+    fireEvent.keyUp(code, { key });
+  };
+  press('Enter');
+  await flush();
+  expect(writeText.mock.calls).toEqual([['make check']]);
+  press(' ');
   await waitFor(() => expect(writeText.mock.calls).toEqual([['make check'], ['make check']]));
 });
 
