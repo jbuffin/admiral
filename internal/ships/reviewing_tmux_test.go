@@ -74,6 +74,7 @@ func newLaunchedRig(t *testing.T, spec launchSpec) *liveRig {
 		t.Fatal(err)
 	}
 	g := &openGH{open: map[string]bool{livePR7: true, livePR9: true}}
+	g.pollGitHub.set(livePR9, readyStatus())
 	n.s.GitHub = func(string) moor.GitHub { return g }
 	n.s.baselineAll()
 	return &liveRig{nextRig: n, gh: g, stamp: time.Now()}

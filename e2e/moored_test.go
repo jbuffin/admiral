@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -288,6 +289,8 @@ func liveMooring(t *testing.T) (*world, *fakeGH) {
 	g := w.newFakeGH()
 	g.token("", "fake-token-f")
 	g.prState(mooredPR, "OPEN")
+	// GitHub answers whether an open PR merges; left UNKNOWN, the moor waits out its re-read window.
+	g.prChips(mooredPR, "", "", "MERGEABLE")
 	w.checkoutOf(w.work, "widgets", "acme/widgets")
 	w.outFleets(map[string][]string{"f": {"record", "bracketedpaste", "hook working", "wait go", `event Stop {"background_tasks":[]}`}},
 		srcDef{Key: "gh", Plugin: "github", Name: "GitHub", Fleet: "f", Settings: map[string]any{"views": []any{}}})
@@ -355,6 +358,102 @@ func TestAShipMoorsWhenCommodoreIsDoneAndItsTurnEnds(t *testing.T) {
 
 	w.touch(ship.Session, "go")
 	w.wantMoored(ship)
+}
+
+// conflictedShip is a done ship at the end of its turn whose first PR conflicts; it takes a second turn on go2 and ends it on go3.
+func conflictedShip(t *testing.T, prs ...string) (*world, *fakeGH, shipJSON) {
+	t.Helper()
+	w := newWorld(t)
+	g := w.newFakeGH()
+	g.token("", "fake-token-f")
+	for _, u := range prs {
+		g.prState(u, "OPEN")
+		g.prChips(u, "", "", "MERGEABLE")
+	}
+	g.prChips(prs[0], "", "", "CONFLICTING")
+	w.checkoutOf(w.work, "widgets", "acme/widgets")
+	stop := `event Stop {"background_tasks":[]}`
+	w.outFleets(map[string][]string{"f": {"record", "bracketedpaste", "hook working", "wait go", stop,
+		"wait go2", "hook working", "wait go3", stop}},
+		srcDef{Key: "gh", Plugin: "github", Name: "GitHub", Fleet: "f", Settings: map[string]any{"views": []any{}}})
+	w.start()
+	ship := w.launchLive()
+	w.writeReportFor(ship, mooredReport(prs...))
+	w.in.waitShipsList(t, "open_prs to list the report's open PRs", func(l []shipJSON) bool {
+		return reflect.DeepEqual(byName(l)[ship.Name].OpenPRs, prs)
+	})
+	w.touch(ship.Session, "go")
+	return w, g, ship
+}
+
+// resolvePrompt waits for the submitted prompt naming url in the ship's terminal input, failing at once if the ship moors instead.
+func (w *world) resolvePrompt(ship shipJSON, url string) (prompt string) {
+	w.t.Helper()
+	eventually(w.t, "the resolve prompt at the ship's prompt", func() (bool, string) {
+		if exists(w.mooredFile(ship.Name)) {
+			w.t.Fatal("the ship moored without the resolve prompt")
+		}
+		prompt = w.inputOf(ship.Session, "")
+		return strings.Contains(prompt, url) && strings.HasSuffix(prompt, "\r"), fmt.Sprintf("input %q", prompt)
+	})
+	return strings.ReplaceAll(prompt, "\r", "\n")
+}
+
+// resolveAndStop makes every conflict go away in the ship's next turn, and ends that turn with a fresh done report.
+func (w *world) resolveAndStop(g *fakeGH, ship shipJSON, prs ...string) {
+	w.t.Helper()
+	w.touch(ship.Session, "go2")
+	w.in.waitShipsList(w.t, "the ship working on its conflicts", func(l []shipJSON) bool {
+		return byName(l)[ship.Name].Status == "underway"
+	})
+	for _, u := range prs {
+		g.prChips(u, "", "", "MERGEABLE")
+	}
+	w.writeReportFor(ship, mooredReport(prs...))
+	w.touch(ship.Session, "go3")
+}
+
+func TestADoneShipResolvesItsPRsConflictBeforeItMoors(t *testing.T) {
+	t.Parallel()
+	w, g, ship := conflictedShip(t, mooredPR)
+
+	prompt := w.resolvePrompt(ship, mooredPR)
+	if !strings.Contains(strings.ToLower(prompt), "conflict") {
+		t.Errorf("prompt = %q, want it to say the PR conflicts", prompt)
+	}
+	holdThat(t, "the ship moored on the stop it was prompted at", func() bool {
+		return w.hasSession(ship.Session) && !exists(w.mooredFile(ship.Name))
+	})
+
+	w.resolveAndStop(g, ship, mooredPR)
+	w.wantMoored(ship)
+}
+
+func TestADoneShipIsToldAboutItsWholeStackWhenOneLayerConflicts(t *testing.T) {
+	t.Parallel()
+	w, g, ship := conflictedShip(t, mooredPR, mooredPR2)
+
+	prompt := w.resolvePrompt(ship, mooredPR2)
+	marked := map[string]bool{}
+	for _, line := range strings.Split(prompt, "\n") {
+		for _, u := range []string{mooredPR, mooredPR2} {
+			if strings.Contains(line, u) && strings.Contains(strings.ToLower(line), "conflict") {
+				marked[u] = true
+			}
+		}
+	}
+	if !strings.Contains(prompt, mooredPR) || !marked[mooredPR] || marked[mooredPR2] {
+		t.Errorf("prompt = %q, want both PRs named and only %s marked as conflicting", prompt, mooredPR)
+	}
+	if !strings.Contains(strings.ToLower(prompt), "rebase") {
+		t.Errorf("prompt = %q, want it to ask for the layers above to be rebased", prompt)
+	}
+
+	w.resolveAndStop(g, ship, mooredPR, mooredPR2)
+	w.in.waitShipsList(t, "the ship moored with its stack", func(l []shipJSON) bool {
+		s := byName(l)[ship.Name]
+		return s.Status == "moored" && len(s.PRs) == 2
+	})
 }
 
 func TestAShipWithAPartialReportStaysLiveWhenItsTurnEnds(t *testing.T) {
