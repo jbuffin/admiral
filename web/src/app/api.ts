@@ -988,3 +988,40 @@ export const fetchRemote = () => call<RemoteView>('GET', '/remote');
 export const editLogins = (change: { add: string } | { remove: string }) => call<RemoteView>('POST', '/remote/logins', change);
 export const runTailscaleSetup = () => call<{ ok: boolean; checks: RemoteCheck[] }>('POST', '/remote/setup', { confirm: true }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
 export const turnOffTailscale = () => call<RemoteView>('POST', '/remote/off', { confirm: true });
+
+export interface StationStatus {
+  id: string;
+  name: string;
+  online: boolean;
+  version: string;
+  ships: number;
+  fleets: { key: string; name: string }[];
+  missing: string[];
+}
+
+export interface PairedStation extends StationStatus {
+  login: string;
+  node: string;
+  pairedAt: string;
+  lastSeen: string;
+}
+
+export interface StationsView {
+  self: StationStatus;
+  stations: PairedStation[];
+}
+
+export interface DiscoveredMac {
+  dnsName: string;
+  shortName: string;
+  hostName: string;
+  ok: boolean;
+  reason: string;
+}
+
+const notBuilt = async <T>(): Promise<Result<T>> => ({ ok: false, error: 'not built' });
+
+export const fetchStations = () => notBuilt<StationsView>();
+export const renameStation = (_id: string, _name: string) => notBuilt<{ id: string; name: string }>();
+export const fetchDiscovered = () => notBuilt<DiscoveredMac[]>();
+export const addStation = (_name: string, _code: string) => notBuilt<{ station: { id: string; name: string } }>();
