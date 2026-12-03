@@ -82,6 +82,14 @@ test.each([
   expect(within(el).queryByRole('button', { name: 'Send reply' })).toBeNull();
 });
 
+test("a stop card's reply box says it asks AdmiralBot, and another card's keeps its placeholder", async () => {
+  const s = stopCard();
+  const q = question();
+  await shown(s, q);
+  expect(replyBox(cardOf(s.text))?.getAttribute('placeholder')).toBe('Or ask AdmiralBot about it');
+  expect(replyBox(cardOf(q.text))?.getAttribute('placeholder')).toBe('Reply to AdmiralBot');
+});
+
 test('Send reply posts the typed text with the card id to the chat send route and clears the box', async () => {
   const c = question();
   await shown(c);
