@@ -216,7 +216,12 @@ func TestStationServeFrontStampsTheCallersIdentity(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("through the front: %d %s", code, body)
 		}
-		got := <-seen
+		var got *http.Request
+		select {
+		case got = <-seen:
+		case <-testCtx(t).Done():
+			t.Fatal("the front answered without reaching the station")
+		}
 		if got.URL.RequestURI() != "/api/version?x=1" || got.Header.Get("Authorization") != "Bearer fake-token-front" {
 			t.Errorf("upstream got %s with Authorization %q", got.URL.RequestURI(), got.Header.Get("Authorization"))
 		}
