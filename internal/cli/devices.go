@@ -37,30 +37,48 @@ func Pair(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	raw, err := sendJSON(http.MethodPost, base, "/api/pairing-codes", nil)
-	if err != nil {
-		return err
-	}
 	if *asJSON {
+		raw, err := sendJSON(http.MethodPost, base, "/api/pairing-codes", nil)
+		if err != nil {
+			return err
+		}
 		std.Out.Write(bytes.TrimRight(raw, "\n"))
 		fmt.Fprintln(std.Out)
 		return nil
 	}
-	var c struct {
-		Code    string `json:"code"`
-		URL     string `json:"url"`
-		Expires string `json:"expires"`
+	c, err := mintCode(base)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(std.Out, "Open this on the device:\n%s\nOr enter the code:\n%s\n", printable(c.URL), printable(c.Code))
+	fmt.Fprintln(std.Out, c.expiryLine())
+	return nil
+}
+
+type pairingCode struct {
+	Code    string `json:"code"`
+	URL     string `json:"url"`
+	Expires string `json:"expires"`
+}
+
+func mintCode(base string) (pairingCode, error) {
+	var c pairingCode
+	raw, err := sendJSON(http.MethodPost, base, "/api/pairing-codes", nil)
+	if err != nil {
+		return c, err
 	}
 	if err := json.Unmarshal(raw, &c); err != nil || c.Code == "" {
-		return fmt.Errorf("POST /api/pairing-codes: unexpected answer")
+		return c, fmt.Errorf("POST /api/pairing-codes: unexpected answer")
 	}
+	return c, nil
+}
+
+func (c pairingCode) expiryLine() string {
 	exp := c.Expires
 	if t, err := time.Parse(time.RFC3339, c.Expires); err == nil {
 		exp = t.Local().Format("15:04")
 	}
-	fmt.Fprintf(std.Out, "Open this on the device:\n%s\nOr enter the code:\n%s\n", printable(c.URL), printable(c.Code))
-	fmt.Fprintf(std.Out, "The code expires at %s and is single-use. Minting another voids this one.\n", printable(exp))
-	return nil
+	return fmt.Sprintf("The code expires at %s and is single-use. Minting another voids this one.", printable(exp))
 }
 
 type deviceRow struct {
