@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/server"
 )
 
 const (
@@ -207,11 +208,11 @@ func own(all []json.RawMessage, id string) []json.RawMessage {
 		if json.Unmarshal(raw, &ship) != nil || json.Unmarshal(ship["station"], &station) != nil || station != id {
 			continue
 		}
-		clean, err := json.Marshal(ship)
+		clean, err := server.Encode(ship)
 		if err != nil {
 			continue
 		}
-		out = append(out, clean)
+		out = append(out, json.RawMessage(clean))
 	}
 	return out
 }

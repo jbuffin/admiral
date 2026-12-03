@@ -470,9 +470,10 @@ func (s *Service) message() any {
 	return map[string]any{"type": "ships", "ships": s.List()}
 }
 
-// messageFor is the ships message c gets; a station gets this Admiral's own ships only, so none echoes back.
+// messageFor is the ships message c gets. Stations' ships go only to a /ws/v1 browser: the classic UI on /ws acts by
+// session alone, and a station would be sent its own ships back.
 func (s *Service) messageFor(c *server.Client) any {
-	if _, station := c.Station(); station || s.StationShips == nil {
+	if _, station := c.Station(); station || !c.Versioned() || s.StationShips == nil {
 		return s.message()
 	}
 	all := []any{}
@@ -482,7 +483,12 @@ func (s *Service) messageFor(c *server.Client) any {
 	for _, sh := range s.StationShips() {
 		all = append(all, sh)
 	}
-	return map[string]any{"type": "ships", "ships": all}
+	m := map[string]any{"type": "ships", "ships": all}
+	encoded, err := server.Encode(m)
+	if err != nil {
+		return m
+	}
+	return encoded
 }
 
 // StationShipsChanged sends the sockets that list stations' ships the new list.

@@ -49,7 +49,7 @@ func (o *owner) none(t *testing.T) {
 func put(t *testing.T, stationURL, path, body, caller string) (int, string, []call) {
 	t.Helper()
 	stations := &paired{}
-	stations.set(auth.PairedStation{ID: aID, URL: stationURL, Token: "fake-token-call-a"})
+	stations.set(auth.PairedStation{ID: aID, Name: "Station", URL: stationURL, Token: "fake-token-call-a"})
 	var local []call
 	r := &relay.Relay{Self: selfID, Stations: stations,
 		StationOf: func(r *http.Request) string { return r.Header.Get("X-Test-Station") },
@@ -138,8 +138,8 @@ func TestAnOversizePositionIsNotForwarded(t *testing.T) {
 	t.Parallel()
 	o := newOwner(t, http.StatusOK, `{}`)
 	code, body, _ := put(t, o.url, positionPath(aID), `{"x":0.25,"y":0.75,"pad":"`+strings.Repeat("p", 4096)+`"}`, "")
-	if code != http.StatusBadRequest && code != http.StatusRequestEntityTooLarge {
-		t.Errorf("answered %d %.100s, want 400 or 413", code, body)
+	if code != http.StatusRequestEntityTooLarge {
+		t.Errorf("answered %d %.100s, want 413", code, body)
 	}
 	o.none(t)
 }
@@ -196,5 +196,30 @@ func TestASessionNameCannotSteerTheForwardToAnotherRoute(t *testing.T) {
 		if code < 400 || code >= 500 {
 			t.Errorf("answered %d %s without calling the station, want a 4xx", code, body)
 		}
+	}
+}
+
+func TestAStationRefusingThisAdmiralsTokenDoesNotReadAsSignedOut(t *testing.T) {
+	t.Parallel()
+	for name, status := range map[string]int{"unauthorized": http.StatusUnauthorized, "forbidden": http.StatusForbidden} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOwner(t, status, `{"error":"not paired"}`)
+			code, body, _ := put(t, o.url, positionPath(aID), position, "")
+			if code != http.StatusBadGateway || !strings.Contains(body, `"error":"Station refused`) {
+				t.Errorf("answered %d %s, want a 502 naming the station", code, body)
+			}
+		})
+	}
+}
+
+func TestAnOwnPositionWithNoLocalRoutesIsRefused(t *testing.T) {
+	t.Parallel()
+	h := (&server.Server{Hub: server.NewHub(), Modules: []server.Module{
+		&relay.Relay{Self: selfID, Stations: &paired{}}}}).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(testCtx(t), http.MethodPut, positionPath(selfID), strings.NewReader(position)))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("answered %d %s, want 503", rec.Code, rec.Body)
 	}
 }

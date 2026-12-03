@@ -128,6 +128,9 @@ func (s *Server) Handler() http.Handler {
 	return stripV1(mux)
 }
 
+// versionedKey marks a request whose path carried the version stripV1 removed.
+type versionedKey struct{}
+
 func stripV1(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, root := range []string{"/api", "/ws"} {
@@ -148,7 +151,7 @@ func stripV1(next http.Handler) http.Handler {
 				}
 			}
 			r2.URL = &u
-			r = r2
+			r = r2.WithContext(context.WithValue(r2.Context(), versionedKey{}, true))
 			break
 		}
 		next.ServeHTTP(w, r)
@@ -200,11 +203,12 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	if s.Device != nil {
 		device = s.Device(r)
 	}
+	versioned, _ := ctx.Value(versionedKey{}).(bool)
 	station := ""
 	if s.StationOf != nil {
 		station = s.StationOf(r)
 	}
-	c := s.Hub.add(ctx, conn, path, s.Bearer != nil && s.Bearer(r), device, station)
+	c := s.Hub.add(ctx, conn, path, s.Bearer != nil && s.Bearer(r), device, station, versioned)
 	defer s.Hub.remove(c)
 	s.sendConfig(c)
 	for _, m := range s.Modules {

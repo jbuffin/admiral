@@ -38,6 +38,10 @@ func (r *Relay) servePosition(w http.ResponseWriter, req *http.Request) {
 	}
 	path, raw := "/ships/"+session+"/position", "/ships/"+url.PathEscape(session)+"/position"
 	if id == r.Self {
+		if r.Local == nil {
+			writeError(w, http.StatusServiceUnavailable, "this station can't save positions yet")
+			return
+		}
 		own := req.Clone(req.Context())
 		own.URL.Path, own.URL.RawPath = "/api"+path, "/api"+raw
 		r.Local.ServeHTTP(w, own)
@@ -91,6 +95,11 @@ func (r *Relay) forward(w http.ResponseWriter, ctx context.Context, station auth
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if err != nil {
 		fail(err)
+		return
+	}
+	// A 401 passed on would tell the browser it is signed out of this Admiral.
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		writeError(w, http.StatusBadGateway, station.Name+" refused this Admiral's token")
 		return
 	}
 	// Never the station's content type: its answer is served from this Admiral's origin.

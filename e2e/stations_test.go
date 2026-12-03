@@ -432,7 +432,14 @@ func TestStationsListEachOthersShips(t *testing.T) {
 	onA, onB := launch(wa, "station A"), launch(wb, "station B")
 	both := []string{idA + "/" + onA, idB + "/" + onB}
 
-	socketA, socketB := dialWS(t, a.instance), dialWS(t, b.instance)
+	dial := func(in *instance) *websocket.Conn {
+		c, _, err := wsDialAt(t, in.LocalURL, "/ws/v1", "", nil, "")
+		if err != nil {
+			t.Fatalf("websocket dial: %v", err)
+		}
+		return c
+	}
+	socketA, socketB := dial(a.instance), dial(b.instance)
 	socketA.SetReadLimit(-1)
 	socketB.SetReadLimit(-1)
 	socketShips(t, socketA, "on station A", slices.Clone(both), nil)

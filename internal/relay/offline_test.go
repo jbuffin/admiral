@@ -116,3 +116,16 @@ func TestAForwardToASilentStationTimesOut(t *testing.T) {
 		t.Errorf("answered %d %s, want 504", rec.Code, rec.Body)
 	}
 }
+
+func TestAKeptShipIsNotGrownByEscapingIt(t *testing.T) {
+	t.Parallel()
+	ship := `{"session":"saltpaw","station":"` + aID + `","title":"<>&"}`
+	f := newFakeStation(t, func(int) []string { return []string{`{"type":"ships","ships":[` + ship + `]}`} })
+	stations := &paired{}
+	stations.set(f.paired(aID, "fake-token-call-a"))
+	run := start(t, stations, nil)
+	run.waitHeld(aID + "/saltpaw")
+	if got := string(run.r.Ships()[0]); got != ship {
+		t.Errorf("kept %s, want %s", got, ship)
+	}
+}

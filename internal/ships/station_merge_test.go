@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/state"
 )
@@ -45,7 +46,7 @@ func (l *stationList) set(sessions ...string) {
 	l.ships = ships
 }
 
-func mergeFixture(t *testing.T) (*mooredFixture, *stationList, func(station string) func() []map[string]any) {
+func mergeFixture(t *testing.T) (*mooredFixture, *stationList, func(path, station string) func() []map[string]any) {
 	t.Helper()
 	f := mooredService(t, nil)
 	f.s.StationID = thisStation
@@ -60,12 +61,12 @@ func mergeFixture(t *testing.T) (*mooredFixture, *stationList, func(station stri
 	t.Cleanup(cancel)
 
 	// dial returns the reader of the socket's next ships message.
-	dial := func(station string) func() []map[string]any {
+	dial := func(path, station string) func() []map[string]any {
 		header := http.Header{}
 		if station != "" {
 			header.Set("X-Test-Station", station)
 		}
-		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws",
+		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+path,
 			&websocket.DialOptions{HTTPHeader: header})
 		if err != nil {
 			t.Fatal(err)
@@ -111,7 +112,7 @@ func TestABrowserSocketListsEveryStationsShips(t *testing.T) {
 	f, other, dial := mergeFixture(t)
 	f.s.State.SetPosition("saltpaw", state.Position{X: 0.1, Y: 0.2})
 	other.set("saltpaw") // the same session name as the local ship
-	next := dial("")
+	next := dial("/ws/v1", "")
 
 	got := next()
 	want := []string{thisStation + "/saltpaw", otherStation + "/saltpaw"}
@@ -147,7 +148,7 @@ func TestStationSocketsAndLocalReadsStayLocalWhileBrowsersSeeEveryStation(t *tes
 	t.Parallel()
 	f, other, dial := mergeFixture(t)
 	other.set("marlin")
-	browser, station := dial(""), dial(otherStation)
+	browser, station := dial("/ws/v1", ""), dial("/ws/v1", otherStation)
 	local := []string{thisStation + "/saltpaw"}
 
 	merged := []string{thisStation + "/saltpaw", otherStation + "/marlin"}
@@ -185,5 +186,66 @@ func TestStationSocketsAndLocalReadsStayLocalWhileBrowsersSeeEveryStation(t *tes
 	slices.Sort(names)
 	if want := []string{"dory", "saltpaw"}; !slices.Equal(names, want) {
 		t.Errorf("List() holds %q, want %q", names, want)
+	}
+}
+
+func TestASocketOnTheUnversionedPathListsLocalShipsOnly(t *testing.T) {
+	t.Parallel()
+	f, other, dial := mergeFixture(t)
+	other.set("marlin")
+	classic := dial("/ws", "")
+	local := []string{thisStation + "/saltpaw"}
+	if got := listed(classic()); !slices.Equal(got, local) {
+		t.Fatalf("on connect /ws lists %q, want %q", got, local)
+	}
+	f.moor(t, "Dory", "work", prSeven)
+	f.s.mooredMu.Lock()
+	f.s.mooredLoaded = false
+	f.s.mooredMu.Unlock()
+	f.s.broadcast()
+	local = []string{thisStation + "/dory", thisStation + "/saltpaw"}
+	if got := listed(classic()); !slices.Equal(got, local) {
+		t.Errorf("after a change /ws lists %q, want %q", got, local)
+	}
+}
+
+func TestTheMergedMessageDoesNotGrowAStationsShipByEscapingIt(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	const ship = `{"session":"marlin","title":"<>&"}`
+	f.s.StationShips = func() []json.RawMessage { return []json.RawMessage{json.RawMessage(ship)} }
+	srv := httptest.NewServer((&server.Server{Hub: f.s.Hub, Modules: []server.Module{f.s}}).Handler())
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/v1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	for {
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatalf("no ships message: %v", err)
+		}
+		if strings.Contains(string(data), `"type":"ships"`) {
+			if !strings.Contains(string(data), ship) {
+				t.Errorf("the socket got %s, want the ship as sent: %s", data, ship)
+			}
+			return
+		}
+	}
+}
+
+// The own-ID write is the local route's, so its oversize answer differs from a forwarded one.
+func TestAnOversizePositionForThisStationsOwnIDIsABadRequest(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	h := (&server.Server{Hub: f.s.Hub, Modules: []server.Module{&relay.Relay{Self: thisStation, Local: f.mux}}}).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/stations/"+thisStation+"/ships/saltpaw/position",
+		strings.NewReader(`{"x":0.1,"y":0.1,"pad":"`+strings.Repeat("p", 4096)+`"}`)))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("answered %d %.100s, want 400", rec.Code, rec.Body)
 	}
 }
