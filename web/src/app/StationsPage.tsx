@@ -43,9 +43,8 @@ function StationRow({ station, thisMac, tailnetName, others, onRenamed, onResult
     setName(station.name);
   }
 
-  // Takes the field's value: blur can follow input before a re-render.
-  const commit = async (typed: string) => {
-    const next = typed.trim();
+  const commit = async () => {
+    const next = name.trim();
     if (!next) return setError('Enter a name');
     if (next === station.name) return (setName(station.name), setError(null));
     const holder = others.find((o) => o.name.toLowerCase() === next.toLowerCase());
@@ -65,7 +64,7 @@ function StationRow({ station, thisMac, tailnetName, others, onRenamed, onResult
           aria-label="Station name"
           value={name}
           onInput={(e) => setName(e.currentTarget.value)}
-          onBlur={(e) => void commit(e.currentTarget.value)}
+          onBlur={() => void commit()}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
         <span class="station-facts">
