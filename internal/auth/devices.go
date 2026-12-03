@@ -60,10 +60,9 @@ type Auth struct {
 	pushKey func() string
 	start   time.Time
 	// following is whether a device has a follower socket open now; nil means none does.
-	following func(device string) bool
-	self      station.Identity
-	whois     func(context.Context, string) (TailnetNode, error)
-	// What adding a station needs: the tailnet's machines, this build's API versions and where a station answers.
+	following   func(device string) bool
+	self        station.Identity
+	whois       func(context.Context, string) (TailnetNode, error)
 	peers       func(context.Context) ([]TailnetPeer, error)
 	apiVersions []int
 	peerURL     func(dnsName string) string

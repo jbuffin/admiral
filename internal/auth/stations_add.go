@@ -45,7 +45,8 @@ func WithPeerURL(base func(dnsName string) string) Option {
 
 // A redirect is never followed, so a code and a token reach only the station named.
 var stationClient = &http.Client{
-	Transport:     &http.Transport{},
+	// Adds are rare, so no idle connection is worth keeping.
+	Transport:     &http.Transport{DisableKeepAlives: true},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
@@ -94,11 +95,32 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		fail(no.status, no.reason)
 		return
 	}
+	// The other station chooses its ID, so it must not take over a record held for another node.
+	if s, taken := a.stationOnAnotherNode(other.ID, node.StableID); taken {
+		fail(http.StatusConflict, fmt.Sprintf("%s gave the station id of %s, paired from another node (%s); if they are the same Mac, run `admiral stations remove %s` here and add it again%s",
+			peer.DNSName, s.Name, s.NodeName, s.ID, a.mayHavePaired()))
+		return
+	}
 	if err := a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken}); err != nil {
 		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on this Mac; run `admiral stations remove %q` on %s", other.Name, a.self.Name, other.Name))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"station": other})
+}
+
+func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, s := range a.stations {
+		if s.ID == id && s.NodeID != nodeID {
+			return *s, true
+		}
+	}
+	return stationRecord{}, false
+}
+
+func (a *Auth) mayHavePaired() string {
+	return fmt.Sprintf("; it may have paired: if `admiral stations` there lists this Mac, run `admiral stations remove %q` there", a.self.Name)
 }
 
 // checkStation makes every check that needs no code, so a refusal never spends one.
@@ -119,9 +141,18 @@ func (a *Auth) checkStation(ctx context.Context, name string) (TailnetPeer, Tail
 	}
 	var found []TailnetPeer
 	for _, p := range peers {
-		short, _, _ := strings.Cut(p.DNSName, ".")
-		if strings.EqualFold(name, short) || strings.EqualFold(name, p.DNSName) || strings.EqualFold(name, p.HostName) {
+		if strings.EqualFold(name, p.DNSName) {
 			found = append(found, p)
+		}
+	}
+	// Each machine chooses its host name, so only a missing or shared full name falls back to the others.
+	if len(found) != 1 {
+		found = nil
+		for _, p := range peers {
+			short, _, _ := strings.Cut(p.DNSName, ".")
+			if strings.EqualFold(name, short) || strings.EqualFold(name, p.DNSName) || strings.EqualFold(name, p.HostName) {
+				found = append(found, p)
+			}
 		}
 	}
 	switch {
@@ -156,7 +187,7 @@ func (a *Auth) checkStation(ctx context.Context, name string) (TailnetPeer, Tail
 	return peer, node, nil
 }
 
-// checkVersion reads the other station's version without a token.
+// No token: this Mac holds none for a station it has not paired with.
 func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
 	var v struct {
 		APIVersions  []int    `json:"api_versions"`
@@ -183,7 +214,7 @@ func (a *Auth) redeemAt(ctx context.Context, dns, code, token string) (station.I
 	no := func(status int, reason string) (station.Identity, string, *addRefusal) {
 		return station.Identity{}, "", &addRefusal{status, reason}
 	}
-	unsure := fmt.Sprintf("; it may have paired: if `admiral stations` there lists this Mac, run `admiral stations remove %q` there", a.self.Name)
+	unsure := a.mayHavePaired()
 	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "/api/v1/stations/pair", map[string]any{"code": code, "station": a.self, "token": token})
 	if err != nil {
 		return no(http.StatusBadGateway, fmt.Sprintf("no answer from %s: %v%s", dns, err, unsure))
@@ -196,7 +227,7 @@ func (a *Auth) redeemAt(ctx context.Context, dns, code, token string) (station.I
 	decoded := json.Unmarshal(raw, &out)
 	switch {
 	case status >= 400 && status < 500 && out.Error != "":
-		return no(status, out.Error)
+		return no(status, dns+" refused: "+out.Error)
 	case status != http.StatusOK:
 		return no(http.StatusBadGateway, strings.TrimSpace(fmt.Sprintf("%s answered %d %s", dns, status, out.Error)))
 	}

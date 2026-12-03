@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -243,6 +242,57 @@ func TestAddStationResolvesTheNameThreeWays(t *testing.T) {
 	}
 }
 
+// Host names are chosen by each machine, so one must not shadow another's full name.
+func TestAddStationTakesAnExactFullNameOverAnotherMacsHostName(t *testing.T) {
+	b := newAdder(t, func(b *adder) {
+		b.peers = append(b.peers, auth.TailnetPeer{DNSName: "other.tailnet.ts.net", HostName: aDNS, IPs: []string{"100.64.0.12"}, Online: true})
+	})
+	b.wantAdded(b.add(strings.ToUpper(aDNS) + "."))
+}
+
+func (b *adder) seedStationA(nodeID string) {
+	b.t.Helper()
+	err := b.a.AddStation(auth.NewStation{
+		Station: station.Identity{ID: stationAID, Name: "Station C"},
+		Node:    auth.TailnetNode{StableID: nodeID, Name: "station-c.tailnet.ts.net", Login: alice},
+		Token:   "fake-token-for-c", PeerToken: "fake-token-from-c",
+	})
+	if err != nil {
+		b.t.Fatalf("AddStation: %v", err)
+	}
+}
+
+func TestAddStationRefusesAnIDPairedFromAnotherNode(t *testing.T) {
+	b := newAdder(t)
+	b.seedStationA("nStationC")
+	_, before := b.stations()
+	rec := b.add("station-a")
+	if rec.Code != http.StatusConflict {
+		t.Errorf("status %d %s, want 409", rec.Code, rec.Body)
+	}
+	got := errorText(t, rec)
+	for _, want := range []string{"station id", "Station C", "station-c.tailnet.ts.net", "admiral stations remove"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reason %q does not say %q", got, want)
+		}
+	}
+	if _, after := b.stations(); after != before {
+		t.Errorf("the record changed from %s to %s", before, after)
+	}
+	if len(filesHolding(t, b.home, fakeTokenFromA)) != 0 {
+		t.Error("kept the token of the refused station")
+	}
+}
+
+func TestAddStationReplacesTheRecordFromTheSameNode(t *testing.T) {
+	b := newAdder(t)
+	b.seedStationA(nodeA.StableID)
+	b.wantAdded(b.add("station-a"))
+	if l, raw := b.stations(); len(l.Stations) != 1 || l.Stations[0].Name != "Station A" {
+		t.Errorf("stations %s, want the one record replaced", raw)
+	}
+}
+
 func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
 	whoisA := func(change func(*auth.TailnetNode)) func(*adder) {
 		return func(b *adder) {
@@ -264,10 +314,10 @@ func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
 		}, []string{"more than one"}},
 		{"a tagged Mac", "station-a", whoisA(func(n *auth.TailnetNode) { n.Tags = []string{"tag:server"} }), []string{"tag"}},
 		{"a login not allowed here", "station-a", whoisA(func(n *auth.TailnetNode) { n.Login = "carol@example.com" }), []string{"login"}},
-		{"a node with no id", "station-a", whoisA(func(n *auth.TailnetNode) { n.StableID = "" }), nil},
-		{"a failing whois", "station-a", func(b *adder) { b.net.err = errors.New("whois timed out") }, nil},
-		{"not Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusNotFound }, nil},
-		{"a refusing Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusUnauthorized }, nil},
+		{"a node with no id", "station-a", whoisA(func(n *auth.TailnetNode) { n.StableID = "" }), []string{"no node"}},
+		{"a failing whois", "station-a", func(b *adder) { b.net.err = errors.New("whois timed out") }, []string{"could not ask tailscale"}},
+		{"not Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusNotFound }, []string{"not reachable as Admiral", "404"}},
+		{"a refusing Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusUnauthorized }, []string{"not reachable as Admiral", "401"}},
 		{"no shared API version", "station-a", func(b *adder) { b.other.versions = []int{2} }, []string{"update"}},
 		{"no stations capability", "station-a", func(b *adder) { b.other.capabilities = []string{"ships"} }, []string{"update"}},
 	}
@@ -278,13 +328,7 @@ func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
 				change = append(change, c.change)
 			}
 			b := newAdder(t, change...)
-			rec := b.add(c.target)
-			b.wantRefusedAdd(rec, c.reasons...)
-			if s := b.other.versionStatus; s != http.StatusOK {
-				if got := errorText(t, rec); !strings.Contains(got, "not reachable as Admiral") && !strings.Contains(got, strconv.Itoa(s)) {
-					t.Errorf("reason %q says neither that it is not reachable as Admiral nor the status %d", got, s)
-				}
-			}
+			b.wantRefusedAdd(b.add(c.target), c.reasons...)
 			b.wantNeverRedeemed()
 		})
 	}
@@ -331,7 +375,7 @@ func TestAddStationIsLocalOnly(t *testing.T) {
 	}
 }
 
-func TestAddStationPassesTheOtherStationsReasonThrough(t *testing.T) {
+func TestAddStationSaysTheOtherStationRefused(t *testing.T) {
 	for status, reason := range map[int]string{
 		http.StatusBadRequest:      "that code is wrong, used or expired",
 		http.StatusTooManyRequests: "too many wrong codes; wait a few minutes",
@@ -341,7 +385,11 @@ func TestAddStationPassesTheOtherStationsReasonThrough(t *testing.T) {
 			b := newAdder(t, func(b *adder) {
 				b.other.pairStatus, b.other.pairBody = status, `{"error":"`+reason+`"}`
 			})
-			b.wantRefusedAdd(b.add("station-a"), reason)
+			rec := b.add("station-a")
+			b.wantRefusedAdd(rec, aDNS+" refused: "+reason)
+			if rec.Code != status {
+				t.Errorf("status %d, want the other station's %d", rec.Code, status)
+			}
 		})
 	}
 }

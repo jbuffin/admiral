@@ -178,6 +178,16 @@ func TestStationsAddPrintsTheServersReason(t *testing.T) {
 	}
 }
 
+// The reason can hold text the other station chose.
+func TestStationsAddKeepsEscapesOutOfTheReason(t *testing.T) {
+	f := startStationsFake(t)
+	f.addStatus, f.addBody = http.StatusBadRequest, `{"error":"x\u001b]0;owned\u0007\u009b2J wrong code"}`
+	_, err := runStations("ABCD-EFGH\n", "add", "studio", "--port", f.port)
+	if err == nil || !strings.Contains(err.Error(), "wrong code") || strings.ContainsAny(err.Error(), "\x1b\x07\u009b") {
+		t.Errorf("err = %q, want the reason without control characters", err)
+	}
+}
+
 func TestStationsAddWithNoCodeAsksNothingOfTheServer(t *testing.T) {
 	for _, stdin := range []string{"", "\n"} {
 		f := startStationsFake(t)

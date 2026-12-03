@@ -1163,9 +1163,9 @@ This Mac pairs with another station. Only a request from this Mac may call it; a
 
 `name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token.
 
-Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status`; whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations`. A refusal here is 400 `{"error"}` and spends no code.
+Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations`. A refusal here is 400 `{"error"}` and spends no code.
 
-Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx passes through with its reason. No answer, a redirect, a 5xx or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. A failed save here is 500 and says the same. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
+Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
 
 ### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
 

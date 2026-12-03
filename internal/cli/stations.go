@@ -110,7 +110,8 @@ func stationsAdd(args []string, std IO) error {
 	}
 	raw, err := sendJSONWithin(addStationTimeout, http.MethodPost, base, "/api/stations", map[string]string{"name": name, "code": code})
 	if err != nil {
-		return err
+		// The reason can hold text the other station chose, and it goes to a terminal.
+		return errors.New(printable(err.Error()))
 	}
 	var got struct {
 		Station stationRow `json:"station"`
