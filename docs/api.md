@@ -1167,6 +1167,26 @@ Before the code is sent, in this order: Tailscale mode is on; the name matches e
 
 Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
 
+### `POST /api/v1/stations/changes`
+
+A station sends another one change to the group. Only a station token may call it: a device token or a request from this Mac gets 403.
+
+```json
+{"seq": 1, "kind": "…", "payload": {}}
+```
+
+`seq` counts up per sender and recipient, and starts again when the two pair again. The sender sends one change per request, oldest first, and keeps it until it gets a 2xx. The body is bounded at 1 MiB.
+
+| Status | Meaning | What the sender does |
+| --- | --- | --- |
+| 204 | Applied now, or `seq` was already applied | Sends the next |
+| 400 | The body is incomplete or too large | Retries with backoff |
+| 401, 403 | The token is not (or not yet) a station's | Retries with backoff |
+| 422 | This station does not know the `kind`; it must update | Holds its queue until it next hears from this station |
+| 500 | Applying or saving failed | Retries with backoff |
+
+No answer, or any other status, also retries with backoff. No kind is defined yet, so every change that is not a repeat gets 422.
+
 ### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
 
 Behind the same auth as the other routes. `GET` answers this station and the paired ones, never a token:

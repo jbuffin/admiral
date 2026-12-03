@@ -622,3 +622,95 @@ func TestSpreadRunSpreaderDeliversWithoutBeingAsked(t *testing.T) {
 		t.Fatal("RunSpreader returned while its context was live, with nothing delivered")
 	}
 }
+
+func TestSpreadAHangingStationDoesNotHoldUpTheOthers(t *testing.T) {
+	g := newGroup(t, "a", "b", "c")
+	reached, release := make(chan struct{}), make(chan struct{})
+	g.auth("b").HandleChange(testKind, func(context.Context, string, json.RawMessage) error {
+		close(reached)
+		<-release
+		return nil
+	})
+	got := make(chan struct{})
+	g.auth("c").HandleChange(testKind, func(context.Context, string, json.RawMessage) error {
+		close(got)
+		return nil
+	})
+	g.spread("a", "one")
+	a := g.auth("a")
+	passed := make(chan struct{})
+	go func() {
+		defer close(passed)
+		a.DeliverDue(t.Context())
+	}()
+	<-reached
+	<-got
+	// A second pass leaves the call in flight alone.
+	a.DeliverDue(t.Context())
+	close(release)
+	<-passed
+	if n := len(g.received("b")); n != 1 {
+		t.Errorf("b received %d requests, want 1", n)
+	}
+}
+
+func TestSpreadStationsThatCannotApplyEachOtherStillBackOff(t *testing.T) {
+	g := newGroup(t, "a", "b")
+	for _, k := range []string{"a", "b"} {
+		g.auth(k).HandleChange(testKind, func(context.Context, string, json.RawMessage) error { return errors.New("disk full") })
+	}
+	g.send("a", "b", "one")
+	g.send("b", "a", "one")
+	g.deliver("a")
+	g.deliver("b")
+	g.deliver("a")
+	if n := len(g.received("b")); n != 1 {
+		t.Errorf("a sent its change %d times before the wait ended, want 1", n)
+	}
+}
+
+// repair records a new token for station from to call station to with, on the sides named.
+func (g *group) repair(holder, other, held, minted string) {
+	g.t.Helper()
+	o := g.members[other]
+	if err := g.auth(holder).AddStation(auth.NewStation{Station: station.Identity{ID: o.id, Name: "Station " + other}, Node: o.node,
+		Token: minted, PeerToken: held}); err != nil {
+		g.t.Fatalf("AddStation: %v", err)
+	}
+}
+
+func TestSpreadSendsWithTheTokenHeldAtDelivery(t *testing.T) {
+	const renewed = "fake-token-renewed"
+	g := newGroup(t, "a", "b")
+	g.send("a", "b", "one")
+	g.repair("a", "b", renewed, peerToken("b", "a"))
+	g.repair("b", "a", peerToken("b", "a"), renewed)
+	g.deliver("a")
+	g.wantApplied("b", "after one pass", "a:one")
+	if got := g.received("b"); len(got) != 1 || got[0].authorization != "Bearer "+renewed {
+		t.Errorf("b received %+v, want one request with the renewed token", got)
+	}
+}
+
+func TestSpreadRetriesAStationThatRefusesTheToken(t *testing.T) {
+	for name, status := range map[string]int{"401 from the station": 0, "403 answers": http.StatusForbidden} {
+		t.Run(name, func(t *testing.T) {
+			g := newGroup(t, "a", "b")
+			// With no status set, b has not yet recorded the token a holds.
+			if status == 0 {
+				g.repair("b", "a", peerToken("b", "a"), "fake-token-not-yet-applied")
+			}
+			g.set("b", func(m *member) { m.status = status })
+			g.send("a", "b", "one")
+			g.deliver("a")
+			g.deliver("a")
+			if got := g.received("b"); len(got) != 1 {
+				t.Fatalf("b received %d requests before the wait ended, want 1", len(got))
+			}
+			g.set("b", func(m *member) { m.status = 0 })
+			g.repair("b", "a", peerToken("b", "a"), peerToken("a", "b"))
+			g.later("a")
+			g.wantApplied("b", "once b takes the token", "a:one")
+		})
+	}
+}
