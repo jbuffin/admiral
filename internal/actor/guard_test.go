@@ -167,6 +167,7 @@ func TestAnActorIsRefusedEverythingOffTheList(t *testing.T) {
 			{"POST", "/launch-orders/commodore"},
 			{"PUT", "/campaigns/c-1/override"},
 			{"POST", "/campaigns/c-1/unfollow"},
+			{"PUT", "/campaigns/order"},
 			{"GET", "/devices"},
 			{"POST", "/update"},
 			{"POST", "/inbox/p-1/i-1/submit"},

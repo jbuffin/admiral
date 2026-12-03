@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -61,6 +63,8 @@ type Store struct {
 const storeFile = "campaigns.json"
 
 var errUnknown = errors.New("no such campaign")
+
+var errBadOrder = errors.New("bad campaign order")
 
 // OpenStore reads the file under home; a missing file is an empty store.
 func OpenStore(home string) (*Store, error) {
@@ -181,7 +185,7 @@ func (s *Store) Get(id string) (Followed, bool) {
 	return Followed{}, false
 }
 
-// List returns every campaign, active and ended, in the order they were followed.
+// List returns every campaign, active and ended, in list order: as followed until Reorder changes it.
 func (s *Store) List() []Followed {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -190,6 +194,43 @@ func (s *Store) List() []Followed {
 		out[i] = clone(f)
 	}
 	return out
+}
+
+// Reorder refills the list slots the ids hold with those campaigns in the sequence ids gives; the others keep theirs.
+func (s *Store) Reorder(ids []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(ids) == 0 {
+		return fmt.Errorf("%w: ids is empty", errBadOrder)
+	}
+	at := make(map[string]int, len(s.list))
+	for i, f := range s.list {
+		at[f.ID] = i
+	}
+	slots := make([]int, 0, len(ids))
+	picked := make([]Followed, 0, len(ids))
+	for _, id := range ids {
+		i, ok := at[id]
+		if !ok {
+			return fmt.Errorf("%w: unknown or repeated campaign %q", errBadOrder, id)
+		}
+		delete(at, id)
+		if len(slots) > 0 && s.list[i].Fleet != s.list[slots[0]].Fleet {
+			return fmt.Errorf("%w: the campaigns are of more than one fleet", errBadOrder)
+		}
+		slots = append(slots, i)
+		picked = append(picked, s.list[i])
+	}
+	before := slices.Clone(s.list)
+	slices.Sort(slots)
+	for n, f := range picked {
+		s.list[slots[n]] = f
+	}
+	if err := s.save(); err != nil {
+		s.list = before
+		return err
+	}
+	return nil
 }
 
 // update changes one campaign and saves; the change is undone when the save fails.
