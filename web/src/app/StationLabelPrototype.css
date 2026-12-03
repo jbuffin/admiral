@@ -1,0 +1,26 @@
+/* PROTOTYPE: throwaway. Never merge. */
+.proto-switch { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10000; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 999px; background: #111; color: #fff; font: 600 13px/1 system-ui; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.proto-switch button { width: 32px; height: 32px; border: 0; border-radius: 50%; background: #333; color: #fff; font-size: 18px; cursor: pointer; }
+
+.st-row-off { opacity: .55; }
+
+/* A: plain muted text, in the spot the row already uses for meta. */
+.st-a { font-size: var(--font-size-meta); color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.st-a-head { flex: none; }
+.st-a.st-off { font-style: italic; }
+
+/* B: a hairline pill with a computer glyph, inline after the ship name. */
+.st-b { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 0 6px; height: 18px; border: 1px solid var(--color-border, rgba(127,127,127,.3)); border-radius: 999px; font-size: 11px; line-height: 1; font-weight: 400; color: var(--color-muted); white-space: nowrap; vertical-align: 2px; }
+.st-b-head { margin-left: 0; flex: none; vertical-align: 0; }
+.st-glyph { width: 12px; height: 12px; flex: none; }
+.st-b.st-off { border-style: dashed; }
+.st-b-off { margin-left: 2px; opacity: .8; }
+
+/* C: a two-letter monogram beside the harness flag; the full name only on the bridge. */
+.st-c-wrap { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.st-c { display: inline-grid; place-items: center; width: 20px; height: 16px; border-radius: 4px; background: var(--color-surface2, rgba(127,127,127,.14)); color: var(--color-muted); font: 600 9px/1 var(--font-mono); letter-spacing: .02em; }
+.st-c.st-off { background: transparent; box-shadow: inset 0 0 0 1px currentColor; text-decoration: line-through; }
+.st-c-name { font-size: var(--font-size-meta); color: var(--color-muted); white-space: nowrap; }
+.st-c-name.st-off { font-style: italic; }
+.ship-row > .st-c-wrap, .ship-link > .st-c-wrap { margin-left: -4px; }
+.ship-main > .st-b { align-self: flex-start; margin: 1px 0 2px; }

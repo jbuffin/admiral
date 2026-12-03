@@ -23,6 +23,7 @@ import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
 import { handAction, handFailure } from './hand';
 import { ShipHeadActions } from './ShipHeadActions';
+import { StationTag, offClass } from './StationLabelPrototype';
 import { OpenInVSCodeNote, useEditors } from './OpenInVSCode';
 import { useHideTabBar } from './tabBar';
 import { fleetSearch } from './fleets';
@@ -283,7 +284,9 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
       <div class="ship-view-head">
         <BackLink label="Back" />
         <Heading>{ship.name}</Heading>
+        <StationTag session={ship.session} at="head" />
         <ShipRepo ship={ship} />
+        <StationTag session={ship.session} at="head-sub" />
         <ShipOrder ship={ship} />
         <RunningClock ship={ship} />
         <ShipHeadActions ship={ship} editors={editors} phone={phone} wake={() => box.wake()} waking={box.waking} />

@@ -39,6 +39,7 @@ import { Link } from './NavLink';
 import { surfaceById } from './surfaces';
 import { IssueLabels } from './IssueLabels';
 import { LaunchForm } from './LaunchDialog';
+import { StationTag, offClass } from './StationLabelPrototype';
 import { campaignPath, go, shipPath } from './router';
 import { bridgeSearch } from './peekLink';
 import { Sheet } from './Sheet';
@@ -601,6 +602,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
                         </span>
                         <span class="ti-state">
                           {stateOf(r, ship, campaign.ended, clockOf(r.node))}
+                          {r.node.status === 'underway' && ship ? <StationTag session={shipOfChild(r.node, ships.value)!.session} at="camp" /> : null}
                           {!['ready', 'underway'].includes(r.node.status ?? '') && r.node.mode ? <span class="ti-mode">{r.node.mode === 'with-you' ? 'with you' : 'without you'}</span> : null}
                         </span>
                       </button>

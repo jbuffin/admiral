@@ -13,6 +13,7 @@ import { ShipOrder, ShipRepo } from './ShipOrder';
 import { byWorkRepo, GROUP_TITLES, shipRowAge, workRepo, type ShipGroup } from './shipList';
 import { ReadyToMerge, StatusGlyph } from './StatusGlyph';
 import type { Ship } from './api';
+import { StationTag, offClass } from './StationLabelPrototype';
 
 function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: number; label: ComponentChildren }) {
   const meta = ship.crew_live > 0 ? `${ship.crew_live} crew` : '';
@@ -21,9 +22,10 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
   const search = fleetSearch.value;
   if (moored) {
     return (
-      <li class="ship-row moored">
+      <li class={`ship-row moored${offClass(ship.session)}`}>
         <span class="ship-bar" style={{ background: bar }} aria-hidden="true" />
         <Flag harness={ship.harness} size="row" />
+        <StationTag session={ship.session} at="row-flag" />
         <div class="ship-main">
           <a
             class="ship-name ship-name-link"
@@ -36,6 +38,7 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
           >
             {ship.name}
           </a>
+          <StationTag session={ship.session} at="row-name" />
           <ShipOrder ship={ship} />
           {ship.tail ? <span class="ship-tail">{ship.tail}</span> : null}
           {rowButtons(ship, false).note ? <span class="ship-tail">{rowButtons(ship, false).note}</span> : null}
@@ -45,6 +48,7 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
         </div>
         <div class="ship-side">
           {label}
+          <StationTag session={ship.session} at="row-side" />
           {meta ? <span class="ship-meta">{meta}</span> : null}
           <span class="ship-age">{shipRowAge(ship, now)}</span>
         </div>
@@ -57,11 +61,12 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
     );
   }
   return (
-    <li class="ship-row">
+    <li class={`ship-row${offClass(ship.session)}`}>
       {/* The name's link covers the row, so the issue link can sit inside it without nesting one link in another. */}
       <div class="ship-link ship-link-cover">
         <span class="ship-bar" style={{ background: bar }} aria-hidden="true" />
         <Flag harness={ship.harness} size="row" />
+        <StationTag session={ship.session} at="row-flag" />
         <div class="ship-main">
           <a
             class="ship-name ship-cover"
@@ -74,11 +79,13 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
           >
             {ship.name}
           </a>
+          <StationTag session={ship.session} at="row-name" />
           <ShipOrder ship={ship} />
           {ship.tail ? <span class="ship-tail">{ship.tail}</span> : null}
         </div>
         <div class="ship-side">
           {label}
+          <StationTag session={ship.session} at="row-side" />
           {meta ? <span class="ship-meta">{meta}</span> : null}
           <span class="ship-age">{shipRowAge(ship, now)}</span>
         </div>

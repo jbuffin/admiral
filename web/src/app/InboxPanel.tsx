@@ -12,6 +12,7 @@ import { REMOVED_FOLD } from './itemActions';
 import { bridgeSearch } from './peekLink';
 import { keyAction, keyHint } from './peekKeys';
 import { peekKey } from './peekLink';
+import { StationTag, offClass } from './StationLabelPrototype';
 import { entryAge, fleetLabel, rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, titleLines } from './inboxRow';
 import { go, loc, peekOf, peekPath, type PeekTarget, shipPath, surfacePath } from './router';
 import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
@@ -59,7 +60,7 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
       {fleet && phone ? <span class="ship-bar" style={{ background: fleet.fill }} aria-hidden="true" /> : null}
       <div class="ship-main">
         <span class="inbox-who">
-          <span class="ship-name">{rowShip(e)}</span> <span class="inbox-verb">{rowVerb(e)}</span>
+          <StationTag session={e.session} at="inbox-flag" /> <span class="ship-name">{rowShip(e)}</span><StationTag session={e.session} at="inbox-name" /> <span class="inbox-verb">{rowVerb(e)}</span>
           {rowVia(e) ? <span class="muted"> via {rowVia(e)}</span> : null}
         </span>
         {titleLines(e, title, shipTitle).map((t, i) => (
@@ -69,7 +70,8 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
         {fleet ? (
           <span class="inbox-fleet">
             {phone ? null : <span class="dot" style={{ background: fleet.fill }} aria-hidden="true" />}
-            {fleet.name}{' '}
+            {fleet.name}
+            <StationTag session={e.session} at="inbox-fleet" />{' '}
           </span>
         ) : null}
       </div>

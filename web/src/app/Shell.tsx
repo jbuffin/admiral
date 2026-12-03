@@ -1,3 +1,5 @@
+import { PrototypeSwitcher } from './PrototypeSwitcher';
+import { LABEL_VARIANTS } from './StationLabelPrototype';
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { activeFleet, fleetPaint, fleetSearch, loaded } from './fleets';
@@ -286,6 +288,7 @@ export function Shell() {
     <>
       {phone ? <PhoneShell surface={surface} mod={mod} /> : <DesktopShell surface={surface} mod={mod} />}
       <ToastRegion />
+      {import.meta.env.DEV ? <PrototypeSwitcher variants={LABEL_VARIANTS} /> : null}
       {gate === 'unreachable' ? <Unreachable /> : null}
       {gate === 'pair' ? <PairScreen /> : null}
       {shipsLink.value === 'open' ? <InstallSheet /> : null}
