@@ -21,6 +21,9 @@ type running struct {
 
 	order     orderCheck
 	reviewing []string // carried PRs the ship reviews, found by the order check; the session's reviewing option holds them too
+
+	resolvePrompts int    // times this launch was told to resolve conflicts before mooring
+	resolveStop    string // the stop already acted on, so only a new one is checked again
 }
 
 // orderCheck is the launch's one look at its order URL: a PR or stack someone else opened is carried as reviewing.

@@ -144,6 +144,26 @@ func TestAShipThatStillConflictsIsPromptedTwiceThenMoored(t *testing.T) {
 	r.wantMooredLog(t)
 }
 
+func TestANewLaunchOfTheShipStartsItsPromptCountAgain(t *testing.T) {
+	t.Parallel()
+	r := newLiveRig(t, false)
+	r.gh.pollGitHub.set(livePR7, conflictingStatus())
+	r.done(t, livePR7)
+	r.stop(t)
+	first := r.prompted(t, livePR7, 0)
+	r.anotherTurn(t)
+	second := r.prompted(t, livePR7, first)
+
+	// A wake is a new launch of the session, told apart by this option.
+	if err := r.s.Host.SetOptions(r.ctx, "saltpaw", map[string]string{"launched": "2027-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	r.anotherTurn(t)
+
+	r.prompted(t, livePR7, second)
+	r.staysLive(t, "a new launch moored instead of being prompted")
+}
+
 func TestAShipWhosePRGitHubHasNotComputedYetIsReadAgainAndPromptedOnAConflict(t *testing.T) {
 	t.Parallel()
 	r := newLiveRig(t, false)

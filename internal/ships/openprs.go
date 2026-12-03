@@ -150,7 +150,8 @@ func (s *Service) dueCheck(ctx context.Context, sess sessionhost.Session, st *op
 	}()
 }
 
-// autoMoor moors each live ship whose own turn has ended on a done report that has open PRs, or whose launch order has an open one.
+// autoMoor moors each live ship whose own turn has ended on a done report that has open PRs, or whose launch order has an
+// open one; a ship whose own PRs conflict is told to resolve them first.
 func (s *Service) autoMoor(ctx context.Context) {
 	for _, sess := range s.Host.Sessions() {
 		if !sess.IsShip() || sess.PaneDead || sess.Options["scout"] != "" || sess.Options[sessionhost.OptReturning] != "" || s.beingHanded(sess) ||
@@ -158,6 +159,12 @@ func (s *Service) autoMoor(ctx context.Context) {
 			continue
 		}
 		carried := s.orderOpen(sess)
+		s.mooredMu.Lock()
+		acted := s.runState(sess).resolveStop
+		s.mooredMu.Unlock()
+		if acted != "" && acted == sess.Options[sessionhost.OptStopID] {
+			continue
+		}
 		s.openMu.Lock()
 		st := s.open[sess.Name]
 		due := st != nil && !st.tried && st.result == "done" && len(st.pending) == 0 && (len(st.prs) > 0 || len(carried) > 0)
@@ -173,9 +180,92 @@ func (s *Service) autoMoor(ctx context.Context) {
 		s.settleWG.Add(1)
 		go func() {
 			defer s.settleWG.Done()
-			s.moorShip(ctx, sess, prs, "", true)
+			s.moorOrResolve(ctx, sess, st, prs)
 		}()
 	}
+}
+
+// moorOrResolve moors a done ship, or types the resolve prompt into it when a fresh read finds a conflict on its own PRs.
+// GitHub is read with no lock held, so Stop never waits for it.
+func (s *Service) moorOrResolve(ctx context.Context, sess sessionhost.Session, st *openState, prs []string) {
+	own, conflicts := s.ownConflicts(ctx, sess, prs)
+	if ctx.Err() != nil {
+		return
+	}
+	s.mooredMu.Lock()
+	prompted := s.runState(sess).resolvePrompts
+	s.mooredMu.Unlock()
+	if !moor.ResolveFirst(prompted, conflicts) {
+		s.moorShip(ctx, sess, prs, "", true)
+		if cur, ok := s.find(sess.Name); ok && !sameStop(cur, sess) {
+			s.rearm(sess, st)
+		}
+		return
+	}
+	unlock := s.lockShip(sess.Name)
+	defer unlock()
+	cur, ok := s.find(sess.Name)
+	if !ok || cur.PaneDead || cur.Options[sessionhost.OptReturning] != "" || s.beingHanded(cur) {
+		return
+	}
+	s.mooredMu.Lock()
+	acted := s.runState(sess).resolveStop
+	s.mooredMu.Unlock()
+	if !sameStop(cur, sess) || acted != "" && acted == sess.Options[sessionhost.OptStopID] {
+		s.rearm(sess, st)
+		return
+	}
+	undo := s.markStopAnswered(ctx, target{pane: cur.PaneID, needsYou: true}, "", "")
+	_, typed, err := s.TypeResume(sess.Name, moor.ResolvePrompt(own, conflicts))
+	if !typed {
+		undo()
+	}
+	if err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to resolve its conflicts: %v\n", sess.Name, err)
+	}
+	s.mooredMu.Lock()
+	rs := s.runState(sess)
+	if typed {
+		rs.resolvePrompts++
+	}
+	// Set even when nothing was typed, so a ship that cannot be typed into is not retried every pass.
+	rs.resolveStop = sess.Options[sessionhost.OptStopID]
+	s.mooredMu.Unlock()
+	s.rearm(sess, st)
+}
+
+// sameStop is whether cur still waits at the stop sess was seen at.
+func sameStop(cur, sess sessionhost.Session) bool {
+	return status(cur, time.Now()) == StatusNeedsYou && reasonOf(cur) == "stop" && cur.Options[sessionhost.OptStopID] == sess.Options[sessionhost.OptStopID]
+}
+
+// rearm lets the ship's next stop be checked even if its report does not change; without a stop id only a new report does.
+func (s *Service) rearm(sess sessionhost.Session, st *openState) {
+	if sess.Options[sessionhost.OptStopID] == "" {
+		return
+	}
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	st.tried = false
+}
+
+// ownConflicts reads the PRs the ship would moor on that it does not review, fresh, and returns them with their conflicts.
+func (s *Service) ownConflicts(ctx context.Context, sess sessionhost.Session, prs []string) (own []string, conflicts []moor.PRProblems) {
+	s.mooredMu.Lock()
+	reviewing := s.reviewingOf(sess)
+	s.mooredMu.Unlock()
+	own = slices.DeleteFunc(slices.Clone(prs), func(u string) bool { return slices.Contains(reviewing, u) })
+	fleet := sess.Options["fleet"]
+	if len(own) == 0 || s.GitHub == nil {
+		return own, nil
+	}
+	gh := s.GitHub(fleet)
+	if gh == nil {
+		return own, nil
+	}
+	answers := moor.ReadMergeability(ctx, gh, own, s.MoorRetry)
+	s.checkStackBase(ctx, fleet, gh, moor.Record{Session: sess.Name, PRs: own}, answers)
+	return own, moor.Conflicts(own, answers)
 }
 
 // finishLocal ends each live local-only quick ship whose own turn has ended on a done report with no PRs: there is no PR
@@ -229,12 +319,12 @@ func (s *Service) finishShip(ctx context.Context, sess sessionhost.Session) {
 // moorShip moors a live ship: its record first, then the end of its session, so a crash between leaves it in one place or both.
 // recorded says the ship has a record; err is a session that would not end, which a retried Moor ends again. A ship whose
 // record cannot be written stays live. It holds the ship's lock, so a Stop that came first leaves nothing to moor, and an
-// automatic moor also yields to a Return to port that began meanwhile.
+// automatic moor also yields to a Return to port or a new turn that began meanwhile.
 func (s *Service) moorShip(ctx context.Context, sess sessionhost.Session, prs []string, via string, auto bool) (recorded bool, err error) {
 	unlock := s.lockShip(sess.Name)
 	defer unlock()
 	cur, ok := s.find(sess.Name)
-	if !ok || cur.PaneDead || auto && (cur.Options[sessionhost.OptReturning] != "" || s.beingHanded(cur)) {
+	if !ok || cur.PaneDead || auto && (cur.Options[sessionhost.OptReturning] != "" || s.beingHanded(cur) || !sameStop(cur, sess)) {
 		return false, nil
 	}
 	if !s.moorVia(ctx, cur, prs, via) {
