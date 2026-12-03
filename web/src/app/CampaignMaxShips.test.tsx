@@ -57,7 +57,7 @@ const open = async () => {
   await screen.findByRole('heading', { name: 'Widgets overhaul' });
 };
 
-const own = () => screen.getByLabelText(/Most ships at once/) as HTMLInputElement;
+const own = () => screen.getByLabelText(/Ships per campaign/) as HTMLInputElement;
 const useDefault = () => screen.getByRole('button', { name: /Use default \(3\)/ });
 
 test('a campaign with no maximum of its own shows the default', async () => {

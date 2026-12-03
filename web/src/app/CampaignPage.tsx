@@ -388,12 +388,12 @@ function MaxShips({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
     setError('');
     onSaved(r.data);
   };
-  // An empty field saves nothing: only "Use default" clears the campaign's own maximum.
+  // An empty field saves nothing: only "Use default" clears the campaign's own Ships per campaign.
   const save = async () => (text.trim() ? send(Number(text)) : undefined);
   return (
     <div class="max-ships">
       <label>
-        Most ships at once
+        Ships per campaign
         <input
           type="number"
           inputMode="numeric"

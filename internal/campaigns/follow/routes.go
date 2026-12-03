@@ -351,7 +351,7 @@ func (s *Service) serveWorkRepo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) maxShipsDefault() int {
 	if s.MaxShipsDefault == nil {
-		return 0
+		return config.DefaultCampaignMaxShips
 	}
 	return s.MaxShipsDefault()
 }
@@ -370,7 +370,7 @@ func (s *Service) serveMaxShips(w http.ResponseWriter, r *http.Request) {
 	}
 	var n *int
 	if body.MaxShips == nil || json.Unmarshal(body.MaxShips, &n) != nil || n != nil && (*n < 1 || *n > config.MaxCampaignMaxShips) {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("max_ships is a whole number from 1 to %d, or null for the default", config.MaxCampaignMaxShips))
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("Ships per campaign is a whole number from 1 to %d.", config.MaxCampaignMaxShips))
 		return
 	}
 	if err := s.Store.SetMaxShips(f.ID, n); err != nil {

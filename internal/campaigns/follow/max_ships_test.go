@@ -51,6 +51,19 @@ func TestACampaignsMaximumOverridesTheStationDefaultUntilCleared(t *testing.T) {
 	}
 }
 
+func TestAStoredMaximumOutsideOneToAHundredFollowsTheDefault(t *testing.T) {
+	r := newRig(t, fixtureTree())
+	c := r.follow(rootURL)
+	for _, bad := range []int{0, -1, 101} {
+		if err := r.svc.Store.SetMaxShips(c.ID, &bad); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.svc.Snapshot(c.ID).MaxShips; got != 3 {
+			t.Errorf("stored %d resolves to %d, want the default 3", bad, got)
+		}
+	}
+}
+
 func TestACampaignsMaximumSurvivesAReopenedStore(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)

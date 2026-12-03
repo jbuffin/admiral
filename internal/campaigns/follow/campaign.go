@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/campaigns"
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/repofinder"
 )
@@ -119,7 +120,7 @@ func (s *Service) Snapshot(id string) campaigns.Read {
 	}
 	c := s.view(f)
 	out := campaigns.Read{ID: id, Found: true, Followed: !f.Ended(), Campaign: c, Orders: map[string]campaigns.Order{}, MaxShips: s.maxShipsDefault()}
-	if f.MaxShips != nil {
+	if f.MaxShips != nil && *f.MaxShips >= 1 && *f.MaxShips <= config.MaxCampaignMaxShips {
 		out.MaxShips = *f.MaxShips
 	}
 	for _, n := range c.Ready {

@@ -28,7 +28,7 @@ func TestCampaignMaxShipsRefusesAValueOutsideOneToAHundred(t *testing.T) {
 	}
 }
 
-// Passes before the change: the existing key must keep having no ceiling.
+// The existing key keeps having no ceiling.
 func TestMaxShipsAboveAHundredStillLoads(t *testing.T) {
 	cfg, err := Parse([]byte(`{"version":1,"max_ships":150}`))
 	if err != nil || cfg.MaxShips != 150 {

@@ -149,3 +149,69 @@ func TestAWithYouShipCountsTowardTheCap(t *testing.T) {
 		t.Errorf("launched %v, want %v", got, want)
 	}
 }
+
+// askedThenReady opens the proposal for child 21 while there is room, then adds ready Without-you children.
+func askedThenReady(t *testing.T, maxShips int, ns ...int) (*rig, ledger.Commitment, string) {
+	t.Helper()
+	g, c := capped(t, maxShips)
+	read := readOf(withYou(21))
+	read.MaxShips = maxShips
+	g.camp.set(read)
+	g.tick()
+	id := g.asked(t, 1)[0].ID
+	nodes := []*campaigns.Node{withYou(21)}
+	for _, n := range ns {
+		nodes = append(nodes, ready(n))
+	}
+	read = readOf(nodes...)
+	read.MaxShips = maxShips
+	g.camp.set(read)
+	return g, c, id
+}
+
+func TestAYesAndReadyChildrenInOnePassStayWithinTheCap(t *testing.T) {
+	g, c, id := askedThenReady(t, 2, 22, 23)
+	g.props.reply(id, commitments.ProposalYes)
+	g.tick()
+	if got, want := g.launchedOrders(), orders(21, 22); !slices.Equal(got, want) {
+		t.Errorf("launched %v, want %v", got, want)
+	}
+	if got, want := g.waitingChildren(c.ID), []string{issue(23)}; !slices.Equal(got, want) {
+		t.Errorf("waiting %v, want %v", got, want)
+	}
+}
+
+func TestAYesAtTheCapWaitsAndLaunchesOnceAShipFinishes(t *testing.T) {
+	g, c, id := askedThenReady(t, 1, 22)
+	g.tick()
+	g.props.reply(id, commitments.ProposalYes)
+	g.tick()
+	if got, want := g.launchedOrders(), orders(22); !slices.Equal(got, want) {
+		t.Fatalf("launched %v at the cap, want only %v", got, want)
+	}
+	if w := g.props.withdrawals(); len(w) != 0 {
+		t.Fatalf("withdrawn %v, want the answered question kept", w)
+	}
+	g.setStatus(c, 22, "anchored")
+	g.tick()
+	g.tick()
+	if got, want := g.launchedOrders(), orders(22, 21); !slices.Equal(got, want) {
+		t.Errorf("launched %v, want %v", got, want)
+	}
+	if ch := g.children(c.ID)[issue(21)]; ch.State != ledger.ChildLaunched || ch.Mode != ledger.ModeWithYou {
+		t.Errorf("child = %+v, want launched with you", ch)
+	}
+}
+
+func TestACampaignAtItsCapProposesNothingUntilASlotFrees(t *testing.T) {
+	g, c := capped(t, 2)
+	read := readOf(withYou(21), ready(22), ready(23))
+	read.MaxShips = 2
+	g.camp.set(read)
+	g.tick()
+	g.tick()
+	g.asked(t, 0)
+	g.setStatus(c, 22, "anchored")
+	g.tick()
+	g.asked(t, 1)
+}

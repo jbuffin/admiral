@@ -46,7 +46,9 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 		}
 	}
 	proposing := r.Proposals != nil && r.Proposals.ChatOn(fleet)
-	in := campaigns.PlanInput{CampaignID: rd.ID, Campaign: rd.Campaign, Followed: rd.Followed, Launched: launched, Declined: declined, Held: !proposing || r.fleetHeld(fleet)}
+	running := r.runningChildren(c)
+	isFull := func() bool { return rd.MaxShips > 0 && running >= rd.MaxShips }
+	in := campaigns.PlanInput{CampaignID: rd.ID, Campaign: rd.Campaign, Followed: rd.Followed, Launched: launched, Declined: declined, Held: !proposing || r.fleetHeld(fleet) || isFull()}
 	if c.Proposal != nil {
 		in.Proposed = c.Proposal.URL
 	}
@@ -67,19 +69,20 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 			events++
 		}
 	} else if c.Proposal != nil && proposing {
-		events += r.answerProposal(ctx, fleet, c, rd, now, earlier)
+		events += r.answerProposal(ctx, fleet, c, rd, isFull(), now, earlier)
+		// A Yes may have just taken a slot.
+		running = r.runningChildren(c)
 	}
 	// An open proposal needs room for its resolution.
 	reserved := 0
 	if c.Proposal != nil {
 		reserved = 1
 	}
-	running := r.runningChildren(c)
 	for _, ch := range plan.Launch {
 		if ctx.Err() != nil {
 			return
 		}
-		full := rd.MaxShips > 0 && running >= rd.MaxShips
+		full := isFull()
 		if full && waiting[ch.URL] {
 			continue
 		}
@@ -101,7 +104,8 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 			running++
 		}
 	}
-	if plan.Propose != nil && c.Proposal == nil {
+	// This pass's launches may have filled the campaign since the plan was made.
+	if plan.Propose != nil && c.Proposal == nil && !isFull() {
 		r.propose(ctx, fleet, c, rd.Campaign.Root.Title, *plan.Propose, events)
 	}
 }
@@ -206,7 +210,7 @@ func (r *Runner) withdraw(fleet string, c ledger.Commitment, reason string) bool
 }
 
 // answerProposal acts on the engineer's answer to the open proposal and returns how many child events it recorded.
-func (r *Runner) answerProposal(ctx context.Context, fleet string, c ledger.Commitment, rd campaigns.Read, now time.Time, earlier func(time.Time)) int {
+func (r *Runner) answerProposal(ctx context.Context, fleet string, c ledger.Commitment, rd campaigns.Read, full bool, now time.Time, earlier func(time.Time)) int {
 	url := c.Proposal.URL
 	switch r.Proposals.Reply(fleet, c.Proposal.QuestionID) {
 	case ProposalNo:
@@ -226,6 +230,10 @@ func (r *Runner) answerProposal(ctx context.Context, fleet string, c ledger.Comm
 			return 0
 		}
 		n := rd.Campaign.Ready[i]
+		// A full campaign keeps the answer; a ship change wakes the next pass. A ship already holding the child takes no new slot.
+		if _, held := r.Ships.Holder("commitment:" + c.ID + ":" + url); full && !held {
+			return 0
+		}
 		events, _ := r.launchChild(ctx, fleet, c, rd, campaigns.Child{Campaign: rd.ID, URL: n.URL, Title: n.Title, Skill: n.Skill}, false, true, now, earlier)
 		// A wait or a cancel records nothing and keeps the answer; anything recorded settles the proposal.
 		if events > 0 {
