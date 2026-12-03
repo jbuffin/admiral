@@ -273,8 +273,9 @@ type Service struct {
 	// launching: a name is not known before Launch returns, so removeShipFiles
 	// keeps the files while any launch is under way.
 	launching   int
-	launches    int             // how many have started
-	relaunching map[string]bool // by session: stopped to be launched again
+	launches    int                  // how many have started
+	relaunching map[string]bool      // by session: stopped to be launched again
+	unseen      map[string]time.Time // by session: when a launch returned before tmux listed it
 	// launchingOrders holds the orders with a launch under way, so a second
 	// launch of one is refused.
 	launchingOrders map[OrderKey]bool
@@ -660,7 +661,7 @@ func (s *Service) find(session string) (sessionhost.Session, bool) {
 
 func (s *Service) keep() {
 	s.mu.Lock()
-	launches := s.launches // before the sessions are read, so a launch since then is noticed
+	launches, busy := s.launches, s.launching > 0 // before the sessions are read, so a launch meanwhile is noticed
 	s.mu.Unlock()
 	live := map[string]bool{}
 	for _, sess := range s.Host.Sessions() {
@@ -670,7 +671,9 @@ func (s *Service) keep() {
 		live[name] = true
 	}
 	s.State.Keep(live)
-	s.keepShips(live, launches)
+	if !busy {
+		s.keepShips(live, launches)
+	}
 }
 
 // keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
@@ -692,6 +695,13 @@ func (s *Service) keepShips(live map[string]bool, launches int) {
 		ships[session] = true
 	}
 	for session := range s.relaunching {
+		ships[session] = true
+	}
+	for session, at := range s.unseen {
+		if live[session] || time.Since(at) >= listedWithin {
+			delete(s.unseen, session)
+			continue
+		}
 		ships[session] = true
 	}
 	s.State.KeepShips(ships)
@@ -991,7 +1001,11 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		s.RefreshMoored()
 	}
 	sess := sessionhost.Session{Name: got.Session, Options: got.Options}
-	if now, ok := s.find(got.Session); ok {
+	now, listed := s.find(got.Session)
+	if !listed {
+		s.holdUnseen(got.Session)
+	}
+	if listed {
 		sess = now
 	} else if req.Source != "" || len(req.Issues) > 0 || chat != "" || req.RoutineKey != "" || req.CommitmentKey != "" {
 		if req.Source == "" { // the pending listing is keyed by the order, so a sourceless launch is keyed by its session
@@ -1068,6 +1082,16 @@ func (s *Service) unlockChat(key string) {
 	s.mu.Lock()
 	delete(s.chatLocks, key)
 	s.mu.Unlock()
+}
+
+// holdUnseen keeps what state holds of a launched ship until tmux lists it.
+func (s *Service) holdUnseen(session string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unseen == nil {
+		s.unseen = map[string]time.Time{}
+	}
+	s.unseen[session] = time.Now()
 }
 
 func (s *Service) holdUnlisted(key OrderKey, session, panel string, resources []string) {

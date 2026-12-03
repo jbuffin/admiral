@@ -459,6 +459,19 @@ func TestAutoMergeEntriesLastOnlyAsLongAsTheShip(t *testing.T) {
 	}
 }
 
+func TestAutoMergeEntriesStayForALaunchTmuxDoesNotListYet(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	f.launched(t, "new")
+	f.s.unseen = map[string]time.Time{"new": time.Now()}
+
+	f.s.keep()
+
+	if _, ok := f.s.State.FirstLaunch("new"); !ok {
+		t.Error("a launched ship not yet listed lost its first launch")
+	}
+}
+
 // A ship can run tmux set-option on itself, so no option may turn auto-merge on.
 func TestAutoMergeIgnoresATmuxOptionTheShipSetOnItself(t *testing.T) {
 	t.Parallel()
