@@ -25,7 +25,6 @@ vi.mock('./conversation', async (orig) => ({
 
 const start = { items: inboxItems.value, ships: ships.value, shipsLoaded: shipsLoaded.value, inbox: inboxLoaded.value };
 
-// The shared inbox queue outlives a test, so each test names its own ships and items.
 const media = { stacked: false, listeners: new Set<() => void>() };
 
 beforeEach(() => {
@@ -51,6 +50,7 @@ afterEach(() => {
   inboxLoaded.value = start.inbox;
 });
 
+// The shared inbox queue outlives a test, so each test names its own ships and items.
 const shipOf = (session: string, name: string) => ({ session, name, harness: 'codex', status: 'underway', fleet: 'alpha', fleet_color: '#2a9d8f', launched: '2026-01-01T08:00:00Z', crew: [], prs: [] }) as unknown as Ship;
 
 const item = (session: string, id: string, kind: 'question' | 'review', title: string, hour: number) =>
