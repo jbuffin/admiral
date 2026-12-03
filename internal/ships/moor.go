@@ -92,7 +92,7 @@ func (s *Service) moorVia(ctx context.Context, sess sessionhost.Session, prs []s
 	name, o := sess.Name, sess.Options
 	s.mooredMu.Lock()
 	s.loadMoored()
-	round, _ := strconv.Atoi(o["round"])
+	round := roundOf(o)
 	for _, r := range s.moored {
 		if r.Session == name && r.Round >= round { // a kill that failed is retried: the first record and time stand
 			s.mooredMu.Unlock()

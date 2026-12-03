@@ -131,6 +131,24 @@ func TestAutoMergeTurnedOffForACampaignStopsItsMooredChildren(t *testing.T) {
 	wantMerges(t, g, "pr "+prNine+" squash")
 }
 
+func TestAutoMergeCampaignLandsNoPullRequestTheChildDidNotOpen(t *testing.T) {
+	t.Parallel()
+	f, g, _ := campaignRig(t, onCommitment)
+	eight := layerURL(8)
+	theirs, older := ownStatus(), ownStatus()
+	theirs.Author = "someone-else"
+	older.CreatedAt = firstLaunch.Add(-time.Hour)
+	g.set(prSeven, theirs)
+	g.set(prNine, older)
+	g.set(eight, ownStatus())
+	f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
+	f.moorFor(t, "Drake", campaignChild(onCommitment), prNine)
+	f.moorFor(t, "Control", campaignChild(onCommitment), eight)
+
+	f.poll()
+	wantMerges(t, g, "pr "+eight+" squash")
+}
+
 // The record's key comes from a session option the ship itself can set.
 func TestAutoMergeCampaignIgnoresAKeyTheShipClaimsForItself(t *testing.T) {
 	t.Parallel()

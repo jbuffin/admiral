@@ -393,7 +393,10 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 }
 
 func roundOf(o map[string]string) int {
-	n, _ := strconv.Atoi(o["round"])
+	n, err := strconv.Atoi(o["round"])
+	if err != nil { // out of range answers the largest int, which a +1 turns negative
+		return 0
+	}
 	return max(n, 0)
 }
 
@@ -984,7 +987,8 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)
 	}
-	if req.Round == 0 { // a wake and a hand are the same ship
+	// Only a wake or a hand names its session; their round and key come from options the ship can write.
+	if req.Session == "" {
 		if err := s.State.SetFirstLaunch(got.Session, at); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its first launch cannot be written, so a restart turns auto-merge away: %v\n", got.Session, err)
 		}

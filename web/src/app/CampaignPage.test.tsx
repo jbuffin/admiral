@@ -844,6 +844,27 @@ test('the Auto-merge switch shows a campaign with auto-merge as on, and turns it
   expect(sent.map((r) => r.body)).toEqual([{ on: false }]);
 });
 
+test('the Auto-merge switch shows what the server answers, not what was asked', async () => {
+  served = { ...campaign, commitment: working };
+  const sent: unknown[] = [];
+  const base = globalThis.fetch;
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
+    if (init.method !== 'PUT') return base(path, init);
+    sent.push(JSON.parse(String(init.body)));
+    return json({ auto_merge: false });
+  });
+  render(<CampaignPage id='camp-1' title />);
+  fireEvent.click(await screen.findByRole('switch', { name: /auto-merge/i }));
+
+  // a click lands only once the first answer is applied
+  await waitFor(() => {
+    fireEvent.click(mergeSwitch()!);
+    expect(sent.length).toBeGreaterThan(1);
+  });
+  expect(sent[1]).toEqual({ on: true });
+  expect(mergeSwitch()!.getAttribute('aria-checked')).toBe('false');
+});
+
 test('a refused Auto-merge change says why and leaves the switch off', async () => {
   served = { ...campaign, commitment: working };
   stubSwitch('the ledger could not be written');

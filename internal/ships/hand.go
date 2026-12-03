@@ -416,7 +416,7 @@ func (s *Service) relaunch(session string) func() {
 // Effort is not kept on the pane, so the relaunch uses the harness's default.
 func handLaunch(sess sessionhost.Session, id string) launcher.Request {
 	o := sess.Options
-	round, _ := strconv.Atoi(o["round"])
+	round := roundOf(o)
 	return launcher.Request{Fleet: o["fleet"], Harness: o["harness"], Dir: o["dir"], Model: o["model"],
 		Skill: launcher.Skill{Kind: "commodore"}, Source: o["source"], OrderID: o["order"], Title: o["title"], URL: o["url"], Link: o["link"],
 		Issues: splitResources(o["issues"]), Panel: o["panel"], Resources: splitResources(o["resources"]), PRs: splitResources(o["prs"]),

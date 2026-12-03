@@ -117,6 +117,7 @@ func List(home string) ([]Record, error) {
 		}
 		var r Record
 		if json.Unmarshal(b, &r) == nil && r.Name != "" {
+			r.Round = max(r.Round, 0) // a negative one would read as a first launch
 			out = append(out, r)
 		}
 	}

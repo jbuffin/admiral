@@ -7,6 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/capabilities"
 )
 
 // listedAutoMerge is each listed commitment's auto_merge by id; an absent field is off.
@@ -82,6 +85,41 @@ func TestAutoMergeIsTurnedOffByAWorkOnThatSaysSo(t *testing.T) {
 	}
 }
 
+// An open commitment is already past the autopilot gate, so only its switch is left to set.
+func TestARepeatWorkOnSetsAutoMergeWithoutTheAutopilotGate(t *testing.T) {
+	t.Parallel()
+	r, ff := newCampaignRig(t, "home")
+	_, id, _ := workOnWith(t, r, `,"auto_merge":true`)
+	err := capabilities.Open(r.home).Record("home", "claude", "2.1.300", capabilities.AutopilotGuard, capabilities.Result{At: promiseT0.Add(time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	follows := len(ff.reads())
+
+	rec := r.do("POST", "/api/chat/campaign-commitments", `{"reference":"acme/widgets#20","auto_merge":false}`, "home")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), id) {
+		t.Fatalf("repeat on an unproven harness = %d %s, want 200 with commitment %s", rec.Code, rec.Body, id)
+	}
+	if listedAutoMerge(t, r)[id] {
+		t.Error("auto-merge is still on")
+	}
+	if n := len(ff.reads()); n != follows {
+		t.Errorf("the repeat followed the campaign again: %v", ff.reads())
+	}
+}
+
+func TestSettingAutoMergeToWhatItAlreadyIsRecordsNothing(t *testing.T) {
+	t.Parallel()
+	r, id, put := pageRig(t, tokenOnly)
+	before := r.ledger("home")
+	if rec := put(id, `{"on":false}`, "fake-token-merge"); rec.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", rec.Code, rec.Body)
+	}
+	if got := r.ledger("home"); got != before {
+		t.Errorf("the ledger grew:\n%s", strings.TrimPrefix(got, before))
+	}
+}
+
 func tokenOnly(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Admiral-Merge-Token") != "fake-token-merge" {
@@ -139,6 +177,7 @@ func TestAutoMergeSwitchRefusesWithoutTheTokenAndBadRequests(t *testing.T) {
 		"without the merge token": {id, `{"on":true}`, "", http.StatusForbidden},
 		"an unknown commitment":   {"000000000000", `{"on":true}`, "fake-token-merge", http.StatusNotFound},
 		"a body that is not JSON": {id, `on`, "fake-token-merge", http.StatusBadRequest},
+		"data after the object":   {id, `{"on":true} {}`, "fake-token-merge", http.StatusBadRequest},
 	} {
 		rec := put(c.id, c.body, c.token)
 		// the mux's own 404 is plain text: the route's refusals are JSON

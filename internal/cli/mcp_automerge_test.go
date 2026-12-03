@@ -15,9 +15,15 @@ func TestWorkOnCampaignPassesAutoMergeOnlyWhenTheModelGivesIt(t *testing.T) {
 	if _, _, err := serve(t, call(2, "work_on_campaign", `{"reference":"acme/widgets#20"}`)); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := serve(t, call(3, "work_on_campaign", `{"reference":"acme/widgets#20","auto_merge":false}`)); err != nil {
+		t.Fatal(err)
+	}
 	got := a.requests()
-	if len(got) != 2 {
-		t.Fatalf("requests = %+v, want two", got)
+	if len(got) != 3 {
+		t.Fatalf("requests = %+v, want three", got)
+	}
+	if got[2].Body["auto_merge"] != false {
+		t.Errorf("body = %v, want auto_merge false sent", got[2].Body)
 	}
 	if got[0].Body["auto_merge"] != true {
 		t.Errorf("body = %v, want auto_merge true", got[0].Body)

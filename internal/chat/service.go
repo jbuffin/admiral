@@ -110,6 +110,8 @@ type Service struct {
 	FollowCampaign func(ctx context.Context, reference string) (follow.Followed, bool, *launcher.Error)
 	// CampaignFleet is the fleet a reference's campaign belongs to, resolved without reading it.
 	CampaignFleet func(reference string) (string, *launcher.Error)
+	// FollowedCampaign is the campaign already followed for a reference, without reading or following one.
+	FollowedCampaign func(reference string) (follow.Followed, bool)
 	// SourceFleet names the fleet an order source belongs to; OrderExists says whether a source lists an order.
 	SourceFleet func(key string) (fleet string, known bool)
 	OrderExists func(source, id string) bool

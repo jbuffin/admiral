@@ -56,6 +56,20 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusForbidden, "that campaign belongs to another fleet")
 		return
 	}
+	// An open commitment already passed the gate, so a repeat only sets its switch.
+	if s.FollowedCampaign != nil {
+		if have, ok := s.FollowedCampaign(body.Reference); ok && have.Fleet == fleet {
+			got, open, err := s.notes().SetCampaignAutoMerge(fleet, have.ID, body.AutoMerge, actor.Via)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if open {
+				writeJSON(w, http.StatusOK, got)
+				return
+			}
+		}
+	}
 	// A refusal at record time only answers the chat; the gate's own notice would post to the Inbox.
 	if !autopilotgate.Proven(s.Home, f.Key, harness) {
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("autopilot is not proven on %s in fleet %s: its guard has not passed", harness, f.Name))
@@ -81,9 +95,12 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 	c := ledger.Commitment{Text: "work on " + name, Trigger: ledger.Trigger{Kind: ledger.TriggerCampaign, Subject: followed.ID}, Action: ledger.ActionWork, Harness: harness,
 		AutoMerge: body.AutoMerge != nil && *body.AutoMerge}
 	got, created, err := s.notes().AddCampaignCommitment(fleet, c, actor.Via)
-	if err == nil && !created && body.AutoMerge != nil && *body.AutoMerge != got.AutoMerge {
-		err = s.notes().SetCommitmentAutoMerge(fleet, got.ID, *body.AutoMerge, actor.Via)
-		got.AutoMerge = *body.AutoMerge
+	if err == nil && !created { // another request recorded it first
+		if now, open, serr := s.notes().SetCampaignAutoMerge(fleet, followed.ID, body.AutoMerge, actor.Via); serr != nil {
+			err = serr
+		} else if open {
+			got = now
+		}
 	}
 	var refused *ledger.RefusedError
 	switch {
@@ -117,8 +134,9 @@ func (s *Service) serveCommitmentAutoMerge(w http.ResponseWriter, r *http.Reques
 	var body struct {
 		On *bool `json:"on"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommitmentBody)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommitmentBody))
+	if err := dec.Decode(&body); err != nil || dec.Decode(&struct{}{}) != io.EOF {
+		writeError(w, http.StatusBadRequest, `send one JSON object: {"on"}`)
 		return
 	}
 	if body.On == nil {

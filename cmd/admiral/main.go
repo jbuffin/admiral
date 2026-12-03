@@ -679,6 +679,7 @@ func serve(args []string) error {
 	}, pushFeed.Watcher.Emit)
 	chatService.OnQuestions = func() { inboxService.Changed(); commitmentRunner.Changed() }
 	chatService.FollowCampaign, chatService.CampaignFleet, commitmentRunner.Campaign, campaignService.OnRead = campaignService.Follow, campaignService.Owner, campaignService.Snapshot, commitmentRunner.Changed
+	chatService.FollowedCampaign = campaignService.Followed
 	campaignService.Commitment = func(fleet, campaignID string) (follow.CampaignCommitment, bool) {
 		open, err := chatService.Notes().Commitments(fleet)
 		if err != nil {
