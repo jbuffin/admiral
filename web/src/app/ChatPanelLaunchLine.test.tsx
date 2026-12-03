@@ -178,6 +178,7 @@ test.each([
 
   const shown = screen.getByText(text, { normalizer: (s) => s });
   expect(shown.textContent).toBe(text);
+  expect(row.parentElement!.contains(shown), 'the launch text stays in the card').toBe(true);
   expect(row.textContent, 'the row of sentence, name, title and toggle').not.toContain('Then fix the 500.');
   expect(row.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING, 'the launch text comes after the row').toBeTruthy();
 
