@@ -79,16 +79,20 @@ func tsHostPort(httpsPort int) string { return fmt.Sprintf("%s:%d", tsName, http
 
 // proxyTo is a serve config with an HTTPS handler on httpsPort proxying to a loopback port.
 func proxyTo(httpsPort int, adm string, funnel bool) map[string]any {
-	m := map[string]any{
-		"TCP": map[string]any{fmt.Sprint(httpsPort): map[string]any{"HTTPS": true}},
-		"Web": map[string]any{tsHostPort(httpsPort): map[string]any{
-			"Handlers": map[string]any{"/": map[string]any{"Proxy": "http://127.0.0.1:" + adm}},
-		}},
-	}
+	m := proxyHost(tsHostPort(httpsPort), httpsPort, adm)
 	if funnel {
 		m["AllowFunnel"] = map[string]any{tsHostPort(httpsPort): true}
 	}
 	return m
+}
+
+func proxyHost(hostPort string, httpsPort int, adm string) map[string]any {
+	return map[string]any{
+		"TCP": map[string]any{fmt.Sprint(httpsPort): map[string]any{"HTTPS": true}},
+		"Web": map[string]any{hostPort: map[string]any{
+			"Handlers": map[string]any{"/": map[string]any{"Proxy": "http://127.0.0.1:" + adm}},
+		}},
+	}
 }
 
 // serve is a serve config pointing at this rig's Admiral.

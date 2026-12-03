@@ -1,6 +1,8 @@
 #!/bin/sh
-# Fake tailscale CLI. Answers `status --json`, `serve status --json` and `serve --bg ...`, from files in $FAKETS_DIR:
+# Fake tailscale CLI. Answers `status --json`, `serve status --json`, `serve --bg ...` and `whois [--json] <ip>[:port]`,
+# from files in $FAKETS_DIR:
 #   status.json, serve.json   the stdout of each call
+#   whois/<ip>.json           the stdout of whois for that address, with or without --json; none means `peer not found`
 #   <call>.exit, <call>.err   a non-zero exit code and its stderr (<call> is status, serve or servebg)
 #   sleep                     seconds to hang before answering any call (one process, like a real hang)
 #   servebg.sleep             seconds to hang before answering `serve --bg ...` only
@@ -19,6 +21,22 @@ case "$*" in
 	if [ -f "$d/servebg.sleep" ]; then exec sleep "$(cat "$d/servebg.sleep")"; fi
 	[ -f "$d/servebg.delay" ] && sleep "$(cat "$d/servebg.delay")"
 	f=servebg ;;
+"whois "*)
+	shift
+	[ "$1" = --json ] && shift
+	[ $# = 1 ] || { echo "faketailscale: unsupported call: whois $*" >&2; exit 2; }
+	addr=$1
+	# The address becomes a file name, so nothing that could leave whois/ gets through.
+	case $addr in
+	"" | *[!0-9A-Fa-f.:]* | *..*) echo "400 Bad Request: invalid 'addr' parameter" >&2; exit 1 ;;
+	esac
+	# One colon is ip:port; more is a bare IPv6 address.
+	case $addr in
+	*:*:*) ;;
+	*:*) addr=${addr%:*} ;;
+	esac
+	[ -f "$d/whois/$addr.json" ] || { echo "peer not found" >&2; exit 1; }
+	exec cat "$d/whois/$addr.json" ;;
 *) echo "faketailscale: unsupported call: $*" >&2; exit 2 ;;
 esac
 if [ -f "$d/$f.exit" ]; then

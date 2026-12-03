@@ -57,8 +57,8 @@ func wantVersion(t *testing.T, front, token string) {
 	t.Helper()
 	code, body := through(t, http.MethodGet, front+"/api/version", token, "", nil)
 	var v struct {
-		Version     string   `json:"version"`
-		APIVersions []string `json:"api_versions"`
+		Version     string `json:"version"`
+		APIVersions []int  `json:"api_versions"`
 	}
 	if code != http.StatusOK || json.Unmarshal(body, &v) != nil || v.Version == "" || len(v.APIVersions) == 0 {
 		t.Errorf("GET /api/version through the front: %d %s", code, body)
