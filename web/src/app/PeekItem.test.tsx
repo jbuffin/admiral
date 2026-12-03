@@ -345,6 +345,14 @@ test('an event whose text is gone says so and still offers Launch and Dismiss', 
   expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
 });
 
+test('an event of a session shaped like a key of another station is still read from this station', async () => {
+  const sent = serve(() => new Response(JSON.stringify(detail)));
+  const session = `${'b2'.repeat(16)}:x`;
+  render(<Proposal e={{ ...event, session }} fold={vi.fn()} event />);
+  await screen.findByText('From mallory-the-stranger');
+  expect(sent.map((s) => s.path)).toEqual([`/api/v1/inbox/${'b2'.repeat(16)}%3Ax/event-trig-ask/event`]);
+});
+
 const MD = '## Heading\n\n- first point\n\n[the docs](https://example.com/docs) and `inline_code`\n\n```\nfenced line\n```';
 const mdIn = (root: Element) => {
   expect(root.querySelector('h1, h2, h3, h4')?.textContent).toBe('Heading');

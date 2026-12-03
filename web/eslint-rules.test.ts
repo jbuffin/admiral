@@ -28,5 +28,8 @@ new RuleTester().run('no-hand-ship-url', admiral.rules['no-hand-ship-url'], {
     { filename, code: 'const p = `/ws/v1/bridge/${s}`;', errors },
     { filename, code: 'const p = `/app/chat/${f}/item/${s}`;', errors },
     { filename, code: 'const p = `/api/v1/stations/${id}`;', errors },
+    { filename, code: "const p = '/inbox/' + s;", errors },
+    { filename, code: "const p = base + '/item/' + s;", errors },
+    { filename, code: 'const p = `ships/${s}`;', errors },
   ],
 });

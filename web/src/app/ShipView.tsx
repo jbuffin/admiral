@@ -34,7 +34,7 @@ import { SURFACES } from './surfaces';
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
-import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, addressOfKey } from './shipAddress';
+import { bridgeSocketPath, shipKey, shipPath, type ShipAddress } from './shipAddress';
 
 
 const TABS = ['Conversation', 'Terminal', 'PR', 'Agents'] as const;
@@ -119,9 +119,11 @@ export function UsageRow({ ship }: { ship: ShipAddress }) {
   const [usage, setUsage] = useState<ShipUsage | null>(null);
   const [open, setOpen] = useState(false);
   const who = shipKey(ship);
+  const held = useRef(ship);
+  held.current = ship;
   useEffect(() => {
     setUsage(null);
-    return watchUsage(addressOfKey(who), setUsage);
+    return watchUsage(held.current, setUsage);
   }, [who]);
   const row = usageRow(usage);
   if (!row) return null;
@@ -214,7 +216,7 @@ export function useShipConversation(ship: Ship, boat: CrewBoat | undefined) {
       return;
     }
     // Only a running Claude, Codex or Copilot ship has a transcript still to come; a boat is followed once its transcript is recorded.
-    const f = followConversation(addressOfKey(who), setConv, { crew: boatName, retryNone: () => boatName === undefined && hasConversationAdapter(latest.current.harness) && latest.current.status !== 'anchored' && latest.current.status !== 'moored' });
+    const f = followConversation(latest.current, setConv, { crew: boatName, retryNone: () => boatName === undefined && hasConversationAdapter(latest.current.harness) && latest.current.status !== 'anchored' && latest.current.status !== 'moored' });
     follow.current = f;
     return f.stop;
   }, [who, boatName, boatHasConversation, moored]);

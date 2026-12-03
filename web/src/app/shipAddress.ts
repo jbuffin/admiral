@@ -37,11 +37,16 @@ const under = (a: ShipAddress): string => {
 
 const addressed = <T extends object>(station: string | undefined, rest: T): T & { station?: string } => (station && station !== thisStation.value ? { station, ...rest } : rest);
 
-/** A route's segments below /app, with the station it sits under; throws on bad encoding. */
+const STATION_ID = '[0-9a-f]{32}';
+const STATION = new RegExp(`^${STATION_ID}$`);
+
+/** A route's segments below /app, with the station it sits under; throws on bad encoding or a station that is no ID. */
 function route(path: string): { station?: string; parts: string[] } {
   const parts = path.replace(/^\/app\/?/, '').replace(/\/$/, '').split('/');
   if (parts[0] !== 'stations' || !parts[1]) return { parts };
-  return { station: decodeURIComponent(parts[1]), parts: parts.slice(2) };
+  const station = decodeURIComponent(parts[1]);
+  if (!STATION.test(station)) throw new Error('not a station ID');
+  return { station, parts: parts.slice(2) };
 }
 
 export const shipPath = (a: ShipAddress): string => `/app${under(a)}/ships/${enc(a.session)}`;
@@ -109,7 +114,7 @@ export const shipApi = (a: ShipAddress, rest = ''): string => `${under(a)}/ships
 /** An Inbox item's API path, to follow /api/v1; `rest` starts with `/`. */
 export const itemApi = (a: ShipAddress, id: string, rest = ''): string => `${under(a)}/inbox/${enc(a.session)}/${enc(id)}${rest}`;
 
-export const bridgeSocketPath = (a: ShipAddress, crew?: string): string => `/ws/v1${under(a)}/bridge/${enc(a.session)}${crew ? `/crew/${enc(crew)}` : ''}`;
+export const bridgeSocketPath = (a: ShipAddress, crew?: string): string => `/ws/v1${under(a)}/bridge/${enc(a.session)}${crew !== undefined ? `/crew/${enc(crew)}` : ''}`;
 
 /** A ship's client-state key: the bare session on this station. */
 export const shipKey = (a: ShipAddress): string => {
@@ -117,8 +122,8 @@ export const shipKey = (a: ShipAddress): string => {
   return station ? `${station}:${a.session}` : a.session;
 };
 
-// A hand-named session may hold a colon, so only a station ID's shape counts as a prefix.
-const KEYED = /^([0-9a-f]{32}):([\s\S]*)$/;
+// tmux allows `:` in a session name, so only a 32-hex prefix counts as a station.
+const KEYED = new RegExp(`^(${STATION_ID}):([\\s\\S]*)$`);
 
 export const addressOfKey = (key: string): ShipAddress => {
   const m = KEYED.exec(key);

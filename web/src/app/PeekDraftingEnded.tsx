@@ -5,7 +5,7 @@ import { Button } from './Button';
 import { ConversationView } from './ConversationView';
 import type { Conversation } from './conversation';
 import type { Entry } from './inbox';
-import { addressOfKey, shipKey } from './shipAddress';
+import { shipKey } from './shipAddress';
 
 /** The ended ship's conversation, read once through the item's own route: the ship is gone, so nothing follows it over the ships socket. */
 function useItemConversation(entry: Entry) {
@@ -13,12 +13,14 @@ function useItemConversation(entry: Entry) {
   const latest = useRef(conv);
   latest.current = conv;
   const who = shipKey(entry);
+  const held = useRef(entry);
+  held.current = entry;
   useEffect(() => {
     let stopped = false;
     setConv({ state: 'loading', items: [], more: false });
     void (async () => {
       try {
-        const res = await fetch(itemConversationUrl(addressOfKey(who), entry.id!));
+        const res = await fetch(itemConversationUrl(held.current, entry.id!));
         if (stopped) return;
         if (res.status === 404) return setConv({ state: 'gone', items: [], more: false });
         if (!res.ok) return setConv({ state: 'unreadable', items: [], more: false });

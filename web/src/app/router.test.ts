@@ -19,7 +19,7 @@ const page = vi.hoisted(() => {
 });
 
 import { githubPath, limitsFieldOf, limitsPath, standingOrdersPath, standingOrdersTab, routineCreating, installPath, usageAllPath, usagePath, campaignOf, campaignPath, crewOf, crewPath, loc, preferencesFleet, preferencesPage, startRouter, surfaceOf, chatSettingsPath, chatTerminalPath, chatTerminalOf, chatMessagePath, chatMessageOf, routineNewPath, routineOf, routinePath } from './router';
-import { chatPeekOf, chatPeekPath, peekOf, peekPath, shipAddressOf, shipPath, thisStation } from './shipAddress';
+import { chatPeekOf, peekOf, peekPath, shipAddressOf, thisStation } from './shipAddress';
 import { sourcesLoaded } from './shipsLink';
 
 describe('campaign paths', () => {
@@ -153,12 +153,6 @@ describe('the ship route', () => {
     const { surfaceOf, surfacePath } = await import('./router');
     expect(surfaceOf('/app/orders')?.id).toBe('orders');
     expect(surfacePath(surfaceOf('/app/orders')!)).toBe('/app/orders');
-  });
-
-  it('carries a session whose name needs escaping', () => {
-    const path = shipPath({ session: 'a b/c' });
-    expect(path).toBe('/app/ships/a%20b%2Fc');
-    expect(shipAddressOf(path)).toEqual({ session: 'a b/c' });
   });
 
   it('survives a reload and keeps ?fleet=', async () => {
@@ -341,9 +335,7 @@ describe('Notifications route', () => {
 });
 
 describe('the Chat Peek route', () => {
-  it('keeps today’s path under Chat', () => {
-    expect(chatPeekPath('harbor', { session: 's-abc' }, 'q-1')).toBe('/app/chat/harbor/item/s-abc/q-1');
-    expect(chatPeekOf('/app/chat/harbor/item/s-abc/q-1')).toEqual({ fleet: 'harbor', session: 's-abc', item: 'q-1' });
+  it('belongs to Chat', () => {
     expect(surfaceOf('/app/chat/harbor/item/s-abc/q-1')?.id).toBe('chat');
   });
 });

@@ -99,6 +99,14 @@ describe('the Peek routes', () => {
   });
 });
 
+describe('a station segment that is not 32 lowercase hex characters', () => {
+  it.each(['b', 'B2'.repeat(16), `${'b2'.repeat(15)}b`, `${'b2'.repeat(16)}b`, '..'])('%s names nothing', (station) => {
+    expect(shipAddressOf(`/app/stations/${station}/ships/s-abc`)).toBeNull();
+    expect(peekOf(`/app/stations/${station}/inbox/s-abc`)).toBeNull();
+    expect(chatPeekOf(`/app/stations/${station}/chat/harbor/item/s-abc/q-1`)).toBeNull();
+  });
+});
+
 describe('API and socket paths', () => {
   it('builds a ship’s API path, to follow /api/v1', () => {
     for (const a of here) expect(shipApi(a)).toBe('/ships/s-abc');
@@ -115,6 +123,7 @@ describe('API and socket paths', () => {
   it('builds the bridge socket of a ship and of its crew boat', () => {
     for (const a of here) expect(bridgeSocketPath(a)).toBe('/ws/v1/bridge/s-abc');
     expect(bridgeSocketPath({ session: 's-abc' }, 'mate 2')).toBe('/ws/v1/bridge/s-abc/crew/mate%202');
+    expect(bridgeSocketPath({ session: 's-abc' }, '')).toBe('/ws/v1/bridge/s-abc/crew/');
     expect(bridgeSocketPath(there)).toBe('/ws/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/bridge/s-abc');
     expect(bridgeSocketPath(there, 'mate')).toBe('/ws/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/bridge/s-abc/crew/mate');
   });
@@ -133,7 +142,7 @@ describe('the ship key', () => {
   });
 
   it('reads a station only from a prefix of 32 lowercase hex characters and a colon', () => {
-    // A hand-named session may hold a colon.
+    // tmux allows a colon in a session name.
     for (const session of ['x:y', `${'b2'.repeat(15)}b:y`, `${'b2'.repeat(16)}b:y`, `${'B2'.repeat(16)}:y`]) {
       expect(shipKey({ session }), session).toBe(session);
       expect(addressOfKey(session), session).toEqual({ session });

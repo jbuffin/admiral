@@ -14,7 +14,7 @@ import { REMOVED_FOLD } from './itemActions';
 import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
 import type { ReviewerFields } from './reviewerNote';
-import { itemApi, shipKey, addressOfKey } from './shipAddress';
+import { itemApi, shipKey } from './shipAddress';
 
 // Item files are written by ships and are untrusted: the prose fields (summary, finding quote, reason and reply) go
 // through renderMarkdown, which allows no raw HTML and only safe links; the rest renders as text.
@@ -150,9 +150,11 @@ export function EventProposalBody({ entry, acting }: { entry: Entry; acting: Act
   const [detail, setDetail] = useState<EventDetail | null>(null);
   const [missing, setMissing] = useState(false);
   const who = shipKey(entry);
+  const held = useRef(entry);
+  held.current = entry;
   useEffect(() => {
     let live = true;
-    void call<EventDetail>('GET', itemApi(addressOfKey(who), entry.id!, '/event')).then((r) => {
+    void call<EventDetail>('GET', itemApi(held.current, entry.id!, '/event')).then((r) => {
       if (!live) return;
       if (r.ok && r.data) setDetail(r.data);
       else setMissing(true);

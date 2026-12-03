@@ -3,7 +3,7 @@ import { Button } from './Button';
 import { useFocusOnOpen } from './hooks/focus';
 import { renderMarkdown } from './markdown';
 import { Sheet } from './Sheet';
-import { addressOfKey, shipApi, shipKey, type ShipAddress } from './shipAddress';
+import { shipApi, shipKey, type ShipAddress } from './shipAddress';
 
 type State = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; markdown: string };
 
@@ -15,10 +15,12 @@ export function FindingsSheet({ ship, firstLaunched, onClose }: { ship: ShipAddr
   const close = useRef<HTMLDivElement>(null);
   useFocusOnOpen(true, () => close.current?.querySelector('button'));
   const who = shipKey(ship);
+  const held = useRef(ship);
+  held.current = ship;
   useEffect(() => {
     let live = true;
     const query = firstLaunched ? `?first_launched=${encodeURIComponent(firstLaunched)}` : '';
-    fetch(`/api/v1${shipApi(addressOfKey(who), `/findings${query}`)}`)
+    fetch(`/api/v1${shipApi(held.current, `/findings${query}`)}`)
       .then(async (r) => {
         const body = r.ok ? ((await r.json()) as { findings?: string }) : null;
         return typeof body?.findings === 'string' ? ({ kind: 'ready', markdown: body.findings } as State) : ({ kind: 'error' } as State);

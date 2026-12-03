@@ -6,7 +6,7 @@ import { MooredPRs } from './MooredPRs';
 import { mergeHint } from './moored';
 import { Failure } from './PeekItem';
 import { go } from './router';
-import { shipPath, shipKey, addressOfKey } from './shipAddress';
+import { shipPath, shipKey } from './shipAddress';
 
 const STALE_MERGE = 'Admiral restarted, reload to merge';
 const STALE_UPDATE = 'Admiral restarted, reload to update the branch';
@@ -79,10 +79,12 @@ function useStackShape(ship: Ship): StackShape | null {
   const [shape, setShape] = useState<StackShape | null>(null);
   const many = (ship.prs ?? []).length > 1 && !!ship.stack_ready;
   const who = shipKey(ship);
+  const held = useRef(ship);
+  held.current = ship;
   useEffect(() => {
     if (!many) return;
     let live = true;
-    void fetchStackShape(addressOfKey(who)).then((r) => live && r.ok && setShape(r.data));
+    void fetchStackShape(held.current).then((r) => live && r.ok && setShape(r.data));
     return () => {
       live = false;
     };
