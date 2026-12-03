@@ -149,6 +149,7 @@ type Ship struct {
 	Agents    []sessionhost.Subagent `json:"agents"`
 	CrewLive  int                    `json:"crew_live"`
 	Tail      string                 `json:"tail"`
+	Station   string                 `json:"station,omitempty"`
 }
 
 type Orders interface {
@@ -169,6 +170,8 @@ type FollowingCard struct {
 }
 
 type Service struct {
+	// StationID is this Admiral's station ID; empty when it has no station identity.
+	StationID string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
 	PostFollowingCard func(fleet string, c FollowingCard) error
 	// PostLaunchLine puts a chat launch's line in its fleet's chat; nil posts nothing.
