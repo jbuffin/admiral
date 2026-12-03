@@ -2,10 +2,11 @@ import type { Ship } from './api';
 import { alertDestination } from './alerts';
 import type { InboxItem } from './inbox';
 import { pushTargetOfData } from './pushTarget';
-import { isLocal } from './shipAddress';
+import { canTellLocal, isLocal } from './shipAddress';
 
 /** The shown notifications whose entry is gone, or whose ship stop is seen, by the payload each carries: an item's tag and a crew boat's have the same shape. */
 export function staleNotices<N extends { data: unknown }>(shown: N[], now: { ships: Ship[]; items: InboxItem[] }): N[] {
+  if (!canTellLocal(now.ships)) return [];
   return shown.filter((n) => {
     const target = pushTargetOfData(n.data);
     if (target === null) return false;

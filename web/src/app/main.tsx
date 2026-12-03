@@ -12,7 +12,7 @@ import { Shell } from './Shell';
 import { checkBuild } from './buildCheck';
 import { applyStoredTheme } from './theme';
 import { onShipsOpen, watchShips } from './shipsLink';
-import { loadStation } from './shipAddress';
+import { watchStation } from './stations';
 
 // iOS Safari only applies :active on touch when a touch listener exists.
 document.addEventListener('touchstart', () => {}, { passive: true });
@@ -25,7 +25,7 @@ watchFleets();
 watchShips();
 watchCampaigns();
 watchHoldFire();
-void loadStation();
+watchStation();
 render(<Shell />, document.getElementById('app')!);
 
 // Each socket open asks which build the server runs, so a reconnect to an updated server reloads the shell too.

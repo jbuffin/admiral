@@ -1,7 +1,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import { call } from './api';
-import { thisStation } from './shipAddress';
-import { ships } from './shipsLink';
+import { loadStation, thisStation } from './shipAddress';
+import { onShipsOpen, ships } from './shipsLink';
 
 interface Station {
   id: string;
@@ -26,6 +26,14 @@ export const stationName = (id: string): string => known.value.names.get(id) ?? 
 /** The other stations of these ships that the loaded list does not name, as one comparable string. */
 const unlistedStations = (list: { station?: string }[]): string =>
   [...new Set(list.flatMap((s) => (s.station && s.station !== thisStation.value && !known.value.names.has(s.station) ? [s.station] : [])))].sort().join(',');
+
+/** Reads this station's ID now, and on each socket open while it is still unknown. */
+export function watchStation(onOpen: (fn: () => void) => () => void = onShipsOpen): () => void {
+  void loadStation();
+  return onOpen(() => {
+    if (!thisStation.peek()) void loadStation();
+  });
+}
 
 /** Loads the list now, and again when the ships show a station it doesn't name. */
 export function watchStations(): () => void {

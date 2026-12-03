@@ -409,7 +409,7 @@ function RemoteShip({ ship, title }: { ship: Ship; title: boolean }) {
         <Heading>{ship.name}</Heading>
         <StationPill ship={ship} />
       </div>
-      <p class="line">{GROUP_TITLES[ship.status as keyof typeof GROUP_TITLES] ?? ship.status}</p>
+      <p class="line">{Object.hasOwn(GROUP_TITLES, ship.status) ? GROUP_TITLES[ship.status as keyof typeof GROUP_TITLES] : ship.status}</p>
       <p class="line">This ship runs on {stationName(ship.station!)}. You can't board it from here yet.</p>
     </main>
   );

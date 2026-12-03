@@ -33,6 +33,9 @@ const otherStation = (a: ShipAddress): string | undefined => (a.station && a.sta
 /** Whether a ship is this station's; one with no station is. */
 export const isLocal = (a: { station?: string }): boolean => !a.station || a.station === thisStation.value;
 
+/** False while `isLocal` may still be wrong: hold anything that can't be undone. */
+export const canTellLocal = (list: readonly { station?: string }[]): boolean => thisStation.value !== '' || !list.some((s) => s.station);
+
 /** The ship list holds every station's ships, so a bare session names only this station's. */
 export const localShip = <T extends ShipAddress>(list: readonly T[], session: string): T | undefined => list.find((s) => s.session === session && isLocal(s));
 

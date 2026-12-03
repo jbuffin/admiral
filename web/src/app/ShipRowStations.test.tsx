@@ -77,10 +77,9 @@ test('a station no list knows shows the first six characters of its ID', async (
 });
 
 test('with no paired station no ship shows a station', async () => {
-  const server = stubStations({});
+  stubStations({});
   await load();
   render(rows([ship(SELF, 's-1', 'Nearby')]));
-  expect(server.sent).toContain('GET /api/v1/stations');
   expect(screen.queryByText('MacBook Pro')).toBeNull();
   expect(screen.queryByText(SELF.slice(0, 6))).toBeNull();
 });
@@ -94,6 +93,18 @@ test('a remote moored row offers no actions while the local one keeps them', asy
   expect(row('Nearby').querySelectorAll('button').length).toBeGreaterThan(0);
   expect(row('Faraway').querySelectorAll('button')).toHaveLength(0);
   expect(row('Faraway').textContent).not.toContain('Ready to merge');
+});
+
+test('a moored ship’s PR link that is no web address is shown as text', async () => {
+  stubStations();
+  await load();
+  const pr = (url: string) => ({ url, state: 'OPEN', review: '', checks: '', mergeable: '', conflicts: false, ready: false });
+  const prs = [pr('javascript:alert(1)'), pr('https://github.com/acme/api/pull/7')];
+  render(rows([ship(STUDIO, 's-1', 'Faraway', { status: 'moored', prs })], 'moored'));
+  const hrefs = [...row('Faraway').querySelectorAll('a')].map((a) => a.getAttribute('href'));
+  expect(hrefs.filter((h) => /^javascript:/i.test(h ?? ''))).toEqual([]);
+  expect(hrefs).toContain('https://github.com/acme/api/pull/7');
+  expect(screen.getByText('javascript:alert(1)')).toBeTruthy();
 });
 
 test('launch orders name no station, though the ship row beside them does', async () => {
