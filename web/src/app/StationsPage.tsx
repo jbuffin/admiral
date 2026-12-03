@@ -234,7 +234,7 @@ export function Stations() {
   };
   const latest = useRef(0);
   // Kept so that reloads called by hand are dropped after unmount too.
-  const pollLive = useRef(() => true);
+  const pollLive = useRef<() => boolean>(() => true);
   const reload = async (isLive = pollLive.current) => {
     pollLive.current = isLive;
     const seq = ++latest.current;
