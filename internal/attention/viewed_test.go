@@ -328,6 +328,21 @@ func TestACorruptViewedFileIsIgnoredAndReplaced(t *testing.T) {
 	wantCounts(t, newViewRig(t, home, nil, items).window(), 1, 0, "after a restart")
 }
 
+func TestWithNothingViewedLeftTheFileHoldsAnEmptyList(t *testing.T) {
+	home := t.TempDir()
+	v := newViewRig(t, home, nil, []inbox.Item{question("1")})
+	conn := v.window()
+	wantCounts(t, conn, 1, 1, "on connect")
+	v.view()
+	wantCounts(t, conn, 1, 0, "after viewing")
+	v.setItems(nil)
+	wantCounts(t, conn, 0, 0, "after the item left")
+	b, err := os.ReadFile(filepath.Join(home, "inbox-viewed.json"))
+	if err != nil || string(b) != "[]" {
+		t.Errorf("the file holds %q (%v), want []", b, err)
+	}
+}
+
 // The native app signs in with a bearer token and must receive what it always has.
 func TestABearerClientGetsOnlyTheCountOnConnectAndOnChange(t *testing.T) {
 	v := newViewRig(t, t.TempDir(), nil, []inbox.Item{question("1")})

@@ -3,7 +3,6 @@ import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { activeFleet, fleetPaint, fleetSearch, loaded } from './fleets';
 import { useSubscribe } from './hooks/subscribe';
-import { useWatch } from './hooks/watch';
 import { FleetSwitcher } from './FleetSwitcher';
 import { ThemeToggle } from './ThemeToggle';
 import { Icon } from './Icon';
@@ -18,11 +17,7 @@ import { forYouLinkText } from './orderDetail';
 import { watchPresence } from './presence';
 import { ToastRegion } from './ToastRegion';
 import { ships, shipsLink, shipsLoaded, sources, sourcesLoaded } from './shipsLink';
-import { signedOut } from './session';
-import { Unreachable } from './Unreachable';
-import { PairScreen } from './PairScreen';
-import { InstallSheet, installSheetOpen } from './InstallPrompts';
-import { gateOf } from './pairing';
+import { ShellOverlays } from './ShellOverlays';
 import { call, iconSrc, type Ship } from './api';
 import { CrewPage } from './CrewPage';
 import { RoutinesPage } from './RoutinesPage';
@@ -39,7 +34,6 @@ import { ChatPanel } from './ChatPanel';
 import { NeedsYouBadge, OrdersPanel, needsYouCount } from './OrdersScreen';
 import { InboxPanel } from './InboxPanel';
 import { watchAttention } from './attention';
-import { watchInboxViewed } from './inboxViewed';
 import { watchPush } from './pushLink';
 import { parseBuildStamp } from './buildCheck';
 import { ShipView } from './ShipView';
@@ -273,16 +267,11 @@ function PhoneShell({ surface, mod }: { surface: Surface; mod: ModuleView | null
   );
 }
 
-const gate = computed(() => (signedOut.value ? 'pair' : gateOf(shipsLink.value)));
-// The phone's More sheet is left out: the Inbox still counts as on screen behind it.
-const covered = computed(() => !!gate.value || installSheetOpen.value);
-
 export function Shell() {
   useEffect(() => watchPresence(), []);
   const phone = usePhone();
   useEffect(() => watchAttention(), []);
   useEffect(() => watchPush(), []);
-  useWatch(() => watchInboxViewed(covered));
   const known = surfaceOf(loc.value.path);
   const route = known ? null : resolveModule(loc.value.path, sources.value, sourcesLoaded.value);
   const pendingKey = moduleOf(loc.value.path)?.key ?? '';
@@ -293,9 +282,7 @@ export function Shell() {
     <>
       {phone ? <PhoneShell surface={surface} mod={mod} /> : <DesktopShell surface={surface} mod={mod} />}
       <ToastRegion />
-      {gate.value === 'unreachable' ? <Unreachable /> : null}
-      {gate.value === 'pair' ? <PairScreen /> : null}
-      {shipsLink.value === 'open' ? <InstallSheet /> : null}
+      <ShellOverlays />
     </>
   );
 }

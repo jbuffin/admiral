@@ -130,7 +130,9 @@ func (s *Service) save() error {
 	if s.Home == "" {
 		return nil
 	}
-	b, err := json.Marshal(slices.Sorted(maps.Keys(s.viewed)))
+	keys := slices.AppendSeq([]string{}, maps.Keys(s.viewed)) // never nil, which marshals as null
+	slices.Sort(keys)
+	b, err := json.Marshal(keys)
 	if err != nil || bytes.Equal(b, s.saved) {
 		return err
 	}
