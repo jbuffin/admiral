@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// Two stations on one fake tailnet, and the stand-in for the tailscale serve in front of each.
+// Stations on one fake tailnet, and the stand-in for the tailscale serve in front of each.
 
 // tailnetNode is a machine as whois reports it and as serve names it in a request's headers.
 type tailnetNode struct {
@@ -28,6 +28,8 @@ type stationSpec struct {
 	login string // empty means tsLogin
 	// env adds to this station's environment; first is the station already started, nil for the first.
 	env func(first *station, self tailnetNode) []string
+	// seed writes into the station's home before its Admiral starts.
+	seed func(t *testing.T, home string)
 }
 
 type station struct {
@@ -36,29 +38,40 @@ type station struct {
 	node tailnetNode
 }
 
-// startStations runs two Admirals on loopback with Tailscale mode on, each allowing both stations' logins,
-// listing the other under Peer in its status and resolving the other's tailnet IP with whois.
-// Each home is short enough for its tmux socket, which t.TempDir under a long test name is not.
 func startStations(t *testing.T, a, b stationSpec) (*station, *station) {
 	t.Helper()
-	node := func(name, ip string, s stationSpec) tailnetNode {
+	m := startMesh(t, a, b)
+	return m.stations[0], m.stations[1]
+}
+
+type mesh struct {
+	stations []*station
+	// fronts[i][j] is the tailscale serve of station j, as requests from station i pass through it.
+	fronts [][]string
+}
+
+// startMesh runs Admirals named station-a, station-b and so on, on loopback with Tailscale mode on. Each allows every
+// station's login, lists the others under Peer, resolves their tailnet IPs with whois and calls them through their fronts.
+// Each home is short enough for its tmux socket, which t.TempDir under a long test name is not.
+func startMesh(t *testing.T, specs ...stationSpec) mesh {
+	t.Helper()
+	var nodes []tailnetNode
+	var logins []string
+	for i, s := range specs {
 		login := s.login
 		if login == "" {
 			login = tsLogin
 		}
 		display, _, _ := strings.Cut(login, "@")
-		return tailnetNode{dns: name + ".tailnet-fake.ts.net", ip: ip, login: login, displayName: display}
-	}
-	nodes := [2]tailnetNode{node("station-a", "100.64.0.11", a), node("station-b", "100.64.0.12", b)}
-	logins := []string{nodes[0].login}
-	if nodes[1].login != nodes[0].login {
-		logins = append(logins, nodes[1].login)
+		nodes = append(nodes, tailnetNode{dns: "station-" + string(rune('a'+i)) + ".tailnet-fake.ts.net", ip: fmt.Sprintf("100.64.0.%d", 11+i), login: login, displayName: display})
+		if !slices.Contains(logins, login) {
+			logins = append(logins, login)
+		}
 	}
 	userID := func(n tailnetNode) int { return 1001 + slices.Index(logins, n.login) }
 
-	var stations [2]*station
-	for i, self := range nodes {
-		other := nodes[1-i]
+	var rigs []*tsRig
+	for _, self := range nodes {
 		r := newTSRig(t)
 		home, err := os.MkdirTemp("/tmp", "adm")
 		if err != nil {
@@ -71,23 +84,57 @@ func startStations(t *testing.T, a, b stationSpec) (*station, *station) {
 			me := m["Self"].(map[string]any)
 			me["DNSName"], me["UserID"], me["TailscaleIPs"] = self.dns+".", userID(self), []string{self.ip}
 			m["CertDomains"] = []string{self.dns}
-			users := map[string]any{}
+			users, peers := map[string]any{}, map[string]any{}
 			for _, n := range nodes {
 				users[fmt.Sprint(userID(n))] = map[string]any{"ID": userID(n), "LoginName": n.login}
+				if n.dns != self.dns {
+					peers["nodekey:"+n.dns] = map[string]any{"DNSName": n.dns + ".", "TailscaleIPs": []string{n.ip}, "UserID": userID(n), "Online": true}
+				}
 			}
-			m["User"] = users
-			m["Peer"] = map[string]any{"nodekey:" + other.dns: map[string]any{
-				"DNSName": other.dns + ".", "TailscaleIPs": []string{other.ip}, "UserID": userID(other), "Online": true,
-			}}
+			m["User"], m["Peer"] = users, peers
 		}))
 		r.writeServe(proxyHost(self.dns+":443", 443, r.port))
-		putWhois(t, r.dir, other)
-		if env := [2]stationSpec{a, b}[i].env; env != nil {
-			r.env = env(stations[0], self)
+		for _, n := range nodes {
+			if n.dns != self.dns {
+				putWhois(t, r.dir, n)
+			}
 		}
-		stations[i] = &station{tsProc: r.start(true, false), rig: r, node: self}
+		rigs = append(rigs, r)
 	}
-	return stations[0], stations[1]
+
+	m := mesh{fronts: make([][]string, len(specs))}
+	for i := range specs {
+		m.fronts[i] = make([]string, len(specs))
+		for j := range specs {
+			if i != j {
+				// The port is read per request: a station that loses its port at start moves to another.
+				m.fronts[i][j] = serveFrontOf(t, func() string { return "http://127.0.0.1:" + rigs[j].port }, nodes[i])
+			}
+		}
+	}
+	for i, spec := range specs {
+		r := rigs[i]
+		var peers []string
+		for j, n := range nodes {
+			if i != j {
+				peers = append(peers, n.dns+"="+m.fronts[i][j])
+			}
+		}
+		r.env = []string{"ADMIRAL_STATION_TEST_PEERS=" + strings.Join(peers, ",")}
+		if spec.env != nil {
+			var first *station
+			if i > 0 {
+				first = m.stations[0]
+			}
+			// Last wins, so a spec can replace what the mesh set.
+			r.env = append(r.env, spec.env(first, nodes[i])...)
+		}
+		if spec.seed != nil {
+			spec.seed(t, r.home)
+		}
+		m.stations = append(m.stations, &station{tsProc: r.start(true, false), rig: r, node: nodes[i]})
+	}
+	return m
 }
 
 // stableID is the node id whois reports, which a station record binds on.
@@ -114,14 +161,20 @@ func putWhois(t *testing.T, dir string, n tailnetNode) {
 // serveFront is the tailscale serve that requests from one node pass through on the way to upstream; it returns the front's base URL.
 func serveFront(t *testing.T, upstream string, from tailnetNode) string {
 	t.Helper()
-	target, err := url.Parse(upstream)
-	if err != nil {
-		t.Fatal(err)
-	}
+	return serveFrontOf(t, func() string { return upstream }, from)
+}
+
+func serveFrontOf(t *testing.T, upstream func() string, from tailnetNode) string {
+	t.Helper()
 	front := httptest.NewServer(&httputil.ReverseProxy{
 		Transport: noProxy(),
 		// Rewrite, unlike Director, drops the client's X-Forwarded-For and adds none of its own.
 		Rewrite: func(r *httputil.ProxyRequest) {
+			target, err := url.Parse(upstream())
+			if err != nil {
+				t.Errorf("front upstream: %v", err)
+				return
+			}
 			r.SetURL(target)
 			for k := range r.Out.Header {
 				if strings.HasPrefix(k, "Tailscale-User-") {

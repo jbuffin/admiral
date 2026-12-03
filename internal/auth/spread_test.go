@@ -45,6 +45,7 @@ type member struct {
 	loseNext int // requests Admiral handles whose answer never arrives
 	received []request
 	applied  []string // "sender:payload"
+	allows   []string // the Tailscale logins this station lets in
 }
 
 // group is stations paired with each other; each request between two crosses the receiver's real middleware.
@@ -64,12 +65,8 @@ func newGroup(t *testing.T, keys ...string) *group {
 		whois: &tailnet{nodes: map[string]auth.TailnetNode{}}, members: map[string]*member{}}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
-	for i, k := range keys {
-		m := &member{key: k, id: strings.Repeat(k, 32), ip: "100.64.1." + string(rune('1'+i)), home: t.TempDir(),
-			node: auth.TailnetNode{StableID: "nStation-" + k, Name: "station-" + k + ".tailnet.ts.net", Login: alice}}
-		g.members[k] = m
-		g.whois.set(m.ip, m.node)
-		g.open(k)
+	for _, k := range keys {
+		g.join(k, alice)
 	}
 	for _, k := range keys {
 		for _, other := range keys {
@@ -79,6 +76,28 @@ func newGroup(t *testing.T, keys ...string) *group {
 		}
 	}
 	return g
+}
+
+// join starts station k on the tailnet under login, paired with nothing.
+func (g *group) join(k, login string) {
+	g.t.Helper()
+	i := len(g.members)
+	m := &member{key: k, id: strings.Repeat(k, 32), ip: "100.64.1." + string(rune('1'+i)), home: g.t.TempDir(), allows: []string{alice},
+		node: auth.TailnetNode{StableID: "nStation-" + k, Name: "station-" + k + ".tailnet.ts.net", Login: login}}
+	g.members[k] = m
+	g.whois.set(m.ip, m.node)
+	g.open(k)
+}
+
+// peers is what tailscale status on station k lists.
+func (g *group) peers(k string) []auth.TailnetPeer {
+	var out []auth.TailnetPeer
+	for other, m := range g.members {
+		if other != k {
+			out = append(out, auth.TailnetPeer{DNSName: m.node.Name, HostName: "host-" + other, IPs: []string{m.ip}, Online: true})
+		}
+	}
+	return out
 }
 
 // pair records other on station k.
@@ -97,7 +116,13 @@ func (g *group) open(k string) {
 	g.t.Helper()
 	m := g.members[k]
 	a, err := auth.New(m.home, "7420", auth.WithClock(g.clk.Now),
-		auth.WithRemote(func() (bool, []string) { return true, []string{alice} }),
+		auth.WithRemote(func() (bool, []string) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return true, slices.Clone(m.allows)
+		}),
+		auth.WithPeers(func(context.Context) ([]auth.TailnetPeer, error) { return g.peers(k), nil }),
+		auth.WithAPIVersions([]int{1}),
 		auth.WithStation(station.Identity{ID: m.id, Name: "Station " + k}), auth.WithWhois(g.whois.whois),
 		auth.WithBackoff(firstWait, longestWait), auth.WithBaseURL(func() string { return "http://192.168.1.10:7420" }),
 		auth.WithPeerURL(func(dns string) string { return g.srv.URL + "/from/" + k + "/to/" + dns }))
@@ -106,6 +131,10 @@ func (g *group) open(k string) {
 	}
 	mux := http.NewServeMux()
 	a.Routes(mux)
+	// The server answers the version route itself.
+	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"api_versions": []int{1}, "capabilities": []string{"stations", "station-groups"}})
+	})
 	// As the server does: the guard sees /api/v1, the routes do not.
 	h := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/"); ok {
@@ -162,7 +191,7 @@ func (g *group) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	in := httptest.NewRequest(r.Method, "/"+parts[5], bytes.NewReader(body))
 	in.Header = r.Header.Clone()
-	in.Header.Set("Tailscale-User-Login", alice)
+	in.Header.Set("Tailscale-User-Login", from.node.Login)
 	in.Header.Set("X-Forwarded-For", from.ip)
 	in.RemoteAddr, in.Host = loopback, tsHost
 	got := request{from: from.key, method: r.Method, path: in.URL.Path, authorization: r.Header.Get("Authorization"), body: string(body)}
@@ -254,12 +283,15 @@ func (g *group) later(k string) {
 }
 
 // local is a request from station k's own computer.
-func (g *group) local(k, method, target string) *httptest.ResponseRecorder {
+func (g *group) local(k, method, target string, body ...string) *httptest.ResponseRecorder {
 	m := g.members[k]
 	m.mu.Lock()
 	h := m.h
 	m.mu.Unlock()
-	r := httptest.NewRequest(method, target, nil)
+	r := httptest.NewRequest(method, target, strings.NewReader(strings.Join(body, "")))
+	if len(body) > 0 {
+		r.Header.Set("Content-Type", "application/json")
+	}
 	r.RemoteAddr, r.Host = loopback, "127.0.0.1:7420"
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, r)
