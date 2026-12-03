@@ -131,4 +131,13 @@ describe('the ship key', () => {
     expect(shipKey({ station: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', session: 's-abc' })).toBe('c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3:s-abc');
     expect(addressOfKey('b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2:s-abc')).toEqual(there);
   });
+
+  it('reads a station only from a prefix of 32 lowercase hex characters and a colon', () => {
+    // A hand-named session may hold a colon.
+    for (const session of ['x:y', `${'b2'.repeat(15)}b:y`, `${'b2'.repeat(16)}b:y`, `${'B2'.repeat(16)}:y`]) {
+      expect(shipKey({ session }), session).toBe(session);
+      expect(addressOfKey(session), session).toEqual({ session });
+    }
+    expect(addressOfKey(`${'b2'.repeat(16)}:x:y`)).toEqual({ station: 'b2'.repeat(16), session: 'x:y' });
+  });
 });
