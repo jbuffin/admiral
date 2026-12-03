@@ -852,9 +852,19 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .chat-main .convo { flex: 1; min-height: 0; overflow-y: auto; }
 .chat-card { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: var(--shape-radius-lg); }
 .chat-card.quiet { opacity: 0.7; }
-.launch-sentence { overflow-wrap: anywhere; }
 .launch-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .chat-card-eyebrow { margin: 0 0 6px; font-size: 12px; color: var(--color-muted); }
+.chat-card.launch-line { padding: 2px 4px 2px 12px; gap: 0; }
+.launch-row { display: flex; align-items: center; align-self: stretch; gap: 8px; min-width: 0; white-space: nowrap; }
+/* The row itself must not clip, or the focus ring on its link and toggle is cut. */
+.launch-line .launch-sentence, .launch-title, span.launch-name, .launch-name .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.launch-line .launch-sentence { margin: 0; }
+.launch-title { font-size: var(--font-size-meta); color: var(--color-muted); }
+.launch-name { flex: none; max-width: 35%; }
+.launch-name .label { display: block; line-height: normal; }
+@media (pointer: coarse) { .btn.link.launch-name { min-height: var(--shape-min-touch-target); } }
+.launch-row .tool-head { flex: none; margin-left: auto; }
+.launch-line .launch-text { margin: 0; padding: 0 8px 8px 0; }
 .chat-card-reply { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-line); }
 .chat-rail { flex: none; width: 320px; overflow-y: auto; border-left: 1px solid var(--color-line); padding-left: 16px; }
 .rail-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--color-muted); }
