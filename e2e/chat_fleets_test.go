@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/coder/websocket"
@@ -194,10 +195,25 @@ func chatCue(f *chatDock) []string {
 		"wait go-clear", sessionStartCue(f.transcript("t2"), "clear")}
 }
 
+// A message read while waiting for another fleet is never sent again, so it is kept.
+var fleetSeen sync.Map
+
+type fleetKey struct {
+	c     *websocket.Conn
+	fleet string
+}
+
 func waitFleetWS(t *testing.T, c *websocket.Conn, fleet string, what string, pred func(chatSession) bool) chatSession {
 	t.Helper()
 	ctx := testCtx(t)
 	var last string
+	if v, ok := fleetSeen.Load(fleetKey{c, fleet}); ok {
+		var m chatSession
+		last = v.(string)
+		if json.Unmarshal([]byte(last), &m) == nil && pred(m) {
+			return m
+		}
+	}
 	for {
 		_, data, err := c.Read(ctx)
 		if err != nil {
@@ -207,6 +223,7 @@ func waitFleetWS(t *testing.T, c *websocket.Conn, fleet string, what string, pre
 		if json.Unmarshal(data, &m) != nil || m.Type != "chat" {
 			continue
 		}
+		fleetSeen.Store(fleetKey{c, m.Fleet}, string(data))
 		if m.Fleet != fleet {
 			continue
 		}
