@@ -121,6 +121,10 @@ func (b *adder) open(t *testing.T, home string, extra ...auth.Option) *rig {
 		auth.WithPeers(func(context.Context) ([]auth.TailnetPeer, error) { return b.peers, b.peersErr }),
 		auth.WithAPIVersions(b.apis),
 		auth.WithPeerURL(func(dns string) string {
+			// Listing the stations asks a seeded record too; nothing answers for it.
+			if dns == "station-c.tailnet.ts.net" {
+				return "http://127.0.0.1:1"
+			}
 			if dns != aDNS {
 				t.Errorf("asked for the URL of %q, want %q", dns, aDNS)
 			}

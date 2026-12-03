@@ -61,7 +61,11 @@ type Auth struct {
 	start   time.Time
 	// following is whether a device has a follower socket open now; nil means none does.
 	following   func(device string) bool
-	self        station.Identity
+	self        station.Identity // guarded by selfMu
+	selfMu      sync.RWMutex
+	nameMu      sync.Mutex // one rename at a time; taken before mu
+	summary     func() Summary
+	statusWait  time.Duration
 	whois       func(context.Context, string) (TailnetNode, error)
 	peers       func(context.Context) ([]TailnetPeer, error)
 	apiVersions []int
@@ -158,7 +162,7 @@ func WithPushKey(key func() string) Option { return func(a *Auth) { a.pushKey = 
 // overwrites the real one's cookie.
 func New(home, port string, opts ...Option) (*Auth, error) {
 	a := &Auth{cookie: "admiral_token_" + port, home: home, now: time.Now, remote: func() (bool, []string) { return false, nil }, socks: map[*socket]struct{}{},
-		peerURL: func(dns string) string { return "https://" + dns }, spread: newSpreader()}
+		peerURL: func(dns string) string { return "https://" + dns }, spread: newSpreader(), statusWait: statusDeadline}
 	for _, o := range opts {
 		o(a)
 	}
@@ -189,6 +193,7 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	}
 	a.HandleChange(kindJoin, a.applyJoin)
 	a.HandleChange(kindJoinToken, a.applyJoinToken)
+	a.HandleChange(kindName, a.applyName)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.prune() {

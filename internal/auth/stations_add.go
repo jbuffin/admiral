@@ -107,7 +107,7 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken}); err != nil {
-		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on this Mac; run `admiral stations remove %q` on %s", other.Name, a.self.Name, other.Name))
+		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on this Mac; run `admiral stations remove %q` on %s", other.Name, a.Self().Name, other.Name))
 		return
 	}
 	if err := a.spreadJoin(other, node, members, memberTokens); err != nil {
@@ -129,7 +129,7 @@ func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
 }
 
 func (a *Auth) mayHavePaired() string {
-	return fmt.Sprintf("; it may have paired: if `admiral stations` there lists this Mac, run `admiral stations remove %q` there", a.self.Name)
+	return fmt.Sprintf("; it may have paired: if `admiral stations` there lists this Mac, run `admiral stations remove %q` there", a.Self().Name)
 }
 
 // checkStation makes every check that needs no code, so a refusal never spends one.
@@ -229,7 +229,7 @@ func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []
 		return station.Identity{}, "", nil, &addRefusal{status, reason}
 	}
 	unsure := a.mayHavePaired()
-	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.self, "token": token, "members": members})
+	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members})
 	if err != nil {
 		return no(http.StatusBadGateway, fmt.Sprintf("no answer from %s: %v%s", dns, err, unsure))
 	}
@@ -247,7 +247,7 @@ func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []
 		return no(http.StatusBadGateway, strings.TrimSpace(fmt.Sprintf("%s answered %d %s", dns, status, out.Error)))
 	}
 	other := station.Identity{ID: out.Station.ID, Name: cleanName(out.Station.Name)}
-	if decoded != nil || !station.ValidID(other.ID) || other.ID == a.self.ID || other.Name == "" || out.Token == "" {
+	if decoded != nil || !station.ValidID(other.ID) || other.ID == a.Self().ID || other.Name == "" || out.Token == "" {
 		return no(http.StatusBadGateway, unusableAnswer(dns)+unsure)
 	}
 	return other, out.Token, out.Tokens, nil

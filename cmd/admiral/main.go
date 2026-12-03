@@ -512,6 +512,12 @@ func serve(args []string) error {
 		auth.WithWhois(func(ctx context.Context, ip string) (auth.TailnetNode, error) {
 			n, err := tailscale.Whois(ctx, ip)
 			return auth.TailnetNode(n), err
+		}), auth.WithSummary(func() auth.Summary {
+			s := auth.Summary{Version: version, Ships: len(shipService.List()), Fleets: []auth.FleetSummary{}}
+			for _, f := range cfg.Current().Fleets {
+				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name})
+			}
+			return s
 		}), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()))
 	if err != nil {
 		return fmt.Errorf("devices: %w", err)
@@ -762,8 +768,8 @@ func serve(args []string) error {
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, updateRoutes{updateChecker}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
-		Capabilities: []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups"},
-		Station:      ident}
+		Capabilities: []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status"},
+		Station:      guard.Self}
 	shipService.MergeGuard = s.MergeGuard
 	sourceService.MergeGuard = s.MergeGuard
 	bg, stopBackground := context.WithCancel(context.Background())

@@ -60,7 +60,7 @@ type Server struct {
 	// Capabilities entries are only ever added within v1; they are not harness
 	// capabilities.
 	Capabilities []string
-	Station      station.Identity
+	Station      func() station.Identity
 
 	mergeTokenOnce sync.Once
 	mergeToken     string
@@ -153,6 +153,14 @@ func stripV1(next http.Handler) http.Handler {
 	})
 }
 
+// station is this Mac's identity as it is now; a server built without one answers an empty one.
+func (s *Server) station() station.Identity {
+	if s.Station == nil {
+		return station.Identity{}
+	}
+	return s.Station()
+}
+
 func (s *Server) serveVersion(w http.ResponseWriter, r *http.Request) {
 	caps := s.Capabilities
 	if caps == nil {
@@ -162,7 +170,7 @@ func (s *Server) serveVersion(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"version": s.Version, "commit": s.Commit, "api_versions": APIVersions, "capabilities": caps,
-		"station": s.Station,
+		"station": s.station(),
 	})
 }
 

@@ -40,6 +40,10 @@ type stationRecord struct {
 	PeerToken string    `json:"peerToken"`
 	PairedAt  time.Time `json:"pairedAt"`
 	LastSeen  time.Time `json:"lastSeen"`
+	// The last of what the station said about itself, shown while it is offline.
+	Version string         `json:"version,omitempty"`
+	Ships   int            `json:"ships,omitempty"`
+	Fleets  []FleetSummary `json:"fleets,omitempty"`
 }
 
 // NewStation is a pairing to record. Token is the one this Admiral minted for the station.
@@ -210,7 +214,7 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, `expected {"code": "…", "station": {"id": "…", "name": "…"}, "token": "…"}`)
 		return
 	}
-	if peer.ID == a.self.ID {
+	if peer.ID == a.Self().ID {
 		fail(http.StatusBadRequest, "a station can't pair with itself")
 		return
 	}
@@ -238,7 +242,7 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusInternalServerError, "could not save the station")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"station": a.self, "token": token, "tokens": tokens})
+	writeJSON(w, http.StatusOK, map[string]any{"station": a.Self(), "token": token, "tokens": tokens})
 }
 
 type stationView struct {
@@ -248,16 +252,32 @@ type stationView struct {
 	Node     string    `json:"node"`
 	PairedAt time.Time `json:"pairedAt"`
 	LastSeen time.Time `json:"lastSeen"`
+	stationStatus
 }
 
-func (a *Auth) serveStations(w http.ResponseWriter, _ *http.Request) {
+type selfView struct {
+	station.Identity
+	stationStatus
+}
+
+func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
+	answers := a.askStations(r.Context())
 	a.mu.Lock()
 	out := make([]stationView, 0, len(a.stations))
 	for _, s := range a.stations {
-		out = append(out, stationView{s.ID, s.Name, s.Login, s.NodeName, s.PairedAt, s.LastSeen})
+		p, online := answers[s.ID]
+		status := stationStatus{Online: online, Summary: Summary{s.Version, s.Ships, s.Fleets}, Missing: []string{}}
+		if status.Fleets == nil {
+			status.Fleets = []FleetSummary{}
+		}
+		if online && p.summary == nil {
+			status.Missing = []string{capStatus}
+		}
+		out = append(out, stationView{s.ID, s.Name, s.Login, s.NodeName, s.PairedAt, s.LastSeen, status})
 	}
 	a.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"self": a.self, "stations": out})
+	self := selfView{a.Self(), stationStatus{Online: true, Summary: a.ownSummary(), Missing: []string{}}}
+	writeJSON(w, http.StatusOK, map[string]any{"self": self, "stations": out})
 }
 
 func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {

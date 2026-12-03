@@ -61,7 +61,7 @@ func (a *Auth) checkMembers(sent []groupMember, sponsor string) ([]groupMember, 
 		return nil, false
 	}
 	var out []groupMember
-	seen := map[string]bool{a.self.ID: true, sponsor: true}
+	seen := map[string]bool{a.Self().ID: true, sponsor: true}
 	for _, m := range sent {
 		m.Name = cleanName(m.Name)
 		if !station.ValidID(m.ID) || m.Name == "" || m.Login == "" || m.NodeID == "" || m.NodeName == "" {
@@ -141,7 +141,7 @@ func (a *Auth) applyJoin(_ context.Context, _ string, payload json.RawMessage) e
 		return nil
 	}
 	id, name := c.Station.ID, cleanName(c.Station.Name)
-	if !station.ValidID(id) || id == a.self.ID || name == "" || c.Token == "" || c.Node.Login == "" || c.Node.NodeID == "" || c.Node.NodeName == "" {
+	if !station.ValidID(id) || id == a.Self().ID || name == "" || c.Token == "" || c.Node.Login == "" || c.Node.NodeID == "" || c.Node.NodeName == "" {
 		return nil
 	}
 	token, err := newToken()
@@ -167,6 +167,7 @@ func (a *Auth) recordJoined(rec stationRecord) (bool, error) {
 			return false, nil
 		}
 		rec.PairedAt, rec.LastSeen = old.PairedAt, old.LastSeen
+		rec.Version, rec.Ships, rec.Fleets = old.Version, old.Ships, old.Fleets
 	}
 	if err := a.setStations(append(a.stationsWithout(rec.ID), &rec)); err != nil {
 		return false, err
