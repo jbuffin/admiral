@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { call } from './api';
 import { Button } from './Button';
+import { useWatch } from './hooks/watch';
 import { saveFailure } from './standingOrders';
 
 type Caps = { max_ships: number; campaign_max_ships: number };
@@ -18,7 +19,7 @@ export function ShipsPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  useWatch(() => {
     let live = true;
     void call<Caps>('GET', '/ships-settings').then((r) => {
       if (!live) return;
@@ -28,7 +29,7 @@ export function ShipsPage() {
     return () => {
       live = false;
     };
-  }, []);
+  });
 
   const save = async () => {
     if (!draft) return;
