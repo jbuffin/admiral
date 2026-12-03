@@ -310,6 +310,11 @@ func (s *Store) KeepShips(ships map[string]bool) {
 			s.forgetShip(name)
 		}
 	}
+	for name := range s.data.CommitmentKeys {
+		if !ships[name] {
+			s.forgetShip(name)
+		}
+	}
 }
 
 // ForgetShip drops the per-ship entries of a ship that is over.
@@ -322,11 +327,13 @@ func (s *Store) ForgetShip(session string) {
 func (s *Store) forgetShip(session string) {
 	_, auto := s.data.AutoMerge[session]
 	_, first := s.data.FirstLaunches[session]
-	if !auto && !first {
+	_, key := s.data.CommitmentKeys[session]
+	if !auto && !first && !key {
 		return
 	}
 	delete(s.data.AutoMerge, session)
 	delete(s.data.FirstLaunches, session)
+	delete(s.data.CommitmentKeys, session)
 	s.changed()
 }
 
