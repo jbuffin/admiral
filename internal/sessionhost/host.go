@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -608,6 +609,22 @@ func (h *Host) set(next map[string]Session, unreadable []string, ok bool) {
 	}
 }
 
+func listPanes(run func(args ...string) ([]string, error), target ...string) ([]string, error) {
+	nonce := newNonce()
+	args := append(append([]string{"list-panes"}, target...), "-F", rowFormat(nonce))
+	short := func(row string) bool { return strings.Count(row, sep)+1 != fixedFields+len(optionNames)+tailFields }
+	// A loaded tmux can cut a row short, which must not read as its session gone; a value that breaks every read is bounded.
+	for try := 1; ; try++ {
+		rows, err := run(args...)
+		if err != nil {
+			return nil, err
+		}
+		if rows = ownRows(rows, nonce); try == 3 || !slices.ContainsFunc(rows, short) {
+			return rows, nil
+		}
+	}
+}
+
 // ReadOnce uses no control connection, so it starts no tmux server. It passes -u because
 // without a UTF-8 locale tmux prints the separator as "_" and every row is unreadable.
 func ReadOnce(tmux, sock string) ([]Session, error) {
@@ -618,16 +635,18 @@ func ReadOnce(tmux, sock string) ([]Session, error) {
 		}
 		return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
 	}
+	return readSessions(run)
+}
+
+func readSessions(run func(args ...string) ([]string, error)) ([]Session, error) {
 	names, err := run("list-sessions", "-F", "#{session_name}")
 	if err != nil {
 		return nil, nil // no server on the socket: nothing is running
 	}
-	nonce := newNonce()
-	rows, err := run("list-panes", "-a", "-F", rowFormat(nonce))
+	rows, err := listPanes(run, "-a")
 	if err != nil {
 		return nil, err
 	}
-	rows = ownRows(rows, nonce)
 	known := map[string]bool{}
 	for _, n := range names {
 		known[n] = true

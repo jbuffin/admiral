@@ -17,7 +17,7 @@ A ship also carries `open_dir`, the folder to open for it, on a live and on a mo
 3. The linked worktree that has checked out the head branch of the ship's first open PR with a known head branch. PRs the ship only reviews are skipped.
 4. `dir`.
 
-Neither the repository's main worktree nor `dir` itself is picked by 2 or 3. The path is the one `git worktree list` reports. The server keeps each directory's worktree list for five minutes, so a worktree added later can take that long to show. A change to `open_dir` alone sends no `ships` message.
+Neither the repository's main worktree nor `dir` itself is picked by 2 or 3. The path is the one `git worktree list` reports. The server keeps each directory's worktree list for thirty seconds, so a worktree added later can take that long to show. A change to `open_dir` alone sends no `ships` message.
 
 A ship also carries `origin_repo`, the `owner/repo` of the `origin` remote of the checkout it works in (its `worktree` when it has one, else its `dir`), on a live and on a moored ship alike. Only github.com remotes count; the field is omitted when the ship has no `dir`, the checkout has no `origin`, or the origin is not on github.com. `repo` is unchanged: the folder's name. The server reads each directory's origin with `git` once and keeps the answer for five minutes, so a remote added later shows up within that time. A client groups ships by the repo they work in from this, the repos of their `prs` and their order `url`.
 

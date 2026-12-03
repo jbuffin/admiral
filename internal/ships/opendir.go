@@ -16,12 +16,15 @@ type worktreesEntry struct {
 	at   time.Time
 }
 
-// worktreesOf is the worktrees of dir's repository, the main one first, cached like originRepo.
+// Short, because a ship often makes its worktree after it is first listed.
+const worktreesLifetime = 30 * time.Second
+
+// worktreesOf is the worktrees of dir's repository, the main one first, cached for worktreesLifetime.
 func (s *Service) worktreesOf(dir string) []gitWorktree {
 	s.worktreesMu.Lock()
 	e, ok := s.worktrees[dir]
 	s.worktreesMu.Unlock()
-	if ok && time.Since(e.at) < originLifetime {
+	if ok && time.Since(e.at) < worktreesLifetime {
 		return e.list
 	}
 	read := s.worktreeList

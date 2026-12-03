@@ -460,10 +460,16 @@ func TestPullRequestsReadsTheHeadBranchOfEachPR(t *testing.T) {
 
 func TestOpenPRsAsksForEachPRsHeadBranch(t *testing.T) {
 	cl, f := prClient(t)
-	f.write(t, "pr_state/"+strings.NewReplacer("/", "_", ":", "_").Replace(prA), "OPEN")
+	key := strings.NewReplacer("/", "_", ":", "_").Replace(prA)
+	f.write(t, "pr_state/"+key, "OPEN")
+	f.write(t, "pr_head/"+key, "fix/open-the-ships-folder")
 
-	if _, _, err := cl.OpenPRs(context.Background(), []string{prA}); err != nil {
+	_, heads, err := cl.OpenPRs(context.Background(), []string{prA})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if heads[prA] != "fix/open-the-ships-folder" {
+		t.Errorf("head branch = %q, want fix/open-the-ships-folder", heads[prA])
 	}
 	if argv := strings.Join(f.only(t, "pr").argv, " "); !strings.Contains(argv, "headRefName") {
 		t.Errorf("the lookup asks for no headRefName: gh %s", argv)

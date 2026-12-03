@@ -270,6 +270,19 @@ func TestOpenDirIsTheCheckoutWhenThePRsHeadBranchIsCheckedOutNowhere(t *testing.
 	lr.wantOpenDir(t, r.checkout, "no worktree has the head branch")
 }
 
+func TestOpenDirOfAMooredShipWithNoHeadBranchIsItsCheckout(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	gitCheckoutWith(t, r, "unrelated")
+	err := moor.Write(r.home, moor.Record{Name: "Saltpaw", Session: "saltpaw", Fleet: "work", Harness: "claude", Model: "opus",
+		Checkout: r.checkout, MooredAt: time.Now().UTC()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	serve(r, &openGH{}).wantOpenDir(t, r.checkout, "a moored ship with no PR")
+}
+
 func TestOpenDirOfAMooredShipIsTheWorktreeOnItsOwnPRsHeadBranch(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
