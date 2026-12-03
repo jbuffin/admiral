@@ -181,6 +181,10 @@ _Avoid_: paired server, server, target, host, node, port
 The station the engineer picks for launches to run on unless launch orders names another. It is one value shared by every station, not a role: no station is a hub.
 _Avoid_: main server, primary, default target
 
+**Offline** (a station):
+A station the one you opened can't reach. Its ships keep their last-known status and are offline too, never lost: only a ship's own station marks it lost. A station on a different API version counts as offline.
+_Avoid_: unreachable, down, disconnected
+
 **Linked fleets**:
 Fleets on different stations that the engineer has allowed to launch ships onto each other's station, such as Work on one Mac and Wise Tech on another. A link holds at most one fleet from each station. Linked fleets stay separate fleets: each keeps its own setup, orders, campaigns, routines and chat on its own station. A ship launched across a link shows under both fleets and is driven by the fleet it was launched from.
 _Avoid_: fleet pairing, fleet mapping, alias, shared fleet
