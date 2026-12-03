@@ -56,7 +56,7 @@ func TestAShipLaunchedOnItsOwnPRCarriesItWithoutReviewingBeforeItPrintsAnything(
 	}
 }
 
-// logTmuxView tells a stale Host read from an option tmux never held, since only the macOS runner has shown the failure.
+// logTmuxView tells a stale Host read from an option tmux never held.
 func (r *liveRig) logTmuxView(t *testing.T, session string, host map[string]string) {
 	t.Helper()
 	t.Logf("host options %q unreadable %v known %v", host, r.s.Host.Unreadable(), r.s.Host.Known())

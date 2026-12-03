@@ -255,13 +255,7 @@ func TestStackRouteAnswersOKWhenTheLinkTakesLongerThanTheReadAllowance(t *testin
 		defer close(done)
 		code, body = f.stack("gha", "ok", widgets+"41", widgets+"42")
 	}()
-	deadline := time.Now().Add(10 * time.Second)
-	for len(g.stackLinks()) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the POST never ran gh stack link")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	eventuallyAction(t, "the POST runs gh stack link", func() bool { return len(g.stackLinks()) > 0 })
 	(<-spend)() // the first allowance runs out while the link is under way
 	if err := os.Remove(filepath.Join(g.dir, "stack_link.hold")); err != nil {
 		t.Fatal(err)
