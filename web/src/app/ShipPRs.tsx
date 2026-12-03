@@ -1,6 +1,6 @@
 import { Fragment } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { call, fetchPRDetail, fetchStackShape, linkStack, SLOW_TIMEOUT_MS, type MooredPR, type PRDetail, type Ship, type StackShape } from './api';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { call, fetchPRDetail, fetchStackShape, linkStack, setAutoMerge, SLOW_TIMEOUT_MS, type MooredPR, type PRDetail, type Ship, type StackShape } from './api';
 import { Actions, Button } from './Button';
 import { MergeControl, UpdateBranchControl } from './PeekMerge';
 import { MooredActions } from './MooredActions';
@@ -10,7 +10,7 @@ import { Sheet, useCancelFocus } from './Sheet';
 import { StackSheet } from './StackSheet';
 import { OpenPRs } from './OpenPRs';
 import { chooseStackDetail, actingWhile, defaultPR, feedbackBarText, fixLine, fixStackInBar, hasOwnDraft, headerChips, mergeFor, mergeReasonLines, ownOpen, prDot, prNumber, reviewMark, reviewState, reviewStackBar, showAnswerAll, showAnswerReview, stackBarAction, stackBarLine, tabOrder } from './prTab';
-import { MOOR_LINE, moorSheetParts, offersMoor, reReviewPlace, reviews, staleNote } from './moored';
+import { hasOwnPR, MOOR_LINE, moorSheetParts, offersMoor, reReviewPlace, reviews, staleNote } from './moored';
 import { AnswerReviewSheet } from './AnswerReview';
 import { FixButton, FixSheet } from './Fix';
 import { ReReviewSheet } from './ReReview';
@@ -281,6 +281,59 @@ function MoorRow({ ship, locked, onError, onBusy }: { ship: Ship; locked: boolea
   );
 }
 
+/** The ship's Auto-merge switch; the saved answer shows until a ships push changes the flag, in case the push never comes. It keeps its own error so changing PR leaves it up. */
+function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; onBusy: (busy: boolean) => void }) {
+  const [error, setError] = useState('');
+  const [stale, setStale] = useState(false);
+  const busy = useRef(false);
+  const pushed = !!ship.auto_merge;
+  const [answer, setAnswer] = useState<{ pushed: boolean; saved: boolean | null }>({ pushed, saved: null });
+  // Reset during render, not in an effect: a push that changes the flag outranks the saved answer at once.
+  if (answer.pushed !== pushed) setAnswer({ pushed, saved: null });
+  const on = (answer.pushed === pushed ? answer.saved : null) ?? pushed;
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
+  const toggle = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    onBusy(true);
+    setError('');
+    setStale(false);
+    const r = await setAutoMerge(ship, !on);
+    busy.current = false;
+    onBusy(false);
+    if (r.ok) {
+      setAnswer((a) => ({ ...a, saved: r.data.auto_merge }));
+      return;
+    }
+    const refused = r.status === 403;
+    setStale(refused);
+    setError(refused ? 'Admiral restarted, reload to change auto-merge' : r.error);
+  };
+  return (
+    <div class="pr-auto">
+      <div class="set">
+        <div class="t">
+          <span id={labelId} class="label">
+            Auto-merge
+          </span>
+          <span id={hintId}>Merges PRs this ship opened, once GitHub allows it.</span>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} disabled={locked} onClick={() => void toggle()}>
+          <span class="track" aria-hidden="true" />
+        </button>
+      </div>
+      {error ? (
+        <div class="peek-form">
+          {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
+          <Failure message={error} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** A ship's PRs: the stack bar, sub-tabs in stack order, the selected PR's header, chips and sections, and for a moored ship Merge and Don't follow reviews. */
 export function PRTab({ ship }: { ship: Ship }) {
   const [error, setError] = useState('');
@@ -323,6 +376,8 @@ export function PRTab({ ship }: { ship: Ship }) {
   const action = reviewBar ? 'none' : stackBarAction(shape, ship.status);
   const choice = mergeFor(shape, prs, current, !!ship.stack_ready);
   const justMerged = mergedAll || merged.has(current.url);
+  // The stack shape and stack_ready count reviewed PRs, so a reviewing ship offers Merge only on a named own PR.
+  const noMerge = !!current.reviewing || (reviews(ship) && !justMerged && choice.kind !== 'pr');
   const ownDraft = hasOwnDraft(prs, details);
   const markLines = ownOpen(prs).map((p): ReadyLine => {
     const state = reviewState(p, details[p.url]);
@@ -432,6 +487,7 @@ export function PRTab({ ship }: { ship: Ship }) {
       ) : null}
       <div class="pr-detail">
         <PRHeader ship={ship} url={current.url} detail={details[current.url]} failed={failed.has(current.url)} refresh={() => refresh(current.url)} />
+        {hasOwnPR(ship) ? <AutoMergeRow key={shipKey(ship)} ship={ship} locked={acting} onBusy={setActing} /> : null}
         {markOne ? (
           <div class="fix-bar">
             <span class="fb-text">This PR is a draft.</span>
@@ -463,9 +519,9 @@ export function PRTab({ ship }: { ship: Ship }) {
           </div>
         ) : null}
         {moored && !current.reviewing && showAnswerReview(current, ship.fix) ? <FeedbackBar key={current.url} ship={ship} pr={current} locked={acting} onBusy={setActing} /> : null}
-        {moored && (mergeError || (!reviews(ship) && (justMerged || choice.kind !== 'none' || choice.note))) ? (
+        {moored && (mergeError || (!noMerge && (justMerged || choice.kind !== 'none' || choice.note))) ? (
           <div class="peek-form">
-            {reviews(ship) ? null : justMerged ? (
+            {noMerge ? null : justMerged ? (
               current.state === 'MERGED' ? null : <p class="line">Merged</p>
             ) : choice.kind === 'none' ? (
               <div class="peek-merge">
@@ -474,7 +530,7 @@ export function PRTab({ ship }: { ship: Ship }) {
             ) : (
               <MergeControl key={current.url} ship={ship} pr={choice.kind === 'pr' ? current.url : undefined} stack={choice.kind === 'stack'} onMerged={onMerged} onError={failMerge} stale={mergeStale} onStale={setMergeStale} locked={acting} onBusy={setActing} />
             )}
-            {mergeStale && (reviews(ship) || justMerged || choice.kind === 'none') ? (
+            {mergeStale && (noMerge || justMerged || choice.kind === 'none') ? (
               <div class="peek-merge">
                 <Button label="Reload" onClick={() => location.reload()} />
               </div>

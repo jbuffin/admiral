@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, LAUNCH_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
+import { call, launchShip, LAUNCH_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
   bareSkillName,
@@ -81,6 +81,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const [member, setMember] = useState('');
   const [held, setHeld] = useState<string[]>([]);
   const [autopilot, setAutopilot] = useState(false);
+  const [autoMerge, setAutoMerge] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   // Which control started the launch in flight, so only it spins.
@@ -260,6 +261,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       model,
       effort: effortNow,
       autopilot,
+      autoMerge,
       resources: held,
       source: order?.source,
       orderId: order?.id,
@@ -270,7 +272,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       member: as ? member : undefined,
       memberHarness: as?.harness,
     }) };
-    const r = await call<{ ship: { session: string } }>('POST', sent.path, sent.body, undefined, cloning ? { timeoutMs: LAUNCH_TIMEOUT_MS } : undefined);
+    const r = await launchShip<{ ship: { session: string } }>(sent.path, sent.body, cloning ? { timeoutMs: LAUNCH_TIMEOUT_MS } : undefined);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     onLaunched?.(r.data.ship.session);
@@ -371,12 +373,28 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           {campaign ? null : <ResourcesPicker held={held} onChange={setHeld} />}
 
           {campaign ? null : (
+          <>
           <label class="check">
-            <input type="checkbox" checked={autopilot} onChange={(e) => setAutopilot((e.target as HTMLInputElement).checked)} />
+            <input
+              type="checkbox"
+              checked={autopilot}
+              onChange={(e) => {
+                const on = (e.target as HTMLInputElement).checked;
+                setAutopilot(on);
+                if (!on) setAutoMerge(false);
+              }}
+            />
             <span>
               Autopilot <span class="meta">runs under the guard and counts toward Autopilot ships at once</span>
             </span>
           </label>
+          <label class="check">
+            <input type="checkbox" checked={autoMerge} disabled={!autopilot} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
+            <span>
+              Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it</span>
+            </span>
+          </label>
+          </>
           )}
           {error ? <p role="alert" class="launch-error">{error}</p> : null}
         </div>

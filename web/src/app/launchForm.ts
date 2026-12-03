@@ -26,6 +26,7 @@ export interface LaunchFormState {
   model: string;
   effort: string;
   autopilot: boolean;
+  autoMerge?: boolean;
   resources: string[];
   source?: string;
   orderId?: string;
@@ -115,6 +116,7 @@ export function launchBody(form: LaunchFormState): Record<string, unknown> {
     skill: form.skill,
     text: form.text,
     autopilot: form.autopilot,
+    ...(form.autopilot && form.autoMerge && { auto_merge: true }),
     resources: form.resources,
     ...(form.clone ? { clone: true, ...(form.cloneRepo && { clone_repo: form.cloneRepo }) } : { dir: form.dir }),
     ...(form.model && !moved && { model: form.model }),

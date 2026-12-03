@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
 import { LaunchForm, type CampaignChildRef, type OrderRef } from './LaunchDialog';
@@ -375,7 +375,7 @@ test('the autopilot box is sent with the launch', async () => {
   open();
   await ready();
 
-  fireEvent.click(screen.getByRole('checkbox', { name: /autopilot/i }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /^autopilot/i }));
   fireEvent.click(launch());
 
   await waitFor(() => expect(posts).toHaveLength(1));
@@ -879,4 +879,66 @@ test('a dialog opened with no issue shows no fleet line and sends no issues', as
   fireEvent.click(launch());
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0]).not.toHaveProperty('issues');
+});
+
+const TOKEN = 'fake-token-work-2';
+const autopilotBox = () => screen.getByRole('checkbox', { name: /^Autopilot/ }) as HTMLInputElement;
+const autoMergeBox = () => screen.getByRole('checkbox', { name: /^Auto-merge/ }) as HTMLInputElement;
+const launchToken = () => {
+  const [, init] = vi.mocked(fetch).mock.calls.find(([p, i]) => new URL(String(p), 'http://admiral.test').pathname === '/api/v1/ships' && i?.method === 'POST')!;
+  return new Headers(init!.headers).get('X-Admiral-Merge-Token');
+};
+function withToken() {
+  const meta = document.createElement('meta');
+  meta.name = 'admiral-merge-token';
+  meta.content = TOKEN;
+  document.head.append(meta);
+  onTestFinished(() => meta.remove());
+}
+
+test('Auto-merge can be ticked only under Autopilot, and unticking Autopilot clears it', async () => {
+  serve();
+  open();
+  await ready();
+  expect(autoMergeBox().disabled).toBe(true);
+
+  fireEvent.click(autopilotBox());
+  expect(autoMergeBox().disabled).toBe(false);
+  fireEvent.click(autoMergeBox());
+  expect(autoMergeBox().checked).toBe(true);
+
+  fireEvent.click(autopilotBox());
+  expect(autoMergeBox().disabled).toBe(true);
+  expect(autoMergeBox().checked).toBe(false);
+  fireEvent.click(autopilotBox());
+  expect(autoMergeBox().checked).toBe(false);
+});
+
+test.each([['Launch'], ['Just launch']])('%s with Auto-merge ticked sends auto_merge with autopilot and the merge token', async (name) => {
+  withToken();
+  const posts = serve({ skills: () => json(commodore) });
+  open();
+  await ready();
+  await screen.findByRole('button', { name });
+  fireEvent.click(autopilotBox());
+  fireEvent.click(autoMergeBox());
+  fireEvent.click(screen.getByRole('button', { name }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]).toMatchObject({ autopilot: true, auto_merge: true });
+  expect(launchToken()).toBe(TOKEN);
+});
+
+test('an Auto-merge cleared with Autopilot is not launched and sends no merge token', async () => {
+  withToken();
+  const posts = serve();
+  open();
+  await ready();
+  fireEvent.click(autopilotBox());
+  fireEvent.click(autoMergeBox());
+  fireEvent.click(autopilotBox());
+  fireEvent.click(launch());
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0].autopilot).toBe(false);
+  expect(posts[0].auto_merge ?? false).toBe(false);
+  expect(launchToken()).toBeNull();
 });

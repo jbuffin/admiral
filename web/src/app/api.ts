@@ -200,6 +200,7 @@ export interface Ship {
   stack_ready?: boolean;
   // This mooring's Ready to merge entry was looked at, so it is out of the Inbox.
   ready_seen?: boolean;
+  auto_merge?: boolean;
   ready_up_to?: string;
   merge_method?: 'merge' | 'squash' | 'rebase';
   url?: string;
@@ -405,6 +406,16 @@ const mergeToken = () => ({ 'X-Admiral-Merge-Token': document.querySelector<HTML
 /** Merges a moored ship's single PR, its whole stack, or with `pr` one independent PR by URL. The token is the one the server put in this page; it changes when Admiral restarts. */
 export function mergeShip(a: ShipAddress, pr?: string): Promise<Result<unknown>> {
   return call('POST', shipApi(a, '/merge'), pr ? { pr } : undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+}
+
+/** Turns auto-merge on or off for a ship. Sends the merge token like Merge. */
+export function setAutoMerge(a: ShipAddress, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
+  return call('PUT', shipApi(a, '/auto-merge'), { on }, mergeToken());
+}
+
+/** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
+export function launchShip<T>(path: string, body: Record<string, unknown>, opts?: Parameters<typeof call>[4]): Promise<Result<T>> {
+  return call<T>('POST', path, body, body.auto_merge === true ? mergeToken() : undefined, opts);
 }
 
 /** Updates a moored ship's PR branch with its base, through the fleet's gh. Sends the merge token like Merge. */
