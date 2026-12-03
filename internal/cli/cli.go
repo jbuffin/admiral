@@ -42,6 +42,7 @@ var usages = map[string]string{
 	"advise":     "usage: admiral advise   (a decision as JSON on stdin: {question, options, recommendation}; prints {stakes, reason, cost})",
 	"pair":       "usage: admiral pair [--port <n>] [--json]   (mints a single-use pairing code for a new device)",
 	"devices":    "usage: admiral devices [--port <n>] [--json]\n       admiral devices rename <name-or-id> <new-name> [--port <n>]\n       admiral devices revoke <name-or-id> | --all [--port <n>]",
+	"stations":   "usage: admiral stations [--port <n>] [--json]   (lists this Mac and its paired stations)\n       admiral stations add <name> [--port <n>]   (asks for the code the other Mac shows with `admiral pair`)\n       admiral stations remove <name-or-id> [--port <n>]   (removes the record on this Mac only)",
 	"codex-pane": "usage: admiral codex-pane --socket <path> -- <codex> [args…]   (run by a Codex ship's pane: a per-ship app-server, then the TUI on it)",
 	"mcp":        "usage: admiral mcp   (AdmiralBot's MCP server over stdio; needs ADMIRAL_ACTOR_TOKEN or ADMIRAL_ACTOR_TOKEN_FILE, and takes ADMIRAL_PORT, ADMIRAL_HOME and ADMIRAL_CHAT_FLEET)",
 	"mcp-probe":  "usage: admiral mcp-probe   (the fence probe's MCP server over stdio; run by the probe, not by people)",
@@ -55,7 +56,7 @@ func Usage(command string) string {
 	if u, ok := usages[first]; ok {
 		return u
 	}
-	return "usage: admiral [--listen host:port] | setup | fleet | config | ships | attach | crew | outcomes | inbox | orders | campaigns | hold | pair | devices | chat | advise | lock | completion | service | --version"
+	return "usage: admiral [--listen host:port] | setup | fleet | config | ships | attach | crew | outcomes | inbox | orders | campaigns | hold | pair | devices | stations | chat | advise | lock | completion | service | --version"
 }
 
 func usagef(format string, a ...any) error { return &UsageError{fmt.Sprintf(format, a...)} }

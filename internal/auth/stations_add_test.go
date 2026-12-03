@@ -1,0 +1,465 @@
+package auth_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/station"
+)
+
+// Add station on the Mac that types the code: its checks, the redeem at the other station and the record it keeps.
+
+const (
+	aIP             = "100.64.0.11"
+	aDNS            = "station-a.tailnet.ts.net"
+	fakeTokenFromA  = "fake-token-minted-by-a"
+	fakeStationCode = "ABCD-EFGH"
+)
+
+var nodeA = auth.TailnetNode{StableID: "nStationA", Name: aDNS, Login: alice}
+
+type sent struct{ method, path, authorization, body string }
+
+// otherStation answers as station A's version and pair routes.
+type otherStation struct {
+	mu            sync.Mutex
+	seen          []sent
+	versionStatus int
+	version       string
+	versions      []int
+	capabilities  []string
+	pairStatus    int
+	pairBody      string
+	redirect      map[string]string // path to the URL it redirects to
+	holdPair      func()
+}
+
+func (o *otherStation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	o.mu.Lock()
+	o.seen = append(o.seen, sent{r.Method, r.URL.Path, r.Header.Get("Authorization"), string(body)})
+	to, hold := o.redirect[r.URL.Path], o.holdPair
+	o.mu.Unlock()
+	if to != "" {
+		http.Redirect(w, r, to+r.URL.Path, http.StatusTemporaryRedirect)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	switch r.Method + " " + r.URL.Path {
+	case "GET /api/v1/version":
+		w.WriteHeader(o.versionStatus)
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": o.version, "api_versions": o.versions, "capabilities": o.capabilities,
+			"station": map[string]string{"id": stationAID, "name": "Station A"}})
+	case "POST /api/v1/stations/pair":
+		if hold != nil {
+			hold()
+		}
+		w.WriteHeader(o.pairStatus)
+		_, _ = w.Write([]byte(o.pairBody))
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (o *otherStation) requests(path string) []sent {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var out []sent
+	for _, s := range o.seen {
+		if path == "" || s.path == path {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// adder is station B with station A on its tailnet.
+type adder struct {
+	*rig
+	net      *tailnet
+	other    *otherStation
+	peers    []auth.TailnetPeer
+	peersErr error
+	apis     []int
+}
+
+func newAdder(t *testing.T, change ...func(*adder)) *adder {
+	t.Helper()
+	b := &adder{
+		net:   &tailnet{nodes: map[string]auth.TailnetNode{aIP: nodeA}},
+		other: &otherStation{versionStatus: 200, version: "0.42.0", versions: []int{1}, capabilities: []string{"stations"}, pairStatus: 200, pairBody: `{"station":{"id":"` + stationAID + `","name":"Station A"},"token":"` + fakeTokenFromA + `"}`},
+		peers: []auth.TailnetPeer{{DNSName: aDNS, HostName: "Studio", IPs: []string{aIP}, Online: true}},
+		apis:  []int{1},
+	}
+	for _, c := range change {
+		c(b)
+	}
+	b.rig = b.open(t, t.TempDir(), auth.WithWhois(b.net.whois))
+	return b
+}
+
+func (b *adder) open(t *testing.T, home string, extra ...auth.Option) *rig {
+	t.Helper()
+	srv := httptest.NewServer(b.other)
+	t.Cleanup(srv.Close)
+	rc := &remoteCfg{}
+	clk := &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	opts := append([]auth.Option{
+		auth.WithClock(clk.Now), auth.WithRemote(rc.get),
+		auth.WithStation(station.Identity{ID: stationBID, Name: "Station B"}),
+		auth.WithPeers(func(context.Context) ([]auth.TailnetPeer, error) { return b.peers, b.peersErr }),
+		auth.WithAPIVersions(b.apis),
+		auth.WithPeerURL(func(dns string) string {
+			if dns != aDNS {
+				t.Errorf("asked for the URL of %q, want %q", dns, aDNS)
+			}
+			return srv.URL
+		}),
+	}, extra...)
+	a, err := auth.New(home, "7420", opts...)
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
+	mux := http.NewServeMux()
+	a.Routes(mux)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		sid, _ := auth.StationID(r)
+		_, _ = w.Write([]byte("station=" + sid))
+	})
+	g := &rig{t: t, home: home, clk: clk, a: a, h: a.Middleware(mux), remote: rc}
+	g.allow(alice)
+	return g
+}
+
+func addBody(name string) string {
+	b, _ := json.Marshal(map[string]string{"name": name, "code": fakeStationCode})
+	return string(b)
+}
+
+func (b *adder) add(name string) *httptest.ResponseRecorder {
+	b.t.Helper()
+	return b.local("POST", "/api/stations", addBody(name))
+}
+
+// wantRefusedAdd checks a refusal that says every one of reasons, and left no record.
+func (b *adder) wantRefusedAdd(rec *httptest.ResponseRecorder, reasons ...string) {
+	b.t.Helper()
+	if rec.Code < 400 || rec.Code > 499 {
+		b.t.Errorf("status %d %s, want a 4xx", rec.Code, rec.Body)
+	}
+	got := errorText(b.t, rec)
+	if got == "" {
+		b.t.Errorf("no reason in %s", rec.Body)
+	}
+	for _, r := range reasons {
+		if !strings.Contains(strings.ToLower(got), strings.ToLower(r)) {
+			b.t.Errorf("reason %q does not say %q", got, r)
+		}
+	}
+	if l, _ := b.stations(); len(l.Stations) != 0 {
+		b.t.Errorf("a refused add left a record: %+v", l.Stations)
+	}
+}
+
+func (b *adder) wantNeverRedeemed() {
+	b.t.Helper()
+	if got := b.other.requests("/api/v1/stations/pair"); len(got) != 0 {
+		b.t.Errorf("the other station's pair route was called, which could spend its code: %+v", got)
+	}
+}
+
+// wantAdded checks the success answer, which names the station paired with.
+func (b *adder) wantAdded(rec *httptest.ResponseRecorder) {
+	b.t.Helper()
+	var out struct {
+		Station struct{ ID, Name string }
+	}
+	if rec.Code/100 != 2 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || out.Station.ID != stationAID || out.Station.Name != "Station A" {
+		b.t.Fatalf("add: %d %s, want 2xx naming station A", rec.Code, rec.Body)
+	}
+}
+
+func TestAddStationPairsAndRecordsBothTokens(t *testing.T) {
+	b := newAdder(t)
+	rec := b.add("station-a")
+	b.wantAdded(rec)
+	for _, s := range b.other.requests("") {
+		if s.authorization != "" {
+			t.Errorf("%s %s sent Authorization %q to a station with no token for us yet", s.method, s.path, s.authorization)
+		}
+	}
+	pairs := b.other.requests("/api/v1/stations/pair")
+	var body struct {
+		Code, Token string
+		Station     struct{ ID, Name string }
+	}
+	if len(pairs) != 1 || json.Unmarshal([]byte(pairs[0].body), &body) != nil {
+		t.Fatalf("pair requests %+v, want one", pairs)
+	}
+	if body.Code != fakeStationCode || body.Station.ID != stationBID || body.Station.Name != "Station B" || body.Token == "" || body.Token == fakeTokenFromA {
+		t.Errorf("pair body %s, want the code, station B's identity and a token minted for A", pairs[0].body)
+	}
+	l, raw := b.stations()
+	if len(l.Stations) != 1 {
+		t.Fatalf("stations %s, want station A", raw)
+	}
+	if s := l.Stations[0]; s.ID != stationAID || s.Name != "Station A" || s.Login != alice || s.Node != aDNS {
+		t.Errorf("record %+v, want A with the login and node whois gave", s)
+	}
+	if strings.Contains(raw+rec.Body.String(), body.Token) || strings.Contains(raw+rec.Body.String(), fakeTokenFromA) {
+		t.Errorf("a token left this station in %s %s", raw, rec.Body)
+	}
+	// The record must bind the token B minted to A's node, or A is refused on its first call.
+	r := tailReq(alice)
+	r.target, r.hdr["Authorization"], r.hdr["X-Forwarded-For"] = "/x", "Bearer "+body.Token, aIP
+	if got := b.do(r); got.Code != 200 || got.Body.String() != "station="+stationAID {
+		t.Errorf("A calling back with the token B minted: %d %q", got.Code, got.Body)
+	}
+	if got := filesHolding(t, b.home, fakeTokenFromA); len(got) != 1 {
+		t.Errorf("A's token is held in %v, want one file", got)
+	}
+}
+
+func TestAddStationResolvesTheNameThreeWays(t *testing.T) {
+	for _, name := range []string{"station-a", aDNS, "Studio"} {
+		t.Run(name, func(t *testing.T) {
+			b := newAdder(t, func(b *adder) {
+				b.peers = append(b.peers, auth.TailnetPeer{DNSName: "phone.tailnet.ts.net", HostName: "Phone", IPs: []string{"100.64.0.77"}, Online: true})
+			})
+			b.wantAdded(b.add(name))
+		})
+	}
+}
+
+// Host names are chosen by each machine, so one must not shadow another's full name.
+func TestAddStationTakesAnExactFullNameOverAnotherMacsHostName(t *testing.T) {
+	b := newAdder(t, func(b *adder) {
+		b.peers = append(b.peers, auth.TailnetPeer{DNSName: "other.tailnet.ts.net", HostName: aDNS, IPs: []string{"100.64.0.12"}, Online: true})
+	})
+	b.wantAdded(b.add(strings.ToUpper(aDNS) + "."))
+}
+
+func (b *adder) seedStationA(nodeID string) {
+	b.t.Helper()
+	err := b.a.AddStation(auth.NewStation{
+		Station: station.Identity{ID: stationAID, Name: "Station C"},
+		Node:    auth.TailnetNode{StableID: nodeID, Name: "station-c.tailnet.ts.net", Login: alice},
+		Token:   "fake-token-for-c", PeerToken: "fake-token-from-c",
+	})
+	if err != nil {
+		b.t.Fatalf("AddStation: %v", err)
+	}
+}
+
+func TestAddStationRefusesAnIDPairedFromAnotherNode(t *testing.T) {
+	b := newAdder(t)
+	b.seedStationA("nStationC")
+	_, before := b.stations()
+	rec := b.add("station-a")
+	if rec.Code != http.StatusConflict {
+		t.Errorf("status %d %s, want 409", rec.Code, rec.Body)
+	}
+	got := errorText(t, rec)
+	for _, want := range []string{"station id", "Station C", "station-c.tailnet.ts.net", "admiral stations remove"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reason %q does not say %q", got, want)
+		}
+	}
+	if _, after := b.stations(); after != before {
+		t.Errorf("the record changed from %s to %s", before, after)
+	}
+	if len(filesHolding(t, b.home, fakeTokenFromA)) != 0 {
+		t.Error("kept the token of the refused station")
+	}
+}
+
+func TestAddStationReplacesTheRecordFromTheSameNode(t *testing.T) {
+	b := newAdder(t)
+	b.seedStationA(nodeA.StableID)
+	b.wantAdded(b.add("station-a"))
+	if l, raw := b.stations(); len(l.Stations) != 1 || l.Stations[0].Name != "Station A" {
+		t.Errorf("stations %s, want the one record replaced", raw)
+	}
+}
+
+func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
+	whoisA := func(change func(*auth.TailnetNode)) func(*adder) {
+		return func(b *adder) {
+			n := nodeA
+			change(&n)
+			b.net.nodes[aIP] = n
+		}
+	}
+	cases := []struct {
+		name    string
+		target  string
+		change  func(*adder)
+		reasons []string
+	}{
+		{"no such Mac", "nowhere", nil, []string{"no Mac named", "nowhere"}},
+		{"a failing tailscale status", "station-a", func(b *adder) { b.peersErr = errors.New("tailscale status timed out") }, []string{"tailscale"}},
+		{"two Macs of that name", "Studio", func(b *adder) {
+			b.peers = append(b.peers, auth.TailnetPeer{DNSName: "studio-2.tailnet.ts.net", HostName: "Studio", IPs: []string{"100.64.0.12"}, Online: true})
+		}, []string{"more than one"}},
+		{"a tagged Mac", "station-a", whoisA(func(n *auth.TailnetNode) { n.Tags = []string{"tag:server"} }), []string{"tag"}},
+		{"a login not allowed here", "station-a", whoisA(func(n *auth.TailnetNode) { n.Login = "carol@example.com" }), []string{"login"}},
+		{"a node with no id", "station-a", whoisA(func(n *auth.TailnetNode) { n.StableID = "" }), []string{"no node"}},
+		{"a failing whois", "station-a", func(b *adder) { b.net.err = errors.New("whois timed out") }, []string{"could not ask tailscale"}},
+		{"not Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusNotFound }, []string{"not reachable as Admiral", "404"}},
+		{"a refusing Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusUnauthorized }, []string{"not reachable as Admiral", "401"}},
+		{"no shared API version", "station-a", func(b *adder) { b.other.versions = []int{2} }, []string{"update"}},
+		{"no stations capability", "station-a", func(b *adder) { b.other.capabilities = []string{"ships"} }, []string{"update"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var change []func(*adder)
+			if c.change != nil {
+				change = append(change, c.change)
+			}
+			b := newAdder(t, change...)
+			b.wantRefusedAdd(b.add(c.target), c.reasons...)
+			b.wantNeverRedeemed()
+		})
+	}
+}
+
+func TestAddStationInLANModeSaysStationsPairOnlyOverTailscale(t *testing.T) {
+	b := newAdder(t)
+	b.setMode(false)
+	b.wantRefusedAdd(b.add("station-a"), "stations pair only over Tailscale")
+	if got := b.other.requests(""); len(got) != 0 {
+		t.Errorf("called the other station: %+v", got)
+	}
+}
+
+func TestAddStationWithoutWhoisAddsNothing(t *testing.T) {
+	b := newAdder(t)
+	b.rig = b.open(t, t.TempDir())
+	b.wantRefusedAdd(b.add("station-a"))
+	b.wantNeverRedeemed()
+}
+
+// A dev build and a release pair: only the API versions are compared.
+func TestAddStationIgnoresTheBuildVersion(t *testing.T) {
+	b := newAdder(t, func(b *adder) { b.other.version, b.other.versions, b.apis = "dev", []int{2, 3}, []int{1, 2} })
+	b.wantAdded(b.add("station-a"))
+}
+
+func TestAddStationIsLocalOnly(t *testing.T) {
+	b := newAdder(t)
+	lanToken := b.pairLAN()
+	tailToken := b.pairTail(alice)
+	fromLAN := lanReq(bearer(lanToken))
+	fromTailnet := tailReq(alice)
+	fromTailnet.hdr["Authorization"] = "Bearer " + tailToken
+	for name, r := range map[string]req{"a paired LAN device": fromLAN, "a paired tailnet device": fromTailnet} {
+		r.method, r.target, r.body = "POST", "/api/stations", addBody("station-a")
+		r.hdr["Content-Type"] = "application/json"
+		if rec := b.do(r); rec.Code != http.StatusForbidden && rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d %s, want it refused", name, rec.Code, rec.Body)
+		}
+	}
+	if got := b.other.requests(""); len(got) != 0 {
+		t.Errorf("a remote caller made this station call out: %+v", got)
+	}
+}
+
+func TestAddStationSaysTheOtherStationRefused(t *testing.T) {
+	for status, reason := range map[int]string{
+		http.StatusBadRequest:      "that code is wrong, used or expired",
+		http.StatusTooManyRequests: "too many wrong codes; wait a few minutes",
+		http.StatusForbidden:       "this Tailscale login is not allowed",
+	} {
+		t.Run(reason, func(t *testing.T) {
+			b := newAdder(t, func(b *adder) {
+				b.other.pairStatus, b.other.pairBody = status, `{"error":"`+reason+`"}`
+			})
+			rec := b.add("station-a")
+			b.wantRefusedAdd(rec, aDNS+" refused: "+reason)
+			if rec.Code != status {
+				t.Errorf("status %d, want the other station's %d", rec.Code, status)
+			}
+		})
+	}
+}
+
+func TestAddStationFollowsNoRedirectToAnotherHost(t *testing.T) {
+	for _, path := range []string{"/api/v1/version", "/api/v1/stations/pair"} {
+		t.Run(path, func(t *testing.T) {
+			elsewhere := &otherStation{versionStatus: 200, versions: []int{1}, capabilities: []string{"stations"}, pairStatus: 200, pairBody: `{}`}
+			srv := httptest.NewServer(elsewhere)
+			t.Cleanup(srv.Close)
+			to := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+			b := newAdder(t, func(b *adder) { b.other.redirect = map[string]string{path: to} })
+			rec := b.add("station-a")
+			if rec.Code < 400 || errorText(t, rec) == "" {
+				t.Errorf("status %d %s, want a refusal with a reason", rec.Code, rec.Body)
+			}
+			if got := elsewhere.requests(""); len(got) != 0 {
+				t.Errorf("followed the redirect: %+v", got)
+			}
+		})
+	}
+}
+
+func TestAddStationSaysWhatToUndoWhenOnlyTheOtherSideSaved(t *testing.T) {
+	b := newAdder(t)
+	if err := os.Chmod(b.home, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(b.home, 0o700) })
+	if _, err := os.Create(filepath.Join(b.home, "probe")); err == nil {
+		t.Skip("the directory is writable despite 0500 (running as root?)")
+	}
+	rec := b.add("station-a")
+	if rec.Code < 400 {
+		t.Fatalf("add with an unwritable store: %d %s, want an error", rec.Code, rec.Body)
+	}
+	got := errorText(t, rec)
+	for _, want := range []string{"Station A", "nothing", "admiral stations remove", "Station B"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("error %q does not say %q", got, want)
+		}
+	}
+	if n := len(b.other.requests("/api/v1/stations/pair")); n != 1 {
+		t.Errorf("redeemed %d times, want once with no retry", n)
+	}
+}
+
+// The other station has spent the code by now, so a caller that gives up must not leave only that side paired.
+func TestAddStationSavesAfterItsCallerGivesUp(t *testing.T) {
+	arrived, release := make(chan struct{}), make(chan struct{})
+	b := newAdder(t, func(b *adder) {
+		b.other.holdPair = func() { close(arrived); <-release }
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := httptest.NewRequestWithContext(ctx, "POST", "/api/stations", strings.NewReader(addBody("station-a")))
+	r.RemoteAddr, r.Host = loopback, "127.0.0.1:7420"
+	r.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() { defer close(done); b.h.ServeHTTP(rec, r) }()
+	select {
+	case <-arrived:
+	case <-done:
+		t.Fatalf("answered without redeeming: %d %s", rec.Code, rec.Body)
+	}
+	cancel()
+	close(release)
+	<-done
+	if l, raw := b.stations(); len(l.Stations) != 1 {
+		t.Errorf("stations %s, want station A saved", raw)
+	}
+}

@@ -27,6 +27,7 @@ type tsRig struct {
 	port string
 	// logins, when set, replace the one login writeConfig allows.
 	logins []string
+	env    []string // added to Admiral's environment
 }
 
 func newTSRig(t *testing.T) *tsRig {
@@ -198,6 +199,7 @@ func (r *tsRig) startOnce(mode bool, noBinary bool) *tsProc {
 	listen := "127.0.0.1:" + r.port
 	cmd := exec.Command(binaryPath(t), "--listen", listen)
 	cmd.Env = append(hermeticEnv(t), "ADMIRAL_HOME="+r.home, "FAKETS_DIR="+r.dir, "PATH="+path)
+	cmd.Env = append(cmd.Env, r.env...)
 	out := &syncBuffer{}
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Start(); err != nil {

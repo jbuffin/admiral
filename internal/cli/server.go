@@ -79,6 +79,10 @@ func getJSON(base, path string) ([]byte, error) {
 
 // sendJSON is for the calls getJSON can't make: any 2xx is success.
 func sendJSON(method, base, path string, body any) ([]byte, error) {
+	return sendJSONWithin(10*time.Second, method, base, path, body)
+}
+
+func sendJSONWithin(limit time.Duration, method, base, path string, body any) ([]byte, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -94,7 +98,7 @@ func sendJSON(method, base, path string, body any) ([]byte, error) {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: limit}).Do(req)
 	if err != nil {
 		return nil, err
 	}

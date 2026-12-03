@@ -164,6 +164,8 @@ func run(args []string) error {
 		return cli.Pair(args[1:], std)
 	case "devices":
 		return cli.Devices(args[1:], std)
+	case "stations":
+		return cli.Stations(args[1:], std)
 	case "chat":
 		return cli.Chat(args[1:], std)
 	case "mcp":
@@ -509,7 +511,7 @@ func serve(args []string) error {
 		auth.WithWhois(func(ctx context.Context, ip string) (auth.TailnetNode, error) {
 			n, err := tailscale.Whois(ctx, ip)
 			return auth.TailnetNode(n), err
-		}))
+		}), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()))
 	if err != nil {
 		return fmt.Errorf("devices: %w", err)
 	}
@@ -966,4 +968,13 @@ func withMessage(m map[string]server.MessageHandler, typ string, h server.Messag
 	}
 	out[typ] = h
 	return out
+}
+
+func tailnetPeers(ctx context.Context) ([]auth.TailnetPeer, error) {
+	peers, err := tailscale.Peers(ctx)
+	out := make([]auth.TailnetPeer, len(peers))
+	for i, p := range peers {
+		out[i] = auth.TailnetPeer(p)
+	}
+	return out, err
 }

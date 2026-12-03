@@ -1,0 +1,267 @@
+package auth
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/station"
+)
+
+// The whole add, so the CLI, which waits longer, hears how it ended.
+const addStationBudget = 20 * time.Second
+
+// TailnetPeer is another machine in this Mac's tailnet status.
+type TailnetPeer struct {
+	DNSName  string // no trailing dot
+	HostName string
+	IPs      []string
+	Online   bool
+}
+
+// WithPeers gives the tailnet's machines; without it no station can be added.
+func WithPeers(peers func(context.Context) ([]TailnetPeer, error)) Option {
+	return func(a *Auth) { a.peers = peers }
+}
+
+// WithAPIVersions gives the API versions this build serves, which a station to add must share.
+func WithAPIVersions(v []int) Option { return func(a *Auth) { a.apiVersions = v } }
+
+// WithPeerURL replaces how another station's base URL follows from its DNS name; nil keeps https.
+func WithPeerURL(base func(dnsName string) string) Option {
+	return func(a *Auth) {
+		if base != nil {
+			a.peerURL = base
+		}
+	}
+}
+
+// A redirect is never followed, so a code and a token reach only the station named.
+var stationClient = &http.Client{
+	// Adds are rare, so no idle connection is worth keeping.
+	Transport:     &http.Transport{DisableKeepAlives: true},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+type addRefusal struct {
+	status int
+	reason string
+}
+
+func refuse(format string, args ...any) *addRefusal {
+	return &addRefusal{http.StatusBadRequest, fmt.Sprintf(format, args...)}
+}
+
+// serveAddStation pairs this Mac with another station, using the code that station shows.
+func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, msg string) { writeJSON(w, status, map[string]string{"error": msg}) }
+	// A paired device passes the middleware; only this Mac may send this Mac's server elsewhere.
+	if !IsLocal(r) {
+		fail(http.StatusForbidden, "add a station from this Mac")
+		return
+	}
+	var body struct{ Name, Code string }
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+	name, code := strings.TrimSuffix(strings.TrimSpace(body.Name), "."), strings.TrimSpace(body.Code)
+	if err != nil || name == "" || code == "" {
+		fail(http.StatusBadRequest, `expected {"name": "…", "code": "…"}`)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), addStationBudget)
+	defer cancel()
+	peer, node, no := a.checkStation(ctx, name)
+	if no != nil {
+		fail(no.status, no.reason)
+		return
+	}
+	token, err := newToken()
+	if err != nil {
+		fail(http.StatusInternalServerError, "could not make a token")
+		return
+	}
+	// Once the code is sent the other station may save, so a caller that gives up must not stop this side.
+	deadline, _ := ctx.Deadline()
+	sendCtx, sendCancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	defer sendCancel()
+	other, peerToken, no := a.redeemAt(sendCtx, peer.DNSName, code, token)
+	if no != nil {
+		fail(no.status, no.reason)
+		return
+	}
+	// The other station chooses its ID, so it must not take over a record held for another node.
+	if s, taken := a.stationOnAnotherNode(other.ID, node.StableID); taken {
+		fail(http.StatusConflict, fmt.Sprintf("%s gave the station id of %s, paired from another node (%s); if they are the same Mac, run `admiral stations remove %s` here and add it again%s",
+			peer.DNSName, s.Name, s.NodeName, s.ID, a.mayHavePaired()))
+		return
+	}
+	if err := a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken}); err != nil {
+		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on this Mac; run `admiral stations remove %q` on %s", other.Name, a.self.Name, other.Name))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"station": other})
+}
+
+func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, s := range a.stations {
+		if s.ID == id && s.NodeID != nodeID {
+			return *s, true
+		}
+	}
+	return stationRecord{}, false
+}
+
+func (a *Auth) mayHavePaired() string {
+	return fmt.Sprintf("; it may have paired: if `admiral stations` there lists this Mac, run `admiral stations remove %q` there", a.self.Name)
+}
+
+// checkStation makes every check that needs no code, so a refusal never spends one.
+func (a *Auth) checkStation(ctx context.Context, name string) (TailnetPeer, TailnetNode, *addRefusal) {
+	no := func(format string, args ...any) (TailnetPeer, TailnetNode, *addRefusal) {
+		return TailnetPeer{}, TailnetNode{}, refuse(format, args...)
+	}
+	on, logins := a.remote()
+	if !on {
+		return no("%s; turn Tailscale mode on first", onlyTailscale)
+	}
+	if a.peers == nil || a.whois == nil {
+		return no("this Admiral cannot ask tailscale about other Macs")
+	}
+	peers, err := a.peers(ctx)
+	if err != nil {
+		return no("could not read tailscale status: %v", err)
+	}
+	var found []TailnetPeer
+	for _, p := range peers {
+		if strings.EqualFold(name, p.DNSName) {
+			found = append(found, p)
+		}
+	}
+	// Each machine chooses its host name, so only a missing or shared full name falls back to the others.
+	if len(found) != 1 {
+		found = nil
+		for _, p := range peers {
+			short, _, _ := strings.Cut(p.DNSName, ".")
+			if strings.EqualFold(name, short) || strings.EqualFold(name, p.DNSName) || strings.EqualFold(name, p.HostName) {
+				found = append(found, p)
+			}
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return no("no Mac named %s on your tailnet", name)
+	case len(found) > 1:
+		names := make([]string, len(found))
+		for i, p := range found {
+			names[i] = p.DNSName
+		}
+		slices.Sort(names)
+		return no("more than one Mac named %s on your tailnet; use a full name: %s", name, strings.Join(names, ", "))
+	}
+	peer := found[0]
+	if peer.DNSName == "" || len(peer.IPs) == 0 {
+		return no("tailscale gives no name and address for %s", name)
+	}
+	node, err := a.whois(ctx, peer.IPs[0])
+	switch {
+	case err != nil:
+		return no("could not ask tailscale who %s is: %v", name, err)
+	case node.StableID == "":
+		return no("tailscale gives no node for %s", name)
+	case len(node.Tags) > 0:
+		return no("%s is a tagged node, which can't be a station", name)
+	case !slices.Contains(logins, node.Login):
+		return no("%s is logged in as %s, a Tailscale login this Mac does not allow", name, node.Login)
+	}
+	if bad := a.checkVersion(ctx, peer.DNSName); bad != nil {
+		return TailnetPeer{}, TailnetNode{}, bad
+	}
+	return peer, node, nil
+}
+
+// No token: this Mac holds none for a station it has not paired with.
+func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
+	var v struct {
+		APIVersions  []int    `json:"api_versions"`
+		Capabilities []string `json:"capabilities"`
+	}
+	status, raw, err := a.callStation(ctx, http.MethodGet, dns, "/api/v1/version", nil)
+	switch {
+	case err != nil:
+		return refuse("%s is not reachable as Admiral: %v", dns, err)
+	case status != http.StatusOK:
+		return refuse("%s is not reachable as Admiral: it answered %d %s", dns, status, http.StatusText(status))
+	case json.Unmarshal(raw, &v) != nil:
+		return refuse("%s is not reachable as Admiral: its version answer is not JSON", dns)
+	case !slices.ContainsFunc(v.APIVersions, func(n int) bool { return slices.Contains(a.apiVersions, n) }):
+		return refuse("%s shares no API version with this Mac; update Admiral on the older one", dns)
+	case !slices.Contains(v.Capabilities, "stations"):
+		return refuse("that Mac must update Admiral: %s does not pair stations", dns)
+	}
+	return nil
+}
+
+// redeemAt trades the code and the token made for the other station for its identity and its token.
+func (a *Auth) redeemAt(ctx context.Context, dns, code, token string) (station.Identity, string, *addRefusal) {
+	no := func(status int, reason string) (station.Identity, string, *addRefusal) {
+		return station.Identity{}, "", &addRefusal{status, reason}
+	}
+	unsure := a.mayHavePaired()
+	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "/api/v1/stations/pair", map[string]any{"code": code, "station": a.self, "token": token})
+	if err != nil {
+		return no(http.StatusBadGateway, fmt.Sprintf("no answer from %s: %v%s", dns, err, unsure))
+	}
+	var out struct {
+		Station station.Identity
+		Token   string
+		Error   string
+	}
+	decoded := json.Unmarshal(raw, &out)
+	switch {
+	case status >= 400 && status < 500 && out.Error != "":
+		return no(status, dns+" refused: "+out.Error)
+	case status != http.StatusOK:
+		return no(http.StatusBadGateway, strings.TrimSpace(fmt.Sprintf("%s answered %d %s", dns, status, out.Error)))
+	}
+	other := station.Identity{ID: out.Station.ID, Name: cleanName(out.Station.Name)}
+	if decoded != nil || !station.ValidID(other.ID) || other.ID == a.self.ID || other.Name == "" || out.Token == "" {
+		return no(http.StatusBadGateway, fmt.Sprintf("%s gave an answer this Mac can't use%s", dns, unsure))
+	}
+	return other, out.Token, nil
+}
+
+func (a *Auth) callStation(ctx context.Context, method, dns, path string, body any) (int, []byte, error) {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.peerURL(dns)+path, rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := stationClient.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return 0, nil, errors.New("timed out")
+		}
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	return resp.StatusCode, b, err
+}
