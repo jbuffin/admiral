@@ -20,6 +20,7 @@ type Status struct {
 	CreatedAt         time.Time // when it was opened
 	Viewer            string    // the login the fleet's gh runs as
 	Head              string    // the head commit's SHA
+	HeadBranch        string    // the head branch's name
 	MergeState        string    // mergeStateStatus
 	ConflictsWithBase string    // the base branch the whole stack conflicts with; set on the stack's top PR by Admiral, not by GitHub
 	StrictBase        bool      // the base readably requires branches to be up to date

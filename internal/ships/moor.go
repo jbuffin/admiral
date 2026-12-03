@@ -74,7 +74,7 @@ func (s *Service) countedPRs(ctx context.Context, sess sessionhost.Session) []st
 		return nil
 	}
 	carried := s.carriedOpen(sess)
-	prs, answered := s.countedFrom(ctx, sess, withCarried(s.carriedAll(sess), s.report(sess.Name).PRs))
+	prs, _, answered := s.countedFrom(ctx, sess, withCarried(s.carriedAll(sess), s.report(sess.Name).PRs))
 	if !answered || s.GitHub == nil {
 		return carried
 	}
@@ -258,6 +258,16 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, r.Session)
 		sh.OriginRepo = s.originRepo(checkoutOf(sh))
 		sh.Fix = polls[i].fix
+		if sh.OpenDir = sh.Worktree; sh.OpenDir == "" {
+			var open []string
+			for _, pr := range prs[i] {
+				if pr.State == "OPEN" {
+					open = append(open, pr.URL)
+				}
+			}
+			head := ownHead(open, prs[i], func(u string) string { return polls[i].status[u].HeadBranch })
+			sh.OpenDir = s.openDir(sh.Dir, nil, head)
+		}
 		s.showDrafting(&sh)
 		sh.StackReady, sh.ReadyUpTo = moor.StackReady(prs[i])
 		sh.MergeMethod = methods[i]

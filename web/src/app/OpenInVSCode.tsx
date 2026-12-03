@@ -23,8 +23,8 @@ export function useEditors(): Editors | null {
   return editors;
 }
 
-/** The folder the ship works in: its worktree when it has one, else its checkout. */
-const folder = (ship: Ship) => ship.worktree || ship.dir;
+// The server picks open_dir; the fallbacks cover a ship it sent none for.
+const folder = (ship: Ship) => ship.open_dir || ship.worktree || ship.dir;
 
 // VS Code's folder form is vscode://file/<absolute path>/; each segment is encoded so a space or # survives.
 export function vscodeUrl(path: string): string | null {

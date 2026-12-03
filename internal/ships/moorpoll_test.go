@@ -80,11 +80,11 @@ type pollGitHub struct {
 func (g *pollGitHub) Host() string { return "github.com" }
 
 // OpenPRs is what mooring at exit asks; it answers from status only once a test sets exitCheck.
-func (g *pollGitHub) OpenPRs(_ context.Context, urls []string) (map[string]bool, error) {
+func (g *pollGitHub) OpenPRs(_ context.Context, urls []string) (map[string]bool, map[string]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.exitCheck {
-		return nil, errors.New("the poll uses the batched query")
+		return nil, nil, errors.New("the poll uses the batched query")
 	}
 	out := map[string]bool{}
 	for _, u := range urls {
@@ -92,7 +92,7 @@ func (g *pollGitHub) OpenPRs(_ context.Context, urls []string) (map[string]bool,
 			out[u] = st.State == "OPEN"
 		}
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 // PullRequestDetail answers detail[url], counts each call and fails with detailErr or waits for detailBlock when set.

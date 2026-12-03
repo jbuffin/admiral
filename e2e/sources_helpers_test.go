@@ -802,7 +802,7 @@ func (p viewJSON) errText() string {
 	return *p.Error
 }
 
-// prState canns the state (OPEN, CLOSED or MERGED) `gh pr view URL --json state` answers for a pull request.
+// prState canns the state (OPEN, CLOSED or MERGED) `gh pr view URL --json state,headRefName` answers for a pull request.
 func (g *fakeGH) prState(url, state string) {
 	g.t.Helper()
 	if err := os.MkdirAll(filepath.Join(g.dir, "pr_state"), 0o755); err != nil {

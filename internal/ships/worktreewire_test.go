@@ -36,3 +36,19 @@ func TestAShipWithAWorktreeReportsItOnTheWireAndOneWithoutOmitsIt(t *testing.T) 
 		t.Errorf("worktree = %q, want the ship's worktree %q", got, made)
 	}
 }
+
+func TestOpenDirIsTheShipsAdmiralWorktreeEvenWithAPaneInAnotherWorktree(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	wt := gitCheckoutWith(t, r, "u1")
+	lr := launchIn(t, r, r.checkout, "")
+	lr.windows(t, wt["u1"])
+
+	made := mkdir(t, filepath.Join(r.home, "worktrees", "saltpaw"))
+
+	waitUntil(t, "the Admiral worktree on the wire", func() bool {
+		_, raw, ok := lr.wire(t)
+		return ok && raw["worktree"] != nil
+	})
+	lr.waitOpenDir(t, made, "the ship has an Admiral worktree")
+}

@@ -3,6 +3,7 @@
 package ships
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,7 +45,9 @@ type Ship struct {
 	Dir        string `json:"dir"`
 	// Worktree is where the ship works when it has a worktree of its own; omitted when it works in Dir.
 	Worktree string `json:"worktree,omitempty"`
-	Repo     string `json:"repo"`
+	// OpenDir is the folder "Open in VS Code" opens.
+	OpenDir string `json:"open_dir,omitempty"`
+	Repo    string `json:"repo"`
 	// OriginRepo is the owner/repo of the origin remote of the ship's checkout; omitted without a github.com origin.
 	OriginRepo string  `json:"origin_repo,omitempty"`
 	Skill      *string `json:"skill"`
@@ -207,6 +210,12 @@ type Service struct {
 	originSlug func(dir string) string
 	originMu   sync.Mutex
 	origins    map[string]originEntry
+	// worktreeList reads a checkout's git worktrees; nil reads them with git.
+	worktreeList func(dir string) []gitWorktree
+	// worktreesNow is the clock the worktree cache ages by; nil is time.Now.
+	worktreesNow func() time.Time
+	worktreesMu  sync.Mutex
+	worktrees    map[string]worktreesEntry
 
 	findingsOnce  sync.Once
 	findingsStore *findings.Store
@@ -339,7 +348,8 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if p, ok := s.State.Position(sess.Name); ok {
 		sh.Position = &p
 	}
-	if prs, p := s.runPRs(sess); len(prs) > 0 {
+	prs, p := s.runPRs(sess)
+	if len(prs) > 0 {
 		sh.PRs, sh.Stale = prs, p.stale
 		sh.CarriesPRs = slices.ContainsFunc(prs, func(p moor.PR) bool { return p.State == "OPEN" })
 		if !p.at.IsZero() {
@@ -349,6 +359,11 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	sh.OpenPRs = withCarried(s.carriedOpen(sess), s.openPRsOf(sess.Name))
 	if len(sh.OpenPRs) == 0 {
 		sh.OpenPRs = nil
+	}
+	if sh.OpenDir = sh.Worktree; sh.OpenDir == "" {
+		heads := s.openHeadsOf(sess.Name)
+		head := ownHead(sh.OpenPRs, prs, func(u string) string { return cmp.Or(p.status[u].HeadBranch, heads[u]) })
+		sh.OpenDir = s.openDir(sh.Dir, sess.PanePaths, head)
 	}
 	if s.Tail != nil {
 		sh.Tail = s.Tail(sess.Name)

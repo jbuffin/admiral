@@ -181,8 +181,9 @@ test('a ship\'s view opens on its conversation, follows the transcript live, joi
   expect(watch.paths.filter((p) => /^\/ws\/(v1\/)?bridge\//.test(p))).toEqual([]);
 
   // On the Mac that runs Admiral, with VS Code there, the bridge links to the folder the ship works in. It is not clicked: that would hand off to the OS.
-  const listed = ((await (await fetch(`${admiral.url}api/v1/ships`)).json()) as { ships: { session: string; dir: string; worktree?: string }[] }).ships.find((s) => s.session === login.session)!;
-  const workdir = listed.worktree ?? listed.dir;
+  const listed = ((await (await fetch(`${admiral.url}api/v1/ships`)).json()) as { ships: { session: string; dir: string; worktree?: string; open_dir?: string }[] }).ships.find((s) => s.session === login.session)!;
+  expect(listed.open_dir).toBeTruthy();
+  const workdir = listed.open_dir!;
   const open = page.getByRole('link', { name: 'Open in VS Code' });
   await expect(open).toHaveAttribute('href', `vscode://file${workdir.split('/').map(encodeURIComponent).join('/')}/`);
   await expect(open).not.toHaveAttribute('target', /.*/);

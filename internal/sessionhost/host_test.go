@@ -180,6 +180,27 @@ func TestParseRowsDistrustsForgedRows(t *testing.T) {
 	}
 }
 
+func TestAShortRowIsReadAgainAndKeepsItsSession(t *testing.T) {
+	reads := 0
+	run := func(args ...string) ([]string, error) {
+		if args[0] == "list-sessions" {
+			return []string{"zinc"}, nil
+		}
+		reads++
+		nonce, _, _ := strings.Cut(args[len(args)-1], sep)
+		f := make([]string, fixedFields+len(optionNames)+tailFields)
+		f[0] = "zinc"
+		if reads == 1 {
+			f = f[:5] // cut short, as a loaded tmux does
+		}
+		return []string{nonce + sep + strings.Join(f, sep)}, nil
+	}
+	got, err := readSessions(run)
+	if err != nil || len(got) != 1 || got[0].Name != "zinc" {
+		t.Errorf("sessions = %+v, %v; want zinc", got, err)
+	}
+}
+
 // The ship's row can come after its crew's, and a crew row's options differ from the session's.
 func TestParseRowsFoldsCrewWithoutLeaking(t *testing.T) {
 	row := func(name, crew, state, dead string, opts string) string {

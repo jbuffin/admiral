@@ -22,8 +22,9 @@ import (
 type openState struct {
 	stamp  reportStamp
 	result string
-	prs    []string // the report's PRs that GitHub confirms open, in report order
-	tried  bool     // a moor was attempted for this report
+	prs    []string          // the report's PRs that GitHub confirms open, in report order
+	heads  map[string]string // head branch by PR URL, as GitHub answered
+	tried  bool              // a moor was attempted for this report
 
 	pending  []string // the report's PRs until GitHub answers
 	inflight bool
@@ -66,6 +67,16 @@ func (s *Service) openPRsOf(session string) []string {
 	defer s.openMu.Unlock()
 	if st := s.open[session]; st != nil && len(st.prs) > 0 {
 		return slices.Clone(st.prs)
+	}
+	return nil
+}
+
+// openHeadsOf is the head branches of a live ship's report PRs; the map is replaced, never changed.
+func (s *Service) openHeadsOf(session string) map[string]string {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	if st := s.open[session]; st != nil {
+		return st.heads
 	}
 	return nil
 }
@@ -120,13 +131,13 @@ func (s *Service) dueCheck(ctx context.Context, sess sessionhost.Session, st *op
 	s.settleWG.Add(1)
 	go func() {
 		defer s.settleWG.Done()
-		prs, answered := s.countedFrom(ctx, sess, listed)
+		prs, heads, answered := s.countedFrom(ctx, sess, listed)
 		s.openMu.Lock()
 		current := s.open[sess.Name] == st
 		if current {
 			st.inflight = false
 			if answered {
-				st.prs, st.pending = prs, nil
+				st.prs, st.heads, st.pending = prs, heads, nil
 			} else {
 				st.backoff = min(max(st.backoff*2, s.openRetryFirst()), openRetryMax)
 				st.retryAt = time.Now().Add(st.backoff)
@@ -268,7 +279,7 @@ func (s *Service) serveMoor(w http.ResponseWriter, r *http.Request, sess session
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	carried := s.carriedOpen(sess)
-	prs, answered := s.countedFrom(ctx, sess, withCarried(s.carriedAll(sess), s.report(sess.Name).PRs))
+	prs, _, answered := s.countedFrom(ctx, sess, withCarried(s.carriedAll(sess), s.report(sess.Name).PRs))
 	if !answered && s.GitHub != nil {
 		prs = carried
 	}
@@ -292,9 +303,9 @@ func (s *Service) serveMoor(w http.ResponseWriter, r *http.Request, sess session
 	writeJSON(w, http.StatusOK, map[string]any{"moored": sess.Name})
 }
 
-func (s *Service) countedFrom(ctx context.Context, sess sessionhost.Session, prs []string) (counted []string, answered bool) {
+func (s *Service) countedFrom(ctx context.Context, sess sessionhost.Session, prs []string) (counted []string, heads map[string]string, answered bool) {
 	if len(prs) == 0 || s.GitHub == nil {
-		return nil, true
+		return nil, nil, true
 	}
 	fleet := sess.Options["fleet"]
 	router := github.RouterFromFleets(s.Launcher.Config())

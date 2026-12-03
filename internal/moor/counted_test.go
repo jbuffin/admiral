@@ -44,12 +44,12 @@ func (f *fakeGitHub) ReRequestReview(context.Context, string, string) error {
 	return errors.New("not implemented")
 }
 
-func (f *fakeGitHub) OpenPRs(_ context.Context, urls []string) (map[string]bool, error) {
+func (f *fakeGitHub) OpenPRs(_ context.Context, urls []string) (map[string]bool, map[string]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.n++
 	if f.fail < 0 || f.n <= f.fail {
-		return nil, errors.New("gh: HTTP 502")
+		return nil, nil, errors.New("gh: HTTP 502")
 	}
 	out := map[string]bool{}
 	for _, u := range urls {
@@ -57,7 +57,7 @@ func (f *fakeGitHub) OpenPRs(_ context.Context, urls []string) (map[string]bool,
 			out[u] = v
 		}
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 func (f *fakeGitHub) calls() int { f.mu.Lock(); defer f.mu.Unlock(); return f.n }

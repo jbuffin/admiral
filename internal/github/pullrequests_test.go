@@ -439,3 +439,39 @@ func TestUpdateBranchRunsGhPrUpdateBranchWithNoRebaseFlag(t *testing.T) {
 		t.Errorf("argv = %q, want %q: no --rebase, so the head keeps its commits", got, want)
 	}
 }
+
+func TestPullRequestsReadsTheHeadBranchOfEachPR(t *testing.T) {
+	cl, f := prClient(t)
+	f.pr(t, prA, "OPEN", "", "", "MERGEABLE")
+	f.prEvents(t, prA, `{"headRefName": "fix/open-the-ships-folder"}`)
+
+	got, err := cl.PullRequests(context.Background(), []string{prA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[prA].HeadBranch != "fix/open-the-ships-folder" {
+		t.Errorf("head branch = %q, want fix/open-the-ships-folder", got[prA].HeadBranch)
+	}
+	// The fake answers whatever it holds, but GitHub answers only what the query asks for.
+	if q := strings.Join(f.only(t, "api").argv, " "); !strings.Contains(q, "headRefName") {
+		t.Errorf("the query asks for no headRefName: %s", q)
+	}
+}
+
+func TestOpenPRsAsksForEachPRsHeadBranch(t *testing.T) {
+	cl, f := prClient(t)
+	key := strings.NewReplacer("/", "_", ":", "_").Replace(prA)
+	f.write(t, "pr_state/"+key, "OPEN")
+	f.write(t, "pr_head/"+key, "fix/open-the-ships-folder")
+
+	_, heads, err := cl.OpenPRs(context.Background(), []string{prA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if heads[prA] != "fix/open-the-ships-folder" {
+		t.Errorf("head branch = %q, want fix/open-the-ships-folder", heads[prA])
+	}
+	if argv := strings.Join(f.only(t, "pr").argv, " "); !strings.Contains(argv, "headRefName") {
+		t.Errorf("the lookup asks for no headRefName: gh %s", argv)
+	}
+}

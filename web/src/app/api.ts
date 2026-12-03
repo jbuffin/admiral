@@ -211,6 +211,8 @@ export interface Ship {
   dir: string;
   // Where the ship works when it has a worktree of its own; absent when it works in `dir`.
   worktree?: string;
+  /** The folder "Open in VS Code" opens. */
+  open_dir?: string;
   repo: string;
   // The owner/repo of the origin remote of the checkout; absent without a github.com origin.
   origin_repo?: string;

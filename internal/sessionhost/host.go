@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -82,7 +83,7 @@ func ownRows(rows []string, nonce string) []string {
 // A range of literal bytes: the colon in [[:cntrl:]] would end a tmux format modifier.
 const ctrl = "[\x01-\x1f\x7f]"
 
-var freeText = regexp.MustCompile(`#\{(session_name|@[a-z-]+)\}`)
+var freeText = regexp.MustCompile(`#\{(session_name|pane_current_path|@[a-z-]+)\}`)
 
 func unprintable(f string) string {
 	return freeText.ReplaceAllString(f, "#{s/"+ctrl+"/ /:$1}")
@@ -98,7 +99,7 @@ const rawFormat = "#{session_name}" + sep + "#{pane_dead}" + sep + "#{pane_dead_
 	"#{@admiral-" + OptEnded + "}" + sep + "#{@admiral-" + OptNeedsCount + "}" + sep +
 	"#{@admiral-" + OptNeedsSecs + "}" + sep + "#{@admiral-" + OptStopSince + "}" + sep + "#{@admiral-" + OptClosedCrew + "}" + sep + "#{@admiral-" + OptReturning + "}" + sep + "#{@admiral-" + OptStoppedBy + "}" + sep + "#{@admiral-" + OptHanding + "}" + sep + "#{@admiral-" + OptHandFailed + "}" + sep + "#{@admiral-" + OptStopID + "}" + sep + "#{@admiral-" + OptStopAnswered + "}" + sep +
 	CrewNameFormat + sep + "#{pane_id}" + sep + "#{window_id}" + sep + "#{" + ActivityOption + "}" + sep +
-	"#{@admiral-role}" + sep + "#{" + CrewTranscriptOption + "}" + sep + "#{" + SubagentsOption + "}"
+	"#{@admiral-role}" + sep + "#{" + CrewTranscriptOption + "}" + sep + "#{" + SubagentsOption + "}" + sep + "#{pane_current_path}"
 
 // Outcome-log bookkeeping: the marker of a ship whose `ended` was written, and the needs-you tally.
 const (
@@ -121,8 +122,8 @@ const (
 
 const fixedFields = 8
 
-// The subagents field comes last, after the fields parseCrew reads by position.
-const tailFields = 7
+// The subagents field and the pane's path come after the fields parseCrew reads by position.
+const tailFields = 8
 
 // optionNames are in the order format lists them.
 var optionNames = []string{"name", "fleet", "fleet-name", "fleet-color", "harness", "dir",
@@ -143,6 +144,8 @@ type Session struct {
 	// Neither is part of set()'s event diff. Subagents is empty once the ship's pane is dead.
 	Crew      []Crew
 	Subagents []Subagent
+	// PanePaths is every pane's current directory, by window then pane; a path is whatever the pane's process chose.
+	PanePaths []string
 }
 
 // The chat's Claude can set options on its own session and must not make itself a
@@ -464,6 +467,7 @@ func (h *Host) commandList(ctx context.Context, cmds ...string) ([]string, error
 func parseRows(rows []string, known map[string]bool) (sessions map[string]Session, unreadable []string) {
 	sessions = map[string]Session{}
 	bad := map[string]bool{}
+	paths := map[string][]string{}
 	for _, row := range rows {
 		f := strings.Split(row, sep)
 		name := f[0]
@@ -474,6 +478,7 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 			bad[name] = true
 			continue
 		}
+		paths[name] = append(paths[name], f[fixedFields+len(optionNames)+7])
 		if f[fixedFields+len(optionNames)] != "" {
 			continue // a crew boat's pane: its window options shadow the ship's
 		}
@@ -502,7 +507,7 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 	}
 	crew := parseCrew(rows, known)
 	for name, s := range sessions {
-		s.Crew = crew[name]
+		s.Crew, s.PanePaths = crew[name], paths[name]
 		sessions[name] = s
 	}
 	for name := range bad {
@@ -604,6 +609,22 @@ func (h *Host) set(next map[string]Session, unreadable []string, ok bool) {
 	}
 }
 
+func listPanes(run func(args ...string) ([]string, error), target ...string) ([]string, error) {
+	nonce := newNonce()
+	args := append(append([]string{"list-panes"}, target...), "-F", rowFormat(nonce))
+	short := func(row string) bool { return strings.Count(row, sep)+1 != fixedFields+len(optionNames)+tailFields }
+	// A loaded tmux can cut a row short, which must not read as its session gone; a value that breaks every read is bounded.
+	for try := 1; ; try++ {
+		rows, err := run(args...)
+		if err != nil {
+			return nil, err
+		}
+		if rows = ownRows(rows, nonce); try == 3 || !slices.ContainsFunc(rows, short) {
+			return rows, nil
+		}
+	}
+}
+
 // ReadOnce uses no control connection, so it starts no tmux server. It passes -u because
 // without a UTF-8 locale tmux prints the separator as "_" and every row is unreadable.
 func ReadOnce(tmux, sock string) ([]Session, error) {
@@ -614,16 +635,18 @@ func ReadOnce(tmux, sock string) ([]Session, error) {
 		}
 		return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
 	}
+	return readSessions(run)
+}
+
+func readSessions(run func(args ...string) ([]string, error)) ([]Session, error) {
 	names, err := run("list-sessions", "-F", "#{session_name}")
 	if err != nil {
 		return nil, nil // no server on the socket: nothing is running
 	}
-	nonce := newNonce()
-	rows, err := run("list-panes", "-a", "-F", rowFormat(nonce))
+	rows, err := listPanes(run, "-a")
 	if err != nil {
 		return nil, err
 	}
-	rows = ownRows(rows, nonce)
 	known := map[string]bool{}
 	for _, n := range names {
 		known[n] = true
