@@ -287,9 +287,10 @@ function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; o
   const [stale, setStale] = useState(false);
   const busy = useRef(false);
   const pushed = !!ship.auto_merge;
-  const [saved, setSaved] = useState<boolean | null>(null);
-  useEffect(() => setSaved(null), [pushed]);
-  const on = saved ?? pushed;
+  const [answer, setAnswer] = useState<{ pushed: boolean; saved: boolean | null }>({ pushed, saved: null });
+  // Reset during render, not in an effect: a push that changes the flag outranks the saved answer at once.
+  if (answer.pushed !== pushed) setAnswer({ pushed, saved: null });
+  const on = (answer.pushed === pushed ? answer.saved : null) ?? pushed;
   const id = useId();
   const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
@@ -303,7 +304,7 @@ function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; o
     busy.current = false;
     onBusy(false);
     if (r.ok) {
-      setSaved(r.data.auto_merge);
+      setAnswer((a) => ({ ...a, saved: r.data.auto_merge }));
       return;
     }
     const refused = r.status === 403;
