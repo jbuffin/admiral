@@ -7,22 +7,13 @@ import { watchAttention } from './attention';
 import { HOLD_MS, type InboxItem } from './inbox';
 import { STACKED_QUERY } from './InboxPanel';
 import { itemApi } from './shipAddress';
-import { ShipView } from './ShipView';
-import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
+import { ShipInboxCue, ShipInboxRail } from './ShipInboxRail';
+import { inboxItems, inboxLoaded, ships, shipsLoaded, watchShips } from './shipsLink';
 
 vi.mock('./api', async (orig) => {
   const actual = await orig<typeof import('./api')>();
   return { ...actual, call: vi.fn(actual.call) };
 });
-// A readable conversation, so a Peek that showed the ship's turn would show its message box.
-vi.mock('./conversation', async (orig) => ({
-  ...(await orig<typeof import('./conversation')>()),
-  followConversation: (_ship: unknown, onChange: (c: unknown) => void) => {
-    onChange({ state: 'ok', items: [], more: false });
-    return { loadOlder: async () => {}, stop: () => {} };
-  },
-}));
-
 const start = { items: inboxItems.value, ships: ships.value, shipsLoaded: shipsLoaded.value, inbox: inboxLoaded.value };
 
 const media = { stacked: false, listeners: new Set<() => void>() };
@@ -70,7 +61,26 @@ function board(ship: Ship, ...items: InboxItem[]) {
   inboxItems.value = items;
   shipsLoaded.value = true;
   inboxLoaded.value = true;
-  return render(<ShipView address={{ session: ship.session }} title phone={false} />);
+  return render(
+    <>
+      <ShipInboxRail ship={ship} phone={false} />
+      <ShipInboxCue ship={ship} phone={false} />
+    </>,
+  );
+}
+
+// An open ships socket that keeps what the page sends on it.
+function shipsSocket() {
+  const sent: { type: string }[] = [];
+  vi.stubGlobal(
+    'WebSocket',
+    class {
+      readyState = 1;
+      send = (m: string) => sent.push(JSON.parse(m));
+      close() {}
+    },
+  );
+  return { sent, stop: watchShips() };
 }
 
 const rail = () => screen.queryByRole('complementary', { name: 'Inbox' });
@@ -95,6 +105,7 @@ test("boarding a ship with an open question shows a rail of that ship's items al
 });
 
 test('a question is answered in the rail through its Inbox answer route, folds there, and the rail leaves after the hold', async () => {
+  const socket = shipsSocket();
   board(shipOf('b-own', 'Brisk Heron'), item('b-own', 'b-r', 'review', 'Review the diff', 10), item('b-own', 'b-q', 'question', 'Which port?', 11));
   const side = await findRail();
   fireEvent.click(within(side).getByRole('link', { name: /Which port\?/ }));
@@ -102,6 +113,9 @@ test('a question is answered in the rail through its Inbox answer route, folds t
   fireEvent.click(await within(side).findByRole('radio', { name: '8080' }));
   expect(within(side).queryByRole('textbox', { name: 'Message' })).toBeNull();
   expect(within(side).queryByRole('link', { name: 'Open bridge' })).toBeNull();
+  // A shown ship turn would have asked for the conversation by now.
+  expect(socket.sent.filter((m) => m.type === 'conversation_open')).toEqual([]);
+  socket.stop();
   fireEvent.click(within(side).getByRole('button', { name: 'Send answers' }));
 
   const route = itemApi({ session: 'b-own' }, 'b-q', '/answer');

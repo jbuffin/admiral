@@ -104,14 +104,15 @@ test('J and K move the selection and open that row’s Peek, Enter opens the bri
   await expect(page).toHaveURL(new RegExp(`/app/ships/${encodeURIComponent(visitor.session)}`));
 });
 
-test('a ship with an open Inbox item says so on its view, and Go to Inbox lands on that item in Peek', async ({ page, admiral }) => {
+test('a ship with an open Inbox item says so on its view, answers its question in the bridge rail, and Go to Inbox lands on that item in Peek', async ({ page, admiral }) => {
   const visitor = await visitorWithReview(admiral);
   await page.clock.install();
   await page.goto(admiral.url + `app/ships/${encodeURIComponent(visitor.session)}?fleet=alpha`);
   await expect(page.getByText(/Waiting on the Inbox/)).toBeVisible();
+  const rail = page.getByRole('complementary', { name: 'Inbox' });
+  await expect(rail).toHaveCount(0);
 
   seedInboxItem(admiral, visitor.session, { id: 'q-rail', kind: 'question', title: 'Question for the rail', question: { questions: [{ id: 'p', text: 'Go on?', options: [{ label: 'Yes' }, { label: 'No' }] }] } });
-  const rail = page.getByRole('complementary', { name: 'Inbox' });
   await expect(rail).toBeVisible();
   await expect(rail.getByRole('listitem')).toHaveCount(2);
   await expect(page.getByText(/Waiting on the Inbox/)).toHaveCount(0);

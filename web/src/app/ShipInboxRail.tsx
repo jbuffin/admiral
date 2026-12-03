@@ -3,10 +3,11 @@ import type { Ship } from './api';
 import { fleetSearch } from './fleets';
 import { useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
 import { InboxRail } from './InboxRail';
+import { InboxWaiting } from './InboxWaiting';
 import { shipKey, shipPath, type PeekTarget } from './shipAddress';
 
 /** The ship's Inbox entries, and whether the bridge shows them: only while one is a question, folded or not. */
-export function useShipRail(ship: Ship, phone: boolean) {
+function useShipRail(ship: Ship, phone: boolean) {
   const stacked = useStacked(phone);
   const inbox = useInboxQueue();
   const who = shipKey(ship);
@@ -17,6 +18,11 @@ export function useShipRail(ship: Ship, phone: boolean) {
 export function ShipInboxRail({ ship, phone }: { ship: Ship; phone: boolean }) {
   const rail = useShipRail(ship, phone);
   return rail.shown ? <BridgeRail ship={ship} rail={rail} /> : null;
+}
+
+/** The row saying the ship waits on the Inbox, left out while the rail already shows it. */
+export function ShipInboxCue({ ship, phone }: { ship: Ship; phone: boolean }) {
+  return useShipRail(ship, phone).shown ? null : <InboxWaiting ship={ship} />;
 }
 
 // Its own component so the open item is forgotten when the rail leaves.
