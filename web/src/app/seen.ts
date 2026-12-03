@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { call, type Ship } from './api';
+import { readyToMerge, type Entry } from './inbox';
+import { peekKey } from './peekLink';
+import { loc } from './router';
 import { ships } from './shipsLink';
-import { shipApi } from './shipAddress';
+import { chatPeekOf, peekOf, shipApi, shipKey, type ShipAddress } from './shipAddress';
 
 /** The start of the stop the ship needs you for itself and that nobody has looked at yet. */
 export const unseenStop = (s: Ship | undefined): string | undefined =>
@@ -20,5 +23,28 @@ export function useSeenOnLeave(ship: Ship | undefined): void {
       if (l && l.session === session && unseenStop(ships.value.find((s) => s.session === l.session)) === l.since) void call('POST', shipApi(l, '/seen'), { stop_since: l.since });
     },
     [session],
+  );
+}
+
+const unseenReady = (s: Ship | undefined): string | undefined => (s && readyToMerge(s) && !s.ready_seen ? s.moored_at : undefined);
+
+/** Marks a Ready to merge entry seen when its Peek closes, for the mooring it first showed. */
+export function useReadySeenOnLeave(entry: Entry, ship: Ship | undefined): void {
+  const shown = useRef<{ key: string; address: ShipAddress; mooredAt: string } | null>(null);
+  const key = entry.type === 'merge' ? entry.key : '';
+  const mooredAt = unseenReady(ship);
+  if (key && ship && mooredAt && shown.current?.key !== key) shown.current = { key, address: ship, mooredAt };
+  useEffect(
+    () => () => {
+      const l = shown.current;
+      if (!l || l.key !== key) return;
+      // A layout change remounts Peek with the path unchanged: the entry is still being looked at.
+      const path = loc.value.path;
+      const still = peekOf(path) ?? chatPeekOf(path);
+      if (still && peekKey(still) === key) return;
+      const now = ships.value.find((s) => shipKey(s) === shipKey(l.address));
+      if (unseenReady(now) === l.mooredAt) void call('POST', shipApi(l.address, '/ready-seen'), { moored_at: l.mooredAt });
+    },
+    [key],
   );
 }

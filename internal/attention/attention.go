@@ -20,7 +20,7 @@ import (
 
 // Count is how many things wait on the engineer across every fleet: inbox items other than notices,
 // ships stopped for you, waiting crew boats, ready-to-merge ships and re-review ships. A stop counts
-// whether or not it was seen.
+// whether or not it was seen; a ready-to-merge ship drops once seen.
 func Count(shipList []ships.Ship, items []inbox.Item) int {
 	return len(counted(shipList, items))
 }
@@ -61,7 +61,7 @@ func counted(shipList []ships.Ship, items []inbox.Item) [][]string {
 				}
 			}
 		}
-		if s.StackReady && !reviewing {
+		if s.StackReady && !reviewing && !s.ReadySeen {
 			out = append(out, []string{"stack:" + s.Session})
 		}
 		// A ship's re-reviews count once, and another PR responding makes that entry new.

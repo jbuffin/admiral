@@ -205,7 +205,8 @@ func (s *Service) setMoored(rec moor.Record) {
 	}
 	delete(s.running, rec.Session)
 	delete(s.mooredPolls, rec.Session) // a poll answered for an earlier ship of this session says nothing of this one
-	if covers(live, rec.PRs) {         // a fresh poll shows its chips and authors before the first moored poll
+	s.forgetReadySeen(rec.Session)
+	if covers(live, rec.PRs) { // a fresh poll shows its chips and authors before the first moored poll
 		s.polls()[rec.Session] = live
 	}
 	for i, r := range s.moored {
@@ -228,6 +229,7 @@ func (s *Service) loadMoored() {
 		fmt.Fprintf(s.log(), "admiral: the moored records cannot be read: %v\n", err)
 	}
 	s.moored = recs
+	s.loadReadySeen()
 }
 
 // mooredShips lists the records whose ship has no live session.
@@ -237,9 +239,11 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 	recs := append([]moor.Record(nil), s.moored...)
 	prs := make([][]moor.PR, len(recs))
 	polls := make([]polled, len(recs))
+	seen := make([]bool, len(recs))
 	methods := make([]string, len(recs))
 	for i, r := range recs {
 		prs[i], polls[i] = s.prsOf(r), s.mooredPolls[r.Session]
+		seen[i] = s.readySeen[r.Session] == mooringID(r)
 		if repo, ok := repoOfPRs(r.PRs); ok {
 			methods[i] = s.mergeMethods[methodKey(r.Fleet, repo)]
 		}
@@ -253,7 +257,7 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 		}
 		sh := Ship{Session: r.Session, Name: r.Name, Fleet: r.Fleet, Harness: r.Harness, Dir: r.Checkout,
 			Repo: filepath.Base(r.Checkout), Status: StatusMoored,
-			Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, URL: r.URL, Issues: r.Issues, Title: r.Title, Link: r.Link, Titled: true, Via: r.Via, Chat: r.Chat, Routine: r.Routine, Commitment: r.Commitment, Round: r.Round, Launched: r.Launched, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched), PRs: prs[i], MooredAt: r.MooredAt.UTC().Format(time.RFC3339), Stale: polls[i].stale, Waiting: polls[i].waiting, NoResume: !moor.ValidResume(r.Resume),
+			Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, URL: r.URL, Issues: r.Issues, Title: r.Title, Link: r.Link, Titled: true, Via: r.Via, Chat: r.Chat, Routine: r.Routine, Commitment: r.Commitment, Round: r.Round, Launched: r.Launched, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched), PRs: prs[i], MooredAt: mooringID(r), ReadySeen: seen[i], Stale: polls[i].stale, Waiting: polls[i].waiting, NoResume: !moor.ValidResume(r.Resume),
 			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}}
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, r.Session)
 		sh.OriginRepo = s.originRepo(checkoutOf(sh))

@@ -83,7 +83,7 @@ const isBack = (c?: CrewBoat) => c?.status === 'underway' || c?.status === 'idle
 const waiting = (s: Ship) => (s.status === 'sailing_off' ? [] : (s.crew ?? []).filter((c) => c.status === 'needs_you'));
 
 // A moored ship whose whole stack can merge now. A reviewed PR never merges here, though the server serves stack_ready for it.
-const readyToMerge = (s: Ship) => s.status === 'moored' && s.stack_ready === true && !reviews(s);
+export const readyToMerge = (s: Ship) => s.status === 'moored' && s.stack_ready === true && !reviews(s);
 // A moored ship reviewing a PR whose author has responded since the fleet's review.
 const needsReReview = (s: Ship) => s.status === 'moored' && respondedPRs(s).length > 0;
 
@@ -114,6 +114,8 @@ export function createInboxQueue() {
   const merged = new Set<string>();
   const stopFirstSeen = new Map<string, number>();
   const mergeFirstSeen = new Map<string, number>();
+  // The mooring each ship's ready entry was seen in, so a stale push without ready_seen can't bring it back.
+  const seenMerge = new Map<string, string>();
   // Re-reviewed ships a stale push may still serve moored and responded: they stay out until that stops.
   // Keyed to the mooring the entry was folded under: a later mooring is a new round, however many pushes were missed.
   const reReviewed = new Map<string, string>();
@@ -134,7 +136,7 @@ export function createInboxQueue() {
         out.push({ key, type: 'stop', session: s.session, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
       }
       const mk = mergeKey(s);
-      if (readyToMerge(s) && !merged.has(mk) && !held.has(mk)) {
+      if (readyToMerge(s) && seenMerge.get(mk) !== (s.moored_at ?? '') && !merged.has(mk) && !held.has(mk)) {
         out.push({ key: mk, type: 'merge', session: s.session, ship: s, folded: null, since: mergeFirstSeen.get(mk) ?? 0, fleet: shipFleet(s) });
       }
       const rk = rereviewKey(s);
@@ -174,10 +176,12 @@ export function createInboxQueue() {
       for (const s of next.ships) {
         const mk = mergeKey(s);
         if (readyToMerge(s)) {
+          if (s.ready_seen) seenMerge.set(mk, s.moored_at ?? '');
           if (!mergeFirstSeen.has(mk)) mergeFirstSeen.set(mk, now);
         } else {
           mergeFirstSeen.delete(mk);
           merged.delete(mk);
+          seenMerge.delete(mk);
         }
         const rk = rereviewKey(s);
         if (needsReReview(s)) {
@@ -198,6 +202,7 @@ export function createInboxQueue() {
       }
       for (const mk of [...mergeFirstSeen.keys()]) if (!ships.has(mk.slice('merge:'.length))) mergeFirstSeen.delete(mk);
       for (const mk of merged) if (!ships.has(mk.slice('merge:'.length))) merged.delete(mk);
+      for (const mk of [...seenMerge.keys()]) if (!ships.has(mk.slice('merge:'.length))) seenMerge.delete(mk);
       for (const rk of [...reviewFirstSeen.keys()]) if (!ships.has(rk.slice('rereview:'.length))) reviewFirstSeen.delete(rk);
       for (const rk of reReviewed.keys()) if (!ships.has(rk.slice('rereview:'.length))) reReviewed.delete(rk);
       for (const ck of crewSince.keys()) if (!live.has(ck)) crewSince.delete(ck);

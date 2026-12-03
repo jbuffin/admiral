@@ -23,7 +23,7 @@ import { bridgeSearch } from './peekLink';
 import { go, surfacePath } from './router';
 import { targetFor, useShipConversation } from './ShipView';
 import { lastTurn } from './turns';
-import { useSeenOnLeave } from './seen';
+import { useReadySeenOnLeave, useSeenOnLeave } from './seen';
 import { chats, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
@@ -86,6 +86,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false }: { ent
   const [removing, setRemoving] = useState(false);
   const acting = useActing(entry, fold, lockedBy);
   useSeenOnLeave(entry.type === 'stop' && !entry.crew ? ship : undefined);
+  useReadySeenOnLeave(entry, ship);
   const findings = useFindings(entry);
   const crewNotes = useCrewNotes(entry);
   const [member, setMember] = useState<MemberStep>('idle');

@@ -198,6 +198,8 @@ export interface Ship {
   prs?: MooredPR[];
   fix?: FixOffer;
   stack_ready?: boolean;
+  // This mooring's Ready to merge entry was looked at, so it is out of the Inbox.
+  ready_seen?: boolean;
   ready_up_to?: string;
   merge_method?: 'merge' | 'squash' | 'rebase';
   url?: string;
