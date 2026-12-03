@@ -1145,11 +1145,11 @@ Answers `{"station":{"id","name"},"token"}`: this station's identity and a token
 
 | Status | When |
 | --- | --- |
-| 403 | Tailscale mode is off or the request did not come over Tailscale; the login is not allowed; the caller's tailnet node is tagged or whois can't name it; a foreign `Origin` (plain text) |
-| 400 | The body is incomplete, or the code is wrong, used or expired |
+| 403 | Tailscale mode is off or the request did not come over Tailscale; the login is not allowed; the caller's tailnet node is tagged, whois can't name it or gives it another login, or `X-Forwarded-For` is not one address; a foreign `Origin` (plain text) |
+| 400 | The body is incomplete or carries this station's own ID, or the code is wrong, used or expired |
 | 429 | Ten wrong codes in 5 minutes, counted with device pairing; has `Retry-After` |
 
-A 403, or a 400 for the body, spends no code.
+A 403, or a 400 for the body or the ID, spends no code.
 
 The token the caller gets works as `Authorization: Bearer`, only over Tailscale, under the same login and from the same untagged tailnet node. Anything else is 401, and so is a WebSocket upgrade.
 

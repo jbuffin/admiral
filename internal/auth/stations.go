@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -46,7 +45,6 @@ type stationRecord struct {
 // NewStation is a pairing to record. Token is the one this Admiral minted for the station.
 type NewStation struct {
 	Station   station.Identity
-	Login     string
 	Node      TailnetNode
 	Token     string
 	PeerToken string
@@ -105,7 +103,7 @@ func (a *Auth) AddStation(n NewStation) error {
 	}
 	now := a.now()
 	rec := &stationRecord{
-		ID: n.Station.ID, Name: n.Station.Name, Login: n.Login, NodeID: n.Node.StableID, NodeName: n.Node.Name,
+		ID: n.Station.ID, Name: n.Station.Name, Login: n.Node.Login, NodeID: n.Node.StableID, NodeName: n.Node.Name,
 		TokenHash: hashToken(n.Token), PeerToken: n.PeerToken, PairedAt: now, LastSeen: now,
 	}
 	a.mu.Lock()
@@ -115,9 +113,13 @@ func (a *Auth) AddStation(n NewStation) error {
 
 // tailnetNode looks up the machine tailscale serve says it forwarded for; a tagged one is nobody's.
 func (a *Auth) tailnetNode(r *http.Request) (TailnetNode, bool) {
-	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-For"), ",")
-	ip := strings.TrimSpace(first)
-	if a.whois == nil || net.ParseIP(ip) == nil {
+	// A second address could be one the caller wrote, so only a lone one is believed.
+	forwarded := r.Header.Values("X-Forwarded-For")
+	if a.whois == nil || len(forwarded) != 1 {
+		return TailnetNode{}, false
+	}
+	ip := strings.TrimSpace(forwarded[0])
+	if net.ParseIP(ip) == nil {
 		return TailnetNode{}, false
 	}
 	node, err := a.whois(r.Context(), ip)
@@ -192,6 +194,10 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, "could not confirm an untagged tailnet node for this request")
 		return
 	}
+	if node.Login != rt.login {
+		fail(http.StatusForbidden, "this tailnet node does not belong to the Tailscale login on the request")
+		return
+	}
 	var body struct {
 		Code, Token string
 		Station     station.Identity
@@ -202,19 +208,16 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, `expected {"code": "…", "station": {"id": "…", "name": "…"}, "token": "…"}`)
 		return
 	}
-	ok, err = a.redeem(body.Code)
-	if err != nil {
-		w.Header().Set("Retry-After", fmt.Sprint(int(failWindow.Seconds())))
-		fail(http.StatusTooManyRequests, "too many wrong codes; wait a few minutes")
+	if peer.ID == a.self.ID {
+		fail(http.StatusBadRequest, "a station can't pair with itself")
 		return
 	}
-	if !ok {
-		fail(http.StatusBadRequest, "that code is wrong, used or expired")
+	if !a.redeemOrFail(w, body.Code, fail) {
 		return
 	}
 	token, err := newToken()
 	if err == nil {
-		err = a.AddStation(NewStation{Station: peer, Login: rt.login, Node: node, Token: token, PeerToken: body.Token})
+		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
 	}
 	if err != nil {
 		fail(http.StatusInternalServerError, "could not save the station")

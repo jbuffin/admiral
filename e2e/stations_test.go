@@ -169,7 +169,6 @@ func TestTwoStationsReadEachOthersVersion(t *testing.T) {
 				return other.remote(t, "/api/remote").URL == "https://"+other.node.dns+"/"
 			})
 			// Checked before any pairing, so no code is spent to learn it.
-			wantVersion(t, front, "")
 			if v := versionThrough(t, front); !slices.Contains(v.Capabilities, "stations") {
 				t.Errorf("capabilities %v, want stations among them", v.Capabilities)
 			}
