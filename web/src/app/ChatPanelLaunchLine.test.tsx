@@ -156,3 +156,31 @@ test('a launch line shows a title as text, never as markup', async () => {
   expect(main.textContent).toContain(title);
   expect(main.querySelector('img, b')).toBeNull();
 });
+
+test.each([
+  ['quick_ship', 'a quick ship', true],
+  ['commodore', 'a Commodore ship', true],
+  ['commodore', 'a Commodore ship', false],
+])('a %s launch line (%s, ship afloat: %s) is one row, with the whole launch text opening outside it', async (kind, noun, afloat) => {
+  const title = 'Fix the login redirect';
+  const text = 'Read the logs.\n\n  Then fix the 500.';
+  chatWith({ kind, title, text });
+  ships.value = afloat ? [live()] : [];
+  const main = await line('Sent');
+  const parts = [`Sent ${noun} to fix the 500 in widgets`, 'Calm Otter', title];
+  for (const part of parts) expect(main.textContent).toContain(part);
+  expect(main.textContent).not.toContain('Read the logs.');
+
+  let row: HTMLElement = toggle();
+  while (!parts.every((part) => row.textContent!.includes(part))) row = row.parentElement!;
+  if (afloat) expect(row.contains(screen.getByRole('link', { name: 'Open ship Calm Otter' }))).toBe(true);
+  fireEvent.click(toggle());
+
+  const shown = screen.getByText(text, { normalizer: (s) => s });
+  expect(shown.textContent).toBe(text);
+  expect(row.textContent, 'the row of sentence, name, title and toggle').not.toContain('Then fix the 500.');
+  expect(row.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING, 'the launch text comes after the row').toBeTruthy();
+
+  fireEvent.click(toggle());
+  expect(main.textContent).not.toContain('Read the logs.');
+});
