@@ -1,6 +1,6 @@
 # 31. Remote access goes through `tailscale serve`, and a proxied request is remote
 
-Status: accepted, amended by [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md) (the second factor is a per-device token tied to the pairing login, and the QR carries a pairing code), and by [ADR 0054](0054-stations-pair-with-a-device-code-and-hold-tokens-bound-to-their-mac.md) (Admiral calls `tailscale whois` to bind a station to its node)
+Status: accepted, amended by [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md) (the second factor is a per-device token tied to the pairing login, and the QR carries a pairing code), and by [ADR 0054](0054-stations-pair-with-a-device-code-and-hold-tokens-bound-to-their-mac.md) (Admiral calls `tailscale whois` to bind a station to its node), and on 2026-12-03 for Windows (loopback by default, and a second look at Tailscale after startup)
 
 ## Context
 
@@ -30,3 +30,10 @@ Status: accepted, amended by [ADR 0032](0032-devices-pair-for-their-own-tokens-a
 
 - This amends [ADR 0001](0001-local-web-app-served-from-the-mac.md): loopback is local only without proxy headers, Tailscale mode listens on loopback, and the token stays as a second factor beside a Tailscale identity allowlist.
 - Web Push and an installed app can rely on HTTPS through the tailnet URL ([ADR 0033](0033-pushes-are-web-push-from-the-mac-with-no-hosted-relay.md)).
+
+Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)):
+
+- **Windows listens on loopback by default.** Without Tailscale mode, Admiral on Windows listens on `127.0.0.1:7420`; the Mac keeps `0.0.0.0:7420`. Tailscale mode is the recommended remote path, since serve reaches Admiral over loopback and needs no firewall rule. LAN mode is opt-in, in `admiral setup` or with `--listen 0.0.0.0:7420`, and choosing it prints the one admin command that adds an inbound rule for TCP 7420 on the Private profile. A rule keyed to the port survives upgrades. Admiral never elevates and never reads the firewall.
+- **Programs the server runs itself** (`tailscale`, `gh` and the like, not its children's) are looked up on Windows on the fresh registry `PATH`, then in known install folders, so a Tailscale installed while Admiral runs works without a restart.
+- **A second look at Tailscale, on both platforms.** If the startup check doesn't see Tailscale running, Admiral checks again on a backoff for the first couple of minutes and updates the startup warning and Settings. A Funnel found on a later check shows as a failing check and doesn't stop Admiral; only the first check can refuse to start.
+- **The running check on Windows** says: "Tailscale isn't running: open the Tailscale app, or turn on Run Unattended in Tailscale so remote access survives quitting it." There is no Run Unattended check.

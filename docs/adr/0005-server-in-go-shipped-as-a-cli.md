@@ -1,6 +1,6 @@
 # 5. The server is written in Go and shipped as a CLI
 
-Status: accepted
+Status: accepted, amended 2026-12-03 for Windows 11 (targets, install channels, the service, signing)
 
 ## Context
 
@@ -26,3 +26,13 @@ It installs from a Homebrew tap or a `curl` install script. The tap brings `tmux
 - The UI's build output is embedded in the binary, whatever the front-end stack.
 
 Amended 2026-10-18 (MVP build, [spec #45](https://github.com/jbuffin/admiral/issues/45)): the `curl` installer warns about a missing `tmux` or `python3` instead of installing them (story 11 is met in full by the Homebrew path only). Admiral is MIT-licensed.
+
+Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)): Admiral also targets **Windows 11 on x64 and arm64**, natively, with no WSL and no tmux ([Map: Admiral runs natively on Windows](https://github.com/jbuffin/admiral/issues/872)).
+
+- **Targets.** macOS on Apple Silicon, and Windows 11 x64 and arm64, build 26100 (24H2) or later. Linux is still not a target, and still possible.
+- **Install channels on Windows.** WinGet (`jbuffin.Admiral`, a zip with a nested portable exe, per user, no admin), and `install.ps1` (`irm … | iex`), the twin of the `curl` script. Both install the same release zip: `admiral.exe`, the `admiralw.exe` supervisor, LICENSE and THIRD_PARTY_NOTICES. The WinGet manifest declares `Git.Git` as a dependency; `install.ps1` only warns and prints `winget install Git.Git`, as `install.sh` does for tmux. An owned Scoop bucket is not offered.
+- **`admiral service` on Windows** registers one per-user Task Scheduler logon task in Admiral's own task folder (interactive token, least privilege, no time limit, battery flags off, `IgnoreNew`, restart on failure). It runs `admiralw.exe`, a windowless supervisor that starts `admiral.exe serve` with `CREATE_NO_WINDOW` and restarts it with backoff after a non-zero exit, the twin of launchd's `KeepAlive { Crashed = true }`. No elevation is needed. `admiral service` gains `start`, `stop` and `restart` on both platforms.
+- **`$ADMIRAL_HOME`** is `%USERPROFILE%\.admiral` on Windows. The server gives every child a fresh user environment (`CreateEnvironmentBlock`), the Windows twin of the login shell's `PATH`.
+- **Upgrades.** There is still no self-replacing `admiral update`. The update banner prints the commands for the install method: `admiral service stop`, `winget upgrade jbuffin.Admiral`, `admiral service start` for WinGet, or run `install.ps1` again, which renames the running exes aside before unpacking. Ships stay alive because the session host runs from its own copy ([ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)).
+- **Unsigned on Windows.** Unsigned binaries pass WinGet, and the script leaves no Mark of the Web. Smart App Control in enforcement mode is the known block. Code signing is a later effort.
+- **Releases.** Windows builds share the Mac's tags and trail it, published by hand ([ADR 0064](0064-windows-builds-are-published-by-hand-after-the-mac-release.md)).

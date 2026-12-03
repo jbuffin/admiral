@@ -1,0 +1,27 @@
+# 64. Windows builds are published by hand after the Mac release
+
+Status: accepted
+
+## Context
+
+The Release workflow builds, tests and publishes the Mac binary from a tag (`docs/agents/releasing.md`). Admiral now also targets Windows 11 on x64 and arm64 (ADR 0005), with no Windows e2e suite at first. The engineer validates a Windows build by hand on an arm64 VM and an x64 PC before it reaches anyone. [#879](https://github.com/jbuffin/admiral/issues/879) decided how a Windows build is released without holding back the Mac's.
+
+## Decision
+
+**Windows builds use the Mac release's tags and versions, and are published by a hand-started workflow after hand validation, so a Windows build can trail the Mac release. Every installer and update check counts only releases that carry its own platform.**
+
+- **Building.** `make release` takes `GOOS` and `GOARCH`. One cross-compiled (`CGO_ENABLED=0`) target builds `admiral-<v>-windows-{amd64,arm64}.zip`, each with its `.sha256`, plus `install.ps1`. The Mac release keeps building darwin/arm64 only.
+- **Publishing.** `windows-release.yml` is started by hand with an existing tag. With `dry_run` it builds the zips as workflow artifacts on a `windows-2025` runner and smoke-checks `admiral --version` and `install.ps1` against them. The engineer then checks the build on the arm64 VM and the x64 PC, from a hand checklist that includes pairing the PC with a Mac. A non-dry run attaches the files to the existing GitHub release and opens the winget-pkgs PR with `winget-releaser`. The first WinGet submission is made by hand with `wingetcreate`.
+- **Newest release with my platform.** `install.ps1` resolves the newest release that carries a zip for its architecture, never `releases/latest/download/…`. A Windows server's update checker counts only releases that carry its own platform's zip.
+
+## Considered options
+
+- **A hand-started, trailing publish** (chosen). The Mac release never waits on Windows, and nothing reaches Windows users without a person checking it on both architectures.
+- **One release job for both platforms.** Always in step, but a Windows failure would hold back the Mac, and without a Windows e2e suite nothing would check a Windows build before it ships.
+- **Separate Windows tags or versions.** No trailing rule needed, but two version lines to explain, and stations compare capabilities, not versions, anyway (ADR 0054).
+
+## Consequences
+
+- A release can carry a Mac binary and no Windows zip for a while. Each platform's install and update see the release only once it has their file.
+- The Windows release needs the engineer's two machines for every version, until a Windows e2e suite exists.
+- PR CI cross-compiles for Windows and runs `go test -short` and the session host conformance suite on a Windows runner, so the build breaks on a PR, not at release.

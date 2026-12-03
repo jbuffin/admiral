@@ -174,8 +174,8 @@ The fleet the engineer picks (the first in the configuration until they do), whi
 The color that identifies a fleet everywhere: its marina sign, the stripe on each of its ships and crew boats, and the launch orders header.
 
 **Station**:
-A Mac running Admiral that ships can run on. Stations pair into one group: a Mac that pairs with any station joins them all, and every station's dashboard shows the ships of every station, each marked with the short name of the station it runs on. A station's name is one the engineer can edit, starting as the Mac's computer name.
-_Avoid_: paired server, server, target, host, node, port
+A computer running Admiral, a Mac or a Windows PC, that ships can run on. Stations pair into one group, which may mix Macs and PCs: a computer that pairs with any station joins them all, and every station's dashboard shows the ships of every station, each marked with the short name of the station it runs on. A station's name is one the engineer can edit, starting as the computer's name. The station you opened calls itself This Mac or This PC.
+_Avoid_: paired server, server, target, host, node, port, machine, box
 
 **Home station**:
 The station a hand launch runs on unless launch orders names another. It is one value shared by every station, not a role: no station is a hub. Automated launches (routines, autopilot, order sources, AdmiralBot) ignore it and run on their fleet's own station.
@@ -264,8 +264,12 @@ The page AdmiralBot starts from after each reset: its instructions, open commitm
 _Avoid_: summary, context
 
 **Ship**:
-One harness session and the identity that outlives it, launched by the engineer, a routine or AdmiralBot, and run in its own tmux session (ADR 0002). Wooden hull, a stripe in its fleet color, the harness logo on its flag, a square bot as captain. Each ship has a generated name, unique among the ships that exist on every live station, that it keeps for life; the name carries no meaning. A ship that opened a PR stays with it through review: between rounds it is moored, with no session running. A ship runs on one station for life.
+One harness session and the identity that outlives it, launched by the engineer, a routine or AdmiralBot, and run in its own session on the session host. Wooden hull, a stripe in its fleet color, the harness logo on its flag, a square bot as captain. Each ship has a generated name, unique among the ships that exist on every live station, that it keeps for life; the name carries no meaning. A ship that opened a PR stays with it through review: between rounds it is moored, with no session running. A ship runs on one station for life.
 _Avoid_: boat (for the lead), agent, card
+
+**Session host**:
+The process that owns ships' terminals on a station and keeps them running when Admiral restarts or upgrades: tmux on Admiral's own socket on a Mac, and Admiral's own ConPTY host (`admiral host`) on Windows. It is the only record of a live ship.
+_Avoid_: tmux (for both), terminal server, multiplexer
 
 **Scout**:
 A ship that looks at something (a repo, logs, the web, an issue) and reports back, changing nothing and opening no PR. It runs to the end, leaves its findings and sails off on its own; AdmiralBot sends it and brings its findings to the engineer.

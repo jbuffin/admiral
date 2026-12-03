@@ -1,6 +1,6 @@
 # 26. Work from untrusted text runs on a restricted ship that cannot push
 
-Status: accepted, amended by [ADR 0038](0038-a-restricted-clone-is-scanned-for-planted-git-before-admiral-runs-git-in-it.md) (a kept clone is scanned for a git carrier at any depth, and Promote refuses one; the profile denies creating a `.git` below any writable root)
+Status: accepted, amended by [ADR 0038](0038-a-restricted-clone-is-scanned-for-planted-git-before-admiral-runs-git-in-it.md) (a kept clone is scanned for a git carrier at any depth, and Promote refuses one; the profile denies creating a `.git` below any writable root) and [ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md) (no restricted ships on Windows)
 
 ## Context
 
@@ -32,3 +32,5 @@ Status: accepted, amended by [ADR 0038](0038-a-restricted-clone-is-scanned-for-p
 - A Draft fix ends in local commits. Someone has to Promote it before anything reaches GitHub.
 - The registry allowlist still lets a determined ship upload to a registry with a token it was given, and the deny rules on `npm publish`, `cargo publish` and `gem push` raise the cost but are not a boundary. A restricted ship is given no token, so the exposure is a token an injected instruction finds in the checkout.
 - A fleet whose only harnesses are Codex or Copilot gets proposals, not restricted ships, until those harnesses are proven.
+
+Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)): Claude Code has no sandbox on native Windows, so the restricted profile can't fail closed there ([ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md)). On a Windows station no harness can run a restricted ship, so every fleet takes the fallback above: A3 drops to A1 (propose), and a Draft fix routine shows as reduced to Propose. The restricted temp link has no Windows form and stays out of the Windows build. This is a parity exception, shown as a missing capability.
