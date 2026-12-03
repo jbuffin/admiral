@@ -685,7 +685,7 @@ func serve(args []string) error {
 			return follow.CampaignCommitment{}, false
 		}
 		c, ok := ledger.CampaignCommitment(open, campaignID)
-		return follow.CampaignCommitment{ID: c.ID, TS: c.TS, Launched: c.Launched, WaitingChildren: c.WaitingChildren}, ok
+		return follow.CampaignCommitment{ID: c.ID, TS: c.TS, Launched: c.Launched, WaitingChildren: c.WaitingChildren, AutoMerge: c.AutoMerge}, ok
 	}
 	inboxService.LaunchRoutine = func(ctx context.Context, p inbox.RoutineProposal) (any, int, string) {
 		t, err := routineScheduler.Accept(ctx, p.Fleet, p.Routine, p.Trigger)
@@ -766,6 +766,20 @@ func serve(args []string) error {
 		Station:      ident}
 	shipService.MergeGuard = s.MergeGuard
 	sourceService.MergeGuard = s.MergeGuard
+	chatService.MergeGuard = s.MergeGuard
+	shipService.CampaignAutoMerge = func(fleet string) map[string]bool {
+		open, err := chatService.Notes().Commitments(fleet)
+		if err != nil {
+			return nil
+		}
+		on := map[string]bool{}
+		for _, c := range open {
+			if c.AutoMerge {
+				on[c.ID] = true
+			}
+		}
+		return on
+	}
 	bg, stopBackground := context.WithCancel(context.Background())
 	// In the background: a harness that hangs on --version must not delay the server.
 	probeRunner.Refresh(bg, cfg.Current().Fleets)

@@ -75,7 +75,7 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 		}
 		return refuseQuietly(http.StatusNotFound, "ship "+session+" not found")
 	}
-	if t.auto && !s.autoMerges(rec) { // turned off since the poll looked
+	if t.auto && !s.autoMerges(rec, s.campaignSwitches(rec.Fleet)) { // turned off since the poll looked
 		return refuseQuietly(http.StatusConflict, "ship "+session+" has auto-merge off")
 	}
 	// From here rec holds only the ship's own pull requests: one it reviews is never merged.

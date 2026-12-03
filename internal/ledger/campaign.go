@@ -121,15 +121,34 @@ func (l *Ledger) AddCampaignCommitment(fleet string, c Commitment, via string) (
 	}
 	trig := Trigger{Kind: TriggerCampaign, Subject: c.Trigger.Subject}
 	ev := event{V: version, TS: l.now().UTC().Truncate(time.Second), Event: EventAdded, ID: id, Kind: KindCommitment, Text: text, Via: via, Trigger: &trig, Action: ActionWork, Harness: c.Harness}
+	if c.AutoMerge {
+		ev.AutoMerge = &c.AutoMerge
+	}
 	if err := l.append(fleet, ev); err != nil {
 		return Commitment{}, false, err
 	}
-	return Commitment{ID: id, Text: text, Trigger: trig, Action: ActionWork, TS: ev.TS, Via: via, Harness: c.Harness}, true, nil
+	return Commitment{ID: id, Text: text, Trigger: trig, Action: ActionWork, TS: ev.TS, Via: via, Harness: c.Harness, AutoMerge: c.AutoMerge}, true, nil
 }
 
 // SetCommitmentAutoMerge turns auto-merge on or off for an open campaign commitment.
 func (l *Ledger) SetCommitmentAutoMerge(fleet, id string, on bool, via string) error {
-	return nil
+	if !chatlog.Valid(fleet) {
+		return fmt.Errorf("ledger: %q is not a fleet key", fleet)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, open, err := l.fold(fleet)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(open, func(c Commitment) bool { return c.ID == id })
+	if i < 0 {
+		return errNoCommitment
+	}
+	if open[i].Action != ActionWork {
+		return &RefusedError{"only a campaign commitment has auto-merge"}
+	}
+	return l.append(fleet, event{V: version, TS: l.now().UTC().Truncate(time.Second), Event: EventAutoMerge, ID: id, Via: via, AutoMerge: &on})
 }
 
 func (l *Ledger) ChildLaunched(fleet, id, url, ship string) error {

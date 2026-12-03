@@ -35,6 +35,8 @@ type file struct {
 	AutoMerge map[string]bool `json:"auto_merge,omitempty"` // by tmux session
 	// When this server first launched each session's ship; the tmux stamp is one a ship can rewrite.
 	FirstLaunches map[string]time.Time `json:"first_launches,omitempty"`
+	// The commitment key each session's ship was launched with; the tmux option is one a ship can rewrite.
+	CommitmentKeys map[string]string `json:"commitment_keys,omitempty"`
 }
 
 // Text outlives the report's deletion and a restart. Once typed (or finished for good) Done is
@@ -100,6 +102,7 @@ func Open(dir string) (*Store, error) {
 	}
 	s.data.AutoMerge = f.AutoMerge
 	s.data.FirstLaunches = f.FirstLaunches
+	s.data.CommitmentKeys = f.CommitmentKeys
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}
@@ -183,6 +186,30 @@ func (s *Store) SetFirstLaunch(session string, at time.Time) error {
 		s.data.FirstLaunches = map[string]time.Time{}
 	}
 	s.data.FirstLaunches[session] = at
+	s.mu.Unlock()
+	return s.Flush()
+}
+
+func (s *Store) CommitmentKey(session string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.CommitmentKeys[session]
+}
+
+func (s *Store) SetCommitmentKey(session, key string) error {
+	s.mu.Lock()
+	if s.data.CommitmentKeys[session] == key {
+		s.mu.Unlock()
+		return nil
+	}
+	if s.data.CommitmentKeys == nil {
+		s.data.CommitmentKeys = map[string]string{}
+	}
+	if key != "" {
+		s.data.CommitmentKeys[session] = key
+	} else {
+		delete(s.data.CommitmentKeys, session)
+	}
 	s.mu.Unlock()
 	return s.Flush()
 }

@@ -171,6 +171,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 				s.persistCarried(ctx, run.sess)
 			}
 		}
+		campaigns := s.campaignSwitches(fleet)
 		for _, r := range byFleet[fleet] {
 			if err != nil && (!partial || slices.ContainsFunc(r.PRs, func(u string) bool { return slices.Contains(unanswered.URLs, u) })) {
 				s.markStale(r)
@@ -193,7 +194,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 				}
 				continue
 			}
-			if targets := s.autoTargets(ctx, gh, r, st); len(targets) > 0 {
+			if targets := s.autoTargets(ctx, gh, r, st, campaigns); len(targets) > 0 {
 				s.land(ctx, r.Session, targets) // landing comes before a feedback round
 				continue
 			}

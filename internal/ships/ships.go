@@ -988,6 +988,9 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if err := s.State.SetFirstLaunch(got.Session, at); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its first launch cannot be written, so a restart turns auto-merge away: %v\n", got.Session, err)
 		}
+		if err := s.State.SetCommitmentKey(got.Session, req.CommitmentKey); err != nil {
+			fmt.Fprintf(s.log(), "admiral: ship %s: its commitment cannot be written, so a restart loses its campaign's auto-merge: %v\n", got.Session, err)
+		}
 	}
 	s.launched(req, got, req.Panel)
 	if req.Source != "" && req.Round == 0 && !stack {

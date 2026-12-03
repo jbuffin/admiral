@@ -273,6 +273,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/chat/campaign-commitments", s.serveCampaignCommitment)
 	mux.HandleFunc("GET /api/chat/{fleet}/commitments", s.serveCommitments)
 	mux.HandleFunc("DELETE /api/chat/{fleet}/commitments/{id}", s.serveCommitmentDelete)
+	mux.Handle("PUT /api/chat/{fleet}/commitments/{id}/auto-merge", s.mergeGuarded(http.HandlerFunc(s.serveCommitmentAutoMerge)))
 	mux.HandleFunc("GET /api/chat/{fleet}/instructions", s.serveInstructions)
 	mux.HandleFunc("PUT /api/chat/{fleet}/instructions", s.serveInstructionsSet)
 	mux.HandleFunc("GET /api/chat/{fleet}/session", s.route((*fleetChat).serveSession))

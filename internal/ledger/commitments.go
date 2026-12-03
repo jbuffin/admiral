@@ -15,6 +15,7 @@ const (
 	EventDone      = "done"
 	EventDropped   = "dropped"
 	EventShown     = "shown"
+	EventAutoMerge = "auto_merge"
 
 	MaxCommitments = 30
 	// MaxLaunchBytes bounds a stored launch spec, so the ledger stays under what PreCompact reads.

@@ -73,6 +73,15 @@ func TestAutoMergeCanBeAskedForLaterAndARepeatWithoutItLeavesItOn(t *testing.T) 
 	}
 }
 
+func TestAutoMergeIsTurnedOffByAWorkOnThatSaysSo(t *testing.T) {
+	t.Parallel()
+	r, _ := newCampaignRig(t, "home")
+	_, id, _ := workOnWith(t, r, `,"auto_merge":true`)
+	if _, _, on := workOnWith(t, r, `,"auto_merge":false`); on || listedAutoMerge(t, r)[id] {
+		t.Errorf("a work-on saying auto_merge false left it on")
+	}
+}
+
 func tokenOnly(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Admiral-Merge-Token") != "fake-token-merge" {

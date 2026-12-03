@@ -28,6 +28,10 @@ func (f *mooredFixture) moorFor(t *testing.T, name, key, pr string) {
 	if err := moor.Write(f.home, rec); err != nil {
 		t.Fatal(err)
 	}
+	f.launched(t, rec.Session)
+	if err := f.s.State.SetCommitmentKey(rec.Session, key); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // switches stands in for the ledger: the fleet's open commitments with auto-merge on.
@@ -67,12 +71,19 @@ func campaignRig(t *testing.T, on ...string) (*mooredFixture, *pollGitHub, *swit
 	return f, g, sw
 }
 
+func ownPending() moor.Status {
+	st := pendingStatus()
+	own := ownStatus()
+	st.Author, st.Viewer, st.CreatedAt = own.Author, own.Viewer, own.CreatedAt
+	return st
+}
+
 func TestAutoMergeCampaignLandsItsChildrenAndNoOtherCommitments(t *testing.T) {
 	t.Parallel()
 	f, g, _ := campaignRig(t, onCommitment)
 	nine := layerURL(9)
 	for _, url := range []string{prSeven, prNine, nine} {
-		g.set(url, readyStatus())
+		g.set(url, ownStatus())
 	}
 	f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
 	f.moorFor(t, "Drake", campaignChild(controlCommitment), prNine)
@@ -91,8 +102,8 @@ func (f *mooredFixture) poll() {
 func TestAutoMergeCampaignSwitchIsReadAtEachPoll(t *testing.T) {
 	t.Parallel()
 	f, g, sw := campaignRig(t, controlCommitment)
-	g.set(prSeven, readyStatus())
-	g.set(prNine, readyStatus())
+	g.set(prSeven, ownStatus())
+	g.set(prNine, ownStatus())
 	f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
 	f.moorFor(t, "Control", campaignChild(controlCommitment), prNine)
 
@@ -107,15 +118,31 @@ func TestAutoMergeCampaignSwitchIsReadAtEachPoll(t *testing.T) {
 func TestAutoMergeTurnedOffForACampaignStopsItsMooredChildren(t *testing.T) {
 	t.Parallel()
 	f, g, sw := campaignRig(t, onCommitment, controlCommitment)
-	g.set(prSeven, pendingStatus())
-	g.set(prNine, pendingStatus())
+	g.set(prSeven, ownPending())
+	g.set(prNine, ownPending())
 	f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
 	f.moorFor(t, "Control", campaignChild(controlCommitment), prNine)
 	f.poll()
 
 	sw.set(controlCommitment)
-	g.set(prSeven, readyStatus())
-	g.set(prNine, readyStatus())
+	g.set(prSeven, ownStatus())
+	g.set(prNine, ownStatus())
+	f.poll()
+	wantMerges(t, g, "pr "+prNine+" squash")
+}
+
+// The record's key comes from a session option the ship itself can set.
+func TestAutoMergeCampaignIgnoresAKeyTheShipClaimsForItself(t *testing.T) {
+	t.Parallel()
+	f, g, _ := campaignRig(t, onCommitment, controlCommitment)
+	g.set(prSeven, ownStatus())
+	g.set(prNine, ownStatus())
+	f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
+	if err := f.s.State.SetCommitmentKey("nelson", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.moorFor(t, "Control", campaignChild(controlCommitment), prNine)
+
 	f.poll()
 	wantMerges(t, g, "pr "+prNine+" squash")
 }

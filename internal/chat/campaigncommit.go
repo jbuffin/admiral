@@ -21,10 +21,14 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusForbidden, "only AdmiralBot records commitments here")
 		return
 	}
-	var body struct{ Reference, Harness string }
+	var body struct {
+		Reference, Harness string
+		// AutoMerge left out leaves an open commitment's switch as it is.
+		AutoMerge *bool `json:"auto_merge"`
+	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommitmentBody))
 	if err := dec.Decode(&body); err != nil || dec.Decode(&struct{}{}) != io.EOF {
-		writeError(w, http.StatusBadRequest, `send one JSON object: {"reference", "harness"}`)
+		writeError(w, http.StatusBadRequest, `send one JSON object: {"reference", "harness", "auto_merge"}`)
 		return
 	}
 	if s.FollowCampaign == nil || s.CampaignFleet == nil {
@@ -74,8 +78,13 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 	if ref := campaignRef(followed.URL); ref != "" {
 		name = ref
 	}
-	c := ledger.Commitment{Text: "work on " + name, Trigger: ledger.Trigger{Kind: ledger.TriggerCampaign, Subject: followed.ID}, Action: ledger.ActionWork, Harness: harness}
+	c := ledger.Commitment{Text: "work on " + name, Trigger: ledger.Trigger{Kind: ledger.TriggerCampaign, Subject: followed.ID}, Action: ledger.ActionWork, Harness: harness,
+		AutoMerge: body.AutoMerge != nil && *body.AutoMerge}
 	got, created, err := s.notes().AddCampaignCommitment(fleet, c, actor.Via)
+	if err == nil && !created && body.AutoMerge != nil && *body.AutoMerge != got.AutoMerge {
+		err = s.notes().SetCommitmentAutoMerge(fleet, got.ID, *body.AutoMerge, actor.Via)
+		got.AutoMerge = *body.AutoMerge
+	}
 	var refused *ledger.RefusedError
 	switch {
 	case errors.As(err, &refused):
@@ -86,6 +95,47 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusCreated, got)
 	default:
 		writeJSON(w, http.StatusOK, got)
+	}
+}
+
+func (s *Service) mergeGuarded(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.MergeGuard == nil {
+			writeError(w, http.StatusForbidden, "merging is not available")
+			return
+		}
+		s.MergeGuard(h).ServeHTTP(w, r)
+	})
+}
+
+// serveCommitmentAutoMerge is the campaign page's switch, the engineer's own.
+func (s *Service) serveCommitmentAutoMerge(w http.ResponseWriter, r *http.Request) {
+	fleet, ok := s.noteFleet(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		On *bool `json:"on"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommitmentBody)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
+		return
+	}
+	if body.On == nil {
+		writeError(w, http.StatusBadRequest, "send on as true or false")
+		return
+	}
+	err := s.notes().SetCommitmentAutoMerge(fleet, r.PathValue("id"), *body.On, "")
+	var refused *ledger.RefusedError
+	switch {
+	case errors.Is(err, ledger.ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.As(err, &refused):
+		writeError(w, http.StatusUnprocessableEntity, refused.Msg)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"auto_merge": *body.On})
 	}
 }
 

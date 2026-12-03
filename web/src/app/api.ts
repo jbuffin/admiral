@@ -413,6 +413,11 @@ export function setAutoMerge(a: ShipAddress, on: boolean): Promise<Result<{ auto
   return call('PUT', shipApi(a, '/auto-merge'), { on }, mergeToken());
 }
 
+/** The same switch for a campaign AdmiralBot works on. */
+export function setCampaignAutoMerge(fleet: string, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
+  return call('PUT', `/api/chat/${encodeURIComponent(fleet)}/commitments/${encodeURIComponent(commitment)}/auto-merge`, { on }, mergeToken());
+}
+
 /** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
 export function launchShip<T>(path: string, body: Record<string, unknown>, opts?: Parameters<typeof call>[4]): Promise<Result<T>> {
   return call<T>('POST', path, body, body.auto_merge === true ? mergeToken() : undefined, opts);
