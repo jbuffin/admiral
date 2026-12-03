@@ -3,6 +3,7 @@ import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { activeFleet, fleetPaint, fleetSearch, loaded } from './fleets';
 import { useSubscribe } from './hooks/subscribe';
+import { useWatch } from './hooks/watch';
 import { FleetSwitcher } from './FleetSwitcher';
 import { ThemeToggle } from './ThemeToggle';
 import { Icon } from './Icon';
@@ -281,7 +282,7 @@ export function Shell() {
   const phone = usePhone();
   useEffect(() => watchAttention(), []);
   useEffect(() => watchPush(), []);
-  useEffect(() => watchInboxViewed(covered), []);
+  useWatch(() => watchInboxViewed(covered));
   const known = surfaceOf(loc.value.path);
   const route = known ? null : resolveModule(loc.value.path, sources.value, sourcesLoaded.value);
   const pendingKey = moduleOf(loc.value.path)?.key ?? '';

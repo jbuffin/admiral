@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { useMirror } from './hooks/mirror';
 import { inStandalone } from './ios';
 import { acceptInstallOffer, installedHere, installOffer, installState } from './install';
 import { installSheetDue, markInstallSheetShown } from './installSheet';
@@ -47,10 +48,7 @@ export function InstallSheet() {
   useEffect(() => {
     if (open) markInstallSheetShown();
   }, [open]);
-  useLayoutEffect(() => {
-    installSheetOpen.value = open;
-    return () => void (installSheetOpen.value = false);
-  }, [open]);
+  useMirror(installSheetOpen, open);
   if (!open) return null;
   return (
     <Sheet label="Add Admiral to your Home Screen" onClose={() => setOpen(false)}>
