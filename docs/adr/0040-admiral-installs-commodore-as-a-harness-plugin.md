@@ -1,6 +1,6 @@
 # 40. Admiral installs Commodore as a harness plugin
 
-Status: accepted
+Status: accepted, amended 2026-12-03 for Windows (a separate Windows minimum, below which Commodore is disabled)
 
 ## Context
 
@@ -31,3 +31,5 @@ Admiral needs Commodore: built-in crew members come from the installed Commodore
 - `skillindex` reads Codex and Copilot plugins, not only Claude's, and a project can't stand in for a user's disabled Commodore plugin on any harness ([ADR 0010](0010-fleets-are-set-up-by-admiral-setup-in-a-json-config.md)).
 - Plugin skills are namespaced, so the launch prompt is `$jasonbuffin:commodore` on Codex and `/jasonbuffin:commodore` on Claude Code and Copilot.
 - Codex also reads `~/.agents/skills`, so a loose `commodore` there still wins over the plugin until the engineer removes it.
+
+Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)): the `jbuffin/skills` package doesn't run on native Windows yet; its port is [Map: Windows support for the team skills](https://github.com/jbuffin/skills/issues/93), and Admiral's Windows release doesn't wait for it. Admiral carries a **separate Windows minimum Commodore version**. Below it, on a Windows station, Admiral refuses where the Mac only warns: Commodore is disabled with the reason "This Commodore doesn't run on Windows yet", the launch dialog defaults to no skill, and Hand to Commodore, AdmiralBot's Commodore ships, campaign stack launches and Add crew are disabled with the same reason. Install Commodore and Update still run. Only a Claude ship leads Commodore on Windows; Codex and Copilot ships can't take it there. Both are parity exceptions, shown as missing capabilities, and the first lifts once a meeting version exists. The package fixes its own line endings; Admiral adds no install-time workaround.

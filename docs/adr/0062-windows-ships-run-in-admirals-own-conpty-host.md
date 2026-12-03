@@ -1,0 +1,38 @@
+# 62. Windows ships run in Admiral's own ConPTY host
+
+Status: accepted
+
+## Context
+
+Admiral runs natively on Windows 11, with no WSL and no tmux ([Map: Admiral runs natively on Windows](https://github.com/jbuffin/admiral/issues/872)). On the Mac a ship lives in a tmux session on Admiral's own socket, outlives the server, and is the only record of a live ship (ADRs 0002 and 0012). Windows has no tmux, so something else has to own the pseudoconsoles, outlive the server and its upgrades, and give the web terminal a join snapshot. The research on Go building blocks ([#875](https://github.com/jbuffin/admiral/issues/875)) and a prototype on the engineer's x64 PC ([#876](https://github.com/jbuffin/admiral/issues/876)) showed that Claude Code and Codex work through inbox ConPTY to xterm.js, and that a host started with `CREATE_BREAKAWAY_FROM_JOB` outlives its starter. [#877](https://github.com/jbuffin/admiral/issues/877) decided the shape.
+
+## Decision
+
+**On Windows a separate `admiral host` process owns every ship's pseudoconsole. It meets the same pane-level `SessionHost` interface as tmux, keeps its options in memory only, and is still the only record of a live ship.**
+
+- **One interface, two hosts.** `SessionHost` works at the pane level, the shape today's callers use: sessions hold windows (the ship and its crew boats), each window has one pane, and sessions and panes carry key/value options. Operations: start a session or window, kill, end the harness, read and set options, send bytes, paste a message, Enter and Escape, capture screen and scrollback, resize, and **join** (a snapshot plus a live output stream). Events: bell, pane died, sessions changed, pushed behind `Subscribe()` and `Snapshot()`. tmux's command strings and control-mode client become private to the tmux side. The bridge moves to join and keeps the sizing rule (ADR 0011).
+- **The process.** The server starts `admiral host` on demand, as it starts tmux on the Mac, with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`. CLI commands never start a host. There is one host per `$ADMIRAL_HOME`, on the pipe `\\.\pipe\admiral-<hash of the absolute home>`, locked to the user's SID. The host only owns panes: it never restarts the server.
+- **Building blocks.** Admiral's own small `internal/conpty` on `golang.org/x/sys/windows` (seeded from `charmbracelet/x/conpty`), one kill-on-close job object per pane, a `go-winio` pipe, and a fork of `tuios.dev/vt` pinned in `go.mod` as the emulator, patched to grow a main-screen pane the way conhost does (blank rows at the bottom, no history pulled down). Scrollback is 10,000 lines. Windows 11 24H2 (build 26100) is the floor.
+- **Upgrades.** The host runs from a copy, `$ADMIRAL_HOME\host\admiral-<version>.exe`, removed once no host runs it. Host and server speak a versioned pipe protocol that only adds operations, and a server talks to an older host down to a minimum version. Below it the host keeps its ships but launches are refused, and the page offers **Restart session host**, which ends every ship as lost so Resume all brings them back (ADR 0037).
+- **Panes.** A pane gets a fresh user environment block (`CreateEnvironmentBlock`) plus exactly what the launcher hands it, never the host's own environment. A BEL stamps `@admiral-bell` and pushes a bell event. A pane whose harness exits stays with its exit status and last screen (remain-on-exit), so anchored still works (ADR 0008). Ending a harness is `ClosePseudoConsole`, then the grace period, then `TerminateJobObject` on the pane's job.
+- **Prompts.** The host's paste sends a bracketed paste, waits about 400 ms (a measured, tunable constant), then sends CR as its own write, for every harness. Codex submits only that way. Callers don't change.
+- **Focus.** A pane is focused while at least one browser is joined to it. The host sends `ESC [ O` at spawn and when the last viewer leaves, and `ESC [ I` when the first joins, only to a pane that turned on `?1004`, and `join` carries the focus mode. Codex rings only when unfocused, so without this an unattended Codex ship never needs you. tmux on the Mac gets the same fix by turning on `focus-events`.
+- **Testing.** One conformance suite in `sessionhost` runs every interface behavior against both hosts: tmux on the Mac outside `-short`, and the ConPTY host on a `windows-2025` CI runner.
+
+## Considered options
+
+- **Admiral's own ConPTY host** (chosen). Ships outlive the server and its upgrades, and the browser gets the same join as on the Mac.
+- **A PTY owned by the server.** Simplest, but every ship dies with the server, as ADR 0002 already rejected.
+- **tmux under WSL or MSYS2.** No new host to write, but it brings WSL or a Unix layer back, which the destination rules out.
+- **A bundled Windows Terminal `conpty.dll` and `OpenConsole.exe`.** Fixes some inbox ConPTY quirks, but the prototype needed none of them. It stays an option behind `internal/conpty`.
+- **A second logon task for the host.** Survives the server's task too, but the prototype showed breakaway is enough, and one task is simpler to install and remove.
+- **Persisting the host's options to disk.** Would let a restarted host restore its ships' records, but the panes die with it anyway, and a second record could disagree with the live one.
+
+## Consequences
+
+- Amends ADR 0002 (two hosts behind one interface), ADR 0012 (the session host, not tmux, is the only record of a live ship) and ADR 0019 (`ADMIRAL_PANE`, and the hook writes through the host on Windows).
+- A dead host ends every Windows ship, as a dead tmux server does on the Mac, and ADR 0037's launch records turn them into lost ships with Resume.
+- Ships don't survive logoff, on either platform.
+- Anything running as the user can drive ships through the pipe, as with the tmux socket. The trust domain is unchanged.
+- `admiral attach` has no Windows form for the first release, a parity exception that shows as a missing capability (ADR 0061).
+- Admiral depends on a fork of `tuios.dev/vt` until its grow patch lands upstream.

@@ -1,6 +1,6 @@
 # 2. Sessions run in tmux sessions Admiral owns
 
-Status: accepted
+Status: accepted, amended by [ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md) (on Windows ships run in Admiral's own ConPTY host, and both hosts meet one `SessionHost` interface)
 
 ## Context
 
@@ -22,3 +22,5 @@ Admiral depends on tmux on the Mac. Using its own socket keeps Admiral's session
 Revised by ADR 0003: this ADR first proposed a tmux host inside Commodore Launcher, with an Admiral-owned PTY or tmux session as the fallback.
 
 The socket is `$ADMIRAL_HOME/tmux.sock`, and each ship's settings are session options (ADR 0012).
+
+Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)): this holds on the Mac. On Windows each ship runs in Admiral's own ConPTY host, `admiral host`, which outlives the server as tmux does ([ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)). Both hosts meet one pane-level `SessionHost` interface, and the bridge joins a pane (a snapshot plus a live stream) instead of attaching to it. "Session host" names either one.

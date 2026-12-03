@@ -1,6 +1,6 @@
 # 12. Ships live in tmux, and everything else in `~/.admiral/`
 
-Status: accepted, amended by [ADR 0028](0028-a-ship-with-an-open-pr-moors-and-relaunches-for-each-feedback-round.md) (the moored-ship file, which reserves the ship's name while it has no tmux session) and [ADR 0030](0030-ship-conversations-come-from-a-first-party-adapter-per-harness.md) (session ids live in pane options and the moored file and a history of the ship's rounds in `moored/rounds/`, never resumed) and [ADR 0037](0037-a-lost-ship-is-recorded-and-resumable.md) (a launch record outlives a dead tmux server, and a lost ship can be resumed)
+Status: accepted, amended by [ADR 0028](0028-a-ship-with-an-open-pr-moors-and-relaunches-for-each-feedback-round.md) (the moored-ship file, which reserves the ship's name while it has no tmux session) and [ADR 0030](0030-ship-conversations-come-from-a-first-party-adapter-per-harness.md) (session ids live in pane options and the moored file and a history of the ship's rounds in `moored/rounds/`, never resumed) and [ADR 0037](0037-a-lost-ship-is-recorded-and-resumable.md) (a launch record outlives a dead tmux server, and a lost ship can be resumed) and [ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md) (on Windows the ConPTY host is the record, and `admiral attach` is Mac-only)
 
 ## Context
 
@@ -51,3 +51,5 @@ Amended 2026-10-22 ([#113](https://github.com/jbuffin/admiral/issues/113)): `$AD
 Amended 2026-10-22 ([#114](https://github.com/jbuffin/admiral/issues/114)): ships also record `@admiral-panel`; `$ADMIRAL_HOME` also holds `autopilot.json`; `state.json` also holds which autopilot panels are paused.
 
 Amended 2026-10-23 ([#118](https://github.com/jbuffin/admiral/issues/118)): ships also record `@admiral-resources`, the names of the locked resources the panel's autopilot entry named when autopilot launched the ship. A ship holds one unit of each while it is underway or needs you, whatever the config says later.
+
+Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)): **the session host is the only record of a live ship.** On the Mac that is tmux, as above. On Windows it is Admiral's ConPTY host, which keeps session and pane options in memory only and persists nothing ([ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)). A dead host ends every pane, and ADR 0037's launch records turn them into lost ships. `$ADMIRAL_HOME` on Windows holds `host\admiral-<version>.exe` (the host's copy) and `run\` (sockets) in place of `tmux.sock`, and the host's pipe is `\\.\pipe\admiral-<hash of the home>`. `admiral attach` is Mac-only for the first Windows release, a parity exception shown as a missing capability.
