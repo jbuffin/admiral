@@ -49,3 +49,17 @@
 
 .proto-switch { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10000; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 999px; background: #111; color: #fff; font: 600 13px/1 system-ui; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
 .proto-switch button { width: 32px; height: 32px; border: 0; border-radius: 50%; background: #333; color: #fff; font-size: 18px; cursor: pointer; }
+
+.sl-plain { color: var(--color-text); }
+.sl-d .sl-warn { color: #D9960F; }
+@media (prefers-color-scheme: dark) { .sl-d .sl-warn { color: #FFC23D; } }
+.sl-d-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; max-height: calc(4 * 52px + 3 * 8px); overflow-y: auto; overscroll-behavior: contain; padding: 1px; }
+.sl-d-card { justify-content: space-between; min-height: 52px; padding: 6px 12px; gap: 10px; }
+.sl-d-card input { position: absolute; opacity: 0; pointer-events: none; }
+.sl-d-card.off { opacity: .5; }
+.sl-d-name { display: flex; align-items: center; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sl-d-why { text-align: right; }
+.sl-d-detail { margin-top: 6px; font-variant-numeric: tabular-nums; }
+.sl-d-detail.sl-plain { color: var(--color-text2); }
+.sl-gather { display: inline-flex; align-items: center; gap: 2px; }
+.sl-gather .spinner { width: 11px; height: 11px; }
