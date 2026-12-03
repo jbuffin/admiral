@@ -88,6 +88,7 @@ type Service struct {
 	Tmux          string // the tmux binary
 	Socket        string
 	Home          string        // $ADMIRAL_HOME, where chat/<fleet>/ is
+	Build         string        // this Admiral's version and commit; New chat restarts a session another build started
 	FlushWait     time.Duration // zero reads ADMIRAL_CHAT_FLUSH_WAIT, else 3 minutes
 	// Outcomes takes a usage record at each reset; nil writes none.
 	Outcomes *outcomes.Writer
@@ -240,15 +241,16 @@ type state struct {
 type chatOptions struct {
 	model, effort, fleet string
 	harness              string // the harness the session was launched under; "" for one started before it was recorded
+	build                string // the Admiral build that started the session; "" for one started before it was recorded
 	transcript           string // "<unix ns> <source> <path>", "" before the first SessionStart
 	screen               string // a Codex chat's pane text while it has no transcript
 }
 
-// matches is whether the running session was launched with the settings the fleet has now, so New chat can clear it
-// instead of restarting it. A session that predates the harness record never matches: it restarts and gains the
-// environment its hooks read.
-func (o chatOptions) matches(f config.Fleet) bool {
-	return o.model == f.Chat.Model && o.effort == f.Chat.Effort && o.fleet == f.Key && o.harness == f.Chat.Harness
+// matches is whether the running session was launched by this build with the settings the fleet has now, so New chat
+// can clear it instead of restarting it. A session that predates the harness or build record never matches: it restarts
+// and gains the environment its hooks read and this build's MCP tools.
+func (o chatOptions) matches(f config.Fleet, build string) bool {
+	return o.model == f.Chat.Model && o.effort == f.Chat.Effort && o.fleet == f.Key && o.harness == f.Chat.Harness && o.build == build
 }
 
 // route resolves the path's fleet first, so an unknown fleet or one whose chat is off is refused
@@ -282,6 +284,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/chat/{fleet}/start", s.route((*fleetChat).serveStart))
 	mux.HandleFunc("POST /api/chat/{fleet}/messages", s.route((*fleetChat).serveSend))
 	mux.HandleFunc("POST /api/chat/{fleet}/new", s.route((*fleetChat).serveNew))
+	mux.HandleFunc("POST /api/chat/{fleet}/restart", s.route((*fleetChat).serveRestart))
 	mux.HandleFunc("POST /api/chat/{fleet}/interrupt", s.route((*fleetChat).serveInterrupt))
 	mux.HandleFunc("POST /api/chat/{fleet}/questions/{id}/answer", s.route((*fleetChat).serveAnswer))
 	mux.HandleFunc("POST /api/chat/{fleet}/need-cards/{card}/answer", s.serveNeedCardAnswer)
@@ -665,7 +668,7 @@ func (s *fleetChat) readOptions(pane string) (chatOptions, error) {
 	if err != nil {
 		return chatOptions{}, err
 	}
-	opts := chatOptions{model: o.Model, effort: o.Effort, fleet: o.Fleet, harness: o.Harness, transcript: o.Transcript}
+	opts := chatOptions{model: o.Model, effort: o.Effort, fleet: o.Fleet, harness: o.Harness, build: o.Build, transcript: o.Transcript}
 	if o.Transcript == "" && (s.harness() == "codex" || s.harness() == "copilot") {
 		opts.screen = s.readScreen(pane)
 	}
@@ -1014,11 +1017,16 @@ func (s *fleetChat) flushIfIdle(snap Snapshot) {
 
 // serveNew sends the reset command when the running session matches the config, else starts a new session. With a
 // report turn queued or running it returns at once and the clear waits for the queue to drain.
-func (s *fleetChat) serveNew(w http.ResponseWriter, r *http.Request) {
+func (s *fleetChat) serveNew(w http.ResponseWriter, r *http.Request) { s.serveReset(w, false) }
+
+// serveRestart is New chat that always starts a new session, so its harness and MCP server run the current binary.
+func (s *fleetChat) serveRestart(w http.ResponseWriter, r *http.Request) { s.serveReset(w, true) }
+
+func (s *fleetChat) serveReset(w http.ResponseWriter, restart bool) {
 	s.op.Lock()
 	defer s.op.Unlock()
 	defer s.resetting.Store(false)
-	deferred, lerr := s.newChatLocked(true)
+	deferred, lerr := s.newChatLocked(true, restart)
 	switch {
 	case lerr != nil:
 		writeError(w, lerr.Status, lerr.Msg)
@@ -1048,13 +1056,14 @@ func (s *fleetChat) followHarness() {
 		return
 	}
 	defer s.resetting.Store(false)
-	if _, lerr := s.newChatLocked(true); lerr != nil {
+	if _, lerr := s.newChatLocked(true, false); lerr != nil {
 		log.Printf("admiral: chat %s: could not start a fresh chat on the new harness: %s", s.key, lerr.Msg)
 	}
 }
 
 // newChatLocked is New chat with op held. A deferrable one parks while a report turn is queued or running.
-func (s *fleetChat) newChatLocked(deferrable bool) (deferred bool, lerr *launcher.Error) {
+// restart starts a new session even when the running one could be cleared.
+func (s *fleetChat) newChatLocked(deferrable, restart bool) (deferred bool, lerr *launcher.Error) {
 	snap, err := s.refresh(true)
 	if !snap.Running {
 		return false, &launcher.Error{Status: http.StatusConflict, Msg: "the chat is not running"}
@@ -1074,10 +1083,14 @@ func (s *fleetChat) newChatLocked(deferrable bool) (deferred bool, lerr *launche
 	}
 	if deferrable && s.turnBusy() {
 		sess, _ := s.session()
-		s.turns(func(t *turnState) { t.clearPending, t.clearPane = true, sess.PaneID })
+		s.turns(func(t *turnState) {
+			// A New chat asked after a pending restart must not turn it into a clear.
+			t.clearRestart = restart || t.clearPending && t.clearRestart
+			t.clearPending, t.clearPane = true, sess.PaneID
+		})
 		return true, nil
 	}
-	if opts.matches(fleet) {
+	if !restart && opts.matches(fleet, s.Build) {
 		if noPath {
 			return false, &launcher.Error{Status: http.StatusConflict, Msg: NotStarted}
 		}
@@ -1087,7 +1100,7 @@ func (s *fleetChat) newChatLocked(deferrable bool) (deferred bool, lerr *launche
 		}
 		return false, nil
 	}
-	// The settings changed since this session started: a new one takes them.
+	// A restart, or the settings or build changed since this session started: a new one takes them.
 	if !noPath {
 		s.flushIfIdle(snap)
 	}

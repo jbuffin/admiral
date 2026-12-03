@@ -324,7 +324,7 @@ func (l *Launcher) StartChat(key string) error {
 		return err
 	}
 	opts := [][2]string{{sessionhost.ChatModelOpt, chat.Model}, {sessionhost.ChatEffortOpt, chat.Effort}, {sessionhost.ChatFleetOpt, fleet.Key},
-		{sessionhost.ChatHarnessOpt, dock.Name}, {sessionhost.ChatNonceOpt, nonce}}
+		{sessionhost.ChatHarnessOpt, dock.Name}, {sessionhost.ChatNonceOpt, nonce}, {sessionhost.ChatBuildOpt, l.Build}}
 	for _, o := range opts {
 		if hasControl(o[1]) {
 			return refuse(http.StatusBadRequest, "%s contains a control character", o[0])

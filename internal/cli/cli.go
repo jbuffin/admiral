@@ -47,7 +47,7 @@ var usages = map[string]string{
 	"mcp":        "usage: admiral mcp   (AdmiralBot's MCP server over stdio; needs ADMIRAL_ACTOR_TOKEN or ADMIRAL_ACTOR_TOKEN_FILE, and takes ADMIRAL_PORT, ADMIRAL_HOME and ADMIRAL_CHAT_FLEET)",
 	"mcp-probe":  "usage: admiral mcp-probe   (the fence probe's MCP server over stdio; run by the probe, not by people)",
 	"campaigns":  "usage: admiral campaigns follow <issue> [--fleet <key>] [--port <n>]   (follows an existing issue as a campaign)\n       admiral campaigns link <issue>... [--fleet <key>]   (prints the Make campaign link for a new parent; writes nothing)",
-	"chat":       "usage: admiral chat ask [--timeout <dur>] [--wait <id>]   (a question as JSON on stdin: {title, questions})",
+	"chat":       "usage: admiral chat ask [--timeout <dur>] [--wait <id>]   (a question as JSON on stdin: {title, questions})\n       admiral chat restart [--fleet <key>] [--port <n>]",
 }
 
 // Usage of a subcommand ("fleet add") is its command's.

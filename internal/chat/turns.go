@@ -54,6 +54,7 @@ type turnState struct {
 
 	clearPending bool   // New chat is waiting for the queue to drain
 	clearPane    string // the chat session it was asked for
+	clearRestart bool   // what waits is a restart, not New chat
 	clearing     bool   // the deferred clear is running on its own goroutine
 	lastErr      string
 }
@@ -378,12 +379,12 @@ func (s *fleetChat) clearDeferred() {
 	}
 	defer s.op.Unlock()
 	defer s.resetting.Store(false)
-	still := false
-	s.turns(func(t *turnState) { still, t.clearPending = t.clearPending, false })
+	still, restart := false, false
+	s.turns(func(t *turnState) { still, restart, t.clearPending = t.clearPending, t.clearRestart, false })
 	if !still {
 		return
 	}
-	if _, lerr := s.newChatLocked(false); lerr != nil {
+	if _, lerr := s.newChatLocked(false, restart); lerr != nil {
 		log.Printf("admiral: chat %s: the deferred New chat: %v", s.key, lerr.Msg)
 	}
 }
