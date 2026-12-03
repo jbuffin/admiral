@@ -213,3 +213,18 @@ test('the switch error belongs to the ship, so it stays when another PR sub-tab 
   await waitFor(() => expect(other.getAttribute('aria-selected')).toBe('true'));
   expect(screen.getByText('could not save auto-merge')).toBeTruthy();
 });
+
+test('a ship with its own PR and one it reviews keeps the switch', () => {
+  serveAuto();
+  const own = readyPR('auto-mixed');
+  render(<PRTab ship={shipWith('auto-mixed', { prs: [own, { ...own, url: own.url.replace(/7$/, '8'), reviewing: true }] })} />);
+  expect(autoSwitch()).toBeTruthy();
+});
+
+test('a switch refused for an old merge token says to reload', async () => {
+  serveAuto(() => new Response(JSON.stringify({ error: 'bad merge token' }), { status: 403 }));
+  render(<PRTab ship={shipWith('auto-stale')} />);
+  fireEvent.click(autoSwitch());
+  expect(await screen.findByText('Admiral restarted, reload to change auto-merge')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+});

@@ -1025,6 +1025,9 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 
 /* ---- stack bar and per-PR sub-tabs ---- */
 .pr-tab { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pr-auto { border: 1px solid var(--color-line); border-radius: var(--shape-radius-md); }
+.pr-auto .set { padding: 4px 12px; }
+.pr-auto .peek-form { padding: 0 12px 8px; align-items: flex-start; }
 .stack-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: var(--shape-radius-md); font-size: var(--font-size-meta); color: var(--color-text2); }
 .chain-bar { flex: 1 1 0; min-width: 0; }
 .stack-bar .stack-text { flex: 1 1 220px; min-width: 0; }

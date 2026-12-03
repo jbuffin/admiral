@@ -93,6 +93,9 @@ export const orderLabel = (id: string): string => {
 /** Whether the ship carries a PR it reviews rather than one it opened. */
 export const reviews = (ship: Pick<Ship, 'prs'>): boolean => (ship.prs ?? []).some((p) => p.reviewing);
 
+/** Whether the ship carries a PR it opened itself, which auto-merge could land. */
+export const hasOwnPR = (ship: Pick<Ship, 'prs'>): boolean => (ship.prs ?? []).some((p) => !p.reviewing);
+
 /** Why Merge isn't here yet, shown beside Moor on a live ship's PR tab. */
 export const MOOR_LINE = 'Admiral merges only from a moored ship. Moor ends the session and keeps its PRs; a feedback round or your next message wakes it in a new session.';
 
