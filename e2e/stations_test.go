@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -218,50 +219,81 @@ func TestStationRefusesALANPairedToken(t *testing.T) {
 	wantRefused(t, front, lanToken, "a LAN-paired token")
 }
 
-func TestStationsPairOverTheTailnet(t *testing.T) {
+// Station A shows a code, station B types it with `admiral stations add`, and each lists the other.
+func TestStationsPairFromTheCommandLine(t *testing.T) {
 	t.Parallel()
-	a, b := startStations(t, stationSpec{}, stationSpec{})
-	front := serveFront(t, a.base(), b.node)
+	named := func(name string) func(*station, tailnetNode) []string {
+		return func(*station, tailnetNode) []string { return []string{"ADMIRAL_COMPUTER_NAME_TEST=" + name} }
+	}
+	var front string // A's tailscale serve, as requests from B pass through it
+	a, b := startStations(t, stationSpec{env: named("Station A")}, stationSpec{env: func(a *station, self tailnetNode) []string {
+		front = serveFront(t, a.base(), self)
+		return []string{"ADMIRAL_COMPUTER_NAME_TEST=Station B", "ADMIRAL_STATION_TEST_PEERS=" + a.node.dns + "=" + front}
+	}})
 	until(t, "the station reporting its tailnet URL", func() bool {
 		return a.remote(t, "/api/remote").URL == "https://"+a.node.dns+"/"
 	})
-	status, body := a.call(t, http.MethodPost, "/api/v1/pairing-codes")
+	res := a.admiralCLI(t, "pair", "--json")
 	var minted struct{ Code string }
-	if status != http.StatusOK || json.Unmarshal(body, &minted) != nil {
-		t.Fatalf("mint: %d %s", status, body)
+	if res.code != 0 || json.Unmarshal([]byte(res.stdout), &minted) != nil || minted.Code == "" {
+		t.Fatalf("admiral pair: exit %d %q %q", res.code, res.stdout, res.stderr)
 	}
-	const bID = "0123456789abcdef0123456789abcdef"
-	redeem, _ := json.Marshal(map[string]any{"code": minted.Code, "station": map[string]string{"id": bID, "name": "Station B"}, "token": "fake-token-station-b"})
-	status, body = through(t, http.MethodPost, front+"/api/v1/stations/pair", "", string(redeem), nil)
-	var paired struct {
-		Token   string
-		Station struct{ ID, Name string }
+	add := func(name string) cliResult {
+		return runAdmiralCLIInput(t, b.Home, b.Port, minted.Code+"\n", "stations", "add", name)
 	}
-	if status != http.StatusOK || json.Unmarshal(body, &paired) != nil || paired.Token == "" {
-		t.Fatalf("station pair through the serve front: %d %s", status, body)
+	if res := add("no-such-mac"); res.code != 1 || !strings.Contains(res.stderr, "no Mac named no-such-mac") {
+		t.Fatalf("adding a Mac not on the tailnet: exit %d %q, want 1 naming the check", res.code, res.stderr)
 	}
-	if want := versionThrough(t, front).Station; paired.Station.ID != want.ID || paired.Station.Name != want.Name || want.ID == "" {
-		t.Errorf("paired with %+v, want the identity /api/version gives: %+v", paired.Station, want)
-	}
-	if status, body := through(t, http.MethodGet, front+"/api/v1/remote", paired.Token, "", nil); status != http.StatusOK {
-		t.Errorf("the station token from its own node: %d %s", status, body)
+	// The same code still works, so the failed check spent nothing.
+	if res := add("station-a"); res.code != 0 || !strings.Contains(res.stdout, "Station A") {
+		t.Fatalf("admiral stations add: exit %d %q %q", res.code, res.stdout, res.stderr)
 	}
 
+	type row struct{ ID, Name, Login, Node string }
+	type listing struct {
+		Self     row
+		Stations []row
+	}
+	list := func(s *station) listing {
+		res := s.admiralCLI(t, "stations", "--json")
+		var l listing
+		if res.code != 0 || json.Unmarshal([]byte(res.stdout), &l) != nil || len(l.Stations) != 1 {
+			t.Fatalf("admiral stations --json: exit %d %q %q, want one paired station", res.code, res.stdout, res.stderr)
+		}
+		return l
+	}
+	onA, onB := list(a), list(b)
+	for _, side := range []struct {
+		here        *station
+		got         listing
+		self, other string
+		peer        listing
+		node        tailnetNode
+	}{{a, onA, "Station A", "Station B", onB, b.node}, {b, onB, "Station B", "Station A", onA, a.node}} {
+		want := row{ID: side.peer.Self.ID, Name: side.other, Login: side.node.login, Node: side.node.dns}
+		if got := side.got.Stations[0]; got != want || side.got.Self.Name != side.self {
+			t.Errorf("%s lists %+v as %q, want %+v", side.self, got, side.got.Self.Name, want)
+		}
+		out := side.here.admiralCLI(t, "stations")
+		if out.code != 0 || !strings.Contains(out.stdout, side.self) || !strings.Contains(out.stdout, side.other) {
+			t.Errorf("admiral stations on %s: exit %d %q, want both stations", side.self, out.code, out.stdout)
+		}
+	}
+
+	// B keeps the token A minted for it.
+	raw, err := os.ReadFile(filepath.Join(b.Home, "stations.json"))
+	var held struct{ Stations []struct{ PeerToken string } }
+	if err != nil || json.Unmarshal(raw, &held) != nil || len(held.Stations) != 1 {
+		t.Fatalf("B's station store: %v %s", err, raw)
+	}
+	token := held.Stations[0].PeerToken
+	if status, body := through(t, http.MethodGet, front+"/api/v1/remote", token, "", nil); status != http.StatusOK {
+		t.Errorf("the station token from its own node: %d %s", status, body)
+	}
 	// The same login on another tailnet node, as a phone holding a copied token would be.
 	phone := tailnetNode{dns: "phone.tailnet-fake.ts.net", ip: "100.64.0.53", login: b.node.login, displayName: b.node.displayName}
 	putWhois(t, a.rig.dir, phone)
-	wantRefused(t, serveFront(t, a.base(), phone), paired.Token, "another node of the same login")
-
-	status, body = a.call(t, http.MethodGet, "/api/v1/stations")
-	var list struct {
-		Stations []struct{ ID, Name, Login, Node string }
-	}
-	if status != http.StatusOK || json.Unmarshal(body, &list) != nil || len(list.Stations) != 1 {
-		t.Fatalf("GET /api/v1/stations: %d %s, want one station", status, body)
-	}
-	if got := list.Stations[0]; got.ID != bID || got.Login != b.node.login || strings.TrimSuffix(got.Node, ".") != b.node.dns {
-		t.Errorf("station %+v, want B on %s as %s", got, b.node.dns, b.node.login)
-	}
+	wantRefused(t, serveFront(t, a.base(), phone), token, "another node of the same login")
 }
 
 func TestStationServeFrontStampsTheCallersIdentity(t *testing.T) {

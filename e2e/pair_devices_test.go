@@ -22,8 +22,15 @@ func (in *instance) admiralCLI(t *testing.T, args ...string) cliResult {
 
 func runAdmiralCLI(t *testing.T, home, port string, args ...string) cliResult {
 	t.Helper()
+	return runAdmiralCLIInput(t, home, port, "", args...)
+}
+
+// runAdmiralCLIInput is runAdmiralCLI with stdin piped in.
+func runAdmiralCLIInput(t *testing.T, home, port, stdin string, args ...string) cliResult {
+	t.Helper()
 	ctx := testCtx(t)
 	cmd := exec.CommandContext(ctx, binaryPath(t), args...)
+	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Env = append(hermeticEnv(t), "ADMIRAL_HOME="+home, "ADMIRAL_PORT="+port)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb

@@ -1,0 +1,240 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/home"
+)
+
+// `admiral stations` against a stand-in for this Mac's server.
+
+const (
+	studioID  = "11111111111111111111111111111111"
+	twinOneID = "22222222222222222222222222222222"
+	twinTwoID = "33333333333333333333333333333333"
+	selfID    = "44444444444444444444444444444444"
+)
+
+type fakeStations struct {
+	port      string
+	addStatus int
+	addBody   string
+
+	mu   sync.Mutex
+	sent []seen
+}
+
+func startStationsFake(t *testing.T) *fakeStations {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("ADMIRAL_HOME", dir)
+	f := &fakeStations{addStatus: http.StatusOK, addBody: `{"station":{"id":"` + studioID + `","name":"Mac Studio"}}`}
+	row := func(id, name, node string) map[string]string {
+		return map[string]string{"id": id, "name": name, "login": "alice@example.com", "node": node, "pairedAt": "2026-03-04T05:06:07Z", "lastSeen": "2026-03-04T06:06:07Z"}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		path := strings.Replace(r.URL.Path, "/api/v1/", "/api/", 1)
+		if path == "/api/ships" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"ships": []any{}, "home": home.ID(dir)})
+			return
+		}
+		f.mu.Lock()
+		f.sent = append(f.sent, seen{Method: r.Method, Path: path, Auth: r.Header.Get("Authorization"), Body: string(b)})
+		f.mu.Unlock()
+		switch {
+		case path == "/api/stations" && r.Method == http.MethodGet:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"self": map[string]string{"id": selfID, "name": "Laptop"},
+				"stations": []any{row(studioID, "Mac Studio", "studio.tailnet.ts.net"),
+					row(twinOneID, "Mini", "mini-1.tailnet.ts.net"), row(twinTwoID, "Mini", "mini-2.tailnet.ts.net")},
+			})
+		case path == "/api/stations" && r.Method == http.MethodPost:
+			w.WriteHeader(f.addStatus)
+			_, _ = w.Write([]byte(f.addBody))
+		case strings.HasPrefix(path, "/api/stations/") && r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+	f.port = u.Port()
+	return f
+}
+
+func (f *fakeStations) changes() []seen {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []seen
+	for _, s := range f.sent {
+		if s.Method != http.MethodGet {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func runStations(stdin string, args ...string) (stdout string, err error) {
+	var out bytes.Buffer
+	err = Stations(args, IO{In: strings.NewReader(stdin), Out: &out, Err: &bytes.Buffer{}})
+	return out.String(), err
+}
+
+func lineWith(out, s string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, s) {
+			return l
+		}
+	}
+	return ""
+}
+
+func TestStationsListsThisMacAndThePairedOnes(t *testing.T) {
+	f := startStationsFake(t)
+	out, err := runStations("", "--port", f.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := lineWith(out, "Laptop"); !strings.Contains(strings.ToLower(l), "this mac") {
+		t.Errorf("this station's line %q is not marked as this Mac:\n%s", l, out)
+	}
+	studio := lineWith(out, "Mac Studio")
+	for _, want := range []string{"alice@example.com", "studio.tailnet.ts.net"} {
+		if !strings.Contains(studio, want) {
+			t.Errorf("line %q lacks %q:\n%s", studio, want, out)
+		}
+	}
+	if strings.Contains(strings.ToLower(studio), "this mac") {
+		t.Errorf("a paired station is marked as this Mac: %q", studio)
+	}
+	if strings.Contains(out, "T05:06:07Z") || strings.Contains(out, "T06:06:07Z") || strings.Count(studio, "2026-03-04") != 2 {
+		t.Errorf("line %q must show readable paired and last-seen times", studio)
+	}
+}
+
+func TestStationsJSONPrintsTheServersBody(t *testing.T) {
+	f := startStationsFake(t)
+	out, err := runStations("", "--json", "--port", f.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Self     struct{ ID string }
+		Stations []struct{ ID, Node string }
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Self.ID != selfID || len(got.Stations) != 3 || got.Stations[0].ID != studioID {
+		t.Errorf("--json output = %q (err %v)", out, err)
+	}
+}
+
+func TestStationsAddSendsTheNameAndTheCodeFromStdin(t *testing.T) {
+	f := startStationsFake(t)
+	out, err := runStations("ABCD-EFGH\nsecond line\n", "add", "studio", "--port", f.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := f.changes()
+	var body struct{ Name, Code string }
+	if len(m) != 1 || m[0].Method != http.MethodPost || m[0].Path != "/api/stations" || json.Unmarshal([]byte(m[0].Body), &body) != nil {
+		t.Fatalf("sent %+v, want one POST /api/stations", m)
+	}
+	if body.Name != "studio" || body.Code != "ABCD-EFGH" || m[0].Auth != "" {
+		t.Errorf("sent %+v with Authorization %q, want studio and the first stdin line, no token", body, m[0].Auth)
+	}
+	if !strings.Contains(out, "Mac Studio") {
+		t.Errorf("output %q does not name the paired station", out)
+	}
+}
+
+func TestStationsAddReadsACodeWithNoNewline(t *testing.T) {
+	f := startStationsFake(t)
+	if _, err := runStations("ABCD-EFGH", "add", "--port", f.port, "studio"); err != nil {
+		t.Fatal(err)
+	}
+	if m := f.changes(); len(m) != 1 || !strings.Contains(m[0].Body, `"ABCD-EFGH"`) {
+		t.Errorf("sent %+v", m)
+	}
+}
+
+func TestStationsAddPrintsTheServersReason(t *testing.T) {
+	f := startStationsFake(t)
+	f.addStatus, f.addBody = http.StatusBadRequest, `{"error":"no Mac named studio on your tailnet"}`
+	_, err := runStations("ABCD-EFGH\n", "add", "studio", "--port", f.port)
+	if err == nil || isUsage(err) || !strings.Contains(err.Error(), "no Mac named studio on your tailnet") {
+		t.Errorf("err = %v, want a plain error with the server's reason", err)
+	}
+}
+
+func TestStationsAddWithNoCodeAsksNothingOfTheServer(t *testing.T) {
+	for _, stdin := range []string{"", "\n"} {
+		f := startStationsFake(t)
+		_, err := runStations(stdin, "add", "studio", "--port", f.port)
+		if err == nil || !strings.Contains(strings.ToLower(err.Error()), "code") {
+			t.Errorf("stdin %q: err = %v, want one about the missing code", stdin, err)
+		}
+		if m := f.changes(); len(m) != 0 {
+			t.Errorf("stdin %q: sent %+v", stdin, m)
+		}
+	}
+}
+
+func TestStationsRemoveByNameAndById(t *testing.T) {
+	for target, id := range map[string]string{"Mac Studio": studioID, studioID: studioID, twinTwoID: twinTwoID} {
+		f := startStationsFake(t)
+		if _, err := runStations("", "remove", target, "--port", f.port); err != nil {
+			t.Fatalf("remove %s: %v", target, err)
+		}
+		if m := f.changes(); len(m) != 1 || m[0].Method != http.MethodDelete || m[0].Path != "/api/stations/"+id {
+			t.Errorf("remove %s sent %+v, want one DELETE of %s", target, m, id)
+		}
+	}
+}
+
+func TestStationsRemoveRefusesAnAmbiguousOrUnknownName(t *testing.T) {
+	for target, wants := range map[string][]string{"Mini": {twinOneID, twinTwoID}, "Nowhere": {"Nowhere"}} {
+		f := startStationsFake(t)
+		_, err := runStations("", "remove", target, "--port", f.port)
+		if err == nil || isUsage(err) {
+			t.Fatalf("remove %s: err = %v, want a plain error (exit 1)", target, err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("remove %s: %q lacks %q", target, err, want)
+			}
+		}
+		if m := f.changes(); len(m) != 0 {
+			t.Errorf("remove %s sent %+v", target, m)
+		}
+	}
+}
+
+func TestStationsRejectsWrongArguments(t *testing.T) {
+	f := startStationsFake(t)
+	for _, args := range [][]string{{"extra"}, {"add"}, {"add", "a", "b"}, {"remove"}, {"remove", "a", "b"}} {
+		if _, err := runStations("ABCD-EFGH\n", append(args, "--port", f.port)...); !isUsage(err) {
+			t.Errorf("%v: err = %v, want a usage error", args, err)
+		}
+	}
+	if m := f.changes(); len(m) != 0 {
+		t.Errorf("sent %+v", m)
+	}
+}
+
+func TestStationsUsageSaysRemoveIsOnlyOnThisMac(t *testing.T) {
+	u := Usage("stations")
+	for _, want := range []string{"admiral stations add <name>", "admiral stations remove <name", "this Mac"} {
+		if !strings.Contains(u, want) {
+			t.Errorf("usage %q lacks %q", u, want)
+		}
+	}
+}

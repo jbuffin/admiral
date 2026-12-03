@@ -26,6 +26,8 @@ type tailnetNode struct {
 
 type stationSpec struct {
 	login string // empty means tsLogin
+	// env adds to this station's environment; first is the station already started, nil for the first.
+	env func(first *station, self tailnetNode) []string
 }
 
 type station struct {
@@ -80,6 +82,9 @@ func startStations(t *testing.T, a, b stationSpec) (*station, *station) {
 		}))
 		r.writeServe(proxyHost(self.dns+":443", 443, r.port))
 		putWhois(t, r.dir, other)
+		if env := [2]stationSpec{a, b}[i].env; env != nil {
+			r.env = env(stations[0], self)
+		}
 		stations[i] = &station{tsProc: r.start(true, false), rig: r, node: self}
 	}
 	return stations[0], stations[1]
