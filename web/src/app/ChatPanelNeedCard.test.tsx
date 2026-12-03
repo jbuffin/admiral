@@ -8,6 +8,9 @@ import { loc } from './router';
 import { ships } from './shipsLink';
 import type { Surface } from './surfaces';
 
+const nav = vi.hoisted(() => ({ go: vi.fn() }));
+vi.mock('./router', async (orig) => ({ ...(await orig<typeof import('./router')>()), go: nav.go }));
+
 const surface = { id: 'chat', title: 'Chat', scoped: true, line: '' } as unknown as Surface;
 const alpha = { key: 'alpha', name: 'Homeport', color: '#2a9d8f', docks: [], chat: { on: true, off_reason: '', harnesses: [], harness_options: [], models: [], efforts: [] } } as unknown as Fleet;
 
@@ -33,6 +36,7 @@ function serve(entries: () => unknown[], answer: () => Response = () => new Resp
 
 const start = { loc: loc.value, fleets: fleets.value, ships: ships.value };
 beforeEach(() => {
+  nav.go.mockClear();
   fleets.value = [alpha];
   ships.value = [live()];
   loc.value = { path: '/app/chat', search: '?fleet=alpha' };
@@ -275,17 +279,53 @@ test('a permission card the menu cannot answer has no buttons and says to answer
   expect(el.textContent).toMatch(/terminal/i);
 });
 
-test('a stop card has a text box and Send, which posts the text and clears nothing before', async () => {
+test('a stop card has a box for the ship and Send to ship, which posts the text and clears nothing before', async () => {
   const posts = serve(() => [stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined })]);
   const el = await shown();
-  const send = () => within(el).getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+  const send = () => within(el).getByRole('button', { name: 'Send to ship' }) as HTMLButtonElement;
   expect(send().disabled).toBe(true);
-  fireEvent.input(within(el).getByRole('textbox', { name: 'Next prompt' }), { target: { value: 'now run the tests' } });
+  const box = within(el).getByRole('textbox', { name: 'Next prompt' });
+  expect(box.getAttribute('placeholder')).toBe('Next prompt for the ship');
+  fireEvent.input(box, { target: { value: 'now run the tests' } });
   expect(posts).toHaveLength(0);
   fireEvent.click(send());
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0].url).toBe('/api/v1/chat/alpha/need-cards/need-s/answer');
   expect(posts[0].body).toEqual({ text: 'now run the tests' });
+});
+
+test.each([
+  ['that takes a prompt', true],
+  ['answered only in the terminal', false],
+])('an open stop card %s says the ship is waiting for its next prompt', async (_k, answerable) => {
+  serve(() => [stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined, answerable })]);
+  const el = await shown();
+  expect(within(el).getByText("It's waiting for its next prompt.")).not.toBeNull();
+});
+
+test('an open stop card links to its ship, and a plain click opens it in the app', async () => {
+  serve(() => [stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined })]);
+  const el = await shown();
+  const link = within(el).getByRole('link', { name: 'Open ship Calm Otter' });
+  expect(link.textContent).toBe('Open ship');
+  expect(link.getAttribute('href')).toBe('/app/ships/calm-otter?fleet=alpha');
+  expect(fireEvent.click(link)).toBe(false);
+  expect(nav.go.mock.calls).toEqual([['/app/ships/calm-otter', '?fleet=alpha']]);
+});
+
+test('an open permission card links to its ship and does not say it waits for a prompt', async () => {
+  serve(() => [stop('need-p', 'Calm Otter wants to run Bash', {})]);
+  const el = await shown();
+  expect(within(el).getByRole('link', { name: 'Open ship Calm Otter' }).getAttribute('href')).toBe('/app/ships/calm-otter?fleet=alpha');
+  expect(el.textContent).not.toContain('waiting for its next prompt');
+});
+
+test('a stop card loses its ship link when the ship leaves the list', async () => {
+  serve(() => [stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined })]);
+  const el = await shown();
+  expect(within(el).getByRole('link', { name: 'Open ship Calm Otter' })).not.toBeNull();
+  ships.value = [];
+  await waitFor(() => expect(within(el).queryByRole('link', { name: /^Open ship/ })).toBeNull());
 });
 
 test('a not-started card has no buttons or text box and points to the Terminal tab', async () => {
