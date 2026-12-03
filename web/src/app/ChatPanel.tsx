@@ -156,35 +156,37 @@ function LaunchLineView({ item }: { item: Extract<ThreadItem, { kind: 'launch_li
   const v = launchLineView(item, ships.value);
   const [open, setOpen] = useState(false);
   return (
-    <div class="convo-card chat-card">
-      <p class="chat-card-eyebrow launch-sentence">{v.sentence}</p>
-      {v.shipHref ? (
-        <Button
-          label={`Open ship ${v.name}`}
-          href={v.shipHref + fleetSearch.value}
-          onClick={(e) => {
-            if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            e.preventDefault();
-            go(v.shipHref, fleetSearch.value);
-          }}
-        >
-          {v.name}
-        </Button>
-      ) : (
-        <p class="line">{v.name}</p>
-      )}
-      {v.title ? <p class="line">{v.title}</p> : null}
-      {v.text ? (
-        <>
+    <div class="convo-card chat-card launch-line">
+      <div class="launch-row">
+        <span class="chat-card-eyebrow launch-sentence">{v.sentence}</span>
+        {v.shipHref ? (
+          <Button
+            variant="link"
+            class="launch-name"
+            label={`Open ship ${v.name}`}
+            href={v.shipHref + fleetSearch.value}
+            onClick={(e) => {
+              if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              go(v.shipHref, fleetSearch.value);
+            }}
+          >
+            {v.name}
+          </Button>
+        ) : (
+          <span class="launch-name">{v.name}</span>
+        )}
+        {v.title ? <span class="launch-title">{v.title}</span> : null}
+        {v.text ? (
           <button type="button" class="tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
             <span class={`fold-chevron${open ? ' open' : ''}`}>
               <Icon name="chevron" size={14} />
             </span>
             Launch text
           </button>
-          {open ? <p class="line launch-text">{v.text}</p> : null}
-        </>
-      ) : null}
+        ) : null}
+      </div>
+      {v.text && open ? <p class="line launch-text">{v.text}</p> : null}
     </div>
   );
 }
