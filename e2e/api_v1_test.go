@@ -138,13 +138,20 @@ func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	if first.ID == "" || first.Name == "" {
 		t.Fatalf("station = %+v in %q, want a non-empty id and name", first, body)
 	}
+	_ = c.CloseNow()
 	again := in.Restart(t)
-	_, body = get(t, again.LocalURL+"/api/version", nil)
-	if err := json.Unmarshal([]byte(body), &v); err != nil {
-		t.Fatalf("body %q after a restart: %v", body, err)
+	resp, body = get(t, again.LocalURL+"/api/version", nil)
+	// A fresh value: Unmarshal would keep the first answer's fields where this one lacks them.
+	var after struct {
+		Station struct {
+			ID string `json:"id"`
+		} `json:"station"`
 	}
-	if v.Station.ID != first.ID {
-		t.Errorf("station id after a restart = %q, want %q", v.Station.ID, first.ID)
+	if err := json.Unmarshal([]byte(body), &after); resp.StatusCode != 200 || err != nil {
+		t.Fatalf("GET /api/version after a restart = %d %q (%v), want 200 JSON", resp.StatusCode, body, err)
+	}
+	if after.Station.ID != first.ID {
+		t.Errorf("station id after a restart = %q, want %q", after.Station.ID, first.ID)
 	}
 }
 
