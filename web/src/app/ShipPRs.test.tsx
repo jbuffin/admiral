@@ -160,6 +160,23 @@ test.each([
   expect(puts(sent)[0].token).toBe(TOKEN);
 });
 
+test('the switch shows the saved answer without a ships push, until a push changes it', async () => {
+  const sent = serveAuto(() => new Response(JSON.stringify({ auto_merge: true })));
+  const view = render(<PRTab ship={shipWith('auto-answer')} />);
+  fireEvent.click(autoSwitch());
+  await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('true'));
+
+  await waitFor(() => expect(autoSwitch().disabled).toBe(false));
+  fireEvent.click(autoSwitch());
+  await waitFor(() => expect(puts(sent)).toHaveLength(2));
+  expect(JSON.parse(puts(sent)[1].body)).toEqual({ on: false });
+  await waitFor(() => expect(autoSwitch().disabled).toBe(false));
+
+  view.rerender(<PRTab ship={shipWith('auto-answer', { auto_merge: true })} />);
+  view.rerender(<PRTab ship={shipWith('auto-answer', { auto_merge: false })} />);
+  await waitFor(() => expect(autoSwitch().getAttribute('aria-checked')).toBe('false'));
+});
+
 test('while the switch request runs, the switch and Merge are locked and a second tap sends nothing', async () => {
   const put = held();
   const sent = serveAuto(put.answer);

@@ -1,5 +1,5 @@
 import { Fragment } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { call, fetchPRDetail, fetchStackShape, linkStack, setAutoMerge, SLOW_TIMEOUT_MS, type MooredPR, type PRDetail, type Ship, type StackShape } from './api';
 import { Actions, Button } from './Button';
 import { MergeControl, UpdateBranchControl } from './PeekMerge';
@@ -281,12 +281,18 @@ function MoorRow({ ship, locked, onError, onBusy }: { ship: Ship; locked: boolea
   );
 }
 
-/** The ship's Auto-merge switch; it shows what the ships push says, and keeps its own error so changing PR leaves it up. */
+/** The ship's Auto-merge switch; the saved answer shows until a ships push changes the flag, in case the push never comes. It keeps its own error so changing PR leaves it up. */
 function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; onBusy: (busy: boolean) => void }) {
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const busy = useRef(false);
-  const on = !!ship.auto_merge;
+  const pushed = !!ship.auto_merge;
+  const [saved, setSaved] = useState<boolean | null>(null);
+  useEffect(() => setSaved(null), [pushed]);
+  const on = saved ?? pushed;
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
   const toggle = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -296,7 +302,10 @@ function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; o
     const r = await setAutoMerge(ship, !on);
     busy.current = false;
     onBusy(false);
-    if (r.ok) return;
+    if (r.ok) {
+      setSaved(r.data.auto_merge);
+      return;
+    }
     const refused = r.status === 403;
     setStale(refused);
     setError(refused ? 'Admiral restarted, reload to change auto-merge' : r.error);
@@ -305,12 +314,12 @@ function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; o
     <div class="pr-auto">
       <div class="set">
         <div class="t">
-          <span id="auto-merge-label" class="label">
+          <span id={labelId} class="label">
             Auto-merge
           </span>
-          <span id="auto-merge-hint">Merges on its own once GitHub allows it.</span>
+          <span id={hintId}>Merges on its own once GitHub allows it.</span>
         </div>
-        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby="auto-merge-label" aria-describedby="auto-merge-hint" disabled={locked} onClick={() => void toggle()}>
+        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} disabled={locked} onClick={() => void toggle()}>
           <span class="track" aria-hidden="true" />
         </button>
       </div>

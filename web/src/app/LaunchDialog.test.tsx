@@ -375,7 +375,7 @@ test('the autopilot box is sent with the launch', async () => {
   open();
   await ready();
 
-  fireEvent.click(screen.getByRole('checkbox', { name: /autopilot/i }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /^autopilot/i }));
   fireEvent.click(launch());
 
   await waitFor(() => expect(posts).toHaveLength(1));
