@@ -46,5 +46,9 @@ func TestOpenDirIsTheShipsAdmiralWorktreeEvenWithAPaneInAnotherWorktree(t *testi
 
 	made := mkdir(t, filepath.Join(r.home, "worktrees", "saltpaw"))
 
-	lr.wantOpenDir(t, made, "the ship has an Admiral worktree")
+	waitUntil(t, "the Admiral worktree on the wire", func() bool {
+		_, raw, ok := lr.wire(t)
+		return ok && raw["worktree"] != nil
+	})
+	lr.waitOpenDir(t, made, "the ship has an Admiral worktree")
 }

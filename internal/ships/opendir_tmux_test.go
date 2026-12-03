@@ -45,8 +45,7 @@ func mkdir(t *testing.T, p string) string {
 	return p
 }
 
-// gitCheckoutWith makes the rig's checkout a real repo with one linked worktree per branch, at .claude/worktrees/<branch>.
-// It runs before any ship is listed, so a cached worktree list is never older than the worktrees.
+// Call gitCheckoutWith before any ship is listed, so a cached worktree list is never older than its worktrees.
 func gitCheckoutWith(t *testing.T, r *wakeRig, branches ...string) map[string]string {
 	t.Helper()
 	gitIn(t, r.checkout, "init", "-q")
@@ -94,8 +93,7 @@ func launchIn(t *testing.T, r *wakeRig, dir, text string) *liveRig {
 	return lr
 }
 
-// windows opens one more window per path, after the ship's own pane, waits until tmux reports every pane's
-// directory, and answers the new window ids.
+// windows returns only once tmux reports every pane's directory, which lags new-window.
 func (r *liveRig) windows(t *testing.T, paths ...string) []string {
 	t.Helper()
 	tmux := func(args ...string) string {
@@ -131,27 +129,51 @@ func (r *liveRig) crewBoat(t *testing.T, window string) {
 	}
 }
 
-func (r *liveRig) wantOpenDir(t *testing.T, want, why string) {
+// openDir reads the ship's open_dir after a fresh look at tmux.
+func (r *liveRig) openDir(t *testing.T) string {
 	t.Helper()
 	if err := r.s.Host.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	_, raw, ok := r.wire(t)
+	if !ok {
+		t.Fatal("the ship is not listed")
+	}
 	var got string
 	if raw["open_dir"] != nil {
 		if err := json.Unmarshal(raw["open_dir"], &got); err != nil {
 			t.Fatal(err)
 		}
 	}
-	resolve := func(p string) string {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return r
+	return got
+}
+
+func samePath(a, b string) bool {
+	ra, aerr := filepath.EvalSymlinks(a)
+	rb, berr := filepath.EvalSymlinks(b)
+	return aerr == nil && berr == nil && ra == rb
+}
+
+// wantOpenDir reads once, because waiting for the checkout fallback would prove nothing.
+func (r *liveRig) wantOpenDir(t *testing.T, want, why string) {
+	t.Helper()
+	if got := r.openDir(t); !samePath(got, want) {
+		t.Errorf("%s: open_dir = %q, want %q", why, got, want)
+	}
+}
+
+func (r *liveRig) waitOpenDir(t *testing.T, want, why string) {
+	t.Helper()
+	var got string
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("last open_dir = %q", got)
 		}
-		return p
-	}
-	if !ok || resolve(got) != resolve(want) {
-		t.Errorf("%s: open_dir = %q (listed %v), want %q", why, got, ok, want)
-	}
+	})
+	waitUntil(t, why+": open_dir to be "+want, func() bool {
+		got = r.openDir(t)
+		return samePath(got, want)
+	})
 }
 
 func TestOpenDirIsTheWorktreeOfTheFirstPaneThatIsInOne(t *testing.T) {
@@ -166,7 +188,7 @@ func TestOpenDirIsTheWorktreeOfTheFirstPaneThatIsInOne(t *testing.T) {
 	ids := lr.windows(t, notAWorktree, sub, wt["u2"])
 	lr.crewBoat(t, ids[1])
 
-	lr.wantOpenDir(t, wt["u1"], "a crew boat's pane in u1/sub, ahead of a pane in u2")
+	lr.waitOpenDir(t, wt["u1"], "a crew boat's pane in u1/sub, ahead of a pane in u2")
 }
 
 func TestOpenDirIgnoresAPaneThatOnlySharesAWorktreesPathPrefix(t *testing.T) {
@@ -191,7 +213,7 @@ func TestOpenDirOfAShipLaunchedInALinkedWorktreeSkipsThatWorktreeItself(t *testi
 
 	lr.windows(t, wt["u1"])
 
-	lr.wantOpenDir(t, wt["u1"], "the ship's own pane is in its checkout, a later one in another worktree")
+	lr.waitOpenDir(t, wt["u1"], "the ship's own pane is in its checkout, a later one in another worktree")
 }
 
 func TestOpenDirIsTheCheckoutWhenItHasNoLinkedWorktrees(t *testing.T) {
@@ -213,7 +235,7 @@ func TestOpenDirOfALiveShipIsTheWorktreeOnItsOwnPRsHeadBranch(t *testing.T) {
 	lr.poll()
 	lr.wantPRs(t, []string{livePR8, livePR7}, []string{livePR8})
 
-	lr.wantOpenDir(t, wt["mine"], "the first PR is only reviewed, the second is the ship's own")
+	lr.waitOpenDir(t, wt["mine"], "the first PR is only reviewed, the second is the ship's own")
 }
 
 func TestOpenDirIsTheCheckoutWhenThePRsHeadBranchIsCheckedOutNowhere(t *testing.T) {
@@ -241,5 +263,5 @@ func TestOpenDirOfAMooredShipIsTheWorktreeOnItsOwnPRsHeadBranch(t *testing.T) {
 	lr.gh.pollGitHub.set(livePR7, moor.Status{State: "OPEN", Author: viewer, Viewer: viewer, HeadBranch: "mine"})
 	lr.poll()
 
-	lr.wantOpenDir(t, wt["mine"], "a moored ship whose first PR is only reviewed")
+	lr.waitOpenDir(t, wt["mine"], "a moored ship whose first PR is only reviewed")
 }
