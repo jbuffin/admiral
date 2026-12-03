@@ -53,7 +53,9 @@ func ProposeT3(ship string, d Decision, now time.Time, debounce time.Duration, v
 		events := groups[k]
 		sort.SliceStable(events, func(i, j int) bool { return events[i].At.Before(events[j].At) })
 		newest := events[len(events)-1].At
-		if !(d.Wake && d.PR == k.pr) && now.Sub(newest) < debounceOr(debounce) {
+		// A whole-ship round moves other PRs' cursors too, and an event a cursor passes is never seen again.
+		passed := d.Wake && slices.ContainsFunc(events, func(e Event) bool { return !newerThan(d.Next.PRs[k.pr].Cursor, e.At, e.ID) })
+		if !(d.Wake && d.PR == k.pr) && !passed && now.Sub(newest) < debounceOr(debounce) {
 			continue
 		}
 		ids := make([]string, len(events))

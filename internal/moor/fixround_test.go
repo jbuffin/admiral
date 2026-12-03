@@ -704,3 +704,23 @@ func TestAReviewAfterAConflictRoundWakesForThatReviewAlone(t *testing.T) {
 		t.Errorf("decision = wake %v on %q with %v:\n%s\nwant a review-only round on %s", d.Wake, d.PR, kinds(d), d.Feedback, wpr2)
 	}
 }
+
+func TestAStrangersCommentAWholeShipRoundPassesIsStillProposed(t *testing.T) {
+	upper := wOpen()
+	upper.Comments = []Comment{wCmt("C1", wUser("mallory"), "look here", wEv.Add(wDebounce))}
+	upper.Reviews = []Review{wRev("R7", wUser("jbuffin"), "CHANGES_REQUESTED", "split this function", wEv.Add(wDebounce+time.Minute))}
+	in := fixInput(conflicting(), upper)
+	in.Now = wEv
+	first := DecideWake(in)
+	in.State, in.Now = first.Next, wEv.Add(2*wDebounce+time.Minute)
+	d := DecideWake(in)
+	if !d.Wake {
+		t.Fatal("the premise fails: no wake")
+	}
+
+	batches, _ := ProposeT3("saltpaw", d, in.Now, 2*wDebounce, func(string) bool { return true })
+
+	if len(batches) != 1 || batches[0].PR != wpr2 {
+		t.Errorf("batches = %+v, want the stranger's comment on %s", batches, wpr2)
+	}
+}

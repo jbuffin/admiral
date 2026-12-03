@@ -3,6 +3,7 @@ package moor
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -92,6 +93,8 @@ type Snapshot struct {
 	Failing     []string `json:"failing,omitempty"` // names of the repo's own failing checks on Head
 	Conflicting bool     `json:"conflicting,omitempty"`
 	Behind      bool     `json:"behind,omitempty"`
+	// BaseConflict is the stack conflicting with its base as a whole.
+	BaseConflict bool `json:"base_conflict,omitempty"`
 }
 
 type PRWake struct {
@@ -307,6 +310,9 @@ func collect(pr string, rec Record, ps PRWake, st Status, allow []string, now ti
 	if behind(st) && !ps.Snapshot.Behind {
 		condition("behind", Event{Kind: EventBehindBase, URL: pr, Body: behindBody})
 	}
+	if st.ConflictsWithBase != "" && !ps.Snapshot.BaseConflict {
+		condition("base_conflict", Event{Kind: EventConflict, URL: pr, Body: baseConflictBody(st.ConflictsWithBase)})
+	}
 	out.waking = append(out.waking, out.cond...)
 	return out
 }
@@ -354,7 +360,14 @@ func resolved(s Snapshot, st Status, failed []string) Snapshot {
 	if st.MergeState != "" && st.MergeState != "UNKNOWN" && st.MergeState != "BEHIND" {
 		s.Behind = false
 	}
+	if st.StackChecked && st.ConflictsWithBase == "" {
+		s.BaseConflict = false
+	}
 	return s
+}
+
+func baseConflictBody(base string) string {
+	return "the stack merges cleanly layer by layer but conflicts with " + base + " as a whole; rebase the stack onto " + base + " and resolve the conflicts"
 }
 
 func behind(st Status) bool { return st.MergeState == "BEHIND" && st.StrictBase }
@@ -439,10 +452,31 @@ func openWindow(in WakeInput, pr string, ps PRWake, ev prEvents, handed []Event,
 	if handles {
 		ps.Cursor = advance(ps.Cursor, handed)
 		st := in.Answers[pr]
-		ps.Snapshot = Snapshot{Head: st.Head, Failing: ev.failed, Conflicting: st.Mergeable == "CONFLICTING", Behind: behind(st)}
+		// A poll whose stack check did not run says nothing about the base conflict.
+		baseConflict := st.ConflictsWithBase != "" || (!st.StackChecked && ps.Snapshot.BaseConflict)
+		ps.Snapshot = Snapshot{Head: st.Head, Failing: ev.failed, Conflicting: st.Mergeable == "CONFLICTING", Behind: behind(st), BaseConflict: baseConflict}
 		ps.Seen = nil
 	}
 	return ps
+}
+
+// problemRound is the automatic wake for a new merge problem: the Fix button's round, for the whole ship.
+func problemRound(in WakeInput, found map[string]prEvents) (FixRound, []Event, bool) {
+	var events []Event
+	newProblem := false
+	for _, pr := range in.Record.PRs {
+		if slices.Contains(in.Record.Reviewing, pr) {
+			continue
+		}
+		newProblem = newProblem || len(found[pr].cond) > 0
+		events = append(events, found[pr].waking...)
+	}
+	if !newProblem {
+		return FixRound{}, nil, false
+	}
+	sort.SliceStable(events, func(i, j int) bool { return events[i].At.Before(events[j].At) })
+	round, ok := DecideFixRound(in)
+	return round, events, ok
 }
 
 // DecideWake is pure: the same input gives the same Decision.
@@ -454,6 +488,10 @@ func DecideWake(in WakeInput) Decision {
 	found, next, t3, chosen, newest := scan(in)
 	d.Next, d.T3 = next, t3
 	if chosen == "" || in.Now.Sub(newest) < debounceOr(in.Debounce) {
+		return d
+	}
+	if round, events, ok := problemRound(in, found); ok {
+		d.Wake, d.PR, d.Events, d.Feedback, d.Next = true, round.PR, events, round.Feedback, round.Next
 		return d
 	}
 	events, next := openRound(in, found, next, chosen)

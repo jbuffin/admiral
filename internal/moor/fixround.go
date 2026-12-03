@@ -105,8 +105,7 @@ func conditionEvents(pr string, p PRProblems, at time.Time) []Event {
 		out = append(out, Event{Kind: EventBehindBase, PR: pr, At: at, URL: pr, Body: behindBody})
 	}
 	if p.ConflictsWithBase != "" {
-		body := "the stack merges cleanly layer by layer but conflicts with " + p.ConflictsWithBase + " as a whole; rebase the stack onto " + p.ConflictsWithBase + " and resolve the conflicts"
-		out = append(out, Event{Kind: EventConflict, PR: pr, At: at, URL: pr, Body: body})
+		out = append(out, Event{Kind: EventConflict, PR: pr, At: at, URL: pr, Body: baseConflictBody(p.ConflictsWithBase)})
 	}
 	for _, n := range p.FailingChecks {
 		out = append(out, Event{Kind: EventCheckFailed, PR: pr, At: at, URL: pr, Name: n, Body: "the check is failing"})

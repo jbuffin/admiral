@@ -30,7 +30,7 @@ type stackBaseState struct {
 }
 
 // checkStackBase asks whether a stacked or chained ship's top open PR merges into the stack's base, which GitHub does not
-// answer per layer, and marks the top PR's status when it does not. It only adds a problem: when it cannot run, the answers stay as GitHub gave them.
+// answer per layer, and marks the top PR's status as checked, with the base when it does not. When it cannot run, the answers stay as GitHub gave them.
 // Merged and closed layers are left out; with fewer than two open layers GitHub's own answer for the lone PR against its base stands.
 func (s *Service) checkStackBase(ctx context.Context, fleet string, gh moor.GitHub, r moor.Record, answers map[string]moor.Status) {
 	if s.StackChecker == nil || len(r.Reviewing) > 0 {
@@ -59,11 +59,14 @@ func (s *Service) checkStackBase(ctx context.Context, fleet string, gh moor.GitH
 	defer cancel()
 	conflicts, top, base, err := s.stackConflicts(ctx, fleet, gh, r.Session, r.PRs, open, key.String(), answers)
 	s.stackBaseLog(r.Session, err)
-	if err != nil || !conflicts {
+	if err != nil || top == "" {
 		return
 	}
 	st := answers[top]
-	st.ConflictsWithBase = base
+	st.StackChecked = true
+	if conflicts {
+		st.ConflictsWithBase = base
+	}
 	answers[top] = st
 }
 
