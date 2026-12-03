@@ -95,14 +95,28 @@ func (a *Auth) refuseJoin(members []groupMember, sponsor string, logins []string
 // recordMembers saves the group with a token for each member.
 func (a *Auth) recordMembers(members []groupMember) (map[string]string, error) {
 	tokens := map[string]string{}
+	if len(members) == 0 {
+		return tokens, nil
+	}
+	err := a.saveMembers(members, tokens)
+	if err != nil {
+		return nil, err
+	}
+	a.stationsChanged()
+	return tokens, nil
+}
+
+// saveMembers fills tokens and closes the sockets of each station it gives a new one.
+func (a *Auth) saveMembers(members []groupMember, tokens map[string]string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	list := slices.Clone(a.stations)
+	retokened := map[string]bool{}
 	now := a.now()
 	for _, m := range members {
 		token, err := newToken()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		tokens[m.ID] = token
 		rec := stationRecord{ID: m.ID, Name: m.Name, Login: m.Login, NodeID: m.NodeID, NodeName: m.NodeName, PairedAt: now, LastSeen: now}
@@ -114,11 +128,16 @@ func (a *Auth) recordMembers(members []groupMember) (map[string]string, error) {
 		rec.TokenHash = hashToken(token)
 		if i >= 0 {
 			list[i] = &rec
+			retokened[m.ID] = true
 		} else {
 			list = append(list, &rec)
 		}
 	}
-	return tokens, a.setStations(list)
+	if err := a.setStations(list); err != nil {
+		return err
+	}
+	a.closeStationSockets(retokened)
+	return nil
 }
 
 // spreadJoin queues, for each member, the news of the station just added.
@@ -153,6 +172,7 @@ func (a *Auth) applyJoin(_ context.Context, _ string, payload json.RawMessage) e
 	if err != nil || !saved {
 		return err
 	}
+	a.stationsChanged()
 	return a.SendChange(id, kindJoinToken, joinTokenChange{token})
 }
 
@@ -169,7 +189,7 @@ func (a *Auth) recordJoined(rec stationRecord) (bool, error) {
 		rec.PairedAt, rec.LastSeen = old.PairedAt, old.LastSeen
 		rec.Version, rec.Ships, rec.Fleets = old.Version, old.Ships, old.Fleets
 	}
-	if err := a.setStations(append(a.stationsWithout(rec.ID), &rec)); err != nil {
+	if err := a.replaceStation(rec.ID, append(a.stationsWithout(rec.ID), &rec)); err != nil {
 		return false, err
 	}
 	// A new token makes what is queued for the station due at once.
@@ -183,20 +203,32 @@ func (a *Auth) applyJoinToken(_ context.Context, from string, payload json.RawMe
 	if json.Unmarshal(payload, &c) != nil || c.Token == "" {
 		return nil
 	}
+	changed, err := a.recordPeerToken(from, c.Token)
+	if changed {
+		a.stationsChanged()
+	}
+	return err
+}
+
+// recordPeerToken leaves the station's sockets open: the token it calls with is unchanged.
+func (a *Auth) recordPeerToken(id, token string) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	old := a.station(from)
+	old := a.station(id)
 	if old == nil {
-		return nil
+		return false, nil
 	}
-	rec := *old
-	rec.PeerToken = c.Token
-	list := slices.Clone(a.stations)
-	list[slices.Index(list, old)] = &rec
-	if err := a.setStations(list); err != nil {
-		return err
+	changed := old.PeerToken != token
+	if changed {
+		rec := *old
+		rec.PeerToken = token
+		list := slices.Clone(a.stations)
+		list[slices.Index(list, old)] = &rec
+		if err := a.setStations(list); err != nil {
+			return false, err
+		}
 	}
 	// The queue waited for this token, and nothing else would wake the spreader for it.
-	a.heardFrom(from)
-	return nil
+	a.heardFrom(id)
+	return changed, nil
 }

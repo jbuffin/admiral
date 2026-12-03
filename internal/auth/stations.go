@@ -125,12 +125,17 @@ func (a *Auth) replaceStation(id string, list []*stationRecord) error {
 	if err := a.setStations(list); err != nil {
 		return err
 	}
+	a.closeStationSockets(map[string]bool{id: true})
+	return nil
+}
+
+// Callers hold mu.
+func (a *Auth) closeStationSockets(ids map[string]bool) {
 	for s := range a.socks {
-		if s.station == id {
+		if ids[s.station] {
 			s.cancel()
 		}
 	}
-	return nil
 }
 
 // tailnetNode looks up the machine tailscale serve says it forwarded for; a tagged one is nobody's.
