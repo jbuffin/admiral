@@ -374,7 +374,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           <label class="check">
             <input type="checkbox" checked={autopilot} onChange={(e) => setAutopilot((e.target as HTMLInputElement).checked)} />
             <span>
-              Autopilot <span class="meta">runs under the guard and counts against max_ships</span>
+              Autopilot <span class="meta">runs under the guard and counts toward Autopilot ships at once</span>
             </span>
           </label>
           )}

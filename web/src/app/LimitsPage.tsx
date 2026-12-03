@@ -24,7 +24,7 @@ const TIERS: { id: 't1' | 't2' | 't3' | 't4' | 'fleet'; label: string; hint: str
 const NUMS: Num[] = [
   { id: 'rates.launches_per_hour', label: 'Ships an hour', hint: '1 to 1000, scheduled runs included.', min: 1, max: 1000, get: (l) => l.rates.launches_per_hour, set: (l, v) => ({ ...l, rates: { ...l.rates, launches_per_hour: v } }) },
   { id: 'rates.launches_per_sender_per_day', label: 'Ships per sender a day', hint: '1 to 1000.', min: 1, max: 1000, get: (l) => l.rates.launches_per_sender_per_day, set: (l, v) => ({ ...l, rates: { ...l.rates, launches_per_sender_per_day: v } }) },
-  { id: 'rates.concurrent', label: 'Ships at once', hint: '1 to 100, started by outside events.', min: 1, max: 100, get: (l) => l.rates.concurrent, set: (l, v) => ({ ...l, rates: { ...l.rates, concurrent: v } }) },
+  { id: 'rates.concurrent', label: 'Event ships at once', hint: '1 to 100, started by outside events.', min: 1, max: 100, get: (l) => l.rates.concurrent, set: (l, v) => ({ ...l, rates: { ...l.rates, concurrent: v } }) },
   { id: 'wall_clock_minutes', label: 'Minutes before a ship stops', hint: '1 to 1440.', min: 1, max: 1440, get: (l) => l.wall_clock_minutes, set: (l, v) => ({ ...l, wall_clock_minutes: v }) },
   { id: 'spend.lookout_call_usd', label: 'Lookout call, dollars', hint: 'Whole cents, 0 to 10000.', min: 0, max: 10000, step: 0.01, get: (l) => l.spend.lookout_call_usd, set: (l, v) => ({ ...l, spend: { ...l.spend, lookout_call_usd: v } }) },
   { id: 'spend.daily_worker_usd', label: 'Ships a day, dollars', hint: 'Whole cents, 0 to 10000.', min: 0, max: 10000, step: 0.01, get: (l) => l.spend.daily_worker_usd, set: (l, v) => ({ ...l, spend: { ...l.spend, daily_worker_usd: v } }) },

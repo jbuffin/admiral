@@ -118,7 +118,10 @@ func (s *Service) Snapshot(id string) campaigns.Read {
 		return campaigns.Read{ID: id}
 	}
 	c := s.view(f)
-	out := campaigns.Read{ID: id, Found: true, Followed: !f.Ended(), Campaign: c, Orders: map[string]campaigns.Order{}}
+	out := campaigns.Read{ID: id, Found: true, Followed: !f.Ended(), Campaign: c, Orders: map[string]campaigns.Order{}, MaxShips: s.maxShipsDefault()}
+	if f.MaxShips != nil {
+		out.MaxShips = *f.MaxShips
+	}
 	for _, n := range c.Ready {
 		clone, _ := repofinder.Identity(s.repoFor(f, n))
 		out.Orders[n.URL] = campaigns.Order{Text: launchText(n), CloneRepo: clone}

@@ -377,6 +377,45 @@ function WorkRepo({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
   );
 }
 
+function MaxShips({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Campaign) => void }) {
+  const own = campaign.max_ships == null ? '' : String(campaign.max_ships);
+  const [text, setText] = useState(own);
+  const [error, setError] = useState('');
+  const key = ['campaign', campaign.id, 'max-ships'] as const;
+  const send = async (value: number | null) => {
+    const r = await call<Campaign>('PUT', `/campaigns/${campaign.id}/max-ships`, { max_ships: value });
+    if (!r.ok) return setError(r.error);
+    setError('');
+    onSaved(r.data);
+  };
+  // An empty field saves nothing: only "Use default" clears the campaign's own maximum.
+  const save = async () => (text.trim() ? send(Number(text)) : undefined);
+  return (
+    <div class="max-ships">
+      <label>
+        Most ships at once
+        <input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={100}
+          value={text}
+          placeholder={String(campaign.max_ships_default ?? '')}
+          onInput={(e) => setText((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => e.key === 'Enter' && void runPending(key, save)}
+        />
+      </label>
+      <Button label="Save" pending={key} onClick={save} />
+      <Button variant="quiet" label={`Use default (${campaign.max_ships_default ?? ''})`} disabled={campaign.max_ships == null} pending={[...key, 'default']} onClick={() => send(null)} />
+      {error ? (
+        <span class="alert" role="alert">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [missing, setMissing] = useState('');
@@ -532,6 +571,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
       <p class="meta">
         {campaign.reading ? 'Reading the tree…' : campaign.last_read ? `Last read ${when(campaign.last_read)}` : 'Not read yet'}
       </p>
+      {!campaign.ended ? <MaxShips key={`${campaign.id}:${campaign.max_ships ?? ''}`} campaign={campaign} onSaved={(c) => setCampaign({ ...campaign, ...c, root: c.root ?? campaign.root })} /> : null}
       {campaign.commitment ? (
         <p class="meta">{['AdmiralBot is working on this campaign', ...commitmentMarks(campaign.commitment)].join(' · ')}</p>
       ) : !campaign.ended ? (

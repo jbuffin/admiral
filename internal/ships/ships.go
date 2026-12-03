@@ -769,7 +769,7 @@ func (s *Service) admit(req launcher.Request) (release func(), lerr *launcher.Er
 		s.mu.Unlock()
 		if n >= cfg.MaxShips {
 			return release, &launcher.Error{Status: http.StatusConflict, Msg: launcher.AutopilotCapText + " of " +
-				strconv.Itoa(cfg.MaxShips) + plural(cfg.MaxShips, " ship", " ships"), Wait: WaitCap, Cause: launcher.CauseCap}
+				strconv.Itoa(cfg.MaxShips) + plural(cfg.MaxShips, " ship", " ships") + " (Autopilot ships at once, max_ships)", Wait: WaitCap, Cause: launcher.CauseCap}
 		}
 	}
 	if len(req.Resources) > 0 && s.Reserve != nil {

@@ -99,6 +99,12 @@ A switch, per fleet or for all of Admiral, that sets every routine to propose on
 The engineer's per-fleet rule for work started by outside events, filed as a **Limit**, a **Check** or **Guidance**. It is never an order and never shows in the Orders sidebar.
 _Avoid_: rule, policy, permission
 
+**Autopilot ships at once**:
+The station's cap (`max_ships`) on ships underway or needing you, past which no autopilot launch starts. Every ship counts towards it, and a hand launch is never held back.
+
+**Ships per campaign**:
+The most of one campaign's ships its commitment keeps running (`campaign_max_ships`); a campaign may set its own maximum. A ship launched by hand from the campaign page is neither counted nor held back, and Autopilot ships at once still applies on top. Neither is Event ships at once, a fleet's Limit on ships started by outside events.
+
 **Limit**:
 A standing order that Admiral's code enforces: a confirmed setting from a fixed catalog, such as a ceiling, an allowlist, a rate, quiet hours or a skip filter.
 

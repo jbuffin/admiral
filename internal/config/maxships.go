@@ -10,6 +10,11 @@ import (
 // DefaultMaxShips is the top-level max_ships cap when the file sets none.
 const DefaultMaxShips = 3
 
+const (
+	DefaultCampaignMaxShips = 3
+	MaxCampaignMaxShips     = 100
+)
+
 func positiveInt(path string, raw json.RawMessage) (int, error) {
 	n, err := strconv.Atoi(string(bytes.TrimSpace(raw)))
 	if err != nil || n < 1 {

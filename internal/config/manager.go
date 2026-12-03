@@ -93,6 +93,15 @@ func (m *Manager) SetDefaultFleet(key string) error {
 	return nil
 }
 
+// SetShipCaps reloads before it returns.
+func (m *Manager) SetShipCaps(maxShips, campaignMaxShips int) error {
+	if err := SetShipCaps(filepath.Dir(m.path), maxShips, campaignMaxShips); err != nil {
+		return err
+	}
+	m.reload()
+	return nil
+}
+
 // SetRemote reloads before it returns.
 func (m *Manager) SetRemote(r Remote) error {
 	if err := SetRemote(filepath.Dir(m.path), r); err != nil {

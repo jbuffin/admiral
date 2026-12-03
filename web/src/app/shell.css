@@ -411,6 +411,10 @@ button.pill { cursor: pointer; min-height: 32px; }
 .pill.ended { color: var(--color-muted); }
 .work-repo { display: inline-flex; gap: 6px; align-items: center; }
 .work-repo input { min-height: 32px; font-size: 16px; }
+.max-ships { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.max-ships label { display: inline-flex; gap: 8px; align-items: center; color: var(--color-muted); font-size: var(--font-size-meta); }
+.max-ships input { width: 72px; min-height: var(--shape-button-height); padding: 0 10px; font: inherit; font-size: 16px; color: var(--color-text); border: 1px solid var(--color-line2); border-radius: var(--shape-radius-sm); background: var(--color-panel); }
+@media (pointer: coarse) { .max-ships input { min-height: var(--shape-min-touch-target); } }
 .kind { margin: 0; font-size: var(--font-size-meta); color: var(--color-muted); text-transform: uppercase; letter-spacing: .04em; }
 .camp-page h1, .camp-title { margin: 2px 0 10px; font-size: 17px; font-weight: 600; }
 .camp-title-open { display: inline-flex; align-items: center; min-height: var(--shape-min-touch-target); padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }

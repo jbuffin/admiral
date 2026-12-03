@@ -479,6 +479,7 @@ func serve(args []string) error {
 	campaignService := &follow.Service{Store: followStore, Next: sourceService,
 		Route:   func(host, nwo string) string { return github.RouterFromFleets(cfg.Current()).Route(host, nwo) },
 		Clients: supervisor.GitHubClient, Ships: allShips,
+		MaxShipsDefault: func() int { return cfg.Current().CampaignMaxShips },
 		FleetScope: func(fleet string) (string, github.FleetClaims, bool) {
 			current := cfg.Current()
 			client := sources.FleetGitHub(current, fleet)
@@ -790,6 +791,8 @@ func serve(args []string) error {
 		for {
 			select {
 			case <-configChanges:
+				// A raised ship cap launches the children that were held.
+				commitmentRunner.Changed()
 				moveListener(lis, cfg, hub, guard, port)
 				sourceService.Notify()
 				resourceSet.Refresh()
