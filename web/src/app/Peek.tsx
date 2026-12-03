@@ -71,7 +71,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
 
 /** back leaves Peek for the surface that opened it; the Inbox when none is given. */
 /** `primary` makes its message box take an unfocused paste; a page with another primary box leaves it off. */
-export function Peek({ entry, fold, back, gone = false, primary = false }: { entry: Entry; fold: (text: string) => void; back?: { href: string; go: () => void }; gone?: boolean; primary?: boolean }) {
+export function Peek({ entry, fold, back, gone = false, primary = false }: { entry: Entry; fold: (text: string) => void; back?: { href: string; go: () => void }; gone?: boolean; primary?: boolean; onBridge?: boolean }) {
   const ship = ships.value.find((s) => s.session === entry.session);
   const boat = entry.crew ? ship?.crew.find((b) => b.name === entry.crew!.name) : undefined;
   const fleetKey = entry.fleet?.key ?? ship?.fleet;

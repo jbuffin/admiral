@@ -36,7 +36,7 @@ const targetOf = (e: Entry) => ({ session: e.session, ...(e.type === 'merge' ? {
 // What an entry asks of you: an answer to a stop, a question or a merge; the rest is a review.
 const needsAnswer = (e: Entry) => e.type !== 'item' || ANSWER.has(e.item!.kind);
 
-export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now: number; phone: boolean; selected: boolean; fold: (text: string) => void; peekHref?: (t: PeekTarget) => string | null }) {
+export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now: number; phone: boolean; selected: boolean; fold: (text: string) => void; peekHref?: (t: PeekTarget) => string | null; open?: (t: PeekTarget) => void }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
   const dismiss = async () => {
