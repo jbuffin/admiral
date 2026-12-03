@@ -50,6 +50,7 @@ func (s *Service) RefreshMoored() {
 }
 
 func (s *Service) RunMoored(ctx context.Context) {
+	defer s.landings.Wait()
 	kick := s.kickChan()
 	tick := time.NewTicker(MoorPoll)
 	defer tick.Stop()
@@ -190,6 +191,10 @@ func (s *Service) PollMoored(ctx context.Context) {
 				if reason == "closed" || !s.returnMerged(r, reason, prs) {
 					_, _ = s.endMoored(r.Session, reason)
 				}
+				continue
+			}
+			if targets := s.autoTargets(ctx, gh, r, st); len(targets) > 0 {
+				s.land(ctx, r.Session, targets) // landing comes before a feedback round
 				continue
 			}
 			s.decide(ctx, r, st)
@@ -441,8 +446,13 @@ func (s *Service) endMooredVia(session, reason, via string) (bool, error) {
 	s.moored = append(s.moored[:idx:idx], s.moored[idx+1:]...)
 	delete(s.mooredPolls, session)
 	s.forgetReadySeen(session)
+	delete(s.autoFailed, session)
 	s.mooredMu.Unlock()
 	s.removeWake(rec.Name) // after the record leaves the cache, so a saveNext that has not written yet sees it gone
+
+	if _, live := s.find(session); !live { // a ship whose kill failed still needs its entries
+		s.State.ForgetShip(session)
+	}
 	final := make([]map[string]string, 0, len(prs))
 	for _, p := range prs {
 		final = append(final, map[string]string{"url": p.URL, "state": p.State})

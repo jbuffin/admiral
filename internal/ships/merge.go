@@ -16,7 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/outcomes"
 )
 
-// serveMerge is the engineer's Merge act on a moored ship. It runs only on this request: no poll, order or agent calls it.
+// serveMerge is the engineer's Merge act on a moored ship; the poll merges the same way for a ship with auto-merge on.
 func (s *Service) serveMerge(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
 	var body struct {
@@ -27,93 +27,120 @@ func (s *Service) serveMerge(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 		return
 	}
-	if !s.startMerge(session) {
-		writeError(w, http.StatusConflict, "a merge or branch update of ship "+session+" is already under way")
+	merging, method, refused := s.merge(r.Context(), session, mergeTarget{upTo: body.UpTo, pr: body.PR})
+	if refused != nil {
+		writeError(w, refused.status, refused.msg)
 		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"merged": merging, "method": method})
+}
+
+// mergeTarget is what one merge is asked to land.
+type mergeTarget struct {
+	upTo, pr string
+	auto     bool                   // asked by the poll, not the engineer's click
+	seen     map[string]moor.Status // the polled statuses an auto attempt was started on
+}
+
+// mergeRefusal is why nothing was confirmed merged, as the Merge route answers it.
+type mergeRefusal struct {
+	status int
+	msg    string
+	quiet  bool // the poll logs nothing: it passes by itself, or is logged already
+}
+
+func refuseMerge(status int, msg string) ([]string, string, *mergeRefusal) {
+	return nil, "", &mergeRefusal{status: status, msg: msg}
+}
+
+func refuseQuietly(status int, msg string) ([]string, string, *mergeRefusal) {
+	return nil, "", &mergeRefusal{status: status, msg: msg, quiet: true}
+}
+
+// merge is the one way a moored ship's pull requests are merged.
+func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]string, string, *mergeRefusal) {
+	if !s.startMerge(session) {
+		return refuseQuietly(http.StatusConflict, "a merge or branch update of ship "+session+" is already under way")
 	}
 	defer s.endMerge(session)
 	if !s.startWaking(session) {
-		writeError(w, http.StatusConflict, "ship "+session+" is waking")
-		return
+		return refuseQuietly(http.StatusConflict, "ship "+session+" is waking")
 	}
 	defer s.endWaking(session) // a wake waits out the merge
 	// Read after both slots are held, so a wake that just finished can't leave a stale record.
 	rec, ok := s.mooredRecord(session)
 	if !ok {
 		if _, live := s.find(session); live {
-			writeError(w, http.StatusConflict, "ship "+session+" is not moored, and only a moored ship can be merged")
-			return
+			return refuseQuietly(http.StatusConflict, "ship "+session+" is not moored, and only a moored ship can be merged")
 		}
-		writeError(w, http.StatusNotFound, "ship "+session+" not found")
-		return
+		return refuseQuietly(http.StatusNotFound, "ship "+session+" not found")
 	}
-	if len(rec.Reviewing) > 0 {
-		writeError(w, http.StatusConflict, "ship "+session+" reviews a pull request, and a review ship does not merge it")
-		return
+	if t.auto && !s.autoMerges(rec) { // turned off since the poll looked
+		return refuseQuietly(http.StatusConflict, "ship "+session+" has auto-merge off")
 	}
-	if body.UpTo != "" && !slices.Contains(rec.PRs, body.UpTo) {
-		writeError(w, http.StatusBadRequest, "upTo is not one of ship "+session+"'s pull requests")
-		return
+	// From here rec holds only the ship's own pull requests: one it reviews is never merged.
+	mixed := len(rec.Reviewing) > 0
+	rec.PRs, rec.Reviewing = ownPRs(rec), nil
+	if mixed && len(rec.PRs) == 0 {
+		return refuseMerge(http.StatusConflict, "ship "+session+" reviews a pull request, and a review ship does not merge it")
 	}
-	if body.PR != "" && !slices.Contains(rec.PRs, body.PR) {
-		writeError(w, http.StatusBadRequest, "pr is not one of ship "+session+"'s pull requests")
-		return
+	if t.upTo != "" && !slices.Contains(rec.PRs, t.upTo) {
+		return refuseMerge(http.StatusBadRequest, "upTo is not one of ship "+session+"'s pull requests")
+	}
+	if t.pr != "" && !slices.Contains(rec.PRs, t.pr) {
+		return refuseMerge(http.StatusBadRequest, "pr is not one of ship "+session+"'s pull requests")
 	}
 	var gh moor.GitHub
 	if s.GitHub != nil {
 		gh = s.GitHub(rec.Fleet)
 	}
 	if gh == nil {
-		writeError(w, http.StatusConflict, "the fleet has no GitHub source to merge with")
-		return
+		return refuseMerge(http.StatusConflict, "the fleet has no GitHub source to merge with")
 	}
 	// The PRs that were checked are the PRs that get merged: only the client's own host, and the argv URL is rebuilt from the parts.
 	for _, pr := range rec.PRs {
 		if host, _, _, ok := moor.ParsePR(pr); !ok || !strings.EqualFold(host, gh.Host()) {
-			writeError(w, http.StatusUnprocessableEntity, "the pull request is not on the fleet's GitHub host, so it is not merged")
-			return
+			return refuseMerge(http.StatusUnprocessableEntity, "the pull request is not on the fleet's GitHub host, so it is not merged")
 		}
 	}
 
 	// What gets merged, and as what: the one PR, one PR of independent PRs, or GitHub's stack.
 	merging, stackNumber, stacked := rec.PRs, 0, false
-	if len(rec.PRs) > 1 {
-		shape, err := moor.ReadShape(r.Context(), gh, rec.PRs)
+	if len(rec.PRs) > 1 || mixed {
+		shape, err := moor.ReadShape(ctx, gh, rec.PRs)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "cannot read how the pull requests relate on GitHub, so nothing is merged: "+err.Error())
-			return
+			return refuseMerge(http.StatusBadGateway, "cannot read how the pull requests relate on GitHub, so nothing is merged: "+err.Error())
 		}
 		switch shape.Kind {
 		case moor.ShapeStacked:
-			if body.PR != "" {
-				writeError(w, http.StatusConflict, "these pull requests are one stack on GitHub, and a stack merges whole, so name no pr")
-				return
+			if t.pr != "" {
+				return refuseMerge(http.StatusConflict, "these pull requests are one stack on GitHub, and a stack merges whole, so name no pr")
 			}
-			if body.UpTo != "" && body.UpTo != shape.PRs[len(shape.PRs)-1] {
-				writeError(w, http.StatusBadRequest, "Merge up to is not available; the whole stack merges")
-				return
+			if t.upTo != "" && t.upTo != shape.PRs[len(shape.PRs)-1] {
+				return refuseMerge(http.StatusBadRequest, "Merge up to is not available; the whole stack merges")
 			}
 			stackNumber, stacked = shape.StackNumber, true
 		case moor.ShapeIndependent:
-			if body.PR == "" {
-				writeError(w, http.StatusConflict, "these pull requests are independent, so name the one to merge with pr")
-				return
+			if t.pr == "" && len(rec.PRs) > 1 {
+				return refuseMerge(http.StatusConflict, "these pull requests are independent, so name the one to merge with pr")
 			}
-			merging = []string{body.PR}
+			if t.pr != "" {
+				merging = []string{t.pr}
+			}
 		case moor.ShapeChained:
-			writeError(w, http.StatusConflict, "these pull requests are chained but not a stack on GitHub; stack it on GitHub first, then merge")
-			return
+			return refuseMerge(http.StatusConflict, "these pull requests are chained but not a stack on GitHub; stack it on GitHub first, then merge")
 		default:
-			writeError(w, http.StatusConflict, "these pull requests are neither one GitHub stack nor independent of each other, so they are not merged")
-			return
+			return refuseMerge(http.StatusConflict, "these pull requests are neither one GitHub stack nor independent of each other, so they are not merged")
 		}
 	}
 
 	// The last poll may be minutes old: look again before any gh merge runs.
-	fresh, err := gh.PullRequests(r.Context(), merging)
+	fresh, err := gh.PullRequests(ctx, merging)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "cannot check the pull request before merging: "+err.Error())
-		return
+		return refuseMerge(http.StatusBadGateway, "cannot check the pull request before merging: "+err.Error())
+	}
+	if stacked {
+		s.checkStackBase(ctx, rec.Fleet, gh, rec, fresh)
 	}
 	open := 0
 	for _, url := range merging {
@@ -122,45 +149,50 @@ func (s *Service) serveMerge(w http.ResponseWriter, r *http.Request) {
 			continue // a stack whose lower layers already merged still merges the rest
 		}
 		open++
-		if !found || !st.Ready() {
-			writeError(w, http.StatusConflict, "the pull request is not ready to merge: it must be open, approved, green and mergeable")
-			return
+		if t.auto && !s.openedByShip(session, st) {
+			return refuseMerge(http.StatusConflict, "the pull request is not one the ship opened, so auto-merge leaves it")
+		}
+		if !landable(st, found) {
+			return refuseMerge(http.StatusConflict, "the pull request is not ready to merge: it must be open, approved, green and mergeable")
 		}
 	}
 	if open == 0 {
-		writeError(w, http.StatusConflict, "no pull request of the stack is open, so there is nothing to merge")
-		return
+		return refuseMerge(http.StatusConflict, "no pull request of the stack is open, so there is nothing to merge")
 	}
 	_, repo, number, _ := moor.ParsePR(merging[0])
-	method, err := s.mergeMethod(r.Context(), gh, rec.Fleet, repo)
+	method, err := s.mergeMethod(ctx, gh, rec.Fleet, repo)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
+		return refuseMerge(http.StatusBadGateway, err.Error())
 	}
 
 	// The merge outlives a client that hangs up: stopping gh midway would leave its result unknown.
 	if stacked {
-		err = gh.MergeStack(context.WithoutCancel(r.Context()), repo, stackNumber, method)
+		err = gh.MergeStack(context.WithoutCancel(ctx), repo, stackNumber, method)
 	} else {
-		err = gh.MergePR(context.WithoutCancel(r.Context()), "https://"+gh.Host()+"/"+repo+"/pull/"+number, method)
+		err = gh.MergePR(context.WithoutCancel(ctx), "https://"+gh.Host()+"/"+repo+"/pull/"+number, method)
+	}
+	if err != nil && t.auto { // noted before the slots are released, so no poll slips in between
+		s.noteAutoFailed(session, merging, t.seen)
 	}
 	switch {
 	case errors.Is(err, moor.ErrMergeTimeout):
 		s.RefreshMoored() // it may have merged
-		writeError(w, http.StatusGatewayTimeout, err.Error())
-		return
+		return refuseQuietly(http.StatusGatewayTimeout, err.Error())
 	case err != nil:
 		what := "pull request " + number
 		if stacked {
 			what = "stack " + strconv.Itoa(stackNumber)
 		}
 		fmt.Fprintf(s.log(), "admiral: ship %s: merging %s failed: %s\n", session, what, strings.Join(strings.Fields(strings.Map(noControl, err.Error())), " "))
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
+		return refuseQuietly(http.StatusBadGateway, err.Error())
 	}
-	s.record(outcomes.Record{Ship: session, Event: "merged", Fields: map[string]any{"prs": merging, "method": method}}, nil)
+	fields := map[string]any{"prs": merging, "method": method}
+	if t.auto {
+		fields["auto"] = true
+	}
+	s.record(outcomes.Record{Ship: session, Event: "merged", Fields: fields}, nil)
 	s.RefreshMoored()
-	writeJSON(w, http.StatusAccepted, map[string]any{"merged": merging, "method": method})
+	return merging, method, nil
 }
 
 // mergeMethod is the repository's default merge method, from the cache or else asked of GitHub.

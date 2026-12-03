@@ -68,6 +68,8 @@ type Request struct {
 	ByFleet string `json:"-"`
 	// Autopilot runs the ship under the guard with ADMIRAL_LOW_STAKES=advisor, counted against the global cap.
 	Autopilot bool `json:"autopilot"`
+	// AutoMerge has Admiral merge the ship's pull request once GitHub allows it; only the merge token may set it.
+	AutoMerge bool `json:"auto_merge"`
 	// Scout is an autopilot ship that reads and reports back, changing nothing: its guard is in scout mode.
 	Scout bool `json:"scout"`
 	// Drafting makes this a drafting ship: With you, in its own worktree, and told where to write the campaign's ref.

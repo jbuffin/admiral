@@ -98,12 +98,14 @@ func TestAMooredShipServesTheAuthorAndReviewingOfItsPRs(t *testing.T) {
 	}
 }
 
-func TestMergeAndDontFollowReviewsRefuseAShipWithAReviewedPR(t *testing.T) {
+// Merge refuses only a ship with no PR of its own; Don't follow reviews refuses any that reviews one.
+func TestMergeAndDontFollowReviewsRefuseAReviewingShip(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name string
-		prs  []string
-	}{{"only reviewed", []string{prSeven}}, {"mixed with its own", []string{prSeven, prNine}}} {
+		name    string
+		prs     []string
+		refused []string
+	}{{"only reviewed", []string{prSeven}, []string{"merge", "unfollow"}}, {"mixed with its own", []string{prSeven, prNine}, []string{"unfollow"}}} {
 		t.Run(c.name, func(t *testing.T) {
 			g := &pollGitHub{}
 			g.set(prSeven, moor.Status{State: "OPEN", Author: author, Viewer: viewer, Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE"})
@@ -112,7 +114,7 @@ func TestMergeAndDontFollowReviewsRefuseAShipWithAReviewedPR(t *testing.T) {
 			session := f.moorReviewing(t, "Nelson", "work", []string{prSeven}, c.prs...)
 			f.s.PollMoored(context.Background())
 
-			for _, path := range []string{"merge", "unfollow"} {
+			for _, path := range c.refused {
 				rec := f.post("/api/ships/" + session + "/" + path)
 				if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "review") {
 					t.Errorf("POST %s = %d %s, want 409 saying the ship reviews a PR", path, rec.Code, rec.Body)

@@ -369,6 +369,7 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	req := e.req
 	req.Text = ref
 	s.hands.Delete(name) // stopShip would read a hand still held as one the engineer cut short
+	defer s.relaunch(name)()
 	if err := s.stopShip(name, map[string]any{"handed": true, "ref": ref, "conversation": e.id}); err != nil {
 		s.failHand(sess, e, "the ship could not be stopped: "+err.Error())
 		return
@@ -378,6 +379,7 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 		s.recordHandFailure(name, e.id, "the stopped ship was still listed, so it was not relaunched")
 		return
 	}
+	req.AutoMerge = s.State.AutoMerge(name) // read last: the engineer may switch it while the ship stops
 	release, lerr := s.admit(req)
 	if lerr != nil {
 		s.recordHandFailure(name, e.id, "the relaunch was refused: "+lerr.Msg)
@@ -393,6 +395,21 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	s.releaseWhenListed(got.Session, release)
 	s.record(outcomes.Record{Ship: got.Session, Event: "handed", Fields: map[string]any{"ref": ref, "conversation": e.id}}, nil)
 	s.broadcast()
+}
+
+// relaunch holds what state keeps of a ship across its stop, until the returned func.
+func (s *Service) relaunch(session string) func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.relaunching == nil {
+		s.relaunching = map[string]bool{}
+	}
+	s.relaunching[session] = true
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.relaunching, session)
+	}
 }
 
 // handLaunch is the ship's own request again, as it was launched, but Commodore and resuming its conversation.

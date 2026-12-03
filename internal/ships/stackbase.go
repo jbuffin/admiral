@@ -33,9 +33,10 @@ type stackBaseState struct {
 // answer per layer, and marks the top PR's status as checked, with the base when it does not. When it cannot run, the answers stay as GitHub gave them.
 // Merged and closed layers are left out; with fewer than two open layers GitHub's own answer for the lone PR against its base stands.
 func (s *Service) checkStackBase(ctx context.Context, fleet string, gh moor.GitHub, r moor.Record, answers map[string]moor.Status) {
-	if s.StackChecker == nil || len(r.Reviewing) > 0 {
+	if s.StackChecker == nil {
 		return
 	}
+	r.PRs = ownPRs(r) // a reviewed PR is never merged, so its base is not this ship's question
 	var open []string
 	var key strings.Builder
 	for _, u := range r.PRs {

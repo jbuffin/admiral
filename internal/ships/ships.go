@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -123,6 +125,8 @@ type Ship struct {
 	Round int `json:"-"`
 	// Scout is set on a scout: an autopilot ship that changes nothing and ends by itself.
 	Scout bool `json:"scout,omitempty"`
+	// AutoMerge says Admiral merges the ship's pull request once GitHub allows it.
+	AutoMerge bool `json:"auto_merge"`
 	// SkillKind is `commodore` on a Commodore ship, `skill` on one running a named skill and `none` on one with no skill; a moored ship carries its record's. It is omitted when the ship has none.
 	SkillKind string `json:"skill_kind,omitempty"`
 	// HandFailed is why the last hand failed on a ship that stayed live, until the next hand starts.
@@ -268,7 +272,10 @@ type Service struct {
 	tracks  map[string]*track // the ships the log follows, by session
 	// launching: a name is not known before Launch returns, so removeShipFiles
 	// keeps the files while any launch is under way.
-	launching int
+	launching   int
+	launches    int                  // how many have started
+	relaunching map[string]bool      // by session: stopped to be launched again
+	unseen      map[string]time.Time // by session: when a launch returned before tmux listed it
 	// launchingOrders holds the orders with a launch under way, so a second
 	// launch of one is refused.
 	launchingOrders map[OrderKey]bool
@@ -298,8 +305,13 @@ type Service struct {
 	moorKick     chan struct{}
 	mergeMethods map[string]string // by fleet and repository: its default merge method; under mooredMu
 	merging      map[string]bool   // by session: a merge is under way; under mooredMu
-	pollMu       sync.Mutex        // one poll at a time
-	wakeMu       sync.Mutex        // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
+	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
+	autoFailed map[string]map[string]moor.Status
+	autoLogged map[string]string // under mooredMu
+	autoMu     sync.Mutex        // orders a switch against a mooring
+	landings   sync.WaitGroup    // auto-merges under way
+	pollMu     sync.Mutex        // one poll at a time
+	wakeMu     sync.Mutex        // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
 	// issueLocks holds the GitHub issues (by ClaimKey) with a launch under way, each with who holds it.
 	issueLocks map[string]string
 	chatLocks  map[string]string
@@ -325,6 +337,7 @@ const NotKnownMsg = "ships are not known yet"
 
 func (s *Service) ship(sess sessionhost.Session) Ship {
 	sh := FromSession(sess, time.Now())
+	sh.AutoMerge = s.State.AutoMerge(sess.Name)
 	if s.Launcher != nil {
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, sess.Name)
 	}
@@ -473,6 +486,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/outcomes", s.serveOutcomes)
 	mux.HandleFunc("GET /api/ships/{session}/findings", s.serveFindings)
 	mux.Handle("POST /api/ships/{session}/merge", s.mergeGuarded(http.HandlerFunc(s.serveMerge)))
+	mux.Handle("PUT /api/ships/{session}/auto-merge", s.mergeGuarded(http.HandlerFunc(s.serveAutoMerge)))
 	mux.Handle("POST /api/ships/{session}/update-branch", s.mergeGuarded(http.HandlerFunc(s.serveUpdateBranch)))
 	mux.Handle("POST /api/ships/{session}/ready-for-review", s.mergeGuarded(http.HandlerFunc(s.serveReadyForReview)))
 	mux.HandleFunc("GET /api/ships/{session}/stack", s.serveStackShape)
@@ -646,6 +660,9 @@ func (s *Service) find(session string) (sessionhost.Session, bool) {
 }
 
 func (s *Service) keep() {
+	s.mu.Lock()
+	launches, busy := s.launches, s.launching > 0 // before the sessions are read, so a launch meanwhile is noticed
+	s.mu.Unlock()
 	live := map[string]bool{}
 	for _, sess := range s.Host.Sessions() {
 		live[sess.Name] = true
@@ -654,6 +671,40 @@ func (s *Service) keep() {
 		live[name] = true
 	}
 	s.State.Keep(live)
+	if !busy {
+		s.keepShips(live, launches)
+	}
+}
+
+// keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
+func (s *Service) keepShips(live map[string]bool, launches int) {
+	records, err := moor.List(s.Launcher.Home)
+	if err != nil {
+		return
+	}
+	ships := maps.Clone(live)
+	for _, r := range records {
+		ships[r.Session] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.launching > 0 || s.launches != launches {
+		return
+	}
+	for session := range s.waking {
+		ships[session] = true
+	}
+	for session := range s.relaunching {
+		ships[session] = true
+	}
+	for session, at := range s.unseen {
+		if live[session] || time.Since(at) >= listedWithin {
+			delete(s.unseen, session)
+			continue
+		}
+		ships[session] = true
+	}
+	s.State.KeepShips(ships)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -915,8 +966,10 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	s.mu.Lock()
 	s.launching++
+	s.launches++
 	s.mu.Unlock()
 	defer s.launchDone()
+	at := time.Now().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
 	got, err := s.Launcher.Launch(req)
 	if err != nil {
 		if le, ok := err.(*launcher.Error); ok {
@@ -925,6 +978,15 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		return Ship{}, &launcher.Error{Status: http.StatusInternalServerError, Msg: err.Error()}
 	}
 	s.State.SetLastDir(req.Fleet, req.Harness, got.Options["dir"]) // the cleaned path the launch used
+	// Set on every launch, so a reused name inherits nothing.
+	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)
+	}
+	if req.Round == 0 { // a wake and a hand are the same ship
+		if err := s.State.SetFirstLaunch(got.Session, at); err != nil {
+			fmt.Fprintf(s.log(), "admiral: ship %s: its first launch cannot be written, so a restart turns auto-merge away: %v\n", got.Session, err)
+		}
+	}
 	s.launched(req, got, req.Panel)
 	if req.Source != "" && req.Round == 0 && !stack {
 		s.Orders.Launched(req.Source, req.OrderID)
@@ -939,7 +1001,11 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		s.RefreshMoored()
 	}
 	sess := sessionhost.Session{Name: got.Session, Options: got.Options}
-	if now, ok := s.find(got.Session); ok {
+	now, listed := s.find(got.Session)
+	if !listed {
+		s.holdUnseen(got.Session)
+	}
+	if listed {
 		sess = now
 	} else if req.Source != "" || len(req.Issues) > 0 || chat != "" || req.RoutineKey != "" || req.CommitmentKey != "" {
 		if req.Source == "" { // the pending listing is keyed by the order, so a sourceless launch is keyed by its session
@@ -1016,6 +1082,16 @@ func (s *Service) unlockChat(key string) {
 	s.mu.Lock()
 	delete(s.chatLocks, key)
 	s.mu.Unlock()
+}
+
+// holdUnseen keeps what state holds of a launched ship until tmux lists it.
+func (s *Service) holdUnseen(session string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unseen == nil {
+		s.unseen = map[string]time.Time{}
+	}
+	s.unseen[session] = time.Now()
 }
 
 func (s *Service) holdUnlisted(key OrderKey, session, panel string, resources []string) {

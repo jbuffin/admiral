@@ -110,6 +110,10 @@ func (s *Service) moorVia(ctx context.Context, sess sessionhost.Session, prs []s
 	if err := s.recordRound(ctx, sess, rec, time.Now().UTC()); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its round history cannot be written, so it keeps no dividers: %v\n", name, err)
 	}
+	// Held until the record is listed, so a switch turned off meanwhile is not lost.
+	s.autoMu.Lock()
+	defer s.autoMu.Unlock()
+	rec.AutoMerge = s.State.AutoMerge(name)
 	if err := moor.Write(s.Launcher.Home, rec); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its moored record cannot be written, so it sails off: %v\n", name, err)
 		return false
@@ -256,7 +260,7 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 		}
 		sh := Ship{Session: r.Session, Name: r.Name, Fleet: r.Fleet, Harness: r.Harness, Dir: r.Checkout,
 			Repo: filepath.Base(r.Checkout), Status: StatusMoored,
-			Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, URL: r.URL, Issues: r.Issues, Title: r.Title, Link: r.Link, Titled: true, Via: r.Via, Chat: r.Chat, Routine: r.Routine, Commitment: r.Commitment, Round: r.Round, Launched: r.Launched, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched), PRs: prs[i], MooredAt: mooringID(r), ReadySeen: seen[i], Stale: polls[i].stale, Waiting: polls[i].waiting, NoResume: !moor.ValidResume(r.Resume),
+			Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, URL: r.URL, Issues: r.Issues, Title: r.Title, Link: r.Link, Titled: true, Via: r.Via, Chat: r.Chat, Routine: r.Routine, Commitment: r.Commitment, Round: r.Round, Launched: r.Launched, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched), PRs: prs[i], MooredAt: mooringID(r), ReadySeen: seen[i], Stale: polls[i].stale, Waiting: polls[i].waiting, NoResume: !moor.ValidResume(r.Resume), AutoMerge: s.autoMerges(r),
 			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}}
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, r.Session)
 		sh.OriginRepo = s.originRepo(checkoutOf(sh))

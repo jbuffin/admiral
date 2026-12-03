@@ -262,3 +262,29 @@ func TestALaunchClosesEvenWhenItsCardCannotBePosted(t *testing.T) {
 		t.Errorf("%d launches, want 1", n)
 	}
 }
+
+// A commitment's stored launch is written by an agent, and only the merge token turns auto-merge on.
+func TestAStoredLaunchCannotTurnAutoMergeOn(t *testing.T) {
+	g := newRig(t)
+	c := launchAt(t0.Add(time.Minute))
+	var spec map[string]any
+	if err := json.Unmarshal(c.Launch, &spec); err != nil {
+		t.Fatal(err)
+	}
+	spec["auto_merge"] = true
+	var err error
+	if c.Launch, err = json.Marshal(spec); err != nil {
+		t.Fatal(err)
+	}
+	g.add(c)
+	g.clk.set(t0.Add(2 * time.Minute))
+	g.tick()
+
+	calls := g.ships.requests()
+	if len(calls) != 1 {
+		t.Fatalf("%d launches, want 1", len(calls))
+	}
+	if calls[0].req.AutoMerge {
+		t.Errorf("the launch has auto-merge on from its stored spec")
+	}
+}

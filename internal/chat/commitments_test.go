@@ -440,3 +440,15 @@ func TestANilOrderSeamRefusesInsteadOfPanicking(t *testing.T) {
 		t.Errorf("POST = %d %s, want a 4xx", rec.Code, rec.Body)
 	}
 }
+
+func TestACommitmentNeverStoresAutoMerge(t *testing.T) {
+	t.Parallel()
+	r := newPromiseRig(t)
+	rec := r.do("POST", "/api/chat/commitments", r.body(sailed, "launch", r.launch(`"auto_merge":true`)), "home")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST commitment = %d %s, want 201", rec.Code, rec.Body)
+	}
+	if l := r.ledger("home"); !strings.Contains(l, r.repo) || strings.Contains(l, `"auto_merge":true`) {
+		t.Errorf("home's ledger = %q, want the launch spec without auto-merge on", l)
+	}
+}
