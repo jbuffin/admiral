@@ -451,8 +451,8 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .ti-mode { display: block; font-size: 11px; color: var(--color-muted); }
 
 /* Ship view: tabs over a conversation, a terminal, and placeholders. */
-.ship-main-view { display: flex; flex-direction: column; min-height: 0; }
-.ship-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ship-main-view { display: flex; gap: 16px; min-height: 0; }
+.ship-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .ship-view-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .ship-view-head .ship-order { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-body); }
 .ship-view-head .ship-repo { flex: 0 1 auto; min-width: 0; max-width: 25%; }

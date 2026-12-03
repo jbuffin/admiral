@@ -8,6 +8,7 @@ import { cardFor } from './answerCard';
 import { ConversationView } from './ConversationView';
 import { hasConversationAdapter } from './conversationGate';
 import { InboxWaiting } from './InboxWaiting';
+import { ShipInboxRail, useShipRail } from './ShipInboxRail';
 import { DraftingLine } from './DraftingLine';
 import { Composer, InterruptButton, useComposer, type Target } from './Composer';
 import { boatBoxState, chipState, flotilla } from './flotilla';
@@ -275,6 +276,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
   const summary = prSummary(ship.prs, ship);
   const count = openCount(ship.prs);
   const running = runningAgents(ship);
+  const railShown = useShipRail(ship, phone).shown;
   const Heading = title ? 'h1' : 'h2';
   const mooredCard = (
     <div class="convo-card">
@@ -353,7 +355,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
               />
               )}
             </div>
-            <InboxWaiting ship={ship} />
+            {railShown ? null : <InboxWaiting ship={ship} />}
             <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />
           </>
         ) : tab === 'Terminal' ? (
@@ -390,6 +392,7 @@ export function ShipView({ address, title, phone }: { address: ShipAddress; titl
   return (
     <main class="panel ship-main-view">
       <ShipTabs key={shipKey(address)} ship={ship} title={title} phone={phone} />
+      <ShipInboxRail key={`rail-${shipKey(address)}`} ship={ship} phone={phone} />
     </main>
   );
 }
