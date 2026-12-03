@@ -1,4 +1,6 @@
+import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
+import { useMirror } from './hooks/mirror';
 import { inStandalone } from './ios';
 import { acceptInstallOffer, installedHere, installOffer, installState } from './install';
 import { installSheetDue, markInstallSheetShown } from './installSheet';
@@ -37,12 +39,16 @@ export function InstallPage() {
   );
 }
 
+/** Whether the sheet below is on screen, for those it covers. */
+export const installSheetOpen = signal(false);
+
 /** Shown once per device after it has paired in iOS Safari, where Add to Home Screen is the only way to install. */
 export function InstallSheet() {
   const [open, setOpen] = useState(() => installSheetDue({ userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints, standalone: inStandalone() }));
   useEffect(() => {
     if (open) markInstallSheetShown();
   }, [open]);
+  useMirror(installSheetOpen, open);
   if (!open) return null;
   return (
     <Sheet label="Add Admiral to your Home Screen" onClose={() => setOpen(false)}>

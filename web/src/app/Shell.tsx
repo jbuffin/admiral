@@ -15,12 +15,8 @@ import { LaunchForm } from './LaunchDialog';
 import { forYouLinkText } from './orderDetail';
 import { watchPresence } from './presence';
 import { ToastRegion } from './ToastRegion';
-import { ships, shipsLink, shipsLoaded, sources, sourcesLoaded } from './shipsLink';
-import { signedOut } from './session';
-import { Unreachable } from './Unreachable';
-import { PairScreen } from './PairScreen';
-import { InstallSheet } from './InstallPrompts';
-import { gateOf } from './pairing';
+import { ships, shipsLoaded, sources, sourcesLoaded } from './shipsLink';
+import { ShellOverlays } from './ShellOverlays';
 import { call, iconSrc, type Ship } from './api';
 import { CrewPage } from './CrewPage';
 import { RoutinesPage } from './RoutinesPage';
@@ -280,15 +276,12 @@ export function Shell() {
   const pendingKey = moduleOf(loc.value.path)?.key ?? '';
   const mod: ModuleView | null = route?.state === 'open' ? { key: route.source.key, name: route.source.name, pending: false } : route?.state === 'pending' ? { key: pendingKey, name: sources.value.find((s) => s.key === pendingKey)?.name || pendingKey, pending: true } : null;
   const surface = known ?? SURFACES[0];
-  const gate = signedOut.value ? 'pair' : gateOf(shipsLink.value);
   // An overlay, not a replacement: a blip must not unmount a Launch sheet with typed work in it.
   return (
     <>
       {phone ? <PhoneShell surface={surface} mod={mod} /> : <DesktopShell surface={surface} mod={mod} />}
       <ToastRegion />
-      {gate === 'unreachable' ? <Unreachable /> : null}
-      {gate === 'pair' ? <PairScreen /> : null}
-      {shipsLink.value === 'open' ? <InstallSheet /> : null}
+      <ShellOverlays />
     </>
   );
 }

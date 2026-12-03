@@ -100,6 +100,8 @@ type Ship struct {
 	// for a ship no hook has spoken for.
 	Reason    string `json:"reason,omitempty"`
 	StopSince string `json:"stop_since,omitempty"`
+	// StopUnknown says StopSince is only a stand-in until the next pass reads the stop's own time.
+	StopUnknown bool `json:"-"`
 	// StopID names the one prompt the ship waits on; every needs-you write mints a new one, so two identical prompts differ. Empty while it is not known.
 	StopID string `json:"stop_id,omitempty"`
 	// StopAnswered says which route answered the prompt StopID names, set until the ship's next prompt.
@@ -320,9 +322,10 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 		// The track's Since is set in the same pass as its status; before that
 		// pass the stop is just beginning.
 		since := time.Now()
+		sh.StopUnknown = true
 		s.mu.Lock()
 		if tr := s.tracks[sess.Name]; tr != nil && !tr.Since.IsZero() {
-			since = tr.Since
+			since, sh.StopUnknown = tr.Since, false
 			sh.Seen = tr.looked.Equal(tr.Since)
 		}
 		s.mu.Unlock()

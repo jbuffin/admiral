@@ -186,11 +186,11 @@ func (h *Hub) BroadcastOnce(key string, build func() any) {
 	h.each(func(c *Client) { _ = c.SendOnce(key, build) })
 }
 
-// BroadcastOnceWindows is BroadcastOnce for the clients that do not follow push events.
-func (h *Hub) BroadcastOnceWindows(key string, build func() any) {
+// BroadcastOnceWindows is BroadcastOnce for the clients that do not follow push events, each built its own message.
+func (h *Hub) BroadcastOnceWindows(key string, build func(*Client) any) {
 	h.each(func(c *Client) {
 		if !c.Following() {
-			_ = c.SendOnce(key, build)
+			_ = c.SendOnce(key, func() any { return build(c) })
 		}
 	})
 }

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Ship } from './api';
 import { readFileSync } from 'node:fs';
 import { applyAttention, attentionApplier, DOT_ICON, watchAttention, type AttentionTarget } from './attention';
-import { inboxItems, servedAttention, ships } from './shipsLink';
+import { inboxItems, servedAttention, servedBadge, ships } from './shipsLink';
 import { HOLD_MS, sharedInboxQueue, type InboxItem } from './inbox';
 
 const T0 = Date.parse('2026-10-22T10:00:00Z');
@@ -141,6 +141,7 @@ describe('watchAttention shows the served count', () => {
     stopWatching?.();
     stopWatching = undefined;
     servedAttention.value = null;
+    servedBadge.value = null;
     ships.value = [];
     inboxItems.value = [];
     const q = sharedInboxQueue();
@@ -193,5 +194,18 @@ describe('watchAttention shows the served count', () => {
     servedAttention.value = 1;
     expect(t.document.title).toBe('(1) Admiral');
     expect(badge).toEqual([2, 1]);
+  });
+
+  it('shows the served badge count instead of the count, and clears all three at a badge of 0 while entries still wait', () => {
+    const { t, icon, badge } = watched();
+    stopWatching = watchAttention(t);
+    servedAttention.value = 3;
+    servedBadge.value = 1;
+    expect(t.document.title).toBe('(1) Admiral');
+    expect(icon.href).toBe(DOT_ICON);
+    servedBadge.value = 0;
+    expect(t.document.title).toBe('Admiral');
+    expect(icon.href).toBe('/favicon.svg');
+    expect(badge.at(-1)).toBe('clear');
   });
 });

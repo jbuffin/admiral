@@ -97,7 +97,7 @@ func TestAFollowingClientGetsNoWindowBroadcast(t *testing.T) {
 	windowConn, _ := f.dial(false)
 	follower.SetFollowing(true)
 
-	f.hub.BroadcastOnceWindows("attention", func() any { return map[string]any{"type": "attention", "count": 1} })
+	f.hub.BroadcastOnceWindows("attention", func(*server.Client) any { return map[string]any{"type": "attention", "count": 1} })
 	if got, err := read(t, windowConn, 2*time.Second); err != nil || got != "attention" {
 		t.Fatalf("the window got %q, %v, want attention", got, err)
 	}

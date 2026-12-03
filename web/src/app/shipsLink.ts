@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import { probeShips, shipsSocketUrl, type Resource, type Ship, type Source } from './api';
 import { signedOut } from './session';
 import type { ChatSnapshot } from './chat';
@@ -24,6 +24,8 @@ export const resources = signal<Resource[]>([]);
 export const chats = signal<Record<string, ChatSnapshot>>({});
 // The count the server last served on `attention`; null until one arrives, so "not yet known" is never read as zero.
 export const servedAttention = signal<number | null>(null);
+// The served count of entries not yet viewed; null when the server serves none.
+export const servedBadge = signal<number | null>(null);
 export const shipsLink = signal<'connecting' | 'open' | 'reconnecting' | 'signed-out' | 'unreachable'>('connecting');
 
 type Listener = (msg: { type: string; ship?: string; crew?: string; items?: unknown[]; reset?: boolean }) => void;
@@ -31,6 +33,7 @@ const listeners = new Set<Listener>();
 const openers = new Set<() => void>();
 let current: WebSocket | undefined;
 const OPEN = 1; // WebSocket.OPEN
+const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
 
 // A throwing listener must not stop the ships list from updating.
 const guard = (fn: () => void) => {
@@ -121,7 +124,12 @@ export function watchShips(): () => void {
         sourcesLoaded.value = true;
       }
       else if (msg.type === 'resources') resources.value = msg.resources ?? [];
-      else if (msg.type === 'attention' && Number.isInteger(msg.count) && msg.count >= 0) servedAttention.value = msg.count;
+      else if (msg.type === 'attention' && isCount(msg.count)) {
+        batch(() => {
+          servedAttention.value = msg.count;
+          servedBadge.value = isCount(msg.badge) ? msg.badge : null;
+        });
+      }
     };
     s.onclose = () => {
       connecting = false;
