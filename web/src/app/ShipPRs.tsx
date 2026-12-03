@@ -366,7 +366,7 @@ export function PRTab({ ship }: { ship: Ship }) {
   const action = reviewBar ? 'none' : stackBarAction(shape, ship.status);
   const choice = mergeFor(shape, prs, current, !!ship.stack_ready);
   const justMerged = mergedAll || merged.has(current.url);
-  // On a ship that also reviews, the server takes only one of its own PRs by name; its stack and ready answers count the reviewed ones.
+  // The stack shape and stack_ready count reviewed PRs, so a reviewing ship offers Merge only on a named own PR.
   const noMerge = !!current.reviewing || (reviews(ship) && !justMerged && choice.kind !== 'pr');
   const ownDraft = hasOwnDraft(prs, details);
   const markLines = ownOpen(prs).map((p): ReadyLine => {
