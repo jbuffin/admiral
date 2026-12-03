@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-[ADR 0053](0053-stations-are-peers-in-one-paired-group.md) makes every Mac running Admiral a station in one paired group, with each station reaching the others for the browser. The research in [#1079](https://github.com/jbuffin/admiral/issues/1079) ([note](https://github.com/jbuffin/admiral/blob/research/paired-servers-tailscale-identity/docs/research/paired-servers-tailscale-identity.md)) found that [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md) pairing works between two Admirals as it is. But the token binds only to the Tailscale login, so it works from the engineer's phone too. The station would show as a Device, and Sign out all devices would unpair it. `GET /api/version` needs a token, so a mismatch shows only after the code is spent. And in LAN mode the token is the only factor. [#1081](https://github.com/jbuffin/admiral/issues/1081) decided how the engineer pairs stations.
+[ADR 0053](0053-stations-are-peers-in-one-paired-group.md) makes every Mac running Admiral a station in one paired group, with each station reaching the others for the browser. The research in [#1079](https://github.com/jbuffin/admiral/issues/1079) found that [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md) pairing works between two Admirals as it is. But the token binds only to the Tailscale login, so it works from the engineer's phone too. The station would show as a Device, and Sign out all devices would unpair it. `GET /api/version` needs a token, so a mismatch shows only after the code is spent. And in LAN mode the token is the only factor. [#1081](https://github.com/jbuffin/admiral/issues/1081) decided how the engineer pairs stations.
 
 ## Decision
 
