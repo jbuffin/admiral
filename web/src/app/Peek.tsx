@@ -54,7 +54,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
           conv={shown}
           harness={(boat ?? ship).harness}
           card={item ? { kind: 'none' } : cardFor(ship, boat, conv)}
-          session={ship.session}
+          ship={ship}
           crew={boat?.name}
           anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored'}
           working={(boat ?? ship).status === 'underway'}

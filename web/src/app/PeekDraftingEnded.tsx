@@ -54,7 +54,7 @@ export function DraftingEndedBody({ entry, children }: { entry: Entry; children?
   return (
     <>
       <div class="convo-area">
-        <ConversationView conv={conv} harness={ended?.harness ?? ''} card={{ kind: 'none' }} session={entry.session} working={false} noneTitle="No conversation recorded" loadOlder={loadOlder} />
+        <ConversationView conv={conv} harness={ended?.harness ?? ''} card={{ kind: 'none' }} ship={entry} working={false} noneTitle="No conversation recorded" loadOlder={loadOlder} />
       </div>
       <div class="inbox-remove-row">
         <Button label="Follow an issue…" onClick={() => setFollowing(true)} />

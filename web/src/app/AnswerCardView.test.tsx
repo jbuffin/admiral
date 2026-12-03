@@ -18,7 +18,7 @@ function stub(status: number) {
 
 test('one tap on Allow once posts one answer for the card and keeps the card, busy, until the ship moves on', async () => {
   const calls = stub(200);
-  render(<AnswerCardView card={permission('allow-one')} session="card-ok" openTerminal={() => undefined} />);
+  render(<AnswerCardView card={permission('allow-one')} ship={{ session: 'card-ok' }} openTerminal={() => undefined} />);
 
   const allow = screen.getByRole('button', { name: 'Allow once' });
   fireEvent.click(allow);
@@ -33,18 +33,18 @@ test('one tap on Allow once posts one answer for the card and keeps the card, bu
 
 test('an answer the server refuses clears the card, and the next prompt shows its own', async () => {
   stub(409);
-  const { rerender } = render(<AnswerCardView card={permission('refused-1')} session="card-refused" openTerminal={() => undefined} />);
+  const { rerender } = render(<AnswerCardView card={permission('refused-1')} ship={{ session: 'card-refused' }} openTerminal={() => undefined} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
   await waitFor(() => expect(screen.queryByText('Bash needs your permission')).toBeNull());
 
-  rerender(<AnswerCardView card={permission('refused-2')} session="card-refused" openTerminal={() => undefined} />);
+  rerender(<AnswerCardView card={permission('refused-2')} ship={{ session: 'card-refused' }} openTerminal={() => undefined} />);
   expect(screen.getByText('Bash needs your permission')).toBeTruthy();
 });
 
 test('a prompt Admiral cannot answer shows the terminal card, and its button opens the terminal', () => {
   const openTerminal = vi.fn();
-  render(<AnswerCardView card={{ kind: 'terminal' }} session="card-terminal" openTerminal={openTerminal} />);
+  render(<AnswerCardView card={{ kind: 'terminal' }} ship={{ session: 'card-terminal' }} openTerminal={openTerminal} />);
 
   expect(screen.getByText('Answer this in the terminal')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Open terminal' }));
@@ -55,7 +55,7 @@ test('a session that has not started names its folder as plain text, and Open te
   const fetchSpy = vi.fn();
   vi.stubGlobal('fetch', fetchSpy);
   const openTerminal = vi.fn();
-  render(<AnswerCardView card={{ kind: 'not_started', dir: '/work/my_repo_*x*' }} session="card-not-started" openTerminal={openTerminal} />);
+  render(<AnswerCardView card={{ kind: 'not_started', dir: '/work/my_repo_*x*' }} ship={{ session: 'card-not-started' }} openTerminal={openTerminal} />);
 
   expect(screen.getByText('/work/my_repo_*x*')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Open terminal' }));

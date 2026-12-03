@@ -115,13 +115,14 @@ function TerminalTab({ ship, boat }: { ship: Ship; boat?: CrewBoat }) {
 }
 
 /** The ship's tokens and money, read on open, every USAGE_POLL_MS and when the page becomes visible again. */
-export function UsageRow({ session }: { session: string }) {
+export function UsageRow({ ship }: { ship: ShipAddress }) {
   const [usage, setUsage] = useState<ShipUsage | null>(null);
   const [open, setOpen] = useState(false);
+  const who = shipKey(ship);
   useEffect(() => {
     setUsage(null);
-    return watchUsage({ session }, setUsage);
-  }, [session]);
+    return watchUsage(addressOfKey(who), setUsage);
+  }, [who]);
   const row = usageRow(usage);
   if (!row) return null;
   const figures = (
@@ -296,7 +297,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
           <p class="note warn hand-note">{`Not handed to Commodore: ${handFailure(ship)}`}</p>
         ) : null}
       </div>
-      <UsageRow session={ship.session} />
+      <UsageRow ship={ship} />
       {moored ? (
         <div class="moored-info">
           <p class="line">This ship is moored: its PRs are open and it has no session until it's woken.</p>
@@ -339,7 +340,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
                 conv={conv}
                 harness={boat ? boat.harness : ship.harness}
                 card={cardFor(ship, boat, conv)}
-                session={ship.session}
+                ship={ship}
                 crew={boat?.name}
                 anchored={anchored}
                 working={boat ? boat.status === 'underway' : ship.status === 'underway'}
@@ -350,7 +351,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
               />
               )}
             </div>
-            <InboxWaiting session={ship.session} />
+            <InboxWaiting ship={ship} />
             <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />
           </>
         ) : tab === 'Terminal' ? (

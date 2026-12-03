@@ -12,7 +12,7 @@ const open = (fetchImpl: (url: string) => Promise<Response>, onClose = vi.fn()) 
     calls.push(String(url));
     return fetchImpl(String(url));
   });
-  render(<FindingsSheet ship="calm-otter" firstLaunched={FIRST} onClose={onClose} />);
+  render(<FindingsSheet ship={{ session: 'calm-otter' }} firstLaunched={FIRST} onClose={onClose} />);
   return { calls, onClose };
 };
 

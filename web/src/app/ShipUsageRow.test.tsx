@@ -8,7 +8,7 @@ const reply = (u: Partial<ShipUsage>) =>
 afterEach(() => vi.unstubAllGlobals());
 
 const shown = async () => {
-  render(<UsageRow session="s" />);
+  render(<UsageRow ship={{ session: 's' }} />);
   return screen.findByRole('group', { name: 'Usage' });
 };
 

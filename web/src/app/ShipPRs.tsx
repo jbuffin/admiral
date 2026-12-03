@@ -488,7 +488,7 @@ export function PRTab({ ship }: { ship: Ship }) {
             <Failure message={error} />
           </div>
         ) : null}
-        {details[current.url] ? <PRSections key={current.url} detail={details[current.url]} session={ship.session} reread={reread} /> : <PRLoading failed={failed.has(current.url)} />}
+        {details[current.url] ? <PRSections key={current.url} detail={details[current.url]} ship={ship} reread={reread} /> : <PRLoading failed={failed.has(current.url)} />}
         {moored && (!mergedAll || error) ? (
           <div class="peek-form">
             {mergedAll || reviews(ship) ? null : <MooredActions ship={ship} tab onError={failAction} locked={acting} onBusy={setActing} />}

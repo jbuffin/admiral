@@ -7,6 +7,7 @@ import { Icon } from './Icon';
 import type { Conversation } from './conversation';
 import { renderMarkdown } from './markdown';
 import { QuestionCall } from './QuestionCall';
+import { shipKey, type ShipAddress } from './shipAddress';
 import { resetLabel, timedBubbles } from './chat';
 import { MessageTime } from './MessageTime';
 import { blocksOf, capOutput, roundLabel, roundNote, toolRowLabel, workingLabel } from './turns';
@@ -122,7 +123,7 @@ function Card({ title, children }: { title: string; children?: preact.ComponentC
 
 const cardKey = (c: AnswerCard) => (c.kind === 'permission' ? `p:${c.reason}:${c.call?.id ?? ''}` : c.kind === 'question' ? `q:${c.reason}:${c.item}` : c.kind);
 
-export function AnswerCardView({ card, session, crew, openTerminal }: { card: AnswerCard; session: string; crew?: string; openTerminal?: () => void }) {
+export function AnswerCardView({ card, ship, crew, openTerminal }: { card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void }) {
   // Which button was tapped; it stays busy until the card goes.
   const [tapped, setTapped] = useState<string | null>(null);
   const [gone, setGone] = useState<string | null>(null);
@@ -155,7 +156,7 @@ export function AnswerCardView({ card, session, crew, openTerminal }: { card: An
     if (sending.current) return;
     sending.current = true;
     setTapped(choice);
-    const res = await post('POST', `${shipUrl({ session }, crew)}/answer`, body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const res = await post('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (!res.ok) setGone(key);
   };
   if (card.kind === 'permission') {
@@ -166,8 +167,8 @@ export function AnswerCardView({ card, session, crew, openTerminal }: { card: An
         {input ? <pre class="approve-input">{input}</pre> : null}
         {tool && (input ? tool.summary && tool.summary !== input : true) ? <p class="muted approve-note">{tool.summary ?? tool.name}</p> : null}
         <Actions class="card-actions">
-          <Button label="Allow once" busy={tapped === 'allow'} pending={['ship', session, 'allow', crew ?? '']} onClick={() => send('allow', { card: 'permission', reason: card.reason, choice: 'allow' })} />
-          <Button label="Deny" busy={tapped === 'deny'} pending={['ship', session, 'deny', crew ?? '']} onClick={() => send('deny', { card: 'permission', reason: card.reason, choice: 'deny' })} />
+          <Button label="Allow once" busy={tapped === 'allow'} pending={['ship', shipKey(ship), 'allow', crew ?? '']} onClick={() => send('allow', { card: 'permission', reason: card.reason, choice: 'allow' })} />
+          <Button label="Deny" busy={tapped === 'deny'} pending={['ship', shipKey(ship), 'deny', crew ?? '']} onClick={() => send('deny', { card: 'permission', reason: card.reason, choice: 'deny' })} />
         </Actions>
       </Card>
     );
@@ -176,7 +177,7 @@ export function AnswerCardView({ card, session, crew, openTerminal }: { card: An
   return null;
 }
 
-function ConversationBody({ conv, harness, anchored = false, working, noneTitle, footer, card, session, crew, openTerminal, loadOlder }: { conv: Conversation; harness: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; session: string; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
+function ConversationBody({ conv, harness, anchored = false, working, noneTitle, footer, card, ship, crew, openTerminal, loadOlder }: { conv: Conversation; harness: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
   const now = useTick(15_000);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -219,7 +220,7 @@ function ConversationBody({ conv, harness, anchored = false, working, noneTitle,
         b.kind === 'item' && b.item.kind === 'question' ? (
           // The call's first question draws the whole call; the others are drawn with it.
           callOf(blocks, i, b.item) ? (
-            <QuestionCall key={b.item.id} items={conv.items.filter((x) => x.kind === 'question' && callId(x.id) === callId(b.item.id))} card={card} session={session} crew={crew} openTerminal={openTerminal} />
+            <QuestionCall key={b.item.id} items={conv.items.filter((x) => x.kind === 'question' && callId(x.id) === callId(b.item.id))} card={card} ship={ship} crew={crew} openTerminal={openTerminal} />
           ) : null
         ) : b.kind === 'item' ? (
           <Message key={b.item.id} item={b.item} timed={timed[i]} />
@@ -240,14 +241,14 @@ function ConversationBody({ conv, harness, anchored = false, working, noneTitle,
 }
 
 /** The conversation with the card that answers its prompt in place, always in the same position below it. */
-export function ConversationView(props: { conv: Conversation; harness: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; session: string; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
-  const { card, session, crew, openTerminal } = props;
+export function ConversationView(props: { conv: Conversation; harness: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
+  const { card, ship, crew, openTerminal } = props;
   // A state that has its own Open terminal card needs no second one; a permission card needs no transcript.
   const shown: AnswerCard = card.kind === 'terminal' && props.conv.state !== 'ok' ? { kind: 'none' } : card;
   return (
     <>
-      <ConversationBody conv={props.conv} harness={props.harness} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} footer={props.footer} card={shown} session={session} crew={crew} openTerminal={openTerminal} loadOlder={props.loadOlder} />
-      <AnswerCardView card={shown} session={session} crew={crew} openTerminal={openTerminal} />
+      <ConversationBody conv={props.conv} harness={props.harness} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} footer={props.footer} card={shown} ship={ship} crew={crew} openTerminal={openTerminal} loadOlder={props.loadOlder} />
+      <AnswerCardView card={shown} ship={ship} crew={crew} openTerminal={openTerminal} />
     </>
   );
 }

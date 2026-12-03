@@ -30,7 +30,7 @@ import { useHideTabBar } from './tabBar';
 import { workingLabel } from './turns';
 import type { Surface } from './surfaces';
 import { blankDraft } from '../questions';
-import { chatPeekPath, chatPeekOf, shipKey } from './shipAddress';
+import { bridgeSocketPath, chatPeekPath, chatPeekOf, shipKey } from './shipAddress';
 
 type Chat = ReturnType<typeof useChat>;
 
@@ -147,7 +147,7 @@ function ShipCardView({ item }: { item: Extract<ThreadItem, { kind: 'ship' }> })
       {v.branch ? <p class="line"><code>{v.branch}</code></p> : null}
       {v.prs.map((p) => (p.href ? <Button key={p.url} label={p.label} href={p.href} external /> : <p key={p.url} class="line">{p.url}</p>))}
       {v.findings ? <Button label="Findings" onClick={() => setShowFindings(true)} /> : null}
-      {showFindings ? <FindingsSheet ship={item.card.ship} firstLaunched={item.card.first_launched} onClose={() => setShowFindings(false)} /> : null}
+      {showFindings ? <FindingsSheet ship={{ session: item.card.ship }}firstLaunched={item.card.first_launched} onClose={() => setShowFindings(false)} /> : null}
     </div>
   );
 }
@@ -465,7 +465,7 @@ function ChatTerminal({ fleet, head }: { fleet: string; head: (buttons: Componen
     session: `_chat-${fleet}`,
     open: true,
     gone: () => go('/app/chat', fleetSearch.value, true),
-    wsBase: '/ws/v1',
+    path: bridgeSocketPath({ session: `_chat-${fleet}` }),
     probe: () => probeChatSession(fleet),
     signedOut: () => (shipsLink.value = 'signed-out'),
   });

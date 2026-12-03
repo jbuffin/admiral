@@ -3,6 +3,7 @@ import { Button } from './Button';
 import { reRequestReview, type PRActor, type PRDetail } from './api';
 import { renderMarkdown, renderRestrictedInline } from './markdown';
 import { canReRequest, checksLine, descriptionSource, foldedLine, logHref, prTimeline, relativeTime, resolvedLabel, reviewerRows, reviewSummary, type TimelineItem } from './prSections';
+import type { ShipAddress } from './shipAddress';
 
 const initials = (login: string) => login.replace(/[^a-z]/gi, '').slice(0, 2).toUpperCase();
 const BotTag = ({ actor }: { actor: PRActor }) => (actor.bot ? <span class="bot-tag">bot</span> : null);
@@ -71,13 +72,13 @@ function Description({ body }: { body: string }) {
   );
 }
 
-function ReRequest({ session, pr, login, reread }: { session: string; pr: string; login: string; reread: () => void }) {
+function ReRequest({ ship, pr, login, reread }: { ship: ShipAddress; pr: string; login: string; reread: () => void }) {
   const [error, setError] = useState('');
   // Stays busy after success: the row leaves when the re-read lands, and a second tap before then would ask again.
   const [sent, setSent] = useState(false);
   const run = async () => {
     setError('');
-    const r = await reRequestReview({ session }, pr, login);
+    const r = await reRequestReview(ship, pr, login);
     if (r.ok) {
       setSent(true);
       reread();
@@ -98,7 +99,7 @@ function ReRequest({ session, pr, login, reread }: { session: string; pr: string
 }
 
 /** `fold` false lists the reviewers always, with no summary button, for a pane too narrow for the ship panel's two columns that still wants them shown. */
-export function Reviewers({ detail, session, reread, fold = true }: { detail: PRDetail; session?: string; reread?: () => void; fold?: boolean }) {
+export function Reviewers({ detail, ship, reread, fold = true }: { detail: PRDetail; ship?: ShipAddress; reread?: () => void; fold?: boolean }) {
   const [open, setOpen] = useState(false);
   const rows = reviewerRows(detail.reviews, detail.requested);
   return (
@@ -120,7 +121,7 @@ export function Reviewers({ detail, session, reread, fold = true }: { detail: PR
                     {r.login} {r.bot ? <span class="bot-tag">bot</span> : null}
                   </span>
                   <span class={`pr-chip ${r.tone === 'muted' ? '' : r.tone}`}>{r.verdict}</span>
-                  {session && reread && canReRequest(detail, r.login) ? <ReRequest session={session} pr={detail.url} login={r.login} reread={reread} /> : null}
+                  {ship && reread && canReRequest(detail, r.login) ? <ReRequest ship={ship}pr={detail.url} login={r.login} reread={reread} /> : null}
                 </li>
               ))}
             </ul>
@@ -211,7 +212,7 @@ function PRTimeline({ detail }: { detail: PRDetail }) {
 }
 
 /** A PR's checks, description, reviewers and conversation, read-only; its fold state lives here, so a refresh of `detail` keeps it. */
-export function PRSections({ detail, session, reread }: { detail: PRDetail; session?: string; reread?: () => void }) {
+export function PRSections({ detail, ship, reread }: { detail: PRDetail; ship?: ShipAddress; reread?: () => void }) {
   return (
     <>
       <div class="pr-cols">
@@ -219,7 +220,7 @@ export function PRSections({ detail, session, reread }: { detail: PRDetail; sess
           <Checks detail={detail} />
           <Description body={detail.body} />
         </div>
-        <Reviewers detail={detail} session={session} reread={reread} />
+        <Reviewers detail={detail} ship={ship} reread={reread} />
       </div>
       <PRTimeline detail={detail} />
     </>
