@@ -22,6 +22,7 @@ type Followed struct {
 	Fleet      string
 	WorkRepo   string // a repository URL, or empty
 	Overrides  map[string]campaigns.Override
+	MaxShips   *int `json:"max_ships,omitempty"` // nil follows the station default
 	FollowedAt time.Time
 	EndedAt    time.Time // zero while the campaign is followed
 	EndReason  string    // endUnfollowed or endEnded; empty on a record written before it was kept

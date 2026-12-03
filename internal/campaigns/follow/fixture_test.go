@@ -325,26 +325,28 @@ func (c *clock) Advance(d time.Duration) {
 
 // rig is a Service over a store, a fake gh, a fake launch and a movable clock.
 type rig struct {
-	t        *testing.T
-	svc      *Service
-	gh       *fakeGH
-	clock    *clock
-	mux      *http.ServeMux
-	mu       sync.Mutex
-	shipList []ships.Ship
-	polls    atomic.Int32 // lists of the ships the service has taken
-	claims   map[string]string
-	launched []launcher.Request
-	routed   []string // "host nwo" of each Route call
-	hostSeen []string // hosts asked of Clients
-	hasHost  func(host string) bool
+	storeHome string
+	t         *testing.T
+	svc       *Service
+	gh        *fakeGH
+	clock     *clock
+	mux       *http.ServeMux
+	mu        sync.Mutex
+	shipList  []ships.Ship
+	polls     atomic.Int32 // lists of the ships the service has taken
+	claims    map[string]string
+	launched  []launcher.Request
+	routed    []string // "host nwo" of each Route call
+	hostSeen  []string // hosts asked of Clients
+	hasHost   func(host string) bool
 }
 
 func newRig(t *testing.T, root iss) *rig {
 	t.Helper()
 	r := &rig{t: t, gh: newFakeGH(t, root), clock: &clock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}, claims: map[string]string{},
 		hasHost: func(h string) bool { return strings.EqualFold(h, "github.com") }}
-	store, err := OpenStore(t.TempDir())
+	r.storeHome = t.TempDir()
+	store, err := OpenStore(r.storeHome)
 	if err != nil {
 		t.Fatal(err)
 	}

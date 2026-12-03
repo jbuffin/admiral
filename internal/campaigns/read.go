@@ -13,4 +13,5 @@ type Read struct {
 	Followed bool // false once the engineer stopped following, or the follow ended itself
 	Campaign Campaign
 	Orders   map[string]Order // by Child.URL, exactly as Decide returns it
+	MaxShips int              // the resolved cap on this campaign's ships at once
 }
