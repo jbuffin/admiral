@@ -18,7 +18,8 @@ const page = vi.hoisted(() => {
   return Object.assign(l, { install });
 });
 
-import { githubPath, limitsFieldOf, limitsPath, standingOrdersPath, standingOrdersTab, routineCreating, installPath, usageAllPath, usagePath, campaignOf, campaignPath, crewOf, crewPath, loc, preferencesFleet, preferencesPage, startRouter, surfaceOf, peekOf, peekPath, chatSettingsPath, chatTerminalPath, chatTerminalOf, chatPeekOf, chatMessagePath, chatMessageOf, routineNewPath, routineOf, routinePath } from './router';
+import { githubPath, limitsFieldOf, limitsPath, standingOrdersPath, standingOrdersTab, routineCreating, installPath, usageAllPath, usagePath, campaignOf, campaignPath, crewOf, crewPath, loc, preferencesFleet, preferencesPage, startRouter, surfaceOf, chatSettingsPath, chatTerminalPath, chatTerminalOf, chatMessagePath, chatMessageOf, routineNewPath, routineOf, routinePath } from './router';
+import { chatPeekOf, chatPeekPath, peekOf, peekPath, shipAddressOf, shipPath, thisStation } from './shipAddress';
 import { sourcesLoaded } from './shipsLink';
 
 describe('campaign paths', () => {
@@ -140,11 +141,11 @@ describe('the ship route', () => {
   });
 
   it('is a ship under Ships, and a path with more below it is still unknown', async () => {
-    const { surfaceOf, shipSession } = await import('./router');
+    const { surfaceOf } = await import('./router');
     expect(surfaceOf('/app/ships/s-abc')?.id).toBe('ships');
-    expect(shipSession('/app/ships/s-abc')).toBe('s-abc');
-    expect(shipSession('/app/ships')).toBeNull();
-    expect(shipSession('/app/inbox')).toBeNull();
+    expect(shipAddressOf('/app/ships/s-abc')).toEqual({ session: 's-abc' });
+    expect(shipAddressOf('/app/ships')).toBeNull();
+    expect(shipAddressOf('/app/inbox')).toBeNull();
     expect(surfaceOf('/app/ships/s-abc/more')).toBeUndefined();
   });
 
@@ -154,11 +155,10 @@ describe('the ship route', () => {
     expect(surfacePath(surfaceOf('/app/orders')!)).toBe('/app/orders');
   });
 
-  it('carries a session whose name needs escaping', async () => {
-    const { shipPath, shipSession } = await import('./router');
-    const path = shipPath('a b/c');
+  it('carries a session whose name needs escaping', () => {
+    const path = shipPath({ session: 'a b/c' });
     expect(path).toBe('/app/ships/a%20b%2Fc');
-    expect(shipSession(path)).toBe('a b/c');
+    expect(shipAddressOf(path)).toEqual({ session: 'a b/c' });
   });
 
   it('survives a reload and keeps ?fleet=', async () => {
@@ -337,5 +337,36 @@ describe('Notifications route', () => {
     expect(preferencesFleet('/app/preferences/admiral/notifications')).toBeNull();
     expect(preferencesPage('/app/preferences/admiral/notifications')).toBe('notifications');
     expect(surfaceOf('/app/preferences/zulu/notifications')).toBeUndefined();
+  });
+});
+
+describe('the Chat Peek route', () => {
+  it('keeps today’s path under Chat', () => {
+    expect(chatPeekPath('harbor', { session: 's-abc' }, 'q-1')).toBe('/app/chat/harbor/item/s-abc/q-1');
+    expect(chatPeekOf('/app/chat/harbor/item/s-abc/q-1')).toEqual({ fleet: 'harbor', session: 's-abc', item: 'q-1' });
+    expect(surfaceOf('/app/chat/harbor/item/s-abc/q-1')?.id).toBe('chat');
+  });
+});
+
+describe('another station’s routes', () => {
+  afterEach(() => {
+    thisStation.value = '';
+  });
+
+  it.each([
+    ['/app/stations/bbb222/ships/s-abc', 'ships'],
+    ['/app/stations/bbb222/inbox/s-abc', 'inbox'],
+    ['/app/stations/bbb222/inbox/s-abc/item/q-1', 'inbox'],
+    ['/app/stations/bbb222/chat/harbor/item/s-abc/q-1', 'chat'],
+  ])('keeps %s on load, under its surface', (path, surface) => {
+    thisStation.value = 'aaa111';
+    page.install();
+    page.pathname = path;
+    page.search = '';
+    sourcesLoaded.value = true;
+    startRouter();
+    sourcesLoaded.value = false;
+    expect(page.pathname).toBe(path);
+    expect(surfaceOf(path)?.id).toBe(surface);
   });
 });

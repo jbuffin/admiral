@@ -143,4 +143,11 @@ const noRawHtml = {
   },
 };
 
-export default { rules: { 'no-raw-effect': noRawEffect, 'no-deferral': noDeferral, 'no-raw-html': noRawHtml } };
+const noHandShipUrl = {
+  meta: { type: 'problem', schema: [] },
+  create() {
+    return {};
+  },
+};
+
+export default { rules: { 'no-raw-effect': noRawEffect, 'no-deferral': noDeferral, 'no-raw-html': noRawHtml, 'no-hand-ship-url': noHandShipUrl } };
