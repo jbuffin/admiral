@@ -40,7 +40,8 @@ import { tabBarHidden } from './tabBar';
 import { UpdateBadge } from './UpdateBadge';
 import { emptyLine, moreItems, navItems, PHONE_TABS, SURFACES, surfaceById, type NavItem, type Surface } from './surfaces';
 import { shipAddressOf, shipPath } from './shipAddress';
-import { loadStations, unlistedStations } from './stations';
+import { watchStations } from './stations';
+import { useWatch } from './hooks/watch';
 
 type ModuleItem = Extract<NavItem, { kind: 'module' }>;
 interface ModuleView {
@@ -273,11 +274,7 @@ export function Shell() {
   const phone = usePhone();
   useEffect(() => watchAttention(), []);
   useEffect(() => watchPush(), []);
-  useEffect(() => void loadStations(), []);
-  const unlisted = unlistedStations(ships.value);
-  useEffect(() => {
-    if (unlisted) void loadStations();
-  }, [unlisted]);
+  useWatch(watchStations);
   const known = surfaceOf(loc.value.path);
   const route = known ? null : resolveModule(loc.value.path, sources.value, sourcesLoaded.value);
   const pendingKey = moduleOf(loc.value.path)?.key ?? '';

@@ -1,6 +1,7 @@
-import { signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { call } from './api';
 import { thisStation } from './shipAddress';
+import { ships } from './shipsLink';
 
 interface Station {
   id: string;
@@ -23,5 +24,18 @@ export const hasPairedStation = (): boolean => known.value.paired;
 export const stationName = (id: string): string => known.value.names.get(id) ?? id.slice(0, 6);
 
 /** The other stations of these ships that the loaded list does not name, as one comparable string. */
-export const unlistedStations = (ships: { station?: string }[]): string =>
-  [...new Set(ships.flatMap((s) => (s.station && s.station !== thisStation.value && !known.value.names.has(s.station) ? [s.station] : [])))].sort().join(',');
+const unlistedStations = (list: { station?: string }[]): string =>
+  [...new Set(list.flatMap((s) => (s.station && s.station !== thisStation.value && !known.value.names.has(s.station) ? [s.station] : [])))].sort().join(',');
+
+/** Loads the list now, and again when the ships show a station it doesn't name. */
+export function watchStations(): () => void {
+  void loadStations();
+  const unlisted = computed(() => unlistedStations(ships.value));
+  // A computed notifies only on a new value, so a station that stays unlisted is asked for once.
+  let seen = unlisted.peek();
+  return effect(() => {
+    const next = unlisted.value;
+    if (next && next !== seen) void loadStations();
+    seen = next;
+  });
+}
