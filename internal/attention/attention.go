@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/jbuffin/admiral/internal/inbox"
@@ -24,7 +25,7 @@ func Count(shipList []ships.Ship, items []inbox.Item) int {
 	return len(counted(shipList, items))
 }
 
-// counted is one element per counted entry: the keys that name it. Viewed state is kept by key.
+// counted is one element per counted entry: the keys that name it, none while they cannot be told. Viewed state is kept by key.
 func counted(shipList []ships.Ship, items []inbox.Item) [][]string {
 	var out [][]string
 	for _, it := range items {
@@ -34,7 +35,11 @@ func counted(shipList []ships.Ship, items []inbox.Item) [][]string {
 	}
 	for _, s := range shipList {
 		if s.Status == ships.StatusNeedsYou && s.Reason != ships.ReasonCrew {
-			out = append(out, []string{"stop:" + s.Session + "@" + s.StopSince})
+			var keys []string
+			if !s.StopUnknown {
+				keys = []string{"stop:" + s.Session + "@" + s.StopSince}
+			}
+			out = append(out, keys)
 		}
 		if s.Status != ships.StatusSailingOff {
 			for _, c := range s.Crew {
@@ -152,17 +157,35 @@ func (s *Service) markViewed() error {
 	return s.save()
 }
 
+// unread says whether a viewed key rests on something a ship has not been read for yet, so its absence means nothing.
+func unread(shipList []ships.Ship, key string) bool {
+	return slices.ContainsFunc(shipList, func(s ships.Ship) bool {
+		if s.StopUnknown && strings.HasPrefix(key, "stop:"+s.Session+"@") {
+			return true
+		}
+		// A moored ship reads as neither ready nor responded to until a poll since boot has answered.
+		return s.Status == ships.StatusMoored && s.PolledAt == "" &&
+			(key == "stack:"+s.Session || strings.HasPrefix(key, "rereview:"+s.Session+"/"))
+	})
+}
+
 // forget drops the viewed keys no longer counted, so an entry that comes back is new.
 func (s *Service) forget() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
+	shipList := s.Ships()
 	kept := map[string]bool{}
-	for _, keys := range counted(s.Ships(), s.Items()) {
+	for _, keys := range counted(shipList, s.Items()) {
 		for _, k := range keys {
 			if s.viewed[k] {
 				kept[k] = true
 			}
+		}
+	}
+	for k := range s.viewed {
+		if unread(shipList, k) {
+			kept[k] = true
 		}
 	}
 	s.viewed = kept

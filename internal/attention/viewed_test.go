@@ -144,6 +144,56 @@ func stoppedAt(session, since string) ships.Ship {
 	return s
 }
 
+const polledAt = "2026-12-01T10:00:00Z"
+
+// Until a moored ship's first poll since boot answers, it reads as neither ready nor responded to.
+func TestAViewedMooredShipStaysViewedAcrossARestartThatHasNotPolledYet(t *testing.T) {
+	ready := ships.Ship{Session: "r", Status: "moored", StackReady: true, PolledAt: polledAt}
+	reReview := ships.Ship{Session: "v", Status: "moored", PolledAt: polledAt, PRs: []moor.PR{{URL: "p1", State: "OPEN", Reviewing: true, Responded: true}}}
+	unpolled := []ships.Ship{{Session: "r", Status: "moored"}, {Session: "v", Status: "moored", PRs: []moor.PR{{URL: "p1", State: "OPEN", Reviewing: true}}}}
+	home := t.TempDir()
+	before := newViewRig(t, home, []ships.Ship{ready, reReview}, nil)
+	conn := before.window()
+	wantCounts(t, conn, 2, 2, "on connect")
+	before.view()
+	wantCounts(t, conn, 2, 0, "after viewing")
+
+	after := newViewRig(t, home, unpolled, nil)
+	conn = after.window()
+	wantCounts(t, conn, 0, 0, "on connect before the first poll")
+	after.setShips(unpolled)
+	after.setShips([]ships.Ship{ready, reReview})
+	wantCounts(t, conn, 2, 0, "once the poll answered")
+}
+
+func unknownStop(session string) ships.Ship {
+	s := stoppedAt(session, "2026-12-01T12:34:56Z")
+	s.StopUnknown = true
+	return s
+}
+
+func TestAStopWhoseTimeIsNotKnownYetRaisesTheBadgeOnceItIs(t *testing.T) {
+	v := newViewRig(t, t.TempDir(), []ships.Ship{unknownStop("a")}, nil)
+	conn := v.window()
+	wantCounts(t, conn, 1, 0, "while the stop's time is unknown")
+	v.view()
+	v.setShips([]ships.Ship{stoppedAt("a", "2026-12-01T10:00:00Z")})
+	wantCounts(t, conn, 1, 1, "once known, so a viewing client posts again")
+}
+
+func TestAViewedStopStaysViewedWhileItsTimeIsUnknown(t *testing.T) {
+	stop := stoppedAt("a", "2026-12-01T10:00:00Z")
+	v := newViewRig(t, t.TempDir(), []ships.Ship{stop}, nil)
+	conn := v.window()
+	wantCounts(t, conn, 1, 1, "on connect")
+	v.view()
+	wantCounts(t, conn, 1, 0, "after viewing")
+	v.setShips([]ships.Ship{unknownStop("a")})
+	v.setShips([]ships.Ship{stop})
+	v.setItems([]inbox.Item{question("1")})
+	wantCounts(t, conn, 2, 1, "only the item is new")
+}
+
 func TestViewingTheInboxClearsTheBadgeOfEveryWindowAndKeepsTheCount(t *testing.T) {
 	boat := ships.Ship{Session: "c", Status: "underway", Crew: []ships.CrewBoat{{Name: "x", Status: "needs_you"}}}
 	ready := ships.Ship{Session: "r", Status: "moored", StackReady: true}
@@ -188,9 +238,11 @@ func TestAViewedEntryThatLeavesTheCountAndComesBackIsNewAgain(t *testing.T) {
 	boat := func(status string) ships.Ship {
 		return ships.Ship{Session: "c", Status: "underway", Crew: []ships.CrewBoat{{Name: "x", Status: status}}}
 	}
-	moored := func(ready bool) ships.Ship { return ships.Ship{Session: "r", Status: "moored", StackReady: ready} }
+	moored := func(ready bool) ships.Ship {
+		return ships.Ship{Session: "r", Status: "moored", StackReady: ready, PolledAt: polledAt}
+	}
 	reviewed := func(responded bool) ships.Ship {
-		return ships.Ship{Session: "v", Status: "moored", PRs: []moor.PR{{URL: "p1", State: "OPEN", Reviewing: true, Responded: responded}}}
+		return ships.Ship{Session: "v", Status: "moored", PolledAt: polledAt, PRs: []moor.PR{{URL: "p1", State: "OPEN", Reviewing: true, Responded: responded}}}
 	}
 	for _, c := range []struct {
 		name          string
