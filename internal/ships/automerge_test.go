@@ -26,7 +26,25 @@ func (f *mooredFixture) moorAuto(t *testing.T, name, fleet string, prs ...string
 	if err := moor.Write(f.home, rec); err != nil {
 		t.Fatal(err)
 	}
+	f.launched(t, session)
 	return session
+}
+
+// launched is the server's own note of the ship's first launch, which a real launch makes.
+func (f *mooredFixture) launched(t *testing.T, session string) {
+	t.Helper()
+	if err := f.s.State.SetFirstLaunch(session, firstLaunch); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var firstLaunch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// ownStatus is a ready PR the ship opened: the fleet's gh user wrote it after the first launch.
+func ownStatus() moor.Status {
+	st := readyStatus()
+	st.Author, st.Viewer, st.CreatedAt = viewer, viewer, firstLaunch.Add(time.Hour)
+	return st
 }
 
 // autoRig has a flagged, ready control ship in its own fleet: once it lands, the same poll has decided about the others.
@@ -34,9 +52,10 @@ func autoRig(t *testing.T, details map[string]moor.Detail) (*mooredFixture, *pol
 	t.Helper()
 	g := &pollGitHub{detail: details, method: "squash"}
 	control := &pollGitHub{}
-	control.set(autoControl, readyStatus())
+	control.set(autoControl, ownStatus())
 	f := mooredService(t, map[string]*pollGitHub{"work": g, "home": control})
 	f.moorAuto(t, "Control", "home", autoControl)
+	t.Cleanup(f.s.landings.Wait)
 	return f, g, control
 }
 
@@ -44,6 +63,7 @@ func pollAndAwaitControl(t *testing.T, f *mooredFixture, control *pollGitHub) {
 	t.Helper()
 	f.s.PollMoored(context.Background())
 	waitUntil(t, "the flagged, ready control ship to be merged by the poll", func() bool { return len(control.mergeLog()) > 0 })
+	f.s.landings.Wait()
 }
 
 func wantMerges(t *testing.T, g *pollGitHub, want ...string) {
@@ -57,7 +77,7 @@ func wantMerges(t *testing.T, g *pollGitHub, want ...string) {
 }
 
 func pendingStatus() moor.Status {
-	st := readyStatus()
+	st := ownStatus()
 	st.Checks, st.MergeState = "PENDING", "BLOCKED"
 	return st
 }
@@ -65,7 +85,7 @@ func pendingStatus() moor.Status {
 func TestAutoMergePollLandsAReadyPRWithTheRepoDefaultMethod(t *testing.T) {
 	t.Parallel()
 	f, g, _ := autoRig(t, nil)
-	g.set(prSeven, readyStatus())
+	g.set(prSeven, ownStatus())
 	session := f.moorAuto(t, "Nelson", "work", prSeven)
 
 	f.s.PollMoored(context.Background())
@@ -88,19 +108,19 @@ func TestAutoMergePollLandsAReadyPRWithTheRepoDefaultMethod(t *testing.T) {
 func TestAutoMergePollLandsOnlyWhatIsReady(t *testing.T) {
 	t.Parallel()
 	seven, nine := layerURL(7), layerURL(9)
-	conflicting := readyStatus()
+	conflicting := ownStatus()
 	conflicting.ConflictsWithBase = "main"
 	for name, c := range map[string]struct {
 		details map[string]moor.Detail
 		layers  []moor.Status
 		want    []string
 	}{
-		"a ready stack lands whole":               {stackedDetails(2), []moor.Status{readyStatus(), readyStatus()}, []string{"stack 4 squash"}},
-		"a stack with an unready layer waits":     {stackedDetails(2), []moor.Status{readyStatus(), pendingStatus()}, nil},
-		"a stack conflicting with its base waits": {stackedDetails(2), []moor.Status{readyStatus(), conflicting}, nil},
-		"independent PRs land only the ready one": {independentDetails(2), []moor.Status{pendingStatus(), readyStatus()}, []string{"pr " + nine + " squash"}},
-		"chained PRs wait":                        {chainedDetails(2), []moor.Status{readyStatus(), readyStatus()}, nil},
-		"an unreadable shape waits":               {nil, []moor.Status{readyStatus(), readyStatus()}, nil},
+		"a ready stack lands whole":               {stackedDetails(2), []moor.Status{ownStatus(), ownStatus()}, []string{"stack 4 squash"}},
+		"a stack with an unready layer waits":     {stackedDetails(2), []moor.Status{ownStatus(), pendingStatus()}, nil},
+		"a stack conflicting with its base waits": {stackedDetails(2), []moor.Status{ownStatus(), conflicting}, nil},
+		"independent PRs land only the ready one": {independentDetails(2), []moor.Status{pendingStatus(), ownStatus()}, []string{"pr " + nine + " squash"}},
+		"chained PRs wait":                        {chainedDetails(2), []moor.Status{ownStatus(), ownStatus()}, nil},
+		"an unreadable shape waits":               {nil, []moor.Status{ownStatus(), ownStatus()}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, g, control := autoRig(t, c.details)
@@ -124,9 +144,10 @@ func TestAutoMergePollLandsOnlyWhatIsReady(t *testing.T) {
 func TestAutoMergePollLeavesAShipWithTheFlagOffOrReviewing(t *testing.T) {
 	t.Parallel()
 	f, g, control := autoRig(t, nil)
-	g.set(prSeven, readyStatus())
-	g.set(prNine, readyStatus())
-	f.moor(t, "Nelson", "work", prSeven)
+	g.set(prSeven, ownStatus())
+	g.set(prNine, ownStatus())
+	f.launched(t, f.moor(t, "Nelson", "work", prSeven))
+	f.launched(t, "drake")
 	if err := moor.Write(f.home, moor.Record{Name: "Drake", Session: "drake", Fleet: "work", Harness: "claude", Checkout: "/src/widgets",
 		PRs: []string{prNine}, Reviewing: []string{prNine}, AutoMerge: true, MooredAt: time.Now().UTC().Truncate(time.Second)}); err != nil {
 		t.Fatal(err)
@@ -140,7 +161,7 @@ func TestAutoMergePollLeavesAShipWithTheFlagOffOrReviewing(t *testing.T) {
 func TestAutoMergePollSkipsAShipWhoseMergeSlotIsBusy(t *testing.T) {
 	t.Parallel()
 	f, g, control := autoRig(t, nil)
-	g.set(prSeven, readyStatus())
+	g.set(prSeven, ownStatus())
 	session := f.moorAuto(t, "Nelson", "work", prSeven)
 	if !f.s.startMerge(session) {
 		t.Fatal("the slot was already taken")
@@ -157,12 +178,13 @@ func TestAutoMergePollSkipsAShipWhoseMergeSlotIsBusy(t *testing.T) {
 func TestAutoMergePollDoesNotRetryAFailedMergeUntilTheStatusChanges(t *testing.T) {
 	t.Parallel()
 	g := &pollGitHub{mergeErr: errors.New("base branch policy prohibits it")}
-	g.set(prSeven, readyStatus())
+	g.set(prSeven, ownStatus())
 	control := &pollGitHub{}
 	control.set(autoControl, pendingStatus())
 	f := mooredService(t, map[string]*pollGitHub{"work": g, "home": control})
 	f.moorAuto(t, "Control", "home", autoControl)
 	session := f.moorAuto(t, "Nelson", "work", prSeven)
+	t.Cleanup(f.s.landings.Wait)
 
 	f.s.PollMoored(context.Background())
 	waitUntil(t, "the first attempt", func() bool { return len(g.mergeLog()) == 1 })
@@ -174,7 +196,7 @@ func TestAutoMergePollDoesNotRetryAFailedMergeUntilTheStatusChanges(t *testing.T
 		return true
 	})
 
-	control.set(autoControl, readyStatus())
+	control.set(autoControl, ownStatus())
 	pollAndAwaitControl(t, f, control)
 	if n := len(g.mergeLog()); n != 1 {
 		t.Errorf("attempts with an unchanged status = %d, want 1", n)
@@ -183,11 +205,17 @@ func TestAutoMergePollDoesNotRetryAFailedMergeUntilTheStatusChanges(t *testing.T
 		t.Fatal("the ship is gone after a failed merge, want it still moored")
 	}
 
-	changed := readyStatus()
+	changed := ownStatus()
 	changed.MergeState = "UNSTABLE"
 	g.set(prSeven, changed)
 	f.s.PollMoored(context.Background())
 	waitUntil(t, "a second attempt once the status changed", func() bool { return len(g.mergeLog()) == 2 })
+}
+
+func ownAt(head string) moor.Status {
+	st := ownStatus()
+	st.Head = head
+	return st
 }
 
 // mergeTokenOnly stands in for the server's guard: the engineer's request carries the token.
@@ -394,7 +422,8 @@ func TestAutoMergeOnALiveShipSurvivesTheHandToCommodore(t *testing.T) {
 func TestAutoMergeIgnoresATmuxOptionTheShipSetOnItself(t *testing.T) {
 	t.Parallel()
 	f, g, control := autoRig(t, nil)
-	g.set(prSeven, readyStatus())
+	g.set(prSeven, ownStatus())
+	f.launched(t, "nelson")
 	f.s.moor(context.Background(), sessionhost.Session{Name: "nelson", Options: map[string]string{
 		"name": "Nelson", "fleet": "work", "harness": "claude", "dir": "/src/widgets", "auto-merge": "1"}}, []string{prSeven})
 
@@ -419,8 +448,9 @@ func TestAutoMergePollNeverTouchesAMixedShipsReviewedPRs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, g, control := autoRig(t, c.details)
-			g.set(seven, readyStatus())
-			g.set(nine, readyStatus())
+			g.set(seven, ownStatus())
+			g.set(nine, ownStatus())
+			f.launched(t, "drake")
 			if err := moor.Write(f.home, moor.Record{Name: "Drake", Session: "drake", Fleet: "work", Harness: "claude", Checkout: "/src/widgets",
 				PRs: []string{seven, nine}, Reviewing: []string{seven}, AutoMerge: true, MooredAt: time.Now().UTC().Truncate(time.Second)}); err != nil {
 				t.Fatal(err)
@@ -428,7 +458,6 @@ func TestAutoMergePollNeverTouchesAMixedShipsReviewedPRs(t *testing.T) {
 
 			pollAndAwaitControl(t, f, control)
 
-			f.s.landings.Wait()
 			wantMerges(t, g, c.want...)
 		})
 	}
@@ -466,8 +495,8 @@ func TestMergeLandsOnlyAMixedShipsOwnPR(t *testing.T) {
 	t.Parallel()
 	seven, nine := layerURL(7), layerURL(9)
 	g := &pollGitHub{detail: independentDetails(2), method: "squash"}
-	g.set(seven, readyStatus())
-	g.set(nine, readyStatus())
+	g.set(seven, ownStatus())
+	g.set(nine, ownStatus())
 	f := mooredService(t, map[string]*pollGitHub{"work": g})
 	session := f.moorReviewing(t, "Drake", "work", []string{seven}, seven, nine)
 	mux := guardedMux(f.s)
@@ -488,9 +517,9 @@ func TestAMixedShipsOwnStackThatConflictsWithItsBaseIsNotMerged(t *testing.T) {
 	details := stackedDetails(2)
 	details[theirs] = independentDetails(3)[theirs]
 	g := &pollGitHub{detail: details, method: "squash"}
-	g.set(own, readyAt("h7"))
-	g.set(top, readyAt("top-1"))
-	g.set(theirs, readyStatus())
+	g.set(own, ownAt("h7"))
+	g.set(top, ownAt("top-1"))
+	g.set(theirs, ownStatus())
 	f := mooredService(t, map[string]*pollGitHub{"work": g})
 	ck := &fakeStackChecker{conflicts: true}
 	f.s.StackChecker = ck

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // sendAsEngineer sends the request the shell sends, with the merge token from its page.
@@ -56,6 +57,7 @@ func landsOnlyOnceReady(t *testing.T, w *world, g *fakeGH, ship shipJSON) {
 func pendingPR(g *fakeGH) {
 	g.defaultMergeMethod("SQUASH")
 	g.prState(mooredPR, "OPEN")
+	g.prAuthored(mooredPR, "fake-viewer", time.Now().Add(time.Hour))
 	g.prChips(mooredPR, "APPROVED", "PENDING", "MERGEABLE")
 }
 

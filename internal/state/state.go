@@ -33,6 +33,8 @@ type file struct {
 	Resumes map[string]Resume `json:"resume_orders,omitempty"`
 	// Here and not a tmux option, which any ship can set. Keep leaves it: mooring reads it after the session ends.
 	AutoMerge map[string]bool `json:"auto_merge,omitempty"` // by tmux session
+	// When this server first launched each session's ship; the tmux stamp is one a ship can rewrite.
+	FirstLaunches map[string]time.Time `json:"first_launches,omitempty"`
 }
 
 // Text outlives the report's deletion and a restart. Once typed (or finished for good) Done is
@@ -97,6 +99,7 @@ func Open(dir string) (*Store, error) {
 		s.data.Kept = f.Kept
 	}
 	s.data.AutoMerge = f.AutoMerge
+	s.data.FirstLaunches = f.FirstLaunches
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}
@@ -163,6 +166,23 @@ func (s *Store) SetAutoMerge(session string, on bool) error {
 	} else {
 		delete(s.data.AutoMerge, session)
 	}
+	s.mu.Unlock()
+	return s.Flush()
+}
+
+func (s *Store) FirstLaunch(session string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.data.FirstLaunches[session]
+	return at, ok
+}
+
+func (s *Store) SetFirstLaunch(session string, at time.Time) error {
+	s.mu.Lock()
+	if s.data.FirstLaunches == nil {
+		s.data.FirstLaunches = map[string]time.Time{}
+	}
+	s.data.FirstLaunches[session] = at
 	s.mu.Unlock()
 	return s.Flush()
 }
