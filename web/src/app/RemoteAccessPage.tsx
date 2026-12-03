@@ -3,7 +3,8 @@ import { editLogins, fetchDevices, fetchRemote, runTailscaleSetup, turnOffTailsc
 import { Actions, Button } from './Button';
 import { runPending } from './busy';
 import { qrMatrix } from './qr';
-import { checkLogin, copyOutcome, removingOwnLogin } from './remoteTailscale';
+import { checkLogin, removingOwnLogin } from './remoteTailscale';
+import { CopyCommand } from './CopyCommand';
 import { expiryState, formatCode, routeOf, signedOutLine, thisDeviceMark } from './remoteAccess';
 
 const stamp = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
@@ -146,14 +147,6 @@ function CheckRows({ rows }: { rows: RemoteCheck[] }) {
   );
 }
 
-function selectText(el: HTMLElement) {
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const sel = getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
-}
-
 function ListenNote() {
   return <p class="note">Admiral's address was set by --listen, so Tailscale mode changes who is allowed but not where Admiral listens.</p>;
 }
@@ -167,8 +160,6 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
   const [error, setError] = useState<string | null>(null);
   const [turnedOn, setTurnedOn] = useState(false);
   const [served, setServed] = useState('');
-  const [copy, setCopy] = useState<'copied' | 'select' | null>(null);
-  const urlEl = useRef<HTMLElement>(null);
 
   const setUp = async () => {
     setError(null);
@@ -198,11 +189,6 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
       setAskingOff(false);
     }
   };
-  const copyUrl = async (url: string) => {
-    const outcome = await copyOutcome(url, navigator.clipboard);
-    if (outcome === 'select' && urlEl.current) selectText(urlEl.current);
-    setCopy(outcome);
-  };
 
   const on = view?.tailscale ?? false;
   return (
@@ -224,15 +210,7 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
             ) : null}
             {view.listenExplicit ? <ListenNote /> : !view.url ? <p class="note">Until tailscale serve is set up (the serve check above has the command), Admiral answers only on this Mac.</p> : null}
             {view.url ? (
-              <div class="box tailscale-url">
-                <code ref={urlEl} class="pair-url">
-                  {view.url}
-                </code>
-                <Button label="Copy" onClick={() => void copyUrl(view.url)} />
-                <span class="note" role="status">
-                  {copy === 'copied' ? 'Copied.' : copy === 'select' ? 'Select the address and copy it.' : ''}
-                </span>
-              </div>
+              <CopyCommand command={view.url} class="box tailscale-url" codeClass="pair-url" selectHint="Select the address and copy it." />
             ) : null}
             {askingOff ? null : (
               <Button label="Turn off" disabled={!local} onClick={() => (setAskingOff(true), setError(null))} />

@@ -17,6 +17,7 @@ import yaml from 'highlight.js/lib/languages/yaml';
 import MarkdownIt from 'markdown-it';
 import type { Token } from 'markdown-it';
 import type { Ship } from './api';
+import { CHECK_PATH, COPY_PATH } from './copyIcon';
 import { shipPath } from './shipAddress';
 
 for (const [name, lang] of Object.entries({ bash, css, diff, go, javascript, json, markdown, python, sql, swift, typescript, xml, yaml })) hljs.registerLanguage(name, lang);
@@ -106,6 +107,36 @@ function shipLinks(state: { tokens: Token[]; env: unknown; Token: new (type: str
   }
 }
 
+export interface RenderOptions {
+  /** False leaves out the copy controls, for markdown inside a button. */
+  copy?: boolean;
+}
+
+const icon = (name: string, path: string) =>
+  `<svg class="${name}" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const ICONS = icon('md-i-copy', COPY_PATH) + icon('md-i-check', CHECK_PATH);
+
+// Clicks are handled by MarkdownView, so the markup carries no handlers; inside a link, code is the link's to act on.
+function copyControls(md: ReturnType<typeof MarkdownIt>) {
+  for (const name of ['fence', 'code_block'] as const) {
+    const block = md.renderer.rules[name]!;
+    md.renderer.rules[name] = (...[tokens, idx, options, env, self]: Parameters<typeof block>) => {
+      const html = block(tokens, idx, options, env, self);
+      return (env as RenderOptions).copy === false ? html : `<div class="md-code"><button type="button" class="md-copy" aria-label="Copy code">${ICONS}</button>${html}</div>`;
+    };
+  }
+  const inline = md.renderer.rules.code_inline!;
+  md.renderer.rules.code_inline = (...[tokens, idx, options, env, self]: Parameters<typeof inline>) => {
+    const links = tokens.slice(0, idx).reduce((n, t) => n + (t.type === 'link_open' ? 1 : t.type === 'link_close' ? -1 : 0), 0);
+    const html = inline(tokens, idx, options, env, self);
+    if ((env as RenderOptions).copy === false || links > 0) return html;
+    // A description, not a label: the code's own text stays its name, and its heading's or cell's.
+    const open = '<code class="md-icode" role="button" tabindex="0" aria-description="Copy"';
+    // The icons follow the code, not inside it, so the code's text stays exactly what was written.
+    return `${html.replace(/^<code/, () => open)}<span class="md-imark" aria-hidden="true">${ICONS}</span>`;
+  };
+}
+
 function newRenderer() {
   const md = new MarkdownIt({ html: false, linkify: true, typographer: false, breaks: true, highlight });
   // A bare file name like main.go is not a link.
@@ -129,6 +160,7 @@ function newRenderer() {
     const label = md.utils.escapeHtml(t.content || String(t.attrGet('src') ?? ''));
     return `<a href="${md.utils.escapeHtml(String(t.attrGet('src') ?? ''))}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   };
+  copyControls(md);
   md.renderer.rules.table_open = () => '<div class="md-table"><table>\n';
   md.renderer.rules.table_close = () => '</table></div>\n';
   return md;
@@ -138,16 +170,16 @@ const full = newRenderer();
 const restricted = newRenderer().disable(['heading', 'lheading', 'image']);
 
 /** Renders transcript Markdown: headings, emphasis, lists, task lists, tables, quotes, links and highlighted code. */
-export function renderMarkdown(src: string, links?: ShipLinks): string {
-  return full.render(src, { linker: links ? linkerOf(links) : null });
+export function renderMarkdown(src: string, links?: ShipLinks, opts?: RenderOptions): string {
+  return full.render(src, { ...opts, linker: links ? linkerOf(links) : null });
 }
 
 /** The same without headings and images, for the short text of a question and its options. */
-export function renderRestrictedMarkdown(src: string): string {
-  return restricted.render(src);
+export function renderRestrictedMarkdown(src: string, opts?: RenderOptions): string {
+  return restricted.render(src, { ...opts });
 }
 
 /** The restricted renderer without the wrapping paragraph, for a description inside a button. */
-export function renderRestrictedInline(src: string): string {
-  return restricted.renderInline(src);
+export function renderRestrictedInline(src: string, opts?: RenderOptions): string {
+  return restricted.renderInline(src, { ...opts });
 }

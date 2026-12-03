@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { UpdateBadge } from './UpdateBadge';
 
@@ -83,6 +83,19 @@ test('the commands show in order, each as text', async () => {
   const text = dialog.textContent ?? '';
   expect(text.indexOf('brew upgrade admiral')).toBeGreaterThan(-1);
   expect(text.indexOf('brew upgrade admiral')).toBeLessThan(text.indexOf('launchctl kickstart'));
+});
+
+test('each upgrade command has a copy icon button that copies it', async () => {
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  render(<UpdateBadge />);
+  fireEvent.click(await screen.findByRole('button', { name: /update available/i }));
+  const command = within(await screen.findByRole('group', { name: 'brew upgrade admiral' }));
+  const copy = command.getByRole('button', { name: 'Copy' });
+  expect(copy.querySelector('svg')).not.toBeNull();
+  expect(copy.textContent).not.toContain('Copy');
+  fireEvent.click(copy);
+  await waitFor(() => expect(writeText.mock.calls).toEqual([['brew upgrade admiral']]));
 });
 
 test('a command is shown as plain text, never as markup', async () => {

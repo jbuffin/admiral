@@ -38,6 +38,14 @@ test('the findings show as rendered markdown: a heading, a list and a code block
   expect(document.body.textContent).not.toContain('# The race');
 });
 
+test('a code block in the findings has a Copy code button that copies it', async () => {
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  open(async () => reply(200, findingsOf('```\nmutex.Lock()\n```\n')));
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy code' }));
+  await waitFor(() => expect(writeText.mock.calls).toEqual([['mutex.Lock()']]));
+});
+
 test('findings that hold HTML show it as inert text, never as elements or handlers', async () => {
   open(async () => reply(200, findingsOf('<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>\n\n[go](javascript:window.__xss=1)\n')));
   const dialog = await screen.findByRole('dialog');

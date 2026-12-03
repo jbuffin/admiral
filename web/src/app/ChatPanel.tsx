@@ -19,7 +19,7 @@ import { ReviewerNoteView } from './ReviewerNoteView';
 import { Peek } from './Peek';
 import { campaignPath, go, loc, chatMessageOf, chatSettingsPath, chatTerminalOf, chatTerminalPath } from './router';
 import { safeHref } from './makeCampaign';
-import { renderMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import { NeedCardView } from './NeedCards';
 import { PeekQuestions } from './PeekQuestions';
 import { useChat } from './useChat';
@@ -58,9 +58,9 @@ function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'co
   return (
     <div class="convo-card chat-card">
       <p class="chat-card-eyebrow">{v.eyebrow}</p>
-      <div class="line md" dangerouslySetInnerHTML={{ __html: renderMarkdown(v.text) }} />
+      <MarkdownView src={v.text} class="line" />
       {v.childLabel ? <p class="line">{v.childLabel}</p> : null}
-      {v.reason ? <div class="line md" dangerouslySetInnerHTML={{ __html: renderMarkdown(v.reason) }} /> : null}
+      {v.reason ? <MarkdownView src={v.reason} class="line" /> : null}
       {v.shipHref ? (
         <Button
           label={`Open ship ${item.card.ship}`}
@@ -331,7 +331,7 @@ function MessageView({ item, linkShips, fleet, flash, timed }: { item: ThreadMes
     </div>
   ) : (
     <div class={`msg assistant${cls}`} data-message-id={item.id}>
-      <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text, { ships: linkShips, fleet, at: item.at, search: fleetSearch.value }) }} />
+      <MarkdownView src={item.text} links={{ ships: linkShips, fleet, at: item.at, search: fleetSearch.value }} />
       {timed ? <MessageTime at={item.at} /> : null}
     </div>
   );

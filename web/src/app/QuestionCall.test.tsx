@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Item } from './api';
 import type { AnswerCard } from './answerCard';
@@ -144,6 +144,21 @@ test('a four-question call renders descriptions as Markdown, goes Back from the 
   fireEvent.click(screen.getByRole('button', { name: 'Submit answers' }));
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0].body).toEqual({ card: 'question', reason: 'permission:AskUserQuestion', item: 'c#0', answers: [{ options: [2] }, { options: [1, 3] }, { options: [], other: 'Medium, thanks' }, { options: [2] }] });
+});
+
+test("inline code in a card option's description picks the option without copying", async () => {
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  const posts = stubPosts();
+  const asked: Asked[] = [{ header: 'Tool', text: 'Which tool?', options: ['pnpm', 'npm'], descriptions: ['Use `pnpm i`', 'Plain'], multi: true }];
+  render(<QuestionCall items={callOf(asked)} card={cardOf(asked)} ship={{ session: 'card-code' }} openTerminal={() => undefined} />);
+  const option = screen.getByRole('checkbox', { name: /^pnpm/ });
+  expect(option.querySelector('[role="button"], [tabindex], [aria-description]')).toBeNull();
+  fireEvent.click(option.querySelector('code')!);
+  await act(async () => {});
+  expect(option.getAttribute('aria-checked')).toBe('true');
+  expect(writeText).not.toHaveBeenCalled();
+  expect(posts).toEqual([]);
 });
 
 test('one single-choice question answers on the tap of an option, with its number', async () => {

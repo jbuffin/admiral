@@ -4,7 +4,7 @@ import { Actions, Button } from './Button';
 import { crewApi, type CrewMember } from './crew';
 import { usePollUntil } from './hooks/poll';
 import { LineDiff } from './LineDiff';
-import { renderMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import { githubPath, go } from './router';
 
 export interface Scan {
@@ -136,7 +136,7 @@ function RepoStep({ fleetKey, harness, login, onRepo }: { fleetKey: string; harn
       {readmeText ? (
         <>
           <p class="note">The README Admiral will write first:</p>
-          <div class="crew-readme md" dangerouslySetInnerHTML={{ __html: renderMarkdown(readmeText) }} />
+          <MarkdownView src={readmeText} class="crew-readme" />
         </>
       ) : null}
       {error ? (

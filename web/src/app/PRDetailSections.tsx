@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { reRequestReview, type PRActor, type PRDetail } from './api';
-import { renderMarkdown, renderRestrictedInline } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import { canReRequest, checksLine, descriptionSource, foldedLine, logHref, prTimeline, relativeTime, resolvedLabel, reviewerRows, reviewSummary, type TimelineItem } from './prSections';
 import type { ShipAddress } from './shipAddress';
 
@@ -60,7 +60,7 @@ function Description({ body }: { body: string }) {
       <h4 class="pr-section-title">Description</h4>
       {source.trim() ? (
         <>
-          <div ref={desc} class={`desc md${open ? '' : ' clamped'}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(source) }} />
+          <MarkdownView elRef={desc} src={source} class={`desc${open ? '' : ' clamped'}`} />
           {open || overflows ? (
             <Button label={open ? 'Show less' : 'Show more'} variant="link" expanded={open} onClick={() => setOpen(!open)} />
           ) : null}
@@ -141,9 +141,9 @@ const itemId = (i: TimelineItem) => i.url;
 
 function Body({ source, line }: { source: string; line?: string }) {
   return line === undefined ? (
-    <div class="item-body md" dangerouslySetInnerHTML={{ __html: renderMarkdown(source) }} />
+    <MarkdownView src={source} class="item-body" />
   ) : (
-    <p class="item-body md" dangerouslySetInnerHTML={{ __html: renderRestrictedInline(line) }} />
+    <MarkdownView tag="p" variant="inline" src={line} class="item-body" />
   );
 }
 

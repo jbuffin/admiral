@@ -2,18 +2,15 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { call as post, shipUrl, SLOW_TIMEOUT_MS, type Item } from './api';
 import type { AnswerCard, CardQuestion } from './answerCard';
 import { Actions, Button } from './Button';
-import { renderRestrictedInline, renderRestrictedMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import { questionCallView, type QuestionView } from './questionView';
 import { shipKey, type ShipAddress } from './shipAddress';
-
-const Inline = ({ src, class: cls }: { src: string; class?: string }) => <span class={`md ${cls ?? ''}`} dangerouslySetInnerHTML={{ __html: renderRestrictedInline(src) }} />;
-const Md = ({ src, class: cls }: { src: string; class?: string }) => <div class={`md ${cls ?? ''}`} dangerouslySetInnerHTML={{ __html: renderRestrictedMarkdown(src) }} />;
 
 function Header({ view }: { view: QuestionView }) {
   return (
     <>
       {view.header ? <span class="q-chip">{view.header}</span> : null}
-      <Md src={view.text} class="q-text" />
+      <MarkdownView variant="restricted" src={view.text} class="q-text" />
     </>
   );
 }
@@ -32,7 +29,7 @@ function ReadOnlyQuestion({ view }: { view: QuestionView }) {
             <span class="q-label">
               <strong>{o.label}</strong>
               {o.chosen ? <span class="visually-hidden"> (chosen)</span> : null}
-              {o.description ? <Md src={o.description} class="muted q-desc" /> : null}
+              {o.description ? <MarkdownView variant="restricted" src={o.description} class="muted q-desc" /> : null}
             </span>
           </li>
         ))}
@@ -91,7 +88,7 @@ function Answering({ items, card, ship, crew, openTerminal }: { items: Item[]; c
         <ul class="q-review">
           {qs.map((x, i) => (
             <li key={i}>
-              <Inline src={x.text} class="q-review-q" />
+              <MarkdownView variant="inline" src={x.text} class="q-review-q" />
               <span class="q-review-a">{`→ ${chosen(x, picks[i])}`}</span>
             </li>
           ))}
@@ -134,7 +131,7 @@ function Answering({ items, card, ship, crew, openTerminal }: { items: Item[]; c
                 onClick={() => (direct ? void send({ option: i + 1 }) : toggle(i + 1))}
               >
                 <span>{label}</span>
-                {q.descriptions[i] ? <Inline src={q.descriptions[i]} class="muted card-option-note" /> : null}
+                {q.descriptions[i] ? <MarkdownView variant="inline" copy={false} src={q.descriptions[i]} class="muted card-option-note" /> : null}
               </button>
             );
           })}

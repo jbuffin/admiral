@@ -9,7 +9,7 @@ import { Flag } from './Flag';
 import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { ModelSelect } from './LaunchPickers';
-import { renderMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import { crewPath, go, loc } from './router';
 import { Sheet } from './Sheet';
 import { SkillPicker } from './SkillPicker';
@@ -480,7 +480,7 @@ function NoteText({ text }: { text: string }) {
   return (
     <div class="crew-note-text">
       {stamp ? <span class="crew-note-stamp">{stamp}</span> : null}
-      <div class="msg md" dangerouslySetInnerHTML={{ __html: renderMarkdown(fact) }} />
+      <MarkdownView src={fact} class="msg" />
     </div>
   );
 }
@@ -773,7 +773,9 @@ function Detail({ member, members, fleetKey, harness, docks, pageHarness, sharin
           {member.instructions ? (
             <>
               <dt>Instructions</dt>
-              <dd class="crew-instructions md" dangerouslySetInnerHTML={{ __html: renderMarkdown(member.instructions) }} />
+              <dd>
+                <MarkdownView src={member.instructions} class="crew-instructions" />
+              </dd>
             </>
           ) : null}
         </dl>
