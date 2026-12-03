@@ -504,7 +504,8 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .md-copy:focus-visible, .md-icode:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .md-icode { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .md-imark { position: relative; }
-.md-imark svg { display: none; position: absolute; left: 0; top: 50%; z-index: 1; transform: translateY(-50%); padding: 2px; border-radius: 4px; background: var(--color-panel); color: var(--color-text); pointer-events: none; }
+/* A small badge on the code's top-right corner, with no backing, so it hides no text. */
+.md-imark svg { display: none; position: absolute; right: -7px; bottom: calc(100% - 4px); z-index: 1; width: 11px; height: 11px; color: var(--color-text); pointer-events: none; }
 @media (hover: hover) { .md-icode:hover + .md-imark .md-i-copy { display: block; } }
 .md-icode:focus-visible + .md-imark .md-i-copy { display: block; }
 .md-copy .md-i-check, .md-copy[data-copied] .md-i-copy, .md-icode[data-copied] + .md-imark .md-i-copy { display: none; }

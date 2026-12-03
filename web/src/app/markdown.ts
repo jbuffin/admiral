@@ -130,8 +130,8 @@ function copyControls(md: ReturnType<typeof MarkdownIt>) {
     const links = tokens.slice(0, idx).reduce((n, t) => n + (t.type === 'link_open' ? 1 : t.type === 'link_close' ? -1 : 0), 0);
     const html = inline(tokens, idx, options, env, self);
     if ((env as RenderOptions).copy === false || links > 0) return html;
-    const label = md.utils.escapeHtml(`Copy: ${tokens[idx].content}`);
-    const open = `<code class="md-icode" role="button" tabindex="0" aria-label="${label}"`;
+    // A description, not a label: the code's own text stays its name, and its heading's or cell's.
+    const open = '<code class="md-icode" role="button" tabindex="0" aria-description="Copy"';
     // The icons follow the code, not inside it, so the code's text stays exactly what was written.
     return `${html.replace(/^<code/, () => open)}<span class="md-imark" aria-hidden="true">${ICONS}</span>`;
   };

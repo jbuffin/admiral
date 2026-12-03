@@ -25,7 +25,7 @@ export function MarkdownView({ src, variant = 'full', copy = true, links, class:
   const status = useRef<HTMLSpanElement>(null);
   // Set on the element, not through state: a re-render must not wait between the copy and its announcement.
   const say = (text: string) => status.current && (status.current.textContent = text);
-  const revertLater = useRevert(2000);
+  const revert = useRevert(2000);
 
   const copyFrom = async (control: Element) => {
     const block = control.matches('.md-copy');
@@ -33,13 +33,18 @@ export function MarkdownView({ src, variant = 'full', copy = true, links, class:
     if (!code) return;
     const text = code.textContent ?? '';
     // The renderer ends a block with a newline the author did not write.
-    if ((await copyOutcome(block ? text.replace(/\n$/, '') : text, navigator.clipboard)) === 'select') return selectText(code);
-    revertLater(() => {
+    if ((await copyOutcome(block ? text.replace(/\n$/, '') : text, navigator.clipboard)) === 'select') {
+      revert.flush();
+      return selectText(code);
+    }
+    // A live region that ends on the same text is not read again.
+    const again = status.current?.textContent === 'Copied';
+    revert.later(() => {
       control.removeAttribute('data-copied');
       say('');
     });
     control.setAttribute('data-copied', '');
-    say('Copied');
+    say(again ? 'Copied again' : 'Copied');
   };
   const target = (e: Event) => (copy ? (e.target as Element).closest('.md-copy, .md-icode') : null);
   const onClick = (e: MouseEvent) => {

@@ -118,7 +118,7 @@ test('inline code in an option button picks the option without copying, while co
   }
   render(<One />);
   const option = screen.getByRole('radio', { name: /^pnpm/ });
-  expect(option.querySelector('[role="button"], [tabindex], [aria-label]')).toBeNull();
+  expect(option.querySelector('[role="button"], [tabindex], [aria-description]')).toBeNull();
   fireEvent.click(option.querySelector('code')!);
   await act(async () => {});
   expect(option.getAttribute('aria-checked')).toBe('true');

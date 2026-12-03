@@ -44,6 +44,38 @@ test('after a copy the button says Copied and changes its icon, then goes back',
   expect(button.outerHTML).toBe(before);
 });
 
+test('a heading holding inline code keeps its own name', () => {
+  render(<MarkdownView src={'### `make check` fails'} />);
+  expect(screen.getByRole('heading', { name: 'make check fails' })).toBeTruthy();
+});
+
+test('a second copy while Copied still shows changes the status text, so it is announced again', async () => {
+  render(<MarkdownView src={'```\nmake check\n```'} />);
+  const copy = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    await flush();
+    return screen.getByRole('status').textContent;
+  };
+  const first = await copy();
+  const second = await copy();
+  expect(second).not.toBe(first);
+  expect(second).toMatch(/copied/i);
+});
+
+test('a refused copy clears the check and Copied left by the one before', async () => {
+  writeText.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+  render(<MarkdownView src={'```\none\n```\n\n```\ntwo\n```'} />);
+  const [one, two] = screen.getAllByRole('button', { name: 'Copy code' });
+  const before = one.outerHTML;
+  fireEvent.click(one);
+  await flush();
+  expect(copied()).toBe(true);
+  fireEvent.click(two);
+  await waitFor(() => expect(document.getSelection()?.toString().trim()).toBe('two'));
+  expect(one.outerHTML).toBe(before);
+  expect(copied()).toBe(false);
+});
+
 test('a refused clipboard selects the code instead', async () => {
   writeText.mockRejectedValue(new Error('denied'));
   render(<MarkdownView src={'Run:\n\n    make check\n    make e2e\n'} />);
@@ -60,7 +92,8 @@ test('clicking inline code copies its exact text', async () => {
 
 test('inline code is a focusable button that Enter and Space copy', async () => {
   render(<MarkdownView src={'Run `make check` now'} />);
-  const code = screen.getByRole('button', { name: /copy/i });
+  const code = screen.getByRole('button', { name: 'make check' });
+  expect(code.getAttribute('aria-description')).toBe('Copy');
   expect(code.textContent).toBe('make check');
   expect(code.tabIndex).toBe(0);
   const press = (key: string) => {
@@ -77,30 +110,10 @@ test('inline code is a focusable button that Enter and Space copy', async () => 
 test('inline code inside a link does not copy', async () => {
   render(<MarkdownView src={'`outside` and [`inside`](https://example.com/docs)'} />);
   const link = screen.getByRole('link', { name: 'inside' });
-  expect(link.querySelector('[role="button"], [tabindex], [aria-label], button')).toBeNull();
+  expect(link.querySelector('[role="button"], [tabindex], [aria-description], button')).toBeNull();
   fireEvent.click(screen.getByText('inside'));
   await flush();
   expect(writeText).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('outside'));
   await waitFor(() => expect(writeText.mock.calls).toEqual([['outside']]));
-});
-
-test('inline code in a restricted inline description with copy off does not copy, and its button still acts', async () => {
-  const pick = vi.fn();
-  render(
-    <>
-      <button type="button" onClick={pick}>
-        <MarkdownView src="Use `pnpm`" variant="inline" copy={false} />
-      </button>
-      <MarkdownView src="Or `npm`" />
-    </>,
-  );
-  const button = screen.getByRole('button', { name: 'Use pnpm' });
-  expect(button.querySelector('[role="button"], [tabindex], [aria-label]')).toBeNull();
-  fireEvent.click(screen.getByText('pnpm'));
-  await flush();
-  expect(pick).toHaveBeenCalledTimes(1);
-  expect(writeText).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('npm'));
-  await waitFor(() => expect(writeText.mock.calls).toEqual([['npm']]));
 });
