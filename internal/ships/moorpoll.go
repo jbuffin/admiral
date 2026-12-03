@@ -449,6 +449,7 @@ func (s *Service) endMooredVia(session, reason, via string) (bool, error) {
 	delete(s.autoFailed, session)
 	s.mooredMu.Unlock()
 	s.removeWake(rec.Name) // after the record leaves the cache, so a saveNext that has not written yet sees it gone
+
 	if _, live := s.find(session); !live { // a ship whose kill failed still needs its entries
 		s.State.ForgetShip(session)
 	}
