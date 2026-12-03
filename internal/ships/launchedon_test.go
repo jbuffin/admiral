@@ -1,4 +1,5 @@
 // Auto-merge leaves every pull request and stack the server launched or ordered the ship on.
+
 package ships
 
 import (

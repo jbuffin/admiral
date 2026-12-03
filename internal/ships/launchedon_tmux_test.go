@@ -1,4 +1,5 @@
 // What a launch, a wake and an order's check write to the server's record of what a ship was pointed at.
+
 package ships
 
 import (
@@ -60,6 +61,8 @@ func TestAWakeAddsItsURLToTheRecordAndNothingFromItsPrompt(t *testing.T) {
 	r := newWakeRig(t, 0)
 	got := r.launchOnOrder(t, urlOrder{url: layerURL(7), text: "review it"}, "", "")
 	r.kill(t, onlyFree)
+	r.write(t, moor.Record{Name: got.Name, Session: onlyFree, Fleet: "work", Harness: "claude", Model: "opus", Skill: moor.Skill{Kind: "skill", Name: "review"},
+		Checkout: r.checkout, Resume: "/commodore resume run-7", MooredAt: time.Now().UTC().Truncate(time.Second)})
 
 	if _, lerr := r.s.LaunchOrder(r.keyReq(func(q *launcher.Request) {
 		q.Name, q.Session, q.Round, q.URL = got.Name, onlyFree, 1, layerURL(9)
