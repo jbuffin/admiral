@@ -464,9 +464,10 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 /* No pointer events: a tap on a pill goes to the row's covering link. */
 .station-pill { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0 6px; height: 18px; border: 1px solid var(--color-line); border-radius: 999px; font-size: 11px; line-height: 1; font-weight: 400; color: var(--color-muted); white-space: nowrap; pointer-events: none; }
 .station-pill svg { width: 12px; height: 12px; flex: none; }
-.ship-main > .station-pill { align-self: flex-start; margin: 1px 0 2px; }
+.ship-main > .station-pill, .ti-main > .station-pill { align-self: flex-start; margin: 1px 0 2px; }
 .inbox-who .station-pill { margin-right: 4px; vertical-align: 2px; }
-.ti-state .station-pill { margin-left: 6px; }
+.ti-main > .station-pill { max-width: 100%; }
+.ti-main > .station-pill span { overflow: hidden; text-overflow: ellipsis; }
 .phone .ship-view-head .station-pill { order: 2; }
 .ship-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .ship-view-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }

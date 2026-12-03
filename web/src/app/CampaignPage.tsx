@@ -717,11 +717,11 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
                             {r.prefix ? <span class="muted">{r.prefix} / </span> : null}
                             {r.node.title}
                           </span>
+                          {ship && !['done', 'blocked'].includes(r.node.status ?? '') ? <StationPill ship={shipOfChild(r.node, ships.value)!} /> : null}
                           {blockers.length > 0 ? <span class="ti-sub">Waits on {blockers.join(', ')}</span> : null}
                         </span>
                         <span class="ti-state">
                           {stateOf(r, ship, campaign.ended, clockOf(r.node))}
-                          {ship && !['done', 'blocked'].includes(r.node.status ?? '') ? <StationPill ship={shipOfChild(r.node, ships.value)!} /> : null}
                           {!['ready', 'underway'].includes(r.node.status ?? '') && r.node.mode ? <span class="ti-mode">{r.node.mode === 'with-you' ? 'with you' : 'without you'}</span> : null}
                         </span>
                       </button>
