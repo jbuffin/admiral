@@ -71,7 +71,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
 
 /** back leaves Peek for the surface that opened it; the Inbox when none is given. */
 /** `primary` makes its message box take an unfocused paste; a page with another primary box leaves it off. */
-export function Peek({ entry, fold, back, gone = false, primary = false }: { entry: Entry; fold: (text: string) => void; back?: { href: string; go: () => void }; gone?: boolean; primary?: boolean }) {
+export function Peek({ entry, fold, back, gone = false, primary = false, onBridge = false }: { entry: Entry; fold: (text: string) => void; back?: { href: string; go: () => void }; gone?: boolean; primary?: boolean; onBridge?: boolean }) {
   const ship = ships.value.find((s) => s.session === entry.session);
   const boat = entry.crew ? ship?.crew.find((b) => b.name === entry.crew!.name) : undefined;
   const fleetKey = entry.fleet?.key ?? ship?.fleet;
@@ -220,7 +220,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false }: { ent
             </>
           ) : null}
         </div>
-        {ship && !admiral ? (
+        {ship && !admiral && !onBridge ? (
           <Button
             label="Open bridge"
             class="peek-bridge"
@@ -240,6 +240,9 @@ export function Peek({ entry, fold, back, gone = false, primary = false }: { ent
           ) : shipsLoaded.value ? (
             <p class="line">This ship is gone.</p>
           ) : null
+        ) : onBridge ? (
+          // The bridge beside it already shows the conversation and its message box.
+          form
         ) : ship ? (
           <ShipTurn key={entry.key} ship={ship} boat={boat} fleetKey={fleetKey} item={item} primary={primary}>
             {form}

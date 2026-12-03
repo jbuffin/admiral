@@ -7,7 +7,7 @@ import { followConversation, type Conversation } from './conversation';
 import { cardFor } from './answerCard';
 import { ConversationView } from './ConversationView';
 import { hasConversationAdapter } from './conversationGate';
-import { InboxWaiting } from './InboxWaiting';
+import { ShipInboxCue, ShipInboxRail } from './ShipInboxRail';
 import { DraftingLine } from './DraftingLine';
 import { Composer, InterruptButton, useComposer, type Target } from './Composer';
 import { boatBoxState, chipState, flotilla } from './flotilla';
@@ -353,7 +353,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
               />
               )}
             </div>
-            <InboxWaiting ship={ship} />
+            <ShipInboxCue ship={ship} phone={phone} />
             <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />
           </>
         ) : tab === 'Terminal' ? (
@@ -390,6 +390,7 @@ export function ShipView({ address, title, phone }: { address: ShipAddress; titl
   return (
     <main class="panel ship-main-view">
       <ShipTabs key={shipKey(address)} ship={ship} title={title} phone={phone} />
+      <ShipInboxRail key={`rail-${shipKey(address)}`} ship={ship} phone={phone} />
     </main>
   );
 }

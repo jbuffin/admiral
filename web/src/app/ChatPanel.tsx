@@ -13,10 +13,10 @@ import { useBridgeTerminal } from '../useBridgeTerminal';
 import { KEYS, touchKeyboard } from '../keys';
 import { commitmentCardView, launchLineView, needsTerminal, shipCardView, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
 import { MessageTime } from './MessageTime';
-import { Row, useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
+import { useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
+import { InboxRail } from './InboxRail';
 import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
-import { Peek } from './Peek';
 import { campaignPath, go, loc, chatMessageOf, chatSettingsPath, chatTerminalOf, chatTerminalPath } from './router';
 import { safeHref } from './makeCampaign';
 import { MarkdownView } from './MarkdownView';
@@ -531,35 +531,17 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
   const search = fleetSearch.value;
   const chatHref = `/app/chat`;
   const leave = () => go(chatHref, search, true);
-  const { open, closing, gone, foldKey } = usePeekEntry(peek, entries, queue, rerender, leave);
-  if (open && !closing) {
-    return (
-      <aside class="chat-rail chat-peek" aria-label="Inbox">
-        <Peek key={open.key} entry={open} gone={gone} fold={(text) => foldKey(open.key, text)} back={{ href: chatHref + search, go: () => go(chatHref, search) }} />
-      </aside>
-    );
-  }
+  const state = usePeekEntry(peek, entries, queue, rerender, leave);
   return (
-    <aside class="chat-rail" aria-label="Inbox">
-      <h2 class="rail-title">Inbox · All fleets · oldest first</h2>
-      {entries.length === 0 ? (
-        <p class="line">Nothing needs you.</p>
-      ) : (
-        <ul class="ship-list">
-          {entries.map((e) => (
-            <Row
-              key={e.key}
-              e={e}
-              now={now}
-              phone={false}
-              selected={false}
-              peekHref={(t) => (t.item !== undefined ? chatPeekPath(fleet.key, t, t.item) : null)}
-              fold={(text) => foldKey(e.key, text)}
-            />
-          ))}
-        </ul>
-      )}
-    </aside>
+    <InboxRail
+      title="Inbox · All fleets · oldest first"
+      entries={entries}
+      now={now}
+      peek={state}
+      back={{ href: chatHref + search, go: () => go(chatHref, search) }}
+      rowHref={(t) => (t.item !== undefined ? chatPeekPath(fleet.key, t, t.item) : null)}
+      empty="Nothing needs you."
+    />
   );
 }
 
