@@ -409,6 +409,10 @@ func TestAutoMergeOnALiveShipSurvivesTheHandToCommodore(t *testing.T) {
 		return listedAutoMerge(t, r.mux)["saltpaw"]
 	})
 
+	first, ok := r.s.State.FirstLaunch("saltpaw")
+	if !ok {
+		t.Fatal("the launch left no first launch")
+	}
 	ref := r.queue(t, `{"kind":"issue"}`)
 	writeRef(t, ref, "https://github.com/Acme/Widgets/issues/9\n")
 	r.endTurn(t)
@@ -417,6 +421,41 @@ func TestAutoMergeOnALiveShipSurvivesTheHandToCommodore(t *testing.T) {
 	waitUntil(t, "the relaunched ship", func() bool { return r.options(t, "saltpaw")["skill-kind"] == "commodore" })
 	if !listedAutoMerge(t, r.mux)["saltpaw"] {
 		t.Errorf("the relaunched ship lost auto_merge")
+	}
+	if got, ok := r.s.State.FirstLaunch("saltpaw"); !ok || !got.Equal(first) {
+		t.Errorf("the relaunched ship's first launch = %v, %v; want %v", got, ok, first)
+	}
+}
+
+func TestAutoMergeEntriesLastOnlyAsLongAsTheShip(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	moored := f.moorAuto(t, "Nelson", "work", prSeven)
+	for _, session := range []string{moored, "gone"} {
+		f.launched(t, session)
+		if err := f.s.State.SetAutoMerge(session, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	has := func(session string) (autoMerge, firstLaunched bool) {
+		_, firstLaunched = f.s.State.FirstLaunch(session)
+		return f.s.State.AutoMerge(session), firstLaunched
+	}
+
+	f.s.keep()
+
+	if on, first := has("gone"); on || first {
+		t.Errorf("a gone ship keeps auto-merge %v, first launch %v; want neither", on, first)
+	}
+	if on, first := has(moored); !on || !first {
+		t.Errorf("a moored ship has auto-merge %v, first launch %v; want both", on, first)
+	}
+
+	if ended, err := f.s.endMoored(moored, "dismissed"); !ended || err != nil {
+		t.Fatalf("endMoored = %v, %v", ended, err)
+	}
+	if on, first := has(moored); on || first {
+		t.Errorf("an unmoored ship keeps auto-merge %v, first launch %v; want neither", on, first)
 	}
 }
 

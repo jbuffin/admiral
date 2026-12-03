@@ -31,7 +31,7 @@ type file struct {
 	Kept      map[string]KeptShip  `json:"kept_inboxes,omitempty"` // by tmux session
 	// Optional, so Version stays 1.
 	Resumes map[string]Resume `json:"resume_orders,omitempty"`
-	// Here and not a tmux option, which any ship can set. Keep leaves it: mooring reads it after the session ends.
+	// Here and not a tmux option, which any ship can set. A moored ship has no session and keeps it, so KeepShips prunes it, not Keep.
 	AutoMerge map[string]bool `json:"auto_merge,omitempty"` // by tmux session
 	// When this server first launched each session's ship; the tmux stamp is one a ship can rewrite.
 	FirstLaunches map[string]time.Time `json:"first_launches,omitempty"`
@@ -267,6 +267,40 @@ func (s *Store) Keep(sessions map[string]bool) {
 			s.changed()
 		}
 	}
+}
+
+// KeepShips forgets the per-ship entries of every ship not in ships, which must name moored ones too.
+func (s *Store) KeepShips(ships map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name := range s.data.AutoMerge {
+		if !ships[name] {
+			s.forgetShip(name)
+		}
+	}
+	for name := range s.data.FirstLaunches {
+		if !ships[name] {
+			s.forgetShip(name)
+		}
+	}
+}
+
+// ForgetShip drops the per-ship entries of a ship that is over.
+func (s *Store) ForgetShip(session string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgetShip(session)
+}
+
+func (s *Store) forgetShip(session string) {
+	_, auto := s.data.AutoMerge[session]
+	_, first := s.data.FirstLaunches[session]
+	if !auto && !first {
+		return
+	}
+	delete(s.data.AutoMerge, session)
+	delete(s.data.FirstLaunches, session)
+	s.changed()
 }
 
 func (s *Store) LastDir(fleet, harness string) string {

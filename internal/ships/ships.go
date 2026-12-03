@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -271,7 +272,9 @@ type Service struct {
 	tracks  map[string]*track // the ships the log follows, by session
 	// launching: a name is not known before Launch returns, so removeShipFiles
 	// keeps the files while any launch is under way.
-	launching int
+	launching   int
+	launches    int             // how many have started
+	relaunching map[string]bool // by session: stopped to be launched again
 	// launchingOrders holds the orders with a launch under way, so a second
 	// launch of one is refused.
 	launchingOrders map[OrderKey]bool
@@ -656,6 +659,9 @@ func (s *Service) find(session string) (sessionhost.Session, bool) {
 }
 
 func (s *Service) keep() {
+	s.mu.Lock()
+	launches := s.launches // before the sessions are read, so a launch since then is noticed
+	s.mu.Unlock()
 	live := map[string]bool{}
 	for _, sess := range s.Host.Sessions() {
 		live[sess.Name] = true
@@ -664,6 +670,31 @@ func (s *Service) keep() {
 		live[name] = true
 	}
 	s.State.Keep(live)
+	s.keepShips(live, launches)
+}
+
+// keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
+func (s *Service) keepShips(live map[string]bool, launches int) {
+	records, err := moor.List(s.Launcher.Home)
+	if err != nil {
+		return
+	}
+	ships := maps.Clone(live)
+	for _, r := range records {
+		ships[r.Session] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.launching > 0 || s.launches != launches {
+		return
+	}
+	for session := range s.waking {
+		ships[session] = true
+	}
+	for session := range s.relaunching {
+		ships[session] = true
+	}
+	s.State.KeepShips(ships)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -925,6 +956,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	s.mu.Lock()
 	s.launching++
+	s.launches++
 	s.mu.Unlock()
 	defer s.launchDone()
 	at := time.Now().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
