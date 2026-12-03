@@ -344,6 +344,24 @@ func TestAReviewedShipsStackIsNotChecked(t *testing.T) {
 	}
 }
 
+func TestAMixedShipsOwnStackIsChecked(t *testing.T) {
+	t.Parallel()
+	g := &pollGitHub{detail: stackedDetails(2)}
+	g.set(layerURL(7), readyAt("h7"))
+	g.set(layerURL(9), readyAt("top-1"))
+	g.set(layerURL(11), readyAt("theirs"))
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	ck := &fakeStackChecker{conflicts: true}
+	f.s.StackChecker = ck
+	f.moorReviewing(t, "Nelson", "work", []string{layerURL(11)}, layerURL(7), layerURL(9), layerURL(11))
+
+	f.s.PollMoored(context.Background())
+
+	if got := ck.requests(); len(got) != 1 {
+		t.Errorf("checks = %+v, want one: the ship's own stack can be merged", got)
+	}
+}
+
 func TestAMooredShipServesTheStackConflictOnItsTopPRWithoutAFixOffer(t *testing.T) {
 	t.Parallel()
 	r := newStackBaseRig(t, stackedDetails(3), readyAt("h7"), readyAt("h9"), readyAt("top-1"))
