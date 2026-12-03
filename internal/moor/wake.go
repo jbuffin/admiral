@@ -562,7 +562,7 @@ type HandRound struct {
 	Next     WakeState
 }
 
-// DecideHandRound is the round Answer review runs on pr: DecideWake's work for pr with the debounce already passed.
+// DecideHandRound is the round Answer review runs on pr: DecideWake's review-only round for pr with the debounce already passed.
 // It reports false when pr has no feedback: it is not open, has no answer, or has no waking event.
 func DecideHandRound(in WakeInput, pr string) (HandRound, bool) {
 	found, next, _, _, _ := scan(in)
