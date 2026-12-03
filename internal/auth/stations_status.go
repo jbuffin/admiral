@@ -63,13 +63,14 @@ func (a *Auth) serveStationSummary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a.ownSummary())
 }
 
-// probe is one station's answer; summary is nil when it lacks the route.
+// probe is one station's answer; summary is nil when it lacks the route or the route failed.
 type probe struct {
 	version string
+	lacks   bool
 	summary *Summary
 }
 
-// askStation reads a station's version, and its summary when it has one.
+// The version first: a station on another API version may serve no /api/v1 route.
 func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error) {
 	get := func(path string, into any) error {
 		status, raw, err := a.callStation(ctx, http.MethodGet, dns, token, path, nil)
@@ -94,11 +95,12 @@ func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error)
 	}
 	p := probe{version: cleanName(v.Version)}
 	if !slices.Contains(v.Capabilities, capStatus) {
+		p.lacks = true
 		return p, nil
 	}
 	var s Summary
 	if err := get("/api/v1/stations/summary", &s); err != nil {
-		return probe{}, err
+		return p, nil // it answered, so it is online with what it last said
 	}
 	// The other station chooses all of this, and it is kept on disk here.
 	s.Ships = max(s.Ships, 0)
@@ -110,7 +112,6 @@ func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error)
 	return p, nil
 }
 
-// askStations asks every callable station at once and returns the answers by station id.
 func (a *Auth) askStations(ctx context.Context) map[string]probe {
 	ctx, cancel := context.WithTimeout(ctx, a.statusWait)
 	defer cancel()

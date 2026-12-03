@@ -97,8 +97,7 @@ func (a *Auth) serveRenameStation(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// applyName takes a rename made elsewhere in the group. A payload it can't use is dropped,
-// since an error would hold up every later change from the sender.
+// An unusable payload is dropped, since an error would hold up every later change from the sender.
 func (a *Auth) applyName(_ context.Context, _ string, payload json.RawMessage) error {
 	var c nameChange
 	if json.Unmarshal(payload, &c) != nil {

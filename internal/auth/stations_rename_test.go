@@ -134,6 +134,11 @@ func TestRenameRefusesWhatItCannotUse(t *testing.T) {
 		{"another station's name in other case", "c", "STATION B", http.StatusConflict},
 		{"this station's name for another", "c", "station A", http.StatusConflict},
 		{"another station's name for this one", "a", "station B", http.StatusConflict},
+		{"another's name plus a zero-width space", "c", "Station b​", http.StatusConflict},
+		{"another's name behind a bidi override", "c", "‮Station b", http.StatusConflict},
+		{"another's name after a hidden space", "c", "​ Station b", http.StatusConflict},
+		{"another's name with a control character", "c", "Station\x00 b", http.StatusConflict},
+		{"only invisible characters", "c", "​​", http.StatusBadRequest},
 		{"only spaces", "c", "   ", http.StatusBadRequest},
 		{"empty", "a", "", http.StatusBadRequest},
 	}

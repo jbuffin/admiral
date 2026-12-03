@@ -1239,9 +1239,11 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
 
 Each `GET` asks every paired station it has a token for, all at once, within 2.5 seconds in total: its `GET /api/version`, then its summary when it shares an API version and has `station-status`.
 
-- `online` is false when the station did not answer its version in time (or its summary, when it has one), or shares no API version with this Mac. `version`, `ships`, `fleets` and `lastSeen` are then the last it gave, kept across restarts (`""`, 0 and `[]` for the first three if it never answered). Removing the station forgets them.
+- `online` is false when the station did not answer its version in time, or shares no API version with this Mac. `version`, `ships` and `fleets` are then the last it gave, kept across restarts (`""`, 0 and `[]` if it never answered). Removing the station forgets them.
+- A station that answers its version but whose summary then fails or does not arrive in time is online with `missing: []`: its `version` is current, and `ships` and `fleets` are the last known.
+- `lastSeen` is when the station last answered, or last used its token here.
 - `missing` names the capabilities an online station lacks, so a page can disable what needs them. A station without `station-status` is online with `missing: ["station-status"]`; its `version` is current, and `ships` and `fleets` are the last known.
-- Names and the version a station sends are cut to 64 characters, and its fleets to 100.
+- Fleet keys, fleet names and the version a station sends are cut to 64 characters, with control and invisible format characters dropped, and its fleets to 100.
 
 `DELETE` removes this Mac's record of one station and answers 204; its token stops working. An unknown ID is 404, a failed save 500, both `{"error"}`. Station records are not devices: they are not listed by `GET /api/v1/devices`, signing out devices leaves them, and they do not expire.
 
@@ -1251,11 +1253,11 @@ What one station tells the others about itself: `{"version","ships","fleets":[{"
 
 ### `PATCH /api/v1/stations/<id>`
 
-Renames this station or a paired one. Body `{"name":"Studio"}`; the name is trimmed and cut to 64 characters. Success, the same name again included, is 200 `{"id","name"}`. The name is saved here, then queued for every other station as a `station-name` change. A request from this Mac or a device may call it. Errors are `{"error"}`:
+Renames this station or a paired one. Body `{"name":"Studio"}`; control and invisible format characters (such as a zero-width space) are dropped from the name, which is then trimmed and cut to 64 characters. Success, the same name again included, is 200 `{"id","name"}`. The name is saved here, then queued for every other station as a `station-name` change. A request from this Mac or a device may call it. Errors are `{"error"}`:
 
 | Status | When |
 | --- | --- |
-| 400 | The name is empty |
+| 400 | The name is empty, the body is not valid JSON, or it is over 4096 bytes |
 | 403 | The caller is a station |
 | 404 | No station has the ID |
 | 409 | Another station of the group has the name, in any letter case |
@@ -1283,7 +1285,7 @@ A push is an `aes128gcm` message (RFC 8291) signed with VAPID (RFC 8292), `TTL: 
 
 ### `PATCH /api/v1/devices/<id>`
 
-Body `{"name"}`. Answers `{"id","name"}`; 400 for a missing or empty name, 404 for an unknown id.
+Body `{"name"}`. Control and invisible format characters are dropped from the name, which is then trimmed and cut to 64 characters. Answers `{"id","name"}`; 400 for a missing or empty name, 404 for an unknown id.
 
 ### `GET /api/remote` (alias `GET /api/v1/remote`)
 

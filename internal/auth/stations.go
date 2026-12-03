@@ -267,10 +267,17 @@ func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
 	for _, s := range a.stations {
 		p, online := answers[s.ID]
 		status := stationStatus{Online: online, Summary: Summary{s.Version, s.Ships, s.Fleets}, Missing: []string{}}
+		// From the answer itself, which a failed save never reached the record with.
+		if online {
+			status.Version = p.version
+			if p.summary != nil {
+				status.Ships, status.Fleets = p.summary.Ships, p.summary.Fleets
+			}
+		}
 		if status.Fleets == nil {
 			status.Fleets = []FleetSummary{}
 		}
-		if online && p.summary == nil {
+		if p.lacks {
 			status.Missing = []string{capStatus}
 		}
 		out = append(out, stationView{s.ID, s.Name, s.Login, s.NodeName, s.PairedAt, s.LastSeen, status})

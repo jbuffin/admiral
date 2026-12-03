@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -177,7 +178,13 @@ func writeEntryPage(w http.ResponseWriter, status int, msg string) {
 }
 
 func cleanName(name string) string {
-	name = strings.TrimSpace(name)
+	// Invisible characters would let one name pass for another.
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, name))
 	if utf8.RuneCountInString(name) > maxNameLen {
 		name = string([]rune(name)[:maxNameLen])
 	}

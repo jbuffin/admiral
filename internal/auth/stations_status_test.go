@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -262,52 +264,77 @@ func TestStationWithoutTheStatusCapabilityIsOnlineAndNamesIt(t *testing.T) {
 	})
 }
 
+func TestStationWhoseSummaryFailsIsOnlineWithWhatItLastSaid(t *testing.T) {
+	p := newStatusRig(t)
+	wantStatus(t, p.b(), true, "0.42.0", 3, workFleet, nil)
+	p.peer.change(func(f *fakePeer) {
+		f.version = map[string]any{"version": "0.44.0", "api_versions": []int{1}, "capabilities": []string{"station-status"}}
+		f.summary = nil
+	})
+	wantStatus(t, p.b(), true, "0.44.0", 3, workFleet, nil)
+	p.restartUnreachable()
+	wantStatus(t, p.b(), false, "0.44.0", 3, workFleet, nil)
+}
+
+func TestStationListShowsTheAnswerItCouldNotSave(t *testing.T) {
+	p := newStatusRig(t)
+	// A folder in the store's place fails every later save.
+	store := filepath.Join(p.home, "stations.json")
+	if err := os.Remove(store); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(store, "in-the-way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, p.b(), true, "0.42.0", 3, workFleet, nil)
+}
+
 func TestStationListCapsWhatAStationSays(t *testing.T) {
 	p := newStatusRig(t)
 	long := "  " + strings.Repeat("é", 100) + "  "
 	var fleets []map[string]string
 	for i := range fleetCap + 50 {
-		fleets = append(fleets, map[string]string{"key": fmt.Sprintf("k%d", i), "name": long})
+		fleets = append(fleets, map[string]string{"key": fmt.Sprintf("%d%s", i, long), "name": long})
 	}
-	p.peer.change(func(f *fakePeer) { f.summary = map[string]any{"version": "0.42.0", "ships": 1, "fleets": fleets} })
+	p.peer.change(func(f *fakePeer) {
+		f.version = map[string]any{"version": long, "api_versions": []int{1}, "capabilities": []string{"station-status"}}
+		f.summary = map[string]any{"version": "0.42.0", "ships": -5, "fleets": fleets}
+	})
 	got := p.b()
+	if got.Ships != 0 {
+		t.Errorf("ships %d, want 0 for a negative count", got.Ships)
+	}
+	if n := utf8.RuneCountInString(got.Version); n != nameCap {
+		t.Errorf("version has %d runes, want %d", n, nameCap)
+	}
 	if !got.Online || len(got.Fleets) != fleetCap {
 		t.Fatalf("online %t with %d fleets, want online with %d", got.Online, len(got.Fleets), fleetCap)
 	}
 	if name := got.Fleets[0].Name; name != strings.Repeat("é", nameCap) {
 		t.Errorf("fleet name has %d runes, want the trimmed first %d", utf8.RuneCountInString(name), nameCap)
 	}
+	if n := utf8.RuneCountInString(got.Fleets[0].Key); n != nameCap {
+		t.Errorf("fleet key has %d runes, want %d", n, nameCap)
+	}
 }
 
 func TestStationListGivesUpOnASilentStation(t *testing.T) {
 	p := newStatusRig(t, auth.WithStatusDeadline(200*time.Millisecond))
-	// The test's context ends the hold if no deadline does.
+	// Only the caller giving up ends the hold; go test -timeout guards a listing that never does.
 	p.peer.change(func(f *fakePeer) {
-		f.hold = func(r *http.Request) {
-			select {
-			case <-r.Context().Done():
-			case <-t.Context().Done():
-			}
-		}
+		f.hold = func(r *http.Request) { <-r.Context().Done() }
 	})
-	done := make(chan statusList, 1)
-	go func() {
-		rec := p.local("GET", "/api/stations", "")
-		var l statusList
-		_ = json.Unmarshal(rec.Body.Bytes(), &l)
-		done <- l
-	}()
-	select {
-	case l := <-done:
-		if len(l.Stations) != 1 || l.Stations[0].Online {
-			t.Errorf("stations %+v, want B offline", l.Stations)
-		}
-		if len(p.peer.requests()) == 0 {
-			t.Error("B was never asked")
-		}
-	// Only a hang guard, far past any deadline.
-	case <-time.After(10 * time.Second):
-		t.Fatal("listing the stations never gave up on B")
+	start := time.Now()
+	l := p.list()
+	// 2.5 s is the default deadline, which the injected one replaces.
+	if took := time.Since(start); took >= 2500*time.Millisecond {
+		t.Errorf("listing took %s, want the injected deadline to end it", took)
+	}
+	if len(l.Stations) != 1 || l.Stations[0].Online {
+		t.Errorf("stations %+v, want B offline", l.Stations)
+	}
+	if len(p.peer.requests()) == 0 {
+		t.Error("B was never asked")
 	}
 }
 
