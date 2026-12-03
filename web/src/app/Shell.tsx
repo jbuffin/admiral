@@ -1,4 +1,3 @@
-import { computed } from '@preact/signals';
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { activeFleet, fleetPaint, fleetSearch, loaded } from './fleets';
@@ -16,7 +15,7 @@ import { LaunchForm } from './LaunchDialog';
 import { forYouLinkText } from './orderDetail';
 import { watchPresence } from './presence';
 import { ToastRegion } from './ToastRegion';
-import { ships, shipsLink, shipsLoaded, sources, sourcesLoaded } from './shipsLink';
+import { ships, shipsLoaded, sources, sourcesLoaded } from './shipsLink';
 import { ShellOverlays } from './ShellOverlays';
 import { call, iconSrc, type Ship } from './api';
 import { CrewPage } from './CrewPage';
