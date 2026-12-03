@@ -28,24 +28,25 @@ const (
 // openGH answers which PRs are open and counts how often it was asked.
 type openGH struct {
 	pollGitHub
-	om   sync.Mutex
-	open map[string]bool
-	err  error
-	asks int
+	om    sync.Mutex
+	open  map[string]bool
+	heads map[string]string
+	err   error
+	asks  int
 }
 
-func (g *openGH) OpenPRs(_ context.Context, urls []string) (map[string]bool, error) {
+func (g *openGH) OpenPRs(_ context.Context, urls []string) (map[string]bool, map[string]string, error) {
 	g.om.Lock()
 	defer g.om.Unlock()
 	g.asks++
 	if g.err != nil {
-		return nil, g.err
+		return nil, nil, g.err
 	}
 	out := map[string]bool{}
 	for _, u := range urls {
 		out[u] = g.open[u]
 	}
-	return out, nil
+	return out, g.heads, nil
 }
 
 func (g *openGH) asked() int { g.om.Lock(); defer g.om.Unlock(); return g.asks }

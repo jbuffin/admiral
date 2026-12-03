@@ -42,22 +42,22 @@ func (c *Client) PRState(ctx context.Context, token, url string) (state string, 
 
 // OpenPRs maps each pull request URL that GitHub knows to whether it is open; a
 // URL it does not know is left out. Any failed lookup fails the whole call.
-func (c *Client) OpenPRs(ctx context.Context, urls []string) (map[string]bool, error) {
+func (c *Client) OpenPRs(ctx context.Context, urls []string) (map[string]bool, map[string]string, error) {
 	token, err := c.Token(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	open := map[string]bool{}
 	for _, u := range urls {
 		state, found, err := c.PRState(ctx, token, u)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if found {
 			open[u] = state == "OPEN"
 		}
 	}
-	return open, nil
+	return open, nil, nil
 }
 
 var pullURL = regexp.MustCompile(`^https://[^/\s]+/([^/\s"\\]+)/([^/\s"\\]+)/pull/([0-9]+)$`)

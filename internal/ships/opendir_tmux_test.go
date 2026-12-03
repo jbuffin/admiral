@@ -211,9 +211,9 @@ func TestOpenDirOfAShipLaunchedInALinkedWorktreeSkipsThatWorktreeItself(t *testi
 	gitIn(t, r.checkout, "worktree", "add", "-q", "-b", "own", own)
 	lr := launchIn(t, r, own, "")
 
-	lr.windows(t, wt["u1"])
+	lr.windows(t, r.checkout, wt["u1"])
 
-	lr.waitOpenDir(t, wt["u1"], "the ship's own pane is in its checkout, a later one in another worktree")
+	lr.waitOpenDir(t, wt["u1"], "panes in the ship's own worktree and in the main checkout come before one in u1")
 }
 
 func TestOpenDirIsTheCheckoutWhenItHasNoLinkedWorktrees(t *testing.T) {
@@ -236,6 +236,27 @@ func TestOpenDirOfALiveShipIsTheWorktreeOnItsOwnPRsHeadBranch(t *testing.T) {
 	lr.wantPRs(t, []string{livePR8, livePR7}, []string{livePR8})
 
 	lr.waitOpenDir(t, wt["mine"], "the first PR is only reviewed, the second is the ship's own")
+}
+
+func TestOpenDirOfALiveShipUsesTheHeadBranchOfAPRThatOnlyItsReportNames(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	wt := gitCheckoutWith(t, r, "theirs", "mine")
+	lr := launchIn(t, r, r.checkout, livePR8)
+	lr.gh.heads = map[string]string{livePR8: "theirs", livePR7: "mine"}
+	lr.gh.pollGitHub.set(livePR8, moor.Status{State: "OPEN", Author: author, Viewer: viewer, HeadBranch: "theirs"})
+	lr.poll()
+	lr.wantPRs(t, []string{livePR8}, []string{livePR8})
+	go lr.s.Run(lr.ctx)
+
+	lr.writeReport(t, "partial", livePR8, livePR7)
+	waitUntil(t, "GitHub to confirm both report PRs", func() bool {
+		s, _, _ := lr.wire(t)
+		return slices.Contains(s.OpenPRs, livePR7) && slices.Contains(s.OpenPRs, livePR8)
+	})
+	lr.wantPRs(t, []string{livePR8}, []string{livePR8})
+
+	lr.waitOpenDir(t, wt["mine"], "the carried PR is only reviewed, the report's other PR is the ship's own")
 }
 
 func TestOpenDirIsTheCheckoutWhenThePRsHeadBranchIsCheckedOutNowhere(t *testing.T) {

@@ -15,8 +15,8 @@ var defaultRetryWindow = delay.From("ADMIRAL_MOOR_RETRY", 8*time.Second)
 type GitHub interface {
 	Host() string
 	// OpenPRs maps each URL GitHub knows to whether it is open; a URL left out
-	// is one GitHub could not confirm.
-	OpenPRs(ctx context.Context, urls []string) (map[string]bool, error)
+	// is one GitHub could not confirm. heads maps a URL to its head branch.
+	OpenPRs(ctx context.Context, urls []string) (open map[string]bool, heads map[string]string, err error)
 	// PullRequests asks for every URL in one call. A URL GitHub answers NOT_FOUND
 	// for is left out; an error is a failed call, not an answer, except an *Unanswered
 	// beside a good answer for the PRs not named in it.
@@ -89,7 +89,7 @@ func CountedAnswered(ctx context.Context, c Check, prs []string) (counted []stri
 	defer cancel()
 	pause := min(window/5, 500*time.Millisecond)
 	for {
-		open, err := c.GitHub.OpenPRs(ctx, candidates)
+		open, _, err := c.GitHub.OpenPRs(ctx, candidates)
 		if err == nil {
 			var out []string
 			for _, u := range candidates {
