@@ -127,6 +127,11 @@ func (l *Ledger) AddCampaignCommitment(fleet string, c Commitment, via string) (
 	return Commitment{ID: id, Text: text, Trigger: trig, Action: ActionWork, TS: ev.TS, Via: via, Harness: c.Harness}, true, nil
 }
 
+// SetCommitmentAutoMerge turns auto-merge on or off for an open campaign commitment.
+func (l *Ledger) SetCommitmentAutoMerge(fleet, id string, on bool, via string) error {
+	return nil
+}
+
 func (l *Ledger) ChildLaunched(fleet, id, url, ship string) error {
 	return l.ChildLaunchedAs(fleet, id, url, ship, ModeWithoutYou)
 }

@@ -191,7 +191,9 @@ type Service struct {
 	Hub           *server.Hub
 	// MergeGuard wraps the Merge route with its token check; with none the route refuses everything.
 	MergeGuard func(http.Handler) http.Handler
-	Orders     Orders
+	// CampaignAutoMerge gives the ids of a fleet's open campaign commitments with auto-merge on; nil means none.
+	CampaignAutoMerge func(fleet string) map[string]bool
+	Orders            Orders
 	// OnChange must not block.
 	OnChange func()
 

@@ -62,6 +62,8 @@ type Commitment struct {
 	ChildEvents     int     `json:"-"`
 	// Proposal is the question open about a With-you child, if any.
 	Proposal *Proposal `json:"proposal,omitempty"`
+	// AutoMerge has Admiral merge the campaign children's pull requests once GitHub allows it.
+	AutoMerge bool `json:"auto_merge,omitempty"`
 }
 
 var errNoCommitment = fmt.Errorf("%w: no such open commitment", ErrNotFound)

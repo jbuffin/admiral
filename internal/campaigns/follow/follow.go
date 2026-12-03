@@ -39,6 +39,7 @@ type CampaignCommitment struct {
 	TS              time.Time
 	Launched        int
 	WaitingChildren int
+	AutoMerge       bool
 }
 
 // Service follows campaigns and launches their children.
