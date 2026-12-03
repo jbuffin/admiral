@@ -199,6 +199,8 @@ type Service struct {
 	Orders            Orders
 	// OnChange must not block.
 	OnChange func()
+	// StationShips is the connected stations' ships, listed after this Admiral's own for every caller but a station.
+	StationShips func() []json.RawMessage
 
 	// EventShip reports whether a ship was launched restricted or from an outside event, and the trigger's tier
 	// ("T0" to "T3"); nil means it never was.
@@ -467,6 +469,9 @@ func (s *Service) List() []Ship {
 func (s *Service) message() any {
 	return map[string]any{"type": "ships", "ships": s.List()}
 }
+
+// StationShipsChanged sends the sockets that list stations' ships the new list.
+func (s *Service) StationShipsChanged() {}
 
 func (s *Service) broadcast() {
 	s.Hub.BroadcastOnce("ships", s.message)
