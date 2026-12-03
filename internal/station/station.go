@@ -45,7 +45,7 @@ var idShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // ValidID reports whether id has the shape of a station ID.
 func ValidID(id string) bool { return idShape.MatchString(id) }
 
-var possessive= regexp.MustCompile(`['’]s(\s|$)`)
+var possessive = regexp.MustCompile(`['’]s(\s|$)`)
 
 // DefaultName is the short name a station starts with.
 func DefaultName(computerName, hostname string) string {
