@@ -34,7 +34,7 @@ import { SURFACES } from './surfaces';
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
-import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, isLocal, localShip } from './shipAddress';
+import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, canTellLocal, isLocal, localShip } from './shipAddress';
 import { StationPill } from './StationPill';
 import { stationName } from './stations';
 
@@ -376,10 +376,10 @@ export function ShipView({ address, title, phone }: { address: ShipAddress; titl
   const { station, session } = address;
   const ship = station ? ships.value.find((s) => s.station === station && s.session === session) : localShip(ships.value, session);
   if (!ship) {
-    // The list has not arrived yet, or the ship left it: sailed off, dismissed or stopped.
+    // The list or this station’s ID has not arrived yet, or the ship left: sailed off, dismissed or stopped.
     return (
       <main class="panel ship-gone">
-        {shipsLoaded.value ? (
+        {shipsLoaded.value && (station || canTellLocal(ships.value)) ? (
           <>
             <p class="convo-card-title">This ship is gone.</p>
             <BackLink label="Back" />
