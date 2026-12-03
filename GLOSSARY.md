@@ -178,7 +178,7 @@ A Mac running Admiral that ships can run on. Stations pair into one group: a Mac
 _Avoid_: paired server, server, target, host, node, port
 
 **Home station**:
-The station the engineer picks for launches to run on unless launch orders names another. It is one value shared by every station, not a role: no station is a hub.
+The station a hand launch runs on unless launch orders names another. It is one value shared by every station, not a role: no station is a hub. Automated launches (routines, autopilot, order sources, AdmiralBot) ignore it and run on their fleet's own station.
 _Avoid_: main server, primary, default target
 
 **Offline** (a station):
