@@ -30,7 +30,8 @@ import {
   type Mode,
   type Row,
 } from './campaign';
-import { campaignList, endedOpen, noteCampaign, refreshCampaigns } from './campaignsLink';
+import { campaignList, endedOpen, noteCampaign, refreshCampaigns, reorderCampaigns } from './campaignsLink';
+import { useCardDrag } from './cardDrag';
 import { AddCampaign } from './AddCampaign';
 import { activeFleet, fleetPaint, fleets } from './fleets';
 import { Choice } from './Choice';
@@ -196,6 +197,13 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
   const ended = mine.filter((c) => c.ended);
   const showEnded = endedOpen.value;
   const list = showEnded ? ended : mine.filter((c) => !c.ended);
+  const [error, setError] = useState('');
+  const sort = useCardDrag(async (ids) => {
+    setError('');
+    setError((await reorderCampaigns(ids)) ?? '');
+  });
+  const held = showEnded ? undefined : sort.held;
+  const shown = held ? [...list].sort((a, b) => (held.indexOf(a.id) + 1 || Infinity) - (held.indexOf(b.id) + 1 || Infinity)) : list;
   return (
     <main class="panel">
       {title ? <h1>Campaigns</h1> : null}
@@ -211,10 +219,25 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
       </div>
       {showEnded ? null : <DraftingRows fleet={fleet?.key} cls="camp-card" />}
       {list.length === 0 && (showEnded || draftingShips(fleet?.key).length === 0) ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
-      <ul class="camp-cards">
-        {list.map((c) => (
+      {error ? (
+        <p class="alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <ul class={`camp-cards${showEnded ? '' : ' sortable'}${sort.lifted ? ' sorting' : ''}`} ref={sort.list}>
+        {shown.map((c) => (
           <li key={c.id}>
-            <a class="camp-card" href={campaignPath(c.id) + search(c.fleet)} onClick={(e) => open(e, c)}>
+            <a
+              class="camp-card"
+              href={campaignPath(c.id) + search(c.fleet)}
+              draggable={false}
+              data-card={c.id}
+              data-lifted={sort.lifted === c.id ? '' : undefined}
+              style={{ transform: sort.offset(c.id) ?? '' }}
+              onPointerDown={showEnded ? undefined : (e) => sort.press(e, c.id)}
+              onKeyDown={showEnded ? undefined : (e) => sort.key(e, c.id)}
+              onClick={(e) => (sort.swallowed(e) ? e.preventDefault() : open(e, c))}
+            >
               <Ring done={c.progress.closed} total={c.progress.total} />
               <span class="camp-name">{c.title}</span>
               <span class="camp-meta">{campaignMeta(c)}</span>

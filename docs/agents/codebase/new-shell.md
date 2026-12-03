@@ -20,6 +20,7 @@ The shell's modules are in `web/src/app/`: `api.ts` (the only place that builds 
 - `githubViews.ts` holds the pure view-list rules.
 - `NewViewCard.tsx` with `newView.ts` is the + New view card under the views list: presets, the builder and its live count; `newView.ts` holds the query builder, the presets as data and the hand-edit rule.
 - `gripReorder.ts` is the drag and arrow-key reorder the views list uses.
+- `cardDrag.ts` is the whole-card drag (press and hold on touch) and Alt+arrow reorder of the Campaigns page cards.
 - `sourceSettings.ts` holds the pure rules for which fields are JSON fields and what a save sends for a kept secret.
 - `UsagePage.tsx` with `fleetUsage.ts` is a fleet's Usage and the cross-fleet Usage page: per-harness figures split by spender, quota bars; money never summed.
 - `HarnessCapabilities.tsx` with `capabilities.ts` shows a fleet's harnesses and what each was probed to do.

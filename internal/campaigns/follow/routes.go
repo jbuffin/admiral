@@ -3,6 +3,7 @@ package follow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/jbuffin/admiral/internal/ships"
 	"net/http"
@@ -29,10 +30,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/campaigns/{id}/override", s.serveOverride)
 	mux.HandleFunc("PUT /api/campaigns/{id}/work-repo", s.serveWorkRepo)
 	mux.HandleFunc("POST /api/campaigns/{id}/launch", s.serveLaunch)
-	// Stub for the red tests.
-	mux.HandleFunc("PUT /api/campaigns/order", func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotImplemented, "not implemented")
-	})
+	mux.HandleFunc("PUT /api/campaigns/order", s.serveReorder)
 }
 
 type skillView struct {
@@ -198,7 +196,28 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func (s *Service) serveList(w http.ResponseWriter, r *http.Request) {
-	filter := r.URL.Query().Get("ended")
+	s.writeList(w, r, r.URL.Query().Get("ended"))
+}
+
+func (s *Service) serveReorder(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := s.Store.Reorder(body.IDs); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, errBadOrder) {
+			status = http.StatusBadRequest
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	s.writeList(w, r, "")
+}
+
+func (s *Service) writeList(w http.ResponseWriter, r *http.Request, filter string) {
 	out := []campaignView{}
 	for _, f := range s.Store.List() {
 		if (filter == "true" && !f.Ended()) || (filter == "false" && f.Ended()) {

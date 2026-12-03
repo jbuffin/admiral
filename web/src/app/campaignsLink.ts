@@ -10,10 +10,38 @@ export const campaignsLoaded = signal(false);
 // The Campaigns list shows the ended campaigns instead of the followed ones.
 export const endedOpen = signal(false);
 
+// A read that overlapped a reorder is dropped, so it can't put the old list order back.
+let writes = 0;
+let unanswered = 0;
+let sending: Promise<unknown> = Promise.resolve();
+
 export async function refreshCampaigns() {
+  const before = writes;
   const r = await call<{ campaigns: Campaign[] | null }>('GET', '/campaigns');
-  if (r.ok) campaignList.value = r.data.campaigns ?? [];
+  if (r.ok && before === writes && !unanswered) campaignList.value = r.data.campaigns ?? [];
   campaignsLoaded.value = true;
+}
+
+/** Shows the campaigns with these ids in this order at once and saves it, as the server does: in the slots they already hold. Answers the refusal, or null. */
+export async function reorderCampaigns(wanted: string[]): Promise<string | null> {
+  const byId = new Map(campaignList.value.map((c) => [c.id, c]));
+  // A campaign that ended or left during a drag is not sent.
+  const ids = wanted.filter((id) => byId.has(id) && !byId.get(id)!.ended);
+  let next = 0;
+  campaignList.value = campaignList.value.map((c) => (ids.includes(c.id) ? byId.get(ids[next++]!)! : c));
+  writes++;
+  unanswered++;
+  // One at a time, so the server ends on the last order sent.
+  const sent = sending.then(() => call<{ campaigns: Campaign[] }>('PUT', '/campaigns/order', { ids }));
+  sending = sent;
+  const r = await sent;
+  unanswered--;
+  if (!r.ok) {
+    await refreshCampaigns();
+    return r.error;
+  }
+  if (sending === sent) campaignList.value = r.data.campaigns;
+  return null;
 }
 
 /** Puts a campaign the page just read or changed into the list, so the sidebar doesn't wait for the next refresh. */
