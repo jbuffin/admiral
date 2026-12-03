@@ -2,11 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { alertDestination } from './alerts';
 import type { Ship } from './api';
+import { syncSharedQueue } from './attention';
+import { childShipsKey, shipOfChild } from './campaign';
 import { launchLineView, shipCardView } from './chat';
 import { triggerWords } from './chatSettings';
-import { createInboxQueue } from './inbox';
+import { createInboxQueue, sharedInboxQueue } from './inbox';
 import { launchCardView } from './launchCard';
+import { shipsOnOrder } from './moored';
 import { thisStation } from './shipAddress';
+import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { staleNotices } from './staleNotices';
 import { SELF, ship, STUDIO } from './testStations';
 
@@ -74,5 +78,30 @@ describe('a lookup by session', () => {
 
   it('names a commitment’s ship by its session when only a remote ship has it', () => {
     expect(triggerWords({ kind: 'ship_sailed', subject: 's1' } as never, [remote()]).text).toBe('When s1 sails off');
+  });
+
+  it('finds no ship on an order or a campaign child among remote ships', () => {
+    const url = 'https://github.com/acme/api/issues/1';
+    const ships = [remote({ url, source: 'campaign' })];
+    expect(shipsOnOrder(ships, { id: 'acme/api#1', title: '', url } as never)).toEqual([]);
+    expect(shipOfChild({ url }, ships)).toBeUndefined();
+    expect(childShipsKey([{ url }], ships)).toBe('');
+  });
+
+  it('gives a chat reply no remote ship to link', () => {
+    expect(shipsOfLinkSet(shipLinkSet([remote({ via: 'admiralbot' })], 'zulu'))).toEqual([]);
+  });
+});
+
+describe('the shared queue', () => {
+  it('rebuilds when this station’s ID arrives after the ships', () => {
+    thisStation.value = '';
+    const items: never[] = [];
+    const ships = [ship(SELF, 's9', 'Nearby', needs)];
+    syncSharedQueue(items, ships);
+    expect(sharedInboxQueue().entries()).toHaveLength(0);
+    thisStation.value = SELF;
+    syncSharedQueue(items, ships);
+    expect(sharedInboxQueue().entries()).toHaveLength(1);
   });
 });

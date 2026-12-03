@@ -1,5 +1,6 @@
 import type { ChatCommitment, ChatHarnessOption, Ship } from './api';
 import { fieldMessage } from './fleetSettings';
+import { isLocal } from './shipAddress';
 
 export interface ChatSettings {
   harness: string;
@@ -57,7 +58,7 @@ export const instructionsCount = (text: string): number => [...text.trim()].leng
 export const canSaveInstructions = (saved: string, edited: string): boolean => saved.trim() !== edited.trim() && instructionsCount(edited) <= INSTRUCTIONS_MAX;
 
 /** A commitment's trigger in plain words; `href` is set for a PR or issue. */
-export function triggerWords(trigger: ChatCommitment['trigger'], ships: Pick<Ship, 'session' | 'name' | 'launched'>[], campaign?: { title?: string; url: string }): { text: string; href?: string } {
+export function triggerWords(trigger: ChatCommitment['trigger'], ships: Pick<Ship, 'station' | 'session' | 'name' | 'launched'>[], campaign?: { title?: string; url: string }): { text: string; href?: string } {
   const { kind, subject = '' } = trigger;
   if (kind === 'campaign') {
     const m = campaign && /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/(\d+)/.exec(campaign.url);
@@ -66,7 +67,7 @@ export function triggerWords(trigger: ChatCommitment['trigger'], ships: Pick<Shi
   }
   if (kind === 'ship_sailed' || kind === 'ship_anchored') {
     // A session is reused, so a stored launch stamp must match too, or this is another ship.
-    const name = ships.find((s) => s.session === subject && (!trigger.launched || s.launched === trigger.launched))?.name || subject;
+    const name = ships.find((s) => isLocal(s) && s.session === subject && (!trigger.launched || s.launched === trigger.launched))?.name || subject;
     return { text: `When ${name} ${kind === 'ship_sailed' ? 'sails off' : 'anchors'}` };
   }
   if (kind === 'time') {

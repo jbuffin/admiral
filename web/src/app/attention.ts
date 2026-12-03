@@ -2,6 +2,7 @@ import { effect, signal } from '@preact/signals';
 import type { Ship } from './api';
 import { sharedInboxQueue, type InboxItem } from './inbox';
 import { inboxItems, servedAttention, servedBadge, ships } from './shipsLink';
+import { thisStation } from './shipAddress';
 
 export interface AttentionTarget {
   document: { title: string; querySelector(sel: string): { href: string } | null };
@@ -37,11 +38,13 @@ export function attentionApplier(target: AttentionTarget): (count: number) => vo
 // Bumped when the shared queue changes without a new push (a fold, a hold running out), so readers render again.
 export const queueRev = signal(0);
 
-let synced: [InboxItem[], Ship[]] | null = null;
+let synced: [InboxItem[], Ship[], string] | null = null;
 /** Feeds the shared queue the shell's latest items and ships, once per push. */
 export function syncSharedQueue(items: InboxItem[], fleetShips: Ship[]): void {
-  if (synced && synced[0] === items && synced[1] === fleetShips) return;
-  synced = [items, fleetShips];
+  // Which ships are local changes when this station's ID arrives, after the ships may have.
+  const self = thisStation.value;
+  if (synced && synced[0] === items && synced[1] === fleetShips && synced[2] === self) return;
+  synced = [items, fleetShips, self];
   sharedInboxQueue().sync({ items, ships: fleetShips }, Date.now());
 }
 

@@ -47,7 +47,8 @@ import { Sheet } from './Sheet';
 import { commitmentMarks } from './chatSettings';
 import { ships } from './shipsLink';
 import { when } from './when';
-import { shipPath, shipKey } from './shipAddress';
+import { shipPath, shipKey, isLocal } from './shipAddress';
+import { StationPill } from './StationPill';
 
 function Ring({ done, total }: { done: number; total: number }) {
   const r = 5.5;
@@ -266,7 +267,7 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   };
   const status = node.status ?? 'ready';
   const canLaunch = canStart && !campaign.ended && (status === 'ready' || status === 'claimed-no-ship');
-  const ship = status === 'underway' ? (shipOfChild(node, ships.value) ?? ships.value.find((s) => s.name === node.ship || s.session === node.ship)) : undefined;
+  const ship = status === 'underway' ? (shipOfChild(node, ships.value) ?? ships.value.find((s) => isLocal(s) && (s.name === node.ship || s.session === node.ship))) : undefined;
   const canLaunchAnother = !!ship && canStart && !campaign.ended;
   return (
     <Sheet label={node.title} onClose={onClose}>
@@ -720,6 +721,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
                         </span>
                         <span class="ti-state">
                           {stateOf(r, ship, campaign.ended, clockOf(r.node))}
+                          {ship && !['done', 'blocked'].includes(r.node.status ?? '') ? <StationPill ship={shipOfChild(r.node, ships.value)!} /> : null}
                           {!['ready', 'underway'].includes(r.node.status ?? '') && r.node.mode ? <span class="ti-mode">{r.node.mode === 'with-you' ? 'with you' : 'without you'}</span> : null}
                         </span>
                       </button>

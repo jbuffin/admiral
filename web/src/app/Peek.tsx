@@ -27,7 +27,7 @@ import { useReadySeenOnLeave, useSeenOnLeave } from './seen';
 import { chats, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
-import { shipPath, itemApi, shipKey } from './shipAddress';
+import { shipPath, itemApi, shipKey, localShip } from './shipAddress';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const WITHDRAWN = 'AdmiralBot withdrew this question.';
@@ -72,7 +72,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
 /** back leaves Peek for the surface that opened it; the Inbox when none is given. */
 /** `primary` makes its message box take an unfocused paste; a page with another primary box leaves it off. */
 export function Peek({ entry, fold, back, gone = false, primary = false, onBridge = false }: { entry: Entry; fold: (text: string) => void; back?: { href: string; go: () => void }; gone?: boolean; primary?: boolean; onBridge?: boolean }) {
-  const ship = ships.value.find((s) => s.session === entry.session);
+  const ship = localShip(ships.value, entry.session);
   const boat = entry.crew ? ship?.crew.find((b) => b.name === entry.crew!.name) : undefined;
   const fleetKey = entry.fleet?.key ?? ship?.fleet;
   const item = entry.type === 'item';

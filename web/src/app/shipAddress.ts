@@ -30,6 +30,12 @@ const enc = encodeURIComponent;
 
 const otherStation = (a: ShipAddress): string | undefined => (a.station && a.station !== thisStation.value ? a.station : undefined);
 
+/** Whether a ship is this station's; one with no station is. */
+export const isLocal = (a: { station?: string }): boolean => !a.station || a.station === thisStation.value;
+
+/** The ship list holds every station's ships, so a bare session names only this station's. */
+export const localShip = <T extends ShipAddress>(list: readonly T[], session: string): T | undefined => list.find((s) => s.session === session && isLocal(s));
+
 const under = (a: ShipAddress): string => {
   const station = otherStation(a);
   return station ? `/stations/${enc(station)}` : '';

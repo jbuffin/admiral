@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { probeShipList, type CrewBoat, type Ship } from './api';
-import { isRunning, runningFor } from './shipList';
+import { isRunning, runningFor, GROUP_TITLES } from './shipList';
 import { useNow } from './useNow';
 import { ShipOrder, ShipRepo } from './ShipOrder';
 import { followConversation, type Conversation } from './conversation';
@@ -34,7 +34,9 @@ import { SURFACES } from './surfaces';
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
-import { bridgeSocketPath, shipKey, shipPath, type ShipAddress } from './shipAddress';
+import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, isLocal, localShip } from './shipAddress';
+import { StationPill } from './StationPill';
+import { stationName } from './stations';
 
 
 const TABS = ['Conversation', 'Terminal', 'PR', 'Agents'] as const;
@@ -288,6 +290,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
       <div class="ship-view-head">
         <BackLink label="Back" />
         <Heading>{ship.name}</Heading>
+        <StationPill ship={ship} />
         <ShipRepo ship={ship} />
         <ShipOrder ship={ship} />
         <RunningClock ship={ship} />
@@ -370,8 +373,8 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
 
 /** One ship: Conversation, Terminal, PR and Agents. The view opens on Conversation, or on Terminal, PR or Agents when the URL says `?tab=terminal`, `?tab=pr` or `?tab=agents`. */
 export function ShipView({ address, title, phone }: { address: ShipAddress; title: boolean; phone: boolean }) {
-  // The ship list is this station's, so another station's ship is never in it.
-  const ship = address.station ? undefined : ships.value.find((s) => s.session === address.session);
+  const { station, session } = address;
+  const ship = station ? ships.value.find((s) => s.station === station && s.session === session) : localShip(ships.value, session);
   if (!ship) {
     // The list has not arrived yet, or the ship left it: sailed off, dismissed or stopped.
     return (
@@ -387,10 +390,27 @@ export function ShipView({ address, title, phone }: { address: ShipAddress; titl
       </main>
     );
   }
+  if (!isLocal(ship)) return <RemoteShip ship={ship} title={title} />;
   return (
     <main class="panel ship-main-view">
       <ShipTabs key={shipKey(address)} ship={ship} title={title} phone={phone} />
       <ShipInboxRail key={`rail-${shipKey(address)}`} ship={ship} phone={phone} />
+    </main>
+  );
+}
+
+// Nothing here asks the server about the ship: this station can't board another's yet.
+function RemoteShip({ ship, title }: { ship: Ship; title: boolean }) {
+  const Heading = title ? 'h1' : 'h2';
+  return (
+    <main class="panel ship-main-view">
+      <div class="ship-view-head">
+        <BackLink label="Back" />
+        <Heading>{ship.name}</Heading>
+        <StationPill ship={ship} />
+      </div>
+      <p class="line">{GROUP_TITLES[ship.status as keyof typeof GROUP_TITLES] ?? ship.status}</p>
+      <p class="line">This ship runs on {stationName(ship.station!)}. You can't board it from here yet.</p>
     </main>
   );
 }
