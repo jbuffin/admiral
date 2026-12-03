@@ -195,43 +195,55 @@ func (s *Service) moorOrResolve(ctx context.Context, sess sessionhost.Session, s
 	s.mooredMu.Lock()
 	prompted := s.runState(sess).resolvePrompts
 	s.mooredMu.Unlock()
-	if !moor.ResolveFirst(prompted, conflicts) {
+	moorNow := func() {
 		s.moorShip(ctx, sess, prs, "", true)
 		if cur, ok := s.find(sess.Name); ok && !sameStop(cur, sess) {
 			s.rearm(sess, st)
 		}
+	}
+	// With no stop id a later stop cannot be told from this one, so such a ship is never prompted.
+	if sess.Options[sessionhost.OptStopID] == "" || !moor.ResolveFirst(prompted, conflicts) {
+		moorNow()
 		return
 	}
+	// A ship the prompt did not reach moors, so the moored poll covers its conflict.
+	if !s.promptResolve(ctx, sess, st, moor.ResolvePrompt(own, conflicts)) {
+		moorNow()
+	}
+}
+
+// promptResolve types the prompt into a ship still waiting at the stop sess was seen at; false is a prompt that failed to
+// be typed and submitted.
+func (s *Service) promptResolve(ctx context.Context, sess sessionhost.Session, st *openState, prompt string) bool {
 	unlock := s.lockShip(sess.Name)
 	defer unlock()
 	cur, ok := s.find(sess.Name)
 	if !ok || cur.PaneDead || cur.Options[sessionhost.OptReturning] != "" || s.beingHanded(cur) {
-		return
+		return true
 	}
 	s.mooredMu.Lock()
 	acted := s.runState(sess).resolveStop
 	s.mooredMu.Unlock()
 	if !sameStop(cur, sess) || acted != "" && acted == sess.Options[sessionhost.OptStopID] {
 		s.rearm(sess, st)
-		return
+		return true
 	}
 	undo := s.markStopAnswered(ctx, target{pane: cur.PaneID, needsYou: true}, "", "")
-	_, typed, err := s.TypeResume(sess.Name, moor.ResolvePrompt(own, conflicts))
-	if !typed {
-		undo()
-	}
+	_, typed, err := s.TypeResume(sess.Name, prompt)
 	if err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to resolve its conflicts: %v\n", sess.Name, err)
 	}
+	if !typed || err != nil {
+		undo()
+		return false
+	}
 	s.mooredMu.Lock()
 	rs := s.runState(sess)
-	if typed {
-		rs.resolvePrompts++
-	}
-	// Set even when nothing was typed, so a ship that cannot be typed into is not retried every pass.
+	rs.resolvePrompts++
 	rs.resolveStop = sess.Options[sessionhost.OptStopID]
 	s.mooredMu.Unlock()
 	s.rearm(sess, st)
+	return true
 }
 
 // sameStop is whether cur still waits at the stop sess was seen at.
@@ -264,6 +276,8 @@ func (s *Service) ownConflicts(ctx context.Context, sess sessionhost.Session, pr
 		return own, nil
 	}
 	answers := moor.ReadMergeability(ctx, gh, own, s.MoorRetry)
+	// A PR that merged or closed since the report is no longer the ship's to resolve.
+	own = slices.DeleteFunc(own, func(u string) bool { st, ok := answers[u]; return ok && st.State != "OPEN" })
 	s.checkStackBase(ctx, fleet, gh, moor.Record{Session: sess.Name, PRs: own}, answers)
 	return own, moor.Conflicts(own, answers)
 }

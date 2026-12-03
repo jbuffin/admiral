@@ -3,6 +3,7 @@ package moor
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,9 @@ func Conflicts(prs []string, answers map[string]Status) []PRProblems {
 	return out
 }
 
+// typedBase is the base branch names safe to type: a git ref may hold bidi and zero-width characters.
+var typedBase = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+
 // ResolvePrompt is the text typed into a live ship; it holds no text from GitHub but PR URLs and a base branch name.
 func ResolvePrompt(prs []string, conflicts []PRProblems) string {
 	var b strings.Builder
@@ -34,6 +38,9 @@ func ResolvePrompt(prs []string, conflicts []PRProblems) string {
 				b.WriteString(" has a merge conflict")
 			}
 			if base := conflicts[i].ConflictsWithBase; base != "" {
+				if !typedBase.MatchString(base) {
+					base = "branch"
+				}
 				b.WriteString(" (top of the stack): the stack as a whole conflicts with its base " + base)
 			}
 		}

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -308,5 +310,83 @@ func TestStopEndsAShipWhileTheReadBeforeItsMooringIsUnanswered(t *testing.T) {
 	})
 	if code != 200 {
 		t.Errorf("stop = %d, want 200", code)
+	}
+}
+
+// failTmux makes the service's tmux fail every call of the subcommand, and pass the rest through.
+func (r *liveRig) failTmux(t *testing.T, subcommand string) {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "tmux")
+	body := "#!/bin/sh\ncase \"$*\" in *" + subcommand + "*) exit 1 ;; esac\nexec '" + r.s.Launcher.Tmux + "' \"$@\"\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.s.Launcher.Tmux = script
+}
+
+func TestAShipThatCannotBeTypedIntoIsMooredWithItsConflict(t *testing.T) {
+	t.Parallel()
+	for name, subcommand := range map[string]string{"the prompt is not pasted": "load-buffer", "the prompt is not submitted": "send-keys"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newLiveRig(t, false)
+			r.failTmux(t, subcommand)
+			r.gh.pollGitHub.set(livePR7, conflictingStatus())
+			r.done(t, livePR7)
+
+			r.stop(t)
+
+			r.waitMoored(t)
+		})
+	}
+}
+
+func TestAShipThatStartsATurnWhileItsMooringIsReadStaysLive(t *testing.T) {
+	t.Parallel()
+	r := newLiveRig(t, false)
+	r.s.MoorRetry = time.Minute
+	block := make(chan struct{})
+	release := sync.OnceFunc(func() { close(block) })
+	t.Cleanup(release)
+	r.gh.mu.Lock()
+	r.gh.block = block
+	r.gh.mu.Unlock()
+	r.done(t, livePR7)
+	r.stop(t)
+	r.staysLive(t, "the ship moored without an answer about its PR")
+	r.turn(t, "working", "")
+	waitUntil(t, "the ship to be seen working", func() bool { s, _, _ := r.wire(t); return s.Status == StatusUnderway })
+
+	release()
+
+	r.staysLive(t, "the ship moored in the middle of a turn")
+}
+
+func TestAShipWithNoStopIDIsMooredRatherThanPrompted(t *testing.T) {
+	t.Parallel()
+	r := newLiveRig(t, false)
+	r.gh.pollGitHub.set(livePR7, conflictingStatus())
+	r.done(t, livePR7)
+
+	// No stop id means no later stop could be told from this one.
+	r.turn(t, "needs_you", "stop")
+
+	r.waitMoored(t)
+}
+
+func TestTheResolvePromptLeavesOutAPRThatMergedSinceTheReport(t *testing.T) {
+	t.Parallel()
+	r := newLiveRig(t, false)
+	merged := readyStatus()
+	merged.State = "MERGED"
+	r.gh.pollGitHub.set(livePR7, merged)
+	r.gh.pollGitHub.set(livePR9, conflictingStatus())
+	r.done(t, livePR7, livePR9)
+
+	r.stop(t)
+
+	r.prompted(t, livePR9, 0)
+	if got := r.typed(); strings.Contains(got, livePR7) {
+		t.Errorf("pane = %q, want no word of the merged %s", got, livePR7)
 	}
 }

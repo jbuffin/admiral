@@ -110,6 +110,19 @@ func TestThePromptForAStackThatConflictsWithItsBaseNamesTheBase(t *testing.T) {
 	wantResolvePrompt(t, got, resolveLower, resolveUpper, "release-7", "rebase")
 }
 
+func TestAStackBaseNameWithUnusualCharactersIsNotTyped(t *testing.T) {
+	for name, base := range map[string]string{"bidi override": "main\u202etxt", "zero width space": "ma\u200bin"} {
+		t.Run(name, func(t *testing.T) {
+			got := ResolvePrompt([]string{resolveLower}, []PRProblems{{PR: resolveLower, ConflictsWithBase: base}})
+
+			wantResolvePrompt(t, got, resolveLower, "its base branch")
+			if strings.Contains(got, base) {
+				t.Errorf("prompt holds the base name: %q", got)
+			}
+		})
+	}
+}
+
 func TestAShipIsPromptedTwiceThenMoored(t *testing.T) {
 	conflicts := []PRProblems{{PR: resolveLower, Conflicts: true}}
 	for _, c := range []struct {
