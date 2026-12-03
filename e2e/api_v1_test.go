@@ -78,8 +78,8 @@ func TestAPIv1_PageSocketAndOrigin(t *testing.T) {
 
 var semver = regexp.MustCompile(`^v?\d+\.\d+\.\d+`)
 
-// GET /api/version names the build, the API versions and the server
-// features, and is never cached.
+// GET /api/version names the build, the API versions, the server
+// features and the station, whose ID survives a restart, and is never cached.
 func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	t.Parallel()
 	in := startAdmiral(t, newHome(t), "127.0.0.1:0")
@@ -98,6 +98,10 @@ func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 		Commit       *string  `json:"commit"`
 		APIVersions  []int    `json:"api_versions"`
 		Capabilities []string `json:"capabilities"`
+		Station      struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"station"`
 	}
 	if err := json.Unmarshal([]byte(body), &v); err != nil {
 		t.Fatalf("body %q is not the documented shape: %v", body, err)
@@ -128,6 +132,19 @@ func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	readJSON(t, c, &h)
 	if v.Version != h.Version {
 		t.Errorf("/api/version version = %q, the hello's version = %q, want the same binary version", v.Version, h.Version)
+	}
+	// The name comes from the machine running the test, so only its presence is checked.
+	first := v.Station
+	if first.ID == "" || first.Name == "" {
+		t.Fatalf("station = %+v in %q, want a non-empty id and name", first, body)
+	}
+	again := in.Restart(t)
+	_, body = get(t, again.LocalURL+"/api/version", nil)
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatalf("body %q after a restart: %v", body, err)
+	}
+	if v.Station.ID != first.ID {
+		t.Errorf("station id after a restart = %q, want %q", v.Station.ID, first.ID)
 	}
 }
 

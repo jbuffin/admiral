@@ -26,6 +26,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/home"
+	"github.com/jbuffin/admiral/internal/station"
 )
 
 func init() {
@@ -59,6 +60,7 @@ type Server struct {
 	// Capabilities entries are only ever added within v1; they are not harness
 	// capabilities.
 	Capabilities []string
+	Station      station.Identity
 
 	mergeTokenOnce sync.Once
 	mergeToken     string

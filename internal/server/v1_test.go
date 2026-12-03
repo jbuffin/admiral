@@ -1,13 +1,34 @@
 package server_test
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/station"
 )
+
+func TestVersionNamesTheStation(t *testing.T) {
+	h := (&server.Server{
+		Version: "dev-1", Commit: "abc123", Capabilities: []string{"things"},
+		Station: station.Identity{ID: "0123456789abcdef0123456789abcdef", Name: "Mac Studio"},
+	}).Handler()
+	want := map[string]any{
+		"version": "dev-1", "commit": "abc123", "api_versions": []any{float64(1)}, "capabilities": []any{"things"},
+		"station": map[string]any{"id": "0123456789abcdef0123456789abcdef", "name": "Mac Studio"},
+	}
+	for _, path := range []string{"/api/version", "/api/v1/version"} {
+		code, _, body := do(t, h, "GET", path)
+		var got map[string]any
+		if err := json.Unmarshal([]byte(body), &got); code != 200 || err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("GET %s = %d %s, want 200 %v", path, code, body, want)
+		}
+	}
+}
 
 type echo struct{}
 
