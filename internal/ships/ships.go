@@ -123,6 +123,8 @@ type Ship struct {
 	Round int `json:"-"`
 	// Scout is set on a scout: an autopilot ship that changes nothing and ends by itself.
 	Scout bool `json:"scout,omitempty"`
+	// AutoMerge says Admiral merges the ship's pull request once GitHub allows it.
+	AutoMerge bool `json:"auto_merge"`
 	// SkillKind is `commodore` on a Commodore ship, `skill` on one running a named skill and `none` on one with no skill; a moored ship carries its record's. It is omitted when the ship has none.
 	SkillKind string `json:"skill_kind,omitempty"`
 	// HandFailed is why the last hand failed on a ship that stayed live, until the next hand starts.
@@ -298,8 +300,11 @@ type Service struct {
 	moorKick     chan struct{}
 	mergeMethods map[string]string // by fleet and repository: its default merge method; under mooredMu
 	merging      map[string]bool   // by session: a merge is under way; under mooredMu
-	pollMu       sync.Mutex        // one poll at a time
-	wakeMu       sync.Mutex        // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
+	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
+	autoFailed map[string]map[string]moor.Status
+	landings   sync.WaitGroup // auto-merges under way
+	pollMu     sync.Mutex     // one poll at a time
+	wakeMu     sync.Mutex     // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
 	// issueLocks holds the GitHub issues (by ClaimKey) with a launch under way, each with who holds it.
 	issueLocks map[string]string
 	chatLocks  map[string]string
@@ -388,7 +393,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 	sh := Ship{Session: session, Name: o["name"], Fleet: o["fleet"], FleetName: o["fleet-name"],
 		FleetColor: o["fleet-color"], Harness: o["harness"], Dir: o["dir"], Repo: filepath.Base(o["dir"]),
 		Source: o["source"], Panel: o["panel"], Title: o["title"], URL: o["url"], Link: o["link"], Titled: o["titled"] != "", OrderID: o["order"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Scout: o["scout"] != "", PromptKey: o["prompt-key"], Round: roundOf(o), Status: status(sess, now), Returning: o[sessionhost.OptReturning] != "",
-		Handing: o[sessionhost.OptHanding] != "", HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
+		Handing: o[sessionhost.OptHanding] != "", HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"], AutoMerge: o["auto-merge"] != ""}
 	if o["local-only"] != "" {
 		// The option only says the ship has a worktree: the name is Admiral's own, never text a ship could set.
 		sh.LocalOnly = true
@@ -473,6 +478,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/outcomes", s.serveOutcomes)
 	mux.HandleFunc("GET /api/ships/{session}/findings", s.serveFindings)
 	mux.Handle("POST /api/ships/{session}/merge", s.mergeGuarded(http.HandlerFunc(s.serveMerge)))
+	mux.Handle("PUT /api/ships/{session}/auto-merge", s.mergeGuarded(http.HandlerFunc(s.serveAutoMerge)))
 	mux.Handle("POST /api/ships/{session}/update-branch", s.mergeGuarded(http.HandlerFunc(s.serveUpdateBranch)))
 	mux.Handle("POST /api/ships/{session}/ready-for-review", s.mergeGuarded(http.HandlerFunc(s.serveReadyForReview)))
 	mux.HandleFunc("GET /api/ships/{session}/stack", s.serveStackShape)

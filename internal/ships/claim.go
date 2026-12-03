@@ -235,6 +235,19 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "issues go only on a launch with no source")
 		return
 	}
+	if !req.AutoMerge {
+		s.launchRequest(w, r, req)
+		return
+	}
+	if !req.Autopilot {
+		writeError(w, http.StatusBadRequest, "auto_merge needs autopilot")
+		return
+	}
+	// only the merge token turns auto-merge on, as it alone merges
+	s.mergeGuarded(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.launchRequest(w, r, req) })).ServeHTTP(w, r)
+}
+
+func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req launcher.Request) {
 	req.Via = viaOf(r)
 	req.OnInstruction = req.Via == actor.Via
 	got, lerr := s.Launch(r.Context(), req)

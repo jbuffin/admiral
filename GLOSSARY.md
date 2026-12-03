@@ -37,8 +37,12 @@ A tag the order's tracker puts on it, such as `bug` or `P0`, shown on the order'
 _Avoid_: tag
 
 **Autopilot**:
-The mode a ship is launched in when nobody is watching: low-stakes calls take the recommended default, high-stakes ones become Inbox questions, the guard holds, and it never merges. Every unattended launch uses it; a hand launch uses it only when the engineer ticks it.
+The mode a ship is launched in when nobody is watching: low-stakes calls take the recommended default, high-stakes ones become Inbox questions, the guard holds, and the ship never merges (Admiral does, with **Auto-merge** on). Every unattended launch uses it; a hand launch uses it only when the engineer ticks it.
 _Avoid_: auto-launch, bot
+
+**Auto-merge**:
+A switch the engineer turns on for a ship: Admiral merges its PR once GitHub reports it ready, by the same path as the Merge act. It never gets past the repository's merge requirements, and a PR that can't merge waits for the engineer. It is not GitHub's own auto-merge.
+_Avoid_: autopilot (a launch mode)
 
 **Resource**:
 A named thing with a capacity, such as a phone for on-device checks, that a launch names as needed: a routine's launch, a commitment or the launch form. A resource has a number of **units** (its `capacity`, 1 by default), and an optional check that tells whether it is present. A ship holds one unit of each resource its launch named while it is underway or needing you; a lock taken by hand holds one too. A launch that names a resource is refused unless every resource it names has a free unit and passes its check. A hand launch holds none unless one is named.

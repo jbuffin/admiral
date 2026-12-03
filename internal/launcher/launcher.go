@@ -68,6 +68,8 @@ type Request struct {
 	ByFleet string `json:"-"`
 	// Autopilot runs the ship under the guard with ADMIRAL_LOW_STAKES=advisor, counted against the global cap.
 	Autopilot bool `json:"autopilot"`
+	// AutoMerge has Admiral merge the ship's pull request once GitHub allows it; only the merge token may set it.
+	AutoMerge bool `json:"auto_merge"`
 	// Scout is an autopilot ship that reads and reports back, changing nothing: its guard is in scout mode.
 	Scout bool `json:"scout"`
 	// Drafting makes this a drafting ship: With you, in its own worktree, and told where to write the campaign's ref.
@@ -294,7 +296,7 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 	opts := [][2]string{{"name", ""}, {"fleet", fleet.Key}, {"fleet-name", fleet.Name}, {"fleet-color", fleet.Color},
 		{"harness", req.Harness}, {"dir", req.Dir}, {"skill", skill}, {"source", req.Source},
 		{"order", req.OrderID}, {"launched", launched}, {"first-launched", firstLaunched}, {"title", orderTitle(req)}, {"url", cmp.Or(req.URL, req.EventURL)}, {"link", req.Link}, {"titled", titledOption(req)}, {"issues", strings.Join(req.Issues, ",")}, {"panel", req.Panel}, {"resources", strings.Join(req.Resources, ",")}, {"prs", strings.Join(req.PRs, ",")}, {"launch-prs", strings.Join(req.LaunchPRs, ",")},
-		{"model", req.Model}, {"skill-kind", req.Skill.Kind}, {"round", roundOption(req.Round)}, {"via", req.Via}, {"chat", req.ChatOption()}, {"routine", req.RoutineKey}, {"commitment", req.CommitmentKey}, {"scout", scoutOption(req.Scout)}, {"drafting", scoutOption(req.Drafting)}, {"prompt-key", req.PromptKey}}
+		{"model", req.Model}, {"skill-kind", req.Skill.Kind}, {"round", roundOption(req.Round)}, {"via", req.Via}, {"chat", req.ChatOption()}, {"routine", req.RoutineKey}, {"commitment", req.CommitmentKey}, {"scout", scoutOption(req.Scout)}, {"drafting", scoutOption(req.Drafting)}, {"prompt-key", req.PromptKey}, {"auto-merge", scoutOption(req.AutoMerge)}}
 	for _, o := range opts {
 		if hasControl(o[1]) {
 			return Checked{}, refuse(http.StatusBadRequest, "%s contains a control character", o[0])
