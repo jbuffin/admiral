@@ -191,9 +191,9 @@ func TestAShortRowIsReadAgainAndKeepsItsSession(t *testing.T) {
 		f := make([]string, fixedFields+len(optionNames)+tailFields)
 		f[0] = "zinc"
 		if reads == 1 {
-			f = f[:5] // cut short, as a loaded tmux does
+			return []string{nonce + sep + strings.Join(f[:5], sep)}, nil // cut short, as a loaded tmux does
 		}
-		return []string{nonce + sep + strings.Join(f, sep)}, nil
+		return []string{nonce + sep + strings.Join(f, sep) + sep + nonce}, nil
 	}
 	got, err := readSessions(run)
 	if err != nil || len(got) != 1 || got[0].Name != "zinc" {

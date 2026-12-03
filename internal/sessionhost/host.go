@@ -67,17 +67,66 @@ func newNonce() string {
 	return hex.EncodeToString(b[:])
 }
 
-// Option text is written before the read and can't know its nonce, so a forged row has none.
-func rowFormat(nonce string) string { return nonce + sep + format }
+// Option text can't know the read's nonce, so it forges neither a row nor the end marker, a format tmux skips once out of time.
+func rowFormat(nonce string) string { return nonce + sep + format + sep + "#{l:" + nonce + "}" }
 
-func ownRows(rows []string, nonce string) []string {
-	own := make([]string, 0, len(rows))
+// ownRows splits the rows carrying the nonce into whole ones and those tmux cut short.
+func ownRows(rows []string, nonce string) (whole, cut []string) {
 	for _, r := range rows {
-		if rest, ok := strings.CutPrefix(r, nonce+sep); ok {
-			own = append(own, rest)
+		rest, ok := strings.CutPrefix(r, nonce+sep)
+		if !ok {
+			continue
+		}
+		if body, ended := strings.CutSuffix(rest, sep+nonce); ended {
+			whole = append(whole, body)
+		} else {
+			cut = append(cut, rest)
 		}
 	}
-	return own
+	return whole, cut
+}
+
+// tmux 3.8 stops a format after 100ms, so a stalled server returns rows cut short; read again.
+const rowReads = 3
+
+// readRows calls read with a fresh nonce until no row is cut, rowReads times at most.
+func readRows(read func(nonce string) ([]string, error)) (whole, cut []string, err error) {
+	for range rowReads {
+		nonce := newNonce()
+		rows, err := read(nonce)
+		if err != nil {
+			return nil, nil, err
+		}
+		if whole, cut = ownRows(rows, nonce); len(cut) == 0 {
+			break
+		}
+	}
+	return whole, cut, nil
+}
+
+// partial: a cut row named no known session, so one missing from this read may still be there.
+func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]Session, unreadable []string, partial bool) {
+	sessions, unreadable = parseRows(whole, known)
+	for _, row := range cut {
+		name, _, named := strings.Cut(row, sep) // without a separator the name itself may be cut
+		if !named || !known[name] {
+			partial = true
+			continue
+		}
+		if name != Internal && !slices.Contains(unreadable, name) {
+			delete(sessions, name)
+			unreadable = append(unreadable, name)
+		}
+	}
+	if partial {
+		for name := range known {
+			if _, read := sessions[name]; !read && name != Internal && !slices.Contains(unreadable, name) {
+				unreadable = append(unreadable, name)
+			}
+		}
+	}
+	sort.Strings(unreadable)
+	return sessions, unreadable, partial
 }
 
 // A range of literal bytes: the colon in [[:cntrl:]] would end a tmux format modifier.
@@ -289,7 +338,7 @@ func (h *Host) Refresh() {
 func (h *Host) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		err := h.connect(ctx)
-		h.set(nil, nil, false)
+		h.set(nil, nil, false, false)
 		if err != nil && ctx.Err() == nil {
 			fmt.Fprintln(os.Stderr, "admiral: tmux:", err)
 		}
@@ -384,23 +433,24 @@ func tmuxQuote(s string) string {
 func (h *Host) poll(ctx context.Context) error {
 	h.pollMu.Lock()
 	defer h.pollMu.Unlock()
-	names, err := h.command(ctx, "list-sessions -F '#{session_name}'")
+	var known map[string]bool
+	rows, cut, err := readRows(func(nonce string) ([]string, error) {
+		names, err := h.command(ctx, "list-sessions -F '#{session_name}'")
+		if err != nil {
+			return nil, err
+		}
+		known = map[string]bool{}
+		for _, n := range names {
+			known[n] = true
+		}
+		return h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
+	})
 	if err != nil {
 		return err
 	}
-	nonce := newNonce() // per command: the format is built for each poll
-	rows, err := h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
-	if err != nil {
-		return err
-	}
-	rows = ownRows(rows, nonce)
-	known := map[string]bool{}
-	for _, n := range names {
-		known[n] = true
-	}
-	next, unreadable := parseRows(rows, known)
+	next, unreadable, partial := parseRead(rows, cut, known)
 	h.noteClashes(crewClashes(rows, known))
-	h.set(next, unreadable, true)
+	h.set(next, unreadable, partial, true)
 	h.once.Do(func() { close(h.ready) })
 	return nil
 }
@@ -535,14 +585,21 @@ func (h *Host) noteClashes(now []string) {
 
 // set replaces the last read and publishes the difference as events. A failed
 // connection (ok false) clears the sessions and sends one Reset instead of a
-// removal per session, which would look like the ships were closed.
-func (h *Host) set(next map[string]Session, unreadable []string, ok bool) {
+// removal per session, which would look like the ships were closed. A partial read removes none.
+func (h *Host) set(next map[string]Session, unreadable []string, partial, ok bool) {
 	h.mu.Lock()
 	prev := h.sessions
 	h.unread = map[string]bool{}
 	for _, name := range unreadable { // keep what we knew, rather than lose the ship
 		h.unread[name] = true
 		if old, had := prev[name]; had {
+			if _, read := next[name]; !read {
+				next[name] = old
+			}
+		}
+	}
+	if partial {
+		for name, old := range prev {
 			if _, read := next[name]; !read {
 				next[name] = old
 			}
@@ -609,22 +666,6 @@ func (h *Host) set(next map[string]Session, unreadable []string, ok bool) {
 	}
 }
 
-func listPanes(run func(args ...string) ([]string, error), target ...string) ([]string, error) {
-	nonce := newNonce()
-	args := append(append([]string{"list-panes"}, target...), "-F", rowFormat(nonce))
-	short := func(row string) bool { return strings.Count(row, sep)+1 != fixedFields+len(optionNames)+tailFields }
-	// A loaded tmux can cut a row short, which must not read as its session gone; a value that breaks every read is bounded.
-	for try := 1; ; try++ {
-		rows, err := run(args...)
-		if err != nil {
-			return nil, err
-		}
-		if rows = ownRows(rows, nonce); try == 3 || !slices.ContainsFunc(rows, short) {
-			return rows, nil
-		}
-	}
-}
-
 // ReadOnce uses no control connection, so it starts no tmux server. It passes -u because
 // without a UTF-8 locale tmux prints the separator as "_" and every row is unreadable.
 func ReadOnce(tmux, sock string) ([]Session, error) {
@@ -643,15 +684,17 @@ func readSessions(run func(args ...string) ([]string, error)) ([]Session, error)
 	if err != nil {
 		return nil, nil // no server on the socket: nothing is running
 	}
-	rows, err := listPanes(run, "-a")
-	if err != nil {
-		return nil, err
-	}
 	known := map[string]bool{}
 	for _, n := range names {
 		known[n] = true
 	}
-	found, _ := parseRows(rows, known)
+	rows, cut, err := readRows(func(nonce string) ([]string, error) {
+		return run("list-panes", "-a", "-F", rowFormat(nonce))
+	})
+	if err != nil {
+		return nil, err
+	}
+	found, _, _ := parseRead(rows, cut, known)
 	out := make([]Session, 0, len(found))
 	for _, s := range found {
 		out = append(out, s)
