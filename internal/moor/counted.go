@@ -61,14 +61,15 @@ type Check struct {
 // Counted returns the PRs that count towards mooring: GitHub confirms them open,
 // they are on the client's host and they route to the ship's fleet.
 func Counted(ctx context.Context, c Check, prs []string) []string {
-	out, _ := CountedAnswered(ctx, c, prs)
+	out, _, _ := CountedAnswered(ctx, c, prs)
 	return out
 }
 
-// CountedAnswered is Counted that also says whether GitHub answered: false is a failed check, not "none open".
-func CountedAnswered(ctx context.Context, c Check, prs []string) (counted []string, answered bool) {
+// CountedAnswered is Counted that also gives the head branches and says whether GitHub answered: false is a failed
+// check, not "none open".
+func CountedAnswered(ctx context.Context, c Check, prs []string) (counted []string, heads map[string]string, answered bool) {
 	if c.GitHub == nil || c.Route == nil {
-		return nil, true
+		return nil, nil, true
 	}
 	var candidates []string
 	for _, u := range prs {
@@ -79,7 +80,7 @@ func CountedAnswered(ctx context.Context, c Check, prs []string) (counted []stri
 		candidates = append(candidates, u)
 	}
 	if len(candidates) == 0 {
-		return nil, true
+		return nil, nil, true
 	}
 	window := c.RetryWindow
 	if window == 0 {
@@ -89,7 +90,7 @@ func CountedAnswered(ctx context.Context, c Check, prs []string) (counted []stri
 	defer cancel()
 	pause := min(window/5, 500*time.Millisecond)
 	for {
-		open, _, err := c.GitHub.OpenPRs(ctx, candidates)
+		open, heads, err := c.GitHub.OpenPRs(ctx, candidates)
 		if err == nil {
 			var out []string
 			for _, u := range candidates {
@@ -97,11 +98,11 @@ func CountedAnswered(ctx context.Context, c Check, prs []string) (counted []stri
 					out = append(out, u)
 				}
 			}
-			return out, true
+			return out, heads, true
 		}
 		select {
 		case <-ctx.Done():
-			return nil, false
+			return nil, nil, false
 		case <-time.After(pause):
 		}
 	}

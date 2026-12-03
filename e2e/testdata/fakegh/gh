@@ -355,9 +355,12 @@ pr)
 			cat "$FAKEGH_DIR/pr_state.fail" >&2
 			exit 1
 		fi
-		stfile="$FAKEGH_DIR/pr_state/$(printf '%s' "$prurl" | tr '/:' '__')"
+		skey=$(printf '%s' "$prurl" | tr '/:' '__')
+		stfile="$FAKEGH_DIR/pr_state/$skey"
 		if [ -s "$stfile" ]; then
-			printf '{"state":"%s"}\n' "$(cat "$stfile")"
+			head=
+			case ",$json," in *,headRefName,*) head=",\"headRefName\":\"$(cat "$FAKEGH_DIR/pr_head/$skey" 2>/dev/null)\"" ;; esac
+			printf '{"state":"%s"%s}\n' "$(cat "$stfile")" "$head"
 			exit 0
 		fi
 		echo "fakegh: no canned state for $prurl" >&2

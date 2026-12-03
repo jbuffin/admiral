@@ -3,6 +3,7 @@
 package ships
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -207,6 +208,10 @@ type Service struct {
 	originSlug func(dir string) string
 	originMu   sync.Mutex
 	origins    map[string]originEntry
+	// worktreeList reads a checkout's git worktrees; nil reads them with git.
+	worktreeList func(dir string) []gitWorktree
+	worktreesMu  sync.Mutex
+	worktrees    map[string]worktreesEntry
 
 	findingsOnce  sync.Once
 	findingsStore *findings.Store
@@ -338,7 +343,8 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if p, ok := s.State.Position(sess.Name); ok {
 		sh.Position = &p
 	}
-	if prs, p := s.runPRs(sess); len(prs) > 0 {
+	prs, p := s.runPRs(sess)
+	if len(prs) > 0 {
 		sh.PRs, sh.Stale = prs, p.stale
 		sh.CarriesPRs = slices.ContainsFunc(prs, func(p moor.PR) bool { return p.State == "OPEN" })
 		if !p.at.IsZero() {
@@ -348,6 +354,20 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	sh.OpenPRs = withCarried(s.carriedOpen(sess), s.openPRsOf(sess.Name))
 	if len(sh.OpenPRs) == 0 {
 		sh.OpenPRs = nil
+	}
+	if sh.OpenDir = sh.Worktree; sh.OpenDir == "" {
+		reviewed := func(u string) bool {
+			return slices.ContainsFunc(prs, func(pr moor.PR) bool { return pr.URL == u && pr.Reviewing })
+		}
+		heads := s.openHeadsOf(sess.Name)
+		head := ""
+		for _, u := range sh.OpenPRs {
+			if head = cmp.Or(p.status[u].HeadBranch, heads[u]); head != "" && !reviewed(u) {
+				break
+			}
+			head = ""
+		}
+		sh.OpenDir = s.openDir(sh.Dir, sess.PanePaths, head)
 	}
 	if s.Tail != nil {
 		sh.Tail = s.Tail(sess.Name)

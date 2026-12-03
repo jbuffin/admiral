@@ -61,6 +61,9 @@ func boundedGit(timeout time.Duration, dir string, args ...string) (string, erro
 	return strings.TrimSpace(string(out)), nil
 }
 
+// BoundedGit is boundedGit with the default timeout, for readers outside this package.
+func BoundedGit(dir string, args ...string) (string, error) { return boundedGit(0, dir, args...) }
+
 func (g GitWorktrees) git(dir string, args ...string) (string, error) {
 	return boundedGit(g.Timeout, dir, args...)
 }

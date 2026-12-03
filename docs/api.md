@@ -8,7 +8,16 @@ The HTTP and WebSocket shapes a client reads. Every route is also served under `
 
 `{"ships": [...], "home": "..."}`: the ships, and the id of the home they belong to. Each ship is also in the WebSocket `{"type":"ships","ships":[...]}` message, which is sent on connect and again whenever any ship's fields change, its `tail` included.
 
-A ship carries `worktree`, the absolute path of its own worktree under `$ADMIRAL_HOME/worktrees/<session>`, while that directory exists, on a live and on a moored ship alike; it is omitted when the ship works in `dir` itself (a skill ship, or one whose worktree is gone). A quick or drafting ship's `dir` stays the engineer's checkout, so a client that opens the folder a ship works in prefers `worktree` over `dir`.
+A ship carries `worktree`, the absolute path of its own worktree under `$ADMIRAL_HOME/worktrees/<session>`, while that directory exists, on a live and on a moored ship alike; it is omitted when the ship works in `dir` itself (a skill ship, or one whose worktree is gone).
+
+A ship also carries `open_dir`, the folder to open for it, on a live and on a moored ship alike; a client opens `open_dir`, else `worktree`, else `dir`. The server takes the first of these:
+
+1. `worktree`.
+2. On a live ship, the first pane (by window, then pane) whose current directory is inside a linked git worktree of `dir`'s repository: that worktree's root.
+3. The linked worktree that has checked out the head branch of the ship's first open PR with a known head branch. PRs the ship only reviews are skipped.
+4. `dir`.
+
+Neither the repository's main worktree nor `dir` itself is picked by 2 or 3. The path is the one `git worktree list` reports. The server keeps each directory's worktree list for five minutes, so a worktree added later can take that long to show. A change to `open_dir` alone sends no `ships` message.
 
 A ship also carries `origin_repo`, the `owner/repo` of the `origin` remote of the checkout it works in (its `worktree` when it has one, else its `dir`), on a live and on a moored ship alike. Only github.com remotes count; the field is omitted when the ship has no `dir`, the checkout has no `origin`, or the origin is not on github.com. `repo` is unchanged: the folder's name. The server reads each directory's origin with `git` once and keeps the answer for five minutes, so a remote added later shows up within that time. A client groups ships by the repo they work in from this, the repos of their `prs` and their order `url`.
 
