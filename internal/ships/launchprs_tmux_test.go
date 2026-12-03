@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -51,6 +52,20 @@ func TestAShipLaunchedOnItsOwnPRCarriesItWithoutReviewingBeforeItPrintsAnything(
 	r.wantPRs(t, []string{livePR7}, nil)
 	if o := r.options(t, "saltpaw"); o["prs"] != livePR7 || o["reviewing"] != "" {
 		t.Errorf("options prs %q reviewing %q, want prs %s and no reviewing so a restarted Admiral still carries it", o["prs"], o["reviewing"], livePR7)
+		r.logTmuxView(t, "saltpaw", o)
+	}
+}
+
+// logTmuxView tells a stale Host read from an option tmux never held, since only the macOS runner has shown the failure.
+func (r *liveRig) logTmuxView(t *testing.T, session string, host map[string]string) {
+	t.Helper()
+	t.Logf("host options %q unreadable %v known %v", host, r.s.Host.Unreadable(), r.s.Host.Known())
+	for _, args := range [][]string{
+		{"show-options", "-t", "=" + session + ":"},
+		{"list-panes", "-a", "-F", "#{session_name}|#{pane_id}|#{window_id}|#{@admiral-prs}|#{@admiral-launched}|#{@admiral-url}"},
+	} {
+		out, err := exec.Command(r.s.Launcher.Tmux, append([]string{"-u", "-S", r.s.Launcher.Socket}, args...)...).CombinedOutput()
+		t.Logf("tmux %s: %v\n%s", args[0], err, out)
 	}
 }
 

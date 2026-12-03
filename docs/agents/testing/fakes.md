@@ -147,7 +147,7 @@ Tests that need `gh` put the fake in `e2e/testdata/fakegh/gh` first on Admiral's
 - Without `--base` it fails with real gh-stack's "unable to determine default branch", and a BRANCH other than the bottom fixture's `baseRefName` exits 1.
 - It finds each PR's `pr_detail/` fixture under `https://$GH_REPO/pull/N` (Admiral pins `GH_REPO` to `HOST/OWNER/NAME`; no fixture exits 1), refuses a PR whose fixture already holds a stack (exit 1; real gh would update the stack, so the guard is the fake's, to catch a server that links a stacked shape) and replaces each fixture's `"stack":null` with one stack object, number first, entries in argument order, so the next detail read sees GitHub's stack.
 - The stack's number is the content of `stack_link.number` (default 1).
-- `stack_link.fail` (its content is gh's stderr) fails the call and links nothing, and `stack_link.sleep` (seconds) holds it.
+- `stack_link.fail` (its content is gh's stderr) fails the call and links nothing, `stack_link.sleep` (seconds) delays it, and `stack_link.hold` holds it until the test removes the file.
 - `fakeGH.stackLinkNumber(n)` and `fakeGH.stackCalls("link")` (Go, in `e2e/stack_test.go`) steer and read it.
 - A test seeds a stack with `fakeGH.githubStack(n, prs...)` (Go, in `e2e/merge_test.go`) or `seedGitHubStack(admiral, numbers)` (Playwright): each PR's `pr_detail/` fixture holds `"stack":{"number":N,` in compact JSON, which is the text the fake matches.
 - `chainedPRs` and `independentPRs` seed PRs in no stack.

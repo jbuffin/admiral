@@ -115,8 +115,9 @@
 #     the content of $FAKEGH_DIR/stack_link.number, or 1 with no such file. With
 #     $FAKEGH_DIR/stack_link.fail it exits 1 and prints that file on stderr,
 #     linking nothing. With $FAKEGH_DIR/stack_link.sleep it sleeps that many
-#     seconds first. The call directory's cwd file is where gh ran. It reads the
-#     compact fixture the test helpers write, as `stack merge` does.
+#     seconds first, and while $FAKEGH_DIR/stack_link.hold exists it waits.
+#     The call directory's cwd file is where gh ran. It reads the compact
+#     fixture the test helpers write, as `stack merge` does.
 #
 #   gh api graphql ...   (the repository's default merge method)
 #     Taken when an argument holds `viewerDefaultMergeMethod`, before the other
@@ -407,6 +408,7 @@ stack)
 		bottom="$FAKEGH_DIR/pr_detail/$(printf '%s' "https://$GH_REPO/pull/${first%% *}" | tr '/:' '__')"
 		grep -q "\"baseRefName\":\"$base\"" "$bottom" || { echo "fakegh: --base $base is not the bottom pull request's base; real gh would retarget it" >&2; exit 1; }
 		[ -s "$FAKEGH_DIR/stack_link.sleep" ] && sleep "$(cat "$FAKEGH_DIR/stack_link.sleep")"
+		while [ -e "$FAKEGH_DIR/stack_link.hold" ]; do sleep 0.05; done
 		if [ -e "$FAKEGH_DIR/stack_link.fail" ]; then
 			cat "$FAKEGH_DIR/stack_link.fail" >&2
 			exit 1

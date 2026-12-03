@@ -42,6 +42,14 @@ func newChatRun(t *testing.T) *chatRun {
 		exec.Command(tmux, "-S", sock, "kill-server").Run()
 		os.RemoveAll(tmp)
 	})
+	// Admiral's Host holds its own session, so ending a chat never empties and exits the server.
+	hold := exec.Command(tmux, "-f", "/dev/null", "-S", sock, "new-session", "-d", "-s", sessionhost.Internal, "tail", "-f", "/dev/null")
+	hold.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "TMUX=") || strings.HasPrefix(kv, "TMUX_PANE=")
+	})
+	if out, err := hold.CombinedOutput(); err != nil {
+		t.Fatalf("starting the holder session: %v: %s", err, out)
+	}
 	rec := filepath.Join(tmp, "rec")
 	exe := filepath.Join(tmp, "harness")
 	script := "#!/bin/sh\nif [ \"$1\" = --help ] && [ $# -eq 1 ]; then echo '      --no-daemon'; exit 0; fi\nrm -rf " + rec + "\nmkdir -p " + rec + ".part\nenv >" + rec + ".part/env\n" +
