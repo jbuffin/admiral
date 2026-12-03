@@ -1,5 +1,5 @@
 import { PrototypeSwitcher } from './PrototypeSwitcher';
-import { LABEL_VARIANTS } from './StationLabelPrototype';
+import { LAYOUT_VARIANTS, StationSection, StationSubhead, stationsOf, useLayout, useStationFilter } from './StationLayoutPrototype';
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { activeFleet, fleetPaint, fleetSearch, loaded } from './fleets';
@@ -103,6 +103,47 @@ function EmptyState({ surface, title, children }: { surface: Surface; title: boo
   );
 }
 
+// PROTOTYPE: the four station layouts of the ships list.
+function ProtoShips({ groups, bar, now, byRepo }: { groups: ReturnType<typeof groupShips>; bar: string; now: number; byRepo: boolean }) {
+  const layout = useLayout();
+  const all = groups.flatMap((g) => g.ships);
+  const filter = useStationFilter(all, (s) => s.session);
+  if (layout === 'B') {
+    return (
+      <>
+        {stationsOf(all, (s) => s.session).map(({ station, items }) => (
+          <StationSection key={station.name} station={station} count={items.length}>
+            {groups
+              .map((g) => ({ ...g, ships: g.ships.filter((s) => items.includes(s)) }))
+              .filter((g) => g.ships.length > 0)
+              .map((g) => (
+                <ShipStatusGroup key={g.status} group={g} bar={bar} now={now} byRepo={byRepo} />
+              ))}
+          </StationSection>
+        ))}
+      </>
+    );
+  }
+  if (layout === 'C') {
+    return (
+      <>
+        {groups.map((g) => (
+          <ShipStatusGroup key={g.status} group={g} bar={bar} now={now} byRepo={false} byStation={(ships) => stationsOf(ships, (s) => s.session).map((x) => ({ head: <StationSubhead station={x.station} count={x.items.length} />, ships: x.items }))} />
+        ))}
+      </>
+    );
+  }
+  const shown = layout === 'D' ? groups.map((g) => ({ ...g, ships: g.ships.filter(filter.keep) })).filter((g) => g.ships.length > 0) : groups;
+  return (
+    <>
+      {layout === 'D' ? filter.chips : null}
+      {shown.map((g) => (
+        <ShipStatusGroup key={g.status} group={g} bar={bar} now={now} byRepo={byRepo} />
+      ))}
+    </>
+  );
+}
+
 function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
   const now = useNow();
   const fleet = activeFleet.value;
@@ -157,9 +198,7 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
           </p>
         ) : null}
         {forYouLink}
-        {groups.map((g) => (
-          <ShipStatusGroup key={g.status} group={g} bar={fleetPaint(fleet!).fill} now={now} byRepo={byRepo} />
-        ))}
+        <ProtoShips groups={groups} bar={fleetPaint(fleet!).fill} now={now} byRepo={byRepo} />
       </main>
       {form}
     </>
@@ -288,7 +327,7 @@ export function Shell() {
     <>
       {phone ? <PhoneShell surface={surface} mod={mod} /> : <DesktopShell surface={surface} mod={mod} />}
       <ToastRegion />
-      {import.meta.env.DEV ? <PrototypeSwitcher variants={LABEL_VARIANTS} /> : null}
+      {import.meta.env.DEV ? <PrototypeSwitcher variants={LAYOUT_VARIANTS} /> : null}
       {gate === 'unreachable' ? <Unreachable /> : null}
       {gate === 'pair' ? <PairScreen /> : null}
       {shipsLink.value === 'open' ? <InstallSheet /> : null}

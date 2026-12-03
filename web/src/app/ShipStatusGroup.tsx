@@ -237,7 +237,7 @@ function RepoGroups({ status, ships, bar, now }: { status: string; ships: Ship[]
   );
 }
 
-export function ShipStatusGroup({ group, bar, now, byRepo }: { group: ShipGroup; bar: string; now: number; byRepo: boolean }) {
+export function ShipStatusGroup({ group, bar, now, byRepo, byStation }: { group: ShipGroup; bar: string; now: number; byRepo: boolean; byStation?: (ships: Ship[]) => { head: ComponentChildren; ships: Ship[] }[] }) {
   const g = group;
   return (
     <section class="ship-group" aria-labelledby={`group-${g.status}`}>
@@ -246,7 +246,18 @@ export function ShipStatusGroup({ group, bar, now, byRepo }: { group: ShipGroup;
         {GROUP_TITLES[g.status]}{' '}
         <span class="count">{g.ships.length}</span>
       </h2>
-      {byRepo ? (
+      {byStation ? (
+        byStation(g.ships).map((x, i) => (
+          <div key={i} class="sl-subgroup">
+            {x.head}
+            <ul class="ship-list">
+              {x.ships.map((s) => (
+                <ShipRow key={s.session} ship={s} bar={bar} now={now} label={<ShipRepo ship={s} />} />
+              ))}
+            </ul>
+          </div>
+        ))
+      ) : byRepo ? (
         <RepoGroups status={g.status} ships={g.ships} bar={bar} now={now} />
       ) : (
         <ul class="ship-list">

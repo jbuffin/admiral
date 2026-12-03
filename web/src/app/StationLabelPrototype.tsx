@@ -10,7 +10,7 @@ export const LABEL_VARIANTS = [
   { key: 'C', name: 'Monogram beside the flag' },
 ];
 
-type Station = { name: string; mono: string; home: boolean; reachable: boolean; seen?: string };
+export type Station = { name: string; mono: string; home: boolean; reachable: boolean; seen?: string };
 const STATIONS: Station[] = [
   { name: 'Mac Studio', mono: 'MS', home: true, reachable: true },
   { name: 'MacBook Pro', mono: 'MB', home: false, reachable: true },
@@ -42,8 +42,13 @@ function Glyph() {
 }
 
 export function StationTag({ session, at }: { session: string; at: At }) {
-  const [v] = useVariant(LABEL_VARIANTS.map((x) => x.key));
-  if (new URLSearchParams(location.search).get('stations') === '1') return null;
+  // The label is decided (pill, variant B); the layout prototype decides only whether rows still need it.
+  const [layout] = useVariant(['A', 'B', 'C', 'D']);
+  const v: string = 'B';
+  const q = new URLSearchParams(location.search);
+  if (q.get('stations') === '1') return null;
+  if ((layout === 'B' || layout === 'C') && (at === 'row-name' || at === 'inbox-name')) return null;
+  if (layout === 'D' && q.get('station') && (at === 'row-name' || at === 'inbox-name')) return null;
   if (!PLACES[v]!.includes(at)) return null;
   const s = stationOf(session);
   const off = !s.reachable;

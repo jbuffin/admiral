@@ -13,6 +13,7 @@ import { bridgeSearch } from './peekLink';
 import { keyAction, keyHint } from './peekKeys';
 import { peekKey } from './peekLink';
 import { StationTag, offClass } from './StationLabelPrototype';
+import { StationSection, StationSubhead, stationsOf, useLayout, useStationFilter } from './StationLayoutPrototype';
 import { entryAge, fleetLabel, rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, titleLines } from './inboxRow';
 import { go, loc, peekOf, peekPath, type PeekTarget, shipPath, surfacePath } from './router';
 import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
@@ -217,22 +218,39 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
     );
   }
   if (stacked && detail) return <main class="panel peek-panel">{detail}</main>;
+  // PROTOTYPE: the four station layouts of the Inbox.
+  const layout = useLayout();
+  const filter = useStationFilter(entries, (e) => e.session);
+  const rowOf = (e: Entry) => <Row key={e.key} e={e} now={now} phone={phone} selected={open?.key === e.key && !closing} fold={(text) => foldKey(e.key, text)} />;
+  const groupOf = (g: (typeof groups)[number]) => (
+    <section key={g.id} class="ship-group" aria-labelledby={`inbox-${g.id}`}>
+      <h2 id={`inbox-${g.id}`} class="group-head">
+        {g.title} <span class="count">{g.rows.length}</span>
+      </h2>
+      {layout === 'C' ? (
+        stationsOf(g.rows, (e) => e.session).map((x) => (
+          <div key={x.station.name} class="sl-subgroup">
+            <StationSubhead station={x.station} count={x.items.length} />
+            <ul class="ship-list">{x.items.map(rowOf)}</ul>
+          </div>
+        ))
+      ) : (
+        <ul class="ship-list">{g.rows.map(rowOf)}</ul>
+      )}
+    </section>
+  );
   const list = (
     <main class={phone ? 'panel' : 'panel inbox-list'}>
       {title ? <h1>{surface.title}</h1> : null}
       {phone ? null : <p class="line">Oldest first</p>}
-      {groups.map((g) => (
-        <section key={g.id} class="ship-group" aria-labelledby={`inbox-${g.id}`}>
-          <h2 id={`inbox-${g.id}`} class="group-head">
-            {g.title} <span class="count">{g.rows.length}</span>
-          </h2>
-          <ul class="ship-list">
-            {g.rows.map((e) => (
-              <Row key={e.key} e={e} now={now} phone={phone} selected={open?.key === e.key && !closing} fold={(text) => foldKey(e.key, text)} />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {layout === 'D' ? filter.chips : null}
+      {layout === 'B'
+        ? stationsOf(entries, (e) => e.session).map(({ station, items }) => (
+            <StationSection key={station.name} station={station} count={items.length}>
+              {groups.map((g) => ({ ...g, rows: g.rows.filter((e) => items.includes(e)) })).filter((g) => g.rows.length > 0).map(groupOf)}
+            </StationSection>
+          ))
+        : (layout === 'D' ? groups.map((g) => ({ ...g, rows: g.rows.filter(filter.keep) })).filter((g) => g.rows.length > 0) : groups).map(groupOf)}
       {phone ? <p class="line">Every fleet, oldest first.</p> : <p class="key-hint">{keyHint(open?.type)}</p>}
     </main>
   );
