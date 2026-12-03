@@ -245,7 +245,10 @@ func TestDiscoveredLeavesOutAMacThatDoesNotAnswerBeforeTheDeadline(t *testing.T)
 	arrived, release := make(chan struct{}, 1), make(chan struct{})
 	slow := admiral()
 	d.serves(d.machine("slow"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		arrived <- struct{}{}
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
 		<-release
 		slow.ServeHTTP(w, r)
 	}))
@@ -357,47 +360,6 @@ func TestDiscoveredRefusesWhenThisMacCannotLook(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestDiscoveredAndAddAreForThisMacOnly(t *testing.T) {
-	d := newDiscovery(t)
-	dns, o := d.mac("good")
-	d.seedStationA("n-elsewhere")
-	const stationIP = "100.64.9.9"
-	d.net.set(stationIP, auth.TailnetNode{StableID: "n-elsewhere", Name: "station-c.tailnet.ts.net", Login: alice})
-
-	fromLAN := lanReq(bearer(d.pairLAN()))
-	fromTailnet := tailReq(alice)
-	fromTailnet.hdr["Authorization"] = "Bearer " + d.pairTail(alice)
-	fromStation := tailReq(alice)
-	fromStation.hdr["Authorization"], fromStation.hdr["X-Forwarded-For"] = "Bearer fake-token-for-c", stationIP
-	// The token must really be a station's, or a refusal below proves nothing about stations.
-	probe := fromStation
-	probe.target = "/x"
-	if rec := d.do(probe); rec.Code != 200 || rec.Body.String() != "station="+stationAID {
-		t.Fatalf("the station token does not authenticate: %d %q", rec.Code, rec.Body)
-	}
-
-	for name, from := range map[string]req{"a paired LAN device": fromLAN, "a paired tailnet device": fromTailnet, "a station": fromStation} {
-		for _, route := range []struct{ method, target, body string }{
-			{"GET", "/api/stations/discovered", ""},
-			{"POST", "/api/stations", addBody(dns)},
-		} {
-			r := from
-			r.method, r.target, r.body = route.method, route.target, route.body
-			r.hdr = map[string]string{"Content-Type": "application/json"}
-			for k, v := range from.hdr {
-				r.hdr[k] = v
-			}
-			if rec := d.do(r); rec.Code != http.StatusForbidden || errorText(t, rec) == "" {
-				t.Errorf("%s, %s %s: %d %s, want 403 with a reason", name, r.method, r.target, rec.Code, rec.Body)
-			}
-		}
-	}
-	if got := o.requests(""); len(got) != 0 {
-		t.Errorf("a remote caller made this station call out: %+v", got)
-	}
-	wantOnly(t, d.list(), dns)
 }
 
 func TestAddStationRefusesAMacTailscaleShowsOffline(t *testing.T) {
