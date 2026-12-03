@@ -527,7 +527,7 @@ func serve(args []string) error {
 		return true
 	}, append([]push.Sink{push.NewAlertSink(push.Async(hub))}, pushSinks...)...)
 	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
-	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && host.Known() }}
+	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && host.Known() }, Home: absDir}
 
 	minter, err := actor.NewMinter(absDir)
 	if err != nil {

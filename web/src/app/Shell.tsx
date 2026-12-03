@@ -1,3 +1,4 @@
+import { computed } from '@preact/signals';
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { activeFleet, fleetPaint, fleetSearch, loaded } from './fleets';
@@ -19,7 +20,7 @@ import { ships, shipsLink, shipsLoaded, sources, sourcesLoaded } from './shipsLi
 import { signedOut } from './session';
 import { Unreachable } from './Unreachable';
 import { PairScreen } from './PairScreen';
-import { InstallSheet } from './InstallPrompts';
+import { InstallSheet, installSheetOpen } from './InstallPrompts';
 import { gateOf } from './pairing';
 import { call, iconSrc, type Ship } from './api';
 import { CrewPage } from './CrewPage';
@@ -37,6 +38,7 @@ import { ChatPanel } from './ChatPanel';
 import { NeedsYouBadge, OrdersPanel, needsYouCount } from './OrdersScreen';
 import { InboxPanel } from './InboxPanel';
 import { watchAttention } from './attention';
+import { watchInboxViewed } from './inboxViewed';
 import { watchPush } from './pushLink';
 import { parseBuildStamp } from './buildCheck';
 import { ShipView } from './ShipView';
@@ -270,24 +272,28 @@ function PhoneShell({ surface, mod }: { surface: Surface; mod: ModuleView | null
   );
 }
 
+const gate = computed(() => (signedOut.value ? 'pair' : gateOf(shipsLink.value)));
+// The phone's More sheet is left out: the Inbox still counts as on screen behind it.
+const covered = computed(() => !!gate.value || installSheetOpen.value);
+
 export function Shell() {
   useEffect(() => watchPresence(), []);
   const phone = usePhone();
   useEffect(() => watchAttention(), []);
   useEffect(() => watchPush(), []);
+  useEffect(() => watchInboxViewed(covered), []);
   const known = surfaceOf(loc.value.path);
   const route = known ? null : resolveModule(loc.value.path, sources.value, sourcesLoaded.value);
   const pendingKey = moduleOf(loc.value.path)?.key ?? '';
   const mod: ModuleView | null = route?.state === 'open' ? { key: route.source.key, name: route.source.name, pending: false } : route?.state === 'pending' ? { key: pendingKey, name: sources.value.find((s) => s.key === pendingKey)?.name || pendingKey, pending: true } : null;
   const surface = known ?? SURFACES[0];
-  const gate = signedOut.value ? 'pair' : gateOf(shipsLink.value);
   // An overlay, not a replacement: a blip must not unmount a Launch sheet with typed work in it.
   return (
     <>
       {phone ? <PhoneShell surface={surface} mod={mod} /> : <DesktopShell surface={surface} mod={mod} />}
       <ToastRegion />
-      {gate === 'unreachable' ? <Unreachable /> : null}
-      {gate === 'pair' ? <PairScreen /> : null}
+      {gate.value === 'unreachable' ? <Unreachable /> : null}
+      {gate.value === 'pair' ? <PairScreen /> : null}
       {shipsLink.value === 'open' ? <InstallSheet /> : null}
     </>
   );

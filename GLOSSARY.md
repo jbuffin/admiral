@@ -345,8 +345,16 @@ The system notification Admiral sends to the engineer about something waiting on
 _Avoid_: notification (for an Inbox item)
 
 **Attention count**:
-The number of things waiting on the engineer across every fleet, shown in the tab title, as a favicon dot and as the app icon badge.
+The number of things waiting on the engineer across every fleet. Viewing never lowers it.
 _Avoid_: unread
+
+**Inbox viewed**:
+The engineer had the Inbox on screen. It marks every entry in the attention count at that moment as viewed. It is not **seen**, which is one needs-you stop opened and left unanswered.
+_Avoid_: read
+
+**Badge count**:
+The entries of the attention count not yet viewed (see **Inbox viewed**), shown in the web app's tab title, as a favicon dot and as the app icon badge.
+_Avoid_: unread, unseen
 
 **Anchored**:
 A ship whose harness has exited with an error. It stays anchored, still in open water with a red mark, until the engineer dismisses it. A clean exit with an open PR moors the ship instead (see Moored), and any other clean exit sails off and disappears.
