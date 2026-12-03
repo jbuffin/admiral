@@ -98,7 +98,7 @@ func newAdder(t *testing.T, change ...func(*adder)) *adder {
 	t.Helper()
 	b := &adder{
 		net:   &tailnet{nodes: map[string]auth.TailnetNode{aIP: nodeA}},
-		other: &otherStation{versionStatus: 200, version: "0.42.0", versions: []int{1}, capabilities: []string{"stations"}, pairStatus: 200, pairBody: `{"station":{"id":"` + stationAID + `","name":"Station A"},"token":"` + fakeTokenFromA + `"}`},
+		other: &otherStation{versionStatus: 200, version: "0.42.0", versions: []int{1}, capabilities: []string{"stations", "station-groups"}, pairStatus: 200, pairBody: `{"station":{"id":"` + stationAID + `","name":"Station A"},"token":"` + fakeTokenFromA + `"}`},
 		peers: []auth.TailnetPeer{{DNSName: aDNS, HostName: "Studio", IPs: []string{aIP}, Online: true}},
 		apis:  []int{1},
 	}
@@ -320,6 +320,7 @@ func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
 		{"a refusing Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusUnauthorized }, []string{"not reachable as Admiral", "401"}},
 		{"no shared API version", "station-a", func(b *adder) { b.other.versions = []int{2} }, []string{"update"}},
 		{"no stations capability", "station-a", func(b *adder) { b.other.capabilities = []string{"ships"} }, []string{"update"}},
+		{"no group-join capability", "station-a", func(b *adder) { b.other.capabilities = []string{"stations"} }, []string{"update"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -397,7 +398,7 @@ func TestAddStationSaysTheOtherStationRefused(t *testing.T) {
 func TestAddStationFollowsNoRedirectToAnotherHost(t *testing.T) {
 	for _, path := range []string{"/api/v1/version", "/api/v1/stations/pair"} {
 		t.Run(path, func(t *testing.T) {
-			elsewhere := &otherStation{versionStatus: 200, versions: []int{1}, capabilities: []string{"stations"}, pairStatus: 200, pairBody: `{}`}
+			elsewhere := &otherStation{versionStatus: 200, versions: []int{1}, capabilities: []string{"stations", "station-groups"}, pairStatus: 200, pairBody: `{}`}
 			srv := httptest.NewServer(elsewhere)
 			t.Cleanup(srv.Close)
 			to := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)

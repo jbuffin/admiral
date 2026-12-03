@@ -18,7 +18,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 }
 ```
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations.
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group.
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -1138,18 +1138,21 @@ Body `{"code","name"?,"cookie"?}`. A code is case-insensitive, with or without t
 Another station redeems a pairing code. No token; only this versioned path is open. Stations pair only over Tailscale.
 
 ```json
-{"code": "ABCD-EFGH", "station": {"id": "0123456789abcdef0123456789abcdef", "name": "MacBook"}, "token": "<the token the caller made for this station>"}
+{"code": "ABCD-EFGH", "station": {"id": "0123456789abcdef0123456789abcdef", "name": "MacBook"}, "token": "<the token the caller made for this station>", "members": [{"id": "…", "name": "Mac mini", "login": "alice@example.com", "nodeId": "…", "nodeName": "mini.tailnet.ts.net"}]}
 ```
 
-Answers `{"station":{"id","name"},"token"}`: this station's identity and a token for the caller. Pairing a station ID again replaces its record. Errors are `{"error"}`:
+`members` is the rest of the caller's group, as the caller recorded it: at most 64 stations, in a body of at most 64 KiB. This station skips its own ID and the caller's.
+
+Answers `{"station":{"id","name"},"token","tokens":{"<member id>":"…"}}`: this station's identity, a token for the caller and one for each member, which the caller passes on (see `station-join`). Pairing a station ID again replaces its record. This station also records each member; the record has no token to call that member with until its `station-join-token` arrives. Errors are `{"error"}`:
 
 | Status | When |
 | --- | --- |
 | 403 | Tailscale mode is off or the request did not come over Tailscale; the login is not allowed; the caller's tailnet node is tagged, whois can't name it or gives it another login, or `X-Forwarded-For` is not one address; a foreign `Origin` (plain text) |
-| 400 | The body is incomplete or carries this station's own ID, or the code is wrong, used or expired |
+| 400 | The body is incomplete, carries this station's own ID or has an unusable or too long `members`, or the code is wrong, used or expired |
+| 409 | This station is in another group: it holds a station that is neither the caller nor one of `members` (same ID and tailnet node). It must remove it first. Or a member's login is not one this station allows; `error` names the station |
 | 429 | Ten wrong codes in 5 minutes, counted with device pairing; has `Retry-After` |
 
-A 403, or a 400 for the body or the ID, spends no code.
+A 403, a 409, or a 400 for the body or the ID, spends no code.
 
 The token the caller gets works as `Authorization: Bearer`, only over Tailscale, under the same login and from the same untagged tailnet node. Anything else is 401, and so is a WebSocket upgrade.
 
@@ -1161,11 +1164,11 @@ This Mac pairs with another station. Only a request from this Mac may call it; a
 {"name": "mac-studio", "code": "ABCD-EFGH"}
 ```
 
-`name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token.
+`name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token. This Mac then queues a `station-join` for each other station it holds, so every pair of the group ends up with a token each way; an offline one gets it when it returns.
 
-Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations`. A refusal here is 400 `{"error"}` and spends no code.
+Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`. A refusal here is 400 `{"error"}` and spends no code.
 
-Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
+Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there; if the pairing saved but a `station-join` could not be queued, the 500 says to add the station again. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
 
 ### `POST /api/v1/stations/changes`
 
@@ -1185,11 +1188,18 @@ A station sends another one change to the group. Only a station token may call i
 | 422 | This station does not know the `kind`; it must update | Holds its queue until it hears from this station, then retries when the backoff wait ends |
 | 500 | Applying or saving failed | Retries with backoff |
 
-No answer, or any other status, also retries with backoff. No kind is defined yet, so every change that is not a repeat gets 422.
+No answer, or any other status, also retries with backoff.
+
+| `kind` | From, to | `payload` | The recipient |
+| --- | --- | --- | --- |
+| `station-join` | The station that added one, to each other member | `{"station":{"id","name"},"node":{"login","nodeId","nodeName"},"token"}`: the station that joined, its tailnet node, and the token it minted for the recipient | Records it, mints a token for it and queues a `station-join-token` back |
+| `station-join-token` | A member, to the station that joined | `{"token"}`: the token the sender minted for the recipient | Completes its record of the sender |
+
+A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing.
 
 ### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
 
-Behind the same auth as the other routes. `GET` answers this station and the paired ones, never a token:
+Behind the same auth as the other routes. `GET` answers this station and the paired ones, including a member whose token has not arrived, never a token:
 
 ```json
 {

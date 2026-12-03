@@ -202,8 +202,9 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code, Token string
 		Station     station.Identity
+		Members     []groupMember
 	}
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
 	peer := station.Identity{ID: body.Station.ID, Name: cleanName(body.Station.Name)}
 	if err != nil || !station.ValidID(peer.ID) || peer.Name == "" || body.Token == "" {
 		fail(http.StatusBadRequest, `expected {"code": "…", "station": {"id": "…", "name": "…"}, "token": "…"}`)
@@ -213,6 +214,15 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "a station can't pair with itself")
 		return
 	}
+	members, ok := a.checkMembers(body.Members, peer.ID)
+	if !ok {
+		fail(http.StatusBadRequest, "the list of the group's stations is incomplete or too long")
+		return
+	}
+	if why := a.refuseJoin(members, peer.ID, logins); why != "" {
+		fail(http.StatusConflict, why)
+		return
+	}
 	if !a.redeemOrFail(w, body.Code, fail) {
 		return
 	}
@@ -220,11 +230,15 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
 	}
+	var tokens map[string]string
+	if err == nil {
+		tokens, err = a.recordMembers(members)
+	}
 	if err != nil {
 		fail(http.StatusInternalServerError, "could not save the station")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"station": a.self, "token": token})
+	writeJSON(w, http.StatusOK, map[string]any{"station": a.self, "token": token, "tokens": tokens})
 }
 
 type stationView struct {

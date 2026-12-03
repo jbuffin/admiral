@@ -248,9 +248,15 @@ func (a *Auth) station(id string) *stationRecord {
 	return nil
 }
 
+// callable is false until the station's token for this one has arrived. Callers hold mu.
+func (a *Auth) callable(id string) bool {
+	s := a.station(id)
+	return s != nil && s.PeerToken != ""
+}
+
 // waiting reports whether a queue has something a pass or a timer could send. Callers hold mu.
 func (a *Auth) waiting(id string, q *outbox) bool {
-	return !q.busy && !q.held && len(q.Changes) > 0 && a.station(id) != nil
+	return !q.busy && !q.held && len(q.Changes) > 0 && a.callable(id)
 }
 
 // DeliverDue makes one pass over the queues that are due and returns when its attempts have ended.
@@ -290,7 +296,7 @@ func (a *Auth) drain(ctx context.Context, id string, q *outbox) {
 	for ctx.Err() == nil {
 		a.mu.Lock()
 		s := a.station(id)
-		if s == nil || a.spread.out[id] != q || len(q.Changes) == 0 {
+		if !a.callable(id) || a.spread.out[id] != q || len(q.Changes) == 0 {
 			a.mu.Unlock()
 			return
 		}

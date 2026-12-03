@@ -90,7 +90,8 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	deadline, _ := ctx.Deadline()
 	sendCtx, sendCancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer sendCancel()
-	other, peerToken, no := a.redeemAt(sendCtx, peer.DNSName, code, token)
+	members := a.membersBesides(node.StableID)
+	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members)
 	if no != nil {
 		fail(no.status, no.reason)
 		return
@@ -101,8 +102,16 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 			peer.DNSName, s.Name, s.NodeName, s.ID, a.mayHavePaired()))
 		return
 	}
+	if slices.ContainsFunc(members, func(m groupMember) bool { return memberTokens[m.ID] == "" }) {
+		fail(http.StatusBadGateway, unusableAnswer(peer.DNSName)+a.mayHavePaired())
+		return
+	}
 	if err := a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken}); err != nil {
 		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on this Mac; run `admiral stations remove %q` on %s", other.Name, a.self.Name, other.Name))
+		return
+	}
+	if err := a.spreadJoin(other, node, members, memberTokens); err != nil {
+		fail(http.StatusInternalServerError, fmt.Sprintf("paired with %s, but could not queue the news for the rest of the group; add it again", other.Name))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"station": other})
@@ -205,23 +214,29 @@ func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
 		return refuse("%s shares no API version with this Mac; update Admiral on the older one", dns)
 	case !slices.Contains(v.Capabilities, "stations"):
 		return refuse("that Mac must update Admiral: %s does not pair stations", dns)
+	case !slices.Contains(v.Capabilities, "station-groups"):
+		return refuse("that station must update Admiral: %s does not join a group of stations", dns)
 	}
 	return nil
 }
 
-// redeemAt trades the code and the token made for the other station for its identity and its token.
-func (a *Auth) redeemAt(ctx context.Context, dns, code, token string) (station.Identity, string, *addRefusal) {
-	no := func(status int, reason string) (station.Identity, string, *addRefusal) {
-		return station.Identity{}, "", &addRefusal{status, reason}
+func unusableAnswer(dns string) string { return dns + " gave an answer this Mac can't use" }
+
+// redeemAt trades the code and the token made for the other station for its identity, its token
+// and the token it made for each member.
+func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember) (station.Identity, string, map[string]string, *addRefusal) {
+	no := func(status int, reason string) (station.Identity, string, map[string]string, *addRefusal) {
+		return station.Identity{}, "", nil, &addRefusal{status, reason}
 	}
 	unsure := a.mayHavePaired()
-	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.self, "token": token})
+	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.self, "token": token, "members": members})
 	if err != nil {
 		return no(http.StatusBadGateway, fmt.Sprintf("no answer from %s: %v%s", dns, err, unsure))
 	}
 	var out struct {
 		Station station.Identity
 		Token   string
+		Tokens  map[string]string
 		Error   string
 	}
 	decoded := json.Unmarshal(raw, &out)
@@ -233,9 +248,9 @@ func (a *Auth) redeemAt(ctx context.Context, dns, code, token string) (station.I
 	}
 	other := station.Identity{ID: out.Station.ID, Name: cleanName(out.Station.Name)}
 	if decoded != nil || !station.ValidID(other.ID) || other.ID == a.self.ID || other.Name == "" || out.Token == "" {
-		return no(http.StatusBadGateway, fmt.Sprintf("%s gave an answer this Mac can't use%s", dns, unsure))
+		return no(http.StatusBadGateway, unusableAnswer(dns)+unsure)
 	}
-	return other, out.Token, nil
+	return other, out.Token, out.Tokens, nil
 }
 
 // callStation sends token as the bearer; empty before the two have paired.

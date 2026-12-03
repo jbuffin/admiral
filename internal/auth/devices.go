@@ -187,6 +187,8 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	if err := a.loadChanges(); err != nil {
 		return nil, err
 	}
+	a.HandleChange(kindJoin, a.applyJoin)
+	a.HandleChange(kindJoinToken, a.applyJoinToken)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.prune() {
