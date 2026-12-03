@@ -14,6 +14,9 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
+// testBuild is the Admiral build the rig's launcher and service both run as.
+const testBuild = "1.2.3 abc1234"
+
 func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 	t.Helper()
 	if testing.Short() {
@@ -48,7 +51,7 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(root)
 	})
-	return &launcher.Launcher{Tmux: tmux, Socket: sock, Home: home, Config: func() *config.Config { return cfg }}, home, sock
+	return &launcher.Launcher{Build: testBuild, Tmux: tmux, Socket: sock, Home: home, Config: func() *config.Config { return cfg }}, home, sock
 }
 
 func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
@@ -57,7 +60,7 @@ func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Service{Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home}
+	return &Service{Build: testBuild, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home}
 }
 
 func TestTheChatsActorTokenSurvivesARestartAndChangesWithANewChatSession(t *testing.T) {
