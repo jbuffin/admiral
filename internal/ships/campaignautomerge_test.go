@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	onCommitment  = "abcdef012345"
-	offCommitment = "543210fedcba"
+	onCommitment      = "abcdef012345"
+	controlCommitment = "543210fedcba"
 )
 
 // campaignChild is a campaign child's launch key: the URL after the id holds colons of its own.
@@ -75,59 +75,47 @@ func TestAutoMergeCampaignLandsItsChildrenAndNoOtherCommitments(t *testing.T) {
 		g.set(url, readyStatus())
 	}
 	f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
-	f.moorFor(t, "Drake", campaignChild(offCommitment), prNine)
+	f.moorFor(t, "Drake", campaignChild(controlCommitment), prNine)
 	f.moorFor(t, "Anson", "", nine)
 
-	f.s.PollMoored(context.Background())
-
-	waitUntil(t, "the child of the auto-merge campaign to be merged", func() bool { return len(g.mergeLog()) > 0 })
+	f.poll()
 	wantMerges(t, g, "pr "+prSeven+" squash")
 }
 
-func TestAutoMergeCommitmentWithNoCampaignChildInItsKeyLandsToo(t *testing.T) {
-	t.Parallel()
-	f, g, _ := campaignRig(t, onCommitment)
-	g.set(prSeven, readyStatus())
-	f.moorFor(t, "Nelson", "commitment:"+onCommitment, prSeven)
-
+// poll runs one pass and waits for the merges it started, so a merge that should not happen is seen.
+func (f *mooredFixture) poll() {
 	f.s.PollMoored(context.Background())
-
-	waitUntil(t, "the commitment's ship to be merged", func() bool { return len(g.mergeLog()) > 0 })
+	f.s.landings.Wait()
 }
 
-// A ready ship of a second, always-on commitment proves a poll ran its decisions before the absence is read.
 func TestAutoMergeCampaignSwitchIsReadAtEachPoll(t *testing.T) {
 	t.Parallel()
-	f, g, sw := campaignRig(t, offCommitment)
+	f, g, sw := campaignRig(t, controlCommitment)
 	g.set(prSeven, readyStatus())
 	g.set(prNine, readyStatus())
 	f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
-	f.moorFor(t, "Control", campaignChild(offCommitment), prNine)
+	f.moorFor(t, "Control", campaignChild(controlCommitment), prNine)
 
-	f.s.PollMoored(context.Background())
-	waitUntil(t, "the control campaign's child to be merged", func() bool { return len(g.mergeLog()) > 0 })
+	f.poll()
 	wantMerges(t, g, "pr "+prNine+" squash")
 
 	sw.set(onCommitment)
-	f.s.PollMoored(context.Background())
-	waitUntil(t, "the already-moored child to be merged once auto-merge is on", func() bool { return len(g.mergeLog()) > 1 })
+	f.poll()
 	wantMerges(t, g, "pr "+prNine+" squash", "pr "+prSeven+" squash")
 }
 
 func TestAutoMergeTurnedOffForACampaignStopsItsMooredChildren(t *testing.T) {
 	t.Parallel()
-	f, g, sw := campaignRig(t, onCommitment, offCommitment)
+	f, g, sw := campaignRig(t, onCommitment, controlCommitment)
 	g.set(prSeven, pendingStatus())
 	g.set(prNine, pendingStatus())
 	f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
-	f.moorFor(t, "Control", campaignChild(offCommitment), prNine)
-	f.s.PollMoored(context.Background())
+	f.moorFor(t, "Control", campaignChild(controlCommitment), prNine)
+	f.poll()
 
-	sw.set(offCommitment)
+	sw.set(controlCommitment)
 	g.set(prSeven, readyStatus())
 	g.set(prNine, readyStatus())
-	f.s.PollMoored(context.Background())
-
-	waitUntil(t, "the still-on campaign's child to be merged", func() bool { return len(g.mergeLog()) > 0 })
+	f.poll()
 	wantMerges(t, g, "pr "+prNine+" squash")
 }

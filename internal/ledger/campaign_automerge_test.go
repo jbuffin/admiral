@@ -47,13 +47,17 @@ func TestAutoMergeOnACampaignCommitmentIsOffUntilTurnedOnAndCanBeTurnedOff(t *te
 	wantAutoMerge(t, New(home, l.now), "turned off", false)
 }
 
-func TestAutoMergeCannotBeSetOnAClosedOrUnknownCommitment(t *testing.T) {
+func TestAutoMergeCannotBeSetOnlyOnAnOpenCampaignCommitment(t *testing.T) {
 	l, _ := newLedger(t)
 	c := addCampaign(t, l, false)
 	if err := l.Done("work", c.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{c.ID, "000000000000"} {
+	reminder, err := l.AddCommitment("work", Commitment{Text: "look again", Trigger: Trigger{Kind: TriggerNone}, Action: ActionRemind}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{c.ID, "000000000000", reminder.ID} {
 		if err := l.SetCommitmentAutoMerge("work", id, true, ""); err == nil {
 			t.Errorf("turning auto-merge on for %s succeeded, want an error", id)
 		}

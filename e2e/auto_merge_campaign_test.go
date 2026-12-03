@@ -93,6 +93,17 @@ func TestAutoMergeSwitchedOnForAWorkedCampaignLandsItsMooredChild(t *testing.T) 
 	if code, body := w.sendAsEngineer(t, http.MethodPut, path, map[string]any{"on": true}); code != http.StatusOK {
 		t.Fatalf("PUT auto-merge = %d, want 200: %s", code, body)
 	}
+	_, body = send(t, http.MethodGet, w.in.LocalURL+"/api/campaigns", nil)
+	var page struct {
+		Campaigns []struct {
+			Commitment struct {
+				AutoMerge bool `json:"auto_merge"`
+			} `json:"commitment"`
+		} `json:"campaigns"`
+	}
+	if err := json.Unmarshal([]byte(body), &page); err != nil || len(page.Campaigns) != 1 || !page.Campaigns[0].Commitment.AutoMerge {
+		t.Errorf("campaigns = %s (%v), want the one campaign's commitment with auto_merge", body, err)
+	}
 	w.kickMoored()
 
 	if ev := lastOf(w.waitEvent(ship.Session, "merged", 1), "merged"); ev["auto"] != true {

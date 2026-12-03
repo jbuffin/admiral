@@ -792,6 +792,8 @@ test("a finger that moves before the hold time lifts no card and sends no reorde
   }
 });
 
+afterEach(() => document.querySelector('meta[name="admiral-merge-token"]')?.remove());
+
 const mergeSwitch = () => screen.queryByRole('switch', { name: /auto-merge/i });
 
 // Serves the campaign, and answers the switch's PUT as the server would: refused with `refusal`, else stored.
@@ -827,7 +829,6 @@ test('a worked campaign has an Auto-merge switch that is off until turned on, an
   expect(sent[0].path).toMatch(/\/chat\/zulu\/commitments\/cm-1\/auto-merge$/);
   expect(sent[0].body).toEqual({ on: true });
   expect(sent[0].token).toBe('fake-token-merge');
-  meta.remove();
 });
 
 test('the Auto-merge switch shows a campaign with auto-merge as on, and turns it off', async () => {
