@@ -155,7 +155,7 @@ export function AnswerCardView({ card, session, crew, openTerminal }: { card: An
     if (sending.current) return;
     sending.current = true;
     setTapped(choice);
-    const res = await post('POST', `${shipUrl(session, crew)}/answer`, body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const res = await post('POST', `${shipUrl({ session }, crew)}/answer`, body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (!res.ok) setGone(key);
   };
   if (card.kind === 'permission') {

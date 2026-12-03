@@ -17,6 +17,7 @@ import yaml from 'highlight.js/lib/languages/yaml';
 import MarkdownIt from 'markdown-it';
 import type { Token } from 'markdown-it';
 import type { Ship } from './api';
+import { shipPath } from './shipAddress';
 
 for (const [name, lang] of Object.entries({ bash, css, diff, go, javascript, json, markdown, python, sql, swift, typescript, xml, yaml })) hljs.registerLanguage(name, lang);
 hljs.registerAliases(['sh', 'shell'], { languageName: 'bash' });
@@ -59,9 +60,6 @@ interface Linker {
   hrefs: Map<string, string>;
 }
 
-// router.ts reads `location` on import, which the node tests lack, so the ship path is spelled here too.
-const shipPath = (session: string) => `/app/ships/${encodeURIComponent(session)}`;
-
 // A name matches as a whole word sequence, the longest first, so "Saltpaw" never links inside "Saltpaw II".
 function linkerOf(links: ShipLinks): Linker | null {
   const at = Date.parse(links.at);
@@ -69,7 +67,7 @@ function linkerOf(links: ShipLinks): Linker | null {
   for (const s of links.ships) {
     const first = Date.parse(s.first_launched ?? s.launched);
     if (s.via !== 'admiralbot' || s.fleet !== links.fleet || !s.name || !(first <= at) || hrefs.has(s.name)) continue;
-    hrefs.set(s.name, shipPath(s.session) + (links.search ?? ''));
+    hrefs.set(s.name, shipPath(s) + (links.search ?? ''));
   }
   if (hrefs.size === 0) return null;
   const names = [...hrefs.keys()].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));

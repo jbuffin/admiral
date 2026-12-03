@@ -1,5 +1,6 @@
 import { conversationUrl, type ConversationPage, type Item } from './api';
 import { onShipsMessage, onShipsOpen, sendShips } from './shipsLink';
+import { type ShipAddress } from './shipAddress';
 
 export interface Conversation {
   state: 'loading' | 'ok' | 'none' | 'unreadable' | 'gone';
@@ -28,10 +29,11 @@ function merge(have: Item[], incoming: Item[], keepRounds = false): Item[] {
 
 /** Follows one ship's conversation, or its crew boat's when one is named, over the ships socket: subscribe, read the page, then take the pushes. */
 export function followConversation(
-  session: string,
+  a: ShipAddress,
   onChange: (c: Conversation) => void,
   { retryNone = true, crew }: { retryNone?: boolean | (() => boolean); crew?: string } = {},
 ): { loadOlder(): Promise<void>; stop(): void } {
+  const { session } = a;
   let c: Conversation = { state: 'loading', items: [], more: false };
   let stopped = false;
   // Once an older page is held, the page read no longer decides whether there is more.
@@ -50,7 +52,7 @@ export function followConversation(
     const n = ++reads;
     let page: ConversationPage;
     try {
-      const res = await fetch(conversationUrl(session, undefined, crew));
+      const res = await fetch(conversationUrl(a, undefined, crew));
       if (res.status === 404) return stopped || n !== reads ? undefined : set({ state: 'gone', items: [], more: false });
       if (!res.ok) return;
       page = await res.json();
@@ -105,7 +107,7 @@ export function followConversation(
       if (!first || !c.more) return;
       let page: ConversationPage;
       try {
-        const res = await fetch(conversationUrl(session, first.id, crew));
+        const res = await fetch(conversationUrl(a, first.id, crew));
         if (!res.ok) return;
         page = (await res.json()) as ConversationPage;
       } catch {

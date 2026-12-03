@@ -16,10 +16,11 @@ import { fleets, fleetSearch } from "./fleets";
 import { LaunchForm } from "./LaunchDialog";
 import { openableRow } from "./modules";
 import { durationLabel, MAX_DURATION, parseDuration, toHHMM } from "./moduleView";
-import { go, shipPath } from "./router";
+import { go } from "./router";
 import { Sheet, useCancelFocus } from "./Sheet";
 import { isWebUrl, showResult } from "./ToastRegion";
 import { MoreMenu } from "./MoreMenu";
+import { shipPath } from './shipAddress';
 
 type Values = Record<string, string | string[]>;
 type Run = {
@@ -248,7 +249,7 @@ export function useModuleActions(
       fleet={fleet}
       issues={[launch.url]}
       onClose={() => setLaunch(null)}
-      onLaunched={(session) => go(shipPath(session), fleetSearch.value)}
+      onLaunched={(session) => go(shipPath({ session }), fleetSearch.value)}
     />
   ) : message ? (
     <MessageSheet

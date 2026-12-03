@@ -17,6 +17,8 @@ export interface LinkHandlers {
   signedOut?(): void;
   /** The socket's path prefix, `/ws` by default. */
   wsBase?: string;
+  /** The socket's whole path, in place of one built from the session. */
+  path?: string;
 }
 
 // Input sent while the server is away is dropped; on a drop it retries after 1 s, doubling to 10 s, and rejoins like a new browser.
@@ -42,7 +44,7 @@ export class BridgeLink {
 
   private open() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${location.host}${bridgePath(this.session, this.crew, this.h.wsBase)}`);
+    const ws = new WebSocket(`${proto}://${location.host}${this.h.path ?? bridgePath(this.session, this.crew, this.h.wsBase)}`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onopen = () => {

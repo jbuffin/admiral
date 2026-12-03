@@ -13,11 +13,12 @@ import { Checks, Reviewers } from './PRDetailSections';
 import { usePRDetail } from './usePRDetail';
 import { GROUP_TITLES } from './shipList';
 import { ShipMerge } from './PeekMerge';
-import { campaignPath, go, shipPath } from './router';
+import { campaignPath, go } from './router';
 import { fleetSearch } from './fleets';
 import { ships } from './shipsLink';
 import { webUrl } from './ShipOrder';
 import type { OrderRef } from './LaunchDialog';
+import { shipPath, shipKey } from './shipAddress';
 
 // Outside the pane, since the pane remounts when its ship leaves the list while the source still lists the PR.
 const merged = signal<ReadonlySet<string>>(new Set());
@@ -172,14 +173,14 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
       {onOrder.length > 0 ? (
         <ul class="odetail-ships" aria-label={stack ? 'Ships on this stack' : 'Ships on this order'}>
           {onOrder.map((s) => (
-            <li key={s.session}>
+            <li key={shipKey(s)}>
               <a
                 class="odetail-ship"
-                href={`${shipPath(s.session)}${fleetSearch.value}`}
+                href={`${shipPath(s)}${fleetSearch.value}`}
                 onClick={(e) => {
                   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                   e.preventDefault();
-                  go(shipPath(s.session), fleetSearch.value);
+                  go(shipPath(s), fleetSearch.value);
                 }}
               >
                 {s.name}

@@ -41,6 +41,6 @@ export default [
   {
     files: ['src/app/**/*.{ts,tsx}'],
     ignores: tests,
-    rules: { 'admiral/no-raw-html': 'error' },
+    rules: { 'admiral/no-raw-html': 'error', 'admiral/no-hand-ship-url': 'error' },
   },
 ];

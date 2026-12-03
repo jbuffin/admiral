@@ -4,7 +4,8 @@ import type { Fleet, Ship } from './api';
 import type { LaunchLine } from './chat';
 import { ChatPanel } from './ChatPanel';
 import { fleets } from './fleets';
-import { loc, shipPath } from './router';
+import { loc } from './router';
+import { shipPath } from './shipAddress';
 import { ships } from './shipsLink';
 import type { Surface } from './surfaces';
 
@@ -98,9 +99,9 @@ test("the ship's name links to it while it is afloat", async () => {
   ships.value = [live()];
   await line('Sent a');
   const link = screen.getByRole('link', { name: /Calm Otter/ });
-  expect(link.getAttribute('href')).toContain(shipPath('calm-otter'));
+  expect(link.getAttribute('href')).toContain(shipPath({ session: 'calm-otter' }));
   fireEvent.click(link);
-  expect(nav.go.mock.calls[0][0]).toBe(shipPath('calm-otter'));
+  expect(nav.go.mock.calls[0][0]).toBe(shipPath({ session: 'calm-otter' }));
 });
 
 test('a ship with the same session but another first_launched shows its name with no link', async () => {

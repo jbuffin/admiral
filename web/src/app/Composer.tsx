@@ -9,6 +9,7 @@ import { touchKeyboard } from '../keys';
 import { useReleaseFocusWhen } from './hooks/focus';
 import { editable, usePrimaryPaste } from './hooks/primaryPaste';
 import { acceptSkill, matchSkills, skillQuery, type SkillList } from './skillMenu';
+import { shipApi, shipKey } from './shipAddress';
 
 /** What the box talks to: the ship, or one of its boats when `crew` is set. */
 export interface Target {
@@ -60,7 +61,7 @@ export function useComposer(target: Target, conv: Conversation) {
     while (here() && latest.current.conv.state === 'loading') await new Promise<void>((go) => waiting.current.push(go));
     // The view moved to another boat meanwhile: what this one holds is unknown, so any user line there counts as the reply.
     const snapshot = here() ? snapshotOf(latest.current.conv.state === 'ok' ? latest.current.conv.items : []) : { ids: [] };
-    const r = await call('POST', boatRoutes(t.session, t.crew).messages, { text: body });
+    const r = await call('POST', boatRoutes(t, t.crew).messages, { text: body });
     if (r.ok) {
       const id = nextId.current++;
       return patch(k, (b) => ({ sending: false, text: '', sends: [...b.sends, { id, text: body, snapshot, answered: true }] }));
@@ -79,7 +80,7 @@ export function useComposer(target: Target, conv: Conversation) {
     const t = target;
     const k = key;
     patch(k, () => ({ waking: true, error: '', ...(body === undefined ? {} : { sending: true }) }));
-    const r = await call('POST', `/ships/${encodeURIComponent(t.session)}/wake`, body === undefined ? undefined : { text: body });
+    const r = await call('POST', shipApi(t, '/wake'), body === undefined ? undefined : { text: body });
     if (r.ok) return patch(k, () => (body === undefined ? {} : { sending: false, text: '' }));
     patch(k, () => ({ waking: false, sending: false, error: r.error }));
   };
@@ -94,7 +95,7 @@ export function useComposer(target: Target, conv: Conversation) {
   const interrupt = async () => {
     const t = target;
     patch(key, () => ({ error: '' }));
-    const r = await call('POST', boatRoutes(t.session, t.crew).interrupt);
+    const r = await call('POST', boatRoutes(t, t.crew).interrupt);
     patch(key, () => ({ error: r.ok ? '' : r.error }));
   };
 
@@ -286,7 +287,7 @@ export function MessageField({ label, placeholder, text, setText, send, disabled
 /** Interrupt, quiet beside the tabs or over the box: it presses Esc in the pane. */
 export function InterruptButton({ target, box }: { target: Target; box: ReturnType<typeof useComposer> }) {
   return (
-    <Button label="Interrupt" variant="quiet" disabled={box.sending} pending={['ship', target.session, 'interrupt', target.crew ?? '']} onClick={box.interrupt} />
+    <Button label="Interrupt" variant="quiet" disabled={box.sending} pending={['ship', shipKey(target), 'interrupt', target.crew ?? '']} onClick={box.interrupt} />
   );
 }
 
@@ -325,7 +326,7 @@ export function Composer({ target, box, interrupt = true, focus = false, primary
         focus={focus}
         primary={primary}
         onFocusChange={onFocusChange}
-        skills={boatRoutes(target.session, target.crew).skills}
+        skills={boatRoutes(target, target.crew).skills}
       />
     </div>
   );

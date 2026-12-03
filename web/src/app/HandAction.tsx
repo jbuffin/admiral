@@ -3,6 +3,7 @@ import { call, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { Sheet, useCancelFocus } from './Sheet';
 import { handAction, handBody } from './hand';
+import { shipApi, shipKey } from './shipAddress';
 
 export const HAND_LABEL = 'Hand to Commodore';
 
@@ -14,12 +15,12 @@ export function useHandToCommodore(ship: Ship) {
   const [error, setError] = useState('');
   const [kind, setKind] = useState<'issue' | 'other'>('issue');
   const [text, setText] = useState('');
-  const key = ['ship', ship.session, 'commodore'] as const;
+  const key = ['ship', shipKey(ship), 'commodore'] as const;
   useCancelFocus(asking);
   const submit = async () => {
     setSending(true);
     setError('');
-    const r = await call('POST', `/ships/${encodeURIComponent(ship.session)}/commodore`, handBody(kind, text));
+    const r = await call('POST', shipApi(ship, '/commodore'), handBody(kind, text));
     setSending(false);
     if (!r.ok) return setError(r.error);
     setAsking(false);

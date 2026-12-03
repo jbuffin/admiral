@@ -3,7 +3,8 @@ import { batch, signal } from '@preact/signals';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { watchInboxViewed } from './inboxViewed';
 import { modulePath } from './modules';
-import { loc, peekPath } from './router';
+import { loc } from './router';
+import { peekPath } from './shipAddress';
 import { servedAttention, servedBadge } from './shipsLink';
 
 let posts: string[];

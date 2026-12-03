@@ -1,5 +1,6 @@
 import type { CrewBoat, Ship } from './api';
 import { respondedPRs, reviews } from './moored';
+import { shipKey, type ShipAddress } from './shipAddress';
 
 // The Inbox queue of the new shell: items and needs-you stops across every fleet. It is pure: time comes in
 // as `now` and nothing here sets a timer or reads a signal.
@@ -67,11 +68,11 @@ export interface Entry {
 // How long a folded entry stays before it slides out (tokens.json inboxConfirmHold).
 export const HOLD_MS = 5000;
 
-export const itemKey = (session: string, id: string) => `item:${session}/${id}`;
-export const stopKey = (session: string) => `stop:${session}`;
-export const mergeKey = (session: string) => `merge:${session}`;
-export const rereviewKey = (session: string) => `rereview:${session}`;
-export const crewKey = (session: string, crew: string) => `stop:${session}/${crew}`;
+export const itemKey = (a: ShipAddress, id: string) => `item:${shipKey(a)}/${id}`;
+export const stopKey = (a: ShipAddress) => `stop:${shipKey(a)}`;
+export const mergeKey = (a: ShipAddress) => `merge:${shipKey(a)}`;
+export const rereviewKey = (a: ShipAddress) => `rereview:${shipKey(a)}`;
+export const crewKey = (a: ShipAddress, crew: string) => `stop:${shipKey(a)}/${crew}`;
 
 // The wire says needs_you/crew while only a crew boat waits, so the ship itself needs you on any other reason.
 // A stop the engineer has looked at stays listed, muted, until it is answered or the ship stops again.
@@ -123,25 +124,25 @@ export function createInboxQueue() {
   const merge = (): Entry[] => {
     const out: Entry[] = [];
     for (const it of input.items) {
-      const key = itemKey(it.session, it.id);
+      const key = itemKey(it, it.id);
       if (answered.has(key) || held.has(key)) continue;
       out.push({ key, type: 'item', session: it.session, id: it.id, item: it, folded: null, since: Date.parse(it.created) || 0, fleet: itemFleet(it) });
     }
     for (const s of input.ships) {
-      const key = stopKey(s.session);
+      const key = stopKey(s);
       if (needsYou(s) && !held.has(key)) {
         out.push({ key, type: 'stop', session: s.session, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
       }
-      const mk = mergeKey(s.session);
+      const mk = mergeKey(s);
       if (readyToMerge(s) && !merged.has(mk) && !held.has(mk)) {
         out.push({ key: mk, type: 'merge', session: s.session, ship: s, folded: null, since: mergeFirstSeen.get(mk) ?? 0, fleet: shipFleet(s) });
       }
-      const rk = rereviewKey(s.session);
+      const rk = rereviewKey(s);
       if (needsReReview(s) && !reReviewed.has(rk) && !held.has(rk)) {
         out.push({ key: rk, type: 'rereview', session: s.session, ship: s, folded: null, since: reviewFirstSeen.get(rk) ?? 0, fleet: shipFleet(s) });
       }
       for (const c of waiting(s)) {
-        const ck = crewKey(s.session, c.name);
+        const ck = crewKey(s, c.name);
         if (held.has(ck)) continue;
         out.push({ key: ck, type: 'stop', session: s.session, id: c.name, ship: s, crew: c, folded: null, since: crewSince.get(ck) ?? 0, fleet: shipFleet(s) });
       }
@@ -154,14 +155,14 @@ export function createInboxQueue() {
 
   return {
     sync(next: Input, now: number) {
-      const open = new Set(next.items.map((it) => itemKey(it.session, it.id)));
+      const open = new Set(next.items.map((it) => itemKey(it, it.id)));
       for (const key of answered) if (!open.has(key)) answered.delete(key);
-      const ships = new Map(next.ships.map((s) => [s.session, s]));
+      const ships = new Map(next.ships.map((s) => [shipKey(s), s]));
       // A needs-you stop whose ship, or crew boat, went back to underway (or for a boat, idle) folds; any other way out is silent.
       // A ship that needed you itself folds when the wire turns to underway or to needs_you/crew.
       for (const e of served) {
         if (e.type !== 'stop' || held.has(e.key)) continue;
-        const ship = ships.get(e.session);
+        const ship = ships.get(shipKey(e));
         const sailing = ship?.status === 'underway' || ship?.status === 'needs_you';
         // A boat is answered whatever its ship's status, bar a ship that is sailing off or gone.
         const back = e.crew
@@ -171,14 +172,14 @@ export function createInboxQueue() {
       }
       const live = new Set<string>();
       for (const s of next.ships) {
-        const mk = mergeKey(s.session);
+        const mk = mergeKey(s);
         if (readyToMerge(s)) {
           if (!mergeFirstSeen.has(mk)) mergeFirstSeen.set(mk, now);
         } else {
           mergeFirstSeen.delete(mk);
           merged.delete(mk);
         }
-        const rk = rereviewKey(s.session);
+        const rk = rereviewKey(s);
         if (needsReReview(s)) {
           if (reReviewed.has(rk) && reReviewed.get(rk) !== (s.moored_at ?? '')) reReviewed.delete(rk);
           if (!reviewFirstSeen.has(rk)) reviewFirstSeen.set(rk, now);
@@ -186,11 +187,11 @@ export function createInboxQueue() {
           reviewFirstSeen.delete(rk);
           reReviewed.delete(rk);
         }
-        const key = stopKey(s.session);
+        const key = stopKey(s);
         if (needsYou(s) && !stopFirstSeen.has(key)) stopFirstSeen.set(key, now);
         if (!needsYou(s)) stopFirstSeen.delete(key);
         for (const c of waiting(s)) {
-          const ck = crewKey(s.session, c.name);
+          const ck = crewKey(s, c.name);
           live.add(ck);
           if (!crewSince.has(ck)) crewSince.set(ck, Date.parse(c.last_activity ?? '') || Date.parse(c.launched ?? '') || now);
         }

@@ -138,9 +138,9 @@ describe('call timeout', () => {
   it('gives the long routes their own limit and leaves the quick ones at the default', async () => {
     vi.stubGlobal('document', { querySelector: () => null });
     const limits: [string, () => Promise<unknown>, string][] = [
-      ['mergeShip', () => mergeShip('s1'), '3 min'],
-      ['linkStack', () => linkStack('s1'), '3 min'],
-      ['fetchStackShape', () => fetchStackShape('s1'), '30 s'],
+      ['mergeShip', () => mergeShip({ session: 's1' }), '3 min'],
+      ['linkStack', () => linkStack({ session: 's1' }), '3 min'],
+      ['fetchStackShape', () => fetchStackShape({ session: 's1' }), '30 s'],
     ];
     for (const [name, run, label] of limits) {
       hangUntilAborted();

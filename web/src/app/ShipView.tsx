@@ -34,6 +34,7 @@ import { SURFACES } from './surfaces';
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
+import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, addressOfKey } from './shipAddress';
 
 
 const TABS = ['Conversation', 'Terminal', 'PR', 'Agents'] as const;
@@ -65,7 +66,7 @@ function SessionTerminal({ ship, boat }: { ship: Ship; boat?: CrewBoat }) {
     crew: boat?.name,
     open,
     gone: () => {},
-    wsBase: '/ws/v1',
+    path: bridgeSocketPath(ship, boat?.name),
     probe: () => probeShipList(boat?.name),
     signedOut: () => {
       shipsLink.value = 'signed-out';
@@ -119,7 +120,7 @@ export function UsageRow({ session }: { session: string }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     setUsage(null);
-    return watchUsage(session, setUsage);
+    return watchUsage({ session }, setUsage);
   }, [session]);
   const row = usageRow(usage);
   if (!row) return null;
@@ -203,6 +204,7 @@ export function useShipConversation(ship: Ship, boat: CrewBoat | undefined) {
   const boatName = boat?.name;
   const boatHasConversation = boat?.conversation ?? false;
   const moored = ship.status === 'moored';
+  const who = shipKey(ship);
   useEffect(() => {
     setConv({ state: 'loading', items: [], more: false });
     if (boatName !== undefined && !boatHasConversation) {
@@ -211,10 +213,10 @@ export function useShipConversation(ship: Ship, boat: CrewBoat | undefined) {
       return;
     }
     // Only a running Claude, Codex or Copilot ship has a transcript still to come; a boat is followed once its transcript is recorded.
-    const f = followConversation(ship.session, setConv, { crew: boatName, retryNone: () => boatName === undefined && hasConversationAdapter(latest.current.harness) && latest.current.status !== 'anchored' && latest.current.status !== 'moored' });
+    const f = followConversation(addressOfKey(who), setConv, { crew: boatName, retryNone: () => boatName === undefined && hasConversationAdapter(latest.current.harness) && latest.current.status !== 'anchored' && latest.current.status !== 'moored' });
     follow.current = f;
     return f.stop;
-  }, [ship.session, boatName, boatHasConversation, moored]);
+  }, [who, boatName, boatHasConversation, moored]);
   return { conv, loadOlder: () => void follow.current?.loadOlder() };
 }
 
@@ -364,8 +366,9 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
 }
 
 /** One ship: Conversation, Terminal, PR and Agents. The view opens on Conversation, or on Terminal, PR or Agents when the URL says `?tab=terminal`, `?tab=pr` or `?tab=agents`. */
-export function ShipView({ session, title, phone }: { session: string; title: boolean; phone: boolean }) {
-  const ship = ships.value.find((s) => s.session === session);
+export function ShipView({ address, title, phone }: { address: ShipAddress; title: boolean; phone: boolean }) {
+  // The ship list is this station's, so another station's ship is never in it.
+  const ship = address.station ? undefined : ships.value.find((s) => s.session === address.session);
   if (!ship) {
     // The list has not arrived yet, or the ship left it: sailed off, dismissed or stopped.
     return (
@@ -383,7 +386,7 @@ export function ShipView({ session, title, phone }: { session: string; title: bo
   }
   return (
     <main class="panel ship-main-view">
-      <ShipTabs key={session} ship={ship} title={title} phone={phone} />
+      <ShipTabs key={shipKey(address)} ship={ship} title={title} phone={phone} />
     </main>
   );
 }

@@ -1,7 +1,7 @@
 import { NOT_STARTED_BOX_NOTE, type BoxState } from './messageBox';
 import type { CrewBoat, Ship } from './api';
 import { shipUrl } from './api';
-import { bridgePath } from '../crew';
+import { bridgeSocketPath, type ShipAddress } from './shipAddress';
 
 export type ChipState = 'running' | 'finished' | 'error';
 
@@ -35,7 +35,7 @@ export function boatBoxState(b: Pick<CrewBoat, 'status' | 'exit_code' | 'exit_si
 }
 
 /** Where a boat's conversation, terminal, messages and Interrupt live; the ship's when no boat is named. */
-export function boatRoutes(session: string, crew?: string) {
-  const base = shipUrl(session, crew);
-  return { conversation: `${base}/conversation`, bridge: bridgePath(session, crew, '/ws/v1'), messages: `${base}/messages`, interrupt: `${base}/interrupt`, skills: `${base}/skills` };
+export function boatRoutes(a: ShipAddress, crew?: string) {
+  const base = shipUrl(a, crew);
+  return { conversation: `${base}/conversation`, bridge: bridgeSocketPath(a, crew), messages: `${base}/messages`, interrupt: `${base}/interrupt`, skills: `${base}/skills` };
 }

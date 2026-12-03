@@ -20,13 +20,14 @@ import { PeekQuestions } from './PeekQuestions';
 import { EVENTS } from './PeekItem';
 import type { KeyAct } from './peekKeys';
 import { bridgeSearch } from './peekLink';
-import { go, shipPath, surfacePath } from './router';
+import { go, surfacePath } from './router';
 import { targetFor, useShipConversation } from './ShipView';
 import { lastTurn } from './turns';
 import { useSeenOnLeave } from './seen';
 import { chats, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
+import { shipPath, itemApi, shipKey } from './shipAddress';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const WITHDRAWN = 'AdmiralBot withdrew this question.';
@@ -58,7 +59,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
           anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored'}
           working={(boat ?? ship).status === 'underway'}
           noneTitle={boat ? 'No conversation for this boat' : undefined}
-          openTerminal={() => go(shipPath(ship.session), bridgeSearch(fleetKey, 'terminal', boat?.name))}
+          openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}
           loadOlder={loadOlder}
         />
       </div>
@@ -97,7 +98,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false }: { ent
   const notice = !chat || !question ? '' : chatEnd === 'answered' || (gone && answeredHere) ? ANSWERED : chatEnd === 'withdrawn' || gone ? WITHDRAWN : '';
   const send = async (body: AnswerBody) => {
     setDraft((d) => ({ ...d, sending: true, error: '' }));
-    const r = await call('POST', `/inbox/${encodeURIComponent(entry.session)}/${encodeURIComponent(entry.id!)}/answer`, body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = await call('POST', itemApi(entry, entry.id!, '/answer'), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (r.ok) return fold(foldText(body));
     if (chat && (r.status === 404 || lockedBy(r.status, r.error))) {
       setChatEnd(r.status === 404 ? 'withdrawn' : 'answered');
@@ -143,7 +144,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false }: { ent
     <div class="peek-form">
       {question ? (
         <>
-          <PeekQuestions pending={['item', entry.session, entry.id!, 'answer']} questions={entry.item?.question?.questions ?? []} draft={draft} edit={(fn) => setDraft(fn)} onSend={send} locked={questionLocked || notice !== ''} />
+          <PeekQuestions pending={['item', shipKey(entry), entry.id!, 'answer']} questions={entry.item?.question?.questions ?? []} draft={draft} edit={(fn) => setDraft(fn)} onSend={send} locked={questionLocked || notice !== ''} />
           {notice ? (
             <p class="line" role="alert">
               {notice}
@@ -222,11 +223,11 @@ export function Peek({ entry, fold, back, gone = false, primary = false }: { ent
           <Button
             label="Open bridge"
             class="peek-bridge"
-            href={shipPath(ship.session) + bridgeSearch(fleetKey)}
+            href={shipPath(ship) + bridgeSearch(fleetKey)}
             onClick={(e) => {
               if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              go(shipPath(ship.session), bridgeSearch(fleetKey));
+              go(shipPath(ship), bridgeSearch(fleetKey));
             }}
           />
         ) : null}

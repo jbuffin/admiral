@@ -149,7 +149,7 @@ describe('watchUsage', () => {
   });
 
   it('reads on open, every 30 seconds, and when the page turns visible, then stops', async () => {
-    const stop = watchUsage('s', got);
+    const stop = watchUsage({ session: 's' }, got);
     expect(gets).toBe(1);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(gets).toBe(2);
@@ -166,7 +166,7 @@ describe('watchUsage', () => {
   });
 
   it('drops a reply that lands after the stop', async () => {
-    const stop = watchUsage('s', got);
+    const stop = watchUsage({ session: 's' }, got);
     stop();
     answer(0, 200, 5);
     await vi.advanceTimersByTimeAsync(0);
@@ -174,7 +174,7 @@ describe('watchUsage', () => {
   });
 
   it('keeps the figures on a transient error and clears them on a 404', async () => {
-    watchUsage('s', got);
+    watchUsage({ session: 's' }, got);
     answer(0, 200, 5);
     await vi.advanceTimersByTimeAsync(30_000);
     answer(1, 500);
@@ -185,7 +185,7 @@ describe('watchUsage', () => {
   });
 
   it('ignores a reply older than the latest applied one', async () => {
-    watchUsage('s', got);
+    watchUsage({ session: 's' }, got);
     await vi.advanceTimersByTimeAsync(30_000);
     answer(1, 200, 9);
     await vi.advanceTimersByTimeAsync(0);

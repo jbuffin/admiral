@@ -77,7 +77,7 @@ function ReRequest({ session, pr, login, reread }: { session: string; pr: string
   const [sent, setSent] = useState(false);
   const run = async () => {
     setError('');
-    const r = await reRequestReview(session, pr, login);
+    const r = await reRequestReview({ session }, pr, login);
     if (r.ok) {
       setSent(true);
       reread();

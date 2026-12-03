@@ -10,7 +10,7 @@ vi.hoisted(() => {
 import type { Ship } from './api';
 import { threadOf, type ChatSnapshot, type LaunchCard } from './chat';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
-import { shipPath } from './router';
+import { shipPath } from './shipAddress';
 
 const base: LaunchCard = {
   routine: 'r1', routine_name: 'Review watch', tier: 'T1', sender: 'alice', dedupe_key: 'gh:acme/api#7', mute_by: ['sender', 'dedupe_key'],
@@ -50,7 +50,7 @@ describe('the launch card view', () => {
     const v = launchCardView(item(), { ships: [ship({ status: 'needs_you' })], undone: false });
     expect(v.actions).toEqual({ stop: true, undo: true, mute: true, promote: true });
     expect(v.ship).toBe('calm-otter');
-    expect(v.shipHref).toBe(shipPath('calm-otter'));
+    expect(v.shipHref).toBe(shipPath({ session: 'calm-otter' }));
     expect(v.status).toBe('needs_you');
     expect(v.text).toBe('Alice asks for a review.');
   });
@@ -112,7 +112,7 @@ describe('Promote on the launch card', () => {
     const v = view({}, { promotedShip: 'swift-heron' });
     expect(v.notice).toBe('Promoted to swift-heron');
     expect(v.promotedShip).toBe('swift-heron');
-    expect(v.promotedHref).toBe(shipPath('swift-heron'));
+    expect(v.promotedHref).toBe(shipPath({ session: 'swift-heron' }));
     expect(v.actions.promote).toBe(false);
     expect(v.actions.undo).toBe(false);
   });
@@ -145,7 +145,7 @@ describe('Promote on the launch card', () => {
 describe('the launch card’s calls', () => {
   it('Stop posts to the ship’s stop route', async () => {
     const calls = record();
-    expect((await stopShip('calm-otter')).ok).toBe(true);
+    expect((await stopShip({ session: 'calm-otter' })).ok).toBe(true);
     expect(calls).toEqual([{ url: '/api/v1/ships/calm-otter/stop', method: 'POST' }]);
   });
 

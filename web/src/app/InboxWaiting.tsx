@@ -1,6 +1,7 @@
 import { fleetSearch } from './fleets';
 import { useInboxQueue } from './InboxPanel';
-import { go, peekPath } from './router';
+import { go } from './router';
+import { peekPath } from './shipAddress';
 
 /** The row above a ship's chat box that says the ship waits on an Inbox item and links to it. */
 export function InboxWaiting({ session }: { session: string }) {

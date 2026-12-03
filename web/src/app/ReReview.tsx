@@ -5,6 +5,7 @@ import { askedAgainLine, reReviewPlace, respondedPRs } from './moored';
 import { Failure } from './PeekItem';
 import { Sheet } from './Sheet';
 import { prNumber } from './prTab';
+import { shipApi } from './shipAddress';
 
 const who = (author: string | undefined) => (author ? `@${author}` : 'The author');
 
@@ -26,7 +27,7 @@ function useReReview(ship: Ship, url: string, onDone: () => void) {
   const send = async () => {
     setBusy(true);
     setError('');
-    const r = await call('POST', `/ships/${encodeURIComponent(ship.session)}/rereview`, { url });
+    const r = await call('POST', shipApi(ship, '/rereview'), { url });
     // On success the buttons stay off until the ships push moves the ship out of Moored.
     if (r.ok) return onDone();
     setError(r.error);

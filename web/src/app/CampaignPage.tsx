@@ -39,12 +39,13 @@ import { Link } from './NavLink';
 import { surfaceById } from './surfaces';
 import { IssueLabels } from './IssueLabels';
 import { LaunchForm } from './LaunchDialog';
-import { campaignPath, go, shipPath } from './router';
+import { campaignPath, go } from './router';
 import { bridgeSearch } from './peekLink';
 import { Sheet } from './Sheet';
 import { commitmentMarks } from './chatSettings';
 import { ships } from './shipsLink';
 import { when } from './when';
+import { shipPath, shipKey } from './shipAddress';
 
 function Ring({ done, total }: { done: number; total: number }) {
   const r = 5.5;
@@ -102,14 +103,14 @@ function DraftingRows({ fleet, cls }: { fleet: string | undefined; cls: string }
   return (
     <ul class="camp-list drafting-list">
       {here.map((s) => (
-        <li key={s.session}>
+        <li key={shipKey(s)}>
           <a
             class={`${cls} drafting-row`}
-            href={shipPath(s.session) + search(s.fleet)}
+            href={shipPath(s) + search(s.fleet)}
             onClick={(e) => {
               if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              go(shipPath(s.session), search(s.fleet));
+              go(shipPath(s), search(s.fleet));
             }}
           >
             <span class="drafting-dot" aria-hidden="true" />
@@ -312,11 +313,11 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
             <Button
               variant="primary"
               label="Open bridge"
-              href={shipPath(ship.session) + bridgeSearch(ship.fleet)}
+              href={shipPath(ship) + bridgeSearch(ship.fleet)}
               onClick={(e) => {
                 if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
-                go(shipPath(ship.session), bridgeSearch(ship.fleet));
+                go(shipPath(ship), bridgeSearch(ship.fleet));
               }}
             />
           ) : null}

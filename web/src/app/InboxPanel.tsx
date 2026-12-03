@@ -13,10 +13,11 @@ import { bridgeSearch } from './peekLink';
 import { keyAction, keyHint } from './peekKeys';
 import { peekKey } from './peekLink';
 import { entryAge, fleetLabel, rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, titleLines } from './inboxRow';
-import { go, loc, peekOf, peekPath, type PeekTarget, shipPath, surfacePath } from './router';
+import { go, loc, surfacePath } from './router';
 import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
 import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
+import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget } from './shipAddress';
 
 const ANSWER = new Set(['question', 'stop']);
 
@@ -40,7 +41,7 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
   const [error, setError] = useState('');
   const dismiss = async () => {
     setError('');
-    const r = await call('POST', `/inbox/${encodeURIComponent(e.session)}/${encodeURIComponent(e.id!)}/remove`);
+    const r = await call('POST', itemApi(e, e.id!, '/remove'));
     if (r.ok) return fold(REMOVED_FOLD);
     setError(r.error);
   };
@@ -96,7 +97,7 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
             <>
               <div class="inbox-body md" dangerouslySetInnerHTML={{ __html: renderMarkdown(e.item?.notice?.body ?? '') }} />
               <div class="inbox-send-row inbox-body">
-                <Button label="Dismiss" pending={['item', e.session, e.id!, 'remove']} onClick={dismiss} />
+                <Button label="Dismiss" pending={['item', shipKey(e), e.id!, 'remove']} onClick={dismiss} />
               </div>
               {error ? (
                 <p class="inbox-error inbox-body" role="alert">
@@ -192,7 +193,7 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
       const ship = ships.value.find((s) => s.session === open.session);
       if (!ship) return;
       ev.preventDefault();
-      go(shipPath(ship.session), bridgeSearch(open.fleet?.key ?? ship.fleet));
+      go(shipPath(ship), bridgeSearch(open.fleet?.key ?? ship.fleet));
     } else if (a.kind === 'move') {
       if (peekable.length === 0) return;
       ev.preventDefault();

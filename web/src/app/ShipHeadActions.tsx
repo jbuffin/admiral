@@ -11,6 +11,7 @@ import { go, surfacePath } from './router';
 import { fleetSearch } from './fleets';
 import { Sheet, useCancelFocus } from './Sheet';
 import { SURFACES } from './surfaces';
+import { shipApi, shipKey } from './shipAddress';
 
 const shipsSurface = SURFACES.find((s) => s.id === 'ships')!;
 const back = () => go(surfacePath(shipsSurface), fleetSearch.value);
@@ -38,12 +39,12 @@ function useShipAction({ ship, label, variant, action, question, done, moor }: S
   // Frozen when the sheet opens, so a tap aimed at one button never lands on another that appeared meanwhile.
   const [prs, setPrs] = useState<string[]>([]);
   const withMoor = prs.length > 0;
-  const key = ['ship', ship.session, action] as const;
+  const key = ['ship', shipKey(ship), action] as const;
   useCancelFocus(asking);
   const run = async (moored = false) => {
     setSending(true);
     setError('');
-    const r = await call('POST', `/ships/${encodeURIComponent(ship.session)}/${action}`, moored ? { moor: true } : undefined, undefined, moored ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
+    const r = await call('POST', shipApi(ship, `/${action}`), moored ? { moor: true } : undefined, undefined, moored ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
     setSending(false);
     if (!r.ok) return setError(r.error);
     setAsking(false);
@@ -72,7 +73,7 @@ function useShipAction({ ship, label, variant, action, question, done, moor }: S
       <Actions class="launch-foot">
         <Button label="Cancel" onClick={() => setAsking(false)} />
         <Button label={withMoor ? moor.end : label} variant={withMoor ? moor.endVariant : variant} pending={key} onClick={() => run()} />
-        {withMoor ? <Button label="Moor" variant="primary" pending={['ship', ship.session, 'moor']} onClick={() => run(true)} /> : null}
+        {withMoor ? <Button label="Moor" variant="primary" pending={['ship', shipKey(ship), 'moor']} onClick={() => run(true)} /> : null}
       </Actions>
     </Sheet>
   ) : null;
@@ -143,7 +144,7 @@ export function ShipHeadActions({ ship, editors, phone, wake, waking }: { ship: 
   if (phone) return <ShipHeadMenu ship={ship} editors={editors} wake={wake} waking={waking} />;
   return moored ? (
     <div class="ship-actions">
-      <Button label="Wake" variant="primary" class="stop-ship" busyLabel="Waking" busy={waking} pending={['ship', ship.session, 'wake']} onClick={() => wake()} />
+      <Button label="Wake" variant="primary" class="stop-ship" busyLabel="Waking" busy={waking} pending={['ship', shipKey(ship), 'wake']} onClick={() => wake()} />
       <OpenInVSCode ship={ship} editors={editors} />
       <StopShip ship={ship} />
     </div>
@@ -162,7 +163,7 @@ function ShipHeadMenu({ ship, editors, wake, waking }: { ship: Ship; editors: Ed
   const ret = useShipAction(returnProps(ship));
   const stop = useShipAction(stopProps(ship));
   const hand = useHandToCommodore(ship);
-  const wakeKey = ['ship', ship.session, 'wake'] as const;
+  const wakeKey = ['ship', shipKey(ship), 'wake'] as const;
   const showReturn = !moored && !noReturn(ship);
   const busy = waking || isPending(wakeKey) || (showReturn && (!!ship.returning || isPending(ret.key))) || isPending(stop.key) || (hand.act.show && (!!hand.act.busy || isPending(hand.key)));
   return (

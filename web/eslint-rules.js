@@ -143,10 +143,24 @@ const noRawHtml = {
   },
 };
 
+const SHIP_HOME = /(^|\/)src\/app\/shipAddress\.ts$|\.test\.tsx?$/;
+const SHIP_PATH = /\/(ships|bridge|stations)\//;
+// These two also name routes that address no ship, so only a value filled in right after them counts.
+const SHIP_PREFIX = /\/(inbox|item)\/$/;
+
 const noHandShipUrl = {
   meta: { type: 'problem', schema: [] },
-  create() {
-    return {};
+  create(context) {
+    if (SHIP_HOME.test(context.filename)) return {};
+    const report = (node) => context.report({ node, message: 'A ship URL spelled by hand drops its station. Build it with web/src/app/shipAddress.ts.' });
+    return {
+      Literal(node) {
+        if (typeof node.value === 'string' && SHIP_PATH.test(node.value)) report(node);
+      },
+      TemplateLiteral(node) {
+        if (node.quasis.some((q) => SHIP_PATH.test(q.value.raw) || (!q.tail && SHIP_PREFIX.test(q.value.raw)))) report(node);
+      },
+    };
   },
 };
 

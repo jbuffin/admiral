@@ -5,18 +5,20 @@ import { Button } from './Button';
 import { ConversationView } from './ConversationView';
 import type { Conversation } from './conversation';
 import type { Entry } from './inbox';
+import { addressOfKey, shipKey } from './shipAddress';
 
 /** The ended ship's conversation, read once through the item's own route: the ship is gone, so nothing follows it over the ships socket. */
 function useItemConversation(entry: Entry) {
   const [conv, setConv] = useState<Conversation>({ state: 'loading', items: [], more: false });
   const latest = useRef(conv);
   latest.current = conv;
+  const who = shipKey(entry);
   useEffect(() => {
     let stopped = false;
     setConv({ state: 'loading', items: [], more: false });
     void (async () => {
       try {
-        const res = await fetch(itemConversationUrl(entry.session, entry.id!));
+        const res = await fetch(itemConversationUrl(addressOfKey(who), entry.id!));
         if (stopped) return;
         if (res.status === 404) return setConv({ state: 'gone', items: [], more: false });
         if (!res.ok) return setConv({ state: 'unreadable', items: [], more: false });
@@ -27,12 +29,12 @@ function useItemConversation(entry: Entry) {
       }
     })();
     return () => void (stopped = true);
-  }, [entry.session, entry.id]);
+  }, [who, entry.id]);
   const loadOlder = async () => {
     const first = latest.current.items[0];
     if (!first || !latest.current.more) return;
     try {
-      const res = await fetch(itemConversationUrl(entry.session, entry.id!, first.id));
+      const res = await fetch(itemConversationUrl(entry, entry.id!, first.id));
       if (!res.ok) return;
       const page = (await res.json()) as ConversationPage;
       const have = new Set(latest.current.items.map((i: Item) => i.id));
