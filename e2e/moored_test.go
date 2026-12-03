@@ -289,6 +289,8 @@ func liveMooring(t *testing.T) (*world, *fakeGH) {
 	g := w.newFakeGH()
 	g.token("", "fake-token-f")
 	g.prState(mooredPR, "OPEN")
+	// GitHub answers whether an open PR merges; left UNKNOWN, the moor waits out its re-read window.
+	g.prChips(mooredPR, "", "", "MERGEABLE")
 	w.checkoutOf(w.work, "widgets", "acme/widgets")
 	w.outFleets(map[string][]string{"f": {"record", "bracketedpaste", "hook working", "wait go", `event Stop {"background_tasks":[]}`}},
 		srcDef{Key: "gh", Plugin: "github", Name: "GitHub", Fleet: "f", Settings: map[string]any{"views": []any{}}})
