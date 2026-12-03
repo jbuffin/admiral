@@ -45,7 +45,7 @@ func WithPeerURL(base func(dnsName string) string) Option {
 
 // A redirect is never followed, so a code and a token reach only the station named.
 var stationClient = &http.Client{
-	// Adds are rare, so no idle connection is worth keeping.
+	// Calls come only when a person adds or lists stations, or a change is due, so no idle connection is kept.
 	Transport:     &http.Transport{DisableKeepAlives: true},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }

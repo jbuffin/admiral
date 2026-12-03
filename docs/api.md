@@ -1149,6 +1149,8 @@ An unpaired device reaches the built shell's files (`/app/…` pages, one-segmen
 
 A device is a browser or client that holds its own revocable token. A request from this Mac needs no token. Any other request needs the device's token, as `Authorization: Bearer <token>` or the cookie `admiral_token_<port>`; `?token=` is not accepted. The cookie is HttpOnly and SameSite=Strict, so a request that carries it must also pass the Origin check.
 
+A station is another Mac paired with this one, with a token of its own; it is not a device. Its token passes the routes a device's does, WebSockets excepted, and the station routes below say who may call them. A station's status in `GET /api/v1/stations` comes from what it answers (`GET /api/v1/stations/summary`), and any station can be renamed from any member of the group (`PATCH /api/v1/stations/<id>`).
+
 ### `POST /api/v1/pairing-codes`
 
 Behind the same auth as the other routes. Answers `{"code":"ABCD-EFGH","url":"http://<host>:<port>/pair?code=ABCD-EFGH","expires":"<RFC 3339>"}`. The code lasts 5 minutes and works once, and a new code replaces the live one.
@@ -1237,7 +1239,7 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
 
 Each `GET` asks every paired station it has a token for, all at once, within 2.5 seconds in total: its `GET /api/version`, then its summary when it shares an API version and has `station-status`.
 
-- `online` is false when the station did not answer both in time, or shares no API version with this Mac. `version`, `ships`, `fleets` and `lastSeen` are then the last it gave, kept across restarts (`""`, 0 and `[]` for the first three if it never answered). Removing the station forgets them.
+- `online` is false when the station did not answer its version in time (or its summary, when it has one), or shares no API version with this Mac. `version`, `ships`, `fleets` and `lastSeen` are then the last it gave, kept across restarts (`""`, 0 and `[]` for the first three if it never answered). Removing the station forgets them.
 - `missing` names the capabilities an online station lacks, so a page can disable what needs them. A station without `station-status` is online with `missing: ["station-status"]`; its `version` is current, and `ships` and `fleets` are the last known.
 - Names and the version a station sends are cut to 64 characters, and its fleets to 100.
 
