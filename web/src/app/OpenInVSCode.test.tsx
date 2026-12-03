@@ -49,6 +49,12 @@ test('a ship with a worktree opens the worktree and not its checkout', async () 
   await waitFor(() => expect(control().getAttribute('href')).toBe('vscode://file/Users/me/.admiral/worktrees/vscode-ship/'));
 });
 
+test('the folder the server says to open wins over the worktree and the checkout', async () => {
+  stub(editors(true, true));
+  view(ship({ open_dir: '/work/app/.claude/worktrees/u1', worktree: '/Users/me/.admiral/worktrees/vscode-ship' }));
+  await waitFor(() => expect(control().getAttribute('href')).toBe('vscode://file/work/app/.claude/worktrees/u1/'));
+});
+
 test('a # in the path is encoded so it survives the link', async () => {
   stub(editors(true, true));
   view(ship({ dir: '/work/c#/app' }));

@@ -44,7 +44,9 @@ type Ship struct {
 	Dir        string `json:"dir"`
 	// Worktree is where the ship works when it has a worktree of its own; omitted when it works in Dir.
 	Worktree string `json:"worktree,omitempty"`
-	Repo     string `json:"repo"`
+	// OpenDir is the folder "Open in VS Code" opens.
+	OpenDir string `json:"open_dir,omitempty"`
+	Repo    string `json:"repo"`
 	// OriginRepo is the owner/repo of the origin remote of the ship's checkout; omitted without a github.com origin.
 	OriginRepo string  `json:"origin_repo,omitempty"`
 	Skill      *string `json:"skill"`

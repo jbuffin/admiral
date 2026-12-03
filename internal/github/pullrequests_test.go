@@ -439,3 +439,21 @@ func TestUpdateBranchRunsGhPrUpdateBranchWithNoRebaseFlag(t *testing.T) {
 		t.Errorf("argv = %q, want %q: no --rebase, so the head keeps its commits", got, want)
 	}
 }
+
+func TestPullRequestsReadsTheHeadBranchOfEachPR(t *testing.T) {
+	cl, f := prClient(t)
+	f.pr(t, prA, "OPEN", "", "", "MERGEABLE")
+	f.prEvents(t, prA, `{"headRefName": "fix/open-the-ships-folder"}`)
+
+	got, err := cl.PullRequests(context.Background(), []string{prA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[prA].HeadBranch != "fix/open-the-ships-folder" {
+		t.Errorf("head branch = %q, want fix/open-the-ships-folder", got[prA].HeadBranch)
+	}
+	// The fake answers whatever it holds, but GitHub answers only what the query asks for.
+	if q := strings.Join(f.only(t, "api").argv, " "); !strings.Contains(q, "headRefName") {
+		t.Errorf("the query asks for no headRefName: %s", q)
+	}
+}
