@@ -1,6 +1,6 @@
 # 55. Fleets on different stations correspond through a link the engineer confirms
 
-Status: accepted
+Status: accepted, amended by [ADR 0056](0056-each-station-keeps-its-own-fleets-and-a-link-only-lets-ships-cross.md): linked fleets show as separate fleets, and a link only lets ships cross
 
 ## Context
 
