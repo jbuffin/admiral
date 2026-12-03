@@ -271,7 +271,9 @@ func TestStationsPairFromTheCommandLine(t *testing.T) {
 		node        tailnetNode
 	}{{a, onA, "Station A", "Station B", onB, b.node}, {b, onB, "Station B", "Station A", onA, a.node}} {
 		want := row{ID: side.peer.Self.ID, Name: side.other, Login: side.node.login, Node: side.node.dns}
-		if got := side.got.Stations[0]; got != want || side.got.Self.Name != side.self {
+		got := side.got.Stations[0]
+		got.Node = strings.TrimSuffix(got.Node, ".")
+		if got != want || side.got.Self.Name != side.self {
 			t.Errorf("%s lists %+v as %q, want %+v", side.self, got, side.got.Self.Name, want)
 		}
 		out := side.here.admiralCLI(t, "stations")

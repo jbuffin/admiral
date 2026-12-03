@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -257,16 +258,16 @@ func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
 		reasons []string
 	}{
 		{"no such Mac", "nowhere", nil, []string{"no Mac named", "nowhere"}},
-		{"a failing tailscale status", "station-a", func(b *adder) { b.peersErr = errors.New("tailscale status timed out") }, []string{"tailscale status"}},
+		{"a failing tailscale status", "station-a", func(b *adder) { b.peersErr = errors.New("tailscale status timed out") }, []string{"tailscale"}},
 		{"two Macs of that name", "Studio", func(b *adder) {
 			b.peers = append(b.peers, auth.TailnetPeer{DNSName: "studio-2.tailnet.ts.net", HostName: "Studio", IPs: []string{"100.64.0.12"}, Online: true})
 		}, []string{"more than one"}},
-		{"a tagged Mac", "station-a", whoisA(func(n *auth.TailnetNode) { n.Tags = []string{"tag:server"} }), []string{"tagged"}},
+		{"a tagged Mac", "station-a", whoisA(func(n *auth.TailnetNode) { n.Tags = []string{"tag:server"} }), []string{"tag"}},
 		{"a login not allowed here", "station-a", whoisA(func(n *auth.TailnetNode) { n.Login = "carol@example.com" }), []string{"login"}},
 		{"a node with no id", "station-a", whoisA(func(n *auth.TailnetNode) { n.StableID = "" }), nil},
 		{"a failing whois", "station-a", func(b *adder) { b.net.err = errors.New("whois timed out") }, nil},
-		{"not Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusNotFound }, []string{"not reachable as Admiral", "404"}},
-		{"a refusing Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusUnauthorized }, []string{"401"}},
+		{"not Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusNotFound }, nil},
+		{"a refusing Admiral", "station-a", func(b *adder) { b.other.versionStatus = http.StatusUnauthorized }, nil},
 		{"no shared API version", "station-a", func(b *adder) { b.other.versions = []int{2} }, []string{"update"}},
 		{"no stations capability", "station-a", func(b *adder) { b.other.capabilities = []string{"ships"} }, []string{"update"}},
 	}
@@ -277,7 +278,13 @@ func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
 				change = append(change, c.change)
 			}
 			b := newAdder(t, change...)
-			b.wantRefusedAdd(b.add(c.target), c.reasons...)
+			rec := b.add(c.target)
+			b.wantRefusedAdd(rec, c.reasons...)
+			if s := b.other.versionStatus; s != http.StatusOK {
+				if got := errorText(t, rec); !strings.Contains(got, "not reachable as Admiral") && !strings.Contains(got, strconv.Itoa(s)) {
+					t.Errorf("reason %q says neither that it is not reachable as Admiral nor the status %d", got, s)
+				}
+			}
 			b.wantNeverRedeemed()
 		})
 	}

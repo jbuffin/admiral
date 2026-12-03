@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/home"
 )
@@ -38,7 +39,7 @@ func startStationsFake(t *testing.T) *fakeStations {
 	t.Setenv("ADMIRAL_HOME", dir)
 	f := &fakeStations{addStatus: http.StatusOK, addBody: `{"station":{"id":"` + studioID + `","name":"Mac Studio"}}`}
 	row := func(id, name, node string) map[string]string {
-		return map[string]string{"id": id, "name": name, "login": "alice@example.com", "node": node, "pairedAt": "2026-03-04T05:06:07Z", "lastSeen": "2026-03-04T06:06:07Z"}
+		return map[string]string{"id": id, "name": name, "login": "alice@example.com", "node": node, "pairedAt": "2026-03-04T12:06:07Z", "lastSeen": "2026-03-04T12:36:07Z"}
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -117,7 +118,9 @@ func TestStationsListsThisMacAndThePairedOnes(t *testing.T) {
 	if strings.Contains(strings.ToLower(studio), "this mac") {
 		t.Errorf("a paired station is marked as this Mac: %q", studio)
 	}
-	if strings.Contains(out, "T05:06:07Z") || strings.Contains(out, "T06:06:07Z") || strings.Count(studio, "2026-03-04") != 2 {
+	// Times print in local time, so the date depends on the zone the test runs in.
+	day := time.Date(2026, 3, 4, 12, 6, 7, 0, time.UTC).Local().Format("2006-01-02")
+	if strings.Contains(out, "06:07Z") || strings.Count(studio, day) != 2 {
 		t.Errorf("line %q must show readable paired and last-seen times", studio)
 	}
 }
