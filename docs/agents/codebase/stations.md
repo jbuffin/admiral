@@ -1,0 +1,9 @@
+# Stations
+
+Station pairing: records, station tokens, the pairing route and the token-free version. Read it before changing `internal/auth/stations.go`, `tailscale.Whois` or a station route. The request and response shapes are in `docs/api.md`.
+
+- **Records** live in `$ADMIRAL_HOME/stations.json` (mode 0600, written like `devices.json`), apart from devices: no idle prune, not in `GET /api/devices`, untouched by Sign out all devices. A record holds a sha256 hash of the token minted here and, in clear, the token the other station minted for this one. No route serves either. `Auth.AddStation` writes a record and replaces the one with the same station ID.
+- **A station token** passes only on the tailnet route (mode on, allowed login), under the record's login, when the first `X-Forwarded-For` address resolves by whois to the record's tailnet node (`StableID`) and that node has no tags. Every request runs `tailscale whois` with no cache; a failure or timeout refuses. `auth` gets whois through `auth.WithWhois`, wired to `tailscale.Whois` in `cmd/admiral/main.go`.
+- A station request has `auth.StationID` and no `DeviceID`, and `BearerDevice` is false, so code keyed on a device must accept an empty ID. It passes the routes a device token does, except WebSockets: those are refused, since no socket registry entry would let removing the station close one.
+- **`POST /api/v1/stations/pair`** skips the token check; the unversioned path does not. It redeems the same code and shares the wrong-code limit with device pairing. Every check that needs no code runs before `redeem`, so keep a new check there: a refusal must leave the code usable. It uses `classify` and the remote settings itself, because `a.route` cannot say why (mode off against a stranger).
+- **`GET /api/version`** (and `/api/v1/version`) needs no token from an allowed tailnet login, so a station can read it before pairing. A request that sends `Authorization` is checked as usual.

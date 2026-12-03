@@ -1,5 +1,5 @@
 // Package auth decides who may reach Admiral (ADRs 0031 and 0032): a local request
-// needs nothing, everyone else presents the token of a paired device.
+// needs nothing, everyone else presents the token of a paired device or station.
 package auth
 
 import (
@@ -182,6 +182,15 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			a.servePair(w, r, rt)
 			return
 		}
+		// Only the versioned path: the redeem is the one station route open without a token.
+		if r.URL.Path == "/api/v1/stations/pair" && r.Method == http.MethodPost {
+			if badOrigin() {
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
+			}
+			a.serveStationPair(w, r)
+			return
+		}
 		// Only the exact raw path: a cleaned "//" or "/." must still need a token. The redirect holds no data, so the
 		// middleware answers it itself and nothing reaches the next handler.
 		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/" && r.URL.RawPath == "" {
@@ -211,9 +220,21 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
+		// Another station reads the version before it pairs. A token that is sent is still checked.
+		if rt.kind == pathTailnet && r.Method == http.MethodGet && len(r.Header.Values("Authorization")) == 0 &&
+			(r.URL.Path == "/api/version" || r.URL.Path == "/api/v1/version") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		if token, ok := bearerToken(r); ok {
 			id, ok := a.authenticate(token, rt)
 			if !ok {
+				// Station sockets are refused: nothing tracks them, so removing the station couldn't close one.
+				if sid, ok := a.authenticateStation(r, token, rt); ok && !isWS {
+					next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), stationKey{}, sid)))
+					return
+				}
 				unauthorized(w, r)
 				return
 			}
