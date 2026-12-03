@@ -59,7 +59,7 @@ const (
 )
 
 // socketServer serves the ships socket behind the guard: it names the station it was opened as, then echoes.
-func socketServer(t *testing.T, g *rig) func(token, xff string) (*websocket.Conn, string) {
+func socketServer(t *testing.T, a *auth.Auth) func(token, xff string) (*websocket.Conn, string) {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +79,7 @@ func socketServer(t *testing.T, g *rig) func(token, xff string) (*websocket.Conn
 			}
 		}
 	})
-	guarded := g.a.Middleware(mux)
+	guarded := a.Middleware(mux)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.RemoteAddr, r.Host = loopback, tsHost
 		guarded.ServeHTTP(w, r)
@@ -133,7 +133,7 @@ func TestRemovingOrPairingAStationAgainClosesTheSocketsItsOldTokenOpened(t *test
 		Token: "fake-token-for-c", PeerToken: "fake-token-from-c"}); err != nil {
 		t.Fatal(err)
 	}
-	dial := socketServer(t, g)
+	dial := socketServer(t, g.a)
 	other, _ := dial("fake-token-for-c", stationCIP)
 	first, who := dial(token, stationBIP)
 	second, _ := dial(token, stationBIP)
@@ -165,7 +165,7 @@ func TestRevokingRemoteAccessClosesStationSockets(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g, _ := newStationRig(t)
 			token := g.pairStation()
-			c, _ := socketServer(t, g)(token, stationBIP)
+			c, _ := socketServer(t, g.a)(token, stationBIP)
 			g.a.EnforceRemote()
 			wantOpen(t, c, "while the station is still allowed")
 			revoke(g)
@@ -224,7 +224,7 @@ func TestADeviceSocketRevokedAfterItsRouteWasReadIsRefused(t *testing.T) {
 func TestSigningOutAllDevicesLeavesAStationSocketOpen(t *testing.T) {
 	g, _ := newStationRig(t)
 	token := g.pairStation()
-	dial := socketServer(t, g)
+	dial := socketServer(t, g.a)
 	station, _ := dial(token, stationBIP)
 	device, _ := dial(g.pairTail(alice), "100.64.0.9")
 	if rec := g.local("DELETE", "/api/devices", ""); rec.Code != 204 {
