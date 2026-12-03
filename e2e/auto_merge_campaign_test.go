@@ -1,19 +1,18 @@
-// Auto-merge for a campaign end to end: AdmiralBot works on it, the engineer switches auto-merge on, and a child lands.
+// Auto-merge for a campaign end to end: a child of a campaign AdmiralBot works on lands, switched on at the start or later.
 package e2e
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
-func TestAutoMergeSwitchedOnForAWorkedCampaignLandsItsMooredChild(t *testing.T) {
-	if testing.Short() {
-		t.Skip("needs tmux")
-	}
-	t.Parallel()
+// mooredCampaignChild has AdmiralBot work on a campaign, with extra work_on_campaign arguments, until its child moors on a pending PR.
+func mooredCampaignChild(t *testing.T, extra map[string]any) (*world, *fakeGH, shipJSON) {
+	t.Helper()
 	var g *fakeGH
 	c := newBotWorld(t, botOpts{chatShipCue: []string{"wait go", "exit 0"}, sources: func(w *world) string {
 		g = w.newFakeGH()
@@ -51,11 +50,12 @@ func TestAutoMergeSwitchedOnForAWorkedCampaignLandsItsMooredChild(t *testing.T) 
 	g.search("partof", "Part of")
 	g.write("search/partof.json", `{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
 	pendingPR(g)
-	g.prReady(mooredPR)
 	w.writeCue("mcp work", "wait go", "exit 0")
 	w.start()
 	c.start()
-	if r := c.mcpCall("work", "work_on_campaign", map[string]any{"reference": "acme/widgets#20", "harness": "claude"}); r.IsError {
+	args := map[string]any{"reference": "acme/widgets#20", "harness": "claude"}
+	maps.Copy(args, extra)
+	if r := c.mcpCall("work", "work_on_campaign", args); r.IsError {
 		t.Fatalf("work_on_campaign = %+v", r)
 	}
 	var ship shipJSON
@@ -70,6 +70,16 @@ func TestAutoMergeSwitchedOnForAWorkedCampaignLandsItsMooredChild(t *testing.T) 
 	})
 	w.exitWith(ship, mooredReport(mooredPR))
 	w.in.waitShipsList(t, "the child moored", func(l []shipJSON) bool { return byName(l)[ship.Name].Status == "moored" })
+	return w, g, ship
+}
+
+func TestAutoMergeSwitchedOnForAWorkedCampaignLandsItsMooredChild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs tmux")
+	}
+	t.Parallel()
+	w, g, ship := mooredCampaignChild(t, nil)
+	g.prReady(mooredPR)
 	w.kickMoored()
 	w.in.waitShipsList(t, "the poll read the ready PR", func(l []shipJSON) bool {
 		prs := byName(l)[ship.Name].PRs
@@ -112,4 +122,13 @@ func TestAutoMergeSwitchedOnForAWorkedCampaignLandsItsMooredChild(t *testing.T) 
 	if calls := g.mergeCalls(); len(calls) != 1 {
 		t.Fatalf("merge calls = %v, want exactly one", calls)
 	}
+}
+
+func TestWorkOnACampaignWithAutoMergeLandsItsChildOnceReady(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs tmux")
+	}
+	t.Parallel()
+	w, g, ship := mooredCampaignChild(t, map[string]any{"auto_merge": true})
+	landsOnlyOnceReady(t, w, g, ship)
 }
