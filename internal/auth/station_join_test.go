@@ -226,6 +226,7 @@ func TestStationJoinRefusesAStationFromAnotherGroup(t *testing.T) {
 		extra string // the station d holds that a does not
 		dHas  []string
 		aHas  []string
+		quiet bool // nothing is queued, so a pass can only deliver what the refused add left behind
 	}{
 		"d holds a stranger to the group": {func(t *testing.T) *group {
 			g := newGroup(t, "a", "b")
@@ -233,20 +234,23 @@ func TestStationJoinRefusesAStationFromAnotherGroup(t *testing.T) {
 			g.join("e", alice)
 			g.pair("d", "e")
 			return g
-		}, "e", []string{"e"}, []string{"b"}},
+		}, "e", []string{"e"}, []string{"b"}, true},
 		"d holds a station a has removed": {func(t *testing.T) *group {
 			g := newGroup(t, "a", "b", "c", "d")
 			if rec := g.local("a", "DELETE", "/api/stations/"+g.members["c"].id); rec.Code != http.StatusNoContent {
 				t.Fatalf("remove c: %d %s", rec.Code, rec.Body)
 			}
 			return g
-		}, "c", []string{"a", "b", "c"}, []string{"b", "d"}},
+			// A removal that spreads would take c from d on a pass, so none is run.
+		}, "c", []string{"a", "b", "c"}, []string{"b", "d"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := c.setup(t)
 			code := g.code("d")
 			wantRefusedJoin(t, g.addStation("a", "d", code), "another group", "leave")
-			g.settle()
+			if c.quiet {
+				g.settle()
+			}
 			g.wantListed("a", "after the refusal", c.aHas...)
 			g.wantListed("d", "after the refusal", c.dHas...)
 
