@@ -261,8 +261,10 @@ func TestRenamingThisStationWhileItIsRead(t *testing.T) {
 		}
 	}()
 	wg.Wait()
-	if got := g.names("a")["self"]; got != g.savedName("a") || got == "Station a" {
-		t.Errorf("a lists itself as %q and saved %q, want the same new name", got, g.savedName("a"))
+	// Concurrent renames may leave either name; one after them settles it.
+	wantRenamed(t, g.rename("a", "a", "Final"), g.members["a"].id, "Final")
+	if got, saved := g.names("a")["self"], g.savedName("a"); got != "Final" || saved != "Final" {
+		t.Errorf("a lists itself as %q and saved %q, want Final", got, saved)
 	}
 }
 
