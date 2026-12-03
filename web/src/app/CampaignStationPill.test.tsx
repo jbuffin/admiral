@@ -1,5 +1,5 @@
 // An underway campaign child names its ship's station.
-import { render, screen, waitFor } from '@testing-library/preact';
+import { cleanup, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import { CampaignPage } from './CampaignPage';
 import { campaignList } from './campaignsLink';
@@ -10,6 +10,7 @@ import { loadStations } from './stations';
 import { SELF, ship, stubStations } from './testStations';
 
 afterEach(() => {
+  cleanup();
   thisStation.value = '';
   ships.value = [];
   fleets.value = [];
