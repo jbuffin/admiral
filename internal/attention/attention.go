@@ -59,9 +59,17 @@ type Service struct {
 	Items func() []inbox.Item
 	// Ready is whether the ships and the inbox are known; until then no count is sent, since an empty list would read as zero. Nil means ready.
 	Ready func() bool
+	// Home is $ADMIRAL_HOME, where what was viewed is kept.
+	Home string
 }
 
-func (s *Service) Routes(mux *http.ServeMux) {}
+func (s *Service) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/inbox/viewed", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_, _ = w.Write([]byte(`{"error":"not implemented"}` + "\n"))
+	})
+}
 
 func (s *Service) ready() bool { return s.Ready == nil || s.Ready() }
 

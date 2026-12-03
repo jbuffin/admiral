@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
-import { inboxItems, retryShips, servedAttention, ships, shipsLink, watchShips, chats } from './shipsLink';
+import { inboxItems, retryShips, servedAttention, servedBadge, ships, shipsLink, watchShips, chats } from './shipsLink';
 
 class FakeSocket extends EventTarget {
   static all: FakeSocket[] = [];
@@ -69,6 +69,7 @@ beforeEach(() => {
   });
   ships.value = [];
   servedAttention.value = null;
+  servedBadge.value = null;
 });
 
 afterEach(() => {
@@ -142,6 +143,17 @@ describe('watchShips', () => {
     expect(servedAttention.value).toBe(2);
     last().send({ type: 'attention', count: 0 });
     expect(servedAttention.value).toBe(0);
+  });
+
+  it('takes the badge count beside the count, 0 included, and holds none after a message without one', () => {
+    stop = watchShips();
+    last().open();
+    last().send({ type: 'attention', count: 3, badge: 2 });
+    expect([servedAttention.value, servedBadge.value]).toEqual([3, 2]);
+    last().send({ type: 'attention', count: 3, badge: 0 });
+    expect([servedAttention.value, servedBadge.value]).toEqual([3, 0]);
+    last().send({ type: 'attention', count: 4 });
+    expect([servedAttention.value, servedBadge.value]).toEqual([4, null]);
   });
 
   it('ignores an attention count that is negative or not a whole number', () => {

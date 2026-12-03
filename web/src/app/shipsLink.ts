@@ -24,6 +24,8 @@ export const resources = signal<Resource[]>([]);
 export const chats = signal<Record<string, ChatSnapshot>>({});
 // The count the server last served on `attention`; null until one arrives, so "not yet known" is never read as zero.
 export const servedAttention = signal<number | null>(null);
+// The served count of entries not yet viewed; null when the server serves none.
+export const servedBadge = signal<number | null>(null);
 export const shipsLink = signal<'connecting' | 'open' | 'reconnecting' | 'signed-out' | 'unreachable'>('connecting');
 
 type Listener = (msg: { type: string; ship?: string; crew?: string; items?: unknown[]; reset?: boolean }) => void;
