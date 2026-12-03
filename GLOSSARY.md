@@ -181,6 +181,10 @@ _Avoid_: paired server, server, target, host, node, port
 The station the engineer picks for launches to run on unless launch orders names another. It is one value shared by every station, not a role: no station is a hub.
 _Avoid_: main server, primary, default target
 
+**Linked fleets**:
+Fleets on different stations that the engineer has said are the same fleet, such as Work on one Mac and Wise Tech on another. A linked set holds at most one fleet from each station, and each fleet keeps its own setup there; the dashboard shows the set as one fleet under the home station's fleet's name and color. A fleet that is linked to nothing is just a fleet.
+_Avoid_: fleet pairing, fleet mapping, alias, shared fleet
+
 **Usage**:
 What a harness reports a session used: tokens and plan quota. All three harnesses report it.
 _Avoid_: cost, budget
