@@ -249,7 +249,10 @@ func TestStationJoinRefusesAStationFromAnotherGroup(t *testing.T) {
 			code := g.code("d")
 			wantRefusedJoin(t, g.addStation("a", "d", code), "another group", "leave")
 			if c.quiet {
-				g.settle()
+				// No clock advance, which would expire the code; anything newly queued is due at once.
+				for _, k := range []string{"a", "d", "a", "d"} {
+					g.deliver(k)
+				}
 			}
 			g.wantListed("a", "after the refusal", c.aHas...)
 			g.wantListed("d", "after the refusal", c.dHas...)
