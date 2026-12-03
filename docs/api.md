@@ -1198,7 +1198,7 @@ Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `e
 
 ### `GET /api/v1/stations/discovered`
 
-The machines on the tailnet that could be added, for a picker. A machine here isn't a station until it is paired. The same callers as `POST /api/v1/stations`: this Mac or a paired device; a station token gets 403.
+The machines on the tailnet that could be added, for a picker. A machine here isn't a station until it is paired. The same callers as `POST /api/v1/stations`: this Mac or a paired device; a station token gets 403. A request with `Sec-Fetch-Site: cross-site` gets 403 and nothing is looked up.
 
 ```json
 {"discovered": [
@@ -1211,7 +1211,7 @@ The machines on the tailnet that could be added, for a picker. A machine here is
 | --- | --- |
 | `dnsName` | The full MagicDNS name, never cut. Send it as `name` to `POST /api/v1/stations` |
 | `shortName` | The first label of `dnsName` |
-| `hostName` | The name the machine gives itself, trimmed and cut to 64 characters |
+| `hostName` | The name the machine gives itself, with control and format characters removed, trimmed and cut to 64 characters |
 | `ok` | Every check passed |
 | `reason` | The first check that failed; empty when `ok` |
 
@@ -1221,6 +1221,8 @@ Each machine gets the checks `POST /api/v1/stations` makes before it sends a cod
 - `ok: false`: one whose version answer shares no API version or lacks `stations` or `station-groups`, and one that is offline or fails a whois check, since nobody can tell whether it runs Admiral.
 
 Left out: this Mac, a machine whose tailnet node is already paired, one whose version call fails or answers anything but 200 with JSON, one with no usable DNS name, and one not answered within 10 seconds. A typed name still reaches a left-out machine through `POST /api/v1/stations`, which says why it is refused. At most 200 entries, sorted by `dnsName`; none is `[]`.
+
+At most 8 machines are checked at once, and one still waiting after 10 seconds is not checked. Known limit: 8 machines that never answer hold every place until then, so the machines waiting behind them are left out and the list can be empty.
 
 If this Mac can't look (Tailscale mode off, this Admiral can't ask tailscale, or `tailscale status` can't be read), the answer is 400 `{"error"}`.
 

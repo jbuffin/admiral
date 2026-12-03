@@ -177,8 +177,8 @@ func TestOfferJoinWithNoRunningServerSaysToRunPairLater(t *testing.T) {
 	l.Close()
 	t.Setenv("ADMIRAL_PORT", port)
 	out := j.offer(t, "y\n")
-	if lines := strings.Split(strings.TrimSpace(out), "\n"); len(lines) != 1 || !strings.Contains(out, "admiral pair") || !strings.Contains(out, "running") {
-		t.Errorf("want one line saying to run `admiral pair` once Admiral is running:\n%q", out)
+	if lines := strings.Split(strings.TrimSpace(out), "\n"); len(lines) != 1 || !strings.Contains(out, "admiral pair") || !strings.Contains(out, "running") || !strings.Contains(out, "code, not the link") || !strings.Contains(out, "station already in the group") {
+		t.Errorf("want one line saying to run `admiral pair` once Admiral is running and enter the code on a station:\n%q", out)
 	}
 	j.tailscale = false
 	if out := j.offer(t, "y\n"); out != "" {

@@ -39,6 +39,11 @@ func (a *Auth) serveDiscovered(w http.ResponseWriter, r *http.Request) {
 	if !mayAddStations(w, r) {
 		return
 	}
+	// Another site's page could otherwise make this Mac call every machine on the tailnet.
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "another site can't list the machines to add"})
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), a.discoveryDeadline)
 	defer cancel()
 	peers, logins, no := a.tailnet(ctx)
@@ -56,8 +61,16 @@ func (a *Auth) serveDiscovered(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			slots <- struct{}{}
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
 			defer func() { <-slots }()
+			// select picks at random when a slot and the deadline are both ready.
+			if ctx.Err() != nil {
+				return
+			}
 			found[i] = a.discover(ctx, p, logins)
 		}()
 	}

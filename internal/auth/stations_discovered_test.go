@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
@@ -367,5 +368,99 @@ func TestAddStationRefusesAMacTailscaleShowsOffline(t *testing.T) {
 	b.wantRefusedAdd(b.add("station-a"), "Tailscale shows "+aDNS+" offline")
 	if got := b.other.requests(""); len(got) != 0 {
 		t.Errorf("called an offline Mac: %+v", got)
+	}
+}
+
+// heldWhois is discovery over offline machines, so no version call is made, with a whois the test holds.
+// The rig is built outside the synctest bubble, whose clock and idea of "all blocked" the hook relies on.
+func heldWhois(t *testing.T, machines int, hold func(context.Context) error, extra ...auth.Option) *discovery {
+	t.Helper()
+	d := newDiscovery(t, append([]auth.Option{auth.WithWhois(func(ctx context.Context, _ string) (auth.TailnetNode, error) {
+		return auth.TailnetNode{}, hold(ctx)
+	})}, extra...)...)
+	for i := range machines {
+		d.machine(fmt.Sprintf("m%d", i))
+		d.peers[i].Online = false
+	}
+	return d
+}
+
+func untilDone(calls *atomic.Int32) func(context.Context) error {
+	return func(ctx context.Context) error {
+		calls.Add(1)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+}
+
+// It may be a paired station: nobody got to ask.
+func TestDiscoveredLeavesOutAMacWhoseWhoisTheDeadlineCut(t *testing.T) {
+	var calls atomic.Int32
+	d := heldWhois(t, 1, untilDone(&calls), auth.WithDiscoveryDeadline(time.Millisecond))
+	synctest.Test(t, func(*testing.T) {
+		wantOnly(t, d.list())
+	})
+	if n := calls.Load(); n != 1 {
+		t.Errorf("asked whois %d times, want once", n)
+	}
+}
+
+func TestDiscoveredChecksAtMost8MacsAtOnce(t *testing.T) {
+	var running, peak atomic.Int32
+	var release chan struct{}
+	d := heldWhois(t, 20, func(context.Context) error {
+		n := running.Add(1)
+		defer running.Add(-1)
+		for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
+		}
+		<-release
+		return errors.New("whois failed")
+	})
+	synctest.Test(t, func(*testing.T) {
+		release = make(chan struct{})
+		done := make(chan int)
+		go func() { done <- len(d.list()) }()
+		synctest.Wait()
+		if n := running.Load(); n != 8 {
+			t.Errorf("%d checks in flight, want 8", n)
+		}
+		close(release)
+		if n := <-done; n != 20 {
+			t.Errorf("listed %d, want 20", n)
+		}
+	})
+	if n := peak.Load(); n != 8 {
+		t.Errorf("at most %d checks ran at once, want 8", n)
+	}
+}
+
+func TestDiscoveredRunsNoQueuedCheckPastTheDeadline(t *testing.T) {
+	var calls atomic.Int32
+	d := heldWhois(t, 20, untilDone(&calls))
+	synctest.Test(t, func(*testing.T) {
+		wantOnly(t, d.list())
+	})
+	if n := calls.Load(); n != 8 {
+		t.Errorf("asked whois %d times, want only the 8 that started in time", n)
+	}
+}
+
+func TestDiscoveredRefusesACrossSiteRequest(t *testing.T) {
+	for site, want := range map[string]int{"cross-site": 403, "same-origin": 200, "none": 200, "": 200} {
+		t.Run("Sec-Fetch-Site="+site, func(t *testing.T) {
+			d := newDiscovery(t)
+			d.mac("good")
+			hdr := map[string]string{}
+			if site != "" {
+				hdr["Sec-Fetch-Site"] = site
+			}
+			rec := d.do(req{target: "/api/stations/discovered", remote: loopback, host: "127.0.0.1:7420", hdr: hdr})
+			if rec.Code != want {
+				t.Fatalf("status %d %s, want %d", rec.Code, rec.Body, want)
+			}
+			if looked := d.reads.Load() > 0; looked != (want == 200) {
+				t.Errorf("read tailscale status = %v", looked)
+			}
+		})
 	}
 }

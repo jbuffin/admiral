@@ -25,7 +25,7 @@ func (s *session) offerJoin() error {
 	w := s.io.Out
 	base, _, err := serverFor(defaultPort(), s.dir)
 	if err != nil {
-		fmt.Fprintln(w, "\nTo join a group of stations, run `admiral pair` once Admiral is running.")
+		fmt.Fprintln(w, "\nTo join a group of stations, run `admiral pair` once Admiral is running, and enter its code, not the link, on a station already in the group.")
 		return nil
 	}
 	list, _, err := listStations(base)
