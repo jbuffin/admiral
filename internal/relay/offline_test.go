@@ -3,7 +3,6 @@ package relay_test
 // How this Admiral notices a station that stops answering, and starts over once it answers again.
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,10 +100,18 @@ func TestAForwardToASilentStationTimesOut(t *testing.T) {
 	stations.set(auth.PairedStation{ID: aID, URL: srv.URL, Token: "fake-token-call-a"})
 	h := (&server.Server{Hub: server.NewHub(), Modules: []server.Module{
 		&relay.Relay{Self: selfID, Stations: stations, Timeout: 50 * time.Millisecond}}}).Handler()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPut, positionPath(aID), strings.NewReader(position)))
+	// The request has no deadline of its own, so only the relay's Timeout can end it.
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, positionPath(aID), strings.NewReader(position)))
+	}()
+	select {
+	case <-answered:
+	case <-testCtx(t).Done():
+		t.Fatal("the forward never gave up")
+	}
 	if rec.Code != http.StatusGatewayTimeout {
 		t.Errorf("answered %d %s, want 504", rec.Code, rec.Body)
 	}
