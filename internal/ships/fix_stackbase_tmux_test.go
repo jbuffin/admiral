@@ -12,8 +12,18 @@ import (
 	"github.com/jbuffin/admiral/internal/moor"
 )
 
-// baseConflicted moors the two-PR ship, every layer ready, with the checker answering as given.
+// baseConflicted moors the two-PR ship after round 2 and polls it once inside the rig's 24h debounce, so it is still moored for Fix.
 func (a *answerRig) baseConflicted(t *testing.T, ck *fakeStackChecker) {
+	t.Helper()
+	a.mooredLayers(t, ck, 2)
+	a.s.PollMoored(context.Background())
+	if !a.stillMoored(t) {
+		t.Fatal("the premise fails: the ship woke inside the 24h debounce")
+	}
+}
+
+// mooredLayers moors the two-PR ship, every layer ready, with the stack checker answering as given.
+func (a *answerRig) mooredLayers(t *testing.T, ck *fakeStackChecker, round int) {
 	t.Helper()
 	a.s.StackChecker = ck
 	a.gh.set(wakePR, readyAt("h7"))
@@ -24,11 +34,7 @@ func (a *answerRig) baseConflicted(t *testing.T, ck *fakeStackChecker) {
 		wakePR2: {Number: 8, URL: wakePR2, Head: "layer-8", Base: "layer-7", DefaultBranch: "main", Stack: baseStack()},
 	}
 	a.gh.mu.Unlock()
-	a.mooredStack(t, 2, "/commodore resume run-7", 30*time.Minute)
-	a.s.PollMoored(context.Background())
-	if !a.stillMoored(t) {
-		t.Fatal("the premise fails: the poll woke the ship on its own")
-	}
+	a.mooredStack(t, round, "/commodore resume run-7", 30*time.Minute)
 }
 
 func baseStack() *moor.DetailStack {

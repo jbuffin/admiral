@@ -3,6 +3,7 @@ package moor
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -103,9 +104,16 @@ type PRWake struct {
 	Proposed   []ProposedEvent      `json:"proposed,omitempty"`
 }
 
+// BaseWake is the memory of the stack conflicting with its base as a whole, the ship's because the check answers on whichever PR is on top.
+type BaseWake struct {
+	Handled bool      `json:"handled,omitempty"` // a round carried the conflict and no check has seen it clear since
+	Seen    time.Time `json:"seen"`              // the first poll that saw the conflict no round has carried
+}
+
 // WakeState is a ship's memory between rounds, kept per PR URL.
 type WakeState struct {
-	PRs map[string]PRWake `json:"prs,omitempty"`
+	PRs  map[string]PRWake `json:"prs,omitempty"`
+	Base BaseWake          `json:"base"`
 }
 
 type WakeInput struct {
@@ -240,7 +248,7 @@ func windowDropped(ps PRWake, at time.Time, moored time.Time) bool {
 	return !ps.RoundStart.IsZero() && !at.Before(ps.RoundStart) && !at.After(moored)
 }
 
-func collect(pr string, rec Record, ps PRWake, st Status, allow []string, now time.Time) prEvents {
+func collect(pr string, rec Record, ps PRWake, base BaseWake, st Status, allow []string, now time.Time) prEvents {
 	var out prEvents
 	hasCursor := !ps.Cursor.At.IsZero()
 	fresh := func(at time.Time, id string) bool {
@@ -307,6 +315,13 @@ func collect(pr string, rec Record, ps PRWake, st Status, allow []string, now ti
 	if behind(st) && !ps.Snapshot.Behind {
 		condition("behind", Event{Kind: EventBehindBase, URL: pr, Body: behindBody})
 	}
+	if st.ConflictsWithBase != "" && !base.Handled {
+		at := base.Seen
+		if at.IsZero() {
+			at = now
+		}
+		out.cond = append(out.cond, Event{Kind: EventConflict, PR: pr, ID: "base_conflict", At: at, URL: pr, Body: baseConflictBody(st.ConflictsWithBase)})
+	}
 	out.waking = append(out.waking, out.cond...)
 	return out
 }
@@ -357,10 +372,14 @@ func resolved(s Snapshot, st Status, failed []string) Snapshot {
 	return s
 }
 
+func baseConflictBody(base string) string {
+	return "the stack merges cleanly layer by layer but conflicts with " + base + " as a whole; rebase the stack onto " + base + " and resolve the conflicts"
+}
+
 func behind(st Status) bool { return st.MergeState == "BEHIND" && st.StrictBase }
 
 func cloneState(s WakeState) WakeState {
-	out := WakeState{}
+	out := WakeState{Base: s.Base}
 	if s.PRs == nil {
 		return out
 	}
@@ -387,8 +406,17 @@ func scan(in WakeInput) (found map[string]prEvents, next WakeState, t3 []Event, 
 			continue
 		}
 		ps := in.State.PRs[pr]
-		ev := collect(pr, in.Record, ps, st, in.Reviewers, in.Now)
+		ev := collect(pr, in.Record, ps, in.State.Base, st, in.Reviewers, in.Now)
 		found[pr] = ev
+		// A poll whose stack check did not run says nothing, so only a clean answer forgets.
+		switch {
+		case st.ConflictsWithBase != "":
+			if !next.Base.Handled && next.Base.Seen.IsZero() {
+				next.Base.Seen = in.Now
+			}
+		case st.StackChecked:
+			next.Base = BaseWake{}
+		}
 		t3 = append(t3, ev.t3...)
 		for _, e := range ev.waking {
 			if e.At.After(newest) {
@@ -421,16 +449,17 @@ func openRound(in WakeInput, found map[string]prEvents, next WakeState, chosen s
 		if _, ok := found[pr]; !ok {
 			continue
 		}
-		if next.PRs == nil {
-			next.PRs = map[string]PRWake{}
-		}
-		next.PRs[pr] = openWindow(in, pr, next.PRs[pr], found[pr], events, pr == chosen)
+		openWindow(in, pr, &next, found[pr], events, pr == chosen)
 	}
 	return events, next
 }
 
 // openWindow opens a PR's wake window for a round: the cursor defaults to the mooring, the round starts now, and a PR the round hands feedback for moves its cursor past `handed` and snapshots the conditions the round carries, so the automatic wake does not fire for them again. Both hand rounds share it.
-func openWindow(in WakeInput, pr string, ps PRWake, ev prEvents, handed []Event, handles bool) PRWake {
+func openWindow(in WakeInput, pr string, next *WakeState, ev prEvents, handed []Event, handles bool) {
+	if next.PRs == nil {
+		next.PRs = map[string]PRWake{}
+	}
+	ps := next.PRs[pr]
 	if ps.Cursor.At.IsZero() {
 		ps.Cursor = Cursor{At: in.Record.MooredAt}
 	}
@@ -441,8 +470,30 @@ func openWindow(in WakeInput, pr string, ps PRWake, ev prEvents, handed []Event,
 		st := in.Answers[pr]
 		ps.Snapshot = Snapshot{Head: st.Head, Failing: ev.failed, Conflicting: st.Mergeable == "CONFLICTING", Behind: behind(st)}
 		ps.Seen = nil
+		if st.ConflictsWithBase != "" {
+			next.Base = BaseWake{Handled: true}
+		}
 	}
-	return ps
+	next.PRs[pr] = ps
+}
+
+// problemRound is the automatic wake for a new merge problem: the Fix button's round, for the whole ship.
+func problemRound(in WakeInput, found map[string]prEvents) (FixRound, []Event, bool) {
+	var events []Event
+	newProblem := false
+	for _, pr := range in.Record.PRs {
+		if slices.Contains(in.Record.Reviewing, pr) {
+			continue
+		}
+		newProblem = newProblem || len(found[pr].cond) > 0
+		events = append(events, found[pr].waking...)
+	}
+	if !newProblem {
+		return FixRound{}, nil, false
+	}
+	sort.SliceStable(events, func(i, j int) bool { return events[i].At.Before(events[j].At) })
+	round, ok := DecideFixRound(in)
+	return round, events, ok
 }
 
 // DecideWake is pure: the same input gives the same Decision.
@@ -454,6 +505,10 @@ func DecideWake(in WakeInput) Decision {
 	found, next, t3, chosen, newest := scan(in)
 	d.Next, d.T3 = next, t3
 	if chosen == "" || in.Now.Sub(newest) < debounceOr(in.Debounce) {
+		return d
+	}
+	if round, events, ok := problemRound(in, found); ok {
+		d.Wake, d.PR, d.Events, d.Feedback, d.Next = true, round.PR, events, round.Feedback, round.Next
 		return d
 	}
 	events, next := openRound(in, found, next, chosen)
@@ -524,7 +579,7 @@ type HandRound struct {
 	Next     WakeState
 }
 
-// DecideHandRound is the round Answer review runs on pr: DecideWake's work for pr with the debounce already passed.
+// DecideHandRound is the round Answer review runs on pr: DecideWake's review-only round for pr with the debounce already passed.
 // It reports false when pr has no feedback: it is not open, has no answer, or has no waking event.
 func DecideHandRound(in WakeInput, pr string) (HandRound, bool) {
 	found, next, _, _, _ := scan(in)

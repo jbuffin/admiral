@@ -23,6 +23,7 @@ type Status struct {
 	HeadBranch        string    // the head branch's name
 	MergeState        string    // mergeStateStatus
 	ConflictsWithBase string    // the base branch the whole stack conflicts with; set on the stack's top PR by Admiral, not by GitHub
+	StackChecked      bool      // Admiral's stack base check ran for this poll, so an empty ConflictsWithBase means clean
 	StrictBase        bool      // the base readably requires branches to be up to date
 	Draft             bool      // isDraft; GitHub reads a draft as BLOCKED
 	Reviews           []Review
