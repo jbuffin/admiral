@@ -210,6 +210,8 @@ type Service struct {
 	origins    map[string]originEntry
 	// worktreeList reads a checkout's git worktrees; nil reads them with git.
 	worktreeList func(dir string) []gitWorktree
+	// worktreesNow is the clock the worktree cache ages by; nil is time.Now.
+	worktreesNow func() time.Time
 	worktreesMu  sync.Mutex
 	worktrees    map[string]worktreesEntry
 
@@ -356,17 +358,8 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 		sh.OpenPRs = nil
 	}
 	if sh.OpenDir = sh.Worktree; sh.OpenDir == "" {
-		reviewed := func(u string) bool {
-			return slices.ContainsFunc(prs, func(pr moor.PR) bool { return pr.URL == u && pr.Reviewing })
-		}
 		heads := s.openHeadsOf(sess.Name)
-		head := ""
-		for _, u := range sh.OpenPRs {
-			if head = cmp.Or(p.status[u].HeadBranch, heads[u]); head != "" && !reviewed(u) {
-				break
-			}
-			head = ""
-		}
+		head := ownHead(sh.OpenPRs, prs, func(u string) string { return cmp.Or(p.status[u].HeadBranch, heads[u]) })
 		sh.OpenDir = s.openDir(sh.Dir, sess.PanePaths, head)
 	}
 	if s.Tail != nil {

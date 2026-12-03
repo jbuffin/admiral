@@ -37,6 +37,11 @@ type GitWorktrees struct{ Timeout time.Duration }
 // boundedGit runs one git call in dir that ends at the deadline and can never wait on a person: no credential or
 // host-key prompt, unless the engineer's environment already says how git should ask.
 func boundedGit(timeout time.Duration, dir string, args ...string) (string, error) {
+	return runGit(timeout, (*exec.Cmd).CombinedOutput, dir, args...)
+}
+
+// runGit is boundedGit with the caller choosing what of git's output it reads.
+func runGit(timeout time.Duration, read func(*exec.Cmd) ([]byte, error), dir string, args ...string) (string, error) {
 	if timeout == 0 {
 		timeout = worktreeGitTimeout
 	}
@@ -51,18 +56,24 @@ func boundedGit(timeout time.Duration, dir string, args ...string) (string, erro
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 	}
 	cmd.WaitDelay = time.Second
-	out, err := cmd.CombinedOutput()
+	out, err := read(cmd)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("git %s ran past %s: %w", args[0], timeout, errGitTimeout)
 	}
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		said := out
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+			said = append(said, exit.Stderr...)
+		}
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(said)))
 	}
 	return strings.TrimSpace(string(out)), nil
 }
 
-// BoundedGit is boundedGit with the default timeout, for readers outside this package.
-func BoundedGit(dir string, args ...string) (string, error) { return boundedGit(0, dir, args...) }
+// BoundedGit is boundedGit with the default timeout, for readers outside this package; it returns stdout alone, so a warning is never parsed.
+func BoundedGit(dir string, args ...string) (string, error) {
+	return runGit(0, (*exec.Cmd).Output, dir, args...)
+}
 
 func (g GitWorktrees) git(dir string, args ...string) (string, error) {
 	return boundedGit(g.Timeout, dir, args...)

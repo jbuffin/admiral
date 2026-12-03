@@ -259,14 +259,13 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 		sh.OriginRepo = s.originRepo(checkoutOf(sh))
 		sh.Fix = polls[i].fix
 		if sh.OpenDir = sh.Worktree; sh.OpenDir == "" {
-			head := ""
+			var open []string
 			for _, pr := range prs[i] {
-				if pr.State == "OPEN" && !pr.Reviewing {
-					if head = polls[i].status[pr.URL].HeadBranch; head != "" {
-						break
-					}
+				if pr.State == "OPEN" {
+					open = append(open, pr.URL)
 				}
 			}
+			head := ownHead(open, prs[i], func(u string) string { return polls[i].status[u].HeadBranch })
 			sh.OpenDir = s.openDir(sh.Dir, nil, head)
 		}
 		s.showDrafting(&sh)
