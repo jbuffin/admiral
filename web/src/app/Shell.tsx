@@ -198,7 +198,7 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
           </p>
         ) : null}
         {forYouLink}
-        <ProtoShips groups={groups} bar={fleetPaint(fleet!).fill} now={now} byRepo={byRepo} />
+        <ProtoShips groups={groups} bar={fleet ? fleetPaint(fleet).fill : ""} now={now} byRepo={byRepo} />
       </main>
       {form}
     </>
