@@ -224,6 +224,27 @@ func TestAShipThatStopsBeingReadyToMergeClearsItsReadyPushOnce(t *testing.T) {
 	}
 }
 
+func TestAReadyToMergeEntryThatIsSeenClearsItsPushOnce(t *testing.T) {
+	r := newRig(t).started([]ships.Ship{mooredShip("Dory", false)}, nil)
+	r.w.Ships([]ships.Ship{mooredShip("Dory", true)})
+	pushed := r.pushed()
+	if len(pushed) != 1 || pushed[0].Event.Kind != push.ReadyToMerge {
+		t.Fatalf("got %+v, want one ReadyToMerge push", pushed)
+	}
+	seen := mooredShip("Dory", true)
+	seen.ReadySeen = true
+	r.w.Ships([]ships.Ship{seen})
+	r.wantOneClearOf(pushed[0].Event)
+
+	r.w.Ships([]ships.Ship{seen})
+	if n := len(r.clears()); n != 1 {
+		t.Errorf("a second snapshot made %d clears in all, want 1", n)
+	}
+	if n := len(r.pushed()); n != 1 {
+		t.Errorf("a seen ready ship made %d pushes in all, want 1", n)
+	}
+}
+
 func TestAShipThatMergesAwayFromReadyClearsItsReadyPush(t *testing.T) {
 	r := newRig(t).started([]ships.Ship{mooredShip("Dory", false)}, nil)
 	r.w.Ships([]ships.Ship{mooredShip("Dory", true)})

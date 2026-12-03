@@ -92,7 +92,9 @@ type Ship struct {
 	Stale    bool   `json:"stale,omitempty"`
 	// StackReady, ReadyUpTo and MergeMethod are set on a moored ship: whether every PR is ready to merge, the
 	// URL of the highest layer up to which every layer is, and the repository's default merge method.
-	StackReady  bool   `json:"stack_ready,omitempty"`
+	StackReady bool `json:"stack_ready,omitempty"`
+	// ReadySeen: this mooring's Ready to merge entry was looked at, so it is out of the Inbox and the count.
+	ReadySeen   bool   `json:"ready_seen,omitempty"`
 	ReadyUpTo   string `json:"ready_up_to,omitempty"`
 	MergeMethod string `json:"merge_method,omitempty"`
 	// NoResume is true on a moored ship whose record has no valid resume text: a hand wake starts it bare, and no feedback round can.
@@ -289,6 +291,7 @@ type Service struct {
 	mooredMu     sync.Mutex
 	moored       []moor.Record // read from $ADMIRAL_HOME/moored on first use
 	mooredLoaded bool
+	readySeen    map[string]string   // by session: the mooring seen ready to merge; under mooredMu
 	mooredPolls  map[string]polled   // by session
 	running      map[string]*running // live ships' PRs by session; under mooredMu
 	committed    map[string]bool     // by session: a wake is making the session, so no ending takes the record; under mooredMu
@@ -456,6 +459,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ships", s.serveList)
 	mux.HandleFunc("POST /api/ships", s.serveLaunch)
 	mux.HandleFunc("PUT /api/ships/{session}/position", s.servePosition)
+	mux.HandleFunc("POST /api/ships/{session}/ready-seen", s.serveReadySeen)
 	mux.HandleFunc("POST /api/ships/{session}/input-seen", s.serveInputSeen)
 	mux.HandleFunc("POST /api/ships/{session}/seen", s.serveSeen)
 	mux.HandleFunc("POST /api/ships/{session}/dismiss", s.serveDismiss)

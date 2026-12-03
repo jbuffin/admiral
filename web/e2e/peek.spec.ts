@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { proveJudge } from './crew';
-import { INBOX_HOLD_MS, probeableClaude, addGitHubSource, appendLines, launchShip, line, received, rowLink, seedFleets, seedInboxItem, seedReviewTarget, setReason, setState, withFakeGh, seedReviewRequest, gitCheckout, chatAnswerFile, chatAsks, chatSays } from './shell';
+import { INBOX_HOLD_MS, probeableClaude, addGitHubSource, appendLines, launchShip, line, received, rowLink, seedFleets, seedInboxItem, seedReviewTarget, setReason, setState, withFakeGh, seedReviewRequest, gitCheckout, chatAnswerFile, chatAsks, chatSays, launchMooredShip, mooringEnv, prAnswer, readyOnTheServer, seedMergeMethod, shipAnswerFile } from './shell';
 
 const peekOf = (page: Page) => page.getByRole('region', { name: 'Peek' });
 
@@ -499,4 +499,53 @@ test('an allow rule proposed after a hand-allowed prompt is added from Peek, lan
   expect(at).toBeGreaterThanOrEqual(0);
   const settings = JSON.parse(readFileSync(argv[at + 1]!, 'utf8')) as { permissions?: { allow?: string[] } };
   expect(settings.permissions?.allow).toContain('Bash(gh pr view:*)');
+});
+
+test('a ready-to-merge entry opened in Peek and left stays gone after a reload, while a question stays until it is answered', async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true });
+  addGitHubSource(admiral);
+  await admiral.start({ env: mooringEnv(admiral) });
+  seedMergeMethod(admiral, 'squash');
+  prAnswer(admiral, 7, { state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'MERGEABLE' });
+  const ship = await launchMooredShip(admiral, 7);
+  await readyOnTheServer(admiral, ship, 'squash');
+  const visitor = await launchShip(admiral, { fleet: 'alpha', harness: 'codex' });
+  setState(admiral, visitor, 'working');
+  seedInboxItem(admiral, visitor.session, { id: 'q-port', kind: 'question', title: 'Which port?', question: { questions: [{ id: 'port', text: 'Which port?', options: [{ label: '8080' }, { label: '9090' }] }] } });
+
+  await page.clock.install();
+  await page.goto(admiral.url + 'app/inbox?fleet=zulu');
+  const readyRow = itemRow(page, ship.name).filter({ hasText: 'is ready to merge' });
+  const questionRow = itemRow(page, 'Which port?');
+  await expect(questionRow).toBeVisible();
+  await readyRow.getByRole('link').tap();
+  const peek = peekOf(page);
+  await expect(peek.getByRole('button', { name: 'Merge' })).toBeVisible();
+
+  // Leaving in the page is what marks it; a navigation by URL would unload before the request.
+  await peek.getByRole('link', { name: 'Back' }).or(peek.getByRole('button', { name: 'Back' })).tap();
+  await expect(readyRow).toHaveCount(0);
+  await expect(questionRow).toBeVisible();
+  await expect
+    .poll(async () => {
+      const body = (await (await page.request.get(admiral.url + 'api/v1/ships')).json()) as { ships: { session: string; ready_seen?: boolean }[] };
+      return body.ships.find((s) => s.session === ship.session)?.ready_seen;
+    })
+    .toBe(true);
+
+  await page.reload();
+  // The ship's own row proves the ships list has arrived before the Inbox is checked for it.
+  await page.getByRole('navigation').getByRole('link', { name: 'Ships', exact: true }).tap();
+  await expect(page.getByRole('main').getByText(ship.name).first()).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: /^Inbox/ }).tap();
+  await expect(questionRow).toBeVisible();
+  await expect(readyRow).toHaveCount(0);
+
+  await questionRow.getByRole('link').tap();
+  await peek.getByRole('radio', { name: '8080' }).tap();
+  await peek.getByRole('button', { name: 'Send answers' }).tap();
+  await expect.poll(() => shipAnswerFile(admiral, visitor.session, 'q-port')?.answers['port']?.choice).toBe('8080');
+  await expect(peek).toHaveCount(0);
+  await page.clock.fastForward(INBOX_HOLD_MS);
+  await expect(questionRow).toHaveCount(0);
 });

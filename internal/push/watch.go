@@ -274,7 +274,7 @@ func (w *Watcher) Ships(list []ships.Ship) {
 			// Until a poll has answered, StackReady is false whatever the PRs say, so for a ship already moored at
 			// startup the first answer only seeds; a ship that moors later is new.
 			polled[sh.Session] = true
-			if sh.StackReady {
+			if sh.StackReady && !sh.ReadySeen {
 				ev := base
 				ev.Kind, ev.Key, ev.Text, ev.Merge = ReadyToMerge, sh.Session+":ready", "is ready to merge", true
 				ready[sh.Session] = true

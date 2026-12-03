@@ -325,6 +325,42 @@ describe('createInboxQueue: ready to merge', () => {
     expect(keys(q)).toEqual(['merge:a']);
   });
 
+  it('drops a seen entry with no fold and keeps it out of older pushes until the ship moors again, leaving the question listed', () => {
+    const FIRST = '2026-12-01T10:00:00Z';
+    const SECOND = '2026-12-01T11:00:00Z';
+    const mooring = (mooredAt: string, seen?: boolean) => ready('a', { moored_at: mooredAt, ...(seen ? { ready_seen: true } : {}) } as Partial<Ship>);
+    const q = createInboxQueue();
+    const items = [item('b', 'q-1', at(1))];
+    q.sync({ items, ships: [mooring(FIRST)] }, T0);
+    expect(keys(q)).toContain('merge:a');
+
+    q.sync({ items, ships: [mooring(FIRST, true)] }, T0 + 1000);
+    expect(rows(q)).toEqual([['item:b/q-1', 'item', null]]);
+
+    q.sync({ items, ships: [mooring(FIRST)] }, T0 + 2000);
+    expect(keys(q)).toEqual(['item:b/q-1']);
+
+    q.sync({ items, ships: [mooring(SECOND)] }, T0 + 3000);
+    expect(keys(q).sort()).toEqual(['item:b/q-1', 'merge:a']);
+  });
+
+  it('shows a seen entry again once a later poll serves the same mooring ready and unseen, though the tab missed the polls between', () => {
+    const polled = (polledAt: string, seen?: boolean) => ready('a', { moored_at: '2026-12-01T10:00:00Z', polled_at: polledAt, ...(seen ? { ready_seen: true } : {}) } as Partial<Ship>);
+    const q = createInboxQueue();
+    q.sync({ items: [], ships: [polled('2026-12-01T10:05:00Z', true)] }, T0);
+    q.sync({ items: [], ships: [polled('2026-12-01T10:05:00Z')] }, T0 + 1000);
+    expect(keys(q)).toEqual([]);
+
+    q.sync({ items: [], ships: [polled('2026-12-01T10:09:00Z')] }, T0 + 2000);
+    expect(keys(q)).toEqual(['merge:a']);
+  });
+
+  it('lists no merge entry for a ship first served already seen', () => {
+    const q = createInboxQueue();
+    q.sync({ items: [], ships: [ready('a', { ready_seen: true } as Partial<Ship>)] }, T0);
+    expect(keys(q)).toEqual([]);
+  });
+
   it('shows one folded line, not a second row, when a push serves the ship ready during the hold', () => {
     const q = createInboxQueue();
     q.sync({ items: [], ships: [ready('a')] }, T0);

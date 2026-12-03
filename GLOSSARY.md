@@ -348,7 +348,7 @@ A ship whose session cannot move until the engineer does: a question, an approva
 _Avoid_: alert, blocked, error
 
 **Inbox**:
-Everything waiting on the engineer in one queue, oldest first. An **item** is a file in an inbox directory: a ship wrote it in its own (`$ADMIRAL_INBOX`), or AdmiralBot wrote a chat question in `chat/<fleet>/questions/`. It is a question, a pending review or a set of finding cards. A **needs-you stop** is a ship that needs you right now; it shows in the inbox as a live entry and has no file. Opening a stop and leaving it unanswered marks it **seen**: it stays in the inbox, set apart from stops not yet looked at, until it is answered or the ship's next stop replaces it. A chat question shows as an "AdmiralBot asked" item, answered from Peek or in the chat, and has no Remove. The inbox spans every fleet. Answering an item writes an answer file beside it, and the item leaves the inbox. **Remove from inbox** takes an item out without answering it, for one the engineer settled in the ship's terminal. Say "finding card" for a card; items and ships are not cards.
+Everything waiting on the engineer in one queue, oldest first. An **item** is a file in an inbox directory: a ship wrote it in its own (`$ADMIRAL_INBOX`), or AdmiralBot wrote a chat question in `chat/<fleet>/questions/`. It is a question, a pending review or a set of finding cards. A **needs-you stop** is a ship that needs you right now; it shows in the inbox as a live entry and has no file. Opening a stop and leaving it unanswered marks it **seen**: it stays in the inbox, set apart from stops not yet looked at, until it is answered or the ship's next stop replaces it. A moored ship's **Ready to merge** is a live entry too, and **seen** takes it out: once opened in Peek and left, it leaves the inbox for that mooring, and the ship is unchanged. A later mooring, or the ship turning ready again after a spell of not being ready (GitHub still working out whether it can merge does not count), is a new entry. A chat question shows as an "AdmiralBot asked" item, answered from Peek or in the chat, and has no Remove. The inbox spans every fleet. Answering an item writes an answer file beside it, and the item leaves the inbox. **Remove from inbox** takes an item out without answering it, for one the engineer settled in the ship's terminal. Say "finding card" for a card; items and ships are not cards.
 A **routine proposal** is an item for a routine run that waits for a go-ahead (Ask first, or Hold fire); Launch runs it once, Dismiss lets it pass, and it closes at the routine's next run or after 24 hours.
 _Avoid_: notifications, tasks, card (for an item)
 
@@ -357,11 +357,11 @@ The system notification Admiral sends to the engineer about something waiting on
 _Avoid_: notification (for an Inbox item)
 
 **Attention count**:
-The number of things waiting on the engineer across every fleet. Viewing never lowers it.
+The number of things waiting on the engineer across every fleet. Viewing the Inbox never lowers it; a seen Ready to merge entry is no longer waiting, so it drops out.
 _Avoid_: unread
 
 **Inbox viewed**:
-The engineer had the Inbox on screen. It marks every entry in the attention count at that moment as viewed. It is not **seen**, which is one needs-you stop opened and left unanswered.
+The engineer had the Inbox on screen. It marks every entry in the attention count at that moment as viewed. It is not **seen**, which is one needs-you stop or Ready to merge entry opened and left.
 _Avoid_: read
 
 **Badge count**:
@@ -397,7 +397,7 @@ A turn the server gives AdmiralBot when a ship it launched from the chat finishe
 _Avoid_: wake (a moored ship's), notification, callback
 
 **Need card**:
-A card the server posts in a fleet's chat when one of its ships needs the engineer: an Inbox item or a needs-you stop, or Ready to merge. It is that item itself, so a tap answers it, and a reply under it goes to AdmiralBot, which answers only with the engineer's choice. Once the need is answered anywhere, moves on or is removed, the card says so and collapses.
+A card the server posts in a fleet's chat when one of its ships needs the engineer: an Inbox item or a needs-you stop, or Ready to merge. It is that item itself, so a tap answers it, and a reply under it goes to AdmiralBot, which answers only with the engineer's choice. Once the need is answered anywhere, moves on or is removed, the card says so and collapses. A Ready to merge card stays when its Inbox entry is seen.
 _Avoid_: notification, relay, inbox card
 
 **Fleet digest**:

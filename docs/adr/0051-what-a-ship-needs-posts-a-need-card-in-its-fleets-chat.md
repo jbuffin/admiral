@@ -1,6 +1,6 @@
 # 51. What a ship needs posts a need card in its fleet's chat
 
-Status: accepted
+Status: accepted, amended 2026-12-03: a Ready to merge Inbox entry now leaves the Inbox once seen in Peek ([ADR 0028](0028-a-ship-with-an-open-pr-moors-and-relaunches-for-each-feedback-round.md)). Its need card stays, since the ship is still ready, so the card outlives the entry
 
 ## Context
 

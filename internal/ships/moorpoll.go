@@ -330,7 +330,11 @@ func (s *Service) storePoll(r moor.Record, p polled) ([]moor.PR, bool) {
 	p.fix = s.polls()[r.Session].fix
 	p.feedback = s.polls()[r.Session].feedback // until decide counts again, so the list does not drop the bar between the two
 	s.polls()[r.Session] = p
-	return s.prsOf(r), true
+	prs := s.prsOf(r)
+	if definitelyNotReady(prs) {
+		s.forgetReadySeen(r.Session)
+	}
+	return prs, true
 }
 
 // stillMoored: the record is in the cache and is the one r read, by session and moored time; the caller holds mooredMu.
@@ -436,6 +440,7 @@ func (s *Service) endMooredVia(session, reason, via string) (bool, error) {
 	prs := s.prsOf(rec)
 	s.moored = append(s.moored[:idx:idx], s.moored[idx+1:]...)
 	delete(s.mooredPolls, session)
+	s.forgetReadySeen(session)
 	s.mooredMu.Unlock()
 	s.removeWake(rec.Name) // after the record leaves the cache, so a saveNext that has not written yet sees it gone
 	final := make([]map[string]string, 0, len(prs))
