@@ -309,6 +309,8 @@ test('an open stop card links to its ship, and a plain click opens it in the app
   const link = within(el).getByRole('link', { name: 'Open ship Calm Otter' });
   expect(link.textContent).toBe('Open ship');
   expect(link.getAttribute('href')).toBe('/app/ships/calm-otter?fleet=alpha');
+  fireEvent.click(link, { metaKey: true });
+  fireEvent.click(link, { button: 1 });
   expect(fireEvent.click(link)).toBe(false);
   expect(nav.go.mock.calls).toEqual([['/app/ships/calm-otter', '?fleet=alpha']]);
 });
@@ -334,6 +336,7 @@ test('a not-started card has no buttons or text box and points to the Terminal t
   expect(within(el).queryByRole('button')).toBeNull();
   expect(within(el).queryByRole('textbox')).toBeNull();
   expect(el.textContent).toContain('Terminal tab');
+  expect(within(el).getByRole('link', { name: 'Open ship Calm Otter' })).not.toBeNull();
 });
 
 test.each([
