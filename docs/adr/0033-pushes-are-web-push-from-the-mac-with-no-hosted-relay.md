@@ -1,6 +1,6 @@
 # 33. Pushes are Web Push from the Mac, with no hosted relay
 
-Status: accepted, amended by [ADR 0042](0042-a-ships-result-comes-back-as-a-card-and-a-report-turn.md) (AdmiralBot's report on a finished ship pushes, outside the attention count); amended 2026-11-27 (a paired client can follow push events on `/ws/v1`)
+Status: accepted, amended by [ADR 0042](0042-a-ships-result-comes-back-as-a-card-and-a-report-turn.md) (AdmiralBot's report on a finished ship pushes, outside the attention count); amended 2026-11-27 (a paired client can follow push events on `/ws/v1`); amended by [ADR 0058](0058-a-station-delivers-the-groups-pushes-to-its-own-devices.md) (each station delivers the paired group's pushes to its own devices, and watching spans the group)
 
 ## Context
 
