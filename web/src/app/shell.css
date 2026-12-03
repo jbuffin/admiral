@@ -859,13 +859,15 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 /* The row itself must not clip, or the focus ring on its link and toggle is cut. */
 .launch-row .launch-sentence, .launch-row .launch-title, .launch-row span.launch-name, .launch-row .launch-name .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .launch-row .launch-sentence { margin: 0; }
-/* A zero basis gives the title only the room the sentence and name leave. */
-.launch-row .launch-title { flex: 1 1 0; font-size: var(--font-size-meta); color: var(--color-muted); }
-.launch-row .launch-name { flex: none; max-width: 25%; padding-block: 0; }
+/* A zero basis gives the title only the room the sentence and name leave, and the minimum keeps its ellipsis in sight. */
+.launch-row .launch-title { flex: 1 1 0; min-width: 3em; font-size: var(--font-size-meta); color: var(--color-muted); }
+.launch-row .launch-name { flex: none; max-width: 25%; }
+.launch-row .btn.link.launch-name { padding-block: 0; }
 .launch-row .launch-name .label { display: block; line-height: normal; }
-.launch-row .tool-head { flex: none; min-height: 0; margin-left: auto; }
-.launch-line .launch-text { margin: 0; padding: 0 8px 2px 0; }
-/* The 44px hit areas spill over the card's padding and margin instead of growing the row; the launch text starts below them. */
+.launch-row .tool-head { flex: none; margin-left: auto; }
+.launch-line .launch-text { margin: 6px 0 0; padding: 0 8px 2px 0; }
+/* The hit areas spill past the row instead of growing it; the launch text starts below them. */
+.launch-row .tool-head, .launch-row .btn.link.launch-name { min-height: 28px; margin-block: -5px; }
 @media (pointer: coarse) {
   .launch-row .tool-head, .launch-row .btn.link.launch-name { min-height: var(--shape-min-touch-target); margin-block: -13px; }
   .launch-line .launch-text { margin-top: 14px; }
