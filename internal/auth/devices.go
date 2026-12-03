@@ -63,6 +63,10 @@ type Auth struct {
 	following func(device string) bool
 	self      station.Identity
 	whois     func(context.Context, string) (TailnetNode, error)
+	// What adding a station needs: the tailnet's machines, this build's API versions and where a station answers.
+	peers       func(context.Context) ([]TailnetPeer, error)
+	apiVersions []int
+	peerURL     func(dnsName string) string
 
 	mu       sync.Mutex
 	devices  []*device
@@ -153,7 +157,8 @@ func WithPushKey(key func() string) Option { return func(a *Auth) { a.pushKey = 
 // The port is in the cookie name so a test instance on the same host never
 // overwrites the real one's cookie.
 func New(home, port string, opts ...Option) (*Auth, error) {
-	a := &Auth{cookie: "admiral_token_" + port, home: home, now: time.Now, remote: func() (bool, []string) { return false, nil }, socks: map[*socket]struct{}{}}
+	a := &Auth{cookie: "admiral_token_" + port, home: home, now: time.Now, remote: func() (bool, []string) { return false, nil }, socks: map[*socket]struct{}{},
+		peerURL: func(dns string) string { return "https://" + dns }}
 	for _, o := range opts {
 		o(a)
 	}

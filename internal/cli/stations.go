@@ -1,0 +1,165 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Longer than the server's own budget for an add, so its answer is heard.
+const addStationTimeout = 30 * time.Second
+
+type stationRow struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Login    string `json:"login"`
+	Node     string `json:"node"`
+	PairedAt string `json:"pairedAt"`
+	LastSeen string `json:"lastSeen"`
+}
+
+type stationList struct {
+	Self     stationRow   `json:"self"`
+	Stations []stationRow `json:"stations"`
+}
+
+func listStations(base string) (stationList, []byte, error) {
+	var l stationList
+	raw, err := getJSON(base, "/api/stations")
+	if err != nil {
+		return l, nil, err
+	}
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return l, nil, fmt.Errorf("GET /api/stations: %w", err)
+	}
+	return l, raw, nil
+}
+
+func Stations(args []string, std IO) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "add":
+			return stationsAdd(args[1:], std)
+		case "remove":
+			return stationsRemove(args[1:], std)
+		}
+	}
+	fs := newFlags("stations")
+	port := fs.String("port", defaultPort(), "the port Admiral listens on")
+	asJSON := fs.Bool("json", false, "print the server's body unchanged")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return usagef("%s", Usage("stations"))
+	}
+	base, err := deviceServer(*port)
+	if err != nil {
+		return err
+	}
+	l, raw, err := listStations(base)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		std.Out.Write(bytes.TrimRight(raw, "\n"))
+		fmt.Fprintln(std.Out)
+		return nil
+	}
+	row(std.Out, l.Self.Name, "this Mac")
+	for _, s := range l.Stations {
+		row(std.Out, s.Name, s.Login, s.Node, clock(s.PairedAt), clock(s.LastSeen), s.ID)
+	}
+	return nil
+}
+
+// oneName parses a subcommand that takes a single name and returns this Mac's server.
+func oneName(command string, args []string) (name, base string, err error) {
+	fs := newFlags(command)
+	port := fs.String("port", defaultPort(), "the port Admiral listens on")
+	pos, err := positionals(fs, args)
+	if err != nil {
+		return "", "", err
+	}
+	if len(pos) != 1 {
+		return "", "", usagef("%s", Usage("stations"))
+	}
+	base, err = deviceServer(*port)
+	return pos[0], base, err
+}
+
+func stationsAdd(args []string, std IO) error {
+	name, base, err := oneName("stations add", args)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(std.Err, "Code shown by `admiral pair` on %s: ", printable(name))
+	code, err := bufio.NewReader(std.In).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if code = strings.TrimSpace(code); code == "" {
+		return errors.New("no code entered")
+	}
+	raw, err := sendJSONWithin(addStationTimeout, http.MethodPost, base, "/api/stations", map[string]string{"name": name, "code": code})
+	if err != nil {
+		return err
+	}
+	var got struct {
+		Station stationRow `json:"station"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil || got.Station.Name == "" {
+		return errors.New("POST /api/stations: unexpected answer")
+	}
+	fmt.Fprintf(std.Out, "Paired with %s.\n", printable(got.Station.Name))
+	return nil
+}
+
+// resolveStation treats a key that is one station's id and another's name as
+// ambiguous: names are chosen by the other stations themselves.
+func resolveStation(list []stationRow, key string) (stationRow, error) {
+	var hits []stationRow
+	for _, s := range list {
+		if s.ID == key || s.Name == key {
+			hits = append(hits, s)
+		}
+	}
+	switch len(hits) {
+	case 0:
+		return stationRow{}, fmt.Errorf("no paired station %q (see `admiral stations`)", key)
+	case 1:
+		return hits[0], nil
+	}
+	ids := make([]string, len(hits))
+	for i, s := range hits {
+		ids[i] = s.ID
+	}
+	return stationRow{}, fmt.Errorf("%q matches %d paired stations; use an id: %s", key, len(hits), strings.Join(ids, ", "))
+}
+
+func stationsRemove(args []string, std IO) error {
+	name, base, err := oneName("stations remove", args)
+	if err != nil {
+		return err
+	}
+	l, _, err := listStations(base)
+	if err != nil {
+		return err
+	}
+	s, err := resolveStation(l.Stations, name)
+	if err != nil {
+		return err
+	}
+	if _, err := sendJSON(http.MethodDelete, base, "/api/stations/"+url.PathEscape(s.ID), nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(std.Out, "Removed %s from this Mac. %s still lists this Mac until you remove it there.\n", printable(s.Name), printable(s.Name))
+	return nil
+}
