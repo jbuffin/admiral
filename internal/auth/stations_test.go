@@ -248,37 +248,54 @@ func TestStationTokenWorksOnlyFromItsTailnetNodeAndLogin(t *testing.T) {
 
 // A second address, in the value or in a repeated header, could be one the caller wrote.
 func TestStationNeedsExactlyOneForwardedAddress(t *testing.T) {
-	g, _ := newStationRig(t)
-	token := g.pairStation()
-	code := g.mint()
 	forwarded := map[string][]string{
 		"its address first of two":  {stationBIP + ", 100.64.0.77"},
 		"its address second of two": {"100.64.0.77, " + stationBIP},
 		"a repeated header":         {stationBIP, "100.64.0.77"},
 	}
 	for name, values := range forwarded {
-		send := func(method, target string, hdr map[string]string, body string) int {
-			r := httptest.NewRequest(method, target, strings.NewReader(body))
-			r.RemoteAddr, r.Host = loopback, tsHost
-			r.Header.Set("Tailscale-User-Login", alice)
-			for k, v := range hdr {
-				r.Header.Set(k, v)
+		t.Run(name, func(t *testing.T) {
+			g, _ := newStationRig(t)
+			token := g.pairStation()
+			code := g.mint()
+			send := func(method, target string, hdr map[string]string, body string) int {
+				r := httptest.NewRequest(method, target, strings.NewReader(body))
+				r.RemoteAddr, r.Host = loopback, tsHost
+				r.Header.Set("Tailscale-User-Login", alice)
+				for k, v := range hdr {
+					r.Header.Set(k, v)
+				}
+				r.Header["X-Forwarded-For"] = values
+				rec := httptest.NewRecorder()
+				g.h.ServeHTTP(rec, r)
+				return rec.Code
 			}
-			r.Header["X-Forwarded-For"] = values
-			rec := httptest.NewRecorder()
-			g.h.ServeHTTP(rec, r)
-			return rec.Code
-		}
-		if c := send("GET", "/x", bearer(token), ""); c != 401 {
-			t.Errorf("a station token with %s: %d, want 401", name, c)
-		}
-		body := `{"code":"` + code + `","station":{"id":"` + stationBID + `","name":"Station B"},"token":"` + fakeTokenStationB + `"}`
-		if c := send("POST", "/api/v1/stations/pair", map[string]string{"Content-Type": "application/json"}, body); c != 403 {
-			t.Errorf("station pairing with %s: %d, want 403", name, c)
-		}
+			if c := send("GET", "/x", bearer(token), ""); c != 401 {
+				t.Errorf("a station token: %d, want 401", c)
+			}
+			body := `{"code":"` + code + `","station":{"id":"` + stationBID + `","name":"Station B"},"token":"` + fakeTokenStationB + `"}`
+			if c := send("POST", "/api/v1/stations/pair", map[string]string{"Content-Type": "application/json"}, body); c != 403 {
+				t.Errorf("station pairing: %d, want 403", c)
+			}
+			if rec, _ := g.redeem(lanReq(nil), code, ""); rec.Code != 200 {
+				t.Errorf("the refusal spent the code: redeeming it answered %d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+// bob is allowed, but whois says the node is alice's.
+func TestStationPairRefusesALoginTheNodeDoesNotHave(t *testing.T) {
+	g, _ := newStationRig(t)
+	code := g.mint()
+	if rec := g.stationPair(tailReq(bob), code, fakeTokenStationB); rec.Code != http.StatusForbidden || errorText(t, rec) == "" {
+		t.Errorf("status %d %s, want a 403 with a reason", rec.Code, rec.Body)
+	}
+	if l, _ := g.stations(); len(l.Stations) != 0 {
+		t.Errorf("a refused pairing left a station record: %+v", l.Stations)
 	}
 	if rec, _ := g.redeem(lanReq(nil), code, ""); rec.Code != 200 {
-		t.Errorf("a refusal spent the code: redeeming it answered %d %s", rec.Code, rec.Body)
+		t.Errorf("the refusal spent the code: redeeming it answered %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -312,8 +329,6 @@ func TestStationPairRefusalsKeepTheCode(t *testing.T) {
 		whois     func(*tailnet)
 	}{
 		{"a tagged node", tailReq(alice), fakeTokenStationB, func(n *tailnet) { n.set(stationBIP, tagged) }},
-		// bob is allowed, but whois says the node is alice's.
-		{"a login the node does not belong to", tailReq(bob), fakeTokenStationB, nil},
 		{"an address whois does not know", tailReq(alice), fakeTokenStationB, func(n *tailnet) { delete(n.nodes, stationBIP) }},
 		{"a failing whois", tailReq(alice), fakeTokenStationB, func(n *tailnet) { n.fail(errors.New("whois timed out")) }},
 		{"no X-Forwarded-For", noAddress, fakeTokenStationB, nil},
