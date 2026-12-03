@@ -18,14 +18,14 @@ describe('peekKey across stations', () => {
   });
 
   it('keeps this station’s keys and marks another station’s with its ID', () => {
-    thisStation.value = 'aaa111';
+    thisStation.value = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
     const at = (station: string) => ({ station, session: 's-1' });
-    expect(peekKey(at('aaa111'))).toBe('stop:s-1');
-    expect(peekKey(at('bbb222'))).toBe('stop:bbb222:s-1');
-    expect(peekKey({ ...at('bbb222'), crew: 'scout' })).toBe('stop:bbb222:s-1/scout');
-    expect(peekKey({ ...at('bbb222'), item: 'q-1' })).toBe('item:bbb222:s-1/q-1');
-    expect(peekKey({ ...at('bbb222'), merge: true })).toBe('merge:bbb222:s-1');
-    expect(peekKey({ ...at('bbb222'), rereview: true })).toBe('rereview:bbb222:s-1');
+    expect(peekKey(at('a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1'))).toBe('stop:s-1');
+    expect(peekKey(at('b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2'))).toBe('stop:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2:s-1');
+    expect(peekKey({ ...at('b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2'), crew: 'scout' })).toBe('stop:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2:s-1/scout');
+    expect(peekKey({ ...at('b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2'), item: 'q-1' })).toBe('item:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2:s-1/q-1');
+    expect(peekKey({ ...at('b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2'), merge: true })).toBe('merge:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2:s-1');
+    expect(peekKey({ ...at('b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2'), rereview: true })).toBe('rereview:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2:s-1');
   });
 });
 

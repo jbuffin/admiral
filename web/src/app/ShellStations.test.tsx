@@ -17,7 +17,7 @@ test('shows another station’s ship route as a ship that is not there', () => {
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
   ships.value = [{ session: 's-abc', name: 'Zulu', status: 'underway' } as Ship];
   shipsLoaded.value = true;
-  loc.value = { path: '/app/stations/bbb222/ships/s-abc', search: '' };
+  loc.value = { path: '/app/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/ships/s-abc', search: '' };
   render(<Shell />);
   expect(screen.getByText('This ship is gone.')).toBeTruthy();
   expect(screen.queryByText('Zulu')).toBeNull();

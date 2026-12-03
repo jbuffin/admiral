@@ -354,12 +354,12 @@ describe('another station’s routes', () => {
   });
 
   it.each([
-    ['/app/stations/bbb222/ships/s-abc', 'ships'],
-    ['/app/stations/bbb222/inbox/s-abc', 'inbox'],
-    ['/app/stations/bbb222/inbox/s-abc/item/q-1', 'inbox'],
-    ['/app/stations/bbb222/chat/harbor/item/s-abc/q-1', 'chat'],
+    ['/app/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/ships/s-abc', 'ships'],
+    ['/app/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/inbox/s-abc', 'inbox'],
+    ['/app/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/inbox/s-abc/item/q-1', 'inbox'],
+    ['/app/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/chat/harbor/item/s-abc/q-1', 'chat'],
   ])('keeps %s on load, under its surface', (path, surface) => {
-    thisStation.value = 'aaa111';
+    thisStation.value = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
     page.install();
     page.pathname = path;
     page.search = '';
