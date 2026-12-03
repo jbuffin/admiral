@@ -141,7 +141,7 @@ func (a *Auth) applyJoin(_ context.Context, _ string, payload json.RawMessage) e
 		return nil
 	}
 	id, name := c.Station.ID, cleanName(c.Station.Name)
-	if !station.ValidID(id) || id == a.self.ID || name == "" || c.Token == "" || c.Node.NodeID == "" || c.Node.NodeName == "" {
+	if !station.ValidID(id) || id == a.self.ID || name == "" || c.Token == "" || c.Node.Login == "" || c.Node.NodeID == "" || c.Node.NodeName == "" {
 		return nil
 	}
 	token, err := newToken()
@@ -168,7 +168,12 @@ func (a *Auth) recordJoined(rec stationRecord) (bool, error) {
 		}
 		rec.PairedAt, rec.LastSeen = old.PairedAt, old.LastSeen
 	}
-	return true, a.setStations(append(a.stationsWithout(rec.ID), &rec))
+	if err := a.setStations(append(a.stationsWithout(rec.ID), &rec)); err != nil {
+		return false, err
+	}
+	// A new token makes what is queued for the station due at once.
+	a.heardFrom(rec.ID)
+	return true, nil
 }
 
 // applyJoinToken completes the sender's record with the token it minted for this station.
@@ -187,5 +192,10 @@ func (a *Auth) applyJoinToken(_ context.Context, from string, payload json.RawMe
 	rec.PeerToken = c.Token
 	list := slices.Clone(a.stations)
 	list[slices.Index(list, old)] = &rec
-	return a.setStations(list)
+	if err := a.setStations(list); err != nil {
+		return err
+	}
+	// The queue waited for this token, and nothing else would wake the spreader for it.
+	a.heardFrom(from)
+	return nil
 }
