@@ -1,11 +1,13 @@
 package chat
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -59,6 +61,11 @@ func TestRestartRefusesAChatThatIsNotRunning(t *testing.T) {
 	r := newTurnRig(t, "claude")
 	if out, err := exec.Command(r.svc.Tmux, "-S", r.svc.Socket, "kill-session", "-t", "="+sessionhost.ChatSession("work")).CombinedOutput(); err != nil {
 		t.Fatalf("kill-session: %v: %s", err, out)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := r.svc.Host.Sync(ctx); err != nil {
+		t.Fatal(err)
 	}
 	rec := postRestart(r)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "the chat is not running") {
