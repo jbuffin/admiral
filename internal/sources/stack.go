@@ -13,7 +13,12 @@ import (
 )
 
 // readTimeout keeps a slow GitHub from holding the stack request open.
-var readTimeout = 15 * time.Second
+const readTimeout = 15 * time.Second
+
+// readAllowance bounds one round of reads; a variable so a test can spend an allowance without a clock.
+var readAllowance = func(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, readTimeout)
+}
 
 // mergeGuarded looks the guard up per request, since main wires it after the routes are registered.
 func (s *Service) mergeGuarded(h http.Handler) http.Handler {
@@ -105,7 +110,7 @@ func (s *Service) serveStack(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "a stack needs at least two pull requests")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), readTimeout)
+	ctx, cancel := readAllowance(r.Context())
 	defer cancel()
 	details := make([]moor.Detail, len(req.PRs))
 	for i, u := range req.PRs {
@@ -154,7 +159,7 @@ func (s *Service) serveStack(w http.ResponseWriter, r *http.Request) {
 	}
 	g.refreshNow()
 	// The link may have used the first read's whole allowance, so the read after it has its own.
-	afterCtx, cancelAfter := context.WithTimeout(r.Context(), readTimeout)
+	afterCtx, cancelAfter := readAllowance(r.Context())
 	defer cancelAfter()
 	after, err := moor.ReadShape(afterCtx, gh, shape.PRs)
 	if err != nil {

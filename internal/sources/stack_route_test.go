@@ -2,6 +2,7 @@ package sources
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -237,12 +238,29 @@ func TestStackRouteLinksOneChainAtATimePerSource(t *testing.T) {
 }
 
 func TestStackRouteAnswersOKWhenTheLinkTakesLongerThanTheReadAllowance(t *testing.T) {
-	old := readTimeout
-	readTimeout = 700 * time.Millisecond
-	t.Cleanup(func() { readTimeout = old })
 	f, g := stackFixture(t, true, "fake-viewer", "fake-viewer")
-	g.write("stack_link.sleep", "1\n")
-	code, body := f.stack("gha", "ok", widgets+"41", widgets+"42")
+	old := readAllowance
+	t.Cleanup(func() { readAllowance = old })
+	spend := make(chan context.CancelFunc, 2) // one per round of reads, the first round's first
+	readAllowance = func(parent context.Context) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(parent)
+		spend <- cancel
+		return ctx, cancel
+	}
+	g.write("stack_link.hold", "")
+	var code int
+	var body string
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		code, body = f.stack("gha", "ok", widgets+"41", widgets+"42")
+	}()
+	eventuallyAction(t, "the POST runs gh stack link", func() bool { return len(g.stackLinks()) > 0 })
+	(<-spend)() // the first allowance runs out while the link is under way
+	if err := os.Remove(filepath.Join(g.dir, "stack_link.hold")); err != nil {
+		t.Fatal(err)
+	}
+	<-done
 	wantCode(t, "POST stack when the link outlasts the read allowance", http.StatusOK, code, body)
 }
 
