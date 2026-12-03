@@ -1,5 +1,5 @@
-// Package tailscale reads the local tailscale CLI to tell whether Admiral is reachable over the tailnet.
-// It only ever runs `status --json` and `serve status --json`, each under a short timeout.
+// Package tailscale runs the local tailscale CLI: it tells whether Admiral is reachable over the tailnet,
+// sets serve up, and looks up who holds a tailnet address, each call under a timeout.
 package tailscale
 
 import (

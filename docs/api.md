@@ -6,7 +6,7 @@ The HTTP and WebSocket shapes a client reads. Every route is also served under `
 
 ### `GET /api/version` (alias `GET /api/v1/version`)
 
-The running build and the station it runs on. Behind the same auth as the other routes, and never cached (`Cache-Control: no-store`).
+The running build and the station it runs on. With Tailscale mode on, a `GET` from an allowed tailnet login needs no token; a bearer token that is sent is still checked (bad or revoked is 401). Every other caller, the LAN included, needs the same auth as the other routes. Never cached (`Cache-Control: no-store`).
 
 ```json
 {
@@ -18,7 +18,7 @@ The running build and the station it runs on. Behind the same auth as the other 
 }
 ```
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`).
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations.
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -1121,7 +1121,7 @@ Body `{"fleet":"work","harness":"claude"}`. Runs the probes for that harness and
 
 ## Devices and pairing
 
-An unpaired device reaches the built shell's files (`/app/…` pages, one-segment `/assets/<name>.<ext>` files and `/sw.js`), the install files, and `GET` or `HEAD /`, which answers 302 to `/app/` with no body, so an installed app can load and ask for a code; none of it holds data. Everything else, the old UI at `/classic/` included, needs a token.
+An unpaired device reaches the built shell's files (`/app/…` pages, one-segment `/assets/<name>.<ext>` files and `/sw.js`), the install files, and `GET` or `HEAD /`, which answers 302 to `/app/` with no body, so an installed app can load and ask for a code; none of it holds data. Everything else, the old UI at `/classic/` included, needs a token, except the two station openings: the version for an allowed tailnet login (see Version) and `POST /api/v1/stations/pair`.
 
 A device is a browser or client that holds its own revocable token. A request from this Mac needs no token. Any other request needs the device's token, as `Authorization: Bearer <token>` or the cookie `admiral_token_<port>`; `?token=` is not accepted. The cookie is HttpOnly and SameSite=Strict, so a request that carries it must also pass the Origin check.
 
@@ -1132,6 +1132,39 @@ Behind the same auth as the other routes. Answers `{"code":"ABCD-EFGH","url":"ht
 ### `POST /api/v1/pair`
 
 Body `{"code","name"?,"cookie"?}`. A code is case-insensitive, with or without the hyphen. On success it answers `{"token","device":{"id","name"}}` and sets no cookie, so a client sends the token as a Bearer. With `"cookie": true` (the shell's Pair this app screen) it sets the HttpOnly device cookie and leaves `token` out, so the token never reaches a page's script; `name` defaults to a guess from the browser, such as `Safari on Mac`. A wrong, expired or used code is 400; ten failures in 5 minutes are 429 with `Retry-After`; a request from this Mac is 403. `GET /pair?code=<code>` and the form at `GET /pair` (which posts to `POST /pair`) pair a browser instead: they set the device cookie and redirect to `/`.
+
+### `POST /api/v1/stations/pair`
+
+Another station redeems a pairing code. No token; only this versioned path is open. Stations pair only over Tailscale.
+
+```json
+{"code": "ABCD-EFGH", "station": {"id": "0123456789abcdef0123456789abcdef", "name": "MacBook"}, "token": "<the token the caller made for this station>"}
+```
+
+Answers `{"station":{"id","name"},"token"}`: this station's identity and a token for the caller. Pairing a station ID again replaces its record. Errors are `{"error"}`:
+
+| Status | When |
+| --- | --- |
+| 403 | Tailscale mode is off or the request did not come over Tailscale; the login is not allowed; the caller's tailnet node is tagged, whois can't name it or gives it another login, or `X-Forwarded-For` is not one address; a foreign `Origin` (plain text) |
+| 400 | The body is incomplete or carries this station's own ID, or the code is wrong, used or expired |
+| 429 | Ten wrong codes in 5 minutes, counted with device pairing; has `Retry-After` |
+
+A 403, or a 400 for the body or the ID, spends no code.
+
+The token the caller gets works as `Authorization: Bearer`, only over Tailscale, under the same login and from the same untagged tailnet node. Anything else is 401, and so is a WebSocket upgrade.
+
+### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
+
+Behind the same auth as the other routes. `GET` answers this station and the paired ones, never a token:
+
+```json
+{
+  "self": {"id": "…", "name": "Mac Studio"},
+  "stations": [{"id": "…", "name": "MacBook", "login": "alice@example.com", "node": "macbook.tailnet.ts.net", "pairedAt": "<RFC 3339>", "lastSeen": "<RFC 3339>"}]
+}
+```
+
+`DELETE` removes this Mac's record of one station and answers 204; its token stops working. An unknown ID is 404, a failed save 500, both `{"error"}`. Station records are not devices: they are not listed by `GET /api/v1/devices`, signing out devices leaves them, and they do not expire.
 
 ### `GET /api/v1/devices`
 

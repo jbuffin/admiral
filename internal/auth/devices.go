@@ -11,8 +11,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/station"
 )
 
 const (
@@ -58,12 +61,15 @@ type Auth struct {
 	start   time.Time
 	// following is whether a device has a follower socket open now; nil means none does.
 	following func(device string) bool
+	self      station.Identity
+	whois     func(context.Context, string) (TailnetNode, error)
 
-	mu      sync.Mutex
-	devices []*device
-	socks   map[*socket]struct{}
-	code    liveCode
-	fails   []time.Time
+	mu       sync.Mutex
+	devices  []*device
+	stations []*stationRecord
+	socks    map[*socket]struct{}
+	code     liveCode
+	fails    []time.Time
 }
 
 type Option func(*Auth)
@@ -170,6 +176,9 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 		}
 		a.devices = f.Devices
 	}
+	if err := a.loadStations(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.prune() {
@@ -195,13 +204,18 @@ func hashToken(token string) string {
 
 // Callers hold mu.
 func (a *Auth) save() error {
-	b, err := json.Marshal(struct {
+	return a.writeStore(devicesFile, struct {
 		Devices []*device `json:"devices"`
 	}{a.devices})
+}
+
+// writeStore replaces a file under home with v as JSON, readable by this user only.
+func (a *Auth) writeStore(name string, v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(a.home, ".devices.*") // created 0600
+	tmp, err := os.CreateTemp(a.home, "."+strings.TrimSuffix(name, ".json")+".*") // created 0600
 	if err != nil {
 		return err
 	}
@@ -213,7 +227,7 @@ func (a *Auth) save() error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(a.home, devicesFile))
+	return os.Rename(tmp.Name(), filepath.Join(a.home, name))
 }
 
 // prune drops devices unseen for 90 days and reports whether any went. Callers hold mu.

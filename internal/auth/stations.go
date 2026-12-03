@@ -1,0 +1,265 @@
+package auth
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/station"
+)
+
+// Stations are kept apart from devices, so signing devices out and the idle prune never touch them.
+const stationsFile = "stations.json"
+
+const onlyTailscale = "stations pair only over Tailscale"
+
+// TailnetNode is what tailscale says about the machine behind a tailnet address.
+type TailnetNode struct {
+	StableID string
+	Name     string
+	Login    string
+	Tags     []string
+}
+
+type stationRecord struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Login    string `json:"login"`
+	NodeID   string `json:"nodeId"`
+	NodeName string `json:"nodeName"`
+	// TokenHash is of the token minted here; PeerToken is the one the other station minted, kept to call it.
+	TokenHash string    `json:"tokenHash"`
+	PeerToken string    `json:"peerToken"`
+	PairedAt  time.Time `json:"pairedAt"`
+	LastSeen  time.Time `json:"lastSeen"`
+}
+
+// NewStation is a pairing to record. Token is the one this Admiral minted for the station.
+type NewStation struct {
+	Station   station.Identity
+	Node      TailnetNode
+	Token     string
+	PeerToken string
+}
+
+type stationKey struct{}
+
+// WithStation gives this Mac's own station identity.
+func WithStation(self station.Identity) Option { return func(a *Auth) { a.self = self } }
+
+// WithWhois gives the tailnet lookup for an address; without it no station gets in.
+func WithWhois(whois func(context.Context, string) (TailnetNode, error)) Option {
+	return func(a *Auth) { a.whois = whois }
+}
+
+// StationID is the paired station that made the request; such a request has no DeviceID.
+func StationID(r *http.Request) (string, bool) {
+	id, ok := r.Context().Value(stationKey{}).(string)
+	return id, ok && id != ""
+}
+
+func (a *Auth) loadStations() error {
+	b, err := os.ReadFile(filepath.Join(a.home, stationsFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var f struct{ Stations []*stationRecord }
+	if err := json.Unmarshal(b, &f); err != nil {
+		return err
+	}
+	a.stations = f.Stations
+	return nil
+}
+
+// setStations keeps the new list only when it reached the disk. Callers hold mu.
+func (a *Auth) setStations(list []*stationRecord) error {
+	if err := a.writeStore(stationsFile, map[string]any{"stations": list}); err != nil {
+		return err
+	}
+	a.stations = list
+	return nil
+}
+
+// Callers hold mu.
+func (a *Auth) stationsWithout(id string) []*stationRecord {
+	return slices.DeleteFunc(slices.Clone(a.stations), func(s *stationRecord) bool { return s.ID == id })
+}
+
+// AddStation records a paired station, replacing any record of the same station.
+func (a *Auth) AddStation(n NewStation) error {
+	if n.Token == "" || n.PeerToken == "" {
+		return errors.New("a station pairing needs a token each way")
+	}
+	now := a.now()
+	rec := &stationRecord{
+		ID: n.Station.ID, Name: n.Station.Name, Login: n.Node.Login, NodeID: n.Node.StableID, NodeName: n.Node.Name,
+		TokenHash: hashToken(n.Token), PeerToken: n.PeerToken, PairedAt: now, LastSeen: now,
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.setStations(append(a.stationsWithout(rec.ID), rec))
+}
+
+// tailnetNode looks up the machine tailscale serve says it forwarded for; a tagged one is nobody's.
+func (a *Auth) tailnetNode(r *http.Request) (TailnetNode, bool) {
+	// A second address could be one the caller wrote, so only a lone one is believed.
+	forwarded := r.Header.Values("X-Forwarded-For")
+	if a.whois == nil || len(forwarded) != 1 {
+		return TailnetNode{}, false
+	}
+	ip := strings.TrimSpace(forwarded[0])
+	if net.ParseIP(ip) == nil {
+		return TailnetNode{}, false
+	}
+	node, err := a.whois(r.Context(), ip)
+	if err != nil || node.StableID == "" || len(node.Tags) > 0 {
+		return TailnetNode{}, false
+	}
+	return node, true
+}
+
+// Callers hold mu.
+func (a *Auth) findStationToken(token string) *stationRecord {
+	sum := hashToken(token)
+	var found *stationRecord
+	for _, s := range a.stations {
+		if subtle.ConstantTimeCompare([]byte(sum), []byte(s.TokenHash)) == 1 {
+			found = s
+		}
+	}
+	return found
+}
+
+// authenticateStation returns the station id when the token is a paired station's, sent under its login from its own tailnet node.
+func (a *Auth) authenticateStation(r *http.Request, token string, rt route) (string, bool) {
+	if rt.kind != pathTailnet {
+		return "", false
+	}
+	a.mu.Lock()
+	s := a.findStationToken(token)
+	known := s != nil && s.Login == rt.login
+	var nodeID string
+	if known {
+		nodeID = s.NodeID
+	}
+	a.mu.Unlock()
+	if !known {
+		return "", false
+	}
+	// Not under mu: whois runs a command that can take seconds.
+	node, ok := a.tailnetNode(r)
+	if !ok || node.StableID != nodeID {
+		return "", false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if s = a.findStationToken(token); s == nil { // removed since it was checked
+		return "", false
+	}
+	if now := a.now(); now.Sub(s.LastSeen) > touchEvery {
+		s.LastSeen = now
+		_ = a.setStations(a.stations)
+	}
+	return s.ID, true
+}
+
+// serveStationPair trades a pairing code and the caller's token for this station's identity and a token.
+// Everything that needs no code is checked first, so a refusal never spends one.
+func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, msg string) { writeJSON(w, status, map[string]string{"error": msg}) }
+	// Not a.route, which can't tell the mode being off from a stranger.
+	rt := classify(r)
+	on, logins := a.remote()
+	if !on || rt.kind != pathTailnet {
+		fail(http.StatusForbidden, onlyTailscale)
+		return
+	}
+	if !slices.Contains(logins, rt.login) {
+		fail(http.StatusForbidden, "this Tailscale login is not allowed")
+		return
+	}
+	node, ok := a.tailnetNode(r)
+	if !ok {
+		fail(http.StatusForbidden, "could not confirm an untagged tailnet node for this request")
+		return
+	}
+	if node.Login != rt.login {
+		fail(http.StatusForbidden, "this tailnet node does not belong to the Tailscale login on the request")
+		return
+	}
+	var body struct {
+		Code, Token string
+		Station     station.Identity
+	}
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+	peer := station.Identity{ID: body.Station.ID, Name: cleanName(body.Station.Name)}
+	if err != nil || !station.ValidID(peer.ID) || peer.Name == "" || body.Token == "" {
+		fail(http.StatusBadRequest, `expected {"code": "…", "station": {"id": "…", "name": "…"}, "token": "…"}`)
+		return
+	}
+	if peer.ID == a.self.ID {
+		fail(http.StatusBadRequest, "a station can't pair with itself")
+		return
+	}
+	if !a.redeemOrFail(w, body.Code, fail) {
+		return
+	}
+	token, err := newToken()
+	if err == nil {
+		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
+	}
+	if err != nil {
+		fail(http.StatusInternalServerError, "could not save the station")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"station": a.self, "token": token})
+}
+
+type stationView struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Login    string    `json:"login"`
+	Node     string    `json:"node"`
+	PairedAt time.Time `json:"pairedAt"`
+	LastSeen time.Time `json:"lastSeen"`
+}
+
+func (a *Auth) serveStations(w http.ResponseWriter, _ *http.Request) {
+	a.mu.Lock()
+	out := make([]stationView, 0, len(a.stations))
+	for _, s := range a.stations {
+		out = append(out, stationView{s.ID, s.Name, s.Login, s.NodeName, s.PairedAt, s.LastSeen})
+	}
+	a.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"self": a.self, "stations": out})
+}
+
+func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	left := a.stationsWithout(r.PathValue("id"))
+	found := len(left) != len(a.stations)
+	var err error
+	if found {
+		err = a.setStations(left)
+	}
+	a.mu.Unlock()
+	switch {
+	case !found:
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such station"})
+	case err != nil:
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the station list"})
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

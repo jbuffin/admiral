@@ -65,6 +65,19 @@ func (a *Auth) redeem(typed string) (ok bool, err error) {
 	return false, nil
 }
 
+// redeemOrFail is the one answer to a code that doesn't redeem, for every route that takes one.
+func (a *Auth) redeemOrFail(w http.ResponseWriter, code string, fail func(status int, msg string)) bool {
+	ok, err := a.redeem(code)
+	switch {
+	case err != nil:
+		w.Header().Set("Retry-After", fmt.Sprint(int(failWindow.Seconds())))
+		fail(http.StatusTooManyRequests, "too many wrong codes; wait a few minutes")
+	case !ok:
+		fail(http.StatusBadRequest, "that code is wrong, used or expired")
+	}
+	return err == nil && ok
+}
+
 func (a *Auth) servePair(w http.ResponseWriter, r *http.Request, rt route) {
 	api := r.URL.Path == "/api/v1/pair"
 	if rt.kind != pathLAN && rt.kind != pathTailnet {
@@ -103,14 +116,7 @@ func (a *Auth) servePair(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	ok, err := a.redeem(code)
-	if err != nil {
-		w.Header().Set("Retry-After", fmt.Sprint(int(failWindow.Seconds())))
-		pairFail(w, api, http.StatusTooManyRequests, "too many wrong codes; wait a few minutes")
-		return
-	}
-	if !ok {
-		pairFail(w, api, http.StatusBadRequest, "that code is wrong, used or expired")
+	if !a.redeemOrFail(w, code, func(status int, msg string) { pairFail(w, api, status, msg) }) {
 		return
 	}
 	name = cleanName(name)

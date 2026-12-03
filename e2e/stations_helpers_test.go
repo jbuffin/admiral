@@ -85,10 +85,16 @@ func startStations(t *testing.T, a, b stationSpec) (*station, *station) {
 	return stations[0], stations[1]
 }
 
+// stableID is the node id whois reports, which a station record binds on.
+func stableID(n tailnetNode) string {
+	name, _, _ := strings.Cut(n.dns, ".")
+	return "n-" + name
+}
+
 // putWhois makes the fake tailscale in dir resolve n's IP to n, in the real whois shape.
 func putWhois(t *testing.T, dir string, n tailnetNode) {
 	t.Helper()
-	node := map[string]any{"Name": n.dns + ".", "Addresses": []string{n.ip + "/32"}}
+	node := map[string]any{"StableID": stableID(n), "Name": n.dns + ".", "Addresses": []string{n.ip + "/32"}}
 	profile := map[string]any{"ID": 1001, "LoginName": n.login, "DisplayName": n.displayName}
 	if n.tagged {
 		node["Tags"] = []string{"tag:server"}

@@ -45,9 +45,9 @@ func fakeTSJSON(t *testing.T, dir string, args ...string) map[string]any {
 }
 
 const (
-	whoisUntagged = `{"Node":{"Name":"laptop.tailnet-fake.ts.net.","Addresses":["100.64.0.21/32"]},"UserProfile":{"ID":1001,"LoginName":"alice@example.com","DisplayName":"Alice"},"CapMap":{}}`
-	whoisTagged   = `{"Node":{"Name":"ci.tailnet-fake.ts.net.","Addresses":["100.64.0.22/32"],"Tags":["tag:server"]},"UserProfile":{"ID":2002,"LoginName":"tagged-devices","DisplayName":"Tagged Devices"},"CapMap":{}}`
-	whoisV6       = `{"Node":{"Name":"six.tailnet-fake.ts.net.","Addresses":["fd7a:115c:a1e0::21/128"]},"UserProfile":{"ID":1001,"LoginName":"alice@example.com","DisplayName":"Alice"},"CapMap":{}}`
+	whoisUntagged = `{"Node":{"StableID":"n-laptop","Name":"laptop.tailnet-fake.ts.net.","Addresses":["100.64.0.21/32"]},"UserProfile":{"ID":1001,"LoginName":"alice@example.com","DisplayName":"Alice"},"CapMap":{}}`
+	whoisTagged   = `{"Node":{"StableID":"n-ci","Name":"ci.tailnet-fake.ts.net.","Addresses":["100.64.0.22/32"],"Tags":["tag:server"]},"UserProfile":{"ID":2002,"LoginName":"tagged-devices","DisplayName":"Tagged Devices"},"CapMap":{}}`
+	whoisV6       = `{"Node":{"StableID":"n-six","Name":"six.tailnet-fake.ts.net.","Addresses":["fd7a:115c:a1e0::21/128"]},"UserProfile":{"ID":1001,"LoginName":"alice@example.com","DisplayName":"Alice"},"CapMap":{}}`
 )
 
 func whoisDir(t *testing.T) string {

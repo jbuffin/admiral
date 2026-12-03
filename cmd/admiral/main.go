@@ -505,7 +505,11 @@ func serve(args []string) error {
 		auth.WithRemote(func() (bool, []string) {
 			r := cfg.Current().Remote
 			return r.Tailscale, r.AllowedLogins
-		}), auth.WithPushKey(pushPublic))
+		}), auth.WithPushKey(pushPublic), auth.WithStation(ident),
+		auth.WithWhois(func(ctx context.Context, ip string) (auth.TailnetNode, error) {
+			n, err := tailscale.Whois(ctx, ip)
+			return auth.TailnetNode(n), err
+		}))
 	if err != nil {
 		return fmt.Errorf("devices: %w", err)
 	}
@@ -755,7 +759,7 @@ func serve(args []string) error {
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, updateRoutes{updateChecker}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
-		Capabilities: []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt"},
+		Capabilities: []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations"},
 		Station:      ident}
 	shipService.MergeGuard = s.MergeGuard
 	sourceService.MergeGuard = s.MergeGuard

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,25 @@ func pairThrough(t *testing.T, p *tsProc, front string) string {
 	return paired.Token
 }
 
+type versionView struct {
+	Capabilities []string `json:"capabilities"`
+	Station      struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"station"`
+}
+
+func versionThrough(t *testing.T, front string) versionView {
+	t.Helper()
+	code, body := through(t, http.MethodGet, front+"/api/v1/version", "", "", nil)
+	var v versionView
+	if code != http.StatusOK || json.Unmarshal(body, &v) != nil {
+		t.Errorf("GET /api/v1/version with no token: %d %s", code, body)
+	}
+	return v
+}
+
+// wantVersion reads the version through front; an empty token sends none.
 func wantVersion(t *testing.T, front, token string) {
 	t.Helper()
 	code, body := through(t, http.MethodGet, front+"/api/version", token, "", nil)
@@ -67,7 +87,7 @@ func wantVersion(t *testing.T, front, token string) {
 
 func wantRefused(t *testing.T, front, token, why string) {
 	t.Helper()
-	if code, body := through(t, http.MethodGet, front+"/api/version", token, "", nil); code != http.StatusUnauthorized {
+	if code, body := through(t, http.MethodGet, front+"/api/remote", token, "", nil); code != http.StatusUnauthorized {
 		t.Errorf("%s: %d %s, want 401", why, code, body)
 	}
 }
@@ -83,6 +103,9 @@ func wantWhois(t *testing.T, dir, ip string, n tailnetNode) {
 	}
 	if _, ok := got["CapMap"]; !ok {
 		t.Errorf("whois %s has no CapMap: %v", ip, got)
+	}
+	if node["StableID"] != stableID(n) {
+		t.Errorf("whois %s StableID = %v, want %s", ip, node["StableID"], stableID(n))
 	}
 	if node["Name"] != n.dns+"." || !reflect.DeepEqual(node["Addresses"], []any{n.ip + "/32"}) {
 		t.Errorf("whois %s Node = %v, want %s. at %s/32", ip, node, n.dns, n.ip)
@@ -145,6 +168,10 @@ func TestTwoStationsReadEachOthersVersion(t *testing.T) {
 			until(t, "the station reporting its tailnet URL", func() bool {
 				return other.remote(t, "/api/remote").URL == "https://"+other.node.dns+"/"
 			})
+			// Checked before any pairing, so no code is spent to learn it.
+			if v := versionThrough(t, front); !slices.Contains(v.Capabilities, "stations") {
+				t.Errorf("capabilities %v, want stations among them", v.Capabilities)
+			}
 			token := pairThrough(t, other.tsProc, front)
 			wantVersion(t, front, token)
 
@@ -189,6 +216,52 @@ func TestStationRefusesALANPairedToken(t *testing.T) {
 	front := serveFront(t, p.base(), tailnetNode{dns: "laptop.tailnet-fake.ts.net", ip: "100.64.0.52", login: tsLogin, displayName: "Alice"})
 	wantVersion(t, front, pairThrough(t, p, front))
 	wantRefused(t, front, lanToken, "a LAN-paired token")
+}
+
+func TestStationsPairOverTheTailnet(t *testing.T) {
+	t.Parallel()
+	a, b := startStations(t, stationSpec{}, stationSpec{})
+	front := serveFront(t, a.base(), b.node)
+	until(t, "the station reporting its tailnet URL", func() bool {
+		return a.remote(t, "/api/remote").URL == "https://"+a.node.dns+"/"
+	})
+	status, body := a.call(t, http.MethodPost, "/api/v1/pairing-codes")
+	var minted struct{ Code string }
+	if status != http.StatusOK || json.Unmarshal(body, &minted) != nil {
+		t.Fatalf("mint: %d %s", status, body)
+	}
+	const bID = "0123456789abcdef0123456789abcdef"
+	redeem, _ := json.Marshal(map[string]any{"code": minted.Code, "station": map[string]string{"id": bID, "name": "Station B"}, "token": "fake-token-station-b"})
+	status, body = through(t, http.MethodPost, front+"/api/v1/stations/pair", "", string(redeem), nil)
+	var paired struct {
+		Token   string
+		Station struct{ ID, Name string }
+	}
+	if status != http.StatusOK || json.Unmarshal(body, &paired) != nil || paired.Token == "" {
+		t.Fatalf("station pair through the serve front: %d %s", status, body)
+	}
+	if want := versionThrough(t, front).Station; paired.Station.ID != want.ID || paired.Station.Name != want.Name || want.ID == "" {
+		t.Errorf("paired with %+v, want the identity /api/version gives: %+v", paired.Station, want)
+	}
+	if status, body := through(t, http.MethodGet, front+"/api/v1/remote", paired.Token, "", nil); status != http.StatusOK {
+		t.Errorf("the station token from its own node: %d %s", status, body)
+	}
+
+	// The same login on another tailnet node, as a phone holding a copied token would be.
+	phone := tailnetNode{dns: "phone.tailnet-fake.ts.net", ip: "100.64.0.53", login: b.node.login, displayName: b.node.displayName}
+	putWhois(t, a.rig.dir, phone)
+	wantRefused(t, serveFront(t, a.base(), phone), paired.Token, "another node of the same login")
+
+	status, body = a.call(t, http.MethodGet, "/api/v1/stations")
+	var list struct {
+		Stations []struct{ ID, Name, Login, Node string }
+	}
+	if status != http.StatusOK || json.Unmarshal(body, &list) != nil || len(list.Stations) != 1 {
+		t.Fatalf("GET /api/v1/stations: %d %s, want one station", status, body)
+	}
+	if got := list.Stations[0]; got.ID != bID || got.Login != b.node.login || strings.TrimSuffix(got.Node, ".") != b.node.dns {
+		t.Errorf("station %+v, want B on %s as %s", got, b.node.dns, b.node.login)
+	}
 }
 
 func TestStationServeFrontStampsTheCallersIdentity(t *testing.T) {
