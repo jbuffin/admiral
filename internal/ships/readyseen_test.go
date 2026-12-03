@@ -193,13 +193,6 @@ func TestReadySeenHoldsWhileGitHubHasNotSaidWhetherTheStackMerges(t *testing.T) 
 		t.Errorf("stack_ready = %v, want true", got["stack_ready"])
 	}
 
-	// A failing check the base does not require leaves a PR ready, so it is no refusal while the rest is unknown.
-	optional := unknown
-	optional.Checks = "FAILURE"
-	g.set(prSeven, optional)
-	f.s.PollMoored(context.Background())
-	f.wantReadySeen(t, "Saltpaw", true, "unknown with a failing check")
-
 	// An unknown answer that also names a real refusal is a definite not-ready.
 	unknown.Review = "CHANGES_REQUESTED"
 	g.set(prSeven, unknown)

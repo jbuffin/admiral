@@ -113,17 +113,11 @@ func definitelyNotReady(prs []moor.PR) bool {
 			continue
 		}
 		open = true
-		if p.ConflictsWithBase != "" || !p.Ready && !undecided(p.MergeReasons) {
+		if p.ConflictsWithBase != "" || !p.Ready && !slices.Equal(p.MergeReasons, []string{"unknown"}) {
 			return true
 		}
 	}
 	return !open
-}
-
-// undecided allows checks_failing beside unknown: a check the base does not require refuses nothing.
-func undecided(reasons []string) bool {
-	return slices.Contains(reasons, "unknown") &&
-		!slices.ContainsFunc(reasons, func(r string) bool { return r != "unknown" && r != "checks_failing" })
 }
 
 var errNotReady = errors.New("not ready to merge")

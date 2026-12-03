@@ -6,7 +6,7 @@ The ship API routes, ship statuses, mooring, the moored poll, and the PR actions
   - `internal/ships` serves `GET`/`POST /api/ships`.
   - `PUT /api/ships/<session>/position`.
   - `POST /api/ships/<session>/input-seen` (a browser sent input: clears needs you).
-  - `POST /api/ships/<session>/ready-seen` (`readyseen.go`: a moored ship's Ready to merge was seen, kept in `$ADMIRAL_HOME/ready-seen.json` by `moored_at`; the mark is keyed on `moored_at`, so a new mooring needs nothing; a poll that finds the stack definitely not ready, and the ship ending, call `forgetReadySeen`).
+  - `POST /api/ships/<session>/ready-seen` (`readyseen.go`: a moored ship's Ready to merge was seen, kept in `$ADMIRAL_HOME/ready-seen.json` by `moored_at`; the mark is keyed on `moored_at`, so a new mooring needs nothing; a poll that finds the stack definitely not ready, the ship waking and the ship ending call `forgetReadySeen`).
   - `POST /api/ships/<session>/answer` (AdmiralBot's `answer_stop`, with an optional `stop_id` check) and `.../crew/<name>/answer` (send `internal/keymap`'s keys for Allow once, Deny or a question's option, only while the pane's `@admiral-reason` matches the body's; Claude and Copilot panes are answered in place, Copilot's on `notification:permission_prompt`, `question` and `notification:elicitation_dialog` (its question form takes Down then Enter, not digits); `Service.Questions`, `shipconv.PendingQuestions`, gives the pending questions for the gate).
   - `POST /api/ships/<session>/dismiss` (ends an anchored or a moored ship).
   - `POST /api/ships/<session>/unfollow` (Don't follow reviews: ends a moored ship; any other ship is refused as Dismiss refuses it).
