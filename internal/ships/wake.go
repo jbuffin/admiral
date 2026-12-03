@@ -104,7 +104,8 @@ func (s *Service) roundHook(change func(rec moor.Record, cur moor.WakeState) (mo
 func (s *Service) handRoundStart(rec moor.Record, _ string) (undoFunc, error) {
 	now := time.Now().UTC()
 	undo, err := s.saveWake(rec.Name, func(cur moor.WakeState) (moor.WakeState, *launcher.Error) {
-		out := moor.WakeState{PRs: map[string]moor.PRWake{}}
+		out := cur
+		out.PRs = map[string]moor.PRWake{}
 		for k, v := range cur.PRs {
 			out.PRs[k] = v
 		}

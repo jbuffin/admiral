@@ -550,6 +550,67 @@ func TestAStackThatConflictsWithItsBaseWakesTheMooredShipOnce(t *testing.T) {
 	quiet(t, &in, "the same conflict still standing")
 }
 
+func TestAPollWhoseStackCheckDidNotRunDoesNotRestartTheBaseConflictsDebounce(t *testing.T) {
+	in := fixInput(wOpen(), stackChecked("main"))
+	d := DecideWake(in)
+	if d.Wake {
+		t.Fatal("premise: woke before the debounce")
+	}
+	for _, st := range []Status{wOpen(), stackChecked("main")} {
+		in.State, in.Now, in.Answers[wpr2] = d.Next, in.Now.Add(wDebounce/2+time.Second), st
+		d = DecideWake(in)
+	}
+
+	if !d.Wake {
+		t.Error("the conflict standing a debounce after its first sighting did not wake the ship")
+	}
+}
+
+func TestAReviewRoundOnAPollWhoseStackCheckDidNotRunDoesNotForgetTheBaseConflict(t *testing.T) {
+	in := wokenForTheBaseConflict(t)
+	top := wOpen()
+	top.Reviews = []Review{wRev("R9", wUser("jbuffin"), "CHANGES_REQUESTED", "rename it", in.Record.MooredAt.Add(time.Minute))}
+	in.Answers[wpr2] = top
+	d := DecideWake(in)
+	if !d.Wake || d.Feedback != FeedbackText(wpr2, d.Events) {
+		t.Fatal("premise: no review wake")
+	}
+
+	in.Now = in.Now.Add(wDebounce)
+	remoored(&in, d.Next)
+	in.Answers[wpr2] = stackChecked("main")
+
+	quiet(t, &in, "the base conflict standing after an unchecked review round")
+}
+
+// withANewTop adds a layer on a woken two-PR ship, so the stack check answers on it.
+func withANewTop(in *WakeInput, answer Status) {
+	in.Record.PRs = append(in.Record.PRs, wpr3)
+	in.Answers[wpr2], in.Answers[wpr3] = wOpen(), answer
+}
+
+func TestAStandingBaseConflictDoesNotWakeAgainWhenTheTopLayerChanges(t *testing.T) {
+	in := wokenForTheBaseConflict(t)
+
+	withANewTop(&in, stackChecked("main"))
+
+	quiet(t, &in, "the same conflict answered on a new top layer")
+}
+
+func TestABaseConflictOnAnOldTopThatIsTopAgainWakesAfterACleanCheck(t *testing.T) {
+	in := wokenForTheBaseConflict(t)
+	withANewTop(&in, stackChecked(""))
+	quiet(t, &in, "a clean stack")
+
+	in.Record.PRs = in.Record.PRs[:2]
+	delete(in.Answers, wpr3)
+	in.Answers[wpr2] = stackChecked("main")
+
+	if d := settled(t, in); !d.Wake {
+		t.Error("a new base conflict on the old top did not wake the ship")
+	}
+}
+
 func TestAStackCheckThatDidNotRunDoesNotForgetTheBaseConflict(t *testing.T) {
 	in := wokenForTheBaseConflict(t)
 

@@ -155,6 +155,22 @@ func TestANextWriteIsSkippedForAShipWhoseWakeHasCommitted(t *testing.T) {
 	}
 }
 
+func TestAWakeByHandKeepsTheShipsBaseConflictMemory(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, map[string]*pollGitHub{"work": {}})
+	if err := moor.WriteWake(f.home, "Nelson", moor.WakeState{Base: moor.BaseWake{Handled: true}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.s.handRoundStart(moor.Record{Name: "Nelson", PRs: []string{prSeven}}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if !f.wakeState(t, "Nelson").Base.Handled {
+		t.Error("the wake by hand forgot the base conflict a round already carried")
+	}
+}
+
 func TestTwoPollsWithNothingNewWriteTheWakeStateAtMostOnce(t *testing.T) {
 	t.Parallel()
 	g := &pollGitHub{}

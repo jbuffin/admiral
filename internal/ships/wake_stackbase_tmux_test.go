@@ -3,7 +3,6 @@ package ships
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,35 +56,5 @@ func TestAMooredStackThatConflictsWithItsBaseIsWokenOnceWithTheProblemInItsFeedb
 			t.Errorf("feedback-1.md lacks %q:\n%s", want, b)
 		}
 	}
-	a.wokenOnlyOnce(t)
-}
-
-func TestABaseConflictSeenClearByTheStackCheckWakesTheShipAgainWhenItReturns(t *testing.T) {
-	t.Parallel()
-	a := newAnswerRig(t, 3)
-	ck := &fakeStackChecker{conflicts: true}
-	a.wokenForTheBase(t, ck)
-
-	ck.set(false, nil)
-	a.s.PollMoored(context.Background())
-	ck.set(true, nil)
-	a.polls()
-
-	argv, _ := a.started(t, 2)
-	if got, want := prompt(argv), "/commodore resume run-7 feedback round 2 on "+wakePR2; got != want {
-		t.Errorf("prompt = %q, want %q", got, want)
-	}
-}
-
-func TestAStackCheckThatCannotRunDoesNotMakeAStandingBaseConflictNewAgain(t *testing.T) {
-	t.Parallel()
-	a := newAnswerRig(t, 3)
-	ck := &fakeStackChecker{conflicts: true}
-	a.wokenForTheBase(t, ck)
-
-	ck.set(false, errors.New("fetch failed"))
-	a.s.PollMoored(context.Background())
-	ck.set(true, nil)
-
 	a.wokenOnlyOnce(t)
 }

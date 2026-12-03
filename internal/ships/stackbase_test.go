@@ -158,6 +158,34 @@ func TestAStackThatMergesCleanlyIntoItsBaseStaysReady(t *testing.T) {
 	}
 }
 
+func TestAStackBaseCheckMarksTheTopPRCheckedOnlyWhenItGotAnAnswer(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		conflicts bool
+		err       error
+		checked   bool
+		base      string
+	}{
+		"clean":       {checked: true},
+		"conflicting": {conflicts: true, checked: true, base: "main"},
+		"an error":    {err: errors.New("fetch failed")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &pollGitHub{detail: stackedDetails(2)}
+			f := mooredService(t, map[string]*pollGitHub{"work": g})
+			f.s.StackChecker = &fakeStackChecker{conflicts: c.conflicts, err: c.err}
+			answers := map[string]moor.Status{layerURL(7): readyAt("h7"), layerURL(9): readyAt("top-1")}
+			rec := moor.Record{Name: "Nelson", Session: "nelson", PRs: []string{layerURL(7), layerURL(9)}}
+
+			f.s.checkStackBase(context.Background(), "work", g, rec, answers)
+
+			if top := answers[layerURL(9)]; top.StackChecked != c.checked || top.ConflictsWithBase != c.base {
+				t.Errorf("top = checked %v, conflicts with %q, want %v and %q", top.StackChecked, top.ConflictsWithBase, c.checked, c.base)
+			}
+		})
+	}
+}
+
 func TestAStackBaseCheckThatCannotRunChangesNothing(t *testing.T) {
 	t.Parallel()
 	t.Run("the checker fails", func(t *testing.T) {

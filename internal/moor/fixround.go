@@ -78,10 +78,7 @@ func DecideFixRound(in WakeInput) (FixRound, bool) {
 			sections = append(sections, FeedbackText(pr, events))
 		}
 
-		if next.PRs == nil {
-			next.PRs = map[string]PRWake{}
-		}
-		next.PRs[pr] = openWindow(in, pr, next.PRs[pr], ev, waiting, true)
+		openWindow(in, pr, &next, ev, waiting, true)
 	}
 	if out.PR == "" {
 		return FixRound{}, false
