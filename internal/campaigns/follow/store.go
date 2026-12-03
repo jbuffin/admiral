@@ -22,6 +22,7 @@ type Followed struct {
 	Fleet      string
 	WorkRepo   string // a repository URL, or empty
 	Overrides  map[string]campaigns.Override
+	MaxShips   *int `json:"max_ships,omitempty"` // nil follows the station default
 	FollowedAt time.Time
 	EndedAt    time.Time // zero while the campaign is followed
 	EndReason  string    // endUnfollowed or endEnded; empty on a record written before it was kept
@@ -121,6 +122,10 @@ func clone(f Followed) Followed {
 			o[k] = v
 		}
 		f.Overrides = o
+	}
+	if f.MaxShips != nil {
+		n := *f.MaxShips
+		f.MaxShips = &n
 	}
 	return f
 }
@@ -250,6 +255,11 @@ func (s *Store) SetOverride(id, childURL string, o campaigns.Override) error {
 
 func (s *Store) SetWorkRepo(id, repo string) error {
 	return s.update(id, func(f *Followed) { f.WorkRepo = repo })
+}
+
+// SetMaxShips sets the campaign's own maximum; nil goes back to the station default.
+func (s *Store) SetMaxShips(id string, n *int) error {
+	return s.update(id, func(f *Followed) { f.MaxShips = n })
 }
 
 // SetRead records a read; a nil tree keeps the last good one and notes the error.

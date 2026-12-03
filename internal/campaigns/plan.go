@@ -27,7 +27,7 @@ type PlanInput struct {
 	Launched   []string // child URLs this commitment launched or fired, in either mode
 	Declined   []string // With-you child URLs the engineer said No to
 	Proposed   string   // the With-you child URL with an open proposal, or ""
-	Held       bool     // a With-you ship AdmiralBot started in the fleet is underway or needs you
+	Held       bool     // propose nothing new: the fleet already has a With-you ship or cannot be asked, or the campaign is at its cap
 }
 
 // Plan is what to do now.

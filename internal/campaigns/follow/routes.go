@@ -13,6 +13,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/campaigns"
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/repofinder"
@@ -28,6 +29,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/campaigns/{id}/unfollow", s.serveUnfollow)
 	mux.HandleFunc("PUT /api/campaigns/{id}/override", s.serveOverride)
 	mux.HandleFunc("PUT /api/campaigns/{id}/work-repo", s.serveWorkRepo)
+	mux.HandleFunc("PUT /api/campaigns/{id}/max-ships", s.serveMaxShips)
 	mux.HandleFunc("POST /api/campaigns/{id}/launch", s.serveLaunch)
 }
 
@@ -85,6 +87,9 @@ type campaignView struct {
 
 	Commitment *campaignCommitmentView `json:"commitment,omitempty"`
 
+	MaxShips        *int `json:"max_ships"` // the campaign's own; null follows the default
+	MaxShipsDefault int  `json:"max_ships_default"`
+
 	Title           string `json:"title"`
 	Number          int    `json:"number"`
 	Repo            string `json:"repo"` // of the root issue, https://host/owner/repo
@@ -129,7 +134,8 @@ func toNode(n *campaigns.Node) *nodeView {
 func (s *Service) json(f Followed) campaignView {
 	v := s.view(f)
 	out := campaignView{ID: f.ID, URL: f.URL, Fleet: f.Fleet, WorkRepo: f.WorkRepo, Ended: f.Ended(), ReadErr: f.ReadError,
-		Progress: progressView{v.Progress.Closed, v.Progress.Total}, Counts: map[string]int{}, Root: toNode(v.Root)}
+		Progress: progressView{v.Progress.Closed, v.Progress.Total}, Counts: map[string]int{}, Root: toNode(v.Root),
+		MaxShips: f.MaxShips, MaxShipsDefault: s.maxShipsDefault()}
 	if !f.ReadAt.IsZero() {
 		out.LastRead = f.ReadAt.UTC().Format(time.RFC3339)
 	}
@@ -340,6 +346,40 @@ func (s *Service) serveWorkRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, _ = s.Store.Get(f.ID)
+	writeJSON(w, http.StatusOK, s.json(f))
+}
+
+func (s *Service) maxShipsDefault() int {
+	if s.MaxShipsDefault == nil {
+		return config.DefaultCampaignMaxShips
+	}
+	return s.MaxShipsDefault()
+}
+
+func (s *Service) serveMaxShips(w http.ResponseWriter, r *http.Request) {
+	f, ok := s.campaign(w, r)
+	if !ok {
+		return
+	}
+	// Raw, so a body without the key is refused instead of clearing the campaign's own.
+	var body struct {
+		MaxShips json.RawMessage `json:"max_ships"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	var n *int
+	if body.MaxShips == nil || json.Unmarshal(body.MaxShips, &n) != nil || n != nil && (*n < 1 || *n > config.MaxCampaignMaxShips) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("Ships per campaign is a whole number from 1 to %d.", config.MaxCampaignMaxShips))
+		return
+	}
+	if err := s.Store.SetMaxShips(f.ID, n); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	f, _ = s.Store.Get(f.ID)
+	// A raised maximum launches the children that were held.
+	s.changed()
 	writeJSON(w, http.StatusOK, s.json(f))
 }
 

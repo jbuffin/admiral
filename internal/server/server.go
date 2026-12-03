@@ -107,6 +107,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/ws", s.serveWS)
 	mux.HandleFunc("GET /api/config", s.serveConfig)
 	mux.HandleFunc("PUT /api/default-fleet", s.serveDefaultFleetSave)
+	mux.HandleFunc("GET /api/ships-settings", s.serveShipsSettings)
+	mux.HandleFunc("PUT /api/ships-settings", s.serveShipsSettingsSave)
 	mux.HandleFunc("PUT /api/fleets/{key}", s.serveFleetSave)
 	mux.HandleFunc("GET /api/fleets/{key}/drafting", s.serveDraftingGet)
 	mux.HandleFunc("PUT /api/fleets/{key}/drafting", s.serveDraftingPut)

@@ -28,9 +28,11 @@ type Config struct {
 	Sources         json.RawMessage // as in the file; nil when there is no sources key
 	SourceList      []Source        // Sources, in panel order
 	// MaxShips counts every ship underway or needing you, hand launches included.
-	MaxShips  int
-	Resources map[string]Resource
-	Remote    Remote
+	MaxShips int
+	// CampaignMaxShips is how many of one campaign's ships run at once unless the campaign sets its own.
+	CampaignMaxShips int
+	Resources        map[string]Resource
+	Remote           Remote
 	// UpdateCheck is the top-level update_check switch; on unless the file says false.
 	UpdateCheck bool
 	// ChatProbe reads the capability store for the AdmiralBot gate; nil reads as not checked everywhere.
@@ -164,7 +166,7 @@ func ValidLogin(l string) bool {
 
 // defaultConfig is what a config.json that sets no top-level key means; Open starts from it too, so a missing or invalid file gets the same defaults.
 func defaultConfig() *Config {
-	return &Config{FavoriteSkills: []string{}, MaxShips: DefaultMaxShips, UpdateCheck: true}
+	return &Config{FavoriteSkills: []string{}, MaxShips: DefaultMaxShips, CampaignMaxShips: DefaultCampaignMaxShips, UpdateCheck: true}
 }
 
 // Parse errors name the path of the bad value, without the file name.
@@ -198,6 +200,10 @@ func Parse(data []byte) (*Config, error) {
 			}
 		case "max_ships":
 			if cfg.MaxShips, err = positiveInt("max_ships", m.raw); err != nil {
+				return nil, err
+			}
+		case "campaign_max_ships":
+			if cfg.CampaignMaxShips, err = boundedInt("campaign_max_ships", m.raw, 1, MaxCampaignMaxShips); err != nil {
 				return nil, err
 			}
 		case "update_check":

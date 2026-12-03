@@ -1,7 +1,8 @@
 import { useEffect } from 'preact/hooks';
 import { activeFleet, fleetPaint, fleetSearch, fleets, loaded } from './fleets';
 import { InstallPage } from './InstallPrompts';
-import { allowRulesPath, capabilitiesPath, chatSettingsPath, fleetPath, githubPath, go, installPath, limitsPath, loc, notificationsPath, preferencesBare, preferencesFleet, preferencesPath, preferencesPage, remotePath, sourcesPath, usageAllPath, usagePath, type PreferencesPage } from './router';
+import { allowRulesPath, capabilitiesPath, chatSettingsPath, fleetPath, githubPath, go, installPath, limitsPath, loc, notificationsPath, preferencesBare, preferencesFleet, preferencesPath, preferencesPage, remotePath, shipsSettingsPath, sourcesPath, usageAllPath, usagePath, type PreferencesPage } from './router';
+import { ShipsPage } from './ShipsPage';
 import { AllUsagePage, FleetUsagePage } from './UsagePage';
 import { NotificationsPage } from './NotificationsPage';
 import { RemoteAccess } from './RemoteAccessPage';
@@ -14,7 +15,7 @@ import { OrderSources } from './OrderSources';
 import { GitHubPage, githubSource } from './GitHubPage';
 import { needsSignIn } from './githubViews';
 
-const TITLES: Record<PreferencesPage, string> = { fleet: 'Fleet', admiralbot: 'AdmiralBot', github: 'GitHub', sources: 'Plugin sources', capabilities: 'Harness capabilities', usage: 'Usage', 'all-usage': 'Usage', remote: 'Remote access', install: 'Install app', notifications: 'Notifications', limits: 'Limits and quiet hours', 'allow-rules': 'Allow rules' };
+const TITLES: Record<PreferencesPage, string> = { fleet: 'Fleet', admiralbot: 'AdmiralBot', github: 'GitHub', sources: 'Plugin sources', capabilities: 'Harness capabilities', usage: 'Usage', 'all-usage': 'Usage', ships: 'Ships', remote: 'Remote access', install: 'Install app', notifications: 'Notifications', limits: 'Limits and quiet hours', 'allow-rules': 'Allow rules' };
 
 function NavLink({ path, current, children, dot }: { path: string; current: boolean; children: string; dot?: { label: string } }) {
   const search = fleetSearch.value;
@@ -47,6 +48,9 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
         </NavLink>
         <NavLink path={remotePath} current={page === 'remote'}>
           Remote access
+        </NavLink>
+        <NavLink path={shipsSettingsPath} current={page === 'ships'}>
+          Ships
         </NavLink>
         <NavLink path={usageAllPath} current={page === 'all-usage'}>
           Usage
@@ -99,7 +103,7 @@ export function Preferences({ phone }: { phone: boolean }) {
   // On a phone the bare path is the list; otherwise bare and unknown paths open the active fleet's sources, else Remote access; signals are read at run time because a render can see the config half-loaded.
   useEffect(() => {
     const open = activeFleet.value;
-    if (!loaded.value || (phone && preferencesBare(loc.value.path)) || page === 'remote' || page === 'all-usage' || page === 'install' || page === 'notifications' || fleets.value.some((f) => f.key === key)) return;
+    if (!loaded.value || (phone && preferencesBare(loc.value.path)) || page === 'ships' || page === 'remote' || page === 'all-usage' || page === 'install' || page === 'notifications' || fleets.value.some((f) => f.key === key)) return;
     go(open ? sourcesPath(open.key) : remotePath, fleetSearch.value, true);
   }, [loaded.value, fleets.value, key, page]);
 
@@ -133,6 +137,12 @@ export function Preferences({ phone }: { phone: boolean }) {
               <Title>{TITLES.remote}</Title>
               <p class="fleet-label">All fleets</p>
               <RemoteAccess />
+            </>
+          ) : page === 'ships' ? (
+            <>
+              <Title>{TITLES.ships}</Title>
+              <p class="fleet-label">All fleets</p>
+              <ShipsPage />
             </>
           ) : page === 'all-usage' ? (
             <>

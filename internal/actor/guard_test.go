@@ -149,6 +149,8 @@ func TestAnActorIsRefusedEverythingOffTheList(t *testing.T) {
 			{"GET", "/config"},
 			{"PUT", "/fleets/personal"},
 			{"PUT", "/default-fleet"},
+			{"PUT", "/ships-settings"},
+			{"PUT", "/campaigns/c-1/max-ships"},
 			{"POST", "/sources"},
 			{"PUT", "/sources/p-1"},
 			{"DELETE", "/sources/p-1"},

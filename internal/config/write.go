@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -62,6 +63,34 @@ func SetDefaultFleet(dir, key string) error {
 	}
 	if testBeforeDefaultFleetWrite != nil {
 		testBeforeDefaultFleetWrite()
+	}
+	// writeMu covers this process only; the CLI writes the same file.
+	if now, err := readConfig(path); err != nil || !bytes.Equal(now, data) {
+		return fmt.Errorf("%w: config.json changed while saving; try again", ErrConflict)
+	}
+	return replaceFile(path, out)
+}
+
+// SetShipCaps writes both station ship caps in one write, so a reader never sees half a save.
+func SetShipCaps(dir string, maxShips, campaignMaxShips int) error {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	path := filepath.Join(dir, FileName)
+	data, err := readConfig(path)
+	if err != nil {
+		return err
+	}
+	if _, err := Parse(data); err != nil {
+		return fmt.Errorf("%w: %s is invalid, fix it first: %w", ErrConflict, path, err)
+	}
+	_, out, err := renderKeys(path,
+		keyValue{"max_ships", json.RawMessage(strconv.Itoa(maxShips))},
+		keyValue{"campaign_max_ships", json.RawMessage(strconv.Itoa(campaignMaxShips))})
+	if err != nil {
+		return err
+	}
+	if _, err := Parse(out); err != nil {
+		return err
 	}
 	// writeMu covers this process only; the CLI writes the same file.
 	if now, err := readConfig(path); err != nil || !bytes.Equal(now, data) {
