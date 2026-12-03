@@ -209,6 +209,11 @@ func (h *Hub) BroadcastOnce(key string, build func() any) {
 	h.each(func(c *Client) { _ = c.SendOnce(key, build) })
 }
 
+// BroadcastOnceEach is BroadcastOnce with each client built its own message.
+func (h *Hub) BroadcastOnceEach(key string, build func(*Client) any) {
+	h.each(func(c *Client) { _ = c.SendOnce(key, func() any { return build(c) }) })
+}
+
 // BroadcastOnceWindows is BroadcastOnce for the clients that do not follow push events, each built its own message.
 func (h *Hub) BroadcastOnceWindows(key string, build func(*Client) any) {
 	h.each(func(c *Client) {

@@ -470,17 +470,34 @@ func (s *Service) message() any {
 	return map[string]any{"type": "ships", "ships": s.List()}
 }
 
+// messageFor is the ships message c gets; a station gets this Admiral's own ships only, so none echoes back.
+func (s *Service) messageFor(c *server.Client) any {
+	if _, station := c.Station(); station || s.StationShips == nil {
+		return s.message()
+	}
+	all := []any{}
+	for _, sh := range s.List() {
+		all = append(all, sh)
+	}
+	for _, sh := range s.StationShips() {
+		all = append(all, sh)
+	}
+	return map[string]any{"type": "ships", "ships": all}
+}
+
 // StationShipsChanged sends the sockets that list stations' ships the new list.
-func (s *Service) StationShipsChanged() {}
+func (s *Service) StationShipsChanged() { s.Hub.BroadcastOnceEach("ships", s.messageFor) }
 
 func (s *Service) broadcast() {
-	s.Hub.BroadcastOnce("ships", s.message)
+	s.Hub.BroadcastOnceEach("ships", s.messageFor)
 	if s.OnChange != nil {
 		s.OnChange()
 	}
 }
 
-func (s *Service) Connected(c *server.Client) { _ = c.SendOnce("ships", s.message) }
+func (s *Service) Connected(c *server.Client) {
+	_ = c.SendOnce("ships", func() any { return s.messageFor(c) })
+}
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ships", s.serveList)

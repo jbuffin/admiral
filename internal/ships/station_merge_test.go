@@ -159,6 +159,9 @@ func TestStationSocketsAndLocalReadsStayLocalWhileBrowsersSeeEveryStation(t *tes
 	}
 
 	f.moor(t, "Dory", "work", prSeven)
+	f.s.mooredMu.Lock()
+	f.s.mooredLoaded = false // the records are read once; read Dory's too
+	f.s.mooredMu.Unlock()
 	f.s.broadcast()
 	local = []string{thisStation + "/dory", thisStation + "/saltpaw"}
 	if got := listed(station()); !slices.Equal(got, local) {

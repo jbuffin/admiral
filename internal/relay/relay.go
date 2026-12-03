@@ -3,8 +3,8 @@ package relay
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
@@ -34,20 +34,46 @@ type Relay struct {
 	// MaxMessage and MaxShips cap what one station can make this Admiral hold; zero means the default.
 	MaxMessage int64
 	MaxShips   int
+	// PingEvery is how often a quiet station is asked whether it is still there, and how long it has to answer; zero means the default.
+	PingEvery time.Duration
+	// Timeout bounds a forwarded write; zero means the default.
+	Timeout time.Duration
+
+	mu    sync.Mutex
+	feeds map[string]*stationFeed
+}
+
+// A redirect is never followed, so a station's token reaches only that station.
+var stationClient = &http.Client{
+	Transport:     &http.Transport{},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
 // Run keeps a subscription to every paired station until ctx ends.
-func (r *Relay) Run(ctx context.Context) {}
-
-// Ships is every connected station's latest ships, each as its station sent it.
-func (r *Relay) Ships() []json.RawMessage { return nil }
-
-func (r *Relay) Routes(mux *http.ServeMux) {
-	mux.HandleFunc("PUT /api/stations/{id}/ships/{session}/position", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotImplemented)
-		_, _ = w.Write([]byte(`{"error":"not implemented"}` + "\n"))
+func (r *Relay) Run(ctx context.Context) {
+	changed := make(chan struct{}, 1)
+	r.Stations.OnStationsChanged(func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
 	})
+	var running sync.WaitGroup
+	defer running.Wait()
+	for {
+		r.reconcile(ctx, &running)
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 func (r *Relay) Connected(*server.Client) {}
+
+func (r *Relay) changed() {
+	if r.Changed != nil {
+		r.Changed()
+	}
+}

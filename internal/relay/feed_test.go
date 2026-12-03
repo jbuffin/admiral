@@ -212,6 +212,7 @@ func start(t *testing.T, stations *paired, edit func(r *relay.Relay)) *running {
 // waitHeld waits, change by change, until exactly these ships are held.
 func (run *running) waitHeld(want ...string) {
 	run.t.Helper()
+	want = slices.Clone(want) // a fake station may still be reading the caller's
 	slices.Sort(want)
 	for {
 		got := held(run.t, run.r)
