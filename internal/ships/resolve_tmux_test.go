@@ -2,8 +2,10 @@
 package ships
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -200,6 +202,25 @@ func TestADoneShipWhoseStackConflictsWithItsBaseAsAWholeIsPrompted(t *testing.T)
 	}
 }
 
+// reviews waits for the ship to list url as a PR it reviews.
+func (r *liveRig) reviews(t *testing.T, url string) {
+	t.Helper()
+	waitUntil(t, "the ship to list "+url+" as reviewed", func() bool {
+		_, raw, _ := r.wire(t)
+		var prs []struct {
+			URL       string
+			Reviewing bool
+		}
+		_ = json.Unmarshal(raw["prs"], &prs)
+		return slices.ContainsFunc(prs, func(p struct {
+			URL       string
+			Reviewing bool
+		}) bool {
+			return p.URL == url && p.Reviewing
+		})
+	})
+}
+
 func TestADoneShipIsNotHeldBackByWhatIsNoConflictOfItsOwn(t *testing.T) {
 	t.Parallel()
 	behind := readyStatus()
@@ -222,10 +243,15 @@ func TestADoneShipIsNotHeldBackByWhatIsNoConflictOfItsOwn(t *testing.T) {
 			prs := []string{livePR7}
 			if c.reviewed {
 				r.gh.pollGitHub.set(livePR9, conflictingStatus())
-				r.tmuxSet(t, "-t", "saltpaw", "@admiral-reviewing", livePR9)
+				if err := r.s.Host.SetOptions(r.ctx, "saltpaw", map[string]string{"prs": livePR9, "reviewing": livePR9}); err != nil {
+					t.Fatal(err)
+				}
 				prs = append(prs, livePR9)
 			}
 			r.done(t, prs...)
+			if c.reviewed {
+				r.reviews(t, livePR9)
+			}
 
 			r.stop(t)
 
@@ -237,6 +263,7 @@ func TestADoneShipIsNotHeldBackByWhatIsNoConflictOfItsOwn(t *testing.T) {
 func TestStopEndsAShipWhileTheReadBeforeItsMooringIsUnanswered(t *testing.T) {
 	t.Parallel()
 	r := newLiveRig(t, false)
+	r.s.MoorRetry = time.Minute
 	r.gh.pollGitHub.set(livePR7, readyStatus())
 	block := make(chan struct{})
 	t.Cleanup(func() { close(block) })

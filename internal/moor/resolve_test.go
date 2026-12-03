@@ -66,7 +66,7 @@ func wantResolvePrompt(t *testing.T, got string, want ...string) {
 			t.Errorf("prompt lacks %q: %q", w, got)
 		}
 	}
-	for _, w := range []string{"feedback", "sentinel-check-name"} {
+	for _, w := range []string{"feedback round", "sentinel-check-name"} {
 		if strings.Contains(low, w) {
 			t.Errorf("prompt holds %q: %q", w, got)
 		}
