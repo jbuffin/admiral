@@ -260,7 +260,7 @@ The page AdmiralBot starts from after each reset: its instructions, open commitm
 _Avoid_: summary, context
 
 **Ship**:
-One harness session and the identity that outlives it, launched by the engineer, a routine or AdmiralBot, and run in its own tmux session (ADR 0002). Wooden hull, a stripe in its fleet color, the harness logo on its flag, a square bot as captain. Each ship has a generated name, unique among the ships that exist on every live station, that it keeps for life; the name carries no meaning. A ship that opened a PR stays with it through review: between rounds it is moored, with no session running.
+One harness session and the identity that outlives it, launched by the engineer, a routine or AdmiralBot, and run in its own tmux session (ADR 0002). Wooden hull, a stripe in its fleet color, the harness logo on its flag, a square bot as captain. Each ship has a generated name, unique among the ships that exist on every live station, that it keeps for life; the name carries no meaning. A ship that opened a PR stays with it through review: between rounds it is moored, with no session running. A ship runs on one station for life.
 _Avoid_: boat (for the lead), agent, card
 
 **Scout**:
@@ -357,7 +357,7 @@ A ship whose harness has exited with an error. It stays anchored, still in open 
 _Avoid_: docked, finished, done
 
 **Lost**:
-A ship whose session disappeared without ending, through a reboot, a crash or a killed tmux server or session. It keeps its name and waits in open water until the engineer resumes it under the same name or dismisses it.
+A ship whose session disappeared without ending, through a reboot, a crash or a killed tmux server or session. It keeps its name and waits in open water until the engineer resumes it under the same name or dismisses it. Only its own station marks it lost: a ship on a station that can't be reached is offline, not lost.
 _Avoid_: crashed, dead, orphaned
 
 **Moored**:
