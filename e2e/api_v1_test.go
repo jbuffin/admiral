@@ -82,7 +82,7 @@ var semver = regexp.MustCompile(`^v?\d+\.\d+\.\d+`)
 // features and the station, whose ID survives a restart, and is never cached.
 func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	t.Parallel()
-	in := startAdmiral(t, newHome(t), "127.0.0.1:0")
+	in := startAdmiral(t, newHome(t), "127.0.0.1:0", "ADMIRAL_COMPUTER_NAME_TEST=Jason's Mac Studio")
 	resp, body := get(t, in.LocalURL+"/api/version", nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("GET /api/version = %d %q, want 200", resp.StatusCode, body)
@@ -133,10 +133,9 @@ func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	if v.Version != h.Version {
 		t.Errorf("/api/version version = %q, the hello's version = %q, want the same binary version", v.Version, h.Version)
 	}
-	// A test build's name is not the Mac's, so only its presence is checked.
 	first := v.Station
-	if first.ID == "" || first.Name == "" {
-		t.Fatalf("station = %+v in %q, want a non-empty id and name", first, body)
+	if first.ID == "" || first.Name != "Mac Studio" {
+		t.Fatalf("station = %+v in %q, want a non-empty id and the name Mac Studio", first, body)
 	}
 	_ = c.CloseNow()
 	again := in.Restart(t)

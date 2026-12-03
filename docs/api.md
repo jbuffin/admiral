@@ -20,7 +20,8 @@ The running build and the station it runs on. Behind the same auth as the other 
 
 - `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`).
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
-- `station.name` is the station's short name. It starts as the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral", and is stored from then on.
+- `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral".
+- A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
 
 ## Ships
 

@@ -6,7 +6,7 @@ The Go packages and what each owns, and the top-level directories. Read it to fi
   - `internal/auth` is access control (per-device tokens in `$ADMIRAL_HOME/devices.json`, pairing codes, the device API; see [devices](devices.md)).
   - `internal/server` is HTTP and WebSocket.
   - `internal/home` finds `$ADMIRAL_HOME`.
-  - `internal/station` is this Mac's station: its fixed ID and short name, kept in `$ADMIRAL_HOME/station.json`. A damaged file stops start-up, because a new ID would orphan paired stations. A `-tags e2e` build takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST` instead of the Mac.
+  - `internal/station` is this Mac's station: its fixed ID, kept in `$ADMIRAL_HOME/station.json`, and short name. The default name is computed on each start and never written there; only a `name` already in the file wins over it. A damaged file stops start-up, because a new ID would orphan paired stations. A `-tags e2e` build takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST` instead of the Mac.
   - `internal/crew` resolves crew members and their notes from layer directories it is handed (read-only; it reads no environment variable).
   - `internal/launcher` resolves a launch's pinned members over the built-in (the installed Commodore's `crew/`, found by `skillindex.CommodoreDir`), fleet and repo layers.
   - `skillindex.List(harness, env, dir)` with an empty `dir` reads no project skills and no project plugin settings, so `""` asks for user and plugin skills only.

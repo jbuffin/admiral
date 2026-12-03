@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/station"
@@ -61,7 +62,7 @@ func seed(t *testing.T, home, body string) string {
 	return path
 }
 
-func TestLoadMakesTheIdentityOnceAndKeepsIt(t *testing.T) {
+func TestLoadMakesTheIDOnceAndNeverStoresTheDefaultName(t *testing.T) {
 	home := t.TempDir()
 	first := load(t, home, macStudio())
 	if !idShape.MatchString(first.ID) {
@@ -80,18 +81,13 @@ func TestLoadMakesTheIdentityOnceAndKeepsIt(t *testing.T) {
 	var file map[string]any
 	if body, err := os.ReadFile(path); err != nil {
 		t.Errorf("station.json: %v", err)
-	} else if err := json.Unmarshal(body, &file); err != nil || file["id"] != first.ID || file["name"] != "Mac Studio" {
-		t.Errorf("station.json = %q (%v), want the id and name Load returned", body, err)
+	} else if err := json.Unmarshal(body, &file); err != nil || len(file) != 1 || file["id"] != first.ID {
+		t.Errorf("station.json = %q (%v), want only the id Load returned", body, err)
 	}
 
-	asked := 0
-	renamed := func() (string, error) { asked++; return "Renamed Mac", nil }
-	again := load(t, home, station.Lookup{ComputerName: renamed, Hostname: renamed})
-	if again != first {
-		t.Errorf("second Load = %+v, want the first's %+v", again, first)
-	}
-	if asked != 0 {
-		t.Errorf("second Load looked the Mac's names up %d times, want 0", asked)
+	again := load(t, home, station.Lookup{ComputerName: says("Renamed Mac", nil), Hostname: says("studio.local", nil)})
+	if want := (station.Identity{ID: first.ID, Name: "Renamed Mac"}); again != want {
+		t.Errorf("second Load = %+v, want %+v", again, want)
 	}
 
 	if other := load(t, t.TempDir(), macStudio()); other.ID == first.ID {
@@ -128,7 +124,7 @@ func TestLoadNamesTheStationWhenALookupFails(t *testing.T) {
 
 // A new ID would orphan the stations paired with the old one.
 func TestLoadRefusesAFileWithoutAUsableIDAndLeavesIt(t *testing.T) {
-	for _, body := range []string{"not json {", `{"id":""}`, `{"name":"Studio"}`, ""} {
+	for _, body := range []string{"not json {", `{"id":""}`, `{"name":"Studio"}`, "", `{"id":"../x"}`, `{"id":"0123456789ABCDEF0123456789ABCDEF"}`} {
 		home := t.TempDir()
 		path := seed(t, home, body)
 		if got, err := station.Load(home, macStudio()); err == nil {
@@ -140,11 +136,36 @@ func TestLoadRefusesAFileWithoutAUsableIDAndLeavesIt(t *testing.T) {
 	}
 }
 
-func TestLoadNamesAStoredIDThatHasNoName(t *testing.T) {
-	home := t.TempDir()
-	seed(t, home, `{"id":"`+storedID+`","name":""}`)
-	want := station.Identity{ID: storedID, Name: "Mac Studio"}
-	if got := load(t, home, macStudio()); got != want {
-		t.Errorf("Load = %+v, want %+v", got, want)
+func TestLoadNamesAStoredIDThatHasNoNameWithoutWritingIt(t *testing.T) {
+	for _, body := range []string{`{"id":"` + storedID + `"}`, `{"id":"` + storedID + `","name":""}`} {
+		home := t.TempDir()
+		path := seed(t, home, body)
+		want := station.Identity{ID: storedID, Name: "Mac Studio"}
+		if got := load(t, home, macStudio()); got != want {
+			t.Errorf("Load of %q = %+v, want %+v", body, got, want)
+		}
+		if after, err := os.ReadFile(path); err != nil || string(after) != body {
+			t.Errorf("station.json after Load of %q = %q (%v), want it unchanged", body, after, err)
+		}
+	}
+}
+
+func TestLoadsThatStartTogetherAgreeOnTheID(t *testing.T) {
+	for range 50 {
+		home := t.TempDir()
+		var got [2]station.Identity
+		var errs [2]error
+		var wg sync.WaitGroup
+		for i := range got {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				got[i], errs[i] = station.Load(home, macStudio())
+			}()
+		}
+		wg.Wait()
+		if errs[0] != nil || errs[1] != nil || got[0] != got[1] || load(t, home, macStudio()) != got[0] {
+			t.Fatalf("two first Loads = %+v (%v), want one identity, the stored one", got, errs)
+		}
 	}
 }
