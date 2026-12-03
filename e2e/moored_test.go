@@ -402,7 +402,7 @@ func (w *world) resolveAndStop(g *fakeGH, ship shipJSON, prs ...string) {
 	w.t.Helper()
 	w.touch(ship.Session, "go2")
 	w.in.waitShipsList(w.t, "the ship working on its conflicts", func(l []shipJSON) bool {
-		return byName(l)[ship.Name].Status == "working"
+		return byName(l)[ship.Name].Status == "underway"
 	})
 	for _, u := range prs {
 		g.prChips(u, "", "", "MERGEABLE")
