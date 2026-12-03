@@ -113,19 +113,22 @@ test('a ship with an open Inbox item says so on its view, and Go to Inbox lands 
   await expect(peekOf(page)).toContainText('Two small fixes');
 });
 
-test('the tab title counts a needs-you stop and an Inbox item, keeps counting and listing the stop once seen, and drops the item when it is removed', async ({ page, admiral }) => {
+test('the tab title counts what is new since the Inbox was viewed, and a seen stop stays listed after viewing clears the title', async ({ page, admiral }) => {
   const visitor = await visitorWithReview(admiral);
   const stop = await launchShip(admiral, { fleet: 'alpha', harness: 'codex' });
   setReason(admiral, stop, 'question');
   setState(admiral, stop, 'needs_you');
-  await page.goto(admiral.url + 'app/inbox?fleet=alpha');
+  const icon = page.locator('link[rel="icon"]');
+  await page.goto(admiral.url + 'app/ships?fleet=alpha');
   await expect(page).toHaveTitle('(2) Admiral');
-  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', /^data:image\/svg\+xml,/);
+  await expect(icon).toHaveAttribute('href', /^data:image\/svg\+xml,/);
 
   await page.goto(admiral.url + `app/ships/${encodeURIComponent(stop.session)}?fleet=alpha`);
   await expect(page.getByRole('main')).toContainText(stop.name);
   // Leaving by a link keeps the page alive, so the view's leave handler runs and marks the stop seen.
   await page.getByRole('link', { name: /Inbox/ }).first().tap();
+  await expect(page).toHaveTitle('Admiral');
+  await expect(icon).toHaveAttribute('href', '/favicon.svg');
   await expect
     .poll(async () => ((await (await page.request.get(admiral.url + 'api/v1/ships')).json()) as { ships: { session: string; seen?: boolean }[] }).ships.find((s) => s.session === stop.session)?.seen)
     .toBe(true);
@@ -134,15 +137,23 @@ test('the tab title counts a needs-you stop and an Inbox item, keeps counting an
   await expect(rows.filter({ hasText: stop.name }).getByRole('link', { name: /seen/i })).toBeVisible();
   await expect(rows.filter({ hasText: 'Review the visitor diff' }).getByRole('link', { name: /seen/i })).toHaveCount(0);
   await expect(rows.filter({ hasText: 'Review the visitor diff' })).toHaveCount(1);
-  await expect(page).toHaveTitle('(2) Admiral');
 
-  await page.goto(admiral.url + `app/ships/${encodeURIComponent(visitor.session)}?fleet=alpha`);
-  await page.getByRole('link', { name: /Go to Inbox/ }).tap();
+  await page.getByRole('navigation').getByRole('link', { name: 'Ships', exact: true }).tap();
+  await expect(page).toHaveURL(/\/app\/ships(\?|$)/);
+  seedInboxItem(admiral, visitor.session, { id: 'q-late', kind: 'question', title: 'A later question', question: { questions: [{ id: 'p', text: 'Go on?', options: [{ label: 'Yes' }, { label: 'No' }] }] } });
+  await expect(page).toHaveTitle('(1) Admiral');
+  await expect(icon).toHaveAttribute('href', /^data:image\/svg\+xml,/);
+
+  await page.getByRole('link', { name: /Inbox/ }).first().tap();
+  await expect(page).toHaveTitle('Admiral');
+  await expect(rows.filter({ hasText: stop.name })).toHaveCount(1);
+  await rows.filter({ hasText: 'Review the visitor diff' }).getByRole('link').tap();
   await expect(peekOf(page)).toContainText('Two small fixes');
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await page.keyboard.press('e');
   await peekOf(page).getByRole('button', { name: 'Remove', exact: true }).tap();
-  await expect(page).toHaveTitle('(1) Admiral');
+  await expect(rows.filter({ hasText: 'Review the visitor diff' })).toHaveCount(0);
+  await expect(page).toHaveTitle('Admiral');
 });
 
 test('on a portrait iPad Peek replaces the list instead of squeezing beside it, and the PR link has its own space', async ({ page, admiral }) => {
