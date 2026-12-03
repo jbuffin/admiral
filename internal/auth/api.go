@@ -16,6 +16,7 @@ func (a *Auth) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/stations", a.serveStations)
 	mux.HandleFunc("POST /api/stations", a.serveAddStation)
 	mux.HandleFunc("DELETE /api/stations/{id}", a.serveRemoveStation)
+	mux.HandleFunc("POST /api/stations/changes", a.serveStationChange)
 	mux.HandleFunc("GET /api/push/key", a.servePushKey)
 	mux.HandleFunc("GET /api/push/subscription", a.serveHasSubscription)
 	mux.HandleFunc("PUT /api/push/subscription", a.serveSubscribe)
