@@ -63,7 +63,7 @@ func refuse(format string, args ...any) *addRefusal {
 
 // mayAddStations lets this Mac and paired devices through: a station must not send this Mac to another one.
 func mayAddStations(w http.ResponseWriter, r *http.Request) bool {
-	if _, station := StationID(r); station {
+	if _, device := DeviceID(r); !device && !IsLocal(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "add a station from this Mac or a paired device"})
 		return false
 	}
@@ -215,6 +215,8 @@ func (a *Auth) checkPeer(ctx context.Context, name string, peer TailnetPeer, nod
 	switch {
 	case peer.DNSName == "" || len(peer.IPs) == 0:
 		return refuse("tailscale gives no name and address for %s", name)
+	case !peer.Online:
+		return refuse("Tailscale shows %s offline", peer.DNSName)
 	case whoisErr != nil:
 		return refuse("could not ask tailscale who %s is: %v", name, whoisErr)
 	case node.StableID == "":
@@ -223,8 +225,6 @@ func (a *Auth) checkPeer(ctx context.Context, name string, peer TailnetPeer, nod
 		return refuse("%s is a tagged node, which can't be a station", name)
 	case !slices.Contains(logins, node.Login):
 		return refuse("%s is logged in as %s, a Tailscale login this Mac does not allow", name, node.Login)
-	case !peer.Online:
-		return refuse("Tailscale shows %s offline", peer.DNSName)
 	}
 	return a.checkVersion(ctx, peer.DNSName)
 }

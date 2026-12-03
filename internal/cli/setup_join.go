@@ -7,7 +7,6 @@ import (
 )
 
 // offerJoin ends setup by offering a code that joins this Mac to a group of stations.
-// A failure is printed, never returned: setup has already done its work.
 func (s *session) offerJoin() error {
 	if s.answers {
 		return nil

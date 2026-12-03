@@ -38,7 +38,7 @@ func Pair(args []string, std IO) error {
 		return err
 	}
 	if *asJSON {
-		raw, err := sendJSON(http.MethodPost, base, "/api/pairing-codes", nil)
+		raw, err := postPairingCode(base)
 		if err != nil {
 			return err
 		}
@@ -61,9 +61,13 @@ type pairingCode struct {
 	Expires string `json:"expires"`
 }
 
+func postPairingCode(base string) ([]byte, error) {
+	return sendJSON(http.MethodPost, base, "/api/pairing-codes", nil)
+}
+
 func mintCode(base string) (pairingCode, error) {
 	var c pairingCode
-	raw, err := sendJSON(http.MethodPost, base, "/api/pairing-codes", nil)
+	raw, err := postPairingCode(base)
 	if err != nil {
 		return c, err
 	}
