@@ -826,7 +826,7 @@ test('a worked campaign has an Auto-merge switch that is off until turned on, an
 
   await waitFor(() => expect(mergeSwitch()!.getAttribute('aria-checked')).toBe('true'));
   expect(sent).toHaveLength(1);
-  expect(sent[0].path).toMatch(/\/chat\/zulu\/commitments\/cm-1\/auto-merge$/);
+  expect(sent[0].path).toBe('/api/v1/chat/zulu/commitments/cm-1/auto-merge');
   expect(sent[0].body).toEqual({ on: true });
   expect(sent[0].token).toBe('fake-token-merge');
 });
