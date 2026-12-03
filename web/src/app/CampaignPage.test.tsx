@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -759,4 +760,34 @@ test("a reorder the server refuses puts its list order back and shows the refusa
     expect(shownOrder()).toEqual(["Alpha", "Bravo", "Charlie"]),
   );
   expect(reorders).toHaveLength(1);
+});
+
+const pointer = { pointerId: 7, isPrimary: true, button: 0, clientX: 10, clientY: 10 };
+
+test("after a drag that got no click of its own, a click on an ended campaign still opens it", () => {
+  cardsPage();
+  const mouse = { ...pointer, pointerType: "mouse" };
+  fireEvent.pointerDown(card("Bravo plan"), mouse);
+  fireEvent.pointerMove(card("Bravo plan"), { ...mouse, clientY: 15 });
+  fireEvent.pointerUp(card("Bravo plan"), { ...mouse, clientY: 15 });
+  fireEvent.click(screen.getByRole("button", { name: "Ended (1)" }));
+  // detail 1 is a real click; 0 would read as a keyboard activation.
+  fireEvent.click(card("Old plan"), { detail: 1 });
+  expect(location.pathname).toBe("/app/campaigns/camp-9");
+});
+
+test("a finger that moves before the hold time lifts no card and sends no reorder", () => {
+  vi.useFakeTimers();
+  try {
+    cardsPage();
+    const touch = { ...pointer, pointerType: "touch" };
+    fireEvent.pointerDown(card("Bravo plan"), touch);
+    fireEvent.pointerMove(card("Bravo plan"), { ...touch, clientY: 30 });
+    act(() => void vi.advanceTimersByTime(400));
+    expect(document.querySelector("[data-lifted]")).toBeNull();
+    fireEvent.pointerUp(card("Bravo plan"), { ...touch, clientY: 30 });
+    expect(reorders).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

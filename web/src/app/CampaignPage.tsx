@@ -236,7 +236,7 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
               style={{ transform: sort.offset(c.id) ?? '' }}
               onPointerDown={showEnded ? undefined : (e) => sort.press(e, c.id)}
               onKeyDown={showEnded ? undefined : (e) => sort.key(e, c.id)}
-              onClick={(e) => (sort.swallowed(e) ? e.preventDefault() : open(e, c))}
+              onClick={(e) => (!showEnded && sort.swallowed(e, c.id) ? e.preventDefault() : open(e, c))}
             >
               <Ring done={c.progress.closed} total={c.progress.total} />
               <span class="camp-name">{c.title}</span>

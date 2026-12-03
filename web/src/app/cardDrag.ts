@@ -28,8 +28,8 @@ export function useCardDrag(commit: (ids: string[]) => void) {
   const live = useRef<Drag | null>(null);
   const release = useRef<(() => void) | null>(null);
   const settle = useRef<{ id: string; top: number } | null>(null);
-  // The click that follows a lift must not open the card; the next press clears it.
-  const swallow = useRef(false);
+  // The lifted card's id: the click ending its drag must not open it, and some drags get no click at all.
+  const swallow = useRef('');
 
   const show = (d: Drag | null) => {
     live.current = d;
@@ -73,7 +73,6 @@ export function useCardDrag(commit: (ids: string[]) => void) {
 
   const press = (e: PointerEvent, id: string) => {
     if (e.button !== 0 || !e.isPrimary || release.current) return;
-    swallow.current = false;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const touch = e.pointerType === 'touch';
     const pointer = e.pointerId;
@@ -89,18 +88,21 @@ export function useCardDrag(commit: (ids: string[]) => void) {
       const from = ids.indexOf(id);
       const li = list.current?.children[from];
       if (!li) return;
-      swallow.current = true;
+      swallow.current = id;
       document.body.classList.add('dragging');
       getSelection()?.removeAllRanges();
       show({ id, ids, from, to: from, dy: 0, height: li.getBoundingClientRect().height });
     };
     const follow = () => {
-      const d = live.current!;
+      // Read again: a campaign can leave the list mid-drag, which moves every slot below it.
+      const ids = shownIds();
+      const from = ids.indexOf(id);
+      if (from < 0) return;
       const to = [...list.current!.children].filter((li, i) => {
         const r = li.getBoundingClientRect();
-        return i !== d.from && y > r.top + r.height / 2;
+        return i !== from && y > r.top + r.height / 2;
       }).length;
-      show({ ...d, to, dy: y - top() - startIn });
+      show({ ...live.current!, ids, from, to, dy: y - top() - startIn });
     };
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
@@ -129,6 +131,7 @@ export function useCardDrag(commit: (ids: string[]) => void) {
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
       release.current = null;
+      if (swallow.current) window.addEventListener('pointerdown', () => (swallow.current = ''), { capture: true, once: true });
       document.body.classList.remove('dragging');
       if (live.current) show(null);
     };
@@ -168,6 +171,6 @@ export function useCardDrag(commit: (ids: string[]) => void) {
     offset,
     press,
     key,
-    swallowed: (e: MouseEvent) => swallow.current && e.detail !== 0,
+    swallowed: (e: MouseEvent, id: string) => swallow.current === id && e.detail !== 0,
   };
 }
