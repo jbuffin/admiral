@@ -175,6 +175,65 @@ func TestRevokingRemoteAccessClosesStationSockets(t *testing.T) {
 	}
 }
 
+func TestAStationSocketRevokedWhileItsWhoisRunsIsRefused(t *testing.T) {
+	for name, revoke := range map[string]func(*rig){
+		"the mode turned off":              func(g *rig) { g.setMode(false) },
+		"the login left off the allowlist": func(g *rig) { g.allow("bob@example.com") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, net := newStationRig(t)
+			token := g.pairStation()
+			// Revoked mid-request: EnforceRemote runs while the socket is not yet tracked.
+			net.during = func() {
+				revoke(g)
+				g.a.EnforceRemote()
+			}
+			r := tailReq(alice)
+			r.target = "/ws"
+			r.hdr["Authorization"] = "Bearer " + token
+			r.hdr["X-Forwarded-For"] = stationBIP
+			r.hdr["Upgrade"] = "websocket"
+			r.hdr["Connection"] = "Upgrade"
+			if rec := g.do(r); rec.Code != 401 {
+				t.Errorf("%s during whois: %d %q, want 401", name, rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+func TestADeviceSocketRevokedAfterItsRouteWasReadIsRefused(t *testing.T) {
+	g := newRig(t)
+	g.allow(alice)
+	r := tailReq(alice)
+	r.target = "/ws"
+	r.hdr["Authorization"] = "Bearer " + g.pairTail(alice)
+	r.hdr["Upgrade"] = "websocket"
+	r.hdr["Connection"] = "Upgrade"
+	if rec := g.do(r); rec.Code != 200 {
+		t.Fatalf("while allowed: %d %s", rec.Code, rec.Body)
+	}
+	g.remote.onRead = func() {
+		g.setMode(false)
+		g.a.EnforceRemote()
+	}
+	if rec := g.do(r); rec.Code != 401 {
+		t.Errorf("the mode turned off mid-request: %d %q, want 401", rec.Code, rec.Body)
+	}
+}
+
+func TestSigningOutAllDevicesLeavesAStationSocketOpen(t *testing.T) {
+	g, _ := newStationRig(t)
+	token := g.pairStation()
+	dial := socketServer(t, g)
+	station, _ := dial(token, stationBIP)
+	device, _ := dial(g.pairTail(alice), "100.64.0.9")
+	if rec := g.local("DELETE", "/api/devices", ""); rec.Code != 204 {
+		t.Fatalf("sign out all devices: %d %s", rec.Code, rec.Body)
+	}
+	wantClosed(t, device, "a device after signing out all devices")
+	wantOpen(t, station, "a station after signing out all devices")
+}
+
 func TestAnUpgradeNamingWebSocketAmongOtherProtocolsIsStillAWebSocket(t *testing.T) {
 	g, _ := newStationRig(t)
 	token := g.pairStation()

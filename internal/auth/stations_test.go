@@ -37,9 +37,17 @@ type tailnet struct {
 	mu    sync.Mutex
 	nodes map[string]auth.TailnetNode
 	err   error
+	// during, when set, runs inside each whois, before the answer.
+	during func()
 }
 
 func (n *tailnet) whois(_ context.Context, ip string) (auth.TailnetNode, error) {
+	n.mu.Lock()
+	during := n.during
+	n.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.err != nil {

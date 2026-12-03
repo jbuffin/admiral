@@ -80,10 +80,15 @@ func (a *Auth) EnforceRemote() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for s := range a.socks {
-		if s.login != "" && !(on && slices.Contains(logins, s.login)) {
+		if s.disallowed(on, logins) {
 			s.cancel()
 		}
 	}
+}
+
+// disallowed is whether these remote settings no longer allow the socket.
+func (s *socket) disallowed(on bool, logins []string) bool {
+	return s.login != "" && !(on && slices.Contains(logins, s.login))
 }
 
 // CutLAN ends every open socket that came in over the LAN, for when the listener stops serving it.
@@ -332,6 +337,12 @@ func (a *Auth) trackStation(w http.ResponseWriter, r *http.Request, next http.Ha
 
 // serveTracked is called with mu held, so nothing revokes between the check and the socket being listed.
 func (a *Auth) serveTracked(w http.ResponseWriter, r *http.Request, next http.Handler, s *socket) {
+	// Read again under mu: an EnforceRemote since the route was read could not see this socket.
+	if s.login != "" && s.disallowed(a.remote()) {
+		a.mu.Unlock()
+		unauthorized(w, r)
+		return
+	}
 	a.socks[s] = struct{}{}
 	a.mu.Unlock()
 	defer func() {

@@ -5,6 +5,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -18,11 +19,13 @@ import (
 )
 
 // shipsAndMore sends on connect as the ships service does, and as another module does.
-type shipsAndMore struct{}
+type shipsAndMore struct{ connected chan string }
 
 func (shipsAndMore) Routes(*http.ServeMux) {}
 
-func (shipsAndMore) Connected(c *server.Client) {
+func (m shipsAndMore) Connected(c *server.Client) {
+	id, is := c.Station()
+	m.connected <- fmt.Sprintf("%s %v", id, is)
 	_ = c.Send(map[string]string{"type": "attention"})
 	_ = c.SendOnce("inbox", func() any { return map[string]string{"type": "inbox"} })
 	_ = c.SendOnce("ships", func() any { return map[string]string{"type": "ships"} })
@@ -41,7 +44,8 @@ func TestAStationSocketIsSentOnlyShipsAndNothingItSaysCounts(t *testing.T) {
 	for _, kind := range append(slices.Clone(inbound), "marker") {
 		messages[kind] = func(context.Context, *server.Client, json.RawMessage) { heard <- kind }
 	}
-	srv := httptest.NewServer((&server.Server{Hub: hub, Config: cfg, Messages: messages, Modules: []server.Module{shipsAndMore{}},
+	connected := make(chan string, 2)
+	srv := httptest.NewServer((&server.Server{Hub: hub, Config: cfg, Messages: messages, Modules: []server.Module{shipsAndMore{connected}},
 		StationOf: func(r *http.Request) string { return r.Header.Get("X-Test-Station") },
 	}).Handler())
 	t.Cleanup(srv.Close)
@@ -92,6 +96,9 @@ func TestAStationSocketIsSentOnlyShipsAndNothingItSaysCounts(t *testing.T) {
 	}
 	window := dial("")
 	until(window, "ships")
+	if got, want := []string{<-connected, <-connected}, []string{"0123456789abcdef0123456789abcdef true", " false"}; !slices.Equal(got, want) {
+		t.Errorf("modules were told of %q, want %q", got, want)
+	}
 	if n := hub.Windows(); n != 1 {
 		t.Errorf("%d windows with a window and a station connected, want 1", n)
 	}
@@ -113,13 +120,13 @@ func TestAStationSocketIsSentOnlyShipsAndNothingItSaysCounts(t *testing.T) {
 	for _, kind := range inbound {
 		say(station, map[string]string{"type": kind})
 	}
-	// Watch over a window: the server gives no sign that it has read a message it ignores.
-	for range 20 {
-		if hub.Watching() {
-			t.Error("a station's presence counts as watching")
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	// The server reads in order, so its pong says the messages above have been handled.
+	station.CloseRead(ctx)
+	if err := station.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if hub.Watching() {
+		t.Error("a station's presence counts as watching")
 	}
 	// The hub drops a socket once its read loop ends, so by then the station's messages were all read.
 	_ = station.Close(websocket.StatusNormalClosure, "")

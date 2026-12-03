@@ -47,6 +47,9 @@ func (c *Client) Bearer() bool { return c.bearer }
 // Device is the paired device the socket came in under, empty when it has none.
 func (c *Client) Device() string { return c.device }
 
+// Station is the paired station on the other end, if that is what this client is.
+func (c *Client) Station() (string, bool) { return c.station, c.station != "" }
+
 // Following is whether the client follows push events; it then gets no window broadcast of the count.
 func (c *Client) Following() bool { return c.following.Load() }
 

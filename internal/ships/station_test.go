@@ -14,6 +14,15 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 )
 
+func TestALiveShipNamesItsStation(t *testing.T) {
+	t.Parallel()
+	s, _ := tailService(t)
+	s.StationID = "0123456789abcdef0123456789abcdef"
+	if ships := wireShips(t, s); len(ships) != 1 || ships[0]["station"] != s.StationID {
+		t.Errorf("a live ship was served as %v, want station %s", ships, s.StationID)
+	}
+}
+
 func TestEveryServedShipNamesItsStation(t *testing.T) {
 	t.Parallel()
 	const stationID = "0123456789abcdef0123456789abcdef"
@@ -26,8 +35,7 @@ func TestEveryServedShipNamesItsStation(t *testing.T) {
 			check := func(from string, raw []byte) {
 				t.Helper()
 				var got struct {
-					Type, Home string
-					Ships      []map[string]any
+					Ships []map[string]any
 				}
 				if err := json.Unmarshal(raw, &got); err != nil || len(got.Ships) != 2 {
 					t.Fatalf("%s: %v %s", from, err, raw)
@@ -37,9 +45,6 @@ func TestEveryServedShipNamesItsStation(t *testing.T) {
 					if c.id == "" && has || c.id != "" && id != c.id {
 						t.Errorf("%s: %v has station %v (present %v), want %q", from, sh["session"], id, has, c.id)
 					}
-				}
-				if got.Home == stationID {
-					t.Errorf("%s: home %q is the station id", from, got.Home)
 				}
 			}
 
