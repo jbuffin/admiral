@@ -92,17 +92,20 @@ test('the up-to-date rule is named only when the server says the base requires i
 });
 
 const autoSwitch = () => screen.getByRole('switch', { name: 'Auto-merge' }) as HTMLButtonElement;
-const readyPR: MooredPR = { ...behindPR, behind: false, merge_reasons: [] };
-const shipWith = (session: string, over: Partial<Ship & { auto_merge: boolean }> = {}): Ship => ({ ...ship(session, readyPR), auto_merge: false, ...over }) as Ship;
+// Each test's ship has its own PR URL: the tab remembers the last detail it read per URL.
+const pullURL = (name: string) => `https://github.com/acme/${name}/pull/7`;
+const readyPR = (name: string): MooredPR => ({ ...behindPR, url: pullURL(name), behind: false, merge_reasons: [] });
+const shipWith = (session: string, over: Partial<Ship & { auto_merge: boolean }> = {}): Ship => ({ ...ship(session, readyPR(session)), auto_merge: false, ...over }) as Ship;
 const puts = (sent: ReturnType<typeof serve>) => sent.filter((s) => s.method === 'PUT');
 
 // The auto-merge PUT answers what `answer` returns; every other request goes to the usual stub.
 function serveAuto(answer: () => Response | Promise<Response> = () => new Response('{"auto_merge":true}'), update?: () => Response | Promise<Response>) {
-  const sent = serve(detail({ merge_state: 'CLEAN' }));
+  const sent = serve(detail({ merge_state: update ? 'BEHIND' : 'CLEAN' }));
   const usual = vi.mocked(fetch).getMockImplementation()!;
   vi.mocked(fetch).mockImplementation(async (path, init) => {
     if (String(path).endsWith('/stack')) return new Response(JSON.stringify({ shape: 'independent', prs: [] }));
     const res = await usual(path, init);
+    if (String(path).includes('/pr?url=')) return new Response(JSON.stringify({ ...(await res.json()), url: decodeURIComponent(String(path).split('/pr?url=')[1]) }));
     if (init?.method === 'PUT') return answer();
     return update && String(path).endsWith('/update-branch') ? update() : res;
   });
@@ -139,7 +142,7 @@ test('a review-only ship gets no Auto-merge switch', () => {
   expect(autoSwitch()).toBeTruthy();
   view.unmount();
 
-  render(<PRTab ship={shipWith('auto-reviewing', { prs: [{ ...readyPR, reviewing: true }] })} />);
+  render(<PRTab ship={shipWith('auto-reviewing', { prs: [{ ...readyPR('auto-reviewing'), reviewing: true }] })} />);
   expect(screen.queryByRole('switch', { name: 'Auto-merge' })).toBeNull();
 });
 
@@ -177,7 +180,7 @@ test('while the switch request runs, the switch and Merge are locked and a secon
 test('the switch is locked while another PR action runs', async () => {
   const update = held();
   serveAuto(undefined, update.answer);
-  render(<PRTab ship={shipWith('auto-locked', { prs: [behindPR] })} />);
+  render(<PRTab ship={shipWith('auto-locked', { prs: [{ ...behindPR, url: pullURL('auto-locked') }] })} />);
   const button = await screen.findByRole('button', { name: 'Update branch' });
   expect(autoSwitch().disabled).toBe(false);
   fireEvent.click(button);
@@ -186,7 +189,10 @@ test('the switch is locked while another PR action runs', async () => {
   await waitFor(() => expect(autoSwitch().disabled).toBe(false));
 });
 
-test.each([['moored'], ['underway']] as const)('a refused switch on a %s ship shows why and stays as the ship has it', async (status) => {
+test.each([
+  ['a moored', 'moored'],
+  ['an underway', 'underway'],
+] as const)('a refused switch on %s ship shows why and stays as the ship has it', async (_, status) => {
   serveAuto(() => new Response(JSON.stringify({ error: 'this ship only reviews, so it has nothing to merge' }), { status: 409 }));
   render(<PRTab ship={shipWith(`auto-refused-${status}`, { status })} />);
   fireEvent.click(autoSwitch());
@@ -197,8 +203,9 @@ test.each([['moored'], ['underway']] as const)('a refused switch on a %s ship sh
 
 test('the switch error belongs to the ship, so it stays when another PR sub-tab is picked', async () => {
   serveAuto(() => new Response(JSON.stringify({ error: 'could not save auto-merge' }), { status: 500 }));
-  const second = { ...readyPR, url: 'https://github.com/acme/api/pull/8' };
-  render(<PRTab ship={shipWith('auto-subtabs', { prs: [readyPR, second] })} />);
+  const first = readyPR('auto-subtabs');
+  const second = { ...first, url: first.url.replace(/7$/, '8') };
+  render(<PRTab ship={shipWith('auto-subtabs', { prs: [first, second] })} />);
   fireEvent.click(autoSwitch());
   await screen.findByText('could not save auto-merge');
   const other = screen.getByRole('tab', { selected: false });
