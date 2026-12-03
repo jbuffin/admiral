@@ -367,7 +367,7 @@ function WorkRepo({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
         onInput={(e) => setText((e.target as HTMLInputElement).value)}
         onKeyDown={(e) => e.key === 'Enter' && void runPending(workRepoKey, save)}
       />
-      <Button label="Save" pending={workRepoKey} onClick={save} />
+      <Button label="Save work repo" pending={workRepoKey} onClick={save} />
       {error ? (
         <span class="alert" role="alert">
           {error}
@@ -405,7 +405,7 @@ function MaxShips({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
           onKeyDown={(e) => e.key === 'Enter' && void runPending(key, save)}
         />
       </label>
-      <Button label="Save" pending={key} onClick={save} />
+      <Button label="Save ships per campaign" pending={key} onClick={save} />
       <Button variant="quiet" label={`Use default (${campaign.max_ships_default ?? ''})`} disabled={campaign.max_ships == null} pending={[...key, 'default']} onClick={() => send(null)} />
       {error ? (
         <span class="alert" role="alert">

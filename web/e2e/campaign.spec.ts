@@ -205,8 +205,8 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await repo.press('Enter');
   const message = ((await (await refused).json()) as { error: string }).error;
   await expect(main.getByRole('alert')).toContainText(message);
-  // The refused save's spinner holds Save for its minimum time, and an Enter inside it is dropped.
-  await expect(main.getByRole('button', { name: 'Save', exact: true })).not.toHaveAttribute('aria-busy', 'true');
+  // The refused save's spinner holds Save work repo for its minimum time, and an Enter inside it is dropped.
+  await expect(main.getByRole('button', { name: 'Save work repo', exact: true })).not.toHaveAttribute('aria-busy', 'true');
   await repo.fill('github.com/acme/widgets');
   await repo.press('Enter');
   await expect(main.getByRole('button', { name: 'github.com/acme/widgets' })).toBeVisible();

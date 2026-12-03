@@ -69,7 +69,7 @@ test('a campaign with no maximum of its own shows the default', async () => {
 test("a campaign's own maximum is saved", async () => {
   await open();
   fireEvent.input(own(), { target: { value: '5' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save ships per campaign' }));
   await waitFor(() => expect(puts).toEqual([{ max_ships: 5 }]));
 });
 
