@@ -351,7 +351,8 @@ func newRig(t *testing.T, root iss) *rig {
 		t.Fatal(err)
 	}
 	r.svc = &Service{
-		Store: store,
+		MaxShipsDefault: func() int { return 3 },
+		Store:           store,
 		Route: func(host, nwo string) string {
 			r.routed = append(r.routed, host+" "+nwo)
 			return "work"

@@ -25,7 +25,6 @@ func maxShipsOf(t *testing.T, r *rig, method, path string, body any) maxShipsJSO
 
 func TestACampaignsMaximumOverridesTheStationDefaultUntilCleared(t *testing.T) {
 	r := newRig(t, fixtureTree())
-	r.svc.MaxShipsDefault = func() int { return 3 }
 	c := r.follow(rootURL)
 	path := "/api/campaigns/" + c.ID
 

@@ -57,16 +57,18 @@ const open = async () => {
   await screen.findByRole('heading', { name: 'Widgets overhaul' });
 };
 
+const own = () => screen.getByLabelText(/Most ships at once/) as HTMLInputElement;
+const useDefault = () => screen.getByRole('button', { name: /Use default \(3\)/ });
+
 test('a campaign with no maximum of its own shows the default', async () => {
   await open();
-  expect(screen.getByRole('button', { name: /Use default \(3\)/ })).toBeTruthy();
+  expect(useDefault()).toBeTruthy();
+  expect(own().value).toBe('');
 });
 
 test("a campaign's own maximum is saved", async () => {
   await open();
-  fireEvent.click(screen.getByRole('button', { name: /Use default \(3\)/ }));
-  const input = screen.getByLabelText(/Ships at once/);
-  fireEvent.input(input, { target: { value: '5' } });
+  fireEvent.input(own(), { target: { value: '5' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(puts).toEqual([{ max_ships: 5 }]));
 });
@@ -74,7 +76,8 @@ test("a campaign's own maximum is saved", async () => {
 test('clearing a maximum goes back to the default', async () => {
   served = { ...base, max_ships: 5 };
   await open();
-  fireEvent.click(screen.getByRole('button', { name: /5 ships/ }));
-  fireEvent.click(screen.getByRole('button', { name: /Use default \(3\)/ }));
+  expect(own().value).toBe('5');
+  fireEvent.click(useDefault());
   await waitFor(() => expect(puts).toEqual([{ max_ships: null }]));
+  await waitFor(() => expect(own().value).toBe(''));
 });

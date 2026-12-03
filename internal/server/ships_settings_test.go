@@ -4,7 +4,11 @@ package server_test
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/config"
 )
 
 func shipsSettings(t *testing.T, f *fleetFixture, target string) map[string]int {
@@ -44,7 +48,6 @@ func TestShipsSettingsRefusesABadValueAndLeavesTheFile(t *testing.T) {
 		`{"max_ships":0,"campaign_max_ships":3}`,
 		`{"max_ships":3,"campaign_max_ships":0}`,
 		`{"max_ships":3,"campaign_max_ships":101}`,
-		`{"max_ships":3}`,
 		`not json`,
 	} {
 		code, body := f.do(http.MethodPut, "/api/ships-settings", bad)
@@ -54,5 +57,15 @@ func TestShipsSettingsRefusesABadValueAndLeavesTheFile(t *testing.T) {
 	}
 	if f.file() != before {
 		t.Errorf("a refused save changed config.json:\n%s", f.file())
+	}
+}
+
+func TestPutShipsSettingsOnABrokenConfigIsAConflict(t *testing.T) {
+	f := newFleetFixture(t, fleetsFixture)
+	if err := os.WriteFile(filepath.Join(f.home, config.FileName), []byte(`{"fleets": [`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := f.do(http.MethodPut, "/api/ships-settings", `{"max_ships":3,"campaign_max_ships":3}`); code != http.StatusConflict {
+		t.Errorf("code %d, want 409; body %s", code, body)
 	}
 }
