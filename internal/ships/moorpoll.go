@@ -121,6 +121,9 @@ func (s *Service) PollMoored(ctx context.Context) {
 				add(&cands, runs[fleet][i].cands)
 			}
 			runs[fleet][i].order = s.orderTargets(ctx, run, gh, fleet, route)
+			if len(runs[fleet][i].order) > 0 {
+				s.recordOrder(run.sess.Name, run.sess.Options["url"], runs[fleet][i].order)
+			}
 			for _, u := range runs[fleet][i].order {
 				if !slices.Contains(run.urls, u) {
 					add(&cands, []string{u})

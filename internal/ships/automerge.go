@@ -74,8 +74,13 @@ func (s *Service) setAutoMerge(session string, on bool) (int, string) {
 	default:
 		return http.StatusNotFound, "ship " + session + " not found"
 	}
-	if len(reviewing) > 0 && len(without(prs, reviewing)) == 0 {
+	own := without(prs, reviewing)
+	if len(reviewing) > 0 && len(own) == 0 {
 		return http.StatusConflict, "ship " + session + " only reviews pull requests, and a review ship does not merge them"
+	}
+	// Only turning on is refused: a switch already on can always be turned off.
+	if on && len(own) > 0 && len(s.notLaunchedOn(session, own)) == 0 {
+		return http.StatusConflict, "ship " + session + " was launched or ordered on all its pull requests, and auto-merge leaves those"
 	}
 	was := s.State.AutoMerge(session)
 	failed := func(err error) (int, string) {
@@ -146,7 +151,7 @@ func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record
 	if !s.autoMerges(r, campaigns) {
 		return nil
 	}
-	var ready []string
+	var ready, left []string
 	open := 0
 	for _, u := range own {
 		st, found := polled[u]
@@ -155,6 +160,17 @@ func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record
 		}
 		open++
 		if !landable(st, found) {
+			continue
+		}
+		pointedAt, err := s.launchedOn(ctx, gh, r.Session, u)
+		if err != nil {
+			s.autoLog(r.Session, "", "cannot read the pull request's stack on GitHub: "+err.Error())
+			return nil
+		}
+		if pointedAt {
+			s.autoLog(r.Session, u, u+" is left: "+launchedOnWhy)
+			left = append(left, u)
+			open--
 			continue
 		}
 		if !s.openedByShip(r.Session, st) {
@@ -172,7 +188,7 @@ func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record
 	if len(r.PRs) == 1 {
 		return []mergeTarget{{auto: true, seen: polled}}
 	}
-	shape, err := moor.ReadShape(ctx, gh, own)
+	shape, err := moor.ReadShape(ctx, gh, without(own, left))
 	if err != nil {
 		s.autoLog(r.Session, "", "cannot read how the pull requests relate on GitHub: "+err.Error())
 		return nil
