@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -472,8 +474,7 @@ func TestSpreadKeepsAnUnknownKindWithoutRetryingIt(t *testing.T) {
 	}
 	g.wantApplied("b", "behind the unknown kind")
 
-	// b is updated and calls a again.
-	g.open("a")
+	// b is updated and calls a again; a keeps running, so only the call can release its queue.
 	g.open("b")
 	record := g.record("b")
 	g.auth("b").HandleChange(newKind, record)
@@ -731,4 +732,105 @@ func TestSpreadDeliversWhileReceiving(t *testing.T) {
 	wg.Wait()
 	g.wantApplied("a", "after both passes", "b:from-b")
 	g.wantApplied("b", "after both passes", "a:from-a")
+}
+
+func TestSpreadAddingTheSameRecordAgainDropsNothing(t *testing.T) {
+	g := newGroup(t, "a", "b")
+	g.send("b", "a", "one")
+	g.send("b", "a", "two")
+	g.deliver("b")
+	g.pair("b", "a")
+	g.send("b", "a", "three")
+	g.deliver("b")
+	g.wantApplied("a", "after b added a's record again", "b:one", "b:two", "b:three")
+}
+
+func TestSpreadAReplayedApplyThatAddsARecordDropsNothing(t *testing.T) {
+	g := newGroup(t, "a", "b")
+	g.send("b", "a", "one")
+	g.deliver("b")
+	record, failed := g.record("b"), false
+	g.auth("b").HandleChange(testKind, func(ctx context.Context, from string, p json.RawMessage) error {
+		g.pair("b", "a")
+		if !failed {
+			failed = true
+			return errors.New("stopped before recording")
+		}
+		return record(ctx, from, p)
+	})
+	g.send("a", "b", "join")
+	g.deliver("a")
+	g.later("a")
+	g.wantApplied("b", "after the replay", "a:join")
+	g.send("b", "a", "two")
+	g.deliver("b")
+	g.wantApplied("a", "after b added a's record twice", "b:one", "b:two")
+}
+
+func TestSpreadAStationRemovedAndAddedOnOneSideIsNotTakenForARepeat(t *testing.T) {
+	g := newGroup(t, "a", "b")
+	g.send("a", "b", "one")
+	g.deliver("a")
+	if rec := g.local("a", "DELETE", "/api/stations/"+g.members["b"].id); rec.Code != http.StatusNoContent {
+		t.Fatalf("remove b: %d %s", rec.Code, rec.Body)
+	}
+	g.pair("a", "b")
+	g.send("a", "b", "two")
+	g.deliver("a")
+	g.wantApplied("b", "after a alone added the record again", "a:one", "a:two")
+}
+
+func TestSpreadAppliesOnceWhenOneChangeArrivesTwiceAtOnce(t *testing.T) {
+	g := newGroup(t, "a", "b")
+	// What a really sends, caught while b is offline.
+	g.offline("b", true)
+	g.send("a", "b", "one")
+	g.deliver("a")
+	change := g.received("b")[0]
+	h := g.members["b"].h
+	codes := make([]int, 2)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := httptest.NewRequest(change.method, strings.Replace(change.path, "/api/v1/", "/api/", 1), strings.NewReader(change.body))
+			r.RemoteAddr, r.Host = loopback, tsHost
+			r.Header.Set("Authorization", change.authorization)
+			r.Header.Set("Tailscale-User-Login", alice)
+			r.Header.Set("X-Forwarded-For", g.members["a"].ip)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			codes[i] = rec.Code
+		}()
+	}
+	wg.Wait()
+	if !slices.Equal(codes, []int{http.StatusNoContent, http.StatusNoContent}) {
+		t.Errorf("answered %v, want 204 twice", codes)
+	}
+	g.wantApplied("b", "after both", "a:one")
+}
+
+func TestSpreadRefusesAChangeTooLargeToDeliver(t *testing.T) {
+	g := newGroup(t, "a", "b")
+	if err := g.auth("a").Spread(testKind, strings.Repeat("x", 1<<20)); err == nil {
+		t.Error("queued a change no station can take")
+	}
+	g.send("a", "b", "one")
+	g.deliver("a")
+	g.wantApplied("b", "after the refusal", "a:one")
+}
+
+func TestSpreadDropsTheQueueOfARecordThatIsGoneWhenLoading(t *testing.T) {
+	const secret = "fake-token-for-b-only"
+	g := newGroup(t, "a", "b")
+	g.send("a", "b", secret)
+	home := g.members["a"].home
+	if err := os.WriteFile(filepath.Join(home, "stations.json"), []byte(`{"stations":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.open("a")
+	if got := filesHolding(t, home, secret); len(got) != 0 {
+		t.Errorf("the queue of a station with no record is still on disk: %v", got)
+	}
 }

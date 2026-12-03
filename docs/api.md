@@ -1172,17 +1172,17 @@ Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `e
 A station sends another one change to the group. Only a station token may call it: a device token or a request from this Mac gets 403.
 
 ```json
-{"seq": 1, "kind": "…", "payload": {}}
+{"epoch": "…", "seq": 1, "kind": "…", "payload": {}}
 ```
 
-`seq` counts up per sender and recipient, and starts again when the two pair again. The sender sends one change per request, oldest first, and keeps it until it gets a 2xx. The body is bounded at 1 MiB.
+`seq` counts up per sender and recipient within an `epoch`, a random string. The sender starts a new `epoch`, with `seq` from 1, after it has removed the recipient's record; the recipient takes any `seq` of an `epoch` other than the last one it applied. The sender sends one change per request, oldest first, and keeps it until it gets a 2xx. The body is bounded at 1 MiB.
 
 | Status | Meaning | What the sender does |
 | --- | --- | --- |
-| 204 | Applied now, or `seq` was already applied | Sends the next |
+| 204 | Applied now, or `seq` was already applied in this `epoch` | Sends the next |
 | 400 | The body is incomplete or too large | Retries with backoff |
 | 401, 403 | The token is not (or not yet) a station's | Retries with backoff |
-| 422 | This station does not know the `kind`; it must update | Holds its queue until it next hears from this station |
+| 422 | This station does not know the `kind`; it must update | Holds its queue until it hears from this station, then retries when the backoff wait ends |
 | 500 | Applying or saving failed | Retries with backoff |
 
 No answer, or any other status, also retries with backoff. No kind is defined yet, so every change that is not a repeat gets 422.

@@ -108,10 +108,6 @@ func (a *Auth) AddStation(n NewStation) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	// First, so a new record never meets the old pairing's numbers.
-	if err := a.renumberStation(rec.ID); err != nil {
-		return err
-	}
 	return a.setStations(append(a.stationsWithout(rec.ID), rec))
 }
 
@@ -175,10 +171,7 @@ func (a *Auth) authenticateStation(r *http.Request, token string, rt route) (str
 		s.LastSeen = now
 		_ = a.setStations(a.stations)
 	}
-	// A delivery counts only once applied, or two stations that cannot apply each other's would retry without end.
-	if !isChangeDelivery(r) {
-		a.heardFrom(s.ID)
-	}
+	a.heardFrom(s.ID)
 	return s.ID, true
 }
 

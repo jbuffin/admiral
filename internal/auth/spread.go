@@ -9,8 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -33,6 +31,8 @@ const (
 type ApplyChange func(ctx context.Context, from string, payload json.RawMessage) error
 
 type change struct {
+	// Epoch is the numbering's: a queue made anew starts another, so its numbers are not taken for repeats.
+	Epoch   string          `json:"epoch"`
 	Seq     uint64          `json:"seq"`
 	Kind    string          `json:"kind"`
 	Payload json.RawMessage `json:"payload"`
@@ -40,40 +40,48 @@ type change struct {
 
 // outbox is what is left to send one station. Only Last and Changes outlive a restart.
 type outbox struct {
+	Epoch string `json:"epoch"`
 	// Last is the newest number given out, kept when the queue empties.
 	Last    uint64    `json:"last"`
 	Changes []*change `json:"changes"`
 
 	busy    bool
 	held    bool // the station does not know the head's kind
+	refused bool // the station answered and did not take the head
 	wait    time.Duration
 	retryAt time.Time
 	heard   uint64
 }
 
+// lastApplied is the newest change applied from one sender, and the numbering it belongs to.
+type lastApplied struct {
+	Epoch string `json:"epoch"`
+	Seq   uint64 `json:"seq"`
+}
+
 type spreader struct {
 	out     map[string]*outbox
-	applied map[string]uint64 // by sender
+	applied map[string]lastApplied // by sender
 	// receiving makes one sender's changes apply one at a time.
-	receiving     map[string]*sync.Mutex
-	handlers      map[string]ApplyChange
-	first, longer time.Duration
-	wake          chan struct{}
+	receiving      map[string]*sync.Mutex
+	handlers       map[string]ApplyChange
+	first, longest time.Duration
+	wake           chan struct{}
 }
 
 func newSpreader() spreader {
-	return spreader{out: map[string]*outbox{}, applied: map[string]uint64{}, receiving: map[string]*sync.Mutex{},
-		handlers: map[string]ApplyChange{}, first: defaultFirstWait, longer: defaultLongestWait, wake: make(chan struct{}, 1)}
+	return spreader{out: map[string]*outbox{}, applied: map[string]lastApplied{}, receiving: map[string]*sync.Mutex{},
+		handlers: map[string]ApplyChange{}, first: defaultFirstWait, longest: defaultLongestWait, wake: make(chan struct{}, 1)}
 }
 
 type changesStore struct {
-	Out     map[string]*outbox `json:"out"`
-	Applied map[string]uint64  `json:"applied"`
+	Out     map[string]*outbox     `json:"out"`
+	Applied map[string]lastApplied `json:"applied"`
 }
 
 // WithBackoff sets the first wait before an offline station is tried again, and the longest.
 func WithBackoff(first, longest time.Duration) Option {
-	return func(a *Auth) { a.spread.first, a.spread.longer = first, longest }
+	return func(a *Auth) { a.spread.first, a.spread.longest = first, longest }
 }
 
 // HandleChange registers what applies changes of a kind.
@@ -92,7 +100,21 @@ func (a *Auth) loadChanges() error {
 		return err
 	}
 	f := changesStore{Out: a.spread.out, Applied: a.spread.applied}
-	return json.Unmarshal(b, &f)
+	if err := json.Unmarshal(b, &f); err != nil {
+		return err
+	}
+	// A record can go without the removal route, and its queue's secrets must not stay.
+	gone := false
+	for id := range a.spread.out {
+		if a.station(id) == nil {
+			delete(a.spread.out, id)
+			gone = true
+		}
+	}
+	if !gone {
+		return nil
+	}
+	return a.saveChanges()
 }
 
 // Callers hold mu.
@@ -110,7 +132,7 @@ func (a *Auth) wakeSpreader() {
 // SendChange queues a change for one station.
 func (a *Auth) SendChange(stationID, kind string, payload any) error {
 	return a.enqueue(kind, payload, func() ([]string, error) {
-		if !slices.ContainsFunc(a.stations, func(s *stationRecord) bool { return s.ID == stationID }) {
+		if a.station(stationID) == nil {
 			return nil, fmt.Errorf("no station %s", stationID)
 		}
 		return []string{stationID}, nil
@@ -140,14 +162,32 @@ func (a *Auth) enqueue(kind string, payload any, to func() ([]string, error)) er
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
+	next := make([]*change, len(ids))
+	for i, id := range ids {
+		c := &change{Kind: kind, Payload: raw}
+		if q := a.spread.out[id]; q != nil {
+			c.Epoch, c.Seq = q.Epoch, q.Last+1
+		} else if c.Epoch, err = newToken(); err != nil {
+			return err
+		} else {
+			c.Seq = 1
+		}
+		// Refused here, or it would stay at the head of the queue for good.
+		if b, err := json.Marshal(c); err != nil {
+			return err
+		} else if len(b) > maxChangeBytes {
+			return fmt.Errorf("a %s change is too large to send", kind)
+		}
+		next[i] = c
+	}
+	for i, id := range ids {
 		q := a.spread.out[id]
 		if q == nil {
-			q = &outbox{}
+			q = &outbox{Epoch: next[i].Epoch}
 			a.spread.out[id] = q
 		}
 		q.Last++
-		q.Changes = append(q.Changes, &change{q.Last, kind, raw})
+		q.Changes = append(q.Changes, next[i])
 	}
 	if err := a.saveChanges(); err != nil {
 		for _, id := range ids {
@@ -161,59 +201,40 @@ func (a *Auth) enqueue(kind string, payload any, to func() ([]string, error)) er
 	return nil
 }
 
-// forgetStation drops what is queued for a removed station and both numberings with it. Callers hold mu.
+// forgetStation drops what is queued for a removed station and what was applied from it. Callers hold mu.
 func (a *Auth) forgetStation(id string) error {
-	return a.resetStation(id, nil)
-}
-
-// renumberStation starts both numberings again for a station paired anew, keeping what is still to be sent. Callers hold mu.
-func (a *Auth) renumberStation(id string) error {
-	next := &outbox{}
-	if q := a.spread.out[id]; q != nil {
-		for _, c := range q.Changes {
-			next.Last++
-			next.Changes = append(next.Changes, &change{next.Last, c.Kind, c.Payload})
-		}
-	}
-	if next.Last == 0 {
-		next = nil
-	}
-	return a.resetStation(id, next)
-}
-
-// A new outbox, never an edited one, so a delivery in flight cannot take a change off it. Callers hold mu.
-func (a *Auth) resetStation(id string, next *outbox) error {
 	q, hadQueue := a.spread.out[id]
-	seq, hadApplied := a.spread.applied[id]
+	last, hadApplied := a.spread.applied[id]
 	if !hadQueue && !hadApplied {
 		return nil
 	}
 	delete(a.spread.out, id)
 	delete(a.spread.applied, id)
-	if next != nil {
-		a.spread.out[id] = next
-	}
 	err := a.saveChanges()
 	if err != nil {
-		delete(a.spread.out, id)
 		if hadQueue {
 			a.spread.out[id] = q
 		}
 		if hadApplied {
-			a.spread.applied[id] = seq
+			a.spread.applied[id] = last
 		}
 	}
 	return err
 }
 
-// heardFrom makes a station's queue due at once. Callers hold mu.
+// heardFrom releases a held queue and makes an offline station's due at once.
+// A queue the station refused keeps its wait, or two that refuse each other would retry without end.
+// Callers hold mu.
 func (a *Auth) heardFrom(id string) {
 	q := a.spread.out[id]
 	if q == nil {
 		return
 	}
 	q.heard++
-	q.held, q.wait, q.retryAt = false, 0, time.Time{}
+	q.held = false
+	if !q.refused {
+		q.wait, q.retryAt = 0, time.Time{}
+	}
 	a.wakeSpreader()
 }
 
@@ -225,6 +246,11 @@ func (a *Auth) station(id string) *stationRecord {
 		}
 	}
 	return nil
+}
+
+// waiting reports whether a queue has something a pass or a timer could send. Callers hold mu.
+func (a *Auth) waiting(id string, q *outbox) bool {
+	return !q.busy && !q.held && len(q.Changes) > 0 && a.station(id) != nil
 }
 
 // DeliverDue makes one pass over the queues that are due and returns when its attempts have ended.
@@ -240,7 +266,7 @@ func (a *Auth) startDue(ctx context.Context, wg *sync.WaitGroup) {
 	defer a.mu.Unlock()
 	now := a.now()
 	for id, q := range a.spread.out {
-		if q.busy || q.held || len(q.Changes) == 0 || now.Before(q.retryAt) || a.station(id) == nil {
+		if !a.waiting(id, q) || now.Before(q.retryAt) {
 			continue
 		}
 		q.busy = true
@@ -280,18 +306,19 @@ func (a *Auth) drain(ctx context.Context, id string, q *outbox) {
 
 		a.mu.Lock()
 		delivered := err == nil && status >= 200 && status < 300
+		// Any other failure counts as offline.
+		refused := err == nil && (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity || status == http.StatusInternalServerError)
 		switch {
 		case a.spread.out[id] != q:
 		case delivered:
 			q.Changes = q.Changes[1:]
-			q.wait, q.retryAt = 0, time.Time{}
+			q.refused, q.wait, q.retryAt = false, 0, time.Time{}
 			// An unsaved removal only sends it again after a restart, and the station skips a repeat.
 			_ = a.saveChanges()
-		case q.heard != heard: // heard from during the call, so still due
-		case err == nil && status == http.StatusUnprocessableEntity:
-			q.held = true
+		case !refused && q.heard != heard: // heard from during the call, so still due
 		default:
-			q.wait = min(max(a.spread.first, 2*q.wait), a.spread.longer)
+			q.refused, q.held = refused, status == http.StatusUnprocessableEntity
+			q.wait = min(max(a.spread.first, 2*q.wait), a.spread.longest)
 			q.retryAt = a.now().Add(q.wait)
 		}
 		a.mu.Unlock()
@@ -307,7 +334,7 @@ func (a *Auth) nextRetry() (time.Duration, bool) {
 	defer a.mu.Unlock()
 	var at time.Time
 	for id, q := range a.spread.out {
-		if q.busy || q.held || len(q.Changes) == 0 || q.retryAt.IsZero() || a.station(id) == nil {
+		if !a.waiting(id, q) || q.retryAt.IsZero() {
 			continue
 		}
 		if at.IsZero() || q.retryAt.Before(at) {
@@ -341,10 +368,6 @@ func (a *Auth) RunSpreader(ctx context.Context) {
 	}
 }
 
-func isChangeDelivery(r *http.Request) bool {
-	return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, changesPath)
-}
-
 // serveStationChange applies the next change of the station that sent it, once.
 func (a *Auth) serveStationChange(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, msg string) { writeJSON(w, status, map[string]string{"error": msg}) }
@@ -354,8 +377,8 @@ func (a *Auth) serveStationChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var c change
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxChangeBytes)).Decode(&c); err != nil || c.Seq == 0 || c.Kind == "" {
-		fail(http.StatusBadRequest, `expected {"seq": 1, "kind": "…", "payload": …}`)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxChangeBytes)).Decode(&c); err != nil || c.Epoch == "" || c.Seq == 0 || c.Kind == "" {
+		fail(http.StatusBadRequest, `expected {"epoch": "…", "seq": 1, "kind": "…", "payload": …}`)
 		return
 	}
 	a.mu.Lock()
@@ -370,16 +393,12 @@ func (a *Auth) serveStationChange(w http.ResponseWriter, r *http.Request) {
 
 	a.mu.Lock()
 	s, last, apply := a.station(from), a.spread.applied[from], a.spread.handlers[c.Kind]
-	var pairing string
-	if s != nil {
-		pairing = s.TokenHash
-	}
 	a.mu.Unlock()
 	switch {
 	case s == nil:
 		fail(http.StatusForbidden, "only a paired station sends changes")
 		return
-	case c.Seq <= last: // a repeat, answered before the kind so it never holds the sender's queue
+	case c.Epoch == last.Epoch && c.Seq <= last.Seq: // a repeat, answered before the kind so it never holds the sender's queue
 	case apply == nil:
 		fail(http.StatusUnprocessableEntity, "this station does not know that kind of change; update Admiral on it")
 		return
@@ -388,27 +407,22 @@ func (a *Auth) serveStationChange(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusInternalServerError, "could not apply the change")
 			return
 		}
-		if err := a.recordApplied(from, pairing, c.Seq); err != nil {
+		if err := a.recordApplied(from, lastApplied{c.Epoch, c.Seq}); err != nil {
 			fail(http.StatusInternalServerError, "could not save the change as applied")
 			return
 		}
 	}
-	// Only now: see authenticateStation.
-	a.mu.Lock()
-	a.heardFrom(from)
-	a.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *Auth) recordApplied(from, pairing string, seq uint64) error {
+func (a *Auth) recordApplied(from string, next lastApplied) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	// Paired anew or removed while applying: the number belongs to the old pairing.
-	if s := a.station(from); s == nil || s.TokenHash != pairing {
+	if a.station(from) == nil { // removed while applying
 		return nil
 	}
 	last, had := a.spread.applied[from]
-	a.spread.applied[from] = seq
+	a.spread.applied[from] = next
 	err := a.saveChanges()
 	if err != nil {
 		delete(a.spread.applied, from)
