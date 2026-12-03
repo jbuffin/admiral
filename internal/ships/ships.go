@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -302,6 +303,7 @@ type Service struct {
 	merging      map[string]bool   // by session: a merge is under way; under mooredMu
 	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
 	autoFailed map[string]map[string]moor.Status
+	autoMu     sync.Mutex     // orders a switch against a mooring
 	landings   sync.WaitGroup // auto-merges under way
 	pollMu     sync.Mutex     // one poll at a time
 	wakeMu     sync.Mutex     // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
@@ -330,6 +332,7 @@ const NotKnownMsg = "ships are not known yet"
 
 func (s *Service) ship(sess sessionhost.Session) Ship {
 	sh := FromSession(sess, time.Now())
+	sh.AutoMerge = s.State.AutoMerge(sess.Name)
 	if s.Launcher != nil {
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, sess.Name)
 	}
@@ -393,7 +396,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 	sh := Ship{Session: session, Name: o["name"], Fleet: o["fleet"], FleetName: o["fleet-name"],
 		FleetColor: o["fleet-color"], Harness: o["harness"], Dir: o["dir"], Repo: filepath.Base(o["dir"]),
 		Source: o["source"], Panel: o["panel"], Title: o["title"], URL: o["url"], Link: o["link"], Titled: o["titled"] != "", OrderID: o["order"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Scout: o["scout"] != "", PromptKey: o["prompt-key"], Round: roundOf(o), Status: status(sess, now), Returning: o[sessionhost.OptReturning] != "",
-		Handing: o[sessionhost.OptHanding] != "", HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"], AutoMerge: o["auto-merge"] != ""}
+		Handing: o[sessionhost.OptHanding] != "", HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
 	if o["local-only"] != "" {
 		// The option only says the ship has a worktree: the name is Admiral's own, never text a ship could set.
 		sh.LocalOnly = true
@@ -931,6 +934,10 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		return Ship{}, &launcher.Error{Status: http.StatusInternalServerError, Msg: err.Error()}
 	}
 	s.State.SetLastDir(req.Fleet, req.Harness, got.Options["dir"]) // the cleaned path the launch used
+	// Set on every launch, so a reused name inherits nothing.
+	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)
+	}
 	s.launched(req, got, req.Panel)
 	if req.Source != "" && req.Round == 0 && !stack {
 		s.Orders.Launched(req.Source, req.OrderID)

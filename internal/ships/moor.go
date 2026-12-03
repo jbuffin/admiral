@@ -106,10 +106,14 @@ func (s *Service) moorVia(ctx context.Context, sess sessionhost.Session, prs []s
 	rec := moor.Record{Name: o["name"], Session: name, Fleet: o["fleet"], Harness: o["harness"], Model: o["model"],
 		Skill: moor.Skill{Kind: o["skill-kind"], Name: o["skill"]}, Checkout: o["dir"], PRs: prs, Reviewing: s.reviewingIn(sess, prs),
 		Source: o["source"], Panel: o["panel"], OrderID: o["order"], URL: o["url"], Issues: splitIssues(o["issues"]), Title: o["title"], Link: o["link"],
-		Resume: s.report(name).Resume, Round: round, Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Resources: splitResources(o["resources"]), AutoMerge: o["auto-merge"] != "", MooredAt: time.Now().UTC().Truncate(time.Second)}
+		Resume: s.report(name).Resume, Round: round, Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Resources: splitResources(o["resources"]), MooredAt: time.Now().UTC().Truncate(time.Second)}
 	if err := s.recordRound(ctx, sess, rec, time.Now().UTC()); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its round history cannot be written, so it keeps no dividers: %v\n", name, err)
 	}
+	// Held until the record is listed, so a switch turned off meanwhile is not lost.
+	s.autoMu.Lock()
+	defer s.autoMu.Unlock()
+	rec.AutoMerge = s.State.AutoMerge(name)
 	if err := moor.Write(s.Launcher.Home, rec); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its moored record cannot be written, so it sails off: %v\n", name, err)
 		return false

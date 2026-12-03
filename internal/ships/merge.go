@@ -73,7 +73,10 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 	if t.auto && !s.autoMerges(rec) { // turned off since the poll looked
 		return refuseMerge(http.StatusConflict, "ship "+session+" has auto-merge off")
 	}
-	if len(rec.Reviewing) > 0 {
+	// From here rec holds only the ship's own pull requests: one it reviews is never merged.
+	mixed := len(rec.Reviewing) > 0
+	rec.PRs, rec.Reviewing = ownPRs(rec), nil
+	if mixed && len(rec.PRs) == 0 {
 		return refuseMerge(http.StatusConflict, "ship "+session+" reviews a pull request, and a review ship does not merge it")
 	}
 	if t.upTo != "" && !slices.Contains(rec.PRs, t.upTo) {
@@ -98,7 +101,7 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 
 	// What gets merged, and as what: the one PR, one PR of independent PRs, or GitHub's stack.
 	merging, stackNumber, stacked := rec.PRs, 0, false
-	if len(rec.PRs) > 1 {
+	if len(rec.PRs) > 1 || mixed {
 		shape, err := moor.ReadShape(ctx, gh, rec.PRs)
 		if err != nil {
 			return refuseMerge(http.StatusBadGateway, "cannot read how the pull requests relate on GitHub, so nothing is merged: "+err.Error())
@@ -113,10 +116,12 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 			}
 			stackNumber, stacked = shape.StackNumber, true
 		case moor.ShapeIndependent:
-			if t.pr == "" {
+			if t.pr == "" && len(rec.PRs) > 1 {
 				return refuseMerge(http.StatusConflict, "these pull requests are independent, so name the one to merge with pr")
 			}
-			merging = []string{t.pr}
+			if t.pr != "" {
+				merging = []string{t.pr}
+			}
 		case moor.ShapeChained:
 			return refuseMerge(http.StatusConflict, "these pull requests are chained but not a stack on GitHub; stack it on GitHub first, then merge")
 		default:

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 const autoControl = "https://github.com/acme/gadgets/pull/1"
@@ -387,4 +388,121 @@ func TestAutoMergeOnALiveShipSurvivesTheHandToCommodore(t *testing.T) {
 	if !listedAutoMerge(t, r.mux)["saltpaw"] {
 		t.Errorf("the relaunched ship lost auto_merge")
 	}
+}
+
+// A ship can run tmux set-option on itself, so no option may turn auto-merge on.
+func TestAutoMergeIgnoresATmuxOptionTheShipSetOnItself(t *testing.T) {
+	t.Parallel()
+	f, g, control := autoRig(t, nil)
+	g.set(prSeven, readyStatus())
+	f.s.moor(context.Background(), sessionhost.Session{Name: "nelson", Options: map[string]string{
+		"name": "Nelson", "fleet": "work", "harness": "claude", "dir": "/src/widgets", "auto-merge": "1"}}, []string{prSeven})
+
+	pollAndAwaitControl(t, f, control)
+
+	wantMerges(t, g)
+	if listedAutoMerge(t, guardedMux(f.s))["nelson"] {
+		t.Errorf("the ship lists auto_merge true from its own tmux option")
+	}
+}
+
+func TestAutoMergePollNeverTouchesAMixedShipsReviewedPRs(t *testing.T) {
+	t.Parallel()
+	seven, nine := layerURL(7), layerURL(9)
+	for name, c := range map[string]struct {
+		details map[string]moor.Detail
+		want    []string
+	}{
+		"its independent own PR lands":                 {independentDetails(2), []string{"pr " + nine + " squash"}},
+		"its own PR stacked on a reviewed one waits":   {stackedDetails(2), nil},
+		"its own PR chained onto a reviewed one waits": {chainedDetails(2), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, g, control := autoRig(t, c.details)
+			g.set(seven, readyStatus())
+			g.set(nine, readyStatus())
+			if err := moor.Write(f.home, moor.Record{Name: "Drake", Session: "drake", Fleet: "work", Harness: "claude", Checkout: "/src/widgets",
+				PRs: []string{seven, nine}, Reviewing: []string{seven}, AutoMerge: true, MooredAt: time.Now().UTC().Truncate(time.Second)}); err != nil {
+				t.Fatal(err)
+			}
+
+			pollAndAwaitControl(t, f, control)
+
+			f.s.landings.Wait()
+			wantMerges(t, g, c.want...)
+		})
+	}
+}
+
+func TestAutoMergeToggleAcceptsAMooredShipThatAlsoReviews(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	session := f.moorReviewing(t, "Drake", "work", []string{prNine}, prSeven, prNine)
+	mux := guardedMux(f.s)
+
+	wantToggled(t, toggle(mux, session, `{"on":true}`), true)
+}
+
+func TestAutoMergeToggleRefusesALiveReviewOnlyShip(t *testing.T) {
+	t.Parallel()
+	r := newHandRig(t)
+	mux := guardedMux(r.s)
+	if err := r.s.Host.SetOptions(context.Background(), "saltpaw", map[string]string{"reviewing": wakePR, "prs": wakePR}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.Host.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := toggle(mux, "saltpaw", `{"on":true}`); rec.Code != http.StatusConflict {
+		t.Errorf("PUT = %d %s, want 409", rec.Code, rec.Body)
+	}
+	if listedAutoMerge(t, mux)["saltpaw"] {
+		t.Errorf("a refused ship lists auto_merge true")
+	}
+}
+
+func TestMergeLandsOnlyAMixedShipsOwnPR(t *testing.T) {
+	t.Parallel()
+	seven, nine := layerURL(7), layerURL(9)
+	g := &pollGitHub{detail: independentDetails(2), method: "squash"}
+	g.set(seven, readyStatus())
+	g.set(nine, readyStatus())
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	session := f.moorReviewing(t, "Drake", "work", []string{seven}, seven, nine)
+	mux := guardedMux(f.s)
+	path := "/api/ships/" + session + "/merge"
+
+	if rec := serveWithToken(mux, "POST", path, `{"pr":"`+seven+`"}`, "fake-token-merge"); rec.Code != http.StatusBadRequest {
+		t.Errorf("merge of the reviewed PR = %d %s, want 400", rec.Code, rec.Body)
+	}
+	if rec := serveWithToken(mux, "POST", path, `{}`, "fake-token-merge"); rec.Code != http.StatusAccepted {
+		t.Fatalf("merge = %d %s, want 202", rec.Code, rec.Body)
+	}
+	wantMerges(t, g, "pr "+nine+" squash")
+}
+
+func TestAMixedShipsOwnStackThatConflictsWithItsBaseIsNotMerged(t *testing.T) {
+	t.Parallel()
+	own, top, theirs := layerURL(7), layerURL(9), layerURL(11)
+	details := stackedDetails(2)
+	details[theirs] = independentDetails(3)[theirs]
+	g := &pollGitHub{detail: details, method: "squash"}
+	g.set(own, readyAt("h7"))
+	g.set(top, readyAt("top-1"))
+	g.set(theirs, readyStatus())
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	ck := &fakeStackChecker{conflicts: true}
+	f.s.StackChecker = ck
+	session := f.moorReviewing(t, "Drake", "work", []string{theirs}, own, top, theirs)
+
+	rec := serveWithToken(guardedMux(f.s), "POST", "/api/ships/"+session+"/merge", `{}`, "fake-token-merge")
+
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not ready") {
+		t.Errorf("merge = %d %s, want 409 not ready", rec.Code, rec.Body)
+	}
+	if len(ck.requests()) != 1 {
+		t.Errorf("base checks = %+v, want one of the own stack", ck.requests())
+	}
+	wantMerges(t, g)
 }

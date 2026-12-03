@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 
 	"github.com/jbuffin/admiral/internal/moor"
 )
@@ -28,19 +29,7 @@ func (s *Service) serveAutoMerge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	on := *body.On
-	if _, live := s.find(session); live {
-		value := ""
-		if on {
-			value = "1"
-		}
-		if err := s.Host.SetOptions(r.Context(), session, map[string]string{"auto-merge": value}); err != nil {
-			writeError(w, http.StatusInternalServerError, "ship "+session+"'s auto-merge cannot be set")
-			return
-		}
-		// a pane's own option wins over the session's
-		_ = s.Host.UnsetPaneOption(r.Context(), session, "auto-merge")
-		_ = s.Host.Sync(r.Context())
-	} else if status, msg := s.setMooredAutoMerge(session, on); status != 0 {
+	if status, msg := s.setAutoMerge(session, on); status != 0 {
 		writeError(w, status, msg)
 		return
 	}
@@ -51,19 +40,41 @@ func (s *Service) serveAutoMerge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"auto_merge": on})
 }
 
-// setMooredAutoMerge rewrites a moored ship's record; a zero status is success.
-func (s *Service) setMooredAutoMerge(session string, on bool) (int, string) {
-	// a wake committing meanwhile would launch from the old record and lose the flag
+// setAutoMerge switches a live or moored ship; a zero status is success.
+func (s *Service) setAutoMerge(session string, on bool) (int, string) {
+	// a wake or merge committing meanwhile would use the old record
 	if !s.startWaking(session) {
 		return http.StatusConflict, "ship " + session + " is waking or merging"
 	}
 	defer s.endWaking(session)
-	rec, ok := s.mooredRecord(session)
-	if !ok {
+	sess, live := s.find(session)
+	s.autoMu.Lock()
+	defer s.autoMu.Unlock()
+	rec, moored := s.mooredRecord(session)
+	var prs, reviewing []string
+	switch {
+	case live:
+		s.mooredMu.Lock()
+		prs, reviewing = s.carried(sess), s.reviewingOf(sess)
+		s.mooredMu.Unlock()
+	case moored:
+		prs, reviewing = rec.PRs, rec.Reviewing
+	default:
 		return http.StatusNotFound, "ship " + session + " not found"
 	}
-	if len(rec.Reviewing) > 0 {
-		return http.StatusConflict, "ship " + session + " reviews a pull request, and a review ship does not merge it"
+	if len(reviewing) > 0 && len(without(prs, reviewing)) == 0 {
+		return http.StatusConflict, "ship " + session + " only reviews pull requests, and a review ship does not merge them"
+	}
+	failed := func(err error) (int, string) {
+		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", session, err)
+		return http.StatusInternalServerError, "ship " + session + "'s auto-merge cannot be set"
+	}
+	if err := s.State.SetAutoMerge(session, on); err != nil {
+		return failed(err)
+	}
+	// a ship whose kill failed is live and has a record too
+	if !moored {
+		return 0, ""
 	}
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
@@ -73,14 +84,19 @@ func (s *Service) setMooredAutoMerge(session string, on bool) (int, string) {
 		}
 		r.AutoMerge = on
 		if err := moor.Write(s.Launcher.Home, r); err != nil {
-			fmt.Fprintf(s.log(), "admiral: ship %s: its moored record cannot be written: %v\n", session, err)
-			return http.StatusInternalServerError, "ship " + session + "'s auto-merge cannot be set"
+			return failed(err)
 		}
 		s.moored[i] = r
 		delete(s.autoFailed, session) // turning it on again is asking for another try
-		return 0, ""
 	}
-	return http.StatusNotFound, "ship " + session + " not found"
+	return 0, ""
+}
+
+// ownPRs is what the ship may merge: its pull requests but the ones it reviews.
+func ownPRs(r moor.Record) []string { return without(r.PRs, r.Reviewing) }
+
+func without(prs, drop []string) []string {
+	return slices.DeleteFunc(slices.Clone(prs), func(u string) bool { return slices.Contains(drop, u) })
 }
 
 // landable is the one readiness rule of Merge and auto-merge.
@@ -90,12 +106,13 @@ func landable(st moor.Status, found bool) bool {
 
 // autoTargets is what the poll would merge of a moored ship now: nothing, its one pull request or stack, or each ready independent one.
 func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record, polled map[string]moor.Status) []mergeTarget {
-	if !s.autoMerges(r) || len(r.Reviewing) > 0 {
+	own := ownPRs(r)
+	if !s.autoMerges(r) {
 		return nil
 	}
 	var ready []string
 	open := 0
-	for _, u := range r.PRs {
+	for _, u := range own {
 		st, found := polled[u]
 		if found && st.State != "OPEN" {
 			continue
@@ -108,10 +125,11 @@ func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record
 	if len(ready) == 0 {
 		return nil
 	}
+	// A ship that reviews reads the shape even for one PR, which may sit on a reviewed one.
 	if len(r.PRs) == 1 {
 		return []mergeTarget{{auto: true, seen: polled}}
 	}
-	shape, err := moor.ReadShape(ctx, gh, r.PRs)
+	shape, err := moor.ReadShape(ctx, gh, own)
 	if err != nil {
 		return nil
 	}

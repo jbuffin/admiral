@@ -31,6 +31,8 @@ type file struct {
 	Kept      map[string]KeptShip  `json:"kept_inboxes,omitempty"` // by tmux session
 	// Optional, so Version stays 1.
 	Resumes map[string]Resume `json:"resume_orders,omitempty"`
+	// Here and not a tmux option, which any ship can set. Keep leaves it: mooring reads it after the session ends.
+	AutoMerge map[string]bool `json:"auto_merge,omitempty"` // by tmux session
 }
 
 // Text outlives the report's deletion and a restart. Once typed (or finished for good) Done is
@@ -94,6 +96,7 @@ func Open(dir string) (*Store, error) {
 	if f.Kept != nil {
 		s.data.Kept = f.Kept
 	}
+	s.data.AutoMerge = f.AutoMerge
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}
@@ -136,6 +139,31 @@ func (s *Store) DropInbox(session string) error {
 	if !ok {
 		return nil
 	}
+	return s.Flush()
+}
+
+func (s *Store) AutoMerge(session string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.AutoMerge[session]
+}
+
+// SetAutoMerge writes the file now, so a restart cannot bring back a switch the engineer turned off.
+func (s *Store) SetAutoMerge(session string, on bool) error {
+	s.mu.Lock()
+	if s.data.AutoMerge[session] == on {
+		s.mu.Unlock()
+		return nil
+	}
+	if s.data.AutoMerge == nil {
+		s.data.AutoMerge = map[string]bool{}
+	}
+	if on {
+		s.data.AutoMerge[session] = true
+	} else {
+		delete(s.data.AutoMerge, session)
+	}
+	s.mu.Unlock()
 	return s.Flush()
 }
 

@@ -368,7 +368,8 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	}
 	req := e.req
 	req.Text = ref
-	s.hands.Delete(name) // stopShip would read a hand still held as one the engineer cut short
+	req.AutoMerge = s.State.AutoMerge(name) // read now: the engineer may have switched it since asking
+	s.hands.Delete(name)                    // stopShip would read a hand still held as one the engineer cut short
 	if err := s.stopShip(name, map[string]any{"handed": true, "ref": ref, "conversation": e.id}); err != nil {
 		s.failHand(sess, e, "the ship could not be stopped: "+err.Error())
 		return
@@ -404,8 +405,7 @@ func handLaunch(sess sessionhost.Session, id string) launcher.Request {
 		Skill: launcher.Skill{Kind: "commodore"}, Source: o["source"], OrderID: o["order"], Title: o["title"], URL: o["url"], Link: o["link"],
 		Issues: splitResources(o["issues"]), Panel: o["panel"], Resources: splitResources(o["resources"]), PRs: splitResources(o["prs"]),
 		Name: o["name"], Session: sess.Name, Round: round + 1, By: "hand", Via: o["via"], FirstLaunched: firstLaunched(o),
-		ChatKey: o["chat"], RoutineKey: o["routine"], CommitmentKey: o["commitment"], ResumeConversation: id,
-		AutoMerge: o["auto-merge"] != ""}
+		ChatKey: o["chat"], RoutineKey: o["routine"], CommitmentKey: o["commitment"], ResumeConversation: id}
 }
 
 func (s *Service) waitGone(name string) bool {

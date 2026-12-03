@@ -297,6 +297,8 @@ func (r *Runner) fire(ctx context.Context, fleet string, c ledger.Commitment) {
 		}
 	}
 	req.Via, req.CommitmentKey, req.Autopilot, req.QuietGate, req.Unattended = c.Via, key, true, true, true
+	// The stored spec is an agent's, and only the merge token turns auto-merge on.
+	req.AutoMerge = false
 	// To AdmiralBot a ship of another fleet is only that fleet, so a refusal's text names no foreign ship.
 	req.ByFleet = fleet
 	// The launcher runs this under its lock, so a cancel that lands before it launches nothing.
