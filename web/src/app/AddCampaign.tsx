@@ -5,8 +5,9 @@ import { Icon } from './Icon';
 import { isReference } from './makeCampaign';
 import { useDraftingPick, saveDraftingSkill } from './draftingPick';
 import { fleetSearch } from './fleets';
-import { go, shipPath } from './router';
+import { go } from './router';
 import { ConfirmStep, TextStep, type Confirmed, type Filed } from './NewCampaign';
+import { shipPath } from './shipAddress';
 
 interface Hit {
   title: string;
@@ -157,7 +158,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
             pick={drafting}
             onLaunched={(session, skill) => {
               void saveDraftingSkill(fleet, skill);
-              go(shipPath(session), fleetSearch.value);
+              go(shipPath({ session }), fleetSearch.value);
               onClose();
             }}
           />

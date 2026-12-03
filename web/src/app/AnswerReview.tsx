@@ -3,6 +3,7 @@ import { call, type MooredPR, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { Sheet, useCancelFocus } from './Sheet';
 import { prNumber } from './prTab';
+import { shipApi, shipKey } from './shipAddress';
 
 /** The confirm behind Answer review and the order row's Wake: it shows the exact command and starts the round on confirm; `stack` answers every PR of a GitHub stack, as Answer all reviews does. `onBusy` follows the call; after a success it stays true until the ships push removes the action. */
 export function AnswerReviewSheet({ ship, pr, stack, onClose, onBusy }: { ship: Ship; pr?: MooredPR; stack?: string; onClose: () => void; onBusy: (busy: boolean) => void }) {
@@ -13,7 +14,7 @@ export function AnswerReviewSheet({ ship, pr, stack, onClose, onBusy }: { ship: 
     setBusy(true);
     onBusy(true);
     setError('');
-    const r = await call('POST', `/ships/${encodeURIComponent(ship.session)}/answer-review`, stack ? { stack } : { pr: pr!.url });
+    const r = await call('POST', shipApi(ship, '/answer-review'), stack ? { stack } : { pr: pr!.url });
     if (!r.ok) {
       setBusy(false);
       onBusy(false);
@@ -35,7 +36,7 @@ export function AnswerReviewSheet({ ship, pr, stack, onClose, onBusy }: { ship: 
       ) : null}
       <Actions class="launch-foot">
         <Button label="Cancel" disabled={busy} onClick={onClose} />
-        <Button label={label} variant="primary" pending={['ship', ship.session, 'answer-review', key]} disabled={busy} onClick={run} />
+        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'answer-review', key]} disabled={busy} onClick={run} />
       </Actions>
     </Sheet>
   );

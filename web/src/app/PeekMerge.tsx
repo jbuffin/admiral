@@ -5,7 +5,8 @@ import { fleetSearch } from './fleets';
 import { MooredPRs } from './MooredPRs';
 import { mergeHint } from './moored';
 import { Failure } from './PeekItem';
-import { go, shipPath } from './router';
+import { go } from './router';
+import { shipPath, shipKey } from './shipAddress';
 
 const STALE_MERGE = 'Admiral restarted, reload to merge';
 const STALE_UPDATE = 'Admiral restarted, reload to update the branch';
@@ -24,7 +25,7 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
     setStale(false);
     onBusy?.(true);
     onError('');
-    const r = await mergeShip(ship.session, pr);
+    const r = await mergeShip(ship, pr);
     busy.current = false;
     onBusy?.(false);
     if (r.ok) {
@@ -37,7 +38,7 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
   };
   return (
     <div class="peek-merge">
-      <Button label="Merge" variant="primary" pending={['ship', ship.session, 'merge', pr ?? '']} disabled={locked} onClick={merge} />
+      <Button label="Merge" variant="primary" pending={['ship', shipKey(ship), 'merge', pr ?? '']} disabled={locked} onClick={merge} />
       {hint ? <span class="merge-hint">{hint}</span> : null}
       {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
     </div>
@@ -54,7 +55,7 @@ export function UpdateBranchControl({ ship, pr, onError, locked = false, onBusy 
     setStale(false);
     onBusy?.(true);
     onError('');
-    const r = await updateBranch(ship.session, pr);
+    const r = await updateBranch(ship, pr);
     busy.current = false;
     onBusy?.(false);
     if (r.ok) {
@@ -67,7 +68,7 @@ export function UpdateBranchControl({ ship, pr, onError, locked = false, onBusy 
   };
   return (
     <div class="peek-merge">
-      <Button label="Update branch" pending={['ship', ship.session, 'update-branch', pr]} disabled={locked} onClick={update} />
+      <Button label="Update branch" pending={['ship', shipKey(ship), 'update-branch', pr]} disabled={locked} onClick={update} />
       {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
     </div>
   );
@@ -77,14 +78,17 @@ export function UpdateBranchControl({ ship, pr, onError, locked = false, onBusy 
 function useStackShape(ship: Ship): StackShape | null {
   const [shape, setShape] = useState<StackShape | null>(null);
   const many = (ship.prs ?? []).length > 1 && !!ship.stack_ready;
+  const who = shipKey(ship);
+  const held = useRef(ship);
+  held.current = ship;
   useEffect(() => {
     if (!many) return;
     let live = true;
-    void fetchStackShape(ship.session).then((r) => live && r.ok && setShape(r.data));
+    void fetchStackShape(held.current).then((r) => live && r.ok && setShape(r.data));
     return () => {
       live = false;
     };
-  }, [ship.session, many]);
+  }, [who, many]);
   return shape;
 }
 
@@ -103,11 +107,11 @@ export function ShipMerge({ ship, onMerged, onError }: { ship: Ship; onMerged: (
   return (
     <Button
       label={PR_TAB_LINK[shape.shape] ?? "Open the ship's PR tab"}
-      href={shipPath(ship.session) + search}
+      href={shipPath(ship) + search}
       onClick={(e) => {
         if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        go(shipPath(ship.session), search);
+        go(shipPath(ship), search);
       }}
     />
   );

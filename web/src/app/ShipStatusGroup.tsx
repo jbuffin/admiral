@@ -8,11 +8,12 @@ import { rowButtons } from './moored';
 import { MooredActions } from './MooredActions';
 import { MooredPRs } from './MooredPRs';
 import { applyRepoOrder, moveRepo } from './repoGroupOrder';
-import { go, shipPath } from './router';
+import { go } from './router';
 import { ShipOrder, ShipRepo } from './ShipOrder';
 import { byWorkRepo, GROUP_TITLES, shipRowAge, workRepo, type ShipGroup } from './shipList';
 import { ReadyToMerge, StatusGlyph } from './StatusGlyph';
 import type { Ship } from './api';
+import { shipPath, shipKey } from './shipAddress';
 
 function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: number; label: ComponentChildren }) {
   const meta = ship.crew_live > 0 ? `${ship.crew_live} crew` : '';
@@ -27,11 +28,11 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
         <div class="ship-main">
           <a
             class="ship-name ship-name-link"
-            href={shipPath(ship.session) + search}
+            href={shipPath(ship) + search}
             onClick={(e) => {
               if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              go(shipPath(ship.session), search);
+              go(shipPath(ship), search);
             }}
           >
             {ship.name}
@@ -65,11 +66,11 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
         <div class="ship-main">
           <a
             class="ship-name ship-cover"
-            href={shipPath(ship.session) + search}
+            href={shipPath(ship) + search}
             onClick={(e) => {
               if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              go(shipPath(ship.session), search);
+              go(shipPath(ship), search);
             }}
           >
             {ship.name}
@@ -133,7 +134,7 @@ function RepoGroup({ status, repo, ships, bar, now, move }: { status: string; re
       </div>
       <ul class="ship-list" id={listId} hidden={shut}>
         {ships.map((s) => (
-          <ShipRow key={s.session} ship={s} bar={bar} now={now} label={workRepo(s).rehomed ? <RehomedFrom ship={s} /> : null} />
+          <ShipRow key={shipKey(s)} ship={s} bar={bar} now={now} label={workRepo(s).rehomed ? <RehomedFrom ship={s} /> : null} />
         ))}
       </ul>
     </div>
@@ -244,7 +245,7 @@ export function ShipStatusGroup({ group, bar, now, byRepo }: { group: ShipGroup;
       ) : (
         <ul class="ship-list">
           {g.ships.map((s) => (
-            <ShipRow key={s.session} ship={s} bar={bar} now={now} label={<ShipRepo ship={s} />} />
+            <ShipRow key={shipKey(s)} ship={s} bar={bar} now={now} label={<ShipRepo ship={s} />} />
           ))}
         </ul>
       )}

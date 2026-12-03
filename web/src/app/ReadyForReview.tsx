@@ -4,6 +4,7 @@ import { Actions, Button } from './Button';
 import { Failure } from './PeekItem';
 import { prNumber } from './prTab';
 import { Sheet, useCancelFocus } from './Sheet';
+import { shipKey, type ShipAddress } from './shipAddress';
 
 const STALE_MARK = 'Admiral restarted, reload to mark ready for review';
 
@@ -21,15 +22,15 @@ const outcomeText = (r: ReadyForReviewResult): string =>
   r.outcome === 'marked_ready' ? 'marked ready for review' : r.outcome === 'already_ready_for_review' ? 'already ready for review, skipped' : `failed: ${r.error ?? 'GitHub gave no reason'}`;
 
 const markLabel = (all: boolean) => (all ? 'Mark all ready for review' : 'Mark ready for review');
-const pendingOf = (session: string, lines: ReadyLine[]) => ['ship', session, 'ready-for-review', lines.map((l) => l.url).join(',')] as const;
+const pendingOf = (ship: ShipAddress, lines: ReadyLine[]) => ['ship', shipKey(ship), 'ready-for-review', lines.map((l) => l.url).join(',')] as const;
 
 /** The button only asks; the tab holds the sheet, so a re-read that moves or removes the button leaves an open sheet alone. */
-export function MarkReadyButton({ session, lines, all, locked, onAsk }: { session: string; lines: ReadyLine[]; all: boolean; locked: boolean; onAsk: () => void }) {
-  return <Button label={markLabel(all)} pending={pendingOf(session, lines)} disabled={locked} onClick={onAsk} />;
+export function MarkReadyButton({ ship, lines, all, locked, onAsk }: { ship: ShipAddress; lines: ReadyLine[]; all: boolean; locked: boolean; onAsk: () => void }) {
+  return <Button label={markLabel(all)} pending={pendingOf(ship, lines)} disabled={locked} onClick={onAsk} />;
 }
 
 interface SheetProps {
-  session: string;
+  ship: ShipAddress;
   /** The PRs the request names, bottom to top, frozen by the tab when the sheet opened. */
   lines: ReadyLine[];
   all: boolean;
@@ -40,9 +41,9 @@ interface SheetProps {
 }
 
 /** The confirm sheet of Mark ready for review (one PR) or Mark all (the stack): names the PRs, posts on confirm and then shows each PR's outcome. */
-export function MarkReadySheet({ session, lines, all, onBusy, onDone, onClose }: SheetProps) {
+export function MarkReadySheet({ ship, lines, all, onBusy, onDone, onClose }: SheetProps) {
   const label = markLabel(all);
-  const pending = pendingOf(session, lines);
+  const pending = pendingOf(ship, lines);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
@@ -56,7 +57,7 @@ export function MarkReadySheet({ session, lines, all, onBusy, onDone, onClose }:
     onBusy(true);
     setError('');
     const r = await markReadyForReview(
-      session,
+      ship,
       lines.map((l) => l.url),
     );
     running.current = false;

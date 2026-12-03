@@ -35,7 +35,7 @@ function stub(status = 200, body = '{}') {
 }
 
 test('Re-request review shows on a reviewer whose review stands, a bot included, and nowhere else', () => {
-  render(<Reviewers detail={detail()} session="s-1" reread={() => undefined} />);
+  render(<Reviewers detail={detail()} ship={{ session: 's-1' }} reread={() => undefined} />);
 
   expect(button('hubot')).toBeTruthy();
   expect(button('copilot-pull-request-reviewer')).toBeTruthy();
@@ -47,7 +47,7 @@ test('Re-request review shows on a reviewer whose review stands, a bot included,
 });
 
 test('a reviewer requested again reads Waiting, with no button', () => {
-  render(<Reviewers detail={detail()} session="s-1" reread={() => undefined} />);
+  render(<Reviewers detail={detail()} ship={{ session: 's-1' }} reread={() => undefined} />);
 
   expect(within(row('defunkt')).getByText('Waiting')).toBeTruthy();
   expect(within(row('hubot')).getByText('Approved')).toBeTruthy();
@@ -56,7 +56,7 @@ test('a reviewer requested again reads Waiting, with no button', () => {
 test('tapping Re-request review posts the PR and the login, then reads the PR again', async () => {
   const calls = stub();
   const reread = vi.fn();
-  render(<Reviewers detail={detail()} session="s-1" reread={reread} />);
+  render(<Reviewers detail={detail()} ship={{ session: 's-1' }} reread={reread} />);
 
   expect(button('hubot')).toBeTruthy();
   fireEvent.click(button('hubot') as HTMLElement);
@@ -68,7 +68,7 @@ test('tapping Re-request review posts the PR and the login, then reads the PR ag
 test("GitHub's refusal shows beside the row, keeps the button and reads nothing again", async () => {
   stub(502, JSON.stringify({ error: 'Could not resolve to a User with the login of hubot.' }));
   const reread = vi.fn();
-  render(<Reviewers detail={detail()} session="s-1" reread={reread} />);
+  render(<Reviewers detail={detail()} ship={{ session: 's-1' }} reread={reread} />);
 
   expect(button('hubot')).toBeTruthy();
   fireEvent.click(button('hubot') as HTMLElement);
@@ -81,7 +81,7 @@ test("GitHub's refusal shows beside the row, keeps the button and reads nothing 
 test('after a successful request the button stays busy until the PR is read again, so a second tap sends nothing', async () => {
   const calls = stub();
   const reread = vi.fn();
-  render(<Reviewers detail={detail()} session="s-1" reread={reread} />);
+  render(<Reviewers detail={detail()} ship={{ session: 's-1' }} reread={reread} />);
 
   fireEvent.click(button('hubot') as HTMLElement);
   await waitFor(() => expect(reread).toHaveBeenCalledTimes(1));

@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import { moduleOf, modulePath, resolveModule } from './modules';
 import type { Source } from './api';
+import { chatPeekOf, peekOf, shipAddressOf } from './shipAddress';
 import { sources, sourcesLoaded } from './shipsLink';
 import { SURFACES, type Surface } from './surfaces';
 
@@ -14,6 +15,8 @@ const segments = (path: string) => path.replace(/^\/app\/?/, '').replace(/\/$/, 
 
 export function surfaceOf(path: string): Surface | undefined {
   const [id, ...sub] = segments(path);
+  // Below a station there are only a ship's own routes.
+  if (id === 'stations') return SURFACES.find((x) => x.id === (shipAddressOf(path) ? 'ships' : peekOf(path) ? 'inbox' : chatPeekOf(path) ? 'chat' : undefined));
   const s = SURFACES.find((x) => x.id === id);
   if (s?.id === 'inbox' && sub.length > 0) return peekOf(path) ? s : undefined;
   if (s?.id === 'chat' && sub.length > 0) return chatPeekOf(path) || chatTerminalOf(path) || chatMessageOf(path) ? s : undefined;
@@ -27,72 +30,6 @@ export function surfaceOf(path: string): Surface | undefined {
     (s?.id === 'routines' && sub.length === 1);
   if (s && sub.length > 0 && !below) return undefined;
   return s;
-}
-
-export const shipPath = (session: string) => `/app/ships/${encodeURIComponent(session)}`;
-
-/** The session a ship view's path names, if any. */
-export function shipSession(path: string): string | null {
-  const [id, key, ...rest] = segments(path);
-  if (id !== 'ships' || !key || rest.length > 0) return null;
-  try {
-    return decodeURIComponent(key);
-  } catch {
-    return null;
-  }
-}
-
-export interface PeekTarget {
-  session: string;
-  crew?: string;
-  item?: string;
-  /** The ship's ready-to-merge entry. */
-  merge?: true;
-  /** The ship's Re-review entry. */
-  rereview?: true;
-}
-
-export const peekPath = (t: PeekTarget) => {
-  const base = `/app/inbox/${encodeURIComponent(t.session)}`;
-  if (t.merge) return `${base}/merge`;
-  if (t.rereview) return `${base}/rereview`;
-  return t.crew !== undefined ? `${base}/crew/${encodeURIComponent(t.crew)}` : t.item !== undefined ? `${base}/item/${encodeURIComponent(t.item)}` : base;
-};
-
-/** What a Peek path opens: a ship's stop, a crew boat's stop, a file item or a ship's merge or Re-review entry. Null for the list and for any other path. */
-export function peekOf(path: string): PeekTarget | null {
-  const [id, session, kind, name, ...rest] = segments(path);
-  if (id !== 'inbox' || !session || rest.length > 0) return null;
-  try {
-    const decoded = decodeURIComponent(session);
-    // A slash would let two paths map to one queue key.
-    if (decoded.includes('/')) return null;
-    if (kind === undefined) return { session: decoded };
-    if (kind === 'merge' && name === undefined) return { session: decoded, merge: true };
-    if (kind === 'rereview' && name === undefined) return { session: decoded, rereview: true };
-    if (!name || (kind !== 'crew' && kind !== 'item')) return null;
-    const n = decodeURIComponent(name);
-    if (kind === 'crew' && n.includes('/')) return null;
-    return { session: decoded, [kind]: n };
-  } catch {
-    return null;
-  }
-}
-
-/** Peek in place inside the Chat surface: an item of any session, opened beside the fleet's chat. */
-export const chatPeekPath = (fleetKey: string, session: string, id: string) =>
-  `/app/chat/${encodeURIComponent(fleetKey)}/item/${encodeURIComponent(session)}/${encodeURIComponent(id)}`;
-
-export function chatPeekOf(path: string): (PeekTarget & { item: string; fleet: string }) | null {
-  const [id, fleet, kind, session, item, ...rest] = segments(path);
-  if (id !== 'chat' || kind !== 'item' || !fleet || !session || !item || rest.length > 0) return null;
-  try {
-    const s = decodeURIComponent(session);
-    if (s.includes('/')) return null;
-    return { fleet: decodeURIComponent(fleet), session: s, item: decodeURIComponent(item) };
-  } catch {
-    return null;
-  }
 }
 
 /** The fleet's chat opened at one message. */

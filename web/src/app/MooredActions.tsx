@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { call, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { reviews, rowButtons } from './moored';
+import { shipApi, shipKey } from './shipAddress';
 
 /** A moored ship's buttons. On the Ships row that is Wake, Dismiss and Don't follow reviews; in the PR tab (`tab`) only Don't follow reviews, since the view's head holds Wake. */
 export function MooredActions({ ship, onError, tab = false, locked = false, onBusy }: { ship: Ship; onError: (e: string) => void; tab?: boolean; locked?: boolean; onBusy?: (busy: boolean) => void }) {
@@ -10,13 +11,13 @@ export function MooredActions({ ship, onError, tab = false, locked = false, onBu
   const act = async (route: string) => {
     onBusy?.(true);
     onError('');
-    const res = await call('POST', `/ships/${encodeURIComponent(ship.session)}/${route}`);
+    const res = await call('POST', shipApi(ship, `/${route}`));
     if (res.ok) return setSent(route);
     onError(res.error);
     onBusy?.(false);
   };
   const off = rowButtons(ship, sent !== '' || locked);
-  const key = (verb: string) => ['ship', ship.session, verb] as const;
+  const key = (verb: string) => ['ship', shipKey(ship), verb] as const;
   return (
     <Actions class="ship-actions">
       {tab ? null : <Button label="Wake" busyLabel="Waking" busy={sent === 'wake'} pending={key('wake')} disabled={off.wake} onClick={() => act('wake')} />}

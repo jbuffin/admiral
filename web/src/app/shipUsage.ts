@@ -1,5 +1,6 @@
 import { call, type Result } from './api';
 import { when } from './when';
+import { shipApi, type ShipAddress } from './shipAddress';
 
 export interface ShipUsage {
   session: string;
@@ -39,8 +40,8 @@ export function watchPath<T>(path: string, apply: (r: Result<T>) => boolean): ()
 }
 
 /** Reads a ship's usage with watchPath. A 404 clears the figures, any other error keeps them. */
-export function watchUsage(session: string, onUsage: (u: ShipUsage | null) => void): () => void {
-  return watchPath<ShipUsage>(`/ships/${encodeURIComponent(session)}/usage`, (r) => {
+export function watchUsage(a: ShipAddress, onUsage: (u: ShipUsage | null) => void): () => void {
+  return watchPath<ShipUsage>(shipApi(a, '/usage'), (r) => {
     if (r.ok) onUsage(r.data);
     else if (r.status === 404) onUsage(null);
     else return false;

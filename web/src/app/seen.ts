@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { call, type Ship } from './api';
 import { ships } from './shipsLink';
+import { shipApi } from './shipAddress';
 
 /** The start of the stop the ship needs you for itself and that nobody has looked at yet. */
 export const unseenStop = (s: Ship | undefined): string | undefined =>
@@ -16,7 +17,7 @@ export function useSeenOnLeave(ship: Ship | undefined): void {
     () => () => {
       const l = last.current;
       // A stop answered, or a ship gone, while the view was open has nothing left to mark.
-      if (l && l.session === session && unseenStop(ships.value.find((s) => s.session === l.session)) === l.since) void call('POST', `/ships/${encodeURIComponent(l.session)}/seen`, { stop_since: l.since });
+      if (l && l.session === session && unseenStop(ships.value.find((s) => s.session === l.session)) === l.since) void call('POST', shipApi(l, '/seen'), { stop_since: l.since });
     },
     [session],
   );

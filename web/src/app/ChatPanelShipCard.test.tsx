@@ -4,7 +4,8 @@ import type { Fleet, Ship } from './api';
 import type { ShipCard } from './chat';
 import { ChatPanel } from './ChatPanel';
 import { fleets } from './fleets';
-import { loc, shipPath } from './router';
+import { loc } from './router';
+import { shipPath } from './shipAddress';
 import { ships } from './shipsLink';
 import type { Surface } from './surfaces';
 
@@ -80,10 +81,10 @@ test('the ship links to its conversation while its voyage is afloat, and a plain
   ships.value = [live()];
   await shown();
   const link = screen.getByRole('link', { name: 'Open ship Calm Otter' });
-  expect(link.getAttribute('href')).toContain(shipPath('calm-otter'));
+  expect(link.getAttribute('href')).toContain(shipPath({ session: 'calm-otter' }));
   fireEvent.click(link);
   expect(nav.go).toHaveBeenCalledTimes(1);
-  expect(nav.go.mock.calls[0][0]).toBe(shipPath('calm-otter'));
+  expect(nav.go.mock.calls[0][0]).toBe(shipPath({ session: 'calm-otter' }));
 });
 
 test('a modifier-click on the ship link leaves the browser to open it', async () => {

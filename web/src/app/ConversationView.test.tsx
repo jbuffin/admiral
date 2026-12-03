@@ -10,13 +10,13 @@ const items: Item[] = [
 ];
 
 test('a ship conversation shows an interrupted item as a divider with its time', () => {
-  render(<ConversationView conv={{ state: 'ok', items, more: false }} harness="claude" working={false} card={{ kind: 'none' }} session="calm-otter" loadOlder={() => {}} />);
+  render(<ConversationView conv={{ state: 'ok', items, more: false }} harness="claude" working={false} card={{ kind: 'none' }} ship={{ session: 'calm-otter' }} loadOlder={() => {}} />);
   const divider = screen.getByRole('separator');
   expect(divider.textContent).toMatch(/^Interrupted · \S+/);
   expect(document.body.textContent).toContain('Back again');
 });
 
-const view = (list: Item[]) => render(<ConversationView conv={{ state: 'ok', items: list, more: false }} harness="claude" working={false} card={{ kind: 'none' }} session="calm-otter" loadOlder={() => {}} />);
+const view = (list: Item[]) => render(<ConversationView conv={{ state: 'ok', items: list, more: false }} harness="claude" working={false} card={{ kind: 'none' }} ship={{ session: 'calm-otter' }} loadOlder={() => {}} />);
 
 test('a user and an assistant message each show a time under their text', () => {
   const { container } = view([

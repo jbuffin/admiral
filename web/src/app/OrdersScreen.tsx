@@ -21,10 +21,11 @@ import { sourcesForFleet } from './launchForm';
 import { boxState, type BoxState, chainGroupCanStack, chainGroupLine, checkedUrls, FOR_YOU, forYou, headerTime, groupRowActions, isIssueTab, issuesLabel, launchRef, newCampaignRefs, newCampaignSearch, selectableRows, selectAfterChoose, selection, orderRef, parentNote, refreshBusy, refreshedLine, refreshTarget, repoOptions, sourceName, stackGroupLine, stackLaunchRef, tabs, viewErrors, viewGroups, viewRows, type OrderRow, type SelectState, type ViewGroup } from './ordersView';
 import { linkSourceStack, refreshSource } from './api';
 import { StackSheet } from './StackSheet';
-import { go, loc, shipPath } from './router';
+import { go, loc } from './router';
 import { emptyLine, surfaceById } from './surfaces';
 import { ships, sources } from './shipsLink';
 import { useNow } from './useNow';
+import { shipPath } from './shipAddress';
 
 /** The Needs you count the nav carries; zero for no fleet or no GitHub source. */
 export function needsYouCount(): number {
@@ -147,7 +148,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
         {act.again ? (
           <Button class="orow-again" label={act.again.kind === 'rereview' ? (row.stackRow ? 'Re-review stack' : 'Re-review') : act.again.kind === 'fix' ? fixLabel(act.ship) : 'Wake'} onClick={() => onAgain(act.ship, act.again!)} />
         ) : null}
-        <button type="button" class={`orow-pill${act.needsYou ? ' needs' : ''}`} aria-label={`${act.ship.name}, ${act.word}. Open ship`} onClick={() => go(shipPath(act.ship.session), fleetSearch.value)}>
+        <button type="button" class={`orow-pill${act.needsYou ? ' needs' : ''}`} aria-label={`${act.ship.name}, ${act.word}. Open ship`} onClick={() => go(shipPath(act.ship), fleetSearch.value)}>
           <span class="orow-pill-name">{act.ship.name}</span>
           <span class="orow-pill-word">{act.word}</span>
         </button>
@@ -479,7 +480,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
           }}
         />
       ) : null}
-      {launching && fleet ? <LaunchForm fleet={fleet} order={launching} onClose={() => setLaunching(null)} onLaunched={(session) => go(shipPath(session), fleetSearch.value)} /> : null}
+      {launching && fleet ? <LaunchForm fleet={fleet} order={launching} onClose={() => setLaunching(null)} onLaunched={(session) => go(shipPath({ session }), fleetSearch.value)} /> : null}
     </>
   );
 }

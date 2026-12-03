@@ -63,7 +63,7 @@ function follow() {
   stop.push(watchShips());
   sock().open();
   const seen: { state: string; items: { id: string; text?: string }[]; more: boolean }[] = [];
-  const f = followConversation('s-a', (c) => seen.push(structuredClone(c)));
+  const f = followConversation({ session: 's-a' }, (c) => seen.push(structuredClone(c)));
   stop.push(f.stop);
   return { f, seen, last: () => seen[seen.length - 1] };
 }
@@ -148,7 +148,7 @@ describe('followConversation', () => {
     pages[PAGE] = { state: 'none', items: [], more: false };
     stop.push(watchShips());
     sock().open();
-    stop.push(followConversation('s-a', () => {}, { retryNone: false }).stop);
+    stop.push(followConversation({ session: 's-a' }, () => {}, { retryNone: false }).stop);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(fetches.filter((u) => u === PAGE)).toHaveLength(1);
     expect(sock().sent.filter((m) => (m as { type: string }).type === 'conversation_open')).toHaveLength(1);
@@ -201,7 +201,7 @@ describe('followConversation', () => {
     let ask = true;
     stop.push(watchShips());
     sock().open();
-    stop.push(followConversation('s-a', () => {}, { retryNone: () => ask }).stop);
+    stop.push(followConversation({ session: 's-a' }, () => {}, { retryNone: () => ask }).stop);
     await vi.advanceTimersByTimeAsync(5_000);
     const opens = () => sock().sent.filter((m) => (m as { type: string }).type === 'conversation_open').length;
     expect(opens()).toBeGreaterThan(1);

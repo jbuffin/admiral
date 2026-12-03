@@ -14,6 +14,7 @@ import { REMOVED_FOLD } from './itemActions';
 import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
 import type { ReviewerFields } from './reviewerNote';
+import { itemApi, shipKey } from './shipAddress';
 
 // Item files are written by ships and are untrusted: the prose fields (summary, finding quote, reason and reply) go
 // through renderMarkdown, which allows no raw HTML and only safe links; the rest renders as text.
@@ -33,7 +34,7 @@ export const EVENTS: [string, string][] = [
 ];
 
 /** Names a request on an item for the busy store; item ids repeat across ships. */
-export const itemKey = (entry: Entry, verb: string): PendingKey => ['item', entry.session, entry.id!, verb];
+export const itemKey = (entry: Entry, verb: string): PendingKey => ['item', shipKey(entry), entry.id!, verb];
 
 /** What an action on the open item is doing; `locked` is a refusal that cannot be retried. */
 export interface Acting {
@@ -56,7 +57,7 @@ export function useActing(entry: Entry, fold: (text: string) => void, lockedBy: 
       if (busy.current) return;
       busy.current = true;
       setState((s) => ({ ...s, busy: true, error: '', note: '' }));
-      const r = await call<Record<string, unknown>>('POST', `/inbox/${encodeURIComponent(entry.session)}/${encodeURIComponent(entry.id!)}/${verb}`, body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+      const r = await call<Record<string, unknown>>('POST', itemApi(entry, entry.id!, `/${verb}`), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
       busy.current = false;
       if (r.ok) return fold(text((r.data ?? {}) as never));
       setState({ busy: false, error: r.error, note: r.note ?? '', locked: lockedBy(r.status, r.error) });
@@ -86,7 +87,7 @@ export function CampaignDraftBody({ entry, acting, fold, createWith }: { entry: 
   useLayoutEffect(() => () => void (here.current = false), []);
   // The item's own Create follows the campaign here, not in the step: the Inbox push can unmount this Peek before the answer arrives.
   const create = createWith ?? (async (body: { repo: string; title: string; body: string }) => {
-    const r = await call<{ campaign: { id: string; url: string } }>('POST', `/inbox/${encodeURIComponent(entry.session)}/${encodeURIComponent(entry.id!)}/create`, body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = await call<{ campaign: { id: string; url: string } }>('POST', itemApi(entry, entry.id!, '/create'), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (r.ok) {
       void refreshCampaigns();
       rememberFleet(fleet);
@@ -148,15 +149,18 @@ export function EventProposalBody({ entry, acting }: { entry: Entry; acting: Act
   const p = entry.item?.event_proposal;
   const [detail, setDetail] = useState<EventDetail | null>(null);
   const [missing, setMissing] = useState(false);
+  const who = shipKey(entry);
+  const held = useRef(entry);
+  held.current = entry;
   useEffect(() => {
     let live = true;
-    void call<EventDetail>('GET', `/inbox/${encodeURIComponent(entry.session)}/${encodeURIComponent(entry.id!)}/event`).then((r) => {
+    void call<EventDetail>('GET', itemApi(held.current, entry.id!, '/event')).then((r) => {
       if (!live) return;
       if (r.ok && r.data) setDetail(r.data);
       else setMissing(true);
     });
     return () => void (live = false);
-  }, [entry.session, entry.id]);
+  }, [who, entry.id]);
   const off = acting.busy || acting.locked;
   const expires = p?.expires_at ? new Date(p.expires_at) : null;
   return (

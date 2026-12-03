@@ -67,14 +67,14 @@ describe('boatBoxState', () => {
 
 describe('boatRoutes', () => {
   it('points a boat at its own crew routes and the ship at the ship\'s', () => {
-    expect(boatRoutes('Salt paw', 'rev')).toEqual({
+    expect(boatRoutes({ session: 'Salt paw' }, 'rev')).toEqual({
       conversation: '/api/v1/ships/Salt%20paw/crew/rev/conversation',
       bridge: '/ws/v1/bridge/Salt%20paw/crew/rev',
       messages: '/api/v1/ships/Salt%20paw/crew/rev/messages',
       interrupt: '/api/v1/ships/Salt%20paw/crew/rev/interrupt',
       skills: '/api/v1/ships/Salt%20paw/crew/rev/skills',
     });
-    expect(boatRoutes('Salt paw')).toEqual({
+    expect(boatRoutes({ session: 'Salt paw' })).toEqual({
       conversation: '/api/v1/ships/Salt%20paw/conversation',
       bridge: '/ws/v1/bridge/Salt%20paw',
       messages: '/api/v1/ships/Salt%20paw/messages',

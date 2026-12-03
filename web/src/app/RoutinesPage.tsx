@@ -12,7 +12,7 @@ import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSele
 import type { SkillsAnswer } from './launchForm';
 import { normalizeLimits } from './limitsForm';
 import { RoutineTabs } from './RoutineTabs';
-import { go, loc, peekPath, routineNewPath, routinePath, shipPath } from './router';
+import { go, loc, routineNewPath, routinePath } from './router';
 import {
   autopilotDocks,
   blankForm,
@@ -46,6 +46,7 @@ import {
   type RoutineSpend,
 } from './routines';
 import { inboxItems, ships, sources } from './shipsLink';
+import { shipPath, peekPath } from './shipAddress';
 
 const api = (fleet: string, rest = '') => `/fleets/${encodeURIComponent(fleet)}/routines${rest}`;
 const BEFORE: { value: Before; label: string }[] = [
@@ -149,7 +150,7 @@ function RecentRuns({ runs }: { runs: RoutineRun[] | null }) {
               </time>
               {r.tier ? <span class="run-tier">{r.tier}</span> : null}
               {r.sender ? <span class="run-sender">{r.sender}</span> : null}
-              {l.ship ? <a href={shipPath(l.ship) + fleetSearch.value}>{shipTitle(l.ship, l.text)}</a> : <span>{l.text}</span>}
+              {l.ship ? <a href={shipPath({ session: l.ship }) + fleetSearch.value}>{shipTitle(l.ship, l.text)}</a> : <span>{l.text}</span>}
               {r.outcome === 'proposed' && r.tier ? <ProposalLink id={r.id} /> : null}
               {r.via === 'proposal' && !l.text.includes('proposal') ? <span class="muted"> via proposal</span> : null}
               {eventHref(r.event) ? (

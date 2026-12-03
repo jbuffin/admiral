@@ -4,6 +4,7 @@ import type { AnswerCard, CardQuestion } from './answerCard';
 import { Actions, Button } from './Button';
 import { renderRestrictedInline, renderRestrictedMarkdown } from './markdown';
 import { questionCallView, type QuestionView } from './questionView';
+import { shipKey, type ShipAddress } from './shipAddress';
 
 const Inline = ({ src, class: cls }: { src: string; class?: string }) => <span class={`md ${cls ?? ''}`} dangerouslySetInnerHTML={{ __html: renderRestrictedInline(src) }} />;
 const Md = ({ src, class: cls }: { src: string; class?: string }) => <div class={`md ${cls ?? ''}`} dangerouslySetInnerHTML={{ __html: renderRestrictedMarkdown(src) }} />;
@@ -52,7 +53,7 @@ const answered = (q: CardQuestion, p: Pick) => (q.multiSelect ? p.picked.length 
 const chosen = (q: CardQuestion, p: Pick) => [...p.picked.map((n) => q.options[n - 1]), ...(p.otherOn && p.other.trim() ? [p.other.trim()] : [])].join(', ');
 
 /** A pending call: one question at a time, a review, then one request with every answer. */
-function Answering({ items, card, session, crew, openTerminal }: { items: Item[]; card: Extract<AnswerCard, { kind: 'question' }>; session: string; crew?: string; openTerminal?: () => void }) {
+function Answering({ items, card, ship, crew, openTerminal }: { items: Item[]; card: Extract<AnswerCard, { kind: 'question' }>; ship: ShipAddress; crew?: string; openTerminal?: () => void }) {
   const views = questionCallView(items);
   const qs = card.questions;
   const [step, setStep] = useState(0);
@@ -79,7 +80,7 @@ function Answering({ items, card, session, crew, openTerminal }: { items: Item[]
     sending.current = true;
     setBusy(true);
     setFrom(button);
-    const res = await post('POST', `${shipUrl(session, crew)}/answer`, { card: 'question', reason: card.reason, item: card.item, ...body }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const res = await post('POST', `${shipUrl(ship, crew)}/answer`, { card: 'question', reason: card.reason, item: card.item, ...body }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (!res.ok) setRefused(res.error);
   };
   // After the last question the card shows what will be sent, as Claude's own review screen does, so Submit is a confirmation.
@@ -97,7 +98,7 @@ function Answering({ items, card, session, crew, openTerminal }: { items: Item[]
         </ul>
         <Actions class="card-actions">
           <Button label="Back" onClick={() => setStep(step - 1)} />
-          <Button label="Submit answers" busy={from === 'submit'} pending={['ship', session, 'answer-submit', crew ?? '']} onClick={() => send(body(), 'submit')} />
+          <Button label="Submit answers" busy={from === 'submit'} pending={['ship', shipKey(ship), 'answer-submit', crew ?? '']} onClick={() => send(body(), 'submit')} />
         </Actions>
       </div>
     );
@@ -150,7 +151,7 @@ function Answering({ items, card, session, crew, openTerminal }: { items: Item[]
                 onInput={(e) => update({ ...pick, other: e.currentTarget.value, otherOn: e.currentTarget.value.trim() !== '', picked: q.multiSelect || e.currentTarget.value.trim() === '' ? pick.picked : [] })}
               />
               {direct ? (
-                <Button label="Send" busy={from === 'send'} disabled={busy || !ready} pending={['ship', session, 'answer-send', crew ?? '']} onClick={() => send(body(), 'send')} />
+                <Button label="Send" busy={from === 'send'} disabled={busy || !ready} pending={['ship', shipKey(ship), 'answer-send', crew ?? '']} onClick={() => send(body(), 'send')} />
               ) : null}
             </div>
           ) : null}
@@ -185,7 +186,7 @@ function Record({ views, note, openTerminal }: { views: QuestionView[]; note?: s
 }
 
 /** A question call in the transcript: the card that answers it while the pane asks, else the read-only record. */
-export function QuestionCall({ items, card, session, crew, openTerminal }: { items: Item[]; card: AnswerCard; session: string; crew?: string; openTerminal?: () => void }) {
-  if (card.kind === 'question' && card.item === items[0].id) return <Answering items={items} card={card} session={session} crew={crew} openTerminal={openTerminal} />;
+export function QuestionCall({ items, card, ship, crew, openTerminal }: { items: Item[]; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void }) {
+  if (card.kind === 'question' && card.item === items[0].id) return <Answering items={items} card={card} ship={ship} crew={crew} openTerminal={openTerminal} />;
   return <Record views={questionCallView(items)} openTerminal={openTerminal} />;
 }

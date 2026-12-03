@@ -9,7 +9,7 @@ vi.hoisted(() => {
 
 import type { Ship } from './api';
 import { shipCardView, threadOf, type ChatSnapshot, type ShipCard } from './chat';
-import { shipPath } from './router';
+import { shipPath } from './shipAddress';
 
 const base: ShipCard = {
   ship: 'calm-otter', name: 'Calm Otter', first_launched: '2026-01-02T03:04:05Z', fleet: 'harbor', skill: 'tdd', skill_kind: 'skill', result: 'moored',
@@ -80,9 +80,9 @@ describe('the ship card view', () => {
   });
 
   it('links the ship while its voyage is in the ships list, through the encoding route', () => {
-    expect(shipCardView(item(), [live()]).shipHref).toBe(shipPath('calm-otter'));
-    expect(shipCardView(item({ ship: 'odd name/x' }), [live({ session: 'odd name/x' })]).shipHref).toBe(shipPath('odd name/x'));
-    expect(shipPath('odd name/x')).toContain(encodeURIComponent('odd name/x'));
+    expect(shipCardView(item(), [live()]).shipHref).toBe(shipPath({ session: 'calm-otter' }));
+    expect(shipCardView(item({ ship: 'odd name/x' }), [live({ session: 'odd name/x' })]).shipHref).toBe(shipPath({ session: 'odd name/x' }));
+    expect(shipPath({ session: 'odd name/x' })).toContain(encodeURIComponent('odd name/x'));
   });
 
   it('gives no link for a gone ship, or for a later voyage that reused the name', () => {

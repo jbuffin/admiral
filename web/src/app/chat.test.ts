@@ -9,7 +9,8 @@ vi.hoisted(() => {
 
 
 import { commitmentCardView, messageTime, needsTerminal, resetLabel, threadOf, timedBubbles, youAnswered, type ChatSnapshot, type ThreadItem } from './chat';
-import { chatSettingsPath, shipPath } from './router';
+import { chatSettingsPath } from './router';
+import { shipPath } from './shipAddress';
 
 const card = (id: string) => ({ version: 1, id, session: '_chat-harbor', kind: 'question' as const, created: '2026-01-02T03:04:05Z', title: 'Which panel?', question: { questions: [] } });
 const snap = (over: Partial<ChatSnapshot>): ChatSnapshot => ({ fleet: 'harbor', running: true, state: 'idle', messages: [], questions: [], ...over });
@@ -175,7 +176,7 @@ describe('a commitment card', () => {
     const v = commitmentCardView(itemOf('launched', { ship: 'saltpaw-2' }));
     expect(v.text).toBe('ferry the harbour quartz');
     expect(v.eyebrow.toLowerCase()).toContain('launched');
-    expect(v.shipHref).toBe(shipPath('saltpaw-2'));
+    expect(v.shipHref).toBe(shipPath({ session: 'saltpaw-2' }));
   });
 
   it('shows a reminder and a drop without a ship link, and gives the reason of a refusal', () => {

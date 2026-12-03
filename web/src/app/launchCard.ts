@@ -1,7 +1,7 @@
 import { call, type Ship } from './api';
 import type { LaunchCard } from './chat';
 import { wallClockNote } from './messageBox';
-import { shipPath } from './router';
+import { shipPath, shipApi, type ShipAddress } from './shipAddress';
 
 export interface LaunchCardView {
   eyebrow: string;
@@ -34,7 +34,7 @@ export function launchCardView(item: { text: string; card: LaunchCard }, o: { sh
     eyebrow: `${c.routine_name ?? 'Routine'} · ${c.level}${profile} · Untrusted`,
     text: item.text,
     ship: c.ship,
-    shipHref: shipPath(c.ship),
+    shipHref: shipPath({ session: c.ship }),
     status: live ? wallClockNote(live) || live.status : '',
     actions: { stop: !!live && !o.undone, undo: !o.undone && !promoted, mute: (c.mute_by?.length ?? 0) > 0, promote: c.restricted === 'draft_fix' && !o.undone && !promoted },
     undone: o.undone,
@@ -42,11 +42,11 @@ export function launchCardView(item: { text: string; card: LaunchCard }, o: { sh
     undoConfirm: `Stop ${c.ship} and delete its local clone and branch?${stays}`,
     promoteConfirm: 'Stops the restricted ship if it’s running and starts a normal ship from its work. That ship can push and open PRs.',
     promotedShip: promoted,
-    promotedHref: promoted ? shipPath(promoted) : '',
+    promotedHref: promoted ? shipPath({ session: promoted }) : '',
   };
 }
 
-export const stopShip = (session: string) => call<unknown>('POST', `/ships/${encodeURIComponent(session)}/stop`);
+export const stopShip = (a: ShipAddress) => call<unknown>('POST', shipApi(a, '/stop'));
 
 const runPath = (fleet: string, routine: string, trigger: string) => `/fleets/${encodeURIComponent(fleet)}/routines/${encodeURIComponent(routine)}/runs/${encodeURIComponent(trigger)}`;
 export const undoLaunch = (fleet: string, routine: string, trigger: string) => call<unknown>('POST', `${runPath(fleet, routine, trigger)}/undo`);

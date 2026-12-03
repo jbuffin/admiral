@@ -1,4 +1,5 @@
 import type { Ship } from './api';
+import { shipKey } from './shipAddress';
 
 export type ChildStatus = 'ready' | 'blocked' | 'underway' | 'claimed-no-ship' | 'done';
 export type Mode = 'with-you' | 'without-you';
@@ -184,7 +185,7 @@ export function childShipsKey(children: { url: string }[], ships: Ship[]): strin
   const urls = new Set(children.map((c) => c.url));
   return ships
     .filter((s) => s.source === 'campaign' && ((!!s.url && urls.has(s.url)) || !!s.issues?.some((u) => urls.has(u))))
-    .map((s) => `${s.session}:${s.status}`)
+    .map((s) => `${shipKey(s)}:${s.status}`)
     .sort()
     .join(',');
 }

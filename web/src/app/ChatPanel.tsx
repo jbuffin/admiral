@@ -17,7 +17,7 @@ import { Row, useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
 import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
 import { Peek } from './Peek';
-import { campaignPath, go, loc, chatMessageOf, chatPeekOf, chatPeekPath, chatSettingsPath, chatTerminalOf, chatTerminalPath } from './router';
+import { campaignPath, go, loc, chatMessageOf, chatSettingsPath, chatTerminalOf, chatTerminalPath } from './router';
 import { safeHref } from './makeCampaign';
 import { renderMarkdown } from './markdown';
 import { NeedCardView } from './NeedCards';
@@ -30,6 +30,7 @@ import { useHideTabBar } from './tabBar';
 import { workingLabel } from './turns';
 import type { Surface } from './surfaces';
 import { blankDraft } from '../questions';
+import { bridgeSocketPath, chatPeekPath, chatPeekOf, shipKey } from './shipAddress';
 
 type Chat = ReturnType<typeof useChat>;
 
@@ -146,7 +147,7 @@ function ShipCardView({ item }: { item: Extract<ThreadItem, { kind: 'ship' }> })
       {v.branch ? <p class="line"><code>{v.branch}</code></p> : null}
       {v.prs.map((p) => (p.href ? <Button key={p.url} label={p.label} href={p.href} external /> : <p key={p.url} class="line">{p.url}</p>))}
       {v.findings ? <Button label="Findings" onClick={() => setShowFindings(true)} /> : null}
-      {showFindings ? <FindingsSheet ship={item.card.ship} firstLaunched={item.card.first_launched} onClose={() => setShowFindings(false)} /> : null}
+      {showFindings ? <FindingsSheet ship={{ session: item.card.ship }}firstLaunched={item.card.first_launched} onClose={() => setShowFindings(false)} /> : null}
     </div>
   );
 }
@@ -289,7 +290,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
       ) : null}
       {error ? <p class="inbox-error" role="alert">{error}</p> : null}
       <Actions class="peek-actions">
-        {v.actions.stop && !confirming ? <Button label="Stop" busyLabel="Stopping" pending={['ship', c.ship, 'stop']} onClick={() => run(() => stopShip(c.ship))} /> : null}
+        {v.actions.stop && !confirming ? <Button label="Stop" busyLabel="Stopping" pending={['ship', shipKey({ session: c.ship }), 'stop']} onClick={() => run(() => stopShip({ session: c.ship }))} /> : null}
         {v.actions.promote && !confirming ? <Button label="Promote" onClick={() => setConfirming('promote')} /> : null}
         {v.actions.undo && !confirming ? <Button label="Undo" onClick={() => setConfirming('undo')} /> : null}
         {v.actions.mute ? <MuteRule target={{ fleet, routine: c.routine, sender: c.sender, dedupe_key: c.dedupe_key, mute_by: c.mute_by }} /> : null}
@@ -464,7 +465,7 @@ function ChatTerminal({ fleet, head }: { fleet: string; head: (buttons: Componen
     session: `_chat-${fleet}`,
     open: true,
     gone: () => go('/app/chat', fleetSearch.value, true),
-    wsBase: '/ws/v1',
+    path: bridgeSocketPath({ session: `_chat-${fleet}` }),
     probe: () => probeChatSession(fleet),
     signedOut: () => (shipsLink.value = 'signed-out'),
   });
@@ -550,7 +551,7 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
               now={now}
               phone={false}
               selected={false}
-              peekHref={(t) => (t.item !== undefined ? chatPeekPath(fleet.key, t.session, t.item) : null)}
+              peekHref={(t) => (t.item !== undefined ? chatPeekPath(fleet.key, t, t.item) : null)}
               fold={(text) => foldKey(e.key, text)}
             />
           ))}

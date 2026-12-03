@@ -37,7 +37,7 @@ test('a three-question call is stepped through, reviewed, and answered with one 
       return new Response('{}');
     }),
   );
-  render(<QuestionCall items={items} card={card} session="s1" openTerminal={() => undefined} />);
+  render(<QuestionCall items={items} card={card} ship={{ session: 's1' }} openTerminal={() => undefined} />);
   const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
   expect(screen.getByText('Question 1 of 3')).toBeTruthy();
@@ -116,7 +116,7 @@ const stubPosts = (reply: () => Response = () => new Response('{}')) => {
 
 test('a four-question call renders descriptions as Markdown, goes Back from the review to the last question, and sends every answer in one request', async () => {
   const posts = stubPosts();
-  render(<QuestionCall items={callOf(four)} card={cardOf(four)} session="four" openTerminal={() => undefined} />);
+  render(<QuestionCall items={callOf(four)} card={cardOf(four)} ship={{ session: 'four' }} openTerminal={() => undefined} />);
   const go = async (button: string, screenText: string) => {
     fireEvent.click(screen.getByRole('button', { name: button }));
     await screen.findByText(screenText);
@@ -149,7 +149,7 @@ test('a four-question call renders descriptions as Markdown, goes Back from the 
 test('one single-choice question answers on the tap of an option, with its number', async () => {
   const posts = stubPosts();
   const one: Asked[] = [{ header: 'Q', text: 'Which colour?', options: ['Red', 'Green', 'Blue'] }];
-  render(<QuestionCall items={callOf(one)} card={cardOf(one, 'question')} session="one" openTerminal={() => undefined} />);
+  render(<QuestionCall items={callOf(one)} card={cardOf(one, 'question')} ship={{ session: 'one' }} openTerminal={() => undefined} />);
 
   expect(screen.getByRole('button', { name: 'Red' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Green' }));
@@ -163,7 +163,7 @@ test('a refused answer leaves the questions in place with the reason and an Open
   const posts = stubPosts(() => new Response('{"error":"the menu is not on this call: answer it in the terminal"}', { status: 409 }));
   const open = vi.fn();
   const two = four.slice(0, 1).concat(four.slice(2, 3));
-  render(<QuestionCall items={callOf(two)} card={cardOf(two)} session="refused" openTerminal={open} />);
+  render(<QuestionCall items={callOf(two)} card={cardOf(two)} ship={{ session: 'refused' }} openTerminal={open} />);
 
   fireEvent.click(screen.getByRole('radio', { name: /^Red/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -181,7 +181,7 @@ test('a refused answer leaves the questions in place with the reason and an Open
 
 test('an answered call is the read-only record: chips, rendered descriptions, chosen marks and the free text', () => {
   const answered = four.map((q, i) => ({ ...q, answer: ['Green', 'Cheese, Mushrooms', 'Medium, thanks', 'Courier'][i] }));
-  render(<QuestionCall items={callOf(answered, false)} card={{ kind: 'none' }} session="record" openTerminal={() => undefined} />);
+  render(<QuestionCall items={callOf(answered, false)} card={{ kind: 'none' }} ship={{ session: 'record' }} openTerminal={() => undefined} />);
 
   expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
   expect(Array.from(document.querySelectorAll('.q-chip')).map((e) => e.textContent)).toEqual(['Colour', 'Toppings', 'Size', 'Delivery']);

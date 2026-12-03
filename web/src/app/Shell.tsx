@@ -23,7 +23,7 @@ import { RoutinesPage } from './RoutinesPage';
 import { StandingOrdersPage } from './StandingOrdersPage';
 import { holdFire } from './holdFireLink';
 import { holdFireBanner } from './routines';
-import { campaignOf, crewOf, go, loc, moduleOf, modulePath, routineCreating, routineOf, shipPath, shipSession, standingOrdersTab, surfaceOf } from './router';
+import { campaignOf, crewOf, go, loc, moduleOf, modulePath, routineCreating, routineOf, standingOrdersTab, surfaceOf } from './router';
 import { resolveModule } from './modules';
 import { ModulePage, ModuleSkeleton } from './ModulePage';
 import { WaitingBadge } from './WaitingBadge';
@@ -39,6 +39,7 @@ import { ShipView } from './ShipView';
 import { tabBarHidden } from './tabBar';
 import { UpdateBadge } from './UpdateBadge';
 import { emptyLine, moreItems, navItems, PHONE_TABS, SURFACES, surfaceById, type NavItem, type Surface } from './surfaces';
+import { shipAddressOf, shipPath } from './shipAddress';
 
 type ModuleItem = Extract<NavItem, { kind: 'module' }>;
 interface ModuleView {
@@ -111,7 +112,7 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
   const launch = fleet && fleet.docks.length > 0 ? (
     <Button variant="primary" class="launch-open" label="Launch" onClick={() => setLaunching(true)} />
   ) : null;
-  const form = launching && fleet ? <LaunchForm fleet={fleet} onClose={() => setLaunching(false)} onLaunched={(session) => go(shipPath(session), fleetSearch.value)} /> : null;
+  const form = launching && fleet ? <LaunchForm fleet={fleet} onClose={() => setLaunching(false)} onLaunched={(session) => go(shipPath({ session }), fleetSearch.value)} /> : null;
   const forYouText = forYouLinkText(needsYouCount());
   const forYouLink = forYouText ? (
     <a
@@ -161,8 +162,8 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
 }
 
 function Panel({ surface, title, phone }: { surface: Surface; title: boolean; phone?: boolean }) {
-  const session = shipSession(loc.value.path);
-  if (session !== null) return <ShipView session={session} title={title} phone={!!phone} />;
+  const ship = shipAddressOf(loc.value.path);
+  if (ship) return <ShipView address={ship} title={title} phone={!!phone} />;
   if (surface.id === 'inbox') return <InboxPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'chat') return <ChatPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'ships') return <ShipsPanel surface={surface} title={title} />;
@@ -241,7 +242,7 @@ function PhoneShell({ surface, mod }: { surface: Surface; mod: ModuleView | null
   return (
     <div class="shell phone">
       {/* A ship view's own head, with Back, stands in for this one. */}
-      {shipSession(loc.value.path) ? null : (
+      {shipAddressOf(loc.value.path) ? null : (
         <header class="phone-header">
           <FleetSwitcher sheet />
           <h1>{mod ? mod.name : surface.title}</h1>

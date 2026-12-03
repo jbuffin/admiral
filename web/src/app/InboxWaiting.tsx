@@ -1,14 +1,17 @@
 import { fleetSearch } from './fleets';
 import { useInboxQueue } from './InboxPanel';
-import { go, peekPath } from './router';
+import { go } from './router';
+import { peekPath, shipKey, type ShipAddress } from './shipAddress';
 
 /** The row above a ship's chat box that says the ship waits on an Inbox item and links to it. */
-export function InboxWaiting({ session }: { session: string }) {
+export function InboxWaiting({ ship }: { ship: ShipAddress }) {
   const { entries } = useInboxQueue();
-  const open = entries.filter((e) => e.type === 'item' && e.folded === null && e.item?.session === session);
+  const who = shipKey(ship);
+  const open = entries.filter((e) => e.type === 'item' && e.folded === null && e.item && shipKey(e.item) === who);
   if (open.length === 0) return null;
   const first = open.reduce((a, b) => ((b.item?.created ?? '') < (a.item?.created ?? '') ? b : a));
-  const href = peekPath({ session, item: first.id });
+  // Never spread `ship`: a whole ship record carries a `crew` list that peekPath would read as a boat.
+  const href = peekPath({ station: ship.station, session: ship.session, item: first.id });
   const search = fleetSearch.value;
   return (
     <div class="inbox-waiting">

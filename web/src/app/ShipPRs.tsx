@@ -16,6 +16,7 @@ import { FixButton, FixSheet } from './Fix';
 import { ReReviewSheet } from './ReReview';
 import { PRSections } from './PRDetailSections';
 import { MarkReadyButton, MarkReadySheet, type ReadyLine } from './ReadyForReview';
+import { shipApi, shipKey, type ShipAddress } from './shipAddress';
 
 const REFRESH_MS = 30_000;
 
@@ -26,12 +27,13 @@ const readSeq = new Map<string, number>();
 const seen = (urls: string[]) => Object.fromEntries(urls.flatMap((u) => (lastRead.has(u) ? [[u, lastRead.get(u)!]] : [])));
 
 /** Each carried PR's detail, read when the tab opens and every 30s while it stays open; a failed read keeps the last good detail, and a PR never read has none. `failed` holds the PRs whose last read failed. */
-function useDetails(session: string, urls: string[]): { details: Record<string, PRDetail>; failed: Set<string>; reread: () => void; refresh: (url: string) => Promise<void> } {
+function useDetails(ship: ShipAddress, urls: string[]): { details: Record<string, PRDetail>; failed: Set<string>; reread: () => void; refresh: (url: string) => Promise<void> } {
   const [details, setDetails] = useState<Record<string, PRDetail>>(() => seen(urls));
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const [rereads, setRereads] = useState(0);
   const mounted = useRef(true);
   const key = urls.join('\n');
+  const who = shipKey(ship);
   const mark = (url: string, bad: boolean) =>
     setFailed((f) => {
       if (f.has(url) === bad) return f;
@@ -43,7 +45,7 @@ function useDetails(session: string, urls: string[]): { details: Record<string, 
   const readOne = (url: string, alive: () => boolean) => {
     const mine = (readSeq.get(url) ?? 0) + 1;
     readSeq.set(url, mine);
-    return fetchPRDetail(session, url).then((r) => {
+    return fetchPRDetail(ship, url).then((r) => {
       if (!alive() || readSeq.get(url) !== mine) return;
       mark(url, !r.ok);
       if (!r.ok) return;
@@ -66,7 +68,7 @@ function useDetails(session: string, urls: string[]): { details: Record<string, 
       live = false;
       clearInterval(timer);
     };
-  }, [session, key, rereads]);
+  }, [who, key, rereads]);
   const refresh = (url: string) => {
     void call('POST', '/moored/refresh');
     return readOne(url, () => mounted.current);
@@ -85,14 +87,14 @@ function PRLoading({ failed }: { failed: boolean }) {
 }
 
 /** The ship's PR shape, read when the tab opens, every 30s and on `read`; a failed read keeps the last good one, and a ship of one PR has none. */
-function useShape(session: string, many: boolean): [StackShape | null, (s: StackShape) => void, () => Promise<StackShape | null>] {
+function useShape(ship: ShipAddress, many: boolean): [StackShape | null, (s: StackShape) => void, () => Promise<StackShape | null>] {
   const [shape, setShape] = useState<StackShape | null>(null);
   const live = useRef(true);
   // A read that started before a newer answer (a link's, or a later read) must not overwrite it.
   const seq = useRef(0);
   const read = async () => {
     const mine = ++seq.current;
-    const r = await fetchStackShape(session);
+    const r = await fetchStackShape(ship);
     if (!live.current || !r.ok) return null;
     if (mine === seq.current) setShape(r.data);
     return r.data;
@@ -101,6 +103,7 @@ function useShape(session: string, many: boolean): [StackShape | null, (s: Stack
     seq.current++;
     setShape(s);
   };
+  const who = shipKey(ship);
   useLayoutEffect(() => {
     live.current = true;
     if (!many) return;
@@ -110,7 +113,7 @@ function useShape(session: string, many: boolean): [StackShape | null, (s: Stack
       live.current = false;
       clearInterval(timer);
     };
-  }, [session, many]);
+  }, [who, many]);
   return [shape, answer, read];
 }
 
@@ -123,7 +126,7 @@ function PRHeader({ ship, url, detail, failed, refresh }: { ship: Ship; url: str
       <div class="pr-head">
         <div class="pr-title-row">
           {detail ? <h3 class="pr-title">{detail.title}</h3> : <h3 class="pr-title">#{prNumber(url)}</h3>}
-          <Button variant="quiet" icon class="pr-refresh" label="Refresh now" busyLabel="Refreshing" pending={['pr-refresh', ship.session, url]} onClick={refresh}>
+          <Button variant="quiet" icon class="pr-refresh" label="Refresh now" busyLabel="Refreshing" pending={['pr-refresh', shipKey(ship), url]} onClick={refresh}>
             <Icon name="refresh" size={16} />
           </Button>
           {detail ? (
@@ -162,7 +165,7 @@ function FeedbackBar({ ship, pr, locked, onBusy }: { ship: Ship; pr: MooredPR; l
   return (
     <div class="feedback-bar">
       <span class="fb-text">{feedbackBarText(pr)}</span>
-      <Button label="Answer review" variant="primary" pending={['ship', ship.session, 'answer-review', pr.url]} disabled={locked || busy} onClick={() => setAsking(true)} />
+      <Button label="Answer review" variant="primary" pending={['ship', shipKey(ship), 'answer-review', pr.url]} disabled={locked || busy} onClick={() => setAsking(true)} />
       {asking ? (
         <AnswerReviewSheet
           ship={ship}
@@ -189,7 +192,7 @@ function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: Ship; st
     setSending(true);
     onBusy(true);
     setError('');
-    const r = await call('POST', `/ships/${encodeURIComponent(ship.session)}/answer-review`, { stack: stackUrl });
+    const r = await call('POST', shipApi(ship, '/answer-review'), { stack: stackUrl });
     setSending(false);
     if (!r.ok) {
       onBusy(false);
@@ -203,7 +206,7 @@ function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: Ship; st
       <Button
         label="Answer all reviews"
         variant="primary"
-        pending={['ship', ship.session, 'answer-review', stackUrl]}
+        pending={['ship', shipKey(ship), 'answer-review', stackUrl]}
         disabled={locked || sent}
         onClick={() => {
           setError('');
@@ -221,7 +224,7 @@ function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: Ship; st
           ) : null}
           <Actions class="launch-foot">
             <Button label="Cancel" onClick={() => setAsking(false)} />
-            <Button label="Answer all reviews" variant="primary" pending={['ship', ship.session, 'answer-review', stackUrl]} onClick={run} />
+            <Button label="Answer all reviews" variant="primary" pending={['ship', shipKey(ship), 'answer-review', stackUrl]} onClick={run} />
           </Actions>
         </Sheet>
       ) : null}
@@ -240,7 +243,7 @@ function MoorRow({ ship, locked, onError, onBusy }: { ship: Ship; locked: boolea
     setBusy(true);
     onBusy(true);
     onError('');
-    const r = await call('POST', `/ships/${encodeURIComponent(ship.session)}/stop`, { moor: true }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = await call('POST', shipApi(ship, '/stop'), { moor: true }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     setAsking(false);
     // The tab's lock must be free when the ship moors, or Merge arrives disabled.
     onBusy(false);
@@ -294,10 +297,10 @@ export function PRTab({ ship }: { ship: Ship }) {
   const [marking, setMarking] = useState<{ all: boolean; lines: ReadyLine[] } | null>(null);
   const [unseen, setUnseen] = useState(false);
   const carried = ship.prs ?? [];
-  const { details, failed, reread, refresh } = useDetails(ship.session, carried.map((p) => p.url));
+  const { details, failed, reread, refresh } = useDetails(ship, carried.map((p) => p.url));
   const chosen = chooseStackDetail(carried, details);
   const stack = chosen?.stack ?? null;
-  const [shape, setShape, read] = useShape(ship.session, carried.length > 1);
+  const [shape, setShape, read] = useShape(ship, carried.length > 1);
   const prs = tabOrder(carried, shape, stack);
   const moored = ship.status === 'moored';
   useEffect(() => setActing((a) => actingWhile(a, moored)), [moored]);
@@ -326,7 +329,7 @@ export function PRTab({ ship }: { ship: Ship }) {
     return { url: p.url, draft: state === null ? undefined : state === 'draft', head: details[p.url]?.head, base: details[p.url]?.base };
   });
   const canMarkAll = markLines.length > 1 && ownDraft;
-  const markAll = <MarkReadyButton session={ship.session} all lines={markLines} locked={acting} onAsk={() => setMarking({ all: true, lines: markLines })} />;
+  const markAll = <MarkReadyButton ship={ship} all lines={markLines} locked={acting} onAsk={() => setMarking({ all: true, lines: markLines })} />;
   const markOneLines: ReadyLine[] = [{ url: current.url, draft: true, head: details[current.url]?.head, base: details[current.url]?.base }];
   const markOne = ownOpen([current]).length > 0 && reviewState(current, details[current.url]) === 'draft';
   const reasonLines = mergeReasonLines(current, details[current.url]?.base);
@@ -388,13 +391,13 @@ export function PRTab({ ship }: { ship: Ship }) {
           <FixButton ship={ship} locked={acting} onAsk={() => setFixing(true)} />
         </div>
       ) : null}
-      {marking ? <MarkReadySheet session={ship.session} all={marking.all} lines={marking.lines} onBusy={setActing} onDone={reread} onClose={() => setMarking(null)} /> : null}
+      {marking ? <MarkReadySheet ship={ship} all={marking.all} lines={marking.lines} onBusy={setActing} onDone={reread} onClose={() => setMarking(null)} /> : null}
       {fixing && fixOn ? <FixSheet ship={ship} onClose={() => setFixing(false)} onBusy={setActing} /> : null}
       {stacking ? (
         <StackSheet
           lines={prs.map((p) => ({ url: p.url, head: details[p.url]?.head, base: details[p.url]?.base }))}
-          pending={['ship', ship.session, 'stack-link']}
-          link={() => linkStack(ship.session)}
+          pending={['ship', shipKey(ship), 'stack-link']}
+          link={() => linkStack(ship)}
           onClose={() => setStacking(false)}
           onShape={(s) => {
             setShape(s);
@@ -432,7 +435,7 @@ export function PRTab({ ship }: { ship: Ship }) {
         {markOne ? (
           <div class="fix-bar">
             <span class="fb-text">This PR is a draft.</span>
-            <MarkReadyButton session={ship.session} all={false} lines={markOneLines} locked={acting} onAsk={() => setMarking({ all: false, lines: markOneLines })} />
+            <MarkReadyButton ship={ship} all={false} lines={markOneLines} locked={acting} onAsk={() => setMarking({ all: false, lines: markOneLines })} />
           </div>
         ) : null}
         {respondedHere ? (
@@ -485,7 +488,7 @@ export function PRTab({ ship }: { ship: Ship }) {
             <Failure message={error} />
           </div>
         ) : null}
-        {details[current.url] ? <PRSections key={current.url} detail={details[current.url]} session={ship.session} reread={reread} /> : <PRLoading failed={failed.has(current.url)} />}
+        {details[current.url] ? <PRSections key={current.url} detail={details[current.url]} ship={ship} reread={reread} /> : <PRLoading failed={failed.has(current.url)} />}
         {moored && (!mergedAll || error) ? (
           <div class="peek-form">
             {mergedAll || reviews(ship) ? null : <MooredActions ship={ship} tab onError={failAction} locked={acting} onBusy={setActing} />}

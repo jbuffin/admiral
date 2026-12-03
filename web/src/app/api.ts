@@ -1,6 +1,7 @@
 // The only place the shell builds /api/v1 URLs.
 import type { Limits } from './limitsForm';
 import { signedOut } from './session';
+import { shipApi, itemApi, type ShipAddress } from './shipAddress';
 export interface Dock {
   harness: string;
   executable: string;
@@ -289,14 +290,14 @@ export interface ConversationPage {
 const API = '/api/v1';
 
 /** A ship's URL, or its crew boat's when one is named. */
-export const shipUrl = (session: string, crew?: string) => `${API}/ships/${encodeURIComponent(session)}${crew === undefined ? '' : `/crew/${encodeURIComponent(crew)}`}`;
+export const shipUrl = (a: ShipAddress, crew?: string) => `${API}${shipApi(a, crew === undefined ? '' : `/crew/${encodeURIComponent(crew)}`)}`;
 
-export const conversationUrl = (session: string, before?: string, crew?: string) =>
-  `${shipUrl(session, crew)}/conversation${before === undefined ? '' : `?before=${encodeURIComponent(before)}`}`;
+export const conversationUrl = (a: ShipAddress, before?: string, crew?: string) =>
+  `${shipUrl(a, crew)}/conversation${before === undefined ? '' : `?before=${encodeURIComponent(before)}`}`;
 
 /** An ended drafting ship's conversation, read through its Inbox item since the ship is gone. */
-export const itemConversationUrl = (session: string, id: string, before?: string) =>
-  `${API}/inbox/${encodeURIComponent(session)}/${encodeURIComponent(id)}/conversation${before === undefined ? '' : `?before=${encodeURIComponent(before)}`}`;
+export const itemConversationUrl = (a: ShipAddress, id: string, before?: string) =>
+  `${API}${itemApi(a, id, `/conversation${before === undefined ? '' : `?before=${encodeURIComponent(before)}`}`)}`;
 
 const fleetsOf = (body: { fleets?: Fleet[] | null }): Fleet[] =>
   (body.fleets ?? []).map((f) => ({
@@ -398,13 +399,13 @@ export async function call<T>(method: string, path: string, body?: unknown, head
 const mergeToken = () => ({ 'X-Admiral-Merge-Token': document.querySelector<HTMLMetaElement>('meta[name="admiral-merge-token"]')?.content ?? '' });
 
 /** Merges a moored ship's single PR, its whole stack, or with `pr` one independent PR by URL. The token is the one the server put in this page; it changes when Admiral restarts. */
-export function mergeShip(session: string, pr?: string): Promise<Result<unknown>> {
-  return call('POST', `/ships/${encodeURIComponent(session)}/merge`, pr ? { pr } : undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+export function mergeShip(a: ShipAddress, pr?: string): Promise<Result<unknown>> {
+  return call('POST', shipApi(a, '/merge'), pr ? { pr } : undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 /** Updates a moored ship's PR branch with its base, through the fleet's gh. Sends the merge token like Merge. */
-export function updateBranch(session: string, pr: string): Promise<Result<unknown>> {
-  return call('POST', `/ships/${encodeURIComponent(session)}/update-branch`, { pr }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+export function updateBranch(a: ShipAddress, pr: string): Promise<Result<unknown>> {
+  return call('POST', shipApi(a, '/update-branch'), { pr }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 /** What marking one PR ready for review came to. */
@@ -415,18 +416,18 @@ export interface ReadyForReviewResult {
 }
 
 /** Takes the named draft PRs, bottom to top, out of draft through the fleet's gh, and answers each one's outcome. Sends the merge token like Merge. */
-export function markReadyForReview(session: string, prs: string[]): Promise<Result<{ results: ReadyForReviewResult[] }>> {
-  return call('POST', `/ships/${encodeURIComponent(session)}/ready-for-review`, { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+export function markReadyForReview(a: ShipAddress, prs: string[]): Promise<Result<{ results: ReadyForReviewResult[] }>> {
+  return call('POST', shipApi(a, '/ready-for-review'), { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 /** How a ship's PRs relate on GitHub; 404 for a ship that is anchored or has no PRs. */
-export function fetchStackShape(session: string): Promise<Result<StackShape>> {
-  return call<StackShape>('GET', `/ships/${encodeURIComponent(session)}/stack`);
+export function fetchStackShape(a: ShipAddress): Promise<Result<StackShape>> {
+  return call<StackShape>('GET', shipApi(a, '/stack'));
 }
 
 /** Links the ship's chained PRs into one GitHub stack and answers the shape it then reads. */
-export function linkStack(session: string): Promise<Result<StackShape>> {
-  return call<StackShape>('POST', `/ships/${encodeURIComponent(session)}/stack`, undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+export function linkStack(a: ShipAddress): Promise<Result<StackShape>> {
+  return call<StackShape>('POST', shipApi(a, '/stack'), undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 /** Links a source's chained PRs, bottom to top, into one GitHub stack and answers the shape it then reads. */
@@ -435,8 +436,8 @@ export function linkSourceStack(source: string, prs: string[]): Promise<Result<S
 }
 
 /** One PR a ship carries, read from GitHub: 404 when the ship doesn't carry it, 502 when GitHub fails. */
-export function fetchPRDetail(session: string, url: string): Promise<Result<PRDetail>> {
-  return call<PRDetail>('GET', `/ships/${encodeURIComponent(session)}/pr?url=${encodeURIComponent(url)}`);
+export function fetchPRDetail(a: ShipAddress, url: string): Promise<Result<PRDetail>> {
+  return call<PRDetail>('GET', shipApi(a, `/pr?url=${encodeURIComponent(url)}`));
 }
 
 /** One PR read from GitHub through a GitHub source, for an order's flyout: 409 when the source can't read, 422 off its host, 502 when GitHub fails. */
@@ -445,8 +446,8 @@ export function fetchSourcePR(source: string, url: string): Promise<Result<PRDet
 }
 
 /** Ask GitHub to request another review from `login`, a GitHub reviewer who already reviewed the PR. */
-export function reRequestReview(session: string, pr: string, login: string): Promise<Result<unknown>> {
-  return call<unknown>('POST', `/ships/${encodeURIComponent(session)}/pr/rerequest`, { pr, login }, undefined, { timeoutMs: REREQUEST_TIMEOUT_MS });
+export function reRequestReview(a: ShipAddress, pr: string, login: string): Promise<Result<unknown>> {
+  return call<unknown>('POST', shipApi(a, '/pr/rerequest'), { pr, login }, undefined, { timeoutMs: REREQUEST_TIMEOUT_MS });
 }
 
 export interface Source {

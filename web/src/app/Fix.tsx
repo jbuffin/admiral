@@ -3,6 +3,7 @@ import { call, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { Sheet, useCancelFocus } from './Sheet';
 import { fixItems, fixLabel } from './prTab';
+import { shipApi, shipKey } from './shipAddress';
 
 /** The confirm behind Fix PR and Fix stack, from the PR tab and the order row: it lists each PR's problems, shows the server's command word for word and starts the round on confirm. `onBusy` follows the call; after a success it stays true until the ships push removes the action. */
 export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () => void; onBusy: (busy: boolean) => void }) {
@@ -14,7 +15,7 @@ export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () =>
     setBusy(true);
     onBusy(true);
     setError('');
-    const r = await call('POST', `/ships/${encodeURIComponent(ship.session)}/fix`);
+    const r = await call('POST', shipApi(ship, '/fix'));
     if (!r.ok) {
       setBusy(false);
       onBusy(false);
@@ -38,7 +39,7 @@ export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () =>
       ) : null}
       <Actions class="launch-foot">
         <Button label="Cancel" disabled={busy} onClick={onClose} />
-        <Button label={label} variant="primary" pending={['ship', ship.session, 'fix']} disabled={busy} onClick={run} />
+        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={busy} onClick={run} />
       </Actions>
     </Sheet>
   );
@@ -46,5 +47,5 @@ export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () =>
 
 /** The Fix PR / Fix stack button of a ship with a fix on offer; its sheet lives in the PR tab, so the button can move between bars without closing it. */
 export function FixButton({ ship, locked, onAsk }: { ship: Ship; locked: boolean; onAsk: () => void }) {
-  return <Button label={fixLabel(ship)} variant="primary" pending={['ship', ship.session, 'fix']} disabled={locked} onClick={onAsk} />;
+  return <Button label={fixLabel(ship)} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={locked} onClick={onAsk} />;
 }
