@@ -1,10 +1,19 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { ANNEX, DEPOT, DEPOT_TITLE, OLD_DUST, T, campaignIdOf, closeAnnexChild, githubReady, issueUrl, launchBehindThePage, launchSliceBehindThePage, MAP, proposalJourney, seedChatCampaignFleet, seedCampaignFleet } from './campaign';
 import { proveJudge } from './crew';
 import { ghWrites, NEW_PARENT, seedCampaignCreate } from './orders';
 import { seedInboxItem, skillPicker, watchPage, withFakeGh } from './shell';
+
+const centre = async (l: Locator) => {
+  const b = (await l.boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+};
+// Playwright has no touch drag, so the finger is dispatched as touch pointer events.
+const finger = (on: Locator, type: 'pointerdown' | 'pointermove' | 'pointerup', at: { x: number; y: number }) =>
+  on.dispatchEvent(type, { pointerType: 'touch', pointerId: 7, isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: at.x, clientY: at.y });
 
 test('on the iPad, a person follows a campaign by searching for it and another by its reference, sees each child\'s status and mode, launches a ready child, is refused a second launch, unfollows it and finds it under Ended; Follow on an order opens its campaign', async ({ page, admiral }) => {
   seedCampaignFleet(admiral);
@@ -429,4 +438,72 @@ test('on the iPad, a campaign draft in the Inbox opens the confirm step with the
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   await expect(main.locator('.chat-card').filter({ hasText: 'Rewrite the docs index' })).toContainText(/thrown away/i);
   expect(watch.errors).toEqual([]);
+});
+
+// Its own journey: the follow journey above leaves too little of the test deadline for a hold, two drags and a reload.
+test('on the iPad, a person drags campaign cards into a new order by touch and by mouse, finds it kept after a reload, and a tap still opens a campaign', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  await admiral.start({ env: withFakeGh(admiral) });
+  await githubReady(admiral);
+  for (const n of [MAP, DEPOT, ANNEX]) {
+    const res = await fetch(`${admiral.url}api/v1/campaigns`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference: `acme/widgets#${n}` }) });
+    expect(res.ok).toBe(true);
+  }
+  const watch = watchPage(page, admiral.url);
+  await page.goto(admiral.url + 'app/campaigns?fleet=zulu');
+  const nav = page.getByRole('navigation');
+  const main = page.getByRole('main');
+  const cards = main.getByRole('listitem').getByRole('link');
+  const card = (title: string) => cards.filter({ hasText: title });
+  const inOrder = (...titles: string[]) => titles.map((t) => new RegExp(t));
+  await expect(cards).toHaveText(inOrder(T.map, DEPOT_TITLE, T.annex));
+  const reorders: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && new URL(r.url()).pathname === '/api/v1/campaigns/order') reorders.push(r.url());
+  });
+  const saved = () => page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/v1/campaigns/order' && r.ok());
+  const lifted = page.locator('[data-lifted]');
+
+  // Press and hold lifts the card; it follows the finger to the top and the drop saves.
+  const grabbed = card(T.annex);
+  const from = await centre(grabbed);
+  const top = (await card(T.map).boundingBox())!;
+  const to = { x: from.x, y: top.y + 4 };
+  await finger(grabbed, 'pointerdown', from);
+  await expect(lifted).toContainText(T.annex);
+  for (let i = 1; i <= 8; i++) await finger(grabbed, 'pointermove', { x: from.x, y: from.y + ((to.y - from.y) * i) / 8 });
+  const touchSaved = saved();
+  await finger(grabbed, 'pointerup', to);
+  await touchSaved;
+  await expect(cards).toHaveText(inOrder(T.annex, T.map, DEPOT_TITLE));
+  await expect(lifted).toHaveCount(0);
+  expect(reorders).toHaveLength(1);
+
+  // A mouse picks the card up by moving it, with no hold, and its release opens nothing.
+  const mouseFrom = await centre(card(T.map));
+  const last = (await card(DEPOT_TITLE).boundingBox())!;
+  await page.mouse.move(mouseFrom.x, mouseFrom.y);
+  await page.mouse.down();
+  await page.mouse.move(mouseFrom.x, last.y + last.height - 4, { steps: 8 });
+  await expect(lifted).toContainText(T.map);
+  const mouseSaved = saved();
+  await page.mouse.up();
+  await mouseSaved;
+  const dragged = inOrder(T.annex, DEPOT_TITLE, T.map);
+  await expect(cards).toHaveText(dragged);
+  await expect(page).toHaveURL(/\/app\/campaigns\?fleet=zulu$/);
+  expect(reorders).toHaveLength(2);
+
+  await page.reload();
+  await expect(cards).toHaveText(dragged);
+  await expect(nav.getByRole('link').filter({ hasText: new RegExp([T.annex, DEPOT_TITLE, T.map].join('|')) })).toHaveText(dragged);
+
+  await card(DEPOT_TITLE).tap();
+  await expect(page).toHaveURL(/\/app\/campaigns\/[0-9a-f]+/);
+  await expect(main.getByRole('heading', { name: DEPOT_TITLE })).toBeVisible();
+  expect(reorders).toHaveLength(2);
+
+  expect(watch.errors).toEqual([]);
+  expect(watch.unversioned()).toEqual([]);
+  expect(watch.foreign).toEqual([]);
 });

@@ -29,6 +29,10 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/campaigns/{id}/override", s.serveOverride)
 	mux.HandleFunc("PUT /api/campaigns/{id}/work-repo", s.serveWorkRepo)
 	mux.HandleFunc("POST /api/campaigns/{id}/launch", s.serveLaunch)
+	// Stub for the red tests.
+	mux.HandleFunc("PUT /api/campaigns/order", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotImplemented, "not implemented")
+	})
 }
 
 type skillView struct {

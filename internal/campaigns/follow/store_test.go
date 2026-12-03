@@ -3,6 +3,7 @@ package follow
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -57,6 +58,32 @@ func TestStoreKeepsFollowedCampaignsAcrossRestarts(t *testing.T) {
 	}
 	if got.Tree == nil || got.Tree.Number != 20 || !got.ReadAt.Equal(readAt) || got.Ended() {
 		t.Errorf("reopened campaign tree/read/ended = %+v %v %v, want the last read kept and not ended", got.Tree, got.ReadAt, got.Ended())
+	}
+}
+
+func TestStoreKeepsTheReorderedListAcrossRestartsAndFollowsNewCampaignsAtTheEnd(t *testing.T) {
+	home := t.TempDir()
+	s := openStore(t, home)
+	follow := func(s *Store, n string) string {
+		t.Helper()
+		f, _, err := s.Follow(Followed{URL: "https://github.com/acme/widgets/issues/" + n, Fleet: "work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.ID
+	}
+	a, b, c := follow(s, "50"), follow(s, "51"), follow(s, "52")
+	if err := s.Reorder([]string{c, a, b}); err != nil {
+		t.Fatalf("Reorder: %v", err)
+	}
+	reopened := openStore(t, home)
+	d := follow(reopened, "53")
+	var got []string
+	for _, f := range reopened.List() {
+		got = append(got, f.ID)
+	}
+	if want := []string{c, a, b, d}; !slices.Equal(got, want) {
+		t.Errorf("reopened list = %v, want %v", got, want)
 	}
 }
 

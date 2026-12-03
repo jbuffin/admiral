@@ -187,6 +187,9 @@ func (s *Store) List() []Followed {
 	return out
 }
 
+// Reorder is a stub for the red tests.
+func (s *Store) Reorder(ids []string) error { return errors.New("not implemented") }
+
 // update changes one campaign and saves; the change is undone when the save fails.
 func (s *Store) update(id string, change func(f *Followed)) error {
 	s.mu.Lock()

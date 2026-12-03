@@ -88,7 +88,15 @@ const proj = "/home/jb/proj";
 let posts: Record<string, unknown>[];
 let follows: Record<string, unknown>[];
 let served: Campaign;
+let listed: Campaign[] | undefined;
+let reorders: unknown[];
+let reordered: Campaign[];
+let reorderRefusal: string;
 beforeEach(() => {
+  listed = undefined;
+  reorders = [];
+  reordered = [];
+  reorderRefusal = "";
   posts = [];
   follows = [];
   served = campaign;
@@ -107,7 +115,13 @@ beforeEach(() => {
       if (route === "/campaigns/camp-1" && (init.method ?? "GET") === "GET")
         return json(served);
       if (route === "/campaigns" && (init.method ?? "GET") === "GET")
-        return json({ campaigns: [served] });
+        return json({ campaigns: listed ?? [served] });
+      if (route === "/campaigns/order" && init.method === "PUT") {
+        reorders.push(JSON.parse(String(init.body)));
+        if (reorderRefusal) return json({ error: reorderRefusal }, 500);
+        listed = reordered;
+        return json({ campaigns: listed });
+      }
       if (route === "/campaigns" && init.method === "POST") {
         follows.push(JSON.parse(String(init.body)));
         served = { ...served, ended: false, ended_at: undefined, end_reason: undefined } as Campaign;
@@ -657,4 +671,92 @@ test("on an ended campaign an underway child with a ship shows Open bridge and n
   const sheet = await childSheet();
   expect(within(sheet).getByRole("link", { name: "Open bridge" })).toBeTruthy();
   expect(within(sheet).queryByRole("button", { name: "Launch another ship" })).toBeNull();
+});
+
+const three = (): Campaign[] => [
+  { ...campaign, id: "camp-1", title: "Alpha plan" },
+  { ...campaign, id: "camp-2", title: "Bravo plan" },
+  { ...campaign, id: "camp-9", title: "Old plan", ended: true },
+  { ...campaign, id: "camp-8", title: "Other fleet plan", fleet: "alpha" },
+  { ...campaign, id: "camp-3", title: "Charlie plan" },
+];
+// The server's stored list after a reorder: only the sent campaigns' slots are refilled.
+const stored = (...ids: string[]) =>
+  ids.map((id) => three().find((c) => c.id === id)!);
+const cardsPage = () => {
+  go("/app/campaigns", "?fleet=zulu");
+  listed = three();
+  campaignList.value = listed;
+  render(<CampaignsList phone={false} title />);
+};
+const card = (title: string) =>
+  screen.getByRole("link", { name: new RegExp(title) });
+const shownOrder = () =>
+  screen
+    .getAllByRole("link", { name: /plan/ })
+    .map((l) => l.textContent!.match(/(\w+) plan/)![1]);
+
+test("a card in the Following list has no drag handle: its link is the only interactive thing in its list item", () => {
+  cardsPage();
+  for (const item of screen.getAllByRole("listitem")) {
+    expect(within(item).getAllByRole("link")).toHaveLength(1);
+    expect(within(item).queryByRole("button")).toBeNull();
+    expect(
+      item.querySelectorAll("a, button, input, select, textarea, [tabindex]"),
+    ).toHaveLength(1);
+    for (const el of item.querySelectorAll("[aria-label], [title]"))
+      expect(
+        `${el.getAttribute("aria-label")} ${el.getAttribute("title")}`,
+      ).not.toMatch(/\b(grip|handle|drag|move)\b/i);
+    expect(item.textContent).not.toMatch(/\b(grip|handle|drag|move)\b/i);
+  }
+});
+
+test("clicking a card opens that campaign and sends no reorder", () => {
+  cardsPage();
+  fireEvent.click(card("Bravo plan"));
+  expect(location.pathname).toBe("/app/campaigns/camp-2");
+  expect(reorders).toEqual([]);
+});
+
+test("Alt+ArrowUp on a focused card moves it up one place, keeps focus on it and saves the Following cards' ids", async () => {
+  cardsPage();
+  reordered = stored("camp-1", "camp-3", "camp-9", "camp-8", "camp-2");
+  card("Charlie plan").focus();
+  fireEvent.keyDown(card("Charlie plan"), { key: "ArrowUp", altKey: true });
+  await waitFor(() =>
+    expect(shownOrder()).toEqual(["Alpha", "Charlie", "Bravo"]),
+  );
+  await waitFor(() => expect(reorders).toHaveLength(1));
+  expect(reorders[0]).toEqual({ ids: ["camp-1", "camp-3", "camp-2"] });
+  expect(shownOrder()).toEqual(["Alpha", "Charlie", "Bravo"]);
+  expect(document.activeElement).toBe(card("Charlie plan"));
+});
+
+test("Alt+ArrowDown on a focused card moves it down one place and saves", async () => {
+  cardsPage();
+  reordered = stored("camp-2", "camp-1", "camp-9", "camp-8", "camp-3");
+  card("Alpha plan").focus();
+  fireEvent.keyDown(card("Alpha plan"), { key: "ArrowDown", altKey: true });
+  await waitFor(() =>
+    expect(shownOrder()).toEqual(["Bravo", "Alpha", "Charlie"]),
+  );
+  await waitFor(() => expect(reorders).toHaveLength(1));
+  expect(reorders[0]).toEqual({ ids: ["camp-2", "camp-1", "camp-3"] });
+  expect(shownOrder()).toEqual(["Bravo", "Alpha", "Charlie"]);
+  expect(document.activeElement).toBe(card("Alpha plan"));
+});
+
+test("a reorder the server refuses puts its list order back and shows the refusal", async () => {
+  cardsPage();
+  reorderRefusal = "could not save campaigns.json";
+  card("Bravo plan").focus();
+  fireEvent.keyDown(card("Bravo plan"), { key: "ArrowUp", altKey: true });
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "could not save campaigns.json",
+  );
+  await waitFor(() =>
+    expect(shownOrder()).toEqual(["Alpha", "Bravo", "Charlie"]),
+  );
+  expect(reorders).toHaveLength(1);
 });
