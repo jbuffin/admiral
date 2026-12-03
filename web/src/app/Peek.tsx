@@ -27,7 +27,7 @@ import { useReadySeenOnLeave, useSeenOnLeave } from './seen';
 import { chats, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
-import { shipPath, itemApi, shipKey, localShip } from './shipAddress';
+import { shipPath, itemApi, shipKey, localShip, canTellLocal } from './shipAddress';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const WITHDRAWN = 'AdmiralBot withdrew this question.';
@@ -73,6 +73,8 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
 /** `primary` makes its message box take an unfocused paste; a page with another primary box leaves it off. */
 export function Peek({ entry, fold, back, gone = false, primary = false, onBridge = false }: { entry: Entry; fold: (text: string) => void; back?: { href: string; go: () => void }; gone?: boolean; primary?: boolean; onBridge?: boolean }) {
   const ship = localShip(ships.value, entry.session);
+  // Without this station's ID a local ship can be missing from the lookup, so nothing is called gone yet.
+  const settled = shipsLoaded.value && canTellLocal(ships.value);
   const boat = entry.crew ? ship?.crew.find((b) => b.name === entry.crew!.name) : undefined;
   const fleetKey = entry.fleet?.key ?? ship?.fleet;
   const item = entry.type === 'item';
@@ -237,7 +239,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         {entry.type === 'merge' || entry.type === 'rereview' ? (
           ship ? (
             entry.type === 'merge' ? <MergeBody ship={ship} fold={fold} /> : <ReReviewBody ship={ship} fold={fold} />
-          ) : shipsLoaded.value ? (
+          ) : settled ? (
             <p class="line">This ship is gone.</p>
           ) : null
         ) : onBridge ? (
@@ -252,7 +254,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         ) : (
           <>
             {form}
-            {shipsLoaded.value && !admiral && !isChatSession(entry.session) ? <p class="line">This ship is gone.</p> : null}
+            {settled && !admiral && !isChatSession(entry.session) ? <p class="line">This ship is gone.</p> : null}
           </>
         )}
       </div>
