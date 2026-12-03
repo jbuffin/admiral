@@ -32,6 +32,7 @@ var (
 type instance struct {
 	Home      string // ADMIRAL_HOME
 	listen    string
+	extraEnv  []string // startAdmiral's own, passed again by Restart
 	Port      string
 	LocalURL  string // first printed line's URL
 	LANLine   string // second printed line, verbatim
@@ -280,17 +281,17 @@ func hermeticEnv(t *testing.T) []string {
 	return append(env, fastDelays...)
 }
 
-func startAdmiral(t *testing.T, home, listen string) *instance {
+func startAdmiral(t *testing.T, home, listen string, env ...string) *instance {
 	t.Helper()
 	expectNoMigration(t, home)
-	return startWithRetry(t, listen, func(listen string) (*instance, bool) { return startAdmiralOnce(t, home, listen) })
+	return startWithRetry(t, listen, func(listen string) (*instance, bool) { return startAdmiralOnce(t, home, listen, env) })
 }
 
-func startAdmiralOnce(t *testing.T, home, listen string) (*instance, bool) {
+func startAdmiralOnce(t *testing.T, home, listen string, env []string) (*instance, bool) {
 	t.Helper()
 	bin := binaryPath(t)
 	cmd := exec.Command(bin, "--listen", listen)
-	cmd.Env = append(hermeticEnv(t), append(lanEnv("0"), "ADMIRAL_HOME="+home)...)
+	cmd.Env = append(append(hermeticEnv(t), append(lanEnv("0"), "ADMIRAL_HOME="+home)...), env...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +301,7 @@ func startAdmiralOnce(t *testing.T, home, listen string) (*instance, bool) {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start %s: %v", bin, err)
 	}
-	in := &instance{Home: home, listen: listen, cmd: cmd, done: make(chan struct{}), stderrBuf: stderr}
+	in := &instance{Home: home, listen: listen, extraEnv: env, cmd: cmd, done: make(chan struct{}), stderrBuf: stderr}
 	go func() { _ = cmd.Wait(); close(in.done) }()
 	// Admiral starts a tmux server that outlives it; end this home's. Cleanups
 	// run last-registered-first, so this one is registered first to run after
@@ -392,7 +393,7 @@ func (in *instance) Restart(t *testing.T) *instance {
 	t.Helper()
 	in.Stop()
 	host, _, _ := net.SplitHostPort(in.listen)
-	again := startAdmiral(t, in.Home, net.JoinHostPort(host, in.Port))
+	again := startAdmiral(t, in.Home, net.JoinHostPort(host, in.Port), in.extraEnv...)
 	again.Token = in.Token // devices persist across a restart
 	return again
 }

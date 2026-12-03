@@ -26,6 +26,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/home"
+	"github.com/jbuffin/admiral/internal/station"
 )
 
 func init() {
@@ -59,6 +60,7 @@ type Server struct {
 	// Capabilities entries are only ever added within v1; they are not harness
 	// capabilities.
 	Capabilities []string
+	Station      station.Identity
 
 	mergeTokenOnce sync.Once
 	mergeToken     string
@@ -158,6 +160,7 @@ func (s *Server) serveVersion(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"version": s.Version, "commit": s.Commit, "api_versions": APIVersions, "capabilities": caps,
+		"station": s.Station,
 	})
 }
 
