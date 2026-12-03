@@ -182,7 +182,7 @@ The station the engineer picks for launches to run on unless launch orders names
 _Avoid_: main server, primary, default target
 
 **Linked fleets**:
-Fleets on different stations that the engineer has said are the same fleet, such as Work on one Mac and Wise Tech on another. A linked set holds at most one fleet from each station, and each fleet keeps its own setup there; the dashboard shows the set as one fleet under the home station's fleet's name and color. A fleet that is linked to nothing is just a fleet.
+Fleets on different stations that the engineer has allowed to launch ships onto each other's station, such as Work on one Mac and Wise Tech on another. A link holds at most one fleet from each station. Linked fleets stay separate fleets: each keeps its own setup, orders, campaigns, routines and chat on its own station. A ship launched across a link shows under both fleets and is driven by the fleet it was launched from.
 _Avoid_: fleet pairing, fleet mapping, alias, shared fleet
 
 **Usage**:
