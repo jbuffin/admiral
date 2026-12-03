@@ -133,7 +133,7 @@ func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	if v.Version != h.Version {
 		t.Errorf("/api/version version = %q, the hello's version = %q, want the same binary version", v.Version, h.Version)
 	}
-	// The name comes from the machine running the test, so only its presence is checked.
+	// A test build's name is not the Mac's, so only its presence is checked.
 	first := v.Station
 	if first.ID == "" || first.Name == "" {
 		t.Fatalf("station = %+v in %q, want a non-empty id and name", first, body)

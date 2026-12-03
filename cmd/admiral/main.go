@@ -60,6 +60,7 @@ import (
 	"github.com/jbuffin/admiral/internal/stackmerge"
 	"github.com/jbuffin/admiral/internal/standing"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/station"
 	"github.com/jbuffin/admiral/internal/tailscale"
 	"github.com/jbuffin/admiral/internal/update"
 	"github.com/jbuffin/admiral/internal/usage"
@@ -268,6 +269,10 @@ func serve(args []string) error {
 		return err
 	}
 	launcher.SweepRestrictedLinks(dir)
+	ident, err := station.Load(dir, stationLookup())
+	if err != nil {
+		return fmt.Errorf("station: %w", err)
+	}
 	// Before the first load, so it sees the migrated file.
 	migration, err := config.Migrate(dir, version)
 	if err != nil {
@@ -750,7 +755,8 @@ func serve(args []string) error {
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, updateRoutes{updateChecker}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
-		Capabilities: []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt"}}
+		Capabilities: []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt"},
+		Station:      ident}
 	shipService.MergeGuard = s.MergeGuard
 	sourceService.MergeGuard = s.MergeGuard
 	bg, stopBackground := context.WithCancel(context.Background())

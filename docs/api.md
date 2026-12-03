@@ -2,6 +2,26 @@
 
 The HTTP and WebSocket shapes a client reads. Every route is also served under `/api/v1/...` and `/ws/v1/...` (see `docs/agents/codebase/api-versions.md`). The bridge sockets are in `docs/bridge-protocol.md`.
 
+## Version
+
+### `GET /api/version` (alias `GET /api/v1/version`)
+
+The running build and the station it runs on. Behind the same auth as the other routes, and never cached (`Cache-Control: no-store`).
+
+```json
+{
+  "version": "0.9.1",
+  "commit": "abc1234",
+  "api_versions": [1],
+  "capabilities": ["ships", "sources"],
+  "station": {"id": "0123456789abcdef0123456789abcdef", "name": "Mac Studio"}
+}
+```
+
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`).
+- `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
+- `station.name` is the station's short name. It starts as the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral", and is stored from then on.
+
 ## Ships
 
 ### `GET /api/ships` (alias `GET /api/v1/ships`)
