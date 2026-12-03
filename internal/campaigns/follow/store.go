@@ -191,7 +191,7 @@ func (s *Store) List() []Followed {
 	return out
 }
 
-// Reorder refills the list slots the ids hold with those campaigns in the given order; the others keep theirs.
+// Reorder refills the list slots the ids hold with those campaigns in the sequence ids gives; the others keep theirs.
 func (s *Store) Reorder(ids []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

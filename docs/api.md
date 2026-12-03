@@ -712,11 +712,11 @@ Each node carries `labels` (names, `[]` when none; a parent's too, so the root's
 
 ### `GET /api/campaigns[?ended=true|false]`
 
-`{"campaigns": [...]}`, active and ended in list order: the order the engineer set, with new campaigns at the end; `ended` filters.
+`{"campaigns": [...]}`, active and ended in list order: as the engineer arranged them, with new campaigns at the end; `ended` filters.
 
 ### `PUT /api/campaigns/order`
 
-Sets the list order, which `campaigns.json` keeps across restarts. Body `{"ids": ["<campaign id>", ...]}`: one or more distinct ids of followed campaigns, active or ended, all of one fleet. The positions those campaigns hold are refilled with them in the order given; every other campaign keeps its position, so sending a fleet's active campaigns moves no ended one and none of another fleet.
+Sets the list order, which `campaigns.json` keeps across restarts. Body `{"ids": ["<campaign id>", ...]}`: one or more distinct ids of followed campaigns, active or ended, all of one fleet. The positions those campaigns hold are refilled with them in the sequence `ids` gives; every other campaign keeps its position, so sending a fleet's active campaigns moves no ended one and none of another fleet.
 
 `200` with `{"campaigns": [...]}`, every campaign in the new list order, in the item shape of `GET /api/campaigns` (`?ended=` is not read). `400`, with nothing saved, for invalid JSON, missing or empty `ids`, a repeated or unknown id, or ids of more than one fleet. `500` when the file can't be saved; the list order stays as it was. AdmiralBot may not call it (`403`).
 
