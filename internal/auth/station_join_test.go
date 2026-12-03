@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/station"
 )
 
 const bobsLogin = "bob@example.com"
@@ -235,6 +238,17 @@ func TestStationJoinRefusesAStationFromAnotherGroup(t *testing.T) {
 			g.pair("d", "e")
 			return g
 		}, "e", []string{"e"}, []string{"b"}, true},
+		"d holds a member's id from another node": {func(t *testing.T) *group {
+			g := newGroup(t, "a", "b")
+			g.join("d", alice)
+			other := g.members["b"].node
+			other.StableID = "nElsewhere"
+			if err := g.auth("d").AddStation(auth.NewStation{Station: station.Identity{ID: g.members["b"].id, Name: "Station b"},
+				Node: other, Token: "fake-token-held", PeerToken: "fake-token-peer"}); err != nil {
+				t.Fatal(err)
+			}
+			return g
+		}, "b", []string{"b"}, []string{"b"}, true},
 		"d holds a station a has removed": {func(t *testing.T) *group {
 			g := newGroup(t, "a", "b", "c", "d")
 			if rec := g.local("a", "DELETE", "/api/stations/"+g.members["c"].id); rec.Code != http.StatusNoContent {
