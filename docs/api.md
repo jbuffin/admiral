@@ -774,7 +774,7 @@ Body `{"repo": "host/owner/repo"}` or its URL; `""` clears it. It is stored and 
 
 Body `{"max_ships": n}`, the campaign's own maximum from 1 to 100; `null` clears it, so the campaign follows `campaign_max_ships`. `400` for a body without the key or a value out of range, `404` for an unknown id. Answers the campaign. Every campaign view carries `max_ships` (its own, `null` when it has none) and `max_ships_default` (`campaign_max_ships`). AdmiralBot may not call it (`403`).
 
-The cap covers the launches a campaign commitment makes: it launches a child only while fewer of the campaign's children it launched have a ship underway or needing you, and marks the rest waiting. A ship you launch by hand from the campaign page is neither counted nor blocked, and `max_ships` still applies on top.
+The cap covers the launches a campaign commitment makes: it launches a Without-you child only while fewer of the campaign's children it launched have a ship underway (still launching counts) or needing you, and marks the rest waiting. A With-you child is still proposed at the cap, and your yes launches it. A ship you launch by hand from the campaign page is neither counted nor blocked, and `max_ships` still applies on top.
 
 ### `POST /api/campaigns/<id>/launch`
 
