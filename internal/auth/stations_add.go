@@ -193,7 +193,7 @@ func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
 		APIVersions  []int    `json:"api_versions"`
 		Capabilities []string `json:"capabilities"`
 	}
-	status, raw, err := a.callStation(ctx, http.MethodGet, dns, "/api/v1/version", nil)
+	status, raw, err := a.callStation(ctx, http.MethodGet, dns, "", "/api/v1/version", nil)
 	switch {
 	case err != nil:
 		return refuse("%s is not reachable as Admiral: %v", dns, err)
@@ -215,7 +215,7 @@ func (a *Auth) redeemAt(ctx context.Context, dns, code, token string) (station.I
 		return station.Identity{}, "", &addRefusal{status, reason}
 	}
 	unsure := a.mayHavePaired()
-	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "/api/v1/stations/pair", map[string]any{"code": code, "station": a.self, "token": token})
+	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.self, "token": token})
 	if err != nil {
 		return no(http.StatusBadGateway, fmt.Sprintf("no answer from %s: %v%s", dns, err, unsure))
 	}
@@ -238,7 +238,8 @@ func (a *Auth) redeemAt(ctx context.Context, dns, code, token string) (station.I
 	return other, out.Token, nil
 }
 
-func (a *Auth) callStation(ctx context.Context, method, dns, path string, body any) (int, []byte, error) {
+// callStation sends token as the bearer; empty before the two have paired.
+func (a *Auth) callStation(ctx context.Context, method, dns, token, path string, body any) (int, []byte, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -253,6 +254,9 @@ func (a *Auth) callStation(ctx context.Context, method, dns, path string, body a
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := stationClient.Do(req)
 	if err != nil {

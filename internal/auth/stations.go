@@ -171,6 +171,7 @@ func (a *Auth) authenticateStation(r *http.Request, token string, rt route) (str
 		s.LastSeen = now
 		_ = a.setStations(a.stations)
 	}
+	a.heardFrom(s.ID)
 	return s.ID, true
 }
 
@@ -251,7 +252,10 @@ func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
 	found := len(left) != len(a.stations)
 	var err error
 	if found {
-		err = a.setStations(left)
+		// The queue first, so a secret never outlasts its station's record.
+		if err = a.forgetStation(r.PathValue("id")); err == nil {
+			err = a.setStations(left)
+		}
 	}
 	a.mu.Unlock()
 	switch {

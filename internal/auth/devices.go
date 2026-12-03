@@ -66,6 +66,7 @@ type Auth struct {
 	peers       func(context.Context) ([]TailnetPeer, error)
 	apiVersions []int
 	peerURL     func(dnsName string) string
+	spread      spreader // guarded by mu
 
 	mu       sync.Mutex
 	devices  []*device
@@ -157,7 +158,7 @@ func WithPushKey(key func() string) Option { return func(a *Auth) { a.pushKey = 
 // overwrites the real one's cookie.
 func New(home, port string, opts ...Option) (*Auth, error) {
 	a := &Auth{cookie: "admiral_token_" + port, home: home, now: time.Now, remote: func() (bool, []string) { return false, nil }, socks: map[*socket]struct{}{},
-		peerURL: func(dns string) string { return "https://" + dns }}
+		peerURL: func(dns string) string { return "https://" + dns }, spread: newSpreader()}
 	for _, o := range opts {
 		o(a)
 	}
@@ -181,6 +182,9 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 		a.devices = f.Devices
 	}
 	if err := a.loadStations(); err != nil {
+		return nil, err
+	}
+	if err := a.loadChanges(); err != nil {
 		return nil, err
 	}
 	a.mu.Lock()
