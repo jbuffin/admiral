@@ -111,8 +111,24 @@ func (a *Auth) AddStation(n NewStation) error {
 		TokenHash: hashToken(n.Token), PeerToken: n.PeerToken, PairedAt: now, LastSeen: now,
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.setStations(append(a.stationsWithout(rec.ID), rec))
+	err := a.setStations(append(a.stationsWithout(rec.ID), rec))
+	if err == nil {
+		a.closeStationSockets(rec.ID)
+	}
+	a.mu.Unlock()
+	if err == nil {
+		a.stationsChanged()
+	}
+	return err
+}
+
+// Callers hold mu.
+func (a *Auth) closeStationSockets(id string) {
+	for s := range a.socks {
+		if s.station == id {
+			s.cancel()
+		}
+	}
 }
 
 // tailnetNode looks up the machine tailscale serve says it forwarded for; a tagged one is nobody's.
@@ -303,10 +319,15 @@ func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
 	if found {
 		// The queue first, so a secret never outlasts its station's record.
 		if err = a.forgetStation(r.PathValue("id")); err == nil {
-			err = a.setStations(left)
+			if err = a.setStations(left); err == nil {
+				a.closeStationSockets(r.PathValue("id"))
+			}
 		}
 	}
 	a.mu.Unlock()
+	if found && err == nil {
+		a.stationsChanged()
+	}
 	switch {
 	case !found:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such station"})

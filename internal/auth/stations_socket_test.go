@@ -156,3 +156,35 @@ func TestRemovingOrPairingAStationAgainClosesTheSocketsItsOldTokenOpened(t *test
 	wantClosed(t, renewed, "after removal")
 	wantOpen(t, other, "another station's socket after B was removed")
 }
+
+func TestRevokingRemoteAccessClosesStationSockets(t *testing.T) {
+	for name, revoke := range map[string]func(*rig){
+		"the mode turned off":              func(g *rig) { g.setMode(false) },
+		"the login left off the allowlist": func(g *rig) { g.allow("bob@example.com") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, _ := newStationRig(t)
+			token := g.pairStation()
+			c, _ := socketServer(t, g)(token, stationBIP)
+			g.a.EnforceRemote()
+			wantOpen(t, c, "while the station is still allowed")
+			revoke(g)
+			g.a.EnforceRemote()
+			wantClosed(t, c, name)
+		})
+	}
+}
+
+func TestAnUpgradeNamingWebSocketAmongOtherProtocolsIsStillAWebSocket(t *testing.T) {
+	g, _ := newStationRig(t)
+	token := g.pairStation()
+	r := tailReq(alice)
+	r.target = "/ws/v1/bridge/x"
+	r.hdr["Authorization"] = "Bearer " + token
+	r.hdr["X-Forwarded-For"] = stationBIP
+	r.hdr["Upgrade"] = "h2c, WebSocket"
+	r.hdr["Connection"] = "Upgrade"
+	if rec := g.do(r); rec.Code != 401 {
+		t.Errorf("a station's upgrade of the bridge: %d, want 401", rec.Code)
+	}
+}

@@ -357,7 +357,7 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		case <-tick.C:
 		}
-		watched := s.Hub.Len() > 0
+		watched := s.Hub.Windows() > 0
 		for _, fc := range s.onFleets() {
 			// Nobody to tell and nothing running: a request reads the chat itself.
 			if _, running := fc.session(); running || watched {

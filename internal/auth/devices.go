@@ -45,10 +45,11 @@ type device struct {
 }
 
 type socket struct {
-	device string
-	login  string // the tailnet login it came in under; empty on the LAN
-	kind   pathKind
-	cancel context.CancelFunc
+	device  string
+	station string // set instead of device on a station's socket
+	login   string // the tailnet login it came in under; empty on the LAN
+	kind    pathKind
+	cancel  context.CancelFunc
 }
 
 type Auth struct {
@@ -80,8 +81,10 @@ type Auth struct {
 	stations []*stationRecord
 	links    linkSet
 	socks    map[*socket]struct{}
-	code     liveCode
-	fails    []time.Time
+	// onStations hears of each station added, replaced or removed.
+	onStations []func()
+	code       liveCode
+	fails      []time.Time
 }
 
 type Option func(*Auth)
@@ -371,7 +374,9 @@ func (a *Auth) revokeAll() error {
 		return err
 	}
 	for s := range a.socks {
-		s.cancel()
+		if s.station == "" {
+			s.cancel()
+		}
 	}
 	return nil
 }

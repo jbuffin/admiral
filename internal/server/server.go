@@ -200,7 +200,11 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	if s.Device != nil {
 		device = s.Device(r)
 	}
-	c := s.Hub.add(ctx, conn, path, s.Bearer != nil && s.Bearer(r), device)
+	station := ""
+	if s.StationOf != nil {
+		station = s.StationOf(r)
+	}
+	c := s.Hub.add(ctx, conn, path, s.Bearer != nil && s.Bearer(r), device, station)
 	defer s.Hub.remove(c)
 	s.sendConfig(c)
 	for _, m := range s.Modules {
@@ -211,6 +215,10 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
 			return
+		}
+		// A station only listens: nothing it says counts as a window or reaches a module.
+		if station != "" {
+			continue
 		}
 		var msg struct {
 			Type string `json:"type"`

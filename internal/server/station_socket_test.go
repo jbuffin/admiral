@@ -92,6 +92,9 @@ func TestAStationSocketIsSentOnlyShipsAndNothingItSaysCounts(t *testing.T) {
 	}
 	window := dial("")
 	until(window, "ships")
+	if n := hub.Windows(); n != 1 {
+		t.Errorf("%d windows with a window and a station connected, want 1", n)
+	}
 
 	hub.Broadcast(map[string]string{"type": "attention"})
 	hub.BroadcastOnce("inbox", func() any { return map[string]string{"type": "inbox", "changed": "yes"} })

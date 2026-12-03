@@ -163,9 +163,26 @@ func staticShell(r *http.Request) bool {
 	return false
 }
 
+// upgradesToWebSocket reads Upgrade as the WebSocket library does, as a list, so no upgrade goes untracked.
+func upgradesToWebSocket(r *http.Request) bool {
+	for _, v := range r.Header.Values("Upgrade") {
+		for _, token := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "websocket") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Only the ships socket, and only its plain path: an encoded one could route elsewhere.
+func stationMayUpgrade(r *http.Request) bool {
+	return r.URL.RawPath == "" && (r.URL.Path == "/ws" || r.URL.Path == "/ws/v1")
+}
+
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		isWS := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+		isWS := upgradesToWebSocket(r)
 		rt := a.route(r)
 		// https too: behind a TLS proxy the page's origin is https.
 		badOrigin := func() bool {
@@ -230,9 +247,13 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		if token, ok := bearerToken(r); ok {
 			id, ok := a.authenticate(token, rt)
 			if !ok {
-				// Station sockets are refused: nothing tracks them, so removing the station couldn't close one.
-				if sid, ok := a.authenticateStation(r, token, rt); ok && !isWS {
-					next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), stationKey{}, sid)))
+				if sid, ok := a.authenticateStation(r, token, rt); ok && (!isWS || stationMayUpgrade(r)) {
+					r = r.WithContext(context.WithValue(r.Context(), stationKey{}, sid))
+					if isWS {
+						a.trackStation(w, r, next, token, sid, rt)
+						return
+					}
+					next.ServeHTTP(w, r)
 					return
 				}
 				unauthorized(w, r)
@@ -293,7 +314,24 @@ func (a *Auth) track(w http.ResponseWriter, r *http.Request, next http.Handler, 
 		unauthorized(w, r)
 		return
 	}
-	s := &socket{device: id, login: rt.login, kind: rt.kind, cancel: cancel}
+	a.serveTracked(w, r.WithContext(ctx), next, &socket{device: id, login: rt.login, kind: rt.kind, cancel: cancel})
+}
+
+func (a *Auth) trackStation(w http.ResponseWriter, r *http.Request, next http.Handler, token, id string, rt route) {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	a.mu.Lock()
+	// By token, not id: a pairing again since the check keeps the id.
+	if a.findStationToken(token) == nil {
+		a.mu.Unlock()
+		unauthorized(w, r)
+		return
+	}
+	a.serveTracked(w, r.WithContext(ctx), next, &socket{station: id, login: rt.login, kind: rt.kind, cancel: cancel})
+}
+
+// serveTracked is called with mu held, so nothing revokes between the check and the socket being listed.
+func (a *Auth) serveTracked(w http.ResponseWriter, r *http.Request, next http.Handler, s *socket) {
 	a.socks[s] = struct{}{}
 	a.mu.Unlock()
 	defer func() {
@@ -301,7 +339,7 @@ func (a *Auth) track(w http.ResponseWriter, r *http.Request, next http.Handler, 
 		delete(a.socks, s)
 		a.mu.Unlock()
 	}()
-	next.ServeHTTP(w, r.WithContext(ctx))
+	next.ServeHTTP(w, r)
 }
 
 func (a *Auth) setCookie(w http.ResponseWriter, r *http.Request, token string) {
