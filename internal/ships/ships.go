@@ -303,10 +303,11 @@ type Service struct {
 	merging      map[string]bool   // by session: a merge is under way; under mooredMu
 	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
 	autoFailed map[string]map[string]moor.Status
-	autoMu     sync.Mutex     // orders a switch against a mooring
-	landings   sync.WaitGroup // auto-merges under way
-	pollMu     sync.Mutex     // one poll at a time
-	wakeMu     sync.Mutex     // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
+	autoLogged map[string]string // under mooredMu
+	autoMu     sync.Mutex        // orders a switch against a mooring
+	landings   sync.WaitGroup    // auto-merges under way
+	pollMu     sync.Mutex        // one poll at a time
+	wakeMu     sync.Mutex        // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
 	// issueLocks holds the GitHub issues (by ClaimKey) with a launch under way, each with who holds it.
 	issueLocks map[string]string
 	chatLocks  map[string]string
@@ -926,6 +927,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	s.launching++
 	s.mu.Unlock()
 	defer s.launchDone()
+	at := time.Now().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
 	got, err := s.Launcher.Launch(req)
 	if err != nil {
 		if le, ok := err.(*launcher.Error); ok {
@@ -937,6 +939,11 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	// Set on every launch, so a reused name inherits nothing.
 	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)
+	}
+	if req.Round == 0 { // a wake and a hand are the same ship
+		if err := s.State.SetFirstLaunch(got.Session, at); err != nil {
+			fmt.Fprintf(s.log(), "admiral: ship %s: its first launch cannot be written, so a restart turns auto-merge away: %v\n", got.Session, err)
+		}
 	}
 	s.launched(req, got, req.Panel)
 	if req.Source != "" && req.Round == 0 && !stack {

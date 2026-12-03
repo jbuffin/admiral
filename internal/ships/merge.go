@@ -46,32 +46,37 @@ type mergeTarget struct {
 type mergeRefusal struct {
 	status int
 	msg    string
+	quiet  bool // the poll logs nothing: it passes by itself, or is logged already
 }
 
 func refuseMerge(status int, msg string) ([]string, string, *mergeRefusal) {
-	return nil, "", &mergeRefusal{status, msg}
+	return nil, "", &mergeRefusal{status: status, msg: msg}
+}
+
+func refuseQuietly(status int, msg string) ([]string, string, *mergeRefusal) {
+	return nil, "", &mergeRefusal{status: status, msg: msg, quiet: true}
 }
 
 // merge is the one way a moored ship's pull requests are merged.
 func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]string, string, *mergeRefusal) {
 	if !s.startMerge(session) {
-		return refuseMerge(http.StatusConflict, "a merge or branch update of ship "+session+" is already under way")
+		return refuseQuietly(http.StatusConflict, "a merge or branch update of ship "+session+" is already under way")
 	}
 	defer s.endMerge(session)
 	if !s.startWaking(session) {
-		return refuseMerge(http.StatusConflict, "ship "+session+" is waking")
+		return refuseQuietly(http.StatusConflict, "ship "+session+" is waking")
 	}
 	defer s.endWaking(session) // a wake waits out the merge
 	// Read after both slots are held, so a wake that just finished can't leave a stale record.
 	rec, ok := s.mooredRecord(session)
 	if !ok {
 		if _, live := s.find(session); live {
-			return refuseMerge(http.StatusConflict, "ship "+session+" is not moored, and only a moored ship can be merged")
+			return refuseQuietly(http.StatusConflict, "ship "+session+" is not moored, and only a moored ship can be merged")
 		}
-		return refuseMerge(http.StatusNotFound, "ship "+session+" not found")
+		return refuseQuietly(http.StatusNotFound, "ship "+session+" not found")
 	}
 	if t.auto && !s.autoMerges(rec) { // turned off since the poll looked
-		return refuseMerge(http.StatusConflict, "ship "+session+" has auto-merge off")
+		return refuseQuietly(http.StatusConflict, "ship "+session+" has auto-merge off")
 	}
 	// From here rec holds only the ship's own pull requests: one it reviews is never merged.
 	mixed := len(rec.Reviewing) > 0
@@ -144,6 +149,9 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 			continue // a stack whose lower layers already merged still merges the rest
 		}
 		open++
+		if t.auto && !s.openedByShip(session, st) {
+			return refuseMerge(http.StatusConflict, "the pull request is not one the ship opened, so auto-merge leaves it")
+		}
 		if !landable(st, found) {
 			return refuseMerge(http.StatusConflict, "the pull request is not ready to merge: it must be open, approved, green and mergeable")
 		}
@@ -169,14 +177,14 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 	switch {
 	case errors.Is(err, moor.ErrMergeTimeout):
 		s.RefreshMoored() // it may have merged
-		return refuseMerge(http.StatusGatewayTimeout, err.Error())
+		return refuseQuietly(http.StatusGatewayTimeout, err.Error())
 	case err != nil:
 		what := "pull request " + number
 		if stacked {
 			what = "stack " + strconv.Itoa(stackNumber)
 		}
 		fmt.Fprintf(s.log(), "admiral: ship %s: merging %s failed: %s\n", session, what, strings.Join(strings.Fields(strings.Map(noControl, err.Error())), " "))
-		return refuseMerge(http.StatusBadGateway, err.Error())
+		return refuseQuietly(http.StatusBadGateway, err.Error())
 	}
 	fields := map[string]any{"prs": merging, "method": method}
 	if t.auto {

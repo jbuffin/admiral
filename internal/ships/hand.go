@@ -368,8 +368,7 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	}
 	req := e.req
 	req.Text = ref
-	req.AutoMerge = s.State.AutoMerge(name) // read now: the engineer may have switched it since asking
-	s.hands.Delete(name)                    // stopShip would read a hand still held as one the engineer cut short
+	s.hands.Delete(name) // stopShip would read a hand still held as one the engineer cut short
 	if err := s.stopShip(name, map[string]any{"handed": true, "ref": ref, "conversation": e.id}); err != nil {
 		s.failHand(sess, e, "the ship could not be stopped: "+err.Error())
 		return
@@ -379,6 +378,7 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 		s.recordHandFailure(name, e.id, "the stopped ship was still listed, so it was not relaunched")
 		return
 	}
+	req.AutoMerge = s.State.AutoMerge(name) // read last: the engineer may switch it while the ship stops
 	release, lerr := s.admit(req)
 	if lerr != nil {
 		s.recordHandFailure(name, e.id, "the relaunch was refused: "+lerr.Msg)

@@ -141,7 +141,7 @@ A ship with one PR runs `gh pr merge <url> --merge|--squash|--rebase` and needs 
 
 ### `PUT /api/ships/<session>/auto-merge`
 
-Turns auto-merge on or off for one ship, live or moored. Body `{"on": true|false}`. It needs the merge token as Merge does (`403`). `200 {"auto_merge": <on>}`; turning it on asks for a poll. Errors: `400` the body is not JSON or has no `on`; `404` no such ship; `409` a ship, live or moored, whose PRs are all reviewed ones, or one that is waking or being merged; `500` the flag cannot be saved.
+Turns auto-merge on or off for one ship, live or moored. Body `{"on": true|false}`. It needs the merge token as Merge does (`403`). `200 {"auto_merge": <on>}`; turning it on asks for a poll. Errors: `400` the body is not JSON or has no `on`; `404` no such ship; `409` a ship, live or moored, whose PRs are all reviewed ones, or one that is waking or being merged; `500` the flag cannot be saved. Auto-merge lands only a PR the fleet's `gh` user opened no earlier than the ship's first launch by this server; the Merge act has no such rule.
 
 With it on, each moored poll merges what is `ready`, as the Merge act would: the one PR, a GitHub stack whole once every open layer is ready, or each ready PR of independent ones. Only the ship's own PRs are merged, never one it reviews. Chained sets, sets neither stacked nor independent, and ships whose PRs are all reviewed ones are left alone. The `merged` outcome carries `auto: true`. After `gh` fails to merge, the PR is not tried again until the poll's answer about it changes (or Admiral restarts). The flag stays with the ship through mooring, a wake and a relaunch.
 

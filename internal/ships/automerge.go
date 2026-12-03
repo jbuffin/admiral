@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/jbuffin/admiral/internal/moor"
 )
@@ -65,7 +66,9 @@ func (s *Service) setAutoMerge(session string, on bool) (int, string) {
 	if len(reviewing) > 0 && len(without(prs, reviewing)) == 0 {
 		return http.StatusConflict, "ship " + session + " only reviews pull requests, and a review ship does not merge them"
 	}
+	was := s.State.AutoMerge(session)
 	failed := func(err error) (int, string) {
+		_ = s.State.SetAutoMerge(session, was) // it changes memory even when its write fails
 		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", session, err)
 		return http.StatusInternalServerError, "ship " + session + "'s auto-merge cannot be set"
 	}
@@ -104,6 +107,28 @@ func landable(st moor.Status, found bool) bool {
 	return found && st.Ready() && st.ConflictsWithBase == ""
 }
 
+// openedByShip bounds auto-merge: the ship can write its own PR list, but not GitHub's answer or the server's launch stamp.
+func (s *Service) openedByShip(session string, st moor.Status) bool {
+	first, ok := s.State.FirstLaunch(session)
+	return ok && st.Viewer != "" && st.Author == st.Viewer && !st.CreatedAt.Before(first)
+}
+
+// autoLog logs why auto-merge left something, once until the reason changes.
+func (s *Service) autoLog(session, about, why string) {
+	why = strings.Join(strings.Fields(strings.Map(noControl, why)), " ")
+	s.mooredMu.Lock()
+	defer s.mooredMu.Unlock()
+	key := session + " " + about
+	if s.autoLogged[key] == why {
+		return
+	}
+	if s.autoLogged == nil {
+		s.autoLogged = map[string]string{}
+	}
+	s.autoLogged[key] = why
+	fmt.Fprintf(s.log(), "admiral: ship %s: auto-merge waits: %s\n", session, why)
+}
+
 // autoTargets is what the poll would merge of a moored ship now: nothing, its one pull request or stack, or each ready independent one.
 func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record, polled map[string]moor.Status) []mergeTarget {
 	own := ownPRs(r)
@@ -118,7 +143,14 @@ func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record
 			continue
 		}
 		open++
-		if landable(st, found) && !s.autoFailedAt(r.Session, u, st) {
+		if !landable(st, found) {
+			continue
+		}
+		if !s.openedByShip(r.Session, st) {
+			s.autoLog(r.Session, u, u+" is not a pull request Admiral can tell the ship opened")
+			continue
+		}
+		if !s.autoFailedAt(r.Session, u, st) {
 			ready = append(ready, u)
 		}
 	}
@@ -131,6 +163,7 @@ func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record
 	}
 	shape, err := moor.ReadShape(ctx, gh, own)
 	if err != nil {
+		s.autoLog(r.Session, "", "cannot read how the pull requests relate on GitHub: "+err.Error())
 		return nil
 	}
 	var out []mergeTarget
@@ -154,8 +187,10 @@ func (s *Service) land(ctx context.Context, session string, targets []mergeTarge
 	go func() {
 		defer s.landings.Done()
 		for _, t := range targets {
-			// a refusal waits for a later poll; a failed merge is logged where it happens
-			_, _, _ = s.merge(ctx, session, t)
+			// a refusal waits for a later poll
+			if _, _, refused := s.merge(ctx, session, t); refused != nil && !refused.quiet {
+				s.autoLog(session, t.pr, refused.msg)
+			}
 		}
 	}()
 }

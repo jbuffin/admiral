@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -460,6 +462,116 @@ func TestAutoMergePollNeverTouchesAMixedShipsReviewedPRs(t *testing.T) {
 
 			wantMerges(t, g, c.want...)
 		})
+	}
+}
+
+// A ship names its own PR list and can clear what it reviews, so only GitHub's answer says a PR is its own.
+func TestAutoMergePollLandsOnlyPRsTheShipOpened(t *testing.T) {
+	t.Parallel()
+	theirs := ownStatus()
+	theirs.Author = author
+	older := ownStatus()
+	older.CreatedAt = firstLaunch.Add(-time.Hour)
+	nobody := ownStatus()
+	nobody.Author, nobody.Viewer = "", ""
+	seven, nine := layerURL(7), layerURL(9)
+	for name, c := range map[string]struct {
+		details map[string]moor.Detail
+		prs     []string
+		first   moor.Status
+		want    []string
+	}{
+		"another author's PR":                 {nil, []string{seven}, theirs, nil},
+		"a PR opened before the first launch": {nil, []string{seven}, older, nil},
+		"a PR with no known author":           {nil, []string{seven}, nobody, nil},
+		"a reviewed PR no longer marked so":   {independentDetails(2), []string{seven, nine}, theirs, []string{"pr " + nine + " squash"}},
+		"a stack holding another's layer":     {stackedDetails(2), []string{seven, nine}, theirs, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, g, control := autoRig(t, c.details)
+			g.set(seven, c.first)
+			g.set(nine, ownStatus())
+			f.moorAuto(t, "Nelson", "work", c.prs...)
+
+			pollAndAwaitControl(t, f, control)
+
+			wantMerges(t, g, c.want...)
+		})
+	}
+}
+
+func TestAutoMergePollLeavesAShipTheServerNeverSawLaunch(t *testing.T) {
+	t.Parallel()
+	f, g, control := autoRig(t, nil)
+	g.set(prSeven, ownStatus())
+	if err := moor.Write(f.home, moor.Record{Name: "Nelson", Session: "nelson", Fleet: "work", Harness: "claude", Checkout: "/src/widgets",
+		PRs: []string{prSeven}, AutoMerge: true, FirstLaunched: "1970-01-01T00:00:00Z", MooredAt: time.Now().UTC().Truncate(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+
+	pollAndAwaitControl(t, f, control)
+
+	wantMerges(t, g)
+}
+
+// The poll's answer may be old by the time of the merge, so the fresh one is checked too.
+func TestAutoMergeRefusesAPRThatIsNotTheShipsOwnOnTheFreshRead(t *testing.T) {
+	t.Parallel()
+	theirs := ownStatus()
+	theirs.Author = author
+	g := &pollGitHub{method: "squash"}
+	g.set(prSeven, theirs)
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	session := f.moorAuto(t, "Nelson", "work", prSeven)
+
+	_, _, refused := f.s.merge(context.Background(), session, mergeTarget{auto: true})
+
+	if refused == nil || refused.status != http.StatusConflict {
+		t.Errorf("refusal = %+v, want 409", refused)
+	}
+	wantMerges(t, g)
+}
+
+func TestAutoMergeLogsARefusalOnce(t *testing.T) {
+	t.Parallel()
+	f, g, control := autoRig(t, nil)
+	log := &lockedLog{}
+	f.s.Log = log
+	g.set(prSeven, ownStatus())
+	g.set(prNine, ownStatus())
+	g.detailErr = errors.New("the query failed")
+	f.moorAuto(t, "Nelson", "work", prSeven, prNine)
+
+	pollAndAwaitControl(t, f, control)
+	control.set(autoControl, ownAt("again"))
+	f.s.PollMoored(context.Background())
+	f.s.landings.Wait()
+
+	if n := strings.Count(log.String(), "auto-merge"); n != 1 {
+		t.Errorf("auto-merge log lines = %d, want 1:\n%s", n, log.String())
+	}
+}
+
+func TestAutoMergeToggleOffLeavesTheSwitchOnWhenItCannotBeStored(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	session := f.moor(t, "Nelson", "work", prSeven)
+	mux := guardedMux(f.s)
+	wantToggled(t, toggle(mux, session, `{"on":true}`), true)
+	dir := filepath.Join(f.home, "moored")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	rec := toggle(mux, session, `{"on":false}`)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("PUT = %d %s, want 500", rec.Code, rec.Body)
+	}
+	if !listedAutoMerge(t, mux)[session] || !f.records(t)[0].AutoMerge || !f.s.State.AutoMerge(session) {
+		t.Errorf("after a failed write the switch is half off: listed %v, record %v, state %v",
+			listedAutoMerge(t, mux)[session], f.records(t)[0].AutoMerge, f.s.State.AutoMerge(session))
 	}
 }
 

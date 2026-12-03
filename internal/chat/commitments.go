@@ -143,6 +143,7 @@ func (s *Service) checkLaunch(cfg *config.Config, f config.Fleet, raw json.RawMe
 		return nil, bad("a commitment launches in its own fleet, not %s", req.Fleet)
 	}
 	req.Fleet, req.Autopilot, req.Anyway, req.ChatMessage, req.Via = f.Key, true, false, "", actor.Via
+	req.AutoMerge = false // only the engineer turns it on, and a commitment is written by an agent
 	if req.Clone && req.Dir != "" {
 		return nil, bad("send dir or clone, not both")
 	}
