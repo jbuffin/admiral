@@ -65,6 +65,8 @@ type event struct {
 	// Mode is how a launched child was started; QuestionID is the question a proposal asked.
 	Mode       string `json:"mode,omitempty"`
 	QuestionID string `json:"question,omitempty"`
+	// AutoMerge is a pointer so turning it off is written down.
+	AutoMerge *bool `json:"auto_merge,omitempty"`
 }
 
 // RefusedError is a write the ledger won't take; its message is for AdmiralBot to act on.
@@ -153,7 +155,7 @@ func (l *Ledger) fold(fleet string) ([]Entry, []Commitment, error) {
 	for _, ev := range evs {
 		if ev.Event == EventAdded {
 			if ev.Kind == KindCommitment {
-				c := Commitment{ID: ev.ID, Text: ev.Text, Action: ev.Action, Launch: ev.Launch, TS: ev.TS, Via: ev.Via, Harness: ev.Harness}
+				c := Commitment{ID: ev.ID, Text: ev.Text, Action: ev.Action, Launch: ev.Launch, TS: ev.TS, Via: ev.Via, Harness: ev.Harness, AutoMerge: ev.AutoMerge != nil && *ev.AutoMerge}
 				if ev.Trigger != nil {
 					c.Trigger = *ev.Trigger
 				}
@@ -176,6 +178,8 @@ func (l *Ledger) fold(fleet string) ([]Entry, []Commitment, error) {
 		switch ev.Event {
 		case EventFired:
 			commits[i].Waiting, commits[i].WaitReason = true, ev.Reason
+		case EventAutoMerge:
+			commits[i].AutoMerge = ev.AutoMerge != nil && *ev.AutoMerge
 		case EventShown:
 			commits[i].Shown = true
 		case EventChildLaunched, EventChildWaiting, EventChildDeclined, EventChildFailed, EventChildProposed, EventChildWithdrawn:

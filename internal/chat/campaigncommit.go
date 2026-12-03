@@ -21,10 +21,14 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusForbidden, "only AdmiralBot records commitments here")
 		return
 	}
-	var body struct{ Reference, Harness string }
+	var body struct {
+		Reference, Harness string
+		// AutoMerge left out leaves an open commitment's switch as it is.
+		AutoMerge *bool `json:"auto_merge"`
+	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommitmentBody))
 	if err := dec.Decode(&body); err != nil || dec.Decode(&struct{}{}) != io.EOF {
-		writeError(w, http.StatusBadRequest, `send one JSON object: {"reference", "harness"}`)
+		writeError(w, http.StatusBadRequest, `send one JSON object: {"reference", "harness", "auto_merge"}`)
 		return
 	}
 	if s.FollowCampaign == nil || s.CampaignFleet == nil {
@@ -52,6 +56,20 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusForbidden, "that campaign belongs to another fleet")
 		return
 	}
+	// An open commitment already passed the gate, so a repeat only sets its switch.
+	if s.FollowedCampaign != nil {
+		if have, ok := s.FollowedCampaign(body.Reference); ok && have.Fleet == fleet {
+			got, open, err := s.notes().SetCampaignAutoMerge(fleet, have.ID, body.AutoMerge, actor.Via)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if open {
+				writeJSON(w, http.StatusOK, got)
+				return
+			}
+		}
+	}
 	// A refusal at record time only answers the chat; the gate's own notice would post to the Inbox.
 	if !autopilotgate.Proven(s.Home, f.Key, harness) {
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("autopilot is not proven on %s in fleet %s: its guard has not passed", harness, f.Name))
@@ -74,8 +92,16 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 	if ref := campaignRef(followed.URL); ref != "" {
 		name = ref
 	}
-	c := ledger.Commitment{Text: "work on " + name, Trigger: ledger.Trigger{Kind: ledger.TriggerCampaign, Subject: followed.ID}, Action: ledger.ActionWork, Harness: harness}
+	c := ledger.Commitment{Text: "work on " + name, Trigger: ledger.Trigger{Kind: ledger.TriggerCampaign, Subject: followed.ID}, Action: ledger.ActionWork, Harness: harness,
+		AutoMerge: body.AutoMerge != nil && *body.AutoMerge}
 	got, created, err := s.notes().AddCampaignCommitment(fleet, c, actor.Via)
+	if err == nil && !created { // another request recorded it first
+		if now, open, serr := s.notes().SetCampaignAutoMerge(fleet, followed.ID, body.AutoMerge, actor.Via); serr != nil {
+			err = serr
+		} else if open {
+			got = now
+		}
+	}
 	var refused *ledger.RefusedError
 	switch {
 	case errors.As(err, &refused):
@@ -86,6 +112,48 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusCreated, got)
 	default:
 		writeJSON(w, http.StatusOK, got)
+	}
+}
+
+func (s *Service) mergeGuarded(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.MergeGuard == nil {
+			writeError(w, http.StatusForbidden, "merging is not available")
+			return
+		}
+		s.MergeGuard(h).ServeHTTP(w, r)
+	})
+}
+
+// serveCommitmentAutoMerge is the campaign page's switch, the engineer's own.
+func (s *Service) serveCommitmentAutoMerge(w http.ResponseWriter, r *http.Request) {
+	fleet, ok := s.noteFleet(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		On *bool `json:"on"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommitmentBody))
+	if err := dec.Decode(&body); err != nil || dec.Decode(&struct{}{}) != io.EOF {
+		writeError(w, http.StatusBadRequest, `send one JSON object: {"on"}`)
+		return
+	}
+	if body.On == nil {
+		writeError(w, http.StatusBadRequest, "send on as true or false")
+		return
+	}
+	err := s.notes().SetCommitmentAutoMerge(fleet, r.PathValue("id"), *body.On, "")
+	var refused *ledger.RefusedError
+	switch {
+	case errors.Is(err, ledger.ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.As(err, &refused):
+		writeError(w, http.StatusUnprocessableEntity, refused.Msg)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"auto_merge": *body.On})
 	}
 }
 

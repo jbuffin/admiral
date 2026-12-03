@@ -409,9 +409,10 @@ func TestAutoMergeOnALiveShipSurvivesTheHandToCommodore(t *testing.T) {
 		return listedAutoMerge(t, r.mux)["saltpaw"]
 	})
 
-	first, ok := r.s.State.FirstLaunch("saltpaw")
-	if !ok {
-		t.Fatal("the launch left no first launch")
+	// The rig names its session as only a relaunch does, so its launch leaves no stamp.
+	first := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	if err := r.s.State.SetFirstLaunch("saltpaw", first); err != nil {
+		t.Fatal(err)
 	}
 	ref := r.queue(t, `{"kind":"issue"}`)
 	writeRef(t, ref, "https://github.com/Acme/Widgets/issues/9\n")
@@ -436,26 +437,35 @@ func TestAutoMergeEntriesLastOnlyAsLongAsTheShip(t *testing.T) {
 		if err := f.s.State.SetAutoMerge(session, true); err != nil {
 			t.Fatal(err)
 		}
+		if err := f.s.State.SetCommitmentKey(session, "commitment:c1"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	has := func(session string) (autoMerge, firstLaunched bool) {
+	// A ship launched with the switch off may hold a commitment key and nothing else.
+	if err := f.s.State.SetCommitmentKey("keyonly", "commitment:c1"); err != nil {
+		t.Fatal(err)
+	}
+	has := func(session string) (autoMerge, firstLaunched bool, key string) {
 		_, firstLaunched = f.s.State.FirstLaunch(session)
-		return f.s.State.AutoMerge(session), firstLaunched
+		return f.s.State.AutoMerge(session), firstLaunched, f.s.State.CommitmentKey(session)
 	}
 
 	f.s.keep()
 
-	if on, first := has("gone"); on || first {
-		t.Errorf("a gone ship keeps auto-merge %v, first launch %v; want neither", on, first)
+	for _, session := range []string{"gone", "keyonly"} {
+		if on, first, key := has(session); on || first || key != "" {
+			t.Errorf("gone ship %s keeps auto-merge %v, first launch %v, commitment key %q; want none", session, on, first, key)
+		}
 	}
-	if on, first := has(moored); !on || !first {
-		t.Errorf("a moored ship has auto-merge %v, first launch %v; want both", on, first)
+	if on, first, key := has(moored); !on || !first || key != "commitment:c1" {
+		t.Errorf("a moored ship has auto-merge %v, first launch %v, commitment key %q; want all", on, first, key)
 	}
 
 	if ended, err := f.s.endMoored(moored, "dismissed"); !ended || err != nil {
 		t.Fatalf("endMoored = %v, %v", ended, err)
 	}
-	if on, first := has(moored); on || first {
-		t.Errorf("an unmoored ship keeps auto-merge %v, first launch %v; want neither", on, first)
+	if on, first, key := has(moored); on || first || key != "" {
+		t.Errorf("an unmoored ship keeps auto-merge %v, first launch %v, commitment key %q; want none", on, first, key)
 	}
 }
 

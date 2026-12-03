@@ -791,3 +791,98 @@ test("a finger that moves before the hold time lifts no card and sends no reorde
     vi.useRealTimers();
   }
 });
+
+afterEach(() => document.querySelector('meta[name="admiral-merge-token"]')?.remove());
+
+const mergeSwitch = () => screen.queryByRole('switch', { name: /auto-merge/i });
+
+// Serves the campaign, and answers the switch's PUT as the server would: refused with `refusal`, else stored.
+function stubSwitch(refusal = '') {
+  const sent: { method: string; path: string; body: unknown; token: string | null }[] = [];
+  const base = globalThis.fetch;
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
+    if (init.method !== 'PUT') return base(path, init);
+    const body = JSON.parse(String(init.body)) as { on: boolean };
+    sent.push({ method: 'PUT', path, body, token: new Headers(init.headers).get('X-Admiral-Merge-Token') });
+    if (refusal) return json({ error: refusal }, 500);
+    served = { ...served, commitment: { ...served.commitment!, auto_merge: body.on } };
+    return json({ auto_merge: body.on });
+  });
+  return sent;
+}
+
+test('a worked campaign has an Auto-merge switch that is off until turned on, and turning it on sends the merge token', async () => {
+  const meta = document.createElement('meta');
+  meta.name = 'admiral-merge-token';
+  meta.content = 'fake-token-merge';
+  document.head.append(meta);
+  served = { ...campaign, commitment: working };
+  const sent = stubSwitch();
+  render(<CampaignPage id='camp-1' title />);
+  const toggle = await screen.findByRole('switch', { name: /auto-merge/i });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+
+  fireEvent.click(toggle);
+
+  await waitFor(() => expect(mergeSwitch()!.getAttribute('aria-checked')).toBe('true'));
+  expect(sent).toHaveLength(1);
+  expect(sent[0].path).toMatch(/\/chat\/zulu\/commitments\/cm-1\/auto-merge$/);
+  expect(sent[0].body).toEqual({ on: true });
+  expect(sent[0].token).toBe('fake-token-merge');
+});
+
+test('the Auto-merge switch shows a campaign with auto-merge as on, and turns it off', async () => {
+  served = { ...campaign, commitment: { ...working, auto_merge: true } };
+  const sent = stubSwitch();
+  render(<CampaignPage id='camp-1' title />);
+  const toggle = await screen.findByRole('switch', { name: /auto-merge/i });
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+  fireEvent.click(toggle);
+
+  await waitFor(() => expect(mergeSwitch()!.getAttribute('aria-checked')).toBe('false'));
+  expect(sent.map((r) => r.body)).toEqual([{ on: false }]);
+});
+
+test('the Auto-merge switch shows what the server answers, not what was asked', async () => {
+  served = { ...campaign, commitment: working };
+  const sent: unknown[] = [];
+  const base = globalThis.fetch;
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
+    if (init.method !== 'PUT') return base(path, init);
+    sent.push(JSON.parse(String(init.body)));
+    return json({ auto_merge: false });
+  });
+  render(<CampaignPage id='camp-1' title />);
+  fireEvent.click(await screen.findByRole('switch', { name: /auto-merge/i }));
+
+  // a click lands only once the first answer is applied
+  await waitFor(() => {
+    fireEvent.click(mergeSwitch()!);
+    expect(sent.length).toBeGreaterThan(1);
+  });
+  expect(sent[1]).toEqual({ on: true });
+  expect(mergeSwitch()!.getAttribute('aria-checked')).toBe('false');
+});
+
+test('a refused Auto-merge change says why and leaves the switch off', async () => {
+  served = { ...campaign, commitment: working };
+  stubSwitch('the ledger could not be written');
+  render(<CampaignPage id='camp-1' title />);
+
+  fireEvent.click(await screen.findByRole('switch', { name: /auto-merge/i }));
+
+  expect((await screen.findByRole('alert')).textContent).toMatch(/the ledger could not be written/);
+  expect(mergeSwitch()!.getAttribute('aria-checked')).toBe('false');
+});
+
+test('only a campaign AdmiralBot works on has the Auto-merge switch', async () => {
+  served = { ...campaign, commitment: working };
+  render(<CampaignPage id='camp-1' title />);
+  expect(await screen.findByRole('switch', { name: /auto-merge/i })).toBeTruthy();
+  cleanup();
+
+  served = campaign;
+  await opened();
+  expect(mergeSwitch()).toBeNull();
+});

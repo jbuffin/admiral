@@ -12,8 +12,19 @@ import (
 	"github.com/jbuffin/admiral/internal/moor"
 )
 
-// autoMerges says whether the poll merges this moored ship's pull requests.
-func (s *Service) autoMerges(rec moor.Record) bool { return rec.AutoMerge }
+// autoMerges says whether the poll merges this moored ship's pull requests: by its own switch or its campaign's.
+func (s *Service) autoMerges(rec moor.Record, campaigns map[string]bool) bool {
+	rest, ok := strings.CutPrefix(s.State.CommitmentKey(rec.Session), "commitment:")
+	id, _, _ := strings.Cut(rest, ":")
+	return rec.AutoMerge || ok && campaigns[id]
+}
+
+func (s *Service) campaignSwitches(fleet string) map[string]bool {
+	if s.CampaignAutoMerge == nil {
+		return nil
+	}
+	return s.CampaignAutoMerge(fleet)
+}
 
 // serveAutoMerge is the engineer's switch, behind the merge token like Merge itself.
 func (s *Service) serveAutoMerge(w http.ResponseWriter, r *http.Request) {
@@ -130,9 +141,9 @@ func (s *Service) autoLog(session, about, why string) {
 }
 
 // autoTargets is what the poll would merge of a moored ship now: nothing, its one pull request or stack, or each ready independent one.
-func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record, polled map[string]moor.Status) []mergeTarget {
+func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record, polled map[string]moor.Status, campaigns map[string]bool) []mergeTarget {
 	own := ownPRs(r)
-	if !s.autoMerges(r) {
+	if !s.autoMerges(r, campaigns) {
 		return nil
 	}
 	var ready []string

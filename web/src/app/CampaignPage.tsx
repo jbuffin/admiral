@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { call } from './api';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { call, setCampaignAutoMerge } from './api';
 import { Actions, Button } from './Button';
 import { runPending } from './busy';
 import { isRunning, runningFor } from './shipList';
@@ -38,6 +38,7 @@ import { Choice } from './Choice';
 import { Icon } from './Icon';
 import { Link } from './NavLink';
 import { surfaceById } from './surfaces';
+import { Failure } from './PeekItem';
 import { IssueLabels } from './IssueLabels';
 import { LaunchForm } from './LaunchDialog';
 import { campaignPath, go } from './router';
@@ -439,6 +440,52 @@ function MaxShips({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
   );
 }
 
+function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: string; commitment: { id: string; auto_merge?: boolean }; onSaved: (on: boolean) => void }) {
+  const [error, setError] = useState('');
+  const [stale, setStale] = useState(false);
+  const busy = useRef(false);
+  const on = !!commitment.auto_merge;
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
+  const toggle = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setError('');
+    setStale(false);
+    const r = await setCampaignAutoMerge(fleet, commitment.id, !on);
+    busy.current = false;
+    if (r.ok) {
+      onSaved(r.data.auto_merge);
+      return;
+    }
+    const refused = r.status === 403;
+    setStale(refused);
+    setError(refused ? 'Admiral restarted, reload to change auto-merge' : r.error);
+  };
+  return (
+    <div class="pr-auto">
+      <div class="set">
+        <div class="t">
+          <span id={labelId} class="label">
+            Auto-merge
+          </span>
+          <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it.</span>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} onClick={() => void toggle()}>
+          <span class="track" aria-hidden="true" />
+        </button>
+      </div>
+      {error ? (
+        <div class="peek-form">
+          {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
+          <Failure message={error} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [missing, setMissing] = useState('');
@@ -599,6 +646,14 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
         <p class="meta">{['AdmiralBot is working on this campaign', ...commitmentMarks(campaign.commitment)].join(' · ')}</p>
       ) : !campaign.ended ? (
         <p class="meta">Admiral is only following this campaign; AdmiralBot isn't working on it. Tell AdmiralBot "work on {workRef}" to start.</p>
+      ) : null}
+      {campaign.commitment ? (
+        <CampaignAutoMerge
+          key={campaign.commitment.id}
+          fleet={campaign.fleet}
+          commitment={campaign.commitment}
+          onSaved={(on) => setCampaign((c) => (c?.commitment ? { ...c, commitment: { ...c.commitment, auto_merge: on } } : c))}
+        />
       ) : null}
       {followChangeError ? (
         <p class="alert" role="alert">

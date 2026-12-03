@@ -121,10 +121,64 @@ func (l *Ledger) AddCampaignCommitment(fleet string, c Commitment, via string) (
 	}
 	trig := Trigger{Kind: TriggerCampaign, Subject: c.Trigger.Subject}
 	ev := event{V: version, TS: l.now().UTC().Truncate(time.Second), Event: EventAdded, ID: id, Kind: KindCommitment, Text: text, Via: via, Trigger: &trig, Action: ActionWork, Harness: c.Harness}
+	if c.AutoMerge {
+		ev.AutoMerge = &c.AutoMerge
+	}
 	if err := l.append(fleet, ev); err != nil {
 		return Commitment{}, false, err
 	}
-	return Commitment{ID: id, Text: text, Trigger: trig, Action: ActionWork, TS: ev.TS, Via: via, Harness: c.Harness}, true, nil
+	return Commitment{ID: id, Text: text, Trigger: trig, Action: ActionWork, TS: ev.TS, Via: via, Harness: c.Harness, AutoMerge: c.AutoMerge}, true, nil
+}
+
+// SetCommitmentAutoMerge turns auto-merge on or off for an open campaign commitment.
+func (l *Ledger) SetCommitmentAutoMerge(fleet, id string, on bool, via string) error {
+	if !chatlog.Valid(fleet) {
+		return fmt.Errorf("ledger: %q is not a fleet key", fleet)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, open, err := l.fold(fleet)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(open, func(c Commitment) bool { return c.ID == id })
+	if i < 0 {
+		return errNoCommitment
+	}
+	if open[i].Action != ActionWork {
+		return &RefusedError{"only a campaign commitment has auto-merge"}
+	}
+	return l.setAutoMerge(fleet, open[i], on, via)
+}
+
+// SetCampaignAutoMerge answers the campaign's open work commitment, if it has one, after setting its switch; nil leaves it.
+func (l *Ledger) SetCampaignAutoMerge(fleet, campaignID string, on *bool, via string) (Commitment, bool, error) {
+	if !chatlog.Valid(fleet) {
+		return Commitment{}, false, fmt.Errorf("ledger: %q is not a fleet key", fleet)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, open, err := l.fold(fleet)
+	if err != nil {
+		return Commitment{}, false, err
+	}
+	c, ok := CampaignCommitment(open, campaignID)
+	if !ok || on == nil {
+		return c, ok, nil
+	}
+	if err := l.setAutoMerge(fleet, c, *on, via); err != nil {
+		return Commitment{}, false, err
+	}
+	c.AutoMerge = *on
+	return c, true, nil
+}
+
+// setAutoMerge records a change of the switch; the caller holds the lock.
+func (l *Ledger) setAutoMerge(fleet string, c Commitment, on bool, via string) error {
+	if c.AutoMerge == on {
+		return nil
+	}
+	return l.append(fleet, event{V: version, TS: l.now().UTC().Truncate(time.Second), Event: EventAutoMerge, ID: c.ID, Via: via, AutoMerge: &on})
 }
 
 func (l *Ledger) ChildLaunched(fleet, id, url, ship string) error {

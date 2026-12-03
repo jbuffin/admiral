@@ -54,10 +54,19 @@ func (f *fakeFollow) reads() []string {
 	return append([]string(nil), f.refs...)
 }
 
+func (f *fakeFollow) followed(ref string) (follow.Followed, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	got, ok := f.seen[ref]
+	return got, ok
+}
+
 func newCampaignRig(t *testing.T, campaignFleet string) (*promiseRig, *fakeFollow) {
 	t.Helper()
 	ff := &fakeFollow{fleet: campaignFleet}
-	return newPromiseRigWith(t, func(s *Service) { s.FollowCampaign, s.CampaignFleet = ff.follow, ff.owner }), ff
+	return newPromiseRigWith(t, func(s *Service) {
+		s.FollowCampaign, s.CampaignFleet, s.FollowedCampaign = ff.follow, ff.owner, ff.followed
+	}), ff
 }
 
 type workBody struct {

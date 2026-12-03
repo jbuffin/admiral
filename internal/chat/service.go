@@ -104,10 +104,14 @@ type Service struct {
 	// AnswerStop answers a ship's stop through the ship answer gate; the need card route calls it. Nil refuses every answer.
 	AnswerStop func(ctx context.Context, session string, a ships.StopAnswer) error
 	Campaigns  func() []follow.Followed
+	// MergeGuard wraps the campaign auto-merge route with its token check; with none the route refuses everything.
+	MergeGuard func(http.Handler) http.Handler
 	// FollowCampaign follows the campaign a reference names, or returns the one already followed; created says which.
 	FollowCampaign func(ctx context.Context, reference string) (follow.Followed, bool, *launcher.Error)
 	// CampaignFleet is the fleet a reference's campaign belongs to, resolved without reading it.
 	CampaignFleet func(reference string) (string, *launcher.Error)
+	// FollowedCampaign is the campaign already followed for a reference, without reading or following one.
+	FollowedCampaign func(reference string) (follow.Followed, bool)
 	// SourceFleet names the fleet an order source belongs to; OrderExists says whether a source lists an order.
 	SourceFleet func(key string) (fleet string, known bool)
 	OrderExists func(source, id string) bool
@@ -271,6 +275,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/chat/campaign-commitments", s.serveCampaignCommitment)
 	mux.HandleFunc("GET /api/chat/{fleet}/commitments", s.serveCommitments)
 	mux.HandleFunc("DELETE /api/chat/{fleet}/commitments/{id}", s.serveCommitmentDelete)
+	mux.Handle("PUT /api/chat/{fleet}/commitments/{id}/auto-merge", s.mergeGuarded(http.HandlerFunc(s.serveCommitmentAutoMerge)))
 	mux.HandleFunc("GET /api/chat/{fleet}/instructions", s.serveInstructions)
 	mux.HandleFunc("PUT /api/chat/{fleet}/instructions", s.serveInstructionsSet)
 	mux.HandleFunc("GET /api/chat/{fleet}/session", s.route((*fleetChat).serveSession))

@@ -20,7 +20,7 @@ func (s *Service) Owner(reference string) (string, *launcher.Error) {
 		return "", orderError(http.StatusBadRequest, err.Error())
 	}
 	host := hostOf(ref)
-	if have, ok := s.Store.Lookup(fmt.Sprintf("https://%s/%s/%s/issues/%d", host, ref.Owner, ref.Repo, ref.Number)); ok {
+	if have, ok := s.Followed(reference); ok {
 		return have.Fleet, nil
 	}
 	if s.Route != nil {
@@ -29,6 +29,15 @@ func (s *Service) Owner(reference string) (string, *launcher.Error) {
 		}
 	}
 	return "", orderError(http.StatusUnprocessableEntity, fmt.Sprintf("No fleet owns %s/%s, so Admiral can't read it", ref.Owner, ref.Repo))
+}
+
+// Followed is the campaign already followed for a reference. It reads nothing.
+func (s *Service) Followed(reference string) (Followed, bool) {
+	ref, err := campaigns.ParseIssueRef(reference)
+	if err != nil {
+		return Followed{}, false
+	}
+	return s.Store.Lookup(fmt.Sprintf("https://%s/%s/%s/issues/%d", hostOf(ref), ref.Owner, ref.Repo, ref.Number))
 }
 
 // Follow follows the campaign a reference names, or returns the one already followed; created says which.

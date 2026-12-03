@@ -191,7 +191,9 @@ type Service struct {
 	Hub           *server.Hub
 	// MergeGuard wraps the Merge route with its token check; with none the route refuses everything.
 	MergeGuard func(http.Handler) http.Handler
-	Orders     Orders
+	// CampaignAutoMerge gives the ids of a fleet's open campaign commitments with auto-merge on; nil means none.
+	CampaignAutoMerge func(fleet string) map[string]bool
+	Orders            Orders
 	// OnChange must not block.
 	OnChange func()
 
@@ -391,7 +393,10 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 }
 
 func roundOf(o map[string]string) int {
-	n, _ := strconv.Atoi(o["round"])
+	n, err := strconv.Atoi(o["round"])
+	if err != nil { // out of range answers the largest int, which a +1 turns negative
+		return 0
+	}
 	return max(n, 0)
 }
 
@@ -982,9 +987,13 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)
 	}
-	if req.Round == 0 { // a wake and a hand are the same ship
+	// Only a wake or a hand names its session; their round and key come from options the ship can write.
+	if req.Session == "" {
 		if err := s.State.SetFirstLaunch(got.Session, at); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its first launch cannot be written, so a restart turns auto-merge away: %v\n", got.Session, err)
+		}
+		if err := s.State.SetCommitmentKey(got.Session, req.CommitmentKey); err != nil {
+			fmt.Fprintf(s.log(), "admiral: ship %s: its commitment cannot be written, so a restart loses its campaign's auto-merge: %v\n", got.Session, err)
 		}
 	}
 	s.launched(req, got, req.Panel)

@@ -73,6 +73,7 @@ type campaignCommitmentView struct {
 	TS              string `json:"ts"`
 	Launched        int    `json:"launched,omitempty"`
 	WaitingChildren int    `json:"waiting_children,omitempty"`
+	AutoMerge       bool   `json:"auto_merge,omitempty"`
 }
 
 type campaignView struct {
@@ -146,7 +147,7 @@ func (s *Service) json(f Followed) campaignView {
 	}
 	if s.Commitment != nil {
 		if c, ok := s.Commitment(f.Fleet, f.ID); ok {
-			out.Commitment = &campaignCommitmentView{ID: c.ID, TS: c.TS.UTC().Format(time.RFC3339), Launched: c.Launched, WaitingChildren: c.WaitingChildren}
+			out.Commitment = &campaignCommitmentView{ID: c.ID, TS: c.TS.UTC().Format(time.RFC3339), Launched: c.Launched, WaitingChildren: c.WaitingChildren, AutoMerge: c.AutoMerge}
 		}
 	}
 	out.Reading = s.reader(f.ID).active.Load() > 0
