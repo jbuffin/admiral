@@ -490,3 +490,217 @@ func TestAPRAnsweredAsConflictingWithItsStacksBaseServesTheProblemUnderTheNameTh
 		t.Errorf("ProblemsOf = %s, %v, %v, want the base conflict alone as conflicts_with_base", b, any, err)
 	}
 }
+
+// stackChecked is a clean top layer whose stack base check ran, conflicting with base unless base is empty.
+func stackChecked(base string) Status {
+	s := wOpen()
+	s.StackChecked, s.ConflictsWithBase = true, base
+	return s
+}
+
+// remoored is the ship moored again after the round that saved next.
+func remoored(in *WakeInput, next WakeState) {
+	in.State = next
+	in.Record.MooredAt = in.Now.Add(15 * time.Minute)
+	in.Now = in.Now.Add(30 * time.Minute)
+}
+
+// quiet polls twice, an hour apart, and fails if either poll wakes.
+func quiet(t *testing.T, in *WakeInput, why string) {
+	t.Helper()
+	for i := 0; i < 2; i++ {
+		d := DecideWake(*in)
+		if d.Wake {
+			t.Fatalf("%s: poll %d woke the ship: %s", why, i, d.Feedback)
+		}
+		in.State = d.Next
+		in.Now = in.Now.Add(time.Hour)
+	}
+}
+
+// wokenForTheBaseConflict moors a two-PR ship whose stack conflicts with main and returns it moored again after that round.
+func wokenForTheBaseConflict(t *testing.T) WakeInput {
+	t.Helper()
+	in := fixInput(wOpen(), stackChecked("main"))
+	d := settled(t, in)
+	if !d.Wake {
+		t.Fatal("the stack's conflict with its base never woke the ship")
+	}
+	in.Now = in.Now.Add(wDebounce)
+	remoored(&in, d.Next)
+	return in
+}
+
+func TestAStackThatConflictsWithItsBaseWakesTheMooredShipOnce(t *testing.T) {
+	in := fixInput(wOpen(), stackChecked("main"))
+
+	d := settled(t, in)
+
+	if !d.Wake || d.PR != wpr2 {
+		t.Fatalf("decision = wake %v on %q, want a round on the top PR %s", d.Wake, d.PR, wpr2)
+	}
+	if header := "Feedback on the ship's PRs: " + wpr1 + ", " + wpr2 + "\n"; !strings.HasPrefix(d.Feedback, header) {
+		t.Errorf("feedback does not start %q:\n%s", header, d.Feedback)
+	}
+	if !strings.Contains(d.Feedback, "conflicts with main as a whole") {
+		t.Errorf("feedback does not say the stack conflicts with main:\n%s", d.Feedback)
+	}
+	in.Now = in.Now.Add(wDebounce)
+	remoored(&in, d.Next)
+	quiet(t, &in, "the same conflict still standing")
+}
+
+func TestAStackCheckThatDidNotRunDoesNotForgetTheBaseConflict(t *testing.T) {
+	in := wokenForTheBaseConflict(t)
+
+	in.Answers[wpr2] = wOpen()
+	quiet(t, &in, "a poll whose stack check did not run")
+	in.Answers[wpr2] = stackChecked("main")
+
+	quiet(t, &in, "the conflict seen again, never seen clear")
+}
+
+func TestABaseConflictAStackCheckSawClearWakesAgainWhenItReturns(t *testing.T) {
+	in := wokenForTheBaseConflict(t)
+
+	in.Answers[wpr2] = stackChecked("")
+	quiet(t, &in, "a clean stack")
+	in.Answers[wpr2] = stackChecked("main")
+
+	if d := settled(t, in); !d.Wake || d.PR != wpr2 {
+		t.Errorf("decision = wake %v on %q, want the returned conflict to wake the ship again", d.Wake, d.PR)
+	}
+}
+
+func TestTheAutomaticWakeDoesNotFireAgainForABaseConflictAFixRoundCarried(t *testing.T) {
+	in := fixInput(wOpen(), stackChecked("main"))
+	if d := settled(t, in); !d.Wake {
+		t.Fatal("the premise fails: without a Fix round the base conflict does not wake the ship")
+	}
+	round, ok := DecideFixRound(in)
+	if !ok {
+		t.Fatal("no fix round")
+	}
+
+	remoored(&in, round.Next)
+
+	quiet(t, &in, "a base conflict the fix round carried")
+}
+
+func TestAnAutomaticWakeForAMergeProblemIsTheWholeShipsFixRound(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		bad     Status
+		section string
+	}{
+		{"a conflict", conflicting(), "## conflict"},
+		{"behind a strict base", behindStrict(), "## behind_base"},
+		{"a failing check", failing("CI / test"), "## check_failed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			upper := wOpen()
+			upper.Reviews = []Review{wRev("R7", wUser("alice"), "CHANGES_REQUESTED", "split this function", wEv)}
+			in := fixInput(c.bad, upper)
+			in.Reviewers = []string{"alice"}
+			first := DecideWake(in)
+			if first.Wake {
+				t.Fatalf("woke inside the debounce: %s", first.Feedback)
+			}
+			in.State, in.Now = first.Next, in.Now.Add(wDebounce)
+			fix, ok := DecideFixRound(in)
+			if !ok {
+				t.Fatal("no fix round")
+			}
+
+			d := DecideWake(in)
+
+			if !d.Wake || d.PR != wpr1 {
+				t.Fatalf("decision = wake %v on %q, want a round on %s", d.Wake, d.PR, wpr1)
+			}
+			if header := "Feedback on the ship's PRs: " + wpr1 + ", " + wpr2 + "\n"; !strings.HasPrefix(d.Feedback, header) {
+				t.Errorf("feedback does not start %q:\n%s", header, d.Feedback)
+			}
+			for _, want := range []string{c.section, "split this function"} {
+				if !strings.Contains(d.Feedback, want) {
+					t.Errorf("feedback lacks %q:\n%s", want, d.Feedback)
+				}
+			}
+			if d.Feedback != fix.Feedback {
+				t.Errorf("feedback differs from the Fix button's:\n%s\n--- Fix ---\n%s", d.Feedback, fix.Feedback)
+			}
+			if got := d.Next.PRs[wpr2].Cursor; !got.At.Equal(wEv) || !reflect.DeepEqual(got.IDs, []string{"R7"}) {
+				t.Errorf("upper layer's cursor = %+v, want it past the review the round carried", got)
+			}
+			remoored(&in, d.Next)
+			quiet(t, &in, "everything the round carried")
+		})
+	}
+}
+
+func TestAMergeProblemOnAnUpperLayerCarriesALowerLayersReviewInTheSameRound(t *testing.T) {
+	lower := wOpen()
+	lower.Reviews = []Review{wRev("R7", wUser("jbuffin"), "CHANGES_REQUESTED", "split this function", wEv)}
+
+	d := settled(t, fixInput(lower, conflicting()))
+
+	if !d.Wake || d.PR != wpr2 {
+		t.Fatalf("decision = wake %v on %q, want the round on %s, the lowest PR with a merge problem", d.Wake, d.PR, wpr2)
+	}
+	for _, want := range []string{"## conflict", "split this function"} {
+		if !strings.Contains(d.Feedback, want) {
+			t.Errorf("feedback lacks %q:\n%s", want, d.Feedback)
+		}
+	}
+}
+
+func TestOneRoundCarriesEveryLayersMergeProblems(t *testing.T) {
+	in := fixInput(conflicting(), behindStrict())
+
+	d := settled(t, in)
+
+	if !d.Wake || d.PR != wpr1 {
+		t.Fatalf("decision = wake %v on %q, want a round on %s", d.Wake, d.PR, wpr1)
+	}
+	for _, want := range []string{"Feedback on " + wpr1 + "\n", "## conflict", "Feedback on " + wpr2 + "\n", "## behind_base"} {
+		if !strings.Contains(d.Feedback, want) {
+			t.Errorf("feedback lacks %q:\n%s", want, d.Feedback)
+		}
+	}
+	in.Now = in.Now.Add(wDebounce)
+	remoored(&in, d.Next)
+	quiet(t, &in, "problems the round carried")
+}
+
+func TestAnAutomaticWakeForTheOnlyPRsMergeProblemIsTheFixPRRound(t *testing.T) {
+	in := fixInput(conflicting())
+	first := DecideWake(in)
+	in.State, in.Now = first.Next, in.Now.Add(wDebounce)
+	fix, ok := DecideFixRound(in)
+	if !ok {
+		t.Fatal("no fix round")
+	}
+
+	d := DecideWake(in)
+
+	if !d.Wake || d.PR != wpr1 || d.Feedback != fix.Feedback {
+		t.Errorf("decision = wake %v on %q with\n%s\nwant the Fix PR round:\n%s", d.Wake, d.PR, d.Feedback, fix.Feedback)
+	}
+}
+
+func TestAReviewAfterAConflictRoundWakesForThatReviewAlone(t *testing.T) {
+	in := fixInput(conflicting(), wOpen())
+	round, ok := DecideFixRound(in)
+	if !ok {
+		t.Fatal("no fix round")
+	}
+	remoored(&in, round.Next)
+	upper := wOpen()
+	upper.Reviews = []Review{wRev("R8", wUser("jbuffin"), "CHANGES_REQUESTED", "rename it", in.Record.MooredAt.Add(time.Minute))}
+	in.Answers[wpr2] = upper
+
+	d := DecideWake(in)
+
+	if !d.Wake || d.PR != wpr2 || d.Feedback != FeedbackText(wpr2, d.Events) || !reflect.DeepEqual(kinds(d), []EventKind{EventReview}) {
+		t.Errorf("decision = wake %v on %q with %v:\n%s\nwant a review-only round on %s", d.Wake, d.PR, kinds(d), d.Feedback, wpr2)
+	}
+}
