@@ -118,13 +118,29 @@ func TestAStationSocketIsSentOnlyShipsAndNothingItSaysCounts(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	// The hub drops a socket once its read loop ends, so by then the station's messages were all read.
+	_ = station.Close(websocket.StatusNormalClosure, "")
+	for hub.Len() != 1 {
+		if ctx.Err() != nil {
+			t.Fatalf("%d sockets open, want the window alone", hub.Len())
+		}
+		time.Sleep(time.Millisecond)
+	}
 	select {
 	case kind := <-heard:
 		t.Errorf("a station's %s reached its handler", kind)
+		for len(heard) > 0 {
+			<-heard
+		}
 	default:
 	}
 	say(window, map[string]string{"type": "marker"})
-	if got := <-heard; got != "marker" {
-		t.Errorf("heard %s, want the window's own message", got)
+	select {
+	case got := <-heard:
+		if got != "marker" {
+			t.Errorf("heard %s, want the window's own message", got)
+		}
+	case <-ctx.Done():
+		t.Error("the window's own message never reached its handler")
 	}
 }

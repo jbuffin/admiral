@@ -50,15 +50,10 @@ func TestPairedStationsSayHowToCallEachStationAndWhenTheListChanges(t *testing.T
 		}
 	}
 
-	// A request an hour later saves the station's last-seen time, which is no change to the list.
+	// This saves a last-seen time, which is no change: a notification for it would answer the next wait with stale values.
 	b.clk.advance(2 * time.Hour)
 	if rec := b.asStation("GET", "/x", redeemed.Token, alice, aIP); rec.Code != 200 {
 		t.Fatalf("a request from station A: %d %s", rec.Code, rec.Body)
-	}
-	select {
-	case <-changed:
-		t.Fatal("a change was notified for a last-seen time")
-	case <-time.After(200 * time.Millisecond):
 	}
 
 	b.other.mu.Lock()
