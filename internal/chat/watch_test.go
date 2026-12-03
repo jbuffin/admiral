@@ -25,6 +25,7 @@ func TestAStationSocketAloneDoesNotCountAsWatchingAChat(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	want := 0
 	connect := func(stationID string) {
 		t.Helper()
 		c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws",
@@ -33,9 +34,13 @@ func TestAStationSocketAloneDoesNotCountAsWatchingAChat(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = c.CloseNow() })
-		// The hello comes after the hub has the client.
-		if _, _, err := c.Read(ctx); err != nil {
-			t.Fatal(err)
+		// The server writes its hello before the hub has the client, so wait on the hub.
+		want++
+		for s.Hub.Len() < want {
+			if ctx.Err() != nil {
+				t.Fatalf("hub has %d clients, want %d", s.Hub.Len(), want)
+			}
+			time.Sleep(time.Millisecond)
 		}
 	}
 
