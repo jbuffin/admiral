@@ -45,6 +45,8 @@ type Record struct {
 	Routine string `json:"routine,omitempty"`
 	// Commitment is the ship's commitment:<id> launch key, so a moored ship still holds its commitment.
 	Commitment string `json:"commitment,omitempty"`
+	// AutoMerge has the server merge the ship's pull requests once GitHub allows it.
+	AutoMerge bool `json:"auto_merge,omitempty"`
 	// Launched is the ship's launch stamp, so a ship trigger recorded on a moored ship pairs with its outcome records.
 	Launched string `json:"launched,omitempty"`
 	// FirstLaunched is the stamp of the ship's first launch, which a wake never moves.
