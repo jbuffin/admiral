@@ -1,5 +1,5 @@
-import { cleanup, render, screen, within } from '@testing-library/preact';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as api from './api';
 import { RemoteAccess } from './RemoteAccessPage';
 
@@ -59,4 +59,20 @@ test('a plain device shows no forwarding line beside one that has it', async () 
   expect(phone.getByText('Notifications on · forwarded')).toBeTruthy();
   expect(tablet.getByText(/paired .* · last seen /)).toBeTruthy();
   expect(tablet.queryByText(/forwarded|Forwarding stopped/)).toBeNull();
+});
+
+test('the address has a copy icon button, and a refused clipboard asks to select the address', async () => {
+  const writeText = vi.fn(async (_text: string) => Promise.reject(new Error('denied')));
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
+  onTestFinished(() => void vi.unstubAllGlobals());
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: 'https://mac.example.ts.net/', serveOff: '', listenExplicit: false, checks: [] } });
+  vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
+  render(<RemoteAccess />);
+  const copy = await screen.findByRole('button', { name: 'Copy' });
+  expect(copy.querySelector('svg')).not.toBeNull();
+  expect(copy.textContent).not.toContain('Copy');
+  fireEvent.click(copy);
+  expect(await screen.findByText('Select the address and copy it.')).toBeTruthy();
+  expect(writeText.mock.calls).toEqual([['https://mac.example.ts.net/']]);
 });

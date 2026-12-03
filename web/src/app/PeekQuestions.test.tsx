@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { expect, test, vi } from 'vitest';
 import { type AnswerBody, type Draft, blankDraft } from '../questions';
@@ -106,4 +106,23 @@ test("an option's description renders as inline markdown inside its button", () 
   expect(radio.querySelector('code')!.textContent).toBe('pnpm');
   expect(radio.querySelector('strong')!.textContent).toBe('speed');
   expect(radio.textContent).not.toContain('`');
+});
+
+test('inline code in an option button picks the option without copying, while code in the question text copies', async () => {
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  const qs: InboxQuestion[] = [{ id: 'q', text: 'Run `make` with which tool?', options: [{ label: 'pnpm', description: 'Use `pnpm`' }] }];
+  function One() {
+    const [draft, setDraft] = useState<Draft>(blankDraft());
+    return <PeekQuestions questions={qs} draft={draft} edit={(fn) => setDraft(fn)} onSend={() => {}} />;
+  }
+  render(<One />);
+  const option = screen.getByRole('radio', { name: /^pnpm/ });
+  expect(option.querySelector('[role="button"], [tabindex], [aria-label]')).toBeNull();
+  fireEvent.click(option.querySelector('code')!);
+  await act(async () => {});
+  expect(option.getAttribute('aria-checked')).toBe('true');
+  expect(writeText).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('make'));
+  await waitFor(() => expect(writeText.mock.calls).toEqual([['make']]));
 });
