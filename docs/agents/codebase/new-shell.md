@@ -78,6 +78,7 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - A `Ship` and an inbox entry are addresses already, so pass them whole. A hook that depends on a ship takes `const who = shipKey(a)` before it, lists `who`, and reads the address inside from a ref holding `a` (`held.current = a`); `react-hooks/exhaustive-deps` rejects the call in the list and the object in the body. Reading it back with `addressOfKey(who)` would take a session shaped `<32 hex>:x` for another station.
   - This station's paths are `/app/ships/<session>` and `/api/v1/ships/<session>/…`; another station's are `/app/stations/<id>/ships/<session>` and `/api/v1/stations/<id>/ships/<session>/…` (no server route yet, so its view says the ship is gone). The shell learns this station's ID from `GET /api/v1/version` (`loadStation`).
   - `shipAddress.ts` stays free of `router.ts` and anything else that reads `location` on import, so node tests and `markdown.ts` can import it.
+- Markdown goes on the page only through `MarkdownView.tsx`, which also owns code copying; pass `copy={false}` inside a button or link, which keeps its own action.
 - Routes: `/app/inbox`, its Peek paths `/app/inbox/<session>`.
   - `/app/inbox/<session>/crew/<name>` and `/app/inbox/<session>/item/<id>` and `/app/inbox/<session>/merge` (a session or crew name holding `/` is no Peek).
   - `/app/ships` (a ship opens on Terminal with `?tab=terminal` or on its PR tab with `?tab=pr`; the ship view drops the query from the URL once read, and any other value opens Conversation).

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { useFocusOnOpen } from './hooks/focus';
-import { renderMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import { Sheet } from './Sheet';
 import { shipApi, shipKey, type ShipAddress } from './shipAddress';
 
@@ -39,7 +39,7 @@ export function FindingsSheet({ ship, firstLaunched, onClose }: { ship: ShipAddr
       <div class="findings-body">
         {state.kind === 'loading' ? <p class="sheet-sub">Loading findings…</p> : null}
         {state.kind === 'error' ? <p class="sheet-sub">{UNAVAILABLE}</p> : null}
-        {state.kind === 'ready' ? <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(state.markdown) }} /> : null}
+        {state.kind === 'ready' ? <MarkdownView src={state.markdown} /> : null}
       </div>
     </Sheet>
   );

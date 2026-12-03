@@ -1,3 +1,4 @@
+import { CHECK_PATH, COPY_PATH } from './copyIcon';
 import type { SurfaceId } from './surfaces';
 
 const P: Record<string, preact.ComponentChildren> = {
@@ -31,6 +32,8 @@ const P: Record<string, preact.ComponentChildren> = {
   ),
   preferences: <path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" />,
+  copy: <path d={COPY_PATH} />,
+  check: <path d={CHECK_PATH} />,
   plus: <path d="M12 5v14M5 12h14" />,
   chevron: <path d="M7 10l5 5 5-5" />,
   refresh: <path d="M19 12a7 7 0 1 1-2.1-5M19 4.5V8h-3.5" />,
@@ -51,7 +54,7 @@ const P: Record<string, preact.ComponentChildren> = {
   moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
 };
 
-export function Icon({ name, size = 15 }: { name: SurfaceId | 'more' | 'chevron' | 'plus' | 'send' | 'refresh' | 'arrow' | 'search' | 'sun' | 'moon'; size?: number }) {
+export function Icon({ name, size = 15 }: { name: SurfaceId | 'more' | 'chevron' | 'plus' | 'send' | 'refresh' | 'arrow' | 'search' | 'sun' | 'moon' | 'copy' | 'check'; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       {P[name]}

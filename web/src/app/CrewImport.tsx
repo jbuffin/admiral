@@ -4,7 +4,7 @@ import { Actions, Button } from './Button';
 import { crewApi, updateStateWords } from './crew';
 import { ConnectGitHubLink, noScan, type Scan, scanLine, UnpublishConfirm, type SharingView } from './CrewShare';
 import { usePollUntil } from './hooks/poll';
-import { renderMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 
 interface Preview {
   source?: string;
@@ -220,8 +220,8 @@ export function CrewImport({ fleetKey, harness, reload, onClose }: { fleetKey: s
                     ) : null,
                   )}
                 </dl>
-                <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(preview.card['pick-me-when']) }} />
-                {preview.card.instructions ? <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(preview.card.instructions) }} /> : null}
+                <MarkdownView src={preview.card['pick-me-when']} />
+                {preview.card.instructions ? <MarkdownView src={preview.card.instructions} /> : null}
               </div>
               <pre class="line-diff" aria-label="File to import">
                 {preview.bytes}

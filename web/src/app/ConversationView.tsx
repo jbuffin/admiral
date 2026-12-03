@@ -5,7 +5,7 @@ import { hasConversationAdapter } from './conversationGate';
 import { Actions, Button } from './Button';
 import { Icon } from './Icon';
 import type { Conversation } from './conversation';
-import { renderMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import { QuestionCall } from './QuestionCall';
 import { shipKey, type ShipAddress } from './shipAddress';
 import { resetLabel, timedBubbles } from './chat';
@@ -67,7 +67,7 @@ function Message({ item, timed }: { item: Item; timed: boolean }) {
   if (item.kind === 'assistant')
     return (
       <div class="msg assistant">
-        <div class="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text ?? '') }} />
+        <MarkdownView src={item.text ?? ''} />
         {timed ? <MessageTime at={item.at} /> : null}
       </div>
     );

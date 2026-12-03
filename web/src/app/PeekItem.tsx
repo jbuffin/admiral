@@ -5,7 +5,7 @@ import { refreshCampaigns } from './campaignsLink';
 import { rememberFleet } from './fleets';
 import { ConfirmStep, type Filed } from './NewCampaign';
 import { campaignPath, go } from './router';
-import { renderMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import type { Entry } from './inbox';
 import { prLink } from '../inbox';
 import { createDecisions, type Decisions, type FindingCard, readCards, type Verdict } from '../findings';
@@ -17,7 +17,7 @@ import type { ReviewerFields } from './reviewerNote';
 import { itemApi, shipKey } from './shipAddress';
 
 // Item files are written by ships and are untrusted: the prose fields (summary, finding quote, reason and reply) go
-// through renderMarkdown, which allows no raw HTML and only safe links; the rest renders as text.
+// through MarkdownView, whose renderer allows no raw HTML and only safe links; the rest renders as text.
 
 export type ReviewStep = 'idle' | 'choose' | 'confirm' | 'discard';
 export interface ReviewUi {
@@ -211,7 +211,7 @@ export function ReviewBody({ entry, ui, set, acting, submit, discard }: { entry:
     <>
       <div class="inbox-summary">
         <span class="inbox-eyebrow">Summary</span>
-        <div class="inbox-summary-text md" dangerouslySetInnerHTML={{ __html: renderMarkdown(typeof r?.summary === 'string' ? r.summary : '') }} />
+        <MarkdownView src={typeof r?.summary === 'string' ? r.summary : ''} class="inbox-summary-text" />
       </div>
       <div class="inbox-prrow">
         <PrLine pr={pr} />
@@ -299,15 +299,15 @@ function FindingCardView({ card, n, d, draft, setDraft, locked, changed }: CardP
       <div class="inbox-finding-head">
         <span class="inbox-kind">{VERDICT[card.verdict]}</span> <span class="inbox-source">{card.source}</span>
       </div>
-      <blockquote class="inbox-quote md" dangerouslySetInnerHTML={{ __html: renderMarkdown(card.quote) }} />
+      <MarkdownView tag="blockquote" src={card.quote} class="inbox-quote" />
       <span class="inbox-eyebrow">Why:</span>
-      <div class="inbox-why md" dangerouslySetInnerHTML={{ __html: renderMarkdown(card.reason) }} />
+      <MarkdownView src={card.reason} class="inbox-why" />
       {shown && (
         <div class="inbox-proposal">
           <span class="inbox-eyebrow">{shown.kind === 'reply' ? 'Proposed reply' : 'Proposed change'}</span>
           {draft === undefined ? (
             shown.kind === 'reply' ? (
-              <div class="inbox-reply md" dangerouslySetInnerHTML={{ __html: renderMarkdown(shown.content) }} />
+              <MarkdownView src={shown.content} class="inbox-reply" />
             ) : (
               <pre class="inbox-pre">{shown.content}</pre>
             )

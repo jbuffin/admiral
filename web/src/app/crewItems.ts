@@ -1,6 +1,8 @@
 // The crew Inbox items are written by ships and are untrusted: every reader degrades a wrong-typed field to an
 // empty value, and every string here is rendered as text or through renderMarkdown, never as HTML.
 
+import { renderMarkdown, type RenderOptions } from './markdown';
+
 export interface CrewNote {
   id: string;
   member: string;
@@ -132,6 +134,19 @@ export function markHidden(text: string): { text: string; count: number } {
     } else out += ch;
   }
   return { text: out, count };
+}
+
+const plain = (html: string) => html.replace(/<[^>]*>/g, '');
+const unescape = (t: string) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// The card is where a person approves exactly what a ship wrote, so the rendering may not hide any of it: entities decode
+// to hidden characters after the source was checked, a link's target hides behind its text, and a lone reference
+// definition renders to nothing.
+export function approvalMarkdown(src: string, opts?: RenderOptions): string {
+  const html = renderMarkdown(src, undefined, opts)
+    .replace(/<a href="([^"]*)"([^>]*)>(.*?)<\/a>/g, (m, href: string, rest: string, inner: string) => (unescape(plain(inner)) === unescape(href) ? m : `${m} <span class="crew-note-stamp">(${href})</span>`));
+  return markHidden(plain(html).trim() === '' && src.trim() !== '' ? `<p>${escape(src)}</p>` : html).text;
 }
 
 export interface MissionItem {

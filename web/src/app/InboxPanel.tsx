@@ -6,7 +6,7 @@ import { call } from './api';
 import { Button } from './Button';
 import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
-import { renderMarkdown } from './markdown';
+import { MarkdownView } from './MarkdownView';
 import { isChatSession, Peek, peekKeys } from './Peek';
 import { REMOVED_FOLD } from './itemActions';
 import { bridgeSearch } from './peekLink';
@@ -95,7 +95,7 @@ export function Row({ e, now, phone, selected, fold, peekHref }: { e: Entry; now
           </button>
           {open ? (
             <>
-              <div class="inbox-body md" dangerouslySetInnerHTML={{ __html: renderMarkdown(e.item?.notice?.body ?? '') }} />
+              <MarkdownView src={e.item?.notice?.body ?? ''} class="inbox-body" />
               <div class="inbox-send-row inbox-body">
                 <Button label="Dismiss" pending={['item', shipKey(e), e.id!, 'remove']} onClick={dismiss} />
               </div>
