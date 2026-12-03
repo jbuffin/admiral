@@ -106,17 +106,20 @@ test("boarding a ship with an open question shows a rail of that ship's items al
 
 test('a question is answered in the rail through its Inbox answer route, folds there, and the rail leaves after the hold', async () => {
   const socket = shipsSocket();
-  board(shipOf('b-own', 'Brisk Heron'), item('b-own', 'b-r', 'review', 'Review the diff', 10), item('b-own', 'b-q', 'question', 'Which port?', 11));
-  const side = await findRail();
-  fireEvent.click(within(side).getByRole('link', { name: /Which port\?/ }));
+  try {
+    board(shipOf('b-own', 'Brisk Heron'), item('b-own', 'b-r', 'review', 'Review the diff', 10), item('b-own', 'b-q', 'question', 'Which port?', 11));
+    const side = await findRail();
+    fireEvent.click(within(side).getByRole('link', { name: /Which port\?/ }));
 
-  fireEvent.click(await within(side).findByRole('radio', { name: '8080' }));
-  expect(within(side).queryByRole('textbox', { name: 'Message' })).toBeNull();
-  expect(within(side).queryByRole('link', { name: 'Open bridge' })).toBeNull();
-  // A shown ship turn would have asked for the conversation by now.
-  expect(socket.sent.filter((m) => m.type === 'conversation_open')).toEqual([]);
-  socket.stop();
-  fireEvent.click(within(side).getByRole('button', { name: 'Send answers' }));
+    fireEvent.click(await within(side).findByRole('radio', { name: '8080' }));
+    expect(within(side).queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(within(side).queryByRole('link', { name: 'Open bridge' })).toBeNull();
+    // A shown ship turn would have asked for the conversation by now.
+    expect(socket.sent.filter((m) => m.type === 'conversation_open')).toEqual([]);
+  } finally {
+    socket.stop();
+  }
+  fireEvent.click(within(rail()!).getByRole('button', { name: 'Send answers' }));
 
   const route = itemApi({ session: 'b-own' }, 'b-q', '/answer');
   await waitFor(() => expect(vi.mocked(api.call).mock.calls.filter(([method, path]) => method === 'POST' && path === route)).toHaveLength(1));
