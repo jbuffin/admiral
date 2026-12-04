@@ -361,7 +361,7 @@ a { color: inherit; text-decoration: none; }
 .station-card-name, .station-card .meta { flex: 1 1 0; min-width: 0; max-width: max-content; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .station-card-name { font-weight: 500; }
 .dock .meta { margin: 0; }
-.station-card .meta { text-align: right; }
+.station-card .meta { margin-left: auto; text-align: right; }
 .station-card .sl-minis > .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .station-load { margin-top: 6px; font-variant-numeric: tabular-nums; }
 .station-load[data-tone='warn'] { color: var(--color-warn); }
