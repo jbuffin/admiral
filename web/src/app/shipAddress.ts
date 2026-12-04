@@ -40,6 +40,9 @@ export const canTellLocal = (list: readonly { station?: string }[]): boolean => 
 /** The ship list holds every station's ships, so a bare session names only this station's. */
 export const localShip = <T extends ShipAddress>(list: readonly T[], session: string): T | undefined => list.find((s) => s.session === session && isLocal(s));
 
+/** The ship at an address: the same session on the same station. */
+export const shipAt = <T extends ShipAddress>(list: readonly T[], a: ShipAddress): T | undefined => list.find((s) => s.session === a.session && otherStation(s) === otherStation(a));
+
 const under = (a: ShipAddress): string => {
   const station = otherStation(a);
   return station ? `/stations/${enc(station)}` : '';

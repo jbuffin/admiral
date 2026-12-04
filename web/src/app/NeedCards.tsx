@@ -12,7 +12,7 @@ import { blankDraft } from '../questions';
 import type { Entry, InboxItem } from './inbox';
 import type { NeedCard, ThreadItem } from './chat';
 import type { useChat } from './useChat';
-import { localShip } from './shipAddress';
+import { isLocal, localShip } from './shipAddress';
 
 type Chat = ReturnType<typeof useChat>;
 type Need = Extract<ThreadItem, { kind: 'need' }>;
@@ -116,7 +116,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: st
   const reply = repliable(card) ? <ReplyBox id={item.id} chat={chat} placeholder={card.item_kind === 'stop' ? 'Or ask AdmiralBot about it' : 'Reply to AdmiralBot'} /> : null;
   const acting = useNeedActing(item.id, chat);
   const session = 'ship' in card ? card.ship : '_admiral';
-  const joined = inboxItems.value.find((i) => i.session === session && i.id === card.item);
+  const joined = inboxItems.value.find((i) => isLocal(i) && i.session === session && i.id === card.item);
   const fleetName = fleets.value.find((f) => f.key === fleet)?.name || fleet;
   // A reread serves a new object for the same card; the body keeps its decisions only while the item it reads is the same one.
   const held = useRef(card);

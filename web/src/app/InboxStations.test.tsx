@@ -1,0 +1,138 @@
+// The Inbox shows another station's items and ships, and what is done to them goes to their station.
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { afterEach, expect, test, vi } from 'vitest';
+import type { Ship } from './api';
+import type { InboxItem } from './inbox';
+import { InboxPanel } from './InboxPanel';
+import { go, loc } from './router';
+import { loadStation, thisStation } from './shipAddress';
+import { inboxItems, inboxLoaded, ships, shipsLoaded, watchShips } from './shipsLink';
+import { loadStations } from './stations';
+import { surfaceById } from './surfaces';
+import { SELF, ship, STUDIO, stubStations } from './testStations';
+
+// Answers a conversation_open as the server does, so a Peek reads the page and a message can send.
+class Socket {
+  readyState = 1;
+  onmessage?: (e: { data: string }) => void;
+  send(data: string) {
+    const { type, ship, station } = JSON.parse(data);
+    if (type === 'conversation_open') queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ type: 'conversation_opened', ship, station }) }));
+  }
+  close() {}
+}
+let unwatch = () => {};
+
+afterEach(() => {
+  cleanup();
+  unwatch();
+  go('/app/inbox', '');
+  thisStation.value = '';
+  ships.value = [];
+  shipsLoaded.value = false;
+  inboxItems.value = [];
+  inboxLoaded.value = false;
+  vi.unstubAllGlobals();
+});
+
+const relayed = `/api/v1/stations/${STUDIO}`;
+
+async function open(path: string, list: Ship[], items: InboxItem[] = [], routes: Record<string, unknown> = {}) {
+  const server = stubStations(undefined, routes);
+  vi.stubGlobal('WebSocket', Socket);
+  unwatch = watchShips();
+  await loadStation();
+  await loadStations();
+  ships.value = list;
+  shipsLoaded.value = true;
+  inboxItems.value = items;
+  inboxLoaded.value = true;
+  go(path, '');
+  render(<InboxPanel surface={surfaceById('inbox')} title={false} phone={false} />);
+  return server;
+}
+
+const question = (session: string, id: string, name = 'Faraway'): InboxItem => ({
+  version: 1,
+  station: STUDIO,
+  session,
+  id,
+  kind: 'question',
+  created: '2026-11-01T10:00:00Z',
+  title: 'Which port?',
+  name,
+  question: { questions: [{ id: 'p', text: 'Which port?', options: [{ label: '80' }, { label: '8080' }] }] },
+});
+
+const stop = (station: string, session: string, name: string) => ship(station, session, name, { status: 'needs_you', reason: 'stop', stop_since: '2026-11-01T10:00:00Z' });
+
+const send = async (text: string) => {
+  const box = await screen.findByRole('textbox', { name: 'Message' });
+  fireEvent.input(box, { target: { value: text } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+};
+
+test('answering another station’s question posts to that station’s item', async () => {
+  const path = `${relayed}/inbox/s-answer/q-answer/answer`;
+  const server = await open(`/app/stations/${STUDIO}/inbox/s-answer/item/q-answer`, [], [question('s-answer', 'q-answer')], { [path]: {} });
+  fireEvent.click(await screen.findByRole('radio', { name: '8080' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send answers' }));
+  await waitFor(() => expect(server.sent).toContain(`POST ${path}`));
+});
+
+test('removing another station’s item posts to that station, and its folded row keeps the station pill', async () => {
+  const path = `${relayed}/inbox/s-remove/q-remove/remove`;
+  const server = await open('/app/inbox', [], [question('s-remove', 'q-remove', 'Gull')], { [path]: {} });
+  const row = screen.getByRole('link', { name: /Which port/ });
+  expect(row.textContent).toContain('Studio');
+  expect(row.getAttribute('href')).toBe(`/app/stations/${STUDIO}/inbox/s-remove/item/q-remove`);
+  fireEvent.click(row);
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove from inbox' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  await waitFor(() => expect(server.sent).toContain(`POST ${path}`));
+  // The shared queue may still hold another test's folded row.
+  const folded = () => screen.queryAllByRole('status').map((s) => s.closest('li')?.textContent ?? '').find((t) => t.includes('Gull'));
+  await waitFor(() => expect(folded()).toContain('Studio'));
+});
+
+test('another station’s stop is listed with its station, and a message from its Peek goes there', async () => {
+  const path = `${relayed}/ships/s-stop/messages`;
+  const server = await open('/app/inbox', [stop(STUDIO, 's-stop', 'Faraway')], [], { [path]: {} });
+  const row = screen.getByRole('link', { name: /Faraway/ });
+  expect(row.textContent).toContain('Studio');
+  fireEvent.click(row);
+  await send('carry on');
+  await waitFor(() => expect(server.sent).toContain(`POST ${path}`));
+  expect(server.sent).not.toContain('POST /api/v1/ships/s-stop/messages');
+});
+
+test('two ships of one session each have a row, and each Peek messages its own station', async () => {
+  const local = '/api/v1/ships/s-pair/messages';
+  const remote = `${relayed}/ships/s-pair/messages`;
+  const server = await open('/app/inbox', [stop(SELF, 's-pair', 'Nearby'), stop(STUDIO, 's-pair', 'Faraway')], [], { [local]: {}, [remote]: {} });
+  const posts = () => server.sent.filter((s) => s.startsWith('POST') && s.endsWith('/messages'));
+  expect(screen.getByRole('link', { name: /Nearby/ }).getAttribute('href')).toBe('/app/inbox/s-pair');
+  expect(screen.getByRole('link', { name: /Faraway/ }).getAttribute('href')).toBe(`/app/stations/${STUDIO}/inbox/s-pair`);
+  fireEvent.click(screen.getByRole('link', { name: /Nearby/ }));
+  await send('near');
+  await waitFor(() => expect(posts()).toEqual([`POST ${local}`]));
+  go(`/app/stations/${STUDIO}/inbox/s-pair`, '');
+  await screen.findByRole('heading', { name: /Faraway/ });
+  await send('far');
+  await waitFor(() => expect(posts()).toEqual([`POST ${local}`, `POST ${remote}`]));
+});
+
+test('leaving another station’s stop marks it seen on that station', async () => {
+  const path = `${relayed}/ships/s-seen/seen`;
+  const server = await open(`/app/stations/${STUDIO}/inbox/s-seen`, [stop(STUDIO, 's-seen', 'Faraway')], [], { [path]: {} });
+  await screen.findByRole('region', { name: 'Peek' });
+  go('/app/inbox', '');
+  await waitFor(() => expect(server.sent).toContain(`POST ${path}`));
+});
+
+test('Enter on another station’s stop opens that station’s ship', async () => {
+  await open(`/app/stations/${STUDIO}/inbox/s-enter`, [stop(STUDIO, 's-enter', 'Faraway'), ship(SELF, 's-enter', 'Nearby')]);
+  await screen.findByRole('region', { name: 'Peek' });
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  await waitFor(() => expect(loc.value.path).toBe(`/app/stations/${STUDIO}/ships/s-enter`));
+});

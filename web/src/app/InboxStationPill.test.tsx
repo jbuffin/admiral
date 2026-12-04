@@ -1,12 +1,12 @@
-// An Inbox row names the station of this station's ship, never of a remote ship sharing its session.
+// An Inbox row names the station its item or ship is on, never that of another ship sharing its session.
 import { render, screen } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import { InboxPanel } from './InboxPanel';
 import { loadStation, thisStation } from './shipAddress';
 import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
-import { loadStations } from './stations';
+import { loadStations, watchStations } from './stations';
 import { surfaceById } from './surfaces';
-import { SELF, ship, STUDIO, stubStations } from './testStations';
+import { SELF, ship, STUDIO, stubStations, UNKNOWN } from './testStations';
 
 afterEach(() => {
   thisStation.value = '';
@@ -30,4 +30,34 @@ test('an Inbox row that names a ship shows this station beside it', async () => 
   expect(row.textContent).toContain('Nearby');
   expect(row.textContent).toContain('MacBook Pro');
   expect(row.textContent).not.toContain('Studio');
+});
+
+const item = (station: string, id: string) => ({ version: 1, station, id, session: 's-1', kind: 'question' as const, created: '2026-11-01T10:00:00Z', title: 'Which host?', name: 'Faraway' });
+
+test('another station’s item names its station, though a local ship shares its session', async () => {
+  stubStations();
+  await loadStation();
+  await loadStations();
+  ships.value = [ship(SELF, 's-1', 'Nearby')];
+  shipsLoaded.value = true;
+  inboxItems.value = [item(STUDIO, 'q-far')];
+  inboxLoaded.value = true;
+  render(<InboxPanel surface={surfaceById('inbox')} title={false} phone={false} />);
+  const row = screen.getByRole('link', { name: /Which host/ });
+  expect(row.textContent).toContain('Studio');
+  expect(row.textContent).not.toContain('MacBook Pro');
+});
+
+test('an Inbox item of a station the list does not name reloads the list', async () => {
+  const server = stubStations();
+  await loadStation();
+  const stop = watchStations();
+  const reads = () => server.sent.filter((s) => s === 'GET /api/v1/stations').length;
+  try {
+    await vi.waitFor(() => expect(reads()).toBe(1));
+    inboxItems.value = [item(UNKNOWN, 'q-new')];
+    await vi.waitFor(() => expect(reads()).toBe(2));
+  } finally {
+    stop();
+  }
 });

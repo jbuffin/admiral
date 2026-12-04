@@ -6,7 +6,7 @@ import { canTellLocal, isLocal } from './shipAddress';
 
 /** The shown notifications whose entry is gone, or whose ship stop is seen, by the payload each carries: an item's tag and a crew boat's have the same shape. */
 export function staleNotices<N extends { data: unknown }>(shown: N[], now: { ships: Ship[]; items: InboxItem[] }): N[] {
-  if (!canTellLocal(now.ships)) return [];
+  if (!canTellLocal([...now.ships, ...now.items])) return [];
   return shown.filter((n) => {
     const target = pushTargetOfData(n.data);
     if (target === null) return false;

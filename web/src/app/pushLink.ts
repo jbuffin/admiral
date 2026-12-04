@@ -36,7 +36,7 @@ export function watchPush(): () => void {
     void ships.value;
     void inboxItems.value;
     if (!canResolve({ link: shipsLink.value, shipsFresh: shipsFresh.value, inboxFresh: inboxFresh.value })) return;
-    if (!canTellLocal(ships.value)) return;
+    if (!canTellLocal([...ships.value, ...inboxItems.value])) return;
     const p = pending.value;
     if (p) {
       pending.value = null;

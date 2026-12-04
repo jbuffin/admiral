@@ -1,4 +1,4 @@
-// A remote ship makes no Inbox entry, and a lookup by session alone never finds it.
+// A remote ship makes its own Inbox entries, and a lookup by session alone never finds it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { alertDestination } from './alerts';
 import type { Ship } from './api';
@@ -6,10 +6,10 @@ import { syncSharedQueue } from './attention';
 import { childShipsKey, shipOfChild } from './campaign';
 import { launchLineView, shipCardView } from './chat';
 import { triggerWords } from './chatSettings';
-import { createInboxQueue, sharedInboxQueue } from './inbox';
+import { createInboxQueue, sharedInboxQueue, type InboxItem } from './inbox';
 import { launchCardView } from './launchCard';
 import { shipsOnOrder } from './moored';
-import { thisStation } from './shipAddress';
+import { shipAt, thisStation } from './shipAddress';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { staleNotices } from './staleNotices';
 import { SELF, ship, STUDIO } from './testStations';
@@ -39,15 +39,22 @@ describe('the Inbox queue', () => {
     ['merge', { status: 'moored', stack_ready: true } as const],
     ['crew stop', { crew: [boat], crew_live: 1 }],
     ['re-review', { status: 'moored', prs: [{ url: 'https://github.com/acme/api/pull/7', state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'MERGEABLE', conflicts: false, ready: true, reviewing: true, author: 'dana', responded: true }] }],
-  ])('builds a %s entry for this station’s ship only', (_, fields) => {
+  ])('builds a %s entry for each station’s ship of one session', (_, fields) => {
     const extra = fields as Partial<Ship>;
-    const entries = (list: ReturnType<typeof ship>[]) => {
-      const queue = createInboxQueue();
-      queue.sync({ items: [], ships: list }, NOW);
-      return queue.entries().length;
-    };
-    expect(entries([ship(SELF, 's1', 'Nearby', extra)])).toBe(1);
-    expect(entries([remote(extra)])).toBe(0);
+    const queue = createInboxQueue();
+    queue.sync({ items: [], ships: [ship(SELF, 's1', 'Nearby', extra), remote(extra)] }, NOW);
+    expect(queue.entries().map((e) => e.station).sort()).toEqual([SELF, STUDIO]);
+  });
+
+  it.each([
+    ['the remote', STUDIO, SELF],
+    ['the local', SELF, STUDIO],
+  ])('folds only %s stop when only its ship goes back underway', (_, answered, other) => {
+    const queue = createInboxQueue();
+    const both = (status: Partial<Ship>) => [ship(answered, 's1', 'Answered', status), ship(other, 's1', 'Waiting', needs)];
+    queue.sync({ items: [], ships: both(needs) }, NOW);
+    queue.sync({ items: [], ships: both({ status: 'underway' }) }, NOW + 1000);
+    expect(Object.fromEntries(queue.entries().map((e) => [e.station, e.folded]))).toEqual({ [answered]: 'Back underway', [other]: null });
   });
 });
 
@@ -60,6 +67,22 @@ describe('a lookup by session', () => {
     const note = { data: { target: 'peek', session: 's1' } };
     const ships = [remote({ ...needs, seen: true }), ship(SELF, 's1', 'Nearby', needs)];
     expect(staleNotices([note], { ships, items: [] })).toEqual([]);
+  });
+
+  it('finds the other station’s ship though a local session is spelled like its key', () => {
+    const ships = [ship(SELF, `${STUDIO}:s1`, 'Nearby'), remote()];
+    expect(shipAt(ships, { station: STUDIO, session: 's1' })?.name).toBe('Faraway');
+    expect(shipAt(ships, { session: `${STUDIO}:s1` })?.name).toBe('Nearby');
+  });
+
+  it('keeps a local item’s notification and its Peek while this station’s ID is unknown', () => {
+    thisStation.value = '';
+    const target = { target: 'peek', session: '_admiral', item: 'wake-1' } as const;
+    const now = { ships: [], items: [{ station: SELF, session: '_admiral', id: 'wake-1', kind: 'wake_proposal' } as InboxItem] };
+    expect(staleNotices([{ data: target }], now)).toEqual([]);
+    expect(alertDestination(target, now)).toBe('/app/inbox/_admiral/item/wake-1');
+    thisStation.value = SELF;
+    expect(staleNotices([{ data: target }], now)).toEqual([]);
   });
 
   it('links no remote ship from a chat launch line or ship card', () => {
