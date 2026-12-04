@@ -189,7 +189,7 @@ func newConvBoard(t *testing.T, b *convStation, set ...func(*relay.Relay)) *conv
 	return bd
 }
 
-// convBrowser is a browser of this Admiral; got holds its conversation messages alone.
+// convBrowser is a browser of this Admiral; got holds all it is sent but the greeting.
 type convBrowser struct {
 	c   *websocket.Conn
 	got chan msg
@@ -215,7 +215,7 @@ func (bd *convBoard) browser(t *testing.T, header ...string) *convBrowser {
 				return
 			}
 			var m msg
-			if json.Unmarshal(data, &m) == nil && (m["type"] == "conversation" || m["type"] == "conversation_opened") {
+			if json.Unmarshal(data, &m) == nil && m["type"] != "hello" {
 				br.got <- m
 			}
 		}
@@ -237,12 +237,12 @@ func (br *convBrowser) next(t *testing.T) msg {
 	case m := <-br.got:
 		return m
 	case <-testCtx(t).Done():
-		t.Fatal("the browser got no conversation message")
+		t.Fatal("the browser got no further message")
 		return nil
 	}
 }
 
-// wantPush reads the browser's next conversation message and wants the push marked mark.
+// wantPush reads the browser's next message and wants the push marked mark.
 func (br *convBrowser) wantPush(t *testing.T, mark string) {
 	t.Helper()
 	if m := br.next(t); m["mark"] != mark {
@@ -326,6 +326,9 @@ func TestAConversationAddressedElsewhereNeverReachesThisStationsOwn(t *testing.T
 			br.say(t, openMsg("saltpaw", "scout", station))
 			br.say(t, closeMsg("saltpaw", "", station))
 			bd.reachedHereOnly(t, br)
+			if len(br.got) != 0 {
+				t.Errorf("the browser was answered %v", <-br.got)
+			}
 		})
 	}
 }

@@ -608,26 +608,32 @@ func TestAShipOnAnotherStationIsBoardedThroughTheOpenedOne(t *testing.T) {
 	appendLines(t, boatPath, userLine("b-1", "boat before the open", nil))
 	wb.mustTmux("set", "-p", "-t", boat.pane, crewTranscriptOption, boatPath)
 
-	live, _, err := wsDialAt(t, a.LocalURL, "/ws/v1", "", nil, "")
-	if err != nil {
-		t.Fatalf("websocket dial: %v", err)
-	}
-	live.SetReadLimit(-1)
-	for _, c := range []struct{ crew, path, item string }{
+	boats := []struct{ crew, path, item string }{
 		{"", shipPath, "s-2"},
 		{"scout", boatPath, "b-2"},
-	} {
+	}
+	for _, c := range boats {
 		url := a.LocalURL + "/api/stations/" + idB + "/ships/" + ship.Session
-		open := map[string]any{"type": "conversation_open", "ship": ship.Session, "station": idB}
 		if c.crew != "" {
 			url += "/crew/" + c.crew
-			open["crew"] = c.crew
 		}
 		holdFor(t, "the conversation of "+c.path+" to read through station A", func() bool {
 			code, body := send(t, http.MethodGet, url+"/conversation", nil)
 			var p convPage
 			return code == http.StatusOK && json.Unmarshal([]byte(body), &p) == nil && p.State == "ok" && len(p.Items) > 0
 		})
+	}
+
+	live, _, err := wsDialAt(t, a.LocalURL, "/ws/v1", "", nil, "")
+	if err != nil {
+		t.Fatalf("websocket dial: %v", err)
+	}
+	live.SetReadLimit(-1)
+	for _, c := range boats {
+		open := map[string]any{"type": "conversation_open", "ship": ship.Session, "station": idB}
+		if c.crew != "" {
+			open["crew"] = c.crew
+		}
 		b, _ := json.Marshal(open)
 		if err := live.Write(testCtx(t), websocket.MessageText, b); err != nil {
 			t.Fatal(err)
