@@ -321,8 +321,8 @@ const fleetsOf = (body: { fleets?: Fleet[] | null }): Fleet[] =>
     overridden: f.overridden ?? [],
   }));
 
-type ViewBody = { fleets?: Fleet[] | null; default_fleet?: string; default_fleet_fallback?: boolean };
-const viewOf = (body: ViewBody): FleetsView => ({ fleets: fleetsOf(body), default_fleet: body.default_fleet ?? '', default_fleet_fallback: body.default_fleet_fallback ?? true, home_station: '' });
+type ViewBody = { fleets?: Fleet[] | null; default_fleet?: string; default_fleet_fallback?: boolean; home_station?: string };
+const viewOf = (body: ViewBody): FleetsView => ({ fleets: fleetsOf(body), default_fleet: body.default_fleet ?? '', default_fleet_fallback: body.default_fleet_fallback ?? true, home_station: body.home_station ?? '' });
 
 export async function fetchFleetsView(): Promise<FleetsView> {
   const res = await fetch(`${API}/config`);
@@ -565,8 +565,9 @@ export async function saveDefaultFleet(key: string): Promise<Result<FleetsView>>
   return r.ok ? { ok: true, data: viewOf(r.data) } : r;
 }
 /** Sets the group's home station, or clears it with ""; the server answers the new config view. */
-export async function saveHomeStation(_id: string): Promise<Result<FleetsView>> {
-  return { ok: false, error: 'not implemented' };
+export async function saveHomeStation(id: string): Promise<Result<FleetsView>> {
+  const r = await call<ViewBody>('PUT', '/home-station', { station: id });
+  return r.ok ? { ok: true, data: viewOf(r.data) } : r;
 }
 export interface ChatNote {
   id: string;

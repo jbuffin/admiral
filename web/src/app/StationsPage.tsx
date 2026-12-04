@@ -1,7 +1,7 @@
 import { useRef, useState } from 'preact/hooks';
-import { addStation, fetchDiscovered, fetchRemote, fetchStations, mintPairingCode,renameStation, type DiscoveredMac, type PairedStation, type PairingCode, type RemoteView, type Result, type StationStatus, type StationsView } from './api';
+import { addStation, fetchDiscovered, fetchRemote, fetchStations, mintPairingCode,renameStation, saveHomeStation, type DiscoveredMac, type PairedStation, type PairingCode, type RemoteView, type Result, type StationStatus, type StationsView } from './api';
 import { Button } from './Button';
-import { fleetSearch } from './fleets';
+import { fleetSearch, homeStation, loadFleets, setFleetsView } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { useWatch } from './hooks/watch';
 import { LinkedFleets } from './LinkedFleets';
@@ -63,6 +63,14 @@ function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, 
     setError(null);
     onRenamed(station.id, r.data.name);
   };
+  const home = homeStation.value === station.id;
+  const makeHome = async () => {
+    setError(null);
+    const r = await saveHomeStation(station.id);
+    onResult(r);
+    if (!r.ok) return setError(r.error);
+    setFleetsView(r.data);
+  };
 
   return (
     <li class={`set station${station.online ? '' : ' offline'}`} aria-label={station.name}>
@@ -77,6 +85,7 @@ function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, 
         />
         <span class="station-facts">
           {thisMac ? <strong>This Mac</strong> : null}
+          {home ? <strong>Home</strong> : null}
           {tailnetName ? <span class="station-tailnet">{tailnetName}</span> : null}
         </span>
         <span class="station-facts">
@@ -94,8 +103,57 @@ function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, 
           </span>
         ) : null}
       </div>
+      {home ? null : <Button label="Make home station" onClick={makeHome} />}
       <StationFigures figures={figures} />
     </li>
+  );
+}
+
+function HomeStationRow({ view, onResult }: { view: StationsView; onResult: OnResult }) {
+  const [error, setError] = useState<{ message: string; status?: number } | null>(null);
+  const id = homeStation.value;
+  const listed = id === view.self.id || view.stations.some((s) => s.id === id);
+  const choose = async (next: string) => {
+    setError(null);
+    const r = await saveHomeStation(next);
+    onResult(r);
+    if (!r.ok) return setError({ message: r.error, status: r.status });
+    setFleetsView(r.data);
+  };
+  return (
+    <div class="box station-home">
+      <div class="set">
+        <div class="t">
+          <span class="label">Home station</span>
+          {id ? null : <span>No home station is set, so each hand launch runs on the station it's opened on.</span>}
+          {error ? (
+            <p class="note error" role="alert">
+              {error.status === 409 ? 'The config file changed or is invalid, so nothing was saved. ' : ''}
+              {error.message}{' '}
+              {error.status === 409 ? (
+                <Button
+                  label="Reload"
+                  onClick={() => {
+                    setError(null);
+                    void loadFleets();
+                  }}
+                />
+              ) : null}
+            </p>
+          ) : null}
+        </div>
+        <select aria-label="Home station" value={id} onChange={(e) => void choose(e.currentTarget.value)}>
+          <option value="">None</option>
+          <option value={view.self.id}>This Mac</option>
+          {view.stations.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+          {id && !listed ? <option value={id}>{id}</option> : null}
+        </select>
+      </div>
+    </div>
   );
 }
 
@@ -308,6 +366,7 @@ export function Stations() {
           {listError}
         </p>
       ) : null}
+      {view ? <HomeStationRow view={view} onResult={onResult} /> : null}
       {view ? (
         <ul class="box devices" aria-label="Stations">
           {all.map((s) => (

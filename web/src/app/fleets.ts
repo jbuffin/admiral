@@ -67,6 +67,7 @@ let loadSeq = 0;
 const applyView = (view: FleetsView) => {
   fleets.value = view.fleets;
   defaultFleet.value = { key: view.default_fleet, fallback: view.default_fleet_fallback };
+  homeStation.value = view.home_station;
 };
 
 /** The one writer for a config view the page already holds, such as a save's answer; it also drops any older load still in flight. */
