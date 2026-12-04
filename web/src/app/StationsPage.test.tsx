@@ -710,3 +710,41 @@ test('linked fleets are never described as one fleet', async () => {
   await waitFor(() => expect(text(r)).toMatch(/new launch/i));
   expect(text(document.body)).not.toMatch(forbidden);
 });
+
+test('Change shows a listed station’s unreported fleet as a pressed choice that None takes out', async () => {
+  const ops = { station: 's-attic', fleet: 'ops' };
+  serve([link([HOME, { station: 's-dock', fleet: 'k-old' }, ops])], [station(), attic]);
+  vi.mocked(api.changeLink).mockResolvedValue(ok(link()));
+  render(<Stations />);
+  const panel = await openChange();
+  expect(pressed(panel, 'Dock', /^k-old/)).toBe('true');
+  pick(panel, 'Dock', /^none/i);
+  press(panel, /^save/i);
+  await panelGone();
+  const [, fleets] = vi.mocked(api.changeLink).mock.calls[0]!;
+  expect(fleets).toHaveLength(2);
+  expect(fleets).toEqual(expect.arrayContaining([HOME, ops]));
+});
+
+test('with no paired station, links left over can be unlinked but not made or changed', async () => {
+  serve([link()], []);
+  render(<Stations />);
+  const r = await linkRow();
+  expect(button(r, /^unlink/i)).toBeTruthy();
+  expect(within(r).queryByRole('button', { name: /^change/i })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Link fleets' })).toBeNull();
+  expect(screen.getByText(/pair a station/i)).toBeTruthy();
+});
+
+test('a 500 on unlink reloads and shows the message under Linked fleets', async () => {
+  const error = 'saved here, but could not queue the news for the group';
+  vi.mocked(api.fetchStations).mockResolvedValueOnce(view([station()], self, [link()])).mockResolvedValue(view([station()]));
+  vi.mocked(api.unlink).mockResolvedValue({ ok: false, status: 500, error });
+  render(<Stations />);
+  const r = await linkRow();
+  press(r, /^unlink/i);
+  await waitFor(() => expect(text(r)).toMatch(/new launch/i));
+  confirmUnlink(r);
+  await waitFor(() => expect(screen.queryAllByRole('button', { name: /unlink/i })).toHaveLength(0));
+  expect(follows(screen.getByText('Linked fleets'), screen.getByText(error))).toBe(true);
+});
