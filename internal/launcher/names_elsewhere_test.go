@@ -18,8 +18,12 @@ func TestPickNameSkipsANameAShipOnAnotherStationHolds(t *testing.T) {
 		t.Fatal("tmux is required:", err)
 	}
 	home := t.TempDir()
+	held := map[string]bool{}
+	for _, n := range names {
+		held[Slug(n)] = n != names[7]
+	}
 	l := &Launcher{Tmux: tmux, Socket: filepath.Join(home, "tmux.sock"), Home: home,
-		Elsewhere: func(session string) bool { return session != Slug(names[7]) }}
+		Elsewhere: func() map[string]bool { return held }}
 	for range 20 {
 		got, err := l.pickName()
 		if err != nil {

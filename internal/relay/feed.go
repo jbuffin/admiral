@@ -45,14 +45,18 @@ func (r *Relay) Ships() []json.RawMessage {
 	return out
 }
 
-// HasShip reports whether a connected station lists a ship under session.
-func (r *Relay) HasShip(session string) bool {
-	return slices.ContainsFunc(r.Ships(), func(raw json.RawMessage) bool {
+// ShipSessions is the session of every ship a connected station lists.
+func (r *Relay) ShipSessions() map[string]bool {
+	out := map[string]bool{}
+	for _, raw := range r.Ships() {
 		var ship struct {
 			Session string `json:"session"`
 		}
-		return json.Unmarshal(raw, &ship) == nil && ship.Session == session
-	})
+		if json.Unmarshal(raw, &ship) == nil {
+			out[ship.Session] = true
+		}
+	}
+	return out
 }
 
 func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {

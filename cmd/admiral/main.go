@@ -795,7 +795,7 @@ func serve(args []string) error {
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, Changed: shipService.StationShipsChanged,
 		Links: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips = stationRelay.Ships
-	shipService.Launcher.Elsewhere = stationRelay.HasShip
+	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
 	s.Messages = stationRelay.Messages(s.Messages)
 	s.Modules = append(s.Modules, stationRelay)
 	shipService.MergeGuard = s.MergeGuard
