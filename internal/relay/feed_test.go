@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
+	"github.com/jbuffin/admiral/internal/ships"
 )
 
 const (
@@ -256,6 +258,25 @@ func TestSubscribesWithTheCallTokenAndKeepsTheLatestList(t *testing.T) {
 		if listed && len(got) == 0 {
 			t.Errorf("a frame that is no ships message emptied the list: %q", run.history())
 		}
+	}
+}
+
+// The frame is marshalled from ships.Ship, so a renamed key on either side is seen.
+func TestShipSessionsNamesEveryShipAStationLists(t *testing.T) {
+	t.Parallel()
+	frame, err := json.Marshal(map[string]any{"type": "ships", "ships": []ships.Ship{
+		{Station: aID, Session: "saltpaw"}, {Station: aID, Session: "dory"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFakeStation(t, func(int) []string { return []string{string(frame)} })
+	stations := &paired{}
+	stations.set(f.paired(aID, "fake-token-call-a"))
+	run := start(t, stations, nil)
+	run.waitHeld(aID+"/saltpaw", aID+"/dory")
+
+	if got, want := run.r.ShipSessions(), map[string]bool{"saltpaw": true, "dory": true}; !maps.Equal(got, want) {
+		t.Errorf("sessions = %v, want %v", got, want)
 	}
 }
 
