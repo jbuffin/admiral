@@ -26,7 +26,7 @@ const (
 	maxPage = 128 << 20
 )
 
-// shipRoute is one route of a ship that is answered by the station running it.
+// shipRoute is one route, of a ship or a launch read, that is answered by another station.
 type shipRoute struct {
 	method, name string
 	boat         bool // a crew boat has it too
@@ -56,6 +56,7 @@ func (r *Relay) Routes(mux *http.ServeMux) {
 			mux.HandleFunc(route.method+" "+ship+"crew/{name}/"+route.name, r.serveShip(route))
 		}
 	}
+	r.launchRoutes(mux)
 	mux.HandleFunc("/api/stations/{id}/ships/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
@@ -95,9 +96,7 @@ func (r *Relay) serveShip(route shipRoute) http.HandlerFunc {
 
 // shipTarget is "/<session>[/crew/<name>]" of a relayed call, plain and escaped, or the refusal it writes.
 func (r *Relay) shipTarget(w http.ResponseWriter, req *http.Request) (path, raw string, ok bool) {
-	// The middleware lets a station token through, and a relayed call must not be relayed again.
-	if r.StationOf != nil && r.StationOf(req) != "" {
-		writeError(w, http.StatusForbidden, "a station can't reach a ship through another station")
+	if r.refuseStationCaller(w, req, "a station can't reach a ship through another station") {
 		return "", "", false
 	}
 	session, boat := req.PathValue("session"), req.PathValue("name")
@@ -115,6 +114,15 @@ func (r *Relay) shipTarget(w http.ResponseWriter, req *http.Request) (path, raw 
 		path, raw = path+"/crew/"+boat, raw+"/crew/"+url.PathEscape(boat)
 	}
 	return path, raw, true
+}
+
+// The middleware lets a station token through, and a relayed call must not be relayed again.
+func (r *Relay) refuseStationCaller(w http.ResponseWriter, req *http.Request, msg string) bool {
+	if r.StationOf == nil || r.StationOf(req) == "" {
+		return false
+	}
+	writeError(w, http.StatusForbidden, msg)
+	return true
 }
 
 // serveOwn answers a call addressed to this station's own ID from its own route.
