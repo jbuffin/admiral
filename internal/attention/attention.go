@@ -192,6 +192,15 @@ func (s *Service) remote() []Remote {
 	return s.Remote()
 }
 
+// matchesUnread reads one of a station's unread entries as unread would: a stack one names its key whole, so that one
+// ship's does not cover another whose name it starts; the rest are prefixes.
+func matchesUnread(key, p string) bool {
+	if strings.HasPrefix(p, "stack:") {
+		return key == p
+	}
+	return p != "" && strings.HasPrefix(key, p)
+}
+
 // unreadPrefixes is what unread matches, for a station that holds the viewed keys of this Admiral's entries.
 func unreadPrefixes(shipList []ships.Ship) []string {
 	out := []string{}
@@ -261,7 +270,7 @@ func (s *Service) keepRemote(kept map[string]bool) {
 		r, sent := reported[station]
 		if !sent ||
 			slices.ContainsFunc(r.Entries, func(keys []string) bool { return slices.Contains(keys, key) }) ||
-			slices.ContainsFunc(r.Unread, func(p string) bool { return p != "" && strings.HasPrefix(key, p) }) {
+			slices.ContainsFunc(r.Unread, func(p string) bool { return matchesUnread(key, p) }) {
 			kept[k] = true
 		}
 	}

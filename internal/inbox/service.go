@@ -272,10 +272,12 @@ func (s *Service) stationMessage() server.Encoded {
 	out := []byte(head)
 	// A station drops Admiral's own items, so they take none of the budget.
 	items := slices.DeleteFunc(s.List(), func(it Item) bool { return strings.EqualFold(it.Session, AdmiralSession) })
-	sent := 0
+	sent, unencodable := 0, 0
 	for _, it := range items {
 		b, err := server.Encode(it)
 		if err != nil {
+			unencodable++
+			log.Printf("admiral: inbox item left out of a station's list, since it cannot be encoded: %v", err)
 			continue
 		}
 		if sent == MaxStationItems || len(out)+len(",")+len(b)+len(tail) > MaxStationBytes {
@@ -287,10 +289,10 @@ func (s *Service) stationMessage() server.Encoded {
 		out = append(out, b...)
 		sent++
 	}
-	if sent == len(items) {
+	if left := len(items) - unencodable - sent; left == 0 {
 		s.truncated.Store(false)
 	} else if s.truncated.CompareAndSwap(false, true) {
-		log.Printf("admiral: the inbox is too large to send a station whole: %d of %d items left out", len(items)-sent, len(items))
+		log.Printf("admiral: the inbox is too large to send a station whole: %d of %d items left out", left, len(items))
 	}
 	return append(out, tail...)
 }

@@ -141,6 +141,22 @@ func TestAViewedEntryItsStationHasNotReadYetStaysViewed(t *testing.T) {
 	}
 }
 
+func TestAnUnpolledStackKeepsOnlyItsOwnShipsViewedMark(t *testing.T) {
+	g := newGroupRig(t, t.TempDir(), nil, nil, aID)
+	conn := g.window()
+	wantCounts(t, conn, 0, 0, "on connect")
+	g.connected(station(aID, "stack:dory2"))
+	wantCounts(t, conn, 1, 1, "once the station reports")
+	g.view()
+	wantCounts(t, conn, 1, 0, "after viewing")
+	unread := station(aID)
+	unread.Unread = []string{"stack:dory"}
+	g.connected(unread)
+	wantCounts(t, conn, 0, 0, "once dory2's stack is gone")
+	g.connected(station(aID, "stack:dory2"))
+	wantCounts(t, conn, 1, 1, "once it is back")
+}
+
 func TestUnpairingAStationForgetsWhatWasViewedOfIt(t *testing.T) {
 	g := newGroupRig(t, t.TempDir(), nil, nil, aID)
 	conn := g.window()

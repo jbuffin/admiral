@@ -26,8 +26,10 @@ func inboxFrame(ids ...string) string {
 	return string(b)
 }
 
+// attentionFrame is an attention message of count entries, each viewed by key.
 func attentionFrame(count int, key string) string {
-	return fmt.Sprintf(`{"type":"attention","station":%q,"count":%d,"entries":[[%q]],"unread":["stack:dory"]}`, bID, count, key)
+	entries, _ := json.Marshal(slices.Repeat([][]string{{key}}, count))
+	return fmt.Sprintf(`{"type":"attention","station":%q,"count":%d,"entries":%s,"unread":["stack:dory"]}`, bID, count, entries)
 }
 
 func heldItems(t *testing.T, r *relay.Relay) []string {
@@ -104,7 +106,7 @@ func (w *watched) waitAttention(want ...attention.Remote) {
 }
 
 func fromA(count int, key string) attention.Remote {
-	return attention.Remote{Station: aID, Count: count, Entries: [][]string{{key}}, Unread: []string{"stack:dory"}}
+	return attention.Remote{Station: aID, Count: count, Entries: slices.Repeat([][]string{{key}}, count), Unread: []string{"stack:dory"}}
 }
 
 func TestHoldsAStationsItemsAndAttentionUnderItsPairedID(t *testing.T) {
@@ -178,13 +180,16 @@ func TestAnInboxOrAttentionMessageItCannotHoldKeepsTheLastOneAndTheConnection(t 
 		"too many items":        inboxFrame("1", "2", "3", "4"),
 		"over the byte cap":     big,
 		"attention malformed":   `{"type":"attention","count":"many","entries":[]}`,
+		"count not its entries": `{"type":"attention","count":9,"entries":[["item:saltpaw/q9"]]}`,
+		"too many entries":      attentionFrame(6, "item:saltpaw/q9"),
+		"too many unread":       `{"type":"attention","count":0,"entries":[],"unread":["a","b","c","d","e"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newFakeStation(t, func(int) []string {
 				return []string{shipsFrame(aID + "/saltpaw"), inboxFrame("q1"), attentionFrame(1, "item:saltpaw/q1")}
 			})
-			w := watch(t, f, func(r *relay.Relay) { r.MaxItems = 3 })
+			w := watch(t, f, func(r *relay.Relay) { r.MaxItems, r.MaxShips = 3, 2 })
 			l := recv(t, w.ctx, f.links, "a connection")
 			w.waitItems(aID + "/q1")
 			w.waitAttention(fromA(1, "item:saltpaw/q1"))
@@ -196,4 +201,31 @@ func TestAnInboxOrAttentionMessageItCannotHoldKeepsTheLastOneAndTheConnection(t 
 			w.waitAttention(fromA(1, "item:saltpaw/q1"))
 		})
 	}
+}
+
+func TestRemovingAStationDropsItsItems(t *testing.T) {
+	t.Parallel()
+	a := newFakeStation(t, func(int) []string { return []string{inboxFrame("q1")} })
+	b := newFakeStation(t, func(int) []string { return []string{inboxFrame("q2")} })
+	stations := &paired{}
+	stations.set(a.paired(aID, "fake-token-call-a"), b.paired(bID, "fake-token-call-b"))
+	changed := make(chan struct{}, 1)
+	w := &watched{items: changed}
+	w.running = start(t, stations, func(r *relay.Relay) {
+		r.ItemsChanged = func() {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
+	})
+	w.waitItems(aID+"/q1", bID+"/q2")
+	// Drop the signals of the items arriving, so the next one is the removal's.
+	select {
+	case <-changed:
+	default:
+	}
+	stations.set(b.paired(bID, "fake-token-call-b"))
+	recv(t, w.ctx, changed, "ItemsChanged telling of the removal")
+	w.waitItems(bID + "/q2")
 }

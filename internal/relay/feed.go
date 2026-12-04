@@ -244,7 +244,7 @@ func (r *Relay) stationItems(data []byte, id string) ([]json.RawMessage, error) 
 }
 
 // stationAttention is an attention message's entries, under the paired ID whatever the message says.
-func stationAttention(data []byte, id string) (*inbox.StationAttention, error) {
+func (r *Relay) stationAttention(data []byte, id string) (*inbox.StationAttention, error) {
 	var m struct {
 		Count   int        `json:"count"`
 		Entries [][]string `json:"entries"`
@@ -256,9 +256,21 @@ func stationAttention(data []byte, id string) (*inbox.StationAttention, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
-	// An honest count is no larger than its message, and a huge one would overflow the group's.
-	if m.Count < 0 || m.Count > inbox.MaxStationBytes {
-		return nil, errors.New("its count is out of range")
+	// The count adds to the group's, so it may not claim what its entries do not show.
+	if m.Count != len(m.Entries) {
+		return nil, errors.New("its count is not its number of entries")
+	}
+	// A viewed mark is kept per key, so what one station can list is capped: an entry per item or ship, and about two
+	// unread prefixes per ship.
+	items, ships := r.MaxItems, r.MaxShips
+	if items == 0 {
+		items = inbox.MaxStationItems
+	}
+	if ships == 0 {
+		ships = defaultMaxShips
+	}
+	if len(m.Entries) > items+ships || len(m.Unread) > 2*ships {
+		return nil, errors.New("it lists more than one station may have")
 	}
 	return &inbox.StationAttention{Station: id, Count: m.Count, Entries: m.Entries, Unread: m.Unread}, nil
 }
@@ -327,7 +339,7 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 				r.holdItems(f, items)
 			}
 		case "attention":
-			if a, err := stationAttention(data, f.station.ID); err != nil {
+			if a, err := r.stationAttention(data, f.station.ID); err != nil {
 				skip(m.Type, err)
 			} else {
 				r.holdAttention(f, a)
