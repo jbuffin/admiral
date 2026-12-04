@@ -1,6 +1,7 @@
 import type { MooredPR, Order, Ship } from './api';
 import { feedbackBarText, prSummary } from './prTab';
 import { GROUP_TITLES, shipAge } from './shipList';
+import { isLocal } from './shipAddress';
 
 export type ChipTone = 'ok' | 'err' | 'muted';
 export interface Chip {
@@ -189,7 +190,7 @@ export function shipsOnOrder(ships: Ship[], order: Order): Ship[] {
   if (!order.url) return [];
   const key = prKey(order.url);
   const stackKey = order.stack ? prKey(order.stack.url) : '';
-  const hits = ships.filter((s) => ON_ORDER.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && (prKey(u) === key || prKey(u) === stackKey)));
+  const hits = ships.filter((s) => isLocal(s) && ON_ORDER.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && (prKey(u) === key || prKey(u) === stackKey)));
   const rank = (s: Ship) => (againOf(s, order) ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored']);
   const at = (s: Ship) => Date.parse(s.launched) || 0;
   return hits.sort((a, b) => rank(a) - rank(b) || at(b) - at(a));
@@ -222,7 +223,7 @@ export const needsYouAgain = (ships: Ship[], order: Order): boolean => {
 /** A GitHub stack row's action: the pill of the one ship that holds every open layer, else the launch arrow. A layer's own action goes null where the ship's again moved to the stack row. */
 export function stackRowActions(ships: Ship[], layers: Order[], viewer: string | undefined): { row: RowAction; children: RowAction[] } {
   const open = layers.filter(openLayer);
-  const holders = open.length === 0 ? [] : ships.filter((s) => ON_ORDER.includes(s.status) && open.every((l) => shipsOnOrder([s], l).length > 0));
+  const holders = open.length === 0 ? [] : ships.filter((s) => isLocal(s) && ON_ORDER.includes(s.status) && open.every((l) => shipsOnOrder([s], l).length > 0));
   const again = new Map(holders.map((s) => [s, stackAgainOf(s, open, viewer)]));
   const rank = (s: Ship) => (again.get(s) ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored']);
   const at = (s: Ship) => Date.parse(s.launched) || 0;

@@ -4,7 +4,7 @@ import { readyToMerge, type Entry } from './inbox';
 import { peekKey } from './peekLink';
 import { loc } from './router';
 import { ships } from './shipsLink';
-import { chatPeekOf, peekOf, shipApi, shipKey, type ShipAddress } from './shipAddress';
+import { chatPeekOf, peekOf, shipApi, shipKey, isLocal, localShip, type ShipAddress } from './shipAddress';
 
 /** The start of the stop the ship needs you for itself and that nobody has looked at yet. */
 export const unseenStop = (s: Ship | undefined): string | undefined =>
@@ -14,13 +14,13 @@ export const unseenStop = (s: Ship | undefined): string | undefined =>
 export function useSeenOnLeave(ship: Ship | undefined): void {
   const last = useRef<{ session: string; since: string } | null>(null);
   const since = unseenStop(ship);
-  if (ship && since) last.current = { session: ship.session, since };
+  if (ship && since && isLocal(ship)) last.current = { session: ship.session, since };
   const session = ship?.session;
   useEffect(
     () => () => {
       const l = last.current;
       // A stop answered, or a ship gone, while the view was open has nothing left to mark.
-      if (l && l.session === session && unseenStop(ships.value.find((s) => s.session === l.session)) === l.since) void call('POST', shipApi(l, '/seen'), { stop_since: l.since });
+      if (l && l.session === session && unseenStop(localShip(ships.value, l.session)) === l.since) void call('POST', shipApi(l, '/seen'), { stop_since: l.since });
     },
     [session],
   );

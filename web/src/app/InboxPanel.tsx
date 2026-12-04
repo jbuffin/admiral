@@ -17,7 +17,8 @@ import { go, loc, surfacePath } from './router';
 import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
 import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
-import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget } from './shipAddress';
+import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget, localShip } from './shipAddress';
+import { StationPill } from './StationPill';
 
 const ANSWER = new Set(['question', 'stop']);
 
@@ -47,7 +48,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
   };
   const fleet = fleetLabel(e, fleets.value);
   const notice = e.item?.kind === 'notice';
-  const ship = e.ship ?? ships.value.find((s) => s.session === e.session);
+  const ship = e.ship ?? localShip(ships.value, e.session);
   const shipTitle = rowShipTitle(e);
   const title = rowTitle(e);
   const age = entryAge(e, now);
@@ -60,7 +61,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
       {fleet && phone ? <span class="ship-bar" style={{ background: fleet.fill }} aria-hidden="true" /> : null}
       <div class="ship-main">
         <span class="inbox-who">
-          <span class="ship-name">{rowShip(e)}</span> <span class="inbox-verb">{rowVerb(e)}</span>
+          <span class="ship-name">{rowShip(e)}</span> {ship ? <StationPill ship={ship} /> : null}<span class="inbox-verb">{rowVerb(e)}</span>
           {rowVia(e) ? <span class="muted"> via {rowVia(e)}</span> : null}
         </span>
         {titleLines(e, title, shipTitle).map((t, i) => (
@@ -81,7 +82,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
   if (e.folded !== null) {
     return (
       <li class="ship-row inbox-row inbox-folded">
-        <span class="ship-name">{rowShip(e)}</span> {shipTitle ? <span class="inbox-title">{shipTitle} </span> : null}<span class="inbox-confirm" role="status">{e.folded}</span>
+        <span class="ship-name">{rowShip(e)}</span> {ship ? <StationPill ship={ship} /> : null}{shipTitle ? <span class="inbox-title">{shipTitle} </span> : null}<span class="inbox-confirm" role="status">{e.folded}</span>
         {fleet ? <span class="inbox-fleet">{fleet.name}</span> : null}
       </li>
     );
@@ -191,7 +192,7 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
       // On a button or link Enter is that control's own action.
       if (ev.target instanceof Element && ev.target.closest('button, a[href], summary')) return;
       if (!open) return;
-      const ship = ships.value.find((s) => s.session === open.session);
+      const ship = localShip(ships.value, open.session);
       if (!ship) return;
       ev.preventDefault();
       go(shipPath(ship), bridgeSearch(open.fleet?.key ?? ship.fleet));

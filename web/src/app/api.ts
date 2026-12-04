@@ -149,6 +149,8 @@ export interface FixOffer {
   problems: PRProblems[];
 }
 export interface Ship {
+  /** The 32-hex ID of the station the ship runs on. */
+  station?: string;
   session: string;
   name: string;
   fleet: string;

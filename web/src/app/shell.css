@@ -461,6 +461,13 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 
 /* Ship view: tabs over a conversation, a terminal, and placeholders. */
 .ship-main-view { display: flex; gap: 16px; min-height: 0; }
+/* No pointer events: a tap on a pill goes to the row's covering link. */
+.station-pill { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0 6px; height: 18px; border: 1px solid var(--color-line); border-radius: 999px; font-size: 11px; line-height: 1; font-weight: 400; color: var(--color-muted); white-space: nowrap; pointer-events: none; }
+.station-pill svg { width: 12px; height: 12px; flex: none; }
+.ship-main > .station-pill, .ti-main > .station-pill { align-self: flex-start; margin: 1px 0 2px; }
+.ti-main > .station-pill { max-width: 100%; }
+.ti-main > .station-pill span { overflow: hidden; text-overflow: ellipsis; }
+.phone .ship-view-head .station-pill { order: 2; }
 .ship-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .ship-view-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .ship-view-head .ship-order { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-body); }
@@ -720,7 +727,12 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 /* Inbox */
 .inbox-row { position: relative; }
 .inbox-link { width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
-.inbox-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Grid, not flex: it fills the shortest items first, so a long station name cannot squeeze out the ship name. */
+.inbox-who { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(auto, max-content); align-items: center; column-gap: .25em; overflow: hidden; white-space: nowrap; }
+.inbox-who .muted { overflow: hidden; text-overflow: ellipsis; }
+.inbox-who .station-pill { min-width: 0; }
+.inbox-who .station-pill span, .inbox-folded .station-pill span { overflow: hidden; text-overflow: ellipsis; }
+.inbox-folded .station-pill { max-width: 40%; }
 .inbox-verb { color: var(--color-text2); }
 .inbox-title { color: var(--color-text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-fleet { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-meta); color: var(--color-muted); }

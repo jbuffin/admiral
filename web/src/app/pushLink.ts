@@ -1,6 +1,7 @@
 import { effect, signal } from '@preact/signals';
 import { alertDestination, alertSearch } from './alerts';
 import { canResolve } from './pushResolve';
+import { canTellLocal } from './shipAddress';
 import { pushTargetOf, pushTargetOfData, type PushTarget } from './pushTarget';
 import { go } from './router';
 import { inboxFresh, inboxItems, ships, shipsFresh, shipsLink } from './shipsLink';
@@ -35,6 +36,7 @@ export function watchPush(): () => void {
     void ships.value;
     void inboxItems.value;
     if (!canResolve({ link: shipsLink.value, shipsFresh: shipsFresh.value, inboxFresh: inboxFresh.value })) return;
+    if (!canTellLocal(ships.value)) return;
     const p = pending.value;
     if (p) {
       pending.value = null;

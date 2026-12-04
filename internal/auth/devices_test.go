@@ -39,11 +39,20 @@ type remoteCfg struct {
 	mu     sync.Mutex
 	on     bool
 	logins []string
+	// onRead, when set, runs once, after the next read has taken its answer.
+	onRead func()
 }
 
 func (c *remoteCfg) get() (bool, []string) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	hook := c.onRead
+	c.onRead = nil
+	defer func() {
+		c.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
+	}()
 	return c.on, append([]string(nil), c.logins...)
 }
 

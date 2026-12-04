@@ -13,7 +13,8 @@ import { ShipOrder, ShipRepo } from './ShipOrder';
 import { byWorkRepo, GROUP_TITLES, shipRowAge, workRepo, type ShipGroup } from './shipList';
 import { ReadyToMerge, StatusGlyph } from './StatusGlyph';
 import type { Ship } from './api';
-import { shipPath, shipKey } from './shipAddress';
+import { shipPath, shipKey, isLocal } from './shipAddress';
+import { StationPill } from './StationPill';
 
 function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: number; label: ComponentChildren }) {
   const meta = ship.crew_live > 0 ? `${ship.crew_live} crew` : '';
@@ -37,12 +38,13 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
           >
             {ship.name}
           </a>
+          <StationPill ship={ship} />
           <ShipOrder ship={ship} />
           {ship.tail ? <span class="ship-tail">{ship.tail}</span> : null}
           {rowButtons(ship, false).note ? <span class="ship-tail">{rowButtons(ship, false).note}</span> : null}
-          <ReadyToMerge ship={ship} />
+          {isLocal(ship) ? <ReadyToMerge ship={ship} /> : null}
           <MooredPRs ship={ship} now={now} />
-          <MooredActions ship={ship} onError={setError} />
+          {isLocal(ship) ? <MooredActions ship={ship} onError={setError} /> : null}
         </div>
         <div class="ship-side">
           {label}
@@ -75,6 +77,7 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
           >
             {ship.name}
           </a>
+          <StationPill ship={ship} />
           <ShipOrder ship={ship} />
           {ship.tail ? <span class="ship-tail">{ship.tail}</span> : null}
         </div>

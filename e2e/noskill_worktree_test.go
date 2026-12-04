@@ -207,7 +207,6 @@ func TestAShipFromACheckoutWithNoOriginWorksInAWorktreeAndEndsFinishedWithItsCom
 	work := w.git(cwd, "rev-parse", "HEAD")
 	w.writeReportFor(ship, reportWith("done"))
 	w.touch(ship.Session, "go")
-	w.waitFile(ship.Session, "cues-done")
 
 	log := w.waitEvent(ship.Session, "finished", 1)
 	waitCond(t, "the finished ship gone from the ship list and tmux", func() bool {

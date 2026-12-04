@@ -28,6 +28,7 @@ type tsRig struct {
 	// logins, when set, replace the one login writeConfig allows.
 	logins []string
 	env    []string // added to Admiral's environment
+	world  *world   // when set, fleet w runs the fake harness in this world's environment
 }
 
 func newTSRig(t *testing.T) *tsRig {
@@ -108,7 +109,12 @@ func (r *tsRig) writeConfig(mode bool) {
 		logins = []string{tsLogin}
 	}
 	quoted, _ := json.Marshal(logins)
-	body := fmt.Sprintf(`{"version":1,"fleets":{"w":{"name":"W","claude":{}}},"remote":{"tailscale":%t,"allowedLogins":%s}}`, mode, quoted)
+	fleet := `{"name":"W","claude":{}}`
+	if w := r.world; w != nil {
+		b, _ := json.Marshal(map[string]any{"name": "W", "search_roots": []string{w.work}, "claude": w.dock("claude")})
+		fleet = string(b)
+	}
+	body := fmt.Sprintf(`{"version":1,"fleets":{"w":%s},"remote":{"tailscale":%t,"allowedLogins":%s}}`, fleet, mode, quoted)
 	if err := os.MkdirAll(r.home, 0o755); err != nil {
 		r.t.Fatal(err)
 	}
@@ -198,7 +204,11 @@ func (r *tsRig) startOnce(mode bool, noBinary bool) *tsProc {
 	}
 	listen := "127.0.0.1:" + r.port
 	cmd := exec.Command(binaryPath(t), "--listen", listen)
-	cmd.Env = append(hermeticEnv(t), "ADMIRAL_HOME="+r.home, "FAKETS_DIR="+r.dir, "PATH="+path)
+	base := hermeticEnv(t)
+	if r.world != nil {
+		base = r.world.baseEnv() // drops the ship and tmux variables a test run inside a ship would pass on
+	}
+	cmd.Env = append(base, "ADMIRAL_HOME="+r.home, "FAKETS_DIR="+r.dir, "PATH="+path)
 	cmd.Env = append(cmd.Env, r.env...)
 	out := &syncBuffer{}
 	cmd.Stdout, cmd.Stderr = out, out

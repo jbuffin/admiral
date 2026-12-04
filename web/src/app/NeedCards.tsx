@@ -12,6 +12,7 @@ import { blankDraft } from '../questions';
 import type { Entry, InboxItem } from './inbox';
 import type { NeedCard, ThreadItem } from './chat';
 import type { useChat } from './useChat';
+import { localShip } from './shipAddress';
 
 type Chat = ReturnType<typeof useChat>;
 type Need = Extract<ThreadItem, { kind: 'need' }>;
@@ -123,7 +124,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: st
   const stable = held.current;
   const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', session, id: stable.item, item: itemOf(stable, joined, fleet), folded: null, since: 0, fleet: { key: fleet, name: fleetName, color: '' } }), [item.id, session, stable, joined, fleet, fleetName]);
   const title = markHidden(item.text).text;
-  const listed = ships.value.find((s) => s.session === session);
+  const listed = localShip(ships.value, session);
   const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
@@ -191,7 +192,7 @@ export function NeedCardView({ item, chat, fleet }: { item: Need; chat: Chat; fl
   const { card } = item;
   if (card.state === 'open') return <OpenNeedCard item={item} chat={chat} fleet={fleet} />;
   const words = card.state === 'answered' ? ANSWERED[card.answered_in ?? 'chat'] : WORDS[card.state];
-  const name = 'ship' in card ? ships.value.find((s) => s.session === card.ship)?.name || card.ship : '';
+  const name = 'ship' in card ? localShip(ships.value, card.ship)?.name || card.ship : '';
   return (
     <div class="convo-card chat-card quiet">
       <p class="convo-card-title">{markHidden(item.text).text}</p>

@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/coder/websocket"
 )
 
 // Two stations reach each other through the fake tailnet with the identity a real tailscale serve would add.
@@ -349,5 +352,143 @@ func TestStationServeFrontStampsTheCallersIdentity(t *testing.T) {
 			t.Errorf("identity headers for %s: %v, want %v", from.dns, identity, want)
 		}
 		wantWhois(t, a.rig.dir, got.Header.Get("X-Forwarded-For"), from)
+	}
+}
+
+// socketShips reads a browser's ships socket until it lists exactly these "station/session" ships and ok accepts them.
+func socketShips(t *testing.T, c *websocket.Conn, what string, want []string, ok func([]shipOnStation) bool) {
+	t.Helper()
+	slices.Sort(want)
+	ctx := testCtx(t)
+	var last []string
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			failRequest(t, fmt.Sprintf("the ships socket %s: want %q, last listed %q", what, want, last), err)
+		}
+		var m struct {
+			Type  string
+			Ships []shipOnStation
+		}
+		if json.Unmarshal(data, &m) != nil || m.Type != "ships" {
+			continue
+		}
+		last = []string{}
+		for _, sh := range m.Ships {
+			last = append(last, sh.Station+"/"+sh.Session)
+		}
+		slices.Sort(last)
+		if slices.Equal(last, want) && (ok == nil || ok(m.Ships)) {
+			return
+		}
+	}
+}
+
+type shipOnStation struct {
+	Station  string   `json:"station"`
+	Session  string   `json:"session"`
+	Position *shipPos `json:"position"`
+}
+
+func TestStationsListEachOthersShips(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	for _, w := range []*world{wa, wb} {
+		cue := "hook working\nwait go\nusage\nexit 0\n"
+		if err := os.WriteFile(w.cue, []byte(cue), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+
+	until(t, "station A reporting its tailnet URL", func() bool {
+		return a.remote(t, "/api/remote").URL == "https://"+a.node.dns+"/"
+	})
+	res := a.admiralCLI(t, "pair", "--json")
+	var minted struct{ Code string }
+	if res.code != 0 || json.Unmarshal([]byte(res.stdout), &minted) != nil || minted.Code == "" {
+		t.Fatalf("admiral pair: exit %d %q %q", res.code, res.stdout, res.stderr)
+	}
+	if res := runAdmiralCLIInput(t, b.Home, b.Port, minted.Code+"\n", "stations", "add", "station-a"); res.code != 0 {
+		t.Fatalf("admiral stations add: exit %d %q %q", res.code, res.stdout, res.stderr)
+	}
+	stationID := func(s *station) string {
+		code, body := s.call(t, http.MethodGet, "/api/version")
+		var v versionView
+		if code != http.StatusOK || json.Unmarshal(body, &v) != nil || v.Station.ID == "" {
+			t.Fatalf("GET /api/version: %d %s", code, body)
+		}
+		return v.Station.ID
+	}
+	idA, idB := stationID(a), stationID(b)
+
+	launch := func(w *world, name string) string {
+		sh := w.launch(map[string]any{"fleet": "w", "harness": "claude", "dir": w.checkout("proj"), "skill": noSkill})
+		w.record(sh.Session)
+		t.Logf("launched %s for %s", sh.Session, name)
+		return sh.Session
+	}
+	onA, onB := launch(wa, "station A"), launch(wb, "station B")
+	both := []string{idA + "/" + onA, idB + "/" + onB}
+
+	dial := func(in *instance) *websocket.Conn {
+		c, _, err := wsDialAt(t, in.LocalURL, "/ws/v1", "", nil, "")
+		if err != nil {
+			t.Fatalf("websocket dial: %v", err)
+		}
+		return c
+	}
+	socketA, socketB := dial(a.instance), dial(b.instance)
+	socketA.SetReadLimit(-1)
+	socketB.SetReadLimit(-1)
+	socketShips(t, socketA, "on station A", slices.Clone(both), nil)
+	socketShips(t, socketB, "on station B", slices.Clone(both), nil)
+
+	laterOnB := launch(wb, "station B, later")
+	all := append(slices.Clone(both), idB+"/"+laterOnB)
+	socketShips(t, socketA, "on station A after a launch on B", slices.Clone(all), nil)
+	socketShips(t, socketB, "on station B after its own launch", slices.Clone(all), nil)
+
+	// A position written from A is B's to keep and to tell; A's own ID writes at home.
+	for _, move := range []struct {
+		station, session string
+		to               shipPos
+	}{{idB, onB, shipPos{X: 0.25, Y: 0.75}}, {idA, onA, shipPos{X: 0.5, Y: 0.125}}} {
+		code, body := send(t, http.MethodPut, a.base()+"/api/v1/stations/"+move.station+"/ships/"+move.session+"/position", move.to)
+		if code != http.StatusOK {
+			t.Fatalf("PUT position of %s through station A: %d %s", move.session, code, body)
+		}
+		for name, socket := range map[string]*websocket.Conn{"A": socketA, "B": socketB} {
+			socketShips(t, socket, "on station "+name+" after "+move.session+" moved", slices.Clone(all), func(ships []shipOnStation) bool {
+				return slices.ContainsFunc(ships, func(sh shipOnStation) bool {
+					return sh.Station == move.station && sh.Session == move.session && sh.Position != nil && *sh.Position == move.to
+				})
+			})
+		}
+	}
+
+	// Usage stays on its station: B counts its ship's, A counts none of it.
+	wb.touch(onB, "go")
+	wb.waitFleetUsage("w", "claude", usageClaudeTokens, usageClaudeMoney)
+	code, body := send(t, http.MethodGet, a.base()+"/api/usage?fleet=w", nil)
+	var usage struct {
+		Periods map[string]struct {
+			Harnesses []struct {
+				Tokens map[string]float64 `json:"tokens"`
+			} `json:"harnesses"`
+		} `json:"periods"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &usage) != nil || len(usage.Periods) == 0 {
+		t.Fatalf("station A's usage: %d %s", code, body)
+	}
+	for period, p := range usage.Periods {
+		for _, h := range p.Harnesses {
+			for kind, n := range h.Tokens {
+				if n != 0 {
+					t.Errorf("station A counts %v %s tokens %s, which only station B used: %s", n, kind, period, body)
+				}
+			}
+		}
 	}
 }

@@ -357,12 +357,17 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		case <-tick.C:
 		}
-		watched := s.Hub.Len() > 0
-		for _, fc := range s.onFleets() {
-			// Nobody to tell and nothing running: a request reads the chat itself.
-			if _, running := fc.session(); running || watched {
-				fc.broadcastIf(watched)
-			}
+		s.watch()
+	}
+}
+
+// watch is one pass of Run over the chats.
+func (s *Service) watch() {
+	watched := s.Hub.Windows() > 0
+	for _, fc := range s.onFleets() {
+		// Nobody to tell and nothing running: a request reads the chat itself.
+		if _, running := fc.session(); running || watched {
+			fc.broadcastIf(watched)
 		}
 	}
 }
