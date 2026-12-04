@@ -228,12 +228,13 @@ export function workOnCampaign(a: Admiral, fleet: string, campaign: string) {
   appendFileSync(join(a.home, 'chat', fleet, 'ledger.jsonl'), JSON.stringify(line) + '\n');
 }
 
-/** The journey on any screen: Admiral asks in the chat whether to start the ready With-you child, Yes launches it, and the card's ship link opens the ship. */
+/** The journey on any screen: Admiral asks in the chat whether to start the ready With-you child, Yes launches it, and the card's ship link opens the ship; the campaign's page then turns Auto-merge on, and it stays on. */
 export async function proposalJourney(page: Page, a: Admiral, tap: (l: Locator) => Promise<void>) {
   await githubReady(a);
   const followed = await fetch(`${a.url}api/v1/campaigns`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference: 'acme/widgets#20' }) });
   expect(followed.status, await followed.clone().text()).toBe(201);
-  workOnCampaign(a, 'harbor', ((await followed.json()) as { id: string }).id);
+  const campaign = ((await followed.json()) as { id: string }).id;
+  workOnCampaign(a, 'harbor', campaign);
   // A hand-written ledger line wakes nothing, and the follow's reread may land before it. Cancelling a throwaway commitment through the API writes the ledger and wakes the runner.
   appendFileSync(join(a.home, 'chat', 'harbor', 'ledger.jsonl'), JSON.stringify({ v: 1, ts: new Date().toISOString(), event: 'added', id: 'cw0', kind: 'commitment', text: 'a throwaway', via: 'admiralbot', trigger: { kind: 'none' }, action: 'remind' }) + '\n');
   const woke = await fetch(`${a.url}api/v1/chat/harbor/commitments/cw0`, { method: 'DELETE' });
@@ -255,4 +256,19 @@ export async function proposalJourney(page: Page, a: Admiral, tap: (l: Locator) 
   await tap(link);
   await expect(page).toHaveURL(/\/app\/ships\/[^/]+$/);
   await expect(page.getByRole('main')).toContainText(T.grill);
+
+  await page.goto(`${a.url}app/campaigns/${campaign}`);
+  const autoMerge = main.getByRole('switch', { name: 'Auto-merge' });
+  const autoMergeOn = main.getByRole('switch', { name: 'Auto-merge', checked: true });
+  await expect(autoMerge).not.toBeChecked();
+  await tap(autoMerge);
+  // Either answer ends the wait, so one look then fails a refusal at once, with its message.
+  await expect(autoMergeOn.or(main.getByRole('alert'))).toBeVisible();
+  expect(await main.getByRole('alert').allTextContents()).toEqual([]);
+  await expect(autoMerge).toBeChecked();
+  await expect
+    .poll(async () => ((await (await fetch(`${a.url}api/v1/campaigns/${campaign}`)).json()) as { commitment?: { auto_merge?: boolean } }).commitment?.auto_merge)
+    .toBe(true);
+  await page.reload();
+  await expect(autoMerge).toBeChecked();
 }

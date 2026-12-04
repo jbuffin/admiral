@@ -384,7 +384,7 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   expect(watch.foreign).toEqual([]);
 });
 
-test('on the iPad, a chat-on fleet works a campaign: Admiral asks in the chat whether to start the ready With-you child, Yes launches it, and the card links its ship', async ({ page, admiral }) => {
+test('on the iPad, a chat-on fleet works a campaign: Admiral asks in the chat whether to start the ready With-you child, Yes launches it, the card links its ship, and its campaign page turns Auto-merge on', async ({ page, admiral }) => {
   seedChatCampaignFleet(admiral);
   await admiral.start({ env: withFakeGh(admiral) });
   const watch = watchPage(page, admiral.url);
