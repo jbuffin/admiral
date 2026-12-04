@@ -1,5 +1,6 @@
 // The shell loads station names, and a ship's route shows its station and offers only what that station can do from here.
 import { render, screen, within } from '@testing-library/preact';
+import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import { fleets, loaded } from './fleets';
@@ -204,7 +205,8 @@ test('leaving a remote ship’s route marks nothing seen', async () => {
   const stop = { status: 'needs_you', reason: 'permission:Bash', stop_since: '2026-11-01T10:05:00Z' } as const;
   const view = show(`/app/stations/${STUDIO}/ships/s-1`, [ship(SELF, 's-1', 'Nearby', stop), ship(STUDIO, 's-1', 'Faraway', stop)]);
   await boarded('Faraway');
-  view.unmount();
+  // A bare unmount defers effect cleanups past the test, leaving its conversation to open on the next test’s socket.
+  await act(() => view.unmount());
   await new Promise((r) => setTimeout(r));
   expect(naming(server.sent, 's-1').filter((r) => r.endsWith('/seen'))).toEqual([]);
 });
@@ -213,6 +215,6 @@ test('leaving a local route marks the local stop seen though a remote ship share
   const server = stubStations();
   await load();
   const view = show('/app/ships/s-1', [ship(STUDIO, 's-1', 'Faraway'), ship(SELF, 's-1', 'Nearby', { status: 'needs_you', reason: 'permission:Bash', stop_since: '2026-11-01T10:05:00Z' })]);
-  view.unmount();
+  await act(() => view.unmount());
   await vi.waitFor(() => expect(server.sent).toContain('POST /api/v1/ships/s-1/seen'));
 });
