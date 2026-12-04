@@ -126,7 +126,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const held = useRef(card);
   if (JSON.stringify(held.current) !== JSON.stringify(card)) held.current = card;
   const stable = held.current;
-  const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', station, session, id: stable.item, item: itemOf(stable, joined, key), folded: null, since: 0, fleet: { key, name: fleetName, color: '' } }), [item.id, session, stable, joined, ref, fleetName]);
+  const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', station, session, id: stable.item, item: itemOf(stable, joined, key), folded: null, since: 0, fleet: { key, name: fleetName, color: '' } }), [item.id, station, key, session, stable, joined, fleetName]);
   const title = markHidden(item.text).text;
   const listed = station ? undefined : localShip(ships.value, session);
   const name = listed?.name || session;

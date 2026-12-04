@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { searchCampaigns } from './api';
 import { followReference } from './campaignsLink';
 import { Icon } from './Icon';
@@ -57,7 +57,7 @@ function Group({ caption, hits, busy, onPick }: { caption: string; hits: Hit[]; 
 
 /** The Add campaign modal: finds an issue in the fleet and follows it, or starts a campaign from a few words. */
 export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => void }) {
-  const address = fleetAddressOf(fleet) ?? { key: fleet };
+  const address = useMemo(() => fleetAddressOf(fleet) ?? { key: fleet }, [fleet]);
   // A drafting ship starts only on this station.
   const local = localFleet(address);
   const [q, setQ] = useState('');
@@ -97,7 +97,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
       clearTimeout(t);
       ctl.abort();
     };
-  }, [fleet, q]);
+  }, [address, q]);
 
   const pick = async (h: Hit) => {
     if (busy) return;
