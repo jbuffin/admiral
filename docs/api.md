@@ -1413,7 +1413,7 @@ A client acts on a ship that runs on a paired station through the station it ope
 | `GET` | `usage` | no | no body | 1 MiB |
 | `PUT` | `position` (above) | no | 4096 bytes | 64 KiB |
 
-```
+```http
 GET /api/v1/stations/<id>/ships/saltpaw/conversation?before=<item id>
 POST /api/v1/stations/<id>/ships/saltpaw/crew/lookout/messages   {"text": "ahoy"}
 ```
