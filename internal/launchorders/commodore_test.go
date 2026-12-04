@@ -85,6 +85,7 @@ func newCmdRig(t *testing.T, installer commodore.Installer, dockEnv map[string]s
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 	mux := http.NewServeMux()
 	(&launchorders.Service{Home: r.home, Config: cm, State: st, Ships: func() []ships.Ship { return nil }, Installer: installer}).Routes(mux)
 	r.srv = httptest.NewServer(mux)
@@ -321,6 +322,7 @@ func newCmdRigWith(t *testing.T, r *cmdrig, inst commodore.Installer) *cmdrig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 	mux := http.NewServeMux()
 	(&launchorders.Service{Home: r.home, Config: cm, State: st, Ships: func() []ships.Ship { return nil }, Installer: inst}).Routes(mux)
 	r.srv = httptest.NewServer(mux)
