@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -52,18 +53,21 @@ func freePortUnreserved(t *testing.T) string {
 	return drawPort(t)
 }
 
-// An Admiral whose port the harness does not need before the start takes it from the kernel (host:0), which never
-// hands out a port another process holds, so no stranger can be on it. Ports held on loopback sit first in line for
-// a draw; a start that asks the harness for one gets a stranger, so every one must be left undrawn, and each
-// Admiral must answer as itself on its own port.
-func TestHarnessStartsDrawNoPortForAnAdmiralThatTakesItsOwn(t *testing.T) {
-	held := []string{freePortUnreserved(t), freePortUnreserved(t), freePortUnreserved(t), freePortUnreserved(t)}
-	for _, p := range held {
-		holdPort(t, "127.0.0.1:"+p)
-	}
-	undrawn := firstDraws(t, held...)
-	answers := func(in *instance) {
+// A stranger can take a drawn port before Admiral binds it, so each start must move off a port a stranger holds on
+// loopback and answer as itself on its own port.
+func TestHarnessStartsMoveOffAPortAStrangerTook(t *testing.T) {
+	movesOff := func(t *testing.T, start func(t *testing.T) *instance) {
 		t.Helper()
+		held := freePortUnreserved(t)
+		holdPort(t, "127.0.0.1:"+held)
+		undrawn := firstDraws(t, held)
+		in := start(t)
+		if undrawn() != 0 {
+			t.Fatalf("the start never drew the held port %s", held)
+		}
+		if in.Port == held {
+			t.Fatalf("Admiral is on the held port %s", held)
+		}
 		resp, err := http.Get(in.LocalURL + "/api/ships")
 		if err != nil {
 			t.Fatal(err)
@@ -72,23 +76,58 @@ func TestHarnessStartsDrawNoPortForAnAdmiralThatTakesItsOwn(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("GET %s/api/ships = %d, want 200: a stranger answers where Admiral should", in.LocalURL, resp.StatusCode)
 		}
-		for _, p := range held {
-			if in.Port == p {
-				t.Fatalf("Admiral is on the held port %s", p)
-			}
-		}
 	}
-	t.Run("loopback", func(t *testing.T) { answers(startAdmiral(t, newHome(t), "127.0.0.1:0")) })
-	t.Run("LAN", func(t *testing.T) { answers(startLAN(t)) })
-	t.Run("world", func(t *testing.T) { answers(newWorld(t).start().instance) })
-	t.Run("world LAN", func(t *testing.T) { answers(newWorld(t).startLAN(t).instance) })
-	if n := undrawn(); n != len(held) {
-		t.Fatalf("the starts drew %d of the %d held ports; an Admiral that takes its own port needs none", len(held)-n, len(held))
+	t.Run("loopback", func(t *testing.T) {
+		movesOff(t, func(t *testing.T) *instance { return startAdmiral(t, newHome(t), "127.0.0.1:0") })
+	})
+	t.Run("LAN", func(t *testing.T) { movesOff(t, startLAN) })
+	t.Run("world", func(t *testing.T) {
+		movesOff(t, func(t *testing.T) *instance { return newWorld(t).start().instance })
+	})
+	t.Run("world LAN", func(t *testing.T) {
+		movesOff(t, func(t *testing.T) *instance { return newWorld(t).startLAN(t).instance })
+	})
+}
+
+// Between a Stop and the Restart that binds the same port again, the kernel hands a port from its ephemeral range to
+// whichever socket in any test asks for host:0 next. An Admiral's port must come from outside that range.
+func TestHarnessARestartsPortIsNoneTheKernelHandsOut(t *testing.T) {
+	t.Parallel()
+	first, last := ephemeralRange(t)
+	in := startAdmiral(t, newHome(t), "127.0.0.1:0")
+	again := in.Restart(t)
+	if p, _ := strconv.Atoi(again.Port); p >= first && p <= last {
+		t.Fatalf("Admiral restarted on %d, inside the kernel's ephemeral range %d to %d", p, first, last)
 	}
 }
 
-// A port that is known before the start (a restart keeps its port, the tailscale rig's serve config names it) can be
-// taken first. loopbackOwner must call another server a stranger and a broken answer unclear.
+func ephemeralRange(t *testing.T) (first, last int) {
+	t.Helper()
+	read := func(name string) int {
+		out, err := exec.Command("sysctl", "-n", name).Output()
+		if err != nil {
+			t.Fatalf("sysctl %s: %v", name, err)
+		}
+		n, err := strconv.Atoi(strings.Join(strings.Fields(string(out)), " "))
+		if err != nil {
+			t.Fatalf("sysctl %s = %q", name, out)
+		}
+		return n
+	}
+	if runtime.GOOS == "darwin" {
+		return read("net.inet.ip.portrange.first"), read("net.inet.ip.portrange.last")
+	}
+	b, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := strings.Fields(string(b))
+	first, _ = strconv.Atoi(f[0])
+	last, _ = strconv.Atoi(f[1])
+	return first, last
+}
+
+// A port that is known before the start can be taken first. loopbackOwner must call another server a stranger and a broken answer unclear.
 func TestHarnessLoopbackOwnerTellsAStrangerFromTheAdmiral(t *testing.T) {
 	in := startAdmiral(t, newHome(t), "127.0.0.1:0")
 	if owned, unclear := loopbackOwner(in); !owned || unclear != "" {

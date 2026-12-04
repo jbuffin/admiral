@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -74,9 +76,9 @@ func binaryPath(t *testing.T) string {
 	return p
 }
 
-// Admiral starts on host:0 and reports the port the kernel gave it, which no other process holds. freePort is for a
-// port that must be known before the start: a tailscale rig's serve config, a Restart that keeps its port, and a
-// port nothing listens on. Parallel tests each draw one, so a port is handed out once per run.
+// Every Admiral listens on a port drawn here, so a Restart can bind it again: the kernel hands a freed port from its
+// ephemeral range to the next socket that asks for host:0, from any test. freePort is also for a tailscale rig's
+// serve config and a port nothing listens on. Parallel tests each draw one, so a port is handed out once per run.
 var (
 	portsMu sync.Mutex
 	ports   = map[string]bool{}
@@ -97,15 +99,29 @@ func freePort(t *testing.T) string {
 
 // drawPort is where a port comes from; a test of the harness's own port handling replaces it.
 var drawPort = func(t *testing.T) string {
-	// The wildcard address, the one Admiral binds for a LAN listen: a loopback
-	// probe says nothing about a socket another process holds on 0.0.0.0.
-	l, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
+	t.Helper()
+	for range 1000 {
+		port := strconv.Itoa(rand.IntN(drawnPortEnd-drawnPortStart) + drawnPortStart)
+		// Both addresses: a loopback probe says nothing about a socket another process holds on 0.0.0.0, the one
+		// Admiral binds for a LAN listen, and the reverse.
+		if bindable(":"+port) && bindable("127.0.0.1:"+port) {
+			return port
+		}
 	}
-	_, port, _ := net.SplitHostPort(l.Addr().String())
+	t.Fatalf("no free port in %d to %d", drawnPortStart, drawnPortEnd)
+	return ""
+}
+
+// Below every kernel's ephemeral range (macOS 49152, Linux 32768), so no host:0 bind or outgoing connection gets one.
+const drawnPortStart, drawnPortEnd = 20000, 32768
+
+func bindable(addr string) bool {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return false
+	}
 	l.Close()
-	return port
+	return true
 }
 
 // loopbackOwner says whether the server answering on in's loopback port is the Admiral just started. A process
@@ -174,12 +190,17 @@ var lanPortLine = regexp.MustCompile(`e2e LAN port: (\d+)`)
 const bindTries = 5
 
 // startWithRetry runs once until Admiral owns its port. once reports true when Admiral exited with "address
-// already in use" or answered on its loopback port as another server: a port that is being released, or one a stranger
-// holds. A port Admiral picks itself (host:0) can't be taken; this is for the one a Restart keeps.
+// already in use" or answered on its loopback port as another server: a port a stranger took after the draw. A
+// host:0 listen gets a drawn port, and a new one on each try; a Restart's port is kept.
 func startWithRetry[T any](t *testing.T, listen string, once func(listen string) (T, bool)) T {
 	t.Helper()
+	host, port, _ := net.SplitHostPort(listen)
 	for try := 1; ; try++ {
-		in, inUse := once(listen)
+		at := listen
+		if port == "0" {
+			at = net.JoinHostPort(host, freePort(t))
+		}
+		in, inUse := once(at)
 		if !inUse {
 			return in
 		}
