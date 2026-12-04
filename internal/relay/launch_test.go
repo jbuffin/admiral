@@ -269,6 +269,23 @@ func TestAConfirmedLinkIsMadeOnlyAfterTheStationStartedTheShip(t *testing.T) {
 	}
 }
 
+func TestAskingToLinkTheFleetAlreadyLinkedLaunchesAndMakesNoLink(t *testing.T) {
+	t.Parallel()
+	b, l := launched(t), linkedToBarnacle()
+	l.fail = "fleet alpha is already in another link"
+	rec := launchBoard(t, b, l).launch(t, map[string]any{"station_fleet": "beta", "link": true})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("answered %d %.200s, want 201", rec.Code, rec.Body)
+	}
+	wantForwarded(t, b, "beta")
+	if n := l.tries(); n != 0 {
+		t.Errorf("a link was asked for %d times, want none", n)
+	}
+	if got := answerFields(t, rec); got["session"] != "saltpaw" || got["link_error"] != nil {
+		t.Errorf("answered %v, want the station's ship and no link_error", got)
+	}
+}
+
 func TestALinkThatFailsAfterTheLaunchStillReportsTheShip(t *testing.T) {
 	t.Parallel()
 	b, l := launched(t), &links{fail: "could not save the links"}
