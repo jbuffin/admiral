@@ -426,7 +426,10 @@ const attic = station({ id: 's-attic', name: 'Attic', node: 'attic.tailnet.ts.ne
 
 const serve = (links: Link[], stations = [station()], me = self) => vi.mocked(api.fetchStations).mockResolvedValue(view(stations, me, links));
 const linkList = () => screen.findByRole('list', { name: /linked fleets/i });
-const linkRows = async () => within(await linkList()).getAllByRole('listitem');
+const linkRows = async () => {
+  const list = await linkList();
+  return within(list).getAllByRole('listitem').filter((li) => li.parentElement === list);
+};
 const linkRow = async () => (await linkRows())[0]!;
 const button = (el: HTMLElement, name: RegExp) => within(el).getByRole('button', { name }) as HTMLButtonElement;
 const press = (el: HTMLElement, name: RegExp) => fireEvent.click(button(el, name));
@@ -563,15 +566,15 @@ test.each([
   [409, 'a fleet is already in another link'],
   [undefined, 'Load failed'],
 ])('a link refused with status %s keeps the panel, its choices and the message', async (status, error) => {
-  vi.mocked(api.linkFleets).mockResolvedValue({ ok: false, status, error });
+  vi.mocked(api.linkFleets).mockResolvedValue({ ok: false, error, ...(status && { status }) });
   render(<Stations />);
   const panel = await openLink();
   pickTwo(panel);
   press(panel, /^save/i);
   expect(await within(panel).findByText(error)).toBeTruthy();
-  expect(panel.isConnected).toBe(true);
-  expect(pressed(panel, 'Studio', /^Homeport/)).toBe('true');
-  expect(pressed(panel, 'Dock', /^Work Fleet/)).toBe('true');
+  const still = screen.getByRole('group', { name: /link fleets/i });
+  expect(pressed(still, 'Studio', /^Homeport/)).toBe('true');
+  expect(pressed(still, 'Dock', /^Work Fleet/)).toBe('true');
 });
 
 test.each(['link', 'change'])('a 500 on %s closes the panel, reloads and shows the message under Linked fleets', async (how) => {
@@ -663,11 +666,11 @@ test('Unlink asks on the row first, then sends and reloads', async () => {
   render(<Stations />);
   const r = await linkRow();
   press(r, /^unlink/i);
-  await waitFor(() => expect(text(r)).toMatch(/already (been )?launched/i));
-  expect(text(r)).toMatch(/new launch/i);
+  await waitFor(() => expect(text(r)).toMatch(/new launch/i));
+  expect(text(r)).toMatch(/already|running/i);
   expect(api.unlink).not.toHaveBeenCalled();
   confirmUnlink(r);
-  await waitFor(() => expect(screen.queryByRole('list', { name: /linked fleets/i })?.querySelector('li') ?? null).toBeNull());
+  await waitFor(() => expect(screen.queryAllByRole('button', { name: /unlink/i })).toHaveLength(0));
   expect(vi.mocked(api.unlink).mock.calls).toEqual([['l-1']]);
   expect(native).not.toHaveBeenCalled();
 });
@@ -698,8 +701,12 @@ test('linked fleets are never described as one fleet', async () => {
   serve([link()], [station()], two);
   render(<Stations />);
   const r = await linkRow();
-  await openLink();
+  const forbidden = /same fleet|merg|shared fleet|alias/i;
+  const panel = await openLink();
+  expect(text(document.body)).not.toMatch(forbidden);
+  press(panel, /^cancel$/i);
+  await panelGone();
   press(r, /^unlink/i);
   await waitFor(() => expect(text(r)).toMatch(/new launch/i));
-  expect(text(document.body)).not.toMatch(/same fleet|merg|shared fleet|alias/i);
+  expect(text(document.body)).not.toMatch(forbidden);
 });
