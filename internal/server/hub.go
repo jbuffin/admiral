@@ -32,8 +32,10 @@ type Client struct {
 	path   string // how the browser reached Admiral: "local", "lan", "tailnet" or ""
 	bearer bool
 	device string
-	// station is the paired station on the other end; such a client is sent only what stationKeys names and the conversations it opened.
+	// station is the paired station on the other end; such a client is sent only what stationKeys names and what it opened.
 	station string
+	// fleets is what a station's socket has open; replaced under mu, never changed in place.
+	fleets atomic.Pointer[[]string]
 	// versioned is whether the socket was opened on /ws/v1.
 	versioned bool
 	// following is set once the client has asked to follow push events.
@@ -129,12 +131,11 @@ var stationKeys = []string{"ships", "inbox", "attention"}
 // A message counts as delivered only when its write succeeds. build runs under
 // the client's lock, so concurrent calls deliver the newest state last.
 func (c *Client) SendOnce(key string, build func() any) error {
-	// Dropped by default, so a new module's message never reaches a station unasked.
-	if c.station != "" && !slices.Contains(stationKeys, key) {
-		return nil
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.takes(key) {
+		return nil
+	}
 	data, err := marshal(build())
 	if err != nil {
 		return err

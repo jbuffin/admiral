@@ -86,6 +86,8 @@ func (r *fleetRig) dial(stationID string) *websocket.Conn {
 		r.t.Fatal(err)
 	}
 	r.t.Cleanup(func() { _ = c.CloseNow() })
+	// A browser's config of 19 fleets is past the client library's 32 KiB.
+	c.SetReadLimit(-1)
 	// The server writes its hello before the hub has the client, so wait on the hub.
 	for r.hub.Len() < want {
 		if r.ctx.Err() != nil {

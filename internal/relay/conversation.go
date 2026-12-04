@@ -17,6 +17,9 @@ const (
 	openType  = "conversation_open"
 	closeType = "conversation_close"
 
+	fleetOpenType  = "fleet_open"
+	fleetCloseType = "fleet_close"
+
 	// What may wait for a station that is slow to read, before its socket is dropped and the held opens sent anew.
 	maxPending = 4 * server.MaxOpenConversations
 )
@@ -29,13 +32,18 @@ type upstreamMessage struct {
 	Crew string `json:"crew,omitempty"`
 }
 
+type upstreamFleetMessage struct {
+	Type  string `json:"type"`
+	Fleet string `json:"fleet"`
+}
+
 // linkID is one browser socket and one station: a station caps what a socket holds open, so none is shared.
 type linkID struct {
 	browser *server.Client
 	station string
 }
 
-// conversationLink carries one browser's conversations on one station over a socket of its own.
+// conversationLink carries one browser's conversations and opened fleets on one station over a socket of its own.
 type conversationLink struct {
 	linkID
 	cancel context.CancelFunc
@@ -43,25 +51,31 @@ type conversationLink struct {
 
 	mu      sync.Mutex // taken after Relay.mu, never held over a write
 	held    []conversationKey
-	pending []upstreamMessage
+	fleets  []string
+	pending []any
 	closing bool
 	conn    *websocket.Conn    // nil while there is no socket
 	dialled auth.PairedStation // the pairing conn was dialled with
 }
 
-// Messages serves conversation messages that name another station there, and all others with local.
+// Messages serves conversation and fleet messages that name another station there, and all others with local.
 func (r *Relay) Messages(local map[string]server.MessageHandler) map[string]server.MessageHandler {
 	out := maps.Clone(local)
-	for _, typ := range []string{openType, closeType} {
+	for _, typ := range []string{openType, closeType, fleetOpenType, fleetCloseType} {
 		here := local[typ]
+		ofFleet := typ == fleetOpenType || typ == fleetCloseType
 		out[typ] = func(ctx context.Context, c *server.Client, raw json.RawMessage) {
 			// Keys are matched exactly: a struct decode would let a later "Station" override "station".
 			var m map[string]json.RawMessage
 			if json.Unmarshal(raw, &m) != nil {
 				return
 			}
-			var ship, crew, to string
-			for name, into := range map[string]*string{"ship": &ship, "crew": &crew, "station": &to} {
+			var ship, crew, fleet, to string
+			names := map[string]*string{"ship": &ship, "crew": &crew, "station": &to}
+			if ofFleet {
+				names = map[string]*string{"fleet": &fleet, "station": &to}
+			}
+			for name, into := range names {
 				// Dropped, not passed on: a message that may name another station must never open a ship here.
 				if v, ok := m[name]; ok && json.Unmarshal(v, into) != nil {
 					return
@@ -73,14 +87,20 @@ func (r *Relay) Messages(local map[string]server.MessageHandler) map[string]serv
 				}
 				return
 			}
-			if _, station := c.Station(); station || ship == "" {
+			// A conversation names its ship, a fleet message its fleet.
+			if _, station := c.Station(); station || ship == "" && fleet == "" {
 				return
 			}
 			id, key := linkID{c, to}, conversationKey{ship, crew}
-			if typ == openType {
-				r.openThere(ctx, id, key)
-			} else {
-				r.closeThere(id, key)
+			switch typ {
+			case openType:
+				r.openThere(ctx, id, func(l *conversationLink) { l.open(key) })
+			case closeType:
+				r.closeThere(id, func(l *conversationLink) bool { return l.close(key) })
+			case fleetOpenType:
+				r.openThere(ctx, id, func(l *conversationLink) { l.openFleet(fleet) })
+			case fleetCloseType:
+				r.closeThere(id, func(l *conversationLink) bool { return l.closeFleet(fleet) })
 			}
 		}
 	}
@@ -88,7 +108,7 @@ func (r *Relay) Messages(local map[string]server.MessageHandler) map[string]serv
 }
 
 // openThere only records the open: it runs in the browser socket's read loop, which a station must never stall.
-func (r *Relay) openThere(ctx context.Context, id linkID, key conversationKey) {
+func (r *Relay) openThere(ctx context.Context, id linkID, open func(*conversationLink)) {
 	if s, ok := r.paired(id.station); !ok || s.Token == "" {
 		return
 	}
@@ -105,29 +125,48 @@ func (r *Relay) openThere(ctx context.Context, id linkID, key conversationKey) {
 		r.links[id] = l
 		go r.carry(ctx, l)
 	}
-	l.open(key)
+	open(l)
 }
 
-func (r *Relay) closeThere(id linkID, key conversationKey) {
+func (r *Relay) closeThere(id linkID, close func(*conversationLink) (last bool)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if l := r.links[id]; l != nil && l.close(key) {
+	if l := r.links[id]; l != nil && close(l) {
 		delete(r.links, id)
 	}
 }
 
+// hold adds key to held, and returns what that pushed out past the cap. A station caps conversations and fleets apart.
+func hold[K comparable](held []K, key K) (now, dropped []K) {
+	if slices.Contains(held, key) {
+		return held, nil
+	}
+	held = append(held, key)
+	over := max(0, len(held)-server.MaxOpenConversations)
+	return held[over:], held[:over]
+}
+
+// A repeat is sent too: the browser repeats an open until it is acked.
 func (l *conversationLink) open(key conversationKey) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// A repeat is sent too: the browser repeats an open until it is acked.
-	if !slices.Contains(l.held, key) {
-		l.held = append(l.held, key)
-		if len(l.held) > server.MaxOpenConversations {
-			l.queueLocked(closeType, l.held[0])
-			l.held = l.held[1:]
-		}
+	held, dropped := hold(l.held, key)
+	l.held = held
+	for _, k := range dropped {
+		l.queueLocked(upstreamMessage{closeType, k.ship, k.crew})
 	}
-	l.queueLocked(openType, key)
+	l.queueLocked(upstreamMessage{openType, key.ship, key.crew})
+}
+
+func (l *conversationLink) openFleet(fleet string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	fleets, dropped := hold(l.fleets, fleet)
+	l.fleets = fleets
+	for _, f := range dropped {
+		l.queueLocked(upstreamFleetMessage{fleetCloseType, f})
+	}
+	l.queueLocked(upstreamFleetMessage{fleetOpenType, fleet})
 }
 
 // close forgets key and reports whether that leaves nothing held, which ends the link.
@@ -139,17 +178,32 @@ func (l *conversationLink) close(key conversationKey) (last bool) {
 		return false
 	}
 	l.held = slices.Delete(l.held, i, i+1)
-	last = len(l.held) == 0
+	return l.closedLocked(upstreamMessage{closeType, key.ship, key.crew})
+}
+
+func (l *conversationLink) closeFleet(fleet string) (last bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := slices.Index(l.fleets, fleet)
+	if i < 0 {
+		return false
+	}
+	l.fleets = slices.Delete(l.fleets, i, i+1)
+	return l.closedLocked(upstreamFleetMessage{fleetCloseType, fleet})
+}
+
+func (l *conversationLink) closedLocked(message any) (last bool) {
+	last = len(l.held) == 0 && len(l.fleets) == 0
 	l.closing = last
 	if last && l.conn == nil {
 		l.cancel()
 	}
-	l.queueLocked(closeType, key)
+	l.queueLocked(message)
 	return last
 }
 
 // queueLocked drops the message while there is no socket: connect sends all that is held.
-func (l *conversationLink) queueLocked(typ string, key conversationKey) {
+func (l *conversationLink) queueLocked(message any) {
 	if l.conn == nil {
 		return
 	}
@@ -160,7 +214,7 @@ func (l *conversationLink) queueLocked(typ string, key conversationKey) {
 		go func() { _ = conn.CloseNow() }()
 		return
 	}
-	l.pending = append(l.pending, upstreamMessage{typ, key.ship, key.crew})
+	l.pending = append(l.pending, message)
 	l.signal()
 }
 
@@ -255,7 +309,10 @@ func (l *conversationLink) connect(conn *websocket.Conn, station auth.PairedStat
 	defer l.mu.Unlock()
 	l.conn, l.dialled, l.pending = conn, station, nil
 	for _, key := range l.held {
-		l.queueLocked(openType, key)
+		l.queueLocked(upstreamMessage{openType, key.ship, key.crew})
+	}
+	for _, fleet := range l.fleets {
+		l.queueLocked(upstreamFleetMessage{fleetOpenType, fleet})
 	}
 }
 
@@ -296,35 +353,11 @@ func (l *conversationLink) write(ctx context.Context, conn *websocket.Conn) {
 	}
 }
 
-// forBrowser is the station's message marked with its ID, if it is about a conversation the browser holds there. Keys
-// are matched exactly, since a struct decode would take "Ship" for "ship" while a browser reads only the latter.
+// forBrowser is the station's message marked with its ID, if it is about a conversation or fleet the browser holds
+// there. Keys are matched exactly, since a struct decode would take "Ship" for "ship" while a browser reads only the latter.
 func (l *conversationLink) forBrowser(data []byte) (server.Encoded, bool) {
 	var m map[string]json.RawMessage
-	if json.Unmarshal(data, &m) != nil {
-		return nil, false
-	}
-	text := func(name string) (string, bool) {
-		var s *string
-		if json.Unmarshal(m[name], &s) != nil || s == nil {
-			return "", false
-		}
-		return *s, true
-	}
-	typ, _ := text("type")
-	ship, ok := text("ship")
-	if !ok || typ != "conversation" && typ != "conversation_opened" {
-		return nil, false
-	}
-	key := conversationKey{ship: ship}
-	if _, boat := m["crew"]; boat {
-		if key.crew, ok = text("crew"); !ok {
-			return nil, false
-		}
-	}
-	l.mu.Lock()
-	held := slices.Contains(l.held, key)
-	l.mu.Unlock()
-	if !held {
+	if json.Unmarshal(data, &m) != nil || !l.holds(m) {
 		return nil, false
 	}
 	id, err := json.Marshal(l.station)
@@ -334,6 +367,42 @@ func (l *conversationLink) forBrowser(data []byte) (server.Encoded, bool) {
 	m["station"] = id
 	out, err := server.Encode(m)
 	return out, err == nil
+}
+
+func (l *conversationLink) holds(m map[string]json.RawMessage) bool {
+	text := func(name string) (string, bool) {
+		var s *string
+		if json.Unmarshal(m[name], &s) != nil || s == nil {
+			return "", false
+		}
+		return *s, true
+	}
+	switch typ, _ := text("type"); typ {
+	case "conversation", "conversation_opened":
+		ship, ok := text("ship")
+		if !ok {
+			return false
+		}
+		key := conversationKey{ship: ship}
+		if _, boat := m["crew"]; boat {
+			if key.crew, ok = text("crew"); !ok {
+				return false
+			}
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return slices.Contains(l.held, key)
+	case "chat", "fleet_opened":
+		fleet, ok := text("fleet")
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return ok && slices.Contains(l.fleets, fleet)
+	case "sources":
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.fleets) > 0
+	}
+	return false
 }
 
 // dropConversations ends the links of a station that is gone and the sockets of one whose pairing changed; mu is held.
