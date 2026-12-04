@@ -33,7 +33,7 @@ export function surfaceOf(path: string): Surface | undefined {
 }
 
 /** The fleet's chat opened at one message. */
-export const chatMessagePath = (fleetKey: string, messageId: string) => `/app/chat/${encodeURIComponent(fleetKey)}/message/${encodeURIComponent(messageId)}`;
+export const chatMessagePath = (ref: string, messageId: string) => `/app/chat/${encodeURIComponent(ref)}/message/${encodeURIComponent(messageId)}`;
 
 export function chatMessageOf(path: string): { fleet: string; message: string } | null {
   const [id, fleet, kind, message, ...rest] = segments(path);
@@ -46,7 +46,7 @@ export function chatMessageOf(path: string): { fleet: string; message: string } 
 }
 
 /** The fleet's chat session shown through the bridge, in place of the conversation. */
-export const chatTerminalPath = (fleetKey: string) => `/app/chat/${encodeURIComponent(fleetKey)}/terminal`;
+export const chatTerminalPath = (ref: string) => `/app/chat/${encodeURIComponent(ref)}/terminal`;
 
 export function chatTerminalOf(path: string): string | null {
   const [id, fleet, kind, ...rest] = segments(path);
@@ -209,10 +209,10 @@ export function settleTarget(path: string, search: string, list: Source[], loade
 }
 
 /** The path a fleet switch lands on: a module page of another fleet is left for the inbox, so the switch sticks. */
-export function pathAfterFleetSwitch(path: string, search: string, key: string, list: Source[], loaded: boolean): string {
+export function pathAfterFleetSwitch(path: string, search: string, ref: string, list: Source[], loaded: boolean): string {
   if (surfaceOf(path)) return path;
   const m = resolveModule(path, list, loaded);
-  return m?.state === 'open' && m.fleet !== key ? '/app/inbox' : path;
+  return m?.state === 'open' && m.fleet !== ref ? '/app/inbox' : path;
 }
 
 function normalize() {

@@ -168,7 +168,8 @@ test("a ref for another station's fleet reads its chat from that station", async
   const seen: string[] = [];
   vi.stubGlobal('fetch', async (url: string) => {
     seen.push(url);
-    return url.endsWith('/session') ? new Response(JSON.stringify({ fleet: 'alpha', running: true, state: 'idle', messages: [], questions: [] })) : new Response('{}');
+    // The read fails, so the pushed snapshot is what stays on screen.
+    return url.endsWith('/session') ? new Response('{}', { status: 502 }) : new Response('{}');
   });
   thisStation.value = '0123456789abcdef0123456789abcdef';
   const said = (text: string) => ({ fleet: 'alpha', running: true, state: 'idle', messages: [{ id: text, kind: 'message', role: 'user', text, at: '' }], questions: [] }) as unknown as (typeof chats.value)[string];

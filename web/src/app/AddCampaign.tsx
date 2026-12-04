@@ -5,6 +5,7 @@ import { Icon } from './Icon';
 import { isReference } from './makeCampaign';
 import { useDraftingPick, saveDraftingSkill } from './draftingPick';
 import { fleetSearch } from './fleets';
+import { fleetAddressOf, localFleet } from './fleetAddress';
 import { go } from './router';
 import { ConfirmStep, TextStep, type Confirmed, type Filed } from './NewCampaign';
 import { shipPath } from './shipAddress';
@@ -56,6 +57,9 @@ function Group({ caption, hits, busy, onPick }: { caption: string; hits: Hit[]; 
 
 /** The Add campaign modal: finds an issue in the fleet and follows it, or starts a campaign from a few words. */
 export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => void }) {
+  const address = fleetAddressOf(fleet) ?? { key: fleet };
+  // A drafting ship starts only on this station.
+  const local = localFleet(address);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState('');
@@ -65,7 +69,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
   const [text, setText] = useState('');
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const [filed, setFiled] = useState<Filed | null>(null);
-  const drafting = useDraftingPick({ key: fleet }, step !== 'search');
+  const drafting = useDraftingPick(local ?? { key: '' }, step !== 'search');
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -78,7 +82,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
     setHits(null);
     const ctl = new AbortController();
     const run = async () => {
-      const r = await searchCampaigns<{ results: Hit[] | null }>({ key: fleet }, q.trim(), { signal: ctl.signal });
+      const r = await searchCampaigns<{ results: Hit[] | null }>(address, q.trim(), { signal: ctl.signal });
       if (ctl.signal.aborted) return;
       if (r.ok) {
         setError('');
@@ -99,7 +103,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
     if (busy) return;
     setBusy(true);
     setError('');
-    const err = await followReference(h.reference, fleet);
+    const err = await followReference(h.reference, address);
     if (err) {
       setBusy(false);
       setError(err);
@@ -139,14 +143,16 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
               <Group caption="Open parent issues in this fleet" hits={list} busy={busy} onPick={pick} />
             )}
             {typed && hits && list.length === 0 && !error ? <p class="note">No issue in this fleet matches.</p> : null}
-            <button type="button" class="ac-row ac-new" disabled={busy} onClick={startNew}>
-              <Icon name="plus" size={16} />
-              <span>{typed ? `Start a new campaign: '${q.trim()}'` : 'Start a new campaign'}</span>
-            </button>
+            {local ? (
+              <button type="button" class="ac-row ac-new" disabled={busy} onClick={startNew}>
+                <Icon name="plus" size={16} />
+                <span>{typed ? `Start a new campaign: '${q.trim()}'` : 'Start a new campaign'}</span>
+              </button>
+            ) : null}
           </div>
-        ) : step === 'text' ? (
+        ) : step === 'text' && local ? (
           <TextStep
-            fleet={{ key: fleet }}
+            fleet={local}
             text={text}
             onText={setText}
             onBack={() => setStep('search')}
@@ -157,13 +163,13 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
             onBusy={setBusy}
             pick={drafting}
             onLaunched={(session, skill) => {
-              void saveDraftingSkill({ key: fleet }, skill);
+              void saveDraftingSkill(local, skill);
               go(shipPath({ session }), fleetSearch.value);
               onClose();
             }}
           />
-        ) : confirmed ? (
-          <ConfirmStep fleet={fleet} start={confirmed} filed={filed} onFiled={setFiled} onClose={onClose} onBack={() => setStep('text')} onBusy={setBusy} onCreated={drafting?.known ? () => void saveDraftingSkill({ key: fleet }, '') : undefined} />
+        ) : confirmed && local ? (
+          <ConfirmStep fleet={local.key} start={confirmed} filed={filed} onFiled={setFiled} onClose={onClose} onBack={() => setStep('text')} onBusy={setBusy} onCreated={drafting?.known ? () => void saveDraftingSkill(local, '') : undefined} />
         ) : null}
       </div>
     </div>

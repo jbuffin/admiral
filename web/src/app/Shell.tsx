@@ -1,6 +1,6 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { activeFleet, fleetPaint, fleetSearch, loaded } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetSearch, loaded } from './fleets';
 import { useSubscribe } from './hooks/subscribe';
 import { FleetSwitcher } from './FleetSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -103,7 +103,7 @@ function EmptyState({ surface, title, children }: { surface: Surface; title: boo
 function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
   const now = useNow();
   const fleet = activeFleet.value;
-  const groups = fleet ? groupShips(ships.value, { key: fleet.key }) : [];
+  const groups = fleet ? groupShips(ships.value, activeFleetAddress.value!) : [];
   const byRepo = !oneWorkRepo(groups.flatMap((g) => g.ships));
   const fleetKey = fleet?.key;
   // Fire and forget: the poller pushes the new chips over the ships socket.
@@ -169,28 +169,28 @@ function Panel({ surface, title, phone }: { surface: Surface; title: boolean; ph
   if (surface.id === 'inbox') return <InboxPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'chat') return <ChatPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'ships') return <ShipsPanel surface={surface} title={title} />;
-  if (surface.id === 'orders' && activeFleet.value) return <OrdersPanel key={activeFleet.value.key} phone={!!phone} title={title} />;
+  if (surface.id === 'orders' && activeFleet.value) return <OrdersPanel key={activeFleetRef.value} phone={!!phone} title={title} />;
   if (surface.id === 'campaigns') {
     const id = campaignOf(loc.value.path);
     return id ? <CampaignPage key={id} id={id} title={title} /> : <CampaignsList phone={!!phone} title={title} />;
   }
   if (surface.id === 'routines') {
     const fleet = activeFleet.value;
-    if (fleet && standingOrdersTab(loc.value.path)) return <StandingOrdersPage key={fleet.key} fleet={fleet} title={title} />;
+    if (fleet && standingOrdersTab(loc.value.path)) return <StandingOrdersPage key={activeFleetRef.value} fleet={fleet} title={title} />;
     if (fleet) {
-      return <RoutinesPage key={fleet.key} fleet={fleet} id={routineOf(loc.value.path)} creating={routineCreating(loc.value.path)} title={title} phone={!!phone} />;
+      return <RoutinesPage key={activeFleetRef.value} fleet={fleet} id={routineOf(loc.value.path)} creating={routineCreating(loc.value.path)} title={title} phone={!!phone} />;
     }
   }
   if (surface.id === 'crew') {
     const fleet = activeFleet.value;
-    if (fleet) return <CrewPage key={fleet.key} fleet={fleet} name={crewOf(loc.value.path)} title={title} phone={!!phone} />;
+    if (fleet) return <CrewPage key={activeFleetRef.value} fleet={fleet} name={crewOf(loc.value.path)} title={title} phone={!!phone} />;
   }
   return <EmptyState surface={surface} title={title} />;
 }
 
 function HoldFireBanner() {
   const fleet = activeFleet.value;
-  const b = fleet && holdFire.value?.fleet === fleet.key ? holdFireBanner(holdFire.value.state, fleet.name, new Date()) : null;
+  const b = fleet && holdFire.value?.fleet === activeFleetRef.value ? holdFireBanner(holdFire.value.state, fleet.name, new Date()) : null;
   if (!b) return null;
   return (
     <div class="holdfire-banner" role="status">

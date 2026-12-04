@@ -68,8 +68,9 @@ test('the shell loads the station list when it starts, and again for a ship from
   server.paired = { [STUDIO]: 'Studio' };
   ships.value = [ship(SELF, 's-1', 'Nearby'), ship(STUDIO, 's-2', 'Faraway')];
   await vi.waitFor(() => expect(loads()).toBeGreaterThan(first));
-  await vi.waitFor(() => expect(screen.getByText('Studio')).toBeTruthy());
   expect(screen.getByText('MacBook Pro')).toBeTruthy();
+  act(() => go(`/app/stations/${STUDIO}/ships/s-2`, '?fleet=zulu'));
+  await vi.waitFor(() => expect(within(header('Faraway')).getByText('Studio')).toBeTruthy());
 });
 
 test('a local route finds this station’s ship, not a remote one of the same session, and its flotilla names no station', async () => {

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { refIn } from './fleetAddress';
 import { call, SLOW_TIMEOUT_MS, type Result } from './api';
 import { Actions, Button } from './Button';
 import { refreshCampaigns } from './campaignsLink';
@@ -90,8 +91,9 @@ export function CampaignDraftBody({ entry, acting, fold, createWith }: { entry: 
     const r = await call<{ campaign: { id: string; url: string } }>('POST', itemApi(entry, entry.id!, '/create'), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (r.ok) {
       void refreshCampaigns();
-      rememberFleet(fleet);
-      go(campaignPath(r.data.campaign.id), `?fleet=${encodeURIComponent(fleet)}`);
+      const ref = refIn({ station: entry.station, fleet });
+      rememberFleet(ref);
+      go(campaignPath(r.data.campaign.id), `?fleet=${encodeURIComponent(ref)}`);
       return r;
     }
     // The Inbox push usually closes the Peek before this answer: the folded row is then the one place the engineer sees the filed parent.
@@ -186,7 +188,7 @@ export function EventProposalBody({ entry, acting }: { entry: Entry; acting: Act
         <Button label="Launch" variant="primary" pending={itemKey(entry, 'launch')} disabled={acting.locked} onClick={() => acting.run('launch', {}, () => 'Launched')} />
         <Button label="Dismiss" pending={itemKey(entry, 'dismiss')} disabled={acting.locked} onClick={() => acting.run('dismiss', {}, () => 'Dismissed')} />
       </Actions>
-      {detail && p?.fleet && p.routine ? <MuteRule disabled={off} target={{ fleet: p.fleet, routine: p.routine, sender: detail.sender, dedupe_key: detail.dedupe_key, mute_by: detail.mute_by }} /> : null}
+      {detail && p?.fleet && p.routine ? <MuteRule disabled={off} target={{ fleet: { key: p.fleet }, routine: p.routine, sender: detail.sender, dedupe_key: detail.dedupe_key, mute_by: detail.mute_by }} /> : null}
     </div>
   );
 }
