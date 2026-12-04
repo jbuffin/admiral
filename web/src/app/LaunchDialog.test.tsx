@@ -68,7 +68,7 @@ function serve(routes: Routes = {}) {
       if (route === '/stations') return (routes.stations ?? (() => json(stationsView())))();
       if (route === '/station/load') return (routes.load ?? idle)();
       const loadOf = route.match(/^\/stations\/([0-9a-f]{32})\/load$/)?.[1];
-      if (loadOf) return (routes.remote?.[loadOf]?.load ?? idle)();
+      if (loadOf) return ((loadOf === SELF ? routes.load : routes.remote?.[loadOf]?.load) ?? idle)();
       const across = route.match(/^\/stations\/([0-9a-f]{32})\/(?:launch-orders\/(station|dirs|skills|crew)|(ships))$/);
       if (across) {
         const [, station, list, ships] = across as unknown as [string, string, keyof Remote | undefined, string | undefined];
@@ -1049,7 +1049,7 @@ test('with another station the sheet opens with a Station picker above Dock, thi
 });
 
 const figureIn = async (name: RegExp, figure: 'CPU' | 'RAM' | 'SSD') =>
-  within((await stationRadio(name)).closest('label')!).getByRole('group', { name: figure }).textContent;
+  within((await stationRadio(name)).closest('label')!).getByRole('group', { name: figure }).textContent!.replace(/\s/g, '');
 
 test("each card shows its own station's load figures, and no home tag or ship count", async () => {
   const load = (cpuPercent: number) => () => json({ cpuPercent, ramPercent: 40, memoryPressure: 1, ssdPercent: 50 });
@@ -1130,7 +1130,7 @@ test('a station whose load could not be read has only its name and ships on the 
 
 test('the line follows the picked station, and one too old to report load has only its name and ships', async () => {
   serve({
-    stations: () => json(stationsView([paired(STUDIO, 'Studio', { ships: 3 }), paired(ANVIL, 'Anvil', { ships: 2, missing: ['station-load'] })], [linked, linkOf([SELF, 'zulu'], [ANVIL, 'work'])])),
+    stations: () => json(stationsView([paired(STUDIO, 'Studio', { ships: 3 }), paired(ANVIL, 'Anvil', { ships: 2, missing: ['station-load'] })], [linkOf([SELF, 'zulu'], [STUDIO, 'work'], [ANVIL, 'work'])])),
     remote: { [STUDIO]: studio({ load: () => json({ load: [1, 2, 3], cores: 8 }) }), [ANVIL]: studio() },
   });
   open();

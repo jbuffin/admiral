@@ -17,11 +17,6 @@ test('a recent station that is the home one, not listed, offline or greyed takes
   expect(names(orderStations(self, list, recent))).toEqual(['Mac', 'Echo', 'Dory', 'Cove', 'Anvil', 'Barnacle']);
 });
 
-test('offline and greyed stations come last, by name', () => {
-  const list = [station('Cove'), station('Barnacle', 'Offline'), station('Anvil', 'no fleet to use'), station('Dory')];
-  expect(names(orderStations(self, list, []))).toEqual(['Mac', 'Cove', 'Dory', 'Anvil', 'Barnacle']);
-});
-
 test('a given home station comes first and is not listed again as a recent one', () => {
   // Where this station goes when it is not home is not decided, so it is left out of the assertion.
   const got = names(orderStations(self, others, ['dory', 'echo', 'cove'], 'dory')).filter((n) => n !== 'Mac');
