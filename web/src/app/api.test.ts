@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet, unlink } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet, saveHomeStation, unlink } from './api';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
 
@@ -222,6 +222,21 @@ describe('saveDefaultFleet', () => {
   it('answers the server message and status on a 422', async () => {
     answer(422, { error: 'no such fleet' });
     expect(await saveDefaultFleet('gone')).toMatchObject({ ok: false, status: 422, error: 'no such fleet' });
+  });
+});
+
+describe('saveHomeStation', () => {
+  it.each(['s-dock', ''])('PUTs the station "%s" and answers the new config view', async (id) => {
+    const seen: { url: string; method?: string; body?: unknown }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      seen.push({ url, method: init.method, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ fleets: [{ key: 'bravo' }], default_fleet: 'bravo', default_fleet_fallback: false, home_station: id }), { status: 200 });
+    });
+    const r = await saveHomeStation(id);
+    expect(seen).toEqual([{ url: '/api/v1/home-station', method: 'PUT', body: { station: id } }]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data).toMatchObject({ home_station: id, default_fleet: 'bravo' });
+    expect(r.data.fleets[0]!.key).toBe('bravo');
   });
 });
 
