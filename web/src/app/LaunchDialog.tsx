@@ -231,7 +231,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     if (!has.has(member)) setMember('');
     setCheckError('');
     setCheckCrew(false);
-  }, (error) => setCheckError(named(error)));
+  }, (error) => setCheckError(`Couldn't check the crew list: ${named(error)}`));
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;

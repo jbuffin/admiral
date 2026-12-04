@@ -1136,21 +1136,27 @@ test('a Launch as member the chosen station lacks is dropped with one line namin
 test('a crew check that fails after a switch says so once, naming the station, and the next switch reads it again', async () => {
   const withCommodore: SkillsAnswer = { ...farSkills, commodore: { found: false, name: 'commodore', state: 'missing' } };
   let down = true;
-  across({ skills: () => json(withCommodore), crew: () => (down ? json({ error: 'crew is down' }, 500) : crewOf()()) }, { skills: () => json(commodore), crew: crewOf(mate('ann', 'scribe')) });
+  across({ skills: () => json(withCommodore), crew: () => (down ? json({ error: 'database is down' }, 500) : crewOf()()) },{ skills: () => json(commodore), crew: crewOf(mate('ann', 'scribe')) });
   open();
   await ready();
   fireEvent.click(await screen.findByRole('checkbox', { name: /^ann/ }));
 
   await onStudio();
-  await waitFor(() => expect(screen.queryAllByText(/Studio[^.]*crew is down/)).toHaveLength(1));
+  await waitFor(() => expect(screen.queryAllByText(/crew list[^.]*Studio[^.]*database is down/)).toHaveLength(1));
+  const asked = (route: string) => relayed.filter((r) => r.route === route).length;
+  const [crewReads, dirReads] = [asked('crew'), asked('dirs')];
+  // The next directory read is a later turn of the form, by which a retry would have been sent.
+  fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'ahoy' } });
+  await waitFor(() => expect(asked('dirs')).toBeGreaterThan(dirReads));
+  expect(asked('crew')).toBe(crewReads);
 
   await pick(/^This (Mac|PC)/);
   await waitFor(() => expect(checkout().value).toBe(proj));
-  expect(screen.queryByText(/crew is down/)).toBeNull();
+  expect(screen.queryByText(/database is down/)).toBeNull();
   down = false;
   await onStudio();
   await waitFor(() => expect(lines('ann')).toHaveLength(1));
-  expect(screen.queryByText(/crew is down/)).toBeNull();
+  expect(screen.queryByText(/database is down/)).toBeNull();
 });
 
 test('each dock of another station says whether its executable was found there, and one without it cannot launch', async () => {
