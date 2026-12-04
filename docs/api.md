@@ -509,9 +509,15 @@ The Claude Code or Codex turn then ends and the harness writes its own record of
 
 ### `POST /api/chat/<fleet>/new`
 
-Clears the model's context and appends a `reset` entry to the log; the earlier history is still served. An idle chat first gets the hidden flush turn (the held answer takes up to `ADMIRAL_CHAT_FLUSH_WAIT`, 3 minutes); the flush and its reply are not served or logged. It sends `/clear` when the running session's model, effort and fleet match the fleet's chat settings, else it ends the session and starts a new one. It withdraws the fleet's chat questions. 409 when the chat isn't running.
+Clears the model's context and appends a `reset` entry to the log; the earlier history is still served. An idle chat first gets the hidden flush turn (the held answer takes up to `ADMIRAL_CHAT_FLUSH_WAIT`, 3 minutes); the flush and its reply are not served or logged. It sends `/clear` (`/new` on Codex) when the running session's model, effort, fleet and harness match the fleet's chat settings and the running Admiral's build (version and commit) started it, else it ends the session and starts a new one. It withdraws the fleet's chat questions. 409 when the chat isn't running.
 
 While a queued turn (a message Admiral types into the chat by itself) is waiting or running, the clear is deferred: the answer is `200 {"running":true,"deferred":true}` at once, nothing is cleared yet, and the clear runs once the queue is empty and the chat is idle. Queued turns are kept. The clear is dropped if the chat is stopped or restarted, or the engineer sends a chat message, before it runs.
+
+### `POST /api/chat/<fleet>/restart`
+
+Ends the chat session and starts a new one, whatever its settings, so the harness and its `admiral mcp` server run the current binary. It answers `200 {"running":true}` once the restart is accepted, and the restart runs after the answer: the same flush on an idle chat, `reset` entry and withdrawn questions as `new`, with sends refused (409) until it is done. A second request while one runs answers the same and starts no other. A failure to end or start the session is not in this answer; a start failure shows as the chat's `error`. 409 when the chat isn't running or is off for the fleet. The AdmiralBot actor token gets `403`.
+
+While a queued turn is waiting or running, the answer is `200 {"running":true,"deferred":true}` and the restart runs once the queue is empty and the chat is idle. A later `new` does not turn it into a clear, and, unlike a deferred `new`, a chat message from the engineer does not drop it: it waits for that message's turn. It is dropped if the chat is stopped or restarted first.
 
 ### `POST /api/chat/<fleet>/questions/<id>/answer`
 

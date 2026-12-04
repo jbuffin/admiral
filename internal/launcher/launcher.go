@@ -200,6 +200,7 @@ type Launcher struct {
 	Socket string
 	Home   string // $ADMIRAL_HOME
 	Port   string // the port Admiral listens on; the chat's ADMIRAL_PORT
+	Build  string // this Admiral's version and commit, recorded on a chat session
 	// BeforeChat runs just before the chat's session is created, when the launcher's
 	// checks have passed: the chat service withdraws that fleet's old chat questions there.
 	BeforeChat func(fleet string)

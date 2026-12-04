@@ -595,6 +595,7 @@ export async function getNotes(fleet: string): Promise<Result<ChatNote[]>> {
 }
 export const getInstructions = (fleet: string) => call<Instructions>('GET', chatPath(fleet, 'instructions'));
 export const saveInstructions = (fleet: string, text: string) => call<Instructions>('PUT', chatPath(fleet, 'instructions'), { text });
+export const restartChat = (fleet: string) => call<{ deferred?: boolean }>('POST', chatPath(fleet, 'restart'));
 export const deleteNote = (fleet: string, id: string) => call<unknown>('DELETE', chatPath(fleet, `notes/${encodeURIComponent(id)}`));
 export async function getCommitments(fleet: string): Promise<Result<ChatCommitment[]>> {
   const r = await call<{ commitments?: ChatCommitment[] | null }>('GET', chatPath(fleet, 'commitments'));

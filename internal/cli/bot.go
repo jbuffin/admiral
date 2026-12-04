@@ -250,6 +250,9 @@ const askDefaultTimeout = 100 * time.Second
 const askPoll = 100 * time.Millisecond
 
 func Chat(args []string, std IO) error {
+	if len(args) > 0 && args[0] == "restart" {
+		return restartBot(args[1:], std)
+	}
 	if len(args) == 0 || args[0] != "ask" {
 		return usagef("%s", Usage("chat"))
 	}
@@ -305,6 +308,52 @@ func Chat(args []string, std IO) error {
 		}
 	}
 	return waitAnswer(root, fleet, id, *timeout, std)
+}
+
+func restartBot(args []string, std IO) error {
+	fs := newFlags("chat restart")
+	port := fs.String("port", defaultPort(), "the port Admiral listens on")
+	fleet := fs.String("fleet", "", "the fleet's key")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return usagef("%s", Usage("chat"))
+	}
+	if *fleet == "" {
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		if *fleet, _ = cfg.DefaultFleet(); *fleet == "" {
+			return errors.New("no fleets: add one with admiral fleet add or admiral setup")
+		}
+	}
+	dir, err := admiralHome()
+	if err != nil {
+		return err
+	}
+	base, _, err := serverFor(*port, dir)
+	if err != nil {
+		return err
+	}
+	path := "/api/chat/" + url.PathEscape(*fleet) + "/restart"
+	raw, err := sendJSON("POST", base, path, nil)
+	if err != nil {
+		return err
+	}
+	var reply struct {
+		Deferred bool `json:"deferred"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if reply.Deferred {
+		fmt.Fprintf(std.Out, "AdmiralBot for %s restarts once its reports are done\n", printable(*fleet))
+		return nil
+	}
+	fmt.Fprintf(std.Out, "Restarting AdmiralBot for %s\n", printable(*fleet))
+	return nil
 }
 
 // The question's file going away is New chat withdrawing it.
