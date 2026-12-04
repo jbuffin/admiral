@@ -267,7 +267,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
     if (!target) return;
     setBusy(true);
     setError('');
-    const r = await refreshSource(target);
+    const r = await refreshSource({ key: target });
     setBusy(false);
     if (!r.ok) setError(r.error);
   };
@@ -475,7 +475,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
             if (url && isExpanded(id, stacking.row.order.id) && !isExpanded(id, url)) toggleExpanded(id, url);
           }}
           failed={async () => {
-            await refreshSource(stacking.row.source);
+            await refreshSource({ key: stacking.row.source });
             return false;
           }}
         />

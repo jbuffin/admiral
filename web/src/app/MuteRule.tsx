@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { call } from './api';
+import { muteRoutine } from './api';
 import { Actions, Button } from './Button';
 
 export interface MuteTarget {
@@ -20,7 +20,7 @@ export function MuteRule({ target, disabled = false }: { target: MuteTarget; dis
   const mute = async (kind: 'sender' | 'dedupe_key') => {
     const value = kind === 'sender' ? target.sender! : target.dedupe_key!;
     setState({ busy: true, error: '', done: '' });
-    const r = await call('POST', `/fleets/${encodeURIComponent(target.fleet)}/routines/${encodeURIComponent(target.routine)}/mute`, { by: kind, value });
+    const r = await muteRoutine({ key: target.fleet }, target.routine, { by: kind, value });
     setState(r.ok ? { busy: false, error: '', done: kind === 'sender' ? 'Muted this sender' : 'Muted this key' } : { busy: false, error: r.error, done: '' });
     if (r.ok) setOpen(false);
   };

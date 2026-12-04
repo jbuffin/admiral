@@ -38,7 +38,7 @@ function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { flee
   const accountField = useRef<HTMLInputElement>(null);
   const check = async () => {
     setCheckError('');
-    const r = await checkConnection(src.key);
+    const r = await checkConnection({ key: src.key });
     if (r.ok) checked.value = { ...checked.value, [src.key]: r.data };
     else setCheckError(r.error);
     onCheck();
@@ -135,7 +135,7 @@ function ReposSection({ fleet, src }: { fleet: Fleet; src: Source }) {
   const [repos, setRepos] = useState<Repos | null>(null);
   useEffect(() => {
     let live = true;
-    void fetchRepos(src.key).then((r) => live && r.ok && setRepos(r.data));
+    void fetchRepos({ key: src.key }).then((r) => live && r.ok && setRepos(r.data));
     return () => void (live = false);
   }, [src.key]);
   return (
@@ -477,7 +477,7 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
       const id = `${round}\n${q}`;
       if (asked.current.has(id)) continue;
       asked.current.add(id);
-      void countSearch(key, q).then((r) => {
+      void countSearch({ key: key }, q).then((r) => {
         if (!alive.current) return;
         const outcome = countOutcome(r);
         if (outcome && (r.ok || r.status === 422)) setCounts((c) => ({ ...c, [q]: outcome }));

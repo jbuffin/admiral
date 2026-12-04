@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call, type DirsAnswer, type Fleet, type FleetCapabilities } from './api';
+import { call, createRoutine, deleteRoutine, fetchRoutineDraft, fetchRoutineRuns, fetchRoutines, launchListsPath, saveRoutine, setRoutineOn, type DirsAnswer, type Fleet, type FleetCapabilities } from './api';
 import { Actions, Button } from './Button';
 import { capabilities, capabilitiesFailed, loadCapabilities } from './capabilities';
 import { describeCron } from './cron';
-import { DescribeRoutine, openedDraft, routineDraftPath } from './FilingForms';
+import { fleetAddress } from './fleetAddress';
+import { DescribeRoutine, openedDraft } from './FilingForms';
 import { fleetSearch } from './fleets';
 import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLink';
 import { JudgeLine } from './HarnessCapabilities';
@@ -48,7 +49,6 @@ import {
 import { inboxItems, ships, sources } from './shipsLink';
 import { shipPath, peekPath, localShip } from './shipAddress';
 
-const api = (fleet: string, rest = '') => `/fleets/${encodeURIComponent(fleet)}/routines${rest}`;
 const BEFORE: { value: Before; label: string }[] = [
   { value: 'report_only', label: 'Report only' },
   { value: 'ask_first', label: 'Ask first' },
@@ -212,7 +212,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   useEffect(() => {
     if (form.mode !== 'launch' || !l.harness) return;
     let live = true;
-    void call<DirsAnswer>('POST', '/launch-orders/dirs', { fleet: fleet.key, harness: l.harness, text: '' }).then((r) => live && r.ok && setDirs(r.data));
+    void call<DirsAnswer>('POST', launchListsPath(fleetAddress(fleet), 'dirs'), { fleet: fleet.key, harness: l.harness, text: '' }).then((r) => live && r.ok && setDirs(r.data));
     return () => {
       live = false;
     };
@@ -222,7 +222,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
     if (form.mode !== 'launch' || !l.harness || !l.dir) return;
     let live = true;
     const q = new URLSearchParams({ fleet: fleet.key, harness: l.harness, dir: l.dir });
-    void call<SkillsAnswer>('GET', `/launch-orders/skills?${q}`).then((r) => {
+    void call<SkillsAnswer>('GET', `${launchListsPath(fleetAddress(fleet), 'skills')}?${q}`).then((r) => {
       if (!live || !r.ok) return;
       setSkills(r.data);
       // A new routine that asked for Commodore on a dock without it falls back to just launching.
@@ -245,7 +245,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
     setBusy(true);
     setSaving(true);
     setError('');
-    const r = routine ? await call<Routine>('PUT', api(fleet.key, `/${encodeURIComponent(routine.id)}`), routineBody({ ...form, enabled: routine.enabled })) : await call<Routine>('POST', api(fleet.key), routineBody(form));
+    const r = routine ? await saveRoutine<Routine>(fleetAddress(fleet), routine.id, routineBody({ ...form, enabled: routine.enabled })) : await createRoutine<Routine>(fleetAddress(fleet), routineBody(form));
     setBusy(false);
     setSaving(false);
     if (!r.ok) return setError(r.error);
@@ -255,14 +255,14 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
     if (!routine) return;
     setConfirming(false);
     setBusy(true);
-    const r = await call('DELETE', api(fleet.key, `/${encodeURIComponent(routine.id)}`));
+    const r = await deleteRoutine(fleetAddress(fleet), routine.id);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     onDeleted();
   };
   const toggle = async () => {
     if (!routine) return set({ enabled: !form.enabled });
-    const r = await call<Routine>('POST', api(fleet.key, `/${encodeURIComponent(routine.id)}/${routine.enabled ? 'off' : 'on'}`));
+    const r = await setRoutineOn<Routine>(fleetAddress(fleet), routine.id, !routine.enabled);
     if (!r.ok) return setError(r.error);
     onToggled(r.data);
   };
@@ -453,7 +453,7 @@ function useLinkedDraft(fleetKey: string, linkId: string | null): LinkVisit | nu
     }
     let live = true;
     void (async () => {
-      const r = await call<{ draft: Omit<Routine, 'id'>; problems: { field: string; message: string }[] | null }>('GET', routineDraftPath(fleetKey, linkId));
+      const r = await fetchRoutineDraft<{ draft: Omit<Routine, 'id'>; problems: { field: string; message: string }[] | null }>({ key: fleetKey }, linkId);
       if (!live) return;
       if (r.ok) {
         const [form, problem] = openedDraft(r.data);
@@ -498,7 +498,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
   const visit = useLinkedDraft(fleet.key, linkId);
 
   const load = async () => {
-    const r = await call<{ routines: Routine[] | null; spend?: RoutineSpend; zone?: string }>('GET', api(fleet.key));
+    const r = await fetchRoutines<{ routines: Routine[] | null; spend?: RoutineSpend; zone?: string }>(fleetAddress(fleet));
     if (r.ok) {
       setList(r.data.routines ?? []);
       setSpend(r.data.spend);
@@ -514,7 +514,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
     reopen();
   };
   const flip = async (r: Routine) => {
-    const res = await call<Routine>('POST', api(fleet.key, `/${encodeURIComponent(r.id)}/${r.enabled ? 'off' : 'on'}`));
+    const res = await setRoutineOn<Routine>(fleetAddress(fleet), r.id, !r.enabled);
     if (res.ok) stored(res.data);
     else setFailed(res.error);
   };
@@ -534,7 +534,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
     if (!id) return;
     let live = true;
     const poll = async () => {
-      const r = await call<{ runs: RoutineRun[] | null }>('GET', api(fleet.key, `/${encodeURIComponent(id)}/runs`));
+      const r = await fetchRoutineRuns<{ runs: RoutineRun[] | null }>(fleetAddress(fleet), id);
       if (!live || !r.ok) return;
       const got = r.data.runs ?? [];
       setRuns(got);

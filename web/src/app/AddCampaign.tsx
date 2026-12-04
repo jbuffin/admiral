@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call } from './api';
+import { searchCampaigns } from './api';
 import { followReference } from './campaignsLink';
 import { Icon } from './Icon';
 import { isReference } from './makeCampaign';
@@ -65,7 +65,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
   const [text, setText] = useState('');
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const [filed, setFiled] = useState<Filed | null>(null);
-  const drafting = useDraftingPick(fleet, step !== 'search');
+  const drafting = useDraftingPick({ key: fleet }, step !== 'search');
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -78,7 +78,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
     setHits(null);
     const ctl = new AbortController();
     const run = async () => {
-      const r = await call<{ results: Hit[] | null }>('GET', `/fleets/${encodeURIComponent(fleet)}/campaigns/search?q=${encodeURIComponent(q.trim())}`, undefined, undefined, { signal: ctl.signal });
+      const r = await searchCampaigns<{ results: Hit[] | null }>({ key: fleet }, q.trim(), { signal: ctl.signal });
       if (ctl.signal.aborted) return;
       if (r.ok) {
         setError('');
@@ -157,13 +157,13 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
             onBusy={setBusy}
             pick={drafting}
             onLaunched={(session, skill) => {
-              void saveDraftingSkill(fleet, skill);
+              void saveDraftingSkill({ key: fleet }, skill);
               go(shipPath({ session }), fleetSearch.value);
               onClose();
             }}
           />
         ) : confirmed ? (
-          <ConfirmStep fleet={fleet} start={confirmed} filed={filed} onFiled={setFiled} onClose={onClose} onBack={() => setStep('text')} onBusy={setBusy} onCreated={drafting?.known ? () => void saveDraftingSkill(fleet, '') : undefined} />
+          <ConfirmStep fleet={fleet} start={confirmed} filed={filed} onFiled={setFiled} onClose={onClose} onBack={() => setStep('text')} onBusy={setBusy} onCreated={drafting?.known ? () => void saveDraftingSkill({ key: fleet }, '') : undefined} />
         ) : null}
       </div>
     </div>

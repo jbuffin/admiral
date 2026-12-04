@@ -41,7 +41,7 @@ export async function recheck(fleet: string, harness: string) {
   set(checking, key, true);
   set(checkErrors, key, null);
   try {
-    const { judge, ...answer }: CheckAnswer = await checkHarness(fleet, harness);
+    const { judge, ...answer }: CheckAnswer = await checkHarness({ key: fleet }, harness);
     epoch++;
     capabilities.value = capabilities.value.map((f) =>
       f.key === fleet ? { ...f, judge: judge ?? f.judge, harnesses: f.harnesses.map((h) => (h.harness === harness ? { ...h, ...answer } : h)) } : f,

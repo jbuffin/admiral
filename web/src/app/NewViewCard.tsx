@@ -27,7 +27,7 @@ function useCount(sourceKey: string, search: string, ask: boolean): Count | 'cou
     setCount('counting');
     const ctl = new AbortController();
     const timer = setTimeout(() => {
-      void countSearch(sourceKey, search, ctl.signal).then((r) => {
+      void countSearch({ key: sourceKey }, search, ctl.signal).then((r) => {
         const outcome = countOutcome(r);
         if (!ctl.signal.aborted && outcome) setCount(outcome);
       });

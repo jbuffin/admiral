@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, type DirsAnswer } from './api';
+import type { LocalFleet } from './fleetAddress';
 import { fleets } from './fleets';
 import type { SkillsAnswer } from './launchForm';
 
@@ -48,7 +49,7 @@ export interface DraftingPick {
 }
 
 /** The new-campaign step's drafting skill, with the Ship line's harness and repo; kept above the step so Back keeps them. */
-export function useDraftingPick(fleet: string, enabled: boolean): DraftingPick | null {
+export function useDraftingPick({ key: fleet }: LocalFleet, enabled: boolean): DraftingPick | null {
   const all = (fleets.value.find((f) => f.key === fleet)?.docks ?? []).map((d) => ({ harness: d.harness }));
   const [harness, setHarnessState] = useState('');
   const [dir, setDirState] = useState('');
@@ -201,6 +202,6 @@ export function useDraftingPick(fleet: string, enabled: boolean): DraftingPick |
 }
 
 /** Saves the fleet's drafting skill after a successful create; a failure only costs the next open its pick. */
-export async function saveDraftingSkill(fleet: string, skill: string) {
-  await call('PUT', `/fleets/${encodeURIComponent(fleet)}/drafting`, { skill });
+export async function saveDraftingSkill(fleet: LocalFleet, skill: string) {
+  await call('PUT', `/fleets/${encodeURIComponent(fleet.key)}/drafting`, { skill });
 }

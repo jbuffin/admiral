@@ -10,6 +10,7 @@ import { ships } from './shipsLink';
 import { safeHref } from './campaign';
 import { campaignList } from './campaignsLink';
 import { CHAT_THRESHOLDS, INSTRUCTIONS_MAX, canSaveInstructions, chatErrorMessage, actionWords, cancelErrorMessage, commitmentMarks, chatSaveBody, effortLabel, harnessLabel, instructionsCount, memoryNotRead, modelLabel, noteAge, readsMemory, switchHarness, thresholdLabel, triggerWords, type ChatSettings } from './chatSettings';
+import { fleetAddress, localFleet } from './fleetAddress';
 
 const settingsOf = (f: Fleet): ChatSettings => ({ harness: f.chat.harness, model: f.chat.model, effort: f.chat.effort, context_threshold: f.chat.context_threshold });
 
@@ -29,7 +30,7 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
   shown.current = { saved, text };
 
   const load = async () => {
-    const [i, n, c] = await Promise.all([getInstructions(fleet), getNotes(fleet), getCommitments(fleet)]);
+    const [i, n, c] = await Promise.all([getInstructions({ key: fleet }), getNotes({ key: fleet }), getCommitments({ key: fleet })]);
     if (i.ok) {
       if (shown.current.text.trim() === shown.current.saved.trim()) setText(i.data.text);
       setSaved(i.data.text);
@@ -59,7 +60,7 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
     setBusy(true);
     setError('');
     setCancelError('');
-    const r = await cancelCommitment(fleet, id);
+    const r = await cancelCommitment({ key: fleet }, id);
     // A commitment can close before Cancel lands, so reload either way to drop it.
     await load();
     if (!r.ok) setCancelError(cancelErrorMessage(r.status, r.error));
@@ -90,7 +91,7 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
           </div>
         </div>
         <div class="set actions">
-          <Button label="Save instructions" variant="primary" disabled={busy || !canSaveInstructions(saved, text)} pending={['fleet', fleet, 'save-instructions']} onClick={() => act(() => saveInstructions(fleet, text))} />
+          <Button label="Save instructions" variant="primary" disabled={busy || !canSaveInstructions(saved, text)} pending={['fleet', fleet, 'save-instructions']} onClick={() => act(() => saveInstructions({ key: fleet }, text))} />
         </div>
         <div class="set">
           <div class="t">
@@ -113,8 +114,8 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
                   <span>{noteAge(n.ts, now)}</span>
                 </div>
                 <div class="note-actions">
-                  <Button label="Move to instructions" disabled={busy || dirty} pending={['note', n.id, 'promote']} onClick={() => act(() => promoteNote(fleet, n.id))} />
-                  <Button label="Delete" disabled={busy} pending={['note', n.id, 'delete']} onClick={() => act(() => deleteNote(fleet, n.id))} />
+                  <Button label="Move to instructions" disabled={busy || dirty} pending={['note', n.id, 'promote']} onClick={() => act(() => promoteNote({ key: fleet }, n.id))} />
+                  <Button label="Delete" disabled={busy} pending={['note', n.id, 'delete']} onClick={() => act(() => deleteNote({ key: fleet }, n.id))} />
                 </div>
               </li>
             ))}
@@ -181,7 +182,7 @@ function Restart({ fleet }: { fleet: string }) {
   const [result, setResult] = useState({ done: '', error: '' });
   const restart = async () => {
     setResult({ done: '', error: '' });
-    const r = await restartChat(fleet);
+    const r = await restartChat({ key: fleet });
     if (r.ok) setResult({ done: r.data.deferred ? 'AdmiralBot restarts once its reports are done.' : 'AdmiralBot is restarting.', error: '' });
     else setResult({ done: '', error: r.error });
   };
@@ -218,10 +219,11 @@ export function ChatSettingsPage({ fleet }: { fleet: Fleet }) {
   const set = (patch: Partial<ChatSettings>) => setEdited({ ...edited, ...patch });
 
   const save = async () => {
-    if (!body) return;
+    const local = localFleet(fleetAddress(fleet));
+    if (!body || !local) return;
     setBusy(true);
     setError('');
-    const r = await saveFleet(fleet.key, body);
+    const r = await saveFleet(local, body);
     if (r.ok) {
       fleets.value = r.data;
       const f = r.data.find((x) => x.key === fleet.key);

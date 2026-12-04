@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call, fetchFleetRepos, fetchSettings, fetchSources, LAUNCH_TIMEOUT_MS, type Result, SLOW_TIMEOUT_MS } from './api';
+import { call, createCampaign, draftCampaign, fetchFleetRepos, fetchSettings, fetchSources, LAUNCH_TIMEOUT_MS, type Result } from './api';
 import { Button } from './Button';
 import type { Campaign } from './campaign';
 import { openCampaign } from './campaignsLink';
@@ -135,7 +135,7 @@ export function TextStep({ fleet, text, onText, onBack, onConfirm, onBusy, pick,
     if (plain) return onConfirm(own());
     setBusy(true);
     onBusy(true);
-    const r = await call<{ title: string; body: string }>('POST', `/fleets/${encodeURIComponent(fleet)}/campaigns/draft`, { text }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = await draftCampaign<{ title: string; body: string }>({ key: fleet }, { text });
     if (!live.current) return;
     setBusy(false);
     onBusy(false);
@@ -273,7 +273,7 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [repos, sources] = await Promise.all([fetchFleetRepos(fleet), fetchSources()]);
+      const [repos, sources] = await Promise.all([fetchFleetRepos({ key: fleet }), fetchSources()]);
       if (!repos.ok) return live && setLoadError(repos.error);
       if (!sources.ok) return live && setLoadError(sources.error);
       const github = sources.data.filter((s) => s.fleet === fleet && s.plugin === 'github');
@@ -307,7 +307,7 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
     onBusy(true);
     setError('');
     const create: CreateBody = { repo: project.repo, host: project.host, fleet, title, body, issues: [] };
-    const r = onCreate ? await onCreate({ repo: project.repo, title, body }) : await call<Campaign>('POST', '/campaigns/create', create, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = onCreate ? await onCreate({ repo: project.repo, title, body }) : await createCampaign<Campaign>(create);
     if (!alive.current) return;
     onBusy(false);
     if (r.ok) {

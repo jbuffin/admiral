@@ -1,5 +1,8 @@
 // The one place the shell spells a fleet's address.
 import type { Fleet } from './api';
+import { isLocal, otherStation, STATION_ID, stationApi } from './shipAddress';
+
+// shipAddress.ts, api.ts and this module import each other, so use those imports only inside functions.
 
 /** A fleet: a missing station, or one equal to `thisStation`, means this station. */
 export interface FleetAddress {
@@ -9,8 +12,9 @@ export interface FleetAddress {
 /** What a route that is not relayed takes. */
 export interface LocalFleet {
   key: string;
-  station?: string;
+  station?: never;
 }
+/** An order source on a station. */
 export interface SourceAddress {
   station?: string;
   key: string;
@@ -20,14 +24,32 @@ export interface CampaignAddress {
   id: string;
 }
 
-export const fleetRef = (a: FleetAddress): string => a.key;
+/** An address's string form: the bare key on this station. */
+export const fleetRef = (a: FleetAddress): string => {
+  const station = otherStation(a);
+  return station ? `${station}:${a.key}` : a.key;
+};
 
-export const fleetAddressOf = (ref: string): FleetAddress | null => ({ key: ref });
+/** The address a ref names, or null when it names none. */
+export const fleetAddressOf = (ref: string): FleetAddress | null => {
+  if (!ref.includes(':')) return { key: ref };
+  const m = new RegExp(`^(${STATION_ID}):([^:]+)$`).exec(ref);
+  if (!m) return null;
+  const [, station, key] = m;
+  return otherStation({ station }) ? { station, key } : { key };
+};
 
-export const isLocalFleet = (_a: FleetAddress): boolean => true;
+export const isLocalFleet = (a: FleetAddress): boolean => isLocal(a);
 
-export const localFleet = (a: FleetAddress): LocalFleet | null => ({ key: a.key });
+/** The fleet as a route that is not relayed takes it, or null on another station. */
+export const localFleet = (a: FleetAddress): LocalFleet | null => (isLocal(a) ? { key: a.key } : null);
 
-export const fleetApi = (_a: FleetAddress, rest: string): string => rest;
+/** A path to follow /api/v1, behind the station's prefix when it is another's; `rest` starts with `/`. */
+export const onStation = (station: string | undefined, rest: string): string => {
+  const other = otherStation({ station });
+  return other ? stationApi(other, rest) : rest;
+};
 
-export const fleetAddress = (f: Fleet & { station?: string }): FleetAddress => ({ key: f.key });
+export const fleetApi = (a: FleetAddress, rest: string): string => onStation(a.station, rest);
+
+export const fleetAddress = (f: Fleet & { station?: string }): FleetAddress => (f.station ? { station: f.station, key: f.key } : { key: f.key });

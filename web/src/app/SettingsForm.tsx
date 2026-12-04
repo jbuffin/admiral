@@ -92,7 +92,7 @@ export function SettingsForm({ source, version, onSaved }: { source: Source; ver
     (async () => {
       let sch = schema;
       if (!sch && source.has_schema) {
-        const r = await fetchSchema(source.key);
+        const r = await fetchSchema({ key: source.key });
         if (r.ok && (r.data as Schema)?.properties) sch = r.data as Schema;
       }
       const cur = await fetchSettings(source.key);

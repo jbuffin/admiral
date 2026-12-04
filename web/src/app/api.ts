@@ -1,5 +1,5 @@
 // The only place the shell builds /api/v1 URLs.
-import type { CampaignAddress, FleetAddress } from './fleetAddress';
+import { fleetApi, isLocalFleet, onStation, type CampaignAddress, type FleetAddress, type LocalFleet, type SourceAddress } from './fleetAddress';
 import type { Limits } from './limitsForm';
 import { signedOut } from './session';
 import { shipApi, itemApi, type ShipAddress } from './shipAddress';
@@ -327,8 +327,8 @@ const fleetsOf = (body: { fleets?: Fleet[] | null }): Fleet[] =>
 type ViewBody = { fleets?: Fleet[] | null; default_fleet?: string; default_fleet_fallback?: boolean; home_station?: string };
 const viewOf = (body: ViewBody): FleetsView => ({ fleets: fleetsOf(body), default_fleet: body.default_fleet ?? '', default_fleet_fallback: body.default_fleet_fallback ?? true, home_station: body.home_station ?? '' });
 
-export async function fetchFleetsView(): Promise<FleetsView> {
-  const res = await fetch(`${API}/config`);
+export async function fetchFleetsView(station?: string): Promise<FleetsView> {
+  const res = await fetch(API + onStation(station, '/config'));
   if (!res.ok) throw new Error(`config: ${res.status}`);
   return viewOf(await res.json());
 }
@@ -419,8 +419,8 @@ export function setAutoMerge(a: ShipAddress, on: boolean): Promise<Result<{ auto
 }
 
 /** The same switch for a campaign AdmiralBot works on. */
-export function setCampaignAutoMerge(fleet: string, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
-  return call('PUT', `/chat/${encodeURIComponent(fleet)}/commitments/${encodeURIComponent(commitment)}/auto-merge`, { on }, mergeToken());
+export function setCampaignAutoMerge(fleet: LocalFleet, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
+  return call('PUT', `/chat/${encodeURIComponent(fleet.key)}/commitments/${encodeURIComponent(commitment)}/auto-merge`, { on }, mergeToken());
 }
 
 /** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
@@ -457,7 +457,7 @@ export function linkStack(a: ShipAddress): Promise<Result<StackShape>> {
 
 /** Links a source's chained PRs, bottom to top, into one GitHub stack and answers the shape it then reads. */
 export function linkSourceStack(source: string, prs: string[]): Promise<Result<StackShape>> {
-  return call<StackShape>('POST', `${src(source)}/stack`, { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+  return call<StackShape>('POST', `${ownSrc(source)}/stack`, { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 /** One PR a ship carries, read from GitHub: 404 when the ship doesn't carry it, 502 when GitHub fails. */
@@ -466,8 +466,8 @@ export function fetchPRDetail(a: ShipAddress, url: string): Promise<Result<PRDet
 }
 
 /** One PR read from GitHub through a GitHub source, for an order's flyout: 409 when the source can't read, 422 off its host, 502 when GitHub fails. */
-export function fetchSourcePR(source: string, url: string): Promise<Result<PRDetail>> {
-  return call<PRDetail>('GET', `${src(source)}/pr?url=${encodeURIComponent(url)}`);
+export function fetchSourcePR(source: SourceAddress, url: string): Promise<Result<PRDetail>> {
+  return call<PRDetail>('GET', src(source, `/pr?url=${encodeURIComponent(url)}`));
 }
 
 /** Ask GitHub to request another review from `login`, a GitHub reviewer who already reviewed the PR. */
@@ -517,12 +517,14 @@ export interface PluginInfo {
 }
 
 // The server names icons by their unversioned path; the shell asks for them under /api/v1.
-export const iconSrc = (url: string) => (url ? url.replace(/^\/api\//, `${API}/`) : '');
+export const iconSrc = (url: string, station?: string) => (url ? url.replace(/^\/api\//, () => `${API}${onStation(station, '/')}`) : '');
 
-const src = (k: string) => `/sources/${encodeURIComponent(k)}`;
+/** A source's configuration, which is not relayed. */
+const ownSrc = (key: string) => `/sources/${encodeURIComponent(key)}`;
+const src = (s: SourceAddress, rest: string) => onStation(s.station, ownSrc(s.key) + rest);
 
-export async function fetchSources(): Promise<Result<Source[]>> {
-  const r = await call<Source[] | null>('GET', '/sources');
+export async function fetchSources(station?: string): Promise<Result<Source[]>> {
+  const r = await call<Source[] | null>('GET', onStation(station, '/sources'));
   return r.ok ? { ok: true, data: (r.data ?? []).map((s) => ({ ...s, warnings: s.warnings ?? [] })) } : r;
 }
 export interface FleetRepo {
@@ -532,27 +534,27 @@ export interface FleetRepo {
   /** `host/owner/repo` ids. */
   remotes: string[] | null;
 }
-export const fetchFleetRepos = (fleet: string) => call<{ repos: FleetRepo[] | null }>('GET', `/fleets/${encodeURIComponent(fleet)}/repos`);
+export const fetchFleetRepos = (a: FleetAddress) => call<{ repos: FleetRepo[] | null }>('GET', fleetPath(a, '/repos'));
 export const fetchPlugins = () => call<PluginInfo[]>('GET', '/plugins');
-export const fetchSchema = (key: string) => call<unknown>('GET', `${src(key)}/schema`);
-export const fetchSettings = (key: string) => call<{ name: string; settings: Record<string, unknown> }>('GET', `${src(key)}/settings`);
-export const saveSource = (key: string, body: { name?: string; fleet?: string; settings?: Record<string, unknown> }) => call<Source>('PUT', src(key), body);
-export const restartSource = (key: string) => call<unknown>('POST', `${src(key)}/restart`);
+export const fetchSchema = (s: SourceAddress) => call<unknown>('GET', src(s, '/schema'));
+export const fetchSettings = (key: string) => call<{ name: string; settings: Record<string, unknown> }>('GET', `${ownSrc(key)}/settings`);
+export const saveSource = (key: string, body: { name?: string; fleet?: string; settings?: Record<string, unknown> }) => call<Source>('PUT', ownSrc(key), body);
+export const restartSource = (key: string) => call<unknown>('POST', `${ownSrc(key)}/restart`);
 /** Asks the source to search again now; the new answer arrives with the usual stream. */
-export const refreshSource = (key: string) => call<unknown>('POST', `${src(key)}/refresh`);
+export const refreshSource = (s: SourceAddress) => call<unknown>('POST', src(s, '/refresh'));
 /** Asks the plugin to rebuild its page now; the new page arrives as a page version bump. */
-export const refreshModulePage = (key: string) => call<unknown>('POST', `${src(key)}/page/refresh`);
+export const refreshModulePage = (s: SourceAddress) => call<unknown>('POST', src(s, '/page/refresh'));
 /** Asks GitHub now whether gh is signed in; a refusal with no `connection` (the source isn't running) keeps the last one. */
-export const checkConnection = (key: string) => call<Connection>('POST', `${src(key)}/connection/check`);
+export const checkConnection = (s: SourceAddress) => call<Connection>('POST', src(s, '/connection/check'));
 /** How many results a search has, as GitHub counts them. */
-export const countSearch = (key: string, query: string, signal?: AbortSignal) => call<{ count: number }>('POST', `${src(key)}/search-count`, { query }, undefined, { signal });
-export const fetchRepos = (key: string) => call<Repos>('GET', `${src(key)}/repos`);
-export const removeSource = (key: string) => call<unknown>('DELETE', src(key));
+export const countSearch = (s: SourceAddress, query: string, signal?: AbortSignal) => call<{ count: number }>('POST', src(s, '/search-count'), { query }, undefined, { signal });
+export const fetchRepos = (s: SourceAddress) => call<Repos>('GET', src(s, '/repos'));
+export const removeSource = (key: string) => call<unknown>('DELETE', ownSrc(key));
 export const addSource = (plugin: string, fleet: string) => call<Source>('POST', '/sources', { plugin, fleet });
 
 /** Saves the fleet fields in the body; the server answers the new config view. */
-export async function saveFleet(key: string, body: Partial<Pick<Fleet, 'search_roots' | 'owners' | 'wake_reviewers' | 'clone_root' | 'color' | 'notify' | 'preset'>> | { crew_sharing: { enabled?: boolean; share_repo?: string } } | { limits: Record<string, unknown> } | { chat: Partial<Omit<FleetChat, 'on' | 'off_reason' | 'harnesses' | 'harness_options' | 'models' | 'efforts'>> }): Promise<Result<Fleet[]>> {
-  const r = await call<{ fleets?: Fleet[] | null }>('PUT', `/fleets/${encodeURIComponent(key)}`, body);
+export async function saveFleet(fleet: LocalFleet, body: Partial<Pick<Fleet, 'search_roots' | 'owners' | 'wake_reviewers' | 'clone_root' | 'color' | 'notify' | 'preset'>> | { crew_sharing: { enabled?: boolean; share_repo?: string } } | { limits: Record<string, unknown> } | { chat: Partial<Omit<FleetChat, 'on' | 'off_reason' | 'harnesses' | 'harness_options' | 'models' | 'efforts'>> }): Promise<Result<Fleet[]>> {
+  const r = await call<{ fleets?: Fleet[] | null }>('PUT', `/fleets/${encodeURIComponent(fleet.key)}`, body);
   return r.ok ? { ok: true, data: fleetsOf(r.data) } : r;
 }
 export interface FleetsView {
@@ -563,8 +565,8 @@ export interface FleetsView {
 }
 
 /** Makes a fleet the default; the server answers the new config view. */
-export async function saveDefaultFleet(key: string): Promise<Result<FleetsView>> {
-  const r = await call<ViewBody>('PUT', '/default-fleet', { fleet: key });
+export async function saveDefaultFleet(fleet: LocalFleet): Promise<Result<FleetsView>> {
+  const r = await call<ViewBody>('PUT', '/default-fleet', { fleet: fleet.key });
   return r.ok ? { ok: true, data: viewOf(r.data) } : r;
 }
 /** Sets the group's home station, or clears it with ""; the server answers the new config view. */
@@ -599,21 +601,78 @@ export interface Instructions {
   text: string;
   max: number;
 }
-const chatPath = (fleet: string, rest: string) => `/chat/${encodeURIComponent(fleet)}/${rest}`;
-export async function getNotes(fleet: string): Promise<Result<ChatNote[]>> {
-  const r = await call<{ notes?: ChatNote[] | null }>('GET', chatPath(fleet, 'notes'));
+/** A route under `fleets/<key>`; `rest` starts with `/`. */
+const fleetPath = (a: FleetAddress, rest: string) => fleetApi(a, `/fleets/${encodeURIComponent(a.key)}${rest}`);
+const chatPath = (a: FleetAddress, rest: string) => fleetApi(a, `/chat/${encodeURIComponent(a.key)}/${rest}`);
+
+export const fetchChatSession = <T>(a: FleetAddress) => call<T>('GET', chatPath(a, 'session'));
+export const startChat = (a: FleetAddress) => call<unknown>('POST', chatPath(a, 'start'));
+export const sendChatMessage = (a: FleetAddress, body: { text: string; need_card?: string }) => call<unknown>('POST', chatPath(a, 'messages'), body);
+export const interruptChat = (a: FleetAddress) => call<unknown>('POST', chatPath(a, 'interrupt'));
+export const newChatSession = (a: FleetAddress) => call<unknown>('POST', chatPath(a, 'new'));
+export const answerChatQuestion = (a: FleetAddress, id: string, body: unknown) => call<unknown>('POST', chatPath(a, `questions/${encodeURIComponent(id)}/answer`), body);
+export const answerNeedCard = (a: FleetAddress, id: string, body: unknown) => call<unknown>('POST', chatPath(a, `need-cards/${encodeURIComponent(id)}/answer`), body);
+export async function getNotes(a: FleetAddress): Promise<Result<ChatNote[]>> {
+  const r = await call<{ notes?: ChatNote[] | null }>('GET', chatPath(a, 'notes'));
   return r.ok ? { ok: true, data: r.data.notes ?? [] } : r;
 }
-export const getInstructions = (fleet: string) => call<Instructions>('GET', chatPath(fleet, 'instructions'));
-export const saveInstructions = (fleet: string, text: string) => call<Instructions>('PUT', chatPath(fleet, 'instructions'), { text });
-export const restartChat = (fleet: string) => call<{ deferred?: boolean }>('POST', chatPath(fleet, 'restart'));
-export const deleteNote = (fleet: string, id: string) => call<unknown>('DELETE', chatPath(fleet, `notes/${encodeURIComponent(id)}`));
-export async function getCommitments(fleet: string): Promise<Result<ChatCommitment[]>> {
-  const r = await call<{ commitments?: ChatCommitment[] | null }>('GET', chatPath(fleet, 'commitments'));
+export const getInstructions = (a: FleetAddress) => call<Instructions>('GET', chatPath(a, 'instructions'));
+export const saveInstructions = (a: FleetAddress, text: string) => call<Instructions>('PUT', chatPath(a, 'instructions'), { text });
+export const restartChat = (a: FleetAddress) => call<{ deferred?: boolean }>('POST', chatPath(a, 'restart'));
+export const deleteNote = (a: FleetAddress, id: string) => call<unknown>('DELETE', chatPath(a, `notes/${encodeURIComponent(id)}`));
+export async function getCommitments(a: FleetAddress): Promise<Result<ChatCommitment[]>> {
+  const r = await call<{ commitments?: ChatCommitment[] | null }>('GET', chatPath(a, 'commitments'));
   return r.ok ? { ok: true, data: r.data.commitments ?? [] } : r;
 }
-export const cancelCommitment = (fleet: string, id: string) => call<unknown>('DELETE', chatPath(fleet, `commitments/${encodeURIComponent(id)}`));
-export const promoteNote = (fleet: string, id: string) => call<Instructions>('POST', chatPath(fleet, `notes/${encodeURIComponent(id)}/promote`));
+export const cancelCommitment = (a: FleetAddress, id: string) => call<unknown>('DELETE', chatPath(a, `commitments/${encodeURIComponent(id)}`));
+export const promoteNote = (a: FleetAddress, id: string) => call<Instructions>('POST', chatPath(a, `notes/${encodeURIComponent(id)}/promote`));
+
+export const fetchRoutines = <T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/routines'));
+export const createRoutine = <T>(a: FleetAddress, body: unknown) => call<T>('POST', fleetPath(a, '/routines'), body);
+const routinePath = (a: FleetAddress, routine: string, rest = '') => fleetPath(a, `/routines/${encodeURIComponent(routine)}${rest}`);
+export const saveRoutine = <T>(a: FleetAddress, routine: string, body: unknown) => call<T>('PUT', routinePath(a, routine), body);
+export const deleteRoutine = (a: FleetAddress, routine: string) => call<unknown>('DELETE', routinePath(a, routine));
+export const setRoutineOn = <T>(a: FleetAddress, routine: string, on: boolean) => call<T>('POST', routinePath(a, routine, on ? '/on' : '/off'));
+export const muteRoutine = (a: FleetAddress, routine: string, body: { by: 'sender' | 'dedupe_key'; value: string }) => call<unknown>('POST', routinePath(a, routine, '/mute'), body);
+export const fetchRoutineRuns = <T>(a: FleetAddress, routine: string) => call<T>('GET', routinePath(a, routine, '/runs'));
+const runPath = (a: FleetAddress, routine: string, trigger: string, rest = '') => routinePath(a, routine, `/runs/${encodeURIComponent(trigger)}${rest}`);
+export const fetchRoutineRun = <T>(a: FleetAddress, routine: string, trigger: string) => call<T>('GET', runPath(a, routine, trigger));
+export const promoteRoutineRun = (a: FleetAddress, routine: string, trigger: string) => call<{ promoted_ship?: string }>('POST', runPath(a, routine, trigger, '/promote'));
+export const undoRoutineRun = (a: FleetAddress, routine: string, trigger: string) => call<unknown>('POST', runPath(a, routine, trigger, '/undo'));
+export const draftRoutine = <T>(a: FleetAddress, prose: string) => call<T>('POST', fleetPath(a, '/routines/draft'), { prose }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+export const fetchRoutineDraft = <T>(a: FleetAddress, id: string) => call<T>('GET', fleetPath(a, `/routine-drafts/${encodeURIComponent(id)}`));
+
+export const fetchFleetHoldFire = <T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/hold-fire'));
+export const setFleetHoldFire = (a: FleetAddress, on: boolean) => call<unknown>('POST', fleetPath(a, `/hold-fire/${on ? 'on' : 'off'}`));
+
+export const fetchStandingOrders = <T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/standing-orders'));
+export const saveStandingOrders = <T>(a: FleetAddress, body: { checks?: string[]; guidance?: string }) => call<T>('PUT', fleetPath(a, '/standing-orders'), body);
+export const draftStandingOrders = <T>(a: FleetAddress, prose: string) => call<T>('POST', fleetPath(a, '/standing-orders/draft'), { prose }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+export const copyStandingOrders = <T>(a: FleetAddress, body: unknown) => call<T>('POST', fleetPath(a, '/standing-orders/copy'), body);
+
+export const searchCampaigns = <T>(a: FleetAddress, q: string, opts?: CallOptions) => call<T>('GET', fleetPath(a, `/campaigns/search?q=${encodeURIComponent(q)}`), undefined, undefined, opts);
+export const draftCampaign = <T>(a: FleetAddress, body: unknown) => call<T>('POST', fleetPath(a, '/campaigns/draft'), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+export const fetchCampaigns = <T>(station?: string) => call<T>('GET', onStation(station, '/campaigns'));
+export const followCampaign = <T>(body: { reference: string; fleet?: string }, station?: string) => call<T>('POST', onStation(station, '/campaigns'), body);
+export const createCampaign = <T>(body: object, station?: string) => call<T>('POST', onStation(station, '/campaigns/create'), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+const campaignRoute = (c: CampaignAddress, rest = '') => onStation(c.station, `/campaigns/${encodeURIComponent(c.id)}${rest}`);
+export const fetchCampaign = <T>(c: CampaignAddress) => call<T>('GET', campaignRoute(c));
+export const unfollowCampaign = <T>(c: CampaignAddress) => call<T>('POST', campaignRoute(c, '/unfollow'));
+export const setCampaignOverride = <T>(c: CampaignAddress, body: object) => call<T>('PUT', campaignRoute(c, '/override'), body);
+export const setCampaignWorkRepo = <T>(c: CampaignAddress, repo: string) => call<T>('PUT', campaignRoute(c, '/work-repo'), { repo });
+export const setCampaignMaxShips = <T>(c: CampaignAddress, max: number | null) => call<T>('PUT', campaignRoute(c, '/max-ships'), { max_ships: max });
+/** The path `launchShip` takes for a campaign's child. */
+export const campaignLaunchPath = (c: CampaignAddress): string => campaignRoute(c, '/launch');
+
+/** The path `launchShip` takes for a hand or order launch in a fleet. */
+export const fleetLaunchPath = (a: FleetAddress): string => (isLocalFleet(a) ? '/ships' : fleetApi(a, '/fleet-launch'));
+export const launchInFleet = <T>(a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) =>
+  launchShip<T>(fleetLaunchPath(a), body, isLocalFleet(a) ? opts : { ...opts, timeoutMs: opts?.timeoutMs ?? SLOW_TIMEOUT_MS });
+/** Where the launch form and the routine editor read a fleet's lists, to follow /api/v1. */
+export const launchListsPath = (a: FleetAddress, list: 'dirs' | 'skills' | 'crew'): string =>
+  // Another station's launch-orders dirs refuses an order, so its dirs sit beside fleet-launch.
+  fleetApi(a, list === 'dirs' && !isLocalFleet(a) ? '/fleet-launch/dirs' : `/launch-orders/${list}`);
+
 export interface AllowRule {
   harness: string;
   /** The remote's owner/repo or the checkout's path; a Codex rule has none, since it covers every repo of the fleet. */
@@ -634,10 +693,10 @@ export interface AllowRules {
   rules: AllowRule[];
   skipped: AllowRule[];
 }
-const allowRulesPath = (fleet: string, rest = '') => `/fleets/${encodeURIComponent(fleet)}/allow-rules${rest}`;
-export const getAllowRules = (fleet: string) => call<AllowRules>('GET', allowRulesPath(fleet));
-export const removeAllowRule = (fleet: string, rule: AllowRule) => call<AllowRules>('POST', allowRulesPath(fleet, '/remove'), { rule });
-export const unskipAllowRule = (fleet: string, rule: AllowRule) => call<AllowRules>('POST', allowRulesPath(fleet, '/skipped/remove'), { rule });
+const allowRulesPath = (fleet: LocalFleet, rest = '') => `/fleets/${encodeURIComponent(fleet.key)}/allow-rules${rest}`;
+export const getAllowRules = (fleet: LocalFleet) => call<AllowRules>('GET', allowRulesPath(fleet));
+export const removeAllowRule = (fleet: LocalFleet, rule: AllowRule) => call<AllowRules>('POST', allowRulesPath(fleet, '/remove'), { rule });
+export const unskipAllowRule = (fleet: LocalFleet, rule: AllowRule) => call<AllowRules>('POST', allowRulesPath(fleet, '/skipped/remove'), { rule });
 
 export type CapabilityStatus = 'passed' | 'failed' | 'not_checked';
 export interface Capability {
@@ -685,11 +744,11 @@ export async function fetchCapabilities(): Promise<FleetCapabilities[]> {
 }
 
 /** Runs the probes and waits for them, which can take minutes. */
-export async function checkHarness(fleet: string, harness: string): Promise<CheckAnswer> {
+export async function checkHarness(fleet: LocalFleet, harness: string): Promise<CheckAnswer> {
   const res = await fetch(`${API}/harness-capabilities/check`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fleet, harness }),
+    body: JSON.stringify({ fleet: fleet.key, harness }),
   }).catch(() => {
     throw new Error("Couldn't reach Admiral. Try again.");
   });
@@ -852,7 +911,7 @@ export type RowSection =
 export interface RowDetail {
   sections: RowSection[];
 }
-export const fetchModuleRow = (key: string, id: string) => call<RowDetail>('GET', `${src(key)}/rows/${encodeURIComponent(id)}`);
+export const fetchModuleRow = (s: SourceAddress, id: string) => call<RowDetail>('GET', src(s, `/rows/${encodeURIComponent(id)}`));
 export interface FormField {
   id: string;
   label: string;
@@ -876,11 +935,11 @@ export interface ActionTarget {
   notice?: boolean;
   id: string;
 }
-const actionPath = (key: string, t: ActionTarget, action: string, leaf: string) =>
-  `${src(key)}/${t.notice ? 'notices' : 'rows'}/${encodeURIComponent(t.id)}/actions/${encodeURIComponent(action)}/${leaf}`;
-export const fetchModuleForm = (key: string, target: ActionTarget, action: string) => call<ModuleForm>('POST', actionPath(key, target, action, 'form'), {});
-export const runModuleAction = (key: string, target: ActionTarget, action: string, values: Record<string, string | string[]>) =>
-  call<RunAnswer>('POST', actionPath(key, target, action, 'run'), { values }, undefined, { timeoutMs: RUN_TIMEOUT_MS });
+const actionPath = (s: SourceAddress, t: ActionTarget, action: string, leaf: string) =>
+  src(s, `/${t.notice ? 'notices' : 'rows'}/${encodeURIComponent(t.id)}/actions/${encodeURIComponent(action)}/${leaf}`);
+export const fetchModuleForm = (source: SourceAddress, target: ActionTarget, action: string) => call<ModuleForm>('POST', actionPath(source, target, action, 'form'), {});
+export const runModuleAction = (source: SourceAddress, target: ActionTarget, action: string, values: Record<string, string | string[]>) =>
+  call<RunAnswer>('POST', actionPath(source, target, action, 'run'), { values }, undefined, { timeoutMs: RUN_TIMEOUT_MS });
 export interface LaunchTarget {
   url: string;
   fleet: string;
@@ -890,11 +949,11 @@ export interface MessagePreview {
   fleet: string;
   chat: string;
 }
-export const fetchLaunchTarget = (key: string, row: string, action: string) => call<LaunchTarget>('GET', actionPath(key, { id: row }, action, 'launch'));
-export const fetchMessagePreview = (key: string, row: string, action: string) => call<MessagePreview>('GET', actionPath(key, { id: row }, action, 'message'));
+export const fetchLaunchTarget = (source: SourceAddress, row: string, action: string) => call<LaunchTarget>('GET', actionPath(source, { id: row }, action, 'launch'));
+export const fetchMessagePreview = (source: SourceAddress, row: string, action: string) => call<MessagePreview>('GET', actionPath(source, { id: row }, action, 'message'));
 /** Posts exactly the text the confirm showed; the server refuses it with 409 when the composed text has moved on. */
-export const sendMessage = (key: string, row: string, action: string, text: string) => call<{ sent: true; chat: string }>('POST', actionPath(key, { id: row }, action, 'message'), { text });
-export const fetchModulePage = (key: string) => call<ModulePageData>('GET', `${src(key)}/page`);
+export const sendMessage = (source: SourceAddress, row: string, action: string, text: string) => call<{ sent: true; chat: string }>('POST', actionPath(source, { id: row }, action, 'message'), { text });
+export const fetchModulePage = (source: SourceAddress) => call<ModulePageData>('GET', src(source, '/page'));
 
 export interface Source {
   key: string;
@@ -946,7 +1005,7 @@ export async function probeShipList(crew?: string): Promise<{ kind: 'ok'; ships:
   }
 }
 /** A chat terminal's reconnect check: the fleet's chat session is listed only while it is running, so a session that ended returns to the conversation. */
-export async function probeChatSession(fleet: string): Promise<{ kind: 'ok'; ships: { session: string }[] } | { kind: 'signed-out' } | { kind: 'down' }> {
+export async function probeChatSession({ key: fleet }: LocalFleet): Promise<{ kind: 'ok'; ships: { session: string }[] } | { kind: 'signed-out' } | { kind: 'down' }> {
   try {
     const res = await fetch(`${API}/chat/${encodeURIComponent(fleet)}/session`, { cache: 'no-store' });
     if (res.status === 401) return { kind: 'signed-out' };
@@ -1109,19 +1168,3 @@ export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
   return r.ok ? { ok: true, data: r.data.discovered } : r;
 }
 export const addStation = (name: string, code: string) => call<{ station: { id: string; name: string } }>('POST', STATIONS, { name, code });
-
-export const sendChatMessage = (a: FleetAddress, body: { text: string; need_card?: string }) => call<unknown>('POST', chatPath(a.key, 'messages'), body);
-const routinePath = (a: FleetAddress, routine: string) => `/fleets/${encodeURIComponent(a.key)}/routines/${encodeURIComponent(routine)}`;
-export const promoteRoutineRun = (a: FleetAddress, routine: string, trigger: string) => call<{ promoted_ship?: string }>('POST', `${routinePath(a, routine)}/runs/${encodeURIComponent(trigger)}/promote`);
-export const muteRoutine = (a: FleetAddress, routine: string, body: { by: 'sender' | 'dedupe_key'; value: string }) => call<unknown>('POST', `${routinePath(a, routine)}/mute`, body);
-export const setFleetHoldFire = (a: FleetAddress, on: boolean) => call<unknown>('POST', `/fleets/${encodeURIComponent(a.key)}/hold-fire/${on ? 'on' : 'off'}`);
-export const saveStandingOrders = <T>(a: FleetAddress, body: { checks?: string[]; guidance?: string }) => call<T>('PUT', `/fleets/${encodeURIComponent(a.key)}/standing-orders`, body);
-export const searchCampaigns = <T>(a: FleetAddress, q: string, opts?: CallOptions) => call<T>('GET', `/fleets/${encodeURIComponent(a.key)}/campaigns/search?q=${encodeURIComponent(q)}`, undefined, undefined, opts);
-export const fetchCampaign = <T>(c: CampaignAddress) => call<T>('GET', `/campaigns/${encodeURIComponent(c.id)}`);
-/** The path `launchShip` takes for a campaign's child. */
-export const campaignLaunchPath = (c: CampaignAddress): string => `/campaigns/${encodeURIComponent(c.id)}/launch`;
-export const createCampaign = <T>(body: Record<string, unknown>, _station?: string) => call<T>('POST', '/campaigns/create', body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
-export const launchInFleet = <T>(_a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) => launchShip<T>('/ships', body, opts);
-/** Where the launch form and the routine editor read a fleet's lists, to follow /api/v1. */
-export const launchListsPath = (_a: FleetAddress, list: 'dirs' | 'skills' | 'crew'): string => `/launch-orders/${list}`;
-export const fetchCampaigns = <T>(_station?: string) => call<T>('GET', '/campaigns');

@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { Flag } from './Flag';
 import { defaultFleet, fleetPaint, fleets, loadFleets, setFleetsView } from './fleets';
 import { errorTarget, fieldMessage, saveBody, validShareRepo, type FleetFields } from './fleetSettings';
+import { fleetAddress, localFleet } from './fleetAddress';
 
 const fieldsOf = (f: Fleet): FleetFields => ({ search_roots: f.search_roots, owners: f.owners, wake_reviewers: f.wake_reviewers, clone_root: f.clone_root, color: f.color, share_repo: f.crew_sharing?.share_repo ?? '' });
 
@@ -52,13 +53,15 @@ function ListField({ id, legend, item, add, values, errors, disabled, onChange }
 }
 
 // Saves at once and sends only its own key, so it never rides on the form's Save and the rest of the stored object stays as it is.
-function SaveSwitch({ id, label, hint, on, body, fleetKey, onReload }: { id: string; label: string; hint: string; on: boolean; body: Parameters<typeof saveFleet>[1]; fleetKey: string; onReload: () => Promise<void> }) {
+function SaveSwitch({ id, label, hint, on, body, fleet, onReload }: { id: string; label: string; hint: string; on: boolean; body: Parameters<typeof saveFleet>[1]; fleet: Fleet; onReload: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
   const toggle = async () => {
+    const local = localFleet(fleetAddress(fleet));
+    if (!local) return;
     setBusy(true);
     setError(null);
-    const r = await saveFleet(fleetKey, body);
+    const r = await saveFleet(local, body);
     if (r.ok) fleets.value = r.data;
     else setError({ message: r.error, status: r.status });
     setBusy(false);
@@ -100,8 +103,10 @@ function DefaultFleetRow({ fleet, onReload }: { fleet: Fleet; onReload: () => Pr
   const isDefault = key === fleet.key;
   const nameOf = (k: string) => fleets.value.find((f) => f.key === k)?.name || k;
   const make = async () => {
+    const local = localFleet(fleetAddress(fleet));
+    if (!local) return;
     setError(null);
-    const r = await saveDefaultFleet(fleet.key);
+    const r = await saveDefaultFleet(local);
     if (r.ok) {
       setFleetsView(r.data);
     } else {
@@ -163,9 +168,11 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
   };
 
   const send = async () => {
+    const local = localFleet(fleetAddress(fleet));
+    if (!local) return;
     setBusy(true);
     setError(null);
-    const r = await saveFleet(fleet.key, body);
+    const r = await saveFleet(local, body);
     if (r.ok) {
       fleets.value = r.data;
       const f = r.data.find((x) => x.key === fleet.key);
@@ -205,8 +212,8 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
       ) : null}
       <div class="box notify-box">
         <DefaultFleetRow fleet={fleet} onReload={reload} />
-        <SaveSwitch id="notify" label="Notify" hint="Push to your devices when this fleet needs you. Off silences its pushes and alerts; the Inbox still lists everything." on={fleet.notify} body={{ notify: !fleet.notify }} fleetKey={fleet.key} onReload={reload} />
-        <SaveSwitch id="crew-sharing" label="Crew sharing" hint="Lets you publish this fleet's crew members to a GitHub repo you own, public or private." on={fleet.crew_sharing.enabled} body={{ crew_sharing: { enabled: !fleet.crew_sharing.enabled } }} fleetKey={fleet.key} onReload={reload} />
+        <SaveSwitch id="notify" label="Notify" hint="Push to your devices when this fleet needs you. Off silences its pushes and alerts; the Inbox still lists everything." on={fleet.notify} body={{ notify: !fleet.notify }} fleet={fleet} onReload={reload} />
+        <SaveSwitch id="crew-sharing" label="Crew sharing" hint="Lets you publish this fleet's crew members to a GitHub repo you own, public or private." on={fleet.crew_sharing.enabled} body={{ crew_sharing: { enabled: !fleet.crew_sharing.enabled } }} fleet={fleet} onReload={reload} />
       </div>
       <div class="box">
         <ListField id="roots" legend="Search roots" item="Search root" add="Add search root" values={edited.search_roots} errors={listErrors('search_roots')} disabled={busy} onChange={(v) => set({ search_roots: v })} />
