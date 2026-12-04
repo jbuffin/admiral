@@ -646,16 +646,43 @@ func TestADroppedConversationSocketIsRedialledAndEveryHeldOpenSentAgain(t *testi
 
 func TestAConversationDialIsBoundedByTheRelaysTimeout(t *testing.T) {
 	t.Parallel()
+	arrived := make(chan struct{})
 	b := newConvStation(t, func(n int, _ http.ResponseWriter, r *http.Request) bool {
 		if n > 1 {
 			return false
 		}
+		close(arrived)
 		<-r.Context().Done()
 		return true
 	})
-	br := newConvBoard(t, b, immediately, func(r *relay.Relay) { r.Timeout = 100 * time.Millisecond }).browser(t)
+	limited := make(chan time.Duration, 1)
+	// Only the first dial gets a limit, which passes once the station has it.
+	var dials atomic.Int32
+	deadline := func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancelCause(parent)
+		if dials.Add(1) == 1 {
+			limited <- d
+			go func() {
+				select {
+				case <-arrived:
+					cancel(context.DeadlineExceeded)
+				case <-ctx.Done():
+				}
+			}()
+		}
+		return ctx, func() { cancel(nil) }
+	}
+	br := newConvBoard(t, b, immediately, func(r *relay.Relay) { r.Timeout, r.Deadline = picked, deadline }).browser(t)
 	br.say(t, openMsg("saltpaw", "", bID))
 	b.link(t).want(t, openMsg("saltpaw", "", ""))
+	select {
+	case d := <-limited:
+		if d != picked {
+			t.Errorf("the dial got a %s limit, want the relay's timeout", d)
+		}
+	default:
+		t.Error("the dial did not take its limit from the relay's Deadline")
+	}
 }
 
 func TestAStationThatStopsAnsweringPingsIsRedialled(t *testing.T) {

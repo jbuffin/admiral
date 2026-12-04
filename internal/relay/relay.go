@@ -58,7 +58,7 @@ type Relay struct {
 	Timeout time.Duration
 	// AnswerTimeout bounds a forwarded call on a slow route; zero means the default.
 	AnswerTimeout time.Duration
-	// Deadline applies those two; nil means context.WithTimeout, and a test can expire it without a clock.
+	// Deadline applies those two to a forwarded call or a bridge or conversation dial; nil means context.WithTimeout, and a test can expire it without a clock.
 	Deadline func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 
 	mu      sync.Mutex
@@ -95,6 +95,13 @@ func (r *Relay) Run(ctx context.Context) {
 }
 
 func (r *Relay) Connected(*server.Client) {}
+
+func (r *Relay) deadline(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if r.Deadline != nil {
+		return r.Deadline(ctx, d)
+	}
+	return context.WithTimeout(ctx, d)
+}
 
 func (r *Relay) changed() {
 	if r.Changed != nil {

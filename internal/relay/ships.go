@@ -268,11 +268,7 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	if timeout == 0 {
 		timeout = fallback
 	}
-	deadline := r.Deadline
-	if deadline == nil {
-		deadline = context.WithTimeout
-	}
-	ctx, cancel := deadline(ctx, timeout)
+	ctx, cancel := r.deadline(ctx, timeout)
 	defer cancel()
 	fail := func(err error) { unreached(w, station, err) }
 	out, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(station.URL, "/")+target, bytes.NewReader(body))

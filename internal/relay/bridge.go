@@ -99,7 +99,7 @@ func (r *Relay) dialBridge(w http.ResponseWriter, ctx context.Context, station a
 
 // dialStation opens a socket on the station.
 func (r *Relay) dialStation(ctx context.Context, station auth.PairedStation, target string) (*websocket.Conn, *http.Response, error) {
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(r.Timeout, forwardTimeout))
+	ctx, cancel := r.deadline(ctx, cmp.Or(r.Timeout, forwardTimeout))
 	defer cancel()
 	// Only the token: the browser's Origin would be refused there, and its cookies are this Admiral's.
 	return websocket.Dial(ctx, strings.TrimSuffix(station.URL, "/")+target, &websocket.DialOptions{
