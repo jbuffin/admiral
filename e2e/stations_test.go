@@ -702,7 +702,10 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat.writeCue("record", "bracketedpaste", sessionStartCue(chat.transcript("t1"), "startup"), "wait go", "exit 0")
-	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
+	wb.newFakeGH()
+	path := fakeStationPath(t)
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb,
+		env: func(*station, tailnetNode) []string { return []string{path} }})
 	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
 	wa.home, wb.home = a.Home, b.Home
 	_, idB := pairStations(t, a, b)
@@ -726,7 +729,7 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	if body := ok(http.MethodGet, b.base()+"/api/sources", nil); !strings.Contains(body, `"plugin":"github"`) {
 		t.Fatalf("station B does not list the source it was given: %s", body)
 	}
-	through := a.base() + "/api/stations/" + idB
+	through := a.base() + "/api/v1/stations/" + idB
 
 	ok(http.MethodPost, through+"/chat/w/start", nil)
 	eventually(t, "B's chat being ready", func() (bool, string) {

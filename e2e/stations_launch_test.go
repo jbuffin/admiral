@@ -36,14 +36,9 @@ func linkedFleets(t *testing.T, s *station) ([][]string, string) {
 	return out, string(body)
 }
 
-func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
-	t.Parallel()
-	wa, wb := newWorld(t), newWorld(t)
-	if err := os.WriteFile(wb.cue, []byte("hook working\nwait go\nexit 0\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	wb.cloneRoot = wb.mkdir(filepath.Join(wb.work, "clones"))
-	gh := wb.newFakeGH()
+// fakeStationPath is a PATH with the fake gh on it: the mesh sets PATH for the fake tailscale alone.
+func fakeStationPath(t *testing.T) string {
+	t.Helper()
 	var dirs []string
 	for _, d := range []string{"faketailscale", "fakegh"} {
 		abs, err := filepath.Abs(filepath.Join("testdata", d))
@@ -52,8 +47,18 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 		}
 		dirs = append(dirs, abs)
 	}
-	// The mesh sets PATH for the fake tailscale alone, which would hide the fake gh.
-	path := "PATH=" + strings.Join(append(dirs, os.Getenv("PATH")), ":")
+	return "PATH=" + strings.Join(append(dirs, os.Getenv("PATH")), ":")
+}
+
+func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	if err := os.WriteFile(wb.cue, []byte("hook working\nwait go\nexit 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wb.cloneRoot = wb.mkdir(filepath.Join(wb.work, "clones"))
+	gh := wb.newFakeGH()
+	path := fakeStationPath(t)
 	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb,
 		env: func(*station, tailnetNode) []string { return []string{path} }})
 	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
@@ -87,7 +92,7 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 		for k, v := range extra {
 			req[k] = v
 		}
-		return send(t, http.MethodPost, a.base()+"/api/stations/"+idB+"/fleet-launch", req)
+		return send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/fleet-launch", req)
 	}
 	code, body := inFleet(nil)
 	if code != http.StatusCreated {
