@@ -71,10 +71,16 @@ func hangs(t *testing.T) *station {
 
 func (s *station) one(t *testing.T) seen {
 	t.Helper()
-	if n := len(s.calls); n != 1 {
-		t.Fatalf("the station got %d calls, want 1", n)
+	var got seen
+	select {
+	case got = <-s.calls:
+	case <-testCtx(t).Done():
+		t.Fatal("the station was not called")
 	}
-	return <-s.calls
+	if n := len(s.calls); n != 0 {
+		t.Errorf("the station got %d more calls, want 1 in all", n)
+	}
+	return got
 }
 
 func (s *station) none(t *testing.T) {
@@ -452,15 +458,8 @@ func TestAnAnswerOutlastsTheOtherRoutesTimeout(t *testing.T) {
 	for name, rest := range map[string]string{"ship": "answer", "crew boat": "crew/lookout/answer"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			b := newStation(t, func(w http.ResponseWriter, r *http.Request) {
-				// The station's own slowness is the case under test: well past Timeout.
-				select {
-				case <-time.After(500 * time.Millisecond):
-					_, _ = io.WriteString(w, `{"answered":true}`)
-				case <-r.Context().Done():
-				}
-			})
-			bd := newBoard(t, b, func(r *relay.Relay) { r.Timeout = 50 * time.Millisecond })
+			b := newStation(t, answers(http.StatusOK, "application/json", `{"answered":true}`))
+			bd := newBoard(t, b, func(r *relay.Relay) { r.Timeout = time.Nanosecond })
 			rec := bd.send(t, http.MethodPost, shipRoute(bID, rest), `{"card":"permission"}`)
 			if rec.Code != http.StatusOK || rec.Body.String() != `{"answered":true}` {
 				t.Errorf("answered %d %s, want the station's 200", rec.Code, rec.Body)
@@ -516,8 +515,8 @@ func TestALongConversationPageArrivesWhole(t *testing.T) {
 	for name, rest := range map[string]string{"ship": "conversation", "crew boat": "crew/lookout/conversation"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			// 200 items, the most a page holds, of 20 KiB each.
-			item := `{"kind":"assistant","text":"` + strings.Repeat("a", 20<<10) + `"}`
+			// 200 items, the most a page holds, each with the longest text an item keeps.
+			item := `{"kind":"assistant","text":"` + strings.Repeat("a", 64<<10) + `"}`
 			page := `{"state":"ok","items":[` + strings.Repeat(item+",", 199) + item + `],"more":true}`
 			b := newStation(t, answers(http.StatusOK, "application/json", page))
 			rec := newBoard(t, b).send(t, http.MethodGet, shipRoute(bID, rest), "")
