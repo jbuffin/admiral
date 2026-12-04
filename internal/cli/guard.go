@@ -255,6 +255,33 @@ var ghCommands = map[string]bool{
 	"telemetry": true, "variable": true, "version": true, "workflow": true,
 }
 
+// The gh-stack extension's verbs that cannot merge; `merge`, `unstack` and any
+// verb a later version adds stay refused.
+var ghStackCommands = map[string]bool{
+	"init": true, "add": true, "view": true, "checkout": true, "switch": true,
+	"up": true, "down": true, "top": true, "bottom": true, "push": true,
+	"submit": true, "sync": true, "rebase": true, "modify": true, "help": true,
+}
+
+// ghStack reads the verb only when it follows `stack` directly, since a flag
+// there could take the next word as its value and hide a merge behind it.
+func ghStack(args []string) string {
+	at := slices.Index(args, "stack")
+	if at+1 >= len(args) {
+		return ""
+	}
+	verb := args[at+1]
+	switch {
+	case verb == "-h" || verb == "--help":
+		return ""
+	case verb == "merge" || hasPlaceholder(verb):
+		return ruleGhPrMerge
+	case !ghStackCommands[verb]:
+		return ruleGhUnknown
+	}
+	return ""
+}
+
 // No other gh command can submit a review or merge (`pr ready` only takes a pull
 // request out of draft).
 func (g guardCheck) gh(args []string, line *lineText) string {
@@ -280,6 +307,8 @@ func (g guardCheck) gh(args []string, line *lineText) string {
 		return ruleGhAlias
 	case len(sub) >= 1 && (sub[0] == "extension" || sub[0] == "ext"):
 		return ruleGhExtension
+	case len(sub) >= 1 && sub[0] == "stack":
+		return ghStack(args)
 	case len(sub) >= 1 && !ghCommands[sub[0]]:
 		return ruleGhUnknown
 	case len(sub) >= 1 && sub[0] == "api":

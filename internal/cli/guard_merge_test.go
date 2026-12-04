@@ -104,6 +104,11 @@ func TestGuardRefusesMergesOnAnAutopilotShip(t *testing.T) {
 		b("gh alias set", `gh alias set mm 'pr merge --admin -s'`, wantRuleGhAlias),
 		b("gh extension install", `gh extension install someone/gh-merge`, wantRuleGhExtension),
 		b("a gh word that is not built in", `gh mm 1`, wantRuleGhUnknown),
+		b("gh stack merge", `gh stack merge 42 --yes --squash`, wantRuleGhPrMerge),
+		b("gh stack merge behind a flag", `gh stack --x merge 42 --yes`, wantRuleGhUnknown),
+		b("gh stack verb from an expansion", `V=merge; gh stack $V 42 --yes`, wantRuleGhPrMerge),
+		b("gh stack unstack", `gh stack unstack`, wantRuleGhUnknown),
+		b("a gh stack verb it does not know", `gh stack land 42`, wantRuleGhUnknown),
 		b("a shell alias for gh, then eval", "alias g=gh\neval \"g pr merge 1 --admin\"", wantRuleShellAlias),
 		b("a shell alias for gh, bash", "shopt -s expand_aliases\nalias g=gh\ng pr merge 1 --admin", wantRuleShellAlias),
 		b("unalias", `unalias gh`, wantRuleShellAlias),
@@ -213,6 +218,11 @@ func TestGuardAllowsWhatIsNotAMerge(t *testing.T) {
 	}
 	cases := []guardTestCase{
 		b("gh pr ready", `gh pr ready`),
+		b("gh stack submit", `gh stack submit --auto`),
+		b("gh stack push", `gh stack push`),
+		b("gh stack rebase", `gh stack rebase --upstack`),
+		b("gh stack view json", `gh stack view --json`),
+		b("gh stack help", `gh stack --help`),
 		b("gh pr merge --disable-auto", `gh pr merge 12 --disable-auto`),
 		b("gh pr view", `gh pr view 12 --json state`),
 		b("gh pr create --draft", `gh pr create --draft --title x --body y`),
