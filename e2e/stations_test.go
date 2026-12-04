@@ -513,6 +513,8 @@ func TestAShipOnAnotherStationIsBoardedThroughTheOpenedOne(t *testing.T) {
 
 	ship, shipPane := wb.crewShip("w", "proj")
 	boat := wb.crewBoat(ship.Session, "scout", "claude")
+	// B refuses a bridge of a boat it does not list yet.
+	wb.waitShip(ship.Session, "B to list the scout boat", func(s apiShip) bool { return slices.Contains(crewNames(s), "scout") })
 	shipWin, boatWin := wb.winOf(shipPane), wb.winOf(boat.pane)
 
 	// A holds B's token once it lists B's ship.
@@ -581,5 +583,89 @@ func TestAShipOnAnotherStationIsBoardedThroughTheOpenedOne(t *testing.T) {
 	scout.waitOutput(m, "SCOUT-LIVE")
 	if got := wb.winSize(shipWin); got != "97x29" {
 		t.Errorf("the crew boat's bridge resized the ship's window to %s", got)
+	}
+
+	// The conversations of B's ship and boat, followed live on A's socket.
+	var option []string
+	holdFor(t, "B's ship to record its transcript", func() bool {
+		out, err := wb.tmux("display-message", "-p", "-t", "="+ship.Session+":0", "#{@admiral-transcript}")
+		option = strings.SplitN(out, " ", 3)
+		return err == nil && len(option) == 3
+	})
+	shipPath := option[2]
+	root, err := filepath.EvalSymlinks(wb.userHom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(shipPath, wb.userHom+"/") && !strings.HasPrefix(shipPath, root+"/") {
+		t.Fatalf("B's ship records its transcript at %s, outside the test's home %s", shipPath, wb.userHom)
+	}
+	if err := os.MkdirAll(filepath.Dir(shipPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	boatPath := filepath.Join(filepath.Dir(shipPath), "22222222-2222-4222-8222-222222222222.jsonl")
+	appendLines(t, shipPath, userLine("s-1", "ship before the open", nil))
+	appendLines(t, boatPath, userLine("b-1", "boat before the open", nil))
+	wb.mustTmux("set", "-p", "-t", boat.pane, crewTranscriptOption, boatPath)
+
+	boats := []struct{ crew, path, item string }{
+		{"", shipPath, "s-2"},
+		{"scout", boatPath, "b-2"},
+	}
+	for _, c := range boats {
+		url := a.LocalURL + "/api/stations/" + idB + "/ships/" + ship.Session
+		if c.crew != "" {
+			url += "/crew/" + c.crew
+		}
+		holdFor(t, "the conversation of "+c.path+" to read through station A", func() bool {
+			code, body := send(t, http.MethodGet, url+"/conversation", nil)
+			var p convPage
+			return code == http.StatusOK && json.Unmarshal([]byte(body), &p) == nil && p.State == "ok" && len(p.Items) > 0
+		})
+	}
+
+	live, _, err := wsDialAt(t, a.LocalURL, "/ws/v1", "", nil, "")
+	if err != nil {
+		t.Fatalf("websocket dial: %v", err)
+	}
+	live.SetReadLimit(-1)
+	for _, c := range boats {
+		open := map[string]any{"type": "conversation_open", "ship": ship.Session, "station": idB}
+		if c.crew != "" {
+			open["crew"] = c.crew
+		}
+		b, _ := json.Marshal(open)
+		if err := live.Write(testCtx(t), websocket.MessageText, b); err != nil {
+			t.Fatal(err)
+		}
+		awaitRelayed(t, live, "conversation_opened", idB, ship.Session, c.crew)
+		appendLines(t, c.path, userLine(c.item, "appended on B", nil))
+		items := awaitRelayed(t, live, "conversation", idB, ship.Session, c.crew)
+		if len(items) != 1 || items[0].Text != "appended on B" {
+			t.Errorf("station A was pushed %+v for %q, want the one appended item", items, c.crew)
+		}
+	}
+}
+
+// awaitRelayed reads past the socket's other messages to the next conversation message, which must be this one.
+func awaitRelayed(t *testing.T, c *websocket.Conn, typ, station, ship, crew string) []convItem {
+	t.Helper()
+	ctx := testCtx(t)
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			failRequest(t, "a relayed "+typ+" of "+ship+" "+crew, err)
+		}
+		var m struct {
+			Type, Station, Ship, Crew string
+			Items                     []convItem
+		}
+		if json.Unmarshal(data, &m) != nil || (m.Type != "conversation" && m.Type != "conversation_opened") {
+			continue
+		}
+		if m.Type != typ || m.Station != station || m.Ship != ship || m.Crew != crew {
+			t.Fatalf("station A was sent %s of %s %q from station %q, want %s of %s %q from %s", m.Type, m.Ship, m.Crew, m.Station, typ, ship, crew, station)
+		}
+		return m.Items
 	}
 }

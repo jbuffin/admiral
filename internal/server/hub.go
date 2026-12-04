@@ -14,7 +14,7 @@ import (
 
 const writeTimeout = 5 * time.Second
 
-// Encoded is a message already in JSON, which SendOnce writes as it is.
+// Encoded is a message already in JSON, which a Client writes as it is.
 type Encoded []byte
 
 // Encode is json.Marshal without HTML escaping, so another station's text is not grown sixfold.
@@ -32,7 +32,7 @@ type Client struct {
 	path   string // how the browser reached Admiral: "local", "lan", "tailnet" or ""
 	bearer bool
 	device string
-	// station is the paired station on the other end; such a client is sent only ships.
+	// station is the paired station on the other end; such a client is sent only ships and the conversations it opened.
 	station string
 	// versioned is whether the socket was opened on /ws/v1.
 	versioned bool
@@ -79,13 +79,48 @@ func (c *Client) Send(v any) error {
 	if c.station != "" {
 		return nil
 	}
-	data, err := json.Marshal(v)
+	return c.send(v)
+}
+
+// MaxOpenConversations is how many conversations a client holds open; one more closes the oldest.
+// The relay and shipconv must cap alike, and it is here because the relay importing shipconv makes a cycle.
+const MaxOpenConversations = 16
+
+// SendConversation delivers a conversation message, which a station's socket takes too.
+func (c *Client) SendConversation(v any) error {
+	if c.station == "" {
+		return c.send(v)
+	}
+	data, err := marshal(v)
+	if err != nil {
+		return err
+	}
+	// Checked here so nothing queued with the conversations later reaches a station unasked.
+	var m map[string]json.RawMessage
+	var typ string
+	if json.Unmarshal(data, &m) != nil || json.Unmarshal(m["type"], &typ) != nil ||
+		typ != "conversation" && typ != "conversation_opened" {
+		return nil
+	}
+	return c.send(Encoded(data))
+}
+
+func (c *Client) send(v any) error {
+	data, err := marshal(v)
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.write(data)
+}
+
+// marshal is json.Marshal, except that a message already Encoded is left as it is.
+func marshal(v any) ([]byte, error) {
+	if data, ok := v.(Encoded); ok {
+		return data, nil
+	}
+	return json.Marshal(v)
 }
 
 // A message counts as delivered only when its write succeeds. build runs under
@@ -97,12 +132,7 @@ func (c *Client) SendOnce(key string, build func() any) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	v := build()
-	data, encoded := v.(Encoded)
-	var err error
-	if !encoded {
-		data, err = json.Marshal(v)
-	}
+	data, err := marshal(build())
 	if err != nil {
 		return err
 	}

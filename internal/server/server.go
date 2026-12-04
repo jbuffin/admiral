@@ -220,14 +220,14 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		// A station only listens: nothing it says counts as a window or reaches a module.
-		if station != "" {
-			continue
-		}
 		var msg struct {
 			Type string `json:"type"`
 		}
 		if json.Unmarshal(data, &msg) != nil {
+			continue
+		}
+		// A station follows conversations and nothing more: nothing else it says counts as a window or reaches a module.
+		if station != "" && msg.Type != "conversation_open" && msg.Type != "conversation_close" {
 			continue
 		}
 		if msg.Type == "presence" {

@@ -53,6 +53,7 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	dropped := false
 	r.mu.Lock()
 	r.dropBridges(paired)
+	r.dropConversations(paired)
 	if r.feeds == nil {
 		r.feeds = map[string]*stationFeed{}
 	}
@@ -90,10 +91,6 @@ func repaired(is, was auth.PairedStation) bool {
 
 // follow redials the station until ctx ends, doubling the wait while it gives no list.
 func (r *Relay) follow(ctx context.Context, f *stationFeed) {
-	after := r.After
-	if after == nil {
-		after = time.After
-	}
 	wait := firstRetry
 	for {
 		listed, err := r.subscribe(ctx, f)
@@ -109,7 +106,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 			log.Printf("admiral: station %s is offline: %v", f.station.ID, err)
 		}
 		select {
-		case <-after(wait):
+		case <-r.after(wait):
 		case <-ctx.Done():
 			return
 		}

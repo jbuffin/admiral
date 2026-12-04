@@ -44,6 +44,7 @@ type Relay struct {
 	mu      sync.Mutex
 	feeds   map[string]*stationFeed
 	bridges map[*relayedBridge]struct{}
+	links   map[linkID]*conversationLink
 }
 
 // A redirect is never followed, so a station's token reaches only that station.

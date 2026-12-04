@@ -794,6 +794,7 @@ func serve(args []string) error {
 		Station:      guard.Self}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, Changed: shipService.StationShipsChanged}
 	shipService.StationShips = stationRelay.Ships
+	s.Messages = stationRelay.Messages(s.Messages)
 	s.Modules = append(s.Modules, stationRelay)
 	shipService.MergeGuard = s.MergeGuard
 	sourceService.MergeGuard = s.MergeGuard

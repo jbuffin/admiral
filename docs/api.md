@@ -33,9 +33,9 @@ A ship carries `station`, the `station.id` of the Admiral that runs it (see [Ver
 
 On a socket opened on `/ws/v1` by anything but a paired station, the `ships` message is merged: this Admiral's own ships, then the ships of every connected paired station, sent again whenever any of those lists changes. A station's ship is the object its station sent, so its `position` and other fields are that station's, and its session name may equal a local ship's: `station` plus `session` identifies a ship. An offline station contributes nothing. `GET /api/ships` is not merged, and neither is a socket on `/ws`, which the classic UI opens: both list local ships only.
 
-This Admiral keeps only the ships whose `station` is the sender's ID, and drops a station that sends a message over 8 MiB or lists more than 2000 ships.
+This Admiral keeps only the ships whose `station` is the sender's ID, and drops its ships subscription to a station that sends a message over 8 MiB or lists more than 2000 ships. The socket that relays a [live conversation](#a-ship-on-another-station) takes messages up to 16 MiB.
 
-A paired station's token may open `/ws`, `/ws/v1` and the bridge socket of a ship or a crew boat (see [the bridge protocol](bridge-protocol.md)), never that of `_setup`, `_chat` or `_chat-<fleet>`, and no other WebSocket. Its `/ws` or `/ws/v1` socket gets `hello` and the `ships` messages only, and the server ignores what it sends. Its `ships` messages list this Admiral's own ships only. Removing the station, pairing it again, turning remote mode off or taking its login off the allowlist closes every socket its token opened.
+A paired station's token may open `/ws`, `/ws/v1` and the bridge socket of a ship or a crew boat (see [the bridge protocol](bridge-protocol.md)), never that of `_setup`, `_chat` or `_chat-<fleet>`, and no other WebSocket. Its `/ws` or `/ws/v1` socket gets `hello`, the `ships` messages and the replies and pushes of the [conversations](#websocket) it opened. The server takes its `conversation_open` and `conversation_close` and ignores everything else it sends, and any `conversation_open` or `conversation_close` that names another station. Its `ships` messages list this Admiral's own ships only. Removing the station, pairing it again, turning remote mode off or taking its login off the allowlist closes every socket its token opened.
 
 A ship carries `worktree`, the absolute path of its own worktree under `$ADMIRAL_HOME/worktrees/<session>`, while that directory exists, on a live and on a moored ship alike; it is omitted when the ship works in `dir` itself (a skill ship, or one whose worktree is gone).
 
@@ -351,6 +351,21 @@ The server answers an open with `{"type": "conversation_opened", "ship": "<ship>
 - A subscription ends on `conversation_close`, when the connection closes, or when the ship is dismissed.
 - The server follows the file by offset, about four times a second while any client has the ship open.
 - Live text (Copilot ships with a `--ui-server`): while a client has the ship open, the server also attaches to the ship's server as a read-only second client and pushes the assistant text of a turn as it is written, before the file has it. A live reply has the id of Copilot's message (`messageId`), which is also the id the file's item gets, so the finished item replaces the live one and the text never shows twice. Every other live item has the id of its event, which is the id of its line in the file. The HTTP page and the ship's `tail` read the file only. An interrupted reply (Esc, an error) keeps the partial text it already showed in every open tab until the conversation is reopened, because there is no message that removes an item; the file page never has it. Subagent text is not shown live, as in the file. When the server cannot be reached, is not the ship's own, or goes away, the conversation comes from the file alone, with no error; the server retries slowly.
+
+#### A ship on another station
+
+`conversation_open` and `conversation_close` take an optional `station`, the `station.id` of the Admiral that runs the ship. Absent, or this Admiral's own, means a ship here. Any other value is relayed to that paired station over the socket the client already has, and never matches a ship here, whatever its name:
+
+```json
+{"type": "conversation_open", "ship": "<ship>", "station": "<station id>"}
+```
+
+- Every relayed `conversation_opened` and `conversation` carries that `station`; a local one has none. The rest of the message is as the other station sent it. Only conversations the client holds open on the station are passed on.
+- An open for a station that isn't paired, or that hasn't finished joining, is ignored, with no reply. A paired station's socket is never relayed for.
+- The limit of 16 open conversations is per client and per station.
+- Each client has its own connection to each station it holds conversations on. If the station is offline or the connection drops, the opens are kept: this Admiral reconnects with a growing pause and sends every held open again, so the client may receive `conversation_opened` again. It sends no error. Read the page again then, since items appended in the gap are not pushed.
+- Removing the station ends its subscriptions. Pairing it again moves them to the new pairing.
+- Live text works as for a local ship: the station attaches to the ship's server itself.
 
 ## The default fleet
 
@@ -839,7 +854,7 @@ A boat has no `--session-id` of ours to check the path against, and a boat write
 
 ### WebSocket
 
-The ship's messages take an optional `crew` field naming the boat: `{"type": "conversation_open", "ship": "<ship>", "crew": "<name>"}` and `conversation_close` the same way. The server echoes `crew` on `conversation_opened` and on every `conversation` push for that boat; the ship's own messages have no `crew`. A boat counts toward the 16 open conversations, and its subscription ends with `conversation_close`, when the connection closes, or when the boat's window closes or the ship is dismissed.
+The ship's messages take an optional `crew` field naming the boat: `{"type": "conversation_open", "ship": "<ship>", "crew": "<name>"}` and `conversation_close` the same way. A boat on another station takes [`station`](#a-ship-on-another-station) too. The server echoes `crew` on `conversation_opened` and on every `conversation` push for that boat; the ship's own messages have no `crew`. A boat counts toward the 16 open conversations, and its subscription ends with `conversation_close`, when the connection closes, or when the boat's window closes or the ship is dismissed.
 
 ## Usage
 
@@ -1173,7 +1188,7 @@ An unpaired device reaches the built shell's files (`/app/…` pages, one-segmen
 
 A device is a browser or client that holds its own revocable token. A request from this Mac needs no token. Any other request needs the device's token, as `Authorization: Bearer <token>` or the cookie `admiral_token_<port>`; `?token=` is not accepted. The cookie is HttpOnly and SameSite=Strict, so a request that carries it must also pass the Origin check.
 
-A station is another Mac paired with this one, with a token of its own; it is not a device. Its token passes the HTTP routes a device's does, and the station routes below say who may call them. Of the WebSockets it opens only the ships socket and the bridge sockets of ships and crew boats (see [Ships](#ships)). A station's status in `GET /api/v1/stations` comes from what it answers (`GET /api/v1/stations/summary`), and any station can be renamed from any member of the group (`PATCH /api/v1/stations/<id>`).
+A station is another Mac paired with this one, with a token of its own; it is not a device. Its token passes the HTTP routes a device's does, and the station routes below say who may call them. Of the WebSockets it opens only the ships socket, which also carries the conversations it follows, and the bridge sockets of ships and crew boats (see [Ships](#ships)). A station's status in `GET /api/v1/stations` comes from what it answers (`GET /api/v1/stations/summary`), and any station can be renamed from any member of the group (`PATCH /api/v1/stations/<id>`).
 
 ### `POST /api/v1/pairing-codes`
 
@@ -1432,6 +1447,8 @@ For a paired station, this Admiral calls it with that station's token and answer
 These are `{"error"}`. A call is made once: after a 502 or 504 on a `POST`, the station may still have acted, so read the conversation before sending again.
 
 A ship's or crew boat's terminal on another station is relayed too, as a WebSocket: `GET /ws/v1/stations/<id>/bridge/<session>[/crew/<name>]`. Its messages, close codes and refusals are in [the bridge protocol](bridge-protocol.md#a-ship-on-another-station).
+
+A ship's or crew boat's live conversation on another station is relayed over the ships socket: see [A ship on another station](#a-ship-on-another-station).
 
 No other path under `/api/v1/stations/<id>/ships/` is relayed: Wake, the PR reads (`pr`, `stack`, `findings`) and the stop and merge actions work only on the station that runs the ship. The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
 
