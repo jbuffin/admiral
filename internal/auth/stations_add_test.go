@@ -115,12 +115,23 @@ func (b *adder) open(t *testing.T, home string, extra ...auth.Option) *rig {
 	t.Cleanup(srv.Close)
 	rc := &remoteCfg{}
 	clk := &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	// Listing the stations asks a seeded record too: it may be asked its status and nothing else.
+	stationC := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/version" && r.URL.Path != "/api/v1/stations/summary" {
+			t.Errorf("station C was asked %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(stationC.Close)
 	opts := append([]auth.Option{
 		auth.WithClock(clk.Now), auth.WithRemote(rc.get),
 		auth.WithStation(station.Identity{ID: stationBID, Name: "Station B"}),
 		auth.WithPeers(func(context.Context) ([]auth.TailnetPeer, error) { return b.peers, b.peersErr }),
 		auth.WithAPIVersions(b.apis),
 		auth.WithPeerURL(func(dns string) string {
+			if dns == "station-c.tailnet.ts.net" {
+				return stationC.URL
+			}
 			if dns != aDNS {
 				t.Errorf("asked for the URL of %q, want %q", dns, aDNS)
 			}

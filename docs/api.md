@@ -18,7 +18,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 }
 ```
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group.
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change).
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -1159,6 +1159,8 @@ An unpaired device reaches the built shell's files (`/app/…` pages, one-segmen
 
 A device is a browser or client that holds its own revocable token. A request from this Mac needs no token. Any other request needs the device's token, as `Authorization: Bearer <token>` or the cookie `admiral_token_<port>`; `?token=` is not accepted. The cookie is HttpOnly and SameSite=Strict, so a request that carries it must also pass the Origin check.
 
+A station is another Mac paired with this one, with a token of its own; it is not a device. Its token passes the routes a device's does, WebSockets excepted, and the station routes below say who may call them. A station's status in `GET /api/v1/stations` comes from what it answers (`GET /api/v1/stations/summary`), and any station can be renamed from any member of the group (`PATCH /api/v1/stations/<id>`).
+
 ### `POST /api/v1/pairing-codes`
 
 Behind the same auth as the other routes. Answers `{"code":"ABCD-EFGH","url":"http://<host>:<port>/pair?code=ABCD-EFGH","expires":"<RFC 3339>"}`. The code lasts 5 minutes and works once, and a new code replaces the live one.
@@ -1228,8 +1230,9 @@ No answer, or any other status, also retries with backoff.
 | --- | --- | --- | --- |
 | `station-join` | The station that added one, to each other member | `{"station":{"id","name"},"node":{"login","nodeId","nodeName"},"token"}`: the station that joined, its tailnet node, and the token it minted for the recipient | Records it, mints a token for it and queues a `station-join-token` back |
 | `station-join-token` | A member, to the station that joined | `{"token"}`: the token the sender minted for the recipient | Completes its record of the sender |
+| `station-name` | The station a rename was made on, to every other | `{"id","name"}`: the renamed station and its new name | Renames its record of that station, or itself when the ID is its own |
 
-A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing.
+A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
 
 ### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
 
@@ -1237,12 +1240,44 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
 
 ```json
 {
-  "self": {"id": "…", "name": "Mac Studio"},
-  "stations": [{"id": "…", "name": "MacBook", "login": "alice@example.com", "node": "macbook.tailnet.ts.net", "pairedAt": "<RFC 3339>", "lastSeen": "<RFC 3339>"}]
+  "self": {"id": "…", "name": "Mac Studio", "online": true, "version": "0.43.0", "ships": 2, "fleets": [{"key": "work", "name": "Work Fleet"}], "missing": []},
+  "stations": [{"id": "…", "name": "MacBook", "login": "alice@example.com", "node": "macbook.tailnet.ts.net", "pairedAt": "<RFC 3339>", "lastSeen": "<RFC 3339>", "online": false, "version": "0.42.0", "ships": 3, "fleets": [], "missing": []}]
 }
 ```
 
+`ships` counts the station's ships, moored ones included. `self` is built from this Mac's own data and is always online.
+
+Each `GET` asks every paired station it has a token for, all at once, within 2.5 seconds in total: its `GET /api/version`, then its summary when it shares an API version and has `station-status`.
+
+- `online` is false when the station did not answer its version in time, or shares no API version with this Mac. `version`, `ships` and `fleets` are then the last it gave, kept across restarts (`""`, 0 and `[]` if it never answered). Removing the station forgets them.
+- A station that answers its version but whose summary then fails or does not arrive in time is online with `missing: []`: its `version` is current, and `ships` and `fleets` are the last known.
+- `lastSeen` is when the station last answered, or last used its token here.
+- `missing` names the capabilities an online station lacks, so a page can disable what needs them. A station without `station-status` is online with `missing: ["station-status"]`; its `version` is current, and `ships` and `fleets` are the last known.
+- Fleet keys, fleet names and the version a station sends are cut to 64 characters, with control and invisible format characters dropped, and its fleets to 100.
+
 `DELETE` removes this Mac's record of one station and answers 204; its token stops working. An unknown ID is 404, a failed save 500, both `{"error"}`. Station records are not devices: they are not listed by `GET /api/v1/devices`, signing out devices leaves them, and they do not expire.
+
+### `GET /api/v1/stations/summary`
+
+What one station tells the others about itself: `{"version","ships","fleets":[{"key","name"}]}`. Only a station token may call it: a device token or a request from this Mac gets 403 `{"error"}`.
+
+### `PATCH /api/v1/stations/<id>`
+
+Renames this station or a paired one. Body `{"name":"Studio"}`; control and invisible format characters (such as a zero-width space) are dropped from the name, which is then trimmed and cut to 64 characters. Success, the same name again included, is 200 `{"id","name"}`. The name is saved here, then queued for every other station as a `station-name` change. A request from this Mac or a device may call it. Errors are `{"error"}`:
+
+| Status | When |
+| --- | --- |
+| 400 | The name is empty, the body is not valid JSON, or it is over 4096 bytes |
+| 403 | The caller is a station |
+| 404 | No station has the ID |
+| 409 | Another station of the group has the name, in any letter case |
+| 500 | The name could not be saved, and nothing changed; or it was saved but could not be queued, and `error` says to rename again |
+
+Limits of renaming:
+
+- Two renames of one station made at the same time on different stations can leave members with different names: each keeps the one it applied last. Renaming again settles it.
+- A station too old to know `station-name` answers 422, and the sender's queue for it, later changes included, waits until it updates.
+- A rename of a station that is offline reaches it when it returns.
 
 ### `GET /api/v1/devices`
 
@@ -1260,7 +1295,7 @@ A push is an `aes128gcm` message (RFC 8291) signed with VAPID (RFC 8292), `TTL: 
 
 ### `PATCH /api/v1/devices/<id>`
 
-Body `{"name"}`. Answers `{"id","name"}`; 400 for a missing or empty name, 404 for an unknown id.
+Body `{"name"}`. Control and invisible format characters are dropped from the name, which is then trimmed and cut to 64 characters. Answers `{"id","name"}`; 400 for a missing or empty name, 404 for an unknown id.
 
 ### `GET /api/remote` (alias `GET /api/v1/remote`)
 

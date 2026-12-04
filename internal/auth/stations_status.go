@@ -1,0 +1,169 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+)
+
+const (
+	capStatus = "station-status"
+	// The whole listing, so one silent station never holds the page up.
+	statusDeadline = 2500 * time.Millisecond
+	maxFleets      = 100
+)
+
+// Summary is what this Mac tells the group about itself.
+type Summary struct {
+	Version string         `json:"version"`
+	Ships   int            `json:"ships"`
+	Fleets  []FleetSummary `json:"fleets"`
+}
+
+// FleetSummary names one configured fleet.
+type FleetSummary struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// WithSummary gives this Mac's own summary.
+func WithSummary(summary func() Summary) Option { return func(a *Auth) { a.summary = summary } }
+
+// WithStatusDeadline bounds how long listing the stations waits for them.
+func WithStatusDeadline(d time.Duration) Option { return func(a *Auth) { a.statusWait = d } }
+
+// stationStatus is what a listing says a station is doing.
+type stationStatus struct {
+	Online bool `json:"online"`
+	Summary
+	Missing []string `json:"missing"`
+}
+
+func (a *Auth) ownSummary() Summary {
+	var s Summary
+	if a.summary != nil {
+		s = a.summary()
+	}
+	if s.Fleets == nil {
+		s.Fleets = []FleetSummary{}
+	}
+	return s
+}
+
+// A station asks this of the others; a person reads the listing instead.
+func (a *Auth) serveStationSummary(w http.ResponseWriter, r *http.Request) {
+	if _, ok := StationID(r); !ok {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only a paired station reads the summary"})
+		return
+	}
+	writeJSON(w, http.StatusOK, a.ownSummary())
+}
+
+// probe is one station's answer; summary is nil when it lacks the route or the route failed.
+type probe struct {
+	version string
+	lacks   bool
+	summary *Summary
+}
+
+// The version first: a station on another API version may serve no /api/v1 route.
+func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error) {
+	get := func(path string, into any) error {
+		status, raw, err := a.callStation(ctx, http.MethodGet, dns, token, path, nil)
+		if err != nil {
+			return err
+		}
+		if status != http.StatusOK {
+			return errors.New(http.StatusText(status))
+		}
+		return json.Unmarshal(raw, into)
+	}
+	var v struct {
+		Version      string   `json:"version"`
+		APIVersions  []int    `json:"api_versions"`
+		Capabilities []string `json:"capabilities"`
+	}
+	if err := get("/api/version", &v); err != nil {
+		return probe{}, err
+	}
+	if !slices.ContainsFunc(v.APIVersions, func(n int) bool { return slices.Contains(a.apiVersions, n) }) {
+		return probe{}, errors.New("no shared API version")
+	}
+	p := probe{version: cleanName(v.Version)}
+	if !slices.Contains(v.Capabilities, capStatus) {
+		p.lacks = true
+		return p, nil
+	}
+	var s Summary
+	if err := get("/api/v1/stations/summary", &s); err != nil {
+		return p, nil // it answered, so it is online with what it last said
+	}
+	// The other station chooses all of this, and it is kept on disk here.
+	s.Ships = max(s.Ships, 0)
+	s.Fleets = s.Fleets[:min(len(s.Fleets), maxFleets)]
+	for i, f := range s.Fleets {
+		s.Fleets[i] = FleetSummary{cleanName(f.Key), cleanName(f.Name)}
+	}
+	p.summary = &s
+	return p, nil
+}
+
+func (a *Auth) askStations(ctx context.Context) map[string]probe {
+	ctx, cancel := context.WithTimeout(ctx, a.statusWait)
+	defer cancel()
+	a.mu.Lock()
+	var ask []stationRecord
+	for _, s := range a.stations {
+		if s.PeerToken != "" {
+			ask = append(ask, *s)
+		}
+	}
+	a.mu.Unlock()
+	var (
+		wg sync.WaitGroup
+		mu sync.Mutex
+	)
+	answers := map[string]probe{}
+	for _, s := range ask {
+		wg.Go(func() {
+			p, err := a.askStation(ctx, s.NodeName, s.PeerToken)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			answers[s.ID] = p
+			mu.Unlock()
+			a.keepAnswer(s, p)
+		})
+	}
+	wg.Wait()
+	return answers
+}
+
+// keepAnswer saves what a station said, so it still shows while the station is offline.
+func (a *Auth) keepAnswer(asked stationRecord, p probe) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	old := a.station(asked.ID)
+	if old == nil || old.PeerToken != asked.PeerToken { // removed or paired anew since it was asked
+		return
+	}
+	rec := *old
+	rec.Version = p.version
+	if p.summary != nil {
+		rec.Ships, rec.Fleets = p.summary.Ships, p.summary.Fleets
+	}
+	now := a.now()
+	// Only a change or a minute's age is worth a write.
+	if rec.Version == old.Version && rec.Ships == old.Ships && slices.Equal(rec.Fleets, old.Fleets) && now.Sub(old.LastSeen) < time.Minute {
+		return
+	}
+	rec.LastSeen = now
+	list := slices.Clone(a.stations)
+	list[slices.Index(list, old)] = &rec
+	_ = a.setStations(list)
+}

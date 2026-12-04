@@ -15,7 +15,9 @@ import (
 func TestVersionNamesTheStation(t *testing.T) {
 	h := (&server.Server{
 		Version: "dev-1", Commit: "abc123", Capabilities: []string{"things"},
-		Station: station.Identity{ID: "0123456789abcdef0123456789abcdef", Name: "Mac Studio"},
+		Station: func() station.Identity {
+			return station.Identity{ID: "0123456789abcdef0123456789abcdef", Name: "Mac Studio"}
+		},
 	}).Handler()
 	want := map[string]any{
 		"version": "dev-1", "commit": "abc123", "api_versions": []any{float64(1)}, "capabilities": []any{"things"},
