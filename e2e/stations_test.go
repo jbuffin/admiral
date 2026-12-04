@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -730,6 +731,32 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 		t.Fatalf("station B does not list the source it was given: %s", body)
 	}
 	through := a.base() + "/api/v1/stations/" + idB
+
+	var listed struct {
+		Stations []struct {
+			ID      string   `json:"id"`
+			Online  bool     `json:"online"`
+			Missing []string `json:"missing"`
+			Fleets  []struct {
+				Key        string `json:"key"`
+				Color      string `json:"color"`
+				Ink        string `json:"ink"`
+				ColorIndex *int   `json:"color_index"`
+			} `json:"fleets"`
+		} `json:"stations"`
+	}
+	list := ok(http.MethodGet, a.base()+"/api/v1/stations", nil)
+	if err := json.Unmarshal([]byte(list), &listed); err != nil || len(listed.Stations) != 1 || listed.Stations[0].ID != idB || !listed.Stations[0].Online {
+		t.Fatalf("station A's stations (%v), want B online: %s", err, list)
+	}
+	if slices.Contains(listed.Stations[0].Missing, "fleet-relay") {
+		t.Errorf("station A says B lacks the fleet relay: %s", list)
+	}
+	hex := regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+	fleets := listed.Stations[0].Fleets
+	if len(fleets) != 1 || fleets[0].Key != "w" || !hex.MatchString(fleets[0].Color) || !hex.MatchString(fleets[0].Ink) || fleets[0].ColorIndex == nil {
+		t.Errorf("station A lists B's fleet without its colour: %s", list)
+	}
 
 	ok(http.MethodPost, through+"/chat/w/start", nil)
 	eventually(t, "B's chat being ready", func() (bool, string) {

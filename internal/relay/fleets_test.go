@@ -316,6 +316,14 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 		{http.MethodPost, "fleets/w/routines/draft", `{}`},
 		{http.MethodPost, "fleets/w/campaigns/draft", `{}`},
 		{http.MethodPost, "fleets/w/standing-orders/draft", `{}`},
+		{http.MethodPost, "chat/w/new", ""},
+		{http.MethodPost, "chat/w/start", ""},
+		{http.MethodPost, "chat/w/need-cards/c1/answer", `{}`},
+		{http.MethodPost, "fleets/w/routines/r1/runs/t1/promote", ""},
+		{http.MethodPost, "fleets/w/routines/r1/runs/t1/undo", ""},
+		{http.MethodPost, "campaigns", `{}`},
+		{http.MethodPost, "campaigns/k1/launch", `{}`},
+		{http.MethodGet, "fleets/w/campaigns/search", ""},
 	} {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {
 			t.Parallel()

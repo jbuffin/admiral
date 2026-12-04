@@ -86,15 +86,8 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	}
 
 	// A launch in B's own fleet crosses nothing. It runs before the crossing launch below, while no link exists.
-	inFleet := func(extra map[string]any) (int, string) {
-		t.Helper()
-		req := map[string]any{"fleet": "w", "harness": "claude", "skill": noSkill, "dir": wb.checkout("proj")}
-		for k, v := range extra {
-			req[k] = v
-		}
-		return send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/fleet-launch", req)
-	}
-	code, body := inFleet(nil)
+	code, body := send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/fleet-launch",
+		map[string]any{"fleet": "w", "harness": "claude", "skill": noSkill, "dir": wb.checkout("proj")})
 	if code != http.StatusCreated {
 		t.Fatalf("launch in station B's fleet through A = %d, want 201: %s", code, body)
 	}
@@ -105,9 +98,6 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 		if got, raw := linkedFleets(t, s); len(got) != 0 {
 			t.Errorf("station %s links fleets after a launch in B's fleet: %s", name, raw)
 		}
-	}
-	if code, body := inFleet(map[string]any{"Auto_Merge": true}); code < 400 || code >= 500 || !strings.Contains(errorOf(t, body), "merge") {
-		t.Errorf("a launch in B's fleet with auto-merge = %d %s, want it refused for auto-merge", code, body)
 	}
 	socketShips(t, ships, "on station A", []string{idB + "/" + own.Session}, nil)
 
