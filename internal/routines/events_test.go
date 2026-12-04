@@ -1080,6 +1080,15 @@ func TestASaveNamingTheRetiredViewTriggerIsRefusedAndSaysItWasRemoved(t *testing
 	}
 }
 
+// The worker writes the trigger log after Enrich, so it must return before the temp home is removed.
+func runEvents(t *testing.T, h *harness, queue <-chan routines.Event, ready <-chan struct{}) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); h.sched.RunEvents(ctx, queue, ready) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
 func TestEventsWaitForTheHostsFirstReadBeforeTheyAreHandled(t *testing.T) {
 	h := newHarness(t)
 	h.withEvents(standing.PresetLimits(standing.Home))
@@ -1092,7 +1101,7 @@ func TestEventsWaitForTheHostsFirstReadBeforeTheyAreHandled(t *testing.T) {
 	}
 	h.onRoutine(routines.AskFirst, nil)
 	queue := make(chan routines.Event) // unbuffered: a send completes only when the worker takes the event
-	go h.sched.RunEvents(context.Background(), queue, ready)
+	runEvents(t, h, queue, ready)
 	sent := make(chan struct{})
 	go func() { queue <- evFrom("Eng"); close(sent) }()
 	select {
@@ -1114,7 +1123,7 @@ func TestEventsAreHandledAtOnceWhenNoHostWillRun(t *testing.T) {
 	}
 	h.onRoutine(routines.AskFirst, nil)
 	queue := make(chan routines.Event)
-	go h.sched.RunEvents(context.Background(), queue, nil)
+	runEvents(t, h, queue, nil)
 	queue <- evFrom("Eng")
 	<-handled
 }
