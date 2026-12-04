@@ -54,6 +54,7 @@ type group struct {
 	clk     *clock
 	whois   *tailnet
 	srv     *httptest.Server
+	homes   string
 	members map[string]*member
 }
 
@@ -63,6 +64,8 @@ func newGroup(t *testing.T, keys ...string) *group {
 	t.Helper()
 	g := &group{t: t, clk: &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)},
 		whois: &tailnet{nodes: map[string]auth.TailnetNode{}}, members: map[string]*member{}}
+	// Taken before the server's cleanup, so Close waits for handlers still writing before any home is removed.
+	g.homes = t.TempDir()
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
 	for _, k := range keys {
@@ -82,7 +85,11 @@ func newGroup(t *testing.T, keys ...string) *group {
 func (g *group) join(k, login string) {
 	g.t.Helper()
 	i := len(g.members)
-	m := &member{key: k, id: strings.Repeat(k, 32), ip: "100.64.1." + string(rune('1'+i)), home: g.t.TempDir(), allows: []string{alice},
+	home, err := os.MkdirTemp(g.homes, k)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	m := &member{key: k, id: strings.Repeat(k, 32), ip: "100.64.1." + string(rune('1'+i)), home: home, allows: []string{alice},
 		node: auth.TailnetNode{StableID: "nStation-" + k, Name: "station-" + k + ".tailnet.ts.net", Login: login}}
 	g.members[k] = m
 	g.whois.set(m.ip, m.node)
