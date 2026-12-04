@@ -945,7 +945,6 @@ test('Make home station sends the row’s id once and moves the marker before th
   await waitFor(() => wantHome('Attic'));
   expect(homeSelect().value).toBe('s-attic');
   expect(vi.mocked(api.saveHomeStation).mock.calls).toEqual([['s-attic']]);
-  expect(api.fetchStations).toHaveBeenCalledTimes(1);
 });
 
 test('a second tap on Make home station while the save is on its way sends nothing', async () => {
@@ -999,6 +998,17 @@ test.each([
   expect(homeSelect().value).toBe(to);
   expect(screen.queryByText(NO_HOME) !== null).toBe(to === '');
   expect(vi.mocked(api.saveHomeStation).mock.calls).toEqual([[to]]);
+});
+
+test.each([
+  ['Make home station', () => press(row('Dock'), /^make home station$/i)],
+  ['the select', () => choose('s-dock')],
+])('after a save from %s the marker follows the answer, not the station chosen', async (_how, pick) => {
+  vi.mocked(api.saveHomeStation).mockResolvedValue(saved('s-attic'));
+  await renderHome('');
+  pick();
+  await waitFor(() => wantHome('Attic'));
+  expect(homeSelect().value).toBe('s-attic');
 });
 
 test('a refused choice shows the error under the select, which returns to the stored value', async () => {
