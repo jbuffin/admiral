@@ -18,7 +18,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 }
 ```
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change).
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change).
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -1200,11 +1200,11 @@ This Mac pairs with another station. A request from this Mac or from a paired de
 {"name": "mac-studio", "code": "ABCD-EFGH"}
 ```
 
-`name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token. This Mac then queues a `station-join` for each other station it holds, so every pair of the group ends up with a token each way; an offline one gets it when it returns.
+`name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token. This Mac then queues a `station-join` for each other station it holds, so every pair of the group ends up with a token each way; an offline one gets it when it returns. It also queues its links, an empty set included, as a `station-links` change for the station it added.
 
 Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); Tailscale shows the machine online (else `Tailscale shows <DNS name> offline`); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`. A refusal here is 400 `{"error"}` and spends no code.
 
-Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there; if the pairing saved but a `station-join` could not be queued, the 500 says to add the station again. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
+Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there; if the pairing saved but a `station-join` or the links for the new station could not be queued, the 500 says to add the station again. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
 
 ### `GET /api/v1/stations/discovered`
 
@@ -1261,8 +1261,9 @@ No answer, or any other status, also retries with backoff.
 | `station-join` | The station that added one, to each other member | `{"station":{"id","name"},"node":{"login","nodeId","nodeName"},"token"}`: the station that joined, its tailnet node, and the token it minted for the recipient | Records it, mints a token for it and queues a `station-join-token` back |
 | `station-join-token` | A member, to the station that joined | `{"token"}`: the token the sender minted for the recipient | Completes its record of the sender |
 | `station-name` | The station a rename was made on, to every other | `{"id","name"}`: the renamed station and its new name | Renames its record of that station, or itself when the ID is its own |
+| `station-links` | The station a link was made, changed or removed on, to every other; and a station that added one, to the one it added | `{"version","station","links":[{"id","fleets":[{"station","fleet"}]}]}`: the whole set, its edit count and the station that last edited it. `"join": true` marks the set sent to an added station | Replaces its set when (`version`, `station`) is higher than its own, or when `join` is true |
 
-A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
+A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold, and a `station-links` that is unusable, older than the recipient's set, or has a link with two fleets of one station or a fleet in two links. A received set keeps fleets of stations the recipient does not hold, since it may not have heard of them yet. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
 
 ### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
 
@@ -1271,9 +1272,12 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
 ```json
 {
   "self": {"id": "…", "name": "Mac Studio", "online": true, "version": "0.43.0", "ships": 2, "fleets": [{"key": "work", "name": "Work Fleet"}], "missing": []},
-  "stations": [{"id": "…", "name": "MacBook", "login": "alice@example.com", "node": "macbook.tailnet.ts.net", "pairedAt": "<RFC 3339>", "lastSeen": "<RFC 3339>", "online": false, "version": "0.42.0", "ships": 3, "fleets": [], "missing": []}]
+  "stations": [{"id": "…", "name": "MacBook", "login": "alice@example.com", "node": "macbook.tailnet.ts.net", "pairedAt": "<RFC 3339>", "lastSeen": "<RFC 3339>", "online": false, "version": "0.42.0", "ships": 3, "fleets": [], "missing": []}],
+  "links": [{"id": "…", "fleets": [{"station": "<station id>", "fleet": "work"}, {"station": "<station id>", "fleet": "work"}]}]
 }
 ```
+
+`links` is the group's linked fleets, `[]` when there are none; see [Linked fleets](#linked-fleets).
 
 `ships` counts the station's ships, moored ones included. `self` is built from this Mac's own data and is always online.
 
@@ -1307,6 +1311,34 @@ Limits of renaming:
 
 - Two renames of one station made at the same time on different stations can leave members with different names: each keeps the one it applied last. Renaming again settles it.
 - A station too old to know `station-name` answers 422, and the sender's queue for it, later changes included, waits until it updates.
+
+### Linked fleets
+
+A link says that fleets on different stations are the same fleet. It holds at least two fleets, at most one per station, and a fleet is in at most one link. It is identity only: no configuration is copied, and removing a link changes nothing about ships. Every station of the group keeps the whole set; read it from `links` in `GET /api/v1/stations`. A request from this Mac or PC or from a paired device may write it.
+
+| Route | Does | Success |
+| --- | --- | --- |
+| `POST /api/v1/stations/links` | Links fleets | 200 `{"id","fleets"}` |
+| `PATCH /api/v1/stations/links/<id>` | Replaces a link's fleets; the id stays | 200 `{"id","fleets"}` |
+| `DELETE /api/v1/stations/links/<id>` | Unlinks | 204 |
+
+`POST` and `PATCH` take `{"fleets":[{"station":"<station id>","fleet":"<fleet key>"}]}`, at most 64 KiB. Errors are `{"error"}`, and a refused request changes nothing:
+
+| Status | When |
+| --- | --- |
+| 400 | The body is not valid, has fewer than two fleets, or holds two fleets of one station |
+| 403 | The caller is a station |
+| 404 | No link has the id; a station is neither this Mac or PC nor a paired one; or the station has no such fleet |
+| 409 | A fleet is already in another link |
+| 500 | The links could not be saved, and nothing changed; or they were saved but could not be queued, and the next change to any link sends them |
+
+Another station's fleet key is checked against the fleets it last reported. If it never reported any, every key is accepted.
+
+Limits:
+
+- The last writer wins over the whole set, not one link. Of two edits made at the same time on different stations (any two links), one is dropped on every station although it was answered with success. The edit with the higher version wins; at equal versions, the one from the higher station id. Read the links again and repeat the dropped edit.
+- A station added to the group takes the adding station's set and drops its own. If the adding station has not yet received the group's newest edit, the added one is behind until the next edit.
+- A station too old to know `station-links` answers 422, and the sender's queue for it, later changes included, waits until it updates.
 - A rename of a station that is offline reaches it when it returns.
 
 ### `GET /api/v1/devices`

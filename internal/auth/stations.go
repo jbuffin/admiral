@@ -282,9 +282,10 @@ func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, stationView{s.ID, s.Name, s.Login, s.NodeName, s.PairedAt, s.LastSeen, status})
 	}
+	links := append([]fleetLink{}, a.links.Links...)
 	a.mu.Unlock()
 	self := selfView{a.Self(), stationStatus{Online: true, Summary: a.ownSummary(), Missing: []string{}}}
-	writeJSON(w, http.StatusOK, map[string]any{"self": self, "stations": out})
+	writeJSON(w, http.StatusOK, map[string]any{"self": self, "stations": out, "links": links})
 }
 
 func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
