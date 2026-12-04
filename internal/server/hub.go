@@ -14,7 +14,7 @@ import (
 
 const writeTimeout = 5 * time.Second
 
-// Encoded is a message already in JSON, which SendOnce writes as it is.
+// Encoded is a message already in JSON, which a Client writes as it is.
 type Encoded []byte
 
 // Encode is json.Marshal without HTML escaping, so another station's text is not grown sixfold.
@@ -32,7 +32,7 @@ type Client struct {
 	path   string // how the browser reached Admiral: "local", "lan", "tailnet" or ""
 	bearer bool
 	device string
-	// station is the paired station on the other end; such a client is sent only ships.
+	// station is the paired station on the other end; such a client is sent only ships and the conversations it opened.
 	station string
 	// versioned is whether the socket was opened on /ws/v1.
 	versioned bool
@@ -79,7 +79,14 @@ func (c *Client) Send(v any) error {
 	if c.station != "" {
 		return nil
 	}
-	data, err := json.Marshal(v)
+	return c.send(v)
+}
+
+// SendConversation delivers a conversation message, which a station's socket takes too.
+func (c *Client) SendConversation(v any) error { return c.send(v) }
+
+func (c *Client) send(v any) error {
+	data, err := marshal(v)
 	if err != nil {
 		return err
 	}
@@ -88,8 +95,13 @@ func (c *Client) Send(v any) error {
 	return c.write(data)
 }
 
-// SendConversation delivers a conversation message, which a station's socket takes too.
-func (c *Client) SendConversation(v any) error { return c.Send(v) }
+// marshal is json.Marshal, except that a message already Encoded is left as it is.
+func marshal(v any) ([]byte, error) {
+	if data, ok := v.(Encoded); ok {
+		return data, nil
+	}
+	return json.Marshal(v)
+}
 
 // A message counts as delivered only when its write succeeds. build runs under
 // the client's lock, so concurrent calls deliver the newest state last.
@@ -100,12 +112,7 @@ func (c *Client) SendOnce(key string, build func() any) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	v := build()
-	data, encoded := v.(Encoded)
-	var err error
-	if !encoded {
-		data, err = json.Marshal(v)
-	}
+	data, err := marshal(build())
 	if err != nil {
 		return err
 	}

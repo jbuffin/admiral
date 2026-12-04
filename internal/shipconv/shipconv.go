@@ -613,7 +613,7 @@ func (s *Service) ensureOutboxLocked(ctx context.Context, c *server.Client) {
 		for {
 			select {
 			case msg := <-q:
-				_ = c.Send(msg)
+				_ = c.SendConversation(msg)
 			case <-ctx.Done():
 				s.dropClient(c)
 				return

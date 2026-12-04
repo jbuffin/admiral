@@ -80,13 +80,7 @@ func (r *Relay) serveBridge(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *Relay) dialBridge(w http.ResponseWriter, ctx context.Context, station auth.PairedStation, target string) (*websocket.Conn, bool) {
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(r.Timeout, forwardTimeout))
-	defer cancel()
-	// Only the token: the browser's Origin would be refused there, and its cookies are this Admiral's.
-	conn, resp, err := websocket.Dial(ctx, strings.TrimSuffix(station.URL, "/")+target, &websocket.DialOptions{
-		HTTPClient: stationClient,
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + station.Token}},
-	})
+	conn, resp, err := r.dialStation(ctx, station, target)
 	switch {
 	case err == nil:
 		return conn, true
@@ -101,6 +95,17 @@ func (r *Relay) dialBridge(w http.ResponseWriter, ctx context.Context, station a
 		writeError(w, http.StatusBadGateway, station.Name+" did not open the bridge socket")
 	}
 	return nil, false
+}
+
+// dialStation opens a socket on the station.
+func (r *Relay) dialStation(ctx context.Context, station auth.PairedStation, target string) (*websocket.Conn, *http.Response, error) {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(r.Timeout, forwardTimeout))
+	defer cancel()
+	// Only the token: the browser's Origin would be refused there, and its cookies are this Admiral's.
+	return websocket.Dial(ctx, strings.TrimSuffix(station.URL, "/")+target, &websocket.DialOptions{
+		HTTPClient: stationClient,
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + station.Token}},
+	})
 }
 
 // hasToken reports whether the comma-separated header lists token, in any case.
