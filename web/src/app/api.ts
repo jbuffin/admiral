@@ -1038,6 +1038,18 @@ export interface DiscoveredMac {
 // Station records, not ships, so these paths are not built by shipAddress.ts.
 const STATIONS = '/stations';
 export const fetchStations = () => call<StationsView>('GET', STATIONS);
+/** A station's load figures; one that could not be read is left out. */
+export interface StationLoad {
+  cpuPercent?: number;
+  ramPercent?: number;
+  memoryPressure?: number;
+  ssdPercent?: number;
+  load?: number[];
+  cores?: number;
+}
+const notImplemented = (): Promise<Result<StationLoad>> => Promise.resolve({ ok: false, error: 'not implemented' });
+export const fetchOwnLoad = () => notImplemented();
+export const fetchStationLoad = (_id: string) => notImplemented();
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
 export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
   const r = await call<{ discovered: DiscoveredMac[] }>('GET', `${STATIONS}/discovered`);
