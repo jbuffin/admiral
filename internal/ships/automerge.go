@@ -158,21 +158,25 @@ func (s *Service) autoTargets(ctx context.Context, gh moor.GitHub, r moor.Record
 		if found && st.State != "OPEN" {
 			continue
 		}
-		open++
-		if !landable(st, found) {
-			continue
-		}
-		pointedAt, err := s.launchedOn(ctx, gh, r.Session, u)
-		if err != nil {
-			s.autoLog(r.Session, "", "cannot read the pull request's stack on GitHub: "+err.Error())
-			return nil
+		// A recorded URL is left whether or not it is ready, so it never holds back the ship's own.
+		pointedAt := len(s.notLaunchedOn(r.Session, []string{u})) == 0
+		if !pointedAt {
+			if !landable(st, found) {
+				open++
+				continue
+			}
+			var err error
+			if pointedAt, err = s.launchedOn(ctx, gh, r.Session, u); err != nil {
+				s.autoLog(r.Session, "", "cannot read the pull request's stack on GitHub: "+err.Error())
+				return nil
+			}
 		}
 		if pointedAt {
 			s.autoLog(r.Session, u, u+" is left: "+launchedOnWhy)
 			left = append(left, u)
-			open--
 			continue
 		}
+		open++
 		if !s.openedByShip(r.Session, st) {
 			s.autoLog(r.Session, u, u+" is not a pull request Admiral can tell the ship opened")
 			continue

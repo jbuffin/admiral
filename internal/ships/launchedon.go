@@ -51,6 +51,12 @@ func urlKey(url string) string {
 	return strings.ToLower(url)
 }
 
+func namesPROrStack(url string) bool {
+	_, _, _, pr := moor.ParsePR(url)
+	_, _, _, _, stack := moor.ParseStack(urlKey(url))
+	return pr || stack
+}
+
 func (s *Service) launchedKeys(session string) map[string]bool {
 	out := map[string]bool{}
 	for _, u := range s.State.LaunchedOn(session) {
@@ -68,16 +74,17 @@ func (s *Service) notLaunchedOn(session string, prs []string) []string {
 // launchedOn says auto-merge must leave url: it, its stack or a layer of that stack is on the record.
 func (s *Service) launchedOn(ctx context.Context, gh moor.GitHub, session, url string) (bool, error) {
 	keys := s.launchedKeys(session)
-	if len(keys) == 0 {
-		return false, nil
-	}
 	if keys[urlKey(url)] {
 		return true, nil
+	}
+	// An issue URL can name no stack, so a ship launched on one needs no read.
+	if !slices.ContainsFunc(s.State.LaunchedOn(session), namesPROrStack) {
+		return false, nil
 	}
 	d, err := gh.PullRequestDetail(ctx, url)
 	if err != nil || d.Stack == nil {
 		return false, err
 	}
-	// Merging an upper layer lands the ones under it.
+	// A stack merges whole, so one recorded layer keeps all of it.
 	return keys[urlKey(d.Stack.URL)] || slices.ContainsFunc(d.Stack.Entries, func(e moor.DetailStackEntry) bool { return keys[urlKey(e.URL)] }), nil
 }

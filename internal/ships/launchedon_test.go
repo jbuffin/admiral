@@ -4,6 +4,7 @@ package ships
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -153,4 +154,37 @@ func TestAutoMergeToggleRefusesAShipLaunchedOnItsOnlyPRs(t *testing.T) {
 	if listedAutoMerge(t, mux)[session] {
 		t.Errorf("a refused ship lists auto_merge true")
 	}
+}
+
+// An issue is neither a pull request nor a stack, so a ship launched on one needs no stack read.
+func TestAutoMergeNeedsNoStackReadForAShipLaunchedOnAnIssue(t *testing.T) {
+	t.Parallel()
+	f, g, control := autoRig(t, nil)
+	g.detailErr = errors.New("the query failed")
+	g.set(prSeven, ownStatus())
+	session := f.moorAuto(t, "Nelson", "work", prSeven)
+	f.launchedOn(t, session, "https://github.com/acme/widgets/issues/21")
+
+	pollAndAwaitControl(t, f, control)
+	waitUntil(t, "the own PR's merge", func() bool { return len(g.mergeLog()) > 0 })
+	f.s.landings.Wait()
+	wantMerges(t, g, "pr "+prSeven+" squash")
+}
+
+func TestAutoMergeLandsTheOwnStackBesideAnUnreadyPRTheShipWasLaunchedOn(t *testing.T) {
+	t.Parallel()
+	bottom, top, pointedAt := layerURL(7), layerURL(9), layerURL(11)
+	details := stackedDetails(2)
+	details[pointedAt] = independentDetails(3)[pointedAt]
+	f, g, control := autoRig(t, details)
+	g.set(bottom, ownStatus())
+	g.set(top, ownStatus())
+	g.set(pointedAt, pendingStatus())
+	session := f.moorAuto(t, "Nelson", "work", bottom, top, pointedAt)
+	f.launchedOn(t, session, pointedAt)
+
+	pollAndAwaitControl(t, f, control)
+	waitUntil(t, "the own stack's merge", func() bool { return len(g.mergeLog()) > 0 })
+	f.s.landings.Wait()
+	wantMerges(t, g, "stack 4 squash")
 }
