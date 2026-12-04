@@ -119,6 +119,19 @@ func TestHoldsAStationsItemsAndAttentionUnderItsPairedID(t *testing.T) {
 	w.waitAttention(fromA(2, "item:saltpaw/q1"))
 }
 
+func TestAStationsAdmiralMadeItemsAreNotHeldOrCounted(t *testing.T) {
+	t.Parallel()
+	f := newFakeStation(t, func(int) []string {
+		return []string{
+			`{"type":"inbox","items":[{"id":"n1","session":"_admiral"},{"id":"q1","session":"saltpaw"},{"id":"n2","session":"_ADMIRAL"}]}`,
+			`{"type":"attention","count":3,"entries":[["item:_admiral/n1"],["item:saltpaw/q1"],["item:_Admiral/n2"]],"unread":["stack:dory"]}`,
+		}
+	})
+	w := watch(t, f, nil)
+	w.waitItems(aID + "/q1")
+	w.waitAttention(fromA(1, "item:saltpaw/q1"))
+}
+
 func TestANewInboxOrAttentionMessageFiresItsChangeCallback(t *testing.T) {
 	t.Parallel()
 	f := newFakeStation(t, func(int) []string {
