@@ -170,6 +170,7 @@ func scoutCases(r scoutRig) []scoutCase {
 		sh("gh pr merge", `gh pr merge 1 --auto`, scoutGhPr),
 		sh("gh pr close", `gh pr close 1`, scoutGhPr),
 		sh("gh pr reopen", `gh pr reopen 1`, scoutGhPr),
+		sh("gh stack submit", `gh stack submit --auto`, scoutGhPr),
 		sh("gh pr ready", `gh pr ready 1`, scoutGhPr),
 		sh("gh pr review comment", `gh pr review 1 --comment -b hi`, scoutGhPr),
 		sh("gh pr comment", `gh pr comment 1 -b hi`, scoutGhPr),

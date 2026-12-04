@@ -223,6 +223,8 @@ func TestGuardAllowsWhatIsNotAMerge(t *testing.T) {
 		b("gh stack rebase", `gh stack rebase --upstack`),
 		b("gh stack view json", `gh stack view --json`),
 		b("gh stack help", `gh stack --help`),
+		b("gh stack link", `gh stack link a b c`),
+		b("gh stack trunk", `gh stack trunk`),
 		b("gh pr merge --disable-auto", `gh pr merge 12 --disable-auto`),
 		b("gh pr view", `gh pr view 12 --json state`),
 		b("gh pr create --draft", `gh pr create --draft --title x --body y`),

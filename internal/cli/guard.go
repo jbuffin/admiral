@@ -260,7 +260,8 @@ var ghCommands = map[string]bool{
 var ghStackCommands = map[string]bool{
 	"init": true, "add": true, "view": true, "checkout": true, "switch": true,
 	"up": true, "down": true, "top": true, "bottom": true, "push": true,
-	"submit": true, "sync": true, "rebase": true, "modify": true, "help": true,
+	"submit": true, "sync": true, "rebase": true, "modify": true, "link": true,
+	"trunk": true, "help": true,
 }
 
 // ghStack reads the verb only when it follows `stack` directly, since a flag
