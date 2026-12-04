@@ -680,14 +680,15 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .station-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
 .station.offline input, .station.offline .station-facts { opacity: 0.6; }
 .set .t span.station-update { align-self: flex-start; padding: 2px 8px; border: 1px solid var(--color-needs-line); border-radius: 999px; background: var(--color-needs-bg); color: var(--color-text); }
-.sl-minis { display: flex; gap: 10px; flex: none; font-variant-numeric: tabular-nums; }
+.sl-minis { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 10px; flex: none; font-variant-numeric: tabular-nums; }
 .sl-mini { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; min-width: 34px; }
 .sl-mini-label { font-size: 9px; letter-spacing: 0.04em; color: var(--color-muted); }
 .sl-mini-value { font-size: 13px; font-weight: 600; }
 .sl-mini .spinner { width: 11px; height: 11px; }
 .sl-mini [data-tone='warn'] { color: var(--color-warn); }
 .sl-mini [data-tone='err'] { color: var(--color-err); }
-.sl-minis > .note { align-self: center; }
+/* Size containment keeps the hint from widening the figures, so it wraps under them. */
+.sl-minis > .note { grid-column: 1 / -1; contain: inline-size; text-align: right; }
 .station-join { margin-bottom: 14px; }
 .station-code { font-family: var(--font-mono); font-size: 28px; letter-spacing: 0.08em; font-weight: 600; }
 .station-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
