@@ -507,7 +507,7 @@ twoStations('a ship launched from the header on another station is boarded and l
   await expect(cards).toHaveText(offered);
   for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
   // Real load of the machine running this, so only the line's shape is checked.
-  const loadLine = form.getByText(/ · load \d+\.\d\d \d+\.\d\d \d+\.\d\d · \d+ cores · \d+ ships?$/);
+  const loadLine = form.getByText(/ · load \d+\.\d\d \d+\.\d\d \d+\.\d\d · \d+ cores? · \d+ ships?$/);
   await expect(loadLine).toBeVisible();
 
   await cards.nth(1).tap();

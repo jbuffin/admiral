@@ -1102,8 +1102,8 @@ const lineTone = (name: string) => {
 };
 const averages = [6.2, 5.8, 5.1];
 
-function ownLine(load: () => Response) {
-  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], [linked], [], 4)), load, remote: { [STUDIO]: studio() } });
+function ownLine(load: () => Response, ships = 4) {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], [linked], [], ships)), load, remote: { [STUDIO]: studio() } });
   open();
 }
 
@@ -1118,6 +1118,12 @@ test.each([
   const group = await stationGroup();
   expect(group.compareDocumentPosition(loadLine('MacBook Pro')!) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY)).toBeTruthy();
   if (!('load' in load && 'cores' in load)) expect(lineTone('MacBook Pro')).toBeNull();
+});
+
+test('one core and one ship read in the singular on the line', async () => {
+  ownLine(() => json({ cpuPercent: 10, load: averages, cores: 1 }), 1);
+
+  await waitFor(() => expect(lineText('MacBook Pro')).toBe('MacBook Pro · load 6.20 5.80 5.10 · 1 core · 1 ship'));
 });
 
 test('a station whose load could not be read has only its name and ships on the line', async () => {
