@@ -22,16 +22,19 @@ function useStationFigures(station: StationStatus, thisMac: boolean, listed: num
   const lacks = station.missing.includes('station-load');
   // This Mac's own refusal lasts as long as the page.
   const refused = refusedAt !== null && (thisMac || refusedAt === listed);
+  // A ref, so a new list or render does not restart the poll.
+  const latest = useRef({ thisMac, listed, onResult });
+  latest.current = { thisMac, listed, onResult };
   usePollUntil(
     async (isLive) => {
-      const r = await (thisMac ? fetchOwnLoad() : fetchStationLoad(station.id));
+      const r = await (latest.current.thisMac ? fetchOwnLoad() : fetchStationLoad(station.id));
       if (!isLive()) return;
-      onResult(r);
+      latest.current.onResult(r);
       if (r.ok) setFigures({ state: 'ok', load: r.data });
       else if (r.status !== 501) setFigures({ state: 'failed' });
       else {
         setFigures({ state: 'no-load' });
-        setRefusedAt(listed);
+        setRefusedAt(latest.current.listed);
         return true;
       }
     },
