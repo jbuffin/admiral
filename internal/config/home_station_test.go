@@ -34,6 +34,13 @@ func TestHomeStationInTheFileIsServedAndReloaded(t *testing.T) {
 	wantServed("with the key", homeA)
 }
 
+func TestHomeStationEmptyInTheFileIsUnset(t *testing.T) {
+	cfg, err := config.Parse([]byte(`{"version":1,"home_station":"",` + alphaBravo + `}`))
+	if err != nil || cfg.HomeStation != "" {
+		t.Errorf("Parse with an empty home_station = %v, want it unset", err)
+	}
+}
+
 func TestHomeStationThatIsNoStationIDIsAParseError(t *testing.T) {
 	for _, v := range []string{`5`, `"not-a-station"`} {
 		_, err := config.Parse([]byte(`{"version":1,"home_station":` + v + `,` + alphaBravo + `}`))

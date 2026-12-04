@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/jbuffin/admiral/internal/standing"
+	"github.com/jbuffin/admiral/internal/station"
 )
 
 var writeMu sync.Mutex
@@ -73,7 +74,42 @@ func SetDefaultFleet(dir, key string) error {
 
 // SetHomeStation writes the home_station key, or deletes it for "".
 func SetHomeStation(dir, stationID string) error {
-	return errors.New("not implemented")
+	if stationID != "" && !station.ValidID(stationID) {
+		return fmt.Errorf("home_station: %q is not a station id", stationID)
+	}
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	path := filepath.Join(dir, FileName)
+	data, err := readConfig(path)
+	if err != nil {
+		return err
+	}
+	if _, err := Parse(data); err != nil {
+		return fmt.Errorf("%w: %s is invalid, fix it first: %w", ErrConflict, path, err)
+	}
+	var out []byte
+	if stationID != "" {
+		_, out, err = renderKey(path, "home_station", mustJSON(stationID))
+	} else {
+		var top *Object
+		if top, err = ParseObject(data); err != nil {
+			return err
+		}
+		// Nothing to delete, and writing would create a missing config.json.
+		if _, ok := top.Get("home_station"); !ok {
+			return nil
+		}
+		top.Delete("home_station")
+		out, err = indent(top.JSON())
+	}
+	if err != nil {
+		return err
+	}
+	// writeMu covers this process only; the CLI writes the same file.
+	if now, err := readConfig(path); err != nil || !bytes.Equal(now, data) {
+		return fmt.Errorf("%w: config.json changed while saving; try again", ErrConflict)
+	}
+	return replaceFile(path, out)
 }
 
 // SetShipCaps writes both station ship caps in one write, so a reader never sees half a save.

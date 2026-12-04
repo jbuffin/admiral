@@ -525,7 +525,14 @@ func serve(args []string) error {
 				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name})
 			}
 			return s
-		}), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()))
+		}), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()),
+		auth.WithHomeMirror(func() string { return cfg.Current().HomeStation }, func(stationID string) error {
+			err := cfg.SetHomeStation(stationID)
+			if errors.Is(err, config.ErrConflict) {
+				return fmt.Errorf("%w: %w", auth.ErrMirrorConflict, err)
+			}
+			return err
+		}), auth.WithConfigView(func() any { return cfg.View() }))
 	if err != nil {
 		return fmt.Errorf("devices: %w", err)
 	}

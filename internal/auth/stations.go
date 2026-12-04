@@ -254,7 +254,7 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, err := newToken()
-	// A station added again is still in its group, and its links and recent stations may be newer than the sponsor's.
+	// A station added again is still in its group, and its shared sets may be newer than the sponsor's.
 	a.mu.Lock()
 	alone := len(a.stations) == 0
 	a.mu.Unlock()
@@ -263,6 +263,9 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && alone {
 		err = a.forgetRecents()
+	}
+	if err == nil && alone {
+		err = a.forgetHome()
 	}
 	if err == nil {
 		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
@@ -333,6 +336,7 @@ func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Unlock()
 	if found && err == nil {
+		a.clearHomeOf(r.PathValue("id"))
 		a.stationsChanged()
 	}
 	switch {

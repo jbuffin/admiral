@@ -131,6 +131,10 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusInternalServerError, fmt.Sprintf("paired with %s, but could not queue the recent stations for it; add it again", other.Name))
 		return
 	}
+	if err := a.sendHome(other.ID); err != nil {
+		fail(http.StatusInternalServerError, fmt.Sprintf("paired with %s, but could not queue the home station for it; add it again", other.Name))
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"station": other})
 }
 

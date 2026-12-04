@@ -394,6 +394,23 @@ The server answers an open with `{"type": "conversation_opened", "ship": "<ship>
 
 `PUT /api/default-fleet` with `{"fleet":"<key>"}` sets it, keeping every other key of `config.json`, and answers `200` with the same body as `GET /api/config`. Picking the first fleet still writes the key. It answers `422` for a key that is not a fleet (nothing is written), `400` for a body that is not JSON, or a `fleet` that is missing, not a string or empty, `409` when `config.json` is invalid or changed under the write, and `500` for any other failure. Any authenticated client may call it, a paired device's Bearer included (`/api/v1/default-fleet`); AdmiralBot's actor token is refused at the guard.
 
+## The home station
+
+`GET /api/config` carries `home_station`, the station id of the group's home station, and `""` when none is set. The group shares one value; `config.json`'s `home_station` key mirrors it (absent when unset), and Admiral overwrites a hand edit of the key at start.
+
+`PUT /api/home-station` with `{"station":"<id>"}` sets it, and `{"station":""}` clears it. The id is this station's own or a paired station's. It keeps every other key of `config.json`, spreads the value to every station of the group, and answers `200` with the same body as `GET /api/config`. A station that cannot answer right now gets the value later.
+
+| Status | When |
+| --- | --- |
+| `400` | The body is not JSON, or `station` is missing or not a string |
+| `422` | The id is neither this station's nor a paired station's; nothing changes |
+| `409` | `config.json` is invalid or changed under the write; nothing changes |
+| `500` | The config file or the store could not be written, and the value is unchanged; or the value was saved here but could not be queued for the group |
+
+Any authenticated client may call it, a paired device's Bearer included (`/api/v1/home-station`); AdmiralBot's actor token is refused at the guard.
+
+Removing the home station (`DELETE /api/stations/{id}`) clears the value here and for the stations that remain. The removal answers as for any station.
+
 ## A fleet's Limits
 
 Each fleet in `GET /api/config` carries `preset` (`"work"` or `"home"`, `"work"` when the file has none), `limits`, `sentences` and `overridden`. `limits` is the full effective set: the preset's values with the fleet's own saved Limits layered over them leaf by leaf. Levels are `"A0"`, `"A1"`, `"A3"`, `"A4"` and `"A5"` (there is no A2). `overridden` lists the Limits the fleet stores itself, as the `field` paths of the sentences (`ceilings.t1`, `rates.concurrent`, `wall_clock_minutes`), so a client can mark them and reset them. `sentences` is one `{field, sentence}` per Limit in catalog order (a skip scoped to a routine reads `<value> (<routine name> only)`, or `<value> (a deleted routine only)` once the routine is gone), then two fixed sentences with an empty `field` (a restricted ship never pushes; its network reaches package registries only).
