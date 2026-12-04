@@ -1471,7 +1471,7 @@ A ship's or crew boat's terminal on another station is relayed too, as a WebSock
 
 A ship's or crew boat's live conversation on another station is relayed over the ships socket: see [A ship on another station](#a-ship-on-another-station).
 
-No other path under `/api/v1/stations/<id>/ships/` is relayed: Wake, the PR reads (`pr`, `stack`, `findings`) and the stop and merge actions work only on the station that runs the ship. The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
+Apart from [launching a ship](#launching-on-another-station-post-apiv1stationsidships), no other path under `/api/v1/stations/<id>/ships` is relayed: Wake, the PR reads (`pr`, `stack`, `findings`) and the stop and merge actions work only on the station that runs the ship. The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
 
 ### Launch orders' lists of another station: `/api/v1/stations/<id>/launch-orders/<route>`
 
@@ -1513,7 +1513,7 @@ The body is that of `POST /api/ships` (cap 4 MiB), where `fleet` is the launchin
 POST /api/v1/stations/<id>/ships   {"fleet": "work", "harness": "claude", "dir": "/Users/me/widget", "text": "ahoy", "station_fleet": "work", "link": true}
 ```
 
-The station gets the body with `fleet` set to its own fleet, chosen from the [fleet links](#get-apiv1stations-and-delete-apiv1stationsid). Nothing else of this station's fleet goes with it.
+The station gets the body with `fleet` set to its own fleet, chosen from the [fleet links](#linked-fleets). Nothing else of this station's fleet goes with it.
 
 | Links | The station's fleet |
 | --- | --- |
@@ -1532,7 +1532,7 @@ A launch is made once, on the chosen station only.
 
 | Status | When |
 | --- | --- |
-| 400 | The body is not a JSON object, or has a non-empty `source`, `order_id` or `issues`: orders, and claims on issues, launch only from the station they are on for now |
+| 400 | The body is not a JSON object, or has a non-empty `source`, `order_id` or `issues`: orders launch on this station for now, and so does a launch claiming `issues`: claims across stations come later, as soft claims |
 | 403 | A paired station called |
 | 404 | `<id>` is neither this station nor a paired one, or this station has no fleet `fleet` |
 | 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), or the new link would be refused |
