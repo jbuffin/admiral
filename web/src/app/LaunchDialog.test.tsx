@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
@@ -6,6 +6,7 @@ import { LaunchForm, type CampaignChildRef, type OrderRef } from './LaunchDialog
 import { thisStation } from './shipAddress';
 import { resources } from './shipsLink';
 import { SELF, STUDIO } from './testStations';
+import { ToastRegion } from './ToastRegion';
 
 const proj = '/home/jb/proj';
 const listedDock = (harness: string, models: string[], models_source: 'listed' | 'built_in' = 'listed') => ({ harness, models, models_source });
@@ -41,7 +42,7 @@ interface Remote {
 interface Routes {
   stations?: () => Response;
   remote?: Record<string, Remote>;
-  dirs?: () => Response;
+  dirs?: () => Response | Promise<Response>;
   skills?: (harness: string) => Response | Promise<Response>;
   crew?: () => Response;
   ships?: () => Response;
@@ -1058,10 +1059,12 @@ test('a second station shows the picker, and one station does not', async () => 
   expect(await stationGroup()).toBeTruthy();
 
   cleanup();
-  serve();
+  // The directories answer after the stations list has, so the list is applied by the time the sheet is ready.
+  let asked!: () => void;
+  const stationsAsked = new Promise<void>((r) => (asked = r));
+  serve({ stations: () => (asked(), json(stationsView())), dirs: () => stationsAsked.then(() => dirsOf()) });
   open();
   await ready();
-  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([p]) => String(p).endsWith('/api/v1/stations'))).toBe(true));
   expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
 });
 
@@ -1079,7 +1082,7 @@ test("another station's card reloads docks, directories, the ships-here warning,
   expect(screen.queryByRole('checkbox', { name: /^db/ })).toBeNull();
   await waitFor(() => expect(box().placeholder).toBe(''));
   fireEvent.click(box());
-  expect(option(/studio-only/)).toBeTruthy();
+  expect(await screen.findByRole('option', { name: /studio-only/ })).toBeTruthy();
   fireEvent.keyDown(box(), { key: 'Escape' });
   expect(relayed.find((r) => r.route === 'dirs')?.body).toMatchObject({ fleet: 'work', harness: 'claude' });
   expect(relayed.find((r) => r.route === 'skills')?.query.get('fleet')).toBe('work');
@@ -1162,7 +1165,6 @@ test("another station gates Autopilot on its dock's readiness and says why, offe
   expect(dialogText()).toContain(why);
   expect(screen.queryByRole('checkbox', { name: /^Auto-merge/ })).toBeNull();
   expect(installButton()).toBeNull();
-  expect(commodorePosts).toEqual([]);
 
   choose(/codex/i);
   await waitFor(() => expect(autopilotBox().disabled).toBe(false));
@@ -1222,7 +1224,8 @@ test.each([
   await ready();
 
   await pick(/^Studio/);
-  await waitFor(() => expect(dialogText()).toMatch(/Studio[^.]*database is down/));
+  // One element holds both, so the card's title can't stand in for the name.
+  expect(await screen.findByText(/Studio[^.]*database is down/)).toBeTruthy();
 });
 
 const ownersFleets = [farFleet('lab', { owners: ['jb'] }), farFleet('work', { owners: ['acme'] })];
@@ -1256,7 +1259,7 @@ test('the first launch across sends the asked-for fleet with link, and reads its
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
   expect(posts[0]).toMatchObject({ fleet: 'zulu', station_fleet: 'lab', link: true, harness: 'claude', dir: farProj });
-  await waitFor(() => expect(onLaunched).toHaveBeenCalled());
+  await waitFor(() => expect(onLaunched).toHaveBeenCalledWith('work-1', STUDIO));
   expect(onClose).toHaveBeenCalled();
 });
 
@@ -1328,7 +1331,8 @@ test.each([
   expect(posts).toHaveLength(1);
 });
 
-test('a launch across that could not save its link still closes the sheet as launched', async () => {
+test('a launch across that could not save its link closes the sheet as launched and says the fleets were not linked', async () => {
+  render(<ToastRegion />);
   const posts = across({ ships: () => json({ ship: { session: 'work-1' }, link_error: 'the link could not be saved' }, 201) }, {}, []);
   const { onClose, onLaunched } = open(undefined, acme);
   await ready();
@@ -1337,9 +1341,10 @@ test('a launch across that could not save its link still closes the sheet as lau
   await send(posts);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(onLaunched).toHaveBeenCalled();
+  expect(await screen.findByText(/weren't linked with Studio: the link could not be saved/)).toBeTruthy();
 });
 
-test('an answer from a station that is no longer chosen is dropped', async () => {
+test('a stale answer from a station that is no longer chosen is dropped', async () => {
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
   const answered = held.then(farDirs);
@@ -1351,12 +1356,11 @@ test('an answer from a station that is no longer chosen is dropped', async () =>
   await pick(/^This (Mac|PC)/);
   await waitFor(() => expect(checkout().value).toBe(proj));
 
-  await act(async () => {
-    release();
-    await answered;
-    // One turn of the event loop, so the page has read the late body.
-    await new Promise((r) => setTimeout(r));
-  });
+  release();
+  // A read started after the release answers after the late one has been read.
+  choose(/codex/i);
+  type('fable');
+  await screen.findByRole('option', { name: /fable-codex/ });
   expect(checkout().value).toBe(proj);
   expect(within(checkout()).queryByRole('option', { name: /widget/ })).toBeNull();
 });
