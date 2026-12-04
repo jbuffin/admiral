@@ -1,10 +1,11 @@
 import { batch, signal } from '@preact/signals';
-import { probeShips, shipsSocketUrl, type Resource, type Ship, type Source } from './api';
+import { probeShips, type probeShipList, shipsSocketUrl, type Resource, type Ship, type Source } from './api';
 import { signedOut } from './session';
 import type { ChatSnapshot } from './chat';
 import type { InboxItem } from './inbox';
 import { markPaired } from './pairing';
 import { moveTarget } from './remoteTailscale';
+import type { ShipAddress } from './shipAddress';
 
 export const ships = signal<Ship[]>([]);
 // False until the first ships message, so the empty state doesn't show before the list has arrived.
@@ -61,6 +62,11 @@ export function sendShips(msg: object): boolean {
   if (current?.readyState !== OPEN) return false;
   current.send(JSON.stringify(msg));
   return true;
+}
+
+/** A terminal's reconnect check for another station's ship or boat. Not built yet: it never answers. */
+export function probeRemoteShip(_a: ShipAddress, _crew?: string): ReturnType<typeof probeShipList> {
+  return new Promise(() => {});
 }
 
 let retryNow: (() => void) | undefined;

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { followConversation } from './conversation';
+import { thisStation } from './shipAddress';
 import { watchShips } from './shipsLink';
+import { SELF, STUDIO, UNKNOWN } from './testStations';
 
 class FakeSocket extends EventTarget {
   static all: FakeSocket[] = [];
@@ -51,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   stop.forEach((s) => s());
+  thisStation.value = '';
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -230,5 +233,82 @@ describe('followConversation', () => {
     expect(fetches).toContain(`${PAGE}?before=uuid-1%231`);
     expect(last().items.map((i) => i.id)).toEqual(['uuid-0', 'uuid-1#1']);
     expect(last().more).toBe(false);
+  });
+});
+
+describe.each([
+  ['a ship', undefined, ''],
+  ['a crew boat', 'boat-1', '/crew/boat-1'],
+])('followConversation of %s across stations', (_, crew, under) => {
+  const named = crew === undefined ? {} : { crew };
+  const local = `/api/v1/ships/s-a${under}/conversation`;
+  const remote = `/api/v1/stations/${STUDIO}/ships/s-a${under}/conversation`;
+  const ids = (seen: { items: { id: string }[] }[]) => seen[seen.length - 1].items.map((i) => i.id);
+  const opened = (station?: string) => sock().receive({ type: 'conversation_opened', ship: 's-a', ...named, ...(station ? { station } : {}) });
+  const push = (id: string, station?: string) => sock().receive({ type: 'conversation', ship: 's-a', ...named, ...(station ? { station } : {}), items: [item(id, id)] });
+
+  function followAt(station?: string) {
+    thisStation.value = SELF;
+    pages[local] = { state: 'ok', items: [item('here', 'here')], more: false };
+    pages[remote] = { state: 'ok', items: [item('there', 'there')], more: false };
+    stop.push(watchShips());
+    sock().open();
+    const seen: { items: { id: string }[] }[] = [];
+    const f = followConversation({ station, session: 's-a' }, (c) => seen.push(structuredClone(c)), { crew });
+    stop.push(f.stop);
+    return { f, seen };
+  }
+
+  it("names another station when it opens and closes its conversation", () => {
+    const { f } = followAt(STUDIO);
+    f.stop();
+    expect(sock().sent).toEqual([
+      { type: 'conversation_open', ship: 's-a', station: STUDIO, ...named },
+      { type: 'conversation_close', ship: 's-a', station: STUDIO, ...named },
+    ]);
+  });
+
+  it("takes only the other station's acknowledgement and pushes", async () => {
+    const { seen } = followAt(STUDIO);
+    opened();
+    opened(UNKNOWN);
+    await flush();
+    expect(fetches).not.toContain(remote);
+
+    opened(STUDIO);
+    await flush();
+    expect(ids(seen)).toEqual(['there']);
+    push('unstamped');
+    push('mine', SELF);
+    push('third', UNKNOWN);
+    push('theirs', STUDIO);
+    expect(ids(seen)).toEqual(['there', 'theirs']);
+  });
+
+  it("takes nothing of another station's when it follows this station's", async () => {
+    const { seen } = followAt();
+    opened(STUDIO);
+    await flush();
+    expect(fetches).not.toContain(local);
+
+    opened();
+    await flush();
+    push('theirs', STUDIO);
+    expect(ids(seen)).toEqual(['here']);
+  });
+
+  it("treats an address under this station's own ID as local, with replies stamped or not", async () => {
+    const { f, seen } = followAt(SELF);
+    opened();
+    await flush();
+    expect(ids(seen)).toEqual(['here']);
+    push('plain');
+    push('stamped', SELF);
+    expect(ids(seen)).toEqual(['here', 'plain', 'stamped']);
+    f.stop();
+    expect(sock().sent).toEqual([
+      { type: 'conversation_open', ship: 's-a', ...named },
+      { type: 'conversation_close', ship: 's-a', ...named },
+    ]);
   });
 });

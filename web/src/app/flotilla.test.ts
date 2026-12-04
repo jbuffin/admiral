@@ -66,6 +66,19 @@ describe('boatBoxState', () => {
 });
 
 describe('boatRoutes', () => {
+  it("puts every route of another station's ship and boat under that station", () => {
+    const station = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+    const at = `/api/v1/stations/${station}/ships/s-a/crew/rev`;
+    expect(boatRoutes({ station, session: 's-a' }, 'rev')).toEqual({
+      conversation: `${at}/conversation`,
+      bridge: `/ws/v1/stations/${station}/bridge/s-a/crew/rev`,
+      messages: `${at}/messages`,
+      interrupt: `${at}/interrupt`,
+      skills: `${at}/skills`,
+    });
+    expect(boatRoutes({ station, session: 's-a' }).messages).toBe(`/api/v1/stations/${station}/ships/s-a/messages`);
+  });
+
   it('points a boat at its own crew routes and the ship at the ship\'s', () => {
     expect(boatRoutes({ session: 'Salt paw' }, 'rev')).toEqual({
       conversation: '/api/v1/ships/Salt%20paw/crew/rev/conversation',

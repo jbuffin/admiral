@@ -42,3 +42,30 @@ export function stubStations(paired: Record<string, string> = { [STUDIO]: 'Studi
   });
   return server;
 }
+
+/** A WebSocket the test drives; `sent` holds what the page sent on it. */
+export class FakeSocket {
+  static all: FakeSocket[] = [];
+  /** The sockets of the ships list, and those of a terminal. */
+  static ships = () => FakeSocket.all.filter((s) => !s.url.includes('/bridge/'));
+  static bridges = () => FakeSocket.all.filter((s) => s.url.includes('/bridge/'));
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  readyState = 1;
+  binaryType = '';
+  sent: Record<string, unknown>[] = [];
+  constructor(public url: string) {
+    FakeSocket.all.push(this);
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+  close() {}
+  receive(msg: unknown) {
+    this.onmessage?.({ data: JSON.stringify(msg) });
+  }
+  drop() {
+    this.onclose?.();
+  }
+}
