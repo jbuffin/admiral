@@ -1,6 +1,6 @@
 # Stations
 
-Station pairing: records, station tokens, the pairing route, the group join and the token-free version. Read it before changing `internal/auth/stations*.go`, `tailscale.Whois`, `tailscale.Peers` or a station route. The request and response shapes are in `docs/api.md`.
+Station pairing and load: records, station tokens, the pairing route, the group join, the token-free version and the load figures. Read it before changing `internal/auth/stations*.go`, `internal/stationload`, `tailscale.Whois`, `tailscale.Peers` or a station route. The request and response shapes are in `docs/api.md`.
 
 - **Records** live in `$ADMIRAL_HOME/stations.json` (mode 0600, written like `devices.json`), apart from devices: no idle prune, not in `GET /api/devices`, untouched by Sign out all devices. A record holds a sha256 hash of the token minted here and, in clear, the token the other station minted for this one. No route serves either. `Auth.AddStation` writes a record, which needs a token each way, and replaces the one with the same station ID. Only the group join writes a record with no `PeerToken`.
 - **A station token** passes only on the tailnet route (mode on, allowed login), under the record's login, when the request's one `X-Forwarded-For` address (a list or a repeated header is refused) resolves by whois to the record's tailnet node (`StableID`) and that node has no tags. Every request runs `tailscale whois` with no cache; a failure or timeout refuses. `auth` gets whois through `auth.WithWhois`, wired to `tailscale.Whois` in `cmd/admiral/main.go`.
