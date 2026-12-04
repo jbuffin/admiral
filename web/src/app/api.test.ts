@@ -316,6 +316,7 @@ describe('fleet, order source and campaign requests', () => {
   });
   afterEach(() => {
     thisStation.value = '';
+    vi.useRealTimers();
   });
 
   const request = (r: (typeof relayed)[number], url: string) => ({ url, method: r.method, ...(r.body ? { body: r.body } : {}) });
@@ -344,7 +345,6 @@ describe('fleet, order source and campaign requests', () => {
     const pending = launchInFleet({ station: OTHER, key: 'work' }, launch);
     await vi.advanceTimersByTimeAsync(3 * 60_000);
     expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining('3 min') });
-    vi.useRealTimers();
   });
 
   it('launches a local fleet through /ships', async () => {
