@@ -27,11 +27,15 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 
 ### `GET /api/ships` (alias `GET /api/v1/ships`)
 
-`{"ships": [...], "home": "..."}`: the ships, and the id of the home they belong to. Each ship is also in the WebSocket `{"type":"ships","ships":[...]}` message, which is sent on connect and again whenever any ship's fields change, its `tail` included. Every ship, live or moored, carries `auto_merge` (boolean): its own switch, whether Admiral merges its PR once it is ready. A campaign child can also auto-merge through its commitment's switch (see `PUT …/commitments/<id>/auto-merge`), which this field does not show.
+`{"ships": [...], "home": "..."}`: this Admiral's own ships, and the id of its home. Each ship is also in the WebSocket `{"type":"ships","ships":[...]}` message, which is sent on connect and again whenever any ship's fields change, its `tail` included. Every ship, live or moored, carries `auto_merge` (boolean): its own switch, whether Admiral merges its PR once it is ready. A campaign child can also auto-merge through its commitment's switch (see `PUT …/commitments/<id>/auto-merge`), which this field does not show.
 
-A ship carries `station`, the `station.id` of the Admiral that runs it (see [Version](#version)), on a live and on a moored ship alike. It is not the response's `home`: `home` names a home's data, `station` the Admiral to call.
+A ship carries `station`, the `station.id` of the Admiral that runs it (see [Version](#version)), on a live and on a moored ship alike. The response's `home` is a different id: it names the data of the Admiral that answered, so it is not the home of a ship another station runs. `station` names the Admiral to call.
 
-A paired station's token may open `/ws` and `/ws/v1`, and no other WebSocket. Such a socket gets `hello` and the `ships` messages only, and the server ignores what it sends. Removing the station, pairing it again, turning remote mode off or taking its login off the allowlist closes the socket.
+On a socket opened on `/ws/v1` by anything but a paired station, the `ships` message is merged: this Admiral's own ships, then the ships of every connected paired station, sent again whenever any of those lists changes. A station's ship is the object its station sent, so its `position` and other fields are that station's, and its session name may equal a local ship's: `station` plus `session` identifies a ship. An offline station contributes nothing. `GET /api/ships` is not merged, and neither is a socket on `/ws`, which the classic UI opens: both list local ships only.
+
+This Admiral keeps only the ships whose `station` is the sender's ID, and drops a station that sends a message over 8 MiB or lists more than 2000 ships.
+
+A paired station's token may open `/ws` and `/ws/v1`, and no other WebSocket. Such a socket gets `hello` and the `ships` messages only, and the server ignores what it sends. Its `ships` messages list this Admiral's own ships only. Removing the station, pairing it again, turning remote mode off or taking its login off the allowlist closes the socket.
 
 A ship carries `worktree`, the absolute path of its own worktree under `$ADMIRAL_HOME/worktrees/<session>`, while that directory exists, on a live and on a moored ship alike; it is omitted when the ship works in `dir` itself (a skill ship, or one whose worktree is gone).
 
@@ -1350,6 +1354,21 @@ Limits:
 - The last writer wins over the whole set, not one link. Of two edits made at the same time on different stations (any two links), one is dropped on every station although it was answered with success. The edit with the higher version wins; at equal versions, the one from the higher station id. Read the links again and repeat the dropped edit.
 - A station in no group drops its links when it is added to one, and takes the group's. A station added again keeps its own, and compares the adding station's set by version like any other. If the adding station has not yet received the group's newest edit, the added one is behind until the next edit. An edit made on the added station before the adding station's set arrives can be dropped.
 - A station too old to know `station-links` answers 422, and the sender's queue for it, later changes included, waits until it updates.
+
+### `PUT /api/v1/stations/<id>/ships/<session>/position`
+
+Saves a ship's open water position on the station that runs it. The body is that of `PUT /api/ships/<session>/position`, at most 4096 bytes. `<id>` is a paired station, whose status and body (at most 64 KiB, as JSON) are the answer, except its 401 and 403 (502 below), or this station, which saves it itself and answers as `PUT /api/ships/<session>/position` does, a 400 for an oversize body included.
+
+| Status | When |
+| --- | --- |
+| 403 | A paired station called |
+| 404 | `<id>` is neither this station nor a paired one |
+| 413 | The body for a paired station is over 4096 bytes or could not be read |
+| 502 | The station is offline, or answered 401 or 403 to this Admiral's token |
+| 503 | `<id>` is this station and it cannot save yet |
+| 504 | The station did not answer within 20 seconds |
+
+These are `{"error"}`. No other route under `/api/v1/stations/<id>/` exists.
 
 ### `GET /api/v1/devices`
 

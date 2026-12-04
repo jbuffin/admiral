@@ -49,6 +49,7 @@ import (
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/probes"
 	"github.com/jbuffin/admiral/internal/push"
+	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/repofinder"
 	"github.com/jbuffin/admiral/internal/resources"
 	"github.com/jbuffin/admiral/internal/routines"
@@ -771,6 +772,9 @@ func serve(args []string) error {
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, updateRoutes{updateChecker}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
 		Capabilities: []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links"},
 		Station:      guard.Self}
+	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, Changed: shipService.StationShipsChanged}
+	shipService.StationShips = stationRelay.Ships
+	s.Modules = append(s.Modules, stationRelay)
 	shipService.MergeGuard = s.MergeGuard
 	sourceService.MergeGuard = s.MergeGuard
 	chatService.MergeGuard = s.MergeGuard
@@ -825,7 +829,7 @@ func serve(args []string) error {
 			}
 		}
 	}()
-	runs := []func(context.Context){s.WatchConfig, updateChecker.Run, crewService.Run, sourceService.Run, campaignService.Run, bridgeService.Run, resourceSet.Run, inboxService.Run, chatService.Run, chatService.RunNeedCards, tails.Run, titler.Run, routineScheduler.Run, commitmentRunner.Run, shipCards.Run, guard.RunSpreader, func(ctx context.Context) {
+	runs := []func(context.Context){stationRelay.Run, s.WatchConfig, updateChecker.Run, crewService.Run, sourceService.Run, campaignService.Run, bridgeService.Run, resourceSet.Run, inboxService.Run, chatService.Run, chatService.RunNeedCards, tails.Run, titler.Run, routineScheduler.Run, commitmentRunner.Run, shipCards.Run, guard.RunSpreader, func(ctx context.Context) {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}
 	if tmuxPath != "" {
@@ -862,7 +866,9 @@ func serve(args []string) error {
 		Source:      sourceService.FleetOf,
 		Campaign:    followStore.Get,
 	})
-	srv := &http.Server{Handler: guard.Middleware(actorGuard.Middleware(s.Handler()))}
+	routes := s.Handler()
+	stationRelay.Local = routes
+	srv := &http.Server{Handler: guard.Middleware(actorGuard.Middleware(routes))}
 	srv.RegisterOnShutdown(func() { close(stopping) }) // a held lock would hold up the shutdown
 	lis.serveWith(srv)
 

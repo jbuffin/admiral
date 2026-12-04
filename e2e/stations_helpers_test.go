@@ -30,6 +30,8 @@ type stationSpec struct {
 	env func(first *station, self tailnetNode) []string
 	// seed writes into the station's home before its Admiral starts.
 	seed func(t *testing.T, home string)
+	// world, when set, lets the station launch fake harness ships: its config, environment and directories.
+	world *world
 }
 
 type station struct {
@@ -71,7 +73,7 @@ func startMesh(t *testing.T, specs ...stationSpec) mesh {
 	userID := func(n tailnetNode) int { return 1001 + slices.Index(logins, n.login) }
 
 	var rigs []*tsRig
-	for _, self := range nodes {
+	for i, self := range nodes {
 		r := newTSRig(t)
 		home, err := os.MkdirTemp("/tmp", "adm")
 		if err != nil {
@@ -80,6 +82,7 @@ func startMesh(t *testing.T, specs ...stationSpec) mesh {
 		// Registered before start, so it runs after Admiral stops and its tmux is killed.
 		t.Cleanup(func() { _ = os.RemoveAll(home) })
 		r.home, r.logins = home, logins
+		r.world = specs[i].world
 		r.writeStatus(tsStatus(func(m map[string]any) {
 			me := m["Self"].(map[string]any)
 			me["DNSName"], me["UserID"], me["TailscaleIPs"] = self.dns+".", userID(self), []string{self.ip}

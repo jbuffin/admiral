@@ -199,6 +199,8 @@ type Service struct {
 	Orders            Orders
 	// OnChange must not block.
 	OnChange func()
+	// StationShips is the connected stations' ships, listed after this Admiral's own for every caller but a station.
+	StationShips func() []json.RawMessage
 
 	// EventShip reports whether a ship was launched restricted or from an outside event, and the trigger's tier
 	// ("T0" to "T3"); nil means it never was.
@@ -468,14 +470,40 @@ func (s *Service) message() any {
 	return map[string]any{"type": "ships", "ships": s.List()}
 }
 
+// messageFor is the ships message c gets. Stations' ships go only to a /ws/v1 browser: the classic UI on /ws acts by
+// session alone, and a station would be sent its own ships back.
+func (s *Service) messageFor(c *server.Client) any {
+	if _, station := c.Station(); station || !c.Versioned() || s.StationShips == nil {
+		return s.message()
+	}
+	all := []any{}
+	for _, sh := range s.List() {
+		all = append(all, sh)
+	}
+	for _, sh := range s.StationShips() {
+		all = append(all, sh)
+	}
+	m := map[string]any{"type": "ships", "ships": all}
+	encoded, err := server.Encode(m)
+	if err != nil {
+		return m
+	}
+	return encoded
+}
+
+// StationShipsChanged sends the sockets that list stations' ships the new list.
+func (s *Service) StationShipsChanged() { s.Hub.BroadcastOnceEach("ships", s.messageFor) }
+
 func (s *Service) broadcast() {
-	s.Hub.BroadcastOnce("ships", s.message)
+	s.Hub.BroadcastOnceEach("ships", s.messageFor)
 	if s.OnChange != nil {
 		s.OnChange()
 	}
 }
 
-func (s *Service) Connected(c *server.Client) { _ = c.SendOnce("ships", s.message) }
+func (s *Service) Connected(c *server.Client) {
+	_ = c.SendOnce("ships", func() any { return s.messageFor(c) })
+}
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ships", s.serveList)
