@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
@@ -37,9 +37,11 @@ interface Remote {
   skills?: (harness: string) => Response | Promise<Response>;
   crew?: () => Response;
   ships?: () => Response;
+  load?: () => Response;
 }
 
 interface Routes {
+  load?: () => Response;
   stations?: () => Response;
   remote?: Record<string, Remote>;
   dirs?: () => Response | Promise<Response>;
@@ -48,6 +50,8 @@ interface Routes {
   ships?: () => Response;
   commodore?: (body: Record<string, unknown>) => Response | Promise<Response>;
 }
+
+const idle = () => json({ cpuPercent: 1, ramPercent: 2, memoryPressure: 1, ssdPercent: 3 });
 
 // The server's answers, stubbed; the returned array holds the body of every launch posted.
 function serve(routes: Routes = {}) {
@@ -62,6 +66,9 @@ function serve(routes: Routes = {}) {
       const route = url.pathname.replace('/api/v1', '');
       if (route === '/version') return json({ station: { id: SELF, name: 'MacBook Pro' } });
       if (route === '/stations') return (routes.stations ?? (() => json(stationsView())))();
+      if (route === '/station/load') return (routes.load ?? idle)();
+      const loadOf = route.match(/^\/stations\/([0-9a-f]{32})\/load$/)?.[1];
+      if (loadOf) return (routes.remote?.[loadOf]?.load ?? idle)();
       const across = route.match(/^\/stations\/([0-9a-f]{32})\/(?:launch-orders\/(station|dirs|skills|crew)|(ships))$/);
       if (across) {
         const [, station, list, ships] = across as unknown as [string, string, keyof Remote | undefined, string | undefined];
@@ -71,6 +78,7 @@ function serve(routes: Routes = {}) {
         if (ships && init.method === 'POST') {
           posts.push(body!);
           launchPaths.push(route);
+          if (station === SELF) return (routes.ships ?? (() => json({ ship: { session: 'zulu-1' } }, 201)))();
           return (remote?.ships ?? (() => json({ ship: { session: 'work-1' } }, 201)))();
         }
         const answer = list === 'skills' ? remote?.skills && (() => remote.skills!(url.searchParams.get('harness')!)) : list && (remote?.[list] as (() => Response) | undefined);
@@ -985,11 +993,11 @@ const ANVIL = 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4';
 const BARNACLE = 'e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5';
 
 type Key = { key: string; name: string };
-const paired = (id: string, name: string, over: { online?: boolean; fleets?: Key[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
+const paired = (id: string, name: string, over: { online?: boolean; fleets?: Key[]; ships?: number; missing?: string[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
 const linkOf = (...pairs: [string, string][]) => ({ id: pairs.join('-'), fleets: pairs.map(([station, fleet]) => ({ station, fleet })) });
 const linked = linkOf([SELF, 'zulu'], [STUDIO, 'work']);
-function stationsView(stations: ReturnType<typeof paired>[] = [], links: ReturnType<typeof linkOf>[] = []) {
-  return { self: { id: SELF, name: 'MacBook Pro', online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'zulu', name: 'Zulu' }], missing: [] }, stations, links };
+function stationsView(stations: ReturnType<typeof paired>[] = [], links: ReturnType<typeof linkOf>[] = [], recent: string[] = [], ships = 0) {
+  return { self: { id: SELF, name: 'MacBook Pro', online: true, version: '1.0.0', ships, fleets: [{ key: 'zulu', name: 'Zulu' }], missing: [] }, stations, links, recent };
 }
 
 const farDock = (harness: string, over: object = {}) => ({ harness, executable_found: true, models: [`studio-${harness}`], models_source: 'listed', autopilot_ready: true, ...over });
@@ -1025,17 +1033,128 @@ const send = async (posts: unknown[]) => {
   await waitFor(() => expect(posts).toHaveLength(1));
 };
 
-test('with another station the sheet opens with a Station picker above Dock, this station first and checked, the rest by name and greyed ones last', async () => {
-  serve({ stations: () => json(stationsView([paired(BARNACLE, 'Barnacle', { online: false }), paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')])), remote: { [STUDIO]: studio(), [ANVIL]: studio() } });
+const COVE = 'f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6';
+const DORY = 'a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7';
+
+test('with another station the sheet opens with a Station picker above Dock, this station first and checked, then two recent ones, the rest by name and offline ones last', async () => {
+  const stations = [paired(BARNACLE, 'Barnacle', { online: false }), paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil'), paired(DORY, 'Dory'), paired(COVE, 'Cove')];
+  serve({ stations: () => json(stationsView(stations, [], [SELF, BARNACLE, STUDIO, DORY, COVE])), remote: { [STUDIO]: studio(), [ANVIL]: studio(), [COVE]: studio(), [DORY]: studio() } });
   open();
 
   const group = await stationGroup();
-  const names = within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent);
-  expect(names).toHaveLength(4);
-  expect(names[0]).toMatch(/^This (Mac|PC)/);
-  expect(names.slice(1).map((n) => n!.match(/^(Anvil|Studio|Barnacle)/)?.[0])).toEqual(['Anvil', 'Studio', 'Barnacle']);
-  expect((await stationRadio(/^This (Mac|PC)/)).checked).toBe(true);
+  const names = within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent!.match(/^(This Mac|Anvil|Barnacle|Cove|Dory|Studio)/)?.[0]);
+  expect(names).toEqual(['This Mac', 'Studio', 'Dory', 'Anvil', 'Cove', 'Barnacle']);
+  expect((await stationRadio(/^This Mac/)).checked).toBe(true);
   expect(group.compareDocumentPosition(screen.getByRole('group', { name: 'Dock' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+const figureIn = async (name: RegExp, figure: 'CPU' | 'RAM' | 'SSD') =>
+  within((await stationRadio(name)).closest('label')!).getByRole('group', { name: figure }).textContent;
+
+test("each card shows its own station's load figures, and no home tag or ship count", async () => {
+  const load = (cpuPercent: number) => () => json({ cpuPercent, ramPercent: 40, memoryPressure: 1, ssdPercent: 50 });
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { ships: 7 })], [linked], [], 4)), load: load(11), remote: { [STUDIO]: studio({ load: load(22) }) } });
+  open();
+
+  await waitFor(async () => expect(await figureIn(/^This Mac/, 'CPU')).toBe('CPU11%'));
+  await waitFor(async () => expect(await figureIn(/^Studio/, 'CPU')).toBe('CPU22%'));
+  for (const name of [/^This Mac/, /^Studio/]) expect(await card(name)).not.toMatch(/home|ships?\b/i);
+});
+
+test("the cards' figures are read again about every five seconds while the sheet is open", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+  let reads = 0;
+  across({}, { load: () => json({ cpuPercent: ++reads === 1 ? 11 : 22, ramPercent: 40, memoryPressure: 1, ssdPercent: 50 }) });
+  const { view: shown } = open();
+  await waitFor(async () => expect(await figureIn(/^This Mac/, 'CPU')).toBe('CPU11%'));
+
+  await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+  await waitFor(async () => expect(await figureIn(/^This Mac/, 'CPU')).toBe('CPU22%'));
+
+  shown.unmount();
+  const atClose = reads;
+  await act(async () => void (await vi.advanceTimersByTimeAsync(15_000)));
+  expect(reads).toBe(atClose);
+});
+
+test("a station too old to report load says so on its card and can still be picked", async () => {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { missing: ['station-load'] })], [linked])), remote: { [STUDIO]: studio() } });
+  open();
+  await ready();
+
+  await waitFor(async () => expect(await card(/^Studio/)).toContain('update to show load'));
+  expect((await stationRadio(/^Studio/)).disabled).toBe(false);
+  await pick(/^Studio/);
+  expect((await stationRadio(/^Studio/)).checked).toBe(true);
+});
+
+// The line under the list, found by its text: the station's name first, its ship count last.
+const loadLine = (name: string) =>
+  [...screen.getByRole('dialog').querySelectorAll('*')].find((el) => {
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    return text.startsWith(`${name} · `) && / ships?$/.test(text);
+  });
+const lineText = (name: string) => loadLine(name)?.textContent?.replace(/\s+/g, ' ').trim();
+const lineTone = (name: string) => {
+  const line = loadLine(name)!;
+  return (line.matches('[data-tone]') ? line : line.querySelector('[data-tone]'))?.getAttribute('data-tone') ?? null;
+};
+const averages = [6.2, 5.8, 5.1];
+
+function ownLine(load: () => Response) {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], [linked], [], 4)), load, remote: { [STUDIO]: studio() } });
+  open();
+}
+
+test.each([
+  ['load averages and cores', { load: averages, cores: 24 }, 'MacBook Pro · load 6.20 5.80 5.10 · 24 cores · 4 ships'],
+  ['no load averages, as on Windows', { cores: 24 }, 'MacBook Pro · 24 cores · 4 ships'],
+  ['no core count', { load: averages }, 'MacBook Pro · load 6.20 5.80 5.10 · 4 ships'],
+])("the line under the list names the chosen station with %s", async (_, load, want) => {
+  ownLine(() => json({ cpuPercent: 10, ...load }));
+
+  await waitFor(() => expect(lineText('MacBook Pro')).toBe(want));
+  const group = await stationGroup();
+  expect(group.compareDocumentPosition(loadLine('MacBook Pro')!) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY)).toBeTruthy();
+  if (!('load' in load && 'cores' in load)) expect(lineTone('MacBook Pro')).toBeNull();
+});
+
+test('a station whose load could not be read has only its name and ships on the line', async () => {
+  ownLine(() => json({ error: 'no load' }, 500));
+
+  await waitFor(async () => expect(await figureIn(/^This Mac/, 'CPU')).toBe('CPU—'));
+  expect(lineText('MacBook Pro')).toBe('MacBook Pro · 4 ships');
+  expect(lineTone('MacBook Pro')).toBeNull();
+});
+
+test('the line follows the picked station, and one too old to report load has only its name and ships', async () => {
+  serve({
+    stations: () => json(stationsView([paired(STUDIO, 'Studio', { ships: 3 }), paired(ANVIL, 'Anvil', { ships: 2, missing: ['station-load'] })], [linked, linkOf([SELF, 'zulu'], [ANVIL, 'work'])])),
+    remote: { [STUDIO]: studio({ load: () => json({ load: [1, 2, 3], cores: 8 }) }), [ANVIL]: studio() },
+  });
+  open();
+  await ready();
+
+  await pick(/^Studio/);
+  await waitFor(() => expect(lineText('Studio')).toBe('Studio · load 1.00 2.00 3.00 · 8 cores · 3 ships'));
+  expect(lineText('MacBook Pro')).toBeUndefined();
+
+  await pick(/^Anvil/);
+  await waitFor(() => expect(lineText('Anvil')).toBe('Anvil · 2 ships'));
+});
+
+test.each([
+  [4, null],
+  [4.01, 'warn'],
+  [6, 'warn'],
+  [6.01, 'err'],
+])('with four cores a one-minute load of %d gives the line the tone %s', async (oneMinute, want) => {
+  // Only the one-minute average decides, so the later two are far past both limits.
+  ownLine(() => json({ cpuPercent: 10, load: [oneMinute, 99, 99], cores: 4 }));
+
+  await waitFor(() => expect(lineText('MacBook Pro') ?? '').toContain(`load ${oneMinute.toFixed(2)} 99.00 99.00`));
+  expect(lineTone('MacBook Pro')).toBe(want);
 });
 
 test.each([
@@ -1263,7 +1382,7 @@ test.each([
   expect((await stationRadio(/^This (Mac|PC)/)).checked).toBe(true);
   await waitFor(() => expect(checkout().value).toBe(proj));
   await send(posts);
-  expect(launchPaths).toEqual(['/ships']);
+  expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
 });
 
 test('a station that went offline since the sheet opened is greyed as Offline, naming it only as the card title', async () => {
@@ -1363,19 +1482,22 @@ test('a one-off pick of another fleet on a linked station reads its lists and se
   expect(posts[0]).not.toHaveProperty('link');
 });
 
-test("with the picker showing, this station still launches to /ships with no station fields", async () => {
+test("with the picker showing, this station launches through its own station route with no station fields", async () => {
   const posts = across();
-  open();
+  const { onLaunched } = open();
   await ready();
   await onStudio();
   await pick(/^This (Mac|PC)/);
   await waitFor(() => expect(checkout().value).toBe(proj));
 
   await send(posts);
-  expect(launchPaths).toEqual(['/ships']);
+  expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
   expect(posts[0]).toMatchObject({ fleet: 'zulu', dir: proj });
   expect(posts[0]).not.toHaveProperty('station_fleet');
   expect(posts[0]).not.toHaveProperty('link');
+  // Only the session: this station's ship opens as a local one.
+  await waitFor(() => expect(onLaunched).toHaveBeenCalled());
+  expect(onLaunched.mock.calls).toEqual([['zulu-1']]);
 });
 
 test.each([

@@ -501,10 +501,17 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   const form = page.getByRole('dialog', { name: 'Launch', exact: true });
   const cards = form.getByRole('group', { name: 'Station' }).locator('label');
-  // B's whole text: a card that can't be chosen adds why, and fails here by saying it.
-  await expect(cards).toHaveText([/^This Mac/, STATION_B]);
+  // Each card's whole text: one that can't be chosen adds why, and fails here by saying it. CPU is blank until its second read.
+  const figures = String.raw`\s*CPU\s*(\d+%)?\s*RAM\s*\d+%\s*SSD\s*\d+%$`;
+  const offered = [new RegExp(`^This Mac${figures}`), new RegExp(`^${STATION_B}${figures}`)];
+  await expect(cards).toHaveText(offered);
+  for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  // Real load of the machine running this, so only the line's shape is checked.
+  const loadLine = form.getByText(/ · load \d+\.\d\d \d+\.\d\d \d+\.\d\d · \d+ cores · \d+ ships?$/);
+  await expect(loadLine).toBeVisible();
 
   await cards.nth(1).tap();
+  await expect(loadLine).toContainText(`${STATION_B} · load`);
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
   await expect(form).toContainText('executable found');
   await expect(form).toContainText('Launching links the two fleets.');
@@ -525,7 +532,8 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.setViewportSize(phone);
   await expect(page.locator('.phone-header')).toBeVisible();
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
-  await expect(cards).toHaveText([/^This Mac/, STATION_B]);
+  await expect(cards).toHaveText(offered);
+  for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await cards.nth(1).tap();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
   await expect.poll(() => form.locator('.launch-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);
