@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/moor"
@@ -65,4 +66,32 @@ func TestStationRenamedFromAnotherShowsItsNameAndStatus(t *testing.T) {
 		return s.ID == bID && s.Name == "Studio" && s.Online && s.Version == own.Version && s.Ships == 1 &&
 			slices.Equal(s.Fleets, []fleet{{"w", "W"}}), string(list)
 	})
+
+	var mine struct {
+		Self struct {
+			ID, Name string
+			Fleets   []fleet
+		}
+	}
+	if _, list := a.call(t, http.MethodGet, "/api/stations"); json.Unmarshal(list, &mine) != nil || len(mine.Self.Fleets) == 0 {
+		t.Fatalf("a's own fleets: %s", list)
+	}
+	aFleet := mine.Self.Fleets[0].Key
+	link := fmt.Sprintf(`{"fleets":[{"station":%q,"fleet":%q},{"station":%q,"fleet":"w"}]}`, mine.Self.ID, aFleet, bID)
+	if status, body := through(t, http.MethodPost, a.base()+"/api/v1/stations/links", "", link, nil); status/100 != 2 {
+		t.Fatalf("linking from a: %d %s", status, body)
+	}
+	type ref struct{ Station, Fleet string }
+	want := []ref{{mine.Self.ID, aFleet}, {bID, "w"}}
+	eventually(t, "b listing the link made on a", func() (bool, string) {
+		res := b.admiralCLI(t, "stations", "--json")
+		var l struct{ Links []struct{ Fleets []ref } }
+		ok := res.code == 0 && json.Unmarshal([]byte(res.stdout), &l) == nil && len(l.Links) == 1 &&
+			len(l.Links[0].Fleets) == 2 && slices.Contains(l.Links[0].Fleets, want[0]) && slices.Contains(l.Links[0].Fleets, want[1])
+		return ok, res.stdout + res.stderr
+	})
+	res := b.admiralCLI(t, "stations")
+	if res.code != 0 || !strings.Contains(res.stdout, mine.Self.Name+"/"+aFleet) || !strings.Contains(res.stdout, "Studio/w") {
+		t.Errorf("admiral stations on b does not show the link: exit %d %q %q", res.code, res.stdout, res.stderr)
+	}
 }

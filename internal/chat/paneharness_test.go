@@ -86,7 +86,7 @@ func (s *fleetChat) tracked() bool {
 func (s *fleetChat) clears(f config.Fleet) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.st.opts.matches(f)
+	return s.st.opts.matches(f, s.Launcher.Build)
 }
 
 func TestALaunchedClaudeChatRecordsItsHarnessAndIsTrackedForResets(t *testing.T) {
@@ -98,6 +98,9 @@ func TestALaunchedClaudeChatRecordsItsHarnessAndIsTrackedForResets(t *testing.T)
 		t.Fatal("a Claude pane on a Claude fleet is not tracked for scheduled resets, so the cases below prove nothing")
 	}
 	f, _ := svc.Config().Fleet("work")
+	if got := fc.paneBuild(t); got != testBuild {
+		t.Errorf("the session records build %q, want %q", got, testBuild)
+	}
 	if !fc.clears(f) {
 		t.Error("New chat would restart a session launched with the fleet's own settings, want a clear")
 	}
@@ -122,6 +125,54 @@ func TestNoScheduledResetOrClearReachesAPaneThatRecordsNoHarnessOrAnotherOne(t *
 			}
 			if f, _ := svc.Config().Fleet("work"); fc.clears(f) {
 				t.Error("New chat would clear this session, want it restarted")
+			}
+		})
+	}
+}
+
+// paneBuild reads the running session's options into the chat's state and returns the build it records.
+func (s *fleetChat) paneBuild(t *testing.T) string {
+	t.Helper()
+	sess, ok := s.session()
+	if !ok {
+		t.Fatal("the chat is not running")
+	}
+	opts, err := s.readOptions(sess.PaneID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.st.pane, s.st.opts = sess.PaneID, opts
+	s.mu.Unlock()
+	return opts.build
+}
+
+func TestNewChatClearsOnlyASessionStartedByTheRunningBuild(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		recorded string
+		clears   bool
+	}{
+		"the same build":                      {testBuild, true},
+		"another commit":                      {"1.2.3 def5678", false},
+		"another version":                     {"1.2.4 abc1234", false},
+		"started before builds were recorded": {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, fc := hostedChat(t, "claude")
+			target := "=" + sessionhost.ChatSession("work") + ":"
+			args := []string{"-S", svc.Socket, "set", "-t", target, sessionhost.ChatBuildOption, tc.recorded}
+			if tc.recorded == "" {
+				args = []string{"-S", svc.Socket, "set", "-u", "-t", target, sessionhost.ChatBuildOption}
+			}
+			if out, err := exec.Command(svc.Tmux, args...).CombinedOutput(); err != nil {
+				t.Fatalf("recording the build: %v: %s", err, out)
+			}
+			if got := fc.paneBuild(t); got != tc.recorded {
+				t.Fatalf("the session records build %q, want %q", got, tc.recorded)
+			}
+			if f, _ := svc.Config().Fleet("work"); fc.clears(f) != tc.clears {
+				t.Errorf("New chat would clear = %v, want %v", !tc.clears, tc.clears)
 			}
 		})
 	}

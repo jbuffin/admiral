@@ -359,7 +359,7 @@ func serve(args []string) error {
 	})
 	outcomeLog.OnFail = outcomeWriteFailed
 	shipService := &ships.Service{Host: host, State: st, Hub: hub, Outcomes: outcomeLog, Launcher: &launcher.Launcher{
-		Tmux: tmuxPath, Socket: sock, Home: dir, Port: port, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
+		Tmux: tmuxPath, Socket: sock, Home: dir, Port: port, Build: version + " " + commit, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
 		Kept: func(session string) bool { _, ok := st.KeptInbox(session); return ok },
 		AutopilotGate: func(fleet config.Fleet, harness string) error {
 			return autopilotgate.Check(dir, fleet, harness)
@@ -780,7 +780,7 @@ func serve(args []string) error {
 		}
 		return paths
 	})
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status"}
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links"}
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}

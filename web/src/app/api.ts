@@ -415,7 +415,7 @@ export function setAutoMerge(a: ShipAddress, on: boolean): Promise<Result<{ auto
 
 /** The same switch for a campaign AdmiralBot works on. */
 export function setCampaignAutoMerge(fleet: string, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
-  return call('PUT', `/api/chat/${encodeURIComponent(fleet)}/commitments/${encodeURIComponent(commitment)}/auto-merge`, { on }, mergeToken());
+  return call('PUT', `/chat/${encodeURIComponent(fleet)}/commitments/${encodeURIComponent(commitment)}/auto-merge`, { on }, mergeToken());
 }
 
 /** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
@@ -595,6 +595,7 @@ export async function getNotes(fleet: string): Promise<Result<ChatNote[]>> {
 }
 export const getInstructions = (fleet: string) => call<Instructions>('GET', chatPath(fleet, 'instructions'));
 export const saveInstructions = (fleet: string, text: string) => call<Instructions>('PUT', chatPath(fleet, 'instructions'), { text });
+export const restartChat = (fleet: string) => call<{ deferred?: boolean }>('POST', chatPath(fleet, 'restart'));
 export const deleteNote = (fleet: string, id: string) => call<unknown>('DELETE', chatPath(fleet, `notes/${encodeURIComponent(id)}`));
 export async function getCommitments(fleet: string): Promise<Result<ChatCommitment[]>> {
   const r = await call<{ commitments?: ChatCommitment[] | null }>('GET', chatPath(fleet, 'commitments'));
@@ -1022,9 +1023,20 @@ export interface PairedStation extends StationStatus {
   lastSeen: string;
 }
 
+export interface LinkedFleet {
+  station: string;
+  fleet: string;
+}
+
+export interface FleetLink {
+  id: string;
+  fleets: LinkedFleet[];
+}
+
 export interface StationsView {
   self: StationStatus;
   stations: PairedStation[];
+  links: FleetLink[];
 }
 
 export interface DiscoveredMac {
@@ -1050,6 +1062,11 @@ export interface StationLoad {
 export const fetchOwnLoad = () => call<StationLoad>('GET', '/station/load');
 export const fetchStationLoad = (id: string) => call<StationLoad>('GET', `${STATIONS}/${encodeURIComponent(id)}/load`);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
+// The URL parser resolves "." and "..", even spelled %2E, so a dot id is encoded twice to stay on this route.
+const linkPath = (id: string) => `${STATIONS}/links/${encodeURIComponent(/^\.\.?$/.test(id) ? id.replaceAll('.', '%2E') : id)}`;
+export const linkFleets = (fleets: LinkedFleet[]) => call<FleetLink>('POST', `${STATIONS}/links`, { fleets });
+export const changeLink = (id: string, fleets: LinkedFleet[]) => call<FleetLink>('PATCH', linkPath(id), { fleets });
+export const unlink = (id: string) => call<null>('DELETE', linkPath(id));
 export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
   const r = await call<{ discovered: DiscoveredMac[] }>('GET', `${STATIONS}/discovered`);
   return r.ok ? { ok: true, data: r.data.discovered } : r;

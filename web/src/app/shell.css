@@ -699,6 +699,11 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .btn.station-pick .label { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; overflow-wrap: anywhere; }
 .station-pick .station-tailnet, .station-reason { font-size: var(--font-size-meta); font-weight: 400; color: var(--color-muted); }
 .station-add { flex-wrap: wrap; margin: 0; }
+.link-station { display: flex; flex-direction: column; gap: 6px; }
+.link-station-name { font-weight: 500; overflow-wrap: anywhere; }
+.link-picks, .link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.link-row.set { flex-wrap: wrap; }
+.link-row .t { flex: 1 1 14rem; }
 .station-add input { flex-basis: 12rem; }
 @media (pointer: coarse) {
   .set-add input { min-height: var(--shape-min-touch-target); }

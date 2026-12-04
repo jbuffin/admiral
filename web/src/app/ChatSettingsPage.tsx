@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
-import { cancelCommitment, deleteNote, getCommitments, getInstructions, getNotes, promoteNote, saveFleet, saveInstructions, type ChatCommitment, type ChatNote, type Fleet } from './api';
+import { cancelCommitment, deleteNote, getCommitments, getInstructions, getNotes, promoteNote, restartChat, saveFleet, saveInstructions, type ChatCommitment, type ChatNote, type Fleet } from './api';
 import { checkErrors, checkKey } from './capabilities';
 import { usePrimaryPaste } from './hooks/primaryPaste';
 import { MissingCapability } from './MissingCapability';
@@ -176,6 +176,38 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
   );
 }
 
+// Restarting acts at once and never rides on the settings Save.
+function Restart({ fleet }: { fleet: string }) {
+  const [result, setResult] = useState({ done: '', error: '' });
+  const restart = async () => {
+    setResult({ done: '', error: '' });
+    const r = await restartChat(fleet);
+    if (r.ok) setResult({ done: r.data.deferred ? 'AdmiralBot restarts once its reports are done.' : 'AdmiralBot is restarting.', error: '' });
+    else setResult({ done: '', error: r.error });
+  };
+  return (
+    <div class="box">
+      <div class="set">
+        <div class="t">
+          <span class="label">Restart</span>
+          <span>Ends the running chat session and starts a new one. Your chat history stays.</span>
+        </div>
+        <Button label="Restart AdmiralBot" pending={['fleet', fleet, 'restart-chat']} onClick={restart} />
+      </div>
+      {result.done ? (
+        <p class="note" role="status">
+          {result.done}
+        </p>
+      ) : null}
+      {result.error ? (
+        <p class="note error" role="alert">
+          {result.error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function ChatSettingsPage({ fleet }: { fleet: Fleet }) {
   const [shown, setShown] = useState(() => settingsOf(fleet));
   const [edited, setEdited] = useState(shown);
@@ -281,6 +313,7 @@ export function ChatSettingsPage({ fleet }: { fleet: Fleet }) {
           <Button label="Save" variant="primary" disabled={!body} pending={['fleet', fleet.key, 'save-chat']} onClick={save} />
         </div>
       </div>
+      <Restart fleet={fleet.key} />
       <Knows fleet={fleet.key} harness={edited.harness} />
     </>
   );

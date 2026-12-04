@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ChatCommitment, ChatNote, Fleet } from './api';
+import { SPINNER_MIN_MS } from './busy';
 import { ChatSettingsPage } from './ChatSettingsPage';
 import { fleets } from './fleets';
 
@@ -17,6 +18,7 @@ let puts: Record<string, unknown>[];
 let calls: string[];
 let refuse: string | null;
 let closedAlready: boolean;
+let restartReply: () => Response;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const note = (id: string, text: string): ChatNote => ({ id, kind: 'note', text, ts: '2026-11-01T09:00:00Z', via: 'admiralbot' });
 const commitment = (over: Partial<ChatCommitment>): ChatCommitment => ({ id: 'c', text: 't', trigger: { kind: 'none' }, action: 'remind', ts: '2026-10-01T09:00:00Z', via: 'admiralbot', ...over }) as ChatCommitment;
@@ -34,6 +36,7 @@ beforeEach(() => {
   calls = [];
   refuse = null;
   closedAlready = false;
+  restartReply = () => json({ running: true });
   fleets.value = [stored];
   vi.stubGlobal(
     'fetch',
@@ -45,6 +48,10 @@ beforeEach(() => {
         if (refuse) return json({ error: refuse }, 400);
         stored = { ...stored, chat: { ...stored.chat, ...(body!.chat as object) } } as Fleet;
         return json({ fleets: [stored] });
+      }
+      if (path.endsWith('/restart')) {
+        calls.push(`${method} ${path}`);
+        return restartReply();
       }
       if (path.endsWith('/instructions')) {
         if (method === 'PUT') {
@@ -73,7 +80,10 @@ beforeEach(() => {
     }),
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const pick = (group: string, name: string) => within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name });
 const on = (r: HTMLElement) => r.getAttribute('aria-checked') === 'true' || (r as HTMLInputElement).checked === true;
@@ -254,4 +264,22 @@ test("a paste with nothing editable focused fills the instructions box", async (
 
   expect(paste('Always say aye.')).toBe(false);
   expect(box.value).toBe('Always say aye.');
+});
+
+test.each([
+  ['done', () => json({ running: true }), 'status', 'AdmiralBot is restarting.'],
+  ['deferred', () => json({ running: true, deferred: true }), 'status', 'AdmiralBot restarts once its reports are done.'],
+  ['refused', () => json({ error: 'the chat is not running' }, 409), 'alert', 'the chat is not running'],
+])('Restart AdmiralBot posts to the restart route and shows the result: %s', async (_, reply, role, text) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+  restartReply = reply;
+  render(<ChatSettingsPage fleet={stored} />);
+  await screen.findByRole('heading', { name: 'What AdmiralBot knows' });
+  fireEvent.click(screen.getByRole('button', { name: 'Restart AdmiralBot' }));
+  await waitFor(() => expect(screen.queryAllByRole(role).map((e) => e.textContent)).toContain(text));
+  expect(calls).toEqual([expect.stringMatching(/^POST .*\/chat\/harbor\/restart$/)]);
+  // The button's busy key outlives this row until the spinner's minimum has passed.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SPINNER_MIN_MS + 1);
+  });
 });

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -37,6 +39,8 @@ type file struct {
 	FirstLaunches map[string]time.Time `json:"first_launches,omitempty"`
 	// The commitment key each session's ship was launched with; the tmux option is one a ship can rewrite.
 	CommitmentKeys map[string]string `json:"commitment_keys,omitempty"`
+	// The PR and stack URLs the server launched or ordered each session's ship on; auto-merge leaves them.
+	LaunchedOn map[string][]string `json:"launched_on,omitempty"`
 }
 
 // Text outlives the report's deletion and a restart. Once typed (or finished for good) Done is
@@ -65,6 +69,9 @@ type Store struct {
 	mu    sync.Mutex
 	data  file
 	timer *time.Timer
+	// When each LaunchedOn URL was last added, in this process only, so a reset can keep what came after its mark.
+	seq   uint64
+	added map[string]map[string]uint64 // by session, then URL
 
 	flushMu sync.Mutex // one write at a time, so an older snapshot never lands last
 	closed  bool       // under flushMu: once set, the settle timer writes nothing
@@ -103,6 +110,7 @@ func Open(dir string) (*Store, error) {
 	s.data.AutoMerge = f.AutoMerge
 	s.data.FirstLaunches = f.FirstLaunches
 	s.data.CommitmentKeys = f.CommitmentKeys
+	s.data.LaunchedOn = f.LaunchedOn
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}
@@ -214,6 +222,90 @@ func (s *Store) SetCommitmentKey(session, key string) error {
 	return s.Flush()
 }
 
+func (s *Store) LaunchedOn(session string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.data.LaunchedOn[session])
+}
+
+// AddLaunchedOn never removes, and writes the file only when something is new.
+func (s *Store) AddLaunchedOn(session string, urls ...string) error {
+	s.mu.Lock()
+	s.stampLaunchedOn(session, urls)
+	was := s.data.LaunchedOn[session]
+	now := union(slices.Clone(was), urls)
+	if len(now) == len(was) {
+		s.mu.Unlock()
+		return nil
+	}
+	s.setLaunchedOn(session, now)
+	s.mu.Unlock()
+	return s.Flush()
+}
+
+// ResetLaunchedOn replaces the record, so a reused name inherits nothing.
+func (s *Store) ResetLaunchedOn(session string, urls []string) error {
+	return s.ResetLaunchedOnSince(session, urls, math.MaxUint64)
+}
+
+// LaunchedOnMark is taken before a launch, for its ResetLaunchedOnSince.
+func (s *Store) LaunchedOnMark() uint64 {
+	if s == nil { // a launch that is refused needs no store
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seq
+}
+
+// ResetLaunchedOnSince is ResetLaunchedOn that also keeps what was added after mark.
+func (s *Store) ResetLaunchedOnSince(session string, urls []string, mark uint64) error {
+	s.mu.Lock()
+	now := union(nil, urls)
+	for _, u := range s.data.LaunchedOn[session] {
+		if s.added[session][u] > mark {
+			now = union(now, []string{u})
+		}
+	}
+	s.setLaunchedOn(session, now)
+	s.mu.Unlock()
+	return s.Flush()
+}
+
+// Stamps a URL already on the record too: a reused name's old entry can be added again for the new ship.
+func (s *Store) stampLaunchedOn(session string, urls []string) {
+	if s.added == nil {
+		s.added = map[string]map[string]uint64{}
+	}
+	if s.added[session] == nil {
+		s.added[session] = map[string]uint64{}
+	}
+	s.seq++
+	for _, u := range urls {
+		s.added[session][u] = s.seq
+	}
+}
+
+func (s *Store) setLaunchedOn(session string, urls []string) {
+	if len(urls) == 0 {
+		delete(s.data.LaunchedOn, session)
+		return
+	}
+	if s.data.LaunchedOn == nil {
+		s.data.LaunchedOn = map[string][]string{}
+	}
+	s.data.LaunchedOn[session] = urls
+}
+
+func union(into, urls []string) []string {
+	for _, u := range urls {
+		if u != "" && !slices.Contains(into, u) {
+			into = append(into, u)
+		}
+	}
+	return into
+}
+
 // QueueResume ignores a known key, pending or done, and writes the file now: the report may be
 // deleted right after.
 func (s *Store) QueueResume(key, session, text string) (bool, error) {
@@ -315,6 +407,11 @@ func (s *Store) KeepShips(ships map[string]bool) {
 			s.forgetShip(name)
 		}
 	}
+	for name := range s.data.LaunchedOn {
+		if !ships[name] {
+			s.forgetShip(name)
+		}
+	}
 }
 
 // ForgetShip drops the per-ship entries of a ship that is over.
@@ -328,12 +425,15 @@ func (s *Store) forgetShip(session string) {
 	_, auto := s.data.AutoMerge[session]
 	_, first := s.data.FirstLaunches[session]
 	_, key := s.data.CommitmentKeys[session]
-	if !auto && !first && !key {
+	_, launched := s.data.LaunchedOn[session]
+	if !auto && !first && !key && !launched {
 		return
 	}
 	delete(s.data.AutoMerge, session)
 	delete(s.data.FirstLaunches, session)
 	delete(s.data.CommitmentKeys, session)
+	delete(s.data.LaunchedOn, session)
+	delete(s.added, session)
 	s.changed()
 }
 
