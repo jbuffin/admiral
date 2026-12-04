@@ -335,7 +335,7 @@ function EditForm({ member, members, fleetKey, harness, docks, pageHarness, onDo
       lockedTo={member.customized ? member.name : undefined}
       secondaryLabel="Cancel"
       onSecondary={onDone}
-      onSubmit={(f) => call('PUT', crewApi(fleetKey, harness, `/members/${encodeURIComponent(member.name)}`), memberBody(f))}
+      onSubmit={(f) => call('PUT', crewApi({ key: fleetKey }, harness, `/members/${encodeURIComponent(member.name)}`), memberBody(f))}
       onSaved={async () => {
         await onSaved();
         onDone();
@@ -364,7 +364,7 @@ function AddCrewPanel({ fleetKey, docks, pageHarness, members, onClose, onCreate
     abort.current?.abort();
     const ctl = new AbortController();
     abort.current = ctl;
-    const result = await draftCrew(fleetKey, s.description, ctl.signal);
+    const result = await draftCrew({ key: fleetKey }, s.description, ctl.signal);
     if (abort.current === ctl) send({ type: 'result', result });
   };
   const stop = () => {
@@ -390,7 +390,7 @@ function AddCrewPanel({ fleetKey, docks, pageHarness, members, onClose, onCreate
             problems={s.problems}
             secondaryLabel="Discard"
             onSecondary={() => send({ type: 'discard' })}
-            onSubmit={(f) => createMember(fleetKey, createBody(f))}
+            onSubmit={(f) => createMember({ key: fleetKey }, createBody(f))}
             onSaved={(f) => onCreated(f.name.trim())}
           />
         </>
@@ -442,7 +442,7 @@ function RenameSheet({ member, fleetKey, harness, onClose, onRenamed }: { member
     const name = to.trim();
     setBusy(true);
     setError('');
-    const r = await call('POST', crewApi(fleetKey, harness, `/members/${encodeURIComponent(member.name)}/rename`), { to: name, carry_notes: carry });
+    const r = await call('POST', crewApi({ key: fleetKey }, harness, `/members/${encodeURIComponent(member.name)}/rename`), { to: name, carry_notes: carry });
     if (!r.ok) {
       setError(r.error);
       setBusy(false);
@@ -554,7 +554,7 @@ function NoteScopes({ member, notes, regions, fleetKey, harness, reload }: { mem
   const run = async (body: object) => {
     setBusy(true);
     setRaised(null);
-    const r = await call('POST', crewApi(fleetKey, harness, '/notes'), { member, ...body });
+    const r = await call('POST', crewApi({ key: fleetKey }, harness, '/notes'), { member, ...body });
     if (!r.ok) {
       setRaised({ message: r.status === 409 ? 'That note changed or the scope is full, so the notes are reloaded. Try again.' : r.error, seen });
       if (r.status === 409) {
@@ -671,7 +671,7 @@ function Detail({ member, members, fleetKey, harness, docks, pageHarness, sharin
       ) : null}
       <Actions class="crew-actions">
         {builtIn ? (
-          <Button variant="primary" label="Customize for this fleet" pending={['member', fleetKey, harness, member.name, 'customize']} onClick={() => act(() => call('POST', crewApi(fleetKey, harness, `${path}/customize`)), reload)} />
+          <Button variant="primary" label="Customize for this fleet" pending={['member', fleetKey, harness, member.name, 'customize']} onClick={() => act(() => call('POST', crewApi({ key: fleetKey }, harness, `${path}/customize`)), reload)} />
         ) : (
           <>
             {canUpdate ? <Button label="Update" disabled={busy || updating} onClick={() => setUpdating(true)} /> : null}
@@ -720,7 +720,7 @@ function Detail({ member, members, fleetKey, harness, docks, pageHarness, sharin
         <div class="crew-confirm">
           <p>{member.shared ? `Stop tracking ${member.shared.owner}/${member.shared.repo}? This member will no longer get updates or show who shared it.` : 'Stop tracking where this member came from? This member will no longer get updates or show who shared it.'}</p>
           <Actions class="crew-actions">
-            <Button variant="primary" label="Confirm" pending={['member', fleetKey, harness, member.name, 'make-mine']} onClick={() => act(() => call('POST', crewApi(fleetKey, harness, `${path}/make-mine`)), async () => { setMakingMine(false); await reload(); })} />
+            <Button variant="primary" label="Confirm" pending={['member', fleetKey, harness, member.name, 'make-mine']} onClick={() => act(() => call('POST', crewApi({ key: fleetKey }, harness, `${path}/make-mine`)), async () => { setMakingMine(false); await reload(); })} />
             <Button label="Cancel" onClick={() => setMakingMine(false)} />
           </Actions>
         </div>
@@ -729,7 +729,7 @@ function Detail({ member, members, fleetKey, harness, docks, pageHarness, sharin
         <div class="crew-confirm">
           <p>{member.customized ? `Delete this fleet's ${member.name}? The built-in one takes its place.` : `Delete ${member.name}? Its notes stay under Unclaimed.`}</p>
           <Actions class="crew-actions">
-            <Button variant="danger" label="Confirm delete" pending={['member', fleetKey, harness, member.name, 'delete']} onClick={() => act(() => call('DELETE', crewApi(fleetKey, harness, path)), afterDelete)} />
+            <Button variant="danger" label="Confirm delete" pending={['member', fleetKey, harness, member.name, 'delete']} onClick={() => act(() => call('DELETE', crewApi({ key: fleetKey }, harness, path)), afterDelete)} />
             <Button label="Cancel" onClick={() => setConfirming(false)} />
           </Actions>
         </div>
@@ -828,7 +828,7 @@ export function CrewPage({ fleet, name, title, phone }: { fleet: Fleet; name: st
 
   const load = async () => {
     const mine = ++seq.current;
-    const [r, v] = await Promise.all([call<Record<string, unknown>>('GET', crewApi(fleet.key, harness)), sharingOn ? call<SharingView>('GET', crewApi(fleet.key, harness, '/sharing')) : null]);
+    const [r, v] = await Promise.all([call<Record<string, unknown>>('GET', crewApi({ key: fleet.key }, harness)), sharingOn ? call<SharingView>('GET', crewApi({ key: fleet.key }, harness, '/sharing')) : null]);
     if (mine !== seq.current) return;
     setView(v?.ok ? v.data : undefined);
     if (r.ok) {
@@ -853,7 +853,7 @@ export function CrewPage({ fleet, name, title, phone }: { fleet: Fleet; name: st
       if (!checked.current.startsWith(`${where}#`)) setStates(null);
       checked.current = `${where}#${checkRound}`;
       setChecking(true);
-      const r = await call<{ updates: UpdateStates | null }>('GET', crewApi(fleet.key, harness, '/updates'));
+      const r = await call<{ updates: UpdateStates | null }>('GET', crewApi({ key: fleet.key }, harness, '/updates'));
       if (!isLive()) return true;
       setChecking(false);
       if (r.ok) setStates(r.data.updates ?? {});
@@ -958,7 +958,7 @@ export function CrewPage({ fleet, name, title, phone }: { fleet: Fleet; name: st
               <Button label="Import" onClick={() => setImporting((v) => !v)} />
             </div>
             {checking && data.members.some(attached) ? <p class="muted">Checking for updates</p> : null}
-            {importing ? <CrewImport fleetKey={fleet.key} harness={harness} reload={load} onClose={() => setImporting(false)} /> : null}
+            {importing ? <CrewImport fleet={fleet} harness={harness} reload={load} onClose={() => setImporting(false)} /> : null}
             {data.members.length === 0 && data.errors.length === 0 ? <p class="line">No crew members yet.</p> : null}
             <Group id="crew-fleet" title={groups[0].title} empty={data.errors.length > 0 ? '' : 'No fleet members yet.'} members={groups[0].members} selected={name} states={states} />
             <Group id="crew-built-in" title={groups[1].title} empty={data.errors.length > 0 ? '' : 'No built-in members here.'} members={groups[1].members} selected={name} states={states} />

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, LAUNCH_TIMEOUT_MS } from './api';
+import type { LocalFleet } from './fleetAddress';
 import type { CommodoreRun } from './LaunchCommodoreOffer';
 
 // A map by dock that a late async result can read and write without a stale closure.
@@ -16,7 +17,7 @@ function useByDock<T>() {
 }
 
 /** An install or update per dock (fleet and harness), so a result shows whenever the dialog is on the dock it was for and on no other. */
-export function useCommodoreRun(fleet: string, harness: string) {
+export function useCommodoreRun({ key: fleet }: LocalFleet, harness: string) {
   const dock = `${fleet}\n${harness}`;
   const dockNow = useRef(dock);
   dockNow.current = dock;

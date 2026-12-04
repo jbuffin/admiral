@@ -1,4 +1,5 @@
 import { call, SLOW_TIMEOUT_MS, type Dock, type Result } from './api';
+import type { LocalFleet } from './fleetAddress';
 
 export const CUSTOM_ROLE = '__custom__';
 export const ROLES = ['implementer', 'test-writer', 'reviewer', 'security-reviewer', 'brief-checker', 'triager', 'target-steward', 'scribe', 'fix-checker'];
@@ -237,7 +238,7 @@ export function moveTarget(choice: string, typed: string): { scope: 'fleet' | 'r
   return REPO_PATTERN.test(repo) ? { scope: 'repo', repo } : null;
 }
 
-export const crewApi = (fleet: string, harness: string, tail = '') => `/fleets/${encodeURIComponent(fleet)}/crew${tail}${harness ? `?harness=${encodeURIComponent(harness)}` : ''}`;
+export const crewApi = (fleet: LocalFleet, harness: string, tail = '') => `/fleets/${encodeURIComponent(fleet.key)}/crew${tail}${harness ? `?harness=${encodeURIComponent(harness)}` : ''}`;
 
 export const firstDock = (docks: Dock[]) => docks[0]?.harness ?? '';
 
@@ -260,7 +261,7 @@ export interface Draft {
   problems: DraftProblem[];
 }
 
-export const draftCrew = (fleet: string, description: string, signal?: AbortSignal) => call<unknown>('POST', crewApi(fleet, '', '/draft'), { description }, undefined, { signal, timeoutMs: SLOW_TIMEOUT_MS });
+export const draftCrew = (fleet: LocalFleet, description: string, signal?: AbortSignal) => call<unknown>('POST', crewApi(fleet, '', '/draft'), { description }, undefined, { signal, timeoutMs: SLOW_TIMEOUT_MS });
 
 /** The editor's form from the draft route's answer; the draft is model output, so every field is read defensively. */
 export function readDraft(raw: unknown): Draft {
@@ -301,7 +302,7 @@ export type NewMemberBody = MemberBody & { name: string };
 
 export const createBody = (f: NewMemberForm): NewMemberBody => ({ name: f.name.trim(), ...memberBody(f) });
 
-export const createMember = (fleet: string, body: NewMemberBody) => call<{ name: string }>('POST', crewApi(fleet, '', '/members'), body);
+export const createMember = (fleet: LocalFleet, body: NewMemberBody) => call<{ name: string }>('POST', crewApi(fleet, '', '/members'), body);
 
 /** The editor inputs for a new member: the Name first, then what an edit shows. */
 export const addShownFields = (role: string): string[] => ['name', ...shownFields(role)];

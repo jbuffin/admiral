@@ -3,6 +3,7 @@ import { call } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, updateStateWords } from './crew';
 import { ConnectGitHubLink, noScan, type Scan, scanLine, UnpublishConfirm, type SharingView } from './CrewShare';
+import type { LocalFleet } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { MarkdownView } from './MarkdownView';
 
@@ -52,7 +53,7 @@ export function ScanNote({ scan }: { scan: Scan }) {
 }
 
 /** Previews a shared member by ref or URL, imports it, and manages the repos the fleet imports from. */
-export function CrewImport({ fleetKey, harness, reload, onClose }: { fleetKey: string; harness: string; reload: () => Promise<void>; onClose: () => void }) {
+export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose }: { fleet: LocalFleet; harness: string; reload: () => Promise<void>; onClose: () => void }) {
   const id = useId();
   const [view, setView] = useState<Sharing | null>(null);
   const [sources, setSources] = useState<string[]>([]);
@@ -72,7 +73,7 @@ export function CrewImport({ fleetKey, harness, reload, onClose }: { fleetKey: s
 
   usePollUntil(
     async (isLive) => {
-      const r = await call<Sharing>('GET', crewApi(fleetKey, harness, '/sharing'));
+      const r = await call<Sharing>('GET', crewApi({ key: fleetKey }, harness, '/sharing'));
       if (!isLive()) return true;
       if (!r.ok) setError(r.error);
       else {
@@ -89,7 +90,7 @@ export function CrewImport({ fleetKey, harness, reload, onClose }: { fleetKey: s
     setBusy(true);
     setError('');
     setDone('');
-    const r = await call<Preview>('POST', crewApi(fleetKey, harness, '/imports/preview'), { ref: text });
+    const r = await call<Preview>('POST', crewApi({ key: fleetKey }, harness, '/imports/preview'), { ref: text });
     setBusy(false);
     if (!r.ok) {
       setPreview(null);
@@ -105,7 +106,7 @@ export function CrewImport({ fleetKey, harness, reload, onClose }: { fleetKey: s
   const putSources = async (next: string[]) => {
     setBusy(true);
     setError('');
-    const r = await call<{ sources: string[] }>('PUT', crewApi(fleetKey, harness, '/sources'), { sources: next });
+    const r = await call<{ sources: string[] }>('PUT', crewApi({ key: fleetKey }, harness, '/sources'), { sources: next });
     setBusy(false);
     if (!r.ok) {
       setError(r.error);
@@ -117,7 +118,7 @@ export function CrewImport({ fleetKey, harness, reload, onClose }: { fleetKey: s
 
   const browse = async (repo: string) => {
     setError('');
-    const r = await call<{ members: Row[] }>('GET', crewApi(fleetKey, harness, `/sources/${slash(repo)}`));
+    const r = await call<{ members: Row[] }>('GET', crewApi({ key: fleetKey }, harness, `/sources/${slash(repo)}`));
     if (!r.ok) return setError(r.error);
     setBrowsing({ repo, rows: r.data.members });
   };
@@ -126,7 +127,7 @@ export function CrewImport({ fleetKey, harness, reload, onClose }: { fleetKey: s
     setBusy(true);
     setError('');
     const typed = name.trim();
-    const r = await call<{ name: string; missing_skills: string[] }>('POST', crewApi(fleetKey, harness, '/imports'), { repo: `${p.owner}/${p.repo}`, path: p.path, commit: p.commit, sha256: p.sha256, ...(typed ? { name: typed } : {}) });
+    const r = await call<{ name: string; missing_skills: string[] }>('POST', crewApi({ key: fleetKey }, harness, '/imports'), { repo: `${p.owner}/${p.repo}`, path: p.path, commit: p.commit, sha256: p.sha256, ...(typed ? { name: typed } : {}) });
     setBusy(false);
     if (!r.ok) {
       if (r.suggested !== undefined) {

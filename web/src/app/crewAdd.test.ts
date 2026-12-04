@@ -22,7 +22,7 @@ describe('draftCrew', () => {
   it('posts the description to the fleet, with no harness query', async () => {
     answer(200, draftReply);
     const ctl = new AbortController();
-    await draftCrew('zulu', 'A quartermaster.', ctl.signal);
+    await draftCrew({ key: 'zulu' }, 'A quartermaster.', ctl.signal);
     expect(fetched[0].url).toMatch(/\/fleets\/zulu\/crew\/draft$/);
     expect(fetched[0].init.method).toBe('POST');
     expect(JSON.parse(String(fetched[0].init.body))).toEqual({ description: 'A quartermaster.' });
@@ -35,7 +35,7 @@ describe('draftCrew', () => {
         new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
     );
     const ctl = new AbortController();
-    const pending = draftCrew('zulu', 'A quartermaster.', ctl.signal);
+    const pending = draftCrew({ key: 'zulu' }, 'A quartermaster.', ctl.signal);
     ctl.abort();
     expect(await pending).toMatchObject({ ok: false, aborted: true });
   });
@@ -90,7 +90,7 @@ describe('createBody', () => {
 describe('createMember', () => {
   it('posts the body to the fleet crew members route', async () => {
     answer(201, { name: 'quartermaster' });
-    const r = await createMember('zulu', { name: 'quartermaster', role: 'implementer', 'pick-me-when': 'Pick.' });
+    const r = await createMember({ key: 'zulu' }, { name: 'quartermaster', role: 'implementer', 'pick-me-when': 'Pick.' });
     expect(r).toEqual({ ok: true, data: { name: 'quartermaster' } });
     expect(fetched[0].url).toMatch(/\/fleets\/zulu\/crew\/members$/);
     expect(fetched[0].init.method).toBe('POST');
