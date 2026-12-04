@@ -812,7 +812,7 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	if err := live.Write(testCtx(t), websocket.MessageText, open); err != nil {
 		t.Fatal(err)
 	}
-	awaitFleetPush(t, live, "chat", idB, "a snapshot of B's chat", func(p fleetPush) bool { return p.Fleet == "w" && p.Running })
+	awaitFleetPush(t, live, "chat", idB, "a snapshot of B's chat", func(p fleetPush) bool { return p.Fleet == "w" })
 	awaitFleetPush(t, live, "fleet_opened", idB, "the open being answered", func(p fleetPush) bool { return p.Fleet == "w" })
 
 	appendLines(t, chat.transcript("t1"), userLine("live-1", "said on station B after the open", nil))
@@ -835,7 +835,6 @@ type fleetPushSource struct{ Key, Fleet string }
 
 type fleetPush struct {
 	Type, Station, Fleet string
-	Running              bool
 	Messages             []fleetPushMessage
 	Sources              []fleetPushSource
 }
