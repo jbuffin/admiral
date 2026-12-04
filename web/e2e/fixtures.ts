@@ -75,7 +75,7 @@ export interface Admiral {
   restart(): Promise<void>;
 }
 
-class Instance implements Admiral {
+export class Instance implements Admiral {
   home = mkdtempSync(join(tmpdir(), 'admiral-ui-'));
   url = '';
   private proc?: ChildProcess;
