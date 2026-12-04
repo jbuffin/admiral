@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, fleetLaunchPath, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
+import { call, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
 import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
@@ -306,9 +306,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setBusy(true);
     setError('');
     const effortNow = efforts.includes(effort) ? effort : '';
-    const sent = campaign
-      ? campaignLaunch({ campaignId: campaign.campaignId, ...(campaign.issues ? { issues: campaign.issues } : { childUrl: campaign.url }), harness, dir: cloning ? '' : dir, clone: cloning, cloneRepo: cloning ? clone!.repo : undefined, startAnyway: campaign.startAnyway, another: campaign.another, model, effort: effortNow, ...(skills && { skill: s }) })
-      : { path: fleetLaunchPath(address), body: launchBody({
+    // A hand or order launch has no path of its own: the fleet's address gives it.
+    const sent: { path?: string; body: Record<string, unknown> } = campaign
+      ? campaignLaunch({ station: address.station, campaignId: campaign.campaignId, ...(campaign.issues ? { issues: campaign.issues } : { childUrl: campaign.url }), harness, dir: cloning ? '' : dir, clone: cloning, cloneRepo: cloning ? clone!.repo : undefined, startAnyway: campaign.startAnyway, another: campaign.another, model, effort: effortNow, ...(skills && { skill: s }) })
+      : { body: launchBody({
       fleet: fleet.key,
       harness,
       dir: cloning ? '' : dir,
@@ -331,13 +332,17 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       memberHarness: as?.harness,
     }) };
     // With the picker showing, this station's own launch goes through its station route too, which records it as recent.
-    if (station.view) sent.path = stationApi(away?.id ?? station.view.self.id, '/ships');
+    // Only a local fleet's: another station's would launch in this station's fleet of the same key.
+    if (away) sent.path = stationApi(away.id, '/ships');
+    else if (station.view && isLocalFleet(address)) sent.path = stationApi(station.view.self.id, '/ships');
     if (away) {
       Object.assign(sent.body, { station_fleet: away.fleet, ...(!away.linked && { link: true }) });
     }
     // The relay gives a launch across the same 3 minutes, a clone included.
-    const timeoutMs = away || !isLocalFleet(address) ? SLOW_TIMEOUT_MS : cloning ? LAUNCH_TIMEOUT_MS : undefined;
-    const r = await launchShip<{ ship: { session: string }; link_error?: string }>(sent.path, sent.body, timeoutMs ? { timeoutMs } : undefined);
+    const timeoutMs = away ? SLOW_TIMEOUT_MS : cloning ? LAUNCH_TIMEOUT_MS : undefined;
+    const opts = timeoutMs ? { timeoutMs } : undefined;
+    type Launched = { ship: { session: string }; link_error?: string };
+    const r = sent.path ? await launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : await launchInFleet<Launched>(address, sent.body, opts);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });

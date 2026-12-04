@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DirsAnswer, Fleet } from "./api";
 import { AddCampaign } from "./AddCampaign";
+import { TextStep } from "./NewCampaign";
 import { capabilities, capabilitiesLoaded } from "./capabilities";
 import { campaignList } from "./campaignsLink";
 import { MAX_PROSE_RUNES } from "./filing";
@@ -1430,4 +1431,14 @@ test("a refused launch's reason goes away when the pick changes", async () => {
   await screen.findByRole("alert");
   pickOption(await skillBox(), "No skill");
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+test("the drafting step takes only this station's fleet, so a bare key or another station's cannot launch a drafting ship", () => {
+  const rest = { text: "", onText: vi.fn(), onBack: vi.fn(), onConfirm: vi.fn(), onBusy: vi.fn() };
+  const local = <TextStep fleet={{ key: "zulu" }} {...rest} />;
+  // @ts-expect-error a bare string is no fleet
+  const bare = <TextStep fleet="zulu" {...rest} />;
+  // @ts-expect-error another station's address
+  const far = <TextStep fleet={{ station: "a".repeat(32), key: "zulu" }} {...rest} />;
+  expect([local, bare, far]).toHaveLength(3);
 });

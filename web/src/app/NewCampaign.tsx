@@ -7,6 +7,7 @@ import { openCampaign } from './campaignsLink';
 import { capabilities, capabilitiesLoaded, loadCapabilities } from './capabilities';
 import type { DraftingPick } from './draftingPick';
 import { draftingOff, MAX_PROSE_RUNES } from './filing';
+import type { LocalFleet } from './fleetAddress';
 import { CheckoutSelect, cap, DockPicker } from './LaunchPickers';
 import { accountForHost, type CreateBody, initialProject, projectChoices, safeHref, sourceHost, textCampaignNote, type Project } from './makeCampaign';
 import { runes } from './standingOrders';
@@ -36,7 +37,7 @@ export interface Confirmed {
 }
 
 interface TextProps {
-  fleet: string;
+  fleet: LocalFleet;
   text: string;
   onText: (t: string) => void;
   onBack: () => void;
@@ -119,7 +120,7 @@ export function TextStep({ fleet, text, onText, onBack, onConfirm, onBusy, pick,
       live.current = false;
     };
   }, []);
-  const judge = capabilities.value.find((f) => f.key === fleet)?.judge;
+  const judge = capabilities.value.find((f) => f.key === fleet.key)?.judge;
   const plain = draftingOff(judge, refused);
   const size = runes(text);
   const tooLong = size > MAX_PROSE_RUNES;
@@ -135,7 +136,7 @@ export function TextStep({ fleet, text, onText, onBack, onConfirm, onBusy, pick,
     if (plain) return onConfirm(own());
     setBusy(true);
     onBusy(true);
-    const r = await draftCampaign<{ title: string; body: string }>({ key: fleet }, { text });
+    const r = await draftCampaign<{ title: string; body: string }>(fleet, { text });
     if (!live.current) return;
     setBusy(false);
     onBusy(false);
@@ -163,7 +164,7 @@ export function TextStep({ fleet, text, onText, onBack, onConfirm, onBusy, pick,
     setBusy(true);
     onBusy(true);
     setLaunchError('');
-    const r = await call<{ ship: { session: string } }>('POST', '/ships', { drafting: true, fleet, harness: pick.harness, dir: pick.dir, text, skill: { kind: 'skill', name: pick.name } }, undefined, { timeoutMs: LAUNCH_TIMEOUT_MS });
+    const r = await call<{ ship: { session: string } }>('POST', '/ships', { drafting: true, fleet: fleet.key, harness: pick.harness, dir: pick.dir, text, skill: { kind: 'skill', name: pick.name } }, undefined, { timeoutMs: LAUNCH_TIMEOUT_MS });
     if (!live.current) return;
     setBusy(false);
     onBusy(false);

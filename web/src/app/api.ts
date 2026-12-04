@@ -664,10 +664,11 @@ export const setCampaignMaxShips = <T>(c: CampaignAddress, max: number | null) =
 /** The path `launchShip` takes for a campaign's child. */
 export const campaignLaunchPath = (c: CampaignAddress): string => campaignRoute(c, '/launch');
 
+/** A launch on another station gets the slow limit, whatever was asked. */
+export const fleetLaunchOptions = (a: FleetAddress, opts?: CallOptions): CallOptions | undefined => (isLocalFleet(a) ? opts : { ...opts, timeoutMs: SLOW_TIMEOUT_MS });
 /** The path `launchShip` takes for a hand or order launch in a fleet. */
-export const fleetLaunchPath = (a: FleetAddress): string => (isLocalFleet(a) ? '/ships' : fleetApi(a, '/fleet-launch'));
-export const launchInFleet = <T>(a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) =>
-  launchShip<T>(fleetLaunchPath(a), body, isLocalFleet(a) ? opts : { ...opts, timeoutMs: opts?.timeoutMs ?? SLOW_TIMEOUT_MS });
+const fleetLaunchPath = (a: FleetAddress): string => (isLocalFleet(a) ? '/ships' : fleetApi(a, '/fleet-launch'));
+export const launchInFleet = <T>(a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) => launchShip<T>(fleetLaunchPath(a), body, fleetLaunchOptions(a, opts));
 /** Where the launch form and the routine editor read a fleet's lists, to follow /api/v1. */
 export const launchListsPath = (a: FleetAddress, list: 'dirs' | 'skills' | 'crew'): string =>
   // Another station's launch-orders dirs refuses an order, so its dirs sit beside fleet-launch.

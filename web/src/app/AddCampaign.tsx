@@ -146,7 +146,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => 
           </div>
         ) : step === 'text' ? (
           <TextStep
-            fleet={fleet}
+            fleet={{ key: fleet }}
             text={text}
             onText={setText}
             onBack={() => setStep('search')}
