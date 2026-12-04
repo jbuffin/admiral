@@ -12,6 +12,9 @@ Clone on launch, launching as a crew member, the ship cap, locked resources, wor
 - Launching on another station, web side (`web/src/app/useLaunchStation.ts`, `LaunchStationPicker.tsx`, `useCrewCheck.ts` for pins and a member the new list lacks; routes in `docs/api.md`).
   - Only a hand launch with a paired station shows the picker. `LaunchForm` derives every list read's base path, fleet key and effect key from the chosen station and fleet, so a new per-fleet read takes all three, and `reset` clears what it answered.
   - A relayed list read's error does not name the station; the form prefixes it (`named`).
+  - With the picker showing, every hand launch posts to `/stations/<id>/ships` (this station's own ID included), which records the station as recent. The relay's own-station branch keeps the request's headers, so auto-merge still carries the merge token.
+  - Card order is `orderStations` (`stationOrder.ts`). Each card polls its own figures (`useStationFigures.ts`, shared with the Stations page); the load line under the list reads the chosen card's.
+  - The cap of four cards is CSS: `--station-card` in `shell.css` must stay at least as tall as a card with figures and the `update to show load` note.
 - Ship cap (`internal/config/maxships.go`, ADR 0034).
   - Top-level `max_ships` (Preferences' "Autopilot ships at once"; positive integer, default 3, `config.Config.MaxShips`) caps the ships underway or needing you that autopilot-mode launches may start; hand launches are never capped and count towards it, and so is an AdmiralBot launch on the engineer's instruction (`launcher.Request.OnInstruction`, set by `serveLaunch` from the actor token, never from the body).
   - `campaign_max_ships` beside it caps one campaign commitment's running ships ([commitments and campaigns](commitments-and-campaigns.md)); `GET`/`PUT /api/ships-settings` (`internal/server/shipssettings.go`, `config.SetShipCaps`) reads and saves both.

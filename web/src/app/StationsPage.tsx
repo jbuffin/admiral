@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
-import { addStation, fetchDiscovered, fetchOwnLoad, fetchRemote, fetchStationLoad, fetchStations, mintPairingCode,renameStation, type DiscoveredMac, type PairedStation, type PairingCode, type RemoteView, type Result, type StationStatus, type StationsView } from './api';
+import { addStation, fetchDiscovered, fetchRemote, fetchStations, mintPairingCode,renameStation, type DiscoveredMac, type PairedStation, type PairingCode, type RemoteView, type Result, type StationStatus, type StationsView } from './api';
 import { Button } from './Button';
 import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
@@ -8,43 +8,13 @@ import { LinkedFleets } from './LinkedFleets';
 import { relativeTime } from './prSections';
 import { expiryState, formatCode, signedOutLine } from './remoteAccess';
 import { go, remotePath } from './router';
-import { StationFigures, type Figures } from './StationFigures';
+import { StationFigures } from './StationFigures';
+import { useStationFigures } from './useStationFigures';
 
 type OnResult = (r: Result<unknown>) => void;
 
 // A GET asks every paired station and can take seconds, so reloads are far apart.
 const RELOAD_MS = 30_000;
-const LOAD_MS = 5_000;
-
-// `listed` counts the list's answers: a station that refused is asked again only after a newer one.
-function useStationFigures(station: StationStatus, thisMac: boolean, listed: number, onResult: OnResult): Figures {
-  const [figures, setFigures] = useState<Figures>({ state: 'ok', load: {} });
-  const [refusedAt, setRefusedAt] = useState<number | null>(null);
-  const lacks = station.missing.includes('station-load');
-  // This Mac's own refusal lasts as long as the page.
-  const refused = refusedAt !== null && (thisMac || refusedAt === listed);
-  // A ref, so a new list or render does not restart the poll.
-  const latest = useRef({ thisMac, listed, onResult });
-  latest.current = { thisMac, listed, onResult };
-  usePollUntil(
-    async (isLive) => {
-      const r = await (latest.current.thisMac ? fetchOwnLoad() : fetchStationLoad(station.id));
-      if (!isLive()) return;
-      latest.current.onResult(r);
-      if (r.ok) setFigures({ state: 'ok', load: r.data });
-      else if (r.status !== 501) setFigures({ state: 'failed' });
-      else {
-        setFigures({ state: 'no-load' });
-        setRefusedAt(latest.current.listed);
-        return true;
-      }
-    },
-    [station.id],
-    { everyMs: LOAD_MS, active: station.online && !lacks && !refused },
-  );
-  if (!station.online) return { state: 'failed' };
-  return lacks ? { state: 'no-load' } : figures;
-}
 
 function statusLine(s: StationStatus | PairedStation): string {
   if (s.online) return 'Online';
