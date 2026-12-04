@@ -33,7 +33,7 @@ func serveAs(mux *http.ServeMux, station, method, path, body, token string) *htt
 func TestAPairedStationNeedsNoMergeTokenToActOnAShip(t *testing.T) {
 	for name, r := range map[string]struct{ method, path, body string }{
 		"merge":            {"POST", "/api/ships/Nobody/merge", `{}`},
-		"auto-merge":       {"PUT", "/api/ships/Nobody/auto-merge", `{"auto_merge":true}`},
+		"auto-merge":       {"PUT", "/api/ships/Nobody/auto-merge", `{"on":true}`},
 		"update branch":    {"POST", "/api/ships/Nobody/update-branch", `{}`},
 		"ready for review": {"POST", "/api/ships/Nobody/ready-for-review", `{}`},
 		"link a stack":     {"POST", "/api/ships/Nobody/stack", `{}`},
