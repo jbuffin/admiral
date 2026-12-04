@@ -56,6 +56,8 @@ func newFixture(t *testing.T) *fixture {
 	if f.state, err = state.Open(f.home); err != nil {
 		t.Fatal(err)
 	}
+	// Every fixture closes its store: a delayed write must not land while TempDir is being removed.
+	t.Cleanup(func() { _ = f.state.Close() })
 	mux := http.NewServeMux()
 	(&launchorders.Service{Home: f.home, Config: f.cfg, State: f.state, Ships: func() []ships.Ship { return f.ships }}).Routes(mux)
 	f.srv = httptest.NewServer(mux)

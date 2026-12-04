@@ -207,6 +207,8 @@ type Launcher struct {
 	Config     func() *config.Config
 	// A kept session's name is never picked, so a launch cannot clear its inbox.
 	Kept func(session string) bool
+	// A name another station's ship holds is never picked, so one list never shows two ships under it.
+	Elsewhere func() map[string]bool
 	// AutopilotGate decides whether a crew launch may carry autopilot mode. It lives
 	// outside this package because the Inbox it writes to imports the launcher.
 	AutopilotGate func(fleet config.Fleet, harness string) error
@@ -1054,6 +1056,10 @@ func (l *Launcher) pickNameIn(dir string) (string, error) {
 			branches[strings.TrimPrefix(ref, "refs/heads/admiral/")] = true
 		}
 	}
+	var elsewhere map[string]bool
+	if l.Elsewhere != nil {
+		elsewhere = l.Elsewhere()
+	}
 	// A restricted ship's clone outlives the ship, and Add refuses a path that exists.
 	kept := func(session string) bool {
 		if _, err := os.Lstat(filepath.Join(l.Home, "checkouts", session)); err == nil {
@@ -1063,6 +1069,9 @@ func (l *Launcher) pickNameIn(dir string) (string, error) {
 			return true
 		}
 		if branches[session] {
+			return true
+		}
+		if elsewhere[session] {
 			return true
 		}
 		return l.Kept != nil && l.Kept(session)

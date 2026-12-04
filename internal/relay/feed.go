@@ -45,6 +45,20 @@ func (r *Relay) Ships() []json.RawMessage {
 	return out
 }
 
+// ShipSessions is the session of every ship a connected station lists.
+func (r *Relay) ShipSessions() map[string]bool {
+	out := map[string]bool{}
+	for _, raw := range r.Ships() {
+		var ship struct {
+			Session string `json:"session"`
+		}
+		if json.Unmarshal(raw, &ship) == nil {
+			out[ship.Session] = true
+		}
+	}
+	return out
+}
+
 func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	paired := map[string]auth.PairedStation{}
 	for _, s := range r.Stations.PairedStations() {

@@ -62,6 +62,7 @@ func newStationFixture(t *testing.T) *stationFixture {
 	if f.state, err = state.Open(f.home); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = f.state.Close() })
 	noShips := func() []ships.Ship { return nil }
 	f.set = resources.New(resources.Options{Config: f.cfg.Current, Ships: noShips, OnChange: func() {}})
 	mux := http.NewServeMux()

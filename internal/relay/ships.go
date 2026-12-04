@@ -26,18 +26,20 @@ const (
 	maxPage = 128 << 20
 )
 
-// shipRoute is one route, of a ship or a launch read, that is answered by another station.
-type shipRoute struct {
+// stationRoute is one route that is answered by another station.
+type stationRoute struct {
 	method, name string
 	boat         bool // a crew boat has it too
 	maxBody      int64
 	maxAnswer    int64
 	slow         bool
 	unready      string // the 503 when this station has no routes of its own to serve it
+	// check refuses a body that may not be forwarded.
+	check func(http.ResponseWriter, []byte) bool
 }
 
 // A body cap is never under what the ship's own station reads for that route.
-var shipRoutes = []shipRoute{
+var shipRoutes = []stationRoute{
 	{method: http.MethodGet, name: "conversation", boat: true, maxAnswer: maxPage},
 	{method: http.MethodGet, name: "skills", boat: true, maxAnswer: maxList},
 	{method: http.MethodPost, name: "messages", boat: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
@@ -57,13 +59,14 @@ func (r *Relay) Routes(mux *http.ServeMux) {
 		}
 	}
 	r.launchRoutes(mux)
+	mux.HandleFunc("POST /api/stations/{id}/ships", r.serveRelayedLaunch)
 	mux.HandleFunc("/api/stations/{id}/ships/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 }
 
 // serveShip answers a ship's route from the station that runs the ship.
-func (r *Relay) serveShip(route shipRoute) http.HandlerFunc {
+func (r *Relay) serveShip(route stationRoute) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		path, raw, ok := r.shipTarget(w, req)
 		if !ok {
@@ -74,24 +77,40 @@ func (r *Relay) serveShip(route shipRoute) http.HandlerFunc {
 			r.serveOwn(w, req, "/api"+path, "/api"+raw, cmp.Or(route.unready, "this station can't serve its ships yet"))
 			return
 		}
-		station, ok := r.station(w, req.PathValue("id"))
-		if !ok {
+		r.passOn(w, req, route, "/api/v1"+raw)
+	}
+}
+
+// passOn forwards req to target on the paired station its path names, and answers with what it says.
+func (r *Relay) passOn(w http.ResponseWriter, req *http.Request, route stationRoute, target string) {
+	station, ok := r.station(w, req.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body []byte
+	if route.maxBody > 0 {
+		if body, ok = readBody(w, req, route.maxBody); !ok {
 			return
 		}
-		var body []byte
-		if route.maxBody > 0 {
-			var err error
-			if body, err = io.ReadAll(http.MaxBytesReader(w, req.Body, route.maxBody)); err != nil {
-				writeError(w, http.StatusRequestEntityTooLarge, "the request body could not be read: "+err.Error())
-				return
-			}
+		if route.check != nil && !route.check(w, body) {
+			return
 		}
-		target := "/api/v1" + raw
-		if req.URL.RawQuery != "" {
-			target += "?" + req.URL.RawQuery
-		}
-		r.forward(w, req.Context(), station, route, req.Method, target, body)
 	}
+	if req.URL.RawQuery != "" {
+		target += "?" + req.URL.RawQuery
+	}
+	if status, answer, ok := r.call(w, req.Context(), station, route, req.Method, target, body); ok {
+		writeAnswer(w, status, answer)
+	}
+}
+
+func readBody(w http.ResponseWriter, req *http.Request, max int64) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, max))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "the request body could not be read: "+err.Error())
+		return nil, false
+	}
+	return body, true
 }
 
 // shipTarget is "/<session>[/crew/<name>]" of a relayed call, plain and escaped, or the refusal it writes.
@@ -159,7 +178,8 @@ func (r *Relay) paired(id string) (auth.PairedStation, bool) {
 	return auth.PairedStation{}, false
 }
 
-func (r *Relay) forward(w http.ResponseWriter, ctx context.Context, station auth.PairedStation, route shipRoute, method, target string, body []byte) {
+// call is the station's answer to one request, or the failure it writes.
+func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.PairedStation, route stationRoute, method, target string, body []byte) (int, []byte, bool) {
 	timeout, fallback := r.Timeout, forwardTimeout
 	if route.slow {
 		timeout, fallback = r.AnswerTimeout, answerTimeout
@@ -167,13 +187,17 @@ func (r *Relay) forward(w http.ResponseWriter, ctx context.Context, station auth
 	if timeout == 0 {
 		timeout = fallback
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	deadline := r.Deadline
+	if deadline == nil {
+		deadline = context.WithTimeout
+	}
+	ctx, cancel := deadline(ctx, timeout)
 	defer cancel()
 	fail := func(err error) { unreached(w, station, err) }
 	out, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(station.URL, "/")+target, bytes.NewReader(body))
 	if err != nil {
 		fail(err)
-		return
+		return 0, nil, false
 	}
 	if len(body) > 0 {
 		out.Header.Set("Content-Type", "application/json")
@@ -182,28 +206,32 @@ func (r *Relay) forward(w http.ResponseWriter, ctx context.Context, station auth
 	resp, err := stationClient.Do(out)
 	if err != nil {
 		fail(err)
-		return
+		return 0, nil, false
 	}
 	defer resp.Body.Close()
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, route.maxAnswer+1))
 	if err != nil {
 		fail(err)
-		return
+		return 0, nil, false
 	}
 	// A 401 passed on would tell the browser it is signed out of this Admiral.
 	if refusedToken(resp.StatusCode) {
 		writeError(w, http.StatusBadGateway, station.Name+" refused this Admiral's token")
-		return
+		return 0, nil, false
 	}
 	// Cut JSON would read as a broken page, so an answer over the cap is refused whole.
 	if int64(len(answer)) > route.maxAnswer {
 		writeError(w, http.StatusBadGateway, station.Name+" answered with too much")
-		return
+		return 0, nil, false
 	}
+	return resp.StatusCode, answer, true
+}
+
+func writeAnswer(w http.ResponseWriter, status int, answer []byte) {
 	// Never the station's content type: its answer is served from this Admiral's origin.
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(resp.StatusCode)
+	w.WriteHeader(status)
 	_, _ = w.Write(answer)
 }
 
@@ -221,7 +249,11 @@ func refusedToken(status int) bool {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	_ = json.NewEncoder(w).Encode(v)
 }
