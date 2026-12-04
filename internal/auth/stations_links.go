@@ -131,17 +131,52 @@ type FleetRef = fleetRef
 
 // LinkedFleet is the link holding fleet on station, and its fleet on other, empty when it has none there.
 func (a *Auth) LinkedFleet(station, fleet, other string) (member string, link []FleetRef, linked bool) {
+	for _, l := range a.currentLinks().Links {
+		if !slices.Contains(l.Fleets, fleetRef{station, fleet}) {
+			continue
+		}
+		for _, f := range l.Fleets {
+			if f.Station == other {
+				member = f.Fleet
+			}
+		}
+		return member, slices.Clone(l.Fleets), true
+	}
 	return "", nil, false
 }
 
 // CheckLink is why these fleets can't become a new link, with the status to answer; why is empty when they can.
 func (a *Auth) CheckLink(fleets []FleetRef) (status int, why string) {
-	return http.StatusNotImplemented, "not built"
+	return a.refuseLink(fleets, a.currentLinks().Links)
 }
 
 // MakeLink makes the link and tells the group; why is empty when it did.
 func (a *Auth) MakeLink(fleets []FleetRef) (id string, status int, why string) {
-	return "", http.StatusNotImplemented, "not built"
+	// Held through the spread, so changes queue in the order they were saved.
+	a.linksMu.Lock()
+	defer a.linksMu.Unlock()
+	set := a.currentLinks()
+	if status, why := a.refuseLink(fleets, set.Links); why != "" {
+		return "", status, why
+	}
+	id, err := newToken()
+	if err != nil {
+		return "", http.StatusInternalServerError, "could not make a link id"
+	}
+	status, why = a.saveLinks(set, append(slices.Clone(set.Links), fleetLink{id, fleets}))
+	return id, status, why
+}
+
+// saveLinks keeps links as the set after set and tells the group. Callers hold linksMu.
+func (a *Auth) saveLinks(set linkSet, links []fleetLink) (status int, why string) {
+	next := linkSet{Version: set.Version + 1, Station: a.Self().ID, Links: links}
+	if err := a.setLinks(next); err != nil {
+		return http.StatusInternalServerError, "could not save the links"
+	}
+	if err := a.Spread(kindLinks, next); err != nil {
+		return http.StatusInternalServerError, "saved here, but could not queue the news for the group; the next change to any link sends it"
+	}
+	return 0, ""
 }
 
 // serveLink makes a link, or changes or removes the one the path names.
@@ -157,6 +192,20 @@ func (a *Auth) serveLink(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		badBody = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
 	}
+	const wantBody = `expected {"fleets": [{"station": "…", "fleet": "…"}]}`
+	if r.Method == http.MethodPost {
+		if badBody != nil {
+			fail(http.StatusBadRequest, wantBody)
+			return
+		}
+		id, status, why := a.MakeLink(body.Fleets)
+		if why != "" {
+			fail(status, why)
+			return
+		}
+		writeJSON(w, http.StatusOK, fleetLink{id, body.Fleets})
+		return
+	}
 	// Held through the spread, so changes queue in the order they were saved.
 	a.linksMu.Lock()
 	defer a.linksMu.Unlock()
@@ -164,40 +213,25 @@ func (a *Auth) serveLink(w http.ResponseWriter, r *http.Request) {
 	links := slices.Clone(set.Links)
 	id := r.PathValue("id")
 	i := slices.IndexFunc(links, func(l fleetLink) bool { return l.ID == id })
-	if id != "" {
-		if i < 0 {
-			fail(http.StatusNotFound, "no such link")
-			return
-		}
-		links = slices.Delete(links, i, i+1)
+	if i < 0 {
+		fail(http.StatusNotFound, "no such link")
+		return
 	}
+	links = slices.Delete(links, i, i+1)
 	link := fleetLink{id, body.Fleets}
 	if r.Method != http.MethodDelete {
 		if badBody != nil {
-			fail(http.StatusBadRequest, `expected {"fleets": [{"station": "…", "fleet": "…"}]}`)
+			fail(http.StatusBadRequest, wantBody)
 			return
 		}
 		if status, why := a.refuseLink(link.Fleets, links); why != "" {
 			fail(status, why)
 			return
 		}
-		if id == "" {
-			var err error
-			if link.ID, err = newToken(); err != nil {
-				fail(http.StatusInternalServerError, "could not make a link id")
-				return
-			}
-			i = len(links)
-		}
 		links = slices.Insert(links, i, link)
 	}
-	next := linkSet{Version: set.Version + 1, Station: a.Self().ID, Links: links}
-	if err := a.setLinks(next); err != nil {
-		fail(http.StatusInternalServerError, "could not save the links")
-		return
-	}
-	if err := a.Spread(kindLinks, next); err != nil {
-		fail(http.StatusInternalServerError, "saved here, but could not queue the news for the group; the next change to any link sends it")
+	if status, why := a.saveLinks(set, links); why != "" {
+		fail(status, why)
 		return
 	}
 	if r.Method == http.MethodDelete {

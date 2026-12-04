@@ -1067,6 +1067,9 @@ func (l *Launcher) pickNameIn(dir string) (string, error) {
 		if branches[session] {
 			return true
 		}
+		if l.Elsewhere != nil && l.Elsewhere(session) {
+			return true
+		}
 		return l.Kept != nil && l.Kept(session)
 	}
 	return pickName(taken(shipNames, sessions, kept)), nil

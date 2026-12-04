@@ -1500,6 +1500,47 @@ An order launches only from the station it is on for now: a `dirs` body for a pa
 
 These are `{"error"}`.
 
+### Launching on another station: `POST /api/v1/stations/<id>/ships`
+
+Launches a ship on station `<id>` through the station the client opened. That station runs the whole launch from its own fleet, as its [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) does, and owns the ship. For this station's own `<id>`, the body goes to the local route unchanged, which ignores `station_fleet` and `link`.
+
+The body is that of `POST /api/ships` (cap 4 MiB), where `fleet` is the launching fleet on this station, plus two fields that this station reads and does not send on:
+
+- `station_fleet`: a fleet key on station `<id>`.
+- `link`: `true` once the engineer has confirmed a new link between `fleet` and `station_fleet`.
+
+```http
+POST /api/v1/stations/<id>/ships   {"fleet": "work", "harness": "claude", "dir": "/Users/me/widget", "text": "ahoy", "station_fleet": "work", "link": true}
+```
+
+The station gets the body with `fleet` set to its own fleet, chosen from the [fleet links](#get-apiv1stations-and-delete-apiv1stationsid). Nothing else of this station's fleet goes with it.
+
+| Links | The station's fleet |
+| --- | --- |
+| A link holds `fleet` and a fleet on `<id>` | That fleet, or `station_fleet` for this launch only (the link does not change). `link: true` with a different `station_fleet` is 409 `link_conflict` |
+| A link holds `fleet` but no fleet on `<id>` | None: 409 `link_conflict`. Edit the links in Settings first |
+| No link holds `fleet` | `station_fleet` with `link: true`; without both, 409 `link_needed`. A `station_fleet` that can't join a new link is refused as making that link would be. The link is made only after the station answers 201 |
+
+A name picked for a new ship, here or on the other station, also skips the names of the ships in the current feed of paired stations, which holds connected stations only.
+
+The answer is the station's status and body, as `application/json` with `X-Content-Type-Options: nosniff`, with two changes:
+
+- On a 4xx or 5xx, `error` starts with the station's name (`"<name>: <its error>"`) and other fields are kept.
+- On a 201 whose new link could not be saved or spread, the body gains `link_error`. The ship is running.
+
+A launch is made once, on the chosen station only.
+
+| Status | When |
+| --- | --- |
+| 400 | The body is not a JSON object, or has a non-empty `source`, `order_id` or `issues`: orders, and claims on issues, launch only from the station they are on for now |
+| 403 | A paired station called |
+| 404 | `<id>` is neither this station nor a paired one, or this station has no fleet `fleet` |
+| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), or the new link would be refused |
+| 413 | The body is over the cap or could not be read |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over 1 MiB |
+| 503 | The station hasn't finished joining, or `<id>` is this station and it cannot launch yet |
+| 504 | No answer within 3 minutes. The launch may still have run there, and the ship then appears in the ship list; no link is made |
+
 ### `GET /api/v1/devices`
 
 Answers `{"devices":[{"id","name","login"?,"pairedAt","lastSeen","current","notifications","thisMac"?,"forwarding","lastFollowed"}]}`. `login` is set for a device paired over the tailnet. `current` is true for the device making the request; on the Local route it is true for This Mac. `notifications` is true when the device holds at least one push subscription. `thisMac` is true on the This Mac row only, so a page can tell the Mac from a paired device. `forwarding` is `"on"`, `"stopped"` or null: null for a device that has never followed push events (or sent `push_unfollow` since), `on` while a follower socket of the device is open and for 5 minutes after the last one closed, `stopped` after that. The 5 minutes count from the later of the close and Admiral's start, so a restart never shows `stopped` early; a device Admiral lost while it followed counts from the start alone. `lastFollowed` is when its last follower socket closed (RFC 3339), null until one has. The subscription's keys are never listed.
