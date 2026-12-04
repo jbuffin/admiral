@@ -92,7 +92,8 @@ func (p *pinRig) cwd(t *testing.T) string {
 
 func (p *pinRig) killSession(t *testing.T, session string) {
 	t.Helper()
-	if out, err := exec.Command(p.l.Tmux, "-S", p.l.Socket, "kill-session", "-t", session).CombinedOutput(); err != nil {
+	// A server that exits with its last session fails the next call while it shuts down; Admiral's own session prevents that.
+	if out, err := exec.Command(p.l.Tmux, "-S", p.l.Socket, "set-option", "-s", "exit-empty", "off", ";", "kill-session", "-t", session).CombinedOutput(); err != nil {
 		t.Fatalf("kill-session: %v: %s", err, out)
 	}
 }

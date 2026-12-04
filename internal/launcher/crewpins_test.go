@@ -3,7 +3,6 @@ package launcher
 import (
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -206,9 +205,7 @@ func TestACommodoreWithNoCrewDirectoryHasAnEmptyBuiltInLayer(t *testing.T) {
 // A name is reused once its ship is gone; kill the first ship and let only its name stay free.
 func (p *pinRig) reuse(t *testing.T, ship *Launched) {
 	t.Helper()
-	if out, err := exec.Command(p.l.Tmux, "-S", p.l.Socket, "kill-session", "-t", ship.Session).CombinedOutput(); err != nil {
-		t.Fatalf("kill-session: %v\n%s", err, out)
-	}
+	p.killSession(t, ship.Session)
 	p.l.Kept = func(session string) bool { return session != ship.Session }
 }
 

@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -54,6 +53,14 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 	return &launcher.Launcher{Build: testBuild, Tmux: tmux, Socket: sock, Home: home, Config: func() *config.Config { return cfg }}, home, sock
 }
 
+// A server that exits with its last session fails the next call while it shuts down; Admiral's own session prevents that.
+func endChat(t *testing.T, l *launcher.Launcher) {
+	t.Helper()
+	if out, err := exec.Command(l.Tmux, "-S", l.Socket, "set-option", "-s", "exit-empty", "off", ";", "kill-session", "-t", "="+sessionhost.ChatSession("work")+":").CombinedOutput(); err != nil {
+		t.Fatalf("kill-session: %v: %s", err, out)
+	}
+}
+
 func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
 	t.Helper()
 	m, err := actor.NewMinter(home)
@@ -65,7 +72,7 @@ func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
 
 func TestTheChatsActorTokenSurvivesARestartAndChangesWithANewChatSession(t *testing.T) {
 	t.Parallel()
-	l, home, sock := chatRig(t)
+	l, home, _ := chatRig(t)
 	if err := l.StartChat("work"); err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +86,7 @@ func TestTheChatsActorTokenSurvivesARestartAndChangesWithANewChatSession(t *test
 	if got := serviceFor(t, l, home).ActorToken("other"); got != "" {
 		t.Errorf("a fleet with no chat has token %q, want none", got)
 	}
-	srv := sessionhost.NewServer(l.Tmux, sock)
-	if err := srv.KillSession(context.Background(), sessionhost.ChatSession("work")); err != nil {
-		t.Fatal(err)
-	}
+	endChat(t, l)
 	if gone := serviceFor(t, l, home).ActorToken("work"); gone != "" {
 		t.Errorf("an ended chat still has token %q", gone)
 	}
@@ -125,9 +129,7 @@ func TestThePromptKeyMovesWithEachPromptAndStartsOverWithANewSession(t *testing.
 	if first == before || second == first {
 		t.Errorf("keys %q, %q, %q: each prompt wants its own", before, first, second)
 	}
-	if err := sessionhost.NewServer(l.Tmux, sock).KillSession(context.Background(), sessionhost.ChatSession("work")); err != nil {
-		t.Fatal(err)
-	}
+	endChat(t, l)
 	if err := l.StartChat("work"); err != nil {
 		t.Fatal(err)
 	}
