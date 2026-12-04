@@ -21,6 +21,7 @@ import { effect } from '@preact/signals';
 import type { Source } from './api';
 import { resolveModule } from './modules';
 import { go, loc, moduleOf, modulePath, pathAfterFleetSwitch, provideFleets, settleRoute, settleTarget, startRouter, surfaceOf } from './router';
+import { thisStation } from './shipAddress';
 import { sources, sourcesLoaded } from './shipsLink';
 import { isModule, moreItems, navItems } from './surfaces';
 
@@ -274,6 +275,12 @@ describe("the fleet another station's module path opens", () => {
   const station = 'fedcba9876543210fedcba9876543210';
   const away = [mod('away', { station })];
   const keys = ['zulu', `${station}:zulu`];
+  beforeEach(() => {
+    thisStation.value = '0123456789abcdef0123456789abcdef';
+  });
+  afterEach(() => {
+    thisStation.value = '';
+  });
 
   it('switches from the local fleet of the same key to the remote ref', () => {
     expect(settleTarget('/app/away', '?fleet=zulu', away, true, { active: 'zulu', keys })).toEqual({ path: '/app/away', search: `?fleet=${encodeURIComponent(`${station}:zulu`)}` });

@@ -1,11 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // fleets.ts pulls in the generated shell tokens, which a unit run has not built.
-vi.mock('./fleets', () => {
-  const none = { value: null, peek: () => null };
-  return { activeFleet: none, activeFleetAddress: none, activeFleetRef: none };
+const shown = vi.hoisted(() => {
+  const box = () => {
+    const b = { value: null as unknown, peek: () => b.value };
+    return b;
+  };
+  return { activeFleet: box(), activeFleetAddress: box(), activeFleetRef: box() };
 });
+vi.mock('./fleets', () => shown);
 
-import { holdFire, refreshHoldFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLink';
+import { holdFire, refreshHoldFire, setHoldFire, stopResult, stopWorkerShips, watchHoldFire } from './holdFireLink';
+import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -78,6 +83,26 @@ describe("another station's fleet", () => {
     });
     return seen;
   };
+
+  beforeEach(() => {
+    thisStation.value = '0123456789abcdef0123456789abcdef';
+  });
+  afterEach(() => {
+    thisStation.value = '';
+    Object.values(shown).forEach((b) => (b.value = null));
+  });
+
+  it("watches the shown fleet over the relayed route", () => {
+    const seen = record();
+    shown.activeFleet.value = { key: 'work', station: OTHER };
+    shown.activeFleetAddress.value = { station: OTHER, key: 'work' };
+    shown.activeFleetRef.value = `${OTHER}:work`;
+    vi.stubGlobal('addEventListener', () => {});
+    vi.stubGlobal('removeEventListener', () => {});
+    const stop = watchHoldFire();
+    stop();
+    expect(seen).toEqual([`GET ${relayed}`]);
+  });
 
   it('reads Hold fire over the relayed route and holds it under the fleet ref', async () => {
     const seen = record();

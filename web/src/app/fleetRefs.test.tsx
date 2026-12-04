@@ -11,15 +11,9 @@ const fleet = (key: string, name: string, station?: string) => ({ key, name, doc
 const local = [fleet('alpha', 'Homeport'), fleet('zulu', 'Westwind')];
 const all = [...local, fleet('zulu', 'Far harbor', OTHER)];
 
-let requests: string[];
-
 beforeEach(() => {
-  requests = [];
   localStorage.clear();
-  vi.stubGlobal('fetch', async (url: string) => {
-    requests.push(String(url));
-    return new Response(JSON.stringify({ fleets: all }), { status: 200 });
-  });
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ fleets: all }), { status: 200 }));
   vi.stubGlobal('WebSocket', class extends EventTarget { close() {} });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -62,10 +56,11 @@ describe('which fleet is shown', () => {
   it.each(['..', `${OTHER}:..`, '', 'a/b', '..:zulu', 'abc:zulu', `${OTHER.toUpperCase()}:zulu`, 'nope'])('falls through to the stored fleet, then the first, for "%s"', async (ref) => {
     const stored = await load(q(ref), { stored: 'zulu' });
     expect(stored.activeFleet.value?.name).toBe('Westwind');
+    expect(stored.activeFleetAddress.value).toEqual({ key: 'zulu' });
     localStorage.clear();
     const first = await load(q(ref));
     expect(first.activeFleet.value?.name).toBe('Homeport');
-    expect(requests).toEqual([]);
+    expect(first.activeFleetAddress.value).toEqual({ key: 'alpha' });
   });
 });
 

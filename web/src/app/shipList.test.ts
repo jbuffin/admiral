@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { thisStation } from './shipAddress';
 import type { MooredPR, Ship, ShipStatus } from './api';
 import { byWorkRepo, groupShips, oneWorkRepo, runningFor, shipAge, shipRowAge, workRepo } from './shipList';
 
@@ -24,6 +25,10 @@ const ship = (name: string, status: ShipStatus, fleet = 'zulu'): Ship => ({
 const names = (groups: { ships: Ship[] }[]) => groups.map((g) => g.ships.map((s) => s.name));
 
 describe('groupShips', () => {
+  afterEach(() => {
+    thisStation.value = '';
+  });
+
   it('groups the fleet by status: Needs you, Underway, Anchored', () => {
     const groups = groupShips(
       [ship('a', 'anchored'), ship('b', 'underway'), ship('c', 'needs_you'), ship('d', 'underway')],
@@ -45,6 +50,7 @@ describe('groupShips', () => {
   });
 
   it("keeps another station's ship out of the local fleet of the same key", () => {
+    thisStation.value = '0123456789abcdef0123456789abcdef';
     const list = [ship('here', 'underway'), { ...ship('away', 'underway'), station: 'fedcba9876543210fedcba9876543210' }];
     expect(names(groupShips(list, { key: 'zulu' }))).toEqual([['here']]);
     expect(names(groupShips(list, { station: 'fedcba9876543210fedcba9876543210', key: 'zulu' }))).toEqual([['away']]);

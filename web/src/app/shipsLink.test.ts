@@ -74,6 +74,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  thisStation.value = '';
   stop?.();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -145,7 +146,6 @@ describe('watchShips', () => {
     last().send({ ...said('from away'), station: 'fedcba9876543210fedcba9876543210' });
     expect(chats.value.alpha.messages.map((m) => m.text)).toEqual(['from here']);
     expect(chats.value['fedcba9876543210fedcba9876543210:alpha']?.messages.map((m) => m.text)).toEqual(['from away']);
-    thisStation.value = '';
   });
 
   it('holds no attention count until the server serves one, and then the latest, 0 included', () => {
