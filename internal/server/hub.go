@@ -88,6 +88,9 @@ func (c *Client) Send(v any) error {
 	return c.write(data)
 }
 
+// SendConversation delivers a conversation message, which a station's socket takes too.
+func (c *Client) SendConversation(v any) error { return c.Send(v) }
+
 // A message counts as delivered only when its write succeeds. build runs under
 // the client's lock, so concurrent calls deliver the newest state last.
 func (c *Client) SendOnce(key string, build func() any) error {

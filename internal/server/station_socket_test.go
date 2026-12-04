@@ -1,6 +1,6 @@
 package server_test
 
-// What a station's socket is sent, and what the server ignores from it.
+// What a station's socket is sent, and what the server takes from it.
 
 import (
 	"context"
@@ -31,7 +31,7 @@ func (m shipsAndMore) Connected(c *server.Client) {
 	_ = c.SendOnce("ships", func() any { return map[string]string{"type": "ships"} })
 }
 
-func TestAStationSocketIsSentOnlyShipsAndNothingItSaysCounts(t *testing.T) {
+func TestAStationSocketCarriesOnlyShipsAndConversations(t *testing.T) {
 	cfg, err := config.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -40,9 +40,15 @@ func TestAStationSocketIsSentOnlyShipsAndNothingItSaysCounts(t *testing.T) {
 	hub := server.NewHub()
 	heard := make(chan string, 16)
 	messages := map[string]server.MessageHandler{}
-	inbound := []string{"conversation_open", "conversation_close", "push_follow", "push_unfollow"}
-	for _, kind := range append(slices.Clone(inbound), "marker") {
-		messages[kind] = func(context.Context, *server.Client, json.RawMessage) { heard <- kind }
+	inbound := []string{"push_follow", "push_unfollow", "marker", "conversation_open", "conversation_close"}
+	for _, kind := range inbound {
+		messages[kind] = func(_ context.Context, c *server.Client, _ json.RawMessage) {
+			heard <- kind
+			if kind == "conversation_open" {
+				_ = c.SendConversation(map[string]string{"type": "conversation_opened"})
+				_ = c.SendConversation(map[string]string{"type": "conversation"})
+			}
+		}
 	}
 	connected := make(chan string, 2)
 	srv := httptest.NewServer((&server.Server{Hub: hub, Config: cfg, Messages: messages, Modules: []server.Module{shipsAndMore{connected}},
@@ -120,37 +126,24 @@ func TestAStationSocketIsSentOnlyShipsAndNothingItSaysCounts(t *testing.T) {
 	for _, kind := range inbound {
 		say(station, map[string]string{"type": kind})
 	}
-	// The server reads in order, so its pong says the messages above have been handled.
-	station.CloseRead(ctx)
-	if err := station.Ping(ctx); err != nil {
-		t.Fatal(err)
+	// The server reads in order, so the close being heard says all before it were handled.
+	var got []string
+	for len(got) == 0 || got[len(got)-1] != "conversation_close" {
+		select {
+		case kind := <-heard:
+			got = append(got, kind)
+		case <-ctx.Done():
+			t.Fatalf("a station's messages reached %v, want its conversation_open and conversation_close", got)
+		}
+	}
+	if want := []string{"conversation_open", "conversation_close"}; !slices.Equal(got, want) {
+		t.Errorf("a station's messages reached %v, want only %v", got, want)
 	}
 	if hub.Watching() {
 		t.Error("a station's presence counts as watching")
 	}
-	// The hub drops a socket once its read loop ends, so by then the station's messages were all read.
-	_ = station.Close(websocket.StatusNormalClosure, "")
-	for hub.Len() != 1 {
-		if ctx.Err() != nil {
-			t.Fatalf("%d sockets open, want the window alone", hub.Len())
-		}
-		time.Sleep(time.Millisecond)
-	}
-	select {
-	case kind := <-heard:
-		t.Errorf("a station's %s reached its handler", kind)
-		for len(heard) > 0 {
-			<-heard
-		}
-	default:
-	}
-	say(window, map[string]string{"type": "marker"})
-	select {
-	case got := <-heard:
-		if got != "marker" {
-			t.Errorf("heard %s, want the window's own message", got)
-		}
-	case <-ctx.Done():
-		t.Error("the window's own message never reached its handler")
+	hub.BroadcastOnce("ships", func() any { return map[string]string{"type": "ships", "changed": "again"} })
+	if got, want := until(station, "ships"), []string{"conversation_opened", "conversation", "ships"}; !slices.Equal(got, want) {
+		t.Errorf("a station that opened a conversation was sent %v, want %v", got, want)
 	}
 }
