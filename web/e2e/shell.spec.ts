@@ -501,7 +501,8 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   const form = page.getByRole('dialog', { name: 'Launch', exact: true });
   const cards = form.getByRole('group', { name: 'Station' }).locator('label');
-  await expect(cards).toHaveText([/^This Mac/, new RegExp(`^${STATION_B}`)]);
+  // B's whole text: a card that can't be chosen adds why, and fails here by saying it.
+  await expect(cards).toHaveText([/^This Mac/, STATION_B]);
 
   await cards.nth(1).tap();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');

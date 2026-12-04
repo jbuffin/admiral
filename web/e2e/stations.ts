@@ -56,7 +56,10 @@ async function serveFront(port: () => string, from: TailnetNode) {
     sockets.add(s);
     s.on('close', () => sockets.delete(s));
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await new Promise<void>((done, fail) => {
+    server.once('error', fail);
+    server.listen(0, '127.0.0.1', done);
+  });
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () => {
@@ -79,10 +82,16 @@ async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: St
   nodeA.peers.push(nodeB);
   nodeB.peers.push(nodeA);
   const portOf = (x: Admiral) => () => new URL(x.url).port;
+  const fronts: Awaited<ReturnType<typeof serveFront>>[] = [];
   // Each front carries the calls one way, stamped with the caller's identity.
-  const toA = await serveFront(portOf(a), nodeB);
-  const toB = await serveFront(portOf(b), nodeA);
+  const front = async (to: Admiral, from: TailnetNode) => {
+    const f = await serveFront(portOf(to), from);
+    fronts.push(f);
+    return f.url;
+  };
   try {
+    const toA = await front(a, nodeB);
+    const toB = await front(b, nodeA);
     seedFleets(a, { live: true });
     seedFleets(b, { live: true });
     // One launchable fleet on B, so the launch form has its fleet chosen with no question to answer.
@@ -98,7 +107,7 @@ async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: St
       ts.serve(portOf(x)());
       await expect.poll(async () => (await json<{ url?: string }>(`${x.url}api/remote`)).url).toBe(`https://${node.dns}/`);
     };
-    await Promise.all([joinTailnet(a, nodeA, nodeB, toB.url), joinTailnet(b, nodeB, nodeA, toA.url)]);
+    await Promise.all([joinTailnet(a, nodeA, nodeB, toB), joinTailnet(b, nodeB, nodeA, toA)]);
     const { id } = (await json<{ station: { id: string } }>(`${b.url}api/version`)).station;
     await json(`${b.url}api/v1/stations/${id}`, { name: STATION_B }, 'PATCH');
     const { code } = await json<{ code: string }>(`${a.url}api/v1/pairing-codes`, undefined, 'POST');
@@ -106,9 +115,12 @@ async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: St
     await expect.poll(async () => (await fetch(`${a.url}api/v1/stations/${id}/launch-orders/station`)).status).toBe(200);
     await use({ b, id });
   } finally {
-    await b.stop();
-    await Promise.all([toA.close(), toB.close()]);
-    if (b.died || info.status !== info.expectedStatus) await info.attach('station B server log', { body: b.log || '(no output)', contentType: 'text/plain' });
+    try {
+      await b.stop();
+    } finally {
+      await Promise.all(fronts.map((f) => f.close()));
+      if (b.died || info.status !== info.expectedStatus) await info.attach('station B server log', { body: b.log || '(no output)', contentType: 'text/plain' });
+    }
   }
   if (b.died) throw new Error(`station B: ${b.died}. Its output is attached as "station B server log":\n${b.log.slice(-4000)}`);
 }
