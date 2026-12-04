@@ -55,8 +55,10 @@ type Server struct {
 	// Bearer is whether a request authenticated with a bearer token; nil means none did.
 	Bearer func(*http.Request) bool
 	// Device is the paired device id behind a request, empty when none; nil means none.
-	Device  func(*http.Request) string
-	Modules []Module
+	Device func(*http.Request) string
+	// StationOf is the paired station behind a request, empty when none; nil means none.
+	StationOf func(*http.Request) string
+	Modules   []Module
 	// Capabilities entries are only ever added within v1; they are not harness
 	// capabilities.
 	Capabilities []string
@@ -198,7 +200,11 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	if s.Device != nil {
 		device = s.Device(r)
 	}
-	c := s.Hub.add(ctx, conn, path, s.Bearer != nil && s.Bearer(r), device)
+	station := ""
+	if s.StationOf != nil {
+		station = s.StationOf(r)
+	}
+	c := s.Hub.add(ctx, conn, path, s.Bearer != nil && s.Bearer(r), device, station)
 	defer s.Hub.remove(c)
 	s.sendConfig(c)
 	for _, m := range s.Modules {
@@ -209,6 +215,10 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
 			return
+		}
+		// A station only listens: nothing it says counts as a window or reaches a module.
+		if station != "" {
+			continue
 		}
 		var msg struct {
 			Type string `json:"type"`

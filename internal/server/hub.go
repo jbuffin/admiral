@@ -20,6 +20,8 @@ type Client struct {
 	path   string // how the browser reached Admiral: "local", "lan", "tailnet" or ""
 	bearer bool
 	device string
+	// station is the paired station on the other end; such a client is sent only ships.
+	station string
 	// following is set once the client has asked to follow push events.
 	following atomic.Bool
 	conn      *websocket.Conn
@@ -45,6 +47,9 @@ func (c *Client) Bearer() bool { return c.bearer }
 // Device is the paired device the socket came in under, empty when it has none.
 func (c *Client) Device() string { return c.device }
 
+// Station is the paired station on the other end, if that is what this client is.
+func (c *Client) Station() (string, bool) { return c.station, c.station != "" }
+
 // Following is whether the client follows push events; it then gets no window broadcast of the count.
 func (c *Client) Following() bool { return c.following.Load() }
 
@@ -54,6 +59,9 @@ func (c *Client) SetFollowing(on bool) { c.following.Store(on) }
 func (c *Client) Close() { _ = c.conn.CloseNow() }
 
 func (c *Client) Send(v any) error {
+	if c.station != "" {
+		return nil
+	}
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -66,6 +74,10 @@ func (c *Client) Send(v any) error {
 // A message counts as delivered only when its write succeeds. build runs under
 // the client's lock, so concurrent calls deliver the newest state last.
 func (c *Client) SendOnce(key string, build func() any) error {
+	// Dropped by default, so a new module's message never reaches a station unasked.
+	if c.station != "" && key != "ships" {
+		return nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	data, err := json.Marshal(build())
@@ -136,11 +148,11 @@ func (h *Hub) SendWatching(v any) {
 
 func NewHub() *Hub { return &Hub{Now: time.Now, clients: map[int]*Client{}} }
 
-func (h *Hub) add(ctx context.Context, conn *websocket.Conn, path string, bearer bool, device string) *Client {
+func (h *Hub) add(ctx context.Context, conn *websocket.Conn, path string, bearer bool, device, station string) *Client {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.next++
-	c := &Client{id: h.next, path: path, bearer: bearer, device: device, conn: conn, ctx: ctx, sent: map[string][]byte{}}
+	c := &Client{id: h.next, path: path, bearer: bearer, device: device, station: station, conn: conn, ctx: ctx, sent: map[string][]byte{}}
 	h.clients[c.id] = c
 	return c
 }
@@ -165,6 +177,17 @@ func (h *Hub) Len() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.clients)
+}
+
+// Windows is how many connected clients are not stations.
+func (h *Hub) Windows() int {
+	n := 0
+	for _, c := range h.snapshot() {
+		if c.station == "" {
+			n++
+		}
+	}
+	return n
 }
 
 func (h *Hub) SendTo(id int, v any) bool {

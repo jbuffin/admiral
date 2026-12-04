@@ -111,8 +111,31 @@ func (a *Auth) AddStation(n NewStation) error {
 		TokenHash: hashToken(n.Token), PeerToken: n.PeerToken, PairedAt: now, LastSeen: now,
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.setStations(append(a.stationsWithout(rec.ID), rec))
+	err := a.replaceStation(rec.ID, append(a.stationsWithout(rec.ID), rec))
+	a.mu.Unlock()
+	if err == nil {
+		a.stationsChanged()
+	}
+	return err
+}
+
+// replaceStation writes a list that changes or drops station id and closes the sockets its old token
+// opened. Callers hold mu, and call stationsChanged once they have released it.
+func (a *Auth) replaceStation(id string, list []*stationRecord) error {
+	if err := a.setStations(list); err != nil {
+		return err
+	}
+	a.closeStationSockets(map[string]bool{id: true})
+	return nil
+}
+
+// Callers hold mu.
+func (a *Auth) closeStationSockets(ids map[string]bool) {
+	for s := range a.socks {
+		if ids[s.station] {
+			s.cancel()
+		}
+	}
 }
 
 // tailnetNode looks up the machine tailscale serve says it forwarded for; a tagged one is nobody's.
@@ -303,10 +326,13 @@ func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
 	if found {
 		// The queue first, so a secret never outlasts its station's record.
 		if err = a.forgetStation(r.PathValue("id")); err == nil {
-			err = a.setStations(left)
+			err = a.replaceStation(r.PathValue("id"), left)
 		}
 	}
 	a.mu.Unlock()
+	if found && err == nil {
+		a.stationsChanged()
+	}
 	switch {
 	case !found:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such station"})

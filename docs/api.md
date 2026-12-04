@@ -29,6 +29,10 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 
 `{"ships": [...], "home": "..."}`: the ships, and the id of the home they belong to. Each ship is also in the WebSocket `{"type":"ships","ships":[...]}` message, which is sent on connect and again whenever any ship's fields change, its `tail` included. Every ship, live or moored, carries `auto_merge` (boolean): its own switch, whether Admiral merges its PR once it is ready. A campaign child can also auto-merge through its commitment's switch (see `PUT …/commitments/<id>/auto-merge`), which this field does not show.
 
+A ship carries `station`, the `station.id` of the Admiral that runs it (see [Version](#version)), on a live and on a moored ship alike. It is not the response's `home`: `home` names a home's data, `station` the Admiral to call.
+
+A paired station's token may open `/ws` and `/ws/v1`, and no other WebSocket. Such a socket gets `hello` and the `ships` messages only, and the server ignores what it sends. Removing the station, pairing it again, turning remote mode off or taking its login off the allowlist closes the socket.
+
 A ship carries `worktree`, the absolute path of its own worktree under `$ADMIRAL_HOME/worktrees/<session>`, while that directory exists, on a live and on a moored ship alike; it is omitted when the ship works in `dir` itself (a skill ship, or one whose worktree is gone).
 
 A ship also carries `open_dir`, the folder to open for it, on a live and on a moored ship alike; a client opens `open_dir`, else `worktree`, else `dir`. The server takes the first of these:
