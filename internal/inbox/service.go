@@ -105,6 +105,7 @@ type Service struct {
 
 	scanned   atomic.Bool
 	truncated atomic.Bool // the last message to a station left items out, which is logged once
+	unencoded atomic.Bool // the same, for an item that could not be encoded
 
 	answerMu  sync.Mutex               // one answer at a time
 	launchMu  sync.Mutex               // guards launching
@@ -277,7 +278,9 @@ func (s *Service) stationMessage() server.Encoded {
 		b, err := server.Encode(it)
 		if err != nil {
 			unencodable++
-			log.Printf("admiral: inbox item left out of a station's list, since it cannot be encoded: %v", err)
+			if s.unencoded.CompareAndSwap(false, true) {
+				log.Printf("admiral: inbox item left out of a station's list, since it cannot be encoded: %v", err)
+			}
 			continue
 		}
 		if sent == MaxStationItems || len(out)+len(",")+len(b)+len(tail) > MaxStationBytes {
@@ -288,6 +291,9 @@ func (s *Service) stationMessage() server.Encoded {
 		}
 		out = append(out, b...)
 		sent++
+	}
+	if unencodable == 0 {
+		s.unencoded.Store(false)
 	}
 	if left := len(items) - unencodable - sent; left == 0 {
 		s.truncated.Store(false)
