@@ -209,14 +209,15 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
     if (form.mode === 'launch' && !l.harness && docks.harnesses[0]) setLaunch({ harness: docks.harnesses[0] });
   }, [docks.harnesses.join(',')]);
 
+  const dirsList = launchListsPath(fleetAddress(fleet), 'dirs');
   useEffect(() => {
     if (form.mode !== 'launch' || !l.harness) return;
     let live = true;
-    void call<DirsAnswer>('POST', launchListsPath(fleetAddress(fleet), 'dirs'), { fleet: fleet.key, harness: l.harness, text: '' }).then((r) => live && r.ok && setDirs(r.data));
+    void call<DirsAnswer>('POST', dirsList, { fleet: fleet.key, harness: l.harness, text: '' }).then((r) => live && r.ok && setDirs(r.data));
     return () => {
       live = false;
     };
-  }, [fleet.key, l.harness, form.mode]);
+  }, [fleet.key, l.harness, form.mode, dirsList]);
 
   useEffect(() => {
     if (form.mode !== 'launch' || !l.harness || !l.dir) return;
