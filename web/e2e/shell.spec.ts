@@ -523,7 +523,9 @@ twoStations('a ship launched from the header on another station is boarded and l
   // Resized here because the phone project does not run this file.
   const phone = { width: 402, height: 874 };
   await page.setViewportSize(phone);
+  await expect(page.locator('.phone-header')).toBeVisible();
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
+  await expect(cards).toHaveText([/^This Mac/, STATION_B]);
   await cards.nth(1).tap();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
   await expect.poll(() => form.locator('.launch-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);
