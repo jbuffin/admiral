@@ -284,7 +284,7 @@ func (bd *convBoard) reachedHereOnly(t *testing.T, br *convBrowser) {
 	}
 }
 
-// openRoundTrip opens on a station br has not opened on and reads its push back, leaving any earlier stray dial time to land.
+// openRoundTrip opens on a station br has not opened on and reads its push back, so br's earlier messages were dealt with first.
 func openRoundTrip(t *testing.T, br *convBrowser, s *convStation, id string) {
 	t.Helper()
 	br.say(t, openMsg("later", "", id))
@@ -320,8 +320,10 @@ func TestAConversationOpenReachesTheShipsStationWithItsTokenAlone(t *testing.T) 
 			if o, k := l.header.Get("Origin"), l.header.Get("Cookie"); o != "" || k != "" {
 				t.Errorf("the station got Origin %q, Cookie %q, want neither", o, k)
 			}
-			openRoundTrip(t, bd.browser(t), b, bID)
-			bd.bystander.undialled(t, "another station")
+			openRoundTrip(t, br, bd.bystander, aID)
+			if n := len(bd.bystander.dials); n != 1 {
+				t.Errorf("another station was dialled %d times, want once, for its own open", n)
+			}
 		})
 	}
 }
@@ -727,8 +729,7 @@ func TestUnpairingAStationClosesItsConversationSocketForGood(t *testing.T) {
 	t.Parallel()
 	b := newConvStation(t, nil)
 	bd, br, l := runningBoard(t, b)
-	// Run's feed and the conversation's socket have both dialled.
-	const before = 2
+	before := len(b.dials)
 	list := bd.stations.PairedStations()
 	bd.stations.set(list[0], list[2])
 	l.gone(t, "unpairing the station")
