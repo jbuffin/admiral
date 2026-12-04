@@ -27,7 +27,7 @@ import { useReadySeenOnLeave, useSeenOnLeave } from './seen';
 import { chats, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
-import { shipPath, itemApi, shipKey, shipAt, canTellLocal, isLocal } from './shipAddress';
+import { shipPath, itemApi, shipKey, shipAt, canTellLocal } from './shipAddress';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const WITHDRAWN = 'AdmiralBot withdrew this question.';
@@ -50,22 +50,18 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
   return (
     <>
       <div class="convo-area">
-        {isLocal(ship) ? (
-          <ConversationView
-            conv={shown}
-            harness={(boat ?? ship).harness}
-            card={item ? { kind: 'none' } : cardFor(ship, boat, conv)}
-            ship={ship}
-            crew={boat?.name}
-            anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored'}
-            working={(boat ?? ship).status === 'underway'}
-            noneTitle={boat ? 'No conversation for this boat' : undefined}
-            openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}
-            loadOlder={loadOlder}
-          />
-        ) : (
-          <p class="line">{"Another station's conversation isn't shown here yet."}</p>
-        )}
+        <ConversationView
+          conv={shown}
+          harness={(boat ?? ship).harness}
+          card={item ? { kind: 'none' } : cardFor(ship, boat, conv)}
+          ship={ship}
+          crew={boat?.name}
+          anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored'}
+          working={(boat ?? ship).status === 'underway'}
+          noneTitle={boat ? 'No conversation for this boat' : undefined}
+          openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}
+          loadOlder={loadOlder}
+        />
       </div>
       {children}
       <Composer target={target} box={box} primary={primary} />

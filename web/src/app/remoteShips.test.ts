@@ -6,10 +6,10 @@ import { syncSharedQueue } from './attention';
 import { childShipsKey, shipOfChild } from './campaign';
 import { launchLineView, shipCardView } from './chat';
 import { triggerWords } from './chatSettings';
-import { createInboxQueue, sharedInboxQueue } from './inbox';
+import { createInboxQueue, sharedInboxQueue, type InboxItem } from './inbox';
 import { launchCardView } from './launchCard';
 import { shipsOnOrder } from './moored';
-import { thisStation } from './shipAddress';
+import { shipAt, thisStation } from './shipAddress';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { staleNotices } from './staleNotices';
 import { SELF, ship, STUDIO } from './testStations';
@@ -67,6 +67,22 @@ describe('a lookup by session', () => {
     const note = { data: { target: 'peek', session: 's1' } };
     const ships = [remote({ ...needs, seen: true }), ship(SELF, 's1', 'Nearby', needs)];
     expect(staleNotices([note], { ships, items: [] })).toEqual([]);
+  });
+
+  it('finds the other station’s ship though a local session is spelled like its key', () => {
+    const ships = [ship(SELF, `${STUDIO}:s1`, 'Nearby'), remote()];
+    expect(shipAt(ships, { station: STUDIO, session: 's1' })?.name).toBe('Faraway');
+    expect(shipAt(ships, { session: `${STUDIO}:s1` })?.name).toBe('Nearby');
+  });
+
+  it('keeps a local item’s notification and its Peek while this station’s ID is unknown', () => {
+    thisStation.value = '';
+    const target = { target: 'peek', session: '_admiral', item: 'wake-1' } as const;
+    const now = { ships: [], items: [{ station: SELF, session: '_admiral', id: 'wake-1', kind: 'wake_proposal' } as InboxItem] };
+    expect(staleNotices([{ data: target }], now)).toEqual([]);
+    expect(alertDestination(target, now)).toBe('/app/inbox/_admiral/item/wake-1');
+    thisStation.value = SELF;
+    expect(staleNotices([{ data: target }], now)).toEqual([]);
   });
 
   it('links no remote ship from a chat launch line or ship card', () => {
