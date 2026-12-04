@@ -30,7 +30,7 @@ type fleetLink struct {
 	Fleets []fleetRef `json:"fleets"`
 }
 
-// linkSet is the group's links. Version only rises; Station wrote the last edit and breaks a tie.
+// linkSet is the group's links. Each edit raises Version, and joining from no group resets it to 0; Station wrote the last edit and breaks a tie.
 type linkSet struct {
 	Version uint64      `json:"version"`
 	Station string      `json:"station"`

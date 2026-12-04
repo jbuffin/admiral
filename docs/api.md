@@ -1261,7 +1261,7 @@ No answer, or any other status, also retries with backoff.
 | `station-join` | The station that added one, to each other member | `{"station":{"id","name"},"node":{"login","nodeId","nodeName"},"token"}`: the station that joined, its tailnet node, and the token it minted for the recipient | Records it, mints a token for it and queues a `station-join-token` back |
 | `station-join-token` | A member, to the station that joined | `{"token"}`: the token the sender minted for the recipient | Completes its record of the sender |
 | `station-name` | The station a rename was made on, to every other | `{"id","name"}`: the renamed station and its new name | Renames its record of that station, or itself when the ID is its own |
-| `station-links` | The station a link was made, changed or removed on, to every other; and a station that added one, to the one it added | `{"version","station","links":[{"id","fleets":[{"station","fleet"}]}]}`: the whole set, a version that only rises and the station that last edited it | Replaces its set when (`version`, `station`) is higher than its own |
+| `station-links` | The station a link was made, changed or removed on, to every other; and a station that added one, to the one it added | `{"version","station","links":[{"id","fleets":[{"station","fleet"}]}]}`: the whole set, a version (each edit raises it; a station joining from no group starts again at 0) and the station that last edited it | Replaces its set when (`version`, `station`) is higher than its own |
 
 A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold, and a `station-links` that is unusable, no newer than the recipient's set, above version 2^62, or has a link with fewer than two fleets, two fleets of one station or a fleet in two links. A received set keeps fleets of stations the recipient does not hold, since it may not have heard of them yet. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
 
@@ -1315,7 +1315,7 @@ Limits of renaming:
 
 ### Linked fleets
 
-A link says that fleets on different stations are the same fleet. It holds at least two fleets, at most one per station, and a fleet is in at most one link. It is identity only: no configuration is copied, and removing a link changes nothing about ships. Every station of the group keeps the whole set; read it from `links` in `GET /api/v1/stations`. A request from this Mac or PC or from a paired device may write it.
+A link allows fleets on different stations to launch ships onto each other's station; the fleets stay separate. It holds at least two fleets, at most one per station, and a fleet is in at most one link. It is identity only: no configuration is copied, and removing a link changes nothing about ships. Every station of the group keeps the whole set; read it from `links` in `GET /api/v1/stations`. A request from this Mac or PC or from a paired device may write it.
 
 | Route | Does | Success |
 | --- | --- | --- |
