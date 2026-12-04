@@ -165,6 +165,10 @@ func TestRelayAnswers503ForAStationWithNoTokenYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := openStatus(t, home, &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}, &tailnet{}, func(string) string { return srv.URL })
+	// Proves the seeded record loaded, so a 404 below cannot be the setup's fault.
+	if l := listStatus(g); len(l.Stations) != 1 || l.Stations[0].ID != stationBID || l.Stations[0].Online {
+		t.Fatalf("stations %+v, want B listed and offline", l.Stations)
+	}
 	wantReason(t, g.local("GET", "/api/stations/"+stationBID+"/load", ""), http.StatusServiceUnavailable)
 	if asked := peer.requests(); len(asked) != 0 {
 		t.Errorf("asked it %+v, want nothing before it has a token", asked)
