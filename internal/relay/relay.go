@@ -1,4 +1,4 @@
-// Package relay carries other stations' ships to this Admiral, and this Admiral's writes to theirs.
+// Package relay carries other stations' ships to this Admiral, and this Admiral's calls on them to theirs.
 package relay
 
 import (
@@ -25,7 +25,7 @@ type Relay struct {
 	Stations Stations
 	// StationOf is the station making the request, empty for any other caller.
 	StationOf func(*http.Request) string
-	// Local serves this Admiral's own routes, for a write addressed to its own station ID.
+	// Local serves this Admiral's own routes, for a call addressed to its own station ID.
 	Local http.Handler
 	// After is the reconnect delay; nil means time.After.
 	After func(time.Duration) <-chan time.Time
@@ -36,7 +36,7 @@ type Relay struct {
 	MaxShips   int
 	// PingEvery is how often a quiet station is asked whether it is still there, and how long it has to answer; zero means the default.
 	PingEvery time.Duration
-	// Timeout bounds a forwarded write; zero means the default.
+	// Timeout bounds a forwarded call; zero means the default.
 	Timeout time.Duration
 	// AnswerTimeout bounds a forwarded answer, which takes longer; zero means the default.
 	AnswerTimeout time.Duration
