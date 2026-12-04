@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/repofinder"
+	"github.com/jbuffin/admiral/internal/resources"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/skillindex"
@@ -34,6 +35,8 @@ type Service struct {
 	State  *state.Store
 	Ships  func() []ships.Ship
 	Orders ships.Orders
+	// Resources is the live resource set; nil means none.
+	Resources func() []resources.State
 	// Installer runs Commodore's install and update; nil means the dock's own CLI.
 	Installer commodore.Installer
 
@@ -42,6 +45,7 @@ type Service struct {
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/launch-orders/station", s.serveStation)
 	mux.HandleFunc("POST /api/launch-orders/dirs", s.serveDirs)
 	mux.HandleFunc("GET /api/launch-orders/skills", s.serveSkills)
 	mux.HandleFunc("GET /api/launch-orders/crew", s.serveCrew)

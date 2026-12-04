@@ -183,6 +183,27 @@ A stranger's feedback on a moored ship's PR is an Inbox item with `kind: "wake_p
 
 `launch` takes `{}` or `{"events": ["<id>", …]}`, the event IDs the engineer was shown: a list that differs from the item's is `409`. It starts a feedback round for the PR, as autopilot, handing the ship the proposal's events in `.admiral/untrusted/feedback-<N>.md`. It is never blocked by `max_ships`. Answers `201 {"ship": {...}}` and writes the answer `{"launched": true, "ship": "<name>"}`. Errors: `404` for an unknown item, a ship no longer moored or an item that does not match the moored ship and what the poll proposed; `409` for an item already answered, a live ship, a wake in progress or a ship with no valid `resume` (the item stays); the rest as `POST /api/ships/<session>/wake`. `dismiss` takes `{}`, writes `{"dismissed": true}` and answers `204`; a second press is `409`. Remove from inbox on a proposal dismisses it. Neither brings the comment back.
 
+### `GET /api/launch-orders/station` (alias `GET /api/v1/launch-orders/station`)
+
+This station's own launch view, which another station reads through [its relay](#launch-orders-lists-of-another-station-apiv1stationsidlaunch-ordersroute). It carries no `env`, `args`, executable or directory path, or token.
+
+```json
+{
+  "fleets": [{
+    "key": "work", "name": "Work", "color": "#123456", "ink": "#ffffff", "color_index": 0, "owners": ["acme"],
+    "can_launch": true,
+    "docks": [{"harness": "claude", "executable_found": true, "models": ["opus"], "models_source": "built_in",
+               "autopilot_ready": false, "autopilot_reason": "autopilot is not proven on claude in fleet work: its guard probe has not passed"}]
+  }],
+  "resources": []
+}
+```
+
+- `key`, `name`, `color`, `ink`, `color_index` (absent for a custom color), `owners`, `models` and `models_source` are as in `GET /api/config`. `owners` and `docks` are `[]` when empty.
+- `can_launch` is stricter than the config view's, which needs only search roots: here it also needs a dock whose executable was found. When it is `false`, `reason` says why in words to show.
+- `autopilot_ready` says whether `POST /api/ships` with `autopilot: true` would pass the gate for that fleet and dock now (the guard probe and the fleet's advisor). `autopilot_reason` says why not and is absent when ready. Reading posts no Inbox notice.
+- `resources` is the list `GET /api/resources` answers.
+
 ### `POST /api/launch-orders/dirs` (alias `POST /api/v1/launch-orders/dirs`)
 
 Body: `fleet`, `harness`, and either `source` and `order_id` (the server reads the order) or the `repo` and `text` the order would have. Answers `{"entries": [...], "selected": ..., "reason": ..., "clone": ...}`. The entries are the checkouts and search roots of the fleet, which include its `clone_root`. Each entry carries `remotes`, the identity (`host/owner/repo`, lower case) of each of its git remotes, empty when it has none.
@@ -1451,6 +1472,33 @@ A ship's or crew boat's terminal on another station is relayed too, as a WebSock
 A ship's or crew boat's live conversation on another station is relayed over the ships socket: see [A ship on another station](#a-ship-on-another-station).
 
 No other path under `/api/v1/stations/<id>/ships/` is relayed: Wake, the PR reads (`pr`, `stack`, `findings`) and the stop and merge actions work only on the station that runs the ship. The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
+
+### Launch orders' lists of another station: `/api/v1/stations/<id>/launch-orders/<route>`
+
+A client reads the lists for a launch on a paired station through the station it opened. `<id>` is the station to launch on. Each route has the method, query, request and answer of the same route under `/api/v1/launch-orders/`. A fleet key is that station's own, passed through unchanged, and `skills` answers its own `favorite` marks and `commodore` state.
+
+| Method | Route | Request body cap | Answer cap |
+| --- | --- | --- | --- |
+| `GET` | `station` | no body | 1 MiB |
+| `POST` | `dirs` | 4 MiB | 8 MiB |
+| `GET` | `skills` | no body | 1 MiB |
+| `GET` | `crew` | no body | 1 MiB |
+
+For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
+
+An order launches only from the station it is on for now: a `dirs` body for a paired station that has a non-empty `source` or `order_id` is refused and the station is not called.
+
+| Status | When |
+| --- | --- |
+| 400 | A `dirs` body for a paired station names an order, is empty or is not JSON |
+| 403 | A paired station called |
+| 404 | `<id>` is neither this station nor a paired one, or the route or method is not in the table (`commodore` is not relayed) |
+| 413 | A `dirs` body for a paired station is over its cap or could not be read |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap |
+| 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve its launch orders yet |
+| 504 | No answer within 20 seconds |
+
+These are `{"error"}`.
 
 ### `GET /api/v1/devices`
 
