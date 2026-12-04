@@ -403,11 +403,12 @@ The server answers an open with `{"type": "conversation_opened", "ship": "<ship>
 | Status | When |
 | --- | --- |
 | `400` | The body is not JSON, or `station` is missing or not a string |
+| `403` | The caller is a station |
 | `422` | The id is neither this station's nor a paired station's; nothing changes |
 | `409` | `config.json` is invalid or changed under the write; nothing changes |
 | `500` | The config file or the store could not be written, and the value is unchanged; or the value was saved here but could not be queued for the group |
 
-Any authenticated client may call it, a paired device's Bearer included (`/api/v1/home-station`); AdmiralBot's actor token is refused at the guard.
+A request from this Mac or a paired device may call it, the device's Bearer on `/api/v1/home-station` included; AdmiralBot's actor token is refused at the guard.
 
 Removing the home station (`DELETE /api/stations/{id}`) clears the value here and for the stations that remain. The removal answers as for any station.
 

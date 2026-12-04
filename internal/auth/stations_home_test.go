@@ -8,6 +8,8 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -113,6 +115,29 @@ func refusedPut(t *testing.T, body string, mirrorErr error, status int) {
 
 func TestHomeStationRouteRefusesAStationThatIsNotPaired(t *testing.T) {
 	refusedPut(t, `{"station":"`+id("d")+`"}`, nil, http.StatusUnprocessableEntity)
+}
+
+// A station's set arrives as a change, so its queue keeps the order.
+func TestHomeStationRouteRefusesAStationsToken(t *testing.T) {
+	g := newGroup(t, everyone...)
+	g.everyHome("a", "c", everyone...)
+	url := g.srv.URL + "/from/b/to/" + g.members["a"].node.Name + "/api/home-station"
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, url, strings.NewReader(`{"station":"`+id("b")+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+peerToken("b", "a"))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("b's token set the home station on a: %d, want 403", resp.StatusCode)
+	}
+	g.settle()
+	g.wantHome("after a station's PUT", "c", everyone...)
 }
 
 func TestHomeStationRouteRefusesABadBody(t *testing.T) {
@@ -354,6 +379,32 @@ func TestHomeStationStaysWhenAnotherStationIsRemoved(t *testing.T) {
 	}
 	g.settle()
 	g.wantHome("after a removed another station", "c", "a", "c")
+}
+
+// A config file cleared over a store that still names the station would be written back at the next start.
+func TestHomeStationConfigFileIsLeftWhenTheClearCannotBeStored(t *testing.T) {
+	g := newGroup(t, everyone...)
+	g.everyHome("a", "c", everyone...)
+	_, before := g.mirror("a")
+	// A directory in the store file's place fails this store's write and no other.
+	store := filepath.Join(g.members["a"].home, "station-home.json")
+	saved, err := os.ReadFile(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Remove(store), os.Mkdir(store, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if rec := g.local("a", "DELETE", "/api/stations/"+id("c")); rec.Code != http.StatusNoContent {
+		t.Errorf("a removes the home station while its store refuses writes: %d %s, want 204", rec.Code, rec.Body)
+	}
+	if _, wrote := g.mirror("a"); len(wrote) != len(before) {
+		t.Errorf("a clear that could not be stored wrote %q to the config file", wrote[len(before):])
+	}
+	if err := errors.Join(os.Remove(store), os.WriteFile(store, saved, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	g.wantHome("after the failed clear", "c", "a")
 }
 
 func TestHomeStationRemovalGoesThroughWhenTheClearFails(t *testing.T) {

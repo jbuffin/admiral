@@ -101,6 +101,11 @@ func (a *Auth) syncMirror() {
 
 func (a *Auth) serveHomeStation(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, reason string) { writeJSON(w, status, map[string]string{"error": reason}) }
+	// A station's set arrives as a change, so its queue keeps the order.
+	if _, ok := StationID(r); ok {
+		fail(http.StatusForbidden, "a station sends the home station as a change")
+		return
+	}
 	var body struct{ Station *string }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil || body.Station == nil {
 		fail(http.StatusBadRequest, `expected {"station": "<id>"}, or "" to clear`)
@@ -160,11 +165,11 @@ func (a *Auth) clearHomeOf(removed string) {
 		return
 	}
 	next := homeSet{Version: set.Version + 1, Station: own}
-	a.mirrorOrLog("")
 	if err := a.saveHome(next); err != nil {
 		logHome("save the clear", err)
 		return
 	}
+	a.mirrorOrLog("")
 	if err := a.Spread(kindHome, next); err != nil {
 		logHome("queue the clear for the group", err)
 	}
