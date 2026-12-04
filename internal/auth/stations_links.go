@@ -1,0 +1,218 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/jbuffin/admiral/internal/station"
+)
+
+const linksFile = "station-links.json"
+
+// No run of edits reaches it, so a received set can't leave local edits to wrap to 0.
+const maxLinksVersion = 1 << 62
+
+// Carries the whole set, so members converge whatever order edits arrive in.
+const kindLinks = "station-links"
+
+type fleetRef struct {
+	Station string `json:"station"`
+	Fleet   string `json:"fleet"`
+}
+
+type fleetLink struct {
+	ID     string     `json:"id"`
+	Fleets []fleetRef `json:"fleets"`
+}
+
+// linkSet is the group's links. Each edit raises Version, and joining from no group resets it to 0; Station wrote the last edit and breaks a tie.
+type linkSet struct {
+	Version uint64      `json:"version"`
+	Station string      `json:"station"`
+	Links   []fleetLink `json:"links"`
+}
+
+func (s linkSet) newerThan(o linkSet) bool {
+	return s.Version > o.Version || s.Version == o.Version && s.Station > o.Station
+}
+
+// valid reports whether no link holds two fleets of a station, and no fleet is in two links.
+func (s linkSet) valid() bool {
+	if s.Version > maxLinksVersion {
+		return false
+	}
+	ids, taken := map[string]bool{}, map[fleetRef]bool{}
+	for _, l := range s.Links {
+		if l.ID == "" || ids[l.ID] || len(l.Fleets) < 2 {
+			return false
+		}
+		ids[l.ID] = true
+		stations := map[string]bool{}
+		for _, f := range l.Fleets {
+			if !station.ValidID(f.Station) || f.Fleet == "" || stations[f.Station] || taken[f] {
+				return false
+			}
+			stations[f.Station], taken[f] = true, true
+		}
+	}
+	return true
+}
+
+func (a *Auth) loadLinks() error {
+	b, err := os.ReadFile(filepath.Join(a.home, linksFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, &a.links)
+}
+
+// currentLinks is the set as it is now; its slices are replaced, never changed in place.
+func (a *Auth) currentLinks() linkSet {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.links
+}
+
+// setLinks keeps the new set only when it reached the disk. Callers hold linksMu.
+func (a *Auth) setLinks(s linkSet) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.writeStore(linksFile, s); err != nil {
+		return err
+	}
+	a.links = s
+	return nil
+}
+
+// refuseLink is why these fleets can't be a link beside the others, with the status to answer.
+func (a *Auth) refuseLink(fleets []fleetRef, others []fleetLink) (int, string) {
+	if len(fleets) < 2 {
+		return http.StatusBadRequest, "a link needs fleets on at least two stations"
+	}
+	self, own := a.Self().ID, a.ownSummary().Fleets
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	seen := map[string]bool{}
+	for _, f := range fleets {
+		if seen[f.Station] {
+			return http.StatusBadRequest, "a link holds one fleet per station"
+		}
+		seen[f.Station] = true
+		known := own
+		if f.Station != self {
+			rec := a.station(f.Station)
+			if rec == nil {
+				return http.StatusNotFound, "no such station"
+			}
+			known = rec.Fleets
+		}
+		// An empty list for another station may only mean its fleets were never read.
+		lacks := !slices.ContainsFunc(known, func(s FleetSummary) bool { return s.Key == f.Fleet })
+		if f.Fleet == "" || lacks && (f.Station == self || len(known) > 0) {
+			return http.StatusNotFound, "that station has no fleet " + f.Fleet
+		}
+		if slices.ContainsFunc(others, func(l fleetLink) bool { return slices.Contains(l.Fleets, f) }) {
+			return http.StatusConflict, "fleet " + f.Fleet + " is already in another link"
+		}
+	}
+	return 0, ""
+}
+
+// serveLink makes a link, or changes or removes the one the path names.
+func (a *Auth) serveLink(w http.ResponseWriter, r *http.Request) {
+	fail := func(status int, msg string) { writeJSON(w, status, map[string]string{"error": msg}) }
+	// A station's links arrive as a change, so its queue keeps the order.
+	if _, ok := StationID(r); ok {
+		fail(http.StatusForbidden, "a station sends links as a change")
+		return
+	}
+	var body struct{ Fleets []fleetRef }
+	var badBody error
+	if r.Method != http.MethodDelete {
+		badBody = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
+	}
+	// Held through the spread, so changes queue in the order they were saved.
+	a.linksMu.Lock()
+	defer a.linksMu.Unlock()
+	set := a.currentLinks()
+	links := slices.Clone(set.Links)
+	id := r.PathValue("id")
+	i := slices.IndexFunc(links, func(l fleetLink) bool { return l.ID == id })
+	if id != "" {
+		if i < 0 {
+			fail(http.StatusNotFound, "no such link")
+			return
+		}
+		links = slices.Delete(links, i, i+1)
+	}
+	link := fleetLink{id, body.Fleets}
+	if r.Method != http.MethodDelete {
+		if badBody != nil {
+			fail(http.StatusBadRequest, `expected {"fleets": [{"station": "…", "fleet": "…"}]}`)
+			return
+		}
+		if status, why := a.refuseLink(link.Fleets, links); why != "" {
+			fail(status, why)
+			return
+		}
+		if id == "" {
+			var err error
+			if link.ID, err = newToken(); err != nil {
+				fail(http.StatusInternalServerError, "could not make a link id")
+				return
+			}
+			i = len(links)
+		}
+		links = slices.Insert(links, i, link)
+	}
+	next := linkSet{Version: set.Version + 1, Station: a.Self().ID, Links: links}
+	if err := a.setLinks(next); err != nil {
+		fail(http.StatusInternalServerError, "could not save the links")
+		return
+	}
+	if err := a.Spread(kindLinks, next); err != nil {
+		fail(http.StatusInternalServerError, "saved here, but could not queue the news for the group; the next change to any link sends it")
+		return
+	}
+	if r.Method == http.MethodDelete {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, link)
+}
+
+// forgetLinks drops the set of an earlier pairing, whose higher version would outrank the group being joined.
+func (a *Auth) forgetLinks() error {
+	a.linksMu.Lock()
+	defer a.linksMu.Unlock()
+	return a.setLinks(linkSet{})
+}
+
+// sendLinks gives a station that was just added the group's set.
+func (a *Auth) sendLinks(stationID string) error {
+	a.linksMu.Lock()
+	defer a.linksMu.Unlock()
+	return a.SendChange(stationID, kindLinks, a.currentLinks())
+}
+
+// An unusable payload is dropped, since an error would hold up every later change from the sender.
+func (a *Auth) applyLinks(_ context.Context, _ string, payload json.RawMessage) error {
+	var got linkSet
+	if json.Unmarshal(payload, &got) != nil || !got.valid() {
+		return nil
+	}
+	a.linksMu.Lock()
+	defer a.linksMu.Unlock()
+	if !got.newerThan(a.currentLinks()) {
+		return nil
+	}
+	return a.setLinks(got)
+}

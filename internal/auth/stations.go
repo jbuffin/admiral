@@ -231,6 +231,13 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, err := newToken()
+	// A station added again is still in its group, and its links may be newer than the sponsor's.
+	a.mu.Lock()
+	alone := len(a.stations) == 0
+	a.mu.Unlock()
+	if err == nil && alone {
+		err = a.forgetLinks()
+	}
 	if err == nil {
 		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
 	}
@@ -282,9 +289,10 @@ func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, stationView{s.ID, s.Name, s.Login, s.NodeName, s.PairedAt, s.LastSeen, status})
 	}
+	links := append([]fleetLink{}, a.links.Links...)
 	a.mu.Unlock()
 	self := selfView{a.Self(), stationStatus{Online: true, Summary: a.ownSummary(), Missing: []string{}}}
-	writeJSON(w, http.StatusOK, map[string]any{"self": self, "stations": out})
+	writeJSON(w, http.StatusOK, map[string]any{"self": self, "stations": out, "links": links})
 }
 
 func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {

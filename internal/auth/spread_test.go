@@ -123,6 +123,9 @@ func (g *group) open(k string) {
 		}),
 		auth.WithPeers(func(context.Context) ([]auth.TailnetPeer, error) { return g.peers(k), nil }),
 		auth.WithAPIVersions([]int{1}),
+		auth.WithSummary(func() auth.Summary {
+			return auth.Summary{Fleets: []auth.FleetSummary{{Key: "home", Name: "Home"}, {Key: "work", Name: "Work"}}}
+		}),
 		auth.WithStation(station.Identity{ID: m.id, Name: "Station " + k}), auth.WithWhois(g.whois.whois),
 		auth.WithBackoff(firstWait, longestWait), auth.WithBaseURL(func() string { return "http://192.168.1.10:7420" }),
 		auth.WithPeerURL(func(dns string) string { return g.srv.URL + "/from/" + k + "/to/" + dns }))

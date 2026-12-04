@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,28 @@ type stationRow struct {
 type stationList struct {
 	Self     stationRow   `json:"self"`
 	Stations []stationRow `json:"stations"`
+	Links    []struct {
+		Fleets []struct {
+			Station string `json:"station"`
+			Fleet   string `json:"fleet"`
+		} `json:"fleets"`
+	} `json:"links"`
+}
+
+// stationNames is what to call each station: its name, or its id where two share one.
+func (l stationList) stationNames() map[string]string {
+	all := append([]stationRow{l.Self}, l.Stations...)
+	count := map[string]int{}
+	for _, s := range all {
+		count[strings.ToLower(s.Name)]++
+	}
+	names := map[string]string{}
+	for _, s := range all {
+		if count[strings.ToLower(s.Name)] == 1 {
+			names[s.ID] = s.Name
+		}
+	}
+	return names
 }
 
 func listStations(base string) (stationList, []byte, error) {
@@ -76,6 +99,14 @@ func Stations(args []string, std IO) error {
 	row(std.Out, l.Self.Name, "this Mac")
 	for _, s := range l.Stations {
 		row(std.Out, s.Name, s.Login, s.Node, clock(s.PairedAt), clock(s.LastSeen), s.ID)
+	}
+	names := l.stationNames()
+	for _, link := range l.Links {
+		fields := []string{"linked"}
+		for _, f := range link.Fleets {
+			fields = append(fields, cmp.Or(names[f.Station], f.Station)+"/"+f.Fleet)
+		}
+		row(std.Out, fields...)
 	}
 	return nil
 }

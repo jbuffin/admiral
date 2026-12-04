@@ -64,6 +64,7 @@ type Auth struct {
 	self        station.Identity // guarded by selfMu
 	selfMu      sync.RWMutex
 	nameMu      sync.Mutex // one rename at a time; taken before mu
+	linksMu     sync.Mutex // one change of links at a time; taken before mu
 	summary     func() Summary
 	statusWait  time.Duration
 	whois       func(context.Context, string) (TailnetNode, error)
@@ -77,6 +78,7 @@ type Auth struct {
 	mu       sync.Mutex
 	devices  []*device
 	stations []*stationRecord
+	links    linkSet
 	socks    map[*socket]struct{}
 	code     liveCode
 	fails    []time.Time
@@ -190,12 +192,16 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	if err := a.loadStations(); err != nil {
 		return nil, err
 	}
+	if err := a.loadLinks(); err != nil {
+		return nil, err
+	}
 	if err := a.loadChanges(); err != nil {
 		return nil, err
 	}
 	a.HandleChange(kindJoin, a.applyJoin)
 	a.HandleChange(kindJoinToken, a.applyJoinToken)
 	a.HandleChange(kindName, a.applyName)
+	a.HandleChange(kindLinks, a.applyLinks)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.prune() {

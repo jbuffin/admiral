@@ -28,6 +28,7 @@ type fakeStations struct {
 	port      string
 	addStatus int
 	addBody   string
+	links     []any
 
 	mu   sync.Mutex
 	sent []seen
@@ -57,6 +58,7 @@ func startStationsFake(t *testing.T) *fakeStations {
 				"self": map[string]string{"id": selfID, "name": "Laptop"},
 				"stations": []any{row(studioID, "Mac Studio", "studio.tailnet.ts.net"),
 					row(twinOneID, "Mini", "mini-1.tailnet.ts.net"), row(twinTwoID, "Mini", "mini-2.tailnet.ts.net")},
+				"links": f.links,
 			})
 		case path == "/api/stations" && r.Method == http.MethodPost:
 			w.WriteHeader(f.addStatus)
@@ -137,6 +139,34 @@ func TestStationsJSONPrintsTheServersBody(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Self.ID != selfID || len(got.Stations) != 3 || got.Stations[0].ID != studioID {
 		t.Errorf("--json output = %q (err %v)", out, err)
+	}
+}
+
+func TestStationsListsTheLinksAfterTheStations(t *testing.T) {
+	f := startStationsFake(t)
+	link := func(id string, refs ...string) map[string]any {
+		var fleets []any
+		for i := 0; i < len(refs); i += 2 {
+			fleets = append(fleets, map[string]string{"station": refs[i], "fleet": refs[i+1]})
+		}
+		return map[string]any{"id": id, "fleets": fleets}
+	}
+	f.links = []any{link("l1", selfID, "home", studioID, "work"), link("l2", twinOneID, "notes", twinTwoID, "games")}
+	out, err := runStations("", "--port", f.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := lineWith(out, "Laptop/home")
+	if !strings.Contains(named, "Mac Studio/work") {
+		t.Errorf("no line names the link of Laptop/home and Mac Studio/work:\n%s", out)
+	}
+	// Two stations are named Mini, so a name would not say which.
+	twins := lineWith(out, twinOneID+"/notes")
+	if !strings.Contains(twins, twinTwoID+"/games") || strings.Contains(out, "Mini/") {
+		t.Errorf("the link between the two Minis must name them by id:\n%s", out)
+	}
+	if strings.Index(out, "Laptop/home") < strings.Index(out, "mini-2.tailnet.ts.net") {
+		t.Errorf("links must come after the stations table:\n%s", out)
 	}
 }
 
