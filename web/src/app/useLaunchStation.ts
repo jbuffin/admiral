@@ -75,7 +75,7 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
       if (linked !== null) return setFar({ id: chosen, view: r.data, fleet: r.data.fleets.some((f) => f.key === linked) ? linked : '' });
       const free = r.data.fleets.filter((f) => !inALink(view, chosen, f.key));
       const usable = free.filter((f) => f.can_launch);
-      if (usable.length === 0) return refuse(free.find((f) => f.reason)?.reason ?? (r.data.fleets.length ? OTHER_LINKS : 'No fleet there can launch'));
+      if (usable.length === 0) return refuse(free.find((f) => f.reason)?.reason ?? (!free.length && r.data.fleets.length ? OTHER_LINKS : 'No fleet there can launch'));
       setFar({ id: chosen, view: r.data, fleet: preselect(usable, fleet.owners ?? []) });
     });
     return () => {
@@ -87,13 +87,15 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     if (!chosen || !view) return null;
     const read = far?.id === chosen ? far : null;
     const linked = linkedFleet(view, fleet.key, chosen);
+    const there = read?.view.fleets.find((f) => f.key === read.fleet);
     return {
+      cant: there && (!there.can_launch || !there.docks.length) ? there.reason || "That fleet can't launch" : '',
       id: chosen,
       name: view.stations.find((s) => s.id === chosen)!.name,
       view: read?.view,
       fleet: read?.fleet ?? '',
-      docks: read?.view.fleets.find((f) => f.key === read.fleet)?.docks ?? [],
-      // A link's own fleet stays listed even when it can't launch, so the docks say why.
+      docks: there?.docks ?? [],
+      // A link's own fleet stays listed even when it can't launch, so the sheet says why.
       offered: (read?.view.fleets ?? []).filter((f) => f.key === linked || (f.can_launch && (linked !== null || !inALink(view, chosen, f.key)))),
       linked: linked !== null,
     };

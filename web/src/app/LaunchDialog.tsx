@@ -100,6 +100,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // Set by a station or fleet switch until the pins and the member are checked against the new crew list.
   const [checkCrew, setCheckCrew] = useState(false);
   const [dropped, setDropped] = useState<string[]>([]);
+  const [checkError, setCheckError] = useState('');
 
   // Everything read from one station and fleet goes before another's is read; setters only, so a late caller is safe.
   const reset = () => {
@@ -114,17 +115,18 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setMembersFailed(false);
     setHeld([]);
     setDropped([]);
+    setCheckError('');
     setCheckCrew(true);
   };
   const station = useLaunchStation(fleet, !given && !campaign && !issues?.length, reset);
   const away = station.away;
   const lists = away ? stationApi(away.id, '/launch-orders') : '/launch-orders';
-  // Empty until another station's fleet is known, and nothing is read from it before then.
-  const fleetKey = away ? away.fleet : fleet.key;
+  // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
+  const fleetKey = away ? (away.docks.length ? away.fleet : '') : fleet.key;
   const target = `${lists}\n${fleetKey}`;
   const docks = away ? away.docks : fleet.docks;
-  // A station without the picked dock shows its first one.
-  const harness = docks.some((d) => d.harness === dockPick) ? dockPick : (docks[0]?.harness ?? dockPick);
+  // A station without the picked dock shows its first one, and never borrows this station's.
+  const harness = docks.some((d) => d.harness === dockPick) ? dockPick : (docks[0]?.harness ?? (away ? '' : dockPick));
   // Relayed list reads don't say which station failed.
   const named = (message: string) => (!away || message.startsWith(`${away.name}:`) ? message : `${away.name}: ${message}`);
 
@@ -227,8 +229,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setDropped([...new Set([...pinned, member])].filter((n) => n && !has.has(n)));
     setPinned(pinned.filter((n) => has.has(n)));
     if (!has.has(member)) setMember('');
+    setCheckError('');
     setCheckCrew(false);
-  });
+  }, (error) => setCheckError(named(error)));
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -248,7 +251,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const noExecutable = !!farDock && !farDock.executable_found;
   // This station's sheet leaves the autopilot gate to the server.
   const autopilotReady = !away || !!farDock?.autopilot_ready;
-  const blocked = noExecutable || !fleetKey;
+  const blocked = noExecutable || !fleetKey || !!away?.cant;
+  // A failed list read of the same crew already says so.
+  const listUnread = (launchingAs && membersFailed) || (pinning && crewFailed);
   const clone = dirs?.clone ?? null;
   const cloning = dir === CLONE && !!clone;
   const crewOffered = crewOptions(crewAnswer?.members ?? [], harness);
@@ -368,6 +373,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           ) : null}
           {away?.view && !away.linked ? <p class="note">{`No link joins ${fleet.name} with a fleet on ${away.name}. Launching links the two fleets.`}</p> : null}
 
+          {away?.cant ? <p class="note warn">{named(away.cant)}</p> : null}
           <DockPicker docks={docks} harness={harness} onChange={setHarness} note={away ? (h) => (away.docks.find((d) => d.harness === h)?.executable_found ? 'executable found' : 'executable not found') : undefined} />
           {noExecutable ? <p class="note warn">{`${cap(harness)} can't launch: its executable was not found on ${away!.name}.`}</p> : null}
 
@@ -426,7 +432,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
             <p class="note warn" key={n}>{`${n} isn't in ${away ? `${away.name}'s` : 'this'} crew list, so it was dropped.`}</p>
           ))}
 
-          {pinning && crewFailed ? <p class="note warn">{`Couldn't load crew members${away ? ` from ${away.name}` : ''}`}</p> : null}
+          {checkError && !listUnread ? <p class="note warn">{checkError}</p> : null}
+          {pinning && crewFailed ?<p class="note warn">{`Couldn't load crew members${away ? ` from ${away.name}` : ''}`}</p> : null}
           {pinning && crewAnswer && crewAnswer.errors.length > 0 ? (
             <p class="note warn">{`Crew members can't be pinned: ${crewAnswer.errors.map((e) => `${e.layer}${e.file ? `/${e.file}` : ''}: ${e.message}`).join('; ')}`}</p>
           ) : null}

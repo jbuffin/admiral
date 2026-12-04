@@ -1133,6 +1133,26 @@ test('a Launch as member the chosen station lacks is dropped with one line namin
   expect(posts[0]).not.toHaveProperty('member');
 });
 
+test('a crew check that fails after a switch says so once, naming the station, and the next switch reads it again', async () => {
+  const withCommodore: SkillsAnswer = { ...farSkills, commodore: { found: false, name: 'commodore', state: 'missing' } };
+  let down = true;
+  across({ skills: () => json(withCommodore), crew: () => (down ? json({ error: 'crew is down' }, 500) : crewOf()()) }, { skills: () => json(commodore), crew: crewOf(mate('ann', 'scribe')) });
+  open();
+  await ready();
+  fireEvent.click(await screen.findByRole('checkbox', { name: /^ann/ }));
+
+  await onStudio();
+  await waitFor(() => expect(screen.queryAllByText(/Studio[^.]*crew is down/)).toHaveLength(1));
+
+  await pick(/^This (Mac|PC)/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  expect(screen.queryByText(/crew is down/)).toBeNull();
+  down = false;
+  await onStudio();
+  await waitFor(() => expect(lines('ann')).toHaveLength(1));
+  expect(screen.queryByText(/crew is down/)).toBeNull();
+});
+
 test('each dock of another station says whether its executable was found there, and one without it cannot launch', async () => {
   const posts = across({ station: view([farFleet('work', { docks: [farDock('claude'), farDock('codex', { executable_found: false })] })]) });
   open();
@@ -1180,10 +1200,35 @@ test("another station gates Autopilot on its dock's readiness and says why, offe
 });
 
 test.each([
+  ['has no dock', { can_launch: false, reason: 'no dock there', docks: [] }, /no dock there/],
+  ['has no dock and no reason', { docks: [] }, /fleet can't launch/],
+  ['cannot launch', { can_launch: false, reason: 'no search roots' }, /no search roots/],
+])('a linked fleet that %s says why, blocks both launches and is never asked about a dock it lacks', async (_, over, why) => {
+  const posts = across({ station: view([farFleet('work', over)]) });
+  open();
+  await ready();
+  choose(/codex/i);
+  await ready('codex');
+
+  await pick(/^Studio/);
+  expect(await screen.findByText(why)).toBeTruthy();
+  expect(launch().disabled).toBe(true);
+  const just = screen.queryByRole('button', { name: 'Just launch' }) as HTMLButtonElement | null;
+  expect(just?.disabled ?? true).toBe(true);
+  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  expect(posts).toEqual([]);
+
+  await pick(/^This (Mac|PC)/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  if ('docks' in over) expect(relayed.filter((r) => r.route !== 'station')).toEqual([]);
+});
+
+test.each([
   ['an offline station', { online: false }, [linked], {}, /Offline/],
   ['a station the launching fleet is linked past', {}, [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}, /Settings/],
   ['a station where no fleet can launch', {}, [], { station: view([farFleet('work', { can_launch: false, reason: 'no dock has its executable' })]) }, /no dock has its executable/],
   ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /link/i],
+  ['a station whose free fleets cannot launch and say nothing', {}, [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], { station: view([farFleet('lab'), farFleet('work', { can_launch: false })]) }, /No fleet there can launch/],
 ])('%s is greyed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
   serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', over)], links)), remote: { [STUDIO]: studio(remote) } });
   open();
