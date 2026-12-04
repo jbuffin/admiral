@@ -158,7 +158,7 @@ func stationsAdd(args []string, std IO) error {
 
 // resolveStation treats a key that is one station's id and another's name as
 // ambiguous: names are chosen by the other stations themselves.
-func resolveStation(list []stationRow, key, among string) (stationRow, error) {
+func resolveStation(list []stationRow, key, notFound, plural string) (stationRow, error) {
 	var hits []stationRow
 	for _, s := range list {
 		if s.ID == key || s.Name == key {
@@ -167,7 +167,7 @@ func resolveStation(list []stationRow, key, among string) (stationRow, error) {
 	}
 	switch len(hits) {
 	case 0:
-		return stationRow{}, fmt.Errorf("no %s %q (see `admiral stations`)", among, key)
+		return stationRow{}, fmt.Errorf(notFound+" (see `admiral stations`)", key)
 	case 1:
 		return hits[0], nil
 	}
@@ -175,15 +175,8 @@ func resolveStation(list []stationRow, key, among string) (stationRow, error) {
 	for i, s := range hits {
 		ids[i] = s.ID
 	}
-	// This Mac can be one of the hits for home, so don't call them all paired there.
-	noun := "paired stations"
-	if among != pairedOnly {
-		noun = "stations"
-	}
-	return stationRow{}, fmt.Errorf("%q matches %d %s; use an id: %s", key, len(hits), noun, strings.Join(ids, ", "))
+	return stationRow{}, fmt.Errorf("%q matches %d %s; use an id: %s", key, len(hits), plural, strings.Join(ids, ", "))
 }
-
-const pairedOnly = "paired station"
 
 func stationsHome(args []string, std IO) error {
 	fs := newFlags("stations home")
@@ -214,7 +207,7 @@ func stationsHome(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	s, err := resolveStation(append([]stationRow{l.Self}, l.Stations...), pos[0], "this Mac or a "+pairedOnly)
+	s, err := resolveStation(append([]stationRow{l.Self}, l.Stations...), pos[0], "%q is not this Mac or a paired station", "stations")
 	if err != nil {
 		return err
 	}
@@ -266,7 +259,7 @@ func stationsRemove(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	s, err := resolveStation(l.Stations, name, pairedOnly)
+	s, err := resolveStation(l.Stations, name, "no paired station %q", "paired stations")
 	if err != nil {
 		return err
 	}
