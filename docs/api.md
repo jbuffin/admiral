@@ -1337,7 +1337,7 @@ Another station's fleet key is checked against the fleets it last reported. If i
 Limits:
 
 - The last writer wins over the whole set, not one link. Of two edits made at the same time on different stations (any two links), one is dropped on every station although it was answered with success. The edit with the higher version wins; at equal versions, the one from the higher station id. Read the links again and repeat the dropped edit.
-- A station added to the group takes the adding station's set and drops its own. If the adding station has not yet received the group's newest edit, the added one is behind until the next edit.
+- A station added to the group takes the adding station's set and drops its own. If the adding station has not yet received the group's newest edit, or another member's newer edit reaches the added station before the adding station's set does, the added one is behind until the next edit.
 - A station too old to know `station-links` answers 422, and the sender's queue for it, later changes included, waits until it updates.
 - A rename of a station that is offline reaches it when it returns.
 
