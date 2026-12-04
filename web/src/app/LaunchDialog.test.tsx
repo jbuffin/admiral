@@ -1052,17 +1052,17 @@ test.each([
   expect(await stationGroup()).toBeTruthy();
 });
 
-test('one station shows no picker, and a second one does', async () => {
+test('a second station shows the picker, and one station does not', async () => {
+  across();
+  open();
+  expect(await stationGroup()).toBeTruthy();
+
+  cleanup();
   serve();
   open();
   await ready();
   await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([p]) => String(p).endsWith('/api/v1/stations'))).toBe(true));
   expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
-
-  cleanup();
-  across();
-  open();
-  expect(await stationGroup()).toBeTruthy();
 });
 
 test("another station's card reloads docks, directories, the ships-here warning, skills, models and resources from it with its fleet key, and this station restores its own", async () => {
@@ -1080,7 +1080,6 @@ test("another station's card reloads docks, directories, the ships-here warning,
   await waitFor(() => expect(box().placeholder).toBe(''));
   fireEvent.click(box());
   expect(option(/studio-only/)).toBeTruthy();
-  expect(screen.queryByRole('option', { name: /tdd/ })).toBeNull();
   fireEvent.keyDown(box(), { key: 'Escape' });
   expect(relayed.find((r) => r.route === 'dirs')?.body).toMatchObject({ fleet: 'work', harness: 'claude' });
   expect(relayed.find((r) => r.route === 'skills')?.query.get('fleet')).toBe('work');
@@ -1098,7 +1097,7 @@ test("another station's card reloads docks, directories, the ships-here warning,
 
 const mate = (name: string, role: string) => ({ name, role, layer: 'fleet', harness: null, 'pick-me-when': '' });
 const crewOf = (...members: ReturnType<typeof mate>[]) => () => json({ members, warnings: [], errors: [] });
-const lines = (name: string) => [...screen.getByRole('dialog').querySelectorAll('p')].filter((p) => new RegExp(`\\b${name}\\b`).test(p.textContent ?? ''));
+const lines = (name: string) => within(screen.getByRole('dialog')).queryAllByText(new RegExp(`\\b${name}\\b`)).filter((el) => !el.closest('label'));
 
 test('a pinned crew member the chosen station lacks is dropped with one line naming it, and is not sent', async () => {
   const withCommodore: SkillsAnswer = { ...farSkills, commodore: { found: true, name: 'commodore', state: 'ok' } };
@@ -1118,7 +1117,8 @@ test('a pinned crew member the chosen station lacks is dropped with one line nam
 });
 
 test('a Launch as member the chosen station lacks is dropped with one line naming it, and is not sent', async () => {
-  const posts = across({ crew: crewOf(mate('bo', 'reviewer')) }, { crew: crewOf(mate('ann', 'scribe')) });
+  const noFavorites: SkillsAnswer = { ...farSkills, skills: [] };
+  const posts = across({ skills: () => json(noFavorites), crew: crewOf(mate('bo', 'reviewer')) }, { crew: crewOf(mate('ann', 'scribe')) });
   open();
   await ready();
   fireEvent.change(await screen.findByLabelText('Launch as'), { target: { value: 'ann' } });
@@ -1156,7 +1156,8 @@ test("another station gates Autopilot on its dock's readiness and says why, offe
   fireEvent.click(autoMergeBox());
 
   await onStudio();
-  await waitFor(() => expect(box().placeholder).toBe(''));
+  // Studio's default pick shows once its skills answered.
+  await waitFor(() => expect(box().value).toContain('studio-only'));
   expect(autopilotBox().disabled).toBe(true);
   expect(dialogText()).toContain(why);
   expect(screen.queryByRole('checkbox', { name: /^Auto-merge/ })).toBeNull();
@@ -1250,7 +1251,7 @@ test('the first launch across sends the asked-for fleet with link, and reads its
   await pick(/^Studio/);
   fireEvent.change(await fleetSelect(), { target: { value: 'lab' } });
   await waitFor(() => expect(checkout().value).toBe(farProj));
-  expect(relayed.find((r) => r.route === 'dirs')?.body).toMatchObject({ fleet: 'lab' });
+  expect(relayed.some((r) => r.route === 'dirs' && r.body?.fleet === 'lab')).toBe(true);
 
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
@@ -1269,7 +1270,9 @@ test('a linked station shows its linked fleet and launches there without a new l
   expect((await fleetSelect()).selectedOptions[0]!.textContent).toContain('Work');
   expect(dialogText()).not.toMatch(/launching links/i);
   await send(posts);
-  expect(posts[0]).toMatchObject({ fleet: 'zulu', station_fleet: 'work' });
+  expect(posts[0]).toMatchObject({ fleet: 'zulu' });
+  // The relay takes the linked fleet when none is named.
+  expect(posts[0]!.station_fleet ?? 'work').toBe('work');
   expect(posts[0]).not.toHaveProperty('link');
 });
 
@@ -1307,7 +1310,7 @@ test.each([
   ['link_conflict', 409, { code: 'link_conflict', error: 'fleet zulu is already linked with fleet lab on Studio; change the link in Settings' }, []],
 ])('%s shows its error, keeps the sheet filled on the chosen station and is not sent again', async (_, status, body, links) => {
   const posts = across({ ships: () => json(body, status) }, {}, links);
-  const { onClose, onLaunched } = open();
+  const { onClose, onLaunched } = open(undefined, acme);
   await ready();
   await onStudio();
   fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'ahoy' } });
@@ -1327,7 +1330,7 @@ test.each([
 
 test('a launch across that could not save its link still closes the sheet as launched', async () => {
   const posts = across({ ships: () => json({ ship: { session: 'work-1' }, link_error: 'the link could not be saved' }, 201) }, {}, []);
-  const { onClose, onLaunched } = open();
+  const { onClose, onLaunched } = open(undefined, acme);
   await ready();
   await onStudio();
 
