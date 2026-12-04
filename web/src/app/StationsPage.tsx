@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { useWatch } from './hooks/watch';
+import { LinkedFleets } from './LinkedFleets';
 import { relativeTime } from './prSections';
 import { expiryState, formatCode, signedOutLine } from './remoteAccess';
 import { go, remotePath } from './router';
@@ -286,7 +287,7 @@ export function Stations() {
   // The new name shows from the rename's answer, since the reload can take seconds.
   const renamed = (id: string, name: string) => {
     const apply = <T extends StationStatus>(s: T): T => (s.id === id ? { ...s, name } : s);
-    setView((v) => v && { self: apply(v.self), stations: v.stations.map(apply) });
+    setView((v) => v && { ...v, self: apply(v.self), stations: v.stations.map(apply) });
     void reload();
   };
   const all: StationStatus[] = view ? [view.self, ...view.stations] : [];
@@ -331,6 +332,7 @@ export function Stations() {
       ) : noStations && off ? null : (
         <Button label="Add a station" onClick={() => setAdding(true)} />
       )}
+      {view ? <LinkedFleets view={view} onResult={onResult} reload={() => reload()} /> : null}
     </>
   );
 }
