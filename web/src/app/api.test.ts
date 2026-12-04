@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, fetchFleetsView, fetchStackShape, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet, unlink } from './api';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
 
@@ -222,5 +222,39 @@ describe('saveDefaultFleet', () => {
   it('answers the server message and status on a 422', async () => {
     answer(422, { error: 'no such fleet' });
     expect(await saveDefaultFleet('gone')).toMatchObject({ ok: false, status: 422, error: 'no such fleet' });
+  });
+});
+
+describe('linked fleets', () => {
+  const fleets = [
+    { station: 's-self', fleet: 'home' },
+    { station: 's-dock', fleet: 'work' },
+  ];
+  const record = (res: () => Response) => {
+    const seen: { url: string; method?: string; body?: unknown }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      seen.push({ url, method: init.method, ...(init.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      return res();
+    });
+    return seen;
+  };
+  const linked = () => new Response(JSON.stringify({ id: 'a/b c', fleets }), { status: 200 });
+
+  it('POSTs the fleets to link them', async () => {
+    const seen = record(linked);
+    expect(await linkFleets(fleets)).toMatchObject({ ok: true });
+    expect(seen).toEqual([{ url: '/api/v1/stations/links', method: 'POST', body: { fleets } }]);
+  });
+
+  it('PATCHes a link’s fleets at its URL-encoded id', async () => {
+    const seen = record(linked);
+    expect(await changeLink('a/b c', fleets)).toMatchObject({ ok: true });
+    expect(seen).toEqual([{ url: '/api/v1/stations/links/a%2Fb%20c', method: 'PATCH', body: { fleets } }]);
+  });
+
+  it('DELETEs a link at its URL-encoded id and takes the empty 204 as success', async () => {
+    const seen = record(() => new Response(null, { status: 204 }));
+    expect(await unlink('a/b c')).toMatchObject({ ok: true });
+    expect(seen).toEqual([{ url: '/api/v1/stations/links/a%2Fb%20c', method: 'DELETE' }]);
   });
 });
