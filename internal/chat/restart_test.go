@@ -35,7 +35,7 @@ func TestRestartReplacesASessionNewChatWouldOnlyClear(t *testing.T) {
 	if rec := postRestart(r); rec.Code != http.StatusOK {
 		t.Fatalf("restart = %d %s, want 200", rec.Code, rec.Body)
 	}
-	r.tickUntil("a new chat session", func() bool { p := r.pane(); return p != "" && p != before })
+	r.tickUntil("a new chat session", func() bool { p := r.pane(); return p != "" && p != before && !r.fc.restarting.Load() })
 }
 
 func TestRestartWithAnItemQueuedRestartsOnlyAfterTheQueueDrained(t *testing.T) {
@@ -52,6 +52,40 @@ func TestRestartWithAnItemQueuedRestartsOnlyAfterTheQueueDrained(t *testing.T) {
 	r.tickUntil("REPORT-A typed", r.typedOnce("REPORT-A"))
 	r.promptStarts()
 	r.hold("the session was replaced while the report turn ran", replaced)
+	r.turnEnds()
+	r.tickUntil("the deferred restart", func() bool { p := r.pane(); return p != "" && p != before })
+}
+
+func TestANewChatAfterADeferredRestartDoesNotTurnItIntoAClear(t *testing.T) {
+	t.Parallel()
+	r := newTurnRig(t, "claude")
+	before := r.pane()
+	r.enqueue("a", "REPORT-A")
+	postRestart(r)
+	if code, _ := r.newChat(); code != http.StatusOK {
+		t.Fatalf("New chat = %d, want 200", code)
+	}
+	r.tickUntil("REPORT-A typed", r.typedOnce("REPORT-A"))
+	r.promptStarts()
+	r.turnEnds()
+	r.tickUntil("the deferred restart", func() bool { p := r.pane(); return p != "" && p != before })
+}
+
+func TestADeferredRestartSurvivesTheEngineersMessageAndWaitsForItsTurn(t *testing.T) {
+	t.Parallel()
+	r := newTurnRig(t, "claude")
+	before := r.pane()
+	r.enqueue("a", "REPORT-A")
+	postRestart(r)
+	r.tickUntil("REPORT-A typed", r.typedOnce("REPORT-A"))
+	r.promptStarts()
+	if err := r.fc.send("ENGINEER-HELLO"); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	r.turnEnds()
+	replaced := func() bool { return r.pane() != before }
+	r.hold("the session was replaced before the message's turn started", replaced)
+	r.promptStarts()
 	r.turnEnds()
 	r.tickUntil("the deferred restart", func() bool { p := r.pane(); return p != "" && p != before })
 }

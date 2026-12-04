@@ -334,7 +334,6 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: string; stat
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
-const RESTART_TIMEOUT_MS = 4 * 60_000;
 /** Above the server's 45 s budget for a re-request, so its timeout message reaches the page. */
 const REREQUEST_TIMEOUT_MS = 60_000;
 export const LAUNCH_TIMEOUT_MS = 10 * 60_000;
@@ -596,8 +595,7 @@ export async function getNotes(fleet: string): Promise<Result<ChatNote[]>> {
 }
 export const getInstructions = (fleet: string) => call<Instructions>('GET', chatPath(fleet, 'instructions'));
 export const saveInstructions = (fleet: string, text: string) => call<Instructions>('PUT', chatPath(fleet, 'instructions'), { text });
-// An idle chat is flushed before it is ended, which can take minutes.
-export const restartChat = (fleet: string) => call<{ deferred?: boolean }>('POST', chatPath(fleet, 'restart'), undefined, undefined, { timeoutMs: RESTART_TIMEOUT_MS });
+export const restartChat = (fleet: string) => call<{ deferred?: boolean }>('POST', chatPath(fleet, 'restart'));
 export const deleteNote = (fleet: string, id: string) => call<unknown>('DELETE', chatPath(fleet, `notes/${encodeURIComponent(id)}`));
 export async function getCommitments(fleet: string): Promise<Result<ChatCommitment[]>> {
   const r = await call<{ commitments?: ChatCommitment[] | null }>('GET', chatPath(fleet, 'commitments'));

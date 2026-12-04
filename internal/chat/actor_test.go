@@ -60,7 +60,7 @@ func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Service{Build: testBuild, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home}
+	return &Service{Launcher: l, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home}
 }
 
 func TestTheChatsActorTokenSurvivesARestartAndChangesWithANewChatSession(t *testing.T) {

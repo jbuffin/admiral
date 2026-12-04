@@ -515,7 +515,9 @@ While a queued turn (a message Admiral types into the chat by itself) is waiting
 
 ### `POST /api/chat/<fleet>/restart`
 
-Ends the chat session and starts a new one, whatever its settings, so the harness and its `admiral mcp` server run the current binary. Otherwise it is `new`: the same flush on an idle chat, `reset` entry, withdrawn questions, `{"running":true}`, deferral while a queued turn waits or runs (the deferred action is the restart), and 409 when the chat isn't running or is off for the fleet. The AdmiralBot actor token gets `403`.
+Ends the chat session and starts a new one, whatever its settings, so the harness and its `admiral mcp` server run the current binary. It answers `200 {"running":true}` once the restart is accepted, and the restart runs after the answer: the same flush on an idle chat, `reset` entry and withdrawn questions as `new`, with sends refused (409) until it is done. A second request while one runs answers the same and starts no other. A failure to end or start the session is not in this answer; a start failure shows as the chat's `error`. 409 when the chat isn't running or is off for the fleet. The AdmiralBot actor token gets `403`.
+
+While a queued turn is waiting or running, the answer is `200 {"running":true,"deferred":true}` and the restart runs once the queue is empty and the chat is idle. A later `new` does not turn it into a clear, and, unlike a deferred `new`, a chat message from the engineer does not drop it: it waits for that message's turn. It is dropped if the chat is stopped or restarted first.
 
 ### `POST /api/chat/<fleet>/questions/<id>/answer`
 

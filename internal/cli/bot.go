@@ -310,9 +310,6 @@ func Chat(args []string, std IO) error {
 	return waitAnswer(root, fleet, id, *timeout, std)
 }
 
-// An idle chat is flushed before it is ended, which can take minutes.
-const restartTimeout = 4 * time.Minute
-
 func restartBot(args []string, std IO) error {
 	fs := newFlags("chat restart")
 	port := fs.String("port", defaultPort(), "the port Admiral listens on")
@@ -341,7 +338,7 @@ func restartBot(args []string, std IO) error {
 		return err
 	}
 	path := "/api/chat/" + url.PathEscape(*fleet) + "/restart"
-	raw, err := sendJSONWithin(restartTimeout, "POST", base, path, nil)
+	raw, err := sendJSON("POST", base, path, nil)
 	if err != nil {
 		return err
 	}
@@ -355,7 +352,7 @@ func restartBot(args []string, std IO) error {
 		fmt.Fprintf(std.Out, "AdmiralBot for %s restarts once its reports are done\n", printable(*fleet))
 		return nil
 	}
-	fmt.Fprintf(std.Out, "Restarted AdmiralBot for %s\n", printable(*fleet))
+	fmt.Fprintf(std.Out, "Restarting AdmiralBot for %s\n", printable(*fleet))
 	return nil
 }
 

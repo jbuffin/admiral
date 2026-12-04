@@ -182,7 +182,7 @@ function Restart({ fleet }: { fleet: string }) {
   const restart = async () => {
     setResult({ done: '', error: '' });
     const r = await restartChat(fleet);
-    if (r.ok) setResult({ done: r.data.deferred ? 'AdmiralBot restarts once its reports are done.' : 'AdmiralBot restarted.', error: '' });
+    if (r.ok) setResult({ done: r.data.deferred ? 'AdmiralBot restarts once its reports are done.' : 'AdmiralBot is restarting.', error: '' });
     else setResult({ done: '', error: r.error });
   };
   return (
@@ -192,7 +192,7 @@ function Restart({ fleet }: { fleet: string }) {
           <span class="label">Restart</span>
           <span>Ends the running chat session and starts a new one. Your chat history stays.</span>
         </div>
-        <Button label="Restart AdmiralBot" onClick={restart} />
+        <Button label="Restart AdmiralBot" pending={['fleet', fleet, 'restart-chat']} onClick={restart} />
       </div>
       {result.done ? (
         <p class="note" role="status">

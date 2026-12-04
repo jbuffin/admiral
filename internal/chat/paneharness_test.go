@@ -86,7 +86,7 @@ func (s *fleetChat) tracked() bool {
 func (s *fleetChat) clears(f config.Fleet) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.st.opts.matches(f, s.Build)
+	return s.st.opts.matches(f, s.Launcher.Build)
 }
 
 func TestALaunchedClaudeChatRecordsItsHarnessAndIsTrackedForResets(t *testing.T) {

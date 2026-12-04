@@ -234,7 +234,7 @@ func (s *fleetChat) turnTick() {
 	switch {
 	case head != nil:
 		s.deliver(*head)
-	case clearNow && s.idleNow():
+	case clearNow && s.idleNow() && !s.sendHolds():
 		claimed := false
 		s.turns(func(t *turnState) {
 			if t.clearPending && !t.clearing {
@@ -285,12 +285,12 @@ func (s *fleetChat) trackTurn() {
 }
 
 // afterSend records a paste that isn't a report: its turn may not have started when the queue next looks, and a
-// report typed then would land inside it. A send also drops a deferred New chat, since the engineer has moved on;
-// that policy is this one place.
+// report typed then would land inside it. A send also drops a deferred New chat, since the engineer has moved on,
+// but not a deferred restart, which was asked for to pick up new tools; that policy is this one place.
 func (s *fleetChat) afterSend(key string) {
 	s.turns(func(t *turnState) {
 		t.sendHeld, t.sendKey, t.sendAt = true, key, time.Now()
-		t.clearPending = false
+		t.clearPending = t.clearPending && t.clearRestart
 	})
 }
 
@@ -379,6 +379,10 @@ func (s *fleetChat) clearDeferred() {
 	}
 	defer s.op.Unlock()
 	defer s.resetting.Store(false)
+	// A restart outlives a send, so it waits for that send's turn.
+	if s.sendHolds() {
+		return
+	}
 	still, restart := false, false
 	s.turns(func(t *turnState) { still, restart, t.clearPending = t.clearPending, t.clearRestart, false })
 	if !still {

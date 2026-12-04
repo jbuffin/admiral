@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ChatCommitment, ChatNote, Fleet } from './api';
+import { SPINNER_MIN_MS } from './busy';
 import { ChatSettingsPage } from './ChatSettingsPage';
 import { fleets } from './fleets';
 
@@ -263,14 +264,20 @@ test("a paste with nothing editable focused fills the instructions box", async (
 });
 
 test.each([
-  ['done', () => json({ running: true }), 'status', 'AdmiralBot restarted.'],
+  ['done', () => json({ running: true }), 'status', 'AdmiralBot is restarting.'],
   ['deferred', () => json({ running: true, deferred: true }), 'status', 'AdmiralBot restarts once its reports are done.'],
   ['refused', () => json({ error: 'the chat is not running' }, 409), 'alert', 'the chat is not running'],
 ])('Restart AdmiralBot posts to the restart route and shows the result: %s', async (_, reply, role, text) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
   restartReply = reply;
   render(<ChatSettingsPage fleet={stored} />);
   await screen.findByRole('heading', { name: 'What AdmiralBot knows' });
   fireEvent.click(screen.getByRole('button', { name: 'Restart AdmiralBot' }));
   await waitFor(() => expect(screen.queryAllByRole(role).map((e) => e.textContent)).toContain(text));
   expect(calls).toEqual([expect.stringMatching(/^POST .*\/chat\/harbor\/restart$/)]);
+  // The button's busy key outlives this row until the spinner's minimum has passed.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SPINNER_MIN_MS + 1);
+  });
+  vi.useRealTimers();
 });

@@ -88,7 +88,6 @@ type Service struct {
 	Tmux          string // the tmux binary
 	Socket        string
 	Home          string        // $ADMIRAL_HOME, where chat/<fleet>/ is
-	Build         string        // this Admiral's version and commit; New chat restarts a session another build started
 	FlushWait     time.Duration // zero reads ADMIRAL_CHAT_FLUSH_WAIT, else 3 minutes
 	// Outcomes takes a usage record at each reset; nil writes none.
 	Outcomes *outcomes.Writer
@@ -167,6 +166,8 @@ type fleetChat struct {
 	resets    resetUsage
 	rst       resetState
 	resetting atomic.Bool // a flush and clear are running: a send is refused
+	// restarting is an accepted restart still running, so a second request starts no other.
+	restarting atomic.Bool
 
 	tmu sync.Mutex // the brief state below
 	tk  tickState
@@ -1017,16 +1018,11 @@ func (s *fleetChat) flushIfIdle(snap Snapshot) {
 
 // serveNew sends the reset command when the running session matches the config, else starts a new session. With a
 // report turn queued or running it returns at once and the clear waits for the queue to drain.
-func (s *fleetChat) serveNew(w http.ResponseWriter, r *http.Request) { s.serveReset(w, false) }
-
-// serveRestart is New chat that always starts a new session, so its harness and MCP server run the current binary.
-func (s *fleetChat) serveRestart(w http.ResponseWriter, r *http.Request) { s.serveReset(w, true) }
-
-func (s *fleetChat) serveReset(w http.ResponseWriter, restart bool) {
+func (s *fleetChat) serveNew(w http.ResponseWriter, r *http.Request) {
 	s.op.Lock()
 	defer s.op.Unlock()
 	defer s.resetting.Store(false)
-	deferred, lerr := s.newChatLocked(true, restart)
+	deferred, lerr := s.newChatLocked(true, false)
 	switch {
 	case lerr != nil:
 		writeError(w, lerr.Status, lerr.Msg)
@@ -1035,6 +1031,55 @@ func (s *fleetChat) serveReset(w http.ResponseWriter, restart bool) {
 	default:
 		writeJSON(w, http.StatusOK, map[string]bool{"running": true})
 	}
+}
+
+// serveRestart is New chat that always starts a new session, so its harness and MCP server run the current binary.
+// It replies once the restart is accepted: the flush before it can outlast a client's wait.
+func (s *fleetChat) serveRestart(w http.ResponseWriter, r *http.Request) {
+	accepted := map[string]bool{"running": true}
+	if s.restarting.Load() {
+		writeJSON(w, http.StatusOK, accepted)
+		return
+	}
+	snap, err := s.refresh(true)
+	switch {
+	case !snap.Running:
+		writeError(w, http.StatusConflict, "the chat is not running")
+		return
+	case err != nil:
+		writeError(w, http.StatusBadGateway, "could not read the chat's state: "+err.Error())
+		return
+	}
+	if s.turnBusy() {
+		s.deferReset(true)
+		accepted["deferred"] = true
+	} else if s.restarting.CompareAndSwap(false, true) {
+		s.resetting.Store(true)
+		go s.restartAccepted()
+	}
+	writeJSON(w, http.StatusOK, accepted)
+}
+
+func (s *fleetChat) restartAccepted() {
+	defer s.restarting.Store(false)
+	s.op.Lock()
+	defer s.op.Unlock()
+	defer s.resetting.Store(false)
+	// The reset that held op until now cleared the flag on its way out.
+	s.resetting.Store(true)
+	if _, lerr := s.newChatLocked(true, true); lerr != nil {
+		log.Printf("admiral: chat %s: restart: %s", s.key, lerr.Msg)
+	}
+}
+
+// deferReset parks New chat, or a restart, until the report queue drains.
+func (s *fleetChat) deferReset(restart bool) {
+	sess, _ := s.session()
+	s.turns(func(t *turnState) {
+		// A New chat asked after a pending restart must not turn it into a clear.
+		t.clearRestart = restart || t.clearPending && t.clearPane == sess.PaneID && t.clearRestart
+		t.clearPending, t.clearPane = true, sess.PaneID
+	})
 }
 
 // followHarness starts a fresh chat on the fleet's harness when the running session was launched under another. A model
@@ -1082,15 +1127,10 @@ func (s *fleetChat) newChatLocked(deferrable, restart bool) (deferred bool, lerr
 		return false, &launcher.Error{Status: http.StatusConflict, Msg: "the chat is off for this fleet: " + off}
 	}
 	if deferrable && s.turnBusy() {
-		sess, _ := s.session()
-		s.turns(func(t *turnState) {
-			// A New chat asked after a pending restart must not turn it into a clear.
-			t.clearRestart = restart || t.clearPending && t.clearRestart
-			t.clearPending, t.clearPane = true, sess.PaneID
-		})
+		s.deferReset(restart)
 		return true, nil
 	}
-	if !restart && opts.matches(fleet, s.Build) {
+	if !restart && opts.matches(fleet, s.Launcher.Build) {
 		if noPath {
 			return false, &launcher.Error{Status: http.StatusConflict, Msg: NotStarted}
 		}
