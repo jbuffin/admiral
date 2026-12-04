@@ -47,6 +47,8 @@ const twins = (session: string, station = STUDIO): Ship[] => [
 async function board(session: string, crew?: string, search = '') {
   const at = `/api/v1/stations/${STUDIO}/ships/${session}${crew ? `/crew/${crew}` : ''}`;
   const server = stubStations(undefined, {
+    // A terminal's reconnect check asks the opened station, which must answer.
+    '/api/v1/ships': { ships: [] },
     [`${at}/conversation`]: { state: 'ok', items: [], more: false },
     [`${at}/messages`]: {},
     [`${at}/interrupt`]: {},
