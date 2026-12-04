@@ -35,7 +35,7 @@ On a socket opened on `/ws/v1` by anything but a paired station, the `ships` mes
 
 This Admiral keeps only the ships whose `station` is the sender's ID, and drops a station that sends a message over 8 MiB or lists more than 2000 ships.
 
-A paired station's token may open `/ws` and `/ws/v1`, and no other WebSocket. Such a socket gets `hello` and the `ships` messages only, and the server ignores what it sends. Its `ships` messages list this Admiral's own ships only. Removing the station, pairing it again, turning remote mode off or taking its login off the allowlist closes the socket.
+A paired station's token may open `/ws`, `/ws/v1` and the bridge socket of a ship or a crew boat (see [the bridge protocol](bridge-protocol.md)), never that of `_setup`, `_chat` or `_chat-<fleet>`, and no other WebSocket. Its `/ws` or `/ws/v1` socket gets `hello` and the `ships` messages only, and the server ignores what it sends. Its `ships` messages list this Admiral's own ships only. Removing the station, pairing it again, turning remote mode off or taking its login off the allowlist closes every socket its token opened.
 
 A ship carries `worktree`, the absolute path of its own worktree under `$ADMIRAL_HOME/worktrees/<session>`, while that directory exists, on a live and on a moored ship alike; it is omitted when the ship works in `dir` itself (a skill ship, or one whose worktree is gone).
 
@@ -1173,7 +1173,7 @@ An unpaired device reaches the built shell's files (`/app/…` pages, one-segmen
 
 A device is a browser or client that holds its own revocable token. A request from this Mac needs no token. Any other request needs the device's token, as `Authorization: Bearer <token>` or the cookie `admiral_token_<port>`; `?token=` is not accepted. The cookie is HttpOnly and SameSite=Strict, so a request that carries it must also pass the Origin check.
 
-A station is another Mac paired with this one, with a token of its own; it is not a device. Its token passes the routes a device's does, WebSockets excepted, and the station routes below say who may call them. A station's status in `GET /api/v1/stations` comes from what it answers (`GET /api/v1/stations/summary`), and any station can be renamed from any member of the group (`PATCH /api/v1/stations/<id>`).
+A station is another Mac paired with this one, with a token of its own; it is not a device. Its token passes the HTTP routes a device's does, and the station routes below say who may call them. Of the WebSockets it opens only the ships socket and the bridge sockets of ships and crew boats (see [Ships](#ships)). A station's status in `GET /api/v1/stations` comes from what it answers (`GET /api/v1/stations/summary`), and any station can be renamed from any member of the group (`PATCH /api/v1/stations/<id>`).
 
 ### `POST /api/v1/pairing-codes`
 
@@ -1430,6 +1430,8 @@ For a paired station, this Admiral calls it with that station's token and answer
 | 504 | No answer within 20 seconds, or within 3 minutes for `answer` |
 
 These are `{"error"}`. A call is made once: after a 502 or 504 on a `POST`, the station may still have acted, so read the conversation before sending again.
+
+A ship's or crew boat's terminal on another station is relayed too, as a WebSocket: `GET /ws/v1/stations/<id>/bridge/<session>[/crew/<name>]`. Its messages, close codes and refusals are in [the bridge protocol](bridge-protocol.md#a-ship-on-another-station).
 
 No other path under `/api/v1/stations/<id>/ships/` is relayed: Wake, the PR reads (`pr`, `stack`, `findings`) and the stop and merge actions work only on the station that runs the ship. The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
 

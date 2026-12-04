@@ -1,6 +1,6 @@
 # The bridge protocol
 
-The bridge is the terminal a browser opens on a ship. Each ship has its own WebSocket, `GET /ws/bridge/<the ship's tmux session name>` (also `/ws/v1/bridge/<...>`), behind the same device-token and Origin checks as `/ws`. The bridge also accepts `_setup` (the setup terminal) and `_chat-<fleet>` (a fleet's AdmiralBot chat, ADR 0019) while those sessions exist, each as a stand-in ship that is underway and has no needs-you state to clear. A session that is none of these (gone, a strict prefix of a live one, `_admiral`) is refused at the handshake with 404.
+The bridge is the terminal a browser opens on a ship. Each ship has its own WebSocket, `GET /ws/bridge/<the ship's tmux session name>` (also `/ws/v1/bridge/<...>`), behind the same device-token and Origin checks as `/ws`. The bridge also accepts `_setup` (the setup terminal) and `_chat-<fleet>` (a fleet's AdmiralBot chat, ADR 0019) while those sessions exist, each as a stand-in ship that is underway and has no needs-you state to clear. A session that is none of these (gone, a strict prefix of a live one, `_admiral`) is refused at the handshake with 404. This page calls it the bridge socket (the terminal of the Bridge view).
 
 Each crew boat (a teammate, an entry of the ship's `crew`) has a WebSocket too, `GET /ws/bridge/<session>/crew/<name>` (also `/ws/v1/bridge/<session>/crew/<name>`), behind the same checks. The handshake answers 404 when `<session>` is not a current ship (`_setup` and every `_chat-<fleet>` have no crew) or the ship has no crew boat named exactly `<name>`. The name never reaches tmux: the bridge looks the boat up by name at the handshake and from then on holds its window and pane ids, so a boat relaunched under the same name is a new boat. The messages are the ship bridge's, message for message; the rest of this page says where they differ on a crew boat. Subagents have no pane and no bridge.
 
@@ -10,6 +10,32 @@ Each crew boat (a teammate, an entry of the ship's `crew`) has a WebSocket too, 
 - **Gates follow the boat.** On a crew boat's bridge, input, resize and `refused` follow the crew boat's status, never the ship's: an anchored ship keeps its live crew boats, and they stay typeable and sizable. Input to an anchored crew boat is refused with its status as the reason. Input on a crew boat's bridge clears that boat's needs you (it writes `@admiral-state` `working` on its pane by pane id) and leaves the ship's alone; input on the ship's bridge clears only the ship's.
 - **The `ship` object** on a crew boat's bridge (in `join` and the `ship` message) describes the crew boat: `status` (`underway`, `idle`, `needs_you` or `anchored`; a boat with no hook since launch reads `needs_you` after 10 seconds), and `exit_code` or `exit_signal` once it is anchored. The field keeps the name `ship`, so a client reads both bridges the same way.
 - **It closes with the boat.** When the crew boat's window is gone (the close route, `admiral crew close`, the harness's window closed by hand, or the ship ending), the bridge on it closes at once (on tmux's `%window-close`, so a boat closed and relaunched under the same name inside one poll still ends the old bridge) with a normal close; the ship's bridge and the other crew boats' stay open.
+
+## A ship on another station
+
+A browser reaches a ship that runs on a paired station through the Admiral it opened, never the other one: `GET /ws/stations/<id>/bridge/<session>` and `.../crew/<name>` (also under `/ws/v1/`), where `<id>` is the station that runs the ship and the names are path-escaped. For this station's own `<id>`, its own bridge socket answers.
+
+- **Messages are passed as they are,** text and binary, in order, in both directions. The opened station reads none of them, so everything on this page holds as it does on the ship's own station.
+- **One socket per browser.** Each browser socket has its own socket to the ship's station, so `join`, `resize`, `active` and `visible` stay per browser. Sizing follows the browser's size, and the latest active browser wins whether it is relayed or connected to the ship's station directly. The size of the relaying Mac plays no part.
+- **The ship's station is dialled first,** at `/ws/v1/bridge/...` with the station token as `Authorization: Bearer`, and the browser is upgraded only once it accepts. The browser's `Origin`, cookies and query are not forwarded.
+- **A station token opens** the bridge socket of that station's ships and crew boats, on an unescaped path. It never opens `_setup`, `_chat` or `_chat-<fleet>`, which are shells on that station, nor a relayed path. Removing the station or pairing it again closes the sockets it opened.
+- **Limits.** One message is at most 1 MiB from the browser and 16 MiB from the ship's station; a larger one ends the bridge socket. Nothing is queued: a side that reads slowly stalls the sender, and one that takes no message for 10 seconds is dropped.
+- **Closing.** When either side closes, the other gets the same code and reason (a close with no code becomes 1000). When either side drops without a close frame, the other is closed with 1001. When the paired station is removed, or its token or address changes, both sides are closed with 1001. The opened station never reconnects: the browser does, as above.
+
+A refused handshake is a plain HTTP answer with `{"error"}`:
+
+| Status | When |
+| --- | --- |
+| 401 | A paired station called, so a call is never relayed twice (auth answers with its HTML page, not `{"error"}`; the relay's own 403 is a second layer behind it) |
+| 404 | `<id>` is neither this station nor a paired one; `<session>` or `<name>` is `.` or `..`; or the ship's station has no such ship or crew boat |
+| 426 | The request is not a WebSocket upgrade (the ship's station is not dialled) |
+| 502 | The ship's station is offline, answered 401 or 403 to the token, or redirected (redirects are not followed) |
+| 503 | The station hasn't finished joining; or `<id>` is this station and it cannot serve its ships yet |
+| 504 | The ship's station did not answer within 20 seconds |
+
+Any other 4xx or 5xx from the ship's station keeps its status. A browser can't read the status of a failed handshake.
+
+## Messages
 
 Browser to server, JSON text frames:
 

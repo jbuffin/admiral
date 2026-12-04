@@ -52,11 +52,12 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	}
 	dropped := false
 	r.mu.Lock()
+	r.dropBridges(paired)
 	if r.feeds == nil {
 		r.feeds = map[string]*stationFeed{}
 	}
 	for id, f := range r.feeds {
-		if s, ok := paired[id]; !ok || s.Token != f.station.Token || s.URL != f.station.URL {
+		if s, ok := paired[id]; !ok || repaired(s, f.station) {
 			f.cancel()
 			dropped = dropped || len(f.ships) > 0
 			delete(r.feeds, id)
@@ -80,6 +81,11 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	if dropped {
 		r.changed()
 	}
+}
+
+// repaired is whether a connection opened as was must be opened again to reach is.
+func repaired(is, was auth.PairedStation) bool {
+	return is.Token != was.Token || is.URL != was.URL
 }
 
 // follow redials the station until ctx ends, doubling the wait while it gives no list.
