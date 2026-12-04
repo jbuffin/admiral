@@ -45,6 +45,8 @@ func TestAStationSocketCarriesOnlyShipsAndConversations(t *testing.T) {
 		messages[kind] = func(_ context.Context, c *server.Client, _ json.RawMessage) {
 			heard <- kind
 			if kind == "conversation_open" {
+				_ = c.SendConversation(map[string]string{"type": "attention"})
+				_ = c.SendConversation(map[string]string{"Type": "conversation"})
 				_ = c.SendConversation(map[string]string{"type": "conversation_opened"})
 				_ = c.SendConversation(map[string]string{"type": "conversation"})
 			}

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -338,10 +339,14 @@ func TestAConversationAddressedElsewhereNeverReachesThisStationsOwn(t *testing.T
 			br.say(t, openMsg("saltpaw", "", station))
 			br.say(t, openMsg("saltpaw", "scout", station))
 			br.say(t, closeMsg("saltpaw", "", station))
-			bd.reachedHereOnly(t, br)
-			if len(br.got) != 0 {
-				t.Errorf("the browser was answered %v", <-br.got)
+			// Written by hand: the look-alike key has to come after the exact one, and a marshalled map sorts it first.
+			for _, lookalike := range []string{"Station", "STATION"} {
+				raw := fmt.Sprintf(`{"type":"conversation_open","ship":"saltpaw","station":%q,%q:""}`, station, lookalike)
+				if err := br.c.Write(testCtx(t), websocket.MessageText, []byte(raw)); err != nil {
+					t.Fatalf("the browser writing %s: %v", raw, err)
+				}
 			}
+			bd.reachedHereOnly(t, br)
 		})
 	}
 }
@@ -569,6 +574,54 @@ func TestADownStationIsRedialledWithAGrowingPauseUntilItTakesTheOpen(t *testing.
 	}
 	l.say(t, pushMsg("saltpaw", "", "first"))
 	br.wantPush(t, "first")
+}
+
+func TestARepairingAfterAGrownPauseRedialsAtOnce(t *testing.T) {
+	t.Parallel()
+	const down = 4
+	b := newConvStation(t, func(n int, w http.ResponseWriter, _ *http.Request) bool {
+		if n > down {
+			return false
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return true
+	})
+	pauses := make(chan time.Duration, 64)
+	var stuck atomic.Bool
+	bd := newConvBoard(t, b, func(r *relay.Relay) {
+		r.After = func(d time.Duration) <-chan time.Time {
+			c := make(chan time.Time, 1)
+			if !stuck.Load() {
+				c <- time.Time{}
+			}
+			pauses <- d
+			return c
+		}
+	})
+	br := bd.browser(t)
+	br.say(t, openMsg("saltpaw", "", bID))
+	l := b.link(t)
+	for range down {
+		recv(t, testCtx(t), pauses, "a pause before redialling")
+	}
+	// From here a pause never ends, so only a redial that asks for none can arrive.
+	stuck.Store(true)
+	list := bd.stations.PairedStations()
+	list[1].Token = "fake-token-station-b-again"
+	bd.stations.set(list...)
+	_ = l.c.CloseNow()
+	select {
+	case again := <-b.upstream:
+		if a := again.header.Get("Authorization"); a != "Bearer fake-token-station-b-again" {
+			t.Errorf("the station was redialled with Authorization %q, want the new pairing's", a)
+		}
+		again.want(t, openMsg("saltpaw", "", ""))
+		br.say(t, closeMsg("saltpaw", "", bID))
+	case d := <-pauses:
+		t.Fatalf("paused %v before redialling a station that was paired again", d)
+	case <-testCtx(t).Done():
+		t.Fatal("the station was not redialled")
+	}
 }
 
 func TestADroppedConversationSocketIsRedialledAndEveryHeldOpenSentAgain(t *testing.T) {

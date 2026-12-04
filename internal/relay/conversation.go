@@ -55,25 +55,28 @@ func (r *Relay) Messages(local map[string]server.MessageHandler) map[string]serv
 	for _, typ := range []string{openType, closeType} {
 		here := local[typ]
 		out[typ] = func(ctx context.Context, c *server.Client, raw json.RawMessage) {
-			var m struct {
-				Ship    string `json:"ship"`
-				Crew    string `json:"crew"`
-				Station string `json:"station"`
-			}
-			// Dropped, not passed on: a message that may name another station must never open a ship here.
+			// Keys are matched exactly: a struct decode would let a later "Station" override "station".
+			var m map[string]json.RawMessage
 			if json.Unmarshal(raw, &m) != nil {
 				return
 			}
-			if m.Station == "" || m.Station == r.Self {
+			var ship, crew, to string
+			for name, into := range map[string]*string{"ship": &ship, "crew": &crew, "station": &to} {
+				// Dropped, not passed on: a message that may name another station must never open a ship here.
+				if v, ok := m[name]; ok && json.Unmarshal(v, into) != nil {
+					return
+				}
+			}
+			if to == "" || to == r.Self {
 				if here != nil {
 					here(ctx, c, raw)
 				}
 				return
 			}
-			if _, station := c.Station(); station || m.Ship == "" {
+			if _, station := c.Station(); station || ship == "" {
 				return
 			}
-			id, key := linkID{c, m.Station}, conversationKey{m.Ship, m.Crew}
+			id, key := linkID{c, to}, conversationKey{ship, crew}
 			if typ == openType {
 				r.openThere(ctx, id, key)
 			} else {
@@ -183,6 +186,11 @@ func (r *Relay) carry(ctx context.Context, l *conversationLink) {
 		}
 		if ctx.Err() != nil || l.finished() {
 			return
+		}
+		// The pause was grown against the old pairing, so a new one is dialled at once.
+		if s, ok := r.paired(l.station); ok && repaired(s, station) {
+			wait = firstRetry
+			continue
 		}
 		select {
 		case <-r.after(wait):

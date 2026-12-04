@@ -83,10 +83,27 @@ func (c *Client) Send(v any) error {
 }
 
 // MaxOpenConversations is how many conversations a client holds open; one more closes the oldest.
+// The relay and shipconv must cap alike, and it is here because the relay importing shipconv makes a cycle.
 const MaxOpenConversations = 16
 
 // SendConversation delivers a conversation message, which a station's socket takes too.
-func (c *Client) SendConversation(v any) error { return c.send(v) }
+func (c *Client) SendConversation(v any) error {
+	if c.station == "" {
+		return c.send(v)
+	}
+	data, err := marshal(v)
+	if err != nil {
+		return err
+	}
+	// Checked here so nothing queued with the conversations later reaches a station unasked.
+	var m map[string]json.RawMessage
+	var typ string
+	if json.Unmarshal(data, &m) != nil || json.Unmarshal(m["type"], &typ) != nil ||
+		typ != "conversation" && typ != "conversation_opened" {
+		return nil
+	}
+	return c.send(Encoded(data))
+}
 
 func (c *Client) send(v any) error {
 	data, err := marshal(v)
