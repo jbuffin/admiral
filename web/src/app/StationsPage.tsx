@@ -240,6 +240,8 @@ export function Stations() {
   const [listError, setListError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState<string | null>(null);
   const [remote, setRemote] = useState<RemoteView | null>(null);
+  // A failed read leaves `remote` null, so this tells it from one still on its way.
+  const [remoteAnswered, setRemoteAnswered] = useState(false);
   const [adding, setAdding] = useState(false);
 
   const onResult: OnResult = (r) => {
@@ -266,6 +268,7 @@ export function Stations() {
       if (!live) return;
       onResult(r);
       if (r.ok) setRemote(r.data);
+      setRemoteAnswered(true);
     });
     return () => {
       live = false;
@@ -287,6 +290,8 @@ export function Stations() {
     void reload();
   };
   const all: StationStatus[] = view ? [view.self, ...view.stations] : [];
+  const noStations = view?.stations.length === 0;
+  const off = remote?.tailscale === false;
 
   return (
     <>
@@ -312,8 +317,8 @@ export function Stations() {
       ) : listError ? null : (
         <p class="line">Reading stations…</p>
       )}
-      {view && view.stations.length === 0 ? (
-        remote?.tailscale === false ? (
+      {noStations && remoteAnswered ? (
+        off ? (
           <div class="station-join">
             <RemoteAccessLink />
           </div>
@@ -323,7 +328,7 @@ export function Stations() {
       ) : null}
       {adding ? (
         <AddPanel tailscale={remote?.tailscale} onClose={() => setAdding(false)} onAdded={() => (setAdding(false), void reload())} onResult={onResult} />
-      ) : (
+      ) : noStations && off ? null : (
         <Button label="Add a station" onClick={() => setAdding(true)} />
       )}
     </>

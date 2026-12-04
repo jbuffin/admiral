@@ -369,6 +369,27 @@ test('with Tailscale mode off, Join stations is replaced by the way to Remote ac
   render(<Stations />);
   expect(await screen.findByRole('link', { name: /Remote access/ })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Join stations' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add a station' })).toBeNull();
+});
+
+test('Join stations waits for Remote access to answer before offering anything', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([]));
+  let answer!: (r: ReturnType<typeof remote>) => void;
+  vi.mocked(api.fetchRemote).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  render(<Stations />);
+  await findRow('Studio');
+  expect(screen.queryByRole('button', { name: 'Join stations' })).toBeNull();
+  expect(screen.queryByRole('link', { name: /Remote access/ })).toBeNull();
+  await act(async () => answer(remote(false)));
+  expect(await screen.findByRole('link', { name: /Remote access/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Join stations' })).toBeNull();
+});
+
+test('Join stations is offered when Remote access cannot be read', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([]));
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: false, status: 500, error: 'boom' });
+  render(<Stations />);
+  expect(await screen.findByRole('button', { name: 'Join stations' })).toBeTruthy();
 });
 
 test('a refused discovery points to Remote access before the Tailscale mode is known', async () => {
