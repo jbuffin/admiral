@@ -10,8 +10,8 @@ import { fakeTailscale, seedFleets, setRemote, TS_LOGIN, withFakeGh, type Tailne
 
 const testdata = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testdata');
 
-// Both stations run on this Mac, so their default names would match.
-export const STATION_B = 'Outpost';
+// Not the default, which both stations on this Mac share; long and unbroken so it can overflow a phone-wide sheet.
+export const STATION_B = `Outpost${'x'.repeat(53)}`;
 
 /** The opened station A (`admiral`) and station B, paired with it on a fake tailnet. */
 export interface Stations {

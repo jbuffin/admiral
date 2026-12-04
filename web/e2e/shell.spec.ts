@@ -519,6 +519,16 @@ twoStations('a ship launched from the header on another station is boarded and l
 
   await page.getByRole('navigation').getByRole('link', { name: 'Ships', exact: true }).tap();
   await expect(page.getByRole('main').getByRole('listitem').getByTitle(`Runs on ${STATION_B}`)).toBeVisible();
+
+  // Resized here because the phone project does not run this file.
+  const phone = { width: 402, height: 874 };
+  await page.setViewportSize(phone);
+  await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
+  await cards.nth(1).tap();
+  await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
+  await expect.poll(() => form.locator('.launch-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);
+  // Against the set width: mobile WebKit can widen innerWidth to fit whatever overflows.
+  await expect.poll(() => page.evaluate((width) => Math.max(0, document.documentElement.scrollWidth - width), phone.width)).toBe(0);
   expectCleanTraffic(watch);
 });
 
