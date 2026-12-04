@@ -10,7 +10,8 @@ export interface InboxItem {
   version: number;
   id: string;
   session: string;
-  kind: 'question' | 'review' | 'findings' | 'notice' | 'wake_proposal' | 'routine_proposal' | 'event_proposal' | 'crew_notes' | 'crew_member' | 'mission' | 'campaign_draft' | 'drafting_ended' | 'allow_rules';
+  station?: string;
+  kind: 'question' |'review' | 'findings' | 'notice' | 'wake_proposal' | 'routine_proposal' | 'event_proposal' | 'crew_notes' | 'crew_member' | 'mission' | 'campaign_draft' | 'drafting_ended' | 'allow_rules';
   created: string;
   title: string;
   name?: string;
@@ -53,6 +54,7 @@ export interface Entry {
   key: string;
   type: 'item' | 'stop' | 'merge' | 'rereview';
   session: string;
+  station?: string;
   id?: string;
   item?: InboxItem;
   ship?: Ship;

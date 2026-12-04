@@ -1,5 +1,5 @@
-// Ship rows name each ship's station, and a remote ship's row has its own address and no actions.
-import { render, screen } from '@testing-library/preact';
+// Ship rows name each ship's station, and a remote ship's row has its own address and actions.
+import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import { collapsed } from './collapsedRepoGroups';
@@ -84,15 +84,16 @@ test('with no paired station no ship shows a station', async () => {
   expect(screen.queryByText(SELF.slice(0, 6))).toBeNull();
 });
 
-test('a remote moored row offers no actions while the local one keeps them', async () => {
-  stubStations();
+test('a remote moored row offers the moored actions, and its Wake goes to its station', async () => {
+  const path = `/api/v1/stations/${STUDIO}/ships/s-1/wake`;
+  const server = stubStations(undefined, { [path]: {} });
   await load();
   const moored = { status: 'moored', stack_ready: true } as const;
   render(rows([ship(STUDIO, 's-1', 'Faraway', moored), ship(SELF, 's-2', 'Nearby', moored)], 'moored'));
-  expect(row('Nearby').textContent).toContain('Ready to merge');
-  expect(row('Nearby').querySelectorAll('button').length).toBeGreaterThan(0);
-  expect(row('Faraway').querySelectorAll('button')).toHaveLength(0);
-  expect(row('Faraway').textContent).not.toContain('Ready to merge');
+  expect(row('Faraway').textContent).toContain('Ready to merge');
+  fireEvent.click(within(row('Faraway')).getByRole('button', { name: 'Wake' }));
+  await vi.waitFor(() => expect(server.sent).toContain(`POST ${path}`));
+  expect(server.sent).not.toContain('POST /api/v1/ships/s-1/wake');
 });
 
 test('a moored ship’s PR link that is no web address is shown as text', async () => {

@@ -1,4 +1,4 @@
-// A remote ship makes no Inbox entry, and a lookup by session alone never finds it.
+// A remote ship makes its own Inbox entries, and a lookup by session alone never finds it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { alertDestination } from './alerts';
 import type { Ship } from './api';
@@ -39,15 +39,22 @@ describe('the Inbox queue', () => {
     ['merge', { status: 'moored', stack_ready: true } as const],
     ['crew stop', { crew: [boat], crew_live: 1 }],
     ['re-review', { status: 'moored', prs: [{ url: 'https://github.com/acme/api/pull/7', state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'MERGEABLE', conflicts: false, ready: true, reviewing: true, author: 'dana', responded: true }] }],
-  ])('builds a %s entry for this station’s ship only', (_, fields) => {
+  ])('builds a %s entry for each station’s ship of one session', (_, fields) => {
     const extra = fields as Partial<Ship>;
-    const entries = (list: ReturnType<typeof ship>[]) => {
-      const queue = createInboxQueue();
-      queue.sync({ items: [], ships: list }, NOW);
-      return queue.entries().length;
-    };
-    expect(entries([ship(SELF, 's1', 'Nearby', extra)])).toBe(1);
-    expect(entries([remote(extra)])).toBe(0);
+    const queue = createInboxQueue();
+    queue.sync({ items: [], ships: [ship(SELF, 's1', 'Nearby', extra), remote(extra)] }, NOW);
+    expect(queue.entries().map((e) => e.station).sort()).toEqual([SELF, STUDIO]);
+  });
+
+  it.each([
+    ['the remote', STUDIO, SELF],
+    ['the local', SELF, STUDIO],
+  ])('folds only %s stop when only its ship goes back underway', (_, answered, other) => {
+    const queue = createInboxQueue();
+    const both = (status: Partial<Ship>) => [ship(answered, 's1', 'Answered', status), ship(other, 's1', 'Waiting', needs)];
+    queue.sync({ items: [], ships: both(needs) }, NOW);
+    queue.sync({ items: [], ships: both({ status: 'underway' }) }, NOW + 1000);
+    expect(Object.fromEntries(queue.entries().map((e) => [e.station, e.folded]))).toEqual({ [answered]: 'Back underway', [other]: null });
   });
 });
 
