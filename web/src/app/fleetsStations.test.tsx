@@ -86,7 +86,7 @@ describe("another station's fleet config", () => {
     const page = await ready(q(AWAY), (server) => {
       server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
     });
-    await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks.map((d) => d.name)).toEqual(['Claude']));
+    await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks.map((d) => d.harness)).toEqual(['claude']));
     expect(page.fleets.activeFleetRef.value).toBe(AWAY);
   });
 
@@ -95,7 +95,7 @@ describe("another station's fleet config", () => {
     await vi.waitFor(() => expect(page.server.count(config(STUDIO))).toBeGreaterThan(0));
     page.server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
     socket().onopen?.();
-    await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks.map((d) => d.name)).toEqual(['Claude']));
+    await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks.map((d) => d.harness)).toEqual(['claude']));
   });
 
   it('is kept across a switch between two fleets of one station', async () => {
