@@ -104,6 +104,24 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 		}
 	}
 
+	if t.auto {
+		var left []string
+		for _, pr := range rec.PRs {
+			pointedAt, err := s.launchedOn(ctx, gh, session, pr)
+			if err != nil {
+				return refuseMerge(http.StatusBadGateway, "cannot read the pull request's stack on GitHub, so nothing is merged: "+err.Error())
+			}
+			if pointedAt {
+				left = append(left, pr)
+			}
+		}
+		rec.PRs = without(rec.PRs, left)
+		if slices.Contains(left, t.pr) || len(left) > 0 && len(rec.PRs) == 0 {
+			return refuseMerge(http.StatusConflict, "auto-merge leaves the pull request: "+launchedOnWhy)
+		}
+		mixed = mixed || len(left) > 0 // what is left may sit on one that was dropped
+	}
+
 	// What gets merged, and as what: the one PR, one PR of independent PRs, or GitHub's stack.
 	merging, stackNumber, stacked := rec.PRs, 0, false
 	if len(rec.PRs) > 1 || mixed {
