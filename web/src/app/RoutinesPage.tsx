@@ -46,7 +46,7 @@ import {
   type RoutineSpend,
 } from './routines';
 import { inboxItems, ships, sources } from './shipsLink';
-import { shipPath, peekPath } from './shipAddress';
+import { shipPath, peekPath, localShip } from './shipAddress';
 
 const api = (fleet: string, rest = '') => `/fleets/${encodeURIComponent(fleet)}/routines${rest}`;
 const BEFORE: { value: Before; label: string }[] = [
@@ -122,7 +122,7 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
 
 // The run records the session slug; the ship's name is what the engineer knows it by, and a ship gone from the list keeps its slug's words.
 const slugName = (slug: string) => slug.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-const shipTitle = (session: string, text: string) => text.replace(session, ships.value.find((s) => s.session === session)?.name ?? slugName(session));
+const shipTitle = (session: string, text: string) => text.replace(session, localShip(ships.value, session)?.name ?? slugName(session));
 
 // The proposal's Inbox item is named after the record; it links only while the Inbox still holds it.
 function ProposalLink({ id }: { id: string }) {

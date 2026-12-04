@@ -1,7 +1,7 @@
 import { call, type Ship } from './api';
 import type { LaunchCard } from './chat';
 import { wallClockNote } from './messageBox';
-import { shipPath, shipApi, type ShipAddress } from './shipAddress';
+import { shipPath, shipApi, type ShipAddress, localShip } from './shipAddress';
 
 export interface LaunchCardView {
   eyebrow: string;
@@ -26,7 +26,7 @@ const PROFILE = { investigate: 'Investigate', draft_fix: 'Draft fix' } as const;
 
 export function launchCardView(item: { text: string; card: LaunchCard }, o: { ships: Ship[]; undone: boolean; promotedShip?: string }): LaunchCardView {
   const c = item.card;
-  const live = o.ships.find((s) => s.session === c.ship);
+  const live = localShip(o.ships, c.ship);
   const promoted = o.promotedShip ?? '';
   const profile = c.restricted ? ` · Restricted · ${PROFILE[c.restricted]}` : '';
   const stays = c.level === 'A3' ? '' : ' Anything the ship already pushed, and any PR it opened, stays.';

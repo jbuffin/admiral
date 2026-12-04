@@ -3,6 +3,7 @@ import type { OrderRef } from './LaunchDialog';
 import { isStackUrl, needsYouAgain, orderRowAction, shipsOnOrder, stackRowActions, type RowAction } from './moored';
 import { stackBarLine } from './prTab';
 import { shipAge } from './shipList';
+import { isLocal } from './shipAddress';
 
 export const FOR_YOU = 'for-you';
 const DEFAULT_VIEWS = ['review-requested', 'my-prs', 'assigned-to-me'];
@@ -235,7 +236,7 @@ const CARRYING = ['underway', 'needs_you', 'moored'];
 function shipCount(ships: Ship[], children: OrderRow[], groupUrl?: string): number {
   const urls = new Set([...children.map((c) => c.order.url), groupUrl].filter((u): u is string => !!u).map(urlKey));
   if (urls.size === 0) return 0;
-  return ships.filter((s) => CARRYING.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && urls.has(urlKey(u)))).length;
+  return ships.filter((s) => isLocal(s) && CARRYING.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && urls.has(urlKey(u)))).length;
 }
 
 function parentRow(src: Source, p: NonNullable<Order['parent']>): OrderRow {

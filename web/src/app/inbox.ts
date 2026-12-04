@@ -1,6 +1,6 @@
 import type { CrewBoat, Ship } from './api';
 import { respondedPRs, reviews } from './moored';
-import { shipKey, type ShipAddress } from './shipAddress';
+import { shipKey, type ShipAddress, isLocal } from './shipAddress';
 
 // The Inbox queue of the new shell: items and needs-you stops across every fleet. It is pure: time comes in
 // as `now` and nothing here sets a timer or reads a signal.
@@ -161,7 +161,9 @@ export function createInboxQueue() {
     [...served, ...[...held.values()].map((h) => ({ ...h.entry, folded: h.text }))].sort(compare);
 
   return {
-    sync(next: Input, now: number) {
+    sync(all: Input, now: number) {
+      // Another station's ship takes no action from here, so it makes no entry.
+      const next = { items: all.items, ships: all.ships.filter(isLocal) };
       const open = new Set(next.items.map((it) => itemKey(it, it.id)));
       for (const key of answered) if (!open.has(key)) answered.delete(key);
       const ships = new Map(next.ships.map((s) => [shipKey(s), s]));

@@ -3,7 +3,7 @@ import type { InboxItem } from './inbox';
 import type { ReviewerFields } from './reviewerNote';
 import type { AnswerBody } from '../questions';
 import { chatSettingsPath } from './router';
-import { shipPath } from './shipAddress';
+import { shipPath, isLocal } from './shipAddress';
 
 export interface ChatAnswer {
   answers?: AnswerBody['answers'];
@@ -271,7 +271,7 @@ const LAUNCH_KIND: Record<string, string> = { quick_ship: 'a quick ship', scout:
 export function launchLineView(item: Extract<ThreadItem, { kind: 'launch_line' }>, ships: Ship[]): { sentence: string; name: string; title: string; shipHref: string; text: string } {
   const c = item.card;
   const kind = Object.hasOwn(LAUNCH_KIND, c.kind) ? LAUNCH_KIND[c.kind] : `${/^[aeiou]/i.test(c.kind) ? 'an' : 'a'} ${c.kind} ship`;
-  return { sentence: c.reason ? `Sent ${kind} ${c.reason}` : `Sent ${kind}`, name: c.name || c.ship, title: c.title ?? '', shipHref: ships.some((s) => s.session === c.ship && s.first_launched === c.first_launched) ? shipPath({ session: c.ship }) : '', text: c.text };
+  return { sentence: c.reason ? `Sent ${kind} ${c.reason}` : `Sent ${kind}`, name: c.name || c.ship, title: c.title ?? '', shipHref: ships.some((s) => isLocal(s) && s.session === c.ship && s.first_launched === c.first_launched) ? shipPath({ session: c.ship }) : '', text: c.text };
 }
 
 /** What a ship card shows: the ship and its kind, the result in words, each PR and, while its voyage is still in the ships list, the ship's page. */
@@ -279,7 +279,7 @@ export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships:
   const c = item.card;
   const name = c.name || c.ship;
   const kind = c.skill_kind === 'commodore' ? 'Commodore' : c.skill_kind === 'scout' ? 'Scout' : c.skill_kind === 'quick' ? 'Quick ship' : c.skill_kind === 'none' ? 'No skill' : c.skill || 'No skill';
-  const afloat = ships.some((s) => s.session === c.ship && s.first_launched === c.first_launched);
+  const afloat = ships.some((s) => isLocal(s) && s.session === c.ship && s.first_launched === c.first_launched);
   return {
     eyebrow: `${name} · ${kind}`,
     name,

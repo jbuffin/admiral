@@ -1,0 +1,107 @@
+// A remote ship makes no Inbox entry, and a lookup by session alone never finds it.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { alertDestination } from './alerts';
+import type { Ship } from './api';
+import { syncSharedQueue } from './attention';
+import { childShipsKey, shipOfChild } from './campaign';
+import { launchLineView, shipCardView } from './chat';
+import { triggerWords } from './chatSettings';
+import { createInboxQueue, sharedInboxQueue } from './inbox';
+import { launchCardView } from './launchCard';
+import { shipsOnOrder } from './moored';
+import { thisStation } from './shipAddress';
+import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
+import { staleNotices } from './staleNotices';
+import { SELF, ship, STUDIO } from './testStations';
+
+// router.ts reads the page's location when it loads.
+vi.hoisted(() => {
+  vi.stubGlobal('location', { pathname: '/app/inbox', search: '' });
+  vi.stubGlobal('addEventListener', () => {});
+});
+
+beforeEach(() => {
+  thisStation.value = SELF;
+});
+afterEach(() => {
+  thisStation.value = '';
+});
+
+const NOW = Date.parse('2026-11-01T11:00:00Z');
+const at = '2026-11-01T10:00:00Z';
+const needs = { status: 'needs_you', reason: 'permission:Bash', stop_since: at } as const;
+const remote = (extra = {}) => ship(STUDIO, 's1', 'Faraway', { first_launched: at, ...extra });
+
+describe('the Inbox queue', () => {
+  const boat = { name: 'scout', conversation: true, harness: 'claude', status: 'needs_you', reason: 'question', exit_code: null, exit_signal: null, launched: at };
+  it.each([
+    ['stop', needs],
+    ['merge', { status: 'moored', stack_ready: true } as const],
+    ['crew stop', { crew: [boat], crew_live: 1 }],
+    ['re-review', { status: 'moored', prs: [{ url: 'https://github.com/acme/api/pull/7', state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'MERGEABLE', conflicts: false, ready: true, reviewing: true, author: 'dana', responded: true }] }],
+  ])('builds a %s entry for this station’s ship only', (_, fields) => {
+    const extra = fields as Partial<Ship>;
+    const entries = (list: ReturnType<typeof ship>[]) => {
+      const queue = createInboxQueue();
+      queue.sync({ items: [], ships: list }, NOW);
+      return queue.entries().length;
+    };
+    expect(entries([ship(SELF, 's1', 'Nearby', extra)])).toBe(1);
+    expect(entries([remote(extra)])).toBe(0);
+  });
+});
+
+describe('a lookup by session', () => {
+  it('sends a ship alert to the Inbox when only a remote ship has the session', () => {
+    expect(alertDestination({ session: 's1' }, { ships: [remote(needs)], items: [] })).toBe('/app/inbox');
+  });
+
+  it('keeps the local stop’s notification though a remote ship of the session has seen its own', () => {
+    const note = { data: { target: 'peek', session: 's1' } };
+    const ships = [remote({ ...needs, seen: true }), ship(SELF, 's1', 'Nearby', needs)];
+    expect(staleNotices([note], { ships, items: [] })).toEqual([]);
+  });
+
+  it('links no remote ship from a chat launch line or ship card', () => {
+    const line = { kind: 'launch_line', card: { kind: 'scout', ship: 's1', first_launched: at, text: '' } };
+    const card = { kind: 'ship', card: { skill_kind: 'scout', ship: 's1', first_launched: at, result: 'done', prs: [] } };
+    expect(launchLineView(line as never, [remote()]).shipHref).toBe('');
+    expect(shipCardView(card as never, [remote()]).shipHref).toBe('');
+  });
+
+  it('reads no status for a routine’s ship from a remote ship', () => {
+    const item = { text: '', card: { level: 'A1', ship: 's1' } };
+    const view = launchCardView(item as never, { ships: [remote()], undone: false });
+    expect(view.status).toBe('');
+    expect(view.actions.stop).toBe(false);
+  });
+
+  it('names a commitment’s ship by its session when only a remote ship has it', () => {
+    expect(triggerWords({ kind: 'ship_sailed', subject: 's1' } as never, [remote()]).text).toBe('When s1 sails off');
+  });
+
+  it('finds no ship on an order or a campaign child among remote ships', () => {
+    const url = 'https://github.com/acme/api/issues/1';
+    const ships = [remote({ url, source: 'campaign' })];
+    expect(shipsOnOrder(ships, { id: 'acme/api#1', title: '', url } as never)).toEqual([]);
+    expect(shipOfChild({ url }, ships)).toBeUndefined();
+    expect(childShipsKey([{ url }], ships)).toBe('');
+  });
+
+  it('gives a chat reply no remote ship to link', () => {
+    expect(shipsOfLinkSet(shipLinkSet([remote({ via: 'admiralbot' })], 'zulu'))).toEqual([]);
+  });
+});
+
+describe('the shared queue', () => {
+  it('rebuilds when this station’s ID arrives after the ships', () => {
+    thisStation.value = '';
+    const items: never[] = [];
+    const ships = [ship(SELF, 's9', 'Nearby', needs)];
+    syncSharedQueue(items, ships);
+    expect(sharedInboxQueue().entries()).toHaveLength(0);
+    thisStation.value = SELF;
+    syncSharedQueue(items, ships);
+    expect(sharedInboxQueue().entries()).toHaveLength(1);
+  });
+});

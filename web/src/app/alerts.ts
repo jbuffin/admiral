@@ -3,7 +3,7 @@ import type { InboxItem } from './inbox';
 import { bridgeSearch } from './peekLink';
 import { chatMessagePath, routinePath } from './router';
 import type { ToastAlert } from './toasts';
-import { shipPath, peekPath } from './shipAddress';
+import { shipPath, peekPath, localShip } from './shipAddress';
 
 /** The alert message on /ws/v1: what the server decided is worth the engineer's eye, and where a tap lands. */
 export interface Alert extends ToastAlert {
@@ -26,7 +26,7 @@ export function alertDestination(alert: Pick<Alert, 'target' | 'item' | 'crew' |
   if (alert.target === 'routine' && alert.routine) return routinePath(alert.routine);
   if (alert.target === 'chat') return alert.fleet && alert.message ? chatMessagePath(alert.fleet, alert.message) : INBOX;
   const session = alert.session ?? '';
-  const ship = now.ships.find((s) => s.session === session);
+  const ship = localShip(now.ships, session);
   if (alert.target === 'ship') return ship?.status === 'anchored' ? shipPath({ session }) : INBOX;
   if (alert.item !== undefined) return now.items.some((i) => i.session === session && i.id === alert.item) ? peekPath({ session, item: alert.item }) : INBOX;
   if (alert.crew !== undefined) return ship?.crew?.some((b) => b.name === alert.crew && b.status === 'needs_you') ? peekPath({ session, crew: alert.crew }) : INBOX;
