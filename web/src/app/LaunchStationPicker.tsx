@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useState } from 'preact/hooks';
 import type { Fleet, StationStatus, StationsView } from './api';
 import { StationFigures, type Figures } from './StationFigures';
 import { orderStations } from './stationOrder';
 import { greyed } from './useLaunchStation';
-import { useStationFigures } from './useStationFigures';
+import { useReportedFigures } from './useStationFigures';
 
 interface Props {
   view: StationsView;
@@ -24,12 +24,8 @@ interface CardProps {
   onFigures: (id: string, figures: Figures) => void;
 }
 
-// The picker reads the stations list once, so a poll's answer has no list to re-ask.
-const ignore = () => {};
-
 function StationCard({ station, thisMac, name, why, on, onChoose, onFigures }: CardProps) {
-  const figures = useStationFigures(station, thisMac, 0, ignore);
-  useEffect(() => onFigures(station.id, figures), [figures]);
+  const figures = useReportedFigures(station, thisMac, onFigures);
   return (
     <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}`}>
       <input type="radio" name="station" checked={on} disabled={!!why} onChange={onChoose} />
@@ -55,7 +51,7 @@ function LoadLine({ station, figures }: { station: StationStatus; figures: Figur
 
 export function LaunchStationPicker({ view, fleet, chosen, failed, onChoose }: Props) {
   const [figures, setFigures] = useState<Record<string, Figures>>({});
-  const report = (id: string, next: Figures) => setFigures((cur) => ({ ...cur, [id]: next }));
+  const report = useCallback((id: string, next: Figures) => setFigures((cur) => ({ ...cur, [id]: next })), []);
   const cards = orderStations(
     { id: view.self.id, name: 'This Mac', why: '', station: view.self },
     view.stations.map((s) => ({ id: s.id, name: s.name, why: failed[s.id] ?? greyed(view, fleet.key, s.id), station: s as StationStatus })),

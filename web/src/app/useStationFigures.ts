@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { fetchOwnLoad, fetchStationLoad, type Result, type StationStatus } from './api';
 import { usePollUntil } from './hooks/poll';
 import type { Figures } from './StationFigures';
@@ -36,4 +36,14 @@ export function useStationFigures(station: StationStatus, thisMac: boolean, list
   );
   if (!station.online) return FAILED;
   return lacks ? NO_LOAD : figures;
+}
+
+// The picker reads the stations list once, so a poll's answer has no list to re-ask.
+const ignore = () => {};
+
+/** A card's figures, also handed up for the line under the cards; `report` must keep its identity between renders. */
+export function useReportedFigures(station: StationStatus, thisMac: boolean, report: (id: string, figures: Figures) => void): Figures {
+  const figures = useStationFigures(station, thisMac, 0, ignore);
+  useEffect(() => report(station.id, figures), [report, station.id, figures]);
+  return figures;
 }
