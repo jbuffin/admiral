@@ -46,7 +46,7 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     return () => {
       live = false;
     };
-  }, []);
+  }, [hand]);
 
   const choose = (id: string) => {
     if (id === chosen) return;
@@ -55,7 +55,11 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     setChosen(id);
   };
 
+  // Read through a ref: a refreshed fleet must not read the station again over the engineer's pick.
+  const now = useRef({ view, fleet });
+  now.current = { view, fleet };
   useEffect(() => {
+    const { view, fleet } = now.current;
     if (!chosen || !view) return;
     let live = true;
     const name = view.stations.find((s) => s.id === chosen)!.name;

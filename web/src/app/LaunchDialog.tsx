@@ -30,6 +30,8 @@ import { useCommodoreRun } from './useCommodoreRun';
 import { LaunchStationPicker } from './LaunchStationPicker';
 import { useLaunchStation } from './useLaunchStation';
 import { showResult } from './ToastRegion';
+import { stationApi } from './shipAddress';
+import { useCrewCheck } from './useCrewCheck';
 
 export interface OrderRef {
   source: string;
@@ -63,7 +65,7 @@ const NONE = NO_DIR;
 
 export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onLaunched }: { fleet: Fleet; order?: OrderRef; campaign?: CampaignChildRef; /** A hand launch on these GitHub issues, as from a module page. */ issues?: string[]; onClose: () => void; /** `station` is set when the ship is another station's. */ onLaunched?: (session: string, station?: string) => void }) {
   const order: OrderRef | undefined = campaign ? { ...(campaign.issues ? sliceOrder(campaign.campaignId, campaign.issues) : campaignOrder(campaign.campaignId, campaign.url)), title: campaign.title, text: '' } : given;
-  const [harness, setHarness] = useState(fleet.docks[0]?.harness ?? '');
+  const [dockPick, setHarness] = useState(fleet.docks[0]?.harness ?? '');
   const [dirs, setDirs] = useState<DirsAnswer | null>(null);
   const [dir, setDir] = useState(NONE);
   const picked = useRef(false);
@@ -116,17 +118,15 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   };
   const station = useLaunchStation(fleet, !given && !campaign && !issues?.length, reset);
   const away = station.away;
-  const lists = away ? `/stations/${away.id}/launch-orders` : '/launch-orders';
+  const lists = away ? stationApi(away.id, '/launch-orders') : '/launch-orders';
   // Empty until another station's fleet is known, and nothing is read from it before then.
   const fleetKey = away ? away.fleet : fleet.key;
   const target = `${lists}\n${fleetKey}`;
   const docks = away ? away.docks : fleet.docks;
+  // A station without the picked dock shows its first one.
+  const harness = docks.some((d) => d.harness === dockPick) ? dockPick : (docks[0]?.harness ?? dockPick);
   // Relayed list reads don't say which station failed.
   const named = (message: string) => (!away || message.startsWith(`${away.name}:`) ? message : `${away.name}: ${message}`);
-
-  useEffect(() => {
-    if (docks.length && !docks.some((d) => d.harness === harness)) setHarness(docks[0]!.harness);
-  }, [target, docks.length]);
 
   // The preselection: an order's repo, else a URL in the text, else the dock's last directory; a freeform text is asked again as it changes.
   useEffect(() => {
@@ -222,23 +222,13 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   }, [target, launchingAs, harness, crewDir]);
 
   // Waits for the dirs, so the list read is the one for the checkout this station preselects.
-  useEffect(() => {
-    if (!checkCrew || !fleetKey || !dirs) return;
-    if (!pinned.length && !member) return setCheckCrew(false);
-    let live = true;
-    const q = new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) });
-    void call<CrewAnswer>('GET', `${lists}/crew?${q}`).then((r) => {
-      if (!live || !r.ok) return;
-      const has = new Set(r.data.members.map((m) => m.name));
-      setDropped([...new Set([...pinned, member])].filter((n) => n && !has.has(n)));
-      setPinned(pinned.filter((n) => has.has(n)));
-      if (!has.has(member)) setMember('');
-      setCheckCrew(false);
-    });
-    return () => {
-      live = false;
-    };
-  }, [checkCrew, target, dirs, harness, crewDir, pinned, member]);
+  const crewCheck = checkCrew && fleetKey && dirs ? `${lists}/crew?${new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) })}` : '';
+  useCrewCheck(crewCheck, pinned, member, (has) => {
+    setDropped([...new Set([...pinned, member])].filter((n) => n && !has.has(n)));
+    setPinned(pinned.filter((n) => has.has(n)));
+    if (!has.has(member)) setMember('');
+    setCheckCrew(false);
+  });
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -334,7 +324,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       memberHarness: as?.harness,
     }) };
     if (away) {
-      sent.path = `/stations/${away.id}/ships`;
+      sent.path = stationApi(away.id, '/ships');
       Object.assign(sent.body, { station_fleet: away.fleet, ...(!away.linked && { link: true }) });
     }
     // The relay gives a launch across the same 3 minutes, a clone included.
