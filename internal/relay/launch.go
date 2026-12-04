@@ -23,7 +23,11 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	}
 	id := req.PathValue("id")
 	if id == r.Self {
-		r.serveOwn(w, req, "/api/ships", "/api/ships", "this station can't launch ships yet")
+		own := &statusWriter{ResponseWriter: w}
+		r.serveOwn(own, req, "/api/ships", "/api/ships", "this station can't launch ships yet")
+		if own.status == http.StatusCreated {
+			r.recordLaunch(id)
+		}
 		return
 	}
 	station, ok := r.station(w, id)
@@ -43,6 +47,9 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
+	if status == http.StatusCreated {
+		r.recordLaunch(station.ID)
+	}
 	switch {
 	case status >= http.StatusBadRequest:
 		answer = namedRefusal(station.Name, status, answer)
@@ -54,6 +61,28 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	}
 	writeAnswer(w, status, answer)
 }
+
+// The ship already runs, so a failure here is only logged.
+func (r *Relay) recordLaunch(station string) {
+	if err := r.Recents.RecordLaunch(station); err != nil {
+		log.Printf("admiral: a ship launched on station %s, but it was not kept as recent: %v", station, err)
+	}
+}
+
+// statusWriter keeps the status a handler answered with.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // launchFor is the body to send station, and the link to make once it has started the ship, or the refusal it writes.
 func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte) (forward []byte, link []auth.FleetRef, ok bool) {

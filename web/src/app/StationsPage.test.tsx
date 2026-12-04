@@ -47,7 +47,7 @@ const station = (over: Partial<api.PairedStation> = {}): api.PairedStation => ({
 const ok = <T,>(data: T) => ({ ok: true as const, data });
 type Fleets = { station: string; fleet: string }[];
 type Link = { id: string; fleets: Fleets };
-const view = (stations: api.PairedStation[], me = self, links: Link[] = []) => ok({ self: me, stations, links });
+const view = (stations: api.PairedStation[], me = self, links: Link[] = []) => ok({ self: me, stations, links, recent: [] });
 const never = <T,>() => new Promise<T>(() => {});
 const remote = (tailscale: boolean) =>
   ok({ tailscale, allowedLogins: [], url: tailscale ? 'https://studio.tailnet.ts.net:8443/' : '', serveOff: '', listenExplicit: false, checks: [] });

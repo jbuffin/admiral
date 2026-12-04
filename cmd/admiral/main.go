@@ -793,7 +793,7 @@ func serve(args []string) error {
 		Capabilities: capabilityList,
 		Station:      guard.Self}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
-		Links: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
+		Links: guard, Recents: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips = stationRelay.Ships
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
 	s.Messages = stationRelay.Messages(s.Messages)
