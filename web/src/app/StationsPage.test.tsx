@@ -184,7 +184,7 @@ test('an empty name is refused on the row and nothing is sent', async () => {
   render(<Stations />);
   await findRow('Dock');
   rename('Dock', '   ');
-  expect((await within(row('Dock')).findByText('Enter a name')).classList.contains('error-text')).toBe(true);
+  expect((await within(row('Dock')).findByRole('alert')).textContent).toBe('Enter a name');
   expect(api.renameStation).not.toHaveBeenCalled();
 });
 
@@ -347,14 +347,26 @@ test('adding is busy while it runs, and its error stays in the panel with what w
   expect(input(panel, 'Code').value).toBe('ABCD-EFGH');
 });
 
-test('a discovery refused with Tailscale mode off shows the error and points to Remote access', async () => {
+test('with Tailscale mode off, Add a station offers only the way to Remote access', async () => {
   vi.mocked(api.fetchRemote).mockResolvedValue(remote(false));
   vi.mocked(api.fetchDiscovered).mockResolvedValue({ ok: false, status: 400, error: 'Tailscale mode is off' });
   render(<Stations />);
   const panel = await openAdd();
-  expect(await panel.findByText('Tailscale mode is off')).toBeTruthy();
   const link = await panel.findByRole('link', { name: /Remote access/ });
   expect(link.getAttribute('href')).toMatch(/^\/app\/preferences\/admiral\/remote/);
+  expect(panel.queryByText('Tailscale mode is off')).toBeNull();
+  expect(panel.queryByRole('textbox')).toBeNull();
+  expect(panel.queryByRole('button', { name: 'Add station' })).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByRole('button', { name: 'Add a station' })).toBeTruthy();
+});
+
+test('with Tailscale mode off, Join stations is replaced by the way to Remote access', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([]));
+  vi.mocked(api.fetchRemote).mockResolvedValue(remote(false));
+  render(<Stations />);
+  expect(await screen.findByRole('link', { name: /Remote access/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Join stations' })).toBeNull();
 });
 
 test('a refused discovery points to Remote access before the Tailscale mode is known', async () => {

@@ -83,7 +83,11 @@ function StationRow({ station, thisMac, tailnetName, others, onRenamed, onResult
           {station.fleets.length ? <span>Fleets: {station.fleets.map((f) => f.name).join(', ')}</span> : null}
         </span>
         {station.missing.length ? <span class="station-update">Needs update: {station.missing.join(', ')}</span> : null}
-        {error ? <span class="note error-text">{error}</span> : null}
+        {error ? (
+          <span class="note error-text" role="alert">
+            {error}
+          </span>
+        ) : null}
       </div>
     </li>
   );
@@ -152,7 +156,8 @@ function RemoteAccessLink() {
   );
 }
 
-function AddPanel({ offerRemote, onClose, onAdded, onResult }: { offerRemote: boolean;onClose: () => void; onAdded: () => void; onResult: OnResult }) {
+// `tailscale` is undefined until Remote access has answered.
+function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolean | undefined; onClose: () => void; onAdded: () => void; onResult: OnResult }) {
   const [found, setFound] = useState<Result<DiscoveredMac[]> | null>(null);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -182,6 +187,15 @@ function AddPanel({ offerRemote, onClose, onAdded, onResult }: { offerRemote: bo
     onAdded();
   };
 
+  // Stations pair only over Tailscale.
+  if (tailscale === false)
+    return (
+      <div class="box station-panel" role="group" aria-label="Add a station">
+        <RemoteAccessLink />
+        <Button label="Cancel" onClick={onClose} />
+      </div>
+    );
+
   return (
     <div class="box station-panel" role="group" aria-label="Add a station">
       {!found ? (
@@ -191,7 +205,7 @@ function AddPanel({ offerRemote, onClose, onAdded, onResult }: { offerRemote: bo
       ) : !found.ok ? (
         <>
           <p class="note error-text">{found.error}</p>
-          {offerRemote ? <RemoteAccessLink /> : null}
+          {tailscale ? null : <RemoteAccessLink />}
         </>
       ) : found.data.length === 0 ? (
         <p class="line">No Macs were found. Type a tailnet name instead.</p>
@@ -277,7 +291,7 @@ export function Stations() {
   return (
     <>
       {listError ? (
-        <p class="note error-text" role="alert">
+        <p class="note error-text station-list-error" role="alert">
           {listError}
         </p>
       ) : null}
@@ -298,9 +312,17 @@ export function Stations() {
       ) : listError ? null : (
         <p class="line">Reading stations…</p>
       )}
-      {view && view.stations.length === 0 ? <Join onResult={onResult} /> : null}
+      {view && view.stations.length === 0 ? (
+        remote?.tailscale === false ? (
+          <div class="station-join">
+            <RemoteAccessLink />
+          </div>
+        ) : (
+          <Join onResult={onResult} />
+        )
+      ) : null}
       {adding ? (
-        <AddPanel offerRemote={remote?.tailscale !== true} onClose={() => setAdding(false)} onAdded={() => (setAdding(false), void reload())} onResult={onResult} />
+        <AddPanel tailscale={remote?.tailscale}onClose={() => setAdding(false)} onAdded={() => (setAdding(false), void reload())} onResult={onResult} />
       ) : (
         <Button label="Add a station" onClick={() => setAdding(true)} />
       )}
