@@ -368,22 +368,64 @@ func TestAddStationIgnoresTheBuildVersion(t *testing.T) {
 	b.wantAdded(b.add("station-a"))
 }
 
-func TestAddStationIsLocalOnly(t *testing.T) {
+func TestAddStationAndDiscoveredAllowAPairedDevice(t *testing.T) {
+	for name, device := range map[string]func(*adder) req{
+		"a paired LAN device": func(b *adder) req { return lanReq(bearer(b.pairLAN())) },
+		"a paired tailnet device": func(b *adder) req {
+			token := b.pairTail(alice)
+			r := tailReq(alice)
+			r.hdr["Authorization"] = "Bearer " + token
+			return r
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newAdder(t)
+			r := device(b)
+			r.method, r.target = "GET", "/api/stations/discovered"
+			var out struct {
+				Discovered []struct {
+					DNSName string `json:"dnsName"`
+				} `json:"discovered"`
+			}
+			if rec := b.do(r); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Discovered) != 1 || out.Discovered[0].DNSName != aDNS {
+				t.Errorf("discovered: %d %s, want 200 listing %s", rec.Code, rec.Body, aDNS)
+			}
+			r.method, r.target, r.body = "POST", "/api/stations", addBody("station-a")
+			r.hdr["Content-Type"] = "application/json"
+			b.wantAdded(b.do(r))
+		})
+	}
+}
+
+func TestAddStationAndDiscoveredRefuseAStation(t *testing.T) {
 	b := newAdder(t)
-	lanToken := b.pairLAN()
-	tailToken := b.pairTail(alice)
-	fromLAN := lanReq(bearer(lanToken))
-	fromTailnet := tailReq(alice)
-	fromTailnet.hdr["Authorization"] = "Bearer " + tailToken
-	for name, r := range map[string]req{"a paired LAN device": fromLAN, "a paired tailnet device": fromTailnet} {
-		r.method, r.target, r.body = "POST", "/api/stations", addBody("station-a")
+	b.seedStationA("n-elsewhere")
+	const stationIP = "100.64.9.9"
+	b.net.set(stationIP, auth.TailnetNode{StableID: "n-elsewhere", Name: "station-c.tailnet.ts.net", Login: alice})
+	station := func() req {
+		r := tailReq(alice)
+		r.hdr["Authorization"], r.hdr["X-Forwarded-For"] = "Bearer fake-token-for-c", stationIP
 		r.hdr["Content-Type"] = "application/json"
-		if rec := b.do(r); rec.Code != http.StatusForbidden && rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s: %d %s, want it refused", name, rec.Code, rec.Body)
+		return r
+	}
+	// The token must really be a station's, or a refusal below proves nothing about stations.
+	probe := station()
+	probe.method, probe.target = "GET", "/x"
+	if rec := b.do(probe); rec.Code != 200 || rec.Body.String() != "station="+stationAID {
+		t.Fatalf("the station token does not authenticate: %d %q", rec.Code, rec.Body)
+	}
+	for _, route := range []struct{ method, target, body string }{
+		{"GET", "/api/stations/discovered", ""},
+		{"POST", "/api/stations", addBody("station-a")},
+	} {
+		r := station()
+		r.method, r.target, r.body = route.method, route.target, route.body
+		if rec := b.do(r); rec.Code != http.StatusForbidden || errorText(t, rec) == "" {
+			t.Errorf("%s %s: %d %s, want 403 with a reason", r.method, r.target, rec.Code, rec.Body)
 		}
 	}
 	if got := b.other.requests(""); len(got) != 0 {
-		t.Errorf("a remote caller made this station call out: %+v", got)
+		t.Errorf("a station made this station call out: %+v", got)
 	}
 }
 

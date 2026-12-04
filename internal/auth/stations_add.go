@@ -53,18 +53,27 @@ var stationClient = &http.Client{
 type addRefusal struct {
 	status int
 	reason string
+	// notAdmiral is a version call that got no answer an Admiral would give.
+	notAdmiral bool
 }
 
 func refuse(format string, args ...any) *addRefusal {
-	return &addRefusal{http.StatusBadRequest, fmt.Sprintf(format, args...)}
+	return &addRefusal{status: http.StatusBadRequest, reason: fmt.Sprintf(format, args...)}
+}
+
+// mayAddStations lets this Mac and paired devices through: a station must not send this Mac to another one.
+func mayAddStations(w http.ResponseWriter, r *http.Request) bool {
+	if _, device := DeviceID(r); !device && !IsLocal(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "add a station from this Mac or a paired device"})
+		return false
+	}
+	return true
 }
 
 // serveAddStation pairs this Mac with another station, using the code that station shows.
 func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, msg string) { writeJSON(w, status, map[string]string{"error": msg}) }
-	// A paired device passes the middleware; only this Mac may send this Mac's server elsewhere.
-	if !IsLocal(r) {
-		fail(http.StatusForbidden, "add a station from this Mac")
+	if !mayAddStations(w, r) {
 		return
 	}
 	var body struct{ Name, Code string }
@@ -137,16 +146,9 @@ func (a *Auth) checkStation(ctx context.Context, name string) (TailnetPeer, Tail
 	no := func(format string, args ...any) (TailnetPeer, TailnetNode, *addRefusal) {
 		return TailnetPeer{}, TailnetNode{}, refuse(format, args...)
 	}
-	on, logins := a.remote()
-	if !on {
-		return no("%s; turn Tailscale mode on first", onlyTailscale)
-	}
-	if a.peers == nil || a.whois == nil {
-		return no("this Admiral cannot ask tailscale about other Macs")
-	}
-	peers, err := a.peers(ctx)
-	if err != nil {
-		return no("could not read tailscale status: %v", err)
+	peers, logins, bad := a.tailnet(ctx)
+	if bad != nil {
+		return TailnetPeer{}, TailnetNode{}, bad
 	}
 	var found []TailnetPeer
 	for _, p := range peers {
@@ -176,24 +178,55 @@ func (a *Auth) checkStation(ctx context.Context, name string) (TailnetPeer, Tail
 		return no("more than one Mac named %s on your tailnet; use a full name: %s", name, strings.Join(names, ", "))
 	}
 	peer := found[0]
-	if peer.DNSName == "" || len(peer.IPs) == 0 {
-		return no("tailscale gives no name and address for %s", name)
-	}
-	node, err := a.whois(ctx, peer.IPs[0])
-	switch {
-	case err != nil:
-		return no("could not ask tailscale who %s is: %v", name, err)
-	case node.StableID == "":
-		return no("tailscale gives no node for %s", name)
-	case len(node.Tags) > 0:
-		return no("%s is a tagged node, which can't be a station", name)
-	case !slices.Contains(logins, node.Login):
-		return no("%s is logged in as %s, a Tailscale login this Mac does not allow", name, node.Login)
-	}
-	if bad := a.checkVersion(ctx, peer.DNSName); bad != nil {
+	node, err := a.whoisPeer(ctx, peer)
+	if bad := a.checkPeer(ctx, name, peer, node, err, logins); bad != nil {
 		return TailnetPeer{}, TailnetNode{}, bad
 	}
 	return peer, node, nil
+}
+
+// tailnet makes the checks on This Mac and reads its peers.
+func (a *Auth) tailnet(ctx context.Context) ([]TailnetPeer, []string, *addRefusal) {
+	on, logins := a.remote()
+	if !on {
+		return nil, nil, refuse("%s; turn Tailscale mode on first", onlyTailscale)
+	}
+	if a.peers == nil || a.whois == nil {
+		return nil, nil, refuse("this Admiral cannot ask tailscale about other Macs")
+	}
+	peers, err := a.peers(ctx)
+	if err != nil {
+		return nil, nil, refuse("could not read tailscale status: %v", err)
+	}
+	return peers, logins, nil
+}
+
+var errNoAddress = errors.New("no address")
+
+func (a *Auth) whoisPeer(ctx context.Context, peer TailnetPeer) (TailnetNode, error) {
+	if len(peer.IPs) == 0 {
+		return TailnetNode{}, errNoAddress
+	}
+	return a.whois(ctx, peer.IPs[0])
+}
+
+// checkPeer is the one check sequence for a machine; name is what a refusal calls it.
+func (a *Auth) checkPeer(ctx context.Context, name string, peer TailnetPeer, node TailnetNode, whoisErr error, logins []string) *addRefusal {
+	switch {
+	case peer.DNSName == "" || len(peer.IPs) == 0:
+		return refuse("tailscale gives no name and address for %s", name)
+	case !peer.Online:
+		return refuse("Tailscale shows %s offline", peer.DNSName)
+	case whoisErr != nil:
+		return refuse("could not ask tailscale who %s is: %v", name, whoisErr)
+	case node.StableID == "":
+		return refuse("tailscale gives no node for %s", name)
+	case len(node.Tags) > 0:
+		return refuse("%s is a tagged node, which can't be a station", name)
+	case !slices.Contains(logins, node.Login):
+		return refuse("%s is logged in as %s, a Tailscale login this Mac does not allow", name, node.Login)
+	}
+	return a.checkVersion(ctx, peer.DNSName)
 }
 
 // No token: this Mac holds none for a station it has not paired with.
@@ -203,13 +236,18 @@ func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
 		Capabilities []string `json:"capabilities"`
 	}
 	status, raw, err := a.callStation(ctx, http.MethodGet, dns, "", "/api/v1/version", nil)
+	notAdmiral := func(format string, args ...any) *addRefusal {
+		no := refuse(format, args...)
+		no.notAdmiral = true
+		return no
+	}
 	switch {
 	case err != nil:
-		return refuse("%s is not reachable as Admiral: %v", dns, err)
+		return notAdmiral("%s is not reachable as Admiral: %v", dns, err)
 	case status != http.StatusOK:
-		return refuse("%s is not reachable as Admiral: it answered %d %s", dns, status, http.StatusText(status))
+		return notAdmiral("%s is not reachable as Admiral: it answered %d %s", dns, status, http.StatusText(status))
 	case json.Unmarshal(raw, &v) != nil:
-		return refuse("%s is not reachable as Admiral: its version answer is not JSON", dns)
+		return notAdmiral("%s is not reachable as Admiral: its version answer is not JSON", dns)
 	case !slices.ContainsFunc(v.APIVersions, func(n int) bool { return slices.Contains(a.apiVersions, n) }):
 		return refuse("%s shares no API version with this Mac; update Admiral on the older one", dns)
 	case !slices.Contains(v.Capabilities, "stations"):
@@ -226,7 +264,7 @@ func unusableAnswer(dns string) string { return dns + " gave an answer this Mac 
 // and the token it made for each member.
 func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember) (station.Identity, string, map[string]string, *addRefusal) {
 	no := func(status int, reason string) (station.Identity, string, map[string]string, *addRefusal) {
-		return station.Identity{}, "", nil, &addRefusal{status, reason}
+		return station.Identity{}, "", nil, &addRefusal{status: status, reason: reason}
 	}
 	unsure := a.mayHavePaired()
 	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members})

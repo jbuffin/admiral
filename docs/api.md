@@ -1194,7 +1194,7 @@ The token the caller gets works as `Authorization: Bearer`, only over Tailscale,
 
 ### `POST /api/v1/stations`
 
-This Mac pairs with another station. Only a request from this Mac may call it; a paired device or station gets 403.
+This Mac pairs with another station. A request from this Mac or from a paired device may call it; a station token gets 403.
 
 ```json
 {"name": "mac-studio", "code": "ABCD-EFGH"}
@@ -1202,9 +1202,39 @@ This Mac pairs with another station. Only a request from this Mac may call it; a
 
 `name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token. This Mac then queues a `station-join` for each other station it holds, so every pair of the group ends up with a token each way; an offline one gets it when it returns.
 
-Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`. A refusal here is 400 `{"error"}` and spends no code.
+Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); Tailscale shows the machine online (else `Tailscale shows <DNS name> offline`); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`. A refusal here is 400 `{"error"}` and spends no code.
 
 Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there; if the pairing saved but a `station-join` could not be queued, the 500 says to add the station again. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
+
+### `GET /api/v1/stations/discovered`
+
+The machines on the tailnet that could be added, for a picker. A machine here isn't a station until it is paired. The same callers as `POST /api/v1/stations`: this Mac or a paired device; a station token gets 403. A request with `Sec-Fetch-Site: cross-site` gets 403 and nothing is looked up.
+
+```json
+{"discovered": [
+  {"dnsName": "mac-studio.tailnet.ts.net", "shortName": "mac-studio", "hostName": "Mac Studio", "ok": true, "reason": ""},
+  {"dnsName": "old-mini.tailnet.ts.net", "shortName": "old-mini", "hostName": "Old Mini", "ok": false, "reason": "Tailscale shows old-mini.tailnet.ts.net offline"}
+]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `dnsName` | The full MagicDNS name, never cut. Send it as `name` to `POST /api/v1/stations` |
+| `shortName` | The first label of `dnsName` |
+| `hostName` | The name the machine gives itself, with control and format characters removed, trimmed and cut to 64 characters |
+| `ok` | Every check passed |
+| `reason` | The first check that failed; empty when `ok` |
+
+Each machine gets the checks `POST /api/v1/stations` makes before it sends a code, in the same order. No token and no code is sent. The list holds:
+
+- `ok: true`: a machine that passes every check.
+- `ok: false`: one whose version answer shares no API version or lacks `stations` or `station-groups`, and one that is offline or fails a whois check, since nobody can tell whether it runs Admiral.
+
+Left out: this Mac, a machine whose tailnet node is already paired, one whose version call fails or answers anything but 200 with JSON, one with no usable DNS name, and one not answered within 10 seconds. A typed name still reaches a left-out machine through `POST /api/v1/stations`, which says why it is refused. At most 200 entries, sorted by `dnsName`; none is `[]`.
+
+At most 8 machines are checked at once, and one still waiting after 10 seconds is not checked. Known limit: 8 machines that never answer hold every place until then, so the machines waiting behind them are left out and the list can be empty.
+
+If this Mac can't look (Tailscale mode off, this Admiral can't ask tailscale, or `tailscale status` can't be read), the answer is 400 `{"error"}`.
 
 ### `POST /api/v1/stations/changes`
 

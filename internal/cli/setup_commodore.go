@@ -14,12 +14,15 @@ import (
 )
 
 // probeAndOffer is what setup does once config.json is final: probe every harness, then
-// offer Commodore for each.
+// offer Commodore for each, and last to join a group of stations.
 func (s *session) probeAndOffer() error {
 	if err := probeFleets(s.dir, s.io); err != nil {
 		return err
 	}
-	return s.offerCommodore()
+	if err := s.offerCommodore(); err != nil {
+		return err
+	}
+	return s.offerJoin()
 }
 
 // takeInstallAnswer removes install_commodore from a fleet's answers: it is an answer, not
