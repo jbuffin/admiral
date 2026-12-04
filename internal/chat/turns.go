@@ -388,6 +388,10 @@ func (s *fleetChat) clearDeferred() {
 	if !still {
 		return
 	}
+	if restart {
+		s.restarting.Store(true)
+		defer s.restarting.Store(false)
+	}
 	if _, lerr := s.newChatLocked(false, restart); lerr != nil {
 		log.Printf("admiral: chat %s: the deferred New chat: %v", s.key, lerr.Msg)
 	}

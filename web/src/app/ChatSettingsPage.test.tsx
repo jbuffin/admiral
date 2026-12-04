@@ -80,7 +80,10 @@ beforeEach(() => {
     }),
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const pick = (group: string, name: string) => within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name });
 const on = (r: HTMLElement) => r.getAttribute('aria-checked') === 'true' || (r as HTMLInputElement).checked === true;
@@ -279,5 +282,4 @@ test.each([
   await act(async () => {
     await vi.advanceTimersByTimeAsync(SPINNER_MIN_MS + 1);
   });
-  vi.useRealTimers();
 });
