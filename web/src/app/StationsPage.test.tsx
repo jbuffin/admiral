@@ -184,7 +184,9 @@ test('an empty name is refused on the row and nothing is sent', async () => {
   render(<Stations />);
   await findRow('Dock');
   rename('Dock', '   ');
-  expect((await within(row('Dock')).findByRole('alert')).textContent).toBe('Enter a name');
+  const message = await within(row('Dock')).findByRole('alert');
+  expect(message.textContent).toBe('Enter a name');
+  expect(message.classList.contains('error-text')).toBe(true);
   expect(api.renameStation).not.toHaveBeenCalled();
 });
 

@@ -322,7 +322,7 @@ export function Stations() {
         )
       ) : null}
       {adding ? (
-        <AddPanel tailscale={remote?.tailscale}onClose={() => setAdding(false)} onAdded={() => (setAdding(false), void reload())} onResult={onResult} />
+        <AddPanel tailscale={remote?.tailscale} onClose={() => setAdding(false)} onAdded={() => (setAdding(false), void reload())} onResult={onResult} />
       ) : (
         <Button label="Add a station" onClick={() => setAdding(true)} />
       )}
