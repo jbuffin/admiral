@@ -498,11 +498,54 @@ test('a ship launches from the header and from an order on the Ships screen and 
 twoStations('a ship launched from the header on another station is boarded and listed through the opened one', async ({ page, admiral, stations }) => {
   const watch = watchPage(page, admiral.url);
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
-  await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   const form = page.getByRole('dialog', { name: 'Launch', exact: true });
   const cards = form.getByRole('group', { name: 'Station' }).locator('label');
-  // B's whole text: a card that can't be chosen adds why, and fails here by saying it.
-  await expect(cards).toHaveText([/^This Mac/, STATION_B]);
+
+  // Only the browser sees six stations: the paired one and four copies of it, one too old to report load.
+  const copies = ['copy-1', 'copy-2', 'copy-3', 'copy-4'];
+  const stationsList = (url: URL) => url.pathname === '/api/v1/stations';
+  const copyLoad = (url: URL) => copies.some((id) => url.pathname === `/api/v1/stations/${id}/load`);
+  await page.route(stationsList, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const view = await response.json();
+    const more = copies.map((id, i) => ({ ...view.stations[0], id, name: `Copy ${i + 1}`, missing: i === 0 ? ['station-load'] : [] }));
+    await route.fulfill({ response, json: { ...view, stations: [...view.stations, ...more] } });
+  });
+  await page.route(copyLoad, (route) => route.fulfill({ json: { cpuPercent: 12, ramPercent: 40, ssdPercent: 55, load: [1, 1, 1], cores: 8 } }));
+  await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
+  await expect(cards).toHaveCount(6);
+  await expect(cards.filter({ hasText: /CPU\s*\d+%/ })).toHaveCount(5);
+  await expect(cards.filter({ hasText: 'update to show load' })).toHaveCount(1);
+  const grid = form.locator('.station-grid');
+  // Which cards lie wholly inside the list's box, by position in the list.
+  const shown = () =>
+    grid.evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return [...el.children].flatMap((card, i) => {
+        const r = card.getBoundingClientRect();
+        return r.top >= top - 0.5 && r.bottom <= bottom + 0.5 ? [i] : [];
+      });
+    });
+  await expect.poll(shown).toEqual([0, 1, 2, 3]);
+  // No part of a fifth card peeks in.
+  await expect.poll(() => grid.evaluate((el) => el.children[4]!.getBoundingClientRect().top - el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(0);
+  await cards.last().scrollIntoViewIfNeeded();
+  await expect.poll(shown).toContain(5);
+  // Closed before the routes go, so no copy is left polling the real server.
+  await form.getByRole('button', { name: 'Cancel' }).tap();
+  await expect(form).toBeHidden();
+  await page.unroute(stationsList);
+  await page.unroute(copyLoad);
+
+  await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
+  // Each card's whole text: one that can't be chosen adds why, and fails here by saying it. CPU is blank until its second read.
+  const figures = String.raw`\s*CPU\s*(\d+%)?\s*RAM\s*\d+%\s*SSD\s*\d+%$`;
+  const offered = [new RegExp(`^This Mac${figures}`), new RegExp(`^${STATION_B}${figures}`)];
+  await expect(cards).toHaveText(offered);
+  for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  // The e2e build fakes the load, and its default station name is Admiral.
+  await expect(form.getByText('Admiral · load 1.00 1.00 1.00 · 8 cores · 0 ships', { exact: true })).toBeVisible();
 
   await cards.nth(1).tap();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
@@ -525,7 +568,8 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.setViewportSize(phone);
   await expect(page.locator('.phone-header')).toBeVisible();
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
-  await expect(cards).toHaveText([/^This Mac/, STATION_B]);
+  await expect(cards).toHaveText(offered);
+  for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await cards.nth(1).tap();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
   await expect.poll(() => form.locator('.launch-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);

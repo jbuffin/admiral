@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fetchLaunchView, fetchStations, type Fleet, type LaunchView, type StationFleet, type StationsView } from './api';
 
-const OTHER_LINKS = 'Every fleet there is in another link; edit the links in Settings';
+const OTHER_LINKS = 'All fleets linked';
 
 /** The fleet on `station` that a link joins with this station's `fleet`: `null` with no link holding it, `''` when that link has no fleet there. */
 export function linkedFleet(view: StationsView, fleet: string, station: string): string | null {
@@ -16,7 +16,7 @@ export function greyed(view: StationsView, fleet: string, station: string): stri
   const s = view.stations.find((x) => x.id === station)!;
   if (!s.online) return 'Offline';
   const linked = linkedFleet(view, fleet, station);
-  if (linked === '') return 'This fleet is linked elsewhere; edit the links in Settings';
+  if (linked === '') return 'Not linked there';
   return linked === null && s.fleets.length > 0 && s.fleets.every((f) => inALink(view, station, f.key)) ? OTHER_LINKS : '';
 }
 
@@ -79,7 +79,7 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
       if (linked !== null) return setFar({ id: chosen, view: r.data, fleet: r.data.fleets.some((f) => f.key === linked) ? linked : '' });
       const free = r.data.fleets.filter((f) => !inALink(view, chosen, f.key));
       const usable = free.filter((f) => f.can_launch);
-      if (usable.length === 0) return refuse(free.find((f) => f.reason)?.reason ?? (!free.length && r.data.fleets.length ? OTHER_LINKS : 'No fleet there can launch'));
+      if (usable.length === 0) return refuse(free.find((f) => f.reason)?.reason ?? (!free.length && r.data.fleets.length ? OTHER_LINKS : "Can't launch"));
       setFar({ id: chosen, view: r.data, fleet: preselect(usable, fleet.owners ?? []) });
     });
     return () => {

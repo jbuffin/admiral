@@ -328,8 +328,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       member: as ? member : undefined,
       memberHarness: as?.harness,
     }) };
+    // With the picker showing, this station's own launch goes through its station route too, which records it as recent.
+    if (station.view) sent.path = stationApi(away?.id ?? station.view.self.id, '/ships');
     if (away) {
-      sent.path = stationApi(away.id, '/ships');
       Object.assign(sent.body, { station_fleet: away.fleet, ...(!away.linked && { link: true }) });
     }
     // The relay gives a launch across the same 3 minutes, a clone included.
