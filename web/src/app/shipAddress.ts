@@ -28,7 +28,8 @@ export async function loadStation(): Promise<void> {
 
 const enc = encodeURIComponent;
 
-const otherStation = (a: ShipAddress): string | undefined => (a.station && a.station !== thisStation.value ? a.station : undefined);
+/** The station to name for a ship that is not this station's. */
+export const otherStation = (a: { station?: string }): string | undefined => (a.station && a.station !== thisStation.value ? a.station : undefined);
 
 /** Whether a ship is this station's; one with no station is. */
 export const isLocal = (a: { station?: string }): boolean => !a.station || a.station === thisStation.value;

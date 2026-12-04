@@ -9,11 +9,10 @@ import { touchKeyboard } from '../keys';
 import { useReleaseFocusWhen } from './hooks/focus';
 import { editable, usePrimaryPaste } from './hooks/primaryPaste';
 import { acceptSkill, matchSkills, skillQuery, type SkillList } from './skillMenu';
-import { shipApi, shipKey } from './shipAddress';
+import { shipApi, shipKey, type ShipAddress } from './shipAddress';
 
 /** What the box talks to: the ship, or one of its boats when `crew` is set. */
-export interface Target {
-  session: string;
+export interface Target extends ShipAddress {
   crew?: string;
   state: BoxState;
   /** Whether Interrupt shows: the ship is underway, or the boat is working. */

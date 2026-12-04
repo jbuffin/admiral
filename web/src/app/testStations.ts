@@ -47,8 +47,8 @@ export function stubStations(paired: Record<string, string> = { [STUDIO]: 'Studi
 export class FakeSocket {
   static all: FakeSocket[] = [];
   /** The sockets of the ships list, and those of a terminal. */
-  static ships = () => FakeSocket.all.filter((s) => !s.url.includes('/bridge/'));
-  static bridges = () => FakeSocket.all.filter((s) => s.url.includes('/bridge/'));
+  static ships = () => FakeSocket.all.filter((s) => !/bridge/.test(s.url));
+  static bridges = () => FakeSocket.all.filter((s) => /bridge/.test(s.url));
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
