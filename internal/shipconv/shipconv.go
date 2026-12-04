@@ -757,6 +757,11 @@ func (s *Service) poll(w *watch) {
 	if len(items) == 0 && !reset {
 		return
 	}
+	// The ship may have been dismissed during the read, and the items be newer than that.
+	if !s.alive(w) {
+		s.endWatch(w)
+		return
+	}
 	msg := tagged(map[string]any{"type": "conversation", "ship": w.session, "items": prefixed(w.round, items)}, w.crew)
 	if reset {
 		msg["reset"] = true

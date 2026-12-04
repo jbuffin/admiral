@@ -1,12 +1,14 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
@@ -31,6 +34,9 @@ type stationFeed struct {
 	station auth.PairedStation
 	cancel  context.CancelFunc
 	ships   []json.RawMessage
+	items   []json.RawMessage
+	// attention is nil until the current connection sends one.
+	attention *inbox.StationAttention
 }
 
 // Ships is every connected station's latest ships, each as its station sent it.
@@ -59,12 +65,36 @@ func (r *Relay) ShipSessions() map[string]bool {
 	return out
 }
 
+// Items is every connected station's latest inbox items, each naming the station it came from.
+func (r *Relay) Items() []json.RawMessage {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []json.RawMessage
+	for _, id := range slices.Sorted(maps.Keys(r.feeds)) {
+		out = append(out, r.feeds[id].items...)
+	}
+	return out
+}
+
+// Attention is the latest entries of every connected station that has sent them.
+func (r *Relay) Attention() []inbox.StationAttention {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []inbox.StationAttention
+	for _, id := range slices.Sorted(maps.Keys(r.feeds)) {
+		if a := r.feeds[id].attention; a != nil {
+			out = append(out, *a)
+		}
+	}
+	return out
+}
+
 func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	paired := map[string]auth.PairedStation{}
 	for _, s := range r.Stations.PairedStations() {
 		paired[s.ID] = s
 	}
-	dropped := false
+	removed, droppedShips, droppedItems := false, false, false
 	r.mu.Lock()
 	r.dropBridges(paired)
 	r.dropConversations(paired)
@@ -74,7 +104,9 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	for id, f := range r.feeds {
 		if s, ok := paired[id]; !ok || repaired(s, f.station) {
 			f.cancel()
-			dropped = dropped || len(f.ships) > 0
+			removed = true
+			droppedShips = droppedShips || len(f.ships) > 0
+			droppedItems = droppedItems || len(f.items) > 0
 			delete(r.feeds, id)
 		}
 	}
@@ -93,8 +125,15 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 		}()
 	}
 	r.mu.Unlock()
-	if dropped {
+	if droppedShips {
 		r.changed()
+	}
+	if droppedItems {
+		call(r.ItemsChanged)
+	}
+	// On any removal: what was viewed of an unpaired station is forgotten then.
+	if removed {
+		call(r.AttentionChanged)
 	}
 }
 
@@ -109,6 +148,8 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 	for {
 		listed, err := r.subscribe(ctx, f)
 		r.hold(f, nil)
+		r.holdItems(f, nil)
+		r.holdAttention(f, nil)
 		if ctx.Err() != nil {
 			return
 		}
@@ -117,7 +158,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 		}
 		// Once per outage, not once per retry.
 		if wait == firstRetry {
-			log.Printf("admiral: station %s is offline: %v", f.station.ID, err)
+			log.Printf("admiral: station %s is disconnected: %v", f.station.ID, err)
 		}
 		select {
 		case <-r.after(wait):
@@ -139,6 +180,113 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 	if !same {
 		r.changed()
 	}
+}
+
+func (r *Relay) holdItems(f *stationFeed, items []json.RawMessage) {
+	r.mu.Lock()
+	same := r.feeds[f.station.ID] != f || slices.EqualFunc(f.items, items, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+	if !same {
+		f.items = items
+	}
+	r.mu.Unlock()
+	if !same {
+		call(r.ItemsChanged)
+	}
+}
+
+func (r *Relay) holdAttention(f *stationFeed, a *inbox.StationAttention) {
+	r.mu.Lock()
+	same := r.feeds[f.station.ID] != f || reflect.DeepEqual(f.attention, a)
+	if !same {
+		f.attention = a
+	}
+	r.mu.Unlock()
+	if !same {
+		call(r.AttentionChanged)
+	}
+}
+
+// admiralKey is whether a viewed key names an item Admiral made itself.
+func admiralKey(key string) bool {
+	rest, item := strings.CutPrefix(key, "item:")
+	session, _, _ := strings.Cut(rest, "/")
+	return item && strings.EqualFold(session, inbox.AdmiralSession)
+}
+
+// stationItems is an inbox message's items, each rewritten to name the station that sent it. Those Admiral made there
+// are left out, since no action on one is relayed.
+func (r *Relay) stationItems(data []byte, id string) ([]json.RawMessage, error) {
+	var m struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if len(data) > inbox.MaxStationBytes {
+		return nil, errors.New("it is too large")
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	most := r.MaxItems
+	if most == 0 {
+		most = inbox.MaxStationItems
+	}
+	if m.Items == nil || len(m.Items) > most {
+		return nil, errors.New("it has no list of items, or more than one station may have")
+	}
+	station, err := json.Marshal(id)
+	if err != nil {
+		return nil, err
+	}
+	out := []json.RawMessage{}
+	for _, item := range m.Items {
+		if item == nil {
+			return nil, errors.New("an item is not an object")
+		}
+		var session string
+		if json.Unmarshal(item["session"], &session) == nil && strings.EqualFold(session, inbox.AdmiralSession) {
+			continue
+		}
+		item["station"] = station
+		clean, err := server.Encode(item)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, json.RawMessage(clean))
+	}
+	return out, nil
+}
+
+// stationAttention is an attention message's entries, under the paired ID whatever the message says.
+func (r *Relay) stationAttention(data []byte, id string) (*inbox.StationAttention, error) {
+	var m struct {
+		Count   int        `json:"count"`
+		Entries [][]string `json:"entries"`
+		Unread  []string   `json:"unread"`
+	}
+	if len(data) > inbox.MaxStationBytes {
+		return nil, errors.New("it is too large")
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	// The count adds to the group's, so it may not claim what its entries do not show.
+	if m.Count != len(m.Entries) {
+		return nil, errors.New("its count is not its number of entries")
+	}
+	// A viewed mark is kept per key, so what one station can list is capped: an entry per item or ship, and about two
+	// unread prefixes per ship.
+	items, ships := r.MaxItems, r.MaxShips
+	if items == 0 {
+		items = inbox.MaxStationItems
+	}
+	if ships == 0 {
+		ships = defaultMaxShips
+	}
+	if len(m.Entries) > items+ships || len(m.Unread) > 2*ships {
+		return nil, errors.New("it lists more than one station may have")
+	}
+	// Items left out of the Inbox are left out of the count.
+	entries := slices.DeleteFunc(m.Entries, func(keys []string) bool { return slices.ContainsFunc(keys, admiralKey) })
+	return &inbox.StationAttention{Station: id, Count: len(entries), Entries: entries, Unread: m.Unread}, nil
 }
 
 // subscribe reads one connection to its end; listed is whether the station gave a list on it.
@@ -167,6 +315,14 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 	defer stopPing()
 	go r.ping(pingCtx, conn)
 
+	skipped := map[string]bool{}
+	// A message that cannot be held keeps the last one, and says so once per connection.
+	skip := func(kind string, err error) {
+		if !skipped[kind] {
+			skipped[kind] = true
+			log.Printf("admiral: station %s: skipped its %s message: %v", f.station.ID, kind, err)
+		}
+	}
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
@@ -176,18 +332,33 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 			Type  string          `json:"type"`
 			Ships json.RawMessage `json:"ships"`
 		}
-		if json.Unmarshal(data, &m) != nil || m.Type != "ships" {
+		if json.Unmarshal(data, &m) != nil {
 			continue
 		}
-		var all []json.RawMessage
-		if err := json.Unmarshal(m.Ships, &all); err != nil {
-			return listed, err
+		switch m.Type {
+		case "ships":
+			var all []json.RawMessage
+			if err := json.Unmarshal(m.Ships, &all); err != nil {
+				return listed, err
+			}
+			if len(all) > most {
+				return listed, errors.New("it lists more ships than one station may")
+			}
+			listed = true
+			r.hold(f, own(all, f.station.ID))
+		case "inbox":
+			if items, err := r.stationItems(data, f.station.ID); err != nil {
+				skip(m.Type, err)
+			} else {
+				r.holdItems(f, items)
+			}
+		case "attention":
+			if a, err := r.stationAttention(data, f.station.ID); err != nil {
+				skip(m.Type, err)
+			} else {
+				r.holdAttention(f, a)
+			}
 		}
-		if len(all) > most {
-			return listed, errors.New("it lists more ships than one station may")
-		}
-		listed = true
-		r.hold(f, own(all, f.station.ID))
 	}
 }
 

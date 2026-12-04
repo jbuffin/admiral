@@ -797,6 +797,16 @@ func serve(args []string) error {
 	shipService.StationShips = stationRelay.Ships
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
 	s.Messages = stationRelay.Messages(s.Messages)
+	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
+	stationRelay.ItemsChanged = inboxService.StationItemsChanged
+	attentionService.Remote, stationRelay.AttentionChanged = stationRelay.Attention, attentionService.Changed
+	attentionService.Paired = func() []string {
+		var ids []string
+		for _, st := range guard.PairedStations() {
+			ids = append(ids, st.ID)
+		}
+		return ids
+	}
 	s.Modules = append(s.Modules, stationRelay)
 	shipService.MergeGuard = s.MergeGuard
 	shipService.StationOf = s.StationOf
