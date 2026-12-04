@@ -59,6 +59,7 @@ func (it Item) MarshalJSON() ([]byte, error) {
 	if d, ok := it.DraftingEnded(); ok && it.Kind == KindDraftingEnded {
 		out[KindDraftingEnded], _ = json.Marshal(d.withoutBinding())
 	}
+	delete(out, "station") // added per message, from who runs the item
 	delete(out, "name")
 	delete(out, "harness")
 	delete(out, "ship_title")

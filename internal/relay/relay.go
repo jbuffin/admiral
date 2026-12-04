@@ -1,4 +1,4 @@
-// Package relay carries other stations' ships to this Admiral, and this Admiral's calls on them to theirs.
+// Package relay carries other stations' ships, inbox items and attention entries to this Admiral, and this Admiral's calls on them to theirs.
 package relay
 
 import (
@@ -108,8 +108,10 @@ func (r *Relay) deadline(ctx context.Context, d time.Duration) (context.Context,
 	return context.WithTimeout(ctx, d)
 }
 
-func (r *Relay) changed() {
-	if r.Changed != nil {
-		r.Changed()
+func (r *Relay) changed() { call(r.Changed) }
+
+func call(f func()) {
+	if f != nil {
+		f()
 	}
 }

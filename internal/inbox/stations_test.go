@@ -164,6 +164,19 @@ func TestStationsTheClassicUIAndTheRouteGetLocalItemsNamingNoStation(t *testing.
 	}
 }
 
+func TestAStationIsNotSentAdmiralsOwnItems(t *testing.T) {
+	v := newStationInbox(t)
+	v.local("mine", 0)
+	writeItem(t, shipDir(t, v.home, inbox.AdmiralSession), "ours.json", question("ours", "2026-10-22T10:00:00Z"))
+	v.s.Refresh()
+	if _, got := nextInbox(t, v.dial("/ws/v1", nil)); len(got) != 2 {
+		t.Fatalf("a window was sent %q, want both items", got)
+	}
+	if _, got := nextInbox(t, v.dial("/ws/v1", http.Header{"X-Test-Station": {otherStation}})); !slices.Equal(got, []string{"-/mine"}) {
+		t.Errorf("a station was sent %q, want only the ship's item", got)
+	}
+}
+
 func TestAStationIsSentOnlyTheItemsThatFitItsByteBudget(t *testing.T) {
 	v := newStationInbox(t)
 	const size = 900 << 10 // under the cap on one item

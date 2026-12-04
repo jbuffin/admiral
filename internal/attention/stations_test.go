@@ -178,7 +178,9 @@ func TestARestartKeepsWhatWasViewedOfAStationNotYetConnected(t *testing.T) {
 func TestAStationIsSentThisAdmiralsEntriesAloneAndTheClassicUIItsCount(t *testing.T) {
 	unpolled := ships.Ship{Session: "r", Status: "moored"}
 	boat := ships.Ship{Session: "c", Status: "underway", Crew: []ships.CrewBoat{{Name: "x", Status: "needs_you"}}}
-	g := newGroupRig(t, t.TempDir(), []ships.Ship{unknownStop("a"), unpolled, boat}, []inbox.Item{question("1")}, aID)
+	admirals := question("2")
+	admirals.Session = "_Admiral"
+	g := newGroupRig(t, t.TempDir(), []ships.Ship{unknownStop("a"), unpolled, boat}, []inbox.Item{question("1"), admirals}, aID)
 	g.remote = []attention.Remote{station(aID, theirs)}
 	srv := httptest.NewServer((&server.Server{Hub: g.hub, Modules: []server.Module{g.svc},
 		StationOf: func(r *http.Request) string { return r.Header.Get("X-Test-Station") },
@@ -196,7 +198,7 @@ func TestAStationIsSentThisAdmiralsEntriesAloneAndTheClassicUIItsCount(t *testin
 	}
 
 	// The stop of unknown time has no key, so the badge cannot count it.
-	wantCounts(t, dial("/ws", nil), 3, 2, "the classic UI")
+	wantCounts(t, dial("/ws", nil), 4, 3, "the classic UI")
 
 	data := rawNext(t, dial("/ws/v1", http.Header{"X-Test-Station": {aID}}))
 	var m struct {

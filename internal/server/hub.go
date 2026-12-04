@@ -32,7 +32,7 @@ type Client struct {
 	path   string // how the browser reached Admiral: "local", "lan", "tailnet" or ""
 	bearer bool
 	device string
-	// station is the paired station on the other end; such a client is sent only ships and the conversations it opened.
+	// station is the paired station on the other end; such a client is sent only what stationKeys names and the conversations it opened.
 	station string
 	// versioned is whether the socket was opened on /ws/v1.
 	versioned bool
@@ -123,11 +123,14 @@ func marshal(v any) ([]byte, error) {
 	return json.Marshal(v)
 }
 
+// stationKeys is what a station is sent; each is built from this Admiral's own data, so none echoes back.
+var stationKeys = []string{"ships", "inbox", "attention"}
+
 // A message counts as delivered only when its write succeeds. build runs under
 // the client's lock, so concurrent calls deliver the newest state last.
 func (c *Client) SendOnce(key string, build func() any) error {
 	// Dropped by default, so a new module's message never reaches a station unasked.
-	if c.station != "" && key != "ships" {
+	if c.station != "" && !slices.Contains(stationKeys, key) {
 		return nil
 	}
 	c.mu.Lock()

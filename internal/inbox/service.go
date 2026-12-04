@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,12 +32,24 @@ const settle = 100 * time.Millisecond
 // rescanEvery applies only when the inbox cannot be watched.
 const rescanEvery = 30 * time.Second
 
-// MaxStationBytes bounds the inbox message one station sends another.
-const MaxStationBytes = 4 << 20
+// The inbox message one station sends another is bounded, and the receiver skips one past either bound.
+const (
+	MaxStationBytes = 4 << 20 // under the receiver's read limit, which would end the connection
+	MaxStationItems = 2000
+)
 
 // ShipInfo is what the inbox shows beside an item of a known ship.
 type ShipInfo struct {
 	Name, Title, Harness, Fleet, FleetName, FleetColor string
+}
+
+// StationAttention is what one station says waits on the engineer there. It is here so that the relay, which ships'
+// tests import, need not import the attention package.
+type StationAttention struct {
+	Station string
+	Count   int
+	Entries [][]string
+	Unread  []string
 }
 
 type Service struct {
@@ -89,7 +103,8 @@ type Service struct {
 	// OnSettled runs synchronously after an item's answer file is written, before a kept inbox's files are released; via is the Guard's, empty for the Inbox's own.
 	OnSettled func(session, id string, removed bool, via string)
 
-	scanned atomic.Bool
+	scanned   atomic.Bool
+	truncated atomic.Bool // the last message to a station left items out, which is logged once
 
 	answerMu  sync.Mutex               // one answer at a time
 	launchMu  sync.Mutex               // guards launching
@@ -203,9 +218,82 @@ func (s *Service) Scanned() bool { return s.scanned.Load() }
 func (s *Service) Changed() { s.broadcast() }
 
 // StationItemsChanged sends the list again after a station's items change.
-func (s *Service) StationItemsChanged() {}
+func (s *Service) StationItemsChanged() { s.send() }
 
-func (s *Service) message() any { return map[string]any{"type": "inbox", "items": s.List()} }
+func (s *Service) send() { s.Hub.BroadcastOnceEach("inbox", s.messageFor) }
+
+// messageFor is the inbox message c gets. As with ships, other stations' items go only to a /ws/v1 client that is not a
+// station, and only such a client is told which station each item is on.
+func (s *Service) messageFor(c *server.Client) any {
+	if _, station := c.Station(); station {
+		return s.stationMessage()
+	}
+	items := s.List()
+	if !c.Versioned() || s.StationItems == nil {
+		return map[string]any{"type": "inbox", "items": items}
+	}
+	all := []any{}
+	for _, it := range items {
+		all = append(all, ownItem{it, s.Self})
+	}
+	for _, it := range s.StationItems() {
+		all = append(all, it)
+	}
+	m := map[string]any{"type": "inbox", "items": all}
+	encoded, err := server.Encode(m)
+	if err != nil {
+		return m
+	}
+	return encoded
+}
+
+// ownItem is an item of this Admiral's, listed beside other stations'.
+type ownItem struct {
+	item    Item
+	station string
+}
+
+func (o ownItem) MarshalJSON() ([]byte, error) {
+	b, err := o.item.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	id, err := json.Marshal(o.station)
+	if err != nil {
+		return nil, err
+	}
+	// An item always has a session, so a comma follows.
+	return slices.Concat([]byte(`{"station":`), id, []byte(","), b[1:]), nil
+}
+
+// stationMessage holds the items that fit the bounds, so the receiver never skips the whole list.
+func (s *Service) stationMessage() server.Encoded {
+	const head, tail = `{"type":"inbox","items":[`, `]}`
+	out := []byte(head)
+	// A station drops Admiral's own items, so they take none of the budget.
+	items := slices.DeleteFunc(s.List(), func(it Item) bool { return strings.EqualFold(it.Session, AdmiralSession) })
+	sent := 0
+	for _, it := range items {
+		b, err := server.Encode(it)
+		if err != nil {
+			continue
+		}
+		if sent == MaxStationItems || len(out)+len(",")+len(b)+len(tail) > MaxStationBytes {
+			break
+		}
+		if sent > 0 {
+			out = append(out, ',')
+		}
+		out = append(out, b...)
+		sent++
+	}
+	if sent == len(items) {
+		s.truncated.Store(false)
+	} else if s.truncated.CompareAndSwap(false, true) {
+		log.Printf("admiral: the inbox is too large to send a station whole: %d of %d items left out", len(items)-sent, len(items))
+	}
+	return append(out, tail...)
+}
 
 // Notify never blocks.
 func (s *Service) Notify() {
@@ -226,13 +314,15 @@ func (s *Service) notifyChan() chan struct{} {
 }
 
 func (s *Service) broadcast() {
-	s.Hub.BroadcastOnce("inbox", s.message)
+	s.send()
 	if s.OnChange != nil {
 		s.OnChange()
 	}
 }
 
-func (s *Service) Connected(c *server.Client) { _ = c.SendOnce("inbox", s.message) }
+func (s *Service) Connected(c *server.Client) {
+	_ = c.SendOnce("inbox", func() any { return s.messageFor(c) })
+}
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/inbox", s.serveList)

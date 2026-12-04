@@ -3,6 +3,7 @@ package attention
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"maps"
@@ -73,11 +74,17 @@ func counted(shipList []ships.Ship, items []inbox.Item) [][]string {
 }
 
 // Remote is what one connected station says waits on the engineer there.
-type Remote struct {
-	Station string
-	Count   int
-	Entries [][]string
-	Unread  []string
+type Remote = inbox.StationAttention
+
+// remoteKey is the viewed key of another station's entry. A station ID is 32 hex characters, so it is never a local key.
+func remoteKey(station, key string) string { return station + ":" + key }
+
+func splitRemoteKey(k string) (station, key string, ok bool) {
+	station, key, ok = strings.Cut(k, ":")
+	if _, err := hex.DecodeString(station); !ok || err != nil || len(station) != 32 {
+		return "", "", false
+	}
+	return station, key, true
 }
 
 // Service sends the count to every client on connect and whenever it changes.
@@ -168,7 +175,35 @@ func (s *Service) markViewed() error {
 			s.viewed[k] = true
 		}
 	}
+	for _, r := range s.remote() {
+		for _, keys := range r.Entries {
+			for _, k := range keys {
+				s.viewed[remoteKey(r.Station, k)] = true
+			}
+		}
+	}
 	return s.save()
+}
+
+func (s *Service) remote() []Remote {
+	if s.Remote == nil {
+		return nil
+	}
+	return s.Remote()
+}
+
+// unreadPrefixes is what unread matches, for a station that holds the viewed keys of this Admiral's entries.
+func unreadPrefixes(shipList []ships.Ship) []string {
+	out := []string{}
+	for _, s := range shipList {
+		if s.StopUnknown {
+			out = append(out, "stop:"+s.Session+"@")
+		}
+		if s.Status == ships.StatusMoored && s.PolledAt == "" {
+			out = append(out, "stack:"+s.Session, "rereview:"+s.Session+"/")
+		}
+	}
+	return out
 }
 
 // unread says whether a viewed key rests on something a ship has not been read for yet, so its absence means nothing.
@@ -202,14 +237,76 @@ func (s *Service) forget() error {
 			kept[k] = true
 		}
 	}
+	s.keepRemote(kept)
 	s.viewed = kept
 	return s.save()
 }
 
-// message adds the badge count, the entries not yet viewed, for every client but a bearer one.
+// keepRemote adds to kept the viewed keys of other stations' entries that still stand. A paired station that has sent
+// nothing says nothing about its keys, so they stay. Callers hold mu.
+func (s *Service) keepRemote(kept map[string]bool) {
+	var paired []string
+	if s.Paired != nil {
+		paired = s.Paired()
+	}
+	reported := map[string]Remote{}
+	for _, r := range s.remote() {
+		reported[r.Station] = r
+	}
+	for k := range s.viewed {
+		station, key, ok := splitRemoteKey(k)
+		if !ok || !slices.Contains(paired, station) {
+			continue
+		}
+		r, sent := reported[station]
+		if !sent ||
+			slices.ContainsFunc(r.Entries, func(keys []string) bool { return slices.Contains(keys, key) }) ||
+			slices.ContainsFunc(r.Unread, func(p string) bool { return p != "" && strings.HasPrefix(key, p) }) {
+			kept[k] = true
+		}
+	}
+}
+
+func isAdmiralItem(key string) bool {
+	rest, ok := strings.CutPrefix(key, "item:")
+	session, _, _ := strings.Cut(rest, "/")
+	return ok && strings.EqualFold(session, inbox.AdmiralSession)
+}
+
+// message is the group's count, with the badge count, the entries not yet viewed, for every client but a bearer one.
+// A station gets this Admiral's own entries, to count them itself; the classic UI gets this Admiral's count.
 func (s *Service) message(c *server.Client) any {
-	entries := counted(s.Ships(), s.Items())
-	m := map[string]any{"type": "attention", "count": len(entries)}
+	shipList := s.Ships()
+	entries := counted(shipList, s.Items())
+	if _, station := c.Station(); station {
+		// A station drops Admiral's own items, so it is not sent them.
+		entries = slices.DeleteFunc(entries, func(keys []string) bool {
+			return slices.ContainsFunc(keys, isAdmiralItem)
+		})
+		for i := range entries {
+			if entries[i] == nil {
+				entries[i] = []string{}
+			}
+		}
+		if entries == nil {
+			entries = [][]string{}
+		}
+		return map[string]any{"type": "attention", "count": len(entries), "entries": entries, "unread": unreadPrefixes(shipList)}
+	}
+	count := len(entries)
+	if c.Versioned() {
+		for _, r := range s.remote() {
+			count += r.Count
+			for _, keys := range r.Entries {
+				prefixed := make([]string, len(keys))
+				for i, k := range keys {
+					prefixed[i] = remoteKey(r.Station, k)
+				}
+				entries = append(entries, prefixed)
+			}
+		}
+	}
+	m := map[string]any{"type": "attention", "count": count}
 	if c.Bearer() {
 		return m
 	}
