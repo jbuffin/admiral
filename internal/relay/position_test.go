@@ -168,7 +168,7 @@ func TestAnOfflineStationsPositionWriteFails(t *testing.T) {
 	}
 }
 
-func TestAStationsOversizeAnswerIsCut(t *testing.T) {
+func TestAStationsOversizeAnswerIsNotPassedOn(t *testing.T) {
 	t.Parallel()
 	o := newOwner(t, http.StatusOK, strings.Repeat("a", 1<<20))
 	code, body, _ := put(t, o.url, positionPath(aID), position, "")
