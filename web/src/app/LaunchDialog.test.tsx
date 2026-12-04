@@ -3,7 +3,10 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { Fleet } from './api';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
 import { LaunchForm, type CampaignChildRef, type OrderRef } from './LaunchDialog';
+import { thisStation } from './shipAddress';
 import { resources } from './shipsLink';
+import { SELF, STUDIO } from './testStations';
+import { ToastRegion } from './ToastRegion';
 
 const proj = '/home/jb/proj';
 const listedDock = (harness: string, models: string[], models_source: 'listed' | 'built_in' = 'listed') => ({ harness, models, models_source });
@@ -24,8 +27,22 @@ const noCrew: CrewAnswer = { members: [], warnings: [], errors: [] };
 // The body of every install or update posted since the last serve().
 let commodorePosts: Record<string, unknown>[] = [];
 
+// The path of every launch posted, and every call relayed to another station, since the last serve().
+let launchPaths: string[] = [];
+let relayed: { station: string; route: string; query: URLSearchParams; body?: Record<string, unknown> }[] = [];
+
+interface Remote {
+  station?: () => Response | Promise<Response>;
+  dirs?: () => Response | Promise<Response>;
+  skills?: (harness: string) => Response | Promise<Response>;
+  crew?: () => Response;
+  ships?: () => Response;
+}
+
 interface Routes {
-  dirs?: () => Response;
+  stations?: () => Response;
+  remote?: Record<string, Remote>;
+  dirs?: () => Response | Promise<Response>;
   skills?: (harness: string) => Response | Promise<Response>;
   crew?: () => Response;
   ships?: () => Response;
@@ -36,11 +53,29 @@ interface Routes {
 function serve(routes: Routes = {}) {
   const posts: Record<string, unknown>[] = [];
   commodorePosts = [];
+  launchPaths = [];
+  relayed = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init: RequestInit = {}) => {
       const url = new URL(path, 'http://admiral.test');
       const route = url.pathname.replace('/api/v1', '');
+      if (route === '/version') return json({ station: { id: SELF, name: 'MacBook Pro' } });
+      if (route === '/stations') return (routes.stations ?? (() => json(stationsView())))();
+      const across = route.match(/^\/stations\/([0-9a-f]{32})\/(?:launch-orders\/(station|dirs|skills|crew)|(ships))$/);
+      if (across) {
+        const [, station, list, ships] = across as unknown as [string, string, keyof Remote | undefined, string | undefined];
+        const body = init.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : undefined;
+        relayed.push({ station, route: list ?? ships!, query: url.searchParams, body });
+        const remote = routes.remote?.[station];
+        if (ships && init.method === 'POST') {
+          posts.push(body!);
+          launchPaths.push(route);
+          return (remote?.ships ?? (() => json({ ship: { session: 'work-1' } }, 201)))();
+        }
+        const answer = list === 'skills' ? remote?.skills && (() => remote.skills!(url.searchParams.get('harness')!)) : list && (remote?.[list] as (() => Response) | undefined);
+        if (answer) return answer();
+      }
       if (route === '/launch-orders/dirs') return (routes.dirs ?? dirsOf)();
       if (route === '/launch-orders/skills') return (routes.skills ?? ((h) => json(answers[h])))(url.searchParams.get('harness')!);
       if (route === '/launch-orders/crew') return (routes.crew ?? (() => json(noCrew)))();
@@ -55,6 +90,7 @@ function serve(routes: Routes = {}) {
       }
       if (route === '/ships' && init.method === 'POST') {
         posts.push(JSON.parse(init.body as string));
+        launchPaths.push(route);
         return (routes.ships ?? (() => json({ ship: { session: 'zulu-1' } }, 201)))();
       }
       throw new Error(`unstubbed ${init.method ?? 'GET'} ${path}`);
@@ -78,7 +114,7 @@ function openChild() {
 const box = () => screen.getByRole('combobox', { name: 'Skill' }) as HTMLInputElement;
 const checkout = () => screen.getByLabelText('Checkout') as HTMLSelectElement;
 const launch = () => screen.getByRole('button', { name: 'Launch' }) as HTMLButtonElement;
-const dock = (name: RegExp) => screen.getByRole('radio', { name }) as HTMLInputElement;
+const dock = (name: RegExp) => within(screen.getByRole('group', { name: 'Dock' })).getByRole('radio', { name }) as HTMLInputElement;
 const type = (text: string) => fireEvent.input(box(), { target: { value: text } });
 const option = (name: RegExp) => screen.getByRole('option', { name });
 const listed = () => within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent);
@@ -93,8 +129,10 @@ async function ready(harness = 'claude') {
 
 beforeEach(() => {
   resources.value = [];
+  thisStation.value = SELF;
 });
 afterEach(() => {
+  thisStation.value = '';
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -941,4 +979,459 @@ test('an Auto-merge cleared with Autopilot is not launched and sends no merge to
   expect(posts[0].autopilot).toBe(false);
   expect(posts[0].auto_merge ?? false).toBe(false);
   expect(launchToken()).toBeNull();
+});
+
+const ANVIL = 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4';
+const BARNACLE = 'e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5';
+
+type Key = { key: string; name: string };
+const paired = (id: string, name: string, over: { online?: boolean; fleets?: Key[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
+const linkOf = (...pairs: [string, string][]) => ({ id: pairs.join('-'), fleets: pairs.map(([station, fleet]) => ({ station, fleet })) });
+const linked = linkOf([SELF, 'zulu'], [STUDIO, 'work']);
+function stationsView(stations: ReturnType<typeof paired>[] = [], links: ReturnType<typeof linkOf>[] = []) {
+  return { self: { id: SELF, name: 'MacBook Pro', online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'zulu', name: 'Zulu' }], missing: [] }, stations, links };
+}
+
+const farDock = (harness: string, over: object = {}) => ({ harness, executable_found: true, models: [`studio-${harness}`], models_source: 'listed', autopilot_ready: true, ...over });
+const farFleet = (key: string, over: object = {}) => ({ key, name: key === 'work' ? 'Work' : key[0]!.toUpperCase() + key.slice(1), color: '#123456', ink: '#ffffff', owners: [] as string[], can_launch: true, docks: [farDock('claude'), farDock('codex')], ...over });
+const view = (fleets = [farFleet('work')]) => () => json({ fleets, resources: [{ name: 'gpu', capacity: 2, in_use: 0 }] });
+
+const farProj = '/Users/me/widget';
+const farDirs = () => json({ entries: [{ path: farProj, name: 'widget', kind: 'checkout', ships_here: 1 }], selected: farProj, clone: null });
+const farSkills: SkillsAnswer = { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [{ name: 'studio-only', description: '', favorite: true }] };
+const studio = (over: Remote = {}): Remote => ({ station: view(), dirs: farDirs, skills: () => json(farSkills), crew: () => json(noCrew), ...over });
+
+const acme = { ...fleet, name: 'Zulu', owners: ['acme'] } as Fleet;
+
+// This station and Studio, with the two launching fleets linked unless `links` says otherwise.
+function across(remote: Remote = {}, routes: Routes = {}, links = [linked]) {
+  return serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], links)), remote: { [STUDIO]: studio(remote) }, ...routes });
+}
+
+const stationGroup = () => screen.findByRole('group', { name: 'Station' });
+const stationRadio = async (name: RegExp) => within(await stationGroup()).getByRole('radio', { name }) as HTMLInputElement;
+const card = async (name: RegExp) => (await stationRadio(name)).closest('label')!.textContent ?? '';
+const pick = async (name: RegExp) => fireEvent.click(await stationRadio(name));
+const onStudio = async () => {
+  await pick(/^Studio/);
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  await waitFor(() => expect(launch().disabled).toBe(false));
+};
+const fleetSelect = () => screen.findByRole('combobox', { name: /fleet/i }) as Promise<HTMLSelectElement>;
+const dockCard = (name: RegExp) => dock(name).closest('label')!.textContent ?? '';
+const send = async (posts: unknown[]) => {
+  await waitFor(() => expect(launch().disabled).toBe(false));
+  fireEvent.click(launch());
+  await waitFor(() => expect(posts).toHaveLength(1));
+};
+
+test('with another station the sheet opens with a Station picker above Dock, this station first and checked, the rest by name and greyed ones last', async () => {
+  serve({ stations: () => json(stationsView([paired(BARNACLE, 'Barnacle', { online: false }), paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')])), remote: { [STUDIO]: studio(), [ANVIL]: studio() } });
+  open();
+
+  const group = await stationGroup();
+  const names = within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent);
+  expect(names).toHaveLength(4);
+  expect(names[0]).toMatch(/^This (Mac|PC)/);
+  expect(names.slice(1).map((n) => n!.match(/^(Anvil|Studio|Barnacle)/)?.[0])).toEqual(['Anvil', 'Studio', 'Barnacle']);
+  expect((await stationRadio(/^This (Mac|PC)/)).checked).toBe(true);
+  expect(group.compareDocumentPosition(screen.getByRole('group', { name: 'Dock' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test.each([
+  ['an order', { order }],
+  ['a campaign child', { campaign: child }],
+  ['issues', { issues: [ISSUE] }],
+])('%s launch has no Station picker, while a hand launch beside it does', async (_, props) => {
+  across();
+  render(<LaunchForm fleet={fleet} {...props} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  await ready();
+  expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
+
+  cleanup();
+  open();
+  expect(await stationGroup()).toBeTruthy();
+});
+
+test('a second station shows the picker, and one station does not', async () => {
+  across();
+  open();
+  expect(await stationGroup()).toBeTruthy();
+
+  cleanup();
+  // The directories answer after the stations list has, so the list is applied by the time the sheet is ready.
+  let asked!: () => void;
+  const stationsAsked = new Promise<void>((r) => (asked = r));
+  serve({ stations: () => (asked(), json(stationsView())), dirs: () => stationsAsked.then(() => dirsOf()) });
+  open();
+  await ready();
+  expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
+});
+
+test("another station's card reloads docks, directories, the ships-here warning, skills, models and resources from it with its fleet key, and this station restores its own", async () => {
+  resources.value = [{ name: 'db', capacity: 1, in_use: 0 }];
+  across({ station: view([farFleet('work', { docks: [farDock('claude')] })]) });
+  open(undefined, acme);
+  await ready();
+
+  await onStudio();
+  expect(within(screen.getByRole('group', { name: 'Dock' })).getAllByRole('radio')).toHaveLength(1);
+  expect(dialogText()).toContain('Another ship already runs here.');
+  expect(modelOptions()).toEqual(['Default', 'studio-claude', 'Other…']);
+  expect(screen.getByRole('checkbox', { name: /^gpu/ })).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: /^db/ })).toBeNull();
+  await waitFor(() => expect(box().placeholder).toBe(''));
+  fireEvent.click(box());
+  expect(await screen.findByRole('option', { name: /studio-only/ })).toBeTruthy();
+  fireEvent.keyDown(box(), { key: 'Escape' });
+  expect(relayed.find((r) => r.route === 'dirs')?.body).toMatchObject({ fleet: 'work', harness: 'claude' });
+  expect(relayed.find((r) => r.route === 'skills')?.query.get('fleet')).toBe('work');
+  await waitFor(() => expect(relayed.some((r) => r.route === 'skills' && r.query.get('dir') === farProj)).toBe(true));
+  await waitFor(() => expect(relayed.find((r) => r.route === 'crew')?.query.get('fleet')).toBe('work'));
+
+  await pick(/^This (Mac|PC)/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  expect(within(screen.getByRole('group', { name: 'Dock' })).getAllByRole('radio')).toHaveLength(2);
+  expect(modelOptions()).toContain('sonnet');
+  expect(screen.getByRole('checkbox', { name: /^db/ })).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: /^gpu/ })).toBeNull();
+  expect(dialogText()).not.toContain('Another ship already runs here.');
+});
+
+const mate = (name: string, role: string) => ({ name, role, layer: 'fleet', harness: null, 'pick-me-when': '' });
+const crewOf = (...members: ReturnType<typeof mate>[]) => () => json({ members, warnings: [], errors: [] });
+const lines = (name: string) => within(screen.getByRole('dialog')).queryAllByText(new RegExp(`\\b${name}\\b`)).filter((el) => !el.closest('label'));
+
+test('a pinned crew member the chosen station lacks is dropped with one line naming it, and is not sent', async () => {
+  const withCommodore: SkillsAnswer = { ...farSkills, commodore: { found: true, name: 'commodore', state: 'ok' } };
+  const posts = across({ skills: () => json(withCommodore), crew: crewOf(mate('bo', 'reviewer')) }, { skills: () => json(commodore), crew: crewOf(mate('ann', 'scribe'), mate('bo', 'reviewer')) });
+  open();
+  await ready();
+  fireEvent.click(await screen.findByRole('checkbox', { name: /^ann/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /^bo/ }));
+
+  await onStudio();
+  await waitFor(() => expect(lines('ann')).toHaveLength(1));
+  expect(screen.queryByRole('checkbox', { name: /^ann/ })).toBeNull();
+  expect((screen.getByRole('checkbox', { name: /^bo/ }) as HTMLInputElement).checked).toBe(true);
+  expect(lines('bo')).toHaveLength(0);
+  await send(posts);
+  expect(posts[0]).toMatchObject({ crew: ['bo'] });
+});
+
+test('a Launch as member the chosen station lacks is dropped with one line naming it, and is not sent', async () => {
+  const noFavorites: SkillsAnswer = { ...farSkills, skills: [] };
+  const posts = across({ skills: () => json(noFavorites), crew: crewOf(mate('bo', 'reviewer')) }, { crew: crewOf(mate('ann', 'scribe')) });
+  open();
+  await ready();
+  fireEvent.change(await screen.findByLabelText('Launch as'), { target: { value: 'ann' } });
+
+  await onStudio();
+  await waitFor(() => expect(lines('ann')).toHaveLength(1));
+  expect((screen.getByLabelText('Launch as') as HTMLSelectElement).value).toBe('');
+  await send(posts);
+  expect(posts[0]).not.toHaveProperty('member');
+});
+
+test('a crew check that fails after a switch says so once, naming the station, and the next switch reads it again', async () => {
+  const withCommodore: SkillsAnswer = { ...farSkills, commodore: { found: false, name: 'commodore', state: 'missing' } };
+  let down = true;
+  across({ skills: () => json(withCommodore), crew: () => (down ? json({ error: 'database is down' }, 500) : crewOf()()) },{ skills: () => json(commodore), crew: crewOf(mate('ann', 'scribe')) });
+  open();
+  await ready();
+  fireEvent.click(await screen.findByRole('checkbox', { name: /^ann/ }));
+
+  await onStudio();
+  await waitFor(() => expect(screen.queryAllByText(/crew list[^.]*Studio[^.]*database is down/)).toHaveLength(1));
+  const asked = (route: string) => relayed.filter((r) => r.route === route).length;
+  const [crewReads, dirReads] = [asked('crew'), asked('dirs')];
+  // The next directory read is a later turn of the form, by which a retry would have been sent.
+  fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'ahoy' } });
+  await waitFor(() => expect(asked('dirs')).toBeGreaterThan(dirReads));
+  expect(asked('crew')).toBe(crewReads);
+
+  await pick(/^This (Mac|PC)/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  expect(screen.queryByText(/database is down/)).toBeNull();
+  down = false;
+  await onStudio();
+  await waitFor(() => expect(lines('ann')).toHaveLength(1));
+  expect(screen.queryByText(/database is down/)).toBeNull();
+});
+
+test('each dock of another station says whether its executable was found there, and one without it cannot launch', async () => {
+  const posts = across({ station: view([farFleet('work', { docks: [farDock('claude'), farDock('codex', { executable_found: false })] })]) });
+  open();
+  await ready();
+  await onStudio();
+  expect(dockCard(/claude/i)).toMatch(/executable found/i);
+  expect(dockCard(/codex/i)).toMatch(/executable not found/i);
+
+  choose(/codex/i);
+  await waitFor(() => expect(launch().disabled).toBe(true));
+  const just = screen.queryByRole('button', { name: 'Just launch' }) as HTMLButtonElement | null;
+  expect(just?.disabled ?? true).toBe(true);
+  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  expect(posts).toEqual([]);
+});
+
+test("another station gates Autopilot on its dock's readiness and says why, offers no Auto-merge and no Commodore install, and sends no merge token", async () => {
+  withToken();
+  const why = 'autopilot is not proven on claude in fleet work';
+  const posts = across({ station: view([farFleet('work', { docks: [farDock('claude', { autopilot_ready: false, autopilot_reason: why }), farDock('codex')] })]) });
+  open();
+  await ready();
+  fireEvent.click(autopilotBox());
+  fireEvent.click(autoMergeBox());
+
+  await onStudio();
+  // Studio's default pick shows once its skills answered.
+  await waitFor(() => expect(box().value).toContain('studio-only'));
+  expect(autopilotBox().disabled).toBe(true);
+  expect(dialogText()).toContain(why);
+  expect(screen.queryByRole('checkbox', { name: /^Auto-merge/ })).toBeNull();
+  expect(installButton()).toBeNull();
+
+  choose(/codex/i);
+  await waitFor(() => expect(autopilotBox().disabled).toBe(false));
+  expect(dialogText()).not.toContain(why);
+  choose(/claude/i);
+  await waitFor(() => expect(autopilotBox().disabled).toBe(true));
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+  expect(posts[0]!.autopilot).toBe(false);
+  expect(posts[0]).not.toHaveProperty('auto_merge');
+  const [, init] = vi.mocked(fetch).mock.calls.find(([p]) => String(p).endsWith(`/stations/${STUDIO}/ships`))!;
+  expect(new Headers(init!.headers).get('X-Admiral-Merge-Token')).toBeNull();
+});
+
+test.each([
+  ['has no dock', { can_launch: false, reason: 'no dock there', docks: [] }, /no dock there/],
+  ['has no dock and no reason', { docks: [] }, /fleet can't launch/],
+  ['cannot launch', { can_launch: false, reason: 'no search roots' }, /no search roots/],
+])('a linked fleet that %s says why, blocks both launches and is never asked about a dock it lacks', async (_, over, why) => {
+  const posts = across({ station: view([farFleet('work', over)]) });
+  open();
+  await ready();
+  choose(/codex/i);
+  await ready('codex');
+
+  await pick(/^Studio/);
+  expect(await screen.findByText(why)).toBeTruthy();
+  expect(launch().disabled).toBe(true);
+  const just = screen.queryByRole('button', { name: 'Just launch' }) as HTMLButtonElement | null;
+  expect(just?.disabled ?? true).toBe(true);
+  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  expect(posts).toEqual([]);
+
+  await pick(/^This (Mac|PC)/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  if ('docks' in over) expect(relayed.filter((r) => r.route !== 'station')).toEqual([]);
+});
+
+test.each([
+  ['an offline station', { online: false }, [linked], {}, /Offline/],
+  ['a station the launching fleet is linked past', {}, [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}, /Settings/],
+  ['a station where no fleet can launch', {}, [], { station: view([farFleet('work', { can_launch: false, reason: 'no dock has its executable' })]) }, /no dock has its executable/],
+  ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /link/i],
+  ['a station whose free fleets cannot launch and say nothing', {}, [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], { station: view([farFleet('lab'), farFleet('work', { can_launch: false })]) }, /No fleet there can launch/],
+])('%s is greyed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', over)], links)), remote: { [STUDIO]: studio(remote) } });
+  open();
+  await ready();
+
+  await pick(/^Studio/);
+  await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
+  expect(await card(/^Studio/)).toMatch(reason);
+  expect(await card(/^Studio/)).not.toMatch(/Unreachable/i);
+  expect((await stationRadio(/^This (Mac|PC)/)).checked).toBe(true);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+});
+
+test.each([
+  ['an older station without the route', 404, 'not found'],
+  ['a station that does not answer in time', 504, 'Studio did not answer in time'],
+])('a failed launch-view read from %s greys the card with a reason naming it, and the sheet stays on this station', async (_, status, error) => {
+  const posts = across({ station: () => json({ error }, status) });
+  open();
+  await ready();
+
+  await pick(/^Studio/);
+  await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
+  // The name once is the card's title; the reason names it again.
+  expect((await card(/^Studio/)).match(/Studio/g)).toHaveLength(2);
+  expect((await stationRadio(/^This (Mac|PC)/)).checked).toBe(true);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  await send(posts);
+  expect(launchPaths).toEqual(['/ships']);
+});
+
+test('a station that went offline since the sheet opened is greyed as Offline, naming it only as the card title', async () => {
+  across({ station: () => json({ error: 'Studio is offline' }, 502) });
+  open();
+  await ready();
+
+  await pick(/^Studio/);
+  await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
+  expect(await card(/^Studio/)).toMatch(/Offline/);
+  expect((await card(/^Studio/)).match(/Studio/g)).toHaveLength(1);
+});
+
+test("a failed list read whose error already names the station doesn't name it again", async () => {
+  across({ dirs: () => json({ error: 'Studio is offline' }, 502) });
+  open();
+  await ready();
+
+  await pick(/^Studio/);
+  expect((await screen.findByText(/Studio is offline/)).textContent).not.toMatch(/Studio.*Studio/);
+});
+
+test.each([
+  ['directory', { dirs: () => json({ error: 'database is down' }, 500) }],
+  ['skill', { skills: () => json({ error: 'database is down' }, 500) }],
+])("a failed %s read of another station shows the server's error after the station's name", async (_, remote) => {
+  across(remote);
+  open();
+  await ready();
+
+  await pick(/^Studio/);
+  // One element holds both, so the card's title can't stand in for the name.
+  expect(await screen.findByText(/Studio[^.]*database is down/)).toBeTruthy();
+});
+
+const ownersFleets = [farFleet('lab', { owners: ['jb'] }), farFleet('work', { owners: ['acme'] })];
+const onlyUsable = [farFleet('lab', { can_launch: false, reason: 'no search roots' }), farFleet('work', { owners: ['other'] })];
+const noneFits = [farFleet('lab', { owners: ['jb'] }), farFleet('work', { owners: ['other'] })];
+
+test.each([
+  ['the fleet sharing an owner with the launching fleet', ownersFleets, 'work'],
+  ['the only fleet with a usable dock', onlyUsable, 'work'],
+  ['nothing when neither singles one out', noneFits, ''],
+])('with no link the sheet asks which fleet to use, preselecting %s, and says launching links them', async (_, fleets, want) => {
+  across({ station: view(fleets) }, {}, []);
+  open(undefined, acme);
+  await ready();
+
+  await pick(/^Studio/);
+  const select = await fleetSelect();
+  await waitFor(() => expect(select.value).toBe(want));
+  expect(dialogText()).toMatch(/launching links/i);
+});
+
+test('the first launch across sends the asked-for fleet with link, and reads its lists with that key', async () => {
+  const posts = across({ station: view(noneFits) }, {}, []);
+  const { onLaunched, onClose } = open(undefined, acme);
+  await ready();
+  await pick(/^Studio/);
+  fireEvent.change(await fleetSelect(), { target: { value: 'lab' } });
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  expect(relayed.some((r) => r.route === 'dirs' && r.body?.fleet === 'lab')).toBe(true);
+
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+  expect(posts[0]).toMatchObject({ fleet: 'zulu', station_fleet: 'lab', link: true, harness: 'claude', dir: farProj });
+  await waitFor(() => expect(onLaunched).toHaveBeenCalledWith('work-1', STUDIO));
+  expect(onClose).toHaveBeenCalled();
+});
+
+test('a linked station shows its linked fleet and launches there without a new link', async () => {
+  const posts = across({ station: view(noneFits) });
+  open(undefined, acme);
+  await ready();
+  await onStudio();
+
+  expect((await fleetSelect()).value).toBe('work');
+  expect((await fleetSelect()).selectedOptions[0]!.textContent).toContain('Work');
+  expect(dialogText()).not.toMatch(/launching links/i);
+  await send(posts);
+  expect(posts[0]).toMatchObject({ fleet: 'zulu' });
+  // The relay takes the linked fleet when none is named.
+  expect(posts[0]!.station_fleet ?? 'work').toBe('work');
+  expect(posts[0]).not.toHaveProperty('link');
+});
+
+test('a one-off pick of another fleet on a linked station reads its lists and sends it without link', async () => {
+  const posts = across({ station: view(noneFits) });
+  open(undefined, acme);
+  await ready();
+  await onStudio();
+
+  fireEvent.change(await fleetSelect(), { target: { value: 'lab' } });
+  await waitFor(() => expect(relayed.some((r) => r.route === 'dirs' && r.body?.fleet === 'lab')).toBe(true));
+  await send(posts);
+  expect(posts[0]).toMatchObject({ fleet: 'zulu', station_fleet: 'lab' });
+  expect(posts[0]).not.toHaveProperty('link');
+});
+
+test("with the picker showing, this station still launches to /ships with no station fields", async () => {
+  const posts = across();
+  open();
+  await ready();
+  await onStudio();
+  await pick(/^This (Mac|PC)/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+
+  await send(posts);
+  expect(launchPaths).toEqual(['/ships']);
+  expect(posts[0]).toMatchObject({ fleet: 'zulu', dir: proj });
+  expect(posts[0]).not.toHaveProperty('station_fleet');
+  expect(posts[0]).not.toHaveProperty('link');
+});
+
+test.each([
+  ['a refusal from the station', 400, { error: 'Studio: this order is at the cap' }, [linked]],
+  ['link_needed', 409, { code: 'link_needed', error: 'no link joins fleet zulu with a fleet on Studio' }, []],
+  ['link_conflict', 409, { code: 'link_conflict', error: 'fleet zulu is already linked with fleet lab on Studio; change the link in Settings' }, []],
+])('%s shows its error, keeps the sheet filled on the chosen station and is not sent again', async (_, status, body, links) => {
+  const posts = across({ ships: () => json(body, status) }, {}, links);
+  const { onClose, onLaunched } = open(undefined, acme);
+  await ready();
+  await onStudio();
+  fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'ahoy' } });
+  fireEvent.change(modelSelect(), { target: { value: 'studio-claude' } });
+
+  await send(posts);
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(body.error));
+  expect((await stationRadio(/^Studio/)).checked).toBe(true);
+  expect((screen.getByLabelText('Text') as HTMLTextAreaElement).value).toBe('ahoy');
+  expect(checkout().value).toBe(farProj);
+  expect(modelSelect().value).toBe('studio-claude');
+  if (!links.length) expect(dialogText()).toMatch(/launching links/i);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onLaunched).not.toHaveBeenCalled();
+  expect(posts).toHaveLength(1);
+});
+
+test('a launch across that could not save its link closes the sheet as launched and says the fleets were not linked', async () => {
+  render(<ToastRegion />);
+  const posts = across({ ships: () => json({ ship: { session: 'work-1' }, link_error: 'the link could not be saved' }, 201) }, {}, []);
+  const { onClose, onLaunched } = open(undefined, acme);
+  await ready();
+  await onStudio();
+
+  await send(posts);
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(onLaunched).toHaveBeenCalled();
+  expect(await screen.findByText(/weren't linked with Studio: the link could not be saved/)).toBeTruthy();
+});
+
+test('a stale answer from a station that is no longer chosen is dropped', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const answered = held.then(farDirs);
+  across({ dirs: () => answered });
+  open();
+  await ready();
+  await pick(/^Studio/);
+  await waitFor(() => expect(relayed.some((r) => r.route === 'dirs')).toBe(true));
+  await pick(/^This (Mac|PC)/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+
+  release();
+  // A read started after the release answers after the late one has been read.
+  choose(/codex/i);
+  type('fable');
+  await screen.findByRole('option', { name: /fable-codex/ });
+  expect(checkout().value).toBe(proj);
+  expect(within(checkout()).queryByRole('option', { name: /widget/ })).toBeNull();
 });

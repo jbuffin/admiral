@@ -118,6 +118,9 @@ export function chatPeekOf(path: string): (PeekTarget & { item: string; fleet: s
   }
 }
 
+/** Another station's API path, to follow /api/v1; `rest` starts with `/`. */
+export const stationApi = (station: string, rest: string): string => `/stations/${enc(station)}${rest}`;
+
 /** A ship's API path, to follow /api/v1; `rest` starts with `/`. */
 export const shipApi = (a: ShipAddress, rest = ''): string => `${under(a)}/ships/${enc(a.session)}${rest}`;
 

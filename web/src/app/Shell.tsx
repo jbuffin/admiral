@@ -114,7 +114,7 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
   const launch = fleet && fleet.docks.length > 0 ? (
     <Button variant="primary" class="launch-open" label="Launch" onClick={() => setLaunching(true)} />
   ) : null;
-  const form = launching && fleet ? <LaunchForm fleet={fleet} onClose={() => setLaunching(false)} onLaunched={(session) => go(shipPath({ session }), fleetSearch.value)} /> : null;
+  const form = launching && fleet ? <LaunchForm fleet={fleet} onClose={() => setLaunching(false)} onLaunched={(session, station) => go(shipPath({ station, session }), fleetSearch.value)} /> : null;
   const forYouText = forYouLinkText(needsYouCount());
   const forYouLink = forYouText ? (
     <a

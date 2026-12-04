@@ -14,7 +14,7 @@ export const skillOfValue = (v: string): SkillChoice | null => (v === 'commodore
 
 const target = (e: Event) => e.target as HTMLInputElement & HTMLSelectElement;
 
-export function DockPicker({ docks, harness, onChange }: { docks: { harness: string }[] | Dock[]; harness: string; onChange: (h: string) => void }) {
+export function DockPicker({ docks, harness, onChange, note }: { docks: { harness: string }[] | Dock[]; harness: string; onChange: (h: string) => void; note?: (harness: string) => string }) {
   return (
     <fieldset class="docks">
       <legend>Dock</legend>
@@ -23,6 +23,7 @@ export function DockPicker({ docks, harness, onChange }: { docks: { harness: str
           <input type="radio" name="dock" checked={harness === d.harness} onChange={() => onChange(d.harness)} />
           <Flag harness={d.harness} size="row" />
           {cap(d.harness)}
+          {note ? <span class="meta">{note(d.harness)}</span> : null}
         </label>
       ))}
     </fieldset>
@@ -75,7 +76,9 @@ const OTHER = '__other__';
 const noSpellcheck = (el: HTMLInputElement | null) => el?.setAttribute('spellcheck', 'false');
 
 /** Default, the dock's model list, then Other… for a name the list lacks; a stored name outside the list shows under Other… as it is. */
-export function ModelSelect({ dock, model, onModel, describedBy }: { dock: Dock | undefined; model: string; onModel: (m: string) => void; describedBy?: string }) {
+type ModelList = Pick<Dock, 'models' | 'models_source'>;
+
+export function ModelSelect({ dock, model, onModel, describedBy }: { dock: ModelList | undefined; model: string; onModel: (m: string) => void; describedBy?: string }) {
   const list = dock?.models ?? [];
   const [pickedOther, setPickedOther] = useState(() => model !== '' && !list.includes(model));
   const selectId = useId();
@@ -123,7 +126,7 @@ export function ModelSelect({ dock, model, onModel, describedBy }: { dock: Dock 
   );
 }
 
-export function ModelEffortPair({ harness, dock, model, effort, onModel, onEffort }: { harness: string; dock?: Dock; model: string; effort: string; onModel: (m: string) => void; onEffort: (e: string) => void }) {
+export function ModelEffortPair({ harness, dock, model, effort, onModel, onEffort }: { harness: string; dock?: ModelList; model: string; effort: string; onModel: (m: string) => void; onEffort: (e: string) => void }) {
   const efforts = effortsFor(harness);
   return (
     <div class="pair">
@@ -145,12 +148,13 @@ export function ModelEffortPair({ harness, dock, model, effort, onModel, onEffor
   );
 }
 
-export function ResourcesPicker({ held, onChange }: { held: string[]; onChange: (names: string[]) => void }) {
-  if (resources.value.length === 0) return null;
+export function ResourcesPicker({ held, onChange, list }: { held: string[]; onChange: (names: string[]) => void; list?: { name: string; capacity: number; in_use: number }[] }) {
+  const all = list ?? resources.value;
+  if (all.length === 0) return null;
   return (
     <fieldset class="checks">
       <legend>Resources</legend>
-      {resources.value.map((r) => (
+      {all.map((r) => (
         <label key={r.name} class="check">
           <input type="checkbox" checked={held.includes(r.name)} onChange={(e) => onChange(target(e).checked ? [...held, r.name] : held.filter((n) => n !== r.name))} />
           {r.name}

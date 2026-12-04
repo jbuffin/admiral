@@ -1041,6 +1041,30 @@ export interface StationsView {
   links: FleetLink[];
 }
 
+export interface StationDock {
+  harness: string;
+  executable_found: boolean;
+  models: string[];
+  models_source: Dock['models_source'];
+  autopilot_ready: boolean;
+  autopilot_reason?: string;
+}
+
+export interface StationFleet {
+  key: string;
+  name: string;
+  owners: string[];
+  can_launch: boolean;
+  reason?: string;
+  docks: StationDock[];
+}
+
+/** What a station offers a launch from another one; fleet keys are its own. */
+export interface LaunchView {
+  fleets: StationFleet[];
+  resources: { name: string; capacity: number; in_use: number }[];
+}
+
 export interface DiscoveredMac {
   dnsName: string;
   shortName: string;
@@ -1063,6 +1087,7 @@ export interface StationLoad {
 }
 export const fetchOwnLoad = () => call<StationLoad>('GET', '/station/load');
 export const fetchStationLoad = (id: string) => call<StationLoad>('GET', `${STATIONS}/${encodeURIComponent(id)}/load`);
+export const fetchLaunchView = (id: string) => call<LaunchView>('GET', `${STATIONS}/${encodeURIComponent(id)}/launch-orders/station`);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
 // The URL parser resolves "." and "..", even spelled %2E, so a dot id is encoded twice to stay on this route.
 const linkPath = (id: string) => `${STATIONS}/links/${encodeURIComponent(/^\.\.?$/.test(id) ? id.replaceAll('.', '%2E') : id)}`;
