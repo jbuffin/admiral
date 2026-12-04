@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
@@ -197,6 +198,7 @@ func TestOnlyListedActionsAreForwarded(t *testing.T) {
 	for name, r := range map[string]route{
 		"an Admiral notice":      {http.MethodPost, "inbox/_admiral/q-1/answer"},
 		"removing a notice":      {http.MethodPost, "inbox/_admiral/q-1/remove"},
+		"a notice in capitals":   {http.MethodPost, "inbox/_ADMIRAL/q-1/remove"},
 		"the ship list":          {http.MethodGet, "ships"},
 		"the outcomes":           {http.MethodGet, "outcomes"},
 		"a moored refresh":       {http.MethodPost, "moored/refresh"},
@@ -330,5 +332,57 @@ func TestARequestBodyIsForwardedUpToOneMiB(t *testing.T) {
 				t.Errorf("the station got %d bytes, want all %d", len(calls[0].body), len(body))
 			}
 		})
+	}
+}
+
+// The owner may take minutes, so a relay that gave up sooner would report a merge, review or wake that happens as failed.
+func TestOnlyASlowActionOutlastsTheOtherRoutesTimeout(t *testing.T) {
+	t.Parallel()
+	slow := map[route]bool{}
+	for _, rest := range []string{"ships/saltpaw/commodore", "ships/saltpaw/answer-review", "ships/saltpaw/fix",
+		"ships/saltpaw/rereview", "inbox/saltpaw/q-1/submit", "inbox/saltpaw/q-1/discard"} {
+		slow[route{http.MethodPost, rest}] = true
+	}
+	for _, r := range mergeGuarded {
+		slow[r] = true
+	}
+	all := append([]route{{http.MethodPut, "ships/saltpaw/position"}}, actionRoutes...)
+	for _, r := range append(all, mergeGuarded...) {
+		t.Run(r.method+" "+r.rest, func(t *testing.T) {
+			t.Parallel()
+			p := newPeer(t, http.StatusOK, `{}`)
+			stations := &paired{}
+			stations.set(auth.PairedStation{ID: aID, Name: "Station", URL: p.url, Token: "fake-token-call-a"})
+			// A limit already spent: only a route with the longer one gets an answer.
+			h := (&server.Server{Hub: server.NewHub(), Modules: []server.Module{&relay.Relay{Self: selfID, Stations: stations,
+				MergeGuard: func(next http.Handler) http.Handler { return next },
+				Timeout:    time.Nanosecond}}}).Handler()
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(testCtx(t), r.method, under(aID, r.rest), strings.NewReader(`{}`)))
+			want := http.StatusGatewayTimeout
+			if slow[r] {
+				want = http.StatusOK
+			}
+			if rec.Code != want {
+				t.Errorf("answered %d %s, want %d", rec.Code, rec.Body, want)
+			}
+		})
+	}
+}
+
+func TestAStationsCacheControlComesBackWithItsAnswer(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	stations := &paired{}
+	stations.set(auth.PairedStation{ID: aID, Name: "Station", URL: srv.URL, Token: "fake-token-call-a"})
+	h := (&server.Server{Hub: server.NewHub(), Modules: []server.Module{&relay.Relay{Self: selfID, Stations: stations}}}).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(testCtx(t), http.MethodGet, under(aID, "ships/saltpaw/pr"), nil))
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("answered %d with Cache-Control %q, want the station's no-store", rec.Code, got)
 	}
 }

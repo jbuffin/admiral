@@ -1444,18 +1444,18 @@ GET /api/v1/stations/<id>/ships/saltpaw/conversation?before=<item id>
 POST /api/v1/stations/<id>/ships/saltpaw/crew/lookout/messages   {"text": "ahoy"}
 ```
 
-For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
+For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`; the station's `Cache-Control` is passed through. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
 
 The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The token is not forwarded: the owning station lets a paired station past its merge guard on those five ship routes, and nowhere else (a launch with `auto_merge` still needs the token).
 
 | Status | When |
 | --- | --- |
 | 403 | A paired station called, reads included; or a merge-guarded route failed the merge check |
-| 404 | `<id>` is neither this station nor a paired one; `<session>`, `<name>` or `<item>` is `.` or `..`; `<session>` is `_admiral`; or the route or method is not in the table |
+| 404 | `<id>` is neither this station nor a paired one; `<session>`, `<name>` or `<item>` is `.` or `..`; `<session>` or `<item>` is `_admiral` in any case; or the route or method is not in the table |
 | 413 | The body for a paired station is over the route's cap or could not be read |
 | 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap |
 | 503 | The station hasn't finished joining, so there is no token to call it with; or `<id>` is this station and it cannot serve the route yet (the `error` says which) |
-| 504 | No answer within 20 seconds, or within 3 minutes for `answer` |
+| 504 | No answer within 20 seconds, or within 3 minutes for a ship's `answer`, `answer-review`, `fix`, `rereview` and `commodore`, an item's `submit` and `discard`, and the merge-guarded routes |
 
 These are `{"error"}`. A call is made once: after a 502 or 504 on a `POST` or `PUT`, the station may still have acted, so read the ship before sending again.
 

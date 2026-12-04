@@ -18,7 +18,7 @@ import (
 
 const (
 	forwardTimeout = 20 * time.Second
-	// An answer can capture the pane for a few seconds per question; the page waits this long too.
+	// For slow routes: an answer captures the pane per question, a merge or review gives gh minutes, and a wake launches a ship.
 	answerTimeout = 3 * time.Minute
 
 	maxAnswer = 64 << 10
@@ -57,28 +57,28 @@ var shipRoutes = []stationRoute{
 	{method: http.MethodPost, name: "dismiss", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "unfollow", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "wake", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "answer-review", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "fix", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "answer-review", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "fix", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "next", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "rereview", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "rereview", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "pr/rerequest", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "stop", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "return", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "commodore", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "commodore", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodGet, name: "findings", maxAnswer: maxPR},
 	{method: http.MethodGet, name: "pr", maxAnswer: maxPR},
 	{method: http.MethodGet, name: "stack", maxAnswer: maxPR},
-	{method: http.MethodPost, name: "merge", maxBody: 1 << 20, maxAnswer: maxAnswer, merges: true},
-	{method: http.MethodPut, name: "auto-merge", maxBody: 1 << 20, maxAnswer: maxAnswer, merges: true},
-	{method: http.MethodPost, name: "update-branch", maxBody: 1 << 20, maxAnswer: maxAnswer, merges: true},
-	{method: http.MethodPost, name: "ready-for-review", maxBody: 1 << 20, maxAnswer: maxAnswer, merges: true},
-	{method: http.MethodPost, name: "stack", maxBody: 1 << 20, maxAnswer: maxAnswer, merges: true},
+	{method: http.MethodPost, name: "merge", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPut, name: "auto-merge", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPost, name: "update-branch", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPost, name: "ready-for-review", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPost, name: "stack", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
 }
 
 var itemRoutes = []stationRoute{
 	{method: http.MethodPost, name: "answer", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "submit", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "discard", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "submit", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "discard", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "findings", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "remove", maxBody: 1 << 20, maxAnswer: maxAnswer},
 }
@@ -129,7 +129,7 @@ func (r *Relay) serveItem(route stationRoute) http.HandlerFunc {
 			return
 		}
 		item := req.PathValue("item")
-		if item == "." || item == ".." || item == inbox.AdmiralSession {
+		if item == "." || item == ".." || strings.EqualFold(item, inbox.AdmiralSession) {
 			writeError(w, http.StatusNotFound, "item not found")
 			return
 		}
@@ -190,8 +190,8 @@ func (r *Relay) shipTarget(w http.ResponseWriter, req *http.Request) (path, raw 
 		writeError(w, http.StatusNotFound, "ship not found")
 		return "", "", false
 	}
-	// An Admiral notice belongs to the station that raised it.
-	if session == inbox.AdmiralSession {
+	// An Admiral notice belongs to the station that raised it; APFS folds case.
+	if strings.EqualFold(session, inbox.AdmiralSession) {
 		writeError(w, http.StatusNotFound, "ship not found")
 		return "", "", false
 	}

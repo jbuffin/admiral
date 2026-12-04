@@ -56,7 +56,7 @@ type Relay struct {
 	PingEvery time.Duration
 	// Timeout bounds a forwarded call; zero means the default.
 	Timeout time.Duration
-	// AnswerTimeout bounds a forwarded answer, which takes longer; zero means the default.
+	// AnswerTimeout bounds a forwarded call on a slow route; zero means the default.
 	AnswerTimeout time.Duration
 	// Deadline applies those two; nil means context.WithTimeout, and a test can expire it without a clock.
 	Deadline func(context.Context, time.Duration) (context.Context, context.CancelFunc)
