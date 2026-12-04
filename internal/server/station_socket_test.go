@@ -18,7 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 )
 
-// shipsAndMore sends on connect as the ships service does, and as another module does.
+// shipsAndMore sends on connect as the ships, inbox and attention services do, and as another module does.
 type shipsAndMore struct{ connected chan string }
 
 func (shipsAndMore) Routes(*http.ServeMux) {}
@@ -27,11 +27,13 @@ func (m shipsAndMore) Connected(c *server.Client) {
 	id, is := c.Station()
 	m.connected <- fmt.Sprintf("%s %v", id, is)
 	_ = c.Send(map[string]string{"type": "attention"})
+	_ = c.SendOnce("config", func() any { return map[string]string{"type": "config", "at": "connect"} })
 	_ = c.SendOnce("inbox", func() any { return map[string]string{"type": "inbox"} })
+	_ = c.SendOnce("attention", func() any { return map[string]string{"type": "attention"} })
 	_ = c.SendOnce("ships", func() any { return map[string]string{"type": "ships"} })
 }
 
-func TestAStationSocketCarriesOnlyShipsAndConversations(t *testing.T) {
+func TestAStationSocketIsSentOnlyShipsInboxAndAttentionAndNothingItSaysCounts(t *testing.T) {
 	cfg, err := config.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +101,8 @@ func TestAStationSocketCarriesOnlyShipsAndConversations(t *testing.T) {
 	}
 
 	station := dial("0123456789abcdef0123456789abcdef")
-	if got := until(station, "ships"); !slices.Equal(got, []string{"ships"}) {
-		t.Errorf("on connect a station was sent %v, want only ships", got)
+	if got, want := until(station, "ships"), []string{"inbox", "attention", "ships"}; !slices.Equal(got, want) {
+		t.Errorf("on connect a station was sent %v, want %v", got, want)
 	}
 	window := dial("")
 	until(window, "ships")
@@ -116,11 +118,12 @@ func TestAStationSocketCarriesOnlyShipsAndConversations(t *testing.T) {
 	hub.BroadcastOnce("config", func() any { return map[string]string{"type": "config"} })
 	hub.SendPaths([]string{""}, map[string]string{"type": "move"}, time.Second)
 	hub.BroadcastOnceWindows("count", func(*server.Client) any { return map[string]string{"type": "count"} })
+	hub.BroadcastOnceWindows("attention", func(*server.Client) any { return map[string]string{"type": "attention", "changed": "yes"} })
 	hub.BroadcastOnce("ships", func() any { return map[string]string{"type": "ships", "changed": "yes"} })
-	if got := until(station, "ships"); !slices.Equal(got, []string{"ships"}) {
-		t.Errorf("after broadcasts a station was sent %v, want only ships", got)
+	if got, want := until(station, "ships"), []string{"inbox", "attention", "ships"}; !slices.Equal(got, want) {
+		t.Errorf("after broadcasts a station was sent %v, want %v", got, want)
 	}
-	if got, want := until(window, "ships"), []string{"attention", "inbox", "config", "move", "count", "ships"}; !slices.Equal(got, want) {
+	if got, want := until(window, "ships"), []string{"attention", "inbox", "config", "move", "count", "attention", "ships"}; !slices.Equal(got, want) {
 		t.Errorf("a window was sent %v, want %v", got, want)
 	}
 

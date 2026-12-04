@@ -714,3 +714,87 @@ func awaitRelayed(t *testing.T, c *websocket.Conn, typ, station, ship, crew stri
 		return m.Items
 	}
 }
+
+// socketUntil reads a browser's socket until accept takes a message of this type.
+func socketUntil(t *testing.T, c *websocket.Conn, what, typ string, accept func([]byte) bool) {
+	t.Helper()
+	ctx := testCtx(t)
+	var last []byte
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			failRequest(t, fmt.Sprintf("the socket %s: last %s message %s", what, typ, last), err)
+		}
+		var m struct{ Type string }
+		if json.Unmarshal(data, &m) != nil || m.Type != typ {
+			continue
+		}
+		if last = data; accept(data) {
+			return
+		}
+	}
+}
+
+func TestStationsShareOneInboxAndAttentionCount(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	for _, w := range []*world{wa, wb} {
+		if err := os.WriteFile(w.cue, []byte("hook working\nwait go\nexit 0\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+
+	until(t, "station A reporting its tailnet URL", func() bool {
+		return a.remote(t, "/api/remote").URL == "https://"+a.node.dns+"/"
+	})
+	res := a.admiralCLI(t, "pair", "--json")
+	var minted struct{ Code string }
+	if res.code != 0 || json.Unmarshal([]byte(res.stdout), &minted) != nil || minted.Code == "" {
+		t.Fatalf("admiral pair: exit %d %q %q", res.code, res.stdout, res.stderr)
+	}
+	if res := runAdmiralCLIInput(t, b.Home, b.Port, minted.Code+"\n", "stations", "add", "station-a"); res.code != 0 {
+		t.Fatalf("admiral stations add: exit %d %q %q", res.code, res.stdout, res.stderr)
+	}
+	code, body := b.call(t, http.MethodGet, "/api/version")
+	var v versionView
+	if code != http.StatusOK || json.Unmarshal(body, &v) != nil || v.Station.ID == "" {
+		t.Fatalf("GET /api/version: %d %s", code, body)
+	}
+	idB := v.Station.ID
+
+	// raise writes a question as a ship does, into its own inbox directory.
+	raise := func(w *world, id string) {
+		sh := w.launch(map[string]any{"fleet": "w", "harness": "claude", "dir": w.checkout("proj"), "skill": noSkill})
+		_, dir := shipPaths(w.record(sh.Session))
+		seedItem(t, dir, id, questionItem(id, "2026-10-22T10:00:00Z"))
+		// Listed by its own station first, so a later timeout is the relay's.
+		w.in.waitInbox(t, id)
+	}
+	dial := func(in *instance) *websocket.Conn {
+		c, _, err := wsDialAt(t, in.LocalURL, "/ws/v1", "", nil, "")
+		if err != nil {
+			t.Fatalf("websocket dial: %v", err)
+		}
+		c.SetReadLimit(-1)
+		return c
+	}
+	itemsA := dial(a.instance)
+	raise(wb, "from-b")
+	socketUntil(t, itemsA, "on station A", "inbox", func(data []byte) bool {
+		var m struct {
+			Items []struct{ ID, Station string }
+		}
+		return json.Unmarshal(data, &m) == nil && slices.ContainsFunc(m.Items, func(it struct{ ID, Station string }) bool {
+			return it.ID == "from-b" && it.Station == idB
+		})
+	})
+	raise(wa, "from-a")
+	for name, in := range map[string]*instance{"A": a.instance, "B": b.instance} {
+		socketUntil(t, dial(in), "on station "+name, "attention", func(data []byte) bool {
+			var m struct{ Count int }
+			return json.Unmarshal(data, &m) == nil && m.Count == 2
+		})
+	}
+}

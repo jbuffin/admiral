@@ -72,11 +72,23 @@ func counted(shipList []ships.Ship, items []inbox.Item) [][]string {
 	return out
 }
 
+// Remote is what one connected station says waits on the engineer there.
+type Remote struct {
+	Station string
+	Count   int
+	Entries [][]string
+	Unread  []string
+}
+
 // Service sends the count to every client on connect and whenever it changes.
 type Service struct {
 	Hub   *server.Hub
 	Ships func() []ships.Ship
 	Items func() []inbox.Item
+	// Remote is the connected stations that have sent their entries.
+	Remote func() []Remote
+	// Paired is the ID of every paired station.
+	Paired func() []string
 	// Ready is whether the ships and the inbox are known; until then no count is sent, since an empty list would read as zero. Nil means ready.
 	Ready func() bool
 	// Home is $ADMIRAL_HOME, where what was viewed is kept; empty keeps it in memory only.

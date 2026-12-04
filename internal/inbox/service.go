@@ -30,6 +30,9 @@ const settle = 100 * time.Millisecond
 // rescanEvery applies only when the inbox cannot be watched.
 const rescanEvery = 30 * time.Second
 
+// MaxStationBytes bounds the inbox message one station sends another.
+const MaxStationBytes = 4 << 20
+
 // ShipInfo is what the inbox shows beside an item of a known ship.
 type ShipInfo struct {
 	Name, Title, Harness, Fleet, FleetName, FleetColor string
@@ -38,7 +41,11 @@ type ShipInfo struct {
 type Service struct {
 	Home string // absolute
 	Hub  *server.Hub
-	Ship func(session string) (ShipInfo, bool)
+	// Self is this Admiral's station ID.
+	Self string
+	// StationItems is the connected stations' items.
+	StationItems func() []json.RawMessage
+	Ship         func(session string) (ShipInfo, bool)
 	// Fleet looks a configured fleet up by key; a crew item carries its fleet's tags only while it is configured.
 	Fleet func(key string) (FleetInfo, bool)
 	// BuiltIns names a fleet's built-in crew members; Keep refuses an ad hoc member of one of those names.
@@ -194,6 +201,9 @@ func (s *Service) Scanned() bool { return s.scanned.Load() }
 
 // Changed sends the list to every client, for a change the inbox does not watch for itself.
 func (s *Service) Changed() { s.broadcast() }
+
+// StationItemsChanged sends the list again after a station's items change.
+func (s *Service) StationItemsChanged() {}
 
 func (s *Service) message() any { return map[string]any{"type": "inbox", "items": s.List()} }
 

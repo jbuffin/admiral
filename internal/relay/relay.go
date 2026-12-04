@@ -49,6 +49,11 @@ type Relay struct {
 	After func(time.Duration) <-chan time.Time
 	// Changed is called, with no lock held, when any station's ships change.
 	Changed func()
+	// ItemsChanged and AttentionChanged are Changed for the items and the attention entries.
+	ItemsChanged     func()
+	AttentionChanged func()
+	// MaxItems caps the items one station can list; zero means the default.
+	MaxItems int
 	// MaxMessage and MaxShips cap what one station can make this Admiral hold; zero means the default.
 	MaxMessage int64
 	MaxShips   int

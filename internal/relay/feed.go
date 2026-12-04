@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jbuffin/admiral/internal/attention"
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/server"
 )
@@ -58,6 +59,12 @@ func (r *Relay) ShipSessions() map[string]bool {
 	}
 	return out
 }
+
+// Items is every connected station's latest inbox items.
+func (r *Relay) Items() []json.RawMessage { return nil }
+
+// Attention is every connected station's latest attention entries.
+func (r *Relay) Attention() []attention.Remote { return nil }
 
 func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	paired := map[string]auth.PairedStation{}
