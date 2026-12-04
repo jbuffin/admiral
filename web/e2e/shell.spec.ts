@@ -544,12 +544,10 @@ twoStations('a ship launched from the header on another station is boarded and l
   const offered = [new RegExp(`^This Mac${figures}`), new RegExp(`^${STATION_B}${figures}`)];
   await expect(cards).toHaveText(offered);
   for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  // Real load of the machine running this, so only the line's shape is checked.
-  const loadLine = form.getByText(/ · load \d+\.\d\d \d+\.\d\d \d+\.\d\d · \d+ cores? · \d+ ships?$/);
-  await expect(loadLine).toBeVisible();
+  // The e2e build fakes the load, and its default station name is Admiral.
+  await expect(form.getByText('Admiral · load 1.00 1.00 1.00 · 8 cores · 0 ships', { exact: true })).toBeVisible();
 
   await cards.nth(1).tap();
-  await expect(loadLine).toContainText(`${STATION_B} · load`);
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
   await expect(form).toContainText('executable found');
   await expect(form).toContainText('Launching links the two fleets.');

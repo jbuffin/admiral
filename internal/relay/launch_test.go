@@ -185,6 +185,28 @@ func TestALaunchReachesThePairedStationWithTheLinkedFleet(t *testing.T) {
 	l.wantMade(t)
 }
 
+// The merge guard behind Local compares these two, so the browser's own must arrive.
+func TestALaunchOnThisStationKeepsTheMergeTokenAndOrigin(t *testing.T) {
+	t.Parallel()
+	var got http.Header
+	bd := launchBoard(t, launched(t), &links{}, func(r *relay.Relay) {
+		r.Local = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.Header.Clone()
+			w.WriteHeader(http.StatusCreated)
+		})
+	})
+	rec := bd.send(t, http.MethodPost, launchPath(selfID), launchBody(t, nil),
+		"X-Admiral-Merge-Token", "fake-token-merge", "Origin", "http://admiral.test")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("answered %d %.200s, want the local route's 201", rec.Code, rec.Body)
+	}
+	for name, want := range map[string]string{"X-Admiral-Merge-Token": "fake-token-merge", "Origin": "http://admiral.test"} {
+		if v := got.Get(name); v != want {
+			t.Errorf("the local route got %s %q, want %q", name, v, want)
+		}
+	}
+}
+
 func TestAOneOffStationFleetIsUsedAndLeavesTheLinkUnchanged(t *testing.T) {
 	t.Parallel()
 	b, l := launched(t), linkedToBarnacle()

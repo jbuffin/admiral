@@ -30,7 +30,7 @@ function StationCard({ station, thisMac, name, why, on, onChoose, onFigures }: C
     <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}`}>
       <input type="radio" name="station" checked={on} disabled={!!why} onChange={onChoose} />
       <span class="station-card-name">{name}</span>
-      {why ? <span class="meta">{why}</span> : null}
+      {why ? <span class="meta" title={why}>{why}</span> : null}
       {station.online ? <StationFigures figures={figures} /> : null}
     </label>
   );
