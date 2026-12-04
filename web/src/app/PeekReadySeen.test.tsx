@@ -1,5 +1,6 @@
 // Leaving Peek on a "Ready to merge" entry tells the server it has been seen; leaving any other Peek does not.
 import { cleanup, render, waitFor } from '@testing-library/preact';
+import { render as preactRender } from 'preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import type { Entry } from './inbox';
@@ -36,6 +37,14 @@ function open(entry: Entry) {
   return render(<Peek entry={entry} fold={vi.fn()} />);
 }
 
+// Testing Library's render flushes effects; a quick tap on Back leaves before they have run.
+function leaveBeforeEffects(entry: Entry) {
+  const box = document.body.appendChild(document.createElement('div'));
+  preactRender(<Peek entry={entry} fold={vi.fn()} />, box);
+  preactRender(null, box);
+  box.remove();
+}
+
 const readySeen = () => posts.filter((p) => p.path.endsWith('/ready-seen'));
 
 /** Leaves a Peek that must post, so a Peek left before it has had the same chance to. */
@@ -49,10 +58,7 @@ async function leaveAReadyEntry(session: string) {
 test('leaving Peek on a ready entry posts ready-seen once with the mooring it showed', async () => {
   const ship = shipOf('calm-otter');
   ships.value = [ship];
-  const peek = open(mergeEntry(ship));
-  expect(readySeen()).toEqual([]);
-
-  peek.unmount();
+  leaveBeforeEffects(mergeEntry(ship));
   await waitFor(() => expect(readySeen()).toEqual([{ path: '/api/v1/ships/calm-otter/ready-seen', body: { moored_at: MOORED_AT } }]));
 });
 
@@ -83,8 +89,8 @@ test('leaving Peek on a question of a ready ship does not mark its ready entry',
 test('leaving Peek on a stop marks the stop seen and not any ready entry', async () => {
   const ship = shipOf('calm-otter', { status: 'needs_you', reason: 'question', stop_since: MOORED_AT, stack_ready: true });
   ships.value = [ship];
-  open({ key: 'stop:calm-otter', type: 'stop', session: 'calm-otter', ship, folded: null, since: 0 } as unknown as Entry).unmount();
-  await waitFor(() => expect(posts.map((p) => p.path)).toContain('/api/v1/ships/calm-otter/seen'));
+  leaveBeforeEffects({ key: 'stop:calm-otter', type: 'stop', session: 'calm-otter', ship, folded: null, since: 0 } as unknown as Entry);
+  await waitFor(() => expect(posts.filter((p) => p.path.endsWith('/seen'))).toEqual([{ path: '/api/v1/ships/calm-otter/seen', body: { stop_since: MOORED_AT } }]));
 
   await leaveAReadyEntry('witness');
   expect(readySeen().filter((p) => p.path.includes('calm-otter'))).toEqual([]);
