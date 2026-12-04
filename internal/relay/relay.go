@@ -31,12 +31,22 @@ type Links interface {
 
 var _ Links = (*auth.Auth)(nil)
 
+// Recents keeps where the group last launched; *auth.Auth is one.
+type Recents interface {
+	// RecordLaunch notes that a launch on station just started.
+	RecordLaunch(station string) error
+}
+
+var _ Recents = (*auth.Auth)(nil)
+
 type Relay struct {
 	// Self is this Admiral's station ID.
 	Self     string
 	Stations Stations
 	// Links decides the fleet a launch on another station uses.
 	Links Links
+	// Recents is told of each launch that started.
+	Recents Recents
 	// HasFleet reports whether this Admiral has the fleet with that key.
 	HasFleet func(key string) bool
 	// StationOf is the station making the request, empty for any other caller.

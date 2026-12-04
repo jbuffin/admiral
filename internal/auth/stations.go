@@ -254,12 +254,15 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, err := newToken()
-	// A station added again is still in its group, and its links may be newer than the sponsor's.
+	// A station added again is still in its group, and its links and recent stations may be newer than the sponsor's.
 	a.mu.Lock()
 	alone := len(a.stations) == 0
 	a.mu.Unlock()
 	if err == nil && alone {
 		err = a.forgetLinks()
+	}
+	if err == nil && alone {
+		err = a.forgetRecents()
 	}
 	if err == nil {
 		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
@@ -292,6 +295,7 @@ type selfView struct {
 
 func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
 	answers := a.askStations(r.Context())
+	own := a.Self().ID
 	a.mu.Lock()
 	out := make([]stationView, 0, len(a.stations))
 	for _, s := range a.stations {
@@ -310,9 +314,10 @@ func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
 		out = append(out, stationView{s.ID, s.Name, s.Login, s.NodeName, s.PairedAt, s.LastSeen, status})
 	}
 	links := append([]fleetLink{}, a.links.Links...)
+	recent := a.listedRecents(own)
 	a.mu.Unlock()
 	self := selfView{a.Self(), stationStatus{Online: true, Summary: a.ownSummary(), Missing: []string{}}}
-	writeJSON(w, http.StatusOK, map[string]any{"self": self, "stations": out, "links": links})
+	writeJSON(w, http.StatusOK, map[string]any{"self": self, "stations": out, "links": links, "recent": recent})
 }
 
 func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {

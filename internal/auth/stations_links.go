@@ -14,8 +14,8 @@ import (
 
 const linksFile = "station-links.json"
 
-// No run of edits reaches it, so a received set can't leave local edits to wrap to 0.
-const maxLinksVersion = 1 << 62
+// Caps links and recent stations: no run of edits reaches it, so a received set can't make a local one wrap to 0.
+const maxSetVersion = 1 << 62
 
 // Carries the whole set, so members converge whatever order edits arrive in.
 const kindLinks = "station-links"
@@ -43,7 +43,7 @@ func (s linkSet) newerThan(o linkSet) bool {
 
 // valid reports whether no link holds two fleets of a station, and no fleet is in two links.
 func (s linkSet) valid() bool {
-	if s.Version > maxLinksVersion {
+	if s.Version > maxSetVersion {
 		return false
 	}
 	ids, taken := map[string]bool{}, map[fleetRef]bool{}

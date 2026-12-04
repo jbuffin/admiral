@@ -1039,6 +1039,7 @@ export interface StationsView {
   self: StationStatus;
   stations: PairedStation[];
   links: FleetLink[];
+  recent: string[];
 }
 
 export interface StationDock {

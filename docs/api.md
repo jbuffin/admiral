@@ -1256,11 +1256,11 @@ This Mac pairs with another station. A request from this Mac or from a paired de
 {"name": "mac-studio", "code": "ABCD-EFGH"}
 ```
 
-`name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token. This Mac then queues a `station-join` for each other station it holds, so every pair of the group ends up with a token each way; an offline one gets it when it returns. It also queues its links, an empty set included, as a `station-links` change for the station it added.
+`name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token. This Mac then queues a `station-join` for each other station it holds, so every pair of the group ends up with a token each way; an offline one gets it when it returns. It also queues its links and its recent launch stations, an empty set of either included, as a `station-links` and a `station-recents` change for the station it added.
 
 Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); Tailscale shows the machine online (else `Tailscale shows <DNS name> offline`); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`. A refusal here is 400 `{"error"}` and spends no code.
 
-Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there; if the pairing saved but a `station-join` or the links for the new station could not be queued, the 500 says to add the station again. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
+Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labelled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there; if the pairing saved but a `station-join`, the links or the recent stations for the new station could not be queued, the 500 says to add the station again. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
 
 ### `GET /api/v1/stations/discovered`
 
@@ -1318,8 +1318,9 @@ No answer, or any other status, also retries with backoff.
 | `station-join-token` | A member, to the station that joined | `{"token"}`: the token the sender minted for the recipient | Completes its record of the sender |
 | `station-name` | The station a rename was made on, to every other | `{"id","name"}`: the renamed station and its new name | Renames its record of that station, or itself when the ID is its own |
 | `station-links` | The station a link was made, changed or removed on, to every other; and a station that added one, to the one it added | `{"version","station","links":[{"id","fleets":[{"station","fleet"}]}]}`: the whole set, a version (each edit raises it; a station joining from no group starts again at 0) and the station that last edited it | Replaces its set when (`version`, `station`) is higher than its own |
+| `station-recents` | The station that recorded a launch, to every other; and a station that added one, to the one it added | `{"version","station","stations":["<station id>"]}`: the whole set of recent launch stations, newest first, a version (each launch raises it; a station joining from no group starts again at 0) and the station that last recorded one | Replaces its set when (`version`, `station`) is higher than its own |
 
-A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold, and a `station-links` that is unusable, no newer than the recipient's set, above version 2^62, or has a link with fewer than two fleets, two fleets of one station or a fleet in two links. A received set keeps fleets of stations the recipient does not hold, since it may not have heard of them yet. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
+A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold, and a `station-links` that is unusable, no newer than the recipient's set, above version 2^62, or has a link with fewer than two fleets, two fleets of one station or a fleet in two links. A received set keeps fleets of stations the recipient does not hold, since it may not have heard of them yet. So does a `station-recents` that is unusable, no newer than the recipient's set, above version 2^62, or holds more than three stations, one twice or something that is no station id; it too keeps stations the recipient does not hold. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
 
 ### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
 
@@ -1329,9 +1330,12 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
 {
   "self": {"id": "…", "name": "Mac Studio", "online": true, "version": "0.43.0", "ships": 2, "fleets": [{"key": "work", "name": "Work Fleet"}], "missing": []},
   "stations": [{"id": "…", "name": "MacBook", "login": "alice@example.com", "node": "macbook.tailnet.ts.net", "pairedAt": "<RFC 3339>", "lastSeen": "<RFC 3339>", "online": false, "version": "0.42.0", "ships": 3, "fleets": [], "missing": []}],
-  "links": [{"id": "…", "fleets": [{"station": "<station id>", "fleet": "work"}, {"station": "<station id>", "fleet": "work"}]}]
+  "links": [{"id": "…", "fleets": [{"station": "<station id>", "fleet": "work"}, {"station": "<station id>", "fleet": "work"}]}],
+  "recent": ["<station id>"]
 }
 ```
+
+`recent` is the group's recent launch stations, newest first, `[]` when there are none. A station is recorded when `POST /api/stations/<id>/ships` answers 201 for it; `POST /api/ships` called directly records nothing. Up to three are kept, and only this station and paired ones are listed.
 
 `links` is the group's linked fleets, `[]` when there are none; see [Linked fleets](#linked-fleets).
 
@@ -1526,7 +1530,7 @@ The answer is the station's status and body, as `application/json` with `X-Conte
 - On a 4xx or 5xx, `error` starts with the station's name (`"<name>: <its error>"`) and other fields are kept.
 - On a 201 whose new link could not be saved or spread, the body gains `link_error`. The ship is running.
 
-A launch is made once, on the chosen station only.
+A launch is made once, on the chosen station only. A 201, for this station's own `<id>` too, records `<id>` as the group's most recent launch station (`recent` in [`GET /api/stations`](#get-apiv1stations-and-delete-apiv1stationsid)).
 
 | Status | When |
 | --- | --- |
