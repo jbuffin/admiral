@@ -34,7 +34,7 @@ import {
 import { campaignList, endedOpen, noteCampaign, refreshCampaigns, reorderCampaigns } from './campaignsLink';
 import { useCardDrag } from './cardDrag';
 import { AddCampaign } from './AddCampaign';
-import { activeFleetRef, fleetPaint, fleets } from './fleets';
+import { activeFleet, activeFleetRef, fleetPaint, fleets } from './fleets';
 import { Choice } from './Choice';
 import { Icon } from './Icon';
 import { Link } from './NavLink';
@@ -97,12 +97,14 @@ function UnderwayCount({ n }: { n: number }) {
 // The mark before the skill's name; one place to change if the skill's own mark is wanted.
 const SKILL_MARK = '/';
 
-function draftingShips(fleet: string | null) {
-  return ships.value.filter((s) => s.drafting && refIn(s) === fleet);
+function draftingShips(fleet: string | undefined) {
+  return ships.value.filter((s) => s.drafting && s.fleet === fleet);
 }
 
-function DraftingRows({ fleet, cls }: { fleet: string | null; cls: string }) {
+function DraftingRows({ fleet, cls }: { fleet: string | undefined; cls: string }) {
   const here = draftingShips(fleet);
+  // The shown fleet, not the ship's: a same-named fleet's ship must not switch fleets.
+  const shown = search(activeFleetRef.value ?? '');
   if (here.length === 0) return null;
   return (
     <ul class="camp-list drafting-list">
@@ -110,11 +112,11 @@ function DraftingRows({ fleet, cls }: { fleet: string | null; cls: string }) {
         <li key={shipKey(s)}>
           <a
             class={`${cls} drafting-row`}
-            href={shipPath(s) + search(refIn(s))}
+            href={shipPath(s) + shown}
             onClick={(e) => {
               if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              go(shipPath(s), search(refIn(s)));
+              go(shipPath(s), shown);
             }}
           >
             <span class="drafting-dot" aria-hidden="true" />
@@ -139,7 +141,7 @@ function CampaignSidebar() {
   const here = typeof location === 'undefined' ? '' : location.pathname;
   return (
     <div class="camp-side">
-      <DraftingRows fleet={fleet} cls="camp-row" />
+      <DraftingRows fleet={activeFleet.value?.key} cls="camp-row" />
       <ul class="camp-list">
         {active.map((c) => (
           <li key={c.id}>
@@ -220,8 +222,8 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
         <Button label={`Following (${mine.length - ended.length})`} pressed={!showEnded} onClick={() => (endedOpen.value = false)} />
         <Button label={`Ended (${ended.length})`} pressed={showEnded} onClick={() => (endedOpen.value = true)} />
       </div>
-      {showEnded ? null : <DraftingRows fleet={fleet} cls="camp-card" />}
-      {list.length === 0 && (showEnded || draftingShips(fleet).length === 0) ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
+      {showEnded ? null : <DraftingRows fleet={activeFleet.value?.key} cls="camp-card" />}
+      {list.length === 0 && (showEnded || draftingShips(activeFleet.value?.key).length === 0) ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
       {error ? (
         <p class="alert" role="alert">
           {error}

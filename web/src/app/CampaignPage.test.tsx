@@ -20,7 +20,6 @@ import { campaignList, endedOpen } from "./campaignsLink";
 import { fleets } from "./fleets";
 import { bridgeSearch } from "./peekLink";
 import { go } from "./router";
-import { thisStation } from "./shipAddress";
 import { resources, ships } from "./shipsLink";
 
 const rootUrl = "https://github.com/acme/widgets/issues/20";
@@ -159,7 +158,6 @@ afterEach(() => {
   cleanup();
   addOpen.value = false;
   campaignList.value = [];
-  thisStation.value = "";
   vi.unstubAllGlobals();
 });
 
@@ -474,13 +472,6 @@ test("a drafting ship of another fleet, and a ship that is not drafting, show no
     drafter({ session: "other", fleet: "alpha" }),
     drafter({ session: "plain", drafting: undefined }),
   ];
-  await nav();
-  expect(draftingRows()).toHaveLength(0);
-});
-
-test("another station's drafting ship in a fleet of the same key shows no Drafting row here", async () => {
-  thisStation.value = "0123456789abcdef0123456789abcdef";
-  ships.value = [drafter({ station: "fedcba9876543210fedcba9876543210" })];
   await nav();
   expect(draftingRows()).toHaveLength(0);
 });
