@@ -1,4 +1,5 @@
 // The only place the shell builds /api/v1 URLs.
+import type { CampaignAddress, FleetAddress } from './fleetAddress';
 import type { Limits } from './limitsForm';
 import { signedOut } from './session';
 import { shipApi, itemApi, type ShipAddress } from './shipAddress';
@@ -1108,3 +1109,19 @@ export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
   return r.ok ? { ok: true, data: r.data.discovered } : r;
 }
 export const addStation = (name: string, code: string) => call<{ station: { id: string; name: string } }>('POST', STATIONS, { name, code });
+
+export const sendChatMessage = (a: FleetAddress, body: { text: string; need_card?: string }) => call<unknown>('POST', chatPath(a.key, 'messages'), body);
+const routinePath = (a: FleetAddress, routine: string) => `/fleets/${encodeURIComponent(a.key)}/routines/${encodeURIComponent(routine)}`;
+export const promoteRoutineRun = (a: FleetAddress, routine: string, trigger: string) => call<{ promoted_ship?: string }>('POST', `${routinePath(a, routine)}/runs/${encodeURIComponent(trigger)}/promote`);
+export const muteRoutine = (a: FleetAddress, routine: string, body: { by: 'sender' | 'dedupe_key'; value: string }) => call<unknown>('POST', `${routinePath(a, routine)}/mute`, body);
+export const setFleetHoldFire = (a: FleetAddress, on: boolean) => call<unknown>('POST', `/fleets/${encodeURIComponent(a.key)}/hold-fire/${on ? 'on' : 'off'}`);
+export const saveStandingOrders = <T>(a: FleetAddress, body: { checks?: string[]; guidance?: string }) => call<T>('PUT', `/fleets/${encodeURIComponent(a.key)}/standing-orders`, body);
+export const searchCampaigns = <T>(a: FleetAddress, q: string, opts?: CallOptions) => call<T>('GET', `/fleets/${encodeURIComponent(a.key)}/campaigns/search?q=${encodeURIComponent(q)}`, undefined, undefined, opts);
+export const fetchCampaign = <T>(c: CampaignAddress) => call<T>('GET', `/campaigns/${encodeURIComponent(c.id)}`);
+/** The path `launchShip` takes for a campaign's child. */
+export const campaignLaunchPath = (c: CampaignAddress): string => `/campaigns/${encodeURIComponent(c.id)}/launch`;
+export const createCampaign = <T>(body: Record<string, unknown>, _station?: string) => call<T>('POST', '/campaigns/create', body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+export const launchInFleet = <T>(_a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) => launchShip<T>('/ships', body, opts);
+/** Where the launch form and the routine editor read a fleet's lists, to follow /api/v1. */
+export const launchListsPath = (_a: FleetAddress, list: 'dirs' | 'skills' | 'crew'): string => `/launch-orders/${list}`;
+export const fetchCampaigns = <T>(_station?: string) => call<T>('GET', '/campaigns');
