@@ -1250,7 +1250,7 @@ test.each([
 
 test.each([
   ['an older station without the route', 404, 'not found'],
-  ['a station that cannot be reached', 502, 'Studio: the station is offline'],
+  ['a station that does not answer in time', 504, 'Studio did not answer in time'],
 ])('a failed launch-view read from %s greys the card with a reason naming it, and the sheet stays on this station', async (_, status, error) => {
   const posts = across({ station: () => json({ error }, status) });
   open();
@@ -1259,7 +1259,7 @@ test.each([
   await pick(/^Studio/);
   await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
   // The name once is the card's title; the reason names it again.
-  expect((await card(/^Studio/)).match(/Studio/g)!.length).toBeGreaterThan(1);
+  expect((await card(/^Studio/)).match(/Studio/g)).toHaveLength(2);
   expect((await stationRadio(/^This (Mac|PC)/)).checked).toBe(true);
   await waitFor(() => expect(checkout().value).toBe(proj));
   await send(posts);
