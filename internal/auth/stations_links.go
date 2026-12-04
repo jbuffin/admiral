@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,13 +28,11 @@ type fleetLink struct {
 	Fleets []fleetRef `json:"fleets"`
 }
 
-// linkSet is the group's links. Version counts edits; Station wrote the last one and breaks a tie.
+// linkSet is the group's links. Version only rises; Station wrote the last edit and breaks a tie.
 type linkSet struct {
 	Version uint64      `json:"version"`
 	Station string      `json:"station"`
 	Links   []fleetLink `json:"links"`
-	// Join is only on the wire: the joiner takes the set whatever version it holds itself.
-	Join bool `json:"join,omitempty"`
 }
 
 func (s linkSet) newerThan(o linkSet) bool {
@@ -42,6 +41,10 @@ func (s linkSet) newerThan(o linkSet) bool {
 
 // valid reports whether no link holds two fleets of a station, and no fleet is in two links.
 func (s linkSet) valid() bool {
+	// An edit of the highest version would wrap to 0.
+	if s.Version == math.MaxUint64 {
+		return false
+	}
 	ids, taken := map[string]bool{}, map[fleetRef]bool{}
 	for _, l := range s.Links {
 		if l.ID == "" || ids[l.ID] || len(l.Fleets) < 2 {
@@ -185,13 +188,18 @@ func (a *Auth) serveLink(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, link)
 }
 
-// sendLinks gives a station that just joined the group's set, even an empty one, to replace its own.
+// forgetLinks drops the set of an earlier pairing, whose higher version would outrank the group being joined.
+func (a *Auth) forgetLinks() error {
+	a.linksMu.Lock()
+	defer a.linksMu.Unlock()
+	return a.setLinks(linkSet{})
+}
+
+// sendLinks gives a station that was just added the group's set.
 func (a *Auth) sendLinks(stationID string) error {
 	a.linksMu.Lock()
 	defer a.linksMu.Unlock()
-	set := a.currentLinks()
-	set.Join = true
-	return a.SendChange(stationID, kindLinks, set)
+	return a.SendChange(stationID, kindLinks, a.currentLinks())
 }
 
 // An unusable payload is dropped, since an error would hold up every later change from the sender.
@@ -202,9 +210,8 @@ func (a *Auth) applyLinks(_ context.Context, _ string, payload json.RawMessage) 
 	}
 	a.linksMu.Lock()
 	defer a.linksMu.Unlock()
-	if !got.Join && !got.newerThan(a.currentLinks()) {
+	if !got.newerThan(a.currentLinks()) {
 		return nil
 	}
-	got.Join = false
 	return a.setLinks(got)
 }

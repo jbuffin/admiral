@@ -231,6 +231,13 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, err := newToken()
+	// A station added again is still in its group, and its links may be newer than the sponsor's.
+	a.mu.Lock()
+	alone := len(a.stations) == 0
+	a.mu.Unlock()
+	if err == nil && alone {
+		err = a.forgetLinks()
+	}
 	if err == nil {
 		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
 	}

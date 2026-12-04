@@ -3,6 +3,7 @@ package auth_test
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -110,11 +111,11 @@ func (g *group) unlink(k, id string) {
 
 var everyone = []string{"a", "b", "c"}
 
-func wantRefused(t *testing.T, rec *httptest.ResponseRecorder, statuses ...int) {
+func wantRefused(t *testing.T, rec *httptest.ResponseRecorder, status int) {
 	t.Helper()
-	// Named statuses: an unrouted request answers 404 or 405 as plain text.
-	if !slices.Contains(statuses, rec.Code) {
-		t.Errorf("answered %d %s, want one of %v", rec.Code, rec.Body, statuses)
+	// An unrouted request answers 404 or 405 as plain text, so the reason is checked too.
+	if rec.Code != status {
+		t.Errorf("answered %d %s, want %d", rec.Code, rec.Body, status)
 		return
 	}
 	if errorText(t, rec) == "" {
@@ -162,14 +163,17 @@ func TestUnlinkingOnOneStationRemovesTheLinkEverywhere(t *testing.T) {
 }
 
 func TestLinkRefusesWhatItCannotHold(t *testing.T) {
-	cases := map[string][]fleetRef{
-		"two fleets of one station":       {ref("c", "work"), ref("c", "home")},
-		"one fleet twice":                 {ref("c", "home"), ref("c", "home")},
-		"a fleet already in another link": {ref("a", "work"), ref("c", "home")},
-		"only one fleet":                  {ref("c", "home")},
-		"no fleets":                       {},
-		"a station nobody paired":         {ref("c", "home"), ref("d", "home")},
-		"a fleet this station lacks":      {ref("a", "games"), ref("c", "home")},
+	cases := map[string]struct {
+		status int
+		fleets []fleetRef
+	}{
+		"two fleets of one station":       {400, []fleetRef{ref("c", "work"), ref("c", "home")}},
+		"one fleet twice":                 {400, []fleetRef{ref("c", "home"), ref("c", "home")}},
+		"a fleet already in another link": {409, []fleetRef{ref("a", "work"), ref("c", "home")}},
+		"only one fleet":                  {400, []fleetRef{ref("c", "home")}},
+		"no fleets":                       {400, []fleetRef{}},
+		"a station nobody paired":         {404, []fleetRef{ref("c", "home"), ref("d", "home")}},
+		"a fleet this station lacks":      {404, []fleetRef{ref("a", "games"), ref("c", "home")}},
 	}
 	first := []fleetRef{ref("a", "work"), ref("b", "work")}
 	second := []fleetRef{ref("a", "home"), ref("b", "home")}
@@ -181,7 +185,7 @@ func TestLinkRefusesWhatItCannotHold(t *testing.T) {
 		g.deliver("a")
 		return g, id
 	}
-	for name, fleets := range cases {
+	for name, c := range cases {
 		for _, method := range []string{"POST", "PATCH"} {
 			t.Run(method+" "+name, func(t *testing.T) {
 				g, id := setup(t)
@@ -190,7 +194,7 @@ func TestLinkRefusesWhatItCannotHold(t *testing.T) {
 				if method == "PATCH" {
 					target += "/" + id
 				}
-				wantRefused(t, g.local("a", method, target, linkBody(t, fleets)), http.StatusBadRequest, http.StatusNotFound, http.StatusConflict)
+				wantRefused(t, g.local("a", method, target, linkBody(t, c.fleets)), c.status)
 				g.deliver("a")
 				g.wantLinks("after a refusal", everyone, second, first)
 				if got := len(g.changesTo("b")); got != before {
@@ -220,7 +224,7 @@ func TestLinkRefusesAFleetAnotherStationSaidItLacks(t *testing.T) {
 		return parseLinks(t, p.do(req{method: "GET", target: "/api/stations", remote: loopback, host: "127.0.0.1:7420"}))
 	}
 	p.list() // B answers that its one fleet is "work".
-	wantRefused(t, link("games"), http.StatusBadRequest, http.StatusNotFound, http.StatusConflict)
+	wantRefused(t, link("games"), http.StatusNotFound)
 	if got := listed(); len(got) != 0 {
 		t.Errorf("a refused link was saved: %v", got)
 	}
@@ -407,6 +411,10 @@ func TestReceivedLinkSet(t *testing.T) {
 	})
 	dropped := map[string]func([]any, map[string]any) []any{
 		"two fleets of one station": addFleet("a", "home"),
+		"a link of one fleet": func(links []any, link map[string]any) []any {
+			link["fleets"] = link["fleets"].([]any)[:1]
+			return links
+		},
 		"a fleet in two links": func(links []any, link map[string]any) []any {
 			return append(links, map[string]any{"id": "another", "fleets": link["fleets"]})
 		},
@@ -418,6 +426,14 @@ func TestReceivedLinkSet(t *testing.T) {
 			g.wantLinks("after a set that breaks the rules", []string{"b"}, base)
 		})
 	}
+	// An edit of it would wrap to version 0, which no member takes.
+	t.Run("drops one with the highest version", func(t *testing.T) {
+		g, kind, payload := sent(t)
+		top := edited(t, payload, addFleet("d", "work"))
+		top["version"] = uint64(math.MaxUint64)
+		g.redeliver(kind, top)
+		g.wantLinks("after the highest version", []string{"b"}, base)
+	})
 	t.Run("drops what is not a set", func(t *testing.T) {
 		g, kind, _ := sent(t)
 		g.redeliver(kind, 5)
@@ -470,4 +486,15 @@ func TestStationAddedWithOldLinksTakesTheGroups(t *testing.T) {
 			g.wantLinks("after the group's next edit", group, want...)
 		})
 	}
+}
+
+func TestStationAddedAgainKeepsItsNewerLinks(t *testing.T) {
+	g := namedGroup(t)
+	id := g.link("a", ref("a", "work"), ref("b", "work"))
+	g.settle()
+	newer := []fleetRef{ref("a", "home"), ref("b", "home")}
+	g.changeLink("b", id, newer...) // a has not received it.
+	g.mustAdd("a", "b")
+	g.deliver("a")
+	g.wantLinks("after a added it again with an older set", []string{"b"}, newer)
 }

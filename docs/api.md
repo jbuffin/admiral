@@ -1261,9 +1261,9 @@ No answer, or any other status, also retries with backoff.
 | `station-join` | The station that added one, to each other member | `{"station":{"id","name"},"node":{"login","nodeId","nodeName"},"token"}`: the station that joined, its tailnet node, and the token it minted for the recipient | Records it, mints a token for it and queues a `station-join-token` back |
 | `station-join-token` | A member, to the station that joined | `{"token"}`: the token the sender minted for the recipient | Completes its record of the sender |
 | `station-name` | The station a rename was made on, to every other | `{"id","name"}`: the renamed station and its new name | Renames its record of that station, or itself when the ID is its own |
-| `station-links` | The station a link was made, changed or removed on, to every other; and a station that added one, to the one it added | `{"version","station","links":[{"id","fleets":[{"station","fleet"}]}]}`: the whole set, its edit count and the station that last edited it. `"join": true` marks the set sent to an added station | Replaces its set when (`version`, `station`) is higher than its own, or when `join` is true |
+| `station-links` | The station a link was made, changed or removed on, to every other; and a station that added one, to the one it added | `{"version","station","links":[{"id","fleets":[{"station","fleet"}]}]}`: the whole set, a version that only rises and the station that last edited it | Replaces its set when (`version`, `station`) is higher than its own |
 
-A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold, and a `station-links` that is unusable, older than the recipient's set, or has a link with two fleets of one station or a fleet in two links. A received set keeps fleets of stations the recipient does not hold, since it may not have heard of them yet. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
+A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold, and a `station-links` that is unusable, no newer than the recipient's set, at the highest 64-bit version, or has a link with fewer than two fleets, two fleets of one station or a fleet in two links. A received set keeps fleets of stations the recipient does not hold, since it may not have heard of them yet. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
 
 ### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
 
@@ -1311,6 +1311,7 @@ Limits of renaming:
 
 - Two renames of one station made at the same time on different stations can leave members with different names: each keeps the one it applied last. Renaming again settles it.
 - A station too old to know `station-name` answers 422, and the sender's queue for it, later changes included, waits until it updates.
+- A rename of a station that is offline reaches it when it returns.
 
 ### Linked fleets
 
@@ -1337,9 +1338,8 @@ Another station's fleet key is checked against the fleets it last reported. If i
 Limits:
 
 - The last writer wins over the whole set, not one link. Of two edits made at the same time on different stations (any two links), one is dropped on every station although it was answered with success. The edit with the higher version wins; at equal versions, the one from the higher station id. Read the links again and repeat the dropped edit.
-- A station added to the group takes the adding station's set and drops its own. If the adding station has not yet received the group's newest edit, or another member's newer edit reaches the added station before the adding station's set does, the added one is behind until the next edit.
+- A station in no group drops its links when it is added to one, and takes the group's. A station added again keeps its own, and compares the adding station's set by version like any other. If the adding station has not yet received the group's newest edit, the added one is behind until the next edit. An edit made on the added station before the adding station's set arrives can be dropped.
 - A station too old to know `station-links` answers 422, and the sender's queue for it, later changes included, waits until it updates.
-- A rename of a station that is offline reaches it when it returns.
 
 ### `GET /api/v1/devices`
 
