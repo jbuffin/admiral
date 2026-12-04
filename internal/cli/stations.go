@@ -73,7 +73,7 @@ func Stations(args []string, std IO) error {
 		case "remove":
 			return stationsRemove(args[1:], std)
 		case "home":
-			return errors.New("not implemented")
+			return stationsHome(args[1:], std)
 		}
 	}
 	fs := newFlags("stations")
@@ -158,7 +158,7 @@ func stationsAdd(args []string, std IO) error {
 
 // resolveStation treats a key that is one station's id and another's name as
 // ambiguous: names are chosen by the other stations themselves.
-func resolveStation(list []stationRow, key string) (stationRow, error) {
+func resolveStation(list []stationRow, key, among string) (stationRow, error) {
 	var hits []stationRow
 	for _, s := range list {
 		if s.ID == key || s.Name == key {
@@ -167,7 +167,7 @@ func resolveStation(list []stationRow, key string) (stationRow, error) {
 	}
 	switch len(hits) {
 	case 0:
-		return stationRow{}, fmt.Errorf("no paired station %q (see `admiral stations`)", key)
+		return stationRow{}, fmt.Errorf("no %s %q (see `admiral stations`)", among, key)
 	case 1:
 		return hits[0], nil
 	}
@@ -175,7 +175,86 @@ func resolveStation(list []stationRow, key string) (stationRow, error) {
 	for i, s := range hits {
 		ids[i] = s.ID
 	}
-	return stationRow{}, fmt.Errorf("%q matches %d paired stations; use an id: %s", key, len(hits), strings.Join(ids, ", "))
+	// This Mac can be one of the hits for home, so don't call them all paired there.
+	noun := "paired stations"
+	if among != pairedOnly {
+		noun = "stations"
+	}
+	return stationRow{}, fmt.Errorf("%q matches %d %s; use an id: %s", key, len(hits), noun, strings.Join(ids, ", "))
+}
+
+const pairedOnly = "paired station"
+
+func stationsHome(args []string, std IO) error {
+	fs := newFlags("stations home")
+	port := fs.String("port", defaultPort(), "the port Admiral listens on")
+	unset := fs.Bool("clear", false, "clear the home station")
+	pos, err := positionals(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) > 1 || (*unset && len(pos) > 0) {
+		return usagef("%s", Usage("stations"))
+	}
+	base, err := deviceServer(*port)
+	if err != nil {
+		return err
+	}
+	switch {
+	case *unset:
+		if err := putHomeStation(base, ""); err != nil {
+			return err
+		}
+		fmt.Fprintln(std.Out, "Home station cleared. Each hand launch now runs on the station it's opened on.")
+		return nil
+	case len(pos) == 0:
+		return printHomeStation(base, std)
+	}
+	l, _, err := listStations(base)
+	if err != nil {
+		return err
+	}
+	s, err := resolveStation(append([]stationRow{l.Self}, l.Stations...), pos[0], "this Mac or a "+pairedOnly)
+	if err != nil {
+		return err
+	}
+	if err := putHomeStation(base, s.ID); err != nil {
+		return err
+	}
+	fmt.Fprintf(std.Out, "Home station: %s.\n", printable(cmp.Or(l.stationNames()[s.ID], s.ID)))
+	return nil
+}
+
+func printHomeStation(base string, std IO) error {
+	raw, err := getJSON(base, "/api/config")
+	if err != nil {
+		return err
+	}
+	var config struct {
+		HomeStation string `json:"home_station"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return fmt.Errorf("GET /api/config: %w", err)
+	}
+	id := config.HomeStation
+	if id == "" {
+		fmt.Fprintln(std.Err, "There is no home station. Each hand launch runs on the station it's opened on.")
+		return nil
+	}
+	l, _, err := listStations(base)
+	if err != nil {
+		return err
+	}
+	row(std.Out, cmp.Or(l.stationNames()[id], id), id)
+	return nil
+}
+
+func putHomeStation(base, id string) error {
+	if _, err := sendJSON(http.MethodPut, base, "/api/home-station", map[string]string{"station": id}); err != nil {
+		// The reason goes to a terminal and can hold another station's text.
+		return errors.New(printable(err.Error()))
+	}
+	return nil
 }
 
 func stationsRemove(args []string, std IO) error {
@@ -187,7 +266,7 @@ func stationsRemove(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	s, err := resolveStation(l.Stations, name)
+	s, err := resolveStation(l.Stations, name, pairedOnly)
 	if err != nil {
 		return err
 	}

@@ -275,6 +275,10 @@ func TestStationsRemoveRefusesAnAmbiguousOrUnknownName(t *testing.T) {
 				t.Errorf("remove %s: %q lacks %q", target, err, want)
 			}
 		}
+		// remove only reaches paired stations, so it must not take home's wording.
+		if target == "Nowhere" && (!strings.Contains(err.Error(), "no paired station") || strings.Contains(err.Error(), "this Mac")) {
+			t.Errorf("remove %s: %q must name only paired stations", target, err)
+		}
 		if m := f.changes(); len(m) != 0 {
 			t.Errorf("remove %s sent %+v", target, m)
 		}
