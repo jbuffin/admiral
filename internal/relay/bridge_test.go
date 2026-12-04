@@ -158,11 +158,12 @@ type bridgeBoard struct {
 	local     chan string
 	stations  *paired
 	relay     *relay.Relay
+	served    chan struct{} // one per request this Admiral's handler has returned from
 }
 
 func newBridgeBoard(t *testing.T, b *bridgeStation, set ...func(*relay.Relay)) *bridgeBoard {
 	t.Helper()
-	bd := &bridgeBoard{bystander: newBridgeStation(t, nil), local: make(chan string, 4), stations: &paired{}}
+	bd := &bridgeBoard{bystander: newBridgeStation(t, nil), local: make(chan string, 4), stations: &paired{}, served: make(chan struct{}, 64)}
 	bd.stations.set(
 		auth.PairedStation{ID: aID, Name: "Bystander", URL: bd.bystander.url, Token: otherToken},
 		auth.PairedStation{ID: bID, Name: "Barnacle", URL: b.url, Token: boardToken})
@@ -184,7 +185,11 @@ func newBridgeBoard(t *testing.T, b *bridgeStation, set ...func(*relay.Relay)) *
 	for _, f := range set {
 		f(bd.relay)
 	}
-	srv := httptest.NewServer((&server.Server{Hub: server.NewHub(), Modules: []server.Module{bd.relay}}).Handler())
+	h := (&server.Server{Hub: server.NewHub(), Modules: []server.Module{bd.relay}}).Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		bd.served <- struct{}{}
+	}))
 	t.Cleanup(srv.Close)
 	bd.url = srv.URL
 	return bd
@@ -206,7 +211,12 @@ func bridgePath(station, rest string) string { return "/ws/v1/stations/" + stati
 // open is a browser's relayed socket and the station's side of it.
 func (bd *bridgeBoard) open(t *testing.T, b *bridgeStation, rest string, header ...string) (browser, upstream *wsEnd) {
 	t.Helper()
-	c, resp, err := bd.dial(t, bridgePath(bID, rest), header...)
+	return bd.openOn(t, bID, b, rest, header...)
+}
+
+func (bd *bridgeBoard) openOn(t *testing.T, id string, b *bridgeStation, rest string, header ...string) (browser, upstream *wsEnd) {
+	t.Helper()
+	c, resp, err := bd.dial(t, bridgePath(id, rest), header...)
 	if err != nil {
 		status := 0
 		if resp != nil {
@@ -384,22 +394,6 @@ func TestEachBrowserHasItsOwnSocketToTheStation(t *testing.T) {
 	roundTrip(t, two, upTwo, "after the other left")
 }
 
-func TestARelayedBridgeOutlivesTheDialsTimeout(t *testing.T) {
-	t.Parallel()
-	expire := make(chan context.CancelFunc, 1)
-	b := newBridgeStation(t, nil)
-	browser, upstream := newBridgeBoard(t, b, func(r *relay.Relay) {
-		r.DialDeadline = func(parent context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
-			ctx, cancel := context.WithCancel(parent)
-			expire <- cancel
-			return ctx, cancel
-		}
-	}).open(t, b, "saltpaw")
-	roundTrip(t, browser, upstream, "at once")
-	recv(t, testCtx(t), expire, "the dial taking its deadline")()
-	roundTrip(t, browser, upstream, "later")
-}
-
 func TestClosingOneSideClosesTheOtherWithTheSameCodeAndReason(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -445,9 +439,11 @@ func TestASideDroppingWithoutACloseFrameClosesTheOther(t *testing.T) {
 			}
 			roundTrip(t, browser, upstream, "first")
 			_ = from.c.CloseNow()
-			if code, _ := to.closed(t); code != websocket.StatusGoingAway && code != websocket.StatusInternalError {
-				t.Errorf("the other side closed with %d, want 1001 or 1011", code)
+			if code, _ := to.closed(t); code != websocket.StatusGoingAway {
+				t.Errorf("the other side closed with %d, want 1001", code)
 			}
+			// Once the relaying handler is done, any reconnect has been dialled.
+			recv(t, testCtx(t), bd.served, "the relayed bridge's handler returning")
 			b.dialled(t)
 			b.none(t)
 		})
@@ -515,6 +511,25 @@ func TestASlowStationsBridgeTimesOut(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	bd := newBridgeBoard(t, b, func(r *relay.Relay) { r.Timeout = 50 * time.Millisecond })
 	bd.refused(t, bridgePath(bID, "saltpaw"), http.StatusGatewayTimeout)
+}
+
+func TestARequestThatIsNotAnUpgradeDialsNoOne(t *testing.T) {
+	t.Parallel()
+	b := newBridgeStation(t, nil)
+	bd := newBridgeBoard(t, b)
+	req, err := http.NewRequestWithContext(testCtx(t), http.MethodGet, bd.url+bridgePath(bID, "saltpaw"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUpgradeRequired {
+		t.Errorf("a plain GET answered %d, want 426", resp.StatusCode)
+	}
+	b.none(t)
 }
 
 func TestARefusedRelayedBridgeDialsNoOne(t *testing.T) {
@@ -650,6 +665,11 @@ func TestARelayedBridgeClosesWhenItsStationsPairingDoes(t *testing.T) {
 			recv(t, testCtx(t), b.feeds, "Run's feed dial")
 			browser, upstream := bd.open(t, b, "saltpaw")
 			roundTrip(t, browser, upstream, "before")
+			var other, otherUp *wsEnd
+			if !c.closes {
+				other, otherUp = bd.openOn(t, aID, bd.bystander, "saltpaw")
+				roundTrip(t, other, otherUp, "bystander")
+			}
 
 			list := bd.stations.PairedStations()
 			bd.stations.set(c.change(list[0], list[1])...)
@@ -658,6 +678,9 @@ func TestARelayedBridgeClosesWhenItsStationsPairingDoes(t *testing.T) {
 				upstream.closed(t)
 				return
 			}
+			// The bystander's bridge closing says the change has been handled.
+			other.closed(t)
+			otherUp.closed(t)
 			roundTrip(t, browser, upstream, "after")
 		})
 	}

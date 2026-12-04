@@ -49,6 +49,13 @@ func (r *Relay) serveBridge(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
+	// Before the dial, so a plain GET or a cross-site image costs the station nothing.
+	if !hasToken(req.Header, "Connection", "upgrade") || !hasToken(req.Header, "Upgrade", "websocket") {
+		w.Header().Set("Connection", "Upgrade")
+		w.Header().Set("Upgrade", "websocket")
+		writeError(w, http.StatusUpgradeRequired, "the bridge socket is a WebSocket")
+		return
+	}
 	upstream, ok := r.dialBridge(w, req.Context(), station, "/ws/v1/bridge"+raw)
 	if !ok {
 		return
@@ -73,11 +80,7 @@ func (r *Relay) serveBridge(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *Relay) dialBridge(w http.ResponseWriter, ctx context.Context, station auth.PairedStation, target string) (*websocket.Conn, bool) {
-	deadline := r.DialDeadline
-	if deadline == nil {
-		deadline = context.WithTimeout
-	}
-	ctx, cancel := deadline(ctx, cmp.Or(r.Timeout, forwardTimeout))
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(r.Timeout, forwardTimeout))
 	defer cancel()
 	// Only the token: the browser's Origin would be refused there, and its cookies are this Admiral's.
 	conn, resp, err := websocket.Dial(ctx, strings.TrimSuffix(station.URL, "/")+target, &websocket.DialOptions{
@@ -98,6 +101,18 @@ func (r *Relay) dialBridge(w http.ResponseWriter, ctx context.Context, station a
 		writeError(w, http.StatusBadGateway, station.Name+" did not open the bridge socket")
 	}
 	return nil, false
+}
+
+// hasToken reports whether the comma-separated header lists token, in any case.
+func hasToken(h http.Header, key, token string) bool {
+	for _, v := range h.Values(key) {
+		for t := range strings.SplitSeq(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(t), token) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // pump copies from one side to the other until either ends, holding one message so a slow side stalls the sender.

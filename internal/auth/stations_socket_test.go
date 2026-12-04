@@ -46,6 +46,8 @@ func TestAStationTokenOpensTheShipsAndBridgeSocketsAndNoOther(t *testing.T) {
 		"/ws/bridge", "/ws/bridge/", "/ws/v1/bridge/", "/ws/bridge/saltpaw/", "/ws/bridge/saltpaw/extra",
 		"/ws/bridge/saltpaw/crew", "/ws/bridge/saltpaw/crew/", "/ws/bridge/saltpaw/crew/lookout/extra",
 		"/ws/v1/v1/bridge/saltpaw",
+		"/ws/bridge/.", "/ws/bridge/..", "/ws/bridge/./crew/lookout", "/ws/v1/bridge/../crew/lookout",
+		"/ws/bridge/saltpaw/crew/.", "/ws/v1/bridge/saltpaw/crew/..",
 		"/ws/bridge/saltpaw%2Fcrew%2Flookout", "/ws/v1/bridge%2Fsaltpaw", "/ws/bridge/%5Fsetup",
 		"/ws/stations/" + stationBID + "/bridge/saltpaw", "/ws/v1/stations/" + stationBID + "/bridge/saltpaw",
 		"/ws/v1/stations/" + stationBID + "/bridge/saltpaw/crew/lookout"}

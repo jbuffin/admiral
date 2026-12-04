@@ -194,6 +194,9 @@ func stationMayUpgrade(r *http.Request) bool {
 		rest, ok = strings.CutPrefix(r.URL.Path, "/ws/bridge/")
 	}
 	parts := strings.Split(rest, "/")
+	if slices.Contains(parts, ".") || slices.Contains(parts, "..") {
+		return false
+	}
 	ship := ok && parts[0] != "" && !strings.HasPrefix(parts[0], "_")
 	return ship && (len(parts) == 1 || len(parts) == 3 && parts[1] == "crew" && parts[2] != "")
 }
