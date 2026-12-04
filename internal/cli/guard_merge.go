@@ -62,7 +62,13 @@ var (
 	admiralMergeText = regexp.MustCompile(`(?i)/api/(?:v1/)?(?:stations/[^/\s]+/)?ships/[^/\s]+/(?:merge|auto-merge|update-branch|ready-for-review|stack)\b`)
 )
 
+// Only tests set it: they count how often the text rule runs, which a clock cannot show reliably.
+var textRuleRan func()
+
 func mergeTextRule(text string) string {
+	if textRuleRan != nil {
+		textRuleRan()
+	}
 	switch {
 	case admiralMergeText.MatchString(text):
 		return ruleAdmiralMerge

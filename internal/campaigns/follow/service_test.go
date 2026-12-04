@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -393,16 +395,29 @@ func TestAChildShipAnchoringOrLeavingRereadsTheCampaign(t *testing.T) {
 
 func TestShipsChangedDoesNotBlockOnTheReread(t *testing.T) {
 	r := newRig(t, fixtureTree())
+	var holding atomic.Bool
+	release := make(chan struct{})
+	clients := r.svc.Clients
+	r.svc.Clients = func(fleet, host string) (*github.Client, bool) {
+		if holding.Load() {
+			<-release
+		}
+		return clients(fleet, host)
+	}
+	unblock := sync.OnceFunc(func() { close(release) })
+	// Registered after the rig's Close, so a failure lets the held read go before Close waits for it.
+	t.Cleanup(unblock)
 	r.follow(rootURL)
 	r.setShips(ships.Ship{Name: "calm-otter", Status: "underway", URL: issURL(21)})
-	r.svc.ShipsChanged()
-	r.gh.delay(time.Second)
+	r.shipsChanged()
+	r.idle()
+	holding.Store(true)
 	r.setShips()
-	start := time.Now()
+	// Nothing times the held read out, so a ShipsChanged that waits for it never returns.
 	r.svc.ShipsChanged()
-	if d := time.Since(start); d > 300*time.Millisecond {
-		t.Errorf("ShipsChanged took %v with a slow reread, want it to return at once", d)
-	}
+	eventually(t, "the reread to start", r.reading)
+	unblock()
+	r.idle()
 }
 
 func TestTickRereadsEveryFiveMinutesByTheInjectedClock(t *testing.T) {

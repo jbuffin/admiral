@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 const wantGuardReason = "Autopilot ships leave reviews PENDING. The engineer submits them from the inbox."
@@ -287,20 +286,35 @@ func TestGuardReason(t *testing.T) {
 	}
 }
 
-// The text rule must run once on the line, not once per level, to stay inside
-// Claude Code's hook timeout.
-func TestGuardDecidesNestedSubstitutionsFast(t *testing.T) {
+func TestGuardRefusesAfterDeeplyNestedSubstitutions(t *testing.T) {
 	const n = 40000
 	cmd := "echo " + strings.Repeat("$(", n) + "true" + strings.Repeat(")", n) + "; gh api repos/o/r/pulls/1/reviews/2/events --input ev.json"
 	deny := guardTestCase{tool: "Bash", input: bashInput(cmd)}
-	start := time.Now()
 	err, _, _ := runGuardTest(t, deny.payload(t), "1")
-	took := time.Since(start)
 	var denied *GuardDenied
 	if !errors.As(err, &denied) {
-		t.Errorf("Guard = %v, want a *GuardDenied", err)
+		t.Errorf("Guard on %d nested substitutions = %v, want a *GuardDenied", n, err)
 	}
-	if took > time.Second {
-		t.Errorf("Guard took %v on %d nested substitutions, want well under a second", took, n)
+}
+
+// The text rule must run once on the line, not once per level, to stay inside
+// Claude Code's hook timeout.
+func TestGuardDecidesNestedSubstitutionsFast(t *testing.T) {
+	runs := func(n int) (count int) {
+		textRuleRan = func() { count++ }
+		t.Cleanup(func() { textRuleRan = nil })
+		// Each level is a command named by a substitution, which is what asks for the text rule.
+		cmd := "echo " + strings.Repeat("x$(", n) + "true" + strings.Repeat(")", n) + "; gh api repos/o/r/pulls/1/reviews/2/events --input ev.json"
+		deny := guardTestCase{tool: "Bash", input: bashInput(cmd)}
+		err, _, _ := runGuardTest(t, deny.payload(t), "1")
+		var denied *GuardDenied
+		if !errors.As(err, &denied) {
+			t.Errorf("Guard on %d nested substitutions = %v, want a *GuardDenied", n, err)
+		}
+		return count
+	}
+	shallow, deep := runs(200), runs(400)
+	if shallow == 0 || deep != shallow {
+		t.Errorf("the text rule ran %d times at 200 levels and %d at 400, want the same non-zero count", shallow, deep)
 	}
 }
