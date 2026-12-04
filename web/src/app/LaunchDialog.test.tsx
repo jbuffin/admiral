@@ -1266,6 +1266,26 @@ test.each([
   expect(launchPaths).toEqual(['/ships']);
 });
 
+test('a station that went offline since the sheet opened is greyed as Offline, naming it only as the card title', async () => {
+  across({ station: () => json({ error: 'Studio is offline' }, 502) });
+  open();
+  await ready();
+
+  await pick(/^Studio/);
+  await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
+  expect(await card(/^Studio/)).toMatch(/Offline/);
+  expect((await card(/^Studio/)).match(/Studio/g)).toHaveLength(1);
+});
+
+test("a failed list read whose error already names the station doesn't name it again", async () => {
+  across({ dirs: () => json({ error: 'Studio is offline' }, 502) });
+  open();
+  await ready();
+
+  await pick(/^Studio/);
+  expect((await screen.findByText(/Studio is offline/)).textContent).not.toMatch(/Studio.*Studio/);
+});
+
 test.each([
   ['directory', { dirs: () => json({ error: 'database is down' }, 500) }],
   ['skill', { skills: () => json({ error: 'database is down' }, 500) }],

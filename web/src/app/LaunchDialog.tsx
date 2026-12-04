@@ -28,7 +28,7 @@ import { LaunchSkillPicker } from './LaunchSkillPicker';
 import { LaunchCommodoreOffer } from './LaunchCommodoreOffer';
 import { useCommodoreRun } from './useCommodoreRun';
 import { LaunchStationPicker } from './LaunchStationPicker';
-import { useLaunchStation } from './useLaunchStation';
+import { useLaunchStation, namedBy } from './useLaunchStation';
 import { showResult } from './ToastRegion';
 import { stationApi } from './shipAddress';
 import { useCrewCheck } from './useCrewCheck';
@@ -128,7 +128,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // A station without the picked dock shows its first one, and never borrows this station's.
   const harness = docks.some((d) => d.harness === dockPick) ? dockPick : (docks[0]?.harness ?? (away ? '' : dockPick));
   // Relayed list reads don't say which station failed.
-  const named = (message: string) => (!away || message.startsWith(`${away.name}:`) ? message : `${away.name}: ${message}`);
+  const named = (message: string) => (away ? namedBy(away.name, message) : message);
 
   // The preselection: an order's repo, else a URL in the text, else the dock's last directory; a freeform text is asked again as it changes.
   useEffect(() => {

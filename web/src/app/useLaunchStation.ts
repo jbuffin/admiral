@@ -27,6 +27,9 @@ function preselect(fleets: StationFleet[], owners: string[]): string {
   return shared?.key ?? (fleets.length === 1 ? fleets[0]!.key : '');
 }
 
+/** `message` after the station's name, unless the relay already opened with it. */
+export const namedBy = (name: string, message: string) => (message.startsWith(`${name}:`) || message.startsWith(`${name} `) ? message : `${name}: ${message}`);
+
 /** The station a hand launch goes to; `onSwitch` runs before the station or its fleet changes. */
 export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => void) {
   const [view, setView] = useState<StationsView | null>(null);
@@ -70,7 +73,8 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     };
     void fetchLaunchView(chosen).then((r) => {
       if (!live) return;
-      if (!r.ok) return refuse(r.error.startsWith(`${name}:`) ? r.error : `${name}: ${r.error}`);
+      // The card is already titled with the name, so offline reads as it does before the sheet's pick.
+      if (!r.ok) return refuse(r.error === `${name} is offline` ? 'Offline' : namedBy(name, r.error));
       const linked = linkedFleet(view, fleet.key, chosen);
       if (linked !== null) return setFar({ id: chosen, view: r.data, fleet: r.data.fleets.some((f) => f.key === linked) ? linked : '' });
       const free = r.data.fleets.filter((f) => !inALink(view, chosen, f.key));
