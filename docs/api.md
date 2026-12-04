@@ -1393,11 +1393,45 @@ Saves a ship's open water position on the station that runs it. The body is that
 | 403 | A paired station called |
 | 404 | `<id>` is neither this station nor a paired one |
 | 413 | The body for a paired station is over 4096 bytes or could not be read |
-| 502 | The station is offline, or answered 401 or 403 to this Admiral's token |
-| 503 | `<id>` is this station and it cannot save yet |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered more than 64 KiB |
+| 503 | `<id>` is this station and it cannot save yet, or the station hasn't finished joining (the `error` says which) |
 | 504 | The station did not answer within 20 seconds |
 
-These are `{"error"}`. No other route under `/api/v1/stations/<id>/` exists.
+These are `{"error"}`.
+
+### A ship's routes on another station: `/api/v1/stations/<id>/ships/<session>/...`
+
+A client acts on a ship that runs on a paired station through the station it opened, and never calls the other one. `<id>` is the station that runs the ship; `<session>` and a crew boat's `<name>` are path-escaped. Each route has the method, request, query and answer of the same route under `/api/v1/ships/<session>/`:
+
+| Method | Route | Crew boat (`.../crew/<name>/<route>`) | Request body cap | Answer cap |
+| --- | --- | --- | --- | --- |
+| `GET` | `conversation` (with `?before=<id>`) | yes | no body | 128 MiB |
+| `GET` | `skills` | yes | no body | 1 MiB |
+| `POST` | `messages` | yes | 1 MiB | 64 KiB |
+| `POST` | `interrupt` | yes | 4096 bytes | 64 KiB |
+| `POST` | `answer` | yes | 64 KiB | 64 KiB |
+| `GET` | `usage` | no | no body | 1 MiB |
+| `PUT` | `position` (above) | no | 4096 bytes | 64 KiB |
+
+```http
+GET /api/v1/stations/<id>/ships/saltpaw/conversation?before=<item id>
+POST /api/v1/stations/<id>/ships/saltpaw/crew/lookout/messages   {"text": "ahoy"}
+```
+
+For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
+
+| Status | When |
+| --- | --- |
+| 403 | A paired station called, reads included |
+| 404 | `<id>` is neither this station nor a paired one; `<session>` or `<name>` is `.` or `..`; or the route or method is not in the table |
+| 413 | The body for a paired station is over the route's cap or could not be read |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap |
+| 503 | The station hasn't finished joining, so there is no token to call it with; or `<id>` is this station and it cannot serve its ships yet (the `error` says which) |
+| 504 | No answer within 20 seconds, or within 3 minutes for `answer` |
+
+These are `{"error"}`. A call is made once: after a 502 or 504 on a `POST`, the station may still have acted, so read the conversation before sending again.
+
+No other path under `/api/v1/stations/<id>/ships/` is relayed: Wake, the PR reads (`pr`, `stack`, `findings`) and the stop and merge actions work only on the station that runs the ship. The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
 
 ### `GET /api/v1/devices`
 
