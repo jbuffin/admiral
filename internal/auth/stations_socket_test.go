@@ -3,6 +3,7 @@ package auth_test
 // Which sockets a station's token may open, and when they close.
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -15,41 +16,75 @@ import (
 	"github.com/jbuffin/admiral/internal/station"
 )
 
-func TestAStationTokenOpensTheShipsSocketAndNoOtherForNow(t *testing.T) {
+// stationUpgrade asks for a WebSocket with token, from the tailnet address xff.
+func stationUpgrade(t *testing.T, g *rig, path, token, xff string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := tailReq(alice)
+	r.target = path
+	r.hdr["Authorization"] = "Bearer " + token
+	r.hdr["X-Forwarded-For"] = xff
+	r.hdr["Upgrade"] = "websocket"
+	r.hdr["Connection"] = "Upgrade"
+	return g.do(r)
+}
+
+func TestAStationTokenOpensTheShipsAndBridgeSocketsAndNoOther(t *testing.T) {
 	g, net := newStationRig(t)
 	token := g.pairStation()
 	upgrade := func(path, token, xff string) *httptest.ResponseRecorder {
 		t.Helper()
-		r := tailReq(alice)
-		r.target = path
-		r.hdr["Authorization"] = "Bearer " + token
-		r.hdr["X-Forwarded-For"] = xff
-		r.hdr["Upgrade"] = "websocket"
-		r.hdr["Connection"] = "Upgrade"
-		return g.do(r)
+		return stationUpgrade(t, g, path, token, xff)
 	}
-	for _, path := range []string{"/ws", "/ws/v1"} {
+	for _, path := range []string{"/ws", "/ws/v1",
+		"/ws/bridge/saltpaw", "/ws/v1/bridge/saltpaw",
+		"/ws/bridge/saltpaw/crew/lookout", "/ws/v1/bridge/saltpaw/crew/lookout"} {
 		if rec := upgrade(path, token, stationBIP); rec.Code != 200 || rec.Body.String() != "station="+stationBID+" device=" {
 			t.Errorf("upgrade %s: %d %q, want it let through as station B", path, rec.Code, rec.Body)
 		}
 	}
-	for _, path := range []string{"/ws/v1/bridge/x", "/ws/other", "/ws%2Fv1", "/ws/../ws", "/x"} {
+	refused := []string{"/ws/other", "/ws%2Fv1", "/ws/../ws", "/x",
+		"/ws/bridge", "/ws/bridge/", "/ws/v1/bridge/", "/ws/bridge/saltpaw/", "/ws/bridge/saltpaw/extra",
+		"/ws/bridge/saltpaw/crew", "/ws/bridge/saltpaw/crew/", "/ws/bridge/saltpaw/crew/lookout/extra",
+		"/ws/v1/v1/bridge/saltpaw",
+		"/ws/bridge/saltpaw%2Fcrew%2Flookout", "/ws/v1/bridge%2Fsaltpaw", "/ws/bridge/%5Fsetup",
+		"/ws/stations/" + stationBID + "/bridge/saltpaw", "/ws/v1/stations/" + stationBID + "/bridge/saltpaw",
+		"/ws/v1/stations/" + stationBID + "/bridge/saltpaw/crew/lookout"}
+	// The stand-ins are shells on this station, not ships.
+	for _, name := range []string{"_setup", "_chat", "_chat-w", "_setup/crew/lookout"} {
+		refused = append(refused, "/ws/bridge/"+name, "/ws/v1/bridge/"+name)
+	}
+	for _, path := range refused {
 		if rec := upgrade(path, token, stationBIP); rec.Code != 401 {
 			t.Errorf("upgrade %s: %d, want 401", path, rec.Code)
 		}
 	}
 	net.set("100.64.0.77", auth.TailnetNode{StableID: "nPhone", Name: nodeB.Name, Login: alice})
-	if rec := upgrade("/ws", token, "100.64.0.77"); rec.Code != 401 {
-		t.Errorf("from another node: %d, want 401", rec.Code)
-	}
-	if rec := upgrade("/ws", "fake-token-unknown", stationBIP); rec.Code != 401 {
-		t.Errorf("an unknown token: %d, want 401", rec.Code)
+	for _, path := range []string{"/ws", "/ws/v1/bridge/saltpaw"} {
+		if rec := upgrade(path, token, "100.64.0.77"); rec.Code != 401 {
+			t.Errorf("%s from another node: %d, want 401", path, rec.Code)
+		}
+		if rec := upgrade(path, "fake-token-unknown", stationBIP); rec.Code != 401 {
+			t.Errorf("%s with an unknown token: %d, want 401", path, rec.Code)
+		}
 	}
 	if rec := g.local("DELETE", "/api/stations/"+stationBID, ""); rec.Code != 204 {
 		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
 	}
-	if rec := upgrade("/ws", token, stationBIP); rec.Code != 401 {
-		t.Errorf("a removed station's token: %d, want 401", rec.Code)
+	for _, path := range []string{"/ws", "/ws/v1/bridge/saltpaw"} {
+		if rec := upgrade(path, token, stationBIP); rec.Code != 401 {
+			t.Errorf("%s with a removed station's token: %d, want 401", path, rec.Code)
+		}
+	}
+}
+
+func TestADeviceTokenStillOpensTheStandInBridges(t *testing.T) {
+	g := newRig(t)
+	g.allow(alice)
+	token := g.pairTail(alice)
+	for _, path := range []string{"/ws/v1/bridge/_setup", "/ws/v1/bridge/_chat", "/ws/v1/bridge/_chat-w", "/ws/v1/bridge/saltpaw"} {
+		if rec := stationUpgrade(t, g, path, token, "100.64.0.9"); rec.Code != 200 {
+			t.Errorf("a device's upgrade of %s: %d %q, want it let through", path, rec.Code, rec.Body)
+		}
 	}
 }
 
@@ -59,10 +94,10 @@ const (
 )
 
 // socketServer serves the ships socket behind the guard: it names the station it was opened as, then echoes.
-func socketServer(t *testing.T, a *auth.Auth) func(token, xff string) (*websocket.Conn, string) {
+func socketServer(t *testing.T, a *auth.Auth) func(token, xff string, path ...string) (*websocket.Conn, string) {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+	serve := func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
@@ -78,21 +113,23 @@ func socketServer(t *testing.T, a *auth.Auth) func(token, xff string) (*websocke
 				return
 			}
 		}
-	})
+	}
+	mux.HandleFunc("/ws", serve)
+	mux.HandleFunc("/ws/", serve)
 	guarded := a.Middleware(mux)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.RemoteAddr, r.Host = loopback, tsHost
 		guarded.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return func(token, xff string) (*websocket.Conn, string) {
+	return func(token, xff string, path ...string) (*websocket.Conn, string) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", &websocket.DialOptions{HTTPHeader: http.Header{
+		c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+cmp.Or(strings.Join(path, ""), "/ws"), &websocket.DialOptions{HTTPHeader: http.Header{
 			"Authorization": {"Bearer " + token}, "Tailscale-User-Login": {alice}, "X-Forwarded-For": {xff}}})
 		if err != nil {
-			t.Fatalf("a station opening the ships socket: %v", err)
+			t.Fatalf("opening the socket: %v", err)
 		}
 		t.Cleanup(func() { _ = c.CloseNow() })
 		_, who, err := c.Read(ctx)
@@ -155,6 +192,19 @@ func TestRemovingOrPairingAStationAgainClosesTheSocketsItsOldTokenOpened(t *test
 	}
 	wantClosed(t, renewed, "after removal")
 	wantOpen(t, other, "another station's socket after B was removed")
+}
+
+func TestRemovingAStationClosesTheBridgeSocketsItOpened(t *testing.T) {
+	g, _ := newStationRig(t)
+	token := g.pairStation()
+	dial := socketServer(t, g.a)
+	ship, _ := dial(token, stationBIP, "/ws/v1/bridge/saltpaw")
+	boat, _ := dial(token, stationBIP, "/ws/v1/bridge/saltpaw/crew/lookout")
+	if rec := g.local("DELETE", "/api/stations/"+stationBID, ""); rec.Code != 204 {
+		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
+	}
+	wantClosed(t, ship, "a ship's bridge after removal")
+	wantClosed(t, boat, "a crew boat's bridge after removal")
 }
 
 func TestRevokingRemoteAccessClosesStationSockets(t *testing.T) {
@@ -238,12 +288,12 @@ func TestAnUpgradeNamingWebSocketAmongOtherProtocolsIsStillAWebSocket(t *testing
 	g, _ := newStationRig(t)
 	token := g.pairStation()
 	r := tailReq(alice)
-	r.target = "/ws/v1/bridge/x"
+	r.target = "/ws/other"
 	r.hdr["Authorization"] = "Bearer " + token
 	r.hdr["X-Forwarded-For"] = stationBIP
 	r.hdr["Upgrade"] = "h2c, WebSocket"
 	r.hdr["Connection"] = "Upgrade"
 	if rec := g.do(r); rec.Code != 401 {
-		t.Errorf("a station's upgrade of the bridge: %d, want 401", rec.Code)
+		t.Errorf("a station's upgrade of another socket: %d, want 401", rec.Code)
 	}
 }

@@ -390,18 +390,9 @@ type shipOnStation struct {
 	Position *shipPos `json:"position"`
 }
 
-func TestStationsListEachOthersShips(t *testing.T) {
-	t.Parallel()
-	wa, wb := newWorld(t), newWorld(t)
-	for _, w := range []*world{wa, wb} {
-		cue := "hook working\nwait go\nusage\nexit 0\n"
-		if err := os.WriteFile(w.cue, []byte(cue), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
-	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
-
+// pairStations has b add a, and returns both station IDs.
+func pairStations(t *testing.T, a, b *station) (idA, idB string) {
+	t.Helper()
 	until(t, "station A reporting its tailnet URL", func() bool {
 		return a.remote(t, "/api/remote").URL == "https://"+a.node.dns+"/"
 	})
@@ -421,7 +412,22 @@ func TestStationsListEachOthersShips(t *testing.T) {
 		}
 		return v.Station.ID
 	}
-	idA, idB := stationID(a), stationID(b)
+	return stationID(a), stationID(b)
+}
+
+func TestStationsListEachOthersShips(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	for _, w := range []*world{wa, wb} {
+		cue := "hook working\nwait go\nusage\nexit 0\n"
+		if err := os.WriteFile(w.cue, []byte(cue), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+
+	idA, idB := pairStations(t, a, b)
 
 	launch := func(w *world, name string) string {
 		sh := w.launch(map[string]any{"fleet": "w", "harness": "claude", "dir": w.checkout("proj"), "skill": noSkill})
@@ -490,5 +496,90 @@ func TestStationsListEachOthersShips(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestAShipOnAnotherStationIsBoardedThroughTheOpenedOne(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	if err := os.WriteFile(wb.cue, []byte("hook working\nwait go\nexit 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+	// B's Admiral and its tmux live in the station's home, which the tmux and CLI helpers must use.
+	wb.home = b.Home
+	_, idB := pairStations(t, a, b)
+
+	ship, shipPane := wb.crewShip("w", "proj")
+	boat := wb.crewBoat(ship.Session, "scout", "claude")
+	shipWin, boatWin := wb.winOf(shipPane), wb.winOf(boat.pane)
+
+	// A holds B's token once it lists B's ship.
+	ships, _, err := wsDialAt(t, a.LocalURL, "/ws/v1", "", nil, "")
+	if err != nil {
+		t.Fatalf("websocket dial: %v", err)
+	}
+	ships.SetReadLimit(-1)
+	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, nil)
+
+	// board is a browser of station A on a bridge of B's: no token, and no address of B.
+	board := func(rest string, cols, rows int) (*bridgeClient, joinMsg) {
+		t.Helper()
+		c, resp, err := bridgeDialAt(t, a.LocalURL, "/ws/v1/stations/"+idB, rest, "", nil, "")
+		if err != nil {
+			status := 0
+			if resp != nil {
+				status = resp.StatusCode
+			}
+			t.Fatalf("the bridge of %s through station A was refused with %d: %v", rest, status, err)
+		}
+		c.send(map[string]any{"type": "join", "cols": cols, "rows": rows})
+		return c, c.waitJoin(1)
+	}
+
+	wb.paneWriteID(shipPane, "SCREEN-ON-B\r\n")
+	wb.waitCapture(shipPane, "SCREEN-ON-B")
+	relayed, j := board(ship.Session, 111, 33)
+	if !strings.Contains(j.Screen, "SCREEN-ON-B") {
+		t.Errorf("the join through station A should hold the ship's screen, got %q", j.Screen)
+	}
+	relayed.active()
+	wb.waitWinSize(shipWin, "111x33")
+	relayed.waitSize(0, 111, 33)
+	m := relayed.mark()
+	wb.paneWriteID(shipPane, "LIVE-ON-B\r\n")
+	relayed.waitOutput(m, "LIVE-ON-B")
+	relayed.input("typed-through-a")
+	wb.waitCapture(shipPane, "typed-through-a")
+
+	// The window follows whichever browser was active last, on B or through A.
+	m = relayed.mark()
+	direct, _ := wb.joinBridge(t, ship.Session, 97, 29)
+	direct.active()
+	wb.waitWinSize(shipWin, "97x29")
+	relayed.waitSize(m, 97, 29)
+	m = direct.mark()
+	relayed.active()
+	wb.waitWinSize(shipWin, "111x33")
+	direct.waitSize(m, 111, 33)
+	relayed.resize(113, 35)
+	wb.waitWinSize(shipWin, "113x35")
+	direct.active()
+	wb.waitWinSize(shipWin, "97x29")
+
+	wb.paneWriteID(boat.pane, "SCOUT-SCREEN\r\n")
+	wb.waitCapture(boat.pane, "SCOUT-SCREEN")
+	scout, j := board(ship.Session+"/crew/scout", 91, 27)
+	if !strings.Contains(j.Screen, "SCOUT-SCREEN") {
+		t.Errorf("the crew boat's join through station A should hold its screen, got %q", j.Screen)
+	}
+	scout.active()
+	wb.waitWinSize(boatWin, "91x27")
+	m = scout.mark()
+	wb.paneWriteID(boat.pane, "SCOUT-LIVE\r\n")
+	scout.waitOutput(m, "SCOUT-LIVE")
+	if got := wb.winSize(shipWin); got != "97x29" {
+		t.Errorf("the crew boat's bridge resized the ship's window to %s", got)
 	}
 }

@@ -48,6 +48,7 @@ var shipRoutes = []shipRoute{
 }
 
 func (r *Relay) Routes(mux *http.ServeMux) {
+	r.bridgeRoutes(mux)
 	const ship = "/api/stations/{id}/ships/{session}/"
 	for _, route := range shipRoutes {
 		mux.HandleFunc(route.method+" "+ship+route.name, r.serveShip(route))
