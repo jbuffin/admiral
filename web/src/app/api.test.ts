@@ -252,6 +252,12 @@ describe('linked fleets', () => {
     expect(seen).toEqual([{ url: '/api/v1/stations/links/a%2Fb%20c', method: 'PATCH', body: { fleets } }]);
   });
 
+  it.each(['.', '..'])('keeps a link id of "%s" on the links route', async (id) => {
+    const seen = record(() => new Response(null, { status: 204 }));
+    await unlink(id);
+    expect(new URL(seen[0]!.url, 'http://admiral').pathname).toMatch(/^\/api\/v1\/stations\/links\/[^/]+$/);
+  });
+
   it('DELETEs a link at its URL-encoded id and takes the empty 204 as success', async () => {
     const seen = record(() => new Response(null, { status: 204 }));
     expect(await unlink('a/b c')).toMatchObject({ ok: true });

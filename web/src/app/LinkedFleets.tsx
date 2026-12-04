@@ -50,19 +50,20 @@ function LinkPanel({ link, all, links, onClose, onResult, onUnsure, reload }: Pa
     <div class="box station-panel" role="group" aria-label={link ? 'Change link' : 'Link fleets'}>
       {all.map((s) => {
         const own = link?.fleets.find((f) => f.station === s.id)?.fleet;
-        // A linked fleet its station no longer reports still has to show, so it can be taken out.
-        const offered = own && !s.fleets.some((f) => f.key === own) ? [...s.fleets, { key: own, name: own }] : s.fleets;
+        // A linked or chosen fleet its station no longer reports still has to show, so it can be taken out.
+        const unreported = [...new Set([own, chosen[s.id]])].flatMap((key) => (key && !s.fleets.some((f) => f.key === key) ? [{ key, name: key }] : []));
+        const offered = [...s.fleets, ...unreported];
         const pick = (key: string) => setChosen((c) => ({ ...c, [s.id]: key }));
         return (
           <div key={s.id} class="link-station" role="group" aria-label={s.name}>
-            <span class="link-station-name">{s.name}</span>
+            <bdi class="link-station-name">{s.name}</bdi>
             <div class="link-picks">
               <Button label="None" class="station-pick" disabled={saving} pressed={!chosen[s.id]} onClick={() => pick('')} />
               {offered.map((f) => {
                 const linked = taken(s.id, f.key);
                 return (
                   <Button key={f.key} label={f.name} class="station-pick" disabled={saving || linked} pressed={chosen[s.id] === f.key} onClick={() => pick(f.key)}>
-                    <span>{f.name}</span>
+                    <bdi>{f.name}</bdi>
                     {linked ? <span class="station-reason">Already linked</span> : null}
                   </Button>
                 );
@@ -74,7 +75,7 @@ function LinkPanel({ link, all, links, onClose, onResult, onUnsure, reload }: Pa
       })}
       {fixed.map((f) => (
         <p key={f.station} class="note link-fixed">
-          {f.station} · {f.fleet} stays in the link: that station isn't in the list.
+          <bdi>{f.station}</bdi> · <bdi>{f.fleet}</bdi> stays in the link: that station isn't in the list.
         </p>
       ))}
       <div class="link-actions">
@@ -127,7 +128,7 @@ function LinkRow({ link, all, onChange, panelOpen, onStart, onResult, onUnsure, 
           const n = names(all, f);
           return (
             <span key={f.station} class="station-facts">
-              {n.station} · {n.fleet}
+              <bdi>{n.station}</bdi> · <bdi>{n.fleet}</bdi>
             </span>
           );
         })}

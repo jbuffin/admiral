@@ -748,3 +748,44 @@ test('a 500 on unlink reloads and shows the message under Linked fleets', async 
   await waitFor(() => expect(screen.queryAllByRole('button', { name: /unlink/i })).toHaveLength(0));
   expect(follows(screen.getByText('Linked fleets'), screen.getByText(error))).toBe(true);
 });
+
+test('Change offers no fleet that another link holds, only its own', async () => {
+  const ops = { station: 's-attic', fleet: 'ops' };
+  const lab = { station: 's-self', fleet: 'lab' };
+  serve([link(), link([lab, ops], 'l-2')], [station(), attic], two);
+  render(<Stations />);
+  const panel = await openChange();
+  expect(choice(panel, 'Studio', /^Lab/).disabled).toBe(true);
+  expect(choice(panel, 'Attic', /^Ops/).disabled).toBe(true);
+  expect(text(choices(panel, 'Attic'))).toMatch(/linked/i);
+  expect(choice(panel, 'Studio', /^Homeport/).disabled).toBe(false);
+  expect(choice(panel, 'Dock', /^Work Fleet/).disabled).toBe(false);
+});
+
+test('a chosen fleet its station stops reporting stays pressed, named by its key', async () => {
+  fakeClock();
+  render(<Stations />);
+  await tick(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Link fleets' }));
+  await tick(0);
+  const panel = screen.getByRole('group', { name: 'Link fleets' });
+  pickTwo(panel);
+  serve([], [station({ fleets: [] })]);
+  await tick(31_000);
+  expect(pressed(panel, 'Dock', /^work$/)).toBe('true');
+});
+
+test('a reload keeps what was picked in the open panel', async () => {
+  fakeClock();
+  render(<Stations />);
+  await tick(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Link fleets' }));
+  await tick(0);
+  const panel = screen.getByRole('group', { name: 'Link fleets' });
+  pickTwo(panel);
+  const before = loads();
+  await tick(31_000);
+  expect(loads()).toBeGreaterThan(before);
+  expect(pressed(panel, 'Studio', /^Homeport/)).toBe('true');
+  expect(pressed(panel, 'Dock', /^Work Fleet/)).toBe('true');
+});

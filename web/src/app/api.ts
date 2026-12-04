@@ -1050,7 +1050,8 @@ export interface DiscoveredMac {
 const STATIONS = '/stations';
 export const fetchStations = () => call<StationsView>('GET', STATIONS);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
-const linkPath = (id: string) => `${STATIONS}/links/${encodeURIComponent(id)}`;
+// The URL parser resolves "." and "..", even spelled %2E, so a dot id is encoded twice to stay on this route.
+const linkPath = (id: string) => `${STATIONS}/links/${encodeURIComponent(/^\.\.?$/.test(id) ? id.replaceAll('.', '%2E') : id)}`;
 export const linkFleets = (fleets: LinkedFleet[]) => call<FleetLink>('POST', `${STATIONS}/links`, { fleets });
 export const changeLink = (id: string, fleets: LinkedFleet[]) => call<FleetLink>('PATCH', linkPath(id), { fleets });
 export const unlink = (id: string) => call<null>('DELETE', linkPath(id));
