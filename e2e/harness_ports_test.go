@@ -50,7 +50,15 @@ func firstDraws(t *testing.T, ports ...string) (undrawn func() int) {
 // freePortUnreserved is a real free port the harness has not recorded.
 func freePortUnreserved(t *testing.T) string {
 	t.Helper()
-	return drawPort(t)
+	for {
+		port := drawPort(t)
+		portsMu.Lock()
+		recorded := ports[port]
+		portsMu.Unlock()
+		if !recorded {
+			return port
+		}
+	}
 }
 
 // A stranger can take a drawn port before Admiral binds it, so each start must move off a port a stranger holds on
