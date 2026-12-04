@@ -284,6 +284,16 @@ func (bd *convBoard) reachedHereOnly(t *testing.T, br *convBrowser) {
 	}
 }
 
+// openRoundTrip opens on a station br has not opened on and reads its push back, leaving any earlier stray dial time to land.
+func openRoundTrip(t *testing.T, br *convBrowser, s *convStation, id string) {
+	t.Helper()
+	br.say(t, openMsg("later", "", id))
+	l := s.link(t)
+	l.want(t, openMsg("later", "", ""))
+	l.say(t, pushMsg("later", "", "round trip"))
+	br.wantPush(t, "round trip")
+}
+
 func immediately(r *relay.Relay) {
 	r.After = func(time.Duration) <-chan time.Time {
 		c := make(chan time.Time, 1)
@@ -310,6 +320,7 @@ func TestAConversationOpenReachesTheShipsStationWithItsTokenAlone(t *testing.T) 
 			if o, k := l.header.Get("Origin"), l.header.Get("Cookie"); o != "" || k != "" {
 				t.Errorf("the station got Origin %q, Cookie %q, want neither", o, k)
 			}
+			openRoundTrip(t, bd.browser(t), b, bID)
 			bd.bystander.undialled(t, "another station")
 		})
 	}
@@ -347,6 +358,7 @@ func TestAConversationForThisStationIsServedHere(t *testing.T) {
 					t.Errorf("the local handler was given %v, want %v", got, m)
 				}
 			}
+			openRoundTrip(t, br, bd.bystander, aID)
 			b.undialled(t, "another station")
 		})
 	}
@@ -648,65 +660,94 @@ func TestAStationsOwnSocketIsNeverRelayedForIt(t *testing.T) {
 	window.say(t, openMsg("from-a-window", "", bID))
 	l := b.link(t)
 	l.want(t, openMsg("from-a-window", "", ""))
+	l.say(t, pushMsg("from-a-window", "", "round trip"))
+	window.wantPush(t, "round trip")
 	if n := len(b.dials); n != 1 {
 		t.Errorf("the station was dialled %d times, want once, for the window alone", n)
 	}
 }
 
-func TestAConversationSocketClosesWhenItsStationsPairingDoes(t *testing.T) {
+// runningBoard is a board whose Run is watching the pairings, with saltpaw open on b.
+func runningBoard(t *testing.T, b *convStation) (*convBoard, *convBrowser, *convLink) {
+	t.Helper()
+	bd := newConvBoard(t, b, immediately)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); bd.relay.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("Run did not return after its context ended")
+		}
+	})
+	// Run is watching the pairings once its feed is connected.
+	recv(t, testCtx(t), b.accepted, "Run's feed")
+	br := bd.browser(t)
+	br.say(t, openMsg("saltpaw", "", bID))
+	l := b.link(t)
+	l.want(t, openMsg("saltpaw", "", ""))
+	return bd, br, l
+}
+
+func TestAChangedPairingRedialsAndSendsTheHeldOpensAgain(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		change func(list []auth.PairedStation) []auth.PairedStation
-		closes bool
+		token string
+		moved bool
 	}{
-		"removed": {func(l []auth.PairedStation) []auth.PairedStation { return []auth.PairedStation{l[0]} }, true},
-		"a new token": {func(l []auth.PairedStation) []auth.PairedStation {
-			l[1].Token = "fake-token-station-b-again"
-			return l
-		}, true},
-		"a new URL": {func(l []auth.PairedStation) []auth.PairedStation {
-			l[1].URL = l[0].URL
-			return l
-		}, true},
-		"another station removed": {func(l []auth.PairedStation) []auth.PairedStation { return []auth.PairedStation{l[1]} }, false},
+		"a new token": {token: "fake-token-station-b-again"},
+		"a new URL":   {token: boardToken, moved: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			b := newConvStation(t, nil)
-			bd := newConvBoard(t, b, func(r *relay.Relay) {
-				r.After = func(time.Duration) <-chan time.Time { return nil }
-			})
-			ctx, cancel := context.WithCancel(context.Background())
-			done := make(chan struct{})
-			go func() { defer close(done); bd.relay.Run(ctx) }()
-			t.Cleanup(func() {
-				cancel()
-				select {
-				case <-done:
-				case <-time.After(10 * time.Second):
-					t.Error("Run did not return after its context ended")
-				}
-			})
-			// Run is watching the pairings once its feed is connected.
-			recv(t, testCtx(t), b.accepted, "Run's feed")
-			br := bd.browser(t)
-			br.say(t, openMsg("saltpaw", "", bID))
-			l := b.link(t)
-			var other *convLink
-			if !c.closes {
-				br.say(t, openMsg("parrot", "", aID))
-				other = bd.bystander.link(t)
+			bd, br, l := runningBoard(t, b)
+			at := b
+			if c.moved {
+				at = newConvStation(t, nil)
 			}
-
-			bd.stations.set(c.change(bd.stations.PairedStations())...)
-			if c.closes {
-				l.gone(t, "the pairing change")
-				return
+			list := bd.stations.PairedStations()
+			list[1].Token, list[1].URL = c.token, at.url
+			bd.stations.set(list...)
+			l.gone(t, "the pairing change")
+			again := at.link(t)
+			if a := again.header.Get("Authorization"); a != "Bearer "+c.token {
+				t.Errorf("the station was redialled with Authorization %q, want the new pairing's", a)
 			}
-			// The bystander's socket closing says the change has been handled.
-			other.gone(t, "removing its station")
-			l.say(t, pushMsg("saltpaw", "", "after"))
+			again.want(t, openMsg("saltpaw", "", ""))
+			again.say(t, pushMsg("saltpaw", "", "after"))
 			br.wantPush(t, "after")
 		})
 	}
+}
+
+func TestUnpairingAStationClosesItsConversationSocketForGood(t *testing.T) {
+	t.Parallel()
+	b := newConvStation(t, nil)
+	bd, br, l := runningBoard(t, b)
+	// Run's feed and the conversation's socket have both dialled.
+	const before = 2
+	list := bd.stations.PairedStations()
+	bd.stations.set(list[0], list[2])
+	l.gone(t, "unpairing the station")
+	openRoundTrip(t, br, bd.bystander, aID)
+	if n := len(b.dials); n != before {
+		t.Errorf("the station was dialled %d times, want none after the %d before it was unpaired", n, before)
+	}
+}
+
+func TestAnotherStationsUnpairingLeavesAConversationSocketOpen(t *testing.T) {
+	t.Parallel()
+	b := newConvStation(t, nil)
+	bd, br, l := runningBoard(t, b)
+	br.say(t, openMsg("parrot", "", aID))
+	other := bd.bystander.link(t)
+	list := bd.stations.PairedStations()
+	bd.stations.set(list[1], list[2])
+	// The bystander's socket closing says the change has been handled.
+	other.gone(t, "removing its station")
+	l.say(t, pushMsg("saltpaw", "", "after"))
+	br.wantPush(t, "after")
 }
