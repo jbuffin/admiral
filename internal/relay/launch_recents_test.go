@@ -2,6 +2,7 @@
 package relay_test
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -15,13 +16,14 @@ import (
 type recents struct {
 	mu  sync.Mutex
 	ids []string
+	err error
 }
 
 func (r *recents) RecordLaunch(station string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.ids = append(r.ids, station)
-	return nil
+	return r.err
 }
 
 func (r *recents) want(t *testing.T, when string, ids ...string) {
@@ -78,6 +80,23 @@ func TestARecentLaunchIsRecordedWhenOnlyItsLinkFailed(t *testing.T) {
 		t.Fatalf("answered %d %.200s, want 201: the ship runs", rec.Code, rec.Body)
 	}
 	rs.want(t, "after a launch whose link failed", bID)
+}
+
+func TestARecentLaunchThatCannotBeRecordedIsStillAnsweredAsStarted(t *testing.T) {
+	t.Parallel()
+	for name, target := range map[string]string{"on a paired station": bID, "on this station": selfID} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			status := http.StatusCreated
+			bd, rs := recordingBoard(t, launched(t), linkedToBarnacle(), &status)
+			rs.err = errors.New("could not save the recent stations")
+			rec := bd.send(t, http.MethodPost, launchPath(target), launchBody(t, nil))
+			if rec.Code != http.StatusCreated || rec.Body.String() != started {
+				t.Errorf("answered %d %.200s, want the 201 and ship unchanged", rec.Code, rec.Body)
+			}
+			rs.want(t, "after a record that failed", target)
+		})
+	}
 }
 
 // Each case ends with a launch that does start, so only that one may be on record.

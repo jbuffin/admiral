@@ -33,7 +33,7 @@ func (s recentSet) newerThan(o recentSet) bool {
 }
 
 func (s recentSet) valid() bool {
-	if s.Version > maxLinksVersion || len(s.Stations) > maxRecents {
+	if s.Version > maxSetVersion || len(s.Stations) > maxRecents {
 		return false
 	}
 	for i, id := range s.Stations {
