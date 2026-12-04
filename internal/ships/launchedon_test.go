@@ -188,3 +188,23 @@ func TestAutoMergeLandsTheOwnStackBesideAnUnreadyPRTheShipWasLaunchedOn(t *testi
 	f.s.landings.Wait()
 	wantMerges(t, g, "stack 4 squash")
 }
+
+// A ship moored before the server kept the record has only the URL its record carries.
+func TestAutoMergeLeavesThePRAMooredShipsRecordWasLaunchedOn(t *testing.T) {
+	t.Parallel()
+	own, pointedAt := layerURL(7), layerURL(9)
+	f, g, control := autoRig(t, independentDetails(2))
+	g.set(own, ownStatus())
+	g.set(pointedAt, ownStatus())
+	if err := moor.Write(f.home, moor.Record{Name: "Nelson", Session: "nelson", Fleet: "work", Harness: "claude", Checkout: "/src/widgets",
+		URL: pointedAt + "/files", PRs: []string{own, pointedAt}, AutoMerge: true, MooredAt: time.Now().UTC().Truncate(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	f.launched(t, "nelson")
+
+	pollAndAwaitControl(t, f, control)
+	waitUntil(t, "the own PR's merge", func() bool { return len(g.mergeLog()) > 0 })
+	f.s.landings.Wait()
+
+	wantMerges(t, g, "pr "+own+" squash")
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,6 +69,9 @@ type Store struct {
 	mu    sync.Mutex
 	data  file
 	timer *time.Timer
+	// When each LaunchedOn URL was last added, in this process only, so a reset can keep what came after its mark.
+	seq   uint64
+	added map[string]map[string]uint64 // by session, then URL
 
 	flushMu sync.Mutex // one write at a time, so an older snapshot never lands last
 	closed  bool       // under flushMu: once set, the settle timer writes nothing
@@ -227,6 +231,7 @@ func (s *Store) LaunchedOn(session string) []string {
 // AddLaunchedOn never removes, and writes the file only when something is new.
 func (s *Store) AddLaunchedOn(session string, urls ...string) error {
 	s.mu.Lock()
+	s.stampLaunchedOn(session, urls)
 	was := s.data.LaunchedOn[session]
 	now := union(slices.Clone(was), urls)
 	if len(now) == len(was) {
@@ -240,10 +245,45 @@ func (s *Store) AddLaunchedOn(session string, urls ...string) error {
 
 // ResetLaunchedOn replaces the record, so a reused name inherits nothing.
 func (s *Store) ResetLaunchedOn(session string, urls []string) error {
+	return s.ResetLaunchedOnSince(session, urls, math.MaxUint64)
+}
+
+// LaunchedOnMark is taken before a launch, for its ResetLaunchedOnSince.
+func (s *Store) LaunchedOnMark() uint64 {
+	if s == nil { // a launch that is refused needs no store
+		return 0
+	}
 	s.mu.Lock()
-	s.setLaunchedOn(session, union(nil, urls))
+	defer s.mu.Unlock()
+	return s.seq
+}
+
+// ResetLaunchedOnSince is ResetLaunchedOn that also keeps what was added after mark.
+func (s *Store) ResetLaunchedOnSince(session string, urls []string, mark uint64) error {
+	s.mu.Lock()
+	now := union(nil, urls)
+	for _, u := range s.data.LaunchedOn[session] {
+		if s.added[session][u] > mark {
+			now = union(now, []string{u})
+		}
+	}
+	s.setLaunchedOn(session, now)
 	s.mu.Unlock()
 	return s.Flush()
+}
+
+// Stamps a URL already on the record too: a reused name's old entry can be added again for the new ship.
+func (s *Store) stampLaunchedOn(session string, urls []string) {
+	if s.added == nil {
+		s.added = map[string]map[string]uint64{}
+	}
+	if s.added[session] == nil {
+		s.added[session] = map[string]uint64{}
+	}
+	s.seq++
+	for _, u := range urls {
+		s.added[session][u] = s.seq
+	}
 }
 
 func (s *Store) setLaunchedOn(session string, urls []string) {
@@ -393,6 +433,7 @@ func (s *Store) forgetShip(session string) {
 	delete(s.data.FirstLaunches, session)
 	delete(s.data.CommitmentKeys, session)
 	delete(s.data.LaunchedOn, session)
+	delete(s.added, session)
 	s.changed()
 }
 

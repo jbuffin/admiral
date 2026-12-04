@@ -176,6 +176,8 @@ func (s *Service) PollMoored(ctx context.Context) {
 		}
 		campaigns := s.campaignSwitches(fleet)
 		for _, r := range byFleet[fleet] {
+			// Backfills a ship moored before the record was kept; before autoTargets, and whatever GitHub answered.
+			s.logUnrecorded(r.Session, s.State.AddLaunchedOn(r.Session, urlAndPR(r.URL)...))
 			if err != nil && (!partial || slices.ContainsFunc(r.PRs, func(u string) bool { return slices.Contains(unanswered.URLs, u) })) {
 				s.markStale(r)
 				continue

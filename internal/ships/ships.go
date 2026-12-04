@@ -975,6 +975,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	s.mu.Unlock()
 	defer s.launchDone()
 	at := time.Now().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
+	mark := s.State.LaunchedOnMark()
 	got, err := s.Launcher.Launch(req)
 	if err != nil {
 		if le, ok := err.(*launcher.Error); ok {
@@ -984,7 +985,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	s.State.SetLastDir(req.Fleet, req.Harness, got.Options["dir"]) // the cleaned path the launch used
 	// Before the writes below: each saves the whole store, so none reaches disk without this record.
-	s.recordLaunch(got.Session, req)
+	s.recordLaunch(got.Session, req, mark)
 	// Set on every launch, so a reused name inherits nothing.
 	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)

@@ -14,15 +14,21 @@ import (
 
 const launchedOnWhy = "the ship was launched or ordered on it or its stack"
 
+// urlAndPR is a launch URL and, when it is a page under a PR, the PR's own URL.
+func urlAndPR(url string) []string {
+	return append([]string{url}, conversation.PRURLsInText(url)...)
+}
+
 // recordLaunch keeps what the server itself launched the ship on, which no tmux option can take back.
-func (s *Service) recordLaunch(session string, req launcher.Request) {
+// mark is from before the launch: the poll may add to the new ship's record while it is in flight.
+func (s *Service) recordLaunch(session string, req launcher.Request, mark uint64) {
 	var err error
 	if req.Session != "" {
 		// A wake's or hand's text names the ship's own PRs, so only its URL counts.
-		err = s.State.AddLaunchedOn(session, req.URL)
+		err = s.State.AddLaunchedOn(session, urlAndPR(req.URL)...)
 	} else {
 		text := strings.Join([]string{req.Note, req.Text, req.EventText, req.Template}, "\n")
-		err = s.State.ResetLaunchedOn(session, append([]string{req.URL}, conversation.PRURLsInText(text)...))
+		err = s.State.ResetLaunchedOnSince(session, append(urlAndPR(req.URL), conversation.PRURLsInText(text)...), mark)
 	}
 	s.logUnrecorded(session, err)
 }

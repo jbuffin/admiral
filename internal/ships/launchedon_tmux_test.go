@@ -56,6 +56,34 @@ func TestAFirstLaunchRecordsItsURLAndEveryPRItsTextNames(t *testing.T) {
 	r.wantLaunchedOn(t, onlyFree, append(named, layerURL(7), layerURL(8), layerURL(9))...)
 }
 
+// A poll can add to the record while the launch is still in flight; Before stands where it would.
+func TestAFirstLaunchKeepsWhatIsRecordedWhileItIsInFlight(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	// The reused name's old record already holds one of the two, which must not mark it as old.
+	if err := r.s.State.AddLaunchedOn(onlyFree, layerURL(90), layerURL(54)); err != nil {
+		t.Fatal(err)
+	}
+	r.s.Orders = urlOrder{url: layerURL(7)}
+	r.s.Launcher.Kept = func(session string) bool { return session != onlyFree }
+
+	r.mustLaunch(t, func(q *launcher.Request) {
+		q.Source, q.OrderID, q.Prompt = "s", "o1", ""
+		q.Before = func(string) error { return r.s.State.AddLaunchedOn(onlyFree, layerURL(54), layerURL(55)) }
+	})
+
+	r.wantLaunchedOn(t, onlyFree, layerURL(7), layerURL(54), layerURL(55))
+}
+
+func TestALaunchOnAPageUnderAPRRecordsThePR(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+
+	r.launchOnOrder(t, urlOrder{url: layerURL(7) + "/files"}, "", "")
+
+	r.wantLaunchedOn(t, onlyFree, layerURL(7)+"/files", layerURL(7))
+}
+
 func TestAWakeAddsItsURLToTheRecordAndNothingFromItsPrompt(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
