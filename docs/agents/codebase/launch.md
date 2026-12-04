@@ -9,7 +9,7 @@ Clone on launch, launching as a crew member, the ship cap, locked resources, wor
 - Launching as a crew member: `Launcher.resolveMember` (`internal/launcher/member.go`) is the one path a ship (`Launch`, `Request.Member`) and a crew boat (`LaunchCrew`, `CrewRequest.Member`) take: it resolves over `CrewLayers` plus the memory and run layers, applies the harness lock, the model rule and the notes block (`crew.NotesBlock`, repo slug from `originSlug` via `git remote get-url origin`), and returns the harness, model args and prompt. `CheckMember` refuses what needs no disk, before any clone.
   - Warnings go to `Launcher.Warn` (the CLI prints them, the server logs them).
   - The launch form's "Launch as" select (`LaunchDialog.tsx`, `memberRun` in `launchForm.ts`) shows only with Just launch.
-- Launching on another station, web side (`web/src/app/useLaunchStation.ts`, `LaunchStationPicker.tsx`; routes in `docs/api.md`).
+- Launching on another station, web side (`web/src/app/useLaunchStation.ts`, `LaunchStationPicker.tsx`, `useCrewCheck.ts` for pins and a member the new list lacks; routes in `docs/api.md`).
   - Only a hand launch with a paired station shows the picker. `LaunchForm` derives every list read's base path, fleet key and effect key from the chosen station and fleet, so a new per-fleet read takes all three, and `reset` clears what it answered.
   - A relayed list read's error does not name the station; the form prefixes it (`named`).
 - Ship cap (`internal/config/maxships.go`, ADR 0034).
