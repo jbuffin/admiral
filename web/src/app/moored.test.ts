@@ -45,7 +45,7 @@ describe('the Moored group', () => {
   it('comes after Underway and before Anchored, titled Moored', () => {
     const groups = groupShips(
       [ship({ name: 'a', status: 'anchored' }), ship({ name: 'm' }), ship({ name: 'u', status: 'underway' }), ship({ name: 'n', status: 'needs_you' })],
-      'zulu',
+      { key: 'zulu' },
     );
     expect(groups.map((g) => g.status)).toEqual(['needs_you', 'underway', 'moored', 'anchored']);
     expect(GROUP_TITLES.moored).toBe('Moored');
@@ -54,7 +54,7 @@ describe('the Moored group', () => {
 
   it('holds only the active fleet\'s moored ships', () => {
     const list = [ship({ name: 'mine' }), ship({ name: 'theirs', fleet: 'alpha' })];
-    expect(groupShips(list, 'zulu')[0].ships.map((s) => s.name)).toEqual(['mine']);
+    expect(groupShips(list, { key: 'zulu' })[0].ships.map((s) => s.name)).toEqual(['mine']);
   });
 });
 

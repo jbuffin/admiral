@@ -15,6 +15,8 @@ import { AllowRulesPage } from './AllowRulesPage';
 import { OrderSources } from './OrderSources';
 import { GitHubPage, githubSource } from './GitHubPage';
 import { needsSignIn } from './githubViews';
+import type { Fleet } from './api';
+import type { LocalFleet } from './fleetAddress';
 
 const TITLES: Record<PreferencesPage, string> = { fleet: 'Fleet', admiralbot: 'AdmiralBot', github: 'GitHub', sources: 'Plugin sources', capabilities: 'Harness capabilities', usage: 'Usage', 'all-usage': 'Usage', ships: 'Ships', remote: 'Remote access', stations: 'Stations', install: 'Install app', notifications: 'Notifications', limits: 'Limits and quiet hours', 'allow-rules': 'Allow rules' };
 
@@ -101,7 +103,7 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
 
 export function Preferences({ phone }: { phone: boolean }) {
   const key = preferencesFleet(loc.value.path);
-  const fleet = fleets.value.find((f) => f.key === key);
+  const fleet = fleets.value.find((f) => f.key === key) as (Fleet & LocalFleet) | undefined;
   const page = preferencesPage(loc.value.path);
 
   // On a phone the bare path is the list; otherwise bare and unknown paths open the active fleet's sources, else Remote access; signals are read at run time because a render can see the config half-loaded.

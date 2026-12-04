@@ -103,7 +103,7 @@ function EmptyState({ surface, title, children }: { surface: Surface; title: boo
 function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
   const now = useNow();
   const fleet = activeFleet.value;
-  const groups = fleet ? groupShips(ships.value, fleet.key) : [];
+  const groups = fleet ? groupShips(ships.value, { key: fleet.key }) : [];
   const byRepo = !oneWorkRepo(groups.flatMap((g) => g.ships));
   const fleetKey = fleet?.key;
   // Fire and forget: the poller pushes the new chips over the ships socket.

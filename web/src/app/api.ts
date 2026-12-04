@@ -480,6 +480,8 @@ export interface Source {
   name: string;
   plugin: string;
   fleet: string;
+  /** The browser sets it from the message that carried the source, never the server. */
+  station?: string;
   icon_url: string;
   has_schema: boolean;
   state: string;

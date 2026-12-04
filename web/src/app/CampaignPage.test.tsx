@@ -476,6 +476,12 @@ test("a drafting ship of another fleet, and a ship that is not drafting, show no
   expect(draftingRows()).toHaveLength(0);
 });
 
+test("another station's drafting ship in a fleet of the same key shows no Drafting row here", async () => {
+  ships.value = [drafter({ station: "fedcba9876543210fedcba9876543210" })];
+  await nav();
+  expect(draftingRows()).toHaveLength(0);
+});
+
 test("the Drafting row goes when the ship drops drafting, and the followed campaign shows, with no reload", async () => {
   ships.value = [drafter()];
   campaignList.value = [];

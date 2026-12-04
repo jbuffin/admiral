@@ -74,14 +74,14 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
   const stop = async (scope: 'fleet' | 'all') => {
     setBusy(true);
     stopResult.value = '';
-    setError(await stopWorkerShips(fleet.key, scope));
+    setError(await stopWorkerShips({ key: fleet.key }, scope));
     setBusy(false);
     setConfirming('');
   };
   const flip = async (scope: 'fleet' | 'all') => {
     if (!state) return;
     setBusy(true);
-    setError(await setHoldFire(fleet.key, scope, !(scope === 'all' ? state.global.on : state.fleet.on)));
+    setError(await setHoldFire({ key: fleet.key }, scope, !(scope === 'all' ? state.global.on : state.fleet.on)));
     setBusy(false);
   };
   return (

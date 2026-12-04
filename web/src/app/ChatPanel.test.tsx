@@ -159,3 +159,18 @@ test('off the phone the head keeps Open terminal and New chat as buttons with no
   expect(within(head()).getByRole('button', { name: 'New chat' })).toBeTruthy();
   expect(within(head()).queryByRole('button', { name: 'More actions' })).toBeNull();
 });
+
+test("a ref for another station's fleet reads its chat from that station", async () => {
+  const station = 'fedcba9876543210fedcba9876543210';
+  const seen: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    seen.push(url);
+    return url.endsWith('/session') ? new Response(JSON.stringify({ fleet: 'alpha', running: true, state: 'idle', messages: [], questions: [] })) : new Response('{}');
+  });
+  fleets.value = [fleet('alpha', 'Homeport', { on: true }), { ...fleet('alpha', 'Far harbor', { on: true }), station }];
+  loc.value = { path: '/app/chat', search: `?fleet=${encodeURIComponent(`${station}:alpha`)}` };
+  render(<ChatPanel surface={surface} title phone />);
+  expect(screen.getByRole('heading', { name: 'AdmiralBot · Far harbor fleet' })).toBeTruthy();
+  await waitFor(() => expect(seen).toContain(`/api/v1/stations/${station}/chat/alpha/session`));
+  expect(seen.filter((u) => u.startsWith('/api/v1/chat/'))).toEqual([]);
+});

@@ -3,9 +3,10 @@ import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
 import { onShipsMessage, sources, sourcesLoaded } from './shipsLink';
 import { fleetPaint } from './fleetPaint';
+import type { FleetAddress } from './fleetAddress';
 
 export { fleetPaint };
-export const fleets = signal<Fleet[]>([]);
+export const fleets = signal<(Fleet & { station?: string })[]>([]);
 export const loaded = signal(false);
 /** The default fleet the server resolved; `fallback` is true when none is picked or the picked one is gone. */
 export const defaultFleet = signal({ key: '', fallback: true });
@@ -43,6 +44,9 @@ export function resolveFleet(list: Fleet[], urlKey: string | null, storedKey: st
 export const activeFleet = computed(() =>
   resolveFleet(fleets.value, new URLSearchParams(loc.value.search).get('fleet'), store.get()),
 );
+
+export const activeFleetAddress = computed<FleetAddress | null>(() => (activeFleet.value ? { key: activeFleet.value.key } : null));
+export const activeFleetRef = computed(() => activeFleet.value?.key ?? null);
 
 provideFleets(() => ({ active: activeFleet.value?.key ?? null, keys: fleets.value.map((f) => f.key) }));
 
