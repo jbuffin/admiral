@@ -1,5 +1,6 @@
 // Leaving Peek on a "Ready to merge" entry tells the server it has been seen; leaving any other Peek does not.
 import { cleanup, render, waitFor } from '@testing-library/preact';
+import { render as renderUnflushed } from 'preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import type { Entry } from './inbox';
@@ -34,6 +35,13 @@ const mergeEntry = (ship: Ship) => ({ key: `merge:${ship.session}`, type: 'merge
 
 function open(entry: Entry) {
   return render(<Peek entry={entry} fold={vi.fn()} />);
+}
+
+// Outside act, so the leave lands before Preact has run any passive effect, as a quick tap on Back does.
+function openAndLeaveAtOnce(entry: Entry) {
+  const root = document.createElement('div');
+  renderUnflushed(<Peek entry={entry} fold={vi.fn()} />, root);
+  renderUnflushed(null, root);
 }
 
 const readySeen = () => posts.filter((p) => p.path.endsWith('/ready-seen'));
@@ -98,4 +106,15 @@ test('a Peek remounted while the path still names the entry marks nothing', asyn
 
   await leaveAReadyEntry('witness');
   expect(readySeen().filter((p) => p.path.includes('calm-otter'))).toEqual([]);
+});
+
+test.each([
+  ['ready entry', 'ready-seen', {}, 'merge'],
+  ['stop', 'seen', { status: 'needs_you', reason: 'question', stop_since: MOORED_AT }, 'stop'],
+])('a %s left as soon as Peek opens is still marked', async (_, route, change, type) => {
+  const ship = shipOf('calm-otter', change);
+  ships.value = [ship];
+  openAndLeaveAtOnce({ ...mergeEntry(ship), key: `${type}:calm-otter`, type } as Entry);
+
+  await waitFor(() => expect(posts.map((p) => p.path)).toContain(`/api/v1/ships/calm-otter/${route}`));
 });

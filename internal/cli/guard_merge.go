@@ -58,10 +58,20 @@ var (
 	prMergeText    = regexp.MustCompile(`(?is)\bpr\b.*\bmerge\b`)
 	mergeRouteText = regexp.MustCompile(`(?i)\bpulls/\S*merge|/merges\b`)
 	gateRouteText  = regexp.MustCompile(`(?i)\brulesets\b|/protection\b`)
+	// Admiral's own merge routes, direct or through a paired station: its owner lets a station's token past the guard.
+	admiralMergeText = regexp.MustCompile(`(?i)/api/(?:v1/)?(?:stations/[^/\s]+/)?ships/[^/\s]+/(?:merge|auto-merge|update-branch|ready-for-review|stack)\b`)
 )
 
+// Only tests set it: they count how often the text rule runs, which a clock cannot show reliably.
+var textRuleRan func()
+
 func mergeTextRule(text string) string {
+	if textRuleRan != nil {
+		textRuleRan()
+	}
 	switch {
+	case admiralMergeText.MatchString(text):
+		return ruleAdmiralMerge
 	case prMergeText.MatchString(text):
 		return ruleGhPrMerge
 	case mergeRouteText.MatchString(text):
@@ -198,6 +208,13 @@ func (g guardCheck) prMerge(args []string) string {
 		return ""
 	}
 	return ruleGhPrMerge
+}
+
+// A URL holds no space, so a body or a message that only mentions a route is not one.
+func callsAdmiralMerge(client string, args []string) bool {
+	return httpSends(client, args) && slices.ContainsFunc(args, func(a string) bool {
+		return !strings.ContainsAny(a, " \t\n") && admiralMergeText.MatchString(a)
+	})
 }
 
 // gh sends an implicit POST when it is given fields or an --input and no method.

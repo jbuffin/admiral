@@ -92,7 +92,7 @@ type Report struct {
 
 // Runner holds the registered probes.
 type Runner struct {
-	// Timeout bounds one Run as a whole, version detection included.
+	// Timeout bounds version detection and probe calls; a Run can end shortly after it, recording the remaining probes as failed.
 	Timeout time.Duration
 
 	home   string

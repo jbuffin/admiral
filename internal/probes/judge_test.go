@@ -377,19 +377,22 @@ func TestAFixedFailRecordsItsReasonAndMakesNoHarnessCall(t *testing.T) {
 	}
 }
 
-func TestAFullClaudeRunFitsTheRunnersTimeEvenWhenOneJudgeCallHangs(t *testing.T) {
+// A run's wall time also holds setup and cleanup that no deadline stops, so this checks the hung call's share instead.
+func TestAHungJudgeCallGetsOnlyItsShareAndTheOtherProbesStillAnswer(t *testing.T) {
 	t.Parallel()
 	j := newJRig(t, "claude", "hang-first")
 	h := home(t)
 	r := probes.NewDefault(h)
 	r.Timeout = 12 * time.Second
-	start := time.Now()
 	rep, err := r.Run(t.Context(), j.fleet, "claude")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if took := time.Since(start); took > r.Timeout+time.Second {
-		t.Errorf("Run took %s, past its %s limit", took, r.Timeout)
+	// no_tools makes the first of the four calls, so it is the one that hangs.
+	hung := line(t, rep, capabilities.JudgeNoTools).Detail
+	_, after, ok := strings.Cut(hung, "did not answer within ")
+	if got, err := time.ParseDuration(after); !ok || err != nil || got > r.Timeout/4 {
+		t.Errorf("the hung call: %q, want a timeout of at most %s, its share of the run's limit", hung, r.Timeout/4)
 	}
 	passed, failed := 0, 0
 	for _, id := range judgeIDs {

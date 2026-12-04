@@ -302,6 +302,10 @@ func (g guardCheck) callWords(c *syntax.CallExpr, words []string, redirs []*synt
 			if keychainSecret(args) {
 				return ruleTokenRead
 			}
+		case slices.Contains(httpClients, w):
+			if callsAdmiralMerge(w, args) {
+				return ruleAdmiralMerge
+			}
 		case w == "gh":
 			if r := g.gh(args, line); r != "" || !viaXargs {
 				return r

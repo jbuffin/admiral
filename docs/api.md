@@ -134,7 +134,7 @@ Admiral reads the shape fresh and links only a `chained` one. It runs `gh stack 
 
 ### `POST /api/ships/<session>/merge`
 
-On top of the usual access control, on every path (local, LAN, tailnet), the request needs the header `X-Admiral-Merge-Token`, a random secret made when the server starts and served only as `<meta name="admiral-merge-token" content="…">` in the `/app/` page; a missing or wrong token, one from an earlier server process, or an `Origin` that is not the host answers `403` and runs no `gh`. This raises the bar from curling one URL to deliberately scraping the page; it is not a boundary against a local process that impersonates a browser.
+On top of the usual access control, on every path (local, LAN, tailnet), the request needs the header `X-Admiral-Merge-Token`, a random secret made when the server starts and served only as `<meta name="admiral-merge-token" content="…">` in the `/app/` page; a missing or wrong token, one from an earlier server process, or an `Origin` that is not the host answers `403` and runs no `gh`. This raises the bar from curling one URL to deliberately scraping the page; it is not a boundary against a local process that impersonates a browser. A paired station's request needs no token on a ship's merge-guarded routes: see A ship's routes on another station.
 
 The Merge act: the engineer merges a moored ship's ready PR. It acts only on the ship's own PRs: one Admiral has marked as reviewed is not merged, naming one in `upTo` or `pr` is `400`, and a stack holding one is not merged (`409`). A ship whose PRs are all reviewed ones answers `409`: a review ship does not merge them. It runs on this request, and by the same path from the moored poll when the ship has auto-merge on (below); an order or an agent never merges. The body is `{}` or holds `upTo` and `pr`, each one of the ship's PR URLs. Before it runs `gh`, Admiral reads the PRs to merge from GitHub again and refuses unless they are `ready` now (a stack whose top conflicts with the stack's base counts as not ready). The merge method is the repository's default. It runs through the fleet's token, with no `--admin` or `--auto`, and reads no checkout: the ship's directory may be gone.
 
@@ -1420,24 +1420,9 @@ Limits:
 - A station in no group drops its links when it is added to one, and takes the group's. A station added again keeps its own, and compares the adding station's set by version like any other. If the adding station has not yet received the group's newest edit, the added one is behind until the next edit. An edit made on the added station before the adding station's set arrives can be dropped.
 - A station too old to know `station-links` answers 422, and the sender's queue for it, later changes included, waits until it updates.
 
-### `PUT /api/v1/stations/<id>/ships/<session>/position`
-
-Saves a ship's open water position on the station that runs it. The body is that of `PUT /api/ships/<session>/position`, at most 4096 bytes. `<id>` is a paired station, whose status and body (at most 64 KiB, as JSON) are the answer, except its 401 and 403 (502 below), or this station, which saves it itself and answers as `PUT /api/ships/<session>/position` does, a 400 for an oversize body included.
-
-| Status | When |
-| --- | --- |
-| 403 | A paired station called |
-| 404 | `<id>` is neither this station nor a paired one |
-| 413 | The body for a paired station is over 4096 bytes or could not be read |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered more than 64 KiB |
-| 503 | `<id>` is this station and it cannot save yet, or the station hasn't finished joining (the `error` says which) |
-| 504 | The station did not answer within 20 seconds |
-
-These are `{"error"}`.
-
 ### A ship's routes on another station: `/api/v1/stations/<id>/ships/<session>/...`
 
-A client acts on a ship that runs on a paired station through the station it opened, and never calls the other one. `<id>` is the station that runs the ship; `<session>` and a crew boat's `<name>` are path-escaped. Each route has the method, request, query and answer of the same route under `/api/v1/ships/<session>/`:
+A client acts on a ship that runs on a paired station through the station it opened, so it never holds the other one's token. `<id>` is the station that runs the ship; `<session>`, a crew boat's `<name>` and an Inbox item's `<item>` are path-escaped. Each route has the method, request, query and answer of the same route under `/api/v1/ships/<session>/`, or under `/api/v1/inbox/<session>/<item>/` for an Inbox item's:
 
 | Method | Route | Crew boat (`.../crew/<name>/<route>`) | Request body cap | Answer cap |
 | --- | --- | --- | --- | --- |
@@ -1447,31 +1432,38 @@ A client acts on a ship that runs on a paired station through the station it ope
 | `POST` | `interrupt` | yes | 4096 bytes | 64 KiB |
 | `POST` | `answer` | yes | 64 KiB | 64 KiB |
 | `GET` | `usage` | no | no body | 1 MiB |
-| `PUT` | `position` (above) | no | 4096 bytes | 64 KiB |
+| `PUT` | `position` | no | 4096 bytes | 64 KiB |
+| `POST` | `ready-seen`, `input-seen`, `seen`, `dismiss`, `unfollow`, `wake`, `answer-review`, `fix`, `next`, `rereview`, `pr/rerequest`, `stop`, `return`, `commodore` | no | 1 MiB | 64 KiB |
+| `GET` | `findings`, `pr`, `stack` | no | no body | 16 MiB |
+| `POST` | `merge`, `update-branch`, `ready-for-review`, `stack` (merge-guarded) | no | 1 MiB | 64 KiB |
+| `PUT` | `auto-merge` (merge-guarded) | no | 1 MiB | 64 KiB |
+| `POST` | `/api/v1/stations/<id>/inbox/<session>/<item>/<action>`: `answer`, `submit`, `discard`, `findings`, `remove` | no | 1 MiB | 64 KiB |
 
 ```http
 GET /api/v1/stations/<id>/ships/saltpaw/conversation?before=<item id>
 POST /api/v1/stations/<id>/ships/saltpaw/crew/lookout/messages   {"text": "ahoy"}
 ```
 
-For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
+For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`; the station's `Cache-Control` is passed through. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
+
+The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The token is not forwarded: the owning station lets a paired station past its merge guard on those five ship routes, and nowhere else (a launch with `auto_merge` still needs the token).
 
 | Status | When |
 | --- | --- |
-| 403 | A paired station called, reads included |
-| 404 | `<id>` is neither this station nor a paired one; `<session>` or `<name>` is `.` or `..`; or the route or method is not in the table |
+| 403 | A paired station called, reads included; or a merge-guarded route failed the merge check |
+| 404 | `<id>` is neither this station nor a paired one; `<session>`, `<name>` or `<item>` is `.` or `..`; `<session>` or `<item>` is `_admiral` in any case; or the route or method is not in the table |
 | 413 | The body for a paired station is over the route's cap or could not be read |
 | 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap |
-| 503 | The station hasn't finished joining, so there is no token to call it with; or `<id>` is this station and it cannot serve its ships yet (the `error` says which) |
-| 504 | No answer within 20 seconds, or within 3 minutes for `answer` |
+| 503 | The station hasn't finished joining, so there is no token to call it with; or `<id>` is this station and it cannot serve the route yet (the `error` says which) |
+| 504 | No answer within 20 seconds, or within 3 minutes for a ship's `answer`, `answer-review`, `fix`, `rereview` and `commodore`, an item's `submit` and `discard`, and the merge-guarded routes |
 
-These are `{"error"}`. A call is made once: after a 502 or 504 on a `POST`, the station may still have acted, so read the conversation before sending again.
+These are `{"error"}`. A call is made once: after a 502 or 504 on a `POST` or `PUT`, the station may still have acted, so read the ship before sending again.
 
 A ship's or crew boat's terminal on another station is relayed too, as a WebSocket: `GET /ws/v1/stations/<id>/bridge/<session>[/crew/<name>]`. Its messages, close codes and refusals are in [the bridge protocol](bridge-protocol.md#a-ship-on-another-station).
 
 A ship's or crew boat's live conversation on another station is relayed over the ships socket: see [A ship on another station](#a-ship-on-another-station).
 
-Apart from [launching a ship](#launching-on-another-station-post-apiv1stationsidships), no other path under `/api/v1/stations/<id>/ships` is relayed: Wake, the PR reads (`pr`, `stack`, `findings`) and the stop and merge actions work only on the station that runs the ship. The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
+Still local-only: an Admiral notice (`_admiral`) and any path not listed here or under [launching a ship](#launching-on-another-station-post-apiv1stationsidships). The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
 
 ### Launch orders' lists of another station: `/api/v1/stations/<id>/launch-orders/<route>`
 

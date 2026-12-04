@@ -2,6 +2,7 @@
 
 The ship API routes, ship statuses, mooring, the moored poll, and the PR actions (merge, update branch, ready for review, chained PRs). Read it before changing `internal/ships`, `internal/moor` or a ship route.
 
+- On the ship routes below, "`mergeGuarded`" and "needs the merge token" let a paired station's request through (`stationOrGuarded`; see [Stations](stations.md)).
 - `internal/state` is `$ADMIRAL_HOME/state.json` (ship positions, each dock's last directory, the kept inbox records, the resume text).
   - `internal/ships` serves `GET`/`POST /api/ships`.
   - `PUT /api/ships/<session>/position`.

@@ -2,9 +2,9 @@ package inbox
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -22,12 +22,34 @@ type NoticeEntry struct {
 
 // WriteNotice posts a read-only item the engineer can only dismiss; entries ride in the notice object for the shell to link.
 func WriteNotice(home, title, body string, entries ...NoticeEntry) (string, error) {
-	now := time.Now().UTC()
+	return writeNotice(home, time.Now().UTC(), title, body, entries...)
+}
+
+func writeNotice(home string, now time.Time, title, body string, entries ...NoticeEntry) (string, error) {
 	notice := map[string]any{"body": body}
 	if len(entries) > 0 {
 		notice["entries"] = entries
 	}
-	id := fmt.Sprintf("notice-%s-%d", now.Format("20060102T150405"), now.UnixNano()%1_000_000)
+	dir := filepath.Join(home, "inbox", AdmiralSession)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	// Reserving the name creates it exclusively, so no notice replaces another; the scan skips it while empty.
+	reserved, err := os.CreateTemp(dir, "notice-"+now.Format("20060102T150405")+"-*.json")
+	if err != nil {
+		return "", err
+	}
+	path := reserved.Name()
+	id := strings.TrimSuffix(filepath.Base(path), ".json")
+	written := false
+	defer func() {
+		if !written {
+			os.Remove(path)
+		}
+	}()
+	if err := reserved.Close(); err != nil {
+		return "", err
+	}
 	b, err := json.Marshal(map[string]any{
 		"version":  1,
 		"id":       id,
@@ -37,10 +59,6 @@ func WriteNotice(home, title, body string, entries ...NoticeEntry) (string, erro
 		KindNotice: notice,
 	})
 	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(home, "inbox", AdmiralSession)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	tmp, err := os.CreateTemp(dir, ".notice-*")
@@ -55,7 +73,11 @@ func WriteNotice(home, title, body string, entries ...NoticeEntry) (string, erro
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
-	return id, os.Rename(tmp.Name(), filepath.Join(dir, id+".json"))
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return "", err
+	}
+	written = true
+	return id, nil
 }
 
 // OpenNotices lists the notices not yet dismissed, oldest first.

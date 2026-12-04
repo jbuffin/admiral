@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,6 +64,26 @@ func hangs(t *testing.T) *station {
 	release := make(chan struct{})
 	var s *station
 	s = newStation(t, func(_ http.ResponseWriter, r *http.Request) {
+		s.hung <- struct{}{}
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	})
+	t.Cleanup(func() { close(release) })
+	return s
+}
+
+// hangsOnce holds the first call like hangs and answers any after it at once, so a retry is reported instead of waited on.
+func hangsOnce(t *testing.T) *station {
+	t.Helper()
+	release := make(chan struct{})
+	var calls atomic.Int32
+	var s *station
+	s = newStation(t, func(_ http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) > 1 {
+			return
+		}
 		s.hung <- struct{}{}
 		select {
 		case <-r.Context().Done():
@@ -391,11 +412,6 @@ func TestAnUnlistedShipRouteCallsNoOne(t *testing.T) {
 		method, rest string
 		statuses     []int
 	}{
-		"wake":           {http.MethodPost, "wake", []int{404}},
-		"pr":             {http.MethodGet, "pr?url=x", []int{404}},
-		"stack":          {http.MethodGet, "stack", []int{404}},
-		"findings":       {http.MethodGet, "findings", []int{404}},
-		"merge":          {http.MethodPost, "merge", []int{404}},
 		"boat usage":     {http.MethodGet, "crew/lookout/usage", []int{404}},
 		"boat position":  {http.MethodPut, "crew/lookout/position", []int{404}},
 		"extra segment":  {http.MethodGet, "conversation/extra", []int{404}},
@@ -470,10 +486,19 @@ func TestASlowStationsShipRouteTimesOutOnce(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			b := hangs(t)
-			rec := newBoard(t, b, c.set, func(r *relay.Relay) { r.Deadline = expiresOnArrival(t, b) }).send(t, c.route.method, shipRoute(bID, c.route.rest), c.route.body)
+			b := hangsOnce(t)
+			expires := expiresOnArrival(t, b)
+			var limited atomic.Bool
+			deadline := func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+				limited.Store(true)
+				return expires(parent, d)
+			}
+			rec := newBoard(t, b, c.set, func(r *relay.Relay) { r.Deadline = deadline }).send(t, c.route.method, shipRoute(bID, c.route.rest), c.route.body)
 			wantError(t, rec, http.StatusGatewayTimeout)
 			b.one(t)
+			if !limited.Load() {
+				t.Error("the call did not take its limit from the relay's Deadline")
+			}
 		})
 	}
 }

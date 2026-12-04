@@ -172,6 +172,8 @@ type FollowingCard struct {
 type Service struct {
 	// StationID is this Admiral's station ID; empty when it has no station identity.
 	StationID string
+	// StationOf is the paired station making a request, empty for any other caller.
+	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
 	PostFollowingCard func(fleet string, c FollowingCard) error
 	// PostLaunchLine puts a chat launch's line in its fleet's chat; nil posts nothing.
@@ -522,12 +524,12 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/pr/rerequest", s.serveReRequest)
 	mux.HandleFunc("GET /api/outcomes", s.serveOutcomes)
 	mux.HandleFunc("GET /api/ships/{session}/findings", s.serveFindings)
-	mux.Handle("POST /api/ships/{session}/merge", s.mergeGuarded(http.HandlerFunc(s.serveMerge)))
-	mux.Handle("PUT /api/ships/{session}/auto-merge", s.mergeGuarded(http.HandlerFunc(s.serveAutoMerge)))
-	mux.Handle("POST /api/ships/{session}/update-branch", s.mergeGuarded(http.HandlerFunc(s.serveUpdateBranch)))
-	mux.Handle("POST /api/ships/{session}/ready-for-review", s.mergeGuarded(http.HandlerFunc(s.serveReadyForReview)))
+	mux.Handle("POST /api/ships/{session}/merge", s.stationOrGuarded(http.HandlerFunc(s.serveMerge)))
+	mux.Handle("PUT /api/ships/{session}/auto-merge", s.stationOrGuarded(http.HandlerFunc(s.serveAutoMerge)))
+	mux.Handle("POST /api/ships/{session}/update-branch", s.stationOrGuarded(http.HandlerFunc(s.serveUpdateBranch)))
+	mux.Handle("POST /api/ships/{session}/ready-for-review", s.stationOrGuarded(http.HandlerFunc(s.serveReadyForReview)))
 	mux.HandleFunc("GET /api/ships/{session}/stack", s.serveStackShape)
-	mux.Handle("POST /api/ships/{session}/stack", s.mergeGuarded(http.HandlerFunc(s.serveStackLink)))
+	mux.Handle("POST /api/ships/{session}/stack", s.stationOrGuarded(http.HandlerFunc(s.serveStackLink)))
 	mux.HandleFunc("POST /api/moored/refresh", s.serveMooredRefresh)
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/close", s.serveCrewClose)
 	mux.HandleFunc("POST /api/ships/{session}/messages", s.serveSendInput)
@@ -540,6 +542,18 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ships/{session}/pr", s.servePRDetail)
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/messages", s.serveSendInput)
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/interrupt", s.serveInterrupt)
+}
+
+// A paired station applied its own merge guard to its engineer's request before forwarding it.
+func (s *Service) stationOrGuarded(h http.Handler) http.Handler {
+	guarded := s.mergeGuarded(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.StationOf != nil && s.StationOf(r) != "" {
+			h.ServeHTTP(w, r)
+			return
+		}
+		guarded.ServeHTTP(w, r)
+	})
 }
 
 // tick catches changes no tmux event announces: NoHookWait and the end of the sail-off.

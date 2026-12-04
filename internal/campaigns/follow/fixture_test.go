@@ -540,16 +540,19 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // idle waits until no campaign has a read under way, on the service's own goroutine or a request's.
 func (r *rig) idle() {
 	r.t.Helper()
-	eventually(r.t, "the reads to finish", func() bool {
-		r.svc.mu.Lock()
-		defer r.svc.mu.Unlock()
-		for _, rd := range r.svc.reads {
-			if rd.active.Load() != 0 {
-				return false
-			}
+	eventually(r.t, "the reads to finish", func() bool { return !r.reading() })
+}
+
+// reading says whether any campaign has a read under way.
+func (r *rig) reading() bool {
+	r.svc.mu.Lock()
+	defer r.svc.mu.Unlock()
+	for _, rd := range r.svc.reads {
+		if rd.active.Load() != 0 {
+			return true
 		}
-		return true
-	})
+	}
+	return false
 }
 
 // shipsChanged tells the service the ships changed and returns once it has acted on that: the second poke is

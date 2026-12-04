@@ -41,3 +41,7 @@ ADR 0034 said that if auto-merge were ever wanted, it would come back as a per-f
 - A ship first launched before the server kept this record gets back only part of it: while it runs, what the order check reads from its tmux options (its launch URL if that is a PR or a stack, the stack's layers, and the launch PRs listed there); once moored, the poll adds the moored record's URL. Anything else that first launch named stays unrecorded, so only the ownership check bounds it.
 - A first launch's text is read without a cap, so a URL it merely mentions, or guesses ahead of the PR, keeps that PR from auto-merging.
 - The store is files under `$ADMIRAL_HOME`, which a ship's user account can write. The running server holds both in memory, so an edit would count only after a restart; the next write by the server replaces it.
+
+## Amendment (2026-12-04)
+
+With paired stations, the five merge routes (merge, auto-merge, update-branch, ready-for-review and the stack write) accept a paired station's token without the owner's own merge guard, because the station the engineer opened has already applied its guard before forwarding. The stored peer token is therefore a merge credential on the owner. This is accepted. The best-effort check against a ship using it is the autopilot guard hook, which refuses a write to those routes (`admiral_merge`); its gaps are listed in `docs/agents/codebase/hooks-and-guard.md`.

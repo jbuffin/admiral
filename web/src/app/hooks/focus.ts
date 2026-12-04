@@ -35,7 +35,7 @@ export function useFocusOnClose(open: boolean, target: FocusTarget): void {
 export function useReleaseFocusWhen(unusable: boolean, onFocusChange: ((focused: boolean) => void) | undefined): void {
   const latest = useRef(onFocusChange);
   latest.current = onFocusChange;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (unusable) latest.current?.(false);
     return () => latest.current?.(false);
   }, [unusable]);

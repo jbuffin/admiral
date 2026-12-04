@@ -415,6 +415,51 @@ func pairStations(t *testing.T, a, b *station) (idA, idB string) {
 	return stationID(a), stationID(b)
 }
 
+func TestActingThroughOneStationTakesEffectOnTheShipsStation(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	if err := os.WriteFile(wb.cue, []byte("hook working\nwait go\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+	_, idB := pairStations(t, a, b)
+	sh := wb.launch(map[string]any{"fleet": "w", "harness": "claude", "dir": wb.checkout("proj"), "skill": noSkill})
+	_, inbox := shipPaths(wb.record(sh.Session))
+	seedItem(t, inbox, "q-1", questionItem("q-1", "2026-10-22T10:00:00Z"))
+	seedItem(t, inbox, "q-2", questionItem("q-2", "2026-10-22T10:05:00Z"))
+	wb.in.waitInbox(t, "q-1", "q-2")
+	onB := a.base() + "/api/v1/stations/" + idB
+
+	answer := map[string]any{"answers": map[string]any{
+		"1": map[string]any{"choice": "Beta"}, "2": map[string]any{"choice": []string{"X"}}}}
+	if code, body := send(t, http.MethodPost, onB+"/inbox/"+sh.Session+"/q-1/answer", answer); code/100 != 2 {
+		t.Fatalf("answering station B's item through station A: %d %s", code, body)
+	}
+	if raw, err := os.ReadFile(filepath.Join(inbox, "q-1.answer.json")); err != nil || !strings.Contains(string(raw), `"Beta"`) {
+		t.Errorf("station B's ship got the answer %q (%v), want the choice Beta", raw, err)
+	}
+	if code, body := send(t, http.MethodPost, onB+"/inbox/"+sh.Session+"/q-2/remove", nil); code/100 != 2 {
+		t.Fatalf("removing station B's item through station A: %d %s", code, body)
+	}
+	wb.in.waitInbox(t)
+
+	// A merge needs A's merge token; B takes it from A, and answers that a live ship is not moored.
+	merge := onB + "/ships/" + sh.Session + "/merge"
+	if code, body := send(t, http.MethodPost, merge, map[string]any{}); code != http.StatusForbidden {
+		t.Errorf("a merge through station A with no merge token: %d %s, want 403", code, body)
+	}
+	code, body := through(t, http.MethodPost, merge, "", `{}`, map[string]string{"X-Admiral-Merge-Token": wa.pageMergeToken(t)})
+	if code != http.StatusConflict || !strings.Contains(string(body), "is not moored") {
+		t.Errorf("a merge through station A with its merge token: %d %s, want station B's 409 that the ship is not moored", code, body)
+	}
+
+	if code, body := send(t, http.MethodPost, onB+"/ships/"+sh.Session+"/stop", nil); code != http.StatusOK {
+		t.Fatalf("stopping station B's ship through station A: %d %s", code, body)
+	}
+	wb.waitGone(sh.Session, "stopped through station A")
+}
+
 func TestStationsListEachOthersShips(t *testing.T) {
 	t.Parallel()
 	wa, wb := newWorld(t), newWorld(t)

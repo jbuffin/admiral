@@ -13,15 +13,18 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/inbox"
 )
 
 const (
 	forwardTimeout = 20 * time.Second
-	// An answer can capture the pane for a few seconds per question; the page waits this long too.
+	// For slow routes: an answer captures the pane per question, a merge or review gives gh minutes, and a wake launches a ship.
 	answerTimeout = 3 * time.Minute
 
 	maxAnswer = 64 << 10
 	maxList   = 1 << 20
+	// A PR's bodies and comments or a findings file come back whole.
+	maxPR = 16 << 20
 	// A page is 200 items of up to 84 KiB each, which JSON escaping can grow sixfold.
 	maxPage = 128 << 20
 )
@@ -33,6 +36,7 @@ type stationRoute struct {
 	maxBody      int64
 	maxAnswer    int64
 	slow         bool
+	merges       bool   // passes this station's merge guard first
 	unready      string // the 503 when this station has no routes of its own to serve it
 	// check refuses a body that may not be forwarded.
 	check func(http.ResponseWriter, []byte) bool
@@ -47,22 +51,62 @@ var shipRoutes = []stationRoute{
 	{method: http.MethodPost, name: "answer", boat: true, maxBody: 64 << 10, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodGet, name: "usage", maxAnswer: maxList},
 	{method: http.MethodPut, name: "position", maxBody: 4096, maxAnswer: maxAnswer, unready: "this station can't save positions yet"},
+	{method: http.MethodPost, name: "ready-seen", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "input-seen", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "seen", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "dismiss", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "unfollow", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "wake", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "answer-review", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "fix", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "next", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "rereview", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "pr/rerequest", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "stop", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "return", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "commodore", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodGet, name: "findings", maxAnswer: maxPR},
+	{method: http.MethodGet, name: "pr", maxAnswer: maxPR},
+	{method: http.MethodGet, name: "stack", maxAnswer: maxPR},
+	{method: http.MethodPost, name: "merge", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPut, name: "auto-merge", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPost, name: "update-branch", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPost, name: "ready-for-review", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPost, name: "stack", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+}
+
+var itemRoutes = []stationRoute{
+	{method: http.MethodPost, name: "answer", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "submit", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "discard", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "findings", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "remove", maxBody: 1 << 20, maxAnswer: maxAnswer},
 }
 
 func (r *Relay) Routes(mux *http.ServeMux) {
 	r.bridgeRoutes(mux)
 	const ship = "/api/stations/{id}/ships/{session}/"
 	for _, route := range shipRoutes {
-		mux.HandleFunc(route.method+" "+ship+route.name, r.serveShip(route))
+		var h http.Handler = r.serveShip(route)
+		if route.merges {
+			h = r.mergeGuarded(h)
+		}
+		mux.Handle(route.method+" "+ship+route.name, h)
 		if route.boat {
 			mux.HandleFunc(route.method+" "+ship+"crew/{name}/"+route.name, r.serveShip(route))
 		}
 	}
 	r.launchRoutes(mux)
 	mux.HandleFunc("POST /api/stations/{id}/ships", r.serveRelayedLaunch)
-	mux.HandleFunc("/api/stations/{id}/ships/", func(w http.ResponseWriter, _ *http.Request) {
+	for _, route := range itemRoutes {
+		mux.HandleFunc(route.method+" /api/stations/{id}/inbox/{session}/{item}/"+route.name, r.serveItem(route))
+	}
+	unlisted := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
-	})
+	}
+	mux.HandleFunc("/api/stations/{id}/ships/", unlisted)
+	// Without its own pattern the mux redirects it to the one above; one naming no method conflicts with the station links routes.
+	mux.HandleFunc("GET /api/stations/{id}/ships", unlisted)
 }
 
 // serveShip answers a ship's route from the station that runs the ship.
@@ -72,13 +116,35 @@ func (r *Relay) serveShip(route stationRoute) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		path, raw = "/ships"+path+"/"+route.name, "/ships"+raw+"/"+route.name
-		if req.PathValue("id") == r.Self {
-			r.serveOwn(w, req, "/api"+path, "/api"+raw, cmp.Or(route.unready, "this station can't serve its ships yet"))
+		r.serve(w, req, route, "/ships"+path+"/"+route.name, "/ships"+raw+"/"+route.name,
+			cmp.Or(route.unready, "this station can't serve its ships yet"))
+	}
+}
+
+// serveItem answers an Inbox item's action from the station that holds the item.
+func (r *Relay) serveItem(route stationRoute) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		path, raw, ok := r.shipTarget(w, req)
+		if !ok {
 			return
 		}
-		r.passOn(w, req, route, "/api/v1"+raw)
+		item := req.PathValue("item")
+		if item == "." || item == ".." || strings.EqualFold(item, inbox.AdmiralSession) {
+			writeError(w, http.StatusNotFound, "item not found")
+			return
+		}
+		r.serve(w, req, route, "/inbox"+path+"/"+item+"/"+route.name, "/inbox"+raw+"/"+url.PathEscape(item)+"/"+route.name,
+			"this station can't act on its Inbox yet")
 	}
+}
+
+// serve answers a checked call here or on the station named in it; path and raw follow "/api".
+func (r *Relay) serve(w http.ResponseWriter, req *http.Request, route stationRoute, path, raw, unready string) {
+	if req.PathValue("id") == r.Self {
+		r.serveOwn(w, req, "/api"+path, "/api"+raw, unready)
+		return
+	}
+	r.passOn(w, req, route, "/api/v1"+raw)
 }
 
 // passOn forwards req to target on the paired station its path names, and answers with what it says.
@@ -124,6 +190,11 @@ func (r *Relay) shipTarget(w http.ResponseWriter, req *http.Request) (path, raw 
 		writeError(w, http.StatusNotFound, "ship not found")
 		return "", "", false
 	}
+	// An Admiral notice belongs to the station that raised it; APFS folds case.
+	if strings.EqualFold(session, inbox.AdmiralSession) {
+		writeError(w, http.StatusNotFound, "ship not found")
+		return "", "", false
+	}
 	if boat == "." || boat == ".." {
 		writeError(w, http.StatusNotFound, "crew boat not found")
 		return "", "", false
@@ -142,6 +213,16 @@ func (r *Relay) refuseStationCaller(w http.ResponseWriter, req *http.Request, ms
 	}
 	writeError(w, http.StatusForbidden, msg)
 	return true
+}
+
+// The owning station trusts this one's token, so the engineer's merge guard has to hold here.
+func (r *Relay) mergeGuarded(next http.Handler) http.Handler {
+	if r.MergeGuard == nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusForbidden, "merging is not available")
+		})
+	}
+	return r.MergeGuard(next)
 }
 
 // serveOwn answers a call addressed to this station's own ID from its own route.
@@ -187,11 +268,7 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	if timeout == 0 {
 		timeout = fallback
 	}
-	deadline := r.Deadline
-	if deadline == nil {
-		deadline = context.WithTimeout
-	}
-	ctx, cancel := deadline(ctx, timeout)
+	ctx, cancel := r.deadline(ctx, timeout)
 	defer cancel()
 	fail := func(err error) { unreached(w, station, err) }
 	out, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(station.URL, "/")+target, bytes.NewReader(body))
@@ -223,6 +300,9 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	if int64(len(answer)) > route.maxAnswer {
 		writeError(w, http.StatusBadGateway, station.Name+" answered with too much")
 		return 0, nil, false
+	}
+	if cache := resp.Header.Get("Cache-Control"); cache != "" {
+		w.Header().Set("Cache-Control", cache)
 	}
 	return resp.StatusCode, answer, true
 }

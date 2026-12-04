@@ -3,6 +3,7 @@ package inbox
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNoticeOnlyFromAdmiralSession(t *testing.T) {
@@ -12,6 +13,19 @@ func TestNoticeOnlyFromAdmiralSession(t *testing.T) {
 	}
 	if _, err := parseItem(b, "some-ship", "n-1"); err == nil {
 		t.Error("a notice in a ship's inbox was accepted")
+	}
+}
+
+func TestTwoNoticesWrittenAtTheSameInstantAreBothKept(t *testing.T) {
+	home := t.TempDir()
+	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	for _, body := range []string{"first", "second"} {
+		if _, err := writeNotice(home, now, "t", body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := OpenNotices(home); len(n) != 2 {
+		t.Errorf("got %d notices, want both", len(n))
 	}
 }
 
