@@ -56,6 +56,8 @@ type Relay struct {
 	Timeout time.Duration
 	// AnswerTimeout bounds a forwarded answer, which takes longer; zero means the default.
 	AnswerTimeout time.Duration
+	// Deadline applies those two; nil means context.WithTimeout, and a test can expire it without a clock.
+	Deadline func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 
 	mu      sync.Mutex
 	feeds   map[string]*stationFeed

@@ -327,12 +327,12 @@ func TestAStationRefusingTheTokenOnALaunchIsAGatewayError(t *testing.T) {
 func TestALaunchThatTimesOutNamesTheStationAndIsNotRetried(t *testing.T) {
 	t.Parallel()
 	b, l := hangs(t), &links{}
-	bd := launchBoard(t, b, l, func(r *relay.Relay) { r.AnswerTimeout = 50 * time.Millisecond })
+	bd := launchBoard(t, b, l, func(r *relay.Relay) { r.AnswerTimeout, r.Deadline = picked, expiresOnArrival(t, b) })
 	msg := wantError(t, bd.launch(t, map[string]any{"station_fleet": "gamma", "link": true}), http.StatusGatewayTimeout)
 	if !strings.Contains(msg, "Barnacle") {
 		t.Errorf("the error %q doesn't name the station", msg)
 	}
-	calledOnce(t, b)
+	b.one(t)
 	bd.bystander.none(t)
 	wantNoLocal(t, bd)
 	l.wantMade(t)

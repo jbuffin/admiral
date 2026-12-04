@@ -3,6 +3,7 @@ package relay_test
 // A boarded ship's HTTP routes are answered by the station that runs it, through this one.
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -26,11 +27,12 @@ type seen struct{ method, path, query, authorization, cookie, contentType, body 
 type station struct {
 	url   string
 	calls chan seen
+	hung  chan struct{} // one send per call a hanging station is holding
 }
 
 func newStation(t *testing.T, answer http.HandlerFunc) *station {
 	t.Helper()
-	s := &station{calls: make(chan seen, 8)}
+	s := &station{calls: make(chan seen, 8), hung: make(chan struct{}, 8)}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		s.calls <- seen{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, r.Header.Get("Authorization"),
@@ -59,7 +61,9 @@ func okStation(t *testing.T) *station {
 func hangs(t *testing.T) *station {
 	t.Helper()
 	release := make(chan struct{})
-	s := newStation(t, func(_ http.ResponseWriter, r *http.Request) {
+	var s *station
+	s = newStation(t, func(_ http.ResponseWriter, r *http.Request) {
+		s.hung <- struct{}{}
 		select {
 		case <-r.Context().Done():
 		case <-release:
@@ -67,6 +71,27 @@ func hangs(t *testing.T) *station {
 	})
 	t.Cleanup(func() { close(release) })
 	return s
+}
+
+// picked only tells which timeout the relay chose; no clock ever runs it out.
+const picked = 7 * time.Second
+
+// expiresOnArrival passes the relay's deadline once s has the call, so a slow machine can't pass it first.
+func expiresOnArrival(t *testing.T, s *station) func(context.Context, time.Duration) (context.Context, context.CancelFunc) {
+	return func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		if d != picked {
+			t.Errorf("the call got a %s deadline, want the one the test set", d)
+		}
+		ctx, cancel := context.WithCancelCause(parent)
+		go func() {
+			select {
+			case <-s.hung:
+				cancel(context.DeadlineExceeded)
+			case <-ctx.Done():
+			}
+		}()
+		return ctx, func() { cancel(nil) }
+	}
 }
 
 func (s *station) one(t *testing.T) seen {
@@ -439,14 +464,14 @@ func TestASlowStationsShipRouteTimesOutOnce(t *testing.T) {
 		set   func(*relay.Relay)
 	}{
 		"messages": {relayed{http.MethodPost, "messages", `{"text":"ahoy"}`},
-			func(r *relay.Relay) { r.Timeout = 50 * time.Millisecond }},
+			func(r *relay.Relay) { r.Timeout = picked }},
 		"answer": {relayed{http.MethodPost, "answer", `{"card":"permission"}`},
-			func(r *relay.Relay) { r.AnswerTimeout = 50 * time.Millisecond }},
+			func(r *relay.Relay) { r.AnswerTimeout = picked }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			b := hangs(t)
-			rec := newBoard(t, b, c.set).send(t, c.route.method, shipRoute(bID, c.route.rest), c.route.body)
+			rec := newBoard(t, b, c.set, func(r *relay.Relay) { r.Deadline = expiresOnArrival(t, b) }).send(t, c.route.method, shipRoute(bID, c.route.rest), c.route.body)
 			wantError(t, rec, http.StatusGatewayTimeout)
 			b.one(t)
 		})

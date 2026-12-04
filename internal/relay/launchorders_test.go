@@ -241,7 +241,7 @@ func TestASlowStationsLaunchReadTimesOutOnce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			b := hangs(t)
-			bd := newBoard(t, b, func(r *relay.Relay) { r.Timeout = 50 * time.Millisecond })
+			bd := newBoard(t, b, func(r *relay.Relay) { r.Timeout, r.Deadline = picked, expiresOnArrival(t, b) })
 			wantError(t, bd.send(t, c.method, c.at(bID), c.body), http.StatusGatewayTimeout)
 			b.one(t)
 		})
