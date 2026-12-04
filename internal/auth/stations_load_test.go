@@ -183,7 +183,8 @@ func TestStationListNamesEveryCapabilityAStationLacks(t *testing.T) {
 		missing []string
 		ships   int
 	}{
-		{"only the load", []string{"stations", "station-status"}, []string{"station-load"}, 3},
+		{"the load and the fleet relay", []string{"stations", "station-status"}, []string{"station-load", "fleet-relay"}, 3},
+		{"only the fleet relay", []string{"stations", "station-status", "station-load"}, []string{"fleet-relay"}, 3},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := newStatusRig(t)
