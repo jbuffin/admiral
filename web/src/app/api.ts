@@ -1004,3 +1004,43 @@ export const fetchRemote = () => call<RemoteView>('GET', '/remote');
 export const editLogins = (change: { add: string } | { remove: string }) => call<RemoteView>('POST', '/remote/logins', change);
 export const runTailscaleSetup = () => call<{ ok: boolean; checks: RemoteCheck[] }>('POST', '/remote/setup', { confirm: true }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
 export const turnOffTailscale = () => call<RemoteView>('POST', '/remote/off', { confirm: true });
+
+export interface StationStatus {
+  id: string;
+  name: string;
+  online: boolean;
+  version: string;
+  ships: number;
+  fleets: { key: string; name: string }[];
+  missing: string[];
+}
+
+export interface PairedStation extends StationStatus {
+  login: string;
+  node: string;
+  pairedAt: string;
+  lastSeen: string;
+}
+
+export interface StationsView {
+  self: StationStatus;
+  stations: PairedStation[];
+}
+
+export interface DiscoveredMac {
+  dnsName: string;
+  shortName: string;
+  hostName: string;
+  ok: boolean;
+  reason: string;
+}
+
+// Station records, not ships, so these paths are not built by shipAddress.ts.
+const STATIONS = '/stations';
+export const fetchStations = () => call<StationsView>('GET', STATIONS);
+export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
+export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
+  const r = await call<{ discovered: DiscoveredMac[] }>('GET', `${STATIONS}/discovered`);
+  return r.ok ? { ok: true, data: r.data.discovered } : r;
+}
+export const addStation = (name: string, code: string) => call<{ station: { id: string; name: string } }>('POST', STATIONS, { name, code });

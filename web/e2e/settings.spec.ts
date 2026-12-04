@@ -4,7 +4,7 @@ import { homedir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test, type Admiral } from './fixtures';
-import { cannedSearch, seedOrders } from './orders';
+import { cannedSearch, expectTouchTarget, seedOrders } from './orders';
 import { HOME, TS_LOGIN, TS_NAME, WORK, fakeTailscale, gitCheckout, seedFleets, setRemote, stubClipboard, watchPage, withFakeGh } from './shell';
 
 // The fleets are `zulu` (Westwind) and `alpha` (Homeport); zulu is the active fleet until one is chosen.
@@ -922,4 +922,46 @@ test("a fleet's AdmiralBot page writes its chat settings, instructions, notes an
   const zulu = () => JSON.parse(readFileSync(join(admiral.home, 'config.json'), 'utf8')).fleets.zulu as { chat?: Record<string, unknown> };
   await expect.poll(() => zulu().chat).toMatchObject({ harness: 'codex' });
   expect(watch.unversioned()).toEqual([]);
+});
+
+test('Stations opens from Settings, This Mac keeps its new name and Join stations shows a code', async ({ page, admiral }) => {
+  const ts = fakeTailscale(admiral);
+  setRemote(admiral, { tailscale: true, allowedLogins: [TS_LOGIN] });
+  await admiral.start({ env: ts.env });
+  ts.serve(new URL(admiral.url).port);
+  const selfName = async () => ((await (await fetch(`${admiral.url}api/v1/stations`)).json()) as { self: { name: string } }).self.name;
+  const watch = watchPage(page, admiral.url);
+  const me = page.getByRole('listitem').filter({ hasText: 'This Mac' });
+  const name = me.getByRole('textbox', { name: 'Station name' });
+
+  await page.goto(admiral.url + 'app/preferences/admiral/remote');
+  await prefsNav(page).getByRole('link', { name: 'Stations', exact: true }).tap();
+  await expect(page).toHaveURL(/\/app\/preferences\/admiral\/stations/);
+  await expect(me).toContainText(TS_NAME);
+  await expectTouchTarget(name, 44);
+
+  await name.fill('Quarterdeck');
+  await name.press('Enter');
+  await expect.poll(selfName).toBe('Quarterdeck');
+  await page.reload();
+  await expect(name).toHaveValue('Quarterdeck');
+
+  const join = page.getByRole('button', { name: 'Join stations' });
+  await expectTouchTarget(join, 44);
+  await join.tap();
+  await expect(page.getByText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)).toBeVisible();
+  await expectTouchTarget(page.getByRole('button', { name: 'New code' }), 44);
+
+  const add = page.getByRole('button', { name: 'Add a station', exact: true });
+  await expectTouchTarget(add, 44);
+  await add.tap();
+  const panel = page.getByRole('group', { name: 'Add a station' });
+  for (const control of [
+    panel.getByRole('textbox', { name: 'Tailnet name' }),
+    panel.getByRole('textbox', { name: 'Code' }),
+    panel.getByRole('button', { name: 'Add station' }),
+  ])
+    await expectTouchTarget(control, 44);
+
+  expect(watch.errors).toEqual([]);
 });

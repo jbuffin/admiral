@@ -58,19 +58,20 @@ export function chatTerminalOf(path: string): string | null {
   }
 }
 
-const PREFERENCES_PAGES = ['fleet', 'admiralbot', 'github', 'sources', 'capabilities', 'usage', 'limits', 'allow-rules', 'all-usage', 'ships', 'remote', 'install', 'notifications'] as const;
+const PREFERENCES_PAGES = ['fleet', 'admiralbot', 'github', 'sources', 'capabilities', 'usage', 'limits', 'allow-rules', 'all-usage', 'ships', 'remote', 'stations', 'install', 'notifications'] as const;
 
-const GLOBAL_PAGES: string[] = ['ships', 'remote', 'all-usage', 'install', 'notifications'];
+const GLOBAL_PAGES: string[] = ['ships', 'remote', 'stations', 'all-usage', 'install', 'notifications'];
 
 // The global pages live only under the reserved `admiral` segment; any other page there belongs to a fleet keyed `admiral`.
-const globalPage = (path: string): 'ships' | 'remote' | 'all-usage' | 'install' | 'notifications' | null => {
+const globalPage = (path: string): 'ships' | 'remote' | 'stations' | 'all-usage' | 'install' | 'notifications' | null => {
   const [id, key, page] = segments(path);
-  return id === 'preferences' && key === 'admiral' && GLOBAL_PAGES.includes(page) ? (page as 'ships' | 'remote' | 'all-usage' | 'install' | 'notifications') : null;
+  return id === 'preferences' && key === 'admiral' && GLOBAL_PAGES.includes(page) ? (page as 'ships' | 'remote' | 'stations' | 'all-usage' | 'install' | 'notifications') : null;
 };
 
 export const preferencesPath = '/app/preferences';
 export const shipsSettingsPath = '/app/preferences/admiral/ships';
 export const remotePath = '/app/preferences/admiral/remote';
+export const stationsSettingsPath = '/app/preferences/admiral/stations';
 export const notificationsPath = '/app/preferences/admiral/notifications';
 export const usageAllPath = '/app/preferences/admiral/all-usage';
 export const installPath = '/app/preferences/admiral/install';

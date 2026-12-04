@@ -355,8 +355,8 @@ a { color: inherit; text-decoration: none; }
 .meta { font-size: var(--font-size-meta); color: var(--color-muted); }
 .note { margin: 0; font-size: var(--font-size-meta); color: var(--color-text2); overflow-wrap: anywhere; }
 .note.warn { color: var(--color-needs); }
-/* a settings row's span subline rule (.set .t span) would otherwise mute it */
-.set .t span.note.warn { color: var(--color-needs); }
+/* a settings row's span subline rule (.set .t span) would otherwise mute them */
+.set .t span.note.warn, .set .t span.note.error-text { color: var(--color-needs); }
 .launch-error { margin: 0; padding: 8px 10px; border: 1px solid var(--color-needs-line); background: var(--color-needs-bg); border-radius: var(--shape-radius-md); overflow-wrap: anywhere; }
 .launch-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; }
 @media (min-width: 641px) {
@@ -519,7 +519,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .md-icode:focus-visible + .md-imark .md-i-copy { display: block; }
 .md-copy .md-i-check, .md-copy[data-copied] .md-i-copy, .md-icode[data-copied] + .md-imark .md-i-copy { display: none; }
 .md-copy[data-copied] .md-i-check, .md-icode[data-copied] + .md-imark .md-i-check { display: block; }
-.md a { color: var(--color-accent); text-decoration: underline; }
+.md a, .station-link { color: var(--color-accent); text-decoration: underline; }
 .md blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--color-line2); color: var(--color-text2); }
 .md hr { border: 0; border-top: 1px solid var(--color-line2); margin: 12px 0; }
 .md li > ul, .md li > ol { margin: 2px 0; }
@@ -672,6 +672,29 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .tailscale > .note { margin-top: 12px; }
 .set-add { display: flex; gap: 8px; margin: 0 0 14px; }
 .set-add input { flex: 1; min-width: 0; min-height: var(--shape-button-height); padding: 0 10px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-sm); background: var(--color-panel); color: inherit; font: inherit; }
+.station.set { flex-wrap: wrap; }
+.station .t { flex: 1 1 14rem; }
+.station .t input { align-self: stretch; max-width: 100%; }
+.note.station-list-error { margin: 0 0 14px; }
+.station-panel > .btn { align-self: flex-start; }
+.station-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
+.station.offline input, .station.offline .station-facts { opacity: 0.6; }
+.set .t span.station-update { align-self: flex-start; padding: 2px 8px; border: 1px solid var(--color-needs-line); border-radius: 999px; background: var(--color-needs-bg); color: var(--color-text); }
+.station-join { margin-bottom: 14px; }
+.station-code { font-family: var(--font-mono); font-size: 28px; letter-spacing: 0.08em; font-weight: 600; }
+.station-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.station-picks { display: flex; flex-direction: column; gap: 8px; }
+.btn.station-pick { justify-content: flex-start; padding: 8px 14px; text-align: left; white-space: normal; line-height: 1.4; }
+.btn.station-pick[aria-pressed='true'] { border-color: var(--color-accent); background: var(--color-sel); }
+.btn.station-pick:disabled { color: var(--color-muted); }
+.btn.station-pick .label { display: flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; overflow-wrap: anywhere; }
+.station-pick .station-tailnet, .station-reason { font-size: var(--font-size-meta); font-weight: 400; color: var(--color-muted); }
+.station-add { flex-wrap: wrap; margin: 0; }
+.station-add input { flex-basis: 12rem; }
+@media (pointer: coarse) {
+  .set-add input { min-height: var(--shape-min-touch-target); }
+  .station-link { display: inline-flex; align-items: center; min-height: var(--shape-min-touch-target); margin-block: -13px; vertical-align: baseline; }
+}
 .pair-url { font-family: var(--font-mono); font-size: var(--font-size-mono); color: var(--color-muted); overflow-wrap: anywhere; }
 .pair-code { font-family: var(--font-mono); font-size: 28px; letter-spacing: 0.08em; font-weight: 600; }
 .devices { list-style: none; margin: 0 0 14px; padding: 0; }

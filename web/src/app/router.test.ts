@@ -362,3 +362,15 @@ describe('another station’s routes', () => {
     expect(surfaceOf(path)?.id).toBe(surface);
   });
 });
+
+describe('Stations route', () => {
+  it('is a global Preferences page under the reserved admiral segment, and a fleet named stations keeps its pages', () => {
+    expect(preferencesPage('/app/preferences/admiral/stations')).toBe('stations');
+    expect(preferencesFleet('/app/preferences/admiral/stations')).toBeNull();
+    expect(surfaceOf('/app/preferences/admiral/stations')?.id).toBe('preferences');
+
+    expect(preferencesFleet('/app/preferences/stations/fleet')).toBe('stations');
+    expect(preferencesPage('/app/preferences/stations/fleet')).toBe('fleet');
+    expect(surfaceOf('/app/preferences/zulu/stations')).toBeUndefined();
+  });
+});
