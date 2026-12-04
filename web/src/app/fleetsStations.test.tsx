@@ -163,11 +163,8 @@ describe('what the ships socket is told', () => {
     socket().onopen?.();
     await vi.waitFor(() => expect(opens()).toContainEqual(open('fleet_open', STUDIO)));
     const first = socket();
-    // The next socket opens only after the retry wait, so the clock is the test's.
-    vi.useFakeTimers();
     first.drop();
-    await vi.advanceTimersByTimeAsync(1000);
-    vi.useRealTimers();
+    (await import('./shipsLink')).retryShips();
     await vi.waitFor(() => expect(FakeSocket.ships()).toHaveLength(2));
     socket().onopen?.();
     await vi.waitFor(() => expect(socket().sent.filter((m) => m.type === 'fleet_open')).toEqual([open('fleet_open', STUDIO)]));

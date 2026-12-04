@@ -1,5 +1,7 @@
 // This station with fleets of its own and others listed beside it, behind a stubbed server, for the remote fleet tests.
+import { effect } from '@preact/signals';
 import { vi } from 'vitest';
+import type { Dock } from './api';
 import { FakeSocket, SELF, STUDIO } from './testStations';
 
 export { FakeSocket, SELF, STUDIO };
@@ -27,7 +29,7 @@ export const fleet = (key: string, name: string, extra: Record<string, unknown> 
   ...extra,
 });
 
-export const dock = { id: 'claude', name: 'Claude', harness: 'claude', warnings: [], models: [], models_source: 'built_in', efforts: [] };
+export const dock: Dock = { harness: 'claude', executable: 'claude', executable_found: true, warnings: [], models: [], models_source: 'built_in' };
 
 export const listed = (id: string, name: string, fleets: Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({ id, name, online: true, version: 'v1', ships: 0, fleets, missing: [] as string[], ...extra });
 
@@ -74,6 +76,7 @@ export function stubServer() {
     await server.holds[path];
     if (path === '/api/v1/version') return json({ station: { id: SELF, name: 'MacBook Pro' } });
     if (path === '/api/v1/stations') return server.stationsFail ? json({}, 500) : json({ self: { id: SELF, name: 'MacBook Pro' }, stations: server.stations });
+    if (path === '/api/v1/ships') return json([]);
     if (path === '/api/v1/config') return json({ fleets: server.local, default_fleet: 'alpha', default_fleet_fallback: true });
     const relayed = /^\/api\/v1\/stations\/([0-9a-f]{32})\/config$/.exec(path);
     if (relayed) return server.configs[relayed[1]] ? json({ fleets: server.configs[relayed[1]], default_fleet: '', default_fleet_fallback: true }) : json({}, 502);
@@ -102,6 +105,7 @@ export async function boot(url: string) {
   const stations = await import('./stations');
   const address = await import('./shipAddress');
   router.startRouter();
+  stops.push(effect(router.settleRoute));
   fleets.watchFleets();
   stops.push(link.watchShips(), stations.watchStation(), stations.watchStations());
   return { router, fleets, link, stations, address };

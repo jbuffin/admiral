@@ -70,6 +70,18 @@ test("shows the conversation, not the terminal, at a remote fleet's terminal add
   expect(FakeSocket.bridges()).toHaveLength(0);
 });
 
+test('asks nothing of any fleet and offers no message box until the station list answers', async () => {
+  let answer = () => {};
+  const page = await show(remote, { setup: (server) => (answer = server.hold('/api/v1/stations')) });
+  await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+  await vi.waitFor(() => expect(page.address.thisStation.value).not.toBe(''));
+  expect(screen.queryByRole('textbox', { name: 'Message AdmiralBot' })).toBeNull();
+  expect(page.server.sent.filter((r) => r.includes('/chat/'))).toEqual([]);
+  answer();
+  await heading('Far harbor');
+  expect(page.server.sent.filter((r) => r.includes('/chat/alpha'))).toEqual([]);
+});
+
 describe('a local fleet', () => {
   test('goes to its AdmiralBot settings', async () => {
     const page = await show('/app/chat?fleet=zulu', {

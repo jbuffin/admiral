@@ -122,6 +122,6 @@ describe('on this station', () => {
       server.stations = [];
     });
     expect(names()).toEqual(['Homeport', 'Westwind']);
-    expect(document.querySelector('.menu [title]')).toBeNull();
+    expect(screen.getByRole('menu', { name: 'Switch fleet' }).querySelector('[title]')).toBeNull();
   });
 });
