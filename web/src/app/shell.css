@@ -350,6 +350,14 @@ a { color: inherit; text-decoration: none; }
 .dock { display: flex; align-items: center; gap: 8px; min-height: var(--shape-min-touch-target); padding: 0 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
 .dock.on { background: var(--color-sel); border-color: var(--color-accent); }
 .checks { display: flex; flex-direction: column; }
+.station-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; max-height: calc(4 * 52px + 3 * 8px); overflow-y: auto; overscroll-behavior: contain; padding: 1px; }
+.station-card { position: relative; justify-content: space-between; min-height: 52px; padding: 6px 12px; gap: 10px; }
+.station-card input { position: absolute; opacity: 0; pointer-events: none; }
+.station-card:focus-within { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.station-card.off { opacity: .5; }
+.station-card-name { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock .meta { margin: 0; }
+.station-card .meta { text-align: right; }
 .check { display: flex; align-items: center; gap: 10px; min-height: var(--shape-min-touch-target); }
 .check input { width: 20px; height: 20px; flex: none; }
 .meta { font-size: var(--font-size-meta); color: var(--color-muted); }
