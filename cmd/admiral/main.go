@@ -522,7 +522,7 @@ func serve(args []string) error {
 		}), auth.WithSummary(func() auth.Summary {
 			s := auth.Summary{Version: version, Ships: len(shipService.List()), Fleets: []auth.FleetSummary{}}
 			for _, f := range cfg.Current().Fleets {
-				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name})
+				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex})
 			}
 			return s
 		}), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()),
@@ -788,7 +788,7 @@ func serve(args []string) error {
 		}
 		return paths
 	})
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links"}
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay"}
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}

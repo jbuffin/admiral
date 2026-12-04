@@ -97,6 +97,7 @@ func (r *Relay) Routes(mux *http.ServeMux) {
 		}
 	}
 	r.launchRoutes(mux)
+	r.fleetRoutes(mux)
 	mux.HandleFunc("POST /api/stations/{id}/ships", r.serveRelayedLaunch)
 	for _, route := range itemRoutes {
 		mux.HandleFunc(route.method+" /api/stations/{id}/inbox/{session}/{item}/"+route.name, r.serveItem(route))
@@ -144,12 +145,12 @@ func (r *Relay) serve(w http.ResponseWriter, req *http.Request, route stationRou
 		r.serveOwn(w, req, "/api"+path, "/api"+raw, unready)
 		return
 	}
-	r.passOn(w, req, route, "/api/v1"+raw)
+	r.passOn(w, req, req.PathValue("id"), route, "/api/v1"+raw)
 }
 
-// passOn forwards req to target on the paired station its path names, and answers with what it says.
-func (r *Relay) passOn(w http.ResponseWriter, req *http.Request, route stationRoute, target string) {
-	station, ok := r.station(w, req.PathValue("id"))
+// passOn forwards req to target on the paired station with id, and answers with what it says.
+func (r *Relay) passOn(w http.ResponseWriter, req *http.Request, id string, route stationRoute, target string) {
+	station, ok := r.station(w, id)
 	if !ok {
 		return
 	}
