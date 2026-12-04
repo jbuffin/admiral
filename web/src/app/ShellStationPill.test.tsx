@@ -104,6 +104,15 @@ test('a local ship offers what the remote one below leaves out', async () => {
   expect(await screen.findByRole('complementary', { name: 'Inbox' })).toBeTruthy();
 });
 
+test('on a phone a local ship’s head has the More actions menu', async () => {
+  phone();
+  stubStations();
+  await load();
+  show('/app/ships/l-2', [ship(SELF, 'l-2', 'Nearby', offering)]);
+  await boarded('Nearby');
+  expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy();
+});
+
 test('a remote ship’s route shows the ship view with its station, without the PR tab or what only its station can do', async () => {
   wide();
   const server = stubStations(undefined, editors);
