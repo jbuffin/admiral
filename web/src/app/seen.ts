@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { call, type Ship } from './api';
 import { readyToMerge, type Entry } from './inbox';
 import { peekKey } from './peekLink';
@@ -16,7 +16,8 @@ export function useSeenOnLeave(ship: Ship | undefined): void {
   const since = unseenStop(ship);
   if (ship && since && isLocal(ship)) last.current = { session: ship.session, since };
   const session = ship?.session;
-  useEffect(
+  // A layout cleanup exists from the first commit; useEffect's is missing if the view closes before paint.
+  useLayoutEffect(
     () => () => {
       const l = last.current;
       // A stop answered, or a ship gone, while the view was open has nothing left to mark.
@@ -34,7 +35,8 @@ export function useReadySeenOnLeave(entry: Entry, ship: Ship | undefined): void 
   const key = entry.type === 'merge' ? entry.key : '';
   const mooredAt = unseenReady(ship);
   if (key && ship && mooredAt && shown.current?.key !== key) shown.current = { key, address: ship, mooredAt };
-  useEffect(
+  // Layout, not passive, for the same reason as above.
+  useLayoutEffect(
     () => () => {
       const l = shown.current;
       if (!l || l.key !== key) return;
