@@ -40,9 +40,12 @@ type Relay struct {
 	Timeout time.Duration
 	// AnswerTimeout bounds a forwarded answer, which takes longer; zero means the default.
 	AnswerTimeout time.Duration
+	// DialDeadline bounds a relayed bridge's handshake with its station; nil means context.WithTimeout.
+	DialDeadline func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 
-	mu    sync.Mutex
-	feeds map[string]*stationFeed
+	mu      sync.Mutex
+	feeds   map[string]*stationFeed
+	bridges map[*relayedBridge]struct{}
 }
 
 // A redirect is never followed, so a station's token reaches only that station.

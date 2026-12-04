@@ -386,11 +386,17 @@ func TestEachBrowserHasItsOwnSocketToTheStation(t *testing.T) {
 
 func TestARelayedBridgeOutlivesTheDialsTimeout(t *testing.T) {
 	t.Parallel()
-	const timeout = time.Second
+	expire := make(chan context.CancelFunc, 1)
 	b := newBridgeStation(t, nil)
-	browser, upstream := newBridgeBoard(t, b, func(r *relay.Relay) { r.Timeout = timeout }).open(t, b, "saltpaw")
+	browser, upstream := newBridgeBoard(t, b, func(r *relay.Relay) {
+		r.DialDeadline = func(parent context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(parent)
+			expire <- cancel
+			return ctx, cancel
+		}
+	}).open(t, b, "saltpaw")
 	roundTrip(t, browser, upstream, "at once")
-	time.Sleep(timeout + 200*time.Millisecond)
+	recv(t, testCtx(t), expire, "the dial taking its deadline")()
 	roundTrip(t, browser, upstream, "later")
 }
 

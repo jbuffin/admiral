@@ -64,48 +64,17 @@ func (r *Relay) Routes(mux *http.ServeMux) {
 // serveShip answers a ship's route from the station that runs the ship.
 func (r *Relay) serveShip(route shipRoute) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		// The middleware lets a station token through, and a relayed call must not be relayed again.
-		if r.StationOf != nil && r.StationOf(req) != "" {
-			writeError(w, http.StatusForbidden, "a station can't reach a ship through another station")
+		path, raw, ok := r.shipTarget(w, req)
+		if !ok {
 			return
 		}
-		id, session, boat := req.PathValue("id"), req.PathValue("session"), req.PathValue("name")
-		// "." and ".." survive escaping and would name another route.
-		if session == "." || session == ".." {
-			writeError(w, http.StatusNotFound, "ship not found")
+		path, raw = "/ships"+path+"/"+route.name, "/ships"+raw+"/"+route.name
+		if req.PathValue("id") == r.Self {
+			r.serveOwn(w, req, "/api"+path, "/api"+raw, cmp.Or(route.unready, "this station can't serve its ships yet"))
 			return
 		}
-		if boat == "." || boat == ".." {
-			writeError(w, http.StatusNotFound, "crew boat not found")
-			return
-		}
-		path, raw := "/ships/"+session, "/ships/"+url.PathEscape(session)
-		if boat != "" {
-			path, raw = path+"/crew/"+boat, raw+"/crew/"+url.PathEscape(boat)
-		}
-		path, raw = path+"/"+route.name, raw+"/"+route.name
-		if id == r.Self {
-			if r.Local == nil {
-				writeError(w, http.StatusServiceUnavailable, cmp.Or(route.unready, "this station can't serve its ships yet"))
-				return
-			}
-			own := req.Clone(req.Context())
-			own.URL.Path, own.URL.RawPath = "/api"+path, "/api"+raw
-			r.Local.ServeHTTP(w, own)
-			return
-		}
-		var station *auth.PairedStation
-		for _, s := range r.Stations.PairedStations() {
-			if s.ID == id {
-				station = &s
-			}
-		}
-		if station == nil {
-			writeError(w, http.StatusNotFound, "no such station")
-			return
-		}
-		if station.Token == "" {
-			writeError(w, http.StatusServiceUnavailable, station.Name+" hasn't finished joining")
+		station, ok := r.station(w, req.PathValue("id"))
+		if !ok {
 			return
 		}
 		var body []byte
@@ -120,8 +89,66 @@ func (r *Relay) serveShip(route shipRoute) http.HandlerFunc {
 		if req.URL.RawQuery != "" {
 			target += "?" + req.URL.RawQuery
 		}
-		r.forward(w, req.Context(), *station, route, req.Method, target, body)
+		r.forward(w, req.Context(), station, route, req.Method, target, body)
 	}
+}
+
+// shipTarget is "/<session>[/crew/<name>]" of a relayed call, plain and escaped, or the refusal it writes.
+func (r *Relay) shipTarget(w http.ResponseWriter, req *http.Request) (path, raw string, ok bool) {
+	// The middleware lets a station token through, and a relayed call must not be relayed again.
+	if r.StationOf != nil && r.StationOf(req) != "" {
+		writeError(w, http.StatusForbidden, "a station can't reach a ship through another station")
+		return "", "", false
+	}
+	session, boat := req.PathValue("session"), req.PathValue("name")
+	// "." and ".." survive escaping and would name another route.
+	if session == "." || session == ".." {
+		writeError(w, http.StatusNotFound, "ship not found")
+		return "", "", false
+	}
+	if boat == "." || boat == ".." {
+		writeError(w, http.StatusNotFound, "crew boat not found")
+		return "", "", false
+	}
+	path, raw = "/"+session, "/"+url.PathEscape(session)
+	if boat != "" {
+		path, raw = path+"/crew/"+boat, raw+"/crew/"+url.PathEscape(boat)
+	}
+	return path, raw, true
+}
+
+// serveOwn answers a call addressed to this station's own ID from its own route.
+func (r *Relay) serveOwn(w http.ResponseWriter, req *http.Request, path, raw, unready string) {
+	if r.Local == nil {
+		writeError(w, http.StatusServiceUnavailable, unready)
+		return
+	}
+	own := req.Clone(req.Context())
+	own.URL.Path, own.URL.RawPath = path, raw
+	r.Local.ServeHTTP(w, own)
+}
+
+// station is the paired station with id that can be called, or the refusal it writes.
+func (r *Relay) station(w http.ResponseWriter, id string) (auth.PairedStation, bool) {
+	station, ok := r.paired(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such station")
+		return station, false
+	}
+	if station.Token == "" {
+		writeError(w, http.StatusServiceUnavailable, station.Name+" hasn't finished joining")
+		return station, false
+	}
+	return station, true
+}
+
+func (r *Relay) paired(id string) (auth.PairedStation, bool) {
+	for _, s := range r.Stations.PairedStations() {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return auth.PairedStation{}, false
 }
 
 func (r *Relay) forward(w http.ResponseWriter, ctx context.Context, station auth.PairedStation, route shipRoute, method, target string, body []byte) {
@@ -134,13 +161,7 @@ func (r *Relay) forward(w http.ResponseWriter, ctx context.Context, station auth
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	fail := func(err error) {
-		if errors.Is(err, context.DeadlineExceeded) {
-			writeError(w, http.StatusGatewayTimeout, station.Name+" did not answer in time")
-			return
-		}
-		writeError(w, http.StatusBadGateway, station.Name+" is offline")
-	}
+	fail := func(err error) { unreached(w, station, err) }
 	out, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(station.URL, "/")+target, bytes.NewReader(body))
 	if err != nil {
 		fail(err)
@@ -162,7 +183,7 @@ func (r *Relay) forward(w http.ResponseWriter, ctx context.Context, station auth
 		return
 	}
 	// A 401 passed on would tell the browser it is signed out of this Admiral.
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+	if refusedToken(resp.StatusCode) {
 		writeError(w, http.StatusBadGateway, station.Name+" refused this Admiral's token")
 		return
 	}
@@ -176,6 +197,19 @@ func (r *Relay) forward(w http.ResponseWriter, ctx context.Context, station auth
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(answer)
+}
+
+// unreached answers for a call the station gave no answer to.
+func unreached(w http.ResponseWriter, station auth.PairedStation, err error) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		writeError(w, http.StatusGatewayTimeout, station.Name+" did not answer in time")
+		return
+	}
+	writeError(w, http.StatusBadGateway, station.Name+" is offline")
+}
+
+func refusedToken(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {

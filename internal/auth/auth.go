@@ -180,9 +180,22 @@ func upgradesToWebSocket(r *http.Request) bool {
 	return false
 }
 
-// Only the ships socket, and only its plain path: an encoded one could route elsewhere.
+// Only the ships socket and a ship's or crew boat's bridge socket, on a plain path: an encoded one could route
+// elsewhere. A session starting "_" is a stand-in, a shell on this station rather than a ship.
 func stationMayUpgrade(r *http.Request) bool {
-	return r.URL.RawPath == "" && (r.URL.Path == "/ws" || r.URL.Path == "/ws/v1")
+	if r.URL.RawPath != "" {
+		return false
+	}
+	if r.URL.Path == "/ws" || r.URL.Path == "/ws/v1" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(r.URL.Path, "/ws/v1/bridge/")
+	if !ok {
+		rest, ok = strings.CutPrefix(r.URL.Path, "/ws/bridge/")
+	}
+	parts := strings.Split(rest, "/")
+	ship := ok && parts[0] != "" && !strings.HasPrefix(parts[0], "_")
+	return ship && (len(parts) == 1 || len(parts) == 3 && parts[1] == "crew" && parts[2] != "")
 }
 
 func (a *Auth) Middleware(next http.Handler) http.Handler {
