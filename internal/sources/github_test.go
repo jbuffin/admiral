@@ -195,9 +195,14 @@ func TestGitHubSourceRoutesItemsToFleets(t *testing.T) {
 	}
 	f.startSources()
 
-	ready := func(s SourceView) bool { return s.State == "ok" && len(s.orders("assigned-to-me")) > 0 }
-	a := f.waitView("gha", "orders", ready)
-	b := f.waitView("ghb", "orders", func(s SourceView) bool { return ready(s) && len(s.orders("review-requested")) > 0 })
+	// Views are listed one at a time, and an empty one still stamps RefreshedAt once its search has answered.
+	answered := func(ids ...string) func(SourceView) bool {
+		return func(s SourceView) bool {
+			return s.State == "ok" && !slices.ContainsFunc(ids, func(id string) bool { return s.view(id).RefreshedAt.IsZero() })
+		}
+	}
+	a := f.waitView("gha", "every asserted view answered", answered("assigned-to-me", "review-requested", "my-prs", "bugs"))
+	b := f.waitView("ghb", "every asserted view answered", answered("assigned-to-me", "review-requested", "my-prs"))
 
 	for _, c := range []struct {
 		src  SourceView
