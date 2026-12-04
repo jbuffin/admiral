@@ -13,7 +13,7 @@ import { ShipOrder, ShipRepo } from './ShipOrder';
 import { byWorkRepo, GROUP_TITLES, shipRowAge, workRepo, type ShipGroup } from './shipList';
 import { ReadyToMerge, StatusGlyph } from './StatusGlyph';
 import type { Ship } from './api';
-import { shipPath, shipKey, isLocal } from './shipAddress';
+import { shipPath, shipKey } from './shipAddress';
 import { StationPill } from './StationPill';
 
 function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: number; label: ComponentChildren }) {
@@ -42,9 +42,9 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
           <ShipOrder ship={ship} />
           {ship.tail ? <span class="ship-tail">{ship.tail}</span> : null}
           {rowButtons(ship, false).note ? <span class="ship-tail">{rowButtons(ship, false).note}</span> : null}
-          {isLocal(ship) ? <ReadyToMerge ship={ship} /> : null}
+          <ReadyToMerge ship={ship} />
           <MooredPRs ship={ship} now={now} />
-          {isLocal(ship) ? <MooredActions ship={ship} onError={setError} /> : null}
+          <MooredActions ship={ship} onError={setError} />
         </div>
         <div class="ship-side">
           {label}

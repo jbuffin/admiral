@@ -27,7 +27,7 @@ import { useReadySeenOnLeave, useSeenOnLeave } from './seen';
 import { chats, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
-import { shipPath, itemApi, shipKey, localShip, canTellLocal } from './shipAddress';
+import { shipPath, itemApi, shipKey, shipAt, canTellLocal, isLocal } from './shipAddress';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const WITHDRAWN = 'AdmiralBot withdrew this question.';
@@ -50,18 +50,22 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
   return (
     <>
       <div class="convo-area">
-        <ConversationView
-          conv={shown}
-          harness={(boat ?? ship).harness}
-          card={item ? { kind: 'none' } : cardFor(ship, boat, conv)}
-          ship={ship}
-          crew={boat?.name}
-          anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored'}
-          working={(boat ?? ship).status === 'underway'}
-          noneTitle={boat ? 'No conversation for this boat' : undefined}
-          openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}
-          loadOlder={loadOlder}
-        />
+        {isLocal(ship) ? (
+          <ConversationView
+            conv={shown}
+            harness={(boat ?? ship).harness}
+            card={item ? { kind: 'none' } : cardFor(ship, boat, conv)}
+            ship={ship}
+            crew={boat?.name}
+            anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored'}
+            working={(boat ?? ship).status === 'underway'}
+            noneTitle={boat ? 'No conversation for this boat' : undefined}
+            openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}
+            loadOlder={loadOlder}
+          />
+        ) : (
+          <p class="line">{"Another station's conversation isn't shown here yet."}</p>
+        )}
       </div>
       {children}
       <Composer target={target} box={box} primary={primary} />
@@ -72,7 +76,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
 /** back leaves Peek for the surface that opened it; the Inbox when none is given. */
 /** `primary` makes its message box take an unfocused paste; a page with another primary box leaves it off. */
 export function Peek({ entry, fold, back, gone = false, primary = false, onBridge = false }: { entry: Entry; fold: (text: string) => void; back?: { href: string; go: () => void }; gone?: boolean; primary?: boolean; onBridge?: boolean }) {
-  const ship = localShip(ships.value, entry.session);
+  const ship = shipAt(ships.value, entry);
   // Without this station's ID a local ship can be missing from the lookup, so nothing is called gone yet.
   const settled = shipsLoaded.value && canTellLocal(ships.value);
   const boat = entry.crew ? ship?.crew.find((b) => b.name === entry.crew!.name) : undefined;
@@ -87,7 +91,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const [review, setReview] = useState<ReviewUi>(blankReview);
   const [removing, setRemoving] = useState(false);
   const acting = useActing(entry, fold, lockedBy);
-  useSeenOnLeave(entry.type === 'stop' && !entry.crew ? ship : undefined);
+  useSeenOnLeave(entry.type === 'stop' && !entry.crew ? ship : undefined, { relayed: true });
   useReadySeenOnLeave(entry, ship);
   const findings = useFindings(entry);
   const crewNotes = useCrewNotes(entry);

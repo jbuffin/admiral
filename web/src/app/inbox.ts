@@ -1,6 +1,6 @@
 import type { CrewBoat, Ship } from './api';
 import { respondedPRs, reviews } from './moored';
-import { shipKey, type ShipAddress, isLocal } from './shipAddress';
+import { shipKey, type ShipAddress, thisStation } from './shipAddress';
 
 // The Inbox queue of the new shell: items and needs-you stops across every fleet. It is pure: time comes in
 // as `now` and nothing here sets a timer or reads a signal.
@@ -11,7 +11,7 @@ export interface InboxItem {
   id: string;
   session: string;
   station?: string;
-  kind: 'question' |'review' | 'findings' | 'notice' | 'wake_proposal' | 'routine_proposal' | 'event_proposal' | 'crew_notes' | 'crew_member' | 'mission' | 'campaign_draft' | 'drafting_ended' | 'allow_rules';
+  kind: 'question' | 'review' | 'findings' | 'notice' | 'wake_proposal' | 'routine_proposal' | 'event_proposal' | 'crew_notes' | 'crew_member' | 'mission' | 'campaign_draft' | 'drafting_ended' | 'allow_rules';
   created: string;
   title: string;
   name?: string;
@@ -135,25 +135,25 @@ export function createInboxQueue() {
     for (const it of input.items) {
       const key = itemKey(it, it.id);
       if (answered.has(key) || held.has(key)) continue;
-      out.push({ key, type: 'item', session: it.session, id: it.id, item: it, folded: null, since: Date.parse(it.created) || 0, fleet: itemFleet(it) });
+      out.push({ key, type: 'item', session: it.session, station: it.station, id: it.id,item: it, folded: null, since: Date.parse(it.created) || 0, fleet: itemFleet(it) });
     }
     for (const s of input.ships) {
       const key = stopKey(s);
       if (needsYou(s) && !held.has(key)) {
-        out.push({ key, type: 'stop', session: s.session, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
+        out.push({ key, type: 'stop', session: s.session, station: s.station, ship: s,folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
       }
       const mk = mergeKey(s);
       if (readyToMerge(s) && !stillSeen(s, mk) && !merged.has(mk) && !held.has(mk)) {
-        out.push({ key: mk, type: 'merge', session: s.session, ship: s, folded: null, since: mergeFirstSeen.get(mk) ?? 0, fleet: shipFleet(s) });
+        out.push({ key: mk, type: 'merge', session: s.session, station: s.station, ship: s,folded: null, since: mergeFirstSeen.get(mk) ?? 0, fleet: shipFleet(s) });
       }
       const rk = rereviewKey(s);
       if (needsReReview(s) && !reReviewed.has(rk) && !held.has(rk)) {
-        out.push({ key: rk, type: 'rereview', session: s.session, ship: s, folded: null, since: reviewFirstSeen.get(rk) ?? 0, fleet: shipFleet(s) });
+        out.push({ key: rk, type: 'rereview', session: s.session, station: s.station, ship: s,folded: null, since: reviewFirstSeen.get(rk) ?? 0, fleet: shipFleet(s) });
       }
       for (const c of waiting(s)) {
         const ck = crewKey(s, c.name);
         if (held.has(ck)) continue;
-        out.push({ key: ck, type: 'stop', session: s.session, id: c.name, ship: s, crew: c, folded: null, since: crewSince.get(ck) ?? 0, fleet: shipFleet(s) });
+        out.push({ key: ck, type: 'stop', session: s.session, station: s.station, id: c.name,ship: s, crew: c, folded: null, since: crewSince.get(ck) ?? 0, fleet: shipFleet(s) });
       }
     }
     return out;
@@ -164,8 +164,9 @@ export function createInboxQueue() {
 
   return {
     sync(all: Input, now: number) {
-      // Another station's ship takes no action from here, so it makes no entry.
-      const next = { items: all.items, ships: all.ships.filter(isLocal) };
+      // An entry's key and routes depend on this station's ID, so what names a station waits for it.
+      const placed = (x: { station?: string }) => thisStation.value !== '' || !x.station;
+      const next = { items: all.items.filter(placed), ships: all.ships.filter(placed) };
       const open = new Set(next.items.map((it) => itemKey(it, it.id)));
       for (const key of answered) if (!open.has(key)) answered.delete(key);
       const ships = new Map(next.ships.map((s) => [shipKey(s), s]));

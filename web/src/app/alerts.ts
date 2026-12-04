@@ -3,7 +3,7 @@ import type { InboxItem } from './inbox';
 import { bridgeSearch } from './peekLink';
 import { chatMessagePath, routinePath } from './router';
 import type { ToastAlert } from './toasts';
-import { shipPath, peekPath, localShip } from './shipAddress';
+import { shipPath, peekPath, localShip, isLocal } from './shipAddress';
 
 /** The alert message on /ws/v1: what the server decided is worth the engineer's eye, and where a tap lands. */
 export interface Alert extends ToastAlert {
@@ -28,7 +28,7 @@ export function alertDestination(alert: Pick<Alert, 'target' | 'item' | 'crew' |
   const session = alert.session ?? '';
   const ship = localShip(now.ships, session);
   if (alert.target === 'ship') return ship?.status === 'anchored' ? shipPath({ session }) : INBOX;
-  if (alert.item !== undefined) return now.items.some((i) => i.session === session && i.id === alert.item) ? peekPath({ session, item: alert.item }) : INBOX;
+  if (alert.item !== undefined) return now.items.some((i) => isLocal(i) && i.session === session && i.id === alert.item) ? peekPath({ session, item: alert.item }) : INBOX;
   if (alert.crew !== undefined) return ship?.crew?.some((b) => b.name === alert.crew && b.status === 'needs_you') ? peekPath({ session, crew: alert.crew }) : INBOX;
   if (alert.merge) return ship?.status === 'moored' && ship.stack_ready ? peekPath({ session, merge: true }) : INBOX;
   return ship?.status === 'needs_you' ? peekPath({ session }) : INBOX;
