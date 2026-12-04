@@ -216,10 +216,19 @@ func TestLinkRefusesAFleetAnotherStationSaidItLacks(t *testing.T) {
 		return p.do(req{method: "POST", target: linksPath, body: body, remote: loopback, host: "127.0.0.1:7420",
 			hdr: map[string]string{"Content-Type": "application/json"}})
 	}
+	listed := func() []linkView {
+		return parseLinks(t, p.do(req{method: "GET", target: "/api/stations", remote: loopback, host: "127.0.0.1:7420"}))
+	}
 	p.list() // B answers that its one fleet is "work".
-	wantRefused(t, link("games"), http.StatusBadRequest, http.StatusConflict)
+	wantRefused(t, link("games"), http.StatusBadRequest, http.StatusNotFound, http.StatusConflict)
+	if got := listed(); len(got) != 0 {
+		t.Errorf("a refused link was saved: %v", got)
+	}
 	if rec := link("work"); rec.Code/100 != 2 {
 		t.Errorf("linking a fleet B reported: %d %s", rec.Code, rec.Body)
+	}
+	if got := listed(); len(got) != 1 {
+		t.Errorf("links %v, want the one with B's reported fleet", got)
 	}
 }
 
@@ -454,11 +463,11 @@ func TestStationAddedWithOldLinksTakesTheGroups(t *testing.T) {
 			group := []string{"a", "b", "c", "d"}
 			g.wantLinks("after joining", group, want...)
 
-			// The joiner took the group's version too, so its next edit reaches everyone.
-			g.link("d", ref("d", "home"), ref("c", "home"))
+			// A joiner that kept its own higher version would drop the group's next edit.
+			g.link("a", ref("a", "home"), ref("c", "home"))
 			g.settle()
-			want = append(want, []fleetRef{ref("c", "home"), ref("d", "home")})
-			g.wantLinks("after the joiner's edit", group, want...)
+			want = append([][]fleetRef{{ref("a", "home"), ref("c", "home")}}, want...)
+			g.wantLinks("after the group's next edit", group, want...)
 		})
 	}
 }
