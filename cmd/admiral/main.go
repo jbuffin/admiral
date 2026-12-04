@@ -782,7 +782,7 @@ func serve(args []string) error {
 	})
 	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status"}
 	if loadSource.Supported() {
-		capabilityList = append(capabilityList, "station-load")
+		capabilityList = append(capabilityList, stationload.Capability)
 	}
 	s := &server.Server{Path: auth.PathName, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
 		Hub: hub, Modules: []server.Module{shipService, sourceService, inboxService, attentionService,

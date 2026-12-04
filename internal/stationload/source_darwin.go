@@ -25,47 +25,58 @@ func Host() Source { return mac{} }
 
 func (mac) Supported() bool { return true }
 
-type libraries struct {
+type machCalls struct {
 	host             uint32
 	hostStatistics   func(host uint32, flavor int32, info unsafe.Pointer, count *uint32) int32
 	hostStatistics64 func(host uint32, flavor int32, info unsafe.Pointer, count *uint32) int32
+}
+
+type diskCalls struct {
 	urlFromPath      func(alloc uintptr, path *byte, length int, isDirectory bool) uintptr
 	recoveryEstimate func(url uintptr) uint64
 	release          func(ref uintptr)
 }
 
-// Loaded without cgo, and once: mach_host_self takes a port right on every call.
-var load = sync.OnceValues(func() (l *libraries, err error) {
-	// RegisterLibFunc panics on a missing symbol; that is a missing figure, not a crash.
-	defer func() {
-		if p := recover(); p != nil {
-			l, err = nil, fmt.Errorf("system libraries: %v", p)
-		}
-	}()
-	open := func(path string) uintptr {
-		h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			panic(err)
-		}
-		return h
+// RegisterLibFunc panics on a missing symbol; that is a missing figure, not a crash.
+func recoverMissing(err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("system libraries: %v", p)
 	}
+}
+
+func open(path string) uintptr {
+	h, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		panic(err)
+	}
+	return h
+}
+
+// Loaded without cgo, and once: mach_host_self takes a port right on every call.
+var loadMach = sync.OnceValues(func() (c machCalls, err error) {
+	defer recoverMissing(&err)
 	system := open("/usr/lib/libSystem.B.dylib")
-	foundation := open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-	services := open("/System/Library/Frameworks/CoreServices.framework/CoreServices")
-	l = &libraries{}
 	var hostSelf func() uint32
 	purego.RegisterLibFunc(&hostSelf, system, "mach_host_self")
-	purego.RegisterLibFunc(&l.hostStatistics, system, "host_statistics")
-	purego.RegisterLibFunc(&l.hostStatistics64, system, "host_statistics64")
-	purego.RegisterLibFunc(&l.urlFromPath, foundation, "CFURLCreateFromFileSystemRepresentation")
-	purego.RegisterLibFunc(&l.release, foundation, "CFRelease")
-	purego.RegisterLibFunc(&l.recoveryEstimate, services, "CSDiskSpaceGetRecoveryEstimate")
-	l.host = hostSelf()
-	return l, nil
+	purego.RegisterLibFunc(&c.hostStatistics, system, "host_statistics")
+	purego.RegisterLibFunc(&c.hostStatistics64, system, "host_statistics64")
+	c.host = hostSelf()
+	return c, nil
+})
+
+// Apart from loadMach, so a missing disk symbol costs only the purgeable estimate.
+var loadDisk = sync.OnceValues(func() (c diskCalls, err error) {
+	defer recoverMissing(&err)
+	foundation := open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+	services := open("/System/Library/Frameworks/CoreServices.framework/CoreServices")
+	purego.RegisterLibFunc(&c.urlFromPath, foundation, "CFURLCreateFromFileSystemRepresentation")
+	purego.RegisterLibFunc(&c.release, foundation, "CFRelease")
+	purego.RegisterLibFunc(&c.recoveryEstimate, services, "CSDiskSpaceGetRecoveryEstimate")
+	return c, nil
 })
 
 func (mac) CPUTicks() (CPUTicks, error) {
-	l, err := load()
+	l, err := loadMach()
 	if err != nil {
 		return CPUTicks{}, err
 	}
@@ -78,7 +89,7 @@ func (mac) CPUTicks() (CPUTicks, error) {
 }
 
 func (mac) Memory() (Memory, error) {
-	l, err := load()
+	l, err := loadMach()
 	if err != nil {
 		return Memory{}, err
 	}
@@ -120,7 +131,7 @@ func (mac) Volume(path string) (Volume, error) {
 }
 
 func (mac) Purgeable(path string) (uint64, error) {
-	l, err := load()
+	l, err := loadDisk()
 	if err != nil {
 		return 0, err
 	}

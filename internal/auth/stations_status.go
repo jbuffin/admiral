@@ -8,11 +8,13 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/stationload"
 )
 
 const (
 	capStatus = "station-status"
-	capLoad   = "station-load"
+	capLoad   = stationload.Capability
 	// The whole listing, so one silent station never holds the page up.
 	statusDeadline = 2500 * time.Millisecond
 	maxFleets      = 100

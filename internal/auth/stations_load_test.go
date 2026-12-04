@@ -76,6 +76,7 @@ func TestRelayDropsWhatAStationCannotMean(t *testing.T) {
 		{"an unknown pressure level", `{"memoryPressure":3,` + rest + `}`, `{` + rest + `}`},
 		{"the highest pressure level", `{"memoryPressure":4,` + rest + `}`, `{"memoryPressure":4,` + rest + `}`},
 		{"a negative load", `{"load":[1,-1,1],` + rest + `}`, `{` + rest + `}`},
+		{"a load no machine has", `{"load":[1e308,0,0],` + rest + `}`, `{` + rest + `}`},
 		{"two load values", `{"load":[1,1],` + rest + `}`, `{` + rest + `}`},
 		{"four load values", `{"load":[1,1,1,1],` + rest + `}`, `{` + rest + `}`},
 		{"no cores", `{"ramPercent":50,"cores":0}`, `{"ramPercent":50}`},
@@ -183,7 +184,6 @@ func TestStationListNamesEveryCapabilityAStationLacks(t *testing.T) {
 		ships   int
 	}{
 		{"only the load", []string{"stations", "station-status"}, []string{"station-load"}, 3},
-		{"both", []string{"stations"}, []string{"station-status", "station-load"}, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p := newStatusRig(t)

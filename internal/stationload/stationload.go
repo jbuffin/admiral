@@ -44,6 +44,9 @@ type Source interface {
 	Cores() (int, error)
 }
 
+// Capability is the name `/api/version` lists where this build reads load.
+const Capability = "station-load"
+
 // Load is the answer of GET /api/station/load; a figure that could not be read is left out.
 type Load struct {
 	CPUPercent     *float64  `json:"cpuPercent,omitempty"`

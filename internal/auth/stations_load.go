@@ -75,7 +75,7 @@ func readLoad(sent map[string]json.RawMessage) stationload.Load {
 		l.MemoryPressure = &level
 	}
 	var avg []float64
-	if json.Unmarshal(sent["load"], &avg) == nil && len(avg) == 3 && slices.Min(avg) >= 0 {
+	if json.Unmarshal(sent["load"], &avg) == nil && len(avg) == 3 && slices.Min(avg) >= 0 && slices.Max(avg) <= 10000 {
 		l.Load = avg
 	}
 	var cores int
