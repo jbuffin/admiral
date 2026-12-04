@@ -1052,6 +1052,17 @@ export interface DiscoveredMac {
 // Station records, not ships, so these paths are not built by shipAddress.ts.
 const STATIONS = '/stations';
 export const fetchStations = () => call<StationsView>('GET', STATIONS);
+/** A station's load figures; one that could not be read is left out. */
+export interface StationLoad {
+  cpuPercent?: number;
+  ramPercent?: number;
+  memoryPressure?: number;
+  ssdPercent?: number;
+  load?: number[];
+  cores?: number;
+}
+export const fetchOwnLoad = () => call<StationLoad>('GET', '/station/load');
+export const fetchStationLoad = (id: string) => call<StationLoad>('GET', `${STATIONS}/${encodeURIComponent(id)}/load`);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
 // The URL parser resolves "." and "..", even spelled %2E, so a dot id is encoded twice to stay on this route.
 const linkPath = (id: string) => `${STATIONS}/links/${encodeURIComponent(/^\.\.?$/.test(id) ? id.replaceAll('.', '%2E') : id)}`;

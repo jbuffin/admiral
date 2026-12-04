@@ -29,7 +29,7 @@ Where things are. Read the area file for the part you are changing; `packages.md
 - [The wake decision](codebase/wake.md): how the poll decides to wake a moored ship, hand rounds, tiers, the wake state. Read before changing `internal/ships/wake*.go`.
 - [The chat session](codebase/chat.md): AdmiralBot's per-fleet chat. Related: [harnesses](codebase/chat-harnesses.md) and [questions, cards and drafts](codebase/chat-cards.md). Read before changing `internal/chat`, `internal/brief` or the chat fence.
 - [Devices and pairing](codebase/devices.md): access control, tokens, pairing, push subscriptions. Read before changing `internal/auth`.
-- [Stations](codebase/stations.md): station pairing, station tokens and other stations' ships. Read before changing `internal/relay`, `internal/auth/stations*.go` or a station route.
+- [Stations](codebase/stations.md): station pairing, station tokens, other stations' ships and load figures. Read before changing `internal/relay`, `internal/auth/stations*.go`, `internal/stationload` or a station route.
 - [API versions](codebase/api-versions.md): the `/api/v1` and `/ws/v1` aliases. Read before changing a route's versioning.
 - [The new shell at `/app/`](codebase/new-shell.md): modules, pages and routes of the new web shell, and the lint and effect budget. Read before changing `web/src/app/`.
 - [The old web UI](codebase/old-ui.md): the watch-only Preact UI (`/classic/`) outside `web/src/app/`. Read before changing old-UI code.

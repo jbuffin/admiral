@@ -62,6 +62,7 @@ import (
 	"github.com/jbuffin/admiral/internal/standing"
 	"github.com/jbuffin/admiral/internal/state"
 	"github.com/jbuffin/admiral/internal/station"
+	"github.com/jbuffin/admiral/internal/stationload"
 	"github.com/jbuffin/admiral/internal/tailscale"
 	"github.com/jbuffin/admiral/internal/update"
 	"github.com/jbuffin/admiral/internal/usage"
@@ -206,6 +207,11 @@ func (guardRoutes) Connected(*server.Client) {}
 type updateRoutes struct{ *update.Checker }
 
 func (updateRoutes) Connected(*server.Client) {}
+
+// loadRoutes puts this station's load route on the server's mux.
+type loadRoutes struct{ *stationload.Reader }
+
+func (loadRoutes) Connected(*server.Client) {}
 
 // pairingBase is read per call: in Tailscale mode it is the ts.net URL when serve has one.
 func pairingBase(port string, cfg func() *config.Config) string {
@@ -765,12 +771,26 @@ func serve(args []string) error {
 	updateChecker := update.New(update.Options{BaseURL: updateBase, Version: updateVersion, Exe: updateExe, Changed: updateChanged,
 		Enabled: func() bool { return updateReachable && cfg.Current().UpdateCheck }})
 	crewService := &crewapi.Service{Home: absDir, Config: cfg, GitHub: sources.FleetGitHub}
+	loadSource := stationLoadSource()
+	loadReader := stationload.New(loadSource, time.Now, func() []string {
+		paths := []string{absDir}
+		for _, f := range cfg.Current().Fleets {
+			if f.CloneRoot != "" {
+				paths = append(paths, f.CloneRoot)
+			}
+		}
+		return paths
+	})
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links"}
+	if loadSource.Supported() {
+		capabilityList = append(capabilityList, stationload.Capability)
+	}
 	s := &server.Server{Path: auth.PathName, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, StationOf: func(r *http.Request) string { id, _ := auth.StationID(r); return id }, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
 		Hub: hub, Modules: []server.Module{shipService, sourceService, inboxService, attentionService,
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
-			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, updateRoutes{updateChecker}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
-		Capabilities: []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links"},
+			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
+		Capabilities: capabilityList,
 		Station:      guard.Self}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, Changed: shipService.StationShipsChanged}
 	shipService.StationShips = stationRelay.Ships

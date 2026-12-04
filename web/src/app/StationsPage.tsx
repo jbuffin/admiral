@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
-import { addStation, fetchDiscovered, fetchRemote, fetchStations, mintPairingCode, renameStation, type DiscoveredMac, type PairedStation, type PairingCode, type RemoteView, type Result, type StationStatus, type StationsView } from './api';
+import { addStation, fetchDiscovered, fetchOwnLoad, fetchRemote, fetchStationLoad, fetchStations, mintPairingCode,renameStation, type DiscoveredMac, type PairedStation, type PairingCode, type RemoteView, type Result, type StationStatus, type StationsView } from './api';
 import { Button } from './Button';
 import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
@@ -8,11 +8,43 @@ import { LinkedFleets } from './LinkedFleets';
 import { relativeTime } from './prSections';
 import { expiryState, formatCode, signedOutLine } from './remoteAccess';
 import { go, remotePath } from './router';
+import { StationFigures, type Figures } from './StationFigures';
 
 type OnResult = (r: Result<unknown>) => void;
 
 // A GET asks every paired station and can take seconds, so reloads are far apart.
 const RELOAD_MS = 30_000;
+const LOAD_MS = 5_000;
+
+// `listed` counts the list's answers: a station that refused is asked again only after a newer one.
+function useStationFigures(station: StationStatus, thisMac: boolean, listed: number, onResult: OnResult): Figures {
+  const [figures, setFigures] = useState<Figures>({ state: 'ok', load: {} });
+  const [refusedAt, setRefusedAt] = useState<number | null>(null);
+  const lacks = station.missing.includes('station-load');
+  // This Mac's own refusal lasts as long as the page.
+  const refused = refusedAt !== null && (thisMac || refusedAt === listed);
+  // A ref, so a new list or render does not restart the poll.
+  const latest = useRef({ thisMac, listed, onResult });
+  latest.current = { thisMac, listed, onResult };
+  usePollUntil(
+    async (isLive) => {
+      const r = await (latest.current.thisMac ? fetchOwnLoad() : fetchStationLoad(station.id));
+      if (!isLive()) return;
+      latest.current.onResult(r);
+      if (r.ok) setFigures({ state: 'ok', load: r.data });
+      else if (r.status !== 501) setFigures({ state: 'failed' });
+      else {
+        setFigures({ state: 'no-load' });
+        setRefusedAt(latest.current.listed);
+        return true;
+      }
+    },
+    [station.id],
+    { everyMs: LOAD_MS, active: station.online && !lacks && !refused },
+  );
+  if (!station.online) return { state: 'failed' };
+  return lacks ? { state: 'no-load' } : figures;
+}
 
 function statusLine(s: StationStatus | PairedStation): string {
   if (s.online) return 'Online';
@@ -33,11 +65,13 @@ interface RowProps {
   thisMac?: boolean;
   tailnetName: string;
   others: StationStatus[];
+  listed: number;
   onRenamed: (id: string, name: string) => void;
   onResult: OnResult;
 }
 
-function StationRow({ station, thisMac, tailnetName, others, onRenamed, onResult }: RowProps) {
+function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, onResult }: RowProps) {
+  const figures = useStationFigures(station, !!thisMac, listed, onResult);
   const [name, setName] = useState(station.name);
   const [error, setError] = useState<string | null>(null);
   // Not an effect: a late one would overwrite what was typed meanwhile.
@@ -90,6 +124,7 @@ function StationRow({ station, thisMac, tailnetName, others, onRenamed, onResult
           </span>
         ) : null}
       </div>
+      <StationFigures figures={figures} />
     </li>
   );
 }
@@ -238,6 +273,7 @@ function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolea
 
 export function Stations() {
   const [view, setView] = useState<StationsView | null>(null);
+  const [listed, setListed] = useState(0);
   const [listError, setListError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState<string | null>(null);
   const [remote, setRemote] = useState<RemoteView | null>(null);
@@ -260,6 +296,7 @@ export function Stations() {
     onResult(r);
     if (r.ok) {
       setView(r.data);
+      setListed((n) => n + 1);
       setListError(null);
     } else setListError(r.error);
   };
@@ -310,6 +347,7 @@ export function Stations() {
               thisMac={s.id === view.self.id}
               tailnetName={s.id === view.self.id ? tailnetHost(remote) : dnsShaped((s as PairedStation).node)}
               others={all.filter((o) => o.id !== s.id)}
+              listed={listed}
               onRenamed={renamed}
               onResult={onResult}
             />

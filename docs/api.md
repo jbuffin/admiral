@@ -18,7 +18,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 }
 ```
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change).
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change).
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -1298,9 +1298,9 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
 Each `GET` asks every paired station it has a token for, all at once, within 2.5 seconds in total: its `GET /api/version`, then its summary when it shares an API version and has `station-status`.
 
 - `online` is false when the station did not answer its version in time, or shares no API version with this Mac. `version`, `ships` and `fleets` are then the last it gave, kept across restarts (`""`, 0 and `[]` if it never answered). Removing the station forgets them.
-- A station that answers its version but whose summary then fails or does not arrive in time is online with `missing: []`: its `version` is current, and `ships` and `fleets` are the last known.
+- A station that answers its version but whose summary then fails or does not arrive in time is online: its `version` is current, `missing` still names what that version lacks, and `ships` and `fleets` are the last known.
 - `lastSeen` is when the station last answered, or last used its token here.
-- `missing` names the capabilities an online station lacks, so a page can disable what needs them. A station without `station-status` is online with `missing: ["station-status"]`; its `version` is current, and `ships` and `fleets` are the last known.
+- `missing` names the capabilities an online station lacks, of `station-status` and `station-load` in that order, so a page can disable what needs them. A station without `station-status` has a current `version`, and its `ships` and `fleets` are the last known.
 - Fleet keys, fleet names and the version a station sends are cut to 64 characters, with control and invisible format characters dropped, and its fleets to 100.
 
 `DELETE` removes this Mac's record of one station and answers 204; its token stops working. An unknown ID is 404, a failed save 500, both `{"error"}`. Station records are not devices: they are not listed by `GET /api/v1/devices`, signing out devices leaves them, and they do not expire.
@@ -1308,6 +1308,35 @@ Each `GET` asks every paired station it has a token for, all at once, within 2.5
 ### `GET /api/v1/stations/summary`
 
 What one station tells the others about itself: `{"version","ships","fleets":[{"key","name"}]}`. Only a station token may call it: a device token or a request from this Mac gets 403 `{"error"}`.
+
+### `GET /api/v1/station/load`
+
+This station's load. Behind the same auth as the other routes. Never cached.
+
+```json
+{"cpuPercent": 23.4, "ramPercent": 67.4, "memoryPressure": 1, "ssdPercent": 82.4, "load": [6.2, 5.8, 5.1], "cores": 16}
+```
+
+A figure that could not be read is left out.
+
+- `cpuPercent` is the busy share of CPU time since an earlier read, at least 2 seconds before. The first read, and a read more than a minute after the stored sample, has none.
+- `ramPercent` is the memory in use; app caches the system can drop do not count.
+- `memoryPressure` is macOS's level: 1 normal, 2 warning, 4 critical.
+- `ssdPercent` is the used share, purgeable space counted as free, of the fullest volume holding `$ADMIRAL_HOME` or a fleet's clone root.
+- `load` is the 1, 5 and 15 minute load averages, and `cores` the logical CPUs.
+
+A build that reads no load (not macOS) answers 501 `{"error"}`.
+
+### `GET /api/v1/stations/<id>/load`
+
+A paired station's load, asked from it. Behind the same auth as the other routes. Answers the same shape, keeping only the fields above whose values are in range. The whole exchange is bounded at 2.5 seconds.
+
+| Status | When |
+| --- | --- |
+| 404 | No paired station has the ID (this station's own included) |
+| 501 | The station lacks `station-load`: `{"error", "missing": ["station-load"]}` |
+| 502 | It did not answer in time, shares no API version, answered an error or answered something that is not JSON |
+| 503 | Its token has not arrived |
 
 ### `PATCH /api/v1/stations/<id>`
 

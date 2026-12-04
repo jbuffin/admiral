@@ -48,13 +48,16 @@ type fakePeer struct {
 	seen    []sent
 	version map[string]any
 	summary map[string]any
+	// load is the load route's body as sent, so a test can send what is not JSON.
+	load       string
+	loadStatus int
 	// hold, when set, runs before any answer.
 	hold func(*http.Request)
 }
 
 func newFakePeer() *fakePeer {
 	return &fakePeer{
-		version: map[string]any{"version": "0.42.0", "api_versions": []int{1}, "capabilities": []string{"stations", "station-groups", "station-status"}},
+		version: map[string]any{"version": "0.42.0", "api_versions": []int{1}, "capabilities": []string{"stations", "station-groups", "station-status", "station-load"}},
 		summary: map[string]any{"version": "0.42.0", "ships": 3, "fleets": []map[string]string{{"key": "work", "name": "Work Fleet"}}},
 	}
 }
@@ -63,9 +66,16 @@ func (f *fakePeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.seen = append(f.seen, sent{method: r.Method, path: r.URL.Path, authorization: r.Header.Get("Authorization")})
 	version, summary, hold := f.version, f.summary, f.hold
+	load, loadStatus := f.load, f.loadStatus
 	f.mu.Unlock()
 	if hold != nil {
 		hold(r)
+	}
+	if r.URL.Path == "/api/v1/station/load" && loadStatus != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(loadStatus)
+		_, _ = w.Write([]byte(load))
+		return
 	}
 	var answer map[string]any
 	switch r.URL.Path {
@@ -251,7 +261,7 @@ func TestStationWithoutTheStatusCapabilityIsOnlineAndNamesIt(t *testing.T) {
 	t.Run("never seen with it", func(t *testing.T) {
 		p := newStatusRig(t)
 		p.peer.change(func(f *fakePeer) { f.version, f.summary = old, nil })
-		wantStatus(t, p.b(), true, "0.9.0", 0, nil, []string{"station-status"})
+		wantStatus(t, p.b(), true, "0.9.0", 0, nil, []string{"station-status", "station-load"})
 		if got := p.peer.requests(); len(got) != 1 {
 			t.Errorf("asked it %+v, want only its version", got)
 		}
@@ -260,7 +270,7 @@ func TestStationWithoutTheStatusCapabilityIsOnlineAndNamesIt(t *testing.T) {
 		p := newStatusRig(t)
 		wantStatus(t, p.b(), true, "0.42.0", 3, workFleet, nil)
 		p.peer.change(func(f *fakePeer) { f.version, f.summary = old, nil })
-		wantStatus(t, p.b(), true, "0.9.0", 3, workFleet, []string{"station-status"})
+		wantStatus(t, p.b(), true, "0.9.0", 3, workFleet, []string{"station-status", "station-load"})
 	})
 }
 
@@ -268,7 +278,7 @@ func TestStationWhoseSummaryFailsIsOnlineWithWhatItLastSaid(t *testing.T) {
 	p := newStatusRig(t)
 	wantStatus(t, p.b(), true, "0.42.0", 3, workFleet, nil)
 	p.peer.change(func(f *fakePeer) {
-		f.version = map[string]any{"version": "0.44.0", "api_versions": []int{1}, "capabilities": []string{"station-status"}}
+		f.version = map[string]any{"version": "0.44.0", "api_versions": []int{1}, "capabilities": []string{"station-status", "station-load"}}
 		f.summary = nil
 	})
 	wantStatus(t, p.b(), true, "0.44.0", 3, workFleet, nil)

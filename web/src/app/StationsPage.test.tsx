@@ -66,6 +66,15 @@ beforeEach(() => {
   vi.mocked(api.fetchStations).mockResolvedValue(view([station()]));
   vi.mocked(api.fetchRemote).mockResolvedValue(remote(true));
   vi.mocked(api.fetchDiscovered).mockResolvedValue(ok([]));
+  // The load helpers stay real, so a test sees which route each row asked.
+  loads = {};
+  asked = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    const path = new URL(url, 'http://admiral.test').pathname.replace('/api/v1', '').replace(/^\/api/, '');
+    asked.push(path);
+    const [status, body] = loads[path] ?? [200, figures(1)];
+    return new Response(JSON.stringify(body), { status });
+  });
 });
 afterEach(() => {
   cleanup();
@@ -73,6 +82,13 @@ afterEach(() => {
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
+
+const OWN = '/station/load';
+const DOCK = '/stations/s-dock/load';
+let loads: Record<string, [number, unknown]>;
+let asked: string[];
+const times = (path: string) => asked.filter((p) => p === path).length;
+const figures = (cpu: number) => ({ cpuPercent: cpu, ramPercent: 50, memoryPressure: 1, ssdPercent: 40, load: [1, 1, 1], cores: 8 });
 
 const row = (name: string) => screen.getByRole('listitem', { name });
 const findRow = (name: string) => screen.findByRole('listitem', { name });
@@ -418,6 +434,89 @@ test('a discovery answer that arrives after the panel is closed is dropped', asy
   expect(screen.queryByText(SIGNED_OUT_LINE)).toBeNull();
 });
 
+const figure = (station: string, name: string) => within(row(station)).getByRole('group', { name });
+const wantFigure = (station: string, name: string, value: string) => expect((figure(station, name).textContent ?? '').replace(name, '').trim()).toBe(value);
+const wantDashes = (station: string) => {
+  for (const name of ['CPU', 'RAM', 'SSD']) wantFigure(station, name, '—');
+};
+
+test("every row shows its station's figures, this Mac's from its own route and the others' by relay", async () => {
+  loads = { [OWN]: [200, figures(11)], [DOCK]: [200, figures(22)] };
+  render(<Stations />);
+  await findRow('Dock');
+  await waitFor(() => wantFigure('Studio', 'CPU', '11%'));
+  await waitFor(() => wantFigure('Dock', 'CPU', '22%'));
+  wantFigure('Dock', 'RAM', '50%');
+  wantFigure('Dock', 'SSD', '40%');
+  expect(asked).not.toContain('/stations/s-self/load');
+});
+
+test('the figures refresh every 5 seconds while the list keeps its 30 second reload', async () => {
+  fakeClock();
+  render(<Stations />);
+  await tick(0);
+  expect([times(OWN), times(DOCK)]).toEqual([1, 1]);
+  loads = { [OWN]: [200, figures(33)], [DOCK]: [200, figures(44)] };
+  await tick(4_900);
+  expect([times(OWN), times(DOCK)]).toEqual([1, 1]);
+  await tick(200);
+  expect([times(OWN), times(DOCK)]).toEqual([2, 2]);
+  wantFigure('Studio', 'CPU', '33%');
+  wantFigure('Dock', 'CPU', '44%');
+  expect(api.fetchStations).toHaveBeenCalledTimes(1);
+});
+
+test('a station listed without the load capability is asked for none until the list says otherwise', async () => {
+  fakeClock();
+  vi.mocked(api.fetchStations)
+    .mockResolvedValueOnce(view([station({ missing: ['station-load'] })]))
+    .mockResolvedValue(view([station()]));
+  render(<Stations />);
+  await tick(0);
+  await tick(20_000);
+  wantDashes('Dock');
+  expect(within(row('Dock')).getByText('update to show load')).toBeTruthy();
+  expect(times(DOCK)).toBe(0);
+  await tick(11_000);
+  await tick(5_000);
+  expect(times(DOCK)).toBeGreaterThan(0);
+  wantFigure('Dock', 'CPU', '1%');
+});
+
+test.each([
+  ['Dock', DOCK],
+  ['Studio', OWN],
+])('%s answering 501 shows the update hint and is not asked again', async (name, path) => {
+  fakeClock();
+  loads = { [path]: [501, { error: 'no load here', missing: ['station-load'] }] };
+  render(<Stations />);
+  await tick(0);
+  await tick(20_000);
+  wantDashes(name);
+  expect(within(row(name)).getByText('update to show load')).toBeTruthy();
+  expect(times(path)).toBe(1);
+});
+
+test('an offline station shows dashes alone and is not asked', async () => {
+  fakeClock();
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ online: false, lastSeen: ago(3) })]));
+  render(<Stations />);
+  await tick(0);
+  await tick(11_000);
+  wantDashes('Dock');
+  expect(within(row('Dock')).queryByText('update to show load')).toBeNull();
+  expect(times(DOCK)).toBe(0);
+  expect(times(OWN)).toBeGreaterThan(1);
+});
+
+test.each([502, 503])('a relay answering %d shows dashes alone', async (status) => {
+  loads = { [DOCK]: [status, { error: 'the station is unreachable' }] };
+  render(<Stations />);
+  await findRow('Dock');
+  await waitFor(() => wantDashes('Dock'));
+  expect(text(row('Dock'))).not.toMatch(/unreachable|update to show load/);
+});
+
 const HOME = { station: 's-self', fleet: 'home' };
 const WORK = { station: 's-dock', fleet: 'work' };
 const link = (fleets: Fleets = [HOME, WORK], id = 'l-1'): Link => ({ id, fleets });
@@ -459,7 +558,7 @@ const sent = (fleets: Fleets) => {
   expect(fleets).toEqual(expect.arrayContaining([HOME, WORK]));
 };
 const follows = (earlier: Node, later: Node) => !!(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
-const loads = () => vi.mocked(api.fetchStations).mock.calls.length;
+const listLoads = () => vi.mocked(api.fetchStations).mock.calls.length;
 
 test('below the stations, each link is a row naming every fleet by station name and fleet name', async () => {
   serve([link(), link([{ station: 's-self', fleet: 'lab' }, { station: 's-attic', fleet: 'ops' }], 'l-2')], [station(), attic], two);
@@ -586,13 +685,13 @@ test.each(['link', 'change'])('a 500 on %s closes the panel, reloads and shows t
   render(<Stations />);
   const panel = how === 'link' ? await openLink() : await openChange();
   if (how === 'link') pickTwo(panel);
-  const before = loads();
+  const before = listLoads();
   serve([link()]);
   press(panel, /^save/i);
   await panelGone();
   const message = await screen.findByText(error);
   expect(follows(screen.getByText('Linked fleets'), message)).toBe(true);
-  await waitFor(() => expect(loads()).toBeGreaterThan(before));
+  await waitFor(() => expect(listLoads()).toBeGreaterThan(before));
   expect(text(await linkRow())).toContain('Work Fleet');
 });
 
@@ -615,7 +714,7 @@ test('Change opens the panel with the link’s fleets, and Save sends the new on
   expect(choice(panel, 'Studio', /^Homeport/).disabled).toBe(false);
   expect(choice(panel, 'Dock', /^Work Fleet/).disabled).toBe(false);
   pick(panel, 'Studio', /^Lab/);
-  const before = loads();
+  const before = listLoads();
   press(panel, /^save/i);
   await panelGone();
   const [id, fleets] = vi.mocked(api.changeLink).mock.calls[0]!;
@@ -623,7 +722,7 @@ test('Change opens the panel with the link’s fleets, and Save sends the new on
   expect(fleets).toHaveLength(2);
   expect(fleets).toEqual(expect.arrayContaining([{ station: 's-self', fleet: 'lab' }, WORK]));
   expect(api.linkFleets).not.toHaveBeenCalled();
-  await waitFor(() => expect(loads()).toBeGreaterThan(before));
+  await waitFor(() => expect(listLoads()).toBeGreaterThan(before));
 });
 
 test('Change shows an unlisted station’s fleet as fixed and sends it back unchanged', async () => {
@@ -783,9 +882,9 @@ test('a reload keeps what was picked in the open panel', async () => {
   await tick(0);
   const panel = screen.getByRole('group', { name: 'Link fleets' });
   pickTwo(panel);
-  const before = loads();
+  const before = listLoads();
   await tick(31_000);
-  expect(loads()).toBeGreaterThan(before);
+  expect(listLoads()).toBeGreaterThan(before);
   expect(pressed(panel, 'Studio', /^Homeport/)).toBe('true');
   expect(pressed(panel, 'Dock', /^Work Fleet/)).toBe('true');
 });

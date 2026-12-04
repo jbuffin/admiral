@@ -8,10 +8,13 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/stationload"
 )
 
 const (
 	capStatus = "station-status"
+	capLoad   = stationload.Capability
 	// The whole listing, so one silent station never holds the page up.
 	statusDeadline = 2500 * time.Millisecond
 	maxFleets      = 100
@@ -66,40 +69,55 @@ func (a *Auth) serveStationSummary(w http.ResponseWriter, r *http.Request) {
 // probe is one station's answer; summary is nil when it lacks the route or the route failed.
 type probe struct {
 	version string
-	lacks   bool
+	missing []string
 	summary *Summary
 }
 
+func (a *Auth) getStation(ctx context.Context, dns, token, path string, into any) error {
+	status, raw, err := a.callStation(ctx, http.MethodGet, dns, token, path, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return errors.New(http.StatusText(status))
+	}
+	return json.Unmarshal(raw, into)
+}
+
+type stationVersion struct {
+	Version      string   `json:"version"`
+	APIVersions  []int    `json:"api_versions"`
+	Capabilities []string `json:"capabilities"`
+}
+
 // The version first: a station on another API version may serve no /api/v1 route.
-func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error) {
-	get := func(path string, into any) error {
-		status, raw, err := a.callStation(ctx, http.MethodGet, dns, token, path, nil)
-		if err != nil {
-			return err
-		}
-		if status != http.StatusOK {
-			return errors.New(http.StatusText(status))
-		}
-		return json.Unmarshal(raw, into)
-	}
-	var v struct {
-		Version      string   `json:"version"`
-		APIVersions  []int    `json:"api_versions"`
-		Capabilities []string `json:"capabilities"`
-	}
-	if err := get("/api/version", &v); err != nil {
-		return probe{}, err
+func (a *Auth) askVersion(ctx context.Context, dns, token string) (stationVersion, error) {
+	var v stationVersion
+	if err := a.getStation(ctx, dns, token, "/api/version", &v); err != nil {
+		return v, err
 	}
 	if !slices.ContainsFunc(v.APIVersions, func(n int) bool { return slices.Contains(a.apiVersions, n) }) {
-		return probe{}, errors.New("no shared API version")
+		return v, errors.New("no shared API version")
 	}
-	p := probe{version: cleanName(v.Version)}
-	if !slices.Contains(v.Capabilities, capStatus) {
-		p.lacks = true
+	return v, nil
+}
+
+func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error) {
+	v, err := a.askVersion(ctx, dns, token)
+	if err != nil {
+		return probe{}, err
+	}
+	p := probe{version: cleanName(v.Version), missing: []string{}}
+	for _, c := range []string{capStatus, capLoad} {
+		if !slices.Contains(v.Capabilities, c) {
+			p.missing = append(p.missing, c)
+		}
+	}
+	if slices.Contains(p.missing, capStatus) {
 		return p, nil
 	}
 	var s Summary
-	if err := get("/api/v1/stations/summary", &s); err != nil {
+	if err := a.getStation(ctx, dns, token, "/api/v1/stations/summary", &s); err != nil {
 		return p, nil // it answered, so it is online with what it last said
 	}
 	// The other station chooses all of this, and it is kept on disk here.
