@@ -1,10 +1,11 @@
 import { batch, signal } from '@preact/signals';
-import { probeShips, shipsSocketUrl, type Resource, type Ship, type Source } from './api';
+import { probeShips, probeShipList, shipsSocketUrl, type Resource, type Ship, type Source } from './api';
 import { signedOut } from './session';
 import type { ChatSnapshot } from './chat';
 import type { InboxItem } from './inbox';
 import { markPaired } from './pairing';
 import { moveTarget } from './remoteTailscale';
+import type { ShipAddress } from './shipAddress';
 
 export const ships = signal<Ship[]>([]);
 // False until the first ships message, so the empty state doesn't show before the list has arrived.
@@ -28,7 +29,7 @@ export const servedAttention = signal<number | null>(null);
 export const servedBadge = signal<number | null>(null);
 export const shipsLink = signal<'connecting' | 'open' | 'reconnecting' | 'signed-out' | 'unreachable'>('connecting');
 
-type Listener = (msg: { type: string; ship?: string; crew?: string; items?: unknown[]; reset?: boolean }) => void;
+type Listener = (msg: { type: string; ship?: string; station?: string; crew?: string; items?: unknown[]; reset?: boolean }) => void;
 const listeners = new Set<Listener>();
 const openers = new Set<() => void>();
 let current: WebSocket | undefined;
@@ -61,6 +62,16 @@ export function sendShips(msg: object): boolean {
   if (current?.readyState !== OPEN) return false;
   current.send(JSON.stringify(msg));
   return true;
+}
+
+/** A terminal's reconnect check for another station's ship or boat. */
+export async function probeRemoteShip(a: ShipAddress, crew?: string): ReturnType<typeof probeShipList> {
+  // The opened station's own list never holds the ship: it only says whether the server answers.
+  const p = await probeShipList();
+  if (p.kind !== 'ok') return p;
+  if (!shipsFresh.value) return { kind: 'down' };
+  const there = ships.value.some((s) => s.station === a.station && s.session === a.session && (crew === undefined || s.crew.some((c) => c.name === crew)));
+  return { kind: 'ok', ships: there ? [{ session: a.session }] : [] };
 }
 
 let retryNow: (() => void) | undefined;

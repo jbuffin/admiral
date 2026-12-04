@@ -9,9 +9,10 @@ export interface Editors {
 }
 
 // null while loading or when the request failed: neither may show a reason that might be wrong.
-export function useEditors(): Editors | null {
+export function useEditors(ask = true): Editors | null {
   const [editors, setEditors] = useState<Editors | null>(null);
   useEffect(() => {
+    if (!ask) return;
     let live = true;
     void call<Editors>('GET', '/editors').then((r) => {
       if (live && r.ok) setEditors(r.data);
@@ -19,7 +20,7 @@ export function useEditors(): Editors | null {
     return () => {
       live = false;
     };
-  }, []);
+  }, [ask]);
   return editors;
 }
 

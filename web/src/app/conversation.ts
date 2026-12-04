@@ -1,6 +1,6 @@
 import { conversationUrl, type ConversationPage, type Item } from './api';
 import { onShipsMessage, onShipsOpen, sendShips } from './shipsLink';
-import { type ShipAddress } from './shipAddress';
+import { otherStation, type ShipAddress } from './shipAddress';
 
 export interface Conversation {
   state: 'loading' | 'ok' | 'none' | 'unreadable' | 'gone';
@@ -43,6 +43,10 @@ export function followConversation(
   let wait: ReturnType<typeof setTimeout> | undefined;
   // A reply to an older read must not overwrite a newer one.
   let reads = 0;
+  const named = () => {
+    const station = otherStation(a);
+    return { ship: session, ...(station ? { station } : {}), ...(crew === undefined ? {} : { crew }) };
+  };
   const set = (next: Conversation) => {
     c = next;
     onChange(c);
@@ -76,13 +80,13 @@ export function followConversation(
     if (stopped) return;
     acked = false;
     clearTimeout(wait);
-    if (sendShips({ type: 'conversation_open', ship: session, ...(crew === undefined ? {} : { crew }) })) wait = setTimeout(() => void read(), ACK_WAIT_MS);
+    if (sendShips({ type: 'conversation_open', ...named() })) wait = setTimeout(() => void read(), ACK_WAIT_MS);
     else retry();
   };
 
   const offMessage = onShipsMessage((m) => {
-    // A crew boat's conversation shares the ship's id, so the boat named must match too.
-    if (m.ship !== session || (m.crew || undefined) !== crew) return;
+    // Boats and other stations' ships can share the ship's id, so the station and the boat must match too.
+    if (m.ship !== session || otherStation(m) !== otherStation(a) || (m.crew || undefined) !== crew) return;
     if (m.type === 'conversation_opened') {
       acked = true;
       clearTimeout(wait);
@@ -126,7 +130,7 @@ export function followConversation(
       clearTimeout(wait);
       offMessage();
       offOpen();
-      sendShips({ type: 'conversation_close', ship: session, ...(crew === undefined ? {} : { crew }) });
+      sendShips({ type: 'conversation_close', ...named() });
     },
   };
 }

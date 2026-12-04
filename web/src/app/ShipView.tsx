@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { probeShipList, type CrewBoat, type Ship } from './api';
-import { isRunning, runningFor, GROUP_TITLES } from './shipList';
+import { isRunning, runningFor } from './shipList';
 import { useNow } from './useNow';
 import { ShipOrder, ShipRepo } from './ShipOrder';
 import { followConversation, type Conversation } from './conversation';
@@ -28,7 +28,7 @@ import { useHideTabBar } from './tabBar';
 import { fleetSearch } from './fleets';
 import { crewFromSearch } from './peekLink';
 import { go, loc, surfacePath } from './router';
-import { ships, shipsLink, shipsLoaded } from './shipsLink';
+import { probeRemoteShip, ships, shipsLink, shipsLoaded } from './shipsLink';
 import { signedOut as signedOutSignal } from './session';
 import { SURFACES } from './surfaces';
 import { useBridgeTerminal } from '../useBridgeTerminal';
@@ -61,7 +61,7 @@ function BackLink({ label }: { label: string }) {
   );
 }
 
-function SessionTerminal({ ship, boat }: { ship: Ship; boat?: CrewBoat }) {
+function SessionTerminal({ ship, boat, remote }: { ship: Ship; boat?: CrewBoat; remote: boolean }) {
   const open = boat ? boat.status !== 'anchored' : atSea(ship);
   const { host, link, linkState, activity } = useBridgeTerminal({
     session: ship.session,
@@ -69,7 +69,7 @@ function SessionTerminal({ ship, boat }: { ship: Ship; boat?: CrewBoat }) {
     open,
     gone: () => {},
     path: bridgeSocketPath(ship, boat?.name),
-    probe: () => probeShipList(boat?.name),
+    probe: () => (remote ? probeRemoteShip(ship, boat?.name) : probeShipList(boat?.name)),
     signedOut: () => {
       shipsLink.value = 'signed-out';
       signedOutSignal.value = true;
@@ -106,14 +106,14 @@ function SessionTerminal({ ship, boat }: { ship: Ship; boat?: CrewBoat }) {
 }
 
 // A moored ship has no session, so there is no bridge to join.
-function TerminalTab({ ship, boat }: { ship: Ship; boat?: CrewBoat }) {
+function TerminalTab({ ship, boat, remote }: { ship: Ship; boat?: CrewBoat; remote: boolean }) {
   if (ship.status === 'moored')
     return (
       <div class="term-keys">
         <span class="term-note">A moored ship has no session until it's woken.</span>
       </div>
     );
-  return <SessionTerminal ship={ship} boat={boat} />;
+  return <SessionTerminal ship={ship} boat={boat} remote={remote} />;
 }
 
 /** The ship's tokens and money, read on open, every USAGE_POLL_MS and when the page becomes visible again. */
@@ -227,20 +227,23 @@ export function useShipConversation(ship: Ship, boat: CrewBoat | undefined) {
 
 /** What the message box talks to: the picked boat, else the ship. */
 export function targetFor(ship: Ship, boat: CrewBoat | undefined, conv: Conversation): Target {
+  const { station, session } = ship;
   return boat
-    ? { session: ship.session, crew: boat.name, state: boatBoxState(boat), interruptible: boat.status === 'underway', hasConversation: (boat.conversation ?? false) && conv.state === 'ok', subject: 'This boat' }
-    : { session: ship.session, state: boxState(ship), interruptible: ship.status === 'underway', hasConversation: conv.state === 'ok' || (conv.state === 'none' && hasConversationAdapter(ship.harness)), subject: 'This ship', wake: ship.status === 'moored', mooredAt: ship.moored_at };
+    ? { station, session, crew: boat.name, state: boatBoxState(boat), interruptible: boat.status === 'underway', hasConversation: (boat.conversation ?? false) && conv.state === 'ok', subject: 'This boat' }
+    : { station, session, state: boxState(ship), interruptible: ship.status === 'underway', hasConversation: conv.state === 'ok' || (conv.state === 'none' && hasConversationAdapter(ship.harness)), subject: 'This ship', wake: ship.status === 'moored', mooredAt: ship.moored_at };
 }
 
 const OPEN_TAB: Record<string, Tab> = { terminal: 'Terminal', pr: 'PR', agents: 'Agents' };
-const openTab = (): Tab => {
+const openTab = (tabs: readonly Tab[]): Tab => {
   const v = new URLSearchParams(loc.value.search).get('tab') ?? '';
-  return Object.hasOwn(OPEN_TAB, v) ? OPEN_TAB[v] : 'Conversation';
+  return Object.hasOwn(OPEN_TAB, v) && tabs.includes(OPEN_TAB[v]) ? OPEN_TAB[v] : 'Conversation';
 };
 
-function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: boolean }) {
+// `remote` is another station's ship: what only its own station can do is left out.
+function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; phone: boolean; remote: boolean }) {
   const hideTabBar = useHideTabBar(phone);
-  const [tab, setTabNow] = useState<Tab>(openTab);
+  const tabs = remote ? TABS.filter((t) => t !== 'PR') : TABS;
+  const [tab, setTabNow] = useState<Tab>(() => openTab(tabs));
   const [crew, setCrewNow] = useState<string | null>(() => crewFromSearch(loc.value.search));
   // Boarding focuses the message box once: moving between tabs or boats afterwards is not a boarding.
   const moved = useRef(tab !== 'Conversation' || crew !== null);
@@ -252,7 +255,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
     moved.current = true;
     setCrewNow(c);
   };
-  const editors = useEditors();
+  const editors = useEditors(!remote);
   // Read once at mount; dropping it keeps a remount from reopening Terminal.
   useEffect(() => {
     const q = new URLSearchParams(loc.value.search);
@@ -274,14 +277,14 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
   const box = useComposer(target, conv);
   useSeenOnLeave(ship);
   const moored = ship.status === 'moored';
-  const summary = prSummary(ship.prs, ship);
+  const summary = remote ? null : prSummary(ship.prs, ship);
   const count = openCount(ship.prs);
   const running = runningAgents(ship);
   const Heading = title ? 'h1' : 'h2';
   const mooredCard = (
     <div class="convo-card">
       <p class="convo-card-title">{reviews(ship) ? 'Moored, waiting on the author' : 'Moored, waiting on review'}</p>
-      <p class="line">Send a message or tap Wake to start the next round.</p>
+      <p class="line">{remote ? `This ship is moored on ${stationName(ship.station!)}. Wake it there.` : 'Send a message or tap Wake to start the next round.'}</p>
     </div>
   );
   const anchored = boat ? chipState(boat) !== 'running' : ship.status === 'anchored';
@@ -294,11 +297,11 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
         <ShipRepo ship={ship} />
         <ShipOrder ship={ship} />
         <RunningClock ship={ship} />
-        <ShipHeadActions ship={ship} editors={editors} phone={phone} wake={() => box.wake()} waking={box.waking} />
-        {phone ? null : <OpenInVSCodeNote ship={ship} editors={editors} />}
+        {remote ? null : <ShipHeadActions ship={ship} editors={editors} phone={phone} wake={() => box.wake()} waking={box.waking} />}
+        {phone || remote ? null : <OpenInVSCodeNote ship={ship} editors={editors} />}
         <DraftingLine ship={ship} />
-        {!moored && handAction(ship).show && ship.hand_refusal ? <p class="note hand-note">{ship.hand_refusal}</p> : null}
-        {!moored && handFailure(ship) ? (
+        {!remote && !moored && handAction(ship).show && ship.hand_refusal ? <p class="note hand-note">{ship.hand_refusal}</p> : null}
+        {!remote && !moored && handFailure(ship) ? (
           <p class="note warn hand-note">{`Not handed to Commodore: ${handFailure(ship)}`}</p>
         ) : null}
       </div>
@@ -324,7 +327,7 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
       {ship.crew.length > 0 ? <Flotilla ship={ship} picked={boatName ?? null} pick={setCrew} /> : null}
       <div class="view-tabs-row">
         <div role="tablist" class="view-tabs" aria-label={`${ship.name} views`}>
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button key={t} type="button" role="tab" id={`tab-${t}`} aria-selected={tab === t} aria-controls="view-panel" class="view-tab" onClick={() => setTab(t)}>
               {t}
               {t === 'PR' && count > 0 ? <span class="tab-count">{count}</span> : null}
@@ -356,11 +359,12 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
               />
               )}
             </div>
-            <ShipInboxCue ship={ship} phone={phone} />
-            <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />
+            {remote ? null : <ShipInboxCue ship={ship} phone={phone} />}
+            {/* A message to a moored ship wakes it, which only its own station can do. */}
+            {remote && moored ? null : <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />}
           </>
         ) : tab === 'Terminal' ? (
-          <TerminalTab ship={ship} boat={boat} />
+          <TerminalTab ship={ship} boat={boat} remote={remote} />
         ) : tab === 'PR' ? (
           <PRTab ship={ship} />
         ) : (
@@ -375,11 +379,13 @@ function ShipTabs({ ship, title, phone }: { ship: Ship; title: boolean; phone: b
 export function ShipView({ address, title, phone }: { address: ShipAddress; title: boolean; phone: boolean }) {
   const { station, session } = address;
   const ship = station ? ships.value.find((s) => s.station === station && s.session === session) : localShip(ships.value, session);
-  if (!ship) {
+  // Until this station's ID is known, its own ship under a station route would be taken for another's.
+  const unsure = !!ship && !isLocal(ship) && !canTellLocal(ships.value);
+  if (!ship || unsure) {
     // The list or this station’s ID has not arrived yet, or the ship left: sailed off, dismissed or stopped.
     return (
       <main class="panel ship-gone">
-        {shipsLoaded.value && (station || canTellLocal(ships.value)) ? (
+        {!unsure && shipsLoaded.value && (station || canTellLocal(ships.value)) ? (
           <>
             <p class="convo-card-title">This ship is gone.</p>
             <BackLink label="Back" />
@@ -390,27 +396,11 @@ export function ShipView({ address, title, phone }: { address: ShipAddress; titl
       </main>
     );
   }
-  if (!isLocal(ship)) return <RemoteShip ship={ship} title={title} />;
+  const remote = !isLocal(ship);
   return (
     <main class="panel ship-main-view">
-      <ShipTabs key={shipKey(address)} ship={ship} title={title} phone={phone} />
-      <ShipInboxRail key={`rail-${shipKey(address)}`} ship={ship} phone={phone} />
-    </main>
-  );
-}
-
-// Nothing here asks the server about the ship: this station can't board another's yet.
-function RemoteShip({ ship, title }: { ship: Ship; title: boolean }) {
-  const Heading = title ? 'h1' : 'h2';
-  return (
-    <main class="panel ship-main-view">
-      <div class="ship-view-head">
-        <BackLink label="Back" />
-        <Heading>{ship.name}</Heading>
-        <StationPill ship={ship} />
-      </div>
-      <p class="line">{Object.hasOwn(GROUP_TITLES, ship.status) ? GROUP_TITLES[ship.status as keyof typeof GROUP_TITLES] : ship.status}</p>
-      <p class="line">This ship runs on {stationName(ship.station!)}. You can't board it from here yet.</p>
+      <ShipTabs key={shipKey(address)} ship={ship} title={title} phone={phone} remote={remote} />
+      {remote ? null : <ShipInboxRail key={`rail-${shipKey(address)}`} ship={ship} phone={phone} />}
     </main>
   );
 }
