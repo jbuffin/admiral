@@ -172,6 +172,8 @@ type FollowingCard struct {
 type Service struct {
 	// StationID is this Admiral's station ID; empty when it has no station identity.
 	StationID string
+	// StationOf is the paired station making a request, empty for any other caller.
+	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
 	PostFollowingCard func(fleet string, c FollowingCard) error
 	// PostLaunchLine puts a chat launch's line in its fleet's chat; nil posts nothing.

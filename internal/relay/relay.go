@@ -43,6 +43,8 @@ type Relay struct {
 	StationOf func(*http.Request) string
 	// Local serves this Admiral's own routes, for a call addressed to its own station ID.
 	Local http.Handler
+	// MergeGuard wraps a relayed route that can merge, before it is forwarded.
+	MergeGuard func(http.Handler) http.Handler
 	// After is the reconnect delay; nil means time.After.
 	After func(time.Duration) <-chan time.Time
 	// Changed is called, with no lock held, when any station's ships change.
