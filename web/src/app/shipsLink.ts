@@ -21,6 +21,8 @@ export const inboxFresh = signal(false);
 export const sources = signal<Source[]>([]);
 // False until the first sources message, so a module path isn't judged against an empty list.
 export const sourcesLoaded = signal(false);
+/** Other stations' sources by station id. */
+export const remoteSources = signal<Record<string, Source[]>>({});
 export const resources = signal<Resource[]>([]);
 // Each fleet's latest chat message, keyed by fleet; a message replaces only its own fleet's.
 export const chats = signal<Record<string, ChatSnapshot>>({});
