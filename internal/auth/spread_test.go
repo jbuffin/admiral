@@ -46,6 +46,10 @@ type member struct {
 	received []request
 	applied  []string // "sender:payload"
 	allows   []string // the Tailscale logins this station lets in
+
+	mirror    string   // the home station in this station's config file
+	mirrorErr error    // what writing it returns
+	wrote     []string // every write of it tried
 }
 
 // group is stations paired with each other; each request between two crosses the receiver's real middleware.
@@ -134,6 +138,24 @@ func (g *group) open(k string) {
 			return auth.Summary{Fleets: []auth.FleetSummary{{Key: "home", Name: "Home"}, {Key: "work", Name: "Work"}}}
 		}),
 		auth.WithStation(station.Identity{ID: m.id, Name: "Station " + k}), auth.WithWhois(g.whois.whois),
+		auth.WithHomeMirror(func() string {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return m.mirror
+		}, func(id string) error {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			m.wrote = append(m.wrote, id)
+			if m.mirrorErr == nil {
+				m.mirror = id
+			}
+			return m.mirrorErr
+		}),
+		auth.WithConfigView(func() any {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return map[string]string{"config_of": k, "home_station": m.mirror}
+		}),
 		auth.WithBackoff(firstWait, longestWait), auth.WithBaseURL(func() string { return "http://192.168.1.10:7420" }),
 		auth.WithPeerURL(func(dns string) string { return g.srv.URL + "/from/" + k + "/to/" + dns }))
 	if err != nil {

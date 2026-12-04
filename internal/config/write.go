@@ -71,6 +71,11 @@ func SetDefaultFleet(dir, key string) error {
 	return replaceFile(path, out)
 }
 
+// SetHomeStation writes the home_station key, or deletes it for "".
+func SetHomeStation(dir, stationID string) error {
+	return errors.New("not implemented")
+}
+
 // SetShipCaps writes both station ship caps in one write, so a reader never sees half a save.
 func SetShipCaps(dir string, maxShips, campaignMaxShips int) error {
 	writeMu.Lock()
