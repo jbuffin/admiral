@@ -82,6 +82,9 @@ func (c *Client) Send(v any) error {
 	return c.send(v)
 }
 
+// MaxOpenConversations is how many conversations a client holds open; one more closes the oldest.
+const MaxOpenConversations = 16
+
 // SendConversation delivers a conversation message, which a station's socket takes too.
 func (c *Client) SendConversation(v any) error { return c.send(v) }
 

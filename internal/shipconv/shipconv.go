@@ -26,7 +26,7 @@ import (
 
 const (
 	pageSize      = 200
-	MaxOpen       = 16 // per client; opening one more closes the oldest
+	MaxOpen       = server.MaxOpenConversations
 	pollEvery     = 250 * time.Millisecond
 	findEvery     = time.Second // how often to search the other project dirs for a moved file
 	relocateEvery = time.Second // how often a Codex ship's recorded rollout is read again

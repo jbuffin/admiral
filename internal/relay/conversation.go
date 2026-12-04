@@ -11,7 +11,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/server"
-	"github.com/jbuffin/admiral/internal/shipconv"
 )
 
 const (
@@ -19,7 +18,7 @@ const (
 	closeType = "conversation_close"
 
 	// What may wait for a station that is slow to read, before its socket is dropped and the held opens sent anew.
-	maxPending = 4 * shipconv.MaxOpen
+	maxPending = 4 * server.MaxOpenConversations
 )
 
 type conversationKey struct{ ship, crew string }
@@ -120,7 +119,7 @@ func (l *conversationLink) open(key conversationKey) {
 	// A repeat is sent too: the browser repeats an open until it is acked.
 	if !slices.Contains(l.held, key) {
 		l.held = append(l.held, key)
-		if len(l.held) > shipconv.MaxOpen {
+		if len(l.held) > server.MaxOpenConversations {
 			l.queueLocked(closeType, l.held[0])
 			l.held = l.held[1:]
 		}
