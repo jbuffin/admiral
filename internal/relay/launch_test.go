@@ -91,6 +91,7 @@ func launchBoard(t *testing.T, b *station, l *links, set ...func(*relay.Relay)) 
 	t.Helper()
 	return newBoard(t, b, append([]func(*relay.Relay){func(r *relay.Relay) {
 		r.Links = l
+		r.Recents = &recents{}
 		r.HasFleet = func(key string) bool { return key == "alpha" }
 	}}, set...)...)
 }
