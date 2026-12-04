@@ -1047,9 +1047,8 @@ export interface StationLoad {
   load?: number[];
   cores?: number;
 }
-const notImplemented = (): Promise<Result<StationLoad>> => Promise.resolve({ ok: false, error: 'not implemented' });
-export const fetchOwnLoad = () => notImplemented();
-export const fetchStationLoad = (_id: string) => notImplemented();
+export const fetchOwnLoad = () => call<StationLoad>('GET', '/station/load');
+export const fetchStationLoad = (id: string) => call<StationLoad>('GET', `${STATIONS}/${encodeURIComponent(id)}/load`);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
 export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
   const r = await call<{ discovered: DiscoveredMac[] }>('GET', `${STATIONS}/discovered`);
