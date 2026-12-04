@@ -126,6 +126,24 @@ func (a *Auth) refuseLink(fleets []fleetRef, others []fleetLink) (int, string) {
 	return 0, ""
 }
 
+// FleetRef is one station's fleet in a link.
+type FleetRef = fleetRef
+
+// LinkedFleet is the link holding fleet on station, and its fleet on other, empty when it has none there.
+func (a *Auth) LinkedFleet(station, fleet, other string) (member string, link []FleetRef, linked bool) {
+	return "", nil, false
+}
+
+// CheckLink is why these fleets can't become a new link, with the status to answer; why is empty when they can.
+func (a *Auth) CheckLink(fleets []FleetRef) (status int, why string) {
+	return http.StatusNotImplemented, "not built"
+}
+
+// MakeLink makes the link and tells the group; why is empty when it did.
+func (a *Auth) MakeLink(fleets []FleetRef) (id string, status int, why string) {
+	return "", http.StatusNotImplemented, "not built"
+}
+
 // serveLink makes a link, or changes or removes the one the path names.
 func (a *Auth) serveLink(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, msg string) { writeJSON(w, status, map[string]string{"error": msg}) }

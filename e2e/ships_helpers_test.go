@@ -33,6 +33,8 @@ type world struct {
 	server  string // FAKE_APP_SERVER for the docks' env, when set
 	extra   []string
 	in      *fleetInst
+	// cloneRoot is the clone_root of the fleet a station world gets.
+	cloneRoot string
 }
 
 // fleetInst is an instance whose environment is explicit, so a restart gets

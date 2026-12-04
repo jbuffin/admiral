@@ -19,10 +19,26 @@ type Stations interface {
 
 var _ Stations = (*auth.Auth)(nil)
 
+// Links is the group's fleet links; *auth.Auth is one.
+type Links interface {
+	// LinkedFleet is the link holding fleet on station, and its fleet on other, empty when it has none there.
+	LinkedFleet(station, fleet, other string) (member string, link []auth.FleetRef, linked bool)
+	// CheckLink is why these fleets can't become a new link, with the status to answer; why is empty when they can.
+	CheckLink(fleets []auth.FleetRef) (status int, why string)
+	// MakeLink makes the link and tells the group; why is empty when it did.
+	MakeLink(fleets []auth.FleetRef) (id string, status int, why string)
+}
+
+var _ Links = (*auth.Auth)(nil)
+
 type Relay struct {
 	// Self is this Admiral's station ID.
 	Self     string
 	Stations Stations
+	// Links decides the fleet a launch on another station uses.
+	Links Links
+	// HasFleet reports whether this Admiral has the fleet with that key.
+	HasFleet func(key string) bool
 	// StationOf is the station making the request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// Local serves this Admiral's own routes, for a call addressed to its own station ID.

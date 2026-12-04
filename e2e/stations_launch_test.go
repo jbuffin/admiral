@@ -1,0 +1,142 @@
+package e2e
+
+// A ship launched on another station runs there under that station's fleet, and is boarded through the opened one.
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type linkOnWire struct {
+	Fleets []struct{ Station, Fleet string }
+}
+
+// linkedFleets are the links a station lists, each as sorted "station/fleet" pairs.
+func linkedFleets(t *testing.T, s *station) ([][]string, string) {
+	t.Helper()
+	code, body := s.call(t, http.MethodGet, "/api/v1/stations")
+	var v struct{ Links []linkOnWire }
+	if code != http.StatusOK || json.Unmarshal(body, &v) != nil {
+		t.Fatalf("GET /api/v1/stations: %d %s", code, body)
+	}
+	out := [][]string{}
+	for _, l := range v.Links {
+		fleets := []string{}
+		for _, f := range l.Fleets {
+			fleets = append(fleets, f.Station+"/"+f.Fleet)
+		}
+		slices.Sort(fleets)
+		out = append(out, fleets)
+	}
+	return out, string(body)
+}
+
+func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	if err := os.WriteFile(wb.cue, []byte("hook working\nwait go\nexit 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wb.cloneRoot = wb.mkdir(filepath.Join(wb.work, "clones"))
+	gh := wb.newFakeGH()
+	var dirs []string
+	for _, d := range []string{"faketailscale", "fakegh"} {
+		abs, err := filepath.Abs(filepath.Join("testdata", d))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirs = append(dirs, abs)
+	}
+	// The mesh sets PATH for the fake tailscale alone, which would hide the fake gh.
+	path := "PATH=" + strings.Join(append(dirs, os.Getenv("PATH")), ":")
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb,
+		env: func(*station, tailnetNode) []string { return []string{path} }})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+	// Each Admiral and its tmux live in the station's home, which the tmux helpers must use.
+	wa.home, wb.home = a.Home, b.Home
+	idA, idB := pairStations(t, a, b)
+	nameB := func() string {
+		code, body := b.call(t, http.MethodGet, "/api/version")
+		var v versionView
+		if code != http.StatusOK || json.Unmarshal(body, &v) != nil || v.Station.Name == "" {
+			t.Fatalf("GET /api/version on B: %d %s", code, body)
+		}
+		return v.Station.Name
+	}()
+	ships, _, err := wsDialAt(t, a.LocalURL, "/ws/v1", "", nil, "")
+	if err != nil {
+		t.Fatalf("websocket dial: %v", err)
+	}
+	ships.SetReadLimit(-1)
+	eventually(t, "station A being able to ask station B", func() (bool, string) {
+		code, body := send(t, http.MethodGet, a.base()+"/api/v1/stations/"+idB+"/launch-orders/station", nil)
+		return code == http.StatusOK, body
+	})
+
+	launch := func(extra map[string]any) (int, string) {
+		t.Helper()
+		req := map[string]any{"fleet": "w", "harness": "claude", "skill": noSkill}
+		for k, v := range extra {
+			req[k] = v
+		}
+		return send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/ships", req)
+	}
+
+	code, body := launch(map[string]any{"dir": wb.checkout("proj"), "station_fleet": "w", "link": true})
+	if code != http.StatusCreated {
+		t.Fatalf("launch on station B through A = %d, want 201: %s", code, body)
+	}
+	ship := decodeShip(t, body)
+	wb.record(ship.Session)
+	wb.mustTmux("has-session", "-t", "="+ship.Session)
+	if _, err := wa.tmux("has-session", "-t", "="+ship.Session); err == nil {
+		t.Errorf("station A runs a session %s too", ship.Session)
+	}
+	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, nil)
+
+	want := []string{idA + "/w", idB + "/w"}
+	slices.Sort(want)
+	for name, s := range map[string]*station{"A": a, "B": b} {
+		eventually(t, "station "+name+" listing the link", func() (bool, string) {
+			got, raw := linkedFleets(t, s)
+			return len(got) == 1 && slices.Equal(got[0], want), raw
+		})
+	}
+
+	pane := strings.TrimSpace(wb.mustTmux("display-message", "-p", "-t", "="+ship.Session+":0", "#{pane_id}"))
+	wb.paneWriteID(pane, "STARTED-FROM-A\r\n")
+	wb.waitCapture(pane, "STARTED-FROM-A")
+	c, _, err := bridgeDialAt(t, a.LocalURL, "/ws/v1/stations/"+idB, ship.Session, "", nil, "")
+	if err != nil {
+		t.Fatalf("boarding the new ship through station A: %v", err)
+	}
+	c.send(map[string]any{"type": "join", "cols": 100, "rows": 30})
+	if j := c.waitJoin(1); !strings.Contains(j.Screen, "STARTED-FROM-A") {
+		t.Errorf("the join through station A should hold the ship's screen, got %q", j.Screen)
+	}
+
+	code, body = launch(map[string]any{"dir": filepath.Join(wb.work, "no-such-checkout")})
+	if code < 400 || code >= 500 || !strings.HasPrefix(errorOf(t, body), nameB+": ") {
+		t.Errorf("a launch station B refuses = %d %s, want its 4xx with an error that starts %q", code, body, nameB+": ")
+	}
+
+	code, body = launch(map[string]any{"clone": true, "text": issueText("acme/widget")})
+	if code != http.StatusCreated {
+		t.Fatalf("clone launch on station B through A = %d, want 201: %s", code, body)
+	}
+	cloned := decodeShip(t, body)
+	if want := filepath.Join(wb.cloneRoot, "widget"); cloned.Dir != want {
+		t.Errorf("the clone is in %q, want %q under B's clone root", cloned.Dir, want)
+	}
+	if calls := gh.cloneCalls(); len(calls) != 1 || calls[0].repo != "github.com/acme/widget" {
+		t.Errorf("station B's gh was asked to clone %v, want acme/widget once", calls)
+	}
+	if _, err := os.Lstat(filepath.Join(wa.work, "widget")); !os.IsNotExist(err) {
+		t.Errorf("station A has a clone too (%v)", err)
+	}
+}

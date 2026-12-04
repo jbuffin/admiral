@@ -111,7 +111,11 @@ func (r *tsRig) writeConfig(mode bool) {
 	quoted, _ := json.Marshal(logins)
 	fleet := `{"name":"W","claude":{}}`
 	if w := r.world; w != nil {
-		b, _ := json.Marshal(map[string]any{"name": "W", "search_roots": []string{w.work}, "claude": w.dock("claude")})
+		f := map[string]any{"name": "W", "search_roots": []string{w.work}, "claude": w.dock("claude")}
+		if w.cloneRoot != "" {
+			f["clone_root"] = w.cloneRoot
+		}
+		b, _ := json.Marshal(f)
 		fleet = string(b)
 	}
 	body := fmt.Sprintf(`{"version":1,"fleets":{"w":%s},"remote":{"tailscale":%t,"allowedLogins":%s}}`, fleet, mode, quoted)
