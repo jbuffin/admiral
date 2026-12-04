@@ -72,6 +72,8 @@ func Stations(args []string, std IO) error {
 			return stationsAdd(args[1:], std)
 		case "remove":
 			return stationsRemove(args[1:], std)
+		case "home":
+			return errors.New("not implemented")
 		}
 	}
 	fs := newFlags("stations")

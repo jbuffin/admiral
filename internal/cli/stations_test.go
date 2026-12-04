@@ -29,6 +29,11 @@ type fakeStations struct {
 	addStatus int
 	addBody   string
 	links     []any
+	// What GET /api/config and PUT /api/home-station answer with.
+	home         string
+	configStatus int
+	homeStatus   int
+	homeBody     string
 
 	mu   sync.Mutex
 	sent []seen
@@ -38,7 +43,7 @@ func startStationsFake(t *testing.T) *fakeStations {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("ADMIRAL_HOME", dir)
-	f := &fakeStations{addStatus: http.StatusOK, addBody: `{"station":{"id":"` + studioID + `","name":"Mac Studio"}}`}
+	f := &fakeStations{configStatus: http.StatusOK, homeStatus: http.StatusOK, homeBody: `{"type":"config"}`, addStatus: http.StatusOK, addBody: `{"station":{"id":"` + studioID + `","name":"Mac Studio"}}`}
 	row := func(id, name, node string) map[string]string {
 		return map[string]string{"id": id, "name": name, "login": "alice@example.com", "node": node, "pairedAt": "2026-03-04T12:06:07Z", "lastSeen": "2026-03-04T12:36:07Z"}
 	}
@@ -63,6 +68,16 @@ func startStationsFake(t *testing.T) *fakeStations {
 		case path == "/api/stations" && r.Method == http.MethodPost:
 			w.WriteHeader(f.addStatus)
 			_, _ = w.Write([]byte(f.addBody))
+		case path == "/api/config" && r.Method == http.MethodGet:
+			w.WriteHeader(f.configStatus)
+			if f.configStatus != http.StatusOK {
+				_, _ = w.Write([]byte(`{"error":"config unreadable"}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"type": "config", "home_station": f.home})
+		case path == "/api/home-station" && r.Method == http.MethodPut:
+			w.WriteHeader(f.homeStatus)
+			_, _ = w.Write([]byte(f.homeBody))
 		case strings.HasPrefix(path, "/api/stations/") && r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -88,9 +103,14 @@ func (f *fakeStations) changes() []seen {
 }
 
 func runStations(stdin string, args ...string) (stdout string, err error) {
-	var out bytes.Buffer
-	err = Stations(args, IO{In: strings.NewReader(stdin), Out: &out, Err: &bytes.Buffer{}})
-	return out.String(), err
+	stdout, _, err = runStationsBoth(stdin, args...)
+	return stdout, err
+}
+
+func runStationsBoth(stdin string, args ...string) (stdout, stderr string, err error) {
+	var out, errOut bytes.Buffer
+	err = Stations(args, IO{In: strings.NewReader(stdin), Out: &out, Err: &errOut})
+	return out.String(), errOut.String(), err
 }
 
 func lineWith(out, s string) string {
@@ -275,9 +295,155 @@ func TestStationsRejectsWrongArguments(t *testing.T) {
 
 func TestStationsUsageSaysRemoveIsOnlyOnThisMac(t *testing.T) {
 	u := Usage("stations")
-	for _, want := range []string{"admiral stations add <name>", "admiral stations remove <name", "this Mac"} {
+	for _, want := range []string{"admiral stations add <name>", "admiral stations remove <name", "admiral stations home", "this Mac"} {
 		if !strings.Contains(u, want) {
 			t.Errorf("usage %q lacks %q", u, want)
 		}
+	}
+}
+
+// sentHome returns the station of the one PUT /api/home-station the command sent.
+func sentHome(t *testing.T, f *fakeStations) string {
+	t.Helper()
+	m := f.changes()
+	var body map[string]string
+	if len(m) != 1 || m[0].Method != http.MethodPut || m[0].Path != "/api/home-station" || json.Unmarshal([]byte(m[0].Body), &body) != nil {
+		t.Fatalf("sent %+v, want one PUT /api/home-station", m)
+	}
+	station, ok := body["station"]
+	if !ok || len(body) != 1 {
+		t.Fatalf("body %q, want only a station", m[0].Body)
+	}
+	return station
+}
+
+func TestStationsHomePrintsTheHomeStation(t *testing.T) {
+	const unheld = "55555555555555555555555555555555"
+	for name, c := range map[string]struct{ home, want string }{
+		"a paired station":    {studioID, "Mac Studio\t" + studioID},
+		"this Mac":            {selfID, "Laptop\t" + selfID},
+		"a shared name":       {twinOneID, twinOneID + "\t" + twinOneID},
+		"an id not held here": {unheld, unheld + "\t" + unheld},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := startStationsFake(t)
+			f.home = c.home
+			out, err := runStations("", "home", "--port", f.port)
+			if err != nil || out != c.want+"\n" {
+				t.Errorf("out = %q, err = %v, want the line %q", out, err, c.want)
+			}
+		})
+	}
+}
+
+func TestStationsHomeUnsetSaysSoOnStderr(t *testing.T) {
+	f := startStationsFake(t)
+	out, errOut, err := runStationsBoth("", "home", "--port", f.port)
+	if err != nil || out != "" {
+		t.Errorf("out = %q, err = %v, want nothing on stdout and exit 0", out, err)
+	}
+	for _, want := range []string{"no home station", "opened on"} {
+		if !strings.Contains(strings.ToLower(errOut), want) {
+			t.Errorf("stderr %q lacks %q", errOut, want)
+		}
+	}
+}
+
+func TestStationsHomeSetsByNameOrID(t *testing.T) {
+	for name, c := range map[string]struct {
+		args     func(port string) []string
+		id, said string
+	}{
+		"by name":                {func(p string) []string { return []string{"Mac Studio", "--port", p} }, studioID, "Mac Studio"},
+		"by id":                  {func(p string) []string { return []string{studioID, "--port", p} }, studioID, "Mac Studio"},
+		"this Mac by name":       {func(p string) []string { return []string{"Laptop", "--port", p} }, selfID, "Laptop"},
+		"an id with shared name": {func(p string) []string { return []string{twinOneID, "--port", p} }, twinOneID, twinOneID},
+		"a flag before the key":  {func(p string) []string { return []string{"--port", p, "Mac Studio"} }, studioID, "Mac Studio"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := startStationsFake(t)
+			out, err := runStations("", append([]string{"home"}, c.args(f.port)...)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sentHome(t, f); got != c.id {
+				t.Errorf("sent station %q, want %q", got, c.id)
+			}
+			if want := "Home station: " + c.said + ".\n"; out != want {
+				t.Errorf("out = %q, want %q", out, want)
+			}
+		})
+	}
+}
+
+func TestStationsHomeClear(t *testing.T) {
+	f := startStationsFake(t)
+	out, err := runStations("", "home", "--clear", "--port", f.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sentHome(t, f); got != "" {
+		t.Errorf("sent station %q, want the empty string", got)
+	}
+	if strings.Count(out, "\n") != 1 || !strings.Contains(strings.ToLower(out), "cleared") || !strings.Contains(out, "opened on") {
+		t.Errorf("out = %q, want one line saying it is cleared and where hand launches run", out)
+	}
+}
+
+func TestStationsHomeRefusesAnAmbiguousOrUnknownKey(t *testing.T) {
+	for key, wants := range map[string][]string{
+		"Mini":    {twinOneID, twinTwoID},
+		"Nowhere": {"Nowhere", "this Mac or a paired station"},
+	} {
+		f := startStationsFake(t)
+		_, err := runStations("", "home", key, "--port", f.port)
+		if err == nil || isUsage(err) {
+			t.Fatalf("home %s: err = %v, want a plain error (exit 1)", key, err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("home %s: %q lacks %q", key, err, want)
+			}
+		}
+		if m := f.changes(); len(m) != 0 {
+			t.Errorf("home %s sent %+v", key, m)
+		}
+	}
+}
+
+func TestStationsHomeRejectsWrongArguments(t *testing.T) {
+	f := startStationsFake(t)
+	for _, args := range [][]string{{"home", "Mac Studio", "--clear"}, {"home", "Mac Studio", "Laptop"}} {
+		if _, err := runStations("", append(args, "--port", f.port)...); !isUsage(err) {
+			t.Errorf("%v: err = %v, want a usage error", args, err)
+		}
+	}
+	if m := f.changes(); len(m) != 0 {
+		t.Errorf("sent %+v", m)
+	}
+}
+
+func TestStationsHomePrintsTheServersRefusal(t *testing.T) {
+	f := startStationsFake(t)
+	f.homeStatus, f.homeBody = http.StatusUnprocessableEntity, `{"error":"x\u001b]0;owned\u0007\u009b2J not paired here"}`
+	out, err := runStations("", "home", "Mac Studio", "--port", f.port)
+	if err == nil || isUsage(err) || !strings.Contains(err.Error(), "not paired here") || strings.ContainsAny(err.Error(), "\x1b\x07\u009b") {
+		t.Errorf("err = %q, want the server's reason without control characters", err)
+	}
+	if out != "" {
+		t.Errorf("out = %q, want nothing after a refusal", out)
+	}
+	sentHome(t, f)
+}
+
+func TestStationsHomeFailsWhenTheConfigCannotBeRead(t *testing.T) {
+	f := startStationsFake(t)
+	f.configStatus = http.StatusInternalServerError
+	out, err := runStations("", "home", "--port", f.port)
+	if err == nil || isUsage(err) || !strings.Contains(err.Error(), "config unreadable") || out != "" {
+		t.Errorf("out = %q, err = %v, want a plain error with the server's reason", out, err)
+	}
+	if m := f.changes(); len(m) != 0 {
+		t.Errorf("sent %+v", m)
 	}
 }
