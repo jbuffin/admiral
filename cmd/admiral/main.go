@@ -792,13 +792,14 @@ func serve(args []string) error {
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
 		Capabilities: capabilityList,
 		Station:      guard.Self}
-	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, Changed: shipService.StationShipsChanged,
+	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
 		Links: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips = stationRelay.Ships
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
 	s.Messages = stationRelay.Messages(s.Messages)
 	s.Modules = append(s.Modules, stationRelay)
 	shipService.MergeGuard = s.MergeGuard
+	shipService.StationOf = s.StationOf
 	sourceService.MergeGuard = s.MergeGuard
 	chatService.MergeGuard = s.MergeGuard
 	shipService.CampaignAutoMerge = func(fleet string) map[string]bool {

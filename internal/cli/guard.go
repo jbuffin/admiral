@@ -45,6 +45,7 @@ const (
 	ruleGraphqlGateWrite = "graphql_gate_write"
 	ruleMcpMerge         = "mcp_merge"
 	rulePrBaseChange     = "pr_base_change"
+	ruleAdmiralMerge     = "admiral_merge"
 
 	ruleShellScript = "shell_script"
 	ruleShellAlias  = "shell_alias"

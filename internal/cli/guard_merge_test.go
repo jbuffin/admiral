@@ -276,6 +276,40 @@ func TestGuardMergeRulesAreOffOutsideAutopilot(t *testing.T) {
 	}
 }
 
+func TestGuardRefusesAdmiralsOwnMergeRoutes(t *testing.T) {
+	const host = "http://owner.example:4777"
+	for _, cmd := range []string{
+		`curl -X POST ` + host + `/api/ships/saltpaw/merge`,
+		`curl -XPUT ` + host + `/api/v1/ships/saltpaw/auto-merge -d '{"on":true}'`,
+		`curl --json '{}' "$URL/api/v1/ships/$SHIP/update-branch"`,
+		`curl -d '{}' ` + host + `/api/v1/stations/b2/ships/saltpaw/ready-for-review`,
+		`sudo curl --request POST ` + host + `/api/stations/b2/ships/saltpaw/stack`,
+		`wget --method=POST ` + host + `/api/v1/ships/saltpaw/merge`,
+		`eval "curl -X POST ` + host + `/api/v1/ships/saltpaw/merge $FLAGS"; if`,
+		`echo 'curl -X POST ` + host + `/api/v1/ships/saltpaw/merge' | bash`,
+	} {
+		denied := runMergeGuard(t, guardTestCase{tool: "Bash", input: bashInput(cmd)})
+		if denied == nil || denied.Rule != "admiral_merge" {
+			t.Errorf("%q: Guard = %v, want a refusal for rule admiral_merge", cmd, denied)
+		}
+	}
+}
+
+func TestGuardAllowsReadsOfAdmiralsRoutes(t *testing.T) {
+	const host = "http://owner.example:4777"
+	for _, cmd := range []string{
+		`curl -s ` + host + `/api/v1/ships/saltpaw/stack`,
+		`curl -X GET ` + host + `/api/v1/stations/b2/ships/saltpaw/stack`,
+		`curl -X POST ` + host + `/api/v1/ships/saltpaw/wake`,
+		`curl -d 'see /api/v1/ships/saltpaw/merge for the route' ` + host + `/notes`,
+		`grep -rn /api/v1/ships/saltpaw/merge docs`,
+	} {
+		if denied := runMergeGuard(t, guardTestCase{tool: "Bash", input: bashInput(cmd)}); denied != nil {
+			t.Errorf("%q: Guard refused with rule %s, want it allowed", cmd, denied.Rule)
+		}
+	}
+}
+
 func TestGuardMergeReason(t *testing.T) {
 	c := guardTestCase{tool: "Bash", input: bashInput("gh pr merge 12 --squash --body " + "xyzzy-distinct-text")}
 	err, out, errb := runGuardTest(t, c.payload(t), "1")

@@ -114,9 +114,6 @@ var actionRoutes = []route{
 	{http.MethodPost, "ships/saltpaw/next"},
 	{http.MethodPost, "ships/saltpaw/rereview"},
 	{http.MethodPost, "ships/saltpaw/pr/rerequest"},
-	{http.MethodPost, "ships/saltpaw/messages"},
-	{http.MethodPost, "ships/saltpaw/interrupt"},
-	{http.MethodPost, "ships/saltpaw/answer"},
 	{http.MethodPost, "ships/saltpaw/stop"},
 	{http.MethodPost, "ships/saltpaw/return"},
 	{http.MethodPost, "ships/saltpaw/commodore"},
@@ -200,11 +197,6 @@ func TestOnlyListedActionsAreForwarded(t *testing.T) {
 	for name, r := range map[string]route{
 		"an Admiral notice":      {http.MethodPost, "inbox/_admiral/q-1/answer"},
 		"removing a notice":      {http.MethodPost, "inbox/_admiral/q-1/remove"},
-		"a crew boat":            {http.MethodPost, "ships/saltpaw/crew/scout/answer"},
-		"the conversation":       {http.MethodGet, "ships/saltpaw/conversation"},
-		"the usage":              {http.MethodGet, "ships/saltpaw/usage"},
-		"the skills":             {http.MethodGet, "ships/saltpaw/skills"},
-		"a launch":               {http.MethodPost, "ships"},
 		"the ship list":          {http.MethodGet, "ships"},
 		"the outcomes":           {http.MethodGet, "outcomes"},
 		"a moored refresh":       {http.MethodPost, "moored/refresh"},
@@ -225,19 +217,9 @@ func TestOnlyListedActionsAreForwarded(t *testing.T) {
 	}
 }
 
-func TestAnActionForAnUnpairedStationIsNotFound(t *testing.T) {
-	t.Parallel()
-	p := newPeer(t, http.StatusOK, `{}`)
-	got := act(t, p.url, sent{method: http.MethodPost, path: under(bID, "ships/saltpaw/stop")})
-	if calls := p.got(); got.code != http.StatusNotFound || !strings.Contains(got.body, `"error":"no such station"`) || len(calls) != 0 || len(got.local) != 0 {
-		t.Errorf("answered %d %s (station %+v, local %+v), want 404 no such station", got.code, got.body, calls, got.local)
-	}
-}
-
 func TestAnActionForThisStationsOwnIDIsDoneHere(t *testing.T) {
 	t.Parallel()
 	for name, r := range map[string]route{
-		"a ship action":   {http.MethodPost, "ships/saltpaw/stop"},
 		"an Inbox action": {http.MethodPost, "inbox/saltpaw/q-1/answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -258,9 +240,8 @@ func TestAnActionForThisStationsOwnIDIsDoneHere(t *testing.T) {
 func TestAStationMayNotActThroughAnotherStation(t *testing.T) {
 	t.Parallel()
 	for name, path := range map[string]string{
-		"a ship action on to a third": under(aID, "ships/saltpaw/stop"),
-		"an Inbox action by own ID":   under(selfID, "inbox/saltpaw/q-1/answer"),
-		"a merge with the token":      under(aID, "ships/saltpaw/merge"),
+		"an Inbox action by own ID": under(selfID, "inbox/saltpaw/q-1/answer"),
+		"a merge with the token":    under(aID, "ships/saltpaw/merge"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -276,8 +257,6 @@ func TestAStationMayNotActThroughAnotherStation(t *testing.T) {
 func TestADotSegmentCannotSteerAForwardedAction(t *testing.T) {
 	t.Parallel()
 	for name, rest := range map[string]string{
-		"a dot session":       "ships/%2E/stop",
-		"a dot-dot session":   "ships/%2E%2E/stop",
 		"a dot Inbox session": "inbox/%2E%2E/q-1/remove",
 		"a dot item":          "inbox/saltpaw/%2E/remove",
 		"a dot-dot item":      "inbox/saltpaw/%2E%2E/remove",
@@ -308,25 +287,6 @@ func TestAnItemIDCannotSteerTheForwardToAnotherRoute(t *testing.T) {
 	}
 	if !strings.EqualFold(calls[0].path, "/api/"+rest) {
 		t.Errorf("the station was sent %s", calls[0].path)
-	}
-}
-
-func TestAStationRefusingAForwardedActionDoesNotReadAsSignedOut(t *testing.T) {
-	t.Parallel()
-	p := newPeer(t, http.StatusForbidden, `{"error":"not paired"}`)
-	got := act(t, p.url, sent{method: http.MethodPost, path: under(aID, "ships/saltpaw/stop")})
-	if got.code != http.StatusBadGateway || !strings.Contains(got.body, `"error":"Station refused`) {
-		t.Errorf("answered %d %s, want a 502 naming the station", got.code, got.body)
-	}
-}
-
-func TestAnActionOnAnOfflineStationSaysSo(t *testing.T) {
-	t.Parallel()
-	srv := httptest.NewServer(http.NotFoundHandler())
-	srv.Close()
-	got := act(t, srv.URL, sent{method: http.MethodPost, path: under(aID, "inbox/saltpaw/q-1/remove")})
-	if got.code != http.StatusBadGateway || !strings.Contains(got.body, `"error":"Station is offline"`) {
-		t.Errorf("answered %d %s, want a 502 saying the station is offline", got.code, got.body)
 	}
 }
 

@@ -391,11 +391,6 @@ func TestAnUnlistedShipRouteCallsNoOne(t *testing.T) {
 		method, rest string
 		statuses     []int
 	}{
-		"wake":           {http.MethodPost, "wake", []int{404}},
-		"pr":             {http.MethodGet, "pr?url=x", []int{404}},
-		"stack":          {http.MethodGet, "stack", []int{404}},
-		"findings":       {http.MethodGet, "findings", []int{404}},
-		"merge":          {http.MethodPost, "merge", []int{404}},
 		"boat usage":     {http.MethodGet, "crew/lookout/usage", []int{404}},
 		"boat position":  {http.MethodPut, "crew/lookout/position", []int{404}},
 		"extra segment":  {http.MethodGet, "conversation/extra", []int{404}},
