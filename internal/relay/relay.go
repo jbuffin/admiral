@@ -38,6 +38,8 @@ type Relay struct {
 	PingEvery time.Duration
 	// Timeout bounds a forwarded write; zero means the default.
 	Timeout time.Duration
+	// AnswerTimeout bounds a forwarded answer, which takes longer; zero means the default.
+	AnswerTimeout time.Duration
 
 	mu    sync.Mutex
 	feeds map[string]*stationFeed
