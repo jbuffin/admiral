@@ -1356,10 +1356,10 @@ test.each([
 
 test.each([
   ['an offline station', { online: false }, [linked], {}, /Offline/],
-  ['a station the launching fleet is linked past', {}, [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}, /Settings/],
+  ['a station the launching fleet is linked past', {}, [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}, /Not linked there/],
   ['a station where no fleet can launch', {}, [], { station: view([farFleet('work', { can_launch: false, reason: 'no dock has its executable' })]) }, /no dock has its executable/],
-  ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /link/i],
-  ['a station whose free fleets cannot launch and say nothing', {}, [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], { station: view([farFleet('lab'), farFleet('work', { can_launch: false })]) }, /No fleet there can launch/],
+  ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /All fleets linked/],
+  ['a station whose free fleets cannot launch and say nothing', {}, [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], { station: view([farFleet('lab'), farFleet('work', { can_launch: false })]) }, /Can't launch/],
 ])('%s is greyed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
   serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', over)], links)), remote: { [STUDIO]: studio(remote) } });
   open();
