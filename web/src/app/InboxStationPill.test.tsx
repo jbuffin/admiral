@@ -53,8 +53,11 @@ test('an Inbox item of a station the list does not name reloads the list', async
   await loadStation();
   const stop = watchStations();
   const reads = () => server.sent.filter((s) => s === 'GET /api/v1/stations').length;
-  await vi.waitFor(() => expect(reads()).toBe(1));
-  inboxItems.value = [item(UNKNOWN, 'q-new')];
-  await vi.waitFor(() => expect(reads()).toBe(2));
-  stop();
+  try {
+    await vi.waitFor(() => expect(reads()).toBe(1));
+    inboxItems.value = [item(UNKNOWN, 'q-new')];
+    await vi.waitFor(() => expect(reads()).toBe(2));
+  } finally {
+    stop();
+  }
 });

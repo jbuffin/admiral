@@ -6,13 +6,26 @@ import type { InboxItem } from './inbox';
 import { InboxPanel } from './InboxPanel';
 import { go, loc } from './router';
 import { loadStation, thisStation } from './shipAddress';
-import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
+import { inboxItems, inboxLoaded, ships, shipsLoaded, watchShips } from './shipsLink';
 import { loadStations } from './stations';
 import { surfaceById } from './surfaces';
 import { SELF, ship, STUDIO, stubStations } from './testStations';
 
+// Answers a conversation_open as the server does, so a Peek reads the page and a message can send.
+class Socket {
+  readyState = 1;
+  onmessage?: (e: { data: string }) => void;
+  send(data: string) {
+    const { type, ship, station } = JSON.parse(data);
+    if (type === 'conversation_open') queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ type: 'conversation_opened', ship, station }) }));
+  }
+  close() {}
+}
+let unwatch = () => {};
+
 afterEach(() => {
   cleanup();
+  unwatch();
   go('/app/inbox', '');
   thisStation.value = '';
   ships.value = [];
@@ -26,6 +39,8 @@ const relayed = `/api/v1/stations/${STUDIO}`;
 
 async function open(path: string, list: Ship[], items: InboxItem[] = [], routes: Record<string, unknown> = {}) {
   const server = stubStations(undefined, routes);
+  vi.stubGlobal('WebSocket', Socket);
+  unwatch = watchShips();
   await loadStation();
   await loadStations();
   ships.value = list;
