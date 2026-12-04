@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Admiral } from './fixtures';
 import { HOME, WORK, holds, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, launchFromTheShell, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect } from './shell';
+import { STATION_B, test as twoStations } from './stations';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
 import { spawnSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
@@ -490,6 +491,46 @@ test('a ship launches from the header and from an order on the Ships screen and 
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await expect(switcher(page, WORK)).toBeVisible();
   await launchFromTheShell(page, admiral, (l) => l.click(), { phone: false });
+  expectCleanTraffic(watch);
+});
+
+// Its own test: pairing a second station leaves no room in the budget of the launch journey above.
+twoStations('a ship launched from the header on another station is boarded and listed through the opened one', async ({ page, admiral, stations }) => {
+  const watch = watchPage(page, admiral.url);
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
+  await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
+  const form = page.getByRole('dialog', { name: 'Launch', exact: true });
+  const cards = form.getByRole('group', { name: 'Station' }).locator('label');
+  // B's whole text: a card that can't be chosen adds why, and fails here by saying it.
+  await expect(cards).toHaveText([/^This Mac/, STATION_B]);
+
+  await cards.nth(1).tap();
+  await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
+  await expect(form).toContainText('executable found');
+  await expect(form).toContainText('Launching links the two fleets.');
+  await form.getByLabel('Checkout').selectOption(join(stations.b.home, 'proj'));
+  await form.getByRole('button', { name: 'Launch', exact: true }).tap();
+
+  await expect(page).toHaveURL(new RegExp(`/app/stations/${stations.id}/ships/[^/?]+`));
+  const session = new URL(page.url()).pathname.split('/').at(-1)!;
+  await viewTab(page, 'Conversation').tap();
+  await say(stations.b, { session, name: session }, 'Ahoy from the other station');
+  await expect(viewPanel(page)).toContainText('Ahoy from the other station');
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Ships', exact: true }).tap();
+  await expect(page.getByRole('main').getByRole('listitem').getByTitle(`Runs on ${STATION_B}`)).toBeVisible();
+
+  // Resized here because the phone project does not run this file.
+  const phone = { width: 402, height: 874 };
+  await page.setViewportSize(phone);
+  await expect(page.locator('.phone-header')).toBeVisible();
+  await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
+  await expect(cards).toHaveText([/^This Mac/, STATION_B]);
+  await cards.nth(1).tap();
+  await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
+  await expect.poll(() => form.locator('.launch-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);
+  // Against the set width: mobile WebKit can widen innerWidth to fit whatever overflows.
+  await expect.poll(() => page.evaluate((width) => Math.max(0, document.documentElement.scrollWidth - width), phone.width)).toBe(0);
   expectCleanTraffic(watch);
 });
 

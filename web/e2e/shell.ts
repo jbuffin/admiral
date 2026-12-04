@@ -1124,17 +1124,26 @@ export const TS_NAME = 'fake-mac.tailnet-fake.ts.net';
 export const TS_LOGIN = 'alice@example.com';
 const fakeTailscaleDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testdata', 'faketailscale');
 
+/** One station's place on the fake tailnet, and the stations it sees there. */
+export interface TailnetNode {
+  dns: string;
+  ip: string;
+  peers: TailnetNode[];
+}
+
 /** The fake `tailscale` (e2e/testdata/faketailscale): pass `env` to `start`; the files steer its answers (docs/agents/testing/fakes.md). */
-export function fakeTailscale(a: Admiral) {
+export function fakeTailscale(a: Admiral, node?: TailnetNode) {
+  const dns = node?.dns ?? TS_NAME;
   const dir = join(a.home, 'fakets');
   mkdirSync(dir, { recursive: true });
   const put = (name: string, text: string) => writeFileSync(join(dir, name), text);
-  const status = (state = 'Running', certDomains: string[] = [TS_NAME]) =>
+  const status = (state = 'Running', certDomains: string[] = [dns]) =>
     put(
       'status.json',
       JSON.stringify({
         BackendState: state,
-        Self: { DNSName: `${TS_NAME}.`, UserID: 1001 },
+        Self: { DNSName: `${dns}.`, UserID: 1001, ...(node && { TailscaleIPs: [node.ip], Capabilities: ['https'] }) },
+        ...(node && { Peer: Object.fromEntries(node.peers.map((p) => [`nodekey:${p.dns}`, { DNSName: `${p.dns}.`, TailscaleIPs: [p.ip], UserID: 1001, Online: true }])) }),
         CurrentTailnet: { MagicDNSEnabled: true },
         CertDomains: certDomains,
         User: { '1001': { LoginName: TS_LOGIN } },
@@ -1146,12 +1155,23 @@ export function fakeTailscale(a: Admiral) {
       'serve.json',
       JSON.stringify(
         port
-          ? { TCP: { '443': { HTTPS: true } }, Web: { [`${TS_NAME}:443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } } }
+          ? { TCP: { '443': { HTTPS: true } }, Web: { [`${dns}:443`]: { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } } }
           : {},
       ),
     );
   status();
   serve();
+  for (const p of node?.peers ?? []) {
+    mkdirSync(join(dir, 'whois'), { recursive: true });
+    put(
+      join('whois', `${p.ip}.json`),
+      JSON.stringify({
+        Node: { StableID: `n-${p.dns.split('.')[0]}`, Name: `${p.dns}.`, Addresses: [`${p.ip}/32`] },
+        UserProfile: { ID: 1001, LoginName: TS_LOGIN, DisplayName: 'alice' },
+        CapMap: {},
+      }),
+    );
+  }
   return {
     dir,
     env: { FAKETS_DIR: dir, PATH: `${fakeTailscaleDir}:${process.env.PATH ?? ''}`, ADMIRAL_TAILSCALE_SERVE_TIMEOUT: '2s' },
