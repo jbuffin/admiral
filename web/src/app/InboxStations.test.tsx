@@ -6,7 +6,7 @@ import type { InboxItem } from './inbox';
 import { InboxPanel } from './InboxPanel';
 import { go, loc } from './router';
 import { loadStation, thisStation } from './shipAddress';
-import { inboxItems, inboxLoaded, ships, shipsLoaded, watchShips } from './shipsLink';
+import { inboxItems,inboxLoaded, ships, shipsLoaded, watchShips } from './shipsLink';
 import { loadStations } from './stations';
 import { surfaceById } from './surfaces';
 import { SELF, ship, STUDIO, stubStations } from './testStations';
@@ -128,6 +128,19 @@ test('leaving another station’s stop marks it seen on that station', async () 
   await screen.findByRole('region', { name: 'Peek' });
   go('/app/inbox', '');
   await waitFor(() => expect(server.sent).toContain(`POST ${path}`));
+});
+
+test.each([
+  ['another station’s', STUDIO, `${relayed}/inbox/s-mute/q-mute`, `${relayed}/fleets/zulu/routines/r-away/mute`, 'r-away'],
+  ['this station’s', SELF, '/api/v1/inbox/s-mute/q-mute', '/api/v1/fleets/zulu/routines/r-here/mute', 'r-here'],
+])('Mute rule on %s event proposal mutes the routine on that station', async (_, station, item, mute, routine) => {
+  const proposal: InboxItem = { version: 1, station, session: 's-mute', id: 'q-mute', kind: 'event_proposal', created: '2026-11-01T10:00:00Z', title: 'Event waits', fleet: 'zulu', event_proposal: { fleet: 'zulu', routine } };
+  const detail = { summary: 'A build broke', title: 'Build', sender: 'ci', link: '', metadata: false, mute_by: ['sender'] };
+  const path = station === SELF ? '/app/inbox/s-mute/item/q-mute' : `/app/stations/${station}/inbox/s-mute/item/q-mute`;
+  const server = await open(path, [], [proposal], { [`${item}/event`]: detail, [mute]: {} });
+  fireEvent.click(await screen.findByRole('button', { name: 'Mute rule' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Mute this sender (ci)' }));
+  await waitFor(() => expect(server.sent.filter((s) => s.endsWith('/mute'))).toEqual([`POST ${mute}`]));
 });
 
 test('Enter on another station’s stop opens that station’s ship', async () => {

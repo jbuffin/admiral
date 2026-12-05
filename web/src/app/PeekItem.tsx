@@ -188,7 +188,7 @@ export function EventProposalBody({ entry, acting }: { entry: Entry; acting: Act
         <Button label="Launch" variant="primary" pending={itemKey(entry, 'launch')} disabled={acting.locked} onClick={() => acting.run('launch', {}, () => 'Launched')} />
         <Button label="Dismiss" pending={itemKey(entry, 'dismiss')} disabled={acting.locked} onClick={() => acting.run('dismiss', {}, () => 'Dismissed')} />
       </Actions>
-      {detail && p?.fleet && p.routine ? <MuteRule disabled={off} target={{ fleet: { key: p.fleet }, routine: p.routine, sender: detail.sender, dedupe_key: detail.dedupe_key, mute_by: detail.mute_by }} /> : null}
+      {detail && p?.fleet && p.routine ? <MuteRule disabled={off} target={{ fleet: { station: entry.station, key: p.fleet },routine: p.routine, sender: detail.sender, dedupe_key: detail.dedupe_key, mute_by: detail.mute_by }} /> : null}
     </div>
   );
 }
