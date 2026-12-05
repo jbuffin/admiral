@@ -1,0 +1,167 @@
+// The campaign list across this station and another's fleet: what is kept, shown and reordered.
+import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { act } from 'preact/test-utils';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { Campaign } from './campaign';
+import { ATTIC, AWAY, boot, listed, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
+
+const timers = vi.spyOn(globalThis, 'setInterval');
+afterEach(() => {
+  cleanup();
+  for (const r of timers.mock.results) clearInterval(r.value as ReturnType<typeof setInterval>);
+  timers.mockClear();
+  stopAll();
+});
+
+const HERE = '/api/v1/campaigns';
+const there = (station: string) => `/api/v1/stations/${station}/campaigns`;
+const camp = (id: string, title: string, extra: Partial<Campaign> = {}): Campaign => ({
+  id,
+  url: `https://github.com/acme/widgets/issues/${id}`,
+  fleet: 'zulu',
+  work_repo: '',
+  ended: false,
+  last_read: '',
+  read_error: '',
+  progress: { closed: 0, total: 1 },
+  counts: {},
+  title,
+  number: 20,
+  repo: 'https://github.com/acme/widgets',
+  followed_at: '',
+  ready_with_you: 0,
+  ready_without_you: 0,
+  reading: false,
+  ...extra,
+});
+
+async function start(url = `/app/campaigns?fleet=${AWAY}`) {
+  const server = stubServer();
+  server.stations = [studio(), listed(ATTIC, 'Attic', [{ key: 'zulu', name: 'Top loft', color: '#445566', ink: '#ffffff' }])];
+  server.answers[HERE] = { campaigns: [camp('a', 'Local anchor'), camp('b', 'Local buoy')] };
+  server.answers[there(STUDIO)] = { campaigns: [camp('a', 'Far anchor'), camp('f', 'Far buoy')] };
+  server.answers[there(ATTIC)] = { campaigns: [camp('t', 'Loft anchor')] };
+  const page = await boot(url);
+  const campaigns = await import('./campaignsLink');
+  await vi.waitFor(() => expect(page.fleets.fleets.value.length).toBe(2));
+  await vi.waitFor(() => expect(page.fleets.activeFleet.value).toBeTruthy());
+  await vi.waitFor(() => expect(page.address.thisStation.value).not.toBe(''));
+  const held = () => campaigns.campaignList.value.map((c) => `${c.station === STUDIO ? 'studio' : c.station === ATTIC ? 'attic' : c.station ? c.station : 'here'}: ${c.title}`).sort();
+  return { server, campaigns, held, ...page };
+}
+
+const LOCAL = ['here: Local anchor', 'here: Local buoy'];
+const BOTH = [...LOCAL, 'studio: Far anchor', 'studio: Far buoy'];
+
+describe('the campaigns kept', () => {
+  test("another station's campaigns are marked with it and kept beside this station's", async () => {
+    const page = await start();
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.held()).toEqual(BOTH));
+  });
+
+  test("a later read replaces each station's own campaigns only, and a failed read keeps what that station last said", async () => {
+    const page = await start();
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.held()).toEqual(BOTH));
+
+    page.server.answers[there(STUDIO)] = { campaigns: [camp('g', 'Far gull')] };
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.held()).toEqual([...LOCAL, 'studio: Far gull']));
+
+    delete page.server.answers[there(STUDIO)];
+    page.server.answers[HERE] = { campaigns: [camp('c', 'Local cleat')] };
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.held()).toEqual(['here: Local cleat', 'studio: Far gull']));
+  });
+
+  test("showing another station's fleet reads that station, and leaving it drops its campaigns", async () => {
+    const page = await start('/app/campaigns?fleet=zulu');
+    page.campaigns.watchCampaigns();
+    await vi.waitFor(() => expect(page.held()).toEqual(LOCAL));
+
+    page.fleets.chooseFleet(AWAY);
+    await vi.waitFor(() => expect(page.held()).toEqual(BOTH));
+    page.fleets.chooseFleet(`${ATTIC}:zulu`);
+    await vi.waitFor(() => expect(page.held()).toEqual(['attic: Loft anchor', ...LOCAL]));
+    page.fleets.chooseFleet('zulu');
+    await vi.waitFor(() => expect(page.held()).toEqual(LOCAL));
+  });
+
+  test('a campaign noted from another station never overwrites the one here with the same id', async () => {
+    const page = await start();
+    page.campaigns.noteCampaign(camp('a', 'Local anchor'));
+    page.campaigns.noteCampaign(camp('a', 'Far anchor'), STUDIO);
+    expect(page.held()).toEqual(['here: Local anchor', 'studio: Far anchor']);
+    page.campaigns.noteCampaign(camp('a', 'Far anchor again'), STUDIO);
+    expect(page.held()).toEqual(['here: Local anchor', 'studio: Far anchor again']);
+  });
+
+  test("a reorder here keeps another station's campaigns", async () => {
+    const page = await start();
+    page.campaigns.noteCampaign(camp('a', 'Local anchor'));
+    page.campaigns.noteCampaign(camp('b', 'Local buoy'));
+    page.campaigns.noteCampaign(camp('a', 'Far anchor'), STUDIO);
+    page.server.answers['/api/v1/campaigns/order'] = { campaigns: [camp('b', 'Local buoy'), camp('a', 'Local anchor')] };
+
+    await page.campaigns.reorderCampaigns(['b', 'a']);
+
+    expect(page.held()).toEqual([...LOCAL, 'studio: Far anchor']);
+    expect(page.campaigns.campaignList.value.filter((c) => !c.station).map((c) => c.id)).toEqual(['b', 'a']);
+  });
+});
+
+const EMPTY = 'Follow a campaign with Add campaign, or with Follow on an order.';
+const titles = () => Array.from(document.querySelectorAll('.camp-card .camp-name')).map((e) => e.textContent);
+
+async function showList() {
+  const page = await start();
+  const { CampaignsList } = await import('./CampaignPage');
+  render(<CampaignsList phone={false} title />);
+  return page;
+}
+
+describe("the list of another station's fleet", () => {
+  test("shows that fleet's campaigns only, each linking to it", async () => {
+    const page = await showList();
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
+    const card = screen.getByRole('link', { name: /Far buoy/ });
+    expect(card.getAttribute('href')).toBe(`/app/campaigns/f?fleet=${encodeURIComponent(AWAY)}`);
+    fireEvent.click(card);
+    expect(page.router.loc.value).toEqual({ path: '/app/campaigns/f', search: `?fleet=${encodeURIComponent(AWAY)}` });
+  });
+
+  test("doesn't say there are no campaigns before that station answers", async () => {
+    const page = await start();
+    const answer = page.server.hold(there(STUDIO));
+    const { CampaignsList } = await import('./CampaignPage');
+    render(<CampaignsList phone={false} title />);
+    const read = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.server.count(`GET ${HERE}`)).toBe(1));
+    await act(() => new Promise<void>((r) => setTimeout(r)));
+    expect(screen.queryByText(EMPTY)).toBeNull();
+    answer();
+    await read;
+    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
+  });
+
+  test('says there are none once that station answers with none', async () => {
+    const page = await showList();
+    page.server.answers[there(STUDIO)] = { campaigns: [] };
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(screen.getByText(EMPTY)).toBeTruthy());
+  });
+
+  test('cannot be reordered, says only that station can, and sends no order', async () => {
+    const page = await showList();
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
+
+    fireEvent.keyDown(screen.getByRole('link', { name: /Far buoy/ }), { key: 'ArrowUp', altKey: true });
+
+    await vi.waitFor(() => expect(screen.getByText(/Only on Studio itself/)).toBeTruthy());
+    expect(titles()).toEqual(['Far anchor', 'Far buoy']);
+    expect(page.server.sent.filter((r) => r.startsWith('PUT '))).toEqual([]);
+  });
+});

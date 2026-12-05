@@ -37,6 +37,8 @@ export interface CampaignNode {
 }
 
 export interface Campaign {
+  /** The other station it was read from; absent means this station. */
+  station?: string;
   id: string;
   url: string;
   fleet: string;

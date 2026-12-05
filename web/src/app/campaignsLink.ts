@@ -46,7 +46,7 @@ export async function reorderCampaigns(wanted: string[]): Promise<string | null>
 }
 
 /** Puts a campaign the page just read or changed into the list, so the sidebar doesn't wait for the next refresh. */
-export function noteCampaign(c: Campaign) {
+export function noteCampaign(c: Campaign, _station?: string) {
   const { root: _tree, ...summary } = c;
   const at = campaignList.value.findIndex((x) => x.id === c.id);
   campaignList.value = at < 0 ? [...campaignList.value, summary] : campaignList.value.map((x, i) => (i === at ? summary : x));
