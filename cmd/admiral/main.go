@@ -812,6 +812,7 @@ func serve(args []string) error {
 	}
 	guard.OnStationsChanged(shipService.StationShipsChanged)
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
+	s.Messages = withMessage(withMessage(s.Messages, "fleet_open", s.FleetOpen), "fleet_close", s.FleetClose)
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
 	stationRelay.ItemsChanged = inboxService.StationItemsChanged

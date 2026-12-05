@@ -193,8 +193,14 @@ func SortPanels(panels []Panel, order []string) {
 	slices.SortStableFunc(panels, func(a, b Panel) int { return rank(a.ID) - rank(b.ID) })
 }
 
-func (s *Service) message() any {
-	return map[string]any{"type": "sources", "sources": s.View()}
+// sourcesFor lists a station only the sources of the fleets it has open.
+func (s *Service) sourcesFor(c *server.Client) any {
+	view := s.View()
+	if _, station := c.Station(); station {
+		open := c.OpenFleets()
+		view = slices.DeleteFunc(view, func(v SourceView) bool { return !slices.Contains(open, v.Fleet) })
+	}
+	return map[string]any{"type": "sources", "sources": view}
 }
 
 func (s *Service) Notify() {
@@ -210,14 +216,19 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		select {
 		case <-s.poke:
-			s.Hub.BroadcastOnce("sources", s.message)
+			s.Hub.BroadcastOnceEach("sources", s.sourcesFor)
 		case <-ctx.Done():
 			return
 		}
 	}
 }
 
-func (s *Service) Connected(c *server.Client) { _ = c.SendOnce("sources", s.message) }
+func (s *Service) Connected(c *server.Client) {
+	_ = c.SendOnce("sources", func() any { return s.sourcesFor(c) })
+}
+
+// FleetOpened sends a station the sources of the fleets it has open.
+func (s *Service) FleetOpened(c *server.Client, _ string) { s.Connected(c) }
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sources", s.serveList)

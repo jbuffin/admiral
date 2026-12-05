@@ -801,6 +801,58 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	if body := ok(http.MethodGet, a.base()+"/api/sources", nil); strings.Contains(body, `"plugin":"github"`) {
 		t.Errorf("station A has B's source: %s", body)
 	}
+
+	// From here a window on A follows B's fleet live; B itself has no window open.
+	live, _, err := wsDialAt(t, a.base(), "/ws/v1", "", nil, "")
+	if err != nil {
+		t.Fatalf("websocket dial: %v", err)
+	}
+	live.SetReadLimit(-1)
+	open, _ := json.Marshal(map[string]any{"type": "fleet_open", "fleet": "w", "station": idB})
+	if err := live.Write(testCtx(t), websocket.MessageText, open); err != nil {
+		t.Fatal(err)
+	}
+	awaitFleetPush(t, live, "chat", idB, "a snapshot of B's chat", func(p fleetPush) bool { return p.Fleet == "w" })
+	awaitFleetPush(t, live, "fleet_opened", idB, "the open being answered", func(p fleetPush) bool { return p.Fleet == "w" })
+
+	appendLines(t, chat.transcript("t1"), userLine("live-1", "said on station B after the open", nil))
+	awaitFleetPush(t, live, "chat", idB, "the line appended on B", func(p fleetPush) bool {
+		return p.Fleet == "w" && slices.ContainsFunc(p.Messages, func(m fleetPushMessage) bool { return m.Text == "said on station B after the open" })
+	})
+
+	var added struct{ Key string }
+	if err := json.Unmarshal([]byte(ok(http.MethodPost, b.base()+"/api/sources", map[string]any{"plugin": "github", "fleet": "w"})), &added); err != nil || added.Key == "" {
+		t.Fatalf("adding a source on B answered no key: %+v, %v", added, err)
+	}
+	awaitFleetPush(t, live, "sources", idB, "the source added on B", func(p fleetPush) bool {
+		return slices.ContainsFunc(p.Sources, func(s fleetPushSource) bool { return s.Key == added.Key })
+	})
+}
+
+type fleetPushMessage struct{ Text string }
+
+type fleetPushSource struct{ Key, Fleet string }
+
+type fleetPush struct {
+	Type, Station, Fleet string
+	Messages             []fleetPushMessage
+	Sources              []fleetPushSource
+}
+
+// awaitFleetPush reads past the socket's other messages to a typ from station that matches.
+func awaitFleetPush(t *testing.T, c *websocket.Conn, typ, station, what string, match func(fleetPush) bool) {
+	t.Helper()
+	ctx := testCtx(t)
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			failRequest(t, "a pushed "+typ+": "+what, err)
+		}
+		var p fleetPush
+		if json.Unmarshal(data, &p) == nil && p.Type == typ && p.Station == station && match(p) {
+			return
+		}
+	}
 }
 
 // awaitRelayed reads past the socket's other messages to the next conversation message, which must be this one.
