@@ -128,6 +128,19 @@ describe('a lookup by session', () => {
     expect(childShipsKey([{ url }], ships)).toBe('');
   });
 
+  it.each([
+    ['this station', undefined, ['near', 'sent-here']],
+    ['another station', STUDIO, ['far', 'sent-there']],
+  ])('matches a campaign child of %s only to the ships working that station’s campaign', (_, station, sessions) => {
+    const url = 'https://github.com/acme/api/issues/1';
+    const on = (at: string, session: string, order_station?: string) => ship(at, session, session, { url, source: 'campaign', order_station });
+    const ships = [on(SELF, 'sent-there', STUDIO), on(STUDIO, 'sent-here', SELF), on(SELF, 'near'), on(STUDIO, 'far')];
+    const matched = ships.filter((s) => shipOfChild({ url }, [s], station)).map((s) => s.session);
+    expect(matched.sort()).toEqual(sessions);
+    const keyed = ships.filter((s) => childShipsKey([{ url }], [s], station)).map((s) => s.session);
+    expect(keyed.sort()).toEqual(sessions);
+  });
+
   it('gives a chat reply no remote ship to link', () => {
     expect(shipsOfLinkSet(shipLinkSet([remote({ via: 'admiralbot' })], 'zulu'))).toEqual([]);
   });

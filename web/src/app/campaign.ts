@@ -1,5 +1,5 @@
 import type { Ship } from './api';
-import { shipKey, otherStation } from './shipAddress';
+import { shipKey, worksOrderOf } from './shipAddress';
 
 export type ChildStatus = 'ready' | 'blocked' | 'underway' | 'claimed-no-ship' | 'done';
 export type Mode = 'with-you' | 'without-you';
@@ -181,14 +181,14 @@ export function campaignMeta(c: { repo: string; number: number; progress: { clos
 
 /** The ship a child's campaign launch started, if one is afloat. */
 export function shipOfChild(child: { url: string }, ships: Ship[], station?: string): Ship | undefined {
-  return ships.find((s) => otherStation(s) === station && s.source === 'campaign' && (s.url === child.url || !!s.issues?.includes(child.url)));
+  return ships.find((s) => worksOrderOf(s, station) && s.source === 'campaign' && (s.url === child.url || !!s.issues?.includes(child.url)));
 }
 
 /** Changes whenever a ship of one of these children appears, goes or changes status. */
 export function childShipsKey(children: { url: string }[], ships: Ship[], station?: string): string {
   const urls = new Set(children.map((c) => c.url));
   return ships
-    .filter((s) => otherStation(s) === station && s.source === 'campaign' && ((!!s.url && urls.has(s.url)) || !!s.issues?.some((u) => urls.has(u))))
+    .filter((s) => worksOrderOf(s, station) && s.source === 'campaign' && ((!!s.url && urls.has(s.url)) || !!s.issues?.some((u) => urls.has(u))))
     .map((s) => `${shipKey(s)}:${s.status}`)
     .sort()
     .join(',');
