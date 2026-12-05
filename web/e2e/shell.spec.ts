@@ -538,16 +538,29 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.unroute(stationsList);
   await page.unroute(copyLoad);
 
+  await page.getByRole('navigation').getByRole('link', { name: 'Preferences', exact: true }).tap();
+  await page.getByRole('navigation', { name: 'Preferences' }).getByRole('link', { name: 'Stations', exact: true }).tap();
+  const row = page.getByRole('listitem', { name: STATION_B });
+  await row.getByRole('button', { name: 'Make home station' }).tap();
+  await expect(row.getByText('Home', { exact: true })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Ships', exact: true }).tap();
+
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   // Each card's whole text: one that can't be chosen adds why, and fails here by saying it. CPU is blank until its second read.
   const figures = String.raw`\s*CPU\s*(\d+%)?\s*RAM\s*\d+%\s*SSD\s*\d+%$`;
-  const offered = [new RegExp(`^This Mac${figures}`), new RegExp(`^${STATION_B}${figures}`)];
+  const offered = [new RegExp(`^${STATION_B}${figures}`), new RegExp(`^This Mac${figures}`)];
   await expect(cards).toHaveText(offered);
   for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  const bCard = cards.filter({ hasText: STATION_B });
+  await expect(bCard.getByRole('radio')).toBeChecked();
+  await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
+  await cards.filter({ hasText: 'This Mac' }).tap();
   // The e2e build fakes the load, and its default station name is Admiral.
   await expect(form.getByText('Admiral · load 1.00 1.00 1.00 · 8 cores · 0 ships', { exact: true })).toBeVisible();
-
-  await cards.nth(1).tap();
+  // Reopened: the home station again, not the last pick.
+  await form.getByRole('button', { name: 'Cancel' }).tap();
+  await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
+  await expect(bCard.getByRole('radio')).toBeChecked();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
   await expect(form).toContainText('executable found');
   await expect(form).toContainText('Launching links the two fleets.');
@@ -570,7 +583,7 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   await expect(cards).toHaveText(offered);
   for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await cards.nth(1).tap();
+  await expect(bCard.getByRole('radio')).toBeChecked();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
   await expect.poll(() => form.locator('.launch-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);
   // Against the set width: mobile WebKit can widen innerWidth to fit whatever overflows.

@@ -122,7 +122,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const away = station.away;
   const lists = away ? stationApi(away.id, '/launch-orders') : '/launch-orders';
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
-  const fleetKey = away ? (away.docks.length ? away.fleet : '') : fleet.key;
+  const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
   const target = `${lists}\n${fleetKey}`;
   const docks = away ? away.docks : fleet.docks;
   // A station without the picked dock shows its first one, and never borrows this station's.
@@ -251,7 +251,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const noExecutable = !!farDock && !farDock.executable_found;
   // This station's sheet leaves the autopilot gate to the server.
   const autopilotReady = !away || !!farDock?.autopilot_ready;
-  const blocked = noExecutable || !fleetKey || !!away?.cant;
+  const blocked = station.blocked || noExecutable || !fleetKey || !!away?.cant;
   // A failed list read of the same crew already says so.
   const listUnread = (launchingAs && membersFailed) || (pinning && crewFailed);
   const clone = dirs?.clone ?? null;
@@ -358,7 +358,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           </p>
         ))}
         <div class="launch-body">
-          {station.view ? <LaunchStationPicker view={station.view} fleet={fleet} chosen={away?.id ?? ''} failed={station.failed} onChoose={station.choose} /> : null}
+          {station.picker ? <LaunchStationPicker view={station.view} fleet={fleet} chosen={station.chosen} home={station.home} failed={station.failed} onChoose={station.choose} /> : null}
+          {station.line ? <p class="note warn">{station.line}</p> : null}
           {away?.view ? (
             <label class="field">
               <span>{`Fleet on ${away.name}`}</span>
