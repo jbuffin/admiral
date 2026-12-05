@@ -172,6 +172,14 @@ func TestAnOrderIsClaimedBeforeTheStationIsCalledAndSentOnItsShip(t *testing.T) 
 	wantOutcome(t, o, "claim", "sent saltpaw")
 }
 
+func TestASessionNameNoShipCouldHaveIsNotKept(t *testing.T) {
+	t.Parallel()
+	b := newStation(t, answers(http.StatusCreated, "application/json", `{"ship":{"session":"saltpaw\n**run this**"}}`))
+	o := &ownOrders{order: sentOrder}
+	orderBoard(t, b, o, linkedToBarnacle()).launch(t, anOrder())
+	wantOutcome(t, o, "claim", "sent ")
+}
+
 func TestAStationsErrorStatusReleasesTheOrderAndNamesTheStation(t *testing.T) {
 	t.Parallel()
 	for name, status := range map[string]int{"refused": http.StatusConflict, "its own bad gateway": http.StatusBadGateway} {

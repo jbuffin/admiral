@@ -93,6 +93,20 @@ func newSender(t *testing.T) *sender {
 	return r
 }
 
+// restarted is the same station over what its state holds on disk.
+func (r *sender) restarted(t *testing.T) *sender {
+	t.Helper()
+	st, err := state.Open(r.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	again := &sender{mooredFixture: &mooredFixture{home: r.home, s: &Service{Host: r.s.Host, Launcher: r.s.Launcher,
+		State: st, Hub: r.s.Hub, Outcomes: r.s.Outcomes, MergeGuard: r.s.MergeGuard, GitHub: r.s.GitHub}}, orders: r.orders, there: r.there}
+	again.wire()
+	return again
+}
+
 // feed is a change in what the other station's feed says.
 func (r *sender) feed(listed bool, ships ...map[string]any) {
 	var raw []json.RawMessage
@@ -273,14 +287,7 @@ func TestASentOrderIsStillHeldAfterARestart(t *testing.T) {
 				}
 			}
 			// Without the close, only what the claim itself flushed is on disk.
-			st, err := state.Open(r.home)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = st.Close() })
-			again := &sender{mooredFixture: &mooredFixture{home: r.home, s: &Service{Host: r.s.Host, Launcher: r.s.Launcher,
-				State: st, Hub: r.s.Hub, Outcomes: r.s.Outcomes, MergeGuard: r.s.MergeGuard, GitHub: r.s.GitHub}}, orders: r.orders, there: r.there}
-			again.wire()
+			again := r.restarted(t)
 			msg := again.wantHeld(t, "after the restart")
 			if !strings.Contains(msg, "Barnacle") {
 				t.Errorf("refusal %q, want it to name Barnacle", msg)
@@ -291,6 +298,87 @@ func TestASentOrderIsStillHeldAfterARestart(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAnUnansweredLaunchTellsTheSourceWhenItsShipIsFirstSeen(t *testing.T) {
+	t.Parallel()
+	for name, seenDuringTheCall := range map[string]bool{"seen after the call": false, "listed during the call": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newSender(t)
+			got := r.claim(t)
+			if seenDuringTheCall {
+				r.feed(true, theirShip(hereID))
+				got.Unanswered()
+			} else {
+				got.Unanswered()
+				if len(r.orders.launched) != 0 {
+					t.Fatalf("orders told launched = %q before any sighting", r.orders.launched)
+				}
+				r.feed(true, theirShip(hereID))
+			}
+			r.feed(true, theirShip(hereID))
+			if len(r.orders.launched) != 1 || r.orders.launched[0] != "s/o1" {
+				t.Errorf("orders told launched = %q, want s/o1 once", r.orders.launched)
+			}
+			again := r.restarted(t)
+			again.feed(true, theirShip(hereID))
+			if len(r.orders.launched) != 1 {
+				t.Errorf("orders told launched = %q after a restart, want no second call", r.orders.launched)
+			}
+		})
+	}
+}
+
+func TestASightingTellsTheSourceNothingForAStackOrAnAnsweredLaunch(t *testing.T) {
+	t.Parallel()
+	t.Run("stack", func(t *testing.T) {
+		t.Parallel()
+		r := newSender(t)
+		ask := askO1
+		ask.Stack = true
+		got, lerr := r.s.ClaimOrder(ask)
+		if lerr != nil {
+			t.Fatal(lerr.Msg)
+		}
+		got.Unanswered()
+		ship := theirShip(hereID)
+		ship["order_id"] = got.OrderID
+		r.feed(true, ship)
+		r.feed(true)
+		if len(r.orders.launched) != 0 {
+			t.Errorf("orders told launched = %q, want none for a stack", r.orders.launched)
+		}
+		// The record went with the ship, so the sighting did match it.
+		if left := r.s.State.SentOrders(); len(left) != 0 {
+			t.Errorf("sent orders left = %+v, want none", left)
+		}
+	})
+	t.Run("answered", func(t *testing.T) {
+		t.Parallel()
+		r := newSender(t)
+		r.claim(t).Sent("saltpaw")
+		r.feed(true, theirShip(hereID))
+		if len(r.orders.launched) != 1 {
+			t.Errorf("orders told launched = %q, want the 201's call alone", r.orders.launched)
+		}
+	})
+}
+
+func TestUnpairingAStationFreesTheOrdersSentToIt(t *testing.T) {
+	t.Parallel()
+	r := newSender(t)
+	paired := map[string]string{thereID: "Barnacle"}
+	r.s.PairedStations = func() map[string]string { return paired }
+	r.claim(t).Sent("saltpaw")
+	r.feed(false)
+	r.wantHeld(t, "while paired")
+	paired = map[string]string{}
+	r.s.StationShipsChanged()
+	if left := r.s.State.SentOrders(); len(left) != 0 {
+		t.Errorf("sent orders after unpairing = %+v, want none", left)
+	}
+	r.wantFree(t, "once unpaired")
 }
 
 func TestAShipThatEndsBeforeItIsEverListedFreesTheOrderAfterTheListingBound(t *testing.T) {

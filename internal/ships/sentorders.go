@@ -1,6 +1,7 @@
 package ships
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -63,7 +64,7 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 		order.Text, order.Title, order.URL = id, stackTitle, id
 	}
 	record := rand.Text()
-	sent := state.SentOrder{Source: ask.Source, OrderID: id, Station: ask.Station, StationName: ask.StationName, At: s.now()}
+	sent := state.SentOrder{Source: ask.Source, OrderID: id, Station: ask.Station, StationName: ask.StationName, At: s.now(), Stack: ask.Stack}
 	s.setSending(record, true)
 	if err := s.State.SetSentOrder(record, sent); err != nil {
 		s.dropSentOrder(record)
@@ -90,6 +91,8 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 		Order:   order,
 		Sent: func(session string) {
 			end(func() {
+				// Persisted before the call, so a restart can miss telling the source but never tells it twice.
+				sent.Told = !ask.Stack
 				keep(session)
 				if !ask.Stack {
 					s.Orders.Launched(ask.Source, id)
@@ -97,8 +100,12 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 			})
 			s.sweepSentOrders()
 		},
-		Refused:    func() { end(func() { s.dropSentOrder(record) }) },
-		Unanswered: func() { end(func() { keep("") }) },
+		Refused: func() { end(func() { s.dropSentOrder(record) }) },
+		Unanswered: func() {
+			end(func() { keep("") })
+			// A listing that arrived during the call was skipped.
+			s.sweepSentOrders()
+		},
 	}, nil
 }
 
@@ -141,6 +148,7 @@ type groupShip struct {
 	Source       string `json:"source"`
 	OrderID      string `json:"order_id"`
 	OrderStation string `json:"order_station"`
+	Station      string `json:"station"`
 }
 
 // ofThisStation is the ships among raw that run an order of this station's.
@@ -155,16 +163,32 @@ func (s *Service) ofThisStation(raw []json.RawMessage) []groupShip {
 	return out
 }
 
-// sweepSentOrders frees each sent order whose ship its station listed and now does not, or never listed in time. Only
-// a listing from the current connection counts, so a lost feed frees nothing.
+// sweepSentOrders frees each sent order whose station is unpaired, or whose ship its station listed and now does not,
+// or never listed in time. Only a listing from the current connection counts, so a lost feed frees nothing.
 func (s *Service) sweepSentOrders() {
 	if s.StationListing == nil {
 		return
 	}
+	var paired map[string]string
+	if s.PairedStations != nil {
+		paired = s.PairedStations()
+	}
+	// Outside sentMu: the sources are another module's locks.
+	for _, o := range s.sweepRecords(paired) {
+		s.Orders.Launched(o.Source, o.OrderID)
+	}
+}
+
+// sweepRecords answers the records whose ship is the first sign their source gets of the launch.
+func (s *Service) sweepRecords(paired map[string]string) (untold []state.SentOrder) {
 	s.sentMu.Lock()
 	defer s.sentMu.Unlock()
 	for record, o := range s.State.SentOrders() {
 		if s.sending[record] {
+			continue
+		}
+		if _, ok := paired[o.Station]; s.PairedStations != nil && !ok {
+			s.dropSentOrder(record)
 			continue
 		}
 		raw, listed := s.StationListing(o.Station)
@@ -180,11 +204,16 @@ func (s *Service) sweepSentOrders() {
 		switch {
 		case found && !o.Seen:
 			o.Seen = true
+			if !o.Told && !o.Stack {
+				o.Told = true
+				untold = append(untold, o)
+			}
 			s.setSentOrder(record, o)
 		case !found && (o.Seen || s.now().Sub(o.At) >= listedWithin):
 			s.dropSentOrder(record)
 		}
 	}
+	return untold
 }
 
 // orderElsewhere is whether another station runs, or was sent, this station's order, and what a refusal calls it.
@@ -201,7 +230,11 @@ func (s *Service) orderElsewhere(key OrderKey) (holder string, held bool) {
 	if s.StationShips != nil {
 		for _, sh := range s.ofThisStation(s.StationShips()) {
 			if sh.Source == key.Source && sh.OrderID == key.OrderID {
-				return sh.Session + " on another station", true
+				name := "another station"
+				if s.PairedStations != nil {
+					name = cmp.Or(s.PairedStations()[sh.Station], name)
+				}
+				return sh.Session + " on " + name, true
 			}
 		}
 	}

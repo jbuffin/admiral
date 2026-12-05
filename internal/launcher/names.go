@@ -56,6 +56,11 @@ func Slug(name string) string {
 	return strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(name), "-"), "-")
 }
 
+var shipSession = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// IsSessionName is whether name has the shape Slug gives a ship's session.
+func IsSessionName(name string) bool { return len(name) <= 64 && shipSession.MatchString(name) }
+
 // When every name is in use, pickName adds the lowest free Roman numeral (from II) to a random one.
 func pickName(taken func(name string) bool) string {
 	free := func(n string) bool { return !taken(n) }

@@ -207,6 +207,8 @@ type Service struct {
 	StationShips func() []json.RawMessage
 	// StationListing is one station's ships, and whether it has listed them on its current connection.
 	StationListing func(station string) (ships []json.RawMessage, listed bool)
+	// PairedStations is the paired stations' names by ID; nil keeps every sent order whatever is paired.
+	PairedStations func() map[string]string
 	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
 	sentNow func() time.Time
 	sentMu  sync.Mutex      // orders the changes to sent orders; never taken while mu is held

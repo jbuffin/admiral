@@ -60,14 +60,7 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	// Each Admiral and its tmux live in the station's home, which the tmux helpers must use.
 	wa.home, wb.home = a.Home, b.Home
 	idA, idB := pairStations(t, a, b)
-	nameB := func() string {
-		code, body := b.call(t, http.MethodGet, "/api/version")
-		var v versionView
-		if code != http.StatusOK || json.Unmarshal(body, &v) != nil || v.Station.Name == "" {
-			t.Fatalf("GET /api/version on B: %d %s", code, body)
-		}
-		return v.Station.Name
-	}()
+	nameB := stationName(t, b)
 	ships, _, err := wsDialAt(t, a.LocalURL, "/ws/v1", "", nil, "")
 	if err != nil {
 		t.Fatalf("websocket dial: %v", err)
@@ -141,6 +134,16 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	}
 }
 
+func stationName(t *testing.T, s *station) string {
+	t.Helper()
+	code, body := s.call(t, http.MethodGet, "/api/version")
+	var v versionView
+	if code != http.StatusOK || json.Unmarshal(body, &v) != nil || v.Station.Name == "" {
+		t.Fatalf("GET /api/version: %d %s", code, body)
+	}
+	return v.Station.Name
+}
+
 func TestAnOrderLaunchedOnAnotherStationLeavesItsSourceAndComesBackWithItsShip(t *testing.T) {
 	t.Parallel()
 	wa, wb := newWorld(t), newWorld(t)
@@ -187,4 +190,10 @@ func TestAnOrderLaunchedOnAnotherStationLeavesItsSourceAndComesBackWithItsShip(t
 	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, func(l []shipOnStation) bool {
 		return l[0].OrderStation == idA
 	})
+	nameB := stationName(t, b)
+	code, body = send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/ships", map[string]any{"fleet": "w", "harness": "claude",
+		"skill": noSkill, "dir": wb.checkout("proj"), "station_fleet": "w", "source": "orders", "order_id": added.ID})
+	if msg := errorOf(t, body); code != http.StatusConflict || !strings.Contains(msg, nameB) || !strings.Contains(msg, ship.Session) {
+		t.Errorf("launching the order again = %d %s, want a 409 naming %s and %s", code, body, nameB, ship.Session)
+	}
 }

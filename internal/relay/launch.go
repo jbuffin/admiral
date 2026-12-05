@@ -80,7 +80,12 @@ func settle(claim *launcher.OrderClaim, status int, answer []byte, answered bool
 		}
 		// A ship that cannot be read is held by its station alone.
 		_ = json.Unmarshal(answer, &started)
-		claim.Sent(started.Ship.Session)
+		session := started.Ship.Session
+		// The name is stored and shown in this station's refusals.
+		if !launcher.IsSessionName(session) {
+			session = ""
+		}
+		claim.Sent(session)
 	default:
 		claim.Unanswered()
 	}
@@ -134,7 +139,7 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 	case asked.Source == config.ReservedSourceKey:
 		return refuse(http.StatusBadRequest, "launch a campaign's child through its campaign")
 	case len(asked.Issues) > 0:
-		return refuse(http.StatusBadRequest, "orders launch on this station for now")
+		return refuse(http.StatusBadRequest, "a launch claiming issues runs only on this station for now")
 	case ordered && r.Orders == nil:
 		return refuse(http.StatusServiceUnavailable, "this station can't launch its orders on another station yet")
 	case !r.HasFleet(asked.Fleet):

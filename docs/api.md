@@ -1553,13 +1553,14 @@ The opened station holds the order from before the call, across restarts, until 
 
 | What happens | The hold |
 | --- | --- |
-| 201 | Kept. The source's `orders.launched` is called (never for a stack) |
+| 201 | Kept. The source's `orders.launched` is called (never for a stack). A ship session that is not a ship session name is not kept |
 | `<id>` answers 4xx or 5xx, 401 and 403 included | Released |
-| No answer: offline, timed out, or over the answer cap | Kept, since the ship may be running |
+| No answer: offline, timed out, or over the answer cap | Kept, since the ship may be running. The first time `<id>`'s ship list shows it, the source's `orders.launched` is called, once (never for a stack) |
 | `<id>`'s ship list showed the ship and no longer does | Released |
 | `<id>`'s ship list never showed the ship within the time a new ship has to be listed | Released |
+| `<id>` is removed from the paired stations | Released |
 
-Only a list received on the current connection to `<id>` releases a hold, so an offline station releases nothing. A held order refuses a second launch with `409`, here or on another station, naming `<id>` and the ship's session when known. `anyway: true` gets past the hold, but not past a launch still in flight. A ship of this order listed by any connected station holds it too.
+While `<id>` is paired, only a list received on the current connection to it releases a hold, so an offline station releases nothing. A held order refuses a second launch with `409`, here or on another station, naming `<id>` and the ship's session when known. `anyway: true` gets past the hold, but not past a launch still in flight. A ship of this order listed by any connected station holds it too.
 
 A name picked for a new ship, here or on the other station, also skips the names of the ships in the current feed of paired stations, which holds connected stations only.
 

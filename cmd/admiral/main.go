@@ -803,6 +803,14 @@ func serve(args []string) error {
 		Links: guard, Recents: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips = stationRelay.Ships
 	shipService.StationListing, stationRelay.Orders = stationRelay.Listing, shipService
+	shipService.PairedStations = func() map[string]string {
+		names := map[string]string{}
+		for _, st := range guard.PairedStations() {
+			names[st.ID] = st.Name
+		}
+		return names
+	}
+	guard.OnStationsChanged(shipService.StationShipsChanged)
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items

@@ -3,15 +3,18 @@ package ships
 // A ship launched for another station's order takes the order a paired station sends, and holds nothing of this station's own.
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 const orderIssue = "https://github.com/acme/widgets/issues/7"
@@ -143,21 +146,44 @@ func TestAnotherStationsOrderHoldsNoOrderHereButItsIssue(t *testing.T) {
 	}
 }
 
-func TestAnUnlistedShipOfAnotherStationsOrderHoldsNoOrderHere(t *testing.T) {
+func TestAPendingShipOfAnotherStationsOrderLeavesThisStationsOwnPending(t *testing.T) {
 	t.Parallel()
-	f := mooredService(t, nil)
-	key := OrderKey{"gh", "o7"}
-	f.s.holdUnlisted(key, "ship-1", "Rigging", nil)
-	u := f.s.listing[key]
-	u.orderStation, u.at = thereID, time.Now()
-	f.s.listing[key] = u
-	got := f.s.Pending()
-	if len(got) != 1 || got[0].OrderStation != thereID {
-		t.Fatalf("Pending = %+v, want one ship carrying its order_station", got)
+	r, _ := relayedRig(t)
+	r.s.Host = otherHost(t, r.s.Launcher.Tmux)
+	for _, station := range []string{"", thereID} {
+		if rec := stationPost(r.s, station, orderLaunch(r.checkout, "o7")); rec.Code != http.StatusCreated {
+			t.Fatalf("a launch from station %q = %d %s, want 201", station, rec.Code, rec.Body)
+		}
 	}
-	if HiddenOrders(got)[key] {
-		t.Error("this station's own gh/o7 is held by another station's unlisted ship")
+	got := r.s.Pending()
+	if len(got) != 2 {
+		t.Fatalf("Pending = %+v, want both ships", got)
 	}
+	if !HiddenOrders(got)[OrderKey{"gh", "o7"}] {
+		t.Error("this station's own pending gh/o7 is no longer held")
+	}
+}
+
+// otherHost reads an empty tmux server of its own, so a ship the launcher starts stays unlisted.
+func otherHost(t *testing.T, tmux string) *sessionhost.Host {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "adm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, "s")
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	h := sessionhost.New(tmux, sock)
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(func() { _ = exec.Command(tmux, "-S", sock, "kill-server").Run() })
+	t.Cleanup(stop)
+	go h.Run(ctx)
+	select {
+	case <-h.Ready():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the host never read the sessions")
+	}
+	return h
 }
 
 func TestARelayedCloneLaunchClonesTheSentRepo(t *testing.T) {

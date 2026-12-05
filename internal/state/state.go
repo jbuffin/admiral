@@ -55,6 +55,8 @@ type SentOrder struct {
 	Session     string    `json:"session,omitempty"`
 	Seen        bool      `json:"seen,omitempty"`
 	At          time.Time `json:"at"` // when the call to the station last ended, or was made
+	Stack       bool      `json:"stack,omitempty"`
+	Told        bool      `json:"told,omitempty"` // the source was told it launched
 }
 
 // Text outlives the report's deletion and a restart. Once typed (or finished for good) Done is
