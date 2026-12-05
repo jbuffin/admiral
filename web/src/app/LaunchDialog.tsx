@@ -118,7 +118,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setCheckError('');
     setCheckCrew(true);
   };
-  const station = useLaunchStation(fleet, !given && !campaign && !issues?.length, reset);
+  const station = useLaunchStation(fleet, !campaign && !issues?.length, reset);
   const away = station.away;
   const lists = away ? stationApi(away.id, '/launch-orders') : '/launch-orders';
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
