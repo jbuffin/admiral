@@ -153,6 +153,15 @@ test('another station’s withdrawn chat question is not called answered because
   expect((await screen.findByRole('alert')).textContent).toBe('AdmiralBot withdrew this question.');
 });
 
+test('another station’s ship opens under its own fleet, not this station’s of the same key', async () => {
+  await open(`/app/stations/${STUDIO}/inbox/s-fleet`, [stop(STUDIO, 's-fleet', 'Faraway')]);
+  const away = `?fleet=${STUDIO}%3Azulu`;
+  expect((await screen.findByRole('link', { name: 'Open bridge' })).getAttribute('href')).toBe(`/app/stations/${STUDIO}/ships/s-fleet${away}`);
+  fireEvent.keyDown(document.body, { key: 'Enter' });
+  await waitFor(() => expect(loc.value.path).toBe(`/app/stations/${STUDIO}/ships/s-fleet`));
+  expect(loc.value.search).toBe(away);
+});
+
 test('Enter on another station’s stop opens that station’s ship', async () => {
   await open(`/app/stations/${STUDIO}/inbox/s-enter`, [stop(STUDIO, 's-enter', 'Faraway'), ship(SELF, 's-enter', 'Nearby')]);
   await screen.findByRole('region', { name: 'Peek' });

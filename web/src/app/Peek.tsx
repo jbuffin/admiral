@@ -77,7 +77,8 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   // Without this station's ID a local ship can be missing from the lookup, so nothing is called gone yet.
   const settled = shipsLoaded.value && canTellLocal(ships.value);
   const boat = entry.crew ? ship?.crew.find((b) => b.name === entry.crew!.name) : undefined;
-  const fleetKey = entry.fleet?.key ?? ship?.fleet;
+  const key = entry.fleet?.key ?? ship?.fleet;
+  const fleetKey = key && refIn({ station: entry.station, fleet: key });
   const item = entry.type === 'item';
   const title = rowTitle(entry);
   const shipTitle = rowShipTitle(entry);
