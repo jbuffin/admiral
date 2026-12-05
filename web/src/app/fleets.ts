@@ -10,6 +10,9 @@ export const loaded = signal(false);
 /** The default fleet the server resolved; `fallback` is true when none is picked or the picked one is gone. */
 export const defaultFleet = signal({ key: '', fallback: true });
 
+/** The group's home station id, '' when none is set. */
+export const homeStation = signal('');
+
 const STORE = 'admiral.app.fleet';
 const store = {
   get() {
@@ -64,6 +67,7 @@ let loadSeq = 0;
 const applyView = (view: FleetsView) => {
   fleets.value = view.fleets;
   defaultFleet.value = { key: view.default_fleet, fallback: view.default_fleet_fallback };
+  homeStation.value = view.home_station;
 };
 
 /** The one writer for a config view the page already holds, such as a save's answer; it also drops any older load still in flight. */

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as api from './api';
+import { setFleetsView } from './fleets';
 import { SIGNED_OUT_LINE } from './remoteAccess';
 import { Stations } from './StationsPage';
 
@@ -15,8 +16,11 @@ vi.mock('./api', async (orig) => ({
   linkFleets: vi.fn(),
   changeLink: vi.fn(),
   unlink: vi.fn(),
+  saveHomeStation: vi.fn(),
+  fetchFleetsView: vi.fn(),
 }));
 
+const config = (home_station: string): api.FleetsView => ({ fleets: [], default_fleet: '', default_fleet_fallback: true, home_station });
 const NOW = new Date('2026-12-03T12:00:00Z');
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
@@ -61,6 +65,7 @@ const mac = (shortName: string, over: Partial<api.DiscoveredMac> = {}): api.Disc
 });
 
 beforeEach(() => {
+  setFleetsView(config(''));
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   vi.mocked(api.fetchStations).mockResolvedValue(view([station()]));
@@ -887,4 +892,215 @@ test('a reload keeps what was picked in the open panel', async () => {
   expect(listLoads()).toBeGreaterThan(before);
   expect(pressed(panel, 'Studio', /^Homeport/)).toBe('true');
   expect(pressed(panel, 'Dock', /^Work Fleet/)).toBe('true');
+});
+
+const NO_HOME = "No home station is set, so each hand launch runs on the station it's opened on.";
+const ALL = ['Studio', 'Dock', 'Attic'];
+const seedHome = (id: string) => act(() => setFleetsView(config(id)));
+const saved = (id: string) => ok(config(id));
+const makeButton = (name: string) => within(row(name)).queryByRole('button', { name: 'Make home station' });
+const homeSelect = () => screen.getByRole('combobox', { name: 'Home station' }) as HTMLSelectElement;
+const findHomeSelect = () => screen.findByRole('combobox', { name: 'Home station' }) as Promise<HTMLSelectElement>;
+const homeSetting = () => within(homeSelect().closest<HTMLElement>('.set')!);
+const choose = (value: string) => fireEvent.change(homeSelect(), { target: { value } });
+const options = () => Array.from(homeSelect().options).map((o) => [o.value, o.textContent]);
+
+// The marker is on `name`'s row and nowhere else, and every other row offers the button instead.
+const wantHome = (name: string | null) => {
+  expect(screen.queryAllByText('Home')).toHaveLength(name ? 1 : 0);
+  if (name) expect(within(row(name)).getByText('Home')).toBeTruthy();
+  for (const n of ALL) expect([n, makeButton(n) !== null]).toEqual([n, n !== name]);
+};
+
+const renderHome = async (home: string, stations = [station(), attic]) => {
+  seedHome(home);
+  vi.mocked(api.fetchStations).mockResolvedValue(view(stations));
+  render(<Stations />);
+  await findRow('Studio');
+};
+
+test.each([
+  ['s-dock', 'Dock'],
+  ['s-self', 'Studio'],
+  ['', null],
+  ['s-gone', null],
+])('with the home station "%s", the marker is on %s and every other row offers Make home station', async (id, name) => {
+  await renderHome(id);
+  wantHome(name);
+});
+
+test('the home row of this Mac is marked both This Mac and Home', async () => {
+  await renderHome('s-self');
+  expect(within(row('Studio')).getByText('This Mac')).toBeTruthy();
+  expect(within(row('Studio')).getByText('Home')).toBeTruthy();
+});
+
+test('Make home station sends the row’s id once and moves the marker before the list reloads', async () => {
+  vi.mocked(api.saveHomeStation).mockResolvedValue(saved('s-attic'));
+  seedHome('s-dock');
+  vi.mocked(api.fetchStations).mockResolvedValueOnce(view([station(), attic])).mockImplementation(never);
+  render(<Stations />);
+  await findRow('Attic');
+  press(row('Attic'), /^make home station$/i);
+  await waitFor(() => wantHome('Attic'));
+  expect(homeSelect().value).toBe('s-attic');
+  expect(vi.mocked(api.saveHomeStation).mock.calls).toEqual([['s-attic']]);
+});
+
+test('a second tap on Make home station while the save is on its way sends nothing', async () => {
+  vi.mocked(api.saveHomeStation).mockImplementation(never);
+  await renderHome('');
+  press(row('Dock'), /^make home station$/i);
+  press(row('Dock'), /^make home station$/i);
+  expect(vi.mocked(api.saveHomeStation).mock.calls).toEqual([['s-dock']]);
+});
+
+test("a refused Make home station shows the server's error on the row and leaves the marker", async () => {
+  const error = 'no such station';
+  vi.mocked(api.saveHomeStation).mockResolvedValue({ ok: false, status: 422, error });
+  await renderHome('s-self');
+  press(row('Dock'), /^make home station$/i);
+  const alert = await within(row('Dock')).findByRole('alert');
+  expect(alert.textContent).toBe(error);
+  expect(alert.classList.contains('error-text')).toBe(true);
+  wantHome('Studio');
+  expect(homeSelect().value).toBe('s-self');
+});
+
+test('an offline station can be made home', async () => {
+  vi.mocked(api.saveHomeStation).mockResolvedValue(saved('s-dock'));
+  await renderHome('', [station({ online: false, lastSeen: ago(3) }), attic]);
+  press(row('Dock'), /^make home station$/i);
+  await waitFor(() => wantHome('Dock'));
+  expect(vi.mocked(api.saveHomeStation).mock.calls).toEqual([['s-dock']]);
+});
+
+test.each(['', 's-self', 's-attic'])('the Home station select lists None, This Mac and each paired station, on the stored value "%s"', async (id) => {
+  await renderHome(id);
+  expect(options()).toEqual([
+    ['', 'None'],
+    ['s-self', 'This Mac'],
+    ['s-dock', 'Dock'],
+    ['s-attic', 'Attic'],
+  ]);
+  expect(homeSelect().value).toBe(id);
+});
+
+test.each([
+  ['', 's-dock', 'Dock'],
+  ['s-dock', 's-self', 'Studio'],
+  ['s-dock', '', null],
+])('choosing in the select, from "%s" to "%s", saves at once and the marker follows', async (from, to, name) => {
+  vi.mocked(api.saveHomeStation).mockResolvedValue(saved(to));
+  await renderHome(from);
+  choose(to);
+  await waitFor(() => wantHome(name));
+  expect(homeSelect().value).toBe(to);
+  expect(screen.queryByText(NO_HOME) !== null).toBe(to === '');
+  expect(vi.mocked(api.saveHomeStation).mock.calls).toEqual([[to]]);
+});
+
+test.each([
+  ['Make home station', () => press(row('Dock'), /^make home station$/i), '', 's-attic', 'Attic'],
+  ['the select', () => choose('s-dock'), '', 's-attic', 'Attic'],
+  ['the select, answering the id already stored,', () => choose('s-attic'), 's-dock', 's-dock', 'Dock'],
+])('after a save from %s the marker follows the answer, not the station chosen', async (_how, pick, from, answer, name) => {
+  vi.mocked(api.saveHomeStation).mockResolvedValue(saved(answer));
+  await renderHome(from);
+  pick();
+  await waitFor(() => {
+    wantHome(name);
+    expect(homeSelect().value).toBe(answer);
+  });
+});
+
+test('the select is disabled while its save is on its way, and a second change sends nothing', async () => {
+  vi.mocked(api.saveHomeStation).mockImplementation(never);
+  await renderHome('');
+  choose('s-dock');
+  expect(homeSelect().disabled).toBe(true);
+  choose('s-attic');
+  expect(vi.mocked(api.saveHomeStation).mock.calls).toEqual([['s-dock']]);
+});
+
+test('a refused choice shows the error under the select, which returns to the stored value', async () => {
+  const error = 'no such station';
+  vi.mocked(api.saveHomeStation).mockResolvedValue({ ok: false, status: 422, error });
+  await renderHome('s-dock');
+  choose('s-attic');
+  const alert = await homeSetting().findByRole('alert');
+  expect(alert.textContent?.trim()).toBe(error);
+  expect(homeSelect().value).toBe('s-dock');
+  expect(homeSetting().queryByRole('button', { name: 'Reload' })).toBeNull();
+  wantHome('Dock');
+});
+
+test('a 409 says nothing was saved, and Reload reads the config again', async () => {
+  vi.mocked(api.saveHomeStation).mockResolvedValue({ ok: false, status: 409, error: 'config.json is invalid' });
+  vi.mocked(api.fetchFleetsView).mockResolvedValue(config('s-attic'));
+  await renderHome('s-dock');
+  choose('s-self');
+  const alert = await homeSetting().findByRole('alert');
+  expect(alert.textContent).toContain('The config file changed or is invalid, so nothing was saved.');
+  expect(homeSelect().value).toBe('s-dock');
+  expect(api.fetchFleetsView).not.toHaveBeenCalled();
+  fireEvent.click(homeSetting().getByRole('button', { name: 'Reload' }));
+  await waitFor(() => wantHome('Attic'));
+  expect(homeSelect().value).toBe('s-attic');
+  expect(api.fetchFleetsView).toHaveBeenCalledTimes(1);
+});
+
+test('only an unset home station says where hand launches run', async () => {
+  await renderHome('');
+  expect(screen.getByText(NO_HOME)).toBeTruthy();
+  seedHome('s-dock');
+  expect(screen.queryByText(NO_HOME)).toBeNull();
+});
+
+test('a stored id no listed station has stays visible as the selected option', async () => {
+  await renderHome('s-gone');
+  expect(homeSelect().value).toBe('s-gone');
+  expect(homeSelect().selectedOptions[0]!.textContent).toContain('s-gone');
+  expect(screen.queryByText(NO_HOME)).toBeNull();
+});
+
+test('a home station changed from outside the page moves the marker and the select', async () => {
+  await renderHome('s-dock');
+  seedHome('s-attic');
+  wantHome('Attic');
+  expect(homeSelect().value).toBe('s-attic');
+  expect(api.saveHomeStation).not.toHaveBeenCalled();
+});
+
+test('the Home station row waits for the stations list', async () => {
+  let answer!: (r: ReturnType<typeof view>) => void;
+  vi.mocked(api.fetchStations).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  render(<Stations />);
+  expect(screen.queryByRole('combobox', { name: 'Home station' })).toBeNull();
+  expect(screen.queryByText(NO_HOME)).toBeNull();
+  await act(async () => answer(view([station()])));
+  expect(await findHomeSelect()).toBeTruthy();
+});
+
+test('a failed stations list shows no Home station row until a reload succeeds', async () => {
+  fakeClock();
+  vi.mocked(api.fetchStations)
+    .mockResolvedValueOnce({ ok: false, error: 'Admiral did not answer' })
+    .mockResolvedValue(view([station()]));
+  render(<Stations />);
+  await tick(0);
+  expect(screen.getByText('Admiral did not answer')).toBeTruthy();
+  expect(screen.queryByRole('combobox', { name: 'Home station' })).toBeNull();
+  expect(screen.queryByText(NO_HOME)).toBeNull();
+  await tick(31_000);
+  expect(homeSelect()).toBeTruthy();
+});
+
+test('a station name holding markup shows as text on its row and in the select', async () => {
+  const name = '<img src=x> **Dock**';
+  await renderHome('s-dock', [station({ name })]);
+  expect(within(row(name)).getByText('Home')).toBeTruthy();
+  expect((row(name).querySelector('input') as HTMLInputElement).value).toBe(name);
+  expect(options()).toContainEqual(['s-dock', name]);
+  expect(document.querySelector('img[src="x"]')).toBeNull();
 });
