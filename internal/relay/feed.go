@@ -172,6 +172,10 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 		r.startOutage(ctx, f)
 		var listed bool
 		reason, err := r.probe(ctx, f.station)
+		if err != nil {
+			// A failed probe says nothing of the version, so a known mismatch stands.
+			reason = r.reasonOf(f)
+		}
 		if reason != "" {
 			r.refuseVersion(f, reason)
 			err = errors.New(reason)
@@ -179,7 +183,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 			if err == nil {
 				r.sameVersion(f)
 			}
-			// A station that answers no version may still serve the subscription.
+			// With no mismatch known, a station that answers no version may still serve the subscription.
 			listed, err = r.subscribe(ctx, f)
 		}
 		r.unlist(f)

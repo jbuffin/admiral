@@ -13,8 +13,8 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 )
 
-// A station is offline once it has had no subscription and answered no version probe for OfflineAfter, or at once
-// when it shares no API version with this one. Only a ships message brings it back.
+// A station is offline once it has had no subscription for OfflineAfter and fails the version probe then (an answer
+// starts the wait over), or at once when it shares no API version with this one. Only a ships message brings it back.
 
 type outage struct{ stop func() }
 
@@ -126,6 +126,12 @@ func (r *Relay) refuseVersion(f *stationFeed, reason string) {
 	if changed {
 		r.changed()
 	}
+}
+
+func (r *Relay) reasonOf(f *stationFeed) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return f.reason
 }
 
 // sameVersion drops the reason of a station that was on another API version; it stays offline until it returns.
