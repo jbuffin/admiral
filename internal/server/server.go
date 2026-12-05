@@ -226,8 +226,8 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(data, &msg) != nil {
 			continue
 		}
-		// A station follows conversations and nothing more: nothing else it says counts as a window or reaches a module.
-		if station != "" && msg.Type != "conversation_open" && msg.Type != "conversation_close" {
+		// A station follows conversations and fleets and nothing more: nothing else it says counts as a window or reaches a module.
+		if station != "" && !slices.Contains([]string{"conversation_open", "conversation_close", "fleet_open", "fleet_close"}, msg.Type) {
 			continue
 		}
 		if msg.Type == "presence" {

@@ -294,9 +294,22 @@ func (s *Service) Routes(mux *http.ServeMux) {
 // Connected sends one message per fleet whose chat is on.
 func (s *Service) Connected(c *server.Client) {
 	for _, fc := range s.onFleets() {
-		m := wire{Type: "chat", Snapshot: fc.currentFresh()}
-		_ = c.SendOnce("chat:"+fc.key, func() any { return m })
+		fc.sendTo(c)
 	}
+}
+
+// FleetOpened sends a station the chat of a fleet it opened, while that chat is on.
+func (s *Service) FleetOpened(c *server.Client, fleet string) {
+	for _, fc := range s.onFleets() {
+		if fc.key == fleet {
+			fc.sendTo(c)
+		}
+	}
+}
+
+func (s *fleetChat) sendTo(c *server.Client) {
+	m := wire{Type: "chat", Snapshot: s.currentFresh()}
+	_ = c.SendOnce("chat:"+s.key, func() any { return m })
 }
 
 // Run also ticks, for what the host doesn't see: each chat's options and its transcript. It
@@ -363,8 +376,10 @@ func (s *Service) Run(ctx context.Context) {
 
 // watch is one pass of Run over the chats.
 func (s *Service) watch() {
-	watched := s.Hub.Windows() > 0
+	windows := s.Hub.Windows() > 0
 	for _, fc := range s.onFleets() {
+		// A station holding the fleet open watches it as a window does.
+		watched := windows || s.Hub.FleetHeld(fc.key)
 		// Nobody to tell and nothing running: a request reads the chat itself.
 		if _, running := fc.session(); running || watched {
 			fc.broadcastIf(watched)

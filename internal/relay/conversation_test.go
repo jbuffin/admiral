@@ -183,7 +183,7 @@ func newConvBoard(t *testing.T, b *convStation, set ...func(*relay.Relay)) *conv
 	}
 	srv := httptest.NewServer((&server.Server{Hub: server.NewHub(), Modules: []server.Module{bd.relay},
 		StationOf: bd.relay.StationOf,
-		Messages:  bd.relay.Messages(map[string]server.MessageHandler{"conversation_open": spy, "conversation_close": spy}),
+		Messages:  bd.relay.Messages(map[string]server.MessageHandler{"conversation_open": spy, "conversation_close": spy, "fleet_open": spy, "fleet_close": spy}),
 	}).Handler())
 	t.Cleanup(srv.Close)
 	bd.url = srv.URL
