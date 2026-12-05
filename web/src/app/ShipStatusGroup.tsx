@@ -15,15 +15,18 @@ import { ReadyToMerge, StatusGlyph } from './StatusGlyph';
 import type { Ship } from './api';
 import { shipPath, shipKey } from './shipAddress';
 import { StationPill } from './StationPill';
+import { offlineStation } from './shipsLink';
 
 function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: number; label: ComponentChildren }) {
   const meta = ship.crew_live > 0 ? `${ship.crew_live} crew` : '';
   const moored = ship.status === 'moored';
   const [error, setError] = useState('');
   const search = fleetSearch.value;
+  const gone = offlineStation(ship.station);
+  const away = gone ? ' offline' : '';
   if (moored) {
     return (
-      <li class="ship-row moored">
+      <li class={`ship-row moored${away}`}>
         <span class="ship-bar" style={{ background: bar }} aria-hidden="true" />
         <Flag harness={ship.harness} size="row" />
         <div class="ship-main">
@@ -44,7 +47,7 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
           {rowButtons(ship, false).note ? <span class="ship-tail">{rowButtons(ship, false).note}</span> : null}
           <ReadyToMerge ship={ship} />
           <MooredPRs ship={ship} now={now} />
-          <MooredActions ship={ship} onError={setError} />
+          {gone ? null : <MooredActions ship={ship} onError={setError} />}
         </div>
         <div class="ship-side">
           {label}
@@ -60,7 +63,7 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
     );
   }
   return (
-    <li class="ship-row">
+    <li class={`ship-row${away}`}>
       {/* The name's link covers the row, so the issue link can sit inside it without nesting one link in another. */}
       <div class="ship-link ship-link-cover">
         <span class="ship-bar" style={{ background: bar }} aria-hidden="true" />
