@@ -15,7 +15,7 @@ import { GROUP_TITLES } from './shipList';
 import { ShipMerge } from './PeekMerge';
 import { campaignPath, go } from './router';
 import { fleetSearch } from './fleets';
-import { ships } from './shipsLink';
+import { offlineStation, ships } from './shipsLink';
 import { webUrl } from './ShipOrder';
 import type { OrderRef } from './LaunchDialog';
 import { shipPath, shipKey } from './shipAddress';
@@ -192,7 +192,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
       ) : null}
       {prUrl ? <ReviewStatus source={row.source} url={prUrl} /> : null}
       <div class="odetail-actions">
-        {isMerged ? <p class="line">Merged</p> : ship?.stack_ready && !reviews(ship) ? <ShipMerge ship={ship} onMerged={() => (merged.value = new Set(merged.value).add(row.key))} onError={setError} /> : null}
+        {isMerged ? <p class="line">Merged</p> : ship?.stack_ready && !reviews(ship) && !offlineStation(ship.station) ? <ShipMerge ship={ship} onMerged={() => (merged.value = new Set(merged.value).add(row.key))} onError={setError} /> : null}
         <Failure message={error} />
         {row.launchable ? (
           <Button

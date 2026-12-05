@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { probeShipList, type CrewBoat, type Ship } from './api';
 import { isRunning, runningFor } from './shipList';
 import { useNow } from './useNow';
-import { ShipOrder, ShipRepo } from './ShipOrder';
+import { ShipOrder, ShipRepo, webUrl } from './ShipOrder';
 import { followConversation, type Conversation } from './conversation';
 import { cardFor } from './answerCard';
 import { ConversationView } from './ConversationView';
@@ -18,7 +18,7 @@ import { runningAgents } from './agents';
 import { openCount, prSummary } from './prTab';
 import { ReadyToMerge } from './StatusGlyph';
 import { useSeenOnLeave } from './seen';
-import { NO_RESUME_NOTE, reviews } from './moored';
+import { NO_RESUME_NOTE, prLabel, reviews } from './moored';
 import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
 import { handAction, handFailure } from './hand';
@@ -28,7 +28,7 @@ import { useHideTabBar } from './tabBar';
 import { fleetSearch } from './fleets';
 import { crewFromSearch } from './peekLink';
 import { go, loc, surfacePath } from './router';
-import { probeRemoteShip, ships, shipsLink, shipsLoaded } from './shipsLink';
+import { offlineStation, probeRemoteShip, ships, shipsLink, shipsLoaded } from './shipsLink';
 import { signedOut as signedOutSignal } from './session';
 import { SURFACES } from './surfaces';
 import { useBridgeTerminal } from '../useBridgeTerminal';
@@ -36,7 +36,11 @@ import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
 import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, canTellLocal, isLocal, localShip } from './shipAddress';
 import { StationPill } from './StationPill';
-import { stationName } from './stations';
+import { offlineDetail, stationName } from './stations';
+import { MooredPRs } from './MooredPRs';
+import { reasonWords } from './inboxRow';
+import { relativeTime } from './prSections';
+import { GROUP_TITLES, type VisibleStatus } from './shipList';
 
 
 const TABS = ['Conversation', 'Terminal', 'PR', 'Agents'] as const;
@@ -375,6 +379,46 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
   );
 }
 
+// Only what the ship list last said: anything more would have to reach the offline station.
+function OfflineShip({ ship, title, gone }: { ship: Ship; title: boolean; gone: { seen?: string; reason?: string } }) {
+  const now = useNow();
+  const Heading = title ? 'h1' : 'h2';
+  return (
+    <section class="ship-view">
+      <div class="ship-view-head">
+        <BackLink label="Back" />
+        <Heading>{ship.name}</Heading>
+        <StationPill ship={ship} />
+        <ShipRepo ship={ship} />
+        <ShipOrder ship={ship} />
+      </div>
+      <div class="offline-info">
+        <p class="offline-banner" role="status">{`${stationName(ship.station!)} is offline · ${offlineDetail(gone)}`}</p>
+        <p class="line">Last known: {GROUP_TITLES[ship.status as VisibleStatus] ?? 'Sailing off'}</p>
+        {ship.prs?.length ? (
+          <MooredPRs ship={ship} now={now} />
+        ) : (
+          ship.open_prs?.map((url) =>
+            webUrl(url) ? (
+              <a key={url} class="pr-link" href={url} target="_blank" rel="noreferrer">
+                {prLabel(url)}
+              </a>
+            ) : (
+              <span key={url}>{prLabel(url)}</span>
+            ),
+          )
+        )}
+        {ship.status === 'needs_you' && ship.reason ? (
+          <p class="line">
+            {`Last Needs you: ${ship.reason === 'crew' ? 'A crew boat is waiting on you' : reasonWords(ship.reason)}`}
+            {ship.stop_since ? ` · ${relativeTime(ship.stop_since, now)}` : ''}
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 /** One ship: Conversation, Terminal, PR and Agents. The view opens on Conversation, or on Terminal, PR or Agents when the URL says `?tab=terminal`, `?tab=pr` or `?tab=agents`. */
 export function ShipView({ address, title, phone }: { address: ShipAddress; title: boolean; phone: boolean }) {
   const { station, session } = address;
@@ -397,6 +441,13 @@ export function ShipView({ address, title, phone }: { address: ShipAddress; titl
     );
   }
   const remote = !isLocal(ship);
+  const gone = remote ? offlineStation(ship.station) : undefined;
+  if (gone)
+    return (
+      <main class="panel ship-main-view">
+        <OfflineShip ship={ship} title={title} gone={gone} />
+      </main>
+    );
   return (
     <main class="panel ship-main-view">
       <ShipTabs key={shipKey(address)} ship={ship} title={title} phone={phone} remote={remote} />

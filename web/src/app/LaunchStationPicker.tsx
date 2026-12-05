@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'preact/hooks';
 import type { Fleet, StationStatus, StationsView } from './api';
 import { StationFigures, type Figures } from './StationFigures';
+import { offlineStation } from './shipsLink';
 import { orderStations } from './stationOrder';
+import { offlineDetail } from './stations';
 import { greyed } from './useLaunchStation';
 import { useReportedFigures } from './useStationFigures';
 
@@ -29,11 +31,14 @@ interface CardProps {
 
 function StationCard({ station, thisMac, name, why, on, onChoose, onFigures }: CardProps) {
   const figures = useReportedFigures(station, thisMac, onFigures);
+  // The listing can say offline before the ships list does, so the time may come later.
+  const gone = why === 'Offline' ? (offlineStation(station.id) ?? (station.reason ? { reason: station.reason } : undefined)) : undefined;
+  const said = gone ? `${why} · ${offlineDetail(gone)}` : why;
   return (
-    <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}`}>
+    <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}${gone?.reason ? ' said' : ''}`}>
       <input type="radio" name="station" checked={on} disabled={!!why} onChange={onChoose} />
       <span class="station-card-name">{name}</span>
-      {why ? <span class="meta" title={why}>{why}</span> : null}
+      {why ? <span class="meta" title={said}>{said}</span> : null}
       {station.online ? <StationFigures figures={figures} /> : null}
     </label>
   );

@@ -1,5 +1,6 @@
 import { computed, effect, signal } from '@preact/signals';
 import { call } from './api';
+import { relativeTime } from './prSections';
 import { loadStation, thisStation } from './shipAddress';
 import { inboxItems, onShipsOpen, ships } from './shipsLink';
 
@@ -22,6 +23,13 @@ export async function loadStations(): Promise<void> {
 export const hasPairedStation = (): boolean => known.value.paired;
 
 export const stationName = (id: string): string => known.value.names.get(id) ?? id.slice(0, 6);
+
+/** What follows "offline": why, else when the station was last seen. */
+export function offlineDetail({ seen, reason }: { seen?: string; reason?: string }): string {
+  if (reason) return reason;
+  // Go's zero time parses to before 1970.
+  return seen && Date.parse(seen) > 0 ? `seen ${relativeTime(seen, Date.now())}` : 'never seen';
+}
 
 /** The other stations of these ships or items that the loaded list does not name, as one comparable string. */
 const unlistedStations = (list: { station?: string }[]): string =>

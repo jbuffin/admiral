@@ -160,6 +160,15 @@ test('an offline station is a dimmed row with when it was seen and what it last 
   expect(text(dock)).toContain('Work Fleet');
 });
 
+test('a station on another API version shows the reason as written in place of when it was seen', async () => {
+  const reason = 'on a different API version · update **Dock**';
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ online: false, lastSeen: ago(3), reason })]));
+  render(<Stations />);
+  const dock = await findRow('Dock');
+  expect(within(dock).getByText(`Offline · ${reason}`)).toBeTruthy();
+  expect(text(dock)).not.toContain('seen 3m ago');
+});
+
 test.each(['', '0001-01-01T00:00:00Z'])('an offline station with the last-seen time "%s" shows never seen', async (lastSeen) => {
   vi.mocked(api.fetchStations).mockResolvedValue(view([station({ online: false, lastSeen, version: '', ships: 0, fleets: [] })]));
   render(<Stations />);

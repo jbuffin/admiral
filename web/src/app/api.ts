@@ -1020,6 +1020,8 @@ export interface StationStatus {
   id: string;
   name: string;
   online: boolean;
+  /** Why it counts as offline, when that is not its connection. */
+  reason?: string;
   version: string;
   ships: number;
   fleets: { key: string; name: string }[];

@@ -10,6 +10,10 @@ import type { ShipAddress } from './shipAddress';
 export const ships = signal<Ship[]>([]);
 // False until the first ships message, so the empty state doesn't show before the list has arrived.
 export const shipsLoaded = signal(false);
+/** The offline stations by ID; one not listed is online. */
+export const offline = signal<Record<string, { seen?: string; reason?: string }>>({});
+/** What is known of a station while it is offline; undefined while it is online. */
+export const offlineStation = (station: string | undefined) => (station && Object.hasOwn(offline.value, station) ? offline.value[station] : undefined);
 // The items of the latest inbox message; each message replaces the last.
 export const inboxItems = signal<InboxItem[]>([]);
 // False until the first inbox message, so a Peek on a file item does not close before its item has arrived.
@@ -116,9 +120,13 @@ export function watchShips(): () => void {
       const msg = JSON.parse(e.data);
       listeners.forEach((fn) => guard(() => fn(msg)));
       if (msg.type === 'ships') {
-        ships.value = msg.ships ?? [];
-        shipsLoaded.value = true;
-        shipsFresh.value = true;
+        // Together, so no view sees an offline station's ship as online and reaches for it.
+        batch(() => {
+          ships.value = msg.ships ?? [];
+          offline.value = msg.offline ?? {};
+          shipsLoaded.value = true;
+          shipsFresh.value = true;
+        });
       } else if (msg.type === 'inbox') {
         inboxItems.value = msg.items ?? [];
         inboxLoaded.value = true;

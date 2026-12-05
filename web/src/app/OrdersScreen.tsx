@@ -23,7 +23,7 @@ import { linkSourceStack, refreshSource } from './api';
 import { StackSheet } from './StackSheet';
 import { go, loc } from './router';
 import { emptyLine, surfaceById } from './surfaces';
-import { ships, sources } from './shipsLink';
+import { offlineStation, ships, sources } from './shipsLink';
 import { useNow } from './useNow';
 import { shipPath } from './shipAddress';
 
@@ -145,7 +145,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
       ) : null
     ) : (
       <>
-        {act.again ? (
+        {act.again && !offlineStation(act.ship.station) ? (
           <Button class="orow-again" label={act.again.kind === 'rereview' ? (row.stackRow ? 'Re-review stack' : 'Re-review') : act.again.kind === 'fix' ? fixLabel(act.ship) : 'Wake'} onClick={() => onAgain(act.ship, act.again!)} />
         ) : null}
         <button type="button" class={`orow-pill${act.needsYou ? ' needs' : ''}`} aria-label={`${act.ship.name}, ${act.word}. Open ship`} onClick={() => go(shipPath(act.ship), fleetSearch.value)}>
