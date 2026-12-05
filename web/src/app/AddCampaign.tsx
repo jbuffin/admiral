@@ -5,7 +5,7 @@ import { Icon } from './Icon';
 import { isReference } from './makeCampaign';
 import { useDraftingPick, saveDraftingSkill } from './draftingPick';
 import { fleetSearch } from './fleets';
-import { fleetAddressOf, localFleet } from './fleetAddress';
+import { localFleet, type FleetAddress } from './fleetAddress';
 import { go } from './router';
 import { ConfirmStep, TextStep, type Confirmed, type Filed } from './NewCampaign';
 import { shipPath } from './shipAddress';
@@ -56,8 +56,9 @@ function Group({ caption, hits, busy, onPick }: { caption: string; hits: Hit[]; 
 }
 
 /** The Add campaign modal: finds an issue in the fleet and follows it, or starts a campaign from a few words. */
-export function AddCampaign({ fleet, onClose }: { fleet: string; onClose: () => void }) {
-  const address = useMemo(() => fleetAddressOf(fleet) ?? { key: fleet }, [fleet]);
+export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: () => void }) {
+  // A config reload hands in a new object for the same fleet, which must not restart the search.
+  const address = useMemo(() => fleet, [fleet.station, fleet.key]);
   // A drafting ship starts only on this station.
   const local = localFleet(address);
   const [q, setQ] = useState('');

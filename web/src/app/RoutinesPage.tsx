@@ -3,7 +3,7 @@ import { call, createRoutine, deleteRoutine, fetchRoutineDraft, fetchRoutineRuns
 import { Actions, Button } from './Button';
 import { capabilitiesFailed, capabilitiesOf, loadCapabilities } from './capabilities';
 import { describeCron } from './cron';
-import { fleetAddress, fleetRef, localFleet } from './fleetAddress';
+import { fleetAddress, localFleet, refOf } from './fleetAddress';
 import { DescribeRoutine, openedDraft } from './FilingForms';
 import { fleetSearch, fleetSources } from './fleets';
 import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLink';
@@ -68,7 +68,7 @@ export function Switch({ label, on, busy, onToggle, hidden }: { label: string; o
 }
 
 function HoldFireToggles({ fleet }: { fleet: Fleet }) {
-  const state = holdFire.value?.fleet === fleetRef(fleetAddress(fleet)) ? holdFire.value.state : null;
+  const state = holdFire.value?.fleet === refOf(fleet) ? holdFire.value.state : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState<'' | 'fleet' | 'all'>('');
@@ -186,7 +186,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const [dirs, setDirs] = useState<DirsAnswer | null>(null);
   const [skills, setSkills] = useState<SkillsAnswer | null>(null);
   const [custom, setCustom] = useState(initial.launch.skill.kind === 'skill' ? initial.launch.skill.name : '');
-  const hold = holdFire.value?.fleet === fleetRef(fleetAddress(fleet)) ? holdFire.value.state.on : false;
+  const hold = holdFire.value?.fleet === refOf(fleet) ? holdFire.value.state.on : false;
   const docks = autopilotDocks(caps, fleet.docks);
   const l = form.launch;
   const choices = eventChoices(fleetSources.value, fleetAddress(fleet));

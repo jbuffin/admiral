@@ -1,5 +1,4 @@
 import type { Ship, ShipStatus } from './api';
-import type { FleetAddress } from './fleetAddress';
 
 export type VisibleStatus = Exclude<ShipStatus, 'sailing_off'>;
 
@@ -17,8 +16,8 @@ export const GROUP_TITLES: Record<VisibleStatus, string> = {
 
 const ORDER: VisibleStatus[] = ['needs_you', 'underway', 'moored', 'anchored'];
 
-export function groupShips(ships: Ship[], fleet: FleetAddress): ShipGroup[] {
-  const mine = ships.filter((s) => s.fleet === fleet.key);
+export function groupShips(ships: Ship[], fleetKey: string): ShipGroup[] {
+  const mine = ships.filter((s) => s.fleet === fleetKey);
   return ORDER.map((status) => ({ status, ships: mine.filter((s) => s.status === status) })).filter((g) => g.ships.length > 0);
 }
 

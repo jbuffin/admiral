@@ -21,7 +21,7 @@ import { fleetAddress, localFleet, type LocalFleet } from './fleetAddress';
 const TITLES: Record<PreferencesPage, string> = { fleet: 'Fleet', admiralbot: 'AdmiralBot', github: 'GitHub', sources: 'Plugin sources', capabilities: 'Harness capabilities', usage: 'Usage', 'all-usage': 'Usage', ships: 'Ships', remote: 'Remote access', stations: 'Stations', install: 'Install app', notifications: 'Notifications', limits: 'Limits and quiet hours', 'allow-rules': 'Allow rules' };
 
 // A fleet's settings are only this station's.
-const isOwn = (f: Fleet & { station?: string }): f is Fleet & LocalFleet => localFleet(fleetAddress(f)) !== null;
+const isOwn = (f: Fleet): f is Fleet & LocalFleet => localFleet(fleetAddress(f)) !== null;
 
 function NavLink({ path, current, children, dot }: { path: string; current: boolean; children: string; dot?: { label: string } }) {
   const search = fleetSearch.value;

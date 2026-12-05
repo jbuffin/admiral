@@ -166,7 +166,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const readKey = `${target}\n${harness}\n${dirForSkills}`;
   const skills = read?.key === readKey ? (read.answer ?? null) : null;
   const skillsError = read?.key === readKey ? read.error : undefined;
-  const commodoreRun = useCommodoreRun(fleet, harness);
+  const commodoreRun = useCommodoreRun({ key: fleet.key }, harness);
   const readNow = useRef(read);
   readNow.current = read;
   useEffect(() => {

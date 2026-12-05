@@ -57,4 +57,7 @@ export const onStation = (station: string | undefined, rest: string): string => 
 
 export const fleetApi = (a: FleetAddress, rest: string): string => onStation(a.station, rest);
 
-export const fleetAddress = (f: Fleet & { station?: string }): FleetAddress => (f.station ? { station: f.station, key: f.key } : { key: f.key });
+export const fleetAddress = (f: Fleet): FleetAddress => (f.station ? { station: f.station, key: f.key } : { key: f.key });
+
+/** A listed fleet's ref. */
+export const refOf = (f: Fleet): string => fleetRef(fleetAddress(f));

@@ -3,13 +3,13 @@ import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
 import { closeRemoteFleet, onShipsMessage, onShipsOpen, openRemoteFleet, remoteSources, sources, sourcesLoaded } from './shipsLink';
 import { fleetPaint } from './fleetPaint';
-import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress } from './fleetAddress';
+import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress, refOf } from './fleetAddress';
 import { isLocal, thisStation } from './shipAddress';
 import { needsUpdate, needsUpdateReason, pairedStations, stationName, stationsSettled, type ListedStation } from './stations';
 import type { Limits } from './limitsForm';
 
 export { fleetPaint };
-type ShownFleet = Fleet & { station?: string; unavailable?: string };
+type ShownFleet = Fleet & { unavailable?: string };
 /** This station's fleets only; settings pages replace the whole list. */
 export const fleets = signal<ShownFleet[]>([]);
 export const loaded = signal(false);
@@ -38,10 +38,10 @@ const store = {
 };
 
 /** ?fleet=, else the last one chosen, else this station's first; an unknown or malformed ref falls through the same way. */
-export function resolveFleet<F extends Fleet & { station?: string }>(list: F[], urlRef: string | null, storedRef: string | null): F | null {
+export function resolveFleet<F extends Fleet>(list: F[], urlRef: string | null, storedRef: string | null): F | null {
   for (const ref of [urlRef, storedRef]) {
     const a = ref ? fleetAddressOf(ref) : null;
-    const f = a && list.find((x) => fleetRef(fleetAddress(x)) === fleetRef(a));
+    const f = a && list.find((x) => refOf(x) === fleetRef(a));
     if (f) return f;
   }
   return list.find((f) => !f.station) ?? null;
@@ -119,7 +119,7 @@ export const openableFleets = computed(() => listedFleets.value.filter((f) => !(
 const undecided = (ref: string | null): ref is string => {
   const a = ref ? fleetAddressOf(ref) : null;
   if (!a?.station) return false;
-  const listed = openableFleets.value.some((f) => fleetRef(fleetAddress(f)) === fleetRef(a));
+  const listed = openableFleets.value.some((f) => refOf(f) === fleetRef(a));
   if (stationsSettled.value && !listed) return false;
   return thisStation.value === '' || !listed;
 };
@@ -146,14 +146,14 @@ export const activeFleet = computed(() => {
   if (lost) return lost;
   const found = resolveFleet(openableFleets.value, urlRef(), store.get());
   const station = found?.station;
-  shown = station && !isLocal({ station }) ? { ref: fleetRef(fleetAddress(found)), fleet: found, name: stationName(station) } : null;
+  shown = station && !isLocal({ station }) ? { ref: refOf(found), fleet: found, name: stationName(station) } : null;
   return found;
 });
 
 export const activeFleetAddress = computed<FleetAddress | null>(() => (activeFleet.value ? fleetAddress(activeFleet.value) : null));
 export const activeFleetRef = computed(() => (activeFleetAddress.value ? fleetRef(activeFleetAddress.value) : null));
 
-provideFleets(() => ({ active: activeFleetRef.value, keys: openableFleets.value.map((f) => fleetRef(fleetAddress(f))), shown: shownSources.value }));
+provideFleets(() => ({ active: activeFleetRef.value, keys: openableFleets.value.map((f) => refOf(f)), shown: shownSources.value }));
 
 const shownStation = computed(() => {
   const station = activeFleetAddress.value?.station;

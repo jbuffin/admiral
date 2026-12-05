@@ -1,5 +1,5 @@
 import { useRef, useState } from 'preact/hooks';
-import { fleetAddress, fleetRef, isLocalFleet } from './fleetAddress';
+import { fleetAddress, isLocalFleet, refOf } from './fleetAddress';
 import { activeFleet, activeFleetRef, chooseFleet, fleetPaint, fleetPending, fleetSearch, listedFleets, loaded } from './fleets';
 import { MenuItem } from './MoreMenu';
 import { StationChip } from './StationPill';
@@ -52,7 +52,7 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
   const items = (
     <>
       {listedFleets.value.map((f) => {
-        const ref = fleetRef(fleetAddress(f));
+        const ref = refOf(f);
         const station = isLocal(f) ? undefined : f.station;
         const stale = station !== undefined && needsUpdate(station);
         return (

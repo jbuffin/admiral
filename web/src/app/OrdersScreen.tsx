@@ -1,5 +1,5 @@
 import { Fragment } from 'preact';
-import { fleetAddress, fleetRef } from './fleetAddress';
+import { fleetAddress } from './fleetAddress';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { isExpanded, toggleExpanded } from './expandedParents';
@@ -459,7 +459,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
         </Sheet>
       ) : null}
       {refs.length > 0 && fleet ? (
-        <MakeCampaignSheet key={refs.join(',')} fleet={fleetRef(fleetAddress(fleet))} sourceKeys={list.filter((s) => s.plugin === 'github').map((s) => s.key)} issues={sheetIssues(refs, campaignRows)} projects={[]} onClose={closeCampaign} />
+        <MakeCampaignSheet key={refs.join(',')} fleet={fleetAddress(fleet)} sourceKeys={list.filter((s) => s.plugin === 'github').map((s) => s.key)} issues={sheetIssues(refs, campaignRows)} projects={[]} onClose={closeCampaign} />
       ) : null}
       {again?.kind === 'rereview' ? <ReReviewSheet ship={again.ship} sendUrl={again.url} onClose={() => setAgain(null)} /> : null}
       {again?.kind === 'fix' ? <FixSheet ship={again.ship} onClose={() => setAgain(null)} onBusy={() => {}} /> : null}
