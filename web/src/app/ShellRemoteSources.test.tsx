@@ -158,8 +158,6 @@ test("reads a row, refreshes and runs a module's actions on the fleet's station"
   });
   const item = await row();
 
-  press(item, 'Archive');
-  await vi.waitFor(() => expect(text('Archived far')).toBeTruthy());
   press(item, 'Snooze');
   await vi.waitFor(() => expect(page.server.count(`POST ${RELAY}/sources/deploys/rows/r1/actions/snooze/form`)).toBe(1));
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
@@ -167,6 +165,9 @@ test("reads a row, refreshes and runs a module's actions on the fleet's station"
   await vi.waitFor(() => expect(page.server.count(`POST ${RELAY}/sources/deploys/page/refresh`)).toBe(1));
   press(item, 'Open Far release');
   await vi.waitFor(() => expect(text('Far runbook')).toBeTruthy());
+  // Last: a row stays busy after a run until the page's version moves.
+  press(item, 'Archive');
+  await vi.waitFor(() => expect(text('Archived far')).toBeTruthy());
   expect(strays(page.server)).toEqual([]);
 });
 
@@ -258,7 +259,7 @@ test("says the fleet has no event source when its station has none, whatever thi
 test("keeps GitHub settings on this station's sources when another station's are held", async () => {
   const page = await show('/app/inbox?fleet=zulu');
   const { githubSource } = await import('./GitHubPage');
-  page.link.remoteSources.value = { [STUDIO]: [{ ...farBoard, key: 'far-gh', station: STUDIO }] as never };
+  socket().receive({ type: 'sources', station: STUDIO, sources: [{ ...farBoard, key: 'far-gh' }] });
   local([]);
   expect(githubSource('zulu')).toBeUndefined();
 });
