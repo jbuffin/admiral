@@ -37,7 +37,7 @@ func (r *Relay) serveLaunchRead(route stationRoute) http.HandlerFunc {
 			r.serveOwn(w, req, "/api"+path, "/api"+path, "this station can't serve its launch orders yet")
 			return
 		}
-		r.passOn(w, req, route, "/api/v1"+path)
+		r.passOn(w, req, req.PathValue("id"), route, "/api/v1"+path)
 	}
 }
 
