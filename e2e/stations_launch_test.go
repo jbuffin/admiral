@@ -187,8 +187,8 @@ func TestAnOrderLaunchedOnAnotherStationLeavesItsSourceAndComesBackWithItsShip(t
 	if calls := plugin.callsOf("orders.launched"); len(calls) != 1 || calls[0].Params["id"] != added.ID {
 		t.Errorf("A's source was told launched %+v, want order %s once", calls, added.ID)
 	}
-	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, func(l []shipOnStation) bool {
-		return l[0].OrderStation == idA
+	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, func(m shipsMessage) bool {
+		return m.Ships[0].OrderStation == idA
 	})
 	nameB := stationName(t, b)
 	code, body = send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/ships", map[string]any{"fleet": "w", "harness": "claude",

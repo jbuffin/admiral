@@ -205,12 +205,20 @@ type offlineRig struct {
 
 func newOfflineRig(t *testing.T, prepare func(*mac), edit ...func(*relay.Relay)) *offlineRig {
 	t.Helper()
-	rig := &offlineRig{clock: &fakeClock{now: epoch}, stations: &paired{}}
+	rig := &offlineRig{running: &running{t: t}, clock: &fakeClock{now: epoch}, stations: &paired{}}
 	rig.mac = newMac(t, shipsFrame(aID+"/saltpaw"))
 	if prepare != nil {
 		prepare(rig.mac)
 	}
 	rig.stations.set(auth.PairedStation{ID: aID, Name: "Mac Studio", URL: rig.mac.url, Token: "fake-token-call-a"})
+	rig.run(edit...)
+	return rig
+}
+
+// run starts a relay over the rig's clock, stations and mac.
+func (rig *offlineRig) run(edit ...func(*relay.Relay)) {
+	t := rig.t
+	t.Helper()
 	rig.running = start(t, rig.stations, func(r *relay.Relay) {
 		r.Now, r.After, r.AfterFunc = rig.clock.Now, rig.clock.After, rig.clock.AfterFunc
 		r.SelfName = func() string { return "MacBook" }
@@ -226,7 +234,6 @@ func newOfflineRig(t *testing.T, prepare func(*mac), edit ...func(*relay.Relay))
 			e(r)
 		}
 	})
-	return rig
 }
 
 func (rig *offlineRig) history() []snapshot {

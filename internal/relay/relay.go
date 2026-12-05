@@ -54,6 +54,8 @@ type Relay struct {
 	Stations Stations
 	// Links decides the fleet a launch on another station uses.
 	Links Links
+	// Store keeps the stations' ships across a restart; nil means they are held in memory only.
+	Store *FileStore
 	// Recents is told of each launch that started.
 	Recents Recents
 	// Orders resolves and claims the orders a launch on another station names.
@@ -99,6 +101,9 @@ type Relay struct {
 	feeds   map[string]*stationFeed
 	bridges map[*relayedBridge]struct{}
 	links   map[linkID]*conversationLink
+	// stored is what Store should hold, by station ID.
+	stored    map[string]storedStation
+	unwritten chan struct{}
 }
 
 // A redirect is never followed, so a station's token reaches only that station.
@@ -116,6 +121,22 @@ func (r *Relay) Run(ctx context.Context) {
 		default:
 		}
 	})
+	if r.Store != nil {
+		r.unwritten = make(chan struct{}, 1)
+		r.loadStore()
+		quit, written := make(chan struct{}), make(chan struct{})
+		go func() { defer close(written); r.writeStore(quit) }()
+		// Deferred before running.Wait, so it runs once no feed can change the store or see another message.
+		defer func() {
+			r.mu.Lock()
+			for _, f := range r.feeds {
+				r.keep(f, true)
+			}
+			r.mu.Unlock()
+			close(quit)
+			<-written
+		}()
+	}
 	var running sync.WaitGroup
 	defer running.Wait()
 	for {
