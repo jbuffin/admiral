@@ -5,11 +5,11 @@ import { onShipsMessage, onShipsOpen, remoteSources, sendShips, sources, sources
 import { fleetPaint } from './fleetPaint';
 import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress } from './fleetAddress';
 import { isLocal, thisStation } from './shipAddress';
-import { needsUpdate, pairedStations, stationsSettled, type ListedStation } from './stations';
+import { needsUpdate, needsUpdateReason, pairedStations, stationName, stationsSettled, type ListedStation } from './stations';
 import type { Limits } from './limitsForm';
 
 export { fleetPaint };
-type ShownFleet = Fleet & { station?: string };
+type ShownFleet = Fleet & { station?: string; unavailable?: string };
 /** This station's fleets only; settings pages replace the whole list. */
 export const fleets = signal<ShownFleet[]>([]);
 export const loaded = signal(false);
@@ -63,14 +63,20 @@ const NO_LIMITS: Limits = {
   skip: { labels: [], senders: [], dedupe_keys: [] },
 };
 
+const HEX = /^#[0-9a-f]{6}$/i;
+
+// Another station's colors reach this page's styles, so only plain hex passes; anything else paints by position.
+function safePaint(f: { color?: string; ink?: string; color_index?: number }, place: number) {
+  if (f.color_index == null && HEX.test(f.color ?? '') && HEX.test(f.ink ?? '')) return { color: f.color!, ink: f.ink!, color_index: undefined };
+  return { color: '', ink: '', color_index: f.color_index ?? place };
+}
+
 /** A listed fleet before its station's config answers: enough to draw every surface, with nothing to launch. */
 const summaryFleet = (station: string, f: ListedStation['fleets'][number], place: number): ShownFleet => ({
   station,
   key: f.key,
   name: f.name,
-  color: f.color ?? '',
-  ink: f.ink ?? '',
-  color_index: f.color_index ?? (f.color ? undefined : place),
+  ...safePaint(f, place),
   search_roots: [],
   owners: [],
   wake_reviewers: [],
@@ -99,7 +105,7 @@ export const remoteFleets = computed<ShownFleet[]>(() =>
         .filter((f) => fleetAddressOf(`${s.id}:${f.key}`))
         .map((f, place) => {
           const full = remoteConfigs.value[s.id]?.find((x) => x.key === f.key);
-          return full ? { ...full, station: s.id } : summaryFleet(s.id, f, place);
+          return full ? { ...full, ...safePaint(full, place), station: s.id } : summaryFleet(s.id, f, place);
         }),
     ),
 );
@@ -113,23 +119,52 @@ export const openableFleets = computed(() => listedFleets.value.filter((f) => !(
 const undecided = (ref: string | null): ref is string => {
   const a = ref ? fleetAddressOf(ref) : null;
   if (!a?.station) return false;
-  return thisStation.value === '' || (!stationsSettled.value && !openableFleets.value.some((f) => fleetRef(fleetAddress(f)) === fleetRef(a)));
+  const listed = openableFleets.value.some((f) => fleetRef(fleetAddress(f)) === fleetRef(a));
+  if (stationsSettled.value && !listed) return false;
+  return thisStation.value === '' || !listed;
 };
 
 /** Whether the shown fleet waits on the station list. */
 export const fleetPending = computed(() => undecided(urlRef() ?? store.get()));
 
-export const activeFleet = computed(() => (fleetPending.value ? null : resolveFleet(openableFleets.value, urlRef(), store.get())));
+// The other station's fleet last shown, kept so losing its station never swaps in this station's fleet.
+let shown: { ref: string; fleet: ShownFleet; name: string } | null = null;
+
+/** The shown fleet with nothing left to run, while the link still names it and its station cannot be opened. */
+function stranded(): ShownFleet | null {
+  if (!shown || shown.ref !== (urlRef() ?? store.get())) return null;
+  const id = shown.fleet.station!;
+  const stale = needsUpdate(id);
+  if (!stale && pairedStations.value.some((s) => s.id === id)) return null;
+  const reason = stale ? needsUpdateReason(shown.name) : `${shown.name} isn't available`;
+  return { ...shown.fleet, unavailable: reason, can_launch: false, docks: [], chat: { ...shown.fleet.chat, on: false, off_reason: reason } };
+}
+
+export const activeFleet = computed(() => {
+  if (fleetPending.value) return null;
+  const lost = stranded();
+  if (lost) return lost;
+  const found = resolveFleet(openableFleets.value, urlRef(), store.get());
+  const station = found?.station;
+  shown = station && !isLocal({ station }) ? { ref: fleetRef(fleetAddress(found)), fleet: found, name: stationName(station) } : null;
+  return found;
+});
 
 export const activeFleetAddress = computed<FleetAddress | null>(() => (activeFleet.value ? fleetAddress(activeFleet.value) : null));
 export const activeFleetRef = computed(() => (activeFleetAddress.value ? fleetRef(activeFleetAddress.value) : null));
 
 provideFleets(() => ({ active: activeFleetRef.value, keys: openableFleets.value.map((f) => fleetRef(fleetAddress(f))) }));
 
-const activeStation = computed(() => {
+const shownStation = computed(() => {
   const station = activeFleetAddress.value?.station;
   return station && !isLocal({ station }) ? station : null;
 });
+
+/** The station to read and watch, if the shown fleet's can be. */
+const activeStation = computed(() => (activeFleet.value?.unavailable ? null : shownStation.value));
+
+/** The sources the shown fleet may read: this station's are not another station's fleet's, whatever its key. */
+export const fleetSources = computed(() => (shownStation.value || fleetPending.value ? [] : sources.value));
 
 let configSeq = 0;
 

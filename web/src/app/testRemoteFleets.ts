@@ -62,6 +62,8 @@ export function stubServer() {
     /** Each station's relayed config; one not here answers 502, as an offline station's does. */
     configs: {} as Record<string, unknown[]>,
     holds: {} as Record<string, Promise<void>>,
+    /** Bodies for paths the stub does not answer itself. */
+    answers: {} as Record<string, unknown>,
     /** Keeps the answer for a path from arriving until the returned function is called. */
     hold(path: string) {
       const d = deferred();
@@ -74,6 +76,7 @@ export function stubServer() {
     const path = new URL(String(input), 'http://admiral.test').pathname;
     server.sent.push(`${init.method ?? 'GET'} ${path}`);
     await server.holds[path];
+    if (path in server.answers) return json(server.answers[path]);
     if (path === '/api/v1/version') return json({ station: { id: SELF, name: 'MacBook Pro' } });
     if (path === '/api/v1/stations') return server.stationsFail ? json({}, 500) : json({ self: { id: SELF, name: 'MacBook Pro' }, stations: server.stations });
     if (path === '/api/v1/ships') return json([]);

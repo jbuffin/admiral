@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { call } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, type CrewMember } from './crew';
+import type { LocalFleet } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { LineDiff } from './LineDiff';
 import { MarkdownView } from './MarkdownView';
@@ -49,14 +50,14 @@ export function scanLine(scan: Scan): string {
 }
 
 /** The link to the fleet's GitHub page, for a fleet that isn't connected. */
-export function ConnectGitHubLink({ fleetKey }: { fleetKey: string }) {
+export function ConnectGitHubLink({ fleet }: { fleet: LocalFleet }) {
   return (
     <a
-      href={githubPath(fleetKey)}
+      href={githubPath(fleet.key)}
       onClick={(e) => {
         if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        go(githubPath(fleetKey), '');
+        go(githubPath(fleet.key), '');
       }}
     >
       Connect GitHub
@@ -64,7 +65,7 @@ export function ConnectGitHubLink({ fleetKey }: { fleetKey: string }) {
   );
 }
 
-function RepoStep({ fleetKey, harness, login, onRepo }: { fleetKey: string; harness: string; login: string; onRepo: (repo: string) => void }) {
+function RepoStep({ fleet, harness, login, onRepo }: { fleet: LocalFleet; harness: string; login: string; onRepo: (repo: string) => void }) {
   const [name, setName] = useState('admiral-crew');
   const [description, setDescription] = useState('Crew members published from Admiral');
   const [existing, setExisting] = useState('');
@@ -78,18 +79,18 @@ function RepoStep({ fleetKey, harness, login, onRepo }: { fleetKey: string; harn
   // The README is templated on the server, so what shows is what will be written.
   usePollUntil(
     async (isLive) => {
-      const r = await call<{ readme: string }>('POST', crewApi({ key: fleetKey }, harness, '/sharing/repo'), { preview: true, owner, name: name.trim() });
+      const r = await call<{ readme: string }>('POST', crewApi(fleet, harness, '/sharing/repo'), { preview: true, owner, name: name.trim() });
       if (isLive()) setReadmeText(r.ok ? r.data.readme : '');
       return true;
     },
-    [fleetKey, harness, owner, name],
+    [fleet.key, harness, owner, name],
     { everyMs: 1000 },
   );
   const send = async (body: object) => {
     setBusy(true);
     setError('');
     setOffer('');
-    const r = await call<{ share_repo: string }>('POST', crewApi({ key: fleetKey }, harness, '/sharing/repo'), body);
+    const r = await call<{ share_repo: string }>('POST', crewApi(fleet, harness, '/sharing/repo'), body);
     setBusy(false);
     if (r.ok) return onRepo(r.data.share_repo);
     setError(r.error);
@@ -163,7 +164,7 @@ function RepoStep({ fleetKey, harness, login, onRepo }: { fleetKey: string; harn
   );
 }
 
-function PreviewStep({ member, fleetKey, harness, onDone, onClose, onChoose }: { member: CrewMember; fleetKey: string; harness: string; onDone: () => Promise<void>; onClose: () => void; onChoose: () => void }) {
+function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { member: CrewMember; fleet: LocalFleet; harness: string; onDone: () => Promise<void>; onClose: () => void; onChoose: () => void }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -175,7 +176,7 @@ function PreviewStep({ member, fleetKey, harness, onDone, onClose, onChoose }: {
   // usePollUntil as a one-shot load: it runs while `loading` is true and a returned true ends it; the repo has no load hook of its own.
   usePollUntil(
     async (isLive) => {
-      const r = await call<Preview>('POST', crewApi({ key: fleetKey }, harness, `${base}/preview`));
+      const r = await call<Preview>('POST', crewApi(fleet, harness, `${base}/preview`));
       if (!isLive()) return true;
       setLoading(false);
       if (r.ok) {
@@ -187,7 +188,7 @@ function PreviewStep({ member, fleetKey, harness, onDone, onClose, onChoose }: {
       }
       return true;
     },
-    [fleetKey, harness, base],
+    [fleet.key, harness, base],
     { everyMs: 1000, active: loading },
   );
   const reload = () => {
@@ -199,7 +200,7 @@ function PreviewStep({ member, fleetKey, harness, onDone, onClose, onChoose }: {
     if (!preview || busy) return;
     setBusy(true);
     setError('');
-    const r = await call<{ commit_url: string }>('POST', crewApi({ key: fleetKey }, harness, base), { sha256: preview.sha256, repo: preview.repo, private: preview.private, replaces_blob: preview.replaces_blob, ...(skip && { skip_secret_scan: true }) });
+    const r = await call<{ commit_url: string }>('POST', crewApi(fleet, harness, base), { sha256: preview.sha256, repo: preview.repo, private: preview.private, replaces_blob: preview.replaces_blob, ...(skip && { skip_secret_scan: true }) });
     setBusy(false);
     if (r.ok) return setCommit(r.data.commit_url);
     setError(r.error);
@@ -272,7 +273,7 @@ function PreviewStep({ member, fleetKey, harness, onDone, onClose, onChoose }: {
 }
 
 /** Shows exactly the file that would go to the share repo and publishes it; with no share repo it first creates or adopts one. It stands in for the member's facts, so the file shows once. */
-export function SharePanel({ member, fleetKey, harness, repo, login, onRepo, onPublished, onClose }: { member: CrewMember; fleetKey: string; harness: string; repo: string; login: string; onRepo: (repo: string) => void; onPublished: () => Promise<void>; onClose: () => void }) {
+export function SharePanel({ member, fleet, harness, repo, login, onRepo, onPublished, onClose }: { member: CrewMember; fleet: LocalFleet; harness: string; repo: string; login: string; onRepo: (repo: string) => void; onPublished: () => Promise<void>; onClose: () => void }) {
   const [choosing, setChoosing] = useState(false);
   const done = async () => {
     await onPublished();
@@ -282,10 +283,10 @@ export function SharePanel({ member, fleetKey, harness, repo, login, onRepo, onP
     <section class="crew-share" aria-label={`Share ${member.name}`}>
       <h3>Share {member.name}</h3>
       {repo && !choosing ? (
-        <PreviewStep member={member} fleetKey={fleetKey} harness={harness} onDone={done} onClose={onClose} onChoose={() => setChoosing(true)} />
+        <PreviewStep member={member} fleet={fleet} harness={harness} onDone={done} onClose={onClose} onChoose={() => setChoosing(true)} />
       ) : (
         <RepoStep
-          fleetKey={fleetKey}
+          fleet={fleet}
           harness={harness}
           login={login}
           onRepo={(next) => {
@@ -306,14 +307,14 @@ interface PublishedFile {
 }
 
 /** Takes the published file out of the share repo. It shows the file as GitHub holds it now, and deletes that blob, so a changed file is refused and reloaded. */
-export function UnpublishConfirm({ name, fleetKey, harness, onDone, onGone, onCancel }: { name: string; fleetKey: string; harness: string; onDone: () => Promise<void>; onGone: () => Promise<void>; onCancel: () => void }) {
+export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCancel }: { name: string; fleet: LocalFleet; harness: string; onDone: () => Promise<void>; onGone: () => Promise<void>; onCancel: () => void }) {
   const [file, setFile] = useState<PublishedFile | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const gone = useRef(onGone);
   gone.current = onGone;
-  const url = crewApi({ key: fleetKey }, harness, `/published/${encodeURIComponent(name)}`);
+  const url = crewApi(fleet, harness, `/published/${encodeURIComponent(name)}`);
   // One-shot load, as in the preview; setting `loading` again re-runs it after a 409.
   usePollUntil(
     async (isLive) => {

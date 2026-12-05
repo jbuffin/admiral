@@ -1,7 +1,6 @@
 import { thisStation } from './shipAddress';
 import { hasPairedStation, stationName, stationOnline } from './stations';
 
-/** The station a ship runs on; nothing until this station has a paired one. */
 function Mac() {
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -23,6 +22,7 @@ export function StationChip({ station }: { station: string }) {
   );
 }
 
+/** The station a ship runs on; nothing until this station has a paired one. */
 export function StationPill({ ship }: { ship: { station?: string } }) {
   const id = ship.station || thisStation.value;
   if (!hasPairedStation() || !id) return null;

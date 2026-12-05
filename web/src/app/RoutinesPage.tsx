@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, createRoutine, deleteRoutine, fetchRoutineDraft, fetchRoutineRuns, fetchRoutines, launchListsPath, saveRoutine, setRoutineOn, type DirsAnswer, type Fleet, type FleetCapabilities } from './api';
 import { Actions, Button } from './Button';
-import { capabilities, capabilitiesFailed, loadCapabilities } from './capabilities';
+import { capabilitiesFailed, capabilitiesOf, loadCapabilities } from './capabilities';
 import { describeCron } from './cron';
 import { fleetAddress, fleetRef, localFleet } from './fleetAddress';
 import { DescribeRoutine, openedDraft } from './FilingForms';
-import { fleetSearch } from './fleets';
+import { fleetSearch, fleetSources } from './fleets';
 import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLink';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
@@ -13,6 +13,7 @@ import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSele
 import type { SkillsAnswer } from './launchForm';
 import { normalizeLimits } from './limitsForm';
 import { RoutineTabs } from './RoutineTabs';
+import { onlyOn } from './stations';
 import { go, loc, routineNewPath, routinePath } from './router';
 import {
   autopilotDocks,
@@ -46,7 +47,7 @@ import {
   type RoutineRun,
   type RoutineSpend,
 } from './routines';
-import { inboxItems, ships, sources } from './shipsLink';
+import { inboxItems, ships } from './shipsLink';
 import { shipPath, peekPath, localShip } from './shipAddress';
 
 const BEFORE: { value: Before; label: string }[] = [
@@ -85,6 +86,8 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
     setError(await setHoldFire(fleetAddress(fleet), scope, !(scope === 'all' ? state.global.on : state.fleet.on)));
     setBusy(false);
   };
+  // The all-fleets switch is this station's own, whichever fleet is open.
+  const { station } = fleetAddress(fleet);
   return (
     <div class="holdfire-toggles">
       {(['fleet', 'all'] as const).map((scope) => {
@@ -95,9 +98,10 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
             <Switch
               label={scope === 'all' ? 'Hold fire, all fleets' : 'Hold fire'}
               on={!!(scope === 'all' ? state?.global.on : state?.fleet.on)}
-              busy={busy || !state}
+              busy={busy || !state || (scope === 'all' && !!station)}
               onToggle={() => void flip(scope)}
             />
+            {scope === 'all' && station ? <span class="note">{onlyOn(station)}</span> : null}
             <Button label={label} disabled={busy || disabled} onClick={() => setConfirming(scope)} />
           </span>
         );
@@ -185,7 +189,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const hold = holdFire.value?.fleet === fleetRef(fleetAddress(fleet)) ? holdFire.value.state.on : false;
   const docks = autopilotDocks(caps, fleet.docks);
   const l = form.launch;
-  const choices = eventChoices(sources.value, fleet.key);
+  const choices = eventChoices(fleetSources.value, fleet.key);
   const groups = [...new Set(choices.map((c) => c.group))].map((g) => [g, choices.filter((c) => c.group === g)] as const);
   const [problem, setProblem] = useState(drafted);
   // A drafted problem goes with the first edit of the field it names.
@@ -236,7 +240,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   }, [fleet.key, l.harness, l.dir, form.mode]);
 
   const known = dirs?.entries.find((d) => d.path === l.dir);
-  const scopeLine = l.dir && form.on ? checkoutScopeLine({ event: true, plugin: sources.value.find((s) => s.key === form.on!.source && s.fleet === fleet.key)?.plugin, remotes: known?.remotes }) : null;
+  const scopeLine = l.dir && form.on ? checkoutScopeLine({ event: true, plugin: fleetSources.value.find((s) => s.key === form.on!.source && s.fleet === fleet.key)?.plugin, remotes: known?.remotes }) : null;
   const dirsShown: DirsAnswer | null = dirs && l.dir && !dirs.entries.some((d) => d.path === l.dir) ? { ...dirs, entries: [...dirs.entries, { path: l.dir, name: l.dir, kind: 'checkout', ships_here: 0, remotes: [] }] } : dirs;
   const favorites = new Set((skills?.skills ?? []).filter((s) => s.favorite).map((s) => s.name));
   const skillSel = l.skill.kind === 'skill' && !favorites.has(l.skill.name) ? 'custom' : skillValue(l.skill);
@@ -311,7 +315,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
                 lastEvent.current = on;
                 set({ on });
               }}>
-              {!choices.some((c) => c.value === eventValue(form.on!)) ? <option value={eventValue(form.on)}>{triggerRemoved(form.on) ? 'New in view (removed)' : form.on.kind ? eventWords(sources.value, fleet.key, form.on) : 'Choose an event'}</option> : null}
+              {!choices.some((c) => c.value === eventValue(form.on!)) ? <option value={eventValue(form.on)}>{triggerRemoved(form.on) ? 'New in view (removed)' : form.on.kind ? eventWords(fleetSources.value, fleet.key, form.on) : 'Choose an event'}</option> : null}
               {groups.map(([group, list]) => (
                 <optgroup key={group} label={group}>
                   {list.map((c) => (
@@ -324,7 +328,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
             </select>
           </label>
           {triggerRemoved(form.on) ? <p class="note">{REMOVED_NOTE} Pick another event or a schedule to fix it.</p> : null}
-          {choices.length === 0 ? <p class="note">{noEventsNote(sources.value, fleet.key)}</p> : triggerRemoved(form.on) ? null : <p class="note">Runs when this happens, with the Lookout reading the event first.</p>}
+          {choices.length === 0 ? <p class="note">{noEventsNote(fleetSources.value, fleet.key)}</p> : triggerRemoved(form.on) ? null : <p class="note">Runs when this happens, with the Lookout reading the event first.</p>}
         </>
       ) : (
         <>
@@ -488,9 +492,9 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
   const [spend, setSpend] = useState<RoutineSpend | undefined>();
   const [zone, setZone] = useState<string | undefined>();
   const [drafted, setDrafted] = useState<{ form: RoutineForm; problem?: { field: RoutineField; message: string }; n: number } | null>(null);
-  const caps: FleetCapabilities | undefined = capabilities.value.find((c) => c.key === fleet.key);
+  const caps: FleetCapabilities | undefined = capabilitiesOf(fleetAddress(fleet));
   const proposeNote = proposeOnlyNote(caps, normalizeLimits(fleet.limits));
-  const capsError = capabilitiesFailed.value && !caps ? "Could not load the fleet's capabilities." : '';
+  const capsError = capabilitiesFailed.value && !caps && !fleetAddress(fleet).station ? "Could not load the fleet's capabilities." : '';
   const [runs, setRuns] = useState<RoutineRun[] | null>(null);
   const [version, setVersion] = useState(0);
   const [tripped, setTripped] = useState(false);
@@ -663,7 +667,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
                             <span class="pill">Broken</span> {REMOVED_NOTE}
                           </>
                         ) : r.on ? (
-                          `On: ${eventWords(sources.value, fleet.key, r.on)}`
+                          `On: ${eventWords(fleetSources.value, fleet.key, r.on)}`
                         ) : r.do.digest ? (
                           `Fleet digest, ${whenText(r.when, zone)}`
                         ) : (

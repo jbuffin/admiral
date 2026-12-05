@@ -37,6 +37,11 @@ export const stationName = (id: string): string => known.value.names.get(id) ?? 
 
 export const stationOnline = (id: string): boolean => known.value.others.find((s) => s.id === id)?.online ?? true;
 
+/** Why a control that only a station itself can use is off elsewhere. */
+export const onlyOn = (station: string): string => `Only on ${stationName(station)} itself`;
+
+export const needsUpdateReason = (name: string): string => `${name} needs an update for this`;
+
 /** An online station whose build cannot relay a fleet. */
 export const needsUpdate = (id: string): boolean => known.value.others.some((s) => s.id === id && s.online && s.missing.includes('fleet-relay'));
 

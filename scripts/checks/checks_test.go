@@ -248,6 +248,13 @@ var checkCases = []check{
 			"node_modules/vite/node_modules/fsevents")},
 	},
 	{
+		name:  "crew-api-own-fleet",
+		hint:  "pass the LocalFleet from localFleet(), so another station's fleet cannot reach this station's crew",
+		bad:   map[string]string{"web/src/a.ts": "// ok\nconst url = crewApi({ key: fleet.key }, harness);\n"},
+		want:  "web/src/a.ts:2:",
+		clean: map[string]string{"web/src/a.ts": "const url = crewApi(at, harness);\n"},
+	},
+	{
 		name: "gofmt",
 		hint: "run gofmt -w on these files",
 		bad:  map[string]string{"internal/a b.go": "package a\n\nfunc f( ) {}\n"},

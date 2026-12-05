@@ -1,5 +1,6 @@
 // The chat of another station's fleet: what only that station can do is disabled, and a local fleet's is as before.
 import { fireEvent, render, screen } from '@testing-library/preact';
+import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Surface } from './surfaces';
 import { AWAY, boot, FakeSocket, fleet, STUDIO, stopAll, stubServer } from './testRemoteFleets';
@@ -75,10 +76,11 @@ test('asks nothing of any fleet and offers no message box until the station list
   const page = await show(remote, { setup: (server) => (answer = server.hold('/api/v1/stations')) });
   await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
   await vi.waitFor(() => expect(page.address.thisStation.value).not.toBe(''));
+  await act(async () => {});
   expect(screen.queryByRole('textbox', { name: 'Message AdmiralBot' })).toBeNull();
   expect(page.server.sent.filter((r) => r.includes('/chat/'))).toEqual([]);
   answer();
-  await heading('Far harbor');
+  await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
   expect(page.server.sent.filter((r) => r.includes('/chat/alpha'))).toEqual([]);
 });
 

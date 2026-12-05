@@ -2,18 +2,19 @@ import { useEffect, useId, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { call } from './api';
 import { crewApi, type CrewMember } from './crew';
+import type { LocalFleet } from './fleetAddress';
 import { filterSkills, isChosen, pickSkill, rankSkills, skillWarning, typeSkill, type SkillEntry } from './crewSkills';
 import { Flag } from './Flag';
 
 type Listing = { state: 'loading' } | { state: 'ready'; skills: SkillEntry[]; noDock: boolean } | { state: 'failed'; message: string };
 
 /** The installed skills for the form's harness, or every dock's when none is chosen; a change of harness fetches again. */
-function useInstalled(fleetKey: string, harness: string): Listing {
+function useInstalled(fleet: LocalFleet, harness: string): Listing {
   const [listing, setListing] = useState<Listing>({ state: 'loading' });
   useEffect(() => {
     let live = true;
     setListing({ state: 'loading' });
-    void call<{ skills?: SkillEntry[] }>('GET', crewApi({ key: fleetKey }, harness, '/skills')).then((r) => {
+    void call<{ skills?: SkillEntry[] }>('GET', crewApi(fleet, harness, '/skills')).then((r) => {
       if (!live) return;
       if (r.ok) setListing({ state: 'ready', skills: r.data?.skills ?? [], noDock: false });
       else if (r.status === 400 && harness) setListing({ state: 'ready', skills: [], noDock: true });
@@ -22,12 +23,12 @@ function useInstalled(fleetKey: string, harness: string): Listing {
     return () => {
       live = false;
     };
-  }, [fleetKey, harness]);
+  }, [fleet.key, harness]);
   return listing;
 }
 
 interface Props {
-  fleetKey: string;
+  fleet: LocalFleet;
   harness: string;
   skills: string[];
   onChange: (skills: string[]) => void;
@@ -38,9 +39,9 @@ interface Props {
   error?: string;
 }
 
-export function SkillPicker({ fleetKey, harness, skills, onChange, role, pickMeWhen, members, self, error }: Props) {
+export function SkillPicker({ fleet, harness, skills, onChange, role, pickMeWhen, members, self, error }: Props) {
   const id = useId();
-  const listing = useInstalled(fleetKey, harness);
+  const listing = useInstalled(fleet, harness);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [refusal, setRefusal] = useState('');

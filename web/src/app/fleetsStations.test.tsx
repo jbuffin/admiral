@@ -52,6 +52,17 @@ describe("a deep link to another station's fleet", () => {
   });
 });
 
+describe('a link naming a station the answered list does not have', () => {
+  it("settles on this station's fleet before this station's id is read", async () => {
+    const server = stubServer();
+    server.hold('/api/v1/version');
+    const page = await boot(q(`${ATTIC}:zulu`));
+    await vi.waitFor(() => expect(urlRef()).toBe('alpha'));
+    expect(page.fleets.activeFleet.value?.name).toBe('Homeport');
+    expect(page.address.thisStation.value).toBe('');
+  });
+});
+
 describe("which of another station's fleets can be shown", () => {
   it('keeps showing it after this station saves its own fleets', async () => {
     const page = await ready(q(AWAY));
@@ -78,6 +89,33 @@ describe("which of another station's fleets can be shown", () => {
       page.fleets.chooseFleet(ref);
       expect(page.fleets.activeFleet.value?.name, ref).toBe('Homeport');
     }
+  });
+});
+
+describe("another station's fleet colors", () => {
+  const unsafe = { color: 'url(//x)', ink: '#fff;x' };
+  const shown = (page: Awaited<ReturnType<typeof ready>>) => {
+    const f = page.fleets.activeFleet.value!;
+    return [f.color, f.ink, f.color_index];
+  };
+
+  it.each([
+    ['six hex digits, either case, are kept', { color: '#AbC123', ink: '#ffffff' }, ['#AbC123', '#ffffff', undefined]],
+    ['anything else falls back to the position', unsafe, ['', '', 0]],
+  ])('%s', async (_, colors, want) => {
+    const page = await ready(q(AWAY), (server) => {
+      server.stations = [listed(STUDIO, 'Studio', [{ key: 'zulu', name: 'Far harbor', ...colors }])];
+    });
+    await shows(page, 'Far harbor');
+    expect(shown(page)).toEqual(want);
+  });
+
+  it("are checked in the station's full config too", async () => {
+    const page = await ready(q(AWAY), (server) => {
+      server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock], ...unsafe })];
+    });
+    await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks).toHaveLength(1));
+    expect(shown(page)).toEqual(['', '', 0]);
   });
 });
 
@@ -108,23 +146,21 @@ describe("another station's fleet config", () => {
     expect(page.server.count(config(STUDIO))).toBe(1);
   });
 
-  it.each([
-    ["this station's fleet", 'zulu', 'Westwind'],
-    ["a third station's fleet", `${ATTIC}:zulu`, 'Loft'],
-  ])('arriving after a switch to %s does not replace it', async (_, ref, name) => {
-    let answer = () => {};
-    const page = await ready(q(AWAY), (server) => {
-      server.stations = [...server.stations, attic()];
-      server.configs[STUDIO] = [fleet('zulu', 'Late answer', { docks: [dock] })];
-      answer = server.hold(`/api/v1/stations/${STUDIO}/config`);
-    });
+  it('is not undone by an older read that fails after a newer one answered', async () => {
+    const page = await ready(q('alpha'));
+    const read = vi.spyOn(await import('./api'), 'fetchFleetsView');
+    const path = `/api/v1/stations/${STUDIO}/config`;
+    const release = page.server.hold(path);
+    page.fleets.chooseFleet(AWAY);
     await vi.waitFor(() => expect(page.server.count(config(STUDIO))).toBe(1));
-    page.fleets.chooseFleet(ref);
-    await shows(page, name);
-    answer();
-    await new Promise((r) => setTimeout(r));
-    expect(page.fleets.activeFleet.value?.name).toBe(name);
-    expect(page.fleets.activeFleet.value?.docks).toEqual([]);
+    delete page.server.holds[path];
+    page.server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+    socket().onopen?.();
+    await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks).toHaveLength(1));
+    delete page.server.configs[STUDIO];
+    release();
+    await expect(read.mock.results[0].value).rejects.toThrow();
+    expect(page.fleets.activeFleet.value?.docks).toHaveLength(1);
   });
 });
 
@@ -187,6 +223,7 @@ describe('with no paired station', () => {
     const page = await ready('/app/ships?fleet=zulu', (server) => {
       server.stations = [];
     });
+    await vi.waitFor(() => expect(page.stations.stationsSettled.value).toBe(true));
     socket().onopen?.();
     expect(page.fleets.activeFleet.value?.name).toBe('Westwind');
     page.fleets.chooseFleet('alpha');

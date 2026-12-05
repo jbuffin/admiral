@@ -3,7 +3,7 @@ import { fleetAddress, fleetRef, isLocalFleet } from './fleetAddress';
 import { activeFleet, activeFleetRef, chooseFleet, fleetPaint, fleetPending, fleetSearch, listedFleets, loaded } from './fleets';
 import { MenuItem } from './MoreMenu';
 import { StationChip } from './StationPill';
-import { loadStations, needsUpdate, stationName } from './stations';
+import { loadStations, needsUpdate, needsUpdateReason, onlyOn, stationName } from './stations';
 import { isLocal } from './shipAddress';
 import type { Fleet } from './api';
 import { Icon } from './Icon';
@@ -71,7 +71,7 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
             </button>
             {stale && why === ref ? (
               <p role="tooltip" class="menu-tip">
-                {stationName(station)} needs an update for this
+                {needsUpdateReason(stationName(station))}
               </p>
             ) : null}
           </div>
@@ -93,7 +93,7 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
           label={`${active.name} fleet settings`}
           onSelect={openSettings}
           disabled={!!away}
-          reason={away ? `Only on ${stationName(away)} itself` : undefined}
+          reason={away ? onlyOn(away) : undefined}
         />
       ) : null}
     </>

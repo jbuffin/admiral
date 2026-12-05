@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import { checkHarness, fetchCapabilities, type CheckAnswer, type FleetCapabilities } from './api';
+import type { FleetAddress } from './fleetAddress';
 import { loadFleets } from './fleets';
 
 export const capabilities = signal<FleetCapabilities[]>([]);
@@ -33,6 +34,9 @@ export async function loadCapabilities() {
   }
   capabilitiesLoaded.value = true;
 }
+
+/** The list is this station's, so another station's fleet of the same key has none. */
+export const capabilitiesOf = (fleet: FleetAddress): FleetCapabilities | undefined => (fleet.station ? undefined : capabilities.value.find((f) => f.key === fleet.key));
 
 /** Runs the probes for one harness in one fleet and swaps its answer into the list. */
 export async function recheck(fleet: string, harness: string) {

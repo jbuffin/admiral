@@ -3,6 +3,7 @@ import { call } from './api';
 import { Actions, Button } from './Button';
 import { crewApi } from './crew';
 import { ScanNote } from './CrewImport';
+import type { LocalFleet } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { LineDiff } from './LineDiff';
 
@@ -20,7 +21,7 @@ interface UpdatePreview {
 }
 
 /** Previews what the member's upstream changed and applies it only from that preview. */
-export function CrewUpdate({ name, fleetKey, harness, reload, onApplied, onClose }: { name: string; fleetKey: string; harness: string; reload: () => Promise<void>; onApplied: () => Promise<void>; onClose: () => void }) {
+export function CrewUpdate({ name, fleet, harness, reload, onApplied, onClose }: { name: string; fleet: LocalFleet; harness: string; reload: () => Promise<void>; onApplied: () => Promise<void>; onClose: () => void }) {
   const [preview, setPreview] = useState<UpdatePreview | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -32,7 +33,7 @@ export function CrewUpdate({ name, fleetKey, harness, reload, onApplied, onClose
     async (isLive) => {
       setBusy(true);
       if (round > 0) setPreview(null);
-      const r = await call<UpdatePreview>('POST', crewApi({ key: fleetKey }, harness, `/members/${encodeURIComponent(name)}/update/preview`));
+      const r = await call<UpdatePreview>('POST', crewApi(fleet, harness, `/members/${encodeURIComponent(name)}/update/preview`));
       if (!isLive()) return true;
       setBusy(false);
       if (!r.ok) {
@@ -43,14 +44,14 @@ export function CrewUpdate({ name, fleetKey, harness, reload, onApplied, onClose
       setPreview(r.data);
       return true;
     },
-    [name, fleetKey, harness, round],
+    [name, fleet.key, harness, round],
     { everyMs: 1000 },
   );
 
   const apply = async (p: UpdatePreview) => {
     setBusy(true);
     setError('');
-    const r = await call('POST', crewApi({ key: fleetKey }, harness, path), { commit: p.commit, sha256: p.sha256, current_sha256: p.current_sha256 });
+    const r = await call('POST', crewApi(fleet, harness, path), { commit: p.commit, sha256: p.sha256, current_sha256: p.current_sha256 });
     setBusy(false);
     if (r.ok) {
       onClose();

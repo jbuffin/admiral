@@ -1,7 +1,7 @@
 // Each surface of another station's fleet draws before, and without, that station's config.
-import { render, screen } from '@testing-library/preact';
+import { fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
-import { AWAY, boot, dock, fleet, STUDIO, stopAll, stubServer } from './testRemoteFleets';
+import { AWAY, boot, dock, fleet, socket, studio, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
 
 afterEach(stopAll);
 
@@ -54,4 +54,70 @@ test("offers Launch once the config answers with the fleet's docks", async () =>
   expect(launch()).toBeNull();
   answer();
   await vi.waitFor(() => expect(launch()).toBeTruthy());
+});
+
+const issue = { id: 'acme/api#1', title: 'Westwind order', url: 'https://github.com/acme/api/issues/1', repo: 'acme/api', author: 'zulu', hot: true };
+const base = { fleet: 'zulu', icon_url: '', has_schema: false, state: 'running', error: null, warnings: [] };
+const localSources = [
+  { ...base, key: 'gh', name: 'GitHub', plugin: 'github', capabilities: [], views: [{ id: 'assigned-to-me', title: 'Assigned', orders: [issue] }] },
+  { ...base, key: 'logbook', name: 'Logbook', plugin: 'logbook', capabilities: ['page'], page: { waiting: 0 }, views: [] },
+];
+
+test.each([
+  ['desktop', false],
+  ['phone', true],
+])("shows none of this station's modules or orders on another station's fleet of the same key (%s)", async (_, phone) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }));
+  stubServer();
+  const page = await boot('/app/orders?fleet=zulu');
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+  await vi.waitFor(() => expect(switcher()).toBeTruthy());
+  socket().receive({ type: 'sources', sources: localSources });
+  const order = () => screen.queryByText('Westwind order');
+  const module = () => screen.queryByText('Logbook');
+  const badge = () => document.querySelector('.nav-count.needs');
+  const openMore = () => {
+    if (phone) fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  };
+  await vi.waitFor(() => expect(order()).toBeTruthy());
+  expect(badge()).toBeTruthy();
+  openMore();
+  await vi.waitFor(() => expect(module()).toBeTruthy());
+  page.fleets.chooseFleet(AWAY);
+  await vi.waitFor(() => expect(page.fleets.activeFleet.value?.name).toBe('Far harbor'));
+  await vi.waitFor(() => expect(order()).toBeNull());
+  expect(module()).toBeNull();
+  expect(badge()).toBeNull();
+});
+
+test.each([
+  ['needs an update', [studio({ missing: ['fleet-relay'] })], 'Studio needs an update for this'],
+  ['leaves the list', [], "Studio isn't available"],
+])("keeps the open fleet, with Send and Launch off, when its station %s", async (_, later, reason) => {
+  const page = await show('/app/chat', (server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+  });
+  await opened(page.server);
+  const send = () => screen.queryByRole('button', { name: 'Send' });
+  await vi.waitFor(() => expect(send()).toBeTruthy());
+  await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks).toHaveLength(1));
+
+  page.server.stations = later;
+  socket().onopen?.();
+  await vi.waitFor(() => expect(screen.getByText(reason)).toBeTruthy());
+  expect(send()).toBeNull();
+  expect(switcher().textContent).toContain('Far harbor');
+  expect(urlRef()).toBe(AWAY);
+
+  page.router.go('/app/ships', page.fleets.fleetSearch.value);
+  await vi.waitFor(() => expect(screen.getByRole('heading', { name: 'Ships' })).toBeTruthy());
+  expect((launch() as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(reason)).toBeTruthy();
+  expect(urlRef()).toBe(AWAY);
+  expect(page.server.sent.filter((r) => /\/api\/v1\/(chat|fleets)\/zulu/.test(r))).toEqual([]);
+
+  page.fleets.chooseFleet('alpha');
+  await vi.waitFor(() => expect(switcher().textContent).toContain('Homeport'));
+  expect(screen.queryByText(reason)).toBeNull();
 });

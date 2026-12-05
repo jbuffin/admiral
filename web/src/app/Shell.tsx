@@ -1,6 +1,6 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetSearch, fleetPending, loaded } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetSearch, fleetPending, fleetSources, loaded } from './fleets';
 import { useSubscribe } from './hooks/subscribe';
 import { FleetSwitcher } from './FleetSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -111,10 +111,11 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
     if (fleetKey) void call('POST', '/moored/refresh');
   }, [fleetKey]);
   const [launching, setLaunching] = useState(false);
-  const launch = fleet && fleet.docks.length > 0 ? (
-    <Button variant="primary" class="launch-open" label="Launch" onClick={() => setLaunching(true)} />
+  const lost = fleet?.unavailable;
+  const launch = fleet && (fleet.docks.length > 0 || lost) ? (
+    <Button variant="primary" class="launch-open" label="Launch" disabled={!!lost} onClick={() => setLaunching(true)} />
   ) : null;
-  const form = launching && fleet ? <LaunchForm fleet={fleet} onClose={() => setLaunching(false)} onLaunched={(session, station) => go(shipPath({ station, session }), fleetSearch.value)} /> : null;
+  const form = launching && fleet && !lost ? <LaunchForm fleet={fleet} onClose={() => setLaunching(false)} onLaunched={(session, station) => go(shipPath({ station, session }), fleetSearch.value)} /> : null;
   const forYouText = forYouLinkText(needsYouCount());
   const forYouLink = forYouText ? (
     <a
@@ -133,6 +134,7 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
     return (
       <>
         <EmptyState surface={surface} title={title}>
+          {lost ? <p class="line">{lost}</p> : null}
           {launch}
           {forYouLink}
         </EmptyState>
@@ -153,6 +155,7 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
             {fleet.name}
           </p>
         ) : null}
+        {lost ? <p class="line">{lost}</p> : null}
         {forYouLink}
         {groups.map((g) => (
           <ShipStatusGroup key={g.status} group={g} bar={fleetPaint(fleet!).fill} now={now} byRepo={byRepo} />
@@ -220,7 +223,7 @@ function Stage({ surface, mod, title, phone }: { surface: Surface; mod: ModuleVi
 function MoreSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet label="More" onClose={onClose}>
-      {moreItems(sources.value, activeFleet.value?.key).map((item) =>
+      {moreItems(fleetSources.value, activeFleet.value?.key).map((item) =>
         item.kind === 'module' ? (
           <ModuleLink key={`module:${item.key}`} item={item} class="menu-item" size={15} onNavigate={onClose} />
         ) : (
@@ -297,7 +300,7 @@ function DesktopShell({ surface, mod }: { surface: Surface; mod: ModuleView | nu
     <div class="shell">
       <nav class="side" aria-label="Main">
         <FleetSwitcher sheet={false} />
-        {navItems(sources.value, activeFleet.value?.key).map((item) => {
+        {navItems(fleetSources.value, activeFleet.value?.key).map((item) => {
           if (item.kind === 'module') return <ModuleLink key={`module:${item.key}`} item={item} class="nav-link" size={15} />;
           const s = surfaceById(item.id);
           return (

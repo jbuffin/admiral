@@ -7,7 +7,7 @@ import { activeFleet, fleetPaint, fleetSearch } from './fleets';
 import { fleetAddress, fleetRef, localFleet, type FleetAddress, isLocalFleet } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
-import { stationName } from './stations';
+import { onlyOn } from './stations';
 import { ships, shipsLink } from './shipsLink';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
@@ -464,8 +464,6 @@ function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: FleetAddress;
 
 const openTerminal = (fleet: FleetAddress) => go(chatTerminalPath(fleetRef(fleet)), fleetSearch.value);
 
-const onlyThere = (station: string) => `Only on ${stationName(station)} itself`;
-
 /** A control only the fleet's own station can use: shown disabled, saying why on a tap. */
 function OnlyThere({ label, station }: { label: string; station: string }) {
   const [asked, setAsked] = useState(false);
@@ -476,7 +474,7 @@ function OnlyThere({ label, station }: { label: string; station: string }) {
       </button>
       {asked ? (
         <span role="tooltip" class="menu-tip">
-          {onlyThere(station)}
+          {onlyOn(station)}
         </span>
       ) : null}
     </span>
@@ -538,7 +536,7 @@ function Conversation({ fleet, phone, head }: { fleet: FleetAddress; phone: bool
         </>,
         <>
           {snap?.running ? (
-            <MenuItem label="Open terminal" onSelect={() => openTerminal(fleet)} disabled={!isLocalFleet(fleet)} reason={isLocalFleet(fleet) ? undefined : onlyThere(fleet.station!)} />
+            <MenuItem label="Open terminal" onSelect={() => openTerminal(fleet)} disabled={!isLocalFleet(fleet)} reason={isLocalFleet(fleet) ? undefined : onlyOn(fleet.station!)} />
           ) : null}
           <MenuItem label="New chat" onSelect={() => chat.newChat()} />
         </>,
@@ -576,12 +574,12 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
   );
 }
 
-function Off({ fleet }: { fleet: Fleet & { station?: string } }) {
+function Off({ fleet }: { fleet: Fleet & { station?: string; unavailable?: string } }) {
   const href = chatSettingsPath(fleet.key) + fleetSearch.value;
   return (
     <div class="chat-off">
       {fleet.chat.off_reason ? <p class="line">{fleet.chat.off_reason}</p> : null}
-      {isLocalFleet(fleetAddress(fleet)) ? (
+      {fleet.unavailable ? null : isLocalFleet(fleetAddress(fleet)) ? (
         <Button
           label="AdmiralBot settings"
           href={href}
