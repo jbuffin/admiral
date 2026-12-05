@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { fetchModulePage, fetchModuleRow, refreshModulePage, restartSource, type ModulePageData, type PageAction, type PageChip, type PageNotice, type PageRow, type RowDetail, type RowStep } from './api';
 import { Icon } from './Icon';
@@ -306,7 +306,7 @@ function RowDetailView({ detail, row, onBack, phone }: { detail: Detail; row?: P
 }
 
 export function ModulePage({ sourceKey, station, title, phone }: { sourceKey: string; station?: string; title: boolean; phone?: boolean }) {
-  const at = { station, key: sourceKey };
+  const at = useMemo(() => ({ station, key: sourceKey }), [station, sourceKey]);
   const source = fleetSources.value.find((s) => s.key === sourceKey);
   const version = source?.page?.version;
   const [page, setPage] = useState<ModulePageData | null>(null);
@@ -334,7 +334,7 @@ export function ModulePage({ sourceKey, station, title, phone }: { sourceKey: st
     return () => {
       stale = true;
     };
-  }, [sourceKey, station, version]);
+  }, [at, version]);
 
   // While the plugin has no good page yet its rows answer 404, so the row waits and the selection stays.
   const starting = source?.page?.state === 'starting';
@@ -367,7 +367,7 @@ export function ModulePage({ sourceKey, station, title, phone }: { sourceKey: st
     return () => {
       stale = true;
     };
-  }, [sourceKey, station, selected, again, starting]);
+  }, [at, sourceKey, selected, again, starting]);
 
   const blocked = source?.page?.state === 'error' || page?.state === 'error';
   const { controller, sheet } = useModuleActions(at, source?.fleet, version, blocked);
