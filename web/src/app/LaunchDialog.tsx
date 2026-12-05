@@ -119,9 +119,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setCheckError('');
     setCheckCrew(true);
   };
-  const station = useLaunchStation(fleet, !campaign && !issues?.length, reset);
-  const away = station.away;
   const address = fleetAddress(fleet);
+  // Another station's order is read by that station, so it can't be sent on to a third.
+  const station = useLaunchStation(fleet, !campaign && !issues?.length && (!order || isLocalFleet(address)), reset);
+  const away = station.away;
   const lists = (list: 'dirs' | 'skills' | 'crew') => (away ? stationApi(away.id, `/launch-orders/${list}`) : launchListsPath(address, list));
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;

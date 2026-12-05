@@ -10,9 +10,9 @@ Clone on launch, launching as a crew member, the ship cap, locked resources, wor
   - Warnings go to `Launcher.Warn` (the CLI prints them, the server logs them).
   - The launch form's "Launch as" select (`LaunchDialog.tsx`, `memberRun` in `launchForm.ts`) shows only with Just launch.
 - Launching on another station, web side (`web/src/app/useLaunchStation.ts`, `LaunchStationPicker.tsx`, `useCrewCheck.ts` for pins and a member the new list lacks; routes in `docs/api.md`).
-  - With a paired station, a hand or order launch shows the picker; a campaign or `issues` launch has none. `LaunchForm` derives every list read's base path, fleet key and effect key from the chosen station and fleet, so a new per-fleet read takes all three, and `reset` clears what it answered.
+  - With a paired station, a hand launch shows the picker, and so does an order launch in a local fleet; a campaign or `issues` launch has none. `LaunchForm` derives every list read's base path, fleet key and effect key from the chosen station and fleet, so a new per-fleet read takes all three, and `reset` clears what it answered.
   - A relayed list read's error does not name the station; the form prefixes it (`named`).
-  - In another station's fleet the picker has that station's card alone and the launch goes to the fleet's own `fleet-launch`; nothing else can be picked, since the fleet key would be read as one of this station's.
+  - In another station's fleet an order launch has no picker (that station resolves the order from its own sources), a hand launch's picker has that station's card alone and the launch goes to the fleet's own `fleet-launch`; nothing else can be picked, since the fleet key would be read as one of this station's.
   - With the picker showing, a launch in a local fleet posts to `/stations/<id>/ships` (this station's own ID included), which records the station as recent. The relay's own-station branch keeps the request's headers, so auto-merge still carries the merge token.
   - Card order is `orderStations` (`stationOrder.ts`). Each card polls its own figures (`useStationFigures.ts`, shared with the Stations page); the load line under the list reads the chosen card's.
   - The cap of four cards is CSS: every card is exactly `--station-card` tall (`shell.css`), so nothing on a card may wrap and the figures with their note must fit in it.
