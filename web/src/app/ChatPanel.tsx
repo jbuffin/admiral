@@ -88,7 +88,7 @@ function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'co
           }}
         />
       ) : null}
-      {v.review === 'elsewhere' && fleet.station ? <OnlyThere label="Review in Preferences" station={fleet.station} /> : null}
+      {item.card.outcome === 'aged' && fleet.station ? <OnlyThere label="Review in Preferences" station={fleet.station} /> : null}
     </div>
   );
 }

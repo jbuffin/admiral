@@ -1,10 +1,9 @@
 // The chat of another station's fleet: what only that station can do is disabled, and a local fleet's is as before.
-import { fireEvent, render, screen } from '@testing-library/preact';
+import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Surface } from './surfaces';
 import { AWAY, boot, FakeSocket, fleet, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
-import { ship } from './testStations';
 
 afterEach(stopAll);
 
@@ -107,16 +106,23 @@ test.each([
   expect(page.router.loc.value.path).toBe('/app/chat');
 });
 
-test("links the ship on a remote chat's launch line and ship card with its station", async () => {
-  const messages = [
-    { id: 'm1', kind: 'launch_line', text: '', at, card: { kind: 'scout', ship: 's1', name: 'Faraway', first_launched: at, text: 'look' } },
-    { id: 'm2', kind: 'ship_card', text: '', at, card: { skill_kind: 'scout', ship: 's1', name: 'Faraway', first_launched: at, result: 'done', prs: [] } },
-  ];
-  const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(...messages)) });
-  await screen.findByText('Sent a scout');
-  page.link.ships.value = [ship(STUDIO, 's1', 'Faraway', { first_launched: at })];
-  const there = page.address.shipPath({ station: STUDIO, session: 's1' });
-  await vi.waitFor(() => expect([...document.querySelectorAll('a')].filter((a) => a.getAttribute('href')?.split('?')[0] === there)).toHaveLength(2));
+const posted = (server: ReturnType<typeof stubServer>) => server.sent.filter((r) => r.startsWith('POST ') && r.includes('/chat/') && !r.endsWith('/start'));
+
+test("sends a message on a remote fleet's chat to that station", async () => {
+  const page = await show(remote);
+  const box = await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
+  fireEvent.input(box, { target: { value: 'hail' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await vi.waitFor(() => expect(posted(page.server)).toEqual([`POST /api/v1/stations/${STUDIO}/chat/zulu/messages`]));
+});
+
+test("answers an allow-rules card on a remote fleet's chat at that station", async () => {
+  const cards = [{ id: 'c1', harness: 'claude', tool: 'Bash', rule: 'make check', count: 1 }];
+  const need = { id: 'n1', kind: 'need_card', text: 'Allow these?', at, card: { item: 'i1', item_kind: 'allow_rules', cards, state: 'open' } };
+  const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(need)) });
+  fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
+  fireEvent.click(within(document.querySelector('.chat-card') as HTMLElement).getByRole('button', { name: 'Send' }));
+  await vi.waitFor(() => expect(posted(page.server)).toEqual([`POST /api/v1/stations/${STUDIO}/chat/zulu/need-cards/n1/answer`]));
 });
 
 describe('a local fleet', () => {

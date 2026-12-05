@@ -202,6 +202,11 @@ describe('the Hold fire banner', () => {
     expect(b!.text).toMatch(/all fleets/i);
   });
 
+  it("names the station whose all-fleets hold it is, on another station's fleet", () => {
+    const b = holdFireBanner({ on: true, fleet: { on: false }, global: { on: true } }, 'Work', now, 'Studio');
+    expect(b!.text).toContain('Hold fire is on for all fleets on Studio:');
+  });
+
   it('tells the editor that Hold fire makes an Act routine ask first, and nothing else', () => {
     expect(holdFireNote('act', true)).toMatch(/ask first/i);
     expect(holdFireNote('act', false)).toBeNull();

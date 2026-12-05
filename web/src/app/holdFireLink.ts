@@ -34,10 +34,8 @@ export function watchHoldFire() {
   };
 }
 
-/** What the last Stop all worker-launched stopped, as the page says it. */
-export const stopResult = signal('');
-/** The ref of the fleet that result belongs to, so a same-key fleet elsewhere never shows it. */
-export const stopResultFleet = signal('');
+/** What the last Stop all worker-launched stopped, as the page says it; a null fleet is this station's all-fleets stop. */
+export const stopResult = signal<{ fleet: string | null; text: string } | null>(null);
 
 /** Stops this fleet's live worker-launched ships, or every fleet's, then reads the state back; the error text when refused or a ship would not stop. */
 export async function stopWorkerShips(address: LocalFleet, scope: 'fleet' | 'all'): Promise<string> {
@@ -47,7 +45,6 @@ export async function stopWorkerShips(address: LocalFleet, scope: 'fleet' | 'all
   await refreshHoldFire(address);
   if (!r.ok) return r.error;
   const n = r.data.stopped.length;
-  stopResultFleet.value = fleetRef(address);
-  stopResult.value = `Stopped ${n} ${n === 1 ? 'ship' : 'ships'}`;
+  stopResult.value = { fleet: scope === 'all' ? null : fleetRef(address), text: `Stopped ${n} ${n === 1 ? 'ship' : 'ships'}` };
   return r.data.failed.length ? `Could not stop ${r.data.failed.join(', ')}.` : '';
 }

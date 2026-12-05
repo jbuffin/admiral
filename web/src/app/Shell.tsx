@@ -41,7 +41,7 @@ import { tabBarHidden } from './tabBar';
 import { UpdateBadge } from './UpdateBadge';
 import { emptyLine, moreItems, navItems, PHONE_TABS, SURFACES, surfaceById, type NavItem, type Surface } from './surfaces';
 import { shipAddressOf, shipPath } from './shipAddress';
-import { watchStations } from './stations';
+import { stationName, watchStations } from './stations';
 import { useWatch } from './hooks/watch';
 
 type ModuleItem = Extract<NavItem, { kind: 'module' }>;
@@ -117,7 +117,7 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
   const launch = fleet && (fleet.docks.length > 0 || lost) ? (
     <Button variant="primary" class="launch-open" label="Launch" disabled={!!lost} onClick={() => setLaunching(true)} />
   ) : null;
-  const form = launching && fleet && !lost ? <LaunchForm fleet={fleet} onClose={() => setLaunching(false)} onLaunched={(session, station) => go(shipPath({ station, session }), fleetSearch.value)} /> : null;
+  const form = launching && fleet && !lost ? <LaunchForm key={activeFleetRef.value} fleet={fleet} onClose={() => setLaunching(false)} onLaunched={(session, station) => go(shipPath({ station, session }), fleetSearch.value)} /> : null;
   const forYouText = forYouLinkText(needsYouCount());
   const forYouLink = forYouText ? (
     <a
@@ -195,7 +195,7 @@ function Panel({ surface, title, phone }: { surface: Surface; title: boolean; ph
 
 function HoldFireBanner() {
   const fleet = activeFleet.value;
-  const b = fleet && holdFire.value?.fleet === activeFleetRef.value ? holdFireBanner(holdFire.value.state, fleet.name, new Date()) : null;
+  const b = fleet && holdFire.value?.fleet === activeFleetRef.value ? holdFireBanner(holdFire.value.state, fleet.name, new Date(), fleet.station && stationName(fleet.station)) : null;
   if (!b) return null;
   return (
     <div class="holdfire-banner" role="status">

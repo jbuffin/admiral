@@ -200,10 +200,9 @@ describe('a commitment card', () => {
     expect(others).not.toContain(v.eyebrow);
   });
 
-  it("asks for the review elsewhere on another station's fleet, with no settings link", () => {
+  it("has no settings link on another station's fleet", () => {
     const there = commitmentCardView(itemOf('aged'), { station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'harbor' });
-    expect(there).toMatchObject({ review: 'elsewhere', settingsHref: '' });
-    expect(commitmentCardView(itemOf('aged'), { key: 'harbor' }).review).toBe('href');
+    expect(there.settingsHref).toBe('');
   });
 
   it('points an aged card to the fleet\'s AdmiralBot page, where Cancel is, and no other outcome', () => {

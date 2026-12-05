@@ -2033,3 +2033,32 @@ test("another station as home does not redirect a hand launch in another station
   expect(relayed.filter((r) => r.station !== STUDIO && r.route !== 'load')).toEqual([]);
   expect(localReads()).toBe(0);
 });
+
+test.each([
+  ['missing', 'Install Commodore'],
+  ['outdated', 'Update'],
+] as const)("in another station's fleet a %s Commodore is offered off with its reason, and nothing is installed", async (state, name) => {
+  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: false, name: 'commodore', state } }) }) } });
+  open(undefined, studioFleet);
+  const offer = await screen.findByRole('button', { name });
+  expect(offer.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(offer);
+  await waitFor(() => expect(onlyThere().length).toBeGreaterThan(0));
+  expect(commodorePosts).toEqual([]);
+});
+
+test("in another station's fleet an unknown Commodore version keeps its note", async () => {
+  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: true, name: 'commodore', state: 'unknown-version' } }) }) } });
+  open(undefined, studioFleet);
+  expect(await screen.findByText('To switch, remove the loose skills, then Install.')).toBeTruthy();
+});
+
+test("an older station that names no resources never shows this station's in its fleet", async () => {
+  resources.value = [{ name: 'this-mac-only', capacity: 1, in_use: 0 }];
+  serve({ remote: { [STUDIO]: studio({ station: () => json({ fleets: [] }) }) } });
+  open(undefined, studioFleet);
+  await ready();
+  await waitFor(() => expect(relayed.some((r) => r.route === 'station')).toBe(true));
+  await act(() => new Promise((r) => setTimeout(r)));
+  expect(screen.queryByText(/this-mac-only/)).toBeNull();
+});

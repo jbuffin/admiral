@@ -103,11 +103,10 @@ describe('a lookup by session', () => {
     expect(shipCardView(card as never, local, STUDIO).shipHref).toBe('');
   });
 
-  it("links a commitment's ship on the chat's station and no settings of this station's", () => {
+  it("links a commitment's ship on the chat's station", () => {
     const item = (outcome: string) => ({ kind: 'commitment', text: 'x', card: { outcome, ship: 's1' } });
     const away = { station: STUDIO, key: 'zulu' };
     expect(commitmentCardView(item('launched') as never, away).shipHref).toBe(shipPath({ station: STUDIO, session: 's1' }));
-    expect(commitmentCardView(item('aged') as never, away).settingsHref).toBe('');
   });
 
   it('reads no status for a routine’s ship from a remote ship', () => {

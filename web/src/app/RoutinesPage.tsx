@@ -6,7 +6,7 @@ import { describeCron } from './cron';
 import { fleetAddress, localFleet, refOf } from './fleetAddress';
 import { DescribeRoutine, openedDraft } from './FilingForms';
 import { fleetSearch, fleetSources } from './fleets';
-import { holdFire, setHoldFire, stopResult, stopResultFleet, stopWorkerShips } from './holdFireLink';
+import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLink';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
 import { OnlyThere } from './OnlyThere';
@@ -75,7 +75,7 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
   const [confirming, setConfirming] = useState<'' | 'fleet' | 'all'>('');
   const stop = async (scope: 'fleet' | 'all') => {
     setBusy(true);
-    stopResult.value = '';
+    stopResult.value = null;
     const local = localFleet(fleetAddress(fleet));
     if (local) setError(await stopWorkerShips(local, scope));
     setBusy(false);
@@ -87,9 +87,10 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
     setError(await setHoldFire(fleetAddress(fleet), scope, !(scope === 'all' ? state.global.on : state.fleet.on)));
     setBusy(false);
   };
-  // The all-fleets switch and both stops are this station's own, whichever fleet is open.
+  // Elsewhere the all-fleets switch only shows that station's hold, and no stop runs.
   const { station } = fleetAddress(fleet);
-  const result = stopResultFleet.value === refOf(fleet) ? stopResult.value : '';
+  const stopped = stopResult.value;
+  const result = stopped && (stopped.fleet === null ? !station : stopped.fleet === refOf(fleet)) ? stopped.text : '';
   return (
     <div class="holdfire-toggles">
       {(['fleet', 'all'] as const).map((scope) => {
@@ -99,7 +100,7 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
             {scope === 'all' ? 'All fleets' : 'Hold fire'}{' '}
             <Switch
               label={scope === 'all' ? 'Hold fire, all fleets' : 'Hold fire'}
-              on={scope === 'all' ? !station && !!state?.global.on : !!state?.fleet.on}
+              on={scope === 'all' ? !!state?.global.on : !!state?.fleet.on}
               busy={busy || !state || (scope === 'all' && !!station)}
               onToggle={() => void flip(scope)}
             />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { call, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
-import { fleetAddress, isLocalFleet } from './fleetAddress';
+import { fleetAddress, isLocalFleet, localFleet } from './fleetAddress';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
   bareSkillName,
@@ -169,7 +169,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const readKey = `${target}\n${harness}\n${dirForSkills}`;
   const skills = read?.key === readKey ? (read.answer ?? null) : null;
   const skillsError = read?.key === readKey ? read.error : undefined;
-  const commodoreRun = useCommodoreRun({ key: fleet.key }, harness);
+  const commodoreRun = useCommodoreRun(localFleet(address), harness);
   const readNow = useRef(read);
   readNow.current = read;
   useEffect(() => {
@@ -424,7 +424,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           ) : null}
           {campaign?.issues ? null : <LaunchSkillPicker answer={skills} value={skill} blank={!skills && !!campaign && !viewChoice(campaign.skill)} typed={typed} warning={warning} failure={skillsError ? `Couldn't load skills: ${skillsError}` : null} onType={type} onPick={pick} />}
 
-          {campaign?.issues || !skills || away || elsewhere ? null : <LaunchCommodoreOffer commodore={skills.commodore} run={commodoreRun.run} warning={commodoreRun.warning} onRun={(a) => void commodoreRun.start(a)} />}
+          {campaign?.issues || !skills || away ? null : <LaunchCommodoreOffer station={elsewhere} commodore={skills.commodore} run={commodoreRun.run} warning={commodoreRun.warning} onRun={(a) => void commodoreRun.start(a)} />}
 
           {launchingAs && membersFailed ? <p class="note warn">{`Couldn't load crew members${away ? ` from ${away.name}` : ''}`}</p> : null}
           {launchingAs && memberViews.length > 0 ? (

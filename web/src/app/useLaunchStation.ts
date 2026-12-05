@@ -44,7 +44,7 @@ export function useStationResources(station: string | undefined) {
   useEffect(() => {
     if (!station) return;
     let live = true;
-    void fetchLaunchView(station).then((r) => live && r.ok && setResources(r.data.resources));
+    void fetchLaunchView(station).then((r) => live && r.ok && setResources(r.data.resources ?? []));
     return () => {
       live = false;
     };
