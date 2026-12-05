@@ -29,12 +29,12 @@ export function openedLine(order: Order, now: number): string {
   return [when, order.author && `by @${order.author}`].filter(Boolean).join(' ');
 }
 
-export type CampaignAction = { kind: 'follow'; url: string } | { kind: 'open'; id: string; fleet: string } | null;
+export type CampaignAction = { kind: 'follow'; url: string } | { kind: 'open'; id: string; fleet: string; station?: string } | null;
 
 export function campaignAction(order: Order, campaigns: Campaign[]): CampaignAction {
   if (!order.url || (order.sub_issues ?? 0) <= 0) return null;
   const hit = campaigns.find((c) => !c.ended && c.url === order.url);
-  return hit ? { kind: 'open', id: hit.id, fleet: hit.fleet } : { kind: 'follow', url: order.url };
+  return hit ? { kind: 'open', id: hit.id, fleet: hit.fleet, station: hit.station } : { kind: 'follow', url: order.url };
 }
 
 /** The pane's top line: the repo reference for an order with a url, else its id and the view it came from. */

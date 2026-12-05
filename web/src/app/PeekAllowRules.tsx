@@ -7,6 +7,7 @@ import { harnessName } from './harnessName';
 import type { Acting } from './PeekItem';
 import { call, type AllowRuleCard } from './api';
 import { markHidden } from './crewItems';
+import { isLocal } from './shipAddress';
 
 type Decision = 'add' | 'skip';
 
@@ -29,6 +30,8 @@ export function AllowRulesBody({ entry, acting, fleet }: { entry: Entry; acting:
   }, [entry.item]);
   // A round can add a card after the page read the item: the server refuses the old card set and the item is read again.
   useEffect(() => {
+    // /inbox is this station's list, which never holds another station's item.
+    if (!isLocal({ station: entry.station })) return;
     if (!/^(card .+ has no decision|the item has no card .+)$/.test(acting.error)) return;
     void call<{ items?: { id: string; allow_rules?: { cards?: AllowRuleCard[] } }[] }>('GET', '/inbox').then((r) => {
       const next = r.ok ? (r.data.items ?? []).find((i) => i.id === entry.id)?.allow_rules?.cards : undefined;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
+import { call, fetchLaunchView, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet, type LaunchView } from './api';
 import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
@@ -32,6 +32,7 @@ import { LaunchStationPicker } from './LaunchStationPicker';
 import { useLaunchStation, namedBy } from './useLaunchStation';
 import { showResult } from './ToastRegion';
 import { stationApi } from './shipAddress';
+import { onlyOn } from './stations';
 import { useCrewCheck } from './useCrewCheck';
 
 export interface OrderRef {
@@ -120,9 +121,19 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setCheckCrew(true);
   };
   const address = fleetAddress(fleet);
-  // Another station's order is read by that station, so it can't be sent on to a third.
-  const station = useLaunchStation(fleet, !campaign && !issues?.length && (!order || isLocalFleet(address)), reset);
+  // The other station whose fleet this is: its launches are its own, with no station to pick.
+  const elsewhere = isLocalFleet(address) ? undefined : address.station;
+  const station = useLaunchStation(fleet, !elsewhere && !campaign && !issues?.length, reset);
   const away = station.away;
+  const [theirResources, setTheirResources] = useState<LaunchView['resources']>([]);
+  useEffect(() => {
+    if (!elsewhere) return;
+    let live = true;
+    void fetchLaunchView(elsewhere).then((r) => live && r.ok && setTheirResources(r.data.resources));
+    return () => {
+      live = false;
+    };
+  }, [elsewhere]);
   const lists = (list: 'dirs' | 'skills' | 'crew') => (away ? stationApi(away.id, `/launch-orders/${list}`) : launchListsPath(address, list));
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
@@ -321,7 +332,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       model,
       effort: effortNow,
       autopilot: autopilot && autopilotReady,
-      autoMerge: !away && autoMerge,
+      autoMerge: !away && !elsewhere && autoMerge,
       resources: held,
       source: order?.source,
       orderId: order?.id,
@@ -346,8 +357,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setBusy(false);
     if (!r.ok) return setError(r.error);
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });
-    const ranOn = away?.id ?? (isLocalFleet(address) ? undefined : address.station);
-    if (ranOn) onLaunched?.(r.data.ship.session, ranOn);
+    const on = away?.id ?? elsewhere;
+    if (on) onLaunched?.(r.data.ship.session, on);
     else onLaunched?.(r.data.ship.session);
     onClose();
   };
@@ -421,7 +432,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           ) : null}
           {campaign?.issues ? null : <LaunchSkillPicker answer={skills} value={skill} blank={!skills && !!campaign && !viewChoice(campaign.skill)} typed={typed} warning={warning} failure={skillsError ? `Couldn't load skills: ${skillsError}` : null} onType={type} onPick={pick} />}
 
-          {campaign?.issues || !skills || away ? null : <LaunchCommodoreOffer commodore={skills.commodore} run={commodoreRun.run} warning={commodoreRun.warning} onRun={(a) => void commodoreRun.start(a)} />}
+          {campaign?.issues || !skills || away || elsewhere ? null : <LaunchCommodoreOffer commodore={skills.commodore} run={commodoreRun.run} warning={commodoreRun.warning} onRun={(a) => void commodoreRun.start(a)} />}
 
           {launchingAs && membersFailed ? <p class="note warn">{`Couldn't load crew members${away ? ` from ${away.name}` : ''}`}</p> : null}
           {launchingAs && memberViews.length > 0 ? (
@@ -466,7 +477,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           <ModelEffortPair key={target} harness={harness} dock={away ? farDock : fleet.docks.find((d) => d.harness === harness)} model={model} effort={effort} onModel={(m) => setModels({ ...models, [modelKey]: m })} onEffort={setEffort} />
           )}
 
-          {campaign ? null : <ResourcesPicker held={held} onChange={setHeld} list={away ? (away.view?.resources ?? []) : undefined} />}
+          {campaign ? null : <ResourcesPicker held={held} onChange={setHeld} list={away ? (away.view?.resources ?? []) : elsewhere ? theirResources : undefined} />}
 
           {campaign ? null : (
           <>
@@ -488,12 +499,13 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           {farDock && !autopilotReady ? <p class="note">{farDock.autopilot_reason}</p> : null}
           {away ? null : (
             <label class="check">
-              <input type="checkbox" checked={autoMerge} disabled={!autopilot} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
+              <input type="checkbox" checked={autoMerge && !elsewhere} disabled={!autopilot || !!elsewhere} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
               <span>
                 Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it</span>
               </span>
             </label>
           )}
+          {elsewhere ? <p class="note">{onlyOn(elsewhere)}</p> : null}
           </>
           )}
           {error ? <p role="alert" class="launch-error">{error}</p> : null}

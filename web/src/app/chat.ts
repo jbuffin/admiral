@@ -1,5 +1,5 @@
 import type { AllowRuleCard, Ship } from './api';
-import type { FleetAddress } from './fleetAddress';
+import { localFleet, type FleetAddress } from './fleetAddress';
 import type { InboxItem } from './inbox';
 import type { ReviewerFields } from './reviewerNote';
 import type { AnswerBody } from '../questions';
@@ -246,11 +246,14 @@ const childRef = (url: string): string => {
   return m ? `${m[1]}#${m[2]}` : url;
 };
 
-/** What a commitment card shows: a one-line outcome, the commitment's text, and the ship page it links to. */
-export function commitmentCardView(item: Extract<ThreadItem, { kind: 'commitment' }>, fleet?: string | FleetAddress): { eyebrow: string; text: string; reason: string; shipHref: string; settingsHref: string; childLabel: string } {
+/** What a commitment card shows: a one-line outcome, the commitment's text, and the ship page it links to. Only this station's settings can be reviewed from here. */
+export function commitmentCardView(item: Extract<ThreadItem, { kind: 'commitment' }>, fleet?: FleetAddress): { eyebrow: string; text: string; reason: string; shipHref: string; settingsHref: string; review: 'href' | 'elsewhere' | ''; childLabel: string } {
   const { outcome, ship, reason, child } = item.card;
   const eyebrow = { launched: 'AdmiralBot launched a ship', reminded: 'AdmiralBot reminds you', cant_run: "AdmiralBot can't run this", dropped: 'AdmiralBot dropped this', aged: 'Still want this?', ended: 'Campaign ended', too_large: 'Campaign too large to work on' }[outcome];
-  return { eyebrow, text: item.text, reason: reason ?? '', shipHref: outcome === 'launched' && ship ? shipPath({ session: ship }) : '', settingsHref: outcome === 'aged' && fleet ? chatSettingsPath(typeof fleet === 'string' ? fleet : fleet?.key) : '', childLabel: child ? childRef(child) : '' };
+  const local = fleet && localFleet(fleet);
+  const settingsHref = outcome === 'aged' && local ? chatSettingsPath(local.key) : '';
+  const review = outcome !== 'aged' ? '' : local ? 'href' : fleet ? 'elsewhere' : '';
+  return { eyebrow, text: item.text, reason: reason ?? '', shipHref: outcome === 'launched' && ship ? shipPath({ session: ship, station: fleet?.station }) : '', settingsHref, review, childLabel: child ? childRef(child) : '' };
 }
 
 /** The eyebrow of an open question card: Admiral's own proposals read differently from AdmiralBot's questions. */
@@ -268,19 +271,22 @@ const httpsHref = (url: string): string => {
 
 const LAUNCH_KIND: Record<string, string> = { quick_ship: 'a quick ship', scout: 'a scout', commodore: 'a Commodore ship' };
 
+/** The chat's own station's voyage of a card's ship, never a same-named one elsewhere. */
+const isAfloat = (ships: Ship[], c: { ship: string; first_launched?: string }, station?: string) =>
+  ships.some((s) => (station ? s.station === station : isLocal(s)) && s.session === c.ship && s.first_launched === c.first_launched);
+
 /** What a launch line shows: its sentence, the ship and, while the ship is afloat, its page. */
-export function launchLineView(item: Extract<ThreadItem, { kind: 'launch_line' }>, ships: Ship[], _station?: string):{ sentence: string; name: string; title: string; shipHref: string; text: string } {
+export function launchLineView(item: Extract<ThreadItem, { kind: 'launch_line' }>, ships: Ship[], station?: string): { sentence: string; name: string; title: string; shipHref: string; text: string } {
   const c = item.card;
   const kind = Object.hasOwn(LAUNCH_KIND, c.kind) ? LAUNCH_KIND[c.kind] : `${/^[aeiou]/i.test(c.kind) ? 'an' : 'a'} ${c.kind} ship`;
-  return { sentence: c.reason ? `Sent ${kind} ${c.reason}` : `Sent ${kind}`, name: c.name || c.ship, title: c.title ?? '', shipHref: ships.some((s) => isLocal(s) && s.session === c.ship && s.first_launched === c.first_launched) ? shipPath({ session: c.ship }) : '', text: c.text };
+  return { sentence: c.reason ? `Sent ${kind} ${c.reason}` : `Sent ${kind}`, name: c.name || c.ship, title: c.title ?? '', shipHref: isAfloat(ships, c, station) ? shipPath({ session: c.ship, station }) : '', text: c.text };
 }
 
 /** What a ship card shows: the ship and its kind, the result in words, each PR and, while its voyage is still in the ships list, the ship's page. */
-export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships: Ship[], _station?: string):{ eyebrow: string; name: string; title: string; kind: string; result: string; prs: { label: string; url: string; href: string }[]; shipHref: string; findings: boolean; branch: string } {
+export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships: Ship[], station?: string): { eyebrow: string; name: string; title: string; kind: string; result: string; prs: { label: string; url: string; href: string }[]; shipHref: string; findings: boolean; branch: string } {
   const c = item.card;
   const name = c.name || c.ship;
   const kind = c.skill_kind === 'commodore' ? 'Commodore' : c.skill_kind === 'scout' ? 'Scout' : c.skill_kind === 'quick' ? 'Quick ship' : c.skill_kind === 'none' ? 'No skill' : c.skill || 'No skill';
-  const afloat = ships.some((s) => isLocal(s) && s.session === c.ship && s.first_launched === c.first_launched);
   return {
     eyebrow: `${name} · ${kind}`,
     name,
@@ -288,7 +294,7 @@ export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships:
     kind,
     result: Object.hasOwn(SHIP_RESULT, c.result) ? SHIP_RESULT[c.result] : 'Result unknown',
     prs: c.prs.map((p) => ({ label: `PR #${p.number}`, url: p.url, href: httpsHref(p.url) })),
-    shipHref: afloat ? shipPath({ session: c.ship }) : '',
+    shipHref: isAfloat(ships, c, station) ? shipPath({ session: c.ship, station }) : '',
     findings: c.findings === true,
     branch: c.branch ?? '',
   };

@@ -5,7 +5,7 @@ import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
 import { Icon } from './Icon';
 import { activeFleet, fleetPaint, fleetSearch } from './fleets';
-import { fleetAddress, fleetRef, localFleet, type FleetAddress, isLocalFleet, refOf } from './fleetAddress';
+import { fleetAddress, fleetRef, type FleetAddress, isLocalFleet, refOf } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
 import { onlyOn } from './stations';
@@ -57,7 +57,7 @@ function QuestionCard({ item, chat }: { item: Extract<ThreadItem, { kind: 'quest
 }
 
 function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'commitment' }>; fleet: FleetAddress }) {
-  const v = commitmentCardView(item, localFleet(fleet)?.key);
+  const v = commitmentCardView(item, fleet);
   return (
     <div class="convo-card chat-card">
       <p class="chat-card-eyebrow">{v.eyebrow}</p>
@@ -88,6 +88,7 @@ function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'co
           }}
         />
       ) : null}
+      {v.review === 'elsewhere' && fleet.station ? <OnlyThere label="Review in Preferences" station={fleet.station} /> : null}
     </div>
   );
 }
@@ -125,8 +126,7 @@ function FollowingCardView({ item }: { item: Extract<ThreadItem, { kind: 'follow
 }
 
 function ShipCardView({ item, station }: { item: Extract<ThreadItem, { kind: 'ship' }>; station?: string }) {
-  // Another station's chat must not resolve its ship names against this station's ships.
-  const v = shipCardView(item, station ? [] : ships.value);
+  const v = shipCardView(item, ships.value, station);
   const [showFindings, setShowFindings] = useState(false);
   return (
     <div class="convo-card chat-card">
@@ -157,7 +157,7 @@ function ShipCardView({ item, station }: { item: Extract<ThreadItem, { kind: 'sh
 }
 
 function LaunchLineView({ item, station }: { item: Extract<ThreadItem, { kind: 'launch_line' }>; station?: string }) {
-  const v = launchLineView(item, station ? [] : ships.value);
+  const v = launchLineView(item, ships.value, station);
   const [open, setOpen] = useState(false);
   return (
     <div class="convo-card chat-card launch-line">
