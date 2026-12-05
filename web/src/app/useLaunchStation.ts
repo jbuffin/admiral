@@ -40,9 +40,9 @@ function homeLine(name: string, why: string) {
 
 /** The station a hand launch goes to, the home station until a tap; `onSwitch` runs before the station or its fleet changes. */
 export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => void) {
-  // Undefined until the stations list answers, null when it fails or is empty.
+  // Undefined until the stations list answers, null when it fails.
   const [list, setList] = useState<StationsView | null | undefined>(undefined);
-  const view = list ?? null;
+  const view = list?.stations.length ? list : null;
   // Null when the home station can't be used: nothing is picked, and nothing falls back.
   const [chosen, setChosen] = useState<string | null>('');
   const tapped = useRef(false);
@@ -57,7 +57,7 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     if (!hand) return;
     let live = true;
     void fetchStations().then((r) => {
-      if (live) setList(r.ok && r.data.stations.length > 0 ? r.data : null);
+      if (live) setList(r.ok ? r.data : null);
     });
     return () => {
       live = false;
@@ -65,7 +65,7 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
   }, [hand]);
 
   const home = homeStation.value;
-  const elsewhere = hand && !!home && home !== (view?.self.id ?? thisStation.value);
+  const elsewhere = hand && !!home && home !== (list?.self.id ?? thisStation.value);
   // Where the home value puts the pick, undefined while the stations list is still unread.
   let target: string | null | undefined = '';
   let line = '';
@@ -123,7 +123,7 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
       const usable = free.filter((f) => f.can_launch);
       if (usable.length === 0) {
         const reason = free.find((f) => f.reason)?.reason;
-        if (reason) return refuse(reason);
+        if (reason) return refuse(reason, reason.charAt(0).toLowerCase() + reason.slice(1));
         return !free.length && r.data.fleets.length ? refuse(OTHER_LINKS, OTHER_LINKS.toLowerCase()) : refuse("Can't launch", 'no fleet there can launch');
       }
       setFar({ id: chosen, view: r.data, fleet: preselect(usable, fleet.owners ?? []) });
@@ -165,7 +165,7 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     chosen,
     home: elsewhere ? home : undefined,
     // The picker also shows with no list read when that leaves the home station unchecked.
-    picker: !!view || (list === null && (elsewhere || tapped.current)),
+    picker: !!view || (list !== undefined && (elsewhere || tapped.current)),
     line: chosen === null ? line : '',
     // Launch waits for the list rather than going here while the home station is elsewhere.
     blocked: chosen === null || (!tapped.current && target === undefined),

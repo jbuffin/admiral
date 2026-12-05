@@ -122,7 +122,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const away = station.away;
   const lists = away ? stationApi(away.id, '/launch-orders') : '/launch-orders';
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
-  const fleetKey = station.chosen === null ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
+  const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
   const target = `${lists}\n${fleetKey}`;
   const docks = away ? away.docks : fleet.docks;
   // A station without the picked dock shows its first one, and never borrows this station's.
