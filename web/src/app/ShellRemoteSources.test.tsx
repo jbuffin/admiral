@@ -242,7 +242,18 @@ test("lists only the fleet's station's views on Orders and asks that station to 
   expect(strays(page.server)).toEqual([]);
 });
 
-const NO_SOURCE = /This fleet has no source that raises events/;
+test("shows on another station's order the ship that station has on it, not this station's ship on the same order", async () => {
+  const page = await show(`/app/orders?fleet=${AWAY}`);
+  local();
+  await far();
+  const ship = (name: string, extra: Record<string, unknown>) => ({ session: name, name, fleet: 'zulu', harness: 'claude', status: 'underway', url: 'https://github.com/acme/api/issues/1', launched: '2026-01-01T00:00:00Z', order_id: '', title: '', tail: '', ...extra });
+  // This station's ship launched later, so it would rank first if it counted.
+  socket().receive({ type: 'ships', ships: [ship('far-sloop', { station: STUDIO }), ship('home-sloop', { launched: '2026-02-01T00:00:00Z' })] });
+  fireEvent.click(await screen.findByRole('tab', { name: /Far view/ }));
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: /sloop, .*Open ship/ }).getAttribute('aria-label')).toMatch(/^far-sloop,/));
+});
+
+const NO_SOURCE =/This fleet has no source that raises events/;
 const routine = { id: 'r1', name: 'Far sweep', enabled: true, when: '', on: { source: 'orders', kind: 'review_requested' }, do: { launch: { harness: 'claude', dir: '/h/proj', text: 'go' } }, before_acting: 'act', notify: false };
 
 async function newEventRoutine(list: unknown[]) {

@@ -3,7 +3,7 @@ import type { OrderRef } from './LaunchDialog';
 import { isStackUrl, needsYouAgain, orderRowAction, shipsOnOrder, stackRowActions, type RowAction } from './moored';
 import { stackBarLine } from './prTab';
 import { shipAge } from './shipList';
-import { worksOwnOrder } from './shipAddress';
+import { worksOrderOf } from './shipAddress';
 
 export const FOR_YOU = 'for-you';
 const DEFAULT_VIEWS = ['review-requested', 'my-prs', 'assigned-to-me'];
@@ -125,7 +125,7 @@ function collect(sources: Source[], now: number, ships: Ship[]): Yours {
     for (const o of v.orders) {
       const id = identity(gh.key, o);
       if (v.id === 'review-requested') out.reviewing.add(id);
-      const hit = needs(v.id, o) || needsYouAgain(ships, o);
+      const hit = needs(v.id, o) || needsYouAgain(ships, o, gh.station);
       if (hit) out.needsYou.set(id, true);
       const seen = byId.get(id);
       if (seen && (seen.reasonFromNeeds || !hit)) continue;
@@ -233,10 +233,10 @@ export interface ViewGroup {
 const urlKey = (u: string) => u.replace(/\/+$/, '').toLowerCase();
 const CARRYING = ['underway', 'needs_you', 'moored'];
 
-function shipCount(ships: Ship[], children: OrderRow[], groupUrl?: string): number {
+function shipCount(ships: Ship[], children: OrderRow[], groupUrl?: string, station?: string): number {
   const urls = new Set([...children.map((c) => c.order.url), groupUrl].filter((u): u is string => !!u).map(urlKey));
   if (urls.size === 0) return 0;
-  return ships.filter((s) => worksOwnOrder(s) && CARRYING.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && urls.has(urlKey(u)))).length;
+  return ships.filter((s) => worksOrderOf(s, station) && CARRYING.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && urls.has(urlKey(u)))).length;
 }
 
 function parentRow(src: Source, p: NonNullable<Order['parent']>): OrderRow {
@@ -323,7 +323,7 @@ export function viewGroups(sources: Source[], id: string, now: number, ships: Sh
       const bottom = g.children.find((c) => open(c.order));
       g.row = { ...g.row, launchable: !!bottom, stackLayer: bottom?.order.id };
     }
-    g.ships = shipCount(ships, g.children, g.row.stackRow ? g.row.order.url : undefined);
+    g.ships = shipCount(ships, g.children, g.row.stackRow ? g.row.order.url : undefined, hit.src.station);
   }
   return out;
 }
@@ -413,30 +413,30 @@ export function viewErrors(sources: Source[], id: string): string[] {
 }
 
 /** The lines the Launch dialog shows under a GitHub stack's title: who is being reviewed, then each layer that already has a ship. */
-export function stackLaunchLines(g: ViewGroup, ships: Ship[], viewer: string | undefined): string[] {
+export function stackLaunchLines(g: ViewGroup, ships: Ship[], viewer: string | undefined, station?: string): string[] {
   const layers = g.children.filter((c) => open(c.order));
   const theirs = layers.filter((c) => !viewer || c.order.author !== viewer).length;
   const lines = theirs > 0 ? [`Reviewing stack #${/\/stack\/(\d+)/.exec(g.row.order.url ?? '')?.[1] ?? ''} · ${theirs} ${theirs === 1 ? 'PR' : 'PRs'}`] : [];
-  for (const { c, held } of heldLayers(g, ships)) lines.push(`PR #${/#(\d+)$/.exec(c.order.id)?.[1] ?? /\/(\d+)\/?$/.exec(c.order.url ?? '')?.[1] ?? ''} already has ship ${held.name}`);
+  for (const { c, held } of heldLayers(g, ships, station)) lines.push(`PR #${/#(\d+)$/.exec(c.order.id)?.[1] ?? /\/(\d+)\/?$/.exec(c.order.url ?? '')?.[1] ?? ''} already has ship ${held.name}`);
   return lines;
 }
 
-const heldLayers = (g: ViewGroup, ships: Ship[]): { c: OrderRow; held: Ship }[] =>
+const heldLayers = (g: ViewGroup, ships: Ship[], station?: string): { c: OrderRow; held: Ship }[] =>
   g.children.filter((c) => open(c.order)).flatMap((c) => {
-    const held = shipsOnOrder(ships, c.order)[0];
+    const held = shipsOnOrder(ships, c.order, station)[0];
     return held ? [{ c, held }] : [];
   });
 
 /** The action of a group's row and of each child, in order; one ship holding a GitHub stack's every open layer takes the stack row. */
-export function groupRowActions(ships: Ship[], g: ViewGroup, viewer: string | undefined): { row: RowAction; children: RowAction[] } {
-  if (g.row.stackRow) return stackRowActions(ships, g.children.map((c) => c.order), viewer);
-  return { row: orderRowAction(ships, g.row.order), children: g.children.map((c) => orderRowAction(ships, c.order)) };
+export function groupRowActions(ships: Ship[], g: ViewGroup, viewer: string | undefined, station?: string): { row: RowAction; children: RowAction[] } {
+  if (g.row.stackRow) return stackRowActions(ships, g.children.map((c) => c.order), viewer, station);
+  return { row: orderRowAction(ships, g.row.order, station), children: g.children.map((c) => orderRowAction(ships, c.order, station)) };
 }
 
 /** The Launch dialog's order for a GitHub stack: its lines, and `anyway` when a layer already has a ship so the launch goes ahead on confirm. */
-export function stackLaunchRef(g: ViewGroup, ships: Ship[], viewer: string | undefined): OrderRef {
-  const notes = stackLaunchLines(g, ships, viewer);
-  return { ...launchRef(g.row), ...(notes.length > 0 && { notes }), ...(heldLayers(g, ships).length > 0 && { anyway: true }) };
+export function stackLaunchRef(g: ViewGroup, ships: Ship[], viewer: string | undefined, station?: string): OrderRef {
+  const notes = stackLaunchLines(g, ships, viewer, station);
+  return { ...launchRef(g.row), ...(notes.length > 0 && { notes }), ...(heldLayers(g, ships, station).length > 0 && { anyway: true }) };
 }
 
 export const MAX_CHECKED = 50;

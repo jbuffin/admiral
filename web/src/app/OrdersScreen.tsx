@@ -108,7 +108,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, viewer, parentGroup, child, note, spaced, box }: RowProps) {
   const o = row.order;
   const g = parentGroup?.group;
-  const act = action ?? orderRowAction(ships.value, o);
+  const station = activeFleetAddress.value?.station;
+  const act = action ?? orderRowAction(ships.value, o, station);
   const folded = !!g && !parentGroup.open;
   const here = g ? `${plural(g.children.length, row.stackRow ? 'PR' : 'sub-issue')} here` : '';
   const whole = g ? stackGroupLine(g, phone) : null;
@@ -140,7 +141,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
   const spacer = spaced ? <span class="orow-spacer" aria-hidden="true" /> : null;
   const arrow = !act ? null : act.kind === 'launch' ? (
       row.launchable ? (
-        <button type="button" class="orow-go" aria-label={`Launch ${o.title}`} onClick={() => onLaunch(row.stackRow && g ? stackLaunchRef(g, ships.value, viewer) : launchRef(row))}>
+        <button type="button" class="orow-go" aria-label={`Launch ${o.title}`} onClick={() => onLaunch(row.stackRow && g ? stackLaunchRef(g, ships.value, viewer, station) : launchRef(row))}>
           <Icon name="arrow" size={18} />
         </button>
       ) : null
@@ -419,7 +420,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
                 const parent = g.children.length > 0;
                 const isOpen = parent && isExpanded(id, g.row.order.id);
                 const viewer = list.find((src) => src.key === g.row.source)?.viewer;
-                const acts = groupRowActions(ships.value, g, viewer);
+                const acts = groupRowActions(ships.value, g, viewer, activeFleetAddress.value?.station);
                 return (
                   <Fragment key={g.row.key}>
                     {g.row.chainRow ? (
