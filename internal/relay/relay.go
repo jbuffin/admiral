@@ -54,6 +54,8 @@ type Relay struct {
 	Stations Stations
 	// Links decides the fleet a launch on another station uses.
 	Links Links
+	// Store keeps the stations' ships across a restart; nil means they are held in memory only.
+	Store *FileStore
 	// Recents is told of each launch that started.
 	Recents Recents
 	// Orders resolves and claims the orders a launch on another station names.

@@ -162,6 +162,7 @@ type running struct {
 	ctx     context.Context
 	r       *relay.Relay
 	changed chan struct{}
+	stop    func() // ends Run and waits for it; safe to repeat
 
 	mu   sync.Mutex
 	seen [][]string // what was held at each change
@@ -204,14 +205,15 @@ func start(t *testing.T, stations *paired, edit func(r *relay.Relay)) *running {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); run.r.Run(ctx) }()
-	t.Cleanup(func() {
+	run.stop = func() {
 		cancel()
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
 			t.Error("Run did not return after its context ended")
 		}
-	})
+	}
+	t.Cleanup(run.stop)
 	return run
 }
 
