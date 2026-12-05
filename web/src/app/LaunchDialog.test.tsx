@@ -1964,3 +1964,16 @@ test.each([
   fireEvent.click(launch());
   await waitFor(() => expect(launchPaths).toEqual([path]));
 });
+
+test("another station as home does not redirect a launch in another station's fleet", async () => {
+  home(ANVIL);
+  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [ANVIL, 'work'])])), remote: { [ANVIL]: studio() } });
+  open(undefined, studioFleet);
+  await screen.findByRole('group', { name: 'Station' });
+  await ready();
+  await send(posts);
+
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]);
+  expect(relayed.filter((r) => r.station !== STUDIO && r.route !== 'load')).toEqual([]);
+  expect(localReads()).toBe(0);
+});

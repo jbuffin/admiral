@@ -331,8 +331,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       member: as ? member : undefined,
       memberHarness: as?.harness,
     }) };
-    // With the picker showing, this station's own launch goes through its station route too, which records it as recent.
-    // Only a local fleet's: another station's would launch in this station's fleet of the same key.
+    // A local launch from the picker goes by this station's route to count as recent; a remote fleet's would hit the same key here.
     if (away) sent.path = stationApi(away.id, '/ships');
     else if (station.view && isLocalFleet(address)) sent.path = stationApi(station.view.self.id, '/ships');
     if (away) {
