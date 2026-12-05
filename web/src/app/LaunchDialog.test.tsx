@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Fleet } from './api';
+import { setFleetsView } from './fleets';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
 import { LaunchForm, type CampaignChildRef, type OrderRef } from './LaunchDialog';
 import { thisStation } from './shipAddress';
@@ -8,6 +9,7 @@ import { resources } from './shipsLink';
 import { SELF, STUDIO } from './testStations';
 import { ToastRegion } from './ToastRegion';
 
+const home = (id: string) => setFleetsView({ fleets: [], default_fleet: '', default_fleet_fallback: true, home_station: id });
 const proj = '/home/jb/proj';
 const listedDock = (harness: string, models: string[], models_source: 'listed' | 'built_in' = 'listed') => ({ harness, models, models_source });
 const fleetOf = (docks: object[]) => ({ key: 'zulu', docks }) as Fleet;
@@ -138,6 +140,7 @@ async function ready(harness = 'claude') {
 beforeEach(() => {
   resources.value = [];
   thisStation.value = SELF;
+  home('');
 });
 afterEach(() => {
   thisStation.value = '';
@@ -1167,15 +1170,18 @@ test.each([
   ['an order', { order }],
   ['a campaign child', { campaign: child }],
   ['issues', { issues: [ISSUE] }],
-])('%s launch has no Station picker, while a hand launch beside it does', async (_, props) => {
-  across();
+])('%s launch has no Station picker and launches here although another station is home, where a hand launch opens', async (_, props) => {
+  home(STUDIO);
+  const posts = across({}, { skills: () => json(withSkills('wayfinder')) });
   render(<LaunchForm fleet={fleet} {...props} onClose={vi.fn()} onLaunched={vi.fn()} />);
   await ready();
   expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
+  await send(posts);
+  expect(relayed).toEqual([]);
 
   cleanup();
   open();
-  expect(await stationGroup()).toBeTruthy();
+  await waitFor(async () => expect((await stationRadio(/^Studio/)).checked).toBe(true));
 });
 
 test('a second station shows the picker, and one station does not', async () => {
@@ -1562,4 +1568,218 @@ test('a stale answer from a station that is no longer chosen is dropped', async 
   await screen.findByRole('option', { name: /fable-codex/ });
   expect(checkout().value).toBe(proj);
   expect(within(checkout()).queryByRole('option', { name: /widget/ })).toBeNull();
+});
+
+const cardNames = async () => within(await stationGroup()).getAllByRole('radio').map((r) => r.closest('label')!.querySelector('.station-card-name')!.textContent);
+const checkedCards = async () => (await cardNames()).filter((_, i) => (within(screen.getByRole('group', { name: 'Station' })).getAllByRole('radio')[i] as HTMLInputElement).checked);
+const homeLines = () => within(screen.getByRole('dialog')).queryAllByText(/the home station|home station isn't/).map((el) => el.textContent);
+const justLaunch = () => screen.queryByRole('button', { name: 'Just launch' }) as HTMLButtonElement | null;
+const localReads = () => vi.mocked(fetch).mock.calls.filter(([p]) => String(p).includes('/launch-orders/') && !String(p).includes('/stations/')).length;
+
+// The sheet with a home station it can't use: the one line, nothing picked, and nothing to send.
+async function unusable(line: string, posts: unknown[]) {
+  await waitFor(() => expect(homeLines()).toEqual([line]));
+  expect(await checkedCards()).toEqual([]);
+  expect(launch().disabled).toBe(true);
+  // Just launch is not drawn while the box itself reads Just launch.
+  expect(justLaunch()?.disabled ?? true).toBe(true);
+  expect(loadLine('MacBook Pro')).toBeUndefined();
+  expect(within(checkout()).queryByRole('option', { name: /proj/ })).toBeNull();
+  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  expect(posts).toEqual([]);
+}
+
+test('the sheet opens on the home station with no tap: first, checked, its fleet and lists read, and the launch goes there', async () => {
+  home(STUDIO);
+  const posts = serve({ stations: () => json(stationsView([paired(ANVIL, 'Anvil'), paired(STUDIO, 'Studio')], [linked], [ANVIL])), remote: { [STUDIO]: studio(), [ANVIL]: studio() } });
+  open();
+
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Studio']));
+  expect((await cardNames())[0]).toBe('Studio');
+  expect(((await screen.findByRole('combobox', { name: 'Fleet on Studio' })) as HTMLSelectElement).value).toBe('work');
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  expect(relayed.some((r) => r.station === STUDIO && r.route === 'station')).toBe(true);
+  expect(homeLines()).toEqual([]);
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+});
+
+test('a home station that arrives or changes while the sheet is open moves the pick, this Mac and unset included', async () => {
+  const posts = across();
+  open();
+  await ready();
+  expect(await checkedCards()).toEqual(['This Mac']);
+
+  act(() => home(STUDIO));
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Studio']));
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  act(() => home(SELF));
+  await waitFor(async () => expect(await checkedCards()).toEqual(['This Mac']));
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  act(() => home(STUDIO));
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Studio']));
+  act(() => home(''));
+  await waitFor(async () => expect(await checkedCards()).toEqual(['This Mac']));
+  await waitFor(() => expect(checkout().value).toBe(proj));
+
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
+});
+
+test("after a tap the engineer's pick stays through a later change of home station", async () => {
+  home(STUDIO);
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [STUDIO, 'work'], [ANVIL, 'work'])])), remote: { [STUDIO]: studio(), [ANVIL]: studio() } });
+  open();
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Studio']));
+
+  await pick(/^This Mac/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  act(() => home(ANVIL));
+  // The next directory read is a later turn of the form, by which a move would have shown.
+  const reads = localReads();
+  fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'ahoy' } });
+  await waitFor(() => expect(localReads()).toBeGreaterThan(reads));
+  expect(await checkedCards()).toEqual(['This Mac']);
+  expect(relayed.filter((r) => r.station === ANVIL && r.route !== 'load')).toEqual([]);
+});
+
+test('each opening starts from the home station again, whatever was picked the last time', async () => {
+  home(STUDIO);
+  across();
+  open();
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Studio']));
+  await pick(/^This Mac/);
+  await waitFor(async () => expect(await checkedCards()).toEqual(['This Mac']));
+
+  cleanup();
+  across();
+  open();
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Studio']));
+});
+
+const OFFLINE_HOME = 'Studio, the home station, is offline. Pick a station to launch.';
+
+test.each([
+  ['This Mac', /^This Mac/, proj, `/stations/${SELF}/ships`],
+  ['another station', /^Anvil/, farProj, `/stations/${ANVIL}/ships`],
+])('an offline home station leaves nothing picked, says why and reads nothing here, until %s is tapped', async (_, name, dir, path) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+  home(STUDIO);
+  const posts = serve({ stations: () => json(stationsView([paired(ANVIL, 'Anvil'), paired(STUDIO, 'Studio', { online: false })], [linkOf([SELF, 'zulu'], [STUDIO, 'work'], [ANVIL, 'work'])])), remote: { [ANVIL]: studio() } });
+  open();
+
+  await unusable(OFFLINE_HOME, posts);
+  expect((await cardNames())[0]).toBe('Studio');
+  const reads = localReads();
+  fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'ahoy' } });
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+  expect(localReads()).toBe(reads);
+
+  await pick(name);
+  await waitFor(() => expect(checkout().value).toBe(dir));
+  expect(homeLines()).toEqual([]);
+  await send(posts);
+  expect(launchPaths).toEqual([path]);
+});
+
+test('a home station that goes unusable while the sheet is open unpicks this Mac and disables Launch and Just launch', async () => {
+  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { online: false })], [linked])), skills: () => json(commodore) });
+  open();
+  await ready();
+  await waitFor(() => expect(justLaunch()?.disabled).toBe(false));
+
+  act(() => home(STUDIO));
+  await unusable(OFFLINE_HOME, posts);
+  expect(justLaunch()!.disabled).toBe(true);
+});
+
+test.each([
+  ['not linked from this fleet', 'not linked there', [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}],
+  ['with every fleet in another link', 'all fleets linked', [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}],
+  ['too old to answer its launch view', 'not found', [linked], { station: () => json({ error: 'not found' }, 404) }],
+  ['where no fleet can launch', 'no dock has its executable', [], { station: view([farFleet('work', { can_launch: false, reason: 'no dock has its executable' })]) }],
+])('a home station %s leaves nothing picked and says it can\'t launch, and why', async (_, why, links, remote) => {
+  home(STUDIO);
+  const posts = across(remote, {}, links);
+  open();
+
+  await unusable(`Studio, the home station, can't launch: ${why}. Pick a station to launch.`, posts);
+  expect((await cardNames())[0]).toBe('Studio');
+  // Nothing falls back: the answer stays as it is once the page has settled.
+  await act(async () => {});
+  expect(await checkedCards()).toEqual([]);
+
+  await pick(/^This Mac/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  expect(homeLines()).toEqual([]);
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
+});
+
+test('a home station id this Mac does not know leaves nothing picked and says so, with this Mac first', async () => {
+  home(COVE);
+  const posts = across();
+  open();
+
+  await unusable("The home station isn't one this Mac knows. Pick a station to launch.", posts);
+  expect((await cardNames())[0]).toBe('This Mac');
+});
+
+test('a refused read of a station the engineer tapped falls back to this Mac, not to the home station or its line', async () => {
+  home(ANVIL);
+  const posts = serve({
+    stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [STUDIO, 'work'], [ANVIL, 'work'])])),
+    remote: { [STUDIO]: studio({ station: () => json({ error: 'not found' }, 404) }), [ANVIL]: studio() },
+  });
+  open();
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Anvil']));
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+
+  await pick(/^Studio/);
+  await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  expect(await checkedCards()).toEqual(['This Mac']);
+  expect(homeLines()).toEqual([]);
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
+});
+
+test.each([
+  ['fails to load', () => json({ error: 'database is down' }, 500)],
+  ['comes back empty', () => json(stationsView())],
+])('a stations list that %s offers this Mac alone, unpicked, when another station is home', async (_, stations) => {
+  home(STUDIO);
+  const posts = serve({ stations });
+  open();
+
+  await unusable("The stations couldn't be read, so the home station can't be checked. Pick This Mac to launch here.", posts);
+  expect(await cardNames()).toEqual(['This Mac']);
+
+  await pick(/^This Mac/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  expect(homeLines()).toEqual([]);
+  await send(posts);
+  // With no list read there may be no id to name this station's own route by.
+  expect(launchPaths).toHaveLength(1);
+  expect(['/ships', `/stations/${SELF}/ships`]).toContain(launchPaths[0]);
+
+  // With no home station there is nothing to check, so there is no picker.
+  cleanup();
+  home('');
+  serve({ stations });
+  open();
+  await ready();
+  expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
+  await waitFor(() => expect(launch().disabled).toBe(false));
+});
+
+test("an unusable home station's name holding markup shows as text in the line", async () => {
+  const name = '<img src=x onerror=alert(1)>';
+  home(STUDIO);
+  serve({ stations: () => json(stationsView([paired(STUDIO, name, { online: false })], [linked])) });
+  open();
+
+  await waitFor(() => expect(homeLines()).toEqual([`${name}, the home station, is offline. Pick a station to launch.`]));
+  expect(screen.getByRole('dialog').querySelector('img')).toBeNull();
 });

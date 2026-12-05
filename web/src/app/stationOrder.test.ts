@@ -22,3 +22,11 @@ test('a given home station comes first and is not listed again as a recent one',
   const got = names(orderStations(self, others, ['dory', 'echo', 'cove'], 'dory')).filter((n) => n !== 'Mac');
   expect(got).toEqual(['Dory', 'Echo', 'Cove', 'Anvil', 'Barnacle']);
 });
+
+test.each(['Offline', 'Not linked there'])('a home station that is greyed as %s still comes first', (why) => {
+  expect(names(orderStations(self, [station('Anvil'), station('Echo', why)], [], 'echo'))[0]).toBe('Echo');
+});
+
+test('a home station id no station has puts this one first', () => {
+  expect(names(orderStations(self, others, [], 'gone'))[0]).toBe('Mac');
+});
