@@ -36,6 +36,8 @@ export interface ChatHarnessOption {
   efforts: string[];
 }
 export interface Fleet {
+  /** Set on a fleet of another station, as on Ship. */
+  station?: string;
   key: string;
   name: string;
   color: string;

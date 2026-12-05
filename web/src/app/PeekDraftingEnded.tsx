@@ -61,7 +61,7 @@ export function DraftingEndedBody({ entry, children }: { entry: Entry; children?
       <div class="inbox-remove-row">
         <Button label="Follow an issue…" onClick={() => setFollowing(true)} />
       </div>
-      {following ? <AddCampaign fleet={ended?.fleet ?? entry.fleet?.key ?? ''} onClose={() => setFollowing(false)} /> : null}
+      {following ? <AddCampaign fleet={{ key: ended?.fleet ?? entry.fleet?.key ?? '' }} onClose={() => setFollowing(false)} /> : null}
       {children}
     </>
   );

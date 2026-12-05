@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MooredPR, PRDetail, Ship } from './api';
 import { PRTab } from './ShipPRs';
+import { STUDIO } from './testStations';
 
 const TOKEN = 'fake-token-work-2';
 beforeEach(() => {
@@ -268,4 +269,18 @@ test('a switch refused for an old merge token says to reload', async () => {
   fireEvent.click(autoSwitch());
   expect(await screen.findByText('Admiral restarted, reload to change auto-merge')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+});
+
+test("another station's chain shows Stack on GitHub disabled with its reason, and stacks nothing", async () => {
+  const sent = serve(detail({ merge_state: 'CLEAN' }));
+  const usual = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (path, init) => (String(path).endsWith('/stack') && init?.method !== 'POST' ? new Response(JSON.stringify({ shape: 'chained', prs: [pullURL('chain-a'), pullURL('chain-b')] })) : usual(path, init)));
+  const prs = [readyPR('chain-a'), readyPR('chain-b')];
+  render(<PRTab ship={{ ...ship('far-chain', prs[0]), station: STUDIO, prs }} />);
+  const button = await screen.findByRole('button', { name: 'Stack on GitHub' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByText(/^Only on .+ itself$/)).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(posts(sent)).toHaveLength(0);
 });

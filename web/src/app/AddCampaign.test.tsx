@@ -257,7 +257,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const opened = () => render(<AddCampaign fleet="zulu" onClose={onClose} />);
+const opened = () => render(<AddCampaign fleet={{ key: 'zulu' }} onClose={onClose} />);
 const input = () =>
   screen.findByPlaceholderText("Search, #n, owner/repo#n or a URL");
 const type = async (text: string) =>

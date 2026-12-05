@@ -7,7 +7,7 @@ const OTHER = 'fedcba9876543210fedcba9876543210';
 const AWAY = `${OTHER}:zulu`;
 const STORE = 'admiral.app.fleet';
 
-const fleet = (key: string, name: string, station?: string) => ({ key, name, docks: [], station }) as unknown as Fleet & { station?: string };
+const fleet = (key: string, name: string, station?: string) => ({ key, name, docks: [], station }) as unknown as Fleet;
 const local = [fleet('alpha', 'Homeport'), fleet('zulu', 'Westwind')];
 const all = [...local, fleet('zulu', 'Far harbor', OTHER)];
 

@@ -1,11 +1,17 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Entry } from './inbox';
 import { lockedBy } from './itemActions';
 import { AllowRulesBody } from './PeekAllowRules';
 import { Failure, useActing } from './PeekItem';
+import { thisStation } from './shipAddress';
+import { SELF, STUDIO } from './testStations';
 
+beforeEach(() => {
+  thisStation.value = SELF;
+});
 afterEach(() => {
+  thisStation.value = '';
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -208,4 +214,26 @@ test('a refused card set reloads the item, keeps the decisions of cards still th
   fireEvent.click(send());
   await waitFor(() => expect(fold).toHaveBeenCalledWith('Allow rules sent: 1 added, 1 skipped'));
   expect(posts[1]).toEqual({ cards: { c1: { decision: 'add' }, c2: { decision: 'skip' } } });
+});
+
+test("a refused card set of another station's proposal shows the error and does not read this station's Inbox", async () => {
+  const sent = serve(() => new Response(JSON.stringify({ error: 'card c2 has no decision' }), { status: 400 }));
+  const e = { ...entry('ar-10', [claude('c1')]), station: STUDIO } as Entry;
+  render(<Proposal e={e} fold={vi.fn()} />);
+  press('Add', card(1));
+  fireEvent.click(send());
+  expect((await screen.findByRole('alert')).textContent).toContain('card c2 has no decision');
+  // The next render runs what the error queued before it.
+  press('Skip', card(1));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(sent.map((s) => s.path).filter((p) => p === '/api/v1/inbox')).toEqual([]);
+});
+
+test("a refused card set of a proposal stamped with this station still reads its Inbox", async () => {
+  const sent = serve(() => new Response(JSON.stringify({ error: 'card c2 has no decision' }), { status: 400 }));
+  const e = { ...entry('ar-11', [claude('c1')]), station: SELF } as Entry;
+  render(<Proposal e={e} fold={vi.fn()} />);
+  press('Add', card(1));
+  fireEvent.click(send());
+  await waitFor(() => expect(sent.map((s) => s.path)).toContain('/api/v1/inbox'));
 });

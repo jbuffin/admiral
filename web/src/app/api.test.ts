@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, sendChatMessage, setFleetHoldFire } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire } from './api';
 import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
@@ -290,6 +290,11 @@ const relayed: { name: string; method: string; path: string; body?: unknown; sen
   { name: "the chat's notes", method: 'GET', path: '/chat/work/notes', send: (station) => getNotes({ station, key: 'work' }) },
   { name: "a routine run's promote", method: 'POST', path: '/fleets/work/routines/r%201/runs/t%2F2/promote', send: (station) => promoteRoutineRun({ station, key: 'work' }, 'r 1', 't/2') },
   { name: 'a routine mute', method: 'POST', path: '/fleets/work/routines/r%201/mute', body: { by: 'sender', value: 'bot' }, send: (station) => muteRoutine({ station, key: 'work' }, 'r 1', { by: 'sender', value: 'bot' }) },
+  { name: 'a need card answer', method: 'POST', path: '/chat/work/need-cards/n%201/answer', body: { answer: 'yes' }, send: (station) => answerNeedCard({ station, key: 'work' }, 'n 1', { answer: 'yes' }) },
+  { name: 'a routine create', method: 'POST', path: '/fleets/work/routines', body: { name: 'sweep' }, send: (station) => createRoutine({ station, key: 'work' }, { name: 'sweep' }) },
+  { name: 'a routine save', method: 'PUT', path: '/fleets/work/routines/r%201', body: { name: 'sweep' }, send: (station) => saveRoutine({ station, key: 'work' }, 'r 1', { name: 'sweep' }) },
+  { name: 'a routine delete', method: 'DELETE', path: '/fleets/work/routines/r%201', send: (station) => deleteRoutine({ station, key: 'work' }, 'r 1') },
+  { name: 'a routine switch', method: 'POST', path: '/fleets/work/routines/r%201/on', send: (station) => setRoutineOn({ station, key: 'work' }, 'r 1', true) },
   { name: "a fleet's Hold fire on", method: 'POST', path: '/fleets/work/hold-fire/on', send: (station) => setFleetHoldFire({ station, key: 'work' }, true) },
   { name: 'a standing orders save', method: 'PUT', path: '/fleets/work/standing-orders', body: { guidance: 'small PRs' }, send: (station) => saveStandingOrders({ station, key: 'work' }, { guidance: 'small PRs' }) },
   { name: 'a campaign search', method: 'GET', path: '/fleets/work/campaigns/search?q=a%26b', send: (station) => searchCampaigns({ station, key: 'work' }, 'a&b') },

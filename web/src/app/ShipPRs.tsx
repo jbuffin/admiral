@@ -16,7 +16,8 @@ import { FixButton, FixSheet } from './Fix';
 import { ReReviewSheet } from './ReReview';
 import { PRSections } from './PRDetailSections';
 import { MarkReadyButton, MarkReadySheet, type ReadyLine } from './ReadyForReview';
-import { shipApi, shipKey, type ShipAddress } from './shipAddress';
+import { isLocal, shipApi, shipKey, type ShipAddress } from './shipAddress';
+import { OnlyThere } from './OnlyThere';
 
 const REFRESH_MS = 30_000;
 
@@ -427,9 +428,11 @@ export function PRTab({ ship }: { ship: Ship }) {
           ) : moored && chosen && showAnswerAll(carried, stack, chosen.answerAll, ship.fix) ? (
             <AnswerAll ship={ship} stackUrl={stack!.url} command={chosen.answerAll!} locked={acting} onBusy={setActing} />
           ) : null}
-          {action === 'stack' ? (
+          {action !== 'stack' ? null : isLocal(ship) ? (
             <Button label="Stack on GitHub" onClick={() => setStacking(true)} />
-          ) : null}
+          ) : (
+            <OnlyThere label="Stack on GitHub" station={ship.station!} />
+          )}
           {action === 'after-moor' ? <span class="merge-hint">Stack after the ship moors</span> : null}
           {unseen && shape?.shape === 'chained' ? <span>GitHub hasn't shown the stack yet. It shows on the next refresh.</span> : null}
           {canMarkAll ? markAll : null}
