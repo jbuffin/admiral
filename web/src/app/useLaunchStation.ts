@@ -39,6 +39,19 @@ function homeLine(name: string, why: string) {
   return `${name}, the home station, ${said}. Pick a station to launch.`;
 }
 
+export function useStationResources(station: string | undefined) {
+  const [resources, setResources] = useState<LaunchView['resources']>([]);
+  useEffect(() => {
+    if (!station) return;
+    let live = true;
+    void fetchLaunchView(station).then((r) => live && r.ok && setResources(r.data.resources));
+    return () => {
+      live = false;
+    };
+  }, [station]);
+  return resources;
+}
+
 /** The station a hand or order launch goes to, the home station until a tap; `onSwitch` runs before the station or its fleet changes. */
 export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () => void) {
   // Undefined until the stations list answers, null when it fails.

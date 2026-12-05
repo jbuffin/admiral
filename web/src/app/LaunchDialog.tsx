@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, fetchLaunchView, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet, type LaunchView } from './api';
+import { call, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
 import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
@@ -29,7 +29,7 @@ import { LaunchSkillPicker } from './LaunchSkillPicker';
 import { LaunchCommodoreOffer } from './LaunchCommodoreOffer';
 import { useCommodoreRun } from './useCommodoreRun';
 import { LaunchStationPicker } from './LaunchStationPicker';
-import { useLaunchStation, namedBy } from './useLaunchStation';
+import { useLaunchStation, useStationResources, namedBy } from './useLaunchStation';
 import { showResult } from './ToastRegion';
 import { stationApi } from './shipAddress';
 import { onlyOn } from './stations';
@@ -125,15 +125,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const elsewhere = isLocalFleet(address) ? undefined : address.station;
   const station = useLaunchStation(fleet, !elsewhere && !campaign && !issues?.length, reset);
   const away = station.away;
-  const [theirResources, setTheirResources] = useState<LaunchView['resources']>([]);
-  useEffect(() => {
-    if (!elsewhere) return;
-    let live = true;
-    void fetchLaunchView(elsewhere).then((r) => live && r.ok && setTheirResources(r.data.resources));
-    return () => {
-      live = false;
-    };
-  }, [elsewhere]);
+  const theirResources = useStationResources(elsewhere);
   const lists = (list: 'dirs' | 'skills' | 'crew') => (away ? stationApi(away.id, `/launch-orders/${list}`) : launchListsPath(address, list));
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;

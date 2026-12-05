@@ -226,7 +226,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    void fetchLaunchState(fleet, c.routine, item.id).then((st) => {
+    void fetchLaunchState({ station: fleet.station, key: fleet.key }, c.routine, item.id).then((st) => {
       if (!live || !st) return;
       if (st.undone) setUndone(true);
       if (st.promotedShip) setPromotedShip(st.promotedShip);
@@ -234,7 +234,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
     return () => {
       live = false;
     };
-  }, [ref, c.routine, item.id]);
+  }, [fleet.station, fleet.key, c.routine, item.id]);
   const v = launchCardView(item, { ships: station ? [] : ships.value, undone, promotedShip });
   const shipHref = station ? shipPath({ station, session: c.ship }) : v.shipHref;
   const promotedHref = station && v.promotedShip ? shipPath({ station, session: v.promotedShip }) : v.promotedHref;

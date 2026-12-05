@@ -58,7 +58,7 @@ function Group({ caption, hits, busy, onPick }: { caption: string; hits: Hit[]; 
 /** The Add campaign modal: finds an issue in the fleet and follows it, or starts a campaign from a few words. */
 export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: () => void }) {
   // A config reload hands in a new object for the same fleet, which must not restart the search.
-  const address = useMemo(() => fleet, [fleet.station, fleet.key]);
+  const address = useMemo(() => ({ station: fleet.station, key: fleet.key }), [fleet.station, fleet.key]);
   // A drafting ship starts only on this station.
   const local = localFleet(address);
   const [q, setQ] = useState('');
