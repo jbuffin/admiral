@@ -34,7 +34,9 @@ type stationFeed struct {
 	station auth.PairedStation
 	cancel  context.CancelFunc
 	ships   []json.RawMessage
-	items   []json.RawMessage
+	// listed is whether the current connection has sent a list.
+	listed bool
+	items  []json.RawMessage
 	// attention is nil until the current connection sends one.
 	attention *inbox.StationAttention
 }
@@ -52,7 +54,15 @@ func (r *Relay) Ships() []json.RawMessage {
 }
 
 // Listing is one station's latest ships, and whether it has listed them on its current connection.
-func (r *Relay) Listing(station string) ([]json.RawMessage, bool) { return nil, false }
+func (r *Relay) Listing(station string) ([]json.RawMessage, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.feeds[station]
+	if f == nil {
+		return nil, false
+	}
+	return slices.Clone(f.ships), f.listed
+}
 
 // ShipSessions is the session of every ship a connected station lists.
 func (r *Relay) ShipSessions() map[string]bool {
@@ -150,7 +160,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 	wait := firstRetry
 	for {
 		listed, err := r.subscribe(ctx, f)
-		r.hold(f, nil)
+		r.hold(f, nil, false)
 		r.holdItems(f, nil)
 		r.holdAttention(f, nil)
 		if ctx.Err() != nil {
@@ -173,11 +183,11 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 }
 
 // hold replaces what the feed's station contributes; a feed that was replaced or removed changes nothing.
-func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
+func (r *Relay) hold(f *stationFeed, ships []json.RawMessage, listed bool) {
 	r.mu.Lock()
-	same := r.feeds[f.station.ID] != f || len(f.ships) == 0 && len(ships) == 0
+	same := r.feeds[f.station.ID] != f || f.listed == listed && len(f.ships) == 0 && len(ships) == 0
 	if !same {
-		f.ships = ships
+		f.ships, f.listed = ships, listed
 	}
 	r.mu.Unlock()
 	if !same {
@@ -348,7 +358,7 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 				return listed, errors.New("it lists more ships than one station may")
 			}
 			listed = true
-			r.hold(f, own(all, f.station.ID))
+			r.hold(f, own(all, f.station.ID), true)
 		case "inbox":
 			if items, err := r.stationItems(data, f.station.ID); err != nil {
 				skip(m.Type, err)

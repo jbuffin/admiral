@@ -50,6 +50,8 @@ Neither the repository's main worktree nor `dir` itself is picked by 2 or 3. The
 
 A ship also carries `origin_repo`, the `owner/repo` of the `origin` remote of the checkout it works in (its `worktree` when it has one, else its `dir`), on a live and on a moored ship alike. Only github.com remotes count; the field is omitted when the ship has no `dir`, the checkout has no `origin`, or the origin is not on github.com. `repo` is unchanged: the folder's name. The server reads each directory's origin with `git` once and keeps the answer for five minutes, so a remote added later shows up within that time. A client groups ships by the repo they work in from this, the repos of their `prs` and their order `url`.
 
+A ship launched for [another station's order](#an-order-of-this-station) also carries `order_station`, that station's id, on a live, pending and moored ship alike; `source` and `order_id` then name an order of that station, not of this one. Other ships omit it.
+
 A ship AdmiralBot launched also carries `via` (`"admiralbot"`); the engineer's ships omit it. A request that carries an actor token sees only its fleet's ships (see "AdmiralBot's requests").
 
 A ship carries `launched` (RFC 3339), the stamp of its latest launch, which a wake or a Hand to Commodore relaunch resets, and `first_launched`, the stamp of its first launch, which they never move. A ship or moored record from before `first_launched` was kept serves its `launched` there; `first_launched` is absent only when both stamps are empty. The chat links a ship's name in an AdmiralBot reply when AdmiralBot launched the ship (`via`), it is in the chat's fleet and its `first_launched` is at or before the reply.
@@ -1506,13 +1508,13 @@ A client reads the lists for a launch on a paired station through the station it
 
 For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
 
-An order launches only from the station it is on for now: a `dirs` body for a paired station that has a non-empty `source` or `order_id` is refused and the station is not called.
+A `dirs` body for a paired station that has a non-empty `source` or `order_id` names an order of this station. This Admiral reads it from its own source, replaces `source`, `order_id`, `repo` and `text` with the order's `repo` and `text`, and calls the station with that. Nothing is claimed. When the order cannot be read, the answer is the source's refusal and the station is not called.
 
 | Status | When |
 | --- | --- |
-| 400 | A `dirs` body for a paired station names an order, is empty or is not JSON |
+| 400 | A `dirs` body for a paired station is empty or is not JSON |
 | 403 | A paired station called |
-| 404 | `<id>` is neither this station nor a paired one, or the route or method is not in the table (`commodore` is not relayed) |
+| 404 | `<id>` is neither this station nor a paired one, the route or method is not in the table (`commodore` is not relayed), or the order a `dirs` body names is unknown |
 | 413 | A `dirs` body for a paired station is over its cap or could not be read |
 | 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap |
 | 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve its launch orders yet |
@@ -1522,7 +1524,7 @@ These are `{"error"}`.
 
 ### Launching on another station: `POST /api/v1/stations/<id>/ships`
 
-Launches a ship on station `<id>` through the station the client opened. That station runs the whole launch from its own fleet, as its [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) does, and owns the ship. For this station's own `<id>`, the body goes to the local route unchanged, which ignores `station_fleet` and `link`.
+Launches a ship on station `<id>` through the station the client opened. Station `<id>` runs the whole launch from its own fleet, as its [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) does, and owns the ship. For this station's own `<id>`, the body goes to the local route unchanged, which ignores `station_fleet` and `link`.
 
 The body is that of `POST /api/ships` (cap 4 MiB), where `fleet` is the launching fleet on this station, plus two fields that this station reads and does not send on:
 
@@ -1541,6 +1543,24 @@ The station gets the body with `fleet` set to its own fleet, chosen from the [fl
 | A link holds `fleet` but no fleet on `<id>` | None: 409 `link_conflict`. Edit the links in Settings first |
 | No link holds `fleet` | `station_fleet` with `link: true`; without both, 409 `link_needed`. A `station_fleet` that can't join a new link is refused as making that link would be. The link is made only after the station answers 201 |
 
+#### An order of this station
+
+A body with `source` and `order_id` launches an order of the station the client opened on station `<id>`. The opened station reads the order from its own source, as a local launch does, and sends `<id>` the `source`, the `order_id` and `order`: `{"text", "title", "url", "repo", "view"}`. The browser's `text`, `order` and `order_station` are dropped. With `stack: true`, `order` and `order_id` are the layer's GitHub stack, as in a local launch.
+
+Station `<id>` takes `order` only from a paired station and asks none of its own sources. Its ship records `source`, `order_id`, `title`, `url`, the view and `order_station`. The ship takes `<id>`'s issue claim on `url` and holds none of `<id>`'s own orders. Its outcome log stays on `<id>`.
+
+The opened station holds the order from before the call, across restarts, until it sees that the ship has ended:
+
+| What happens | The hold |
+| --- | --- |
+| 201 | Kept. The source's `orders.launched` is called (never for a stack) |
+| `<id>` answers 4xx or 5xx, 401 and 403 included | Released |
+| No answer: offline, timed out, or over the answer cap | Kept, since the ship may be running |
+| `<id>`'s ship list showed the ship and no longer does | Released |
+| `<id>`'s ship list never showed the ship within the time a new ship has to be listed | Released |
+
+Only a list received on the current connection to `<id>` releases a hold, so an offline station releases nothing. A held order refuses a second launch with `409`, here or on another station, naming `<id>` and the ship's session when known. `anyway: true` gets past the hold, but not past a launch still in flight. A ship of this order listed by any connected station holds it too.
+
 A name picked for a new ship, here or on the other station, also skips the names of the ships in the current feed of paired stations, which holds connected stations only.
 
 The answer is the station's status and body, as `application/json` with `X-Content-Type-Options: nosniff`, with two changes:
@@ -1552,13 +1572,13 @@ A launch is made once, on the chosen station only. A 201, for this station's own
 
 | Status | When |
 | --- | --- |
-| 400 | The body is not a JSON object, or has a non-empty `source`, `order_id` or `issues`: orders launch on this station for now, and so does a launch claiming `issues`: claims across stations come later, as soft claims |
+| 400 | The body is not a JSON object; has non-empty `issues` (a launch claiming `issues` runs only on this station for now); has the source `campaign` (launch a campaign's child through its campaign); or names an order that cannot launch, as [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) refuses it |
 | 403 | A paired station called |
-| 404 | `<id>` is neither this station nor a paired one, or this station has no fleet `fleet` |
-| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), or the new link would be refused |
+| 404 | `<id>` is neither this station nor a paired one, this station has no fleet `fleet`, or the order is unknown |
+| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), the new link would be refused, or the order is held |
 | 413 | The body is over the cap or could not be read |
 | 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over 1 MiB |
-| 503 | The station hasn't finished joining, or `<id>` is this station and it cannot launch yet |
+| 503 | The station hasn't finished joining, `<id>` is this station and it cannot launch yet, or this station cannot tell yet which ships run |
 | 504 | No answer within 3 minutes. The launch may still have run there, and the ship then appears in the ship list; no link is made |
 
 ### `GET /api/v1/devices`

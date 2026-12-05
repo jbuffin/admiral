@@ -64,7 +64,7 @@ type OrderKey struct{ Source, OrderID string }
 func HiddenOrders(list []Ship) map[OrderKey]bool {
 	out := map[OrderKey]bool{}
 	for _, sh := range list {
-		if sh.Source != "" && sh.OrderID != "" {
+		if sh.Source != "" && sh.OrderID != "" && sh.OrderStation == "" {
 			out[OrderKey{sh.Source, sh.OrderID}] = true
 		}
 	}
