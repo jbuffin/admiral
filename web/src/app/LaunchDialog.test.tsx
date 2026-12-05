@@ -1728,6 +1728,27 @@ test.each([
   expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
 });
 
+test.each([
+  ['refused as offline', { station: () => json({ error: 'Studio is offline' }, 502) }, OFFLINE_HOME],
+  ['with no fleet that can launch and no reason', { station: view([farFleet('work', { can_launch: false })]) }, "Studio, the home station, can't launch: no fleet there can launch. Pick a station to launch."],
+])('a home station %s on its launch view read says so in the line', async (_, remote, line) => {
+  fakeClock();
+  home(STUDIO);
+  const posts = across(remote, {}, []);
+  open();
+
+  await unusable(line, posts);
+});
+
+test('Launch waits for the stations list when another station is home', async () => {
+  home(STUDIO);
+  serve({ stations: () => new Promise<Response>(() => {}) });
+  open();
+
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  expect(launch().disabled).toBe(true);
+});
+
 test('a home station id this Mac does not know leaves nothing picked and says so, with this Mac first', async () => {
   fakeClock();
   home(COVE);
@@ -1796,5 +1817,5 @@ test("an unusable home station's name holding markup shows as text in the line",
   open();
 
   await waitFor(() => expect(homeLines()).toEqual([`${name}, the home station, is offline. Pick a station to launch.`]));
-  expect(screen.getByRole('dialog').querySelector('img')).toBeNull();
+  expect(screen.getByRole('dialog').querySelector('img[src="x"]')).toBeNull();
 });

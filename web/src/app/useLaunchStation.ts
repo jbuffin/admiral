@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { fetchLaunchView, fetchStations, type Fleet, type LaunchView, type StationFleet, type StationsView } from './api';
+import { homeStation } from './fleets';
+import { thisStation } from './shipAddress';
 
 const OTHER_LINKS = 'All fleets linked';
 
@@ -30,13 +32,24 @@ function preselect(fleets: StationFleet[], owners: string[]): string {
 /** `message` after the station's name, unless the relay already opened with it. */
 export const namedBy = (name: string, message: string) => (message.startsWith(`${name}:`) || message.startsWith(`${name} `) ? message : `${name}: ${message}`);
 
-/** The station a hand launch goes to; `onSwitch` runs before the station or its fleet changes. */
+// Why the home station can't be used, as the line under the picker says it.
+function homeLine(name: string, why: string) {
+  const said = why === 'offline' ? 'is offline' : `can't launch: ${why}`;
+  return `${name}, the home station, ${said}. Pick a station to launch.`;
+}
+
+/** The station a hand launch goes to, the home station until a tap; `onSwitch` runs before the station or its fleet changes. */
 export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => void) {
-  const [view, setView] = useState<StationsView | null>(null);
-  const [chosen, setChosen] = useState('');
+  // Undefined until the stations list answers, null when it fails or is empty.
+  const [list, setList] = useState<StationsView | null | undefined>(undefined);
+  const view = list ?? null;
+  // Null when the home station can't be used: nothing is picked, and nothing falls back.
+  const [chosen, setChosen] = useState<string | null>('');
+  const tapped = useRef(false);
   const [far, setFar] = useState<{ id: string; view: LaunchView; fleet: string } | null>(null);
   // Stations whose launch view ruled them out, with why.
   const [failed, setFailed] = useState<Record<string, string>>({});
+  const [refused, setRefused] = useState<Record<string, string>>({});
   const switched = useRef(onSwitch);
   switched.current = onSwitch;
 
@@ -44,18 +57,46 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     if (!hand) return;
     let live = true;
     void fetchStations().then((r) => {
-      if (live && r.ok && r.data.stations.length > 0) setView(r.data);
+      if (live) setList(r.ok && r.data.stations.length > 0 ? r.data : null);
     });
     return () => {
       live = false;
     };
   }, [hand]);
 
-  const choose = (id: string) => {
-    if (id === chosen) return;
+  const home = homeStation.value;
+  const elsewhere = hand && !!home && home !== (view?.self.id ?? thisStation.value);
+  // Where the home value puts the pick, undefined while the stations list is still unread.
+  let target: string | null | undefined = '';
+  let line = '';
+  if (elsewhere) {
+    const s = view?.stations.find((x) => x.id === home);
+    const why = s ? greyed(view!, fleet.key, home).toLowerCase() || refused[home] : undefined;
+    if (list === undefined) target = undefined;
+    else if (!view) {
+      target = null;
+      line = "The stations couldn't be read, so the home station can't be checked. Pick This Mac to launch here.";
+    } else if (!s) {
+      target = null;
+      line = "The home station isn't one this Mac knows. Pick a station to launch.";
+    } else if (why) {
+      target = null;
+      line = homeLine(s.name, why);
+    } else target = home;
+  }
+
+  const switchTo = useCallback((id: string | null) => {
     switched.current();
     setFar(null);
     setChosen(id);
+  }, []);
+  // A layout effect, so Launch is never drawn enabled for a station the home value has moved off.
+  useLayoutEffect(() => {
+    if (!tapped.current && target !== undefined && target !== chosen) switchTo(target);
+  }, [target, chosen, switchTo]);
+  const choose = (id: string) => {
+    tapped.current = true;
+    if (id !== chosen) switchTo(id);
   };
 
   // Read through a ref: a refreshed fleet must not read the station again over the engineer's pick.
@@ -66,20 +107,25 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     if (!chosen || !view) return;
     let live = true;
     const name = view.stations.find((s) => s.id === chosen)!.name;
-    const refuse = (why: string) => {
-      setFailed((cur) => ({ ...cur, [chosen]: why }));
+    const refuse = (card: string, why = card) => {
+      setFailed((cur) => ({ ...cur, [chosen]: card }));
+      if (!tapped.current) return setRefused((cur) => ({ ...cur, [chosen]: why }));
       switched.current();
       setChosen('');
     };
     void fetchLaunchView(chosen).then((r) => {
       if (!live) return;
       // The card is already titled with the name, so offline reads as it does before the sheet's pick.
-      if (!r.ok) return refuse(r.error === `${name} is offline` ? 'Offline' : namedBy(name, r.error));
+      if (!r.ok) return r.error === `${name} is offline` ? refuse('Offline', 'offline') : refuse(namedBy(name, r.error), r.error);
       const linked = linkedFleet(view, fleet.key, chosen);
       if (linked !== null) return setFar({ id: chosen, view: r.data, fleet: r.data.fleets.some((f) => f.key === linked) ? linked : '' });
       const free = r.data.fleets.filter((f) => !inALink(view, chosen, f.key));
       const usable = free.filter((f) => f.can_launch);
-      if (usable.length === 0) return refuse(free.find((f) => f.reason)?.reason ?? (!free.length && r.data.fleets.length ? OTHER_LINKS : "Can't launch"));
+      if (usable.length === 0) {
+        const reason = free.find((f) => f.reason)?.reason;
+        if (reason) return refuse(reason);
+        return !free.length && r.data.fleets.length ? refuse(OTHER_LINKS, OTHER_LINKS.toLowerCase()) : refuse("Can't launch", 'no fleet there can launch');
+      }
       setFar({ id: chosen, view: r.data, fleet: preselect(usable, fleet.owners ?? []) });
     });
     return () => {
@@ -110,5 +156,18 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     setFar((cur) => cur && { ...cur, fleet: key });
   };
 
-  return { view, away: away(), failed, choose, chooseFleet };
+  return {
+    view,
+    away: away(),
+    failed,
+    choose,
+    chooseFleet,
+    chosen,
+    home: elsewhere ? home : undefined,
+    // The picker also shows with no list read when that leaves the home station unchecked.
+    picker: !!view || (list === null && (elsewhere || tapped.current)),
+    line: chosen === null ? line : '',
+    // Launch waits for the list rather than going here while the home station is elsewhere.
+    blocked: chosen === null || (!tapped.current && target === undefined),
+  };
 }

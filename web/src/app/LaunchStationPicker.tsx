@@ -6,10 +6,13 @@ import { greyed } from './useLaunchStation';
 import { useReportedFigures } from './useStationFigures';
 
 interface Props {
-  view: StationsView;
+  /** Null when the stations list couldn't be read: this Mac is then the only card. */
+  view: StationsView | null;
   fleet: Fleet;
-  /** The chosen station's ID, empty for this one. */
-  chosen: string;
+  /** The chosen station's ID, empty for this one, null for none. */
+  chosen: string | null;
+  /** The home station's ID when it is another station. */
+  home: string | undefined;
   failed: Record<string, string>;
   onChoose: (id: string) => void;
 }
@@ -49,15 +52,19 @@ function LoadLine({ station, figures }: { station: StationStatus; figures: Figur
   );
 }
 
-export function LaunchStationPicker({ view, fleet, chosen, failed, onChoose }: Props) {
+const UNREAD: StationsView = { self: { id: '', name: '', online: false, version: '', ships: 0, fleets: [], missing: [] }, stations: [], links: [], recent: [] };
+
+export function LaunchStationPicker({ view: read, fleet, chosen, home, failed, onChoose }: Props) {
+  const view = read ?? UNREAD;
   const [figures, setFigures] = useState<Record<string, Figures>>({});
   const report = useCallback((id: string, next: Figures) => setFigures((cur) => ({ ...cur, [id]: next })), []);
   const cards = orderStations(
     { id: view.self.id, name: 'This Mac', why: '', station: view.self },
     view.stations.map((s) => ({ id: s.id, name: s.name, why: failed[s.id] ?? greyed(view, fleet.key, s.id), station: s as StationStatus })),
     view.recent,
+    home,
   );
-  const picked = cards.find((c) => c.id === (chosen || view.self.id))!;
+  const picked = read && chosen !== null ? cards.find((c) => c.id === (chosen || view.self.id)) : undefined;
   return (
     <fieldset>
       <legend>Station</legend>
@@ -68,7 +75,7 @@ export function LaunchStationPicker({ view, fleet, chosen, failed, onChoose }: P
           return <StationCard key={c.id} station={c.station} thisMac={thisMac} name={c.name} why={c.why} on={chosen === id} onChoose={() => onChoose(id)} onFigures={report} />;
         })}
       </div>
-      <LoadLine station={picked.station} figures={figures[picked.id]} />
+      {picked ? <LoadLine station={picked.station} figures={figures[picked.id]} /> : null}
     </fieldset>
   );
 }
