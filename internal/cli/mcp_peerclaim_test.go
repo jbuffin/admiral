@@ -57,7 +57,7 @@ func TestTheLaunchToolSaysWhatToDoWhenAnotherStationHoldsTheIssue(t *testing.T) 
 			continue
 		}
 		low := strings.ToLower(tl.Description)
-		if !strings.Contains(low, "another station") || strings.Contains(low, "admiral chat ask") ||!strings.Contains(low, "by hand") ||
+		if !strings.Contains(low, "another station") || strings.Contains(low, "admiral chat ask") || !strings.Contains(low, "by hand") ||
 			(!strings.Contains(low, "ask the engineer") && !strings.Contains(low, "ask_question")) {
 			t.Errorf("launch_ship description does not say to ask the engineer when another station holds the issue:\n%s", tl.Description)
 		}
