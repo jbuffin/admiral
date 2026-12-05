@@ -101,6 +101,9 @@ type Relay struct {
 	feeds   map[string]*stationFeed
 	bridges map[*relayedBridge]struct{}
 	links   map[linkID]*conversationLink
+	// stored is what Store should hold, by station ID.
+	stored    map[string]storedStation
+	unwritten chan struct{}
 }
 
 // A redirect is never followed, so a station's token reaches only that station.
@@ -118,6 +121,14 @@ func (r *Relay) Run(ctx context.Context) {
 		default:
 		}
 	})
+	if r.Store != nil {
+		r.unwritten = make(chan struct{}, 1)
+		r.loadStore()
+		quit, written := make(chan struct{}), make(chan struct{})
+		go func() { defer close(written); r.writeStore(quit) }()
+		// Deferred before running.Wait, so it runs once no feed can change the store.
+		defer func() { close(quit); <-written }()
+	}
 	var running sync.WaitGroup
 	defer running.Wait()
 	for {
