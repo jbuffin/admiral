@@ -104,7 +104,7 @@ type Service struct {
 	// AnswerStop answers a ship's stop through the ship answer gate; the need card route calls it. Nil refuses every answer.
 	AnswerStop func(ctx context.Context, session string, a ships.StopAnswer) error
 	Campaigns  func() []follow.Followed
-	// MergeGuard wraps the campaign auto-merge route with its token check; with none the route refuses everything.
+	// MergeGuard wraps the campaign auto-merge route with its token check; a paired station's request passes, and with no guard everyone else is refused.
 	MergeGuard func(http.Handler) http.Handler
 	// StationOf names the paired station a request comes from, or "".
 	StationOf func(*http.Request) string
@@ -280,7 +280,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/chat/campaign-commitments", s.serveCampaignCommitment)
 	mux.HandleFunc("GET /api/chat/{fleet}/commitments", s.serveCommitments)
 	mux.HandleFunc("DELETE /api/chat/{fleet}/commitments/{id}", s.serveCommitmentDelete)
-	mux.Handle("PUT /api/chat/{fleet}/commitments/{id}/auto-merge", s.mergeGuarded(http.HandlerFunc(s.serveCommitmentAutoMerge)))
+	mux.Handle("PUT /api/chat/{fleet}/commitments/{id}/auto-merge", s.stationOrGuarded(http.HandlerFunc(s.serveCommitmentAutoMerge)))
 	mux.HandleFunc("GET /api/chat/{fleet}/instructions", s.serveInstructions)
 	mux.HandleFunc("PUT /api/chat/{fleet}/instructions", s.serveInstructionsSet)
 	mux.HandleFunc("GET /api/chat/{fleet}/session", s.route((*fleetChat).serveSession))

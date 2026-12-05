@@ -20,8 +20,8 @@ var readAllowance = func(parent context.Context) (context.Context, context.Cance
 	return context.WithTimeout(parent, readTimeout)
 }
 
-// mergeGuarded looks the guard up per request, since main wires it after the routes are registered.
-func (s *Service) mergeGuarded(h http.Handler) http.Handler {
+// stationOrGuarded looks the guard up per request, since main wires it after the routes are registered.
+func (s *Service) stationOrGuarded(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The station the engineer opened has applied its own merge guard.
 		if s.StationOf != nil && s.StationOf(r) != "" {
