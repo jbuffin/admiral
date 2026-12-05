@@ -1,0 +1,264 @@
+// Another station's fleet shows, reads and acts on that station's order sources, never this station's of the same key.
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { signal } from '@preact/signals';
+import { afterEach, expect, test, vi } from 'vitest';
+import { AWAY, boot, dock, fleet, opens, socket, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
+
+afterEach(() => {
+  cleanup();
+  stopAll();
+});
+
+const RELAY = `/api/v1/stations/${STUDIO}`;
+const ONLY = 'Only on Studio itself';
+
+const base = { fleet: 'zulu', icon_url: '', has_schema: false, state: 'running', error: null, warnings: [] };
+const module = (name: string) => ({ ...base, key: 'deploys', name, plugin: 'deploys', capabilities: ['page'], page: { state: 'ready', waiting: 0, version: 1 }, views: [] });
+const board = (name: string, view: string, order: string, extra: Record<string, unknown> = {}) => ({
+  ...base,
+  key: 'orders',
+  name,
+  plugin: 'github',
+  capabilities: [],
+  views: [{ id: 'mine', title: view, orders: [{ id: 'acme/api#1', title: order, url: 'https://github.com/acme/api/issues/1', repo: 'acme/api', author: 'zulu' }] }],
+  ...extra,
+});
+const localBoard = board('Local board', 'Local view', 'Local order', { events: [{ kind: 'review_requested', title: 'Local review' }] });
+const farBoard = board('Far board', 'Far view', 'Far order', { events: [{ kind: 'review_requested', title: 'Far review' }] });
+const localSources = [localBoard, module('Local deploys')];
+const farSources = [farBoard, module('Far deploys')];
+
+const ACTIONS = [
+  { id: 'dock', label: 'Start ship', builtin: 'launch', url: 'https://github.com/acme/api/issues/7' },
+  { id: 'tell', label: 'Message AdmiralBot', builtin: 'message' },
+  { id: 'archive', label: 'Archive', confirm: 'click' },
+  { id: 'snooze', label: 'Snooze', confirm: 'form' },
+];
+const pageOf = (title: string, extra: Record<string, unknown> = {}) => ({
+  state: 'ready',
+  waiting: 0,
+  notices: [],
+  groups: [{ id: 'g', title: 'Releases', rows: [{ id: 'r1', title, subtitle: '', chips: [], reason: '', actions: ACTIONS }] }],
+  ...extra,
+});
+
+type Server = ReturnType<typeof stubServer>;
+
+async function show(url: string, setup: (server: Server) => void = () => {}) {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const server = stubServer();
+  server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+  server.answers['/api/v1/sources/deploys/page'] = pageOf('Local release');
+  server.answers[`${RELAY}/sources/deploys/page`] = pageOf('Far release');
+  setup(server);
+  const page = await boot(url);
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+  await vi.waitFor(() => expect(socket()).toBeTruthy());
+  socket().onopen?.();
+  return { server, ...page };
+}
+
+const local = (list: unknown[] = localSources) => socket().receive({ type: 'sources', sources: list });
+const asked = () => vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fleet_open', station: STUDIO, fleet: 'zulu' }));
+/** The station sends a fleet's sources only once the page has opened that fleet. */
+async function far(list: unknown[] = farSources) {
+  await vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fleet_open', station: STUDIO, fleet: 'zulu' }));
+  socket().receive({ type: 'sources', station: STUDIO, sources: list });
+}
+const remoteModule = async (setup?: (server: Server) => void) => {
+  const page = await show(`/app/deploys?fleet=${AWAY}`, setup);
+  local();
+  await far();
+  return page;
+};
+const loading = () => screen.queryByRole('status', { name: 'Loading' });
+const text = (t: string) => screen.queryByText(t);
+const row = async () => (await screen.findByRole('button', { name: 'Open Far release' })).closest('li') as HTMLElement;
+const press = (scope: HTMLElement, name: string) => fireEvent.click(within(scope).getByRole('button', { name }));
+/** Every module call that went to this station's own routes instead of the fleet's. */
+const strays = (server: Server) => server.sent.filter((r) => / \/api\/v1\/sources\//.test(r));
+
+// Which station's module a path opens
+
+test("a reload on another station's module waits for that station's sources, then reads its page from it", async () => {
+  const page = await show(`/app/deploys?fleet=${AWAY}`);
+  local();
+  expect(page.link.sourcesLoaded.value).toBe(true);
+  await asked();
+  expect(page.router.loc.value.path).toBe('/app/deploys');
+  expect(urlRef()).toBe(AWAY);
+  await vi.waitFor(() => expect(loading()).toBeTruthy());
+  expect(text('Local release')).toBeNull();
+
+  await far();
+  await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
+  expect(urlRef()).toBe(AWAY);
+  expect(strays(page.server)).toEqual([]);
+});
+
+test("leaves for the Inbox only once the other station's sources show it has no such module", async () => {
+  const page = await show(`/app/deploys?fleet=${AWAY}`);
+  local([localBoard]);
+  await asked();
+  expect(page.router.loc.value.path).toBe('/app/deploys');
+
+  await far([farBoard]);
+  await vi.waitFor(() => expect(page.router.loc.value.path).toBe('/app/inbox'));
+});
+
+test("does not count the Inbox as viewed while another station's module is still loading", async () => {
+  const page = await show(`/app/deploys?fleet=${AWAY}`);
+  const { watchInboxViewed } = await import('./inboxViewed');
+  local([localBoard]);
+  const stop = watchInboxViewed(signal(false));
+  await asked();
+  socket().receive({ type: 'attention', count: 1, badge: 1 });
+  expect(page.server.count('POST /api/v1/inbox/viewed')).toBe(0);
+
+  await far([farBoard]);
+  await vi.waitFor(() => expect(page.server.count('POST /api/v1/inbox/viewed')).toBe(1));
+  stop();
+});
+
+test("switching to another station's fleet on a module both have shows that station's rows, though the page versions match", async () => {
+  const page = await show('/app/deploys?fleet=zulu');
+  local();
+  await vi.waitFor(() => expect(text('Local release')).toBeTruthy());
+
+  page.fleets.chooseFleet(AWAY);
+  expect(page.router.loc.value.path).toBe('/app/deploys');
+  await far();
+  await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
+  expect(text('Local release')).toBeNull();
+  expect(page.server.count(`GET ${RELAY}/sources/deploys/page`)).toBeGreaterThan(0);
+});
+
+test("keeps the module's path, loading, when the other station leaves the list", async () => {
+  const page = await remoteModule();
+  await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
+
+  page.server.stations = [];
+  socket().onopen?.();
+  await vi.waitFor(() => expect(page.fleets.activeFleet.value?.unavailable).toBeTruthy());
+  await vi.waitFor(() => expect(loading()).toBeTruthy());
+  expect(text('Far release')).toBeNull();
+  expect(text('Local release')).toBeNull();
+  expect(page.router.loc.value.path).toBe('/app/deploys');
+  expect(urlRef()).toBe(AWAY);
+});
+
+// What a remote module page does
+
+test("reads a row, refreshes and runs a module's actions on the fleet's station", async () => {
+  const page = await remoteModule((server) => {
+    server.answers[`${RELAY}/sources/deploys/rows/r1`] = { sections: [{ kind: 'links', title: 'Far links', links: [{ label: 'Far runbook', url: 'https://tracker.example/far' }] }] };
+    server.answers[`${RELAY}/sources/deploys/rows/r1/actions/archive/run`] = { message: 'Archived far' };
+    server.answers[`${RELAY}/sources/deploys/rows/r1/actions/snooze/form`] = { title: 'Snooze far', fields: [] };
+  });
+  const item = await row();
+
+  press(item, 'Archive');
+  await vi.waitFor(() => expect(text('Archived far')).toBeTruthy());
+  press(item, 'Snooze');
+  await vi.waitFor(() => expect(page.server.count(`POST ${RELAY}/sources/deploys/rows/r1/actions/snooze/form`)).toBe(1));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+  await vi.waitFor(() => expect(page.server.count(`POST ${RELAY}/sources/deploys/page/refresh`)).toBe(1));
+  press(item, 'Open Far release');
+  await vi.waitFor(() => expect(text('Far runbook')).toBeTruthy());
+  expect(strays(page.server)).toEqual([]);
+});
+
+test("messages the fleet's station about a row and links to that fleet's chat", async () => {
+  const message = `${RELAY}/sources/deploys/rows/r1/actions/tell/message`;
+  const page = await remoteModule((server) => {
+    server.answers[message] = { sent: true, text: 'Look at the far release', fleet: 'zulu', chat: '/app/chat?fleet=zulu' };
+  });
+  press(await row(), 'Message AdmiralBot');
+  press(await screen.findByRole('dialog'), 'Message AdmiralBot');
+  const link = await screen.findByRole('link', { name: 'Open the chat' });
+  const to = new URL(link.getAttribute('href')!, 'http://admiral.test');
+  expect([to.pathname, to.searchParams.get('fleet')]).toEqual(['/app/chat', AWAY]);
+  expect(page.server.count(`POST ${message}`)).toBe(1);
+  expect(strays(page.server)).toEqual([]);
+});
+
+test("shows Launch on a row off, as only the station itself can start it, and sends nothing", async () => {
+  const page = await remoteModule();
+  const button = within(await row()).getByRole('button', { name: 'Start ship' }) as HTMLButtonElement;
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(screen.getAllByText(ONLY).length).toBeGreaterThan(0));
+  expect(page.server.sent.filter((r) => r.includes('/actions/'))).toEqual([]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test("shows Restart off on a stopped module of another station, and sends nothing", async () => {
+  const page = await remoteModule((server) => {
+    server.answers[`${RELAY}/sources/deploys/page`] = pageOf('Far release', { state: 'error', error: 'plugin crashed' });
+  });
+  const button = (await screen.findByRole('button', { name: 'Restart' })) as HTMLButtonElement;
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
+  fireEvent.click(button);
+  await vi.waitFor(() => expect(screen.getAllByText(ONLY).length).toBeGreaterThan(0));
+  expect(page.server.sent.filter((r) => r.includes('/restart'))).toEqual([]);
+});
+
+// Lists that go by fleet key
+
+test("lists only the fleet's station's views on Orders and asks that station to refresh", async () => {
+  const page = await show(`/app/orders?fleet=${AWAY}`);
+  local();
+  await far();
+  fireEvent.click(await screen.findByRole('tab', { name: /Far view/ }));
+  expect(screen.queryByRole('tab', { name: /Local view/ })).toBeNull();
+  await vi.waitFor(() => expect(text('Far order')).toBeTruthy());
+  expect(text('Local order')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+  await vi.waitFor(() => expect(page.server.count(`POST ${RELAY}/sources/orders/refresh`)).toBe(1));
+  expect(strays(page.server)).toEqual([]);
+});
+
+const NO_SOURCE = /This fleet has no source that raises events/;
+const routine = { id: 'r1', name: 'Far sweep', enabled: true, when: '', on: { source: 'orders', kind: 'review_requested' }, do: { launch: { harness: 'claude', dir: '/h/proj', text: 'go' } }, before_acting: 'act', notify: false };
+
+async function newEventRoutine(list: unknown[]) {
+  await show(`/app/routines/new?fleet=${AWAY}`, (server) => {
+    server.answers[`${RELAY}/fleets/zulu/routines`] = { routines: [routine], zone: 'UTC' };
+  });
+  local();
+  await far(list);
+  const form = await screen.findByRole('form', { name: 'Routine' });
+  fireEvent.click(within(form).getByRole('radio', { name: 'An event' }));
+  return form;
+}
+
+test("offers and words routine events from the fleet's station, with no note that it has none", async () => {
+  const form = await newEventRoutine(farSources);
+  await vi.waitFor(() => expect(within(form).getByRole('option', { name: 'Far review' })).toBeTruthy());
+  expect(within(form).queryByRole('option', { name: 'Local review' })).toBeNull();
+  expect(text('On: Far review')).toBeTruthy();
+  expect(text('On: Local review')).toBeNull();
+  expect(screen.queryByText(NO_SOURCE)).toBeNull();
+});
+
+test("says a source of the fleet's station has not listed its events, not that the fleet has none", async () => {
+  await newEventRoutine([board('Far board', 'Far view', 'Far order')]);
+  await vi.waitFor(() => expect(text("This source hasn't listed its events yet. They show here once it has.")).toBeTruthy());
+  expect(screen.queryByText(NO_SOURCE)).toBeNull();
+});
+
+test("says the fleet has no event source when its station has none, whatever this station has", async () => {
+  const form = await newEventRoutine([]);
+  await vi.waitFor(() => expect(screen.getByText(NO_SOURCE)).toBeTruthy());
+  expect(within(form).queryByRole('option', { name: 'Local review' })).toBeNull();
+});
+
+test("keeps GitHub settings on this station's sources when another station's are held", async () => {
+  const page = await show('/app/inbox?fleet=zulu');
+  const { githubSource } = await import('./GitHubPage');
+  page.link.remoteSources.value = { [STUDIO]: [{ ...farBoard, key: 'far-gh', station: STUDIO }] as never };
+  local([]);
+  expect(githubSource('zulu')).toBeUndefined();
+});
