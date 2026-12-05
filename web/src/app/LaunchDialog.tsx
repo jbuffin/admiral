@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
+import { call, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
+import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
   bareSkillName,
@@ -120,10 +121,11 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   };
   const station = useLaunchStation(fleet, !campaign && !issues?.length, reset);
   const away = station.away;
-  const lists = away ? stationApi(away.id, '/launch-orders') : '/launch-orders';
+  const address = fleetAddress(fleet);
+  const lists = (list: 'dirs' | 'skills' | 'crew') => (away ? stationApi(away.id, `/launch-orders/${list}`) : launchListsPath(address, list));
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
-  const target = `${lists}\n${fleetKey}`;
+  const target = `${lists('dirs')}\n${fleetKey}`;
   const docks = away ? away.docks : fleet.docks;
   // A station without the picked dock shows its first one, and never borrows this station's.
   const harness = docks.some((d) => d.harness === dockPick) ? dockPick : (docks[0]?.harness ?? (away ? '' : dockPick));
@@ -136,7 +138,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     let live = true;
     const t = setTimeout(
       async () => {
-        const r = await call<DirsAnswer>('POST', `${lists}/dirs`, order ? { fleet: fleetKey, harness, source: order.source, order_id: order.id } : { fleet: fleetKey, harness, text });
+        const r = await call<DirsAnswer>('POST', lists('dirs'), order ? { fleet: fleetKey, harness, source: order.source, order_id: order.id } : { fleet: fleetKey, harness, text });
         if (!live) return;
         if (!r.ok) {
           dirsError.current = named(r.error);
@@ -163,14 +165,14 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const readKey = `${target}\n${harness}\n${dirForSkills}`;
   const skills = read?.key === readKey ? (read.answer ?? null) : null;
   const skillsError = read?.key === readKey ? read.error : undefined;
-  const commodoreRun = useCommodoreRun(fleet.key, harness);
+  const commodoreRun = useCommodoreRun(fleet, harness);
   const readNow = useRef(read);
   readNow.current = read;
   useEffect(() => {
     if (!fleetKey || !dirForSkills || campaign?.issues) return;
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, dir: dirForSkills });
-    void call<SkillsAnswer>('GET', `${lists}/skills?${q}`).then((r) => {
+    void call<SkillsAnswer>('GET', `${lists('skills')}?${q}`).then((r) => {
       if (!live) return;
       if (!away) commodoreRun.read();
       if (!r.ok) return setRead({ key: readKey, error: named(r.error) });
@@ -197,7 +199,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     if (!pinning || !fleetKey) return;
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) });
-    void call<CrewAnswer>('GET', `${lists}/crew?${q}`).then((r) => {
+    void call<CrewAnswer>('GET', `${lists('crew')}?${q}`).then((r) => {
       if (!live) return;
       setCrewFailed(!r.ok);
       setCrewAnswer(r.ok ? r.data : null);
@@ -213,7 +215,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     if (!launchingAs || !fleetKey) return;
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) });
-    void call<CrewAnswer>('GET', `${lists}/crew?${q}`).then((r) => {
+    void call<CrewAnswer>('GET', `${lists('crew')}?${q}`).then((r) => {
       if (!live) return;
       setMembersFailed(!r.ok);
       setMembersAnswer(r.ok ? r.data : null);
@@ -224,7 +226,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   }, [target, launchingAs, harness, crewDir]);
 
   // Waits for the dirs, so the list read is the one for the checkout this station preselects.
-  const crewCheck = checkCrew && fleetKey && dirs ? `${lists}/crew?${new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) })}` : '';
+  const crewCheck = checkCrew && fleetKey && dirs ? `${lists('crew')}?${new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) })}` : '';
   useCrewCheck(crewCheck, pinned, member, (has) => {
     setDropped([...new Set([...pinned, member])].filter((n) => n && !has.has(n)));
     setPinned(pinned.filter((n) => has.has(n)));
@@ -304,9 +306,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setBusy(true);
     setError('');
     const effortNow = efforts.includes(effort) ? effort : '';
-    const sent = campaign
-      ? campaignLaunch({ campaignId: campaign.campaignId, ...(campaign.issues ? { issues: campaign.issues } : { childUrl: campaign.url }), harness, dir: cloning ? '' : dir, clone: cloning, cloneRepo: cloning ? clone!.repo : undefined, startAnyway: campaign.startAnyway, another: campaign.another, model, effort: effortNow, ...(skills && { skill: s }) })
-      : { path: '/ships', body: launchBody({
+    // A hand or order launch has no path of its own: the fleet's address gives it.
+    const sent: { path?: string; body: Record<string, unknown> } = campaign
+      ? campaignLaunch({ station: address.station, campaignId: campaign.campaignId, ...(campaign.issues ? { issues: campaign.issues } : { childUrl: campaign.url }), harness, dir: cloning ? '' : dir, clone: cloning, cloneRepo: cloning ? clone!.repo : undefined, startAnyway: campaign.startAnyway, another: campaign.another, model, effort: effortNow, ...(skills && { skill: s }) })
+      : { body: launchBody({
       fleet: fleet.key,
       harness,
       dir: cloning ? '' : dir,
@@ -328,14 +331,17 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       member: as ? member : undefined,
       memberHarness: as?.harness,
     }) };
-    // With the picker showing, this station's own launch goes through its station route too, which records it as recent.
-    if (station.view) sent.path = stationApi(away?.id ?? station.view.self.id, '/ships');
+    // A local launch from the picker goes by this station's route to count as recent; a remote fleet's would hit the same key here.
+    if (away) sent.path = stationApi(away.id, '/ships');
+    else if (station.view && isLocalFleet(address)) sent.path = stationApi(station.view.self.id, '/ships');
     if (away) {
       Object.assign(sent.body, { station_fleet: away.fleet, ...(!away.linked && { link: true }) });
     }
     // The relay gives a launch across the same 3 minutes, a clone included.
     const timeoutMs = away ? SLOW_TIMEOUT_MS : cloning ? LAUNCH_TIMEOUT_MS : undefined;
-    const r = await launchShip<{ ship: { session: string }; link_error?: string }>(sent.path, sent.body, timeoutMs ? { timeoutMs } : undefined);
+    const opts = timeoutMs ? { timeoutMs } : undefined;
+    type Launched = { ship: { session: string }; link_error?: string };
+    const r = sent.path ? await launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : await launchInFleet<Launched>(address, sent.body, opts);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });

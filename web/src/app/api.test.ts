@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet, saveHomeStation, unlink } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, sendChatMessage, setFleetHoldFire } from './api';
+import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
 
@@ -181,18 +182,18 @@ describe('refreshSource', () => {
       seen.push({ url, method: init.method });
       return new Response(JSON.stringify({ refreshing: 'a b' }), { status: 200 });
     });
-    const r = await refreshSource('a b');
+    const r = await refreshSource({ key: 'a b' });
     expect(r.ok).toBe(true);
     expect(seen).toEqual([{ url: '/api/v1/sources/a%20b/refresh', method: 'POST' }]);
   });
 
   it('answers the refusal instead of throwing on a 500, and on an unreachable server', async () => {
     answer(500, { error: 'boom' });
-    expect(await refreshSource('gh')).toMatchObject({ ok: false, status: 500, error: 'boom' });
+    expect(await refreshSource({ key: 'gh' })).toMatchObject({ ok: false, status: 500, error: 'boom' });
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('Failed to fetch');
     });
-    expect(await refreshSource('gh')).toMatchObject({ ok: false });
+    expect(await refreshSource({ key: 'gh' })).toMatchObject({ ok: false });
   });
 });
 
@@ -212,7 +213,7 @@ describe('saveDefaultFleet', () => {
       seen.push({ url, method: init.method, body: JSON.parse(String(init.body)) });
       return new Response(JSON.stringify({ fleets: [{ key: 'bravo', docks: [{ harness: 'claude' }] }], default_fleet: 'bravo', default_fleet_fallback: false }), { status: 200 });
     });
-    const r = await saveDefaultFleet('bravo');
+    const r = await saveDefaultFleet({ key: 'bravo' });
     expect(seen).toEqual([{ url: '/api/v1/default-fleet', method: 'PUT', body: { fleet: 'bravo' } }]);
     if (!r.ok) throw new Error(r.error);
     expect(r.data).toMatchObject({ default_fleet: 'bravo', default_fleet_fallback: false });
@@ -221,7 +222,7 @@ describe('saveDefaultFleet', () => {
 
   it('answers the server message and status on a 422', async () => {
     answer(422, { error: 'no such fleet' });
-    expect(await saveDefaultFleet('gone')).toMatchObject({ ok: false, status: 422, error: 'no such fleet' });
+    expect(await saveDefaultFleet({ key: 'gone' })).toMatchObject({ ok: false, status: 422, error: 'no such fleet' });
   });
 });
 
@@ -277,5 +278,111 @@ describe('linked fleets', () => {
     const seen = record(() => new Response(null, { status: 204 }));
     expect(await unlink('a/b c')).toMatchObject({ ok: true });
     expect(seen).toEqual([{ url: '/api/v1/stations/links/a%2Fb%20c', method: 'DELETE' }]);
+  });
+});
+
+const SELF = '0123456789abcdef0123456789abcdef';
+const OTHER = 'fedcba9876543210fedcba9876543210';
+
+// `path` follows /api/v1 on this station, and /api/v1/stations/<id> on another.
+const relayed: { name: string; method: string; path: string; body?: unknown; send: (station?: string) => Promise<unknown> }[] = [
+  { name: 'a chat message', method: 'POST', path: '/chat/work/messages', body: { text: 'hi' }, send: (station) => sendChatMessage({ station, key: 'work' }, { text: 'hi' }) },
+  { name: "the chat's notes", method: 'GET', path: '/chat/work/notes', send: (station) => getNotes({ station, key: 'work' }) },
+  { name: "a routine run's promote", method: 'POST', path: '/fleets/work/routines/r%201/runs/t%2F2/promote', send: (station) => promoteRoutineRun({ station, key: 'work' }, 'r 1', 't/2') },
+  { name: 'a routine mute', method: 'POST', path: '/fleets/work/routines/r%201/mute', body: { by: 'sender', value: 'bot' }, send: (station) => muteRoutine({ station, key: 'work' }, 'r 1', { by: 'sender', value: 'bot' }) },
+  { name: "a fleet's Hold fire on", method: 'POST', path: '/fleets/work/hold-fire/on', send: (station) => setFleetHoldFire({ station, key: 'work' }, true) },
+  { name: 'a standing orders save', method: 'PUT', path: '/fleets/work/standing-orders', body: { guidance: 'small PRs' }, send: (station) => saveStandingOrders({ station, key: 'work' }, { guidance: 'small PRs' }) },
+  { name: 'a campaign search', method: 'GET', path: '/fleets/work/campaigns/search?q=a%26b', send: (station) => searchCampaigns({ station, key: 'work' }, 'a&b') },
+  { name: 'a campaign by id', method: 'GET', path: '/campaigns/c%2F1', send: (station) => fetchCampaign({ station, id: 'c/1' }) },
+  { name: 'the campaigns list', method: 'GET', path: '/campaigns', send: (station) => fetchCampaigns(station) },
+  { name: 'a campaign create', method: 'POST', path: '/campaigns/create', body: { title: 't' }, send: (station) => createCampaign({ title: 't' }, station) },
+  { name: "a fleet's repos", method: 'GET', path: '/fleets/work/repos', send: (station) => fetchFleetRepos({ station, key: 'work' }) },
+  { name: "a source's page", method: 'GET', path: '/sources/a%20b/page', send: (station) => fetchModulePage({ station, key: 'a b' }) },
+  { name: "a source's row action", method: 'POST', path: '/sources/a%20b/rows/r%2F1/actions/x%20y/run', body: { values: {} }, send: (station) => runModuleAction({ station, key: 'a b' }, { id: 'r/1' }, 'x y', {}) },
+  { name: "a source's schema", method: 'GET', path: '/sources/a%20b/schema', send: (station) => fetchSchema({ station, key: 'a b' }) },
+  { name: "a station's config", method: 'GET', path: '/config', send: (station) => fetchFleetsView(station) },
+  { name: "a station's sources", method: 'GET', path: '/sources', send: (station) => fetchSources(station) },
+];
+
+describe('fleet, order source and campaign requests', () => {
+  let seen: { url: string; method: string; body?: unknown }[] = [];
+  beforeEach(() => {
+    seen = [];
+    thisStation.value = SELF;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      seen.push({ url, method: init?.method ?? 'GET', ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      return new Response(url.endsWith('/sources') ? '[]' : '{}', { status: 200 });
+    });
+  });
+  afterEach(() => {
+    thisStation.value = '';
+    vi.useRealTimers();
+  });
+
+  const request = (r: (typeof relayed)[number], url: string) => ({ url, method: r.method, ...(r.body ? { body: r.body } : {}) });
+
+  it.each(relayed)("reaches another station's $name through the relay", async (r) => {
+    await r.send(OTHER);
+    expect(seen).toEqual([request(r, `/api/v1/stations/${OTHER}${r.path}`)]);
+  });
+
+  it.each(relayed)("sends $name to this station's own path", async (r) => {
+    await r.send();
+    await r.send(SELF);
+    expect(seen).toEqual([request(r, `/api/v1${r.path}`), request(r, `/api/v1${r.path}`)]);
+  });
+
+  const launch = { fleet: 'work', harness: 'claude', text: 'fix it' };
+
+  it("launches another station's fleet through that station's fleet-launch", async () => {
+    await launchInFleet({ station: OTHER, key: 'work' }, launch);
+    expect(seen).toEqual([{ url: `/api/v1/stations/${OTHER}/fleet-launch`, method: 'POST', body: launch }]);
+  });
+
+  it("gives another station's fleet launch the slow limit", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted')))));
+    const pending = launchInFleet({ station: OTHER, key: 'work' }, launch);
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining('3 min') });
+  });
+
+  it('launches a local fleet through /ships', async () => {
+    await launchInFleet({ key: 'work' }, launch);
+    await launchInFleet({ station: SELF, key: 'work' }, launch);
+    expect(seen).toEqual(Array(2).fill({ url: '/api/v1/ships', method: 'POST', body: launch }));
+  });
+
+  it("reads another station's launch lists: dirs beside fleet-launch, skills and crew from its launch orders", () => {
+    const a = { station: OTHER, key: 'work' };
+    expect(launchListsPath(a, 'dirs')).toBe(`/stations/${OTHER}/fleet-launch/dirs`);
+    expect(launchListsPath(a, 'skills')).toBe(`/stations/${OTHER}/launch-orders/skills`);
+    expect(launchListsPath(a, 'crew')).toBe(`/stations/${OTHER}/launch-orders/crew`);
+  });
+
+  it("reads a local fleet's launch lists from its own launch orders", () => {
+    for (const station of [undefined, SELF]) {
+      const a = { station, key: 'work' };
+      expect([launchListsPath(a, 'dirs'), launchListsPath(a, 'skills'), launchListsPath(a, 'crew')]).toEqual(['/launch-orders/dirs', '/launch-orders/skills', '/launch-orders/crew']);
+    }
+  });
+
+  it("launches another station's campaign child through its campaign route, not fleet-launch", () => {
+    expect(campaignLaunchPath({ station: OTHER, id: 'c/1' })).toBe(`/stations/${OTHER}/campaigns/c%2F1/launch`);
+  });
+
+  it("launches a local campaign's child through its own campaign route", () => {
+    expect(campaignLaunchPath({ id: 'c/1' })).toBe('/campaigns/c%2F1/launch');
+    expect(campaignLaunchPath({ station: SELF, id: 'c/1' })).toBe('/campaigns/c%2F1/launch');
+  });
+
+  it("asks for a source's icon from the source's station", () => {
+    expect(iconSrc('/api/plugins/gh/icon', OTHER)).toBe(`/api/v1/stations/${OTHER}/plugins/gh/icon`);
+    expect(iconSrc('', OTHER)).toBe('');
+  });
+
+  it('leaves a local icon where it is', () => {
+    expect(iconSrc('/api/plugins/gh/icon')).toBe('/api/v1/plugins/gh/icon');
+    expect(iconSrc('/api/plugins/gh/icon', SELF)).toBe('/api/v1/plugins/gh/icon');
   });
 });

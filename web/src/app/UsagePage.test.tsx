@@ -26,7 +26,7 @@ const region = (name: string | RegExp) => screen.getByRole('region', { name });
 
 test('a Claude fleet shows each period with the harness\'s tokens, its own estimate in dollars and the Ships spender, and no credit, total or cap', async () => {
   serve({ '/api/v1/usage?fleet=zulu': usage('zulu', 'Westwind', [claude], [dock('claude'), dock('codex')]) });
-  const { container } = render(<FleetUsagePage fleetKey="zulu" phone={false} />);
+  const { container } = render(<FleetUsagePage fleet={{ key: 'zulu' }} phone={false} />);
   await screen.findByRole('region', { name: 'Today' });
   for (const p of ['Today', '7 days', '30 days']) {
     expect(text(region(p))).toContain('150 tokens');
@@ -42,7 +42,7 @@ test('a Claude fleet shows each period with the harness\'s tokens, its own estim
 
 test('a Copilot and Codex fleet keeps credits and tokens apart, with no dollar sign, no total and no Copilot quota card', async () => {
   serve({ '/api/v1/usage?fleet=alpha': usage('alpha', 'Homeport', [copilot, codex], [dock('codex')]) });
-  const { container } = render(<FleetUsagePage fleetKey="alpha" phone={false} />);
+  const { container } = render(<FleetUsagePage fleet={{ key: 'alpha' }} phone={false} />);
   await screen.findByRole('region', { name: 'Today' });
   expect(text(region('Today'))).toContain('2.5 credits');
   expect(text(region('Today'))).toContain('3 premium requests');
@@ -59,7 +59,7 @@ test('a live reading draws one bar per window, marks only the one past 90% as ne
       dock('codex'),
     ]),
   });
-  render(<FleetUsagePage fleetKey="zulu" phone={false} />);
+  render(<FleetUsagePage fleet={{ key: 'zulu' }} phone={false} />);
   const card = await screen.findByRole('region', { name: /claude/i });
   expect(within(card).getByRole('img', { name: /^5-hour window, 93% used, resets in/ })).toBeTruthy();
   expect(within(card).getByRole('img', { name: /^7-day window, 41% used, resets in/ })).toBeTruthy();

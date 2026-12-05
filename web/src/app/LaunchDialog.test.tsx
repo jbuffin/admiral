@@ -40,6 +40,7 @@ interface Remote {
   crew?: () => Response;
   ships?: () => Response;
   load?: () => Response;
+  hang?: boolean;
 }
 
 interface Routes {
@@ -71,13 +72,15 @@ function serve(routes: Routes = {}) {
       if (route === '/station/load') return (routes.load ?? idle)();
       const loadOf = route.match(/^\/stations\/([0-9a-f]{32})\/load$/)?.[1];
       if (loadOf) return ((loadOf === SELF ? routes.load : routes.remote?.[loadOf]?.load) ?? idle)();
-      const across = route.match(/^\/stations\/([0-9a-f]{32})\/(?:launch-orders\/(station|dirs|skills|crew)|(ships))$/);
+      const across = route.match(/^\/stations\/([0-9a-f]{32})\/(?:(?:launch-orders|fleet-launch(?=\/dirs))\/(station|dirs|skills|crew)|(ships|fleet-launch|campaigns\/[^/]+\/launch))$/);
       if (across) {
         const [, station, list, ships] = across as unknown as [string, string, keyof Remote | undefined, string | undefined];
         const body = init.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : undefined;
         relayed.push({ station, route: list ?? ships!, query: url.searchParams, body });
         const remote = routes.remote?.[station];
         if (ships && init.method === 'POST') {
+          // A relayed launch that is told to hang answers only by being given up on.
+          if (remote?.hang) return new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted'))));
           posts.push(body!);
           launchPaths.push(route);
           if (station === SELF) return (routes.ships ?? (() => json({ ship: { session: 'zulu-1' } }, 201)))();
@@ -85,6 +88,10 @@ function serve(routes: Routes = {}) {
         }
         const answer = list === 'skills' ? remote?.skills && (() => remote.skills!(url.searchParams.get('harness')!)) : list && (remote?.[list] as (() => Response) | undefined);
         if (answer) return answer();
+        // A station given no answers of its own lists what this one does.
+        if ((!remote || remote.hang) && list === 'dirs') return dirsOf();
+        if ((!remote || remote.hang) && list === 'skills') return json(answers[url.searchParams.get('harness')!]);
+        if ((!remote || remote.hang) && list === 'crew') return json(noCrew);
       }
       if (route === '/launch-orders/dirs') return (routes.dirs ?? dirsOf)();
       if (route === '/launch-orders/skills') return (routes.skills ?? ((h) => json(answers[h])))(url.searchParams.get('harness')!);
@@ -96,6 +103,7 @@ function serve(routes: Routes = {}) {
       }
       if (/^\/campaigns\/[^/]+\/launch$/.test(route) && init.method === 'POST') {
         posts.push(JSON.parse(init.body as string));
+        launchPaths.push(route);
         return (routes.ships ?? (() => json({ ship: { session: 'zulu-1' } }, 201)))();
       }
       if (route === '/ships' && init.method === 'POST') {
@@ -1904,4 +1912,72 @@ test.each([
 
   await send(posts);
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(error));
+});
+
+const studioFleet = { ...fleet, station: STUDIO } as Fleet;
+
+test("a hand launch in another station's fleet goes to that station's fleet-launch, and one in a local fleet to /ships", async () => {
+  serve();
+  open();
+  await ready();
+  fireEvent.click(launch());
+  await waitFor(() => expect(launchPaths).toEqual(['/ships']));
+  cleanup();
+
+  serve();
+  open(undefined, studioFleet);
+  await ready();
+  fireEvent.click(launch());
+  await waitFor(() => expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]));
+});
+
+test("with the Station picker showing and no station picked, a hand launch in another station's fleet still goes to that fleet", async () => {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')])) });
+  open(undefined, studioFleet);
+  await ready();
+  await screen.findByRole('group', { name: 'Station' });
+  fireEvent.click(launch());
+  await waitFor(() => expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]));
+});
+
+test("a hand launch in another station's fleet waits the slow limit, longer than a local call's", async () => {
+  serve({ remote: { [STUDIO]: { hang: true } } });
+  open(undefined, studioFleet);
+  await ready();
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+
+  fireEvent.click(launch());
+  await vi.advanceTimersByTimeAsync(3 * 60_000 - 1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(dialogText()).toContain('3 min');
+});
+
+test.each([
+  ['a local fleet', fleet, '/campaigns/camp-1/launch'],
+  ["another station's fleet", studioFleet, `/stations/${STUDIO}/campaigns/camp-1/launch`],
+])("a campaign child launched from %s goes to that fleet's station", async (_, of, path) => {
+  serve();
+  render(<LaunchForm fleet={of} campaign={{ ...child, skill: undefined }} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  await ready();
+  fireEvent.click(launch());
+  await waitFor(() => expect(launchPaths).toEqual([path]));
+});
+
+test.each([
+  ['a hand', undefined, {}],
+  ['an order', order, { source: 'orders', order_id: 'ord-api' }],
+])("another station as home does not redirect %s launch in another station's fleet", async (_, given, sent) => {
+  home(ANVIL);
+  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [ANVIL, 'work'])])), remote: { [ANVIL]: studio() } });
+  open(given, studioFleet);
+  await screen.findByRole('group', { name: 'Station' });
+  await ready();
+  await send(posts);
+
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]);
+  expect(posts[0]).toMatchObject(sent);
+  expect(relayed.filter((r) => r.station !== STUDIO && r.route !== 'load')).toEqual([]);
+  expect(localReads()).toBe(0);
 });

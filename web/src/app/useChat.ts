@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call, type Result } from './api';
+import { answerChatQuestion, answerNeedCard, fetchChatSession, interruptChat, newChatSession, sendChatMessage, startChat, type Result } from './api';
 import type { ChatSnapshot } from './chat';
 import { chats, shipsLink } from './shipsLink';
 import { type AnswerBody, type Draft, blankDraft } from '../questions';
@@ -22,10 +22,10 @@ export function useChat(fleet: string) {
   const [replies, setReplies] = useState<Record<string, Reply>>({});
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const alive = useRef(true);
-  const base = `/chat/${encodeURIComponent(fleet)}`;
+  const address = { key: fleet };
 
   const reread = async () => {
-    const r = await call<ChatSnapshot>('GET', `${base}/session`);
+    const r = await fetchChatSession<ChatSnapshot>(address);
     if (!r.ok) return undefined;
     const next = clean(r.data);
     if (alive.current) setSnap(next);
@@ -36,7 +36,7 @@ export function useChat(fleet: string) {
     alive.current = true;
     void (async () => {
       await reread();
-      const r = await call('POST', `${base}/start`);
+      const r = await startChat(address);
       if (alive.current && !r.ok) setError(failure(r));
       await reread();
     })();
@@ -59,7 +59,7 @@ export function useChat(fleet: string) {
     if (!typed.trim() || sending) return;
     setSending(true);
     setError('');
-    const r = await call('POST', `${base}/messages`, { text: typed });
+    const r = await sendChatMessage(address, { text: typed });
     setSending(false);
     if (!r.ok) return setError(failure(r));
     // Keep only what was typed while the request was out, so a second Enter doesn't send the text again.
@@ -73,7 +73,7 @@ export function useChat(fleet: string) {
     if (!typed.trim() || d?.sending) return;
     const edit = (fn: (r: Reply) => Reply) => setReplies((all) => ({ ...all, [id]: fn(all[id] ?? blankReply) }));
     edit((r) => ({ ...r, sending: true, error: '' }));
-    const r = await call('POST', `${base}/messages`, { text: typed, need_card: id });
+    const r = await sendChatMessage(address, { text: typed, need_card: id });
     // A 409 or 404 means the card closed or went; the reread says which.
     const next = r.ok || r.status === 409 || r.status === 404 ? await reread() : undefined;
     const gone = !r.ok && !!next && !next.messages.some((m) => m.id === id && m.kind === 'need_card' && (m.card as { state?: string } | undefined)?.state === 'open');
@@ -90,7 +90,7 @@ export function useChat(fleet: string) {
 
   const interrupt = async () => {
     setError('');
-    const r = await call('POST', `${base}/interrupt`);
+    const r = await interruptChat(address);
     if (!r.ok) setError(r.status === undefined ? "Admiral isn't reachable." : r.error);
   };
 
@@ -98,7 +98,7 @@ export function useChat(fleet: string) {
     if (resetting) return;
     setResetting(true);
     setError('');
-    const r = await call('POST', `${base}/new`);
+    const r = await newChatSession(address);
     setResetting(false);
     if (!r.ok) return setError(failure(r));
     setText('');
@@ -112,7 +112,7 @@ export function useChat(fleet: string) {
   const answer = async (id: string, body: AnswerBody) => {
     if (drafts[id]?.sending) return;
     editDraft(id, (d) => ({ ...d, sending: true, error: '' }));
-    const r = await call('POST', `${base}/questions/${encodeURIComponent(id)}/answer`, body);
+    const r = await answerChatQuestion(address, id, body);
     // A 409 or 404 means the question was answered elsewhere or withdrawn; the snapshot says which, and the socket doesn't push for it.
     if (r.ok || r.status === 409 || r.status === 404) await reread();
     editDraft(id, (d) => ({ ...d, sending: false, error: r.ok ? '' : failure(r) }));
@@ -122,7 +122,7 @@ export function useChat(fleet: string) {
   const answerNeed = async (id: string, body: unknown, own = false): Promise<Result<unknown>> => {
     if (drafts[id]?.sending) return { ok: false, error: 'Already sending.' };
     editDraft(id, (d) => ({ ...d, sending: true, error: '' }));
-    const r = await call('POST', `${base}/need-cards/${encodeURIComponent(id)}/answer`, body);
+    const r = await answerNeedCard(address, id, body);
     // A refusal that says the item moved on, or a campaign create that filed its parent, changes the card; the reread says how.
     const grown = !r.ok && r.status === 400 && /^(card .+ has no decision|the item has no card .+)$/.test(r.error);
     const changed = r.ok || r.status === 409 || r.status === 404 || !!(!r.ok && r.parent) || grown;

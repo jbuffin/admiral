@@ -1,5 +1,5 @@
 import { effect, signal } from '@preact/signals';
-import { call } from './api';
+import { call, fetchCampaigns, followCampaign } from './api';
 import type { Campaign } from './campaign';
 import { rememberFleet } from './fleets';
 import { campaignPath, go } from './router';
@@ -17,7 +17,7 @@ let sending: Promise<unknown> = Promise.resolve();
 
 export async function refreshCampaigns() {
   const before = writes;
-  const r = await call<{ campaigns: Campaign[] | null }>('GET', '/campaigns');
+  const r = await fetchCampaigns<{ campaigns: Campaign[] | null }>();
   if (r.ok && before === writes && !unanswered) campaignList.value = r.data.campaigns ?? [];
   campaignsLoaded.value = true;
 }
@@ -60,7 +60,7 @@ export function openCampaign(c: Campaign) {
 
 /** Follows an issue and opens its page, in the campaign's own fleet; answers the refusal, or null. */
 export async function followReference(reference: string, fleet?: string): Promise<string | null> {
-  const r = await call<Campaign>('POST', '/campaigns', fleet ? { reference, fleet } : { reference });
+  const r = await followCampaign<Campaign>(fleet ? { reference, fleet } : { reference });
   if (!r.ok) return r.error;
   openCampaign(r.data);
   return null;

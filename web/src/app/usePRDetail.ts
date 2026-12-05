@@ -9,7 +9,7 @@ export function usePRDetail(source: string, url: string): PRRead {
   useEffect(() => {
     let alive = true;
     setRead({ state: 'loading' });
-    void fetchSourcePR(source, url).then((r) => {
+    void fetchSourcePR({ key: source }, url).then((r) => {
       if (alive) setRead(r.ok ? { state: 'ready', detail: r.data } : { state: 'failed', error: r.error });
     });
     return () => {

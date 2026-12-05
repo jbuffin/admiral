@@ -78,7 +78,7 @@ function RepoStep({ fleetKey, harness, login, onRepo }: { fleetKey: string; harn
   // The README is templated on the server, so what shows is what will be written.
   usePollUntil(
     async (isLive) => {
-      const r = await call<{ readme: string }>('POST', crewApi(fleetKey, harness, '/sharing/repo'), { preview: true, owner, name: name.trim() });
+      const r = await call<{ readme: string }>('POST', crewApi({ key: fleetKey }, harness, '/sharing/repo'), { preview: true, owner, name: name.trim() });
       if (isLive()) setReadmeText(r.ok ? r.data.readme : '');
       return true;
     },
@@ -89,7 +89,7 @@ function RepoStep({ fleetKey, harness, login, onRepo }: { fleetKey: string; harn
     setBusy(true);
     setError('');
     setOffer('');
-    const r = await call<{ share_repo: string }>('POST', crewApi(fleetKey, harness, '/sharing/repo'), body);
+    const r = await call<{ share_repo: string }>('POST', crewApi({ key: fleetKey }, harness, '/sharing/repo'), body);
     setBusy(false);
     if (r.ok) return onRepo(r.data.share_repo);
     setError(r.error);
@@ -175,7 +175,7 @@ function PreviewStep({ member, fleetKey, harness, onDone, onClose, onChoose }: {
   // usePollUntil as a one-shot load: it runs while `loading` is true and a returned true ends it; the repo has no load hook of its own.
   usePollUntil(
     async (isLive) => {
-      const r = await call<Preview>('POST', crewApi(fleetKey, harness, `${base}/preview`));
+      const r = await call<Preview>('POST', crewApi({ key: fleetKey }, harness, `${base}/preview`));
       if (!isLive()) return true;
       setLoading(false);
       if (r.ok) {
@@ -199,7 +199,7 @@ function PreviewStep({ member, fleetKey, harness, onDone, onClose, onChoose }: {
     if (!preview || busy) return;
     setBusy(true);
     setError('');
-    const r = await call<{ commit_url: string }>('POST', crewApi(fleetKey, harness, base), { sha256: preview.sha256, repo: preview.repo, private: preview.private, replaces_blob: preview.replaces_blob, ...(skip && { skip_secret_scan: true }) });
+    const r = await call<{ commit_url: string }>('POST', crewApi({ key: fleetKey }, harness, base), { sha256: preview.sha256, repo: preview.repo, private: preview.private, replaces_blob: preview.replaces_blob, ...(skip && { skip_secret_scan: true }) });
     setBusy(false);
     if (r.ok) return setCommit(r.data.commit_url);
     setError(r.error);
@@ -313,7 +313,7 @@ export function UnpublishConfirm({ name, fleetKey, harness, onDone, onGone, onCa
   const [error, setError] = useState('');
   const gone = useRef(onGone);
   gone.current = onGone;
-  const url = crewApi(fleetKey, harness, `/published/${encodeURIComponent(name)}`);
+  const url = crewApi({ key: fleetKey }, harness, `/published/${encodeURIComponent(name)}`);
   // One-shot load, as in the preview; setting `loading` again re-runs it after a 409.
   usePollUntil(
     async (isLive) => {

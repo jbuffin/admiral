@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, saveFleet, SLOW_TIMEOUT_MS, type Fleet } from './api';
+import { draftRoutine, draftStandingOrders, fetchStandingOrders, saveFleet, saveStandingOrders, type Fleet } from './api';
+import { fleetAddress, localFleet, type FleetAddress } from './fleetAddress';
 import { capabilities, loadCapabilities } from './capabilities';
 import { confirmFailure, confirmLabel, confirmOrdersBody, draftedCheckIndex, draftFailure, draftingOff, fieldWords, loosenedLines, joinGuidance, keptLimits, proseError, remainingLoosens, routineProblem, type Kept, type OrdersDraft } from './filing';
 import { fleets, loadFleets } from './fleets';
@@ -10,16 +11,11 @@ import { canAddCheck, checkTooLong, guidanceTooLong, MAX_CHECK_RUNES, MAX_GUIDAN
 import type { RoutineField, RoutineForm } from './routines';
 import { formOfRoutine, type Routine } from './routines';
 
-const draftPath = (fleet: string, what: 'standing-orders' | 'routines') => `/fleets/${encodeURIComponent(fleet)}/${what}/draft`;
-export const routineDraftPath = (fleet: string, id: string) => `/fleets/${encodeURIComponent(fleet)}/routine-drafts/${encodeURIComponent(id)}`;
-
 /** A drafted routine as the editor opens it: unsaved, with its first problem on its field. */
 export function openedDraft(a: { draft: Omit<Routine, 'id'>; problems: { field: string; message: string }[] | null }): [RoutineForm, { field: RoutineField; message: string } | undefined] {
   const first = a.problems?.[0];
   return [formOfRoutine({ ...a.draft, id: '' }), first ? routineProblem(first) : undefined];
 }
-
-const ordersPath = (fleet: string) => `/fleets/${encodeURIComponent(fleet)}/standing-orders`;
 
 interface OrdersAnswer {
   draft: OrdersDraft;
@@ -79,7 +75,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
     const key = fleet.key;
     setBusy(true);
     setError('');
-    const r = await call<OrdersAnswer>('POST', draftPath(key, 'standing-orders'), { prose }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = await draftStandingOrders<OrdersAnswer>(fleetAddress(fleet), prose);
     // A late answer belongs to the fleet it was asked for.
     if (!live.current || key !== fleet.key) return;
     setBusy(false);
@@ -117,8 +113,8 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
   };
 
   // The orders replace the whole list, so they are built from what is stored now plus the kept draft.
-  const storedOrders = async (key: string): Promise<StandingOrdersFields> => {
-    const r = await call<StandingOrdersFields>('GET', ordersPath(key));
+  const storedOrders = async (address: FleetAddress): Promise<StandingOrdersFields> => {
+    const r = await fetchStandingOrders<StandingOrdersFields>(address);
     return r.ok ? { checks: r.data.checks ?? [], guidance: r.data.guidance ?? '' } : shown;
   };
 
@@ -136,14 +132,16 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
   };
 
   const confirm = async (answer: OrdersAnswer) => {
-    const key = fleet.key;
+    const address = fleetAddress(fleet);
+    const local = localFleet(address);
+    if (!local) return;
     const limits = keptLimits(answer.draft.limits, removed, answer.changes.map((c) => c.field));
     const kept = { checks, guidance: guidance.trim() === '' ? '' : guidance };
     setSaving(true);
     setFailure(null);
     let saved = limitsSaved;
     if (limits) {
-      const r = await saveFleet(key, { limits });
+      const r = await saveFleet(local, { limits });
       if (!r.ok) {
         if (!live.current) return;
         setSaving(false);
@@ -155,8 +153,8 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
       if (live.current) setLimitsSaved(true);
     }
     if (kept.checks.length > 0 || kept.guidance !== '') {
-      const body = confirmOrdersBody(await storedOrders(key), kept);
-      const r = await call('PUT', ordersPath(key), body);
+      const body = confirmOrdersBody(await storedOrders(address), kept);
+      const r = await saveStandingOrders(address, body);
       if (!live.current) return;
       if (!r.ok) {
         setSaving(false);
@@ -178,11 +176,11 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
   const plainSave = async () => {
     const text = prose.trim();
     if (!text) return setError('Write what you want first.');
-    const key = fleet.key;
+    const address = fleetAddress(fleet);
     const kept = kind === 'check' ? { checks: [text], guidance: '' } : { checks: [], guidance: text };
     setBusy(true);
     setError('');
-    const r = await call('PUT', ordersPath(key), confirmOrdersBody(await storedOrders(key), kept));
+    const r = await saveStandingOrders(address, confirmOrdersBody(await storedOrders(address), kept));
     if (!live.current) return;
     setBusy(false);
     if (!r.ok) return setError(ordersMessage(saveFailure(r)));
@@ -410,7 +408,7 @@ export function DescribeRoutine({ fleet, onDrafted }: { fleet: Fleet; onDrafted:
     const key = fleet.key;
     setBusy(true);
     setError('');
-    const r = await call<{ draft: Omit<Routine, 'id'>; problems: { field: string; message: string }[] | null }>('POST', draftPath(key, 'routines'), { prose }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = await draftRoutine<{ draft: Omit<Routine, 'id'>; problems: { field: string; message: string }[] | null }>(fleetAddress(fleet), prose);
     if (!live.current || key !== fleet.key) return;
     setBusy(false);
     if (!r.ok) {

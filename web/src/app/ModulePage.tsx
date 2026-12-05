@@ -321,7 +321,7 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
   // Refetch whenever the page version moves.
   useEffect(() => {
     let stale = false;
-    void fetchModulePage(sourceKey).then((r) => {
+    void fetchModulePage({ key: sourceKey }).then((r) => {
       if (stale) return;
       if (r.ok) {
         setPage(r.data);
@@ -352,7 +352,7 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
     setGone('');
     let stale = false;
     setRow((cur) => (cur?.id === selected ? cur : { id: selected }));
-    void fetchModuleRow(sourceKey, selected).then((r) => {
+    void fetchModuleRow({ key: sourceKey }, selected).then((r) => {
       if (stale) return;
       if (r.ok) setRow({ id: selected, detail: r.data });
       else if (r.status === 404) {
@@ -381,12 +381,12 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
 
   const refresh = async () => {
     setRefreshing(true);
-    const r = await refreshModulePage(sourceKey);
+    const r = await refreshModulePage({ key: sourceKey });
     setRefreshing(false);
     setProblem(r.ok ? '' : r.error);
     // The server bumps the page version only when the page changed, so a page that never loaded needs its own fetch.
     if (r.ok && !pageRef.current) {
-      const p = await fetchModulePage(sourceKey);
+      const p = await fetchModulePage({ key: sourceKey });
       if (p.ok) setPage(p.data);
       else setProblem(p.error);
     }

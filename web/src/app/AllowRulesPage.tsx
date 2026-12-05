@@ -3,6 +3,7 @@ import { Button } from './Button';
 import { Flag } from './Flag';
 import { harnessName } from './harnessName';
 import { getAllowRules, removeAllowRule, unskipAllowRule, type AllowRule, type AllowRules, type Fleet, type Result } from './api';
+import { fleetAddress, localFleet } from './fleetAddress';
 
 export const ruleText = (r: AllowRule) => r.rule || (r.pattern ?? []).join(' ');
 const ruleKey = (r: AllowRule) => JSON.stringify([r.harness, r.repo ?? '', r.rule ?? '', r.pattern ?? []]);
@@ -41,12 +42,14 @@ function Rows({ label, list, busy, kind, onRemove }: { label: string; list: Allo
 
 /** A fleet's allow rules and skipped proposals. Rules come only from the Inbox, so this page only removes. */
 export function AllowRulesPage({ fleet }: { fleet: Fleet }) {
+  const local = localFleet(fleetAddress(fleet));
   const [shown, setShown] = useState<AllowRules | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const load = async () => {
-    const r = await getAllowRules(fleet.key);
+    if (!local) return;
+    const r = await getAllowRules(local);
     if (r.ok) setShown(r.data);
     setError(r.ok ? '' : r.error);
   };
@@ -95,7 +98,7 @@ export function AllowRulesPage({ fleet }: { fleet: Fleet }) {
                 </div>
               </div>
             ) : (
-              <Rows label="Allow rules" list={shown.rules} busy={busy} kind="rule" onRemove={(r) => void remove(() => removeAllowRule(fleet.key, r))} />
+              <Rows label="Allow rules" list={shown.rules} busy={busy} kind="rule" onRemove={(r) => local && void remove(() => removeAllowRule(local, r))} />
             )}
           </div>
           <h2 class="section-title">Skipped proposals</h2>
@@ -112,7 +115,7 @@ export function AllowRulesPage({ fleet }: { fleet: Fleet }) {
                 </div>
               </div>
             ) : (
-              <Rows label="Skipped proposals" list={shown.skipped} busy={busy} kind="skip" onRemove={(r) => void remove(() => unskipAllowRule(fleet.key, r))} />
+              <Rows label="Skipped proposals" list={shown.skipped} busy={busy} kind="skip" onRemove={(r) => local && void remove(() => unskipAllowRule(local, r))} />
             )}
           </div>
         </>
