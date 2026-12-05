@@ -182,6 +182,8 @@ export function go(path: string, search: string, replace = false) {
 export interface FleetView {
   active: string | null;
   keys: string[];
+  /** The shown fleet's station's sources; absent means this station's. */
+  shown?: { list: Source[]; loaded: boolean };
 }
 
 // fleets.ts imports this file, so it hands its state over instead of being imported.
@@ -217,7 +219,10 @@ export function pathAfterFleetSwitch(path: string, search: string, ref: string, 
 
 function normalize() {
   // Reads every input before deciding, so an effect over it never goes idle.
-  const t = settleTarget(location.pathname, location.search, sources.value, sourcesLoaded.value, fleetView());
+  const view = fleetView();
+  const here = { list: sources.value, loaded: sourcesLoaded.value };
+  const { list, loaded } = view.shown ?? here;
+  const t = settleTarget(location.pathname, location.search, list, loaded, view);
   const at = loc.value;
   if (t) history.replaceState(null, '', t.path + t.search);
   // An unchanged location isn't rewritten, or the effect over this would feed itself.

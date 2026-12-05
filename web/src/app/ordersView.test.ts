@@ -647,6 +647,19 @@ describe('parent groups in a view tab', () => {
         thisStation.value = STUDIO;
         expect(count([live({ session: 'a', station: STUDIO, order_station: SELF }), live({ session: 'b', station: STUDIO })])).toBe(1);
       });
+
+      it("counts, for another station's source, the ships working that station's order", () => {
+        thisStation.value = SELF;
+        const far = assigned([kid(31, 30), kid(32, 30)]).map((s) => ({ ...s, station: STUDIO }));
+        const ships = [
+          live({ session: 'theirs', station: STUDIO }),
+          live({ session: 'theirs-too', station: STUDIO }),
+          live({ session: 'sent-there', station: SELF, order_station: STUDIO }),
+          live({ session: 'ours', station: SELF }),
+          live({ session: 'sent-here', station: STUDIO, order_station: SELF }),
+        ];
+        expect(viewGroups(far, 'gh/assigned-to-me', NOW, ships, {})[0].ships).toBe(3);
+      });
     });
 
     it('counts a ship that holds two children once', () => {

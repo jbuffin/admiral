@@ -2,10 +2,13 @@ import { skillWarning } from './crewSkills';
 import { matchSkills } from './skillMenu';
 import type { SkillView } from './campaign';
 import { campaignLaunchPath } from './api';
+import type { FleetAddress } from './fleetAddress';
+import { otherStation } from './shipAddress';
 
 export interface SourceView {
   key: string;
   fleet: string;
+  station?: string;
 }
 export type SkillChoice = { kind: 'commodore' | 'none' } | { kind: 'skill'; name: string };
 export type CommodoreState = 'missing' | 'ok' | 'outdated' | 'unknown-version';
@@ -86,9 +89,9 @@ const EFFORTS: Record<string, string[]> = {
   codex: ['low', 'medium', 'high'],
 };
 
-// The server doesn't filter sources by fleet.
-export function sourcesForFleet<T extends SourceView>(sources: T[], fleet: string): T[] {
-  return sources.filter((s) => s.fleet === fleet);
+// The server doesn't filter sources by fleet, and two stations may share a fleet key.
+export function sourcesForFleet<T extends SourceView>(sources: T[], fleet: FleetAddress | null | undefined): T[] {
+  return fleet ? sources.filter((s) => s.fleet === fleet.key && otherStation(s) === otherStation(fleet)) : [];
 }
 
 /** The line under the skill box for a Commodore that is outdated or a loose copy; versions are free text from a manifest. */

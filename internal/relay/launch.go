@@ -45,7 +45,7 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	// A browser that goes away must not cut a launch short, or leave its ship without the link.
-	status, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships", body)
+	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships", body)
 	if claim != nil {
 		settle(claim, status, answer, ok)
 	}

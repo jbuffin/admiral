@@ -37,6 +37,12 @@ export const isLocal = (a: { station?: string }): boolean => !a.station || a.sta
 /** Whether a ship works one of this station's orders. */
 export const worksOwnOrder = (a: { station?: string; order_station?: string }): boolean => (a.order_station ? a.order_station === thisStation.value : isLocal(a));
 
+/** Whether a ship works an order of the station a fleet is shown from; no station is this one. */
+export const worksOrderOf = (a: { station?: string; order_station?: string }, station?: string): boolean => {
+  const shown = otherStation({ station });
+  return shown ? (a.order_station || a.station) === shown : worksOwnOrder(a);
+};
+
 /** False while `isLocal` may still be wrong: hold anything that can't be undone. */
 export const canTellLocal = (list: readonly { station?: string }[]): boolean => thisStation.value !== '' || !list.some((s) => s.station);
 

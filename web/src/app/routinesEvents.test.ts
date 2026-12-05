@@ -124,8 +124,8 @@ describe('the spend-reached notice', () => {
 describe('the empty event picker', () => {
   const src = { key: 'gh', name: 'GitHub', plugin: 'github', fleet: 'work', icon_url: '', has_schema: false, state: 'running', error: null, warnings: [], views: [] };
   it('tells a fleet with no source from a source that has not listed its events', () => {
-    expect(noEventsNote([], 'work')).toContain('no source');
-    expect(noEventsNote([src], 'work')).toContain("hasn't listed");
+    expect(noEventsNote([], { key: 'work' })).toContain('no source');
+    expect(noEventsNote([src], { key: 'work' })).toContain("hasn't listed");
   });
 });
 
@@ -141,7 +141,7 @@ describe('the event picker and the retired view trigger', () => {
   };
 
   it('offers no new_in_view entry even when a source lists one, and keeps the other kinds', () => {
-    const choices = eventChoices([withEvents], 'work');
+    const choices = eventChoices([withEvents], { key: 'work' });
     expect(choices.map((c) => c.on.kind)).toEqual(['review_requested', 'commented']);
     expect(choices.some((c) => /new in a view/i.test(c.group))).toBe(false);
   });

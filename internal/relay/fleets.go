@@ -91,7 +91,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "sources/{key}/connection/check"},
 	{method: http.MethodPut, name: "sources/{key}/orders/{id}"},
 	{method: http.MethodDelete, name: "sources/{key}/orders/{id}"},
-	{method: http.MethodGet, name: "plugins/{name}/icon"},
+	{method: http.MethodGet, name: "plugins/{name}/icon", icon: true},
 
 	{method: http.MethodGet, name: "config"},
 	{method: http.MethodGet, name: "fleets/{key}/repos"},
@@ -159,7 +159,7 @@ func (r *Relay) serveFleetLaunch(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	// A browser that goes away must not cut a launch short.
-	status, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships?"+launcher.FleetLaunchQuery+"=1", body)
+	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships?"+launcher.FleetLaunchQuery+"=1", body)
 	if !ok {
 		return
 	}

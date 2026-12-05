@@ -10,7 +10,7 @@ import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLi
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
 import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSelect, skillOfValue, skillValue } from './LaunchPickers';
-import type { SkillsAnswer } from './launchForm';
+import { sourcesForFleet, type SkillsAnswer } from './launchForm';
 import { normalizeLimits } from './limitsForm';
 import { RoutineTabs } from './RoutineTabs';
 import { onlyOn } from './stations';
@@ -189,7 +189,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const hold = holdFire.value?.fleet === fleetRef(fleetAddress(fleet)) ? holdFire.value.state.on : false;
   const docks = autopilotDocks(caps, fleet.docks);
   const l = form.launch;
-  const choices = eventChoices(fleetSources.value, fleet.key);
+  const choices = eventChoices(fleetSources.value, fleetAddress(fleet));
   const groups = [...new Set(choices.map((c) => c.group))].map((g) => [g, choices.filter((c) => c.group === g)] as const);
   const [problem, setProblem] = useState(drafted);
   // A drafted problem goes with the first edit of the field it names.
@@ -240,7 +240,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   }, [fleet.key, l.harness, l.dir, form.mode]);
 
   const known = dirs?.entries.find((d) => d.path === l.dir);
-  const scopeLine = l.dir && form.on ? checkoutScopeLine({ event: true, plugin: fleetSources.value.find((s) => s.key === form.on!.source && s.fleet === fleet.key)?.plugin, remotes: known?.remotes }) : null;
+  const scopeLine = l.dir && form.on ? checkoutScopeLine({ event: true, plugin: sourcesForFleet(fleetSources.value, fleetAddress(fleet)).find((s) => s.key === form.on!.source)?.plugin, remotes: known?.remotes }) : null;
   const dirsShown: DirsAnswer | null = dirs && l.dir && !dirs.entries.some((d) => d.path === l.dir) ? { ...dirs, entries: [...dirs.entries, { path: l.dir, name: l.dir, kind: 'checkout', ships_here: 0, remotes: [] }] } : dirs;
   const favorites = new Set((skills?.skills ?? []).filter((s) => s.favorite).map((s) => s.name));
   const skillSel = l.skill.kind === 'skill' && !favorites.has(l.skill.name) ? 'custom' : skillValue(l.skill);
@@ -315,7 +315,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
                 lastEvent.current = on;
                 set({ on });
               }}>
-              {!choices.some((c) => c.value === eventValue(form.on!)) ? <option value={eventValue(form.on)}>{triggerRemoved(form.on) ? 'New in view (removed)' : form.on.kind ? eventWords(fleetSources.value, fleet.key, form.on) : 'Choose an event'}</option> : null}
+              {!choices.some((c) => c.value === eventValue(form.on!)) ? <option value={eventValue(form.on)}>{triggerRemoved(form.on) ? 'New in view (removed)' : form.on.kind ? eventWords(fleetSources.value, fleetAddress(fleet), form.on) : 'Choose an event'}</option> : null}
               {groups.map(([group, list]) => (
                 <optgroup key={group} label={group}>
                   {list.map((c) => (
@@ -328,7 +328,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
             </select>
           </label>
           {triggerRemoved(form.on) ? <p class="note">{REMOVED_NOTE} Pick another event or a schedule to fix it.</p> : null}
-          {choices.length === 0 ? <p class="note">{noEventsNote(fleetSources.value, fleet.key)}</p> : triggerRemoved(form.on) ? null : <p class="note">Runs when this happens, with the Lookout reading the event first.</p>}
+          {choices.length === 0 ? <p class="note">{noEventsNote(fleetSources.value, fleetAddress(fleet))}</p> : triggerRemoved(form.on) ? null : <p class="note">Runs when this happens, with the Lookout reading the event first.</p>}
         </>
       ) : (
         <>
@@ -667,7 +667,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
                             <span class="pill">Broken</span> {REMOVED_NOTE}
                           </>
                         ) : r.on ? (
-                          `On: ${eventWords(fleetSources.value, fleet.key, r.on)}`
+                          `On: ${eventWords(fleetSources.value, fleetAddress(fleet), r.on)}`
                         ) : r.do.digest ? (
                           `Fleet digest, ${whenText(r.when, zone)}`
                         ) : (

@@ -12,6 +12,7 @@ import {
   type PageAction,
 } from "./api";
 import { Actions, Button } from "./Button";
+import { fleetRef, type SourceAddress } from "./fleetAddress";
 import { fleets, fleetSearch } from "./fleets";
 import { LaunchForm } from "./LaunchDialog";
 import { openableRow } from "./modules";
@@ -20,7 +21,8 @@ import { go } from "./router";
 import { Sheet, useCancelFocus } from "./Sheet";
 import { isWebUrl, showResult } from "./ToastRegion";
 import { MoreMenu } from "./MoreMenu";
-import { shipPath } from './shipAddress';
+import { otherStation, shipPath } from './shipAddress';
+import { OnlyThere } from './OnlyThere';
 
 type Values = Record<string, string | string[]>;
 type Run = {
@@ -47,6 +49,8 @@ interface Controller {
   pending: Pending;
   /** True while the page is in error: no module action runs. */
   blocked: boolean;
+  /** The other station whose module this is; unset on this station's own. */
+  away?: string;
   press: (target: ActionTarget, action: PageAction) => void;
 }
 
@@ -69,10 +73,13 @@ export const useUpdating = (target: ActionTarget) =>
 
 /** A module action's sheet and run state for one page: one run per row or notice, then "updating…" until the page's version moves. */
 export function useModuleActions(
-  sourceKey: string,
+  source: SourceAddress,
+  sourceFleet: string | undefined,
   version: number | undefined,
   blocked: boolean,
 ) {
+  const sourceKey = source.key;
+  const away = otherStation(source);
   const [runs, setRuns] = useState<Record<string, Run>>({});
   const [sheet, setSheet] = useState<{
     target: ActionTarget;
@@ -127,7 +134,7 @@ export function useModuleActions(
       ...r,
       [key]: { phase: "running", action: action.id, token },
     }));
-    const res = await runModuleAction({ key: sourceKey }, target, action.id, values);
+    const res = await runModuleAction(source, target, action.id, values);
     const tag = `module-action:${sourceKey}:${target.notice ? `notice:${target.id}` : target.id}`;
     if (!res.ok) {
       showResult({ tag, name: action.label, line: res.error, error: true });
@@ -170,7 +177,7 @@ export function useModuleActions(
   // Launch asks the server which fleet the issue routes to; a refusal shows its reason and opens nothing.
   const startLaunch = async (row: string, action: PageAction) => {
     setPending((p) => ({ ...p, [targetKey({ id: row })]: action.id }));
-    const r = await fetchLaunchTarget({ key: sourceKey }, row, action.id);
+    const r = await fetchLaunchTarget(source, row, action.id);
     settle(row);
     if (!r.ok) return failed(action, row, r.error);
     if (!fleets.value.some((f) => f.key === r.data.fleet))
@@ -180,7 +187,7 @@ export function useModuleActions(
 
   const startMessage = async (row: string, action: PageAction) => {
     setPending((p) => ({ ...p, [targetKey({ id: row })]: action.id }));
-    const r = await fetchMessagePreview({ key: sourceKey }, row, action.id);
+    const r = await fetchMessagePreview(source, row, action.id);
     settle(row);
     if (!r.ok) return failed(action, row, r.error);
     const ask = ++asks.current;
@@ -197,19 +204,21 @@ export function useModuleActions(
     const m = message;
     if (!m || m.busy) return;
     setMessage({ ...m, busy: true });
-    const r = await sendMessage({ key: sourceKey }, m.row, m.action.id, m.text);
+    const r = await sendMessage(source, m.row, m.action.id, m.text);
     if (r.ok) {
+      // The station names the chat as its own fleet's; from here it is that station's fleet.
+      const chat = away && sourceFleet ? `/app/chat?fleet=${encodeURIComponent(fleetRef({ station: away, key: sourceFleet }))}` : r.data.chat;
       if (open.current === m.ask) closeMessage();
       return showResult({
         tag: `module-action:${sourceKey}:${m.row}`,
         name: m.action.label,
         line: "Sent to AdmiralBot",
-        url: r.data.chat,
+        url: chat,
         linkLabel: "Open the chat",
       });
     }
     if (r.status === 409) {
-      const again = await fetchMessagePreview({ key: sourceKey }, m.row, m.action.id);
+      const again = await fetchMessagePreview(source, m.row, m.action.id);
       // The engineer closed the sheet while the send was out: it stays closed.
       if (open.current !== m.ask) return;
       if (again.ok && again.data.text !== m.text) {
@@ -226,9 +235,11 @@ export function useModuleActions(
     runs,
     pending,
     blocked,
+    away,
     press: (target, action) => {
       if (!openableRow(target.id) || !openableRow(action.id)) return;
       const kind = builtinOf(action);
+      if (kind === "launch" && away) return;
       const key = targetKey(target);
       if (kind === "open" || pending[key] || runs[key]) return;
       if (!enabledFor(kind, blocked)) return;
@@ -264,7 +275,7 @@ export function useModuleActions(
   ) : sheet ? (
     sheet.action.confirm === "form" ? (
       <FormSheet
-        sourceKey={sourceKey}
+        source={source}
         target={sheet.target}
         action={sheet.action}
         onClose={() => setSheet(null)}
@@ -322,6 +333,7 @@ export function ModuleActions({
               {a.label}
             </a>
           ) : null;
+        if (kind === "launch" && ctl?.away) return <OnlyThere key={a.id} class={cls(a)} label={a.label} station={ctl.away} />;
         const running = run?.phase === "running" && run.action === a.id;
         return (
           <button
@@ -473,13 +485,13 @@ function durationCheck(f: FormField, value: string): Check {
 const QUICK_PICKS: [string, number][] = [["15m", 15], ["30m", 30], ["1h", 60], ["1h 30m", 90], ["2h", 120]];
 
 function FormSheet({
-  sourceKey,
+  source,
   target,
   action,
   onClose,
   onSubmit,
 }: {
-  sourceKey: string;
+  source: SourceAddress;
   target: ActionTarget;
   action: PageAction;
   onClose: () => void;
@@ -490,7 +502,7 @@ function FormSheet({
   const [values, setValues] = useState<Values>({});
   useEffect(() => {
     let stale = false;
-    void fetchModuleForm({ key: sourceKey }, target, action.id).then((r) => {
+    void fetchModuleForm(source, target, action.id).then((r) => {
       if (stale) return;
       if (r.ok) {
         const f = { ...r.data, fields: r.data.fields ?? [] };
@@ -501,7 +513,7 @@ function FormSheet({
     return () => {
       stale = true;
     };
-  }, [sourceKey, target.notice, target.id, action.id]);
+  }, [source.key, source.station, target.notice, target.id, action.id]);
 
   const checks: Check[] = form
     ? form.fields.map((f) =>

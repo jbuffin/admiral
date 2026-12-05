@@ -8,8 +8,8 @@ describe('sourcesForFleet', () => {
       { key: 'b', fleet: 'stay' },
       { key: 'c', fleet: 'work' },
     ];
-    expect(sourcesForFleet(all, 'work').map((s) => s.key)).toEqual(['a', 'c']);
-    expect(sourcesForFleet(all, 'none')).toEqual([]);
+    expect(sourcesForFleet(all, { key: 'work' }).map((s) => s.key)).toEqual(['a', 'c']);
+    expect(sourcesForFleet(all, { key: 'none' })).toEqual([]);
   });
 });
 

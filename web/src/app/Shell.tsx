@@ -1,6 +1,6 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetSearch, fleetPending, fleetSources, loaded } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetSearch, fleetPending, fleetSources, loaded, shownSources } from './fleets';
 import { useSubscribe } from './hooks/subscribe';
 import { FleetSwitcher } from './FleetSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -15,7 +15,8 @@ import { LaunchForm } from './LaunchDialog';
 import { forYouLinkText } from './orderDetail';
 import { watchPresence } from './presence';
 import { ToastRegion } from './ToastRegion';
-import { ships, shipsLoaded, sources, sourcesLoaded } from './shipsLink';
+import { fleetRef } from './fleetAddress';
+import { ships, shipsLoaded } from './shipsLink';
 import { ShellOverlays } from './ShellOverlays';
 import { call, iconSrc, type Ship } from './api';
 import { CrewPage } from './CrewPage';
@@ -45,6 +46,7 @@ import { useWatch } from './hooks/watch';
 
 type ModuleItem = Extract<NavItem, { kind: 'module' }>;
 interface ModuleView {
+  station?: string;
   key: string;
   name: string;
   /** The route isn't settled yet: draw the skeleton and fetch nothing. */
@@ -76,7 +78,7 @@ function ModuleLink({ item, class: cls, size, onNavigate }: { item: ModuleItem; 
         onNavigate?.();
       }}
     >
-      {item.icon_url ? <img src={iconSrc(item.icon_url)} alt="" width={size} height={size} /> : <Icon name="orders" size={size} />}
+      {iconSrc(item.icon_url, item.station) ? <img src={iconSrc(item.icon_url, item.station)} alt="" width={size} height={size} /> : <Icon name="orders" size={size} />}
       {item.name}
       <WaitingBadge count={item.waiting} />
     </a>
@@ -215,7 +217,7 @@ function Stage({ surface, mod, title, phone }: { surface: Surface; mod: ModuleVi
   return (
     <div class="stage">
       <HoldFireBanner />
-      {mod ? mod.pending ? <ModuleSkeleton name={mod.name} title={title} phone={phone} /> : <ModulePage key={mod.key} sourceKey={mod.key} title={title} phone={phone} /> : surface.id === 'preferences' ? <Preferences phone={!!phone} /> : <Panel surface={surface} title={title} phone={phone} />}
+      {mod ? mod.pending ? <ModuleSkeleton name={mod.name} title={title} phone={phone} /> : <ModulePage key={fleetRef({ station: mod.station, key: mod.key })} sourceKey={mod.key} station={mod.station} title={title} phone={phone} /> : surface.id === 'preferences' ? <Preferences phone={!!phone} /> : <Panel surface={surface} title={title} phone={phone} />}
     </div>
   );
 }
@@ -223,7 +225,7 @@ function Stage({ surface, mod, title, phone }: { surface: Surface; mod: ModuleVi
 function MoreSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet label="More" onClose={onClose}>
-      {moreItems(fleetSources.value, activeFleet.value?.key).map((item) =>
+      {moreItems(fleetSources.value, activeFleetAddress.value).map((item) =>
         item.kind === 'module' ? (
           <ModuleLink key={`module:${item.key}`} item={item} class="menu-item" size={15} onNavigate={onClose} />
         ) : (
@@ -279,9 +281,10 @@ export function Shell() {
   useEffect(() => watchPush(), []);
   useWatch(watchStations);
   const known = surfaceOf(loc.value.path);
-  const route = known ? null : resolveModule(loc.value.path, sources.value, sourcesLoaded.value);
+  const { list, loaded: listed } = shownSources.value;
+  const route = known ? null : resolveModule(loc.value.path, list, listed);
   const pendingKey = moduleOf(loc.value.path)?.key ?? '';
-  const mod: ModuleView | null = route?.state === 'open' ? { key: route.source.key, name: route.source.name, pending: false } : route?.state === 'pending' ? { key: pendingKey, name: sources.value.find((s) => s.key === pendingKey)?.name || pendingKey, pending: true } : null;
+  const mod: ModuleView | null = route?.state === 'open' ? { key: route.source.key, station: route.source.station, name: route.source.name, pending: false } : route?.state === 'pending' ? { key: pendingKey, name: list.find((s) => s.key === pendingKey)?.name || pendingKey, pending: true } : null;
   const surface = known ?? SURFACES[0];
   // An overlay, not a replacement: a blip must not unmount a Launch sheet with typed work in it.
   return (
@@ -300,7 +303,7 @@ function DesktopShell({ surface, mod }: { surface: Surface; mod: ModuleView | nu
     <div class="shell">
       <nav class="side" aria-label="Main">
         <FleetSwitcher sheet={false} />
-        {navItems(fleetSources.value, activeFleet.value?.key).map((item) => {
+        {navItems(fleetSources.value, activeFleetAddress.value).map((item) => {
           if (item.kind === 'module') return <ModuleLink key={`module:${item.key}`} item={item} class="nav-link" size={15} />;
           const s = surfaceById(item.id);
           return (
