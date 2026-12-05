@@ -23,8 +23,8 @@ import { shipPath, shipKey } from './shipAddress';
 // Outside the pane, since the pane remounts when its ship leaves the list while the source still lists the PR.
 const merged = signal<ReadonlySet<string>>(new Set());
 
-function ReviewStatus({ source, url }: { source: string; url: string }) {
-  const read = usePRDetail(source, url);
+function ReviewStatus({ station, source, url }: { station?: string; source: string; url: string }) {
+  const read = usePRDetail({ station, key: source }, url);
   if (read.state === 'loading') return <p class="odetail-sub">Loading review status…</p>;
   if (read.state === 'failed') return <Failure message={read.error} />;
   const d = read.detail;
@@ -68,7 +68,8 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
   const action = campaignAction(o, campaignList.value);
   const onOrder = stack ? [...new Map([o, ...stack.children.map((c) => c.order)].flatMap((l) => shipsOnOrder(ships.value, l)).map((s) => [shipKey(s), s])).values()] : shipsOnOrder(ships.value, o);
   const ship = stack ? undefined : mooredShipOn(ships.value, o);
-  const prUrl = o.pr && o.url && !row.stackRow && !row.chainRow && sources.find((s) => s.key === row.source)?.plugin === 'github' ? o.url : null;
+  const source = sources.find((s) => s.key === row.source);
+  const prUrl = o.pr && o.url && !row.stackRow && !row.chainRow && source?.plugin === 'github' ? o.url : null;
   const isMerged = merged.value.has(row.key);
   return (
     <div class="odetail">
@@ -190,7 +191,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
           ))}
         </ul>
       ) : null}
-      {prUrl ? <ReviewStatus source={row.source} url={prUrl} /> : null}
+      {prUrl ? <ReviewStatus station={source?.station} source={row.source} url={prUrl} /> : null}
       <div class="odetail-actions">
         {isMerged ? <p class="line">Merged</p> : ship?.stack_ready && !reviews(ship) ? <ShipMerge ship={ship} onMerged={() => (merged.value = new Set(merged.value).add(row.key))} onError={setError} /> : null}
         <Failure message={error} />
