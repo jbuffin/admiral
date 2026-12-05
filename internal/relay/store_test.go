@@ -70,30 +70,55 @@ func heldOf(t *testing.T, r *relay.Relay, id string) []string {
 	return slices.DeleteFunc(held(t, r), func(s string) bool { return !strings.HasPrefix(s, id+"/") })
 }
 
-func TestStoredShipsAreListedAfterARestartAndGoOfflineByTheUsualRule(t *testing.T) {
-	t.Parallel()
+// storedThenRestarted is a rig whose relay stored one ship, last seen at epoch, and starts again an hour later.
+func storedThenRestarted(t *testing.T, whileDown func(*mac)) *offlineRig {
+	t.Helper()
 	path := storePath(t)
 	rig := newOfflineRig(t, nil, storedAt(path))
 	rig.waitHeld(aID + "/saltpaw")
 	rig.stop()
-
-	rig.mac.goDark()
+	whileDown(rig.mac)
 	rig.restart(path, time.Hour)
 	rig.waitHeld(aID + "/saltpaw")
+	return rig
+}
+
+// wantOfflineWhenListed checks every list a browser was told of that held the stored ship.
+func (rig *offlineRig) wantOfflineWhenListed() {
+	rig.t.Helper()
+	rig.eventually("Changed telling of the stored ship", func() bool {
+		return slices.ContainsFunc(rig.history(), func(s snapshot) bool { return len(s.ships) == 1 })
+	})
+	for _, s := range rig.history() {
+		if off, is := s.offline[aID]; len(s.ships) > 0 && (!is || !off.Seen.Equal(epoch)) {
+			rig.t.Fatalf("told of %q with offline %+v, want it offline and seen %s", s.ships, s.offline, epoch)
+		}
+	}
+}
+
+func TestAStoredStationIsOfflineFromARestartUntilItListsItsShips(t *testing.T) {
+	t.Parallel()
+	rig := storedThenRestarted(t, (*mac).goDark)
+	rig.wantOfflineWhenListed()
 	if !rig.r.ShipSessions()["saltpaw"] {
 		t.Errorf("sessions %v, want the stored ship's name taken", rig.r.ShipSessions())
 	}
-	rig.eventually("Changed telling of the stored ships", func() bool {
-		return slices.ContainsFunc(rig.history(), func(s snapshot) bool { return len(s.ships) == 1 && len(s.offline) == 0 })
-	})
-	rig.at(time.Hour + 29*time.Second)
-	rig.wantOnline("29 s after the restart")
-	rig.at(time.Hour + 30*time.Second)
-	rig.wantOffline("30 s after the restart")
-	if got := rig.r.Offline()[aID].Seen; !got.Equal(epoch) {
-		t.Errorf("seen %s, want %s from before the restart", got, epoch)
-	}
-	rig.wantShips("offline", aID+"/saltpaw")
+
+	// It answers, and has sent no ships yet.
+	rig.mac.comeBack()
+	rig.at(time.Hour + time.Minute)
+	rig.eventually("a subscription", rig.mac.subscribed)
+	rig.wantOffline("answering with no ships list")
+
+	rig.send(shipsFrame(aID + "/saltpaw"))
+	rig.eventually("the station back", func() bool { return !rig.isOffline() })
+}
+
+func TestAStoredStationOnAnotherVersionIsOfflineWithItsReasonAfterARestart(t *testing.T) {
+	t.Parallel()
+	rig := storedThenRestarted(t, func(m *mac) { m.set(func(m *mac) { m.versions = []int{2} }) })
+	rig.eventually("the reason", func() bool { return rig.r.Offline()[aID].Reason != "" })
+	rig.wantOfflineWhenListed()
 }
 
 func TestTheStoreKeepsWhenAnOfflineStationWasLastSeen(t *testing.T) {
@@ -348,6 +373,7 @@ func TestARepairedStationKeepsItsStoredShips(t *testing.T) {
 			rig.stations.set(auth.PairedStation{ID: aID, Name: "Mac Studio", URL: next.url, Token: "fake-token-call-a-2"})
 			rig.eventually("the new subscription", next.subscribed)
 			rig.wantShips("re-paired", aID+"/saltpaw")
+			rig.wantOnline("re-paired")
 			rig.stop()
 
 			next.goDark()
