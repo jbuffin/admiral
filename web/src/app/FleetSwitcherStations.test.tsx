@@ -1,0 +1,127 @@
+// The fleet switcher with other stations' fleets: order, colour, station chip, and what is disabled.
+import { fireEvent, render, screen, within } from '@testing-library/preact';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ATTIC, AWAY, boot, listed, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
+
+afterEach(stopAll);
+
+const trigger = () => document.querySelector('.switcher > button[aria-haspopup]') as HTMLElement;
+const rows = () => screen.getAllByRole('menuitemradio');
+const names = () => rows().map((r) => ['Homeport', 'Westwind', 'Far harbor', 'Far reef', 'Loft', 'Cellar'].find((n) => r.textContent?.includes(n)));
+const row = (name: string) => rows().find((r) => r.textContent?.includes(name)) as HTMLElement;
+const dot = (name: string) => (row(name).querySelector('.dot') as HTMLElement).style.background;
+const isDisabled = (el: HTMLElement) => el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true';
+const attic = () =>
+  listed(ATTIC, 'Attic', [
+    { key: 'loft', name: 'Loft' },
+    { key: 'cellar', name: 'Cellar' },
+  ]);
+
+async function open(url = '/app/ships?fleet=alpha', setup: (server: ReturnType<typeof stubServer>) => void = () => {}) {
+  const server = stubServer();
+  setup(server);
+  const page = await boot(url);
+  const { FleetSwitcher } = await import('./FleetSwitcher');
+  await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+  await vi.waitFor(() => expect(server.count('GET /api/v1/stations')).toBeGreaterThan(0));
+  render(<FleetSwitcher sheet={false} />);
+  fireEvent.click(trigger());
+  return { server, ...page };
+}
+const listedRows = (n: number) => vi.waitFor(() => expect(rows()).toHaveLength(n));
+
+test("lists this station's fleets first, then each other station's together", async () => {
+  await open(undefined, (server) => {
+    server.stations = [studio(), attic()];
+  });
+  await listedRows(6);
+  const all = names();
+  expect(all.slice(0, 2)).toEqual(['Homeport', 'Westwind']);
+  expect([all.slice(2, 4).join(), all.slice(4).join()].sort()).toEqual(['Far harbor,Far reef', 'Loft,Cellar']);
+});
+
+test("keeps each fleet's own colour, and gives one listed without a colour its place in its station's group", async () => {
+  await open(undefined, (server) => {
+    server.stations = [studio(), attic()];
+  });
+  await listedRows(6);
+  expect(dot('Far harbor')).toBe('#aa3366');
+  expect(dot('Far reef')).toBe('#2a9d8f');
+  expect(dot('Loft')).toBe('var(--fleet-0)');
+  expect(dot('Cellar')).toBe('var(--fleet-1)');
+});
+
+test("marks another station's fleets with its station, and this station's with none", async () => {
+  await open();
+  await listedRows(4);
+  expect(within(row('Far harbor')).getByTitle('On Studio').textContent).toContain('Studio');
+  expect(within(row('Far reef')).getByTitle('On Studio')).toBeTruthy();
+  expect(row('Homeport').querySelector('[title]')).toBeNull();
+  expect(row('Westwind').querySelector('[title]')).toBeNull();
+});
+
+test('writes the ref of a chosen remote fleet and marks its station on the switcher button', async () => {
+  await open();
+  await listedRows(4);
+  fireEvent.click(row('Far harbor'));
+  expect(urlRef()).toBe(AWAY);
+  await vi.waitFor(() => expect(within(trigger()).getByTitle('On Studio')).toBeTruthy());
+  expect(trigger().textContent).toContain('Far harbor');
+});
+
+test("keeps an offline station's fleet listed, marked offline, and opens it", async () => {
+  await open(undefined, (server) => {
+    server.stations = [studio({ online: false })];
+  });
+  await listedRows(4);
+  expect(within(row('Far harbor')).getByTitle('Studio is offline')).toBeTruthy();
+  expect(isDisabled(row('Far harbor'))).toBe(false);
+  fireEvent.click(row('Far harbor'));
+  expect(urlRef()).toBe(AWAY);
+  await vi.waitFor(() => expect(within(trigger()).getByTitle('Studio is offline')).toBeTruthy());
+});
+
+test('disables the fleets of an online station that needs an update, saying so', async () => {
+  await open(undefined, (server) => {
+    server.stations = [studio({ missing: ['fleet-relay'] })];
+  });
+  await listedRows(4);
+  expect(isDisabled(row('Far harbor'))).toBe(true);
+  fireEvent.click(row('Far harbor'));
+  expect(urlRef()).toBe('alpha');
+  await vi.waitFor(() => expect(screen.getAllByText(/Studio needs an update for this/).length).toBeGreaterThan(0));
+});
+
+test('reads the station list again when it is opened', async () => {
+  const page = await open();
+  await listedRows(4);
+  fireEvent.click(trigger());
+  const before = page.server.count('GET /api/v1/stations');
+  fireEvent.click(trigger());
+  await vi.waitFor(() => expect(page.server.count('GET /api/v1/stations')).toBeGreaterThan(before));
+});
+
+test("disables fleet settings on another station's fleet and goes nowhere", async () => {
+  const page = await open(`/app/ships?fleet=${AWAY}`);
+  const settings = await screen.findByRole('menuitem', { name: /Far harbor fleet settings/ });
+  expect(isDisabled(settings)).toBe(true);
+  fireEvent.click(settings);
+  await vi.waitFor(() => expect(screen.getByText(/Only on Studio itself/)).toBeTruthy());
+  expect(page.router.loc.value.path).toBe('/app/ships');
+});
+
+describe('on this station', () => {
+  test("opens a local fleet's settings as before", async () => {
+    const page = await open('/app/ships?fleet=zulu');
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Westwind fleet settings/ }));
+    expect(page.router.loc.value.path).toMatch(/^\/app\/preferences\/zulu\//);
+  });
+
+  test('lists only its own fleets, unmarked, when no station is paired', async () => {
+    await open(undefined, (server) => {
+      server.stations = [];
+    });
+    expect(names()).toEqual(['Homeport', 'Westwind']);
+    expect(screen.getByRole('menu', { name: 'Switch fleet' }).querySelector('[title]')).toBeNull();
+  });
+});

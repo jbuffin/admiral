@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { draftRoutine, draftStandingOrders, fetchStandingOrders, saveFleet, saveStandingOrders, type Fleet } from './api';
 import { fleetAddress, localFleet, type FleetAddress } from './fleetAddress';
-import { capabilities, loadCapabilities } from './capabilities';
+import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { confirmFailure, confirmLabel, confirmOrdersBody, draftedCheckIndex, draftFailure, draftingOff, fieldWords, loosenedLines, joinGuidance, keptLimits, proseError, remainingLoosens, routineProblem, type Kept, type OrdersDraft } from './filing';
 import { fleets, loadFleets } from './fleets';
 import { errorTarget, fieldMessage } from './fleetSettings';
 import { go, limitsPath } from './router';
+import { onlyOn } from './stations';
 import { canAddCheck, checkTooLong, guidanceTooLong, MAX_CHECK_RUNES, MAX_GUIDANCE_RUNES, ordersErrorTarget, ordersMessage, runes, saveFailure, type Sentence, type StandingOrdersFields } from './standingOrders';
 import type { RoutineField, RoutineForm } from './routines';
 import { formOfRoutine, type Routine } from './routines';
@@ -65,7 +66,8 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
     };
   }, [fleet.key]);
 
-  const judge = capabilities.value.find((f) => f.key === fleet.key)?.judge;
+  const judge = capabilitiesOf(fleetAddress(fleet))?.judge;
+  const { station } = fleetAddress(fleet);
   const plain = draftingOff(judge, offReason !== null);
   const reason = judge?.reason ?? offReason ?? '';
 
@@ -243,7 +245,14 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
         ) : null}
         <div class="routine-actions">
           {kind === 'limit' ? (
-            <Button label="Open Limits" href={limitsPath(fleet.key)} onClick={linkTo(limitsPath(fleet.key))} />
+            station ? (
+              <>
+                <Button label="Open Limits" disabled />
+                <span class="note">{onlyOn(station)}</span>
+              </>
+            ) : (
+              <Button label="Open Limits" href={limitsPath(fleet.key)} onClick={linkTo(limitsPath(fleet.key))} />
+            )
           ) : (
             <Button label="Save" variant="primary" type="submit" busy={busy} disabled={!prose.trim() || tooLong} />
           )}
@@ -305,9 +314,15 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
               </ul>
               <p class="note">
                 To change a value,{' '}
-                <a class="touch-link" href={limitsPath(fleet.key)} onClick={linkTo(limitsPath(fleet.key))}>
-                  open the Limits page
-                </a>
+                {station ? (
+                  <>
+                    <Button variant="link" label="open the Limits page" disabled /> ({onlyOn(station)})
+                  </>
+                ) : (
+                  <a class="touch-link" href={limitsPath(fleet.key)} onClick={linkTo(limitsPath(fleet.key))}>
+                    open the Limits page
+                  </a>
+                )}
                 .
               </p>
               {problemsOf('limits').map((p, i) => <p key={i} class="note error">{p.message}</p>)}

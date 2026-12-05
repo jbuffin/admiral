@@ -5,7 +5,9 @@ import type { Fleet, Source } from './api';
 import { fleets } from './fleets';
 import { ModulePage } from './ModulePage';
 import { loc } from './router';
+import { thisStation } from './shipAddress';
 import { sources } from './shipsLink';
+import { SELF, STUDIO } from './testStations';
 import { ToastRegion } from './ToastRegion';
 
 const start = { value: loc.value, url: location.href };
@@ -16,6 +18,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   sources.value = [];
   fleets.value = [];
+  thisStation.value = '';
   loc.value = start.value;
   history.replaceState({}, '', start.url);
 });
@@ -83,6 +86,11 @@ function server(h: Handlers = {}) {
     vi.fn(async (path: string, init: RequestInit = {}) => {
       const method = init.method ?? 'GET';
       const route = new URL(path, 'http://admiral.test').pathname.replace('/api/v1', '');
+      const far = `/stations/${STUDIO}`;
+      if (route === `${far}/fleet-launch/dirs`) return new Response(JSON.stringify({ entries: [{ path: '/p', name: 'p', kind: 'checkout', ships_here: 0 }], selected: '/p', clone: null }));
+      if (route === `${far}/launch-orders/skills`) return new Response(JSON.stringify({ mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [] }));
+      if (route === `${far}/launch-orders/crew`) return new Response(JSON.stringify({ members: [], warnings: [], errors: [] }));
+      if (route === `${far}/fleet-launch`) return json({ status: 201, body: { ship: { session: 'alpha-1' } } });
       const body = init.body ? JSON.parse(String(init.body)) : undefined;
       seen.push({ path: route, method, body });
       if (route === '/sources/deploys/page') return new Response(JSON.stringify(pageOf(h.state?.() ?? 'ready', h.notices)));
@@ -173,6 +181,20 @@ test('Launch opens the normal launch dialog in the fleet the issue routes to, an
   expect(body).not.toHaveProperty('order_id');
   expect(body).not.toHaveProperty('anyway');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+test("a ship launched in another station's fleet opens on that station", async () => {
+  thisStation.value = SELF;
+  server();
+  open();
+  fleets.value = [{ ...fleet('alpha', 'Far harbor'), station: STUDIO }];
+  press(await rowItem(), 'Start ship');
+  const dialog = await screen.findByRole('dialog', { name: 'Launch' });
+  const send = within(dialog).getByRole('button', { name: 'Launch' }) as HTMLButtonElement;
+  await waitFor(() => expect(send.disabled).toBe(false));
+  fireEvent.click(send);
+
+  await waitFor(() => expect(location.pathname).toBe(`/app/stations/${STUDIO}/ships/alpha-1`));
 });
 
 test.each([

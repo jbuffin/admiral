@@ -37,6 +37,7 @@ test('New fleet… starts no setup and leaves the page', async () => {
   render(<FleetSwitcher sheet={false} />);
   openNewFleet();
   await vi.advanceTimersByTimeAsync(5000);
-  expect(fetchSpy).not.toHaveBeenCalled();
+  // Opening the menu reads the station list; nothing else may be asked.
+  expect((fetchSpy.mock.calls as unknown as [string][]).filter(([url]) => url !== '/api/v1/stations')).toEqual([]);
   expect(assign).not.toHaveBeenCalled();
 });

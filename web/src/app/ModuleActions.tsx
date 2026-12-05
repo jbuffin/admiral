@@ -249,7 +249,7 @@ export function useModuleActions(
       fleet={fleet}
       issues={[launch.url]}
       onClose={() => setLaunch(null)}
-      onLaunched={(session) => go(shipPath({ session }), fleetSearch.value)}
+      onLaunched={(session, station) => go(shipPath({ station, session }), fleetSearch.value)}
     />
   ) : message ? (
     <MessageSheet

@@ -119,9 +119,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setCheckError('');
     setCheckCrew(true);
   };
-  const station = useLaunchStation(fleet, !campaign && !issues?.length, reset);
-  const away = station.away;
   const address = fleetAddress(fleet);
+  // Another station's order is read by that station, so it can't be sent on to a third.
+  const station = useLaunchStation(fleet, !campaign && !issues?.length && (!order || isLocalFleet(address)), reset);
+  const away = station.away;
   const lists = (list: 'dirs' | 'skills' | 'crew') => (away ? stationApi(away.id, `/launch-orders/${list}`) : launchListsPath(address, list));
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
@@ -345,7 +346,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setBusy(false);
     if (!r.ok) return setError(r.error);
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });
-    if (away) onLaunched?.(r.data.ship.session, away.id);
+    const ranOn = away?.id ?? (isLocalFleet(address) ? undefined : address.station);
+    if (ranOn) onLaunched?.(r.data.ship.session, ranOn);
     else onLaunched?.(r.data.ship.session);
     onClose();
   };

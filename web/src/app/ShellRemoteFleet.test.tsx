@@ -1,0 +1,147 @@
+// Each surface of another station's fleet draws before, and without, that station's config.
+import { fireEvent, render, screen, within } from '@testing-library/preact';
+import { afterEach, expect, test, vi } from 'vitest';
+import { AWAY, boot, dock, fleet, socket, studio, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
+
+afterEach(stopAll);
+
+const CONFIG = `/api/v1/stations/${STUDIO}/config`;
+const switcher = () => document.querySelector('.switcher > button[aria-haspopup]') as HTMLElement;
+const launch = () => screen.queryByRole('button', { name: 'Launch' });
+
+async function show(path: string, setup: (server: ReturnType<typeof stubServer>) => void = () => {}) {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const server = stubServer();
+  setup(server);
+  const page = await boot(`${path}?fleet=${AWAY}`);
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+  return { server, ...page };
+}
+const opened = async (server: ReturnType<typeof stubServer>) => {
+  await vi.waitFor(() => expect(switcher().textContent).toContain('Far harbor'));
+  await vi.waitFor(() => expect(server.count(`GET ${CONFIG}`)).toBeGreaterThan(0));
+};
+
+test.each([
+  ['/app/ships', () => screen.getByRole('heading', { name: 'Ships' })],
+  ['/app/chat', () => screen.getByRole('heading', { name: /AdmiralBot · Far harbor fleet/ })],
+])('draws %s with no Launch when the config cannot be read', async (path, drawn) => {
+  const page = await show(path);
+  await opened(page.server);
+  await vi.waitFor(() => expect(drawn()).toBeTruthy());
+  expect(launch()).toBeNull();
+});
+
+test.each([
+  ['/app/routines', () => screen.getByRole('heading', { name: 'Routines' })],
+  ['/app/routines/standing-orders', () => screen.getByText(/Standing orders apply only to work/)],
+  ['/app/crew', () => screen.getByRole('heading', { name: 'Crew' })],
+])('draws %s before the config answers', async (path, drawn) => {
+  const page = await show(path, (server) => void server.hold(CONFIG));
+  await opened(page.server);
+  await vi.waitFor(() => expect(drawn()).toBeTruthy());
+  expect(page.router.loc.value.path).toBe(path);
+});
+
+test("offers Launch once the config answers with the fleet's docks", async () => {
+  let answer = () => {};
+  const page = await show('/app/ships', (server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+    answer = server.hold(CONFIG);
+  });
+  await opened(page.server);
+  expect(launch()).toBeNull();
+  answer();
+  await vi.waitFor(() => expect(launch()).toBeTruthy());
+});
+
+const issue = { id: 'acme/api#1', title: 'Westwind order', url: 'https://github.com/acme/api/issues/1', repo: 'acme/api', author: 'zulu', hot: true };
+const base = { fleet: 'zulu', icon_url: '', has_schema: false, state: 'running', error: null, warnings: [] };
+const localSources = [
+  { ...base, key: 'gh', name: 'GitHub', plugin: 'github', capabilities: [], views: [{ id: 'assigned-to-me', title: 'Assigned', orders: [issue] }] },
+  { ...base, key: 'logbook', name: 'Logbook', plugin: 'logbook', capabilities: ['page'], page: { waiting: 0 }, views: [] },
+];
+
+test.each([
+  ['desktop', false],
+  ['phone', true],
+])("shows none of this station's modules or orders on another station's fleet of the same key (%s)", async (_, phone) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }));
+  stubServer();
+  const page = await boot('/app/orders?fleet=zulu');
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+  await vi.waitFor(() => expect(switcher()).toBeTruthy());
+  socket().receive({ type: 'sources', sources: localSources });
+  const order = () => screen.queryByText('Westwind order');
+  const module = () => screen.queryByText('Logbook');
+  const badge = () => document.querySelector('.nav-count.needs');
+  const openMore = () => {
+    if (phone) fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  };
+  await vi.waitFor(() => expect(order()).toBeTruthy());
+  expect(badge()).toBeTruthy();
+  openMore();
+  await vi.waitFor(() => expect(module()).toBeTruthy());
+  page.fleets.chooseFleet(AWAY);
+  await vi.waitFor(() => expect(page.fleets.activeFleet.value?.name).toBe('Far harbor'));
+  await vi.waitFor(() => expect(order()).toBeNull());
+  expect(module()).toBeNull();
+  expect(badge()).toBeNull();
+});
+
+test.each([
+  ['needs an update', [studio({ missing: ['fleet-relay'] })], 'Studio needs an update for this'],
+  ['leaves the list', [], "Studio isn't available"],
+])("keeps the open fleet, with Send and Launch off, when its station %s", async (_, later, reason) => {
+  const page = await show('/app/chat', (server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+  });
+  await opened(page.server);
+  const send = () => screen.queryByRole('button', { name: 'Send' });
+  await vi.waitFor(() => expect(send()).toBeTruthy());
+  await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks).toHaveLength(1));
+
+  page.server.stations = later;
+  socket().onopen?.();
+  await vi.waitFor(() => expect(screen.getByText(reason)).toBeTruthy());
+  expect(send()).toBeNull();
+  const settings = screen.getByRole('button', { name: 'AdmiralBot settings' });
+  expect(settings.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(settings);
+  await vi.waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('Only on Studio itself'));
+  expect(page.router.loc.value.path).toBe('/app/chat');
+  expect(switcher().textContent).toContain('Far harbor');
+  expect(urlRef()).toBe(AWAY);
+
+  page.router.go('/app/ships', page.fleets.fleetSearch.value);
+  await vi.waitFor(() => expect(screen.getByRole('heading', { name: 'Ships' })).toBeTruthy());
+  expect((launch() as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(reason)).toBeTruthy();
+  expect(urlRef()).toBe(AWAY);
+  expect(page.server.sent.filter((r) => /\/api\/v1\/(chat|fleets)\/zulu/.test(r))).toEqual([]);
+
+  page.fleets.chooseFleet('alpha');
+  await vi.waitFor(() => expect(switcher().textContent).toContain('Homeport'));
+  expect(screen.queryByText(reason)).toBeNull();
+});
+
+test("opens a ship launched in another station's fleet on that station", async () => {
+  const page = await show('/app/ships', (server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+    const relay = `/api/v1/stations/${STUDIO}`;
+    server.answers[`${relay}/fleet-launch/dirs`] = { entries: [{ path: '/p', name: 'p', kind: 'checkout', ships_here: 0 }], selected: '/p', clone: null };
+    server.answers[`${relay}/launch-orders/skills`] = { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [] };
+    server.answers[`${relay}/launch-orders/crew`] = { members: [], warnings: [], errors: [] };
+    server.answers[`${relay}/fleet-launch`] = { ship: { session: 'zulu-1' } };
+  });
+  await opened(page.server);
+  await vi.waitFor(() => expect(launch()).toBeTruthy());
+  fireEvent.click(launch()!);
+  const send = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'Launch' }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(send().disabled).toBe(false));
+  fireEvent.click(send());
+
+  await vi.waitFor(() => expect(page.router.loc.value.path).toBe(`/app/stations/${STUDIO}/ships/zulu-1`));
+});

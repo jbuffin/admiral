@@ -34,7 +34,7 @@ import {
 import { campaignList, endedOpen, noteCampaign, refreshCampaigns, reorderCampaigns } from './campaignsLink';
 import { useCardDrag } from './cardDrag';
 import { AddCampaign } from './AddCampaign';
-import { activeFleet, activeFleetRef, fleetPaint, fleets } from './fleets';
+import { activeFleet, activeFleetRef, fleetPaint, fleets, openableFleets } from './fleets';
 import { Choice } from './Choice';
 import { Icon } from './Icon';
 import { Link } from './NavLink';
@@ -543,7 +543,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     void load();
   }, [shipsKey]);
 
-  const fleet = fleets.value.find((f) => campaign && fleetRef(fleetAddress(f)) === refIn(campaign));
+  const fleet = openableFleets.value.find((f) => campaign && fleetRef(fleetAddress(f)) === refIn(campaign));
   const canStart = !!fleet && fleet.docks.length > 0;
   const sliceCtx = { ended: !!campaign?.ended, canStart };
   const checked = keepSelectable(selected, children, sliceCtx, ships.value);

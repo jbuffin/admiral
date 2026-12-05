@@ -4,9 +4,10 @@ import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
 import { Icon } from './Icon';
 import { activeFleet, fleetPaint, fleetSearch } from './fleets';
-import { fleetAddress, fleetRef, localFleet, type FleetAddress } from './fleetAddress';
+import { fleetAddress, fleetRef, localFleet, type FleetAddress, isLocalFleet } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
+import { onlyOn } from './stations';
 import { ships, shipsLink } from './shipsLink';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
@@ -463,7 +464,25 @@ function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: FleetAddress;
 
 const openTerminal = (fleet: FleetAddress) => go(chatTerminalPath(fleetRef(fleet)), fleetSearch.value);
 
+/** A control only the fleet's own station can use: shown disabled, saying why on a tap. */
+function OnlyThere({ label, station }: { label: string; station: string }) {
+  const [asked, setAsked] = useState(false);
+  return (
+    <span class="only-there">
+      <button type="button" class="btn" aria-disabled="true" onClick={() => setAsked(true)}>
+        {label}
+      </button>
+      {asked ? (
+        <span role="tooltip" class="menu-tip">
+          {onlyOn(station)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function OpenTerminal({ fleet }: { fleet: FleetAddress }) {
+  if (!isLocalFleet(fleet)) return <OnlyThere label="Open terminal" station={fleet.station!} />;
   return <Button label="Open terminal" onClick={() => openTerminal(fleet)} />;
 }
 
@@ -516,7 +535,9 @@ function Conversation({ fleet, phone, head }: { fleet: FleetAddress; phone: bool
           <Button label="New chat" busy={chat.resetting} pending={['fleet', ref, 'new-chat']} onClick={() => chat.newChat()} />
         </>,
         <>
-          {snap?.running ? <MenuItem label="Open terminal" onSelect={() => openTerminal(fleet)} /> : null}
+          {snap?.running ? (
+            <MenuItem label="Open terminal" onSelect={() => openTerminal(fleet)} disabled={!isLocalFleet(fleet)} reason={isLocalFleet(fleet) ? undefined : onlyOn(fleet.station!)} />
+          ) : null}
           <MenuItem label="New chat" onSelect={() => chat.newChat()} />
         </>,
         chat.resetting || isPending(['fleet', ref, 'new-chat']),
@@ -553,20 +574,24 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
   );
 }
 
-function Off({ fleet }: { fleet: Fleet }) {
+function Off({ fleet }: { fleet: Fleet & { station?: string } }) {
   const href = chatSettingsPath(fleet.key) + fleetSearch.value;
   return (
     <div class="chat-off">
-      <p class="line">{fleet.chat.off_reason}</p>
-      <Button
-        label="AdmiralBot settings"
-        href={href}
-        onClick={(e) => {
-          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-          e.preventDefault();
-          go(chatSettingsPath(fleet.key), fleetSearch.value);
-        }}
-      />
+      {fleet.chat.off_reason ? <p class="line">{fleet.chat.off_reason}</p> : null}
+      {isLocalFleet(fleetAddress(fleet)) ? (
+        <Button
+          label="AdmiralBot settings"
+          href={href}
+          onClick={(e) => {
+            if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            go(chatSettingsPath(fleet.key), fleetSearch.value);
+          }}
+        />
+      ) : (
+        <OnlyThere label="AdmiralBot settings" station={fleet.station!} />
+      )}
     </div>
   );
 }
@@ -577,8 +602,10 @@ export function ChatPanel({ surface, title, phone }: { surface: Surface; title: 
   const stacked = useStacked(phone);
   const address = fleet && fleetAddress(fleet);
   const ref = address && fleetRef(address);
-  const stray = fleet !== null && chatTerminalOf(loc.value.path) !== null && chatTerminalOf(loc.value.path) !== ref;
-  // A terminal path for another fleet shows this fleet's conversation, so the address says so.
+  const terminal = chatTerminalOf(loc.value.path);
+  const ownTerminal = !!address && isLocalFleet(address) && terminal === ref;
+  const stray = fleet !== null && terminal !== null && !ownTerminal;
+  // A terminal path for another fleet, or another station's, shows this fleet's conversation, so the address says so.
   useEffect(() => {
     if (stray) go('/app/chat', fleetSearch.value, true);
   }, [stray]);
@@ -596,7 +623,7 @@ export function ChatPanel({ surface, title, phone }: { surface: Surface; title: 
   return (
     <main class="panel chat-panel" aria-label={surface.title}>
       <div class="chat-main">
-        {fleet.chat.on && chatTerminalOf(loc.value.path) === ref ? (
+        {fleet.chat.on && ownTerminal ? (
           <ChatTerminal key={ref} fleet={address} head={head} />
         ) : fleet.chat.on ? (
           <Conversation key={ref} fleet={address} phone={phone} head={head} />
