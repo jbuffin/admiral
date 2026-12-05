@@ -57,7 +57,7 @@ func (s *FileStore) save(stations map[string]storedStation) error {
 	return os.Rename(tmp.Name(), s.Path)
 }
 
-// loadStore reads the stored stations, leaving out any that holds more than a live ships message may.
+// loadStore reads the stored stations, leaving out what a live ships message would not have been allowed to hold.
 func (r *Relay) loadStore() {
 	stations, err := r.Store.load()
 	if err != nil {
@@ -73,6 +73,7 @@ func (r *Relay) loadStore() {
 			r.storeChanged()
 			continue
 		}
+		st.Ships = own(st.Ships, id)
 		r.stored[id] = st
 	}
 }

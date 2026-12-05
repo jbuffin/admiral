@@ -126,8 +126,16 @@ func (r *Relay) Run(ctx context.Context) {
 		r.loadStore()
 		quit, written := make(chan struct{}), make(chan struct{})
 		go func() { defer close(written); r.writeStore(quit) }()
-		// Deferred before running.Wait, so it runs once no feed can change the store.
-		defer func() { close(quit); <-written }()
+		// Deferred before running.Wait, so it runs once no feed can change the store or see another message.
+		defer func() {
+			r.mu.Lock()
+			for _, f := range r.feeds {
+				r.keep(f, true)
+			}
+			r.mu.Unlock()
+			close(quit)
+			<-written
+		}()
 	}
 	var running sync.WaitGroup
 	defer running.Wait()
