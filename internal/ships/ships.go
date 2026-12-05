@@ -501,6 +501,11 @@ func (s *Service) messageFor(c *server.Client) any {
 		all = append(all, sh)
 	}
 	m := map[string]any{"type": "ships", "ships": all}
+	if s.StationOffline != nil {
+		if offline := s.StationOffline(); len(offline) > 0 {
+			m["offline"] = offline
+		}
+	}
 	encoded, err := server.Encode(m)
 	if err != nil {
 		return m

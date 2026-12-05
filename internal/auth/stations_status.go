@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/stationload"
 )
 
@@ -86,6 +87,8 @@ type stationStatus struct {
 	Online bool `json:"online"`
 	Summary
 	Missing []string `json:"missing"`
+	// Reason is why an offline station that answered cannot be used.
+	Reason string `json:"reason,omitempty"`
 }
 
 func (a *Auth) ownSummary() Summary {
@@ -132,6 +135,11 @@ type stationVersion struct {
 	Capabilities []string `json:"capabilities"`
 }
 
+// otherVersion is a station that answered, sharing no API version with this one.
+type otherVersion struct{ theirs []int }
+
+func (otherVersion) Error() string { return "no shared API version" }
+
 // The version first: a station on another API version may serve no /api/v1 route.
 func (a *Auth) askVersion(ctx context.Context, dns, token string) (stationVersion, error) {
 	var v stationVersion
@@ -139,7 +147,7 @@ func (a *Auth) askVersion(ctx context.Context, dns, token string) (stationVersio
 		return v, err
 	}
 	if !slices.ContainsFunc(v.APIVersions, func(n int) bool { return slices.Contains(a.apiVersions, n) }) {
-		return v, errors.New("no shared API version")
+		return v, otherVersion{v.APIVersions}
 	}
 	return v, nil
 }
@@ -172,7 +180,8 @@ func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error)
 	return p, nil
 }
 
-func (a *Auth) askStations(ctx context.Context) map[string]probe {
+// askStations is what each station answered, and why each one on another API version cannot be used.
+func (a *Auth) askStations(ctx context.Context) (map[string]probe, map[string]string) {
 	ctx, cancel := context.WithTimeout(ctx, a.statusWait)
 	defer cancel()
 	a.mu.Lock()
@@ -187,10 +196,16 @@ func (a *Auth) askStations(ctx context.Context) map[string]probe {
 		wg sync.WaitGroup
 		mu sync.Mutex
 	)
-	answers := map[string]probe{}
+	self := a.Self().Name
+	answers, reasons := map[string]probe{}, map[string]string{}
 	for _, s := range ask {
 		wg.Go(func() {
 			p, err := a.askStation(ctx, s.NodeName, s.PeerToken)
+			if other := (otherVersion{}); errors.As(err, &other) {
+				mu.Lock()
+				reasons[s.ID] = server.OtherVersionReason(a.apiVersions, other.theirs, self, s.Name)
+				mu.Unlock()
+			}
 			if err != nil {
 				return
 			}
@@ -201,7 +216,7 @@ func (a *Auth) askStations(ctx context.Context) map[string]probe {
 		})
 	}
 	wg.Wait()
-	return answers
+	return answers, reasons
 }
 
 // keepAnswer saves what a station said, so it still shows while the station is offline.

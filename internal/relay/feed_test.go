@@ -96,6 +96,10 @@ func newFakeStation(t *testing.T, script func(n int) []string) *fakeStation {
 	var mu sync.Mutex
 	n := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/version" {
+			http.NotFound(w, r)
+			return
+		}
 		f.dials <- dial{r.URL.Path, r.Header.Get("Authorization")}
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
