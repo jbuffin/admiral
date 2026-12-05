@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -44,6 +46,37 @@ func TestAChildAnotherStationsShipClaimsIsUnderwayNamingItsStationAndIsNotNextTo
 	// A commitment's pass launches only what the snapshot has an order for.
 	if o, ok := r.svc.Snapshot(c.ID).Orders[issURL(21)]; ok {
 		t.Errorf("snapshot still offers child 21 to launch: %+v", o)
+	}
+}
+
+func TestAdmiralBotReadsAnotherStationsHolderAsAShipInItsFleetOnItsStation(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, sliceTree())
+	c := r.follow(rootURL)
+	named, _ := ships.ClaimKey(issURL(31))
+	unnamed, _ := ships.ClaimKey(issURL(41))
+	r.svc.GroupClaims = func() map[string]ships.Holder {
+		return map[string]ships.Holder{
+			named:   {Ship: ships.Ship{Name: "Dory", Session: "dory", Fleet: "work", FleetName: "Work"}, Station: "Studio Mac"},
+			unnamed: {Ship: ships.Ship{Session: "vesper-vane", Fleet: "side"}, Station: "Studio Mac"},
+		}
+	}
+	req := httptest.NewRequest("GET", "/api/campaigns/"+c.ID, nil)
+	rec := httptest.NewRecorder()
+	r.mux.ServeHTTP(rec, req.WithContext(actor.WithFleet(context.Background(), c.Fleet)))
+	var got struct{ Root peerNode }
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("GET campaign = %d %s: %v", rec.Code, rec.Body, err)
+	}
+	for url, want := range map[string]string{issURL(31): "a ship in fleet Work on Studio Mac", issURL(41): "a ship in fleet side on Studio Mac"} {
+		if n := got.Root.child(url); n == nil || n.Ship != want || n.ShipStation != "Studio Mac" {
+			t.Errorf("%s = %+v, want ship %q on Studio Mac", url, n, want)
+		}
+	}
+	for _, private := range []string{"Dory", "dory", "vesper-vane"} {
+		if strings.Contains(rec.Body.String(), private) {
+			t.Errorf("body names the peer's ship %q: %s", private, rec.Body)
+		}
 	}
 }
 

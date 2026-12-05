@@ -1,6 +1,7 @@
 package follow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -137,7 +138,11 @@ func toNode(n *campaigns.Node) *nodeView {
 }
 
 func (s *Service) json(f Followed) campaignView {
-	v := s.view(f)
+	return s.jsonOf(f, s.groupClaims())
+}
+
+func (s *Service) jsonOf(f Followed, group map[string]ships.Holder) campaignView {
+	v := s.viewOf(f, group)
 	out := campaignView{ID: f.ID, URL: f.URL, Fleet: f.Fleet, WorkRepo: f.WorkRepo, Ended: f.Ended(), ReadErr: f.ReadError,
 		Progress: progressView{v.Progress.Closed, v.Progress.Total}, Counts: map[string]int{}, Root: toNode(v.Root),
 		MaxShips: f.MaxShips, MaxShipsDefault: s.maxShipsDefault()}
@@ -293,7 +298,25 @@ func (s *Service) serveGet(w http.ResponseWriter, r *http.Request) {
 	if !f.Ended() && s.now().Sub(s.lastTried(f)) >= PageFloor {
 		s.startReread(f.ID, false)
 	}
-	writeJSON(w, http.StatusOK, s.json(f))
+	group := s.groupClaims()
+	out := s.jsonOf(f, group)
+	if _, acting := actor.FleetOf(r.Context()); acting && out.Root != nil {
+		hidePeerShips(out.Root, group)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// hidePeerShips keeps AdmiralBot's fleet privacy: another station's ship is known to it only by fleet and station.
+// group must be the one the view was built from, so every such node has its holder.
+func hidePeerShips(n *nodeView, group map[string]ships.Holder) {
+	if n.ShipStation != "" {
+		k, _ := ships.ClaimKey(n.URL)
+		h := group[k]
+		n.Ship = "a ship in fleet " + cmp.Or(h.Ship.FleetName, h.Ship.Fleet) + " on " + n.ShipStation
+	}
+	for i := range n.Children {
+		hidePeerShips(&n.Children[i], group)
+	}
 }
 
 func (s *Service) serveUnfollow(w http.ResponseWriter, r *http.Request) {
