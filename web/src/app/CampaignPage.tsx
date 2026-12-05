@@ -518,8 +518,8 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const [doneOpen, setDoneOpen] = useState(false);
   const fastSince = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // Bumped when the page moves on, so an answer for the campaign it left is dropped.
-  const run = useRef(0);
+  // Replaced when the page moves on, so an answer for the campaign it left is dropped.
+  const run = useRef<object>({});
   // The id alone doesn't say whose campaign this is: '' is this station, null not known yet.
   const from = fleetPending.value ? null : (activeFleetAddress.value?.station ?? '');
 
@@ -548,7 +548,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     setCampaign(null);
     void load();
     return () => {
-      run.current++;
+      run.current = {};
       clearTimeout(timer.current);
     };
   }, [id, from]);
