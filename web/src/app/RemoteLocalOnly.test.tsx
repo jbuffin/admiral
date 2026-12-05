@@ -1,9 +1,12 @@
 // Controls on another station's fleet that only that station can use.
-import { fireEvent, render, screen } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { AWAY, boot, fleet, STUDIO, stopAll, stubServer } from './testRemoteFleets';
 
-afterEach(stopAll);
+afterEach(() => {
+  cleanup();
+  stopAll();
+});
 
 const REMOTE = `/api/v1/stations/${STUDIO}/fleets/zulu`;
 const ORDERS = { checks: [], guidance: '', preset: 'work', sentences: [{ field: 'ships', sentence: 'Ships ask first.' }], overridden: [] };
@@ -48,9 +51,29 @@ test("offers only the fleet's Hold fire on another station's fleet", async () =>
   await vi.waitFor(() => expect(toggle('Hold fire').disabled).toBe(false));
 
   expect(toggle('Hold fire, all fleets').disabled).toBe(true);
-  expect(screen.getByText('Only on Studio itself')).toBeTruthy();
+  expect(screen.getAllByText('Only on Studio itself').length).toBeGreaterThan(0);
   fireEvent.click(toggle('Hold fire, all fleets'));
   fireEvent.click(toggle('Hold fire'));
   await vi.waitFor(() => expect(server.count(`POST ${REMOTE}/hold-fire/on`)).toBe(1));
   expect(server.sent.filter((r) => r.startsWith('POST /api/v1/hold-fire'))).toEqual([]);
+});
+
+test.each([
+  ['on', true, 'Hold fire is on for all fleets on Studio: routines ask first.'],
+  ['off', false, null],
+])("on another station's fleet the banner and the all-fleets switch both show that station's hold %s", async (_, on, said) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const server = stubServer();
+  server.answers[`${REMOTE}/hold-fire`] = { on, global: { on }, fleet: { on: false }, worker_ships: 0, all_worker_ships: 0 };
+  await boot(`/app/routines?fleet=${AWAY}`);
+  const { watchHoldFire } = await import('./holdFireLink');
+  onTestFinished(watchHoldFire());
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+  const all = () => screen.getByRole('switch', { name: 'Hold fire, all fleets' }) as HTMLButtonElement;
+  await vi.waitFor(() => expect((screen.getByRole('switch', { name: 'Hold fire' }) as HTMLButtonElement).disabled).toBe(false));
+
+  expect(all().disabled).toBe(true);
+  expect(all().getAttribute('aria-checked')).toBe(String(on));
+  await vi.waitFor(() => expect(document.querySelector('.holdfire-banner span')?.textContent ?? null).toEqual(said && expect.stringContaining(said)));
 });

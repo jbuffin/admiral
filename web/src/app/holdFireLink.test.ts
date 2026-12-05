@@ -59,16 +59,16 @@ describe('the result of Stop all worker-launched', () => {
   it('says how many ships it stopped, in the singular for one', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, { stopped: ['a'], failed: [] })));
     await stopWorkerShips({ key: 'work' }, 'fleet');
-    expect(stopResult.value).toBe('Stopped 1 ship');
+    expect(stopResult.value?.text).toBe('Stopped 1 ship');
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, { stopped: ['a', 'b'], failed: [] })));
     await stopWorkerShips({ key: 'work' }, 'fleet');
-    expect(stopResult.value).toBe('Stopped 2 ships');
+    expect(stopResult.value?.text).toBe('Stopped 2 ships');
   });
 
   it('lists the ships it could not stop beside the count of those it did', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, { stopped: ['a'], failed: ['b', 'c'] })));
     expect(await stopWorkerShips({ key: 'work' }, 'fleet')).toBe('Could not stop b, c.');
-    expect(stopResult.value).toBe('Stopped 1 ship');
+    expect(stopResult.value?.text).toBe('Stopped 1 ship');
   });
 });
 

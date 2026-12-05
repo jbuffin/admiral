@@ -5,7 +5,7 @@ import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
 import { Icon } from './Icon';
 import { activeFleet, fleetPaint, fleetSearch } from './fleets';
-import { fleetAddress, fleetRef, localFleet, type FleetAddress, isLocalFleet } from './fleetAddress';
+import { fleetAddress, fleetRef, type FleetAddress, isLocalFleet, refOf } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
 import { onlyOn } from './stations';
@@ -57,7 +57,7 @@ function QuestionCard({ item, chat }: { item: Extract<ThreadItem, { kind: 'quest
 }
 
 function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'commitment' }>; fleet: FleetAddress }) {
-  const v = commitmentCardView(item, localFleet(fleet)?.key);
+  const v = commitmentCardView(item, fleet);
   return (
     <div class="convo-card chat-card">
       <p class="chat-card-eyebrow">{v.eyebrow}</p>
@@ -88,6 +88,7 @@ function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'co
           }}
         />
       ) : null}
+      {item.card.outcome === 'aged' && fleet.station ? <OnlyThere label="Review in Preferences" station={fleet.station} /> : null}
     </div>
   );
 }
@@ -125,8 +126,7 @@ function FollowingCardView({ item }: { item: Extract<ThreadItem, { kind: 'follow
 }
 
 function ShipCardView({ item, station }: { item: Extract<ThreadItem, { kind: 'ship' }>; station?: string }) {
-  // Another station's chat must not resolve its ship names against this station's ships.
-  const v = shipCardView(item, station ? [] : ships.value);
+  const v = shipCardView(item, ships.value, station);
   const [showFindings, setShowFindings] = useState(false);
   return (
     <div class="convo-card chat-card">
@@ -157,7 +157,7 @@ function ShipCardView({ item, station }: { item: Extract<ThreadItem, { kind: 'sh
 }
 
 function LaunchLineView({ item, station }: { item: Extract<ThreadItem, { kind: 'launch_line' }>; station?: string }) {
-  const v = launchLineView(item, station ? [] : ships.value);
+  const v = launchLineView(item, ships.value, station);
   const [open, setOpen] = useState(false);
   return (
     <div class="convo-card chat-card launch-line">
@@ -226,7 +226,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    void fetchLaunchState(ref, c.routine, item.id).then((st) => {
+    void fetchLaunchState({ station: fleet.station, key: fleet.key }, c.routine, item.id).then((st) => {
       if (!live || !st) return;
       if (st.undone) setUndone(true);
       if (st.promotedShip) setPromotedShip(st.promotedShip);
@@ -234,7 +234,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
     return () => {
       live = false;
     };
-  }, [ref, c.routine, item.id]);
+  }, [fleet.station, fleet.key, c.routine, item.id]);
   const v = launchCardView(item, { ships: station ? [] : ships.value, undone, promotedShip });
   const shipHref = station ? shipPath({ station, session: c.ship }) : v.shipHref;
   const promotedHref = station && v.promotedShip ? shipPath({ station, session: v.promotedShip }) : v.promotedHref;
@@ -290,9 +290,9 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
           <p class="line">{confirming === 'undo' ? v.undoConfirm : v.promoteConfirm}</p>
           <Actions class="confirm-actions">
           {confirming === 'undo' ? (
-            <Button variant="danger" label="Confirm undo" pending={['launch', ref, c.routine, item.id, 'undo']} onClick={() => run(() => undoLaunch(ref, c.routine, item.id), () => { setUndone(true); setConfirming(''); })} />
+            <Button variant="danger" label="Confirm undo" pending={['launch', ref, c.routine, item.id, 'undo']} onClick={() => run(() => undoLaunch(fleet, c.routine, item.id), () => { setUndone(true); setConfirming(''); })} />
           ) : (
-            <Button variant="danger" label="Confirm promote" pending={['launch', ref, c.routine, item.id, 'promote']} onClick={() => run(() => promoteLaunch(ref, c.routine, item.id), (d) => { setPromotedShip(d?.promoted_ship ?? ''); setConfirming(''); })} />
+            <Button variant="danger" label="Confirm promote" pending={['launch', ref, c.routine, item.id, 'promote']} onClick={() => run(() => promoteLaunch(fleet, c.routine, item.id), (d) => { setPromotedShip(d?.promoted_ship ?? ''); setConfirming(''); })} />
           )}
           <Button label="Cancel" onClick={() => setConfirming('')} />
           </Actions>
@@ -552,13 +552,13 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
       now={now}
       peek={state}
       back={{ href: chatHref + search, go: () => go(chatHref, search) }}
-      rowHref={(t) => (t.item !== undefined ? chatPeekPath(fleetRef(fleetAddress(fleet)), t, t.item) : null)}
+      rowHref={(t) => (t.item !== undefined ? chatPeekPath(refOf(fleet), t, t.item) : null)}
       empty="Nothing needs you."
     />
   );
 }
 
-function Off({ fleet }: { fleet: Fleet & { station?: string } }) {
+function Off({ fleet }: { fleet: Fleet }) {
   const href = chatSettingsPath(fleet.key) + fleetSearch.value;
   return (
     <div class="chat-off">

@@ -16,8 +16,9 @@ function useByDock<T>() {
   return { map, now, put };
 }
 
-/** An install or update per dock (fleet and harness), so a result shows whenever the dialog is on the dock it was for and on no other. */
-export function useCommodoreRun({ key: fleet }: LocalFleet, harness: string) {
+/** An install or update per dock (fleet and harness), so a result shows whenever the dialog is on the dock it was for and on no other. Never starts without a fleet of this station. */
+export function useCommodoreRun(local: LocalFleet | null, harness: string) {
+  const fleet = local?.key;
   const dock = `${fleet}\n${harness}`;
   const dockNow = useRef(dock);
   dockNow.current = dock;
@@ -41,6 +42,7 @@ export function useCommodoreRun({ key: fleet }: LocalFleet, harness: string) {
   }, [dock]);
 
   const start = async (action: CommodoreRun['action']) => {
+    if (!local) return;
     const d = dock;
     const cur = runs.now.current[d];
     if (cur && cur.status !== 'failed') return;

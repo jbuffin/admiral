@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { fleetAddress, fleetRef, refIn } from './fleetAddress';
+import { refIn, refOf } from './fleetAddress';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { setCampaignAutoMerge, fetchCampaign, followCampaign, setCampaignMaxShips, setCampaignOverride, setCampaignWorkRepo, unfollowCampaign, type Result } from './api';
 import { Actions, Button } from './Button';
@@ -34,7 +34,7 @@ import {
 import { campaignList, endedOpen, noteCampaign, refreshCampaigns, reorderCampaigns } from './campaignsLink';
 import { useCardDrag } from './cardDrag';
 import { AddCampaign } from './AddCampaign';
-import { activeFleet, activeFleetRef, fleetPaint, fleets, openableFleets } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleets, openableFleets } from './fleets';
 import { Choice } from './Choice';
 import { Icon } from './Icon';
 import { Link } from './NavLink';
@@ -171,7 +171,7 @@ function CampaignSidebar() {
 }
 
 function AddCampaignModal() {
-  const fleet = activeFleetRef.value;
+  const fleet = activeFleetAddress.value;
   if (!addOpen.value || !fleet) return null;
   return <AddCampaign fleet={fleet} onClose={() => (addOpen.value = false)} />;
 }
@@ -543,7 +543,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     void load();
   }, [shipsKey]);
 
-  const fleet = openableFleets.value.find((f) => campaign && fleetRef(fleetAddress(f)) === refIn(campaign));
+  const fleet = openableFleets.value.find((f) => campaign && refOf(f) === refIn(campaign));
   const canStart = !!fleet && fleet.docks.length > 0;
   const sliceCtx = { ended: !!campaign?.ended, canStart };
   const checked = keepSelectable(selected, children, sliceCtx, ships.value);

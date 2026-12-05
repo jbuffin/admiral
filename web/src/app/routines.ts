@@ -244,7 +244,7 @@ export function launchOnDock(l: RoutineForm['launch'], harness: string): Routine
 }
 
 /** The shell-wide banner for Hold fire; null while neither switch is on. */
-export function holdFireBanner(state: HoldFireState | null, fleetName: string, now: Date): HoldFireBanner | null {
+export function holdFireBanner(state: HoldFireState | null, fleetName: string, now: Date, station?: string): HoldFireBanner | null {
   if (!state) return null;
   const scope = state.global.on ? 'all' : state.fleet.on ? 'fleet' : null;
   if (!scope) return null;
@@ -253,7 +253,7 @@ export function holdFireBanner(state: HoldFireState | null, fleetName: string, n
   const at = sw.at ?? '';
   const who = by === 'admiralbot' ? 'AdmiralBot' : 'you';
   const when = at ? ago(at, now) : '';
-  const where = scope === 'all' ? 'all fleets' : fleetName;
+  const where = scope === 'all' ? (station ? `all fleets on ${station}` : 'all fleets') : fleetName;
   return { scope, by, at, text: `Hold fire is on for ${where}: routines ask first. Turned on by ${who}${when ? `, ${when}` : ''}.` };
 }
 

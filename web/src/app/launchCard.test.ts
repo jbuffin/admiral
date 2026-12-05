@@ -124,21 +124,21 @@ describe('Promote on the launch card', () => {
 
   it('posts to the record’s promote route and passes the new ship or a refusal on', async () => {
     let calls = record(200, { id: 'trig-1', promoted: true, promoted_ship: 'swift-heron' });
-    const ok = await promoteLaunch('work', 'r1', 'trig-1');
+    const ok = await promoteLaunch({ key: 'work' }, 'r1', 'trig-1');
     expect(calls).toEqual([{ url: '/api/v1/fleets/work/routines/r1/runs/trig-1/promote', method: 'POST' }]);
     expect(ok).toMatchObject({ ok: true, data: { promoted_ship: 'swift-heron' } });
     calls = record(409, { error: 'the global cap of 4 ships is reached' });
-    expect(await promoteLaunch('work', 'r1', 'trig-1')).toMatchObject({ ok: false, error: 'the global cap of 4 ships is reached' });
+    expect(await promoteLaunch({ key: 'work' }, 'r1', 'trig-1')).toMatchObject({ ok: false, error: 'the global cap of 4 ships is reached' });
   });
 
   it('a reload reads the promoted ship, and the undone state, from the one record', async () => {
     const calls = record(200, { id: 'trig-1', promoted: true, promoted_ship: 'swift-heron' });
-    expect(await fetchLaunchState('work', 'r1', 'trig-1')).toEqual({ undone: false, promotedShip: 'swift-heron' });
+    expect(await fetchLaunchState({ key: 'work' }, 'r1', 'trig-1')).toEqual({ undone: false, promotedShip: 'swift-heron' });
     expect(calls).toEqual([{ url: '/api/v1/fleets/work/routines/r1/runs/trig-1', method: 'GET' }]);
     record(200, { id: 'trig-1', undone: true });
-    expect(await fetchLaunchState('work', 'r1', 'trig-1')).toEqual({ undone: true, promotedShip: '' });
+    expect(await fetchLaunchState({ key: 'work' }, 'r1', 'trig-1')).toEqual({ undone: true, promotedShip: '' });
     record(404, { error: 'no such record' });
-    expect(await fetchLaunchState('work', 'r1', 'trig-1')).toBeUndefined();
+    expect(await fetchLaunchState({ key: 'work' }, 'r1', 'trig-1')).toBeUndefined();
   });
 });
 
@@ -151,19 +151,19 @@ describe('the launch card’s calls', () => {
 
   it('Undo posts to the trigger record’s undo route and passes a refusal on', async () => {
     const calls = record();
-    expect((await undoLaunch('work', 'r1', 'trig-1')).ok).toBe(true);
+    expect((await undoLaunch({ key: 'work' }, 'r1', 'trig-1')).ok).toBe(true);
     expect(calls).toEqual([{ url: '/api/v1/fleets/work/routines/r1/runs/trig-1/undo', method: 'POST' }]);
     record(500, { error: 'could not remove the clone' });
-    expect(await undoLaunch('work', 'r1', 'trig-1')).toMatchObject({ ok: false, error: 'could not remove the clone' });
+    expect(await undoLaunch({ key: 'work' }, 'r1', 'trig-1')).toMatchObject({ ok: false, error: 'could not remove the clone' });
   });
 
   it('a reload reads the undone state from the one record', async () => {
     const calls = record(200, { id: 'trig-1', undone: true });
-    expect(await fetchLaunchState('work', 'r1', 'trig-1')).toMatchObject({ undone: true });
+    expect(await fetchLaunchState({ key: 'work' }, 'r1', 'trig-1')).toMatchObject({ undone: true });
     expect(calls).toEqual([{ url: '/api/v1/fleets/work/routines/r1/runs/trig-1', method: 'GET' }]);
     record(200, { id: 'trig-1' });
-    expect(await fetchLaunchState('work', 'r1', 'trig-1')).toMatchObject({ undone: false });
+    expect(await fetchLaunchState({ key: 'work' }, 'r1', 'trig-1')).toMatchObject({ undone: false });
     record(404, { error: 'no such record' });
-    expect(await fetchLaunchState('work', 'r1', 'trig-1')).toBeUndefined();
+    expect(await fetchLaunchState({ key: 'work' }, 'r1', 'trig-1')).toBeUndefined();
   });
 });

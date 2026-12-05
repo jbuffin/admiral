@@ -13,7 +13,7 @@ import type { Entry, InboxItem } from './inbox';
 import type { NeedCard, ThreadItem } from './chat';
 import type { useChat } from './useChat';
 import { isLocal, localShip } from './shipAddress';
-import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
+import { fleetRef, type FleetAddress, refOf } from './fleetAddress';
 
 type Chat = ReturnType<typeof useChat>;
 type Need = Extract<ThreadItem, { kind: 'need' }>;
@@ -121,7 +121,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const session = 'ship' in card ? card.ship : '_admiral';
   // This station's Inbox and ships say nothing about another station's, whatever their names.
   const joined = station ? undefined : inboxItems.value.find((i) => isLocal(i) && i.session === session && i.id === card.item);
-  const fleetName = openableFleets.value.find((f) => fleetRef(fleetAddress(f)) === ref)?.name || key;
+  const fleetName = openableFleets.value.find((f) => refOf(f) === ref)?.name || key;
   // A reread serves a new object for the same card; the body keeps its decisions only while the item it reads is the same one.
   const held = useRef(card);
   if (JSON.stringify(held.current) !== JSON.stringify(card)) held.current = card;

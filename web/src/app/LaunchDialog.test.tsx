@@ -1933,21 +1933,54 @@ test("a hand launch in another station's fleet goes to that station's fleet-laun
   await waitFor(() => expect(onLaunched.mock.calls).toEqual([['work-1', STUDIO]]));
 });
 
-test("with the Station picker showing and no station picked, a hand launch in another station's fleet still goes to that fleet", async () => {
-  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')])) });
+const twoStations = () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [ANVIL, 'work'])]));
+const onlyThere = () => within(screen.getByRole('dialog')).queryAllByText(/^Only on .+ itself$/);
+
+test("another station's fleet has no Station picker, and a local fleet keeps it", async () => {
+  serve({ stations: twoStations });
+  open();
+  await screen.findByRole('group', { name: 'Station' });
+  cleanup();
+
+  serve({ stations: twoStations });
   open(undefined, studioFleet);
   await ready();
-  await screen.findByRole('group', { name: 'Station' });
-  fireEvent.click(launch());
-  await waitFor(() => expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]));
+  await waitFor(() => expect(launch().disabled).toBe(false));
+  expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
 });
 
-test("in another station's fleet the Station picker offers that station alone", async () => {
-  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [ANVIL, 'work'])])) });
+test("Auto-merge is off with its reason in another station's fleet, even under Autopilot, and the launch asks for none", async () => {
+  const posts = serve({ stations: twoStations });
   open(undefined, studioFleet);
-  const group = await screen.findByRole('group', { name: 'Station' });
-  const cards = within(group).getAllByRole('radio') as HTMLInputElement[];
-  expect(cards.map((c) => [c.closest('label')!.querySelector('.station-card-name')!.textContent, c.checked])).toEqual([['Studio', true]]);
+  await ready();
+  fireEvent.click(autopilotBox());
+  const box = autoMergeBox();
+  expect(box.disabled || box.getAttribute('aria-disabled') === 'true').toBe(true);
+  fireEvent.click(box);
+  expect(autoMergeBox().checked).toBe(false);
+  await waitFor(() => expect(onlyThere().length).toBeGreaterThan(0));
+  await send(posts);
+  expect(posts[0]).toMatchObject({ autopilot: true });
+  expect(posts[0].auto_merge ?? false).toBe(false);
+  expect(posts[0]).not.toHaveProperty('link');
+  expect(posts[0]).not.toHaveProperty('station_fleet');
+});
+
+test("a local fleet's Auto-merge gives no such reason", async () => {
+  serve();
+  open();
+  await ready();
+  fireEvent.click(autopilotBox());
+  expect(autoMergeBox().disabled).toBe(false);
+  expect(onlyThere()).toEqual([]);
+});
+
+test("a launch in another station's fleet reports the ship with that station", async () => {
+  const posts = serve();
+  const { onLaunched } = open(undefined, studioFleet);
+  await ready();
+  await send(posts);
+  await waitFor(() => expect(onLaunched).toHaveBeenCalledWith('work-1', STUDIO));
 });
 
 test("a hand launch in another station's fleet waits the slow limit, longer than a local call's", async () => {
@@ -1993,11 +2026,39 @@ test("another station as home does not redirect a hand launch in another station
   home(ANVIL);
   const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [ANVIL, 'work'])])), remote: { [ANVIL]: studio() } });
   open(undefined, studioFleet);
-  await screen.findByRole('group', { name: 'Station' });
   await ready();
   await send(posts);
 
   expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]);
   expect(relayed.filter((r) => r.station !== STUDIO && r.route !== 'load')).toEqual([]);
   expect(localReads()).toBe(0);
+});
+
+test.each([
+  ['missing', 'Install Commodore'],
+  ['outdated', 'Update'],
+] as const)("in another station's fleet a %s Commodore is offered off with its reason, and nothing is installed", async (state, name) => {
+  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: false, name: 'commodore', state } }) }) } });
+  open(undefined, studioFleet);
+  const offer = await screen.findByRole('button', { name });
+  expect(offer.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(offer);
+  await waitFor(() => expect(onlyThere().length).toBeGreaterThan(0));
+  expect(commodorePosts).toEqual([]);
+});
+
+test("in another station's fleet an unknown Commodore version keeps its note", async () => {
+  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: true, name: 'commodore', state: 'unknown-version' } }) }) } });
+  open(undefined, studioFleet);
+  expect(await screen.findByText('To switch, remove the loose skills, then Install.')).toBeTruthy();
+});
+
+test("an older station that names no resources never shows this station's in its fleet", async () => {
+  resources.value = [{ name: 'this-mac-only', capacity: 1, in_use: 0 }];
+  serve({ remote: { [STUDIO]: studio({ station: () => json({ fleets: [] }) }) } });
+  open(undefined, studioFleet);
+  await ready();
+  await waitFor(() => expect(relayed.some((r) => r.route === 'station')).toBe(true));
+  await act(() => new Promise((r) => setTimeout(r)));
+  expect(screen.queryByText(/this-mac-only/)).toBeNull();
 });

@@ -4,6 +4,7 @@ import type { Source } from './api';
 import { Button } from './Button';
 import { MarkdownView } from './MarkdownView';
 import { descriptionSource } from './prSections';
+import { refIn } from './fleetAddress';
 import { campaignList, followReference } from './campaignsLink';
 import { mooredShipOn, reviewChip, reviews, shipsOnOrder } from './moored';
 import { campaignAction, openedLine, topLine, whyItsHere } from './orderDetail';
@@ -136,11 +137,11 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
                   {' · '}
                   <a
                     class="odetail-act"
-                    href={campaignPath(action.id) + `?fleet=${encodeURIComponent(action.fleet)}`}
+                    href={campaignPath(action.id) + `?fleet=${encodeURIComponent(refIn(action))}`}
                     onClick={(e) => {
                       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                       e.preventDefault();
-                      go(campaignPath(action.id), `?fleet=${encodeURIComponent(action.fleet)}`);
+                      go(campaignPath(action.id), `?fleet=${encodeURIComponent(refIn(action))}`);
                     }}
                   >
                     Open campaign

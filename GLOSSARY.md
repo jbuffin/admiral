@@ -191,7 +191,7 @@ A computer running Admiral, a Mac or a Windows PC, that ships can run on. Statio
 _Avoid_: paired server, server, target, host, node, port, machine, box
 
 **Home station**:
-The station a hand launch runs on unless launch orders names another. It is one value shared by every station, not a role: no station is a hub. Automated launches (routines, autopilot, order sources, AdmiralBot) ignore it and run on their fleet's own station.
+The station a hand launch runs on unless launch orders names another. It is one value shared by every station, not a role: no station is a hub. Automated launches (routines, autopilot, order sources, AdmiralBot) ignore it and run on their fleet's own station. A hand launch made inside another station's fleet runs on that station too.
 _Avoid_: main server, primary, default target
 
 **Offline** (a station):

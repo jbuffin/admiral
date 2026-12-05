@@ -1,5 +1,5 @@
 import { Fragment } from 'preact';
-import { fleetAddress, fleetRef } from './fleetAddress';
+import { fleetAddress } from './fleetAddress';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { isExpanded, toggleExpanded } from './expandedParents';
@@ -16,6 +16,7 @@ import { ReReviewSheet } from './ReReview';
 import type { MooredPR, Ship } from './api';
 import { MakeCampaignSheet } from './MakeCampaignSheet';
 import { sheetIssues } from './makeCampaign';
+import { OnlyThere } from './OnlyThere';
 import { Sheet } from './Sheet';
 import { LaunchForm, type OrderRef } from './LaunchDialog';
 import { sourcesForFleet } from './launchForm';
@@ -209,7 +210,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
 }
 
 /** A chain group's header: its PRs build on each other by branch but GitHub has not stacked them, so it says so and, for the viewer's own chain, offers the stacking. */
-function ChainRow({ group, phone, open, onToggle, onStack }: { group: ViewGroup; phone: boolean; open: boolean; onToggle: () => void; onStack: () => void }) {
+function ChainRow({ group, phone, open, onToggle, onStack, station }: { group: ViewGroup; phone: boolean; open: boolean; onToggle: () => void; onStack: () => void; station?: string }) {
   const line = chainGroupLine(group, phone)!;
   return (
     <li class={phone ? 'orow-phone' : 'orow'}>
@@ -221,7 +222,7 @@ function ChainRow({ group, phone, open, onToggle, onStack }: { group: ViewGroup;
           <strong>{line.lead}</strong>
           {line.rest}
         </span>
-        {chainGroupCanStack(group) ? <Button label="Stack on GitHub" onClick={onStack}>Stack on GitHub</Button> : null}
+        {!chainGroupCanStack(group) ? null : station ? <OnlyThere label="Stack on GitHub" station={station} /> : <Button label="Stack on GitHub" onClick={onStack}>Stack on GitHub</Button>}
       </div>
     </li>
   );
@@ -424,7 +425,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
                 return (
                   <Fragment key={g.row.key}>
                     {g.row.chainRow ? (
-                      <ChainRow group={g} phone={phone} open={isOpen} onToggle={() => toggleExpanded(id, g.row.order.id)} onStack={() => setStacking(g)} />
+                      <ChainRow group={g} phone={phone} open={isOpen} onToggle={() => toggleExpanded(id, g.row.order.id)} onStack={() => setStacking(g)} station={fleet?.station} />
                     ) : (
                       <Row row={g.row} phone={phone} muted={false} selected={g.row.key === chosen} onOpen={onOpen} onLaunch={onLaunch} onAgain={onAgain} action={acts.row} viewer={viewer} spaced={!parent} box={boxFor(g.row)} note={!!g.row.order.parent} parentGroup={parent ? { group: g, open: isOpen, onToggle: () => toggleExpanded(id, g.row.order.id) } : undefined} />
                     )}
@@ -459,7 +460,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
         </Sheet>
       ) : null}
       {refs.length > 0 && fleet ? (
-        <MakeCampaignSheet key={refs.join(',')} fleet={fleetRef(fleetAddress(fleet))} sourceKeys={list.filter((s) => s.plugin === 'github').map((s) => s.key)} issues={sheetIssues(refs, campaignRows)} projects={[]} onClose={closeCampaign} />
+        <MakeCampaignSheet key={refs.join(',')} fleet={fleetAddress(fleet)} sourceKeys={list.filter((s) => s.plugin === 'github').map((s) => s.key)} issues={sheetIssues(refs, campaignRows)} projects={[]} onClose={closeCampaign} />
       ) : null}
       {again?.kind === 'rereview' ? <ReReviewSheet ship={again.ship} sendUrl={again.url} onClose={() => setAgain(null)} /> : null}
       {again?.kind === 'fix' ? <FixSheet ship={again.ship} onClose={() => setAgain(null)} onBusy={() => {}} /> : null}

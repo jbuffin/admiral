@@ -3,12 +3,13 @@ import { call, createRoutine, deleteRoutine, fetchRoutineDraft, fetchRoutineRuns
 import { Actions, Button } from './Button';
 import { capabilitiesFailed, capabilitiesOf, loadCapabilities } from './capabilities';
 import { describeCron } from './cron';
-import { fleetAddress, fleetRef, localFleet } from './fleetAddress';
+import { fleetAddress, localFleet, refOf } from './fleetAddress';
 import { DescribeRoutine, openedDraft } from './FilingForms';
 import { fleetSearch, fleetSources } from './fleets';
 import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLink';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
+import { OnlyThere } from './OnlyThere';
 import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSelect, skillOfValue, skillValue } from './LaunchPickers';
 import { sourcesForFleet, type SkillsAnswer } from './launchForm';
 import { normalizeLimits } from './limitsForm';
@@ -68,13 +69,13 @@ export function Switch({ label, on, busy, onToggle, hidden }: { label: string; o
 }
 
 function HoldFireToggles({ fleet }: { fleet: Fleet }) {
-  const state = holdFire.value?.fleet === fleetRef(fleetAddress(fleet)) ? holdFire.value.state : null;
+  const state = holdFire.value?.fleet === refOf(fleet) ? holdFire.value.state : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState<'' | 'fleet' | 'all'>('');
   const stop = async (scope: 'fleet' | 'all') => {
     setBusy(true);
-    stopResult.value = '';
+    stopResult.value = null;
     const local = localFleet(fleetAddress(fleet));
     if (local) setError(await stopWorkerShips(local, scope));
     setBusy(false);
@@ -86,8 +87,10 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
     setError(await setHoldFire(fleetAddress(fleet), scope, !(scope === 'all' ? state.global.on : state.fleet.on)));
     setBusy(false);
   };
-  // The all-fleets switch is this station's own, whichever fleet is open.
+  // Elsewhere the all-fleets switch only shows that station's hold, and no stop runs.
   const { station } = fleetAddress(fleet);
+  const stopped = stopResult.value;
+  const result = stopped && (stopped.fleet === null ? !station : stopped.fleet === refOf(fleet)) ? stopped.text : '';
   return (
     <div class="holdfire-toggles">
       {(['fleet', 'all'] as const).map((scope) => {
@@ -97,25 +100,25 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
             {scope === 'all' ? 'All fleets' : 'Hold fire'}{' '}
             <Switch
               label={scope === 'all' ? 'Hold fire, all fleets' : 'Hold fire'}
-              on={!!(scope === 'all' ? state?.global.on : state?.fleet.on)}
+              on={scope === 'all' ? !!state?.global.on : !!state?.fleet.on}
               busy={busy || !state || (scope === 'all' && !!station)}
               onToggle={() => void flip(scope)}
             />
             {scope === 'all' && station ? <span class="note">{onlyOn(station)}</span> : null}
-            <Button label={label} disabled={busy || disabled} onClick={() => setConfirming(scope)} />
+            {!station ? <Button label={label} disabled={busy || disabled} onClick={() => setConfirming(scope)} /> : scope === 'fleet' ? <OnlyThere label={label} station={station} /> : null}
           </span>
         );
       })}
-      {confirming ? (
+      {confirming && !station ? (
         <div class="confirm" role="group" aria-label="Stop all worker-launched">
           <p class="line">{stopAllConfirm(confirming)}</p>
           <Actions class="confirm-actions">
-            <Button label="Confirm stop" variant="danger" pending={['fleet', fleet.key, 'stop-workers', confirming]} onClick={() => stop(confirming)} />
+            <Button label="Confirm stop" variant="danger" pending={['fleet', refOf(fleet), 'stop-workers', confirming]} onClick={() => stop(confirming)} />
             <Button label="Cancel" onClick={() => setConfirming('')} />
           </Actions>
         </div>
       ) : null}
-      {stopResult.value ? <p class="line" role="status">{stopResult.value}</p> : null}
+      {result ? <p class="line" role="status">{result}</p> : null}
       {error ? (
         <p class="alert" role="alert">
           {error}
@@ -186,8 +189,10 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const [dirs, setDirs] = useState<DirsAnswer | null>(null);
   const [skills, setSkills] = useState<SkillsAnswer | null>(null);
   const [custom, setCustom] = useState(initial.launch.skill.kind === 'skill' ? initial.launch.skill.name : '');
-  const hold = holdFire.value?.fleet === fleetRef(fleetAddress(fleet)) ? holdFire.value.state.on : false;
+  const hold = holdFire.value?.fleet === refOf(fleet) ? holdFire.value.state.on : false;
   const docks = autopilotDocks(caps, fleet.docks);
+  // Capabilities are read on this station only, so elsewhere there is nothing to wait for.
+  const noDocks = fleet.station ? onlyOn(fleet.station) : 'Loading docks…';
   const l = form.launch;
   const choices = eventChoices(fleetSources.value, fleetAddress(fleet));
   const groups = [...new Set(choices.map((c) => c.group))].map((g) => [g, choices.filter((c) => c.group === g)] as const);
@@ -364,7 +369,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
         </label>
       ) : (
         <div class="routine-launch">
-          {offered.length === 0 ? <p class="note warn">{docks.why || 'Loading docks…'}</p> : <DockPicker docks={offered.map((harness) => ({ harness }))} harness={l.harness} onChange={(harness) => { fixes('dock'); setForm((f) => ({ ...f, launch: launchOnDock(f.launch, harness) })); }} />}
+          {offered.length === 0 ? <p class="note warn">{docks.why || noDocks}</p> : <DockPicker docks={offered.map((harness) => ({ harness }))} harness={l.harness} onChange={(harness) => { fixes('dock'); setForm((f) => ({ ...f, launch: launchOnDock(f.launch, harness) })); }} />}
           {err?.field === 'dock' ? <p class="note error" role="alert">{err.text}</p> : null}
           <CheckoutSelect dir={l.dir} dirs={dirsShown} allowClone={false} onChange={(dir) => setLaunch({ dir })} />
           {scopeLine && err?.field !== 'checkout' ? <p class="note">{scopeLine}</p> : null}

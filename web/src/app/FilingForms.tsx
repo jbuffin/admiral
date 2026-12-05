@@ -136,13 +136,14 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
   const confirm = async (answer: OrdersAnswer) => {
     const address = fleetAddress(fleet);
     const local = localFleet(address);
-    if (!local) return;
     const limits = keptLimits(answer.draft.limits, removed, answer.changes.map((c) => c.field));
+    // Limits are written only on this station.
+    if (limits && !local) return;
     const kept = { checks, guidance: guidance.trim() === '' ? '' : guidance };
     setSaving(true);
     setFailure(null);
     let saved = limitsSaved;
-    if (limits) {
+    if (limits && local) {
       const r = await saveFleet(local, { limits });
       if (!r.ok) {
         if (!live.current) return;
@@ -264,6 +265,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
   const loosens = answer ? remainingLoosens(answer.loosens, removed) : [];
   const keptChecks = checks;
   const nothing = !answer || (keptLimits(answer.draft.limits, removed) === undefined && keptChecks.length === 0 && guidance.trim() === '');
+  const limitsElsewhere = !!station && !!answer && !!keptLimits(answer.draft.limits, removed, answer.changes.map((c) => c.field));
   const problemsOf = (field: string) => (answer?.problems ?? []).filter((p) => p.field === field);
   const limitsFailure = failure?.part === 'limits' && failure.status !== 409 ? errorTarget(failure.raw, fleet.key) : null;
   const ordersTarget = failure?.part === 'orders' ? ordersErrorTarget(failure.raw) : null;
@@ -395,9 +397,10 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
             </p>
           ) : null}
           <Actions class="routine-actions">
-            <Button label={confirmLabel(armed ? loosens.length : 0)} variant="primary" disabled={nothing || checks.some(checkTooLong) || guidanceTooLong(joinGuidance(shown.guidance, guidance))} pending={['fleet', fleet.key, 'confirm-draft']} onClick={tapConfirm} />
+            <Button label={confirmLabel(armed ? loosens.length : 0)} variant="primary" disabled={limitsElsewhere || nothing || checks.some(checkTooLong) || guidanceTooLong(joinGuidance(shown.guidance, guidance))} pending={['fleet', fleet.key, 'confirm-draft']} onClick={tapConfirm} />
             <Button label="Discard draft" onClick={discard} />
           </Actions>
+          {limitsElsewhere ? <p class="note">Limits: {onlyOn(station!)}. Remove them to confirm the rest.</p> : null}
         </section>
       )}
     </div>
