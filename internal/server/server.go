@@ -105,6 +105,12 @@ func (s *Server) MergeGuard(next http.Handler) http.Handler {
 
 var APIVersions = []int{1}
 
+// OfflineStation is what a browser is told about a station that is offline.
+type OfflineStation struct {
+	Seen   time.Time `json:"seen,omitzero"`
+	Reason string    `json:"reason,omitempty"`
+}
+
 // Handler has no access control. The v1 prefix is stripped before routing, so
 // every current and future route has a v1 path.
 func (s *Server) Handler() http.Handler {

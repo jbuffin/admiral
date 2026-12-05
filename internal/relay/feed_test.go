@@ -406,7 +406,7 @@ func newDelays() delays {
 	return delays{asked: make(chan time.Duration, 100), fire: make(chan time.Time)}
 }
 
-func TestADroppedStationContributesNothingUntilItReconnects(t *testing.T) {
+func TestADroppedStationKeepsItsShipsUntilItReconnects(t *testing.T) {
 	t.Parallel()
 	f := newFakeStation(t, func(n int) []string {
 		return []string{shipsFrame(fmt.Sprintf("%s/connection-%d", aID, n))}
@@ -423,7 +423,9 @@ func TestADroppedStationContributesNothingUntilItReconnects(t *testing.T) {
 		t.Errorf("reconnect delay %v, want a positive one", v)
 	}
 	// The reconnect is parked in the delay, so nothing can race this.
-	run.waitHeld()
+	if got, want := held(t, run.r), []string{aID + "/connection-1"}; !slices.Equal(got, want) {
+		t.Errorf("holding %q while reconnecting, want %q", got, want)
+	}
 	select {
 	case d.fire <- time.Time{}:
 	case <-run.ctx.Done():
