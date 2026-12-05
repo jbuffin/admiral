@@ -1494,7 +1494,7 @@ A ship's or crew boat's terminal on another station is relayed too, as a WebSock
 
 A ship's or crew boat's live conversation on another station is relayed over the ships socket: see [A ship on another station](#a-ship-on-another-station).
 
-Still local-only: an Admiral notice (`_admiral`) and any path not listed here or under [launching a ship](#launching-on-another-station-post-apiv1stationsidships). The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
+Still local-only: an Admiral notice (`_admiral`) and any path not listed here, under [launching a ship](#launching-on-another-station-post-apiv1stationsidships), [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) or [launching in its fleet](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch). The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
 
 ### Launch orders' lists of another station: `/api/v1/stations/<id>/launch-orders/<route>`
 
@@ -1597,7 +1597,7 @@ A client uses a fleet of a paired station through the station it opened. `<id>` 
 
 No other route is relayed. Among those left out: the auto-merge switches, a source's `stack`, the routes only AdmiralBot calls, fleet and source configuration, the default fleet, campaign order and global Hold fire.
 
-For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`, a plugin icon included. For this station's own `<id>`, the local route answers, with its own limits.
+For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`, a plugin icon included; the station's `Cache-Control` is passed through. For this station's own `<id>`, the local route answers, with its own limits.
 
 | Limit | Value |
 | --- | --- |

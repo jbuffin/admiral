@@ -133,12 +133,8 @@ func (r *Relay) serveFleet(route stationRoute) http.HandlerFunc {
 			}
 			path[i], raw[i] = value, url.PathEscape(value)
 		}
-		id, escaped := req.PathValue("station"), strings.Join(raw, "/")
-		if id == r.Self {
-			r.serveOwn(w, req, "/api/"+strings.Join(path, "/"), "/api/"+escaped, "this station can't serve its fleets yet")
-			return
-		}
-		r.passOn(w, req, id, route, "/api/v1/"+escaped)
+		r.serve(w, req, req.PathValue("station"), route, "/"+strings.Join(path, "/"), "/"+strings.Join(raw, "/"),
+			"this station can't serve its fleets yet")
 	}
 }
 
@@ -177,11 +173,7 @@ func (r *Relay) serveFleetDirs(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	const path = "/launch-orders/dirs"
-	if id := req.PathValue("station"); id != r.Self {
-		r.passOn(w, req, id, fleetDirsRoute, "/api/v1"+path)
-		return
-	}
-	r.serveOwn(w, req, "/api"+path, "/api"+path, "this station can't serve its launch orders yet")
+	r.serve(w, req, req.PathValue("station"), fleetDirsRoute, path, path, "this station can't serve its launch orders yet")
 }
 
 // withoutAutoMerge refuses a launch that asks for auto-merge: only the engineer at that station may grant it.
