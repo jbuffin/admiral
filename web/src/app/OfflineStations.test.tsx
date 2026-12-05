@@ -7,7 +7,7 @@ import { collapsed } from './collapsedRepoGroups';
 import { fleets, loaded } from './fleets';
 import { go, loc } from './router';
 import { Shell } from './Shell';
-import { loadStation, thisStation } from './shipAddress';
+import { loadStation, shipPath, thisStation } from './shipAddress';
 import { ShipStatusGroup } from './ShipStatusGroup';
 import { offline, ships, shipsLoaded, watchShips } from './shipsLink';
 import { loadStations } from './stations';
@@ -72,7 +72,7 @@ const rows = (list: Ship[], status: 'underway' | 'moored') => <ShipStatusGroup g
 
 async function board(list: Ship[], gone: Record<string, { seen?: string; reason?: string }> = away) {
   const link = await connect();
-  await link.receive(list, gone);
+  await link.receive([...list, ship(SELF, 's-2', 'Nearby')], gone);
   go(`/app/stations/${STUDIO}/ships/r-1`, '?fleet=zulu');
   const view = render(<Shell />);
   return { ...link, view };
@@ -141,12 +141,13 @@ test('an offline ship that was not waiting shows no Needs you, and lists the ope
 });
 
 test('an offline ship view opens no conversation, terminal or composer and sends nothing to the station', async () => {
-  const { server, socket, view } = await board([ship(STUDIO, 'r-1', 'Faraway', stop)]);
+  const { server, socket } = await board([ship(STUDIO, 'r-1', 'Faraway', stop)]);
   await banner('seen 14m ago');
   expect(within(main()).queryAllByRole('tab', { name: /Conversation|Terminal|PR|Agents/ })).toEqual([]);
   expect(within(main()).queryByRole('textbox')).toBeNull();
-  await act(() => view.unmount());
-  await new Promise((r) => setTimeout(r));
+  // The online ship's request shows that one for the offline ship would have by now.
+  await act(() => go(shipPath(ships.value.find((s) => s.session === 's-2')!), '?fleet=zulu'));
+  await waitFor(() => expect(naming(server.sent, 's-2')).not.toEqual([]));
   expect(naming(server.sent, 'r-1')).toEqual([]);
   expect(socket.sent.filter((m) => m.ship === 'r-1')).toEqual([]);
 });

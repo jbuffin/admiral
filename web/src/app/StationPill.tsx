@@ -32,7 +32,7 @@ export function StationPill({ ship }: { ship: { station?: string } }) {
   return (
     <span class={`station-pill${gone ? ' offline' : ''}`} title={gone ? `${name} · offline, ${offlineDetail(gone)}` : `Runs on ${name}`}>
       <Mac />
-      <span>{name}</span>
+      <span class="station-name">{name}</span>
       {gone ? <span class="station-off">offline</span> : null}
     </span>
   );

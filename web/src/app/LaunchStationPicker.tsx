@@ -33,10 +33,10 @@ interface CardProps {
 function StationCard({ station, thisMac, name, why, on, onChoose, onFigures }: CardProps) {
   const figures = useReportedFigures(station, thisMac, onFigures);
   // The listing can say offline before the ships list does, so the time may come later.
-  const gone = why === 'Offline' ? offlineStation(station.id) : undefined;
+  const gone = why === 'Offline' ? (offlineStation(station.id) ?? (station.reason ? { reason: station.reason } : undefined)) : undefined;
   const said = gone ? `${why} · ${offlineDetail(gone)}` : why;
   return (
-    <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}`}>
+    <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}${gone?.reason ? ' said' : ''}`}>
       <input type="radio" name="station" checked={on} disabled={!!why} onChange={onChoose} />
       <span class="station-card-name">{name}</span>
       {why ? <span class="meta" title={said}>{said}</span> : null}
