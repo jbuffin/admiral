@@ -134,6 +134,26 @@ func TestTheStoreKeepsWhenAnOfflineStationWasLastSeen(t *testing.T) {
 	}
 }
 
+func TestAShutdownStoresWhenAnOnlineStationWasLastSeen(t *testing.T) {
+	t.Parallel()
+	path := storePath(t)
+	rig := newOfflineRig(t, nil, storedAt(path))
+	rig.waitHeld(aID + "/saltpaw")
+	rig.at(5 * time.Second)
+	rig.send(inboxFrame("q1"))
+	rig.eventually("the inbox message read", func() bool { return len(rig.r.Items()) == 1 })
+	rig.stop()
+
+	rig.mac.goDark()
+	rig.restart(path, time.Hour)
+	rig.waitHeld(aID + "/saltpaw")
+	rig.at(time.Hour + 30*time.Second)
+	rig.wantOffline("after the restart")
+	if got, want := rig.r.Offline()[aID].Seen, epoch.Add(5*time.Second); !got.Equal(want) {
+		t.Errorf("seen %s, want %s", got, want)
+	}
+}
+
 func TestAReturningStationsShipsReplaceTheStoredOnes(t *testing.T) {
 	t.Parallel()
 	path := storePath(t)
@@ -310,6 +330,9 @@ func TestARepairedStationKeepsItsStoredShips(t *testing.T) {
 			path := storePath(t)
 			rig := newOfflineRig(t, nil, storedAt(path))
 			rig.waitHeld(aID + "/saltpaw")
+			rig.at(5 * time.Second)
+			rig.send(inboxFrame("q1"))
+			rig.eventually("the inbox message read", func() bool { return len(rig.r.Items()) == 1 })
 
 			// The new connection is accepted and lists nothing yet.
 			next := rig.mac
@@ -330,21 +353,25 @@ func TestARepairedStationKeepsItsStoredShips(t *testing.T) {
 			next.goDark()
 			rig.restart(path, time.Hour)
 			rig.waitHeld(aID + "/saltpaw")
+			rig.at(time.Hour + 30*time.Second)
+			rig.wantOffline("after the restart")
+			if got, want := rig.r.Offline()[aID].Seen, epoch.Add(5*time.Second); !got.Equal(want) {
+				t.Errorf("seen %s, want %s", got, want)
+			}
 		})
 	}
 }
 
-func TestAStoredStationOverTheCapsIsCutToThemAtLoad(t *testing.T) {
+func TestAStoredStationOverTheCapsIsDroppedAtLoad(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		onA   string
 		tight func(*relay.Relay)
-		most  int // of A's ships
 	}{
 		"too many ships": {shipsFrame(aID+"/1", aID+"/2", aID+"/3", aID+"/4", aID+"/5"),
-			func(r *relay.Relay) { r.MaxShips = 3 }, 3},
+			func(r *relay.Relay) { r.MaxShips = 3 }},
 		"too large": {shipsFrame(aID + "/big" + strings.Repeat("g", 4096)),
-			func(r *relay.Relay) { r.MaxMessage = 1024 }, 0},
+			func(r *relay.Relay) { r.MaxMessage = 1024 }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -364,9 +391,28 @@ func TestAStoredStationOverTheCapsIsCutToThemAtLoad(t *testing.T) {
 			for len(heldOf(t, run.r, bID)) == 0 {
 				recv(t, run.ctx, run.changed, "station B's stored ship")
 			}
-			if got := heldOf(t, run.r, aID); len(got) > c.most {
-				t.Errorf("loaded %d of A's ships, want at most %d", len(got), c.most)
+			if got := heldOf(t, run.r, aID); len(got) != 0 {
+				t.Errorf("loaded %d of A's ships, want none", len(got))
 			}
 		})
+	}
+}
+
+func TestAStoredShipOfAnotherStationIsLeftOutAtLoad(t *testing.T) {
+	t.Parallel()
+	path := storePath(t)
+	entry := `{"` + aID + `":{"seen":"` + epoch.Format(time.RFC3339) + `","ships":[` +
+		`{"session":"saltpaw","station":"` + aID + `"},{"session":"dory","station":"` + bID + `"}]}}`
+	if err := os.WriteFile(path, []byte(entry), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := newMac(t)
+	a.goDark()
+	stations := &paired{}
+	stations.set(auth.PairedStation{ID: aID, URL: a.url, Token: "fake-token-call-a"})
+	run := startStored(t, path, stations)
+	run.waitHeld(aID + "/saltpaw")
+	if run.r.ShipSessions()["dory"] {
+		t.Error("another station's ship takes its name")
 	}
 }
