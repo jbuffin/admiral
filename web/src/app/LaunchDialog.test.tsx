@@ -1940,6 +1940,14 @@ test("with the Station picker showing and no station picked, a hand launch in an
   await waitFor(() => expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]));
 });
 
+test("in another station's fleet the Station picker offers that station alone", async () => {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [ANVIL, 'work'])])) });
+  open(undefined, studioFleet);
+  const group = await screen.findByRole('group', { name: 'Station' });
+  const cards = within(group).getAllByRole('radio') as HTMLInputElement[];
+  expect(cards.map((c) => [c.closest('label')!.querySelector('.station-card-name')!.textContent, c.checked])).toEqual([['Studio', true]]);
+});
+
 test("a hand launch in another station's fleet waits the slow limit, longer than a local call's", async () => {
   serve({ remote: { [STUDIO]: { hang: true } } });
   open(undefined, studioFleet);

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'preact/hooks';
 import type { Fleet, StationStatus, StationsView } from './api';
+import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { StationFigures, type Figures } from './StationFigures';
 import { orderStations } from './stationOrder';
 import { greyed } from './useLaunchStation';
@@ -58,20 +59,26 @@ export function LaunchStationPicker({ view: read, fleet, chosen, home, failed, o
   const view = read ?? UNREAD;
   const [figures, setFigures] = useState<Record<string, Figures>>({});
   const report = useCallback((id: string, next: Figures) => setFigures((cur) => ({ ...cur, [id]: next })), []);
-  const cards = orderStations(
-    { id: view.self.id, name: 'This Mac', why: '', station: view.self },
-    view.stations.map((s) => ({ id: s.id, name: s.name, why: failed[s.id] ?? greyed(view, fleet.key, s.id), station: s as StationStatus })),
-    view.recent,
-    home,
-  );
-  const picked = read && chosen !== null ? cards.find((c) => c.id === (chosen || view.self.id)) : undefined;
+  const address = fleetAddress(fleet);
+  const there = isLocalFleet(address) ? undefined : address.station;
+  // Another station's fleet launches only there: a pick would read its key as one of this station's fleets.
+  const cards = there
+    ? view.stations.filter((s) => s.id === there).map((s) => ({ id: s.id, name: s.name, why: '', station: s as StationStatus }))
+    : orderStations(
+        { id: view.self.id, name: 'This Mac', why: '', station: view.self },
+        view.stations.map((s) => ({ id: s.id, name: s.name, why: failed[s.id] ?? greyed(view, fleet.key, s.id), station: s as StationStatus })),
+        view.recent,
+        home,
+      );
+  const picked = read && chosen !== null ? cards.find((c) => c.id === (chosen || there || view.self.id)) : undefined;
   return (
     <fieldset>
       <legend>Station</legend>
       <div class="station-grid">
         {cards.map((c) => {
           const thisMac = c.id === view.self.id;
-          const id = thisMac ? '' : c.id;
+          // '' is no pick: the launch goes where the fleet is.
+          const id = thisMac || c.id === there ? '' : c.id;
           return <StationCard key={c.id} station={c.station} thisMac={thisMac} name={c.name} why={c.why} on={chosen === id} onChoose={() => onChoose(id)} onFigures={report} />;
         })}
       </div>
