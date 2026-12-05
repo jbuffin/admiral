@@ -295,6 +295,30 @@ func TestGuardRefusesAdmiralsOwnMergeRoutes(t *testing.T) {
 	}
 }
 
+func TestGuardRefusesWritesThatTurnOnAutoMergeForACampaignOrASource(t *testing.T) {
+	const host = "http://owner.example:4777"
+	for _, prefix := range []string{"/api/", "/api/v1/", "/api/stations/b2/", "/api/v1/stations/b2/"} {
+		for _, cmd := range []string{
+			`curl -XPUT ` + host + prefix + `chat/work/commitments/c1/auto-merge -d '{"on":true}'`,
+			`curl -X POST ` + host + prefix + `sources/gh/stack`,
+		} {
+			denied := runMergeGuard(t, guardTestCase{tool: "Bash", input: bashInput(cmd)})
+			if denied == nil || denied.Rule != "admiral_merge" {
+				t.Errorf("%q: Guard = %v, want a refusal for rule admiral_merge", cmd, denied)
+			}
+		}
+		for _, cmd := range []string{
+			`curl -s ` + host + prefix + `chat/work/commitments`,
+			`curl -s ` + host + prefix + `chat/work/commitments/c1/auto-merge`,
+			`curl -X GET ` + host + prefix + `sources/gh/stack`,
+		} {
+			if denied := runMergeGuard(t, guardTestCase{tool: "Bash", input: bashInput(cmd)}); denied != nil {
+				t.Errorf("%q: Guard refused with rule %s, want it allowed", cmd, denied.Rule)
+			}
+		}
+	}
+}
+
 func TestGuardAllowsReadsOfAdmiralsRoutes(t *testing.T) {
 	const host = "http://owner.example:4777"
 	for _, cmd := range []string{

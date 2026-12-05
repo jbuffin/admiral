@@ -68,6 +68,9 @@ type Server struct {
 	mergeToken     string
 }
 
+// MergeRefusedMessage is the error a merge guard answers, which a calling station matches.
+const MergeRefusedMessage = "merging needs the shell's merge token"
+
 // MergeTokenHeader carries the merge token the shell's page reads from its <meta name="admiral-merge-token">.
 const MergeTokenHeader = "X-Admiral-Merge-Token"
 

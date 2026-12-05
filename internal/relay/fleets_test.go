@@ -223,8 +223,6 @@ func TestARouteOutsideTheFleetTableNeverReachesTheStation(t *testing.T) {
 	b.one(t)
 	for _, c := range []fleetCall{
 		{http.MethodPut, "fleets/their-work", `{}`},
-		{http.MethodPut, "chat/their-work/commitments/c1/auto-merge", `{}`},
-		{http.MethodPost, "sources/gh/stack", `{}`},
 		{http.MethodPost, "sources", `{}`},
 		{http.MethodPut, "sources/gh/settings", `{}`},
 		{http.MethodPut, "default-fleet", `{}`},
@@ -381,9 +379,10 @@ func TestALaunchInAFleetNamingThisStationIsThisStationsLaunch(t *testing.T) {
 	b.none(t)
 }
 
-// The other station matches keys in any case, so the refusal does too.
-func TestALaunchInAnotherStationsFleetWithAutoMergeIsRefused(t *testing.T) {
+// The other station matches keys in any case, so the guard does too.
+func TestALaunchInAnotherStationsFleetWithAutoMergeIsGuardedAndForwardedIntact(t *testing.T) {
 	t.Parallel()
+	launch := route{http.MethodPost, "fleet-launch"}
 	for _, fields := range []string{
 		`"auto_merge":true`,
 		`"Auto_Merge":true`,
@@ -393,14 +392,14 @@ func TestALaunchInAnotherStationsFleetWithAutoMergeIsRefused(t *testing.T) {
 	} {
 		t.Run(fields, func(t *testing.T) {
 			t.Parallel()
-			b := launched(t)
-			bd := launchBoard(t, b, &links{})
-			rec := bd.send(t, http.MethodPost, fleetLaunch(bID), `{"fleet":"their-work","autopilot":true,`+fields+`}`)
-			msg := wantError(t, rec, http.StatusBadRequest, http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity)
-			if !strings.Contains(strings.ToLower(msg), "merge") {
-				t.Errorf("error = %q, want it to say auto-merge is what is refused", msg)
+			body := `{"fleet":"their-work","autopilot":true,` + fields + `}`
+			p := newPeer(t, http.StatusAccepted, `{"from":"owner"}`)
+			got := act(t, p.url, sent{method: launch.method, path: under(aID, launch.rest), body: body})
+			if calls := p.got(); got.code != http.StatusForbidden || len(calls) != 0 || len(got.local) != 0 {
+				t.Errorf("without the merge token: answered %d %s (station %+v, local %+v), want 403 and nothing done", got.code, got.body, calls, got.local)
 			}
-			b.none(t)
+			got = act(t, p.url, sent{method: launch.method, path: under(aID, launch.rest), body: body, token: mergeToken})
+			forwarded(t, p, got, route{http.MethodPost, "ships"}, "fleet_launch=1", body)
 		})
 	}
 }

@@ -106,6 +106,8 @@ type Service struct {
 	Campaigns  func() []follow.Followed
 	// MergeGuard wraps the campaign auto-merge route with its token check; with none the route refuses everything.
 	MergeGuard func(http.Handler) http.Handler
+	// StationOf names the paired station a request comes from, or "".
+	StationOf func(*http.Request) string
 	// FollowCampaign follows the campaign a reference names, or returns the one already followed; created says which.
 	FollowCampaign func(ctx context.Context, reference string) (follow.Followed, bool, *launcher.Error)
 	// CampaignFleet is the fleet a reference's campaign belongs to, resolved without reading it.

@@ -418,13 +418,30 @@ func pairStations(t *testing.T, a, b *station) (idA, idB string) {
 	return stationID(a), stationID(b)
 }
 
+// seedCampaignCommitment follows a campaign never read yet, so the station keeps its commitment open without GitHub.
+func seedCampaignCommitment(t *testing.T, home string) {
+	t.Helper()
+	dir := filepath.Join(home, "chat", "w")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{
+		filepath.Join(home, "campaigns.json"): `{"Campaigns":[{"ID":"seeded","URL":"https://github.com/acme/widgets/issues/20","Fleet":"w"}]}`,
+		filepath.Join(dir, "ledger.jsonl"):    `{"v":1,"ts":"2026-10-22T10:00:00Z","event":"added","id":"c-seeded","kind":"commitment","text":"work on acme/widgets#20","trigger":{"kind":"campaign","subject":"seeded"},"action":"work","harness":"claude"}` + "\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestActingThroughOneStationTakesEffectOnTheShipsStation(t *testing.T) {
 	t.Parallel()
 	wa, wb := newWorld(t), newWorld(t)
 	if err := os.WriteFile(wb.cue, []byte("hook working\nwait go\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb, seed: seedCampaignCommitment})
 	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
 	_, idB := pairStations(t, a, b)
 	sh := wb.launch(map[string]any{"fleet": "w", "harness": "claude", "dir": wb.checkout("proj"), "skill": noSkill})
@@ -461,6 +478,35 @@ func TestActingThroughOneStationTakesEffectOnTheShipsStation(t *testing.T) {
 		t.Fatalf("stopping station B's ship through station A: %d %s", code, body)
 	}
 	wb.waitGone(sh.Session, "stopped through station A")
+
+	// Switching a campaign's auto-merge on takes A's merge token too.
+	listed := func(want bool) func() (bool, string) {
+		return func() (bool, string) {
+			code, body := send(t, http.MethodGet, wb.in.LocalURL+"/api/chat/w/commitments", nil)
+			var l struct {
+				Commitments []struct {
+					ID        string `json:"id"`
+					AutoMerge bool   `json:"auto_merge"`
+				} `json:"commitments"`
+			}
+			ok := code == http.StatusOK && json.Unmarshal([]byte(body), &l) == nil &&
+				len(l.Commitments) == 1 && l.Commitments[0].ID == "c-seeded" && l.Commitments[0].AutoMerge == want
+			return ok, body
+		}
+	}
+	eventually(t, "station B listing its campaign commitment with auto-merge off", listed(false))
+	autoMerge := onB + "/chat/w/commitments/c-seeded/auto-merge"
+	if code, body := send(t, http.MethodPut, autoMerge, map[string]any{"on": true}); code != http.StatusForbidden {
+		t.Errorf("auto-merge through station A with no merge token: %d %s, want 403", code, body)
+	}
+	if ok, got := listed(false)(); !ok {
+		t.Errorf("station B after the refused switch: %s, want auto-merge still off", got)
+	}
+	code, body = through(t, http.MethodPut, autoMerge, "", `{"on":true}`, map[string]string{"X-Admiral-Merge-Token": wa.pageMergeToken(t)})
+	if code != http.StatusOK {
+		t.Fatalf("auto-merge through station A with its merge token: %d %s, want 200", code, body)
+	}
+	eventually(t, "station B showing the campaign's auto-merge on", listed(true))
 }
 
 func TestStationsListEachOthersShips(t *testing.T) {

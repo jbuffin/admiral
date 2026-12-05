@@ -31,6 +31,8 @@ type Service struct {
 	Hub    *server.Hub
 	// MergeGuard wraps the stack route with its token check; with none the route refuses everything.
 	MergeGuard func(http.Handler) http.Handler
+	// StationOf names the paired station a request comes from, or "".
+	StationOf func(*http.Request) string
 	// IssueClaims maps each claimed GitHub issue (by ships.ClaimKey) to the ship holding it; with none, Launch is refused with 503.
 	IssueClaims func() map[string]string
 	// SendChat pastes text into the fleet's chat as the engineer; with none, a message is refused with 503.
