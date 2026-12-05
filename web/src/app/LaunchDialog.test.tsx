@@ -1337,9 +1337,9 @@ test("another station gates Autopilot on its dock's readiness and says why, offe
 });
 
 test.each([
-  ['has no dock', { can_launch: false, reason: 'no dock there', docks: [] }, /no dock there/],
+  ['has no dock', { can_launch: false, reason: 'No dock in this fleet has its executable', docks: [] }, /No dock in this fleet has its executable/],
   ['has no dock and no reason', { docks: [] }, /fleet can't launch/],
-  ['cannot launch', { can_launch: false, reason: 'no search roots' }, /no search roots/],
+  ['cannot launch', { can_launch: false, reason: 'This fleet has no search roots' }, /This fleet has no search roots/],
 ])('a linked fleet that %s says why, blocks both launches and is never asked about a dock it lacks', async (_, over, why) => {
   const posts = across({ station: view([farFleet('work', over)]) });
   open();
@@ -1363,7 +1363,7 @@ test.each([
 test.each([
   ['an offline station', { online: false }, [linked], {}, /Offline/],
   ['a station the launching fleet is linked past', {}, [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}, /Not linked there/],
-  ['a station where no fleet can launch', {}, [], { station: view([farFleet('work', { can_launch: false, reason: 'no dock has its executable' })]) }, /no dock has its executable/],
+  ['a station where no fleet can launch', {}, [], { station: view([farFleet('work', { can_launch: false, reason: 'No dock in this fleet has its executable' })]) }, /No dock in this fleet has its executable/],
   ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /All fleets linked/],
   ['a station whose free fleets cannot launch and say nothing', {}, [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], { station: view([farFleet('lab'), farFleet('work', { can_launch: false })]) }, /Can't launch/],
 ])('%s is greyed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
@@ -1431,7 +1431,7 @@ test.each([
 });
 
 const ownersFleets = [farFleet('lab', { owners: ['jb'] }), farFleet('work', { owners: ['acme'] })];
-const onlyUsable = [farFleet('lab', { can_launch: false, reason: 'no search roots' }), farFleet('work', { owners: ['other'] })];
+const onlyUsable = [farFleet('lab', { can_launch: false, reason: 'This fleet has no search roots' }), farFleet('work', { owners: ['other'] })];
 const noneFits = [farFleet('lab', { owners: ['jb'] }), farFleet('work', { owners: ['other'] })];
 
 test.each([
@@ -1708,7 +1708,7 @@ test.each([
   ['not linked from this fleet', 'not linked there', [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}],
   ['with every fleet in another link', 'all fleets linked', [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}],
   ['too old to answer its launch view', 'not found', [linked], { station: () => json({ error: 'not found' }, 404) }],
-  ['where no fleet can launch', 'no dock has its executable', [], { station: view([farFleet('work', { can_launch: false, reason: 'no dock has its executable' })]) }],
+  ['where no fleet can launch', 'no dock in this fleet has its executable', [], { station: view([farFleet('work', { can_launch: false, reason: 'No dock in this fleet has its executable' })]) }],
 ])('a home station %s leaves nothing picked and says it can\'t launch, and why', async (_, why, links, remote) => {
   fakeClock();
   home(STUDIO);
@@ -1740,12 +1740,18 @@ test.each([
   await unusable(line, posts);
 });
 
-test('Launch waits for the stations list when another station is home', async () => {
+test('Launch waits for the stations list when another station is home, and reads nothing here', async () => {
+  fakeClock();
   home(STUDIO);
-  serve({ stations: () => new Promise<Response>(() => {}) as unknown as Response });
+  const stations = vi.fn(() => new Promise<Response>(() => {}) as unknown as Response);
+  serve({ stations });
   open();
 
-  await waitFor(() => expect(checkout().value).toBe(proj));
+  await waitFor(() => expect(stations).toHaveBeenCalled());
+  await typeAndWait('ahoy');
+  expect(localReads()).toBe(0);
+  expect(checkout().value).toBe('');
+  expect(within(checkout()).queryByRole('option', { name: /proj/ })).toBeNull();
   expect(launch().disabled).toBe(true);
 });
 
@@ -1808,6 +1814,18 @@ test.each([
     expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
     await waitFor(() => expect(launch().disabled).toBe(false));
   }
+});
+
+test("an empty stations list still names this Mac, so it as home launches here before the version answers", async () => {
+  thisStation.value = '';
+  home(SELF);
+  const posts = serve({ stations: () => json(stationsView()) });
+  open();
+
+  await ready();
+  expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
+  await send(posts);
+  expect(launchPaths).toEqual(['/ships']);
 });
 
 test("an unusable home station's name holding markup shows as text in the line", async () => {
