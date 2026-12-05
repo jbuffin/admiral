@@ -1925,10 +1925,12 @@ test("a hand launch in another station's fleet goes to that station's fleet-laun
   cleanup();
 
   serve();
-  open(undefined, studioFleet);
+  const { onLaunched } = open(undefined, studioFleet);
   await ready();
   fireEvent.click(launch());
   await waitFor(() => expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]));
+  // The new ship is that station's, so the caller must open it there.
+  await waitFor(() => expect(onLaunched.mock.calls).toEqual([['work-1', STUDIO]]));
 });
 
 test("with the Station picker showing and no station picked, a hand launch in another station's fleet still goes to that fleet", async () => {

@@ -1,5 +1,5 @@
 // Each surface of another station's fleet draws before, and without, that station's config.
-import { fireEvent, render, screen } from '@testing-library/preact';
+import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AWAY, boot, dock, fleet, socket, studio, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
 
@@ -125,4 +125,23 @@ test.each([
   page.fleets.chooseFleet('alpha');
   await vi.waitFor(() => expect(switcher().textContent).toContain('Homeport'));
   expect(screen.queryByText(reason)).toBeNull();
+});
+
+test("opens a ship launched in another station's fleet on that station", async () => {
+  const page = await show('/app/ships', (server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+    const relay = `/api/v1/stations/${STUDIO}`;
+    server.answers[`${relay}/fleet-launch/dirs`] = { entries: [{ path: '/p', name: 'p', kind: 'checkout', ships_here: 0 }], selected: '/p', clone: null };
+    server.answers[`${relay}/launch-orders/skills`] = { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [] };
+    server.answers[`${relay}/launch-orders/crew`] = { members: [], warnings: [], errors: [] };
+    server.answers[`${relay}/fleet-launch`] = { ship: { session: 'zulu-1' } };
+  });
+  await opened(page.server);
+  await vi.waitFor(() => expect(launch()).toBeTruthy());
+  fireEvent.click(launch()!);
+  const send = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'Launch' }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(send().disabled).toBe(false));
+  fireEvent.click(send());
+
+  await vi.waitFor(() => expect(page.router.loc.value.path).toBe(`/app/stations/${STUDIO}/ships/zulu-1`));
 });

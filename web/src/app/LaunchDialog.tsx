@@ -346,7 +346,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setBusy(false);
     if (!r.ok) return setError(r.error);
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });
-    if (away) onLaunched?.(r.data.ship.session, away.id);
+    const ranOn = away?.id ?? (isLocalFleet(address) ? undefined : address.station);
+    if (ranOn) onLaunched?.(r.data.ship.session, ranOn);
     else onLaunched?.(r.data.ship.session);
     onClose();
   };
