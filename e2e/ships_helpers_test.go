@@ -35,6 +35,8 @@ type world struct {
 	in      *fleetInst
 	// cloneRoot is the clone_root of the fleet a station world gets.
 	cloneRoot string
+	// stationSources are the order sources a station world's config declares.
+	stationSources map[string]any
 }
 
 // fleetInst is an instance whose environment is explicit, so a restart gets

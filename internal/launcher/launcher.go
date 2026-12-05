@@ -28,6 +28,34 @@ import (
 	"github.com/jbuffin/admiral/internal/skillindex"
 )
 
+// SentOrder is an order as its station sends it to the station that runs it.
+type SentOrder struct {
+	Text  string `json:"text"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
+	Repo  string `json:"repo"`
+	View  string `json:"view"`
+}
+
+// OrderAsk is a launch of one of this station's orders on another station.
+type OrderAsk struct {
+	Source, OrderID string
+	Stack, Anyway   bool
+	// Station is the station that will run the ship; StationName names it in a refusal.
+	Station, StationName string
+}
+
+// OrderClaim holds an order for a launch on another station; exactly one of the three outcomes is called.
+type OrderClaim struct {
+	// OrderID is the id the launch carries: a stack launch's is the stack's URL.
+	OrderID string
+	Order   SentOrder
+	// Sent is that station starting the ship, Refused its error status, Unanswered no answer at all.
+	Sent       func(session string)
+	Refused    func()
+	Unanswered func()
+}
+
 type Request struct {
 	Fleet   string `json:"fleet"`
 	Harness string `json:"harness"`
@@ -54,6 +82,10 @@ type Request struct {
 	// Issues is every issue of a slice launch; URL is the first. A client may name them, never the URL.
 	Issues []string `json:"issues"`
 	Panel  string   `json:"-"`
+	// Order is the resolved order a paired station sends; nobody else's is read.
+	Order *SentOrder `json:"order"`
+	// OrderStation is the station holding the order's source, when that is not this one.
+	OrderStation string `json:"-"`
 	// ChatMessage is the id of the chat message the launch answers; it keys the launch as chat:<id>.
 	ChatMessage string `json:"chat_message"`
 	// Anyway gives a chat launch a fresh key so the same message can launch twice; on the engineer's order or issue launch it also allows a second ship on one a ship holds.

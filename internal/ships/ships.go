@@ -150,6 +150,8 @@ type Ship struct {
 	CrewLive  int                    `json:"crew_live"`
 	Tail      string                 `json:"tail"`
 	Station   string                 `json:"station,omitempty"`
+	// OrderStation is the station holding the order's source, when that is not the ship's own.
+	OrderStation string `json:"order_station,omitempty"`
 }
 
 type Orders interface {
@@ -203,6 +205,10 @@ type Service struct {
 	OnChange func()
 	// StationShips is the connected stations' ships, listed after this Admiral's own for every caller but a station.
 	StationShips func() []json.RawMessage
+	// StationListing is one station's ships, and whether it has listed them on its current connection.
+	StationListing func(station string) (ships []json.RawMessage, listed bool)
+	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
+	sentNow func() time.Time
 
 	// EventShip reports whether a ship was launched restricted or from an outside event, and the trigger's tier
 	// ("T0" to "T3"); nil means it never was.
@@ -327,16 +333,17 @@ type Service struct {
 }
 
 type unlisted struct {
-	session    string
-	panel      string
-	at         time.Time
-	resources  []string
-	url        string
-	issues     []string
-	chat       string
-	routine    string
-	commitment string
-	fleet      string
+	orderStation string
+	session      string
+	panel        string
+	at           time.Time
+	resources    []string
+	url          string
+	issues       []string
+	chat         string
+	routine      string
+	commitment   string
+	fleet        string
 }
 
 // listedWithin: a ship killed before the host saw it must not hold its order for good.

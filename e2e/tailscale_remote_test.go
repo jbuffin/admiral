@@ -119,6 +119,10 @@ func (r *tsRig) writeConfig(mode bool) {
 		fleet = string(b)
 	}
 	body := fmt.Sprintf(`{"version":1,"fleets":{"w":%s},"remote":{"tailscale":%t,"allowedLogins":%s}}`, fleet, mode, quoted)
+	if w := r.world; w != nil && w.stationSources != nil {
+		src, _ := json.Marshal(w.stationSources)
+		body = strings.TrimSuffix(body, "}") + `,"sources":` + string(src) + `}`
+	}
 	if err := os.MkdirAll(r.home, 0o755); err != nil {
 		r.t.Fatal(err)
 	}

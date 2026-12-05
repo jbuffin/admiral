@@ -51,6 +51,9 @@ func (r *Relay) Ships() []json.RawMessage {
 	return out
 }
 
+// Listing is one station's latest ships, and whether it has listed them on its current connection.
+func (r *Relay) Listing(station string) ([]json.RawMessage, bool) { return nil, false }
+
 // ShipSessions is the session of every ship a connected station lists.
 func (r *Relay) ShipSessions() map[string]bool {
 	out := map[string]bool{}

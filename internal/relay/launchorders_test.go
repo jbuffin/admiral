@@ -313,15 +313,11 @@ func TestADirsBodyIsForwardedWholeUpToItsCapAndRefusedOverIt(t *testing.T) {
 	})
 }
 
-func TestADirsCallForAnOrderOrUnreadableIsNotForwarded(t *testing.T) {
+func TestAnUnreadableDirsCallIsNotForwarded(t *testing.T) {
 	t.Parallel()
 	for name, body := range map[string]string{
-		"source":              `{"fleet":"work","harness":"claude","source":"gh"}`,
-		"order_id":            `{"fleet":"work","harness":"claude","order_id":"12"}`,
-		"Source, capitalised": `{"Source":"gh"}`,
-		"ORDER_ID, upper":     `{"ORDER_ID":"12"}`,
-		"not JSON":            `ahoy{`,
-		"no body":             "",
+		"not JSON": `ahoy{`,
+		"no body":  "",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

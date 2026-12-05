@@ -140,3 +140,51 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 		t.Errorf("station A has a clone too (%v)", err)
 	}
 }
+
+func TestAnOrderLaunchedOnAnotherStationLeavesItsSourceAndComesBackWithItsShip(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	a, b := startStations(t, stationSpec{world: wa, seed: func(_ *testing.T, home string) {
+		wa.home = home
+		wa.stationSources = inFleet("w", wa.ordersSource())
+	}}, stationSpec{world: wb})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+	wb.home = b.Home
+	idA, idB := pairStations(t, a, b)
+	wa.waitSource("orders", "state ok", isOK)
+	code, body := wa.srcReq(http.MethodPost, "/orders/orders", map[string]any{"text": "Mend the mainsail"})
+	var added struct{ ID string }
+	if code != http.StatusCreated || json.Unmarshal([]byte(body), &added) != nil || added.ID == "" {
+		t.Fatalf("adding an order on A = %d %s", code, body)
+	}
+	wa.waitSource("orders", "the added order", func(s sourceJSON) bool { return s.hasOrder(added.ID) })
+	ships, _, err := wsDialAt(t, a.LocalURL, "/ws/v1", "", nil, "")
+	if err != nil {
+		t.Fatalf("websocket dial: %v", err)
+	}
+	ships.SetReadLimit(-1)
+	eventually(t, "station A being able to ask station B", func() (bool, string) {
+		code, body := send(t, http.MethodGet, a.base()+"/api/v1/stations/"+idB+"/launch-orders/station", nil)
+		return code == http.StatusOK, body
+	})
+
+	code, body = send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/ships", map[string]any{"fleet": "w", "harness": "claude",
+		"skill": noSkill, "dir": wb.checkout("proj"), "station_fleet": "w", "link": true, "source": "orders", "order_id": added.ID})
+	if code != http.StatusCreated {
+		t.Fatalf("launching A's order on station B = %d, want 201: %s", code, body)
+	}
+	ship := decodeShip(t, body)
+	wb.record(ship.Session)
+	wb.mustTmux("has-session", "-t", "="+ship.Session)
+
+	// The test source drops a stored order when it is told the order launched.
+	wa.waitSource("orders", "the launched order gone", func(s sourceJSON) bool { return !s.hasOrder(added.ID) })
+	source := wa.stationSources["orders"].(map[string]any)
+	plugin := &tplug{t: t, dir: source["settings"].(map[string]any)["flagdir"].(string)}
+	if calls := plugin.callsOf("orders.launched"); len(calls) != 1 || calls[0].Params["id"] != added.ID {
+		t.Errorf("A's source was told launched %+v, want order %s once", calls, added.ID)
+	}
+	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, func(l []shipOnStation) bool {
+		return l[0].OrderStation == idA
+	})
+}
