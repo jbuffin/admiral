@@ -125,6 +125,13 @@ test("answers an allow-rules card on a remote fleet's chat at that station", asy
   await vi.waitFor(() => expect(posted(page.server)).toEqual([`POST /api/v1/stations/${STUDIO}/chat/zulu/need-cards/n1/answer`]));
 });
 
+test("a Following card on a remote fleet's chat links the campaign in that fleet", async () => {
+  const following = { id: 'f1', kind: 'following_card', text: 'Following the campaign', at, card: { ship: 'saltpaw', campaign_id: 'c-7', title: 'Chart the reef' } };
+  await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(following)) });
+  const link = await screen.findByRole('link', { name: 'Open the campaign' });
+  expect(link.getAttribute('href')).toBe(`/app/campaigns/c-7?fleet=${encodeURIComponent(AWAY)}`);
+});
+
 describe('a local fleet', () => {
   test('goes to its AdmiralBot settings', async () => {
     const page = await show('/app/chat?fleet=zulu', {

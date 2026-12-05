@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { expect, Instance, test as base, type Admiral } from './fixtures';
-import { fakeTailscale, seedFleets, setRemote, TS_LOGIN, withFakeGh, type TailnetNode } from './shell';
+import { fakeTailscale, seedFleets, setRemote, TS_LOGIN, withChat, withFakeGh, type TailnetNode } from './shell';
 
 const testdata = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testdata');
 
@@ -97,6 +97,7 @@ async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: St
     // One launchable fleet on B, so the launch form has its fleet chosen with no question to answer.
     const config = JSON.parse(readFileSync(join(b.home, 'config.json'), 'utf8'));
     delete config.fleets.alpha;
+    config.fleets.zulu.claude = withChat(b, 'zulu', config.fleets.zulu.claude);
     b.writeConfig(config);
     const joinTailnet = async (x: Admiral, node: TailnetNode, peer: TailnetNode, front: string) => {
       setRemote(x, { tailscale: true, allowedLogins: [TS_LOGIN] });
