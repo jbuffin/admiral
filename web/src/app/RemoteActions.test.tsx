@@ -179,22 +179,24 @@ test.each([
 });
 
 test.each([
-  ['its station\x27s refusal as sent', 502, 'Studio refused this merge; it may need an update', 'Studio refused this merge; it may need an update', false],
-  ['a stale merge token as a reload', 403, 'merging needs the shell\x27s merge token', 'Admiral restarted, reload to stack', true],
-])('another station\x27s stack link shows %s', async (_, status, error, shown, reload) => {
-  const page = await show(`/app/orders?fleet=${AWAY}`, (server) => {
-    server.answers[`${RELAY}/sources/orders/refresh`] = {};
+  ['this station', 'its refusal as sent', 'zulu', '/api/v1/sources/orders', 502, 'could not link the pull requests', 'could not link the pull requests', false],
+  ['another station', 'its station\x27s refusal as sent', AWAY, `${RELAY}/sources/orders`, 502, 'Studio refused this merge; it may need an update', 'Studio refused this merge; it may need an update', false],
+  ['another station', 'a stale merge token as a reload', AWAY, `${RELAY}/sources/orders`, 403, 'merging needs the shell\x27s merge token', 'Admiral restarted, reload to stack', true],
+])('a stack link on %s shows %s', async (_, __, ref, source, status, error, shown, reload) => {
+  const page = await show(`/app/orders?fleet=${ref}`, (server) => {
+    server.answers[`${source}/refresh`] = {};
   });
-  watchWrites({ [STACK]: { status, error } });
-  socket().receive({ type: 'sources', sources: [] });
-  await openAwaySources();
+  watchWrites({ [`${source}/stack`]: { status, error } });
+  socket().receive({ type: 'sources', sources: ref === AWAY ? [] : [near] });
+  if (ref === AWAY) await openAwaySources();
+  else fireEvent.click(await screen.findByRole('tab', { name: /Near view/ }));
 
   fireEvent.click(await openStackSheet());
   await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe(shown));
   expect(screen.queryByRole('button', { name: 'Reload' }) !== null).toBe(reload);
   // A refused token reached no GitHub, so only another failure rereads the source, at its own station.
-  const reread = reload ? [] : [`POST ${RELAY}/sources/orders/refresh`];
-  expect(posts(page.server)).toEqual([`POST ${STACK}`, ...reread]);
+  const reread = reload ? [] : [`POST ${source}/refresh`];
+  expect(posts(page.server)).toEqual([`POST ${source}/stack`, ...reread]);
 });
 
 test('a stack link still running on this station leaves the same source key on another station ready', async () => {

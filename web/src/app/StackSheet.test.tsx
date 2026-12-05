@@ -60,6 +60,24 @@ test('a failed link that GitHub took anyway closes the sheet', async () => {
   await waitFor(() => expect(onClose).toHaveBeenCalled());
 });
 
+test('a later failure that is not a 403 offers no Reload', async () => {
+  const link = vi
+    .fn<() => Promise<Result<StackShape>>>()
+    .mockResolvedValueOnce({ ok: false, status: 403, error: 'forbidden' })
+    .mockResolvedValueOnce({ ok: false, status: 502, error: 'Studio refused this merge; it may need an update' });
+  sheet('stack-stale-then-refused', link);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Stack on GitHub' }));
+  const confirm = screen.getByRole('button', { name: 'Stack on GitHub' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy());
+  // A busy button ignores the tap.
+  await waitFor(() => expect(confirm.getAttribute('aria-busy')).toBeNull());
+  fireEvent.click(confirm);
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Studio refused this merge; it may need an update'));
+
+  expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+});
+
 test('a link the server answers 403 says Admiral restarted and offers Reload', async () => {
   sheet('stack-stale', async () => ({ ok: false, status: 403, error: 'forbidden' }));
 

@@ -49,6 +49,7 @@ import { commitmentMarks } from './chatSettings';
 import { ships } from './shipsLink';
 import { when } from './when';
 import { shipPath, shipKey, otherStation } from './shipAddress';
+import type { FleetAddress } from './fleetAddress';
 import { onlyOn } from './stations';
 import { StationPill } from './StationPill';
 
@@ -467,7 +468,7 @@ function MaxShips({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
   );
 }
 
-function CampaignAutoMerge({ fleet, station, commitment, onSaved }: { fleet: string; station?: string; commitment: { id: string; auto_merge?: boolean }; onSaved: (on: boolean) => void }) {
+function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: FleetAddress; commitment: { id: string; auto_merge?: boolean }; onSaved: (on: boolean) => void }) {
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const busy = useRef(false);
@@ -480,7 +481,7 @@ function CampaignAutoMerge({ fleet, station, commitment, onSaved }: { fleet: str
     busy.current = true;
     setError('');
     setStale(false);
-    const r = await setCampaignAutoMerge({ station, key: fleet }, commitment.id, !on);
+    const r = await setCampaignAutoMerge(fleet, commitment.id, !on);
     busy.current = false;
     if (r.ok) {
       onSaved(r.data.auto_merge);
@@ -684,8 +685,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
       {campaign.commitment ? (
         <CampaignAutoMerge
           key={campaign.commitment.id}
-          fleet={campaign.fleet}
-          station={campaign.station}
+          fleet={{ station: campaign.station, key: campaign.fleet }}
           commitment={campaign.commitment}
           onSaved={(on) => setCampaign((c) => (c?.commitment ? { ...c, commitment: { ...c.commitment, auto_merge: on } } : c))}
         />

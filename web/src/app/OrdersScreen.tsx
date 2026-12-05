@@ -20,7 +20,7 @@ import { Sheet } from './Sheet';
 import { LaunchForm, type OrderRef } from './LaunchDialog';
 import { sourcesForFleet } from './launchForm';
 import { boxState, type BoxState, chainGroupCanStack, chainGroupLine, checkedUrls, FOR_YOU, forYou, headerTime, groupRowActions, isIssueTab, issuesLabel, launchRef, newCampaignRefs, newCampaignSearch, selectableRows, selectAfterChoose, selection, orderRef, parentNote, refreshBusy, refreshedLine, refreshTarget, repoOptions, sourceName, stackGroupLine, stackLaunchRef, tabs, viewErrors, viewGroups, viewRows, type OrderRow, type SelectState, type ViewGroup } from './ordersView';
-import { linkSourceStack, refreshSource } from './api';
+import { linkSourceStack, refreshSource, sourceAddress } from './api';
 import { StackSheet } from './StackSheet';
 import { go, loc } from './router';
 import { emptyLine, surfaceById } from './surfaces';
@@ -267,10 +267,11 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
   const time = headerTime(list, id);
   const target = refreshTarget(list, id);
   const refresh = async () => {
-    if (!target) return;
+    const source = target ? sourceAddress(list, target, activeFleetAddress.value) : null;
+    if (!source) return;
     setBusy(true);
     setError('');
-    const r = await refreshSource({ station: list.find((s) => s.key === target)?.station, key: target });
+    const r = await refreshSource(source);
     setBusy(false);
     if (!r.ok) setError(r.error);
   };
@@ -425,7 +426,10 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
                 return (
                   <Fragment key={g.row.key}>
                     {g.row.chainRow ? (
-                      <ChainRow group={g} phone={phone} open={isOpen} onToggle={() => toggleExpanded(id, g.row.order.id)} onStack={() => setStacking({ group: g, source: { station: list.find((s) => s.key === g.row.source)?.station, key: g.row.source } })} />
+                      <ChainRow group={g} phone={phone} open={isOpen} onToggle={() => toggleExpanded(id, g.row.order.id)} onStack={() => {
+                        const source = sourceAddress(list, g.row.source, activeFleetAddress.value);
+                        if (source) setStacking({ group: g, source });
+                      }} />
                     ) : (
                       <Row row={g.row} phone={phone} muted={false} selected={g.row.key === chosen} onOpen={onOpen} onLaunch={onLaunch} onAgain={onAgain} action={acts.row} viewer={viewer} spaced={!parent} box={boxFor(g.row)} note={!!g.row.order.parent} parentGroup={parent ? { group: g, open: isOpen, onToggle: () => toggleExpanded(id, g.row.order.id) } : undefined} />
                     )}

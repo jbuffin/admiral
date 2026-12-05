@@ -2,7 +2,7 @@
 import { fleetApi, isLocalFleet, onStation, type CampaignAddress, type FleetAddress, type LocalFleet, type SourceAddress } from './fleetAddress';
 import type { Limits } from './limitsForm';
 import { signedOut } from './session';
-import { shipApi, itemApi, type ShipAddress } from './shipAddress';
+import { shipApi, itemApi, otherStation, type ShipAddress } from './shipAddress';
 export interface Dock {
   harness: string;
   executable: string;
@@ -530,6 +530,14 @@ export const iconSrc = (url: string, station?: string) => {
 /** A source's configuration, which is not relayed. */
 const ownSrc = (key: string) => `/sources/${encodeURIComponent(key)}`;
 const src = (s: SourceAddress, rest: string) => onStation(s.station, ownSrc(s.key) + rest);
+
+/** A listed source's address; null for another station's unlisted one, which must not read as this station's. */
+export function sourceAddress(list: { key: string; station?: string }[], key: string, fleet: FleetAddress | null | undefined): SourceAddress | null {
+  const row = list.find((s) => s.key === key);
+  if (!row && fleet && otherStation(fleet)) return null;
+  const station = row && otherStation(row);
+  return station ? { station, key } : { key };
+}
 
 export async function fetchSources(station?: string): Promise<Result<Source[]>> {
   const r = await call<Source[] | null>('GET', onStation(station, '/sources'));
