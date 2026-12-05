@@ -66,7 +66,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
   const why = stack ? '' : whyItsHere(sources, row.source, o, now);
   const opened = stack ? '' : openedLine(o, now);
   const action = campaignAction(o, campaignList.value);
-  const onOrder = stack ? [...new Map([o, ...stack.children.map((c) => c.order)].flatMap((l) => shipsOnOrder(ships.value, l)).map((s) => [s.session, s])).values()] : shipsOnOrder(ships.value, o);
+  const onOrder = stack ? [...new Map([o, ...stack.children.map((c) => c.order)].flatMap((l) => shipsOnOrder(ships.value, l)).map((s) => [shipKey(s), s])).values()] : shipsOnOrder(ships.value, o);
   const ship = stack ? undefined : mooredShipOn(ships.value, o);
   const prUrl = o.pr && o.url && !row.stackRow && !row.chainRow && sources.find((s) => s.key === row.source)?.plugin === 'github' ? o.url : null;
   const isMerged = merged.value.has(row.key);

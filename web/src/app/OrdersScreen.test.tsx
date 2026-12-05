@@ -1,4 +1,3 @@
-// What the Orders screen does once an order's launch is answered.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, Source } from './api';
