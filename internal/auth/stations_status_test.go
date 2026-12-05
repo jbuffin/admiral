@@ -35,6 +35,7 @@ type statusView struct {
 	Fleets   []fleetView
 	Missing  []string
 	LastSeen time.Time
+	Reason   string
 }
 
 type statusList struct {
@@ -244,15 +245,29 @@ func TestUnreachableStationIsOfflineWithWhatItLastSaid(t *testing.T) {
 }
 
 func TestStationOnAnotherAPIVersionIsOffline(t *testing.T) {
-	p := newStatusRig(t)
-	wantStatus(t, p.b(), true, "0.42.0", 3, workFleet, nil)
-	asked := len(p.peer.requests())
-	p.peer.change(func(f *fakePeer) {
-		f.version = map[string]any{"version": "0.50.0", "api_versions": []int{2}, "capabilities": []string{"station-status"}}
-	})
-	wantStatus(t, p.b(), false, "0.42.0", 3, workFleet, nil)
-	if got := p.peer.requests()[asked:]; len(got) != 1 || got[0].path != "/api/version" {
-		t.Errorf("asked it %+v, want only its version", got)
+	for name, c := range map[string]struct {
+		versions []int
+		reason   string
+	}{
+		"the other is older": {[]int{0}, "on a different API version · update Station B"},
+		"this one is older":  {[]int{2}, "on a different API version · update Station A"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newStatusRig(t)
+			wantStatus(t, p.b(), true, "0.42.0", 3, workFleet, nil)
+			asked := len(p.peer.requests())
+			p.peer.change(func(f *fakePeer) {
+				f.version = map[string]any{"version": "0.50.0", "api_versions": c.versions, "capabilities": []string{"station-status"}}
+			})
+			got := p.b()
+			wantStatus(t, got, false, "0.42.0", 3, workFleet, nil)
+			if got.Reason != c.reason {
+				t.Errorf("reason %q, want %q", got.Reason, c.reason)
+			}
+			if got := p.peer.requests()[asked:]; len(got) != 1 || got[0].path != "/api/version" {
+				t.Errorf("asked it %+v, want only its version", got)
+			}
+		})
 	}
 }
 
