@@ -40,9 +40,9 @@ The merged message also has `offline`, listing only the paired stations that are
 ```
 
 - A station whose ships are stored is offline as soon as this Admiral restarts, with the stored `seen`.
-- Otherwise a station is offline after 30 seconds with no subscription from this Admiral and a failing `GET /api/version`. `ADMIRAL_STATION_OFFLINE_AFTER` (a Go duration) changes the 30 seconds. It returns when it sends a `ships` message again.
+- Otherwise a station is offline after 30 seconds with no subscription from this Admiral and a failing `GET /api/version`. `ADMIRAL_STATION_OFFLINE_AFTER` (a Go duration) changes the 30 seconds. However a station went offline, it returns when it sends a `ships` message again.
 - The version is checked when the 30 seconds end, and an answer starts another 30.
-- A station whose subscription keeps failing while it answers its version is not marked offline and keeps its last ships.
+- A station whose subscription keeps failing while it answers its version is not marked offline for that and keeps its last ships; one offline since a restart of this Admiral stays so until it sends a `ships` message.
 - A station whose version answer shares no API version with this Admiral is offline at once, and is not subscribed to until it does.
 - `seen` is when the last message arrived from the station on that subscription; after a restart of this Admiral it starts from the stored time. It is omitted if this Admiral has none.
 - `reason` is present only for a different API version, and names the older of the two stations.
