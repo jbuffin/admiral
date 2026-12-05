@@ -103,6 +103,14 @@ test('the flyout reads the PR through its source', async () => {
   expect(calls().filter((u) => u.includes('/sources/gh/pr?url='))).toEqual([expect.stringContaining(`/sources/gh/pr?url=${encodeURIComponent(PR_URL)}`)]);
 });
 
+test("the flyout reads another station's PR through that station's source", async () => {
+  serve(() => json(200, detail()));
+  const station = '0123456789abcdef0123456789abcdef';
+  const { findByText } = prPane({}, [{ ...ghSources[0], station }]);
+  await findByText('alice-approver');
+  expect(calls().filter((u) => u.includes('/pr?url='))).toEqual([expect.stringContaining(`/api/v1/stations/${station}/sources/gh/pr?url=`)]);
+});
+
 test('the flyout says it is loading before the reply', async () => {
   let release: (r: Response) => void = () => undefined;
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (release = r))));

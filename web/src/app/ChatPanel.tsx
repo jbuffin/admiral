@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { OnlyThere } from './OnlyThere';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
@@ -463,23 +464,6 @@ function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: FleetAddress;
 }
 
 const openTerminal = (fleet: FleetAddress) => go(chatTerminalPath(fleetRef(fleet)), fleetSearch.value);
-
-/** A control only the fleet's own station can use: shown disabled, saying why on a tap. */
-function OnlyThere({ label, station }: { label: string; station: string }) {
-  const [asked, setAsked] = useState(false);
-  return (
-    <span class="only-there">
-      <button type="button" class="btn" aria-disabled="true" onClick={() => setAsked(true)}>
-        {label}
-      </button>
-      {asked ? (
-        <span role="tooltip" class="menu-tip">
-          {onlyOn(station)}
-        </span>
-      ) : null}
-    </span>
-  );
-}
 
 function OpenTerminal({ fleet }: { fleet: FleetAddress }) {
   if (!isLocalFleet(fleet)) return <OnlyThere label="Open terminal" station={fleet.station!} />;

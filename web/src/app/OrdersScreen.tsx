@@ -3,7 +3,7 @@ import { fleetAddress, fleetRef } from './fleetAddress';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { isExpanded, toggleExpanded } from './expandedParents';
-import { activeFleet, activeFleetRef, fleetSearch, fleetSources } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetSearch, fleetSources } from './fleets';
 import { Icon } from './Icon';
 import { ListGroup } from './ListGroup';
 import { OrderPane } from './OrderPane';
@@ -31,7 +31,7 @@ import { shipPath } from './shipAddress';
 /** The Needs you count the nav carries; zero for no fleet or no GitHub source. */
 export function needsYouCount(): number {
   const fleet = activeFleet.value;
-  return fleet ? forYou(sourcesForFleet(fleetSources.value, fleet.key), Date.now(), ships.value).needsYou.length : 0;
+  return fleet ? forYou(sourcesForFleet(fleetSources.value, activeFleetAddress.value), Date.now(), ships.value).needsYou.length : 0;
 }
 
 export function NeedsYouBadge() {
@@ -108,7 +108,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, viewer, parentGroup, child, note, spaced, box }: RowProps) {
   const o = row.order;
   const g = parentGroup?.group;
-  const act = action ?? orderRowAction(ships.value, o);
+  const station = activeFleetAddress.value?.station;
+  const act = action ?? orderRowAction(ships.value, o, station);
   const folded = !!g && !parentGroup.open;
   const here = g ? `${plural(g.children.length, row.stackRow ? 'PR' : 'sub-issue')} here` : '';
   const whole = g ? stackGroupLine(g, phone) : null;
@@ -140,7 +141,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
   const spacer = spaced ? <span class="orow-spacer" aria-hidden="true" /> : null;
   const arrow = !act ? null : act.kind === 'launch' ? (
       row.launchable ? (
-        <button type="button" class="orow-go" aria-label={`Launch ${o.title}`} onClick={() => onLaunch(row.stackRow && g ? stackLaunchRef(g, ships.value, viewer) : launchRef(row))}>
+        <button type="button" class="orow-go" aria-label={`Launch ${o.title}`} onClick={() => onLaunch(row.stackRow && g ? stackLaunchRef(g, ships.value, viewer, station) : launchRef(row))}>
           <Icon name="arrow" size={18} />
         </button>
       ) : null
@@ -250,7 +251,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
   const [launching, setLaunching] = useState<OrderRef | null>(null);
   const [stacking, setStacking] = useState<ViewGroup | null>(null);
   const [again, setAgain] = useState<{ ship: Ship; kind: 'rereview'; url: string } | { ship: Ship; kind: 'fix' } | { ship: Ship; kind: 'wake'; pr?: MooredPR; stack?: string } | null>(null);
-  const list = fleet ? sourcesForFleet(fleetSources.value, fleet.key) : [];
+  const list = fleet ? sourcesForFleet(fleetSources.value, activeFleetAddress.value) : [];
   const all = tabs(list);
   const id = all.some((t) => t.id === tabOf()) ? tabOf() : (all[0]?.id ?? FOR_YOU);
   const choose = (next: string) => {
@@ -268,7 +269,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
     if (!target) return;
     setBusy(true);
     setError('');
-    const r = await refreshSource({ key: target });
+    const r = await refreshSource({ station: list.find((s) => s.key === target)?.station, key: target });
     setBusy(false);
     if (!r.ok) setError(r.error);
   };
@@ -419,7 +420,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
                 const parent = g.children.length > 0;
                 const isOpen = parent && isExpanded(id, g.row.order.id);
                 const viewer = list.find((src) => src.key === g.row.source)?.viewer;
-                const acts = groupRowActions(ships.value, g, viewer);
+                const acts = groupRowActions(ships.value, g, viewer, activeFleetAddress.value?.station);
                 return (
                   <Fragment key={g.row.key}>
                     {g.row.chainRow ? (

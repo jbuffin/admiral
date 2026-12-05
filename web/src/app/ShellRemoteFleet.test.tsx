@@ -1,7 +1,7 @@
 // Each surface of another station's fleet draws before, and without, that station's config.
 import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
-import { AWAY, boot, dock, fleet, socket, studio, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
+import { AWAY, boot, dock, fleet, opens, socket, studio, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
 
 afterEach(stopAll);
 
@@ -63,10 +63,15 @@ const localSources = [
   { ...base, key: 'logbook', name: 'Logbook', plugin: 'logbook', capabilities: ['page'], page: { waiting: 0 }, views: [] },
 ];
 
+const farSources = [
+  { ...localSources[0], views: [{ id: 'assigned-to-me', title: 'Assigned', orders: [{ ...issue, title: 'Far order' }] }] },
+  { ...localSources[1], name: 'Far logbook', icon_url: '/api/plugins/logbook/icon' },
+];
+
 test.each([
   ['desktop', false],
   ['phone', true],
-])("shows none of this station's modules or orders on another station's fleet of the same key (%s)", async (_, phone) => {
+])("shows another station's modules, never this station's, on its fleet of the same key (%s)", async (_, phone) => {
   vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }));
   stubServer();
   const page = await boot('/app/orders?fleet=zulu');
@@ -89,6 +94,16 @@ test.each([
   await vi.waitFor(() => expect(order()).toBeNull());
   expect(module()).toBeNull();
   expect(badge()).toBeNull();
+
+  await vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fleet_open', station: STUDIO, fleet: 'zulu' }));
+  socket().receive({ type: 'sources', station: STUDIO, sources: farSources });
+  socket().receive({ type: 'fleet_opened', station: STUDIO, fleet: 'zulu' });
+  await vi.waitFor(() => expect(screen.queryByText('Far logbook')).toBeTruthy());
+  expect(badge()).toBeTruthy();
+  const icon = [...document.querySelectorAll('img')].map((i) => i.getAttribute('src'));
+  expect(icon).toContain(`/api/v1/stations/${STUDIO}/plugins/logbook/icon`);
+  expect(order()).toBeNull();
+  expect(module()).toBeNull();
 });
 
 test.each([

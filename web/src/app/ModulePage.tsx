@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { fetchModulePage, fetchModuleRow, refreshModulePage, restartSource, type ModulePageData, type PageAction, type PageChip, type PageNotice, type PageRow, type RowDetail, type RowStep } from './api';
 import { Icon } from './Icon';
@@ -8,7 +8,9 @@ import { chipTone, filterGroups, noticeTone, shouldRefetchRow } from './moduleVi
 import { closeRow, openRow } from './moduleNav';
 import { go, loc, moduleOf, modulePath } from './router';
 import { openableRow } from './modules';
-import { sources } from './shipsLink';
+import { fleetSources } from './fleets';
+import { OnlyThere } from './OnlyThere';
+import { otherStation } from './shipAddress';
 
 const isWebUrl = (u?: string) => !!u && /^https?:\/\//i.test(u);
 
@@ -303,8 +305,9 @@ function RowDetailView({ detail, row, onBack, phone }: { detail: Detail; row?: P
   );
 }
 
-export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; title: boolean; phone?: boolean }) {
-  const source = sources.value.find((s) => s.key === sourceKey);
+export function ModulePage({ sourceKey, station, title, phone }: { sourceKey: string; station?: string; title: boolean; phone?: boolean }) {
+  const at = useMemo(() => ({ station, key: sourceKey }), [station, sourceKey]);
+  const source = fleetSources.value.find((s) => s.key === sourceKey);
   const version = source?.page?.version;
   const [page, setPage] = useState<ModulePageData | null>(null);
   const pageRef = useRef(page);
@@ -321,7 +324,7 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
   // Refetch whenever the page version moves.
   useEffect(() => {
     let stale = false;
-    void fetchModulePage({ key: sourceKey }).then((r) => {
+    void fetchModulePage(at).then((r) => {
       if (stale) return;
       if (r.ok) {
         setPage(r.data);
@@ -331,7 +334,7 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
     return () => {
       stale = true;
     };
-  }, [sourceKey, version]);
+  }, [at, version]);
 
   // While the plugin has no good page yet its rows answer 404, so the row waits and the selection stays.
   const starting = source?.page?.state === 'starting';
@@ -352,7 +355,7 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
     setGone('');
     let stale = false;
     setRow((cur) => (cur?.id === selected ? cur : { id: selected }));
-    void fetchModuleRow({ key: sourceKey }, selected).then((r) => {
+    void fetchModuleRow(at, selected).then((r) => {
       if (stale) return;
       if (r.ok) setRow({ id: selected, detail: r.data });
       else if (r.status === 404) {
@@ -364,10 +367,10 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
     return () => {
       stale = true;
     };
-  }, [sourceKey, selected, again, starting]);
+  }, [at, sourceKey, selected, again, starting]);
 
   const blocked = source?.page?.state === 'error' || page?.state === 'error';
-  const { controller, sheet } = useModuleActions(sourceKey, version, blocked);
+  const { controller, sheet } = useModuleActions(at, source?.fleet, version, blocked);
 
   const open = (id: string) => openRow(sourceKey, id);
   const close = () => closeRow(sourceKey);
@@ -381,12 +384,12 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
 
   const refresh = async () => {
     setRefreshing(true);
-    const r = await refreshModulePage({ key: sourceKey });
+    const r = await refreshModulePage(at);
     setRefreshing(false);
     setProblem(r.ok ? '' : r.error);
     // The server bumps the page version only when the page changed, so a page that never loaded needs its own fetch.
     if (r.ok && !pageRef.current) {
-      const p = await fetchModulePage({ key: sourceKey });
+      const p = await fetchModulePage(at);
       if (p.ok) setPage(p.data);
       else setProblem(p.error);
     }
@@ -431,7 +434,7 @@ export function ModulePage({ sourceKey, title, phone }: { sourceKey: string; tit
         {page?.state === 'error' ? (
           <div class="note error" role="alert">
             <p>{page.error}</p>
-            <Button label="Restart" busy={restarting} onClick={() => void restart()} />
+            {otherStation(at) ? <OnlyThere label="Restart" station={station!} /> : <Button label="Restart" busy={restarting} onClick={() => void restart()} />}
           </div>
         ) : null}
         {page && page.groups.length > 0 ? (

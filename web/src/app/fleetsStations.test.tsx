@@ -211,7 +211,9 @@ describe('what the ships socket is told', () => {
     socket().onopen?.();
     page.fleets.chooseFleet(AWAY);
     await shows(page, 'Far harbor');
-    socket().receive({ type: 'sources', station: STUDIO, sources: [{ key: 'gh', name: 'Far issues' }] });
+    await vi.waitFor(() => expect(opens()).toContainEqual(open('fleet_open', STUDIO)));
+    socket().receive({ type: 'sources', station: STUDIO, sources: [{ key: 'gh', fleet: 'zulu', name: 'Far issues' }] });
+    socket().receive({ type: 'fleet_opened', station: STUDIO, fleet: 'zulu' });
     expect(Object.keys(page.link.remoteSources.value)).toEqual([STUDIO]);
     page.fleets.chooseFleet('alpha');
     await vi.waitFor(() => expect(page.link.remoteSources.value).toEqual({}));

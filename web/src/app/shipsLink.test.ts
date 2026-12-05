@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
 import { thisStation } from './shipAddress';
-import { inboxItems, remoteSources, retryShips, servedAttention, servedBadge, ships, shipsLink, sources, sourcesLoaded, watchShips, chats } from './shipsLink';
+import { inboxItems, openRemoteFleet, remoteSources, retryShips, servedAttention, servedBadge, ships, shipsLink, sources, sourcesLoaded, watchShips, chats } from './shipsLink';
 
 class FakeSocket extends EventTarget {
   static all: FakeSocket[] = [];
@@ -158,14 +158,16 @@ describe('watchShips', () => {
     last().open();
     const keys = (list: { key: string }[] | undefined) => list?.map((s) => s.key);
 
-    last().send({ type: 'sources', station: AWAY, sources: [{ key: 'far' }] });
+    openRemoteFleet(AWAY, 'alpha');
+    last().send({ type: 'sources', station: AWAY, sources: [{ key: 'far', fleet: 'alpha' }] });
+    last().send({ type: 'fleet_opened', station: AWAY, fleet: 'alpha' });
     expect(sources.value).toEqual([]);
     expect(sourcesLoaded.value).toBe(false);
     expect(keys(remoteSources.value[AWAY])).toEqual(['far']);
 
     last().send({ type: 'sources', sources: [{ key: 'near' }] });
     expect(sourcesLoaded.value).toBe(true);
-    last().send({ type: 'sources', station: AWAY, sources: [{ key: 'farther' }] });
+    last().send({ type: 'sources', station: AWAY, sources: [{ key: 'farther', fleet: 'alpha' }] });
     expect(keys(sources.value)).toEqual(['near']);
     expect(keys(remoteSources.value[AWAY])).toEqual(['farther']);
   });

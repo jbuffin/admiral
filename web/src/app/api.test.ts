@@ -381,6 +381,27 @@ describe('fleet, order source and campaign requests', () => {
     expect(iconSrc('', OTHER)).toBe('');
   });
 
+  it.each([
+    '/api/plugins/../icon',
+    '/api/plugins/%2e%2e/icon',
+    '/api/plugins/gh.x/icon',
+    '/api/plugins/a/b/icon',
+    '/api/plugins/a\\b/icon',
+    '/api/plugins/a?/icon',
+    '/api/plugins/gh/icon?x=1',
+    '/api/../x',
+    '/api/ships',
+    '//evil/x',
+    'javascript:alert(1)',
+    'https://evil.example/api/plugins/gh/icon',
+  ])("asks another station for nothing but a plugin icon: %s", (url) => {
+    expect(iconSrc(url, OTHER)).toBe('');
+  });
+
+  it("holds a source stamped with this station's id to a plugin icon too", () => {
+    expect(iconSrc('/api/ships', SELF)).toBe('');
+  });
+
   it('leaves a local icon where it is', () => {
     expect(iconSrc('/api/plugins/gh/icon')).toBe('/api/v1/plugins/gh/icon');
     expect(iconSrc('/api/plugins/gh/icon', SELF)).toBe('/api/v1/plugins/gh/icon');

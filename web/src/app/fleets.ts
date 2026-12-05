@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked } from '@preact/signals';
 import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
-import { onShipsMessage, onShipsOpen, remoteSources, sendShips, sources, sourcesLoaded } from './shipsLink';
+import { closeRemoteFleet, onShipsMessage, onShipsOpen, openRemoteFleet, remoteSources, sources, sourcesLoaded } from './shipsLink';
 import { fleetPaint } from './fleetPaint';
 import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress } from './fleetAddress';
 import { isLocal, thisStation } from './shipAddress';
@@ -153,7 +153,7 @@ export const activeFleet = computed(() => {
 export const activeFleetAddress = computed<FleetAddress | null>(() => (activeFleet.value ? fleetAddress(activeFleet.value) : null));
 export const activeFleetRef = computed(() => (activeFleetAddress.value ? fleetRef(activeFleetAddress.value) : null));
 
-provideFleets(() => ({ active: activeFleetRef.value, keys: openableFleets.value.map((f) => fleetRef(fleetAddress(f))) }));
+provideFleets(() => ({ active: activeFleetRef.value, keys: openableFleets.value.map((f) => fleetRef(fleetAddress(f))), shown: shownSources.value }));
 
 const shownStation = computed(() => {
   const station = activeFleetAddress.value?.station;
@@ -163,8 +163,15 @@ const shownStation = computed(() => {
 /** The station to read and watch, if the shown fleet's can be. */
 const activeStation = computed(() => (activeFleet.value?.unavailable ? null : shownStation.value));
 
-/** The sources the shown fleet may read: this station's are not another station's fleet's, whatever its key. */
-export const fleetSources = computed(() => (shownStation.value || fleetPending.value ? [] : sources.value));
+function sourcesOn(station: string | null) {
+  if (!station) return { list: sources.value, loaded: sourcesLoaded.value };
+  const list = remoteSources.value[station];
+  return { list: list ?? [], loaded: !!list };
+}
+
+/** The sources the shown fleet may read, from its own station only, and whether that station has sent them. */
+export const shownSources = computed(() => (fleetPending.value || (shownStation.value && !activeStation.value) ? { list: [], loaded: false } : sourcesOn(shownStation.value)));
+export const fleetSources = computed(() => shownSources.value.list);
 
 let configSeq = 0;
 
@@ -195,17 +202,13 @@ function watchRemoteFleet() {
     const key = station ? activeFleetAddress.value!.key : null;
     if ((open?.station ?? null) === station && (open?.fleet ?? null) === key) return;
     untracked(() => {
-      if (open) {
-        sendShips({ type: 'fleet_close', ...open });
-        const { [open.station]: _closed, ...rest } = remoteSources.value;
-        remoteSources.value = rest;
-      }
+      if (open) closeRemoteFleet(open.station, open.fleet);
       open = station && key ? { station, fleet: key } : null;
-      if (open) sendShips({ type: 'fleet_open', ...open });
+      if (open) openRemoteFleet(open.station, open.fleet);
     });
   });
   onShipsOpen(() => {
-    if (open) sendShips({ type: 'fleet_open', ...open });
+    if (open) openRemoteFleet(open.station, open.fleet);
     const station = activeStation.peek();
     if (station) void loadRemoteConfig(station);
   });
@@ -227,7 +230,9 @@ export function chooseFleet(ref: string) {
   rememberFleet(ref);
   // The terminal path names one fleet's chat session; another fleet opens on its conversation.
   const path = chatTerminalOf(loc.value.path) === null ? loc.value.path : '/app/chat';
-  go(pathAfterFleetSwitch(path, loc.value.search, ref, sources.value, sourcesLoaded.value), `?fleet=${encodeURIComponent(ref)}`);
+  const to = fleetAddressOf(ref);
+  const there = sourcesOn(to?.station && !isLocal(to) ? to.station : null);
+  go(pathAfterFleetSwitch(path, loc.value.search, ref, there.list, there.loaded), `?fleet=${encodeURIComponent(ref)}`);
 }
 
 let loadSeq = 0;

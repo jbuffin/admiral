@@ -407,7 +407,7 @@ On a `fleet_open`, the station that owns the fleet sends, and each reaches the c
 2. A `sources` message that lists only the order sources of the fleets this socket has open.
 3. `{"type": "fleet_opened", "fleet": "<key>"}`.
 
-While the fleet stays open, its `chat` and `sources` messages are sent as they change, whether or not a window is open on that station. A `sources` message is never merged with this station's: it replaces what the client holds for that station.
+While the fleet stays open, its `chat` and `sources` messages are sent as they change, whether or not a window is open on that station. A `sources` message is never merged with this station's: it replaces what the client holds for that station. A client drops a station's sources when it sends `fleet_close` for it, since nothing keeps them current after that. A `sources` message names no fleet, so after switching fleets on a station a client trusts one only once that station's `fleet_opened` names the fleet it now has open.
 
 - Opening an open fleet again sends the three messages again.
 - A fleet key that names no fleet of that station gets no reply. So does an open for a station that isn't paired or hasn't finished joining, and a station without the `fleet-relay` capability may send nothing back. A paired station's socket is never relayed for.
@@ -1622,7 +1622,7 @@ A client uses a fleet of a paired station through the station it opened. `<id>` 
 
 No other route is relayed. Among those left out: the auto-merge switches, a source's `stack`, the routes only AdmiralBot calls, fleet and source configuration, the default fleet, campaign order and global Hold fire.
 
-For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`, a plugin icon included; the station's `Cache-Control` is passed through. For this station's own `<id>`, the local route answers, with its own limits.
+For a paired station, this Admiral calls it with that station's token and answers its status and body, as `application/json` with `X-Content-Type-Options: nosniff`; the station's `Cache-Control` is passed through. A plugin icon is the exception: a 200 `image/png` or `image/svg+xml` answer keeps its type and bytes, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `nosniff` and `Cache-Control: no-cache`, and a JSON error passes as above. The relayed icon is capped at 1 MiB; a larger one is a 502. For this station's own `<id>`, the local route answers, with its own limits.
 
 | Limit | Value |
 | --- | --- |
@@ -1635,7 +1635,7 @@ For a paired station, this Admiral calls it with that station's token and answer
 | 403 | A paired station called, reads included |
 | 404 | `<id>` is neither this station nor a paired one; a path value is `.` or `..`; or the route is not listed (405 when only the method is not) |
 | 413 | The body for a paired station is over the cap or could not be read |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, answered over the route's cap, or answered `plugins/<name>/icon` with anything but those images or a JSON error |
 | 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve its fleets yet |
 | 504 | No answer in time |
 

@@ -519,7 +519,11 @@ export interface PluginInfo {
 }
 
 // The server names icons by their unversioned path; the shell asks for them under /api/v1.
-export const iconSrc = (url: string, station?: string) => (url ? url.replace(/^\/api\//, () => `${API}${onStation(station, '/')}`) : '');
+export const iconSrc = (url: string, station?: string) => {
+  // A station names its own icon URL, so only a plugin icon's path may become a request of this page.
+  if (station && !/^\/api\/plugins\/[A-Za-z0-9_-]+\/icon$/.test(url)) return '';
+  return url.replace(/^\/api\//, () => `${API}${onStation(station, '/')}`);
+};
 
 /** A source's configuration, which is not relayed. */
 const ownSrc = (key: string) => `/sources/${encodeURIComponent(key)}`;

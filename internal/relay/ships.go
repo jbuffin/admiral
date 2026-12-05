@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -37,6 +38,7 @@ type stationRoute struct {
 	maxAnswer    int64
 	slow         bool
 	merges       bool   // passes this station's merge guard first
+	icon         bool   // the answer is a plugin's image, not JSON
 	unready      string // the 503 when this station has no routes of its own to serve it
 	// rewrite is the body to forward, or the refusal it writes.
 	rewrite func(*Relay, http.ResponseWriter, []byte) ([]byte, bool)
@@ -168,8 +170,33 @@ func (r *Relay) passOn(w http.ResponseWriter, req *http.Request, id string, rout
 	if req.URL.RawQuery != "" {
 		target += "?" + req.URL.RawQuery
 	}
-	if status, answer, ok := r.call(w, req.Context(), station, route, req.Method, target, body); ok {
+	status, header, answer, ok := r.call(w, req.Context(), station, route, req.Method, target, body)
+	switch {
+	case !ok:
+	case route.icon:
+		writeIcon(w, station, status, header.Get("Content-Type"), answer)
+	default:
 		writeAnswer(w, status, answer)
+	}
+}
+
+// writeIcon passes on a png or svg, or the station's JSON refusal, and nothing else.
+func writeIcon(w http.ResponseWriter, station auth.PairedStation, status int, contentType string, answer []byte) {
+	kind, _, _ := mime.ParseMediaType(contentType)
+	switch {
+	case status == http.StatusOK && (kind == "image/png" || kind == "image/svg+xml"):
+		// An svg opened on its own would otherwise run as this Admiral's page.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+		w.Header().Set("Content-Type", kind)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(answer)
+	case (status < http.StatusOK || status >= http.StatusMultipleChoices) && kind == "application/json":
+		writeAnswer(w, status, answer)
+	default:
+		// The station's caching was copied for its own answer, not for this refusal.
+		w.Header().Del("Cache-Control")
+		writeError(w, http.StatusBadGateway, station.Name+" answered with an icon that is not png or svg")
 	}
 }
 
@@ -263,7 +290,7 @@ func (r *Relay) paired(id string) (auth.PairedStation, bool) {
 }
 
 // call is the station's answer to one request, or the failure it writes; a refused token keeps its status.
-func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.PairedStation, route stationRoute, method, target string, body []byte) (int, []byte, bool) {
+func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.PairedStation, route stationRoute, method, target string, body []byte) (int, http.Header, []byte, bool) {
 	timeout, fallback := r.Timeout, forwardTimeout
 	if route.slow {
 		timeout, fallback = r.AnswerTimeout, answerTimeout
@@ -277,7 +304,7 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	out, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(station.URL, "/")+target, bytes.NewReader(body))
 	if err != nil {
 		fail(err)
-		return 0, nil, false
+		return 0, nil, nil, false
 	}
 	if len(body) > 0 {
 		out.Header.Set("Content-Type", "application/json")
@@ -286,28 +313,28 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	resp, err := stationClient.Do(out)
 	if err != nil {
 		fail(err)
-		return 0, nil, false
+		return 0, nil, nil, false
 	}
 	defer resp.Body.Close()
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, route.maxAnswer+1))
 	if err != nil {
 		fail(err)
-		return 0, nil, false
+		return 0, nil, nil, false
 	}
 	// A 401 passed on would tell the browser it is signed out of this Admiral.
 	if refusedToken(resp.StatusCode) {
 		writeError(w, http.StatusBadGateway, station.Name+" refused this Admiral's token")
-		return resp.StatusCode, nil, false
+		return resp.StatusCode, nil, nil, false
 	}
 	// Cut JSON would read as a broken page, so an answer over the cap is refused whole.
 	if int64(len(answer)) > route.maxAnswer {
 		writeError(w, http.StatusBadGateway, station.Name+" answered with too much")
-		return 0, nil, false
+		return 0, nil, nil, false
 	}
 	if cache := resp.Header.Get("Cache-Control"); cache != "" {
 		w.Header().Set("Cache-Control", cache)
 	}
-	return resp.StatusCode, answer, true
+	return resp.StatusCode, resp.Header, answer, true
 }
 
 func writeAnswer(w http.ResponseWriter, status int, answer []byte) {

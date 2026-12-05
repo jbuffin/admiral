@@ -59,8 +59,6 @@ func fleetCalls() []fleetCall {
 		post("sources/gh/orders"), post("sources/gh/refresh"), act("sources/gh/page/refresh"),
 		post("sources/gh/search-count"), act("sources/gh/connection/check"),
 		put("sources/gh/orders/o1"), del("sources/gh/orders/o1"),
-		get("plugins/github/icon"),
-
 		get("config"), get("fleets/their-work/repos"),
 	}
 }
