@@ -1,6 +1,7 @@
 import { skillWarning } from './crewSkills';
 import { matchSkills } from './skillMenu';
 import type { SkillView } from './campaign';
+import { campaignLaunchPath } from './api';
 
 export interface SourceView {
   key: string;
@@ -132,6 +133,8 @@ export function launchBody(form: LaunchFormState): Record<string, unknown> {
 }
 
 export interface CampaignLaunchState {
+  /** The campaign's station; missing for this one. */
+  station?: string;
   campaignId: string;
   childUrl?: string;
   /** The URLs of a slice, in row order; set instead of childUrl. */
@@ -164,7 +167,7 @@ export function sliceOrder(campaignId: string, urls: string[]): { source: string
 /** The route and body of a campaign child's launch; the server picks text and autopilot, and the skill unless one is sent. */
 export function campaignLaunch(form: CampaignLaunchState): { path: string; body: Record<string, unknown> } {
   return {
-    path: `/campaigns/${form.campaignId}/launch`,
+    path: campaignLaunchPath({ station: form.station, id: form.campaignId }),
     body: {
       ...(form.issues ? { issues: form.issues } : { child_url: form.childUrl, ...(form.skill && { skill: form.skill }) }),
       harness: form.harness,

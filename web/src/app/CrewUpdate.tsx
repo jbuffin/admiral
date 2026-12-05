@@ -32,7 +32,7 @@ export function CrewUpdate({ name, fleetKey, harness, reload, onApplied, onClose
     async (isLive) => {
       setBusy(true);
       if (round > 0) setPreview(null);
-      const r = await call<UpdatePreview>('POST', crewApi(fleetKey, harness, `/members/${encodeURIComponent(name)}/update/preview`));
+      const r = await call<UpdatePreview>('POST', crewApi({ key: fleetKey }, harness, `/members/${encodeURIComponent(name)}/update/preview`));
       if (!isLive()) return true;
       setBusy(false);
       if (!r.ok) {
@@ -50,7 +50,7 @@ export function CrewUpdate({ name, fleetKey, harness, reload, onApplied, onClose
   const apply = async (p: UpdatePreview) => {
     setBusy(true);
     setError('');
-    const r = await call('POST', crewApi(fleetKey, harness, path), { commit: p.commit, sha256: p.sha256, current_sha256: p.current_sha256 });
+    const r = await call('POST', crewApi({ key: fleetKey }, harness, path), { commit: p.commit, sha256: p.sha256, current_sha256: p.current_sha256 });
     setBusy(false);
     if (r.ok) {
       onClose();

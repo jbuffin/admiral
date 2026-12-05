@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { call, saveFleet, type Fleet } from './api';
+import { fetchRoutines, saveFleet, type Fleet } from './api';
+import { fleetAddress, localFleet } from './fleetAddress';
 import { Actions, Button } from './Button';
 import { fleets, loadFleets } from './fleets';
 import { errorTarget, fieldMessage } from './fleetSettings';
@@ -229,15 +230,16 @@ export function LimitsPage({ fleet }: { fleet: Fleet }) {
   const [stale, setStale] = useState(false);
   // A scoped skip names its routine; null until the list arrives.
   const [routineNames, setRoutineNames] = useState<Map<string, string> | null>(null);
+  const { key: fleetKey, station } = fleetAddress(fleet);
   useEffect(() => {
     let live = true;
-    void call<{ routines: Routine[] | null }>('GET', `/fleets/${encodeURIComponent(fleet.key)}/routines`).then((r) => {
+    void fetchRoutines<{ routines: Routine[] | null }>({ key: fleetKey, station }).then((r) => {
       if (live && r.ok) setRoutineNames(new Map((r.data.routines ?? []).map((x) => [x.id, x.name])));
     });
     return () => {
       live = false;
     };
-  }, [fleet.key]);
+  }, [fleetKey, station]);
 
   // Limits that change under an open form (a Copy into this fleet, another tab) are adopted unless the person has edits.
   useEffect(() => {
@@ -287,9 +289,11 @@ export function LimitsPage({ fleet }: { fleet: Fleet }) {
     }
   };
   const send = async (patch: Parameters<typeof saveFleet>[1]) => {
+    const local = localFleet(fleetAddress(fleet));
+    if (!local) return false;
     setBusy(true);
     setError(null);
-    const r = await saveFleet(fleet.key, patch);
+    const r = await saveFleet(local, patch);
     if (r.ok) adopt(r.data);
     else setError({ message: saveFailure(r), status: r.status });
     setBusy(false);

@@ -53,7 +53,7 @@ const under = (a: ShipAddress): string => {
 
 const addressed = <T extends object>(station: string | undefined, rest: T): T & { station?: string } => (station && station !== thisStation.value ? { station, ...rest } : rest);
 
-const STATION_ID = '[0-9a-f]{32}';
+export const STATION_ID = '[0-9a-f]{32}';
 const STATION = new RegExp(`^${STATION_ID}$`);
 
 /** A route's segments below /app, with the station it sits under; throws on bad encoding or a station that is no ID. */

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Button } from './Button';
+import type { LocalFleet } from './fleetAddress';
 import { fleetPaint, fleets } from './fleets';
 import { Icon } from './Icon';
 import { fleetRows, heldLine, quotaCards, usagePeriods, type FleetUsage, type HarnessLine, type PeriodId } from './fleetUsage';
@@ -55,7 +56,7 @@ function Line({ h }: { h: HarnessLine }) {
 
 const Nothing = () => <p class="usage-empty">Nothing yet.</p>;
 
-export function FleetUsagePage({ fleetKey, phone }: { fleetKey: string; phone: boolean }) {
+export function FleetUsagePage({ fleet: { key: fleetKey }, phone }: { fleet: LocalFleet; phone: boolean }) {
   const { data, error } = useUsage<FleetUsage>(`/usage?fleet=${encodeURIComponent(fleetKey)}`);
   const Sub = phone ? 'h3' : 'h2';
   const Card = phone ? 'h4' : 'h3';

@@ -127,7 +127,7 @@ export function useModuleActions(
       ...r,
       [key]: { phase: "running", action: action.id, token },
     }));
-    const res = await runModuleAction(sourceKey, target, action.id, values);
+    const res = await runModuleAction({ key: sourceKey }, target, action.id, values);
     const tag = `module-action:${sourceKey}:${target.notice ? `notice:${target.id}` : target.id}`;
     if (!res.ok) {
       showResult({ tag, name: action.label, line: res.error, error: true });
@@ -170,7 +170,7 @@ export function useModuleActions(
   // Launch asks the server which fleet the issue routes to; a refusal shows its reason and opens nothing.
   const startLaunch = async (row: string, action: PageAction) => {
     setPending((p) => ({ ...p, [targetKey({ id: row })]: action.id }));
-    const r = await fetchLaunchTarget(sourceKey, row, action.id);
+    const r = await fetchLaunchTarget({ key: sourceKey }, row, action.id);
     settle(row);
     if (!r.ok) return failed(action, row, r.error);
     if (!fleets.value.some((f) => f.key === r.data.fleet))
@@ -180,7 +180,7 @@ export function useModuleActions(
 
   const startMessage = async (row: string, action: PageAction) => {
     setPending((p) => ({ ...p, [targetKey({ id: row })]: action.id }));
-    const r = await fetchMessagePreview(sourceKey, row, action.id);
+    const r = await fetchMessagePreview({ key: sourceKey }, row, action.id);
     settle(row);
     if (!r.ok) return failed(action, row, r.error);
     const ask = ++asks.current;
@@ -197,7 +197,7 @@ export function useModuleActions(
     const m = message;
     if (!m || m.busy) return;
     setMessage({ ...m, busy: true });
-    const r = await sendMessage(sourceKey, m.row, m.action.id, m.text);
+    const r = await sendMessage({ key: sourceKey }, m.row, m.action.id, m.text);
     if (r.ok) {
       if (open.current === m.ask) closeMessage();
       return showResult({
@@ -209,7 +209,7 @@ export function useModuleActions(
       });
     }
     if (r.status === 409) {
-      const again = await fetchMessagePreview(sourceKey, m.row, m.action.id);
+      const again = await fetchMessagePreview({ key: sourceKey }, m.row, m.action.id);
       // The engineer closed the sheet while the send was out: it stays closed.
       if (open.current !== m.ask) return;
       if (again.ok && again.data.text !== m.text) {
@@ -490,7 +490,7 @@ function FormSheet({
   const [values, setValues] = useState<Values>({});
   useEffect(() => {
     let stale = false;
-    void fetchModuleForm(sourceKey, target, action.id).then((r) => {
+    void fetchModuleForm({ key: sourceKey }, target, action.id).then((r) => {
       if (stale) return;
       if (r.ok) {
         const f = { ...r.data, fields: r.data.fields ?? [] };

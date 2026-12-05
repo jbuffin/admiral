@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import { call, setCampaignAutoMerge } from './api';
+import { setCampaignAutoMerge, fetchCampaign, followCampaign, setCampaignMaxShips, setCampaignOverride, setCampaignWorkRepo, unfollowCampaign, type Result } from './api';
 import { Actions, Button } from './Button';
 import { runPending } from './busy';
 import { isRunning, runningFor } from './shipList';
@@ -260,7 +260,7 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   const saveOverride = async (mode: Mode | null) => {
     setError('');
     setBusy(true);
-    const r = await call<Campaign>('PUT', `/campaigns/${campaign.id}/override`, overrideBody(node, mode));
+    const r = await setCampaignOverride<Campaign>({ id: campaign.id }, overrideBody(node, mode));
     setBusy(false);
     if (!r.ok) return setError(r.error);
     onSaved(r.data);
@@ -370,7 +370,7 @@ function WorkRepo({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
   const [error, setError] = useState('');
   const workRepoKey = ['campaign', campaign.id, 'work-repo'] as const;
   const save = async () => {
-    const r = await call<Campaign>('PUT', `/campaigns/${campaign.id}/work-repo`, { repo: text.trim() });
+    const r = await setCampaignWorkRepo<Campaign>({ id: campaign.id }, text.trim());
     if (!r.ok) return setError(r.error);
     setError('');
     setEditing(false);
@@ -408,7 +408,7 @@ function MaxShips({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
   const [error, setError] = useState('');
   const key = ['campaign', campaign.id, 'max-ships'] as const;
   const send = async (value: number | null) => {
-    const r = await call<Campaign>('PUT', `/campaigns/${campaign.id}/max-ships`, { max_ships: value });
+    const r = await setCampaignMaxShips<Campaign>({ id: campaign.id }, value);
     if (!r.ok) return setError(r.error);
     setError('');
     onSaved(r.data);
@@ -454,7 +454,7 @@ function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: string; comm
     busy.current = true;
     setError('');
     setStale(false);
-    const r = await setCampaignAutoMerge(fleet, commitment.id, !on);
+    const r = await setCampaignAutoMerge({ key: fleet }, commitment.id, !on);
     busy.current = false;
     if (r.ok) {
       onSaved(r.data.auto_merge);
@@ -501,7 +501,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const live = useRef(true);
 
   const load = async () => {
-    const r = await call<Campaign>('GET', `/campaigns/${encodeURIComponent(id)}`);
+    const r = await fetchCampaign<Campaign>({ id });
     if (!live.current) return;
     clearTimeout(timer.current);
     if (!r.ok) {
@@ -569,9 +569,9 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const picked = [campaign.root, ...children].find((c) => c?.url === pickedUrl) ?? null;
   const toggle = (url: string) => setSelected(checked.includes(url) ? checked.filter((u) => u !== url) : [...checked, url]);
 
-  const changeFollow = async (path: string, method: string, body?: unknown) => {
+  const changeFollow = async (send: () => Promise<Result<Campaign>>) => {
     setFollowChangeError('');
-    const r = await call<Campaign>(method, path, body);
+    const r = await send();
     if (!r.ok) setFollowChangeError(r.error);
     else {
       setCampaign({ ...r.data, root: r.data.root ?? campaign.root });
@@ -580,8 +580,8 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     }
   };
 
-  const unfollow = () => changeFollow(`/campaigns/${campaign.id}/unfollow`, 'POST');
-  const followAgain = () => changeFollow('/campaigns', 'POST', { reference: campaign.url });
+  const unfollow = () => changeFollow(() => unfollowCampaign<Campaign>({ id: campaign.id }));
+  const followAgain = () => changeFollow(() => followCampaign<Campaign>({ reference: campaign.url }));
 
   const rootHref = safeHref(campaign.url);
   const ref = `${campaign.repo.replace(/^https?:\/\//, '')}#${campaign.number}`;

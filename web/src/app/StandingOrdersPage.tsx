@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, type Fleet } from './api';
+import { copyStandingOrders, fetchStandingOrders, saveStandingOrders, type Fleet } from './api';
+import { fleetAddress } from './fleetAddress';
 import { capabilities, loadCapabilities } from './capabilities';
 import { NewStandingOrder } from './FilingForms';
 import { joinGuidance, type Kept } from './filing';
@@ -20,7 +21,6 @@ interface Orders {
   overridden: string[];
 }
 
-const base = (key: string) => `/fleets/${encodeURIComponent(key)}/standing-orders`;
 const PRESET: Record<string, string> = { work: 'Work', home: 'Home' };
 function NeedsJudge({ fleet }: { fleet: Fleet }) {
   const current = capabilities.value.find((f) => f.key === fleet.key);
@@ -58,7 +58,7 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
   const copy = async () => {
     setBusy(true);
     setError(null);
-    const r = await call<Orders & { loosens?: string[] }>('POST', `${base(fleet.key)}/copy`, { to: target.key });
+    const r = await copyStandingOrders<Orders & { loosens?: string[] }>(fleetAddress(fleet), { to: target.key });
     setBusy(false);
     setConfirm(false);
     if (!r.ok) return setError({ message: saveFailure(r), status: r.status });
@@ -141,7 +141,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     if (!keep?.guidance) setGuidance(o.guidance);
   };
   const load = async (keep?: Partial<{ checks: boolean; guidance: boolean }>) => {
-    const r = await call<Orders>('GET', base(fleet.key));
+    const r = await fetchStandingOrders<Orders>(fleetAddress(fleet));
     if (r.ok) {
       adopt({ ...r.data, checks: r.data.checks ?? [], sentences: r.data.sentences ?? [], overridden: r.data.overridden ?? [] }, keep);
       setFailed('');
@@ -167,7 +167,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     if (Object.keys(body).length === 0) return;
     setBusy(true);
     setError('');
-    const r = await call<Orders>('PUT', base(fleet.key), body);
+    const r = await saveStandingOrders<Orders>(fleetAddress(fleet), body);
     setBusy(false);
     if (r.ok) {
       // A key the person did not send keeps what they typed.

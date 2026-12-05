@@ -1,4 +1,4 @@
-import { call, type Ship } from './api';
+import { call, type Ship, fetchRoutineRun, promoteRoutineRun, undoRoutineRun } from './api';
 import type { LaunchCard } from './chat';
 import { wallClockNote } from './messageBox';
 import { shipPath, shipApi, type ShipAddress, localShip } from './shipAddress';
@@ -48,13 +48,12 @@ export function launchCardView(item: { text: string; card: LaunchCard }, o: { sh
 
 export const stopShip = (a: ShipAddress) => call<unknown>('POST', shipApi(a, '/stop'));
 
-const runPath = (fleet: string, routine: string, trigger: string) => `/fleets/${encodeURIComponent(fleet)}/routines/${encodeURIComponent(routine)}/runs/${encodeURIComponent(trigger)}`;
-export const undoLaunch = (fleet: string, routine: string, trigger: string) => call<unknown>('POST', `${runPath(fleet, routine, trigger)}/undo`);
+export const undoLaunch = (fleet: string, routine: string, trigger: string) => undoRoutineRun({ key: fleet }, routine, trigger);
 
 /** The launch record's undone and promoted state, or undefined when it can't be read. */
 export async function fetchLaunchState(fleet: string, routine: string, trigger: string): Promise<LaunchState | undefined> {
-  const r = await call<{ undone?: boolean; promoted_ship?: string }>('GET', runPath(fleet, routine, trigger));
+  const r = await fetchRoutineRun<{ undone?: boolean; promoted_ship?: string }>({ key: fleet }, routine, trigger);
   return r.ok ? { undone: !!r.data?.undone, promotedShip: r.data?.promoted_ship ?? '' } : undefined;
 }
 
-export const promoteLaunch = (fleet: string, routine: string, trigger: string) => call<{ promoted_ship?: string }>('POST', `${runPath(fleet, routine, trigger)}/promote`);
+export const promoteLaunch = (fleet: string, routine: string, trigger: string) => promoteRoutineRun({ key: fleet }, routine, trigger);

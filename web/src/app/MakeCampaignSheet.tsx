@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call, fetchSettings, SLOW_TIMEOUT_MS } from './api';
+import { createCampaign, draftCampaign, fetchSettings } from './api';
 import { Button } from './Button';
 import type { Campaign } from './campaign';
 import { openCampaign } from './campaignsLink';
@@ -48,7 +48,7 @@ export function MakeCampaignSheet({ fleet, sourceKeys, issues: given, projects, 
   useEffect(() => {
     let live = true;
     void (async () => {
-      const r = await call<Draft>('POST', `/fleets/${encodeURIComponent(fleet)}/campaigns/draft`, { issues: given.map(({ url, title }) => ({ url, title })) }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+      const r = await draftCampaign<Draft>({ key: fleet }, { issues: given.map(({ url, title }) => ({ url, title })) });
       if (!live) return;
       setDrafting(false);
       if (!r.ok) return setNote(`Couldn't draft a title and description: ${r.error}. Write your own.`);
@@ -79,7 +79,7 @@ export function MakeCampaignSheet({ fleet, sourceKeys, issues: given, projects, 
     if (creating || parentMade || !title.trim()) return;
     setCreating(true);
     setError('');
-    const r = await call<Campaign>('POST', '/campaigns/create', createBody(repo, title, body, issues), undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = await createCampaign<Campaign>(createBody(repo, title, body, issues));
     if (!alive.current) return;
     if (r.ok) return openCampaign(r.data);
     setCreating(false);

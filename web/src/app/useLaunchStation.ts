@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { fetchLaunchView, fetchStations, type Fleet, type LaunchView, type StationFleet, type StationsView } from './api';
+import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { homeStation } from './fleets';
 import { thisStation } from './shipAddress';
 
@@ -65,7 +66,7 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
   }, [offered]);
 
   const home = homeStation.value;
-  const elsewhere = offered && !!home && home !== (list?.self.id ?? thisStation.value);
+  const elsewhere = offered && isLocalFleet(fleetAddress(fleet)) && !!home && home !== (list?.self.id ?? thisStation.value);
   // Where the home value puts the pick, undefined while the stations list is still unread.
   let target: string | null | undefined = '';
   let line = '';

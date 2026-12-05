@@ -1,5 +1,5 @@
 import { effect, signal } from '@preact/signals';
-import { call } from './api';
+import { call, fetchFleetHoldFire, setFleetHoldFire } from './api';
 import { activeFleet } from './fleets';
 import type { HoldFireState } from './routines';
 
@@ -9,14 +9,13 @@ let seq = 0;
 export async function refreshHoldFire(fleet: string | undefined): Promise<void> {
   if (!fleet) return void (holdFire.value = null);
   const mine = ++seq;
-  const r = await call<HoldFireState>('GET', `/fleets/${encodeURIComponent(fleet)}/hold-fire`);
+  const r = await fetchFleetHoldFire<HoldFireState>({ key: fleet });
   if (mine === seq && r.ok) holdFire.value = { fleet, state: r.data };
 }
 
 /** Turns this fleet's switch, or the all-fleets one, on or off, then reads the state back; the error text when refused. */
 export async function setHoldFire(fleet: string, scope: 'fleet' | 'all', on: boolean): Promise<string> {
-  const base = scope === 'all' ? '/hold-fire' : `/fleets/${encodeURIComponent(fleet)}/hold-fire`;
-  const r = await call('POST', `${base}/${on ? 'on' : 'off'}`);
+  const r = scope === 'all' ? await call('POST', `/hold-fire/${on ? 'on' : 'off'}`) : await setFleetHoldFire({ key: fleet }, on);
   await refreshHoldFire(fleet);
   return r.ok ? '' : r.error;
 }

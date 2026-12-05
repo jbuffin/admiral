@@ -13,7 +13,7 @@ function useInstalled(fleetKey: string, harness: string): Listing {
   useEffect(() => {
     let live = true;
     setListing({ state: 'loading' });
-    void call<{ skills?: SkillEntry[] }>('GET', crewApi(fleetKey, harness, '/skills')).then((r) => {
+    void call<{ skills?: SkillEntry[] }>('GET', crewApi({ key: fleetKey }, harness, '/skills')).then((r) => {
       if (!live) return;
       if (r.ok) setListing({ state: 'ready', skills: r.data?.skills ?? [], noDock: false });
       else if (r.status === 400 && harness) setListing({ state: 'ready', skills: [], noDock: true });

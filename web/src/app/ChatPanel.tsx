@@ -468,7 +468,7 @@ function ChatTerminal({ fleet, head }: { fleet: string; head: (buttons: Componen
     open: true,
     gone: () => go('/app/chat', fleetSearch.value, true),
     path: bridgeSocketPath({ session: `_chat-${fleet}` }),
-    probe: () => probeChatSession(fleet),
+    probe: () => probeChatSession({ key: fleet }),
     signedOut: () => (shipsLink.value = 'signed-out'),
   });
   const canType = linkState === 'open';

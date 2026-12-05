@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // fleets.ts pulls in the generated shell tokens, which a unit run has not built.
 vi.mock('./fleets', () => ({ activeFleet: { value: undefined, peek: () => undefined } }));
 
-import { stopResult, stopWorkerShips } from './holdFireLink';
+import { setHoldFire, stopResult, stopWorkerShips } from './holdFireLink';
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -33,6 +33,17 @@ describe('stopWorkerShips', () => {
     expect(await stopWorkerShips('work', 'fleet')).toBe('an actor may not stop ships');
     vi.stubGlobal('fetch', vi.fn(async () => answer(200, { stopped: [], failed: ['calm-otter'] })));
     expect(await stopWorkerShips('work', 'fleet')).toContain('calm-otter');
+  });
+});
+
+describe('the all-fleets Hold fire switch', () => {
+  it('turns on and off at the unprefixed route', async () => {
+    const fetchMock = vi.fn(async () => answer(200, {}));
+    vi.stubGlobal('fetch', fetchMock);
+    await setHoldFire('work', 'all', true);
+    await setHoldFire('work', 'all', false);
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.filter(([, init]) => init.method === 'POST').map(([url]) => url)).toEqual(['/api/v1/hold-fire/on', '/api/v1/hold-fire/off']);
   });
 });
 
