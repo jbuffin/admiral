@@ -15,6 +15,8 @@ const known = signal<{ names: Map<string, string>; others: ListedStation[] }>({ 
 /** Whether the list has been read or has failed to be; until then a station's fleet may still turn up. */
 export const stationsSettled = signal(false);
 let loadSeq = 0;
+// A station dropped from the list keeps its name for what is still open from it.
+const lastNames = new Map<string, string>();
 
 export const pairedStations = computed(() => known.value.others);
 
@@ -26,6 +28,7 @@ export async function loadStations(): Promise<void> {
   if (r.ok) {
     const others = (r.data.stations ?? []).map((s) => ({ id: s.id ?? '', name: s.name ?? '', online: s.online ?? true, missing: s.missing ?? [], fleets: s.fleets ?? [] }));
     const all = r.data.self ? [r.data.self, ...others] : others;
+    for (const s of all) lastNames.set(s.id, s.name);
     known.value = { names: new Map(all.map((s) => [s.id, s.name])), others };
   }
   stationsSettled.value = true;
@@ -33,7 +36,7 @@ export async function loadStations(): Promise<void> {
 
 export const hasPairedStation = (): boolean => known.value.others.length > 0;
 
-export const stationName = (id: string): string => known.value.names.get(id) ?? id.slice(0, 6);
+export const stationName = (id: string): string => known.value.names.get(id) ?? lastNames.get(id) ?? id.slice(0, 6);
 
 export const stationOnline = (id: string): boolean => known.value.others.find((s) => s.id === id)?.online ?? true;
 

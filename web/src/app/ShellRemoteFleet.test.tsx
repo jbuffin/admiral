@@ -107,6 +107,11 @@ test.each([
   socket().onopen?.();
   await vi.waitFor(() => expect(screen.getByText(reason)).toBeTruthy());
   expect(send()).toBeNull();
+  const settings = screen.getByRole('button', { name: 'AdmiralBot settings' });
+  expect(settings.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(settings);
+  await vi.waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('Only on Studio itself'));
+  expect(page.router.loc.value.path).toBe('/app/chat');
   expect(switcher().textContent).toContain('Far harbor');
   expect(urlRef()).toBe(AWAY);
 

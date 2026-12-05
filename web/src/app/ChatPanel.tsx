@@ -574,12 +574,12 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
   );
 }
 
-function Off({ fleet }: { fleet: Fleet & { station?: string; unavailable?: string } }) {
+function Off({ fleet }: { fleet: Fleet & { station?: string } }) {
   const href = chatSettingsPath(fleet.key) + fleetSearch.value;
   return (
     <div class="chat-off">
       {fleet.chat.off_reason ? <p class="line">{fleet.chat.off_reason}</p> : null}
-      {fleet.unavailable ? null : isLocalFleet(fleetAddress(fleet)) ? (
+      {isLocalFleet(fleetAddress(fleet)) ? (
         <Button
           label="AdmiralBot settings"
           href={href}
