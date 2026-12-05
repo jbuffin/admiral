@@ -147,6 +147,20 @@ func TestNoUnattendedLaunchGetsPastAnotherStationsClaim(t *testing.T) {
 	}
 }
 
+func TestAdmiralBotsRefusalBodyDoesNotNameAnotherStationsShip(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	peerClaim(f.s, keyIssueA)
+	req := httptest.NewRequest("POST", "/api/ships", strings.NewReader(`{"fleet":"work","harness":"claude","issues":["`+keyIssueA+`"]}`))
+	rec := httptest.NewRecorder()
+	f.s.serveLaunch(rec, req.WithContext(actor.WithFleet(req.Context(), "work")))
+	wantRefusalBody(t, rec, map[string]string{"error": "this issue already has a ship (a ship in fleet Work on Studio Mac)",
+		"cause": "issue_held", "held_station": "Studio Mac", "held_station_id": thereID})
+	if strings.Contains(rec.Body.String(), "held_by") {
+		t.Errorf("body %s, want no held_by", rec.Body)
+	}
+}
+
 type issueOrder struct{ stubOrder }
 
 func (issueOrder) Order(string, string) (text, title, repo, url, panel string, err *launcher.Error) {
