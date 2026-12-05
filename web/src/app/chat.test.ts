@@ -201,8 +201,8 @@ describe('a commitment card', () => {
   });
 
   it('points an aged card to the fleet\'s AdmiralBot page, where Cancel is, and no other outcome', () => {
-    expect(commitmentCardView(itemOf('aged'), 'harbor').settingsHref).toBe(chatSettingsPath('harbor'));
-    for (const o of ['launched', 'reminded', 'cant_run', 'dropped'] as const) expect(commitmentCardView(itemOf(o), 'harbor').settingsHref).toBe('');
+    expect(commitmentCardView(itemOf('aged'), { key: 'harbor' }).settingsHref).toBe(chatSettingsPath('harbor'));
+    for (const o of ['launched', 'reminded', 'cant_run', 'dropped'] as const) expect(commitmentCardView(itemOf(o), { key: 'harbor' }).settingsHref).toBe('');
   });
 });
 

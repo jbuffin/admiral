@@ -4,12 +4,12 @@ import { alertDestination } from './alerts';
 import type { Ship } from './api';
 import { syncSharedQueue } from './attention';
 import { childShipsKey, shipOfChild } from './campaign';
-import { launchLineView, shipCardView } from './chat';
+import { commitmentCardView, launchLineView, shipCardView } from './chat';
 import { triggerWords } from './chatSettings';
 import { createInboxQueue, sharedInboxQueue, type InboxItem } from './inbox';
 import { launchCardView } from './launchCard';
 import { shipsOnOrder } from './moored';
-import { shipAt, thisStation } from './shipAddress';
+import { shipAt, shipPath, thisStation } from './shipAddress';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { staleNotices } from './staleNotices';
 import { SELF, ship, STUDIO } from './testStations';
@@ -85,11 +85,29 @@ describe('a lookup by session', () => {
     expect(staleNotices([{ data: target }], now)).toEqual([]);
   });
 
-  it('links no remote ship from a chat launch line or ship card', () => {
-    const line = { kind: 'launch_line', card: { kind: 'scout', ship: 's1', first_launched: at, text: '' } };
-    const card = { kind: 'ship', card: { skill_kind: 'scout', ship: 's1', first_launched: at, result: 'done', prs: [] } };
+  const line = { kind: 'launch_line', card: { kind: 'scout', ship: 's1', first_launched: at, text: '' } };
+  const card = { kind: 'ship', card: { skill_kind: 'scout', ship: 's1', first_launched: at, result: 'done', prs: [] } };
+
+  it("doesn't link a remote ship with the same session from a local chat's launch line or ship card", () => {
     expect(launchLineView(line as never, [remote()]).shipHref).toBe('');
     expect(shipCardView(card as never, [remote()]).shipHref).toBe('');
+  });
+
+  it("links another station's ship, not this station's of the same session, from that station's chat", () => {
+    const there = shipPath({ station: STUDIO, session: 's1' });
+    const ships = [ship(SELF, 's1', 'Nearby', { first_launched: at }), remote()];
+    expect(launchLineView(line as never, ships, STUDIO).shipHref).toBe(there);
+    expect(shipCardView(card as never, ships, STUDIO).shipHref).toBe(there);
+    const local = [ship(SELF, 's1', 'Nearby', { first_launched: at })];
+    expect(launchLineView(line as never, local, STUDIO).shipHref).toBe('');
+    expect(shipCardView(card as never, local, STUDIO).shipHref).toBe('');
+  });
+
+  it("links a commitment's ship on the chat's station and no settings of this station's", () => {
+    const item = (outcome: string) => ({ kind: 'commitment', text: 'x', card: { outcome, ship: 's1' } });
+    const away = { station: STUDIO, key: 'zulu' };
+    expect(commitmentCardView(item('launched') as never, away).shipHref).toBe(shipPath({ station: STUDIO, session: 's1' }));
+    expect(commitmentCardView(item('aged') as never, away).settingsHref).toBe('');
   });
 
   it('reads no status for a routine’s ship from a remote ship', () => {

@@ -3,7 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Surface } from './surfaces';
-import { AWAY, boot, FakeSocket, fleet, STUDIO, stopAll, stubServer } from './testRemoteFleets';
+import { AWAY, boot, FakeSocket, fleet, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
+import { ship } from './testStations';
 
 afterEach(stopAll);
 
@@ -82,6 +83,40 @@ test('asks nothing of any fleet and offers no message box until the station list
   answer();
   await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
   expect(page.server.sent.filter((r) => r.includes('/chat/alpha'))).toEqual([]);
+});
+
+const at = '2026-01-02T03:04:05Z';
+const session = (...messages: unknown[]) => ({ fleet: 'zulu', running: true, state: 'idle', questions: [], messages });
+const aged = { id: 'm1', kind: 'commitment', text: 'ferry the quartz', at, card: { commitment: 'c1', outcome: 'aged' } };
+
+test.each([
+  ['online', true],
+  ['offline', false],
+])("shows Review in Preferences off on an aged commitment of another station's chat that is %s", async (_, online) => {
+  const page = await show(remote, {
+    setup: (server) => {
+      server.stations = [studio({ online })];
+      server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(aged);
+    },
+  });
+  const review = await screen.findByText('Review in Preferences');
+  const el = review.closest('a, button') as HTMLElement;
+  expect(isDisabled(el)).toBe(true);
+  fireEvent.click(el);
+  await reason();
+  expect(page.router.loc.value.path).toBe('/app/chat');
+});
+
+test("links the ship on a remote chat's launch line and ship card with its station", async () => {
+  const messages = [
+    { id: 'm1', kind: 'launch_line', text: '', at, card: { kind: 'scout', ship: 's1', name: 'Faraway', first_launched: at, text: 'look' } },
+    { id: 'm2', kind: 'ship_card', text: '', at, card: { skill_kind: 'scout', ship: 's1', name: 'Faraway', first_launched: at, result: 'done', prs: [] } },
+  ];
+  const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(...messages)) });
+  await screen.findByText('Sent a scout');
+  page.link.ships.value = [ship(STUDIO, 's1', 'Faraway', { first_launched: at })];
+  const there = page.address.shipPath({ station: STUDIO, session: 's1' });
+  await vi.waitFor(() => expect([...document.querySelectorAll('a')].filter((a) => a.getAttribute('href')?.split('?')[0] === there)).toHaveLength(2));
 });
 
 describe('a local fleet', () => {

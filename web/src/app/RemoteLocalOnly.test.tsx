@@ -48,7 +48,7 @@ test("offers only the fleet's Hold fire on another station's fleet", async () =>
   await vi.waitFor(() => expect(toggle('Hold fire').disabled).toBe(false));
 
   expect(toggle('Hold fire, all fleets').disabled).toBe(true);
-  expect(screen.getByText('Only on Studio itself')).toBeTruthy();
+  expect(screen.getAllByText('Only on Studio itself').length).toBeGreaterThan(0);
   fireEvent.click(toggle('Hold fire, all fleets'));
   fireEvent.click(toggle('Hold fire'));
   await vi.waitFor(() => expect(server.count(`POST ${REMOTE}/hold-fire/on`)).toBe(1));
