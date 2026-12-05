@@ -1985,6 +1985,8 @@ test("in another station's fleet an order launch offers no Station picker and po
   expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
   expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]);
   expect(posts[0]).toMatchObject({ source: 'orders', order_id: 'ord-api' });
+  expect(relayed.filter((r) => r.station !== STUDIO && r.route !== 'load')).toEqual([]);
+  expect(localReads()).toBe(0);
 });
 
 test("another station as home does not redirect a hand launch in another station's fleet", async () => {
