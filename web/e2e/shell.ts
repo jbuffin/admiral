@@ -167,7 +167,7 @@ export const CHAT_FLEETS = [
   { key: 'harbor', name: 'Harborlight' },
   { key: 'lagoon', name: 'Lagoonside' },
 ] as const;
-export type ChatFleet = (typeof CHAT_FLEETS)[number]['key'];
+export type ChatFleet = (typeof CHAT_FLEETS)[number]['key'] | 'zulu';
 
 const chatConfigDir = (a: Admiral, fleet: string) => join(a.home, 'identity', `${fleet}-claude`);
 
@@ -175,17 +175,27 @@ const chatConfigDir = (a: Admiral, fleet: string) => join(a.home, 'identity', `$
 const chatTranscriptPath = (a: Admiral, fleet: string, name: string) => join(chatConfigDir(a, fleet), 'projects', 'p', `${name}.jsonl`);
 
 function chatDock(a: Admiral, fleet: string, hold: boolean, turn = false, mcp = false) {
-  const cue = join(a.home, `chat-cue-${fleet}`);
-  const startup = JSON.stringify({ transcript_path: chatTranscriptPath(a, fleet, 't1'), source: 'startup' });
-  const cleared = JSON.stringify({ transcript_path: chatTranscriptPath(a, fleet, 't2'), source: 'clear' });
   // An mcp chat makes the launch_ship call the test hands it, as AdmiralBot does; the ships it launches play a cue of their own, not the chat's.
   const shipCue = join(a.home, `ship-cue-${fleet}`);
   if (mcp) writeFileSync(shipCue, `event SessionStart ${JSON.stringify({ transcript_path: chatTranscriptPath(a, fleet, 'ship'), source: 'startup' })}\nwait go\nexit 0\n`);
+  return { executable: fakeClaude, env: { FAKE_RECORD_DIR: join(a.home, 'rec'), CLAUDE_CONFIG_DIR: chatConfigDir(a, fleet), ...chatCueEnv(a, fleet, { hold, turn, mcp }), ...(mcp && { FAKE_SHIP_CUE: shipCue }) } };
+}
+
+/** Lets a live claude dock's chat start and record what it receives: the chat plays a cue of its own, and the dock's ships keep playing the one `launchShip` writes. */
+export function withChat<D extends { env: Record<string, string> }>(a: Admiral, fleet: ChatFleet, d: D): D {
+  return { ...d, env: { ...d.env, ...chatCueEnv(a, fleet), FAKE_SHIP_CUE: join(a.home, 'cue') } };
+}
+
+/** Writes a chat's cue, for a dock whose CLAUDE_CONFIG_DIR is the fleet's, and names it in FAKE_CUE. */
+function chatCueEnv(a: Admiral, fleet: string, { hold = false, turn = false, mcp = false } = {}) {
+  const cue = join(a.home, `chat-cue-${fleet}`);
+  const startup = JSON.stringify({ transcript_path: chatTranscriptPath(a, fleet, 't1'), source: 'startup' });
+  const cleared = JSON.stringify({ transcript_path: chatTranscriptPath(a, fleet, 't2'), source: 'clear' });
   // A New chat clears the context: the second transcript starts once the test touches go-clear.
   // A held chat stays before its first SessionStart, as one stopped on Claude's folder-trust dialog does, until chatStarts.
   writeFileSync(cue, ['record', 'bracketedpaste', ...(hold ? ['wait go-start'] : []), `event SessionStart ${startup}`, ...(mcp ? ['mcp launch'] : []), ...(turn ? ['hook working', 'wait go-turn-end', 'event Stop {"background_tasks":[]}', 'wait go-report-start', 'hook working', 'wait go-report-end', 'event Stop {"background_tasks":[]}'] : []), 'wait go-clear', `event SessionStart ${cleared}`].join('\n') + '\n');
   mkdirSync(join(chatConfigDir(a, fleet), 'projects', 'p'), { recursive: true });
-  return { executable: fakeClaude, env: { FAKE_RECORD_DIR: join(a.home, 'rec'), FAKE_CUE: cue, CLAUDE_CONFIG_DIR: chatConfigDir(a, fleet), ...(mcp && { FAKE_SHIP_CUE: shipCue }) } };
+  return { FAKE_CUE: cue };
 }
 
 /** Writes lines to a fleet's chat transcript before or after the chat starts; `second` is the transcript a New chat moves to. */

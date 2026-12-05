@@ -19,7 +19,7 @@ import { fleetSearch } from './fleets';
 import { ships } from './shipsLink';
 import { webUrl } from './ShipOrder';
 import type { OrderRef } from './LaunchDialog';
-import { shipPath, shipKey } from './shipAddress';
+import { shipPath, shipKey, otherStation } from './shipAddress';
 
 // Outside the pane, since the pane remounts when its ship leaves the list while the source still lists the PR.
 const merged = signal<ReadonlySet<string>>(new Set());
@@ -67,8 +67,8 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
   const source = sources.find((s) => s.key === row.source);
   const why = stack ? '' : whyItsHere(sources, row.source, o, now);
   const opened = stack ? '' : openedLine(o, now);
-  const action = campaignAction(o, campaignList.value);
-  const station = source?.station;
+  const station = source && otherStation(source);
+  const action = campaignAction(o, campaignList.value, station);
   const onOrder = stack ? [...new Map([o, ...stack.children.map((c) => c.order)].flatMap((l) => shipsOnOrder(ships.value, l, station)).map((s) => [shipKey(s), s])).values()] : shipsOnOrder(ships.value, o, station);
   const ship = stack ? undefined : mooredShipOn(ships.value, o, station);
   const prUrl = o.pr && o.url && !row.stackRow && !row.chainRow && source?.plugin === 'github' ? o.url : null;
@@ -128,7 +128,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
                     class="odetail-act"
                     label="Follow as campaign"
                     pending={['order', row.source, row.order.id, 'follow']}
-                    onClick={async () => setFollowError((await followReference(action.url)) ?? '')}
+                    onClick={async () => setFollowError((await followReference(action.url, station ? { station, key: source!.fleet } : undefined)) ?? '')}
                   />
                 </>
               ) : null}

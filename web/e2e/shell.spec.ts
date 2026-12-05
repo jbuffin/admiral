@@ -495,8 +495,10 @@ test('a ship launches from the header and from an order on the Ships screen and 
 });
 
 // Its own test: pairing a second station leaves no room in the budget of the launch journey above.
-twoStations('a ship launched from the header on another station is boarded and listed through the opened one', async ({ page, admiral, stations }) => {
+twoStations('a ship launched from the header on another station is boarded and listed, and that fleet is run through the opened one', async ({ page, admiral, stations }) => {
   const watch = watchPage(page, admiral.url);
+  const seeded = await fetch(`${stations.b.url}api/v1/fleets/zulu/standing-orders`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checks: ['Chart the far reef.'], guidance: '' }) });
+  expect(seeded.status).toBe(200);
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   const form = page.getByRole('dialog', { name: 'Launch', exact: true });
   const cards = form.getByRole('group', { name: 'Station' }).locator('label');
@@ -576,6 +578,43 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.getByRole('navigation').getByRole('link', { name: 'Ships', exact: true }).tap();
   await expect(page.getByRole('main').getByRole('listitem').getByTitle(`Runs on ${STATION_B}`)).toBeVisible();
 
+  // B's fleet has the same name as this station's, so the chip tells them apart.
+  await page.locator('button.switcher-trigger').tap();
+  await page.getByRole('menu', { name: 'Switch fleet' }).getByRole('menuitemradio').filter({ hasText: STATION_B }).tap();
+  await expect(page.locator('button.switcher-trigger')).toContainText(STATION_B);
+  await expect(page.getByRole('main').getByRole('listitem').getByTitle(`Runs on ${STATION_B}`)).toBeVisible();
+
+  const main = page.getByRole('main');
+  const chatLink = page.getByRole('navigation').getByRole('link', { name: 'Chat', exact: true });
+  await chatLink.tap();
+  await expect(main.getByRole('heading', { name: `AdmiralBot · ${WORK} fleet` })).toBeVisible();
+  // A message sent before the chat's first SessionStart is refused.
+  const chatEvents = join(stations.b.home, 'rec', chatSession('zulu'), 'events-done');
+  await expect.poll(() => existsSync(chatEvents) && readFileSync(chatEvents, 'utf8')).toContain('SessionStart');
+  await main.getByRole('textbox', { name: 'Message AdmiralBot' }).fill('Hail the far fleet');
+  await main.getByRole('button', { name: 'Send', exact: true }).tap();
+  await expect.poll(() => chatReceived(stations.b, 'zulu')).toContain('Hail the far fleet');
+
+  // Against the set width: mobile WebKit can widen innerWidth to fit whatever overflows.
+  const fits = async (width: number) => {
+    await expect.poll(() => main.evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);
+    await expect.poll(() => page.evaluate((w) => Math.max(0, document.documentElement.scrollWidth - w), width)).toBe(0);
+  };
+  const onlyThere = page.getByText(`Only on ${STATION_B} itself`);
+  // The header's: the not-started note can offer the terminal too.
+  const openTerminal = main.locator('.chat-head').getByRole('button', { name: 'Open terminal', exact: true });
+  await expect(openTerminal).toHaveAttribute('aria-disabled', 'true');
+  // Forced: Playwright would wait for an aria-disabled button to become enabled.
+  await openTerminal.tap({ force: true });
+  await expect(onlyThere).toBeVisible();
+  await fits(page.viewportSize()!.width);
+
+  const there = `fleet=${encodeURIComponent(`${stations.id}:zulu`)}`;
+  await page.goto(`${admiral.url}app/routines/standing-orders?${there}`);
+  await expect(main.getByRole('textbox', { name: 'Check 1' })).toHaveValue('Chart the far reef.');
+  // This station's fleet again: only its launch form offers a choice of station.
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
+
   // Resized here because the phone project does not run this file.
   const phone = { width: 402, height: 874 };
   await page.setViewportSize(phone);
@@ -588,6 +627,15 @@ twoStations('a ship launched from the header on another station is boarded and l
   await expect.poll(() => form.locator('.launch-body').evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);
   // Against the set width: mobile WebKit can widen innerWidth to fit whatever overflows.
   await expect.poll(() => page.evaluate((width) => Math.max(0, document.documentElement.scrollWidth - width), phone.width)).toBe(0);
+  await form.getByRole('button', { name: 'Cancel' }).tap();
+
+  await page.goto(`${admiral.url}app/chat?${there}`);
+  await main.getByRole('button', { name: 'More actions', exact: true }).tap();
+  const terminalItem = page.getByRole('menuitem', { name: 'Open terminal', exact: true });
+  await expect(terminalItem).toHaveAttribute('aria-disabled', 'true');
+  await terminalItem.tap({ force: true });
+  await expect(onlyThere).toBeVisible();
+  await fits(phone.width);
   expectCleanTraffic(watch);
 });
 
