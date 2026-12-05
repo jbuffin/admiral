@@ -1548,7 +1548,7 @@ The station gets the body with `fleet` set to its own fleet, chosen from the [fl
 
 A body with `source` and `order_id` launches an order of the station the client opened on station `<id>`. The opened station reads the order from its own source, as a local launch does, and sends `<id>` the `source`, the `order_id` and `order`: `{"text", "title", "url", "repo", "view"}`. The browser's `text`, `order` and `order_station` are dropped. With `stack: true`, `order` and `order_id` are the layer's GitHub stack, as in a local launch.
 
-Station `<id>` takes `order` only from a paired station and asks none of its own sources. Its ship records `source`, `order_id`, `title`, `url`, the view and `order_station`. The ship takes `<id>`'s issue claim on `url` and holds none of `<id>`'s own orders. Its outcome log stays on `<id>`.
+Station `<id>` takes `order` only from a paired station and asks none of its own sources. A [launch in its own fleet](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) is the exception. Its ship records `source`, `order_id`, `title`, `url`, the view and `order_station`. The ship takes `<id>`'s issue claim on `url` and holds none of `<id>`'s own orders. Its outcome log stays on `<id>`.
 
 The opened station holds the order from before the call, across restarts, until it sees that the ship has ended:
 
@@ -1618,7 +1618,7 @@ These are `{"error"}`. A call is made once: after a 502 or 504 on a write, the s
 
 ### Launching in another station's fleet: `POST /api/v1/stations/<id>/fleet-launch`
 
-Launches a ship in a fleet of station `<id>`, as that station's own [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) does. The body goes to it byte for byte: `fleet` is its fleet, an order it names is its order, and no [fleet link](#linked-fleets) is checked or made. [Launching on another station](#launching-on-another-station-post-apiv1stationsidships) is the other case, a launch of this station's fleet that runs elsewhere.
+Launches a ship in a fleet of station `<id>`, as that station's own [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) does. The body goes to it byte for byte, as `POST /api/v1/ships?fleet_launch=1`: `fleet` is its fleet, an order it names is its order, and no [fleet link](#linked-fleets) is checked or made. The query makes station `<id>` read that order from its own sources and ignore `order` and `order_station`, where without it a paired station's order is that station's. [Launching on another station](#launching-on-another-station-post-apiv1stationsidships) is the other case, a launch of this station's fleet that runs elsewhere.
 
 `POST /api/v1/stations/<id>/fleet-launch/dirs` reads the folders for it, as that station's `POST /api/v1/launch-orders/dirs` does, order included.
 

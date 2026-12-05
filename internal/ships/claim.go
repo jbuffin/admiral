@@ -242,7 +242,7 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 	if s.StationOf != nil {
 		station = s.StationOf(r)
 	}
-	if station == "" || req.Source == "" {
+	if station == "" || req.Source == "" || r.URL.Query().Has(launcher.FleetLaunchQuery) {
 		req.Order = nil
 	} else if req.Order == nil {
 		writeError(w, http.StatusBadRequest, "a station sends the order it launches")

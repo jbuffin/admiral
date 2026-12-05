@@ -28,6 +28,9 @@ import (
 	"github.com/jbuffin/admiral/internal/skillindex"
 )
 
+// FleetLaunchQuery marks a launch a paired station relays in this station's own fleet, so an order it names is this station's.
+const FleetLaunchQuery = "fleet_launch"
+
 // SentOrder is an order as its station sends it to the station that runs it.
 type SentOrder struct {
 	Text  string `json:"text"`

@@ -117,6 +117,22 @@ func TestOnlyAPairedStationsOrderIsTrustedAndItIsRecordedAsTheCallers(t *testing
 	}
 }
 
+func TestAStationRelayingALaunchInThisStationsFleetLaunchesThisStationsOrder(t *testing.T) {
+	t.Parallel()
+	r, _ := relayedRig(t)
+	req := httptest.NewRequest("POST", "/api/v1/ships?fleet_launch=1", strings.NewReader(orderLaunch(r.checkout, "mine")))
+	req.Header.Set("X-Test-Station", thereID)
+	rec := httptest.NewRecorder()
+	r.s.serveLaunch(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("a relayed fleet launch of this station's order = %d %s, want 201", rec.Code, rec.Body)
+	}
+	got := shipOf(t, r.s, "mine")
+	if got.Title != "local title" || got.Panel != "local view" || got.OrderStation != "" {
+		t.Errorf("title %q, view %q, order_station %q, want this station's own order and no order_station", got.Title, got.Panel, got.OrderStation)
+	}
+}
+
 func TestARelayedStackLaunchAsksThisStationsSourcesNothing(t *testing.T) {
 	t.Parallel()
 	r, asked := relayedRig(t)

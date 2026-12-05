@@ -359,7 +359,7 @@ func TestALaunchInAnotherStationsFleetIsThatStationsOwnLaunch(t *testing.T) {
 			if got == nil {
 				t.Fatal("the station was not called")
 			}
-			want := seen{http.MethodPost, "/api/v1/ships", "", "Bearer " + boardToken, "", "application/json", body}
+			want := seen{http.MethodPost, "/api/v1/ships", "fleet_launch=1", "Bearer " + boardToken, "", "application/json", body}
 			if *got != want {
 				t.Errorf("the station got %+v, want %+v", *got, want)
 			}

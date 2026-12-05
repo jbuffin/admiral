@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/launcher"
 )
 
 const (
@@ -157,7 +159,7 @@ func (r *Relay) serveFleetLaunch(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	// A browser that goes away must not cut a launch short.
-	status, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships", body)
+	status, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships?"+launcher.FleetLaunchQuery+"=1", body)
 	if !ok {
 		return
 	}

@@ -211,10 +211,27 @@ func TestAnOrderLaunchedOnAnotherStationLeavesItsSourceAndComesBackWithItsShip(t
 	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, func(l []shipOnStation) bool {
 		return l[0].OrderStation == idA
 	})
+	// A launch in A's own fleet through B is A's own launch of A's order.
+	code, body = wa.srcReq(http.MethodPost, "/orders/orders", map[string]any{"text": "Splice the line"})
+	var mine struct{ ID string }
+	if code != http.StatusCreated || json.Unmarshal([]byte(body), &mine) != nil || mine.ID == "" {
+		t.Fatalf("adding a second order on A = %d %s", code, body)
+	}
+	wa.waitSource("orders", "the second order", func(s sourceJSON) bool { return s.hasOrder(mine.ID) })
+	code, raw := send(t, http.MethodPost, b.base()+"/api/v1/stations/"+idA+"/fleet-launch", map[string]any{"fleet": "w", "harness": "claude",
+		"skill": noSkill, "dir": wa.checkout("proj"), "source": "orders", "order_id": mine.ID})
+	if code != http.StatusCreated {
+		t.Fatalf("launching A's order in A's fleet through B = %d, want 201: %s", code, raw)
+	}
+	own := decodeShip(t, raw)
+	wa.record(own.Session)
+	wa.mustTmux("has-session", "-t", "="+own.Session)
+	wa.waitSource("orders", "the second order gone", func(s sourceJSON) bool { return !s.hasOrder(mine.ID) })
+
 	nameB := stationName(t, b)
-	code, body = send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/ships", map[string]any{"fleet": "w", "harness": "claude",
+	code, raw = send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/ships", map[string]any{"fleet": "w", "harness": "claude",
 		"skill": noSkill, "dir": wb.checkout("proj"), "station_fleet": "w", "source": "orders", "order_id": added.ID})
-	if msg := errorOf(t, body); code != http.StatusConflict || !strings.Contains(msg, nameB) || !strings.Contains(msg, ship.Session) {
-		t.Errorf("launching the order again = %d %s, want a 409 naming %s and %s", code, body, nameB, ship.Session)
+	if msg := errorOf(t, raw); code != http.StatusConflict || !strings.Contains(msg, nameB) || !strings.Contains(msg, ship.Session) {
+		t.Errorf("launching the order again = %d %s, want a 409 naming %s and %s", code, raw, nameB, ship.Session)
 	}
 }
