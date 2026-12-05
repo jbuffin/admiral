@@ -876,6 +876,18 @@ test('a refused Auto-merge change says why and leaves the switch off', async () 
   expect(mergeSwitch()!.getAttribute('aria-checked')).toBe('false');
 });
 
+test('an Auto-merge change refused for an old merge token says to reload', async () => {
+  served = { ...campaign, commitment: working };
+  const base = globalThis.fetch;
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => (init.method === 'PUT' ? new Response(JSON.stringify({ error: 'bad merge token' }), { status: 403 }) : base(path, init)));
+  render(<CampaignPage id='camp-1' title />);
+
+  fireEvent.click(await screen.findByRole('switch', { name: /auto-merge/i }));
+
+  expect((await screen.findByRole('alert')).textContent).toContain('Admiral restarted, reload to change auto-merge');
+  expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+});
+
 test('only a campaign AdmiralBot works on has the Auto-merge switch', async () => {
   served = { ...campaign, commitment: working };
   render(<CampaignPage id='camp-1' title />);

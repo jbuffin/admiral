@@ -1949,21 +1949,44 @@ test("another station's fleet has no Station picker, and a local fleet keeps it"
   expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
 });
 
-test("Auto-merge is off with its reason in another station's fleet, even under Autopilot, and the launch asks for none", async () => {
+const relayedToken = () => {
+  const [, init] = vi.mocked(fetch).mock.calls.find(([p, i]) => String(p).endsWith(`/stations/${STUDIO}/fleet-launch`) && i?.method === 'POST')!;
+  return new Headers(init!.headers).get('X-Admiral-Merge-Token');
+};
+
+function tickAutoMerge() {
+  fireEvent.click(autopilotBox());
+  expect(autoMergeBox().disabled).toBe(false);
+  fireEvent.click(autoMergeBox());
+  expect(autoMergeBox().checked).toBe(true);
+}
+
+test("Auto-merge ticked in another station's fleet launches there with auto_merge and the merge token", async () => {
+  withToken();
   const posts = serve({ stations: twoStations });
   open(undefined, studioFleet);
   await ready();
-  fireEvent.click(autopilotBox());
-  const box = autoMergeBox();
-  expect(box.disabled || box.getAttribute('aria-disabled') === 'true').toBe(true);
-  fireEvent.click(box);
-  expect(autoMergeBox().checked).toBe(false);
-  await waitFor(() => expect(onlyThere().length).toBeGreaterThan(0));
+  tickAutoMerge();
+  expect(onlyThere()).toEqual([]);
   await send(posts);
-  expect(posts[0]).toMatchObject({ autopilot: true });
-  expect(posts[0].auto_merge ?? false).toBe(false);
-  expect(posts[0]).not.toHaveProperty('link');
-  expect(posts[0]).not.toHaveProperty('station_fleet');
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]);
+  expect(posts[0]).toMatchObject({ autopilot: true, auto_merge: true });
+  expect(relayedToken()).toBe(TOKEN);
+});
+
+test.each([
+  [502, 'Studio refused this merge; it may need an update'],
+  [403, "merging needs the shell's merge token"],
+])("an Auto-merge launch in another station's fleet answered %i shows the error and no Reload", async (status, error) => {
+  const posts = serve({ stations: twoStations, remote: { [STUDIO]: studio({ ships: () => json({ error }, status) }) } });
+  const { onLaunched } = open(undefined, studioFleet);
+  await ready();
+  tickAutoMerge();
+  await send(posts);
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(error));
+  expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+  expect(screen.queryByText(/Admiral restarted/)).toBeNull();
+  expect(onLaunched).not.toHaveBeenCalled();
 });
 
 test("a local fleet's Auto-merge gives no such reason", async () => {
@@ -1973,6 +1996,21 @@ test("a local fleet's Auto-merge gives no such reason", async () => {
   fireEvent.click(autopilotBox());
   expect(autoMergeBox().disabled).toBe(false);
   expect(onlyThere()).toEqual([]);
+});
+
+test('an Auto-merge ticked before another station is picked goes there with no auto_merge and no merge token', async () => {
+  withToken();
+  const posts = across();
+  open();
+  await ready();
+  fireEvent.click(autopilotBox());
+  fireEvent.click(autoMergeBox());
+  await onStudio();
+  expect(screen.queryByRole('checkbox', { name: /^Auto-merge/ })).toBeNull();
+  await send(posts);
+  expect(posts[0].auto_merge ?? false).toBe(false);
+  const [, init] = vi.mocked(fetch).mock.calls.find(([p, i]) => String(p).endsWith(`/stations/${STUDIO}/ships`) && i?.method === 'POST')!;
+  expect(new Headers(init!.headers).get('X-Admiral-Merge-Token')).toBeNull();
 });
 
 test("a launch in another station's fleet reports the ship with that station", async () => {

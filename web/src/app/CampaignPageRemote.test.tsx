@@ -1,6 +1,6 @@
 // The Campaign page of another station's campaign: what it reads, acts on and links to.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Campaign, CampaignNode } from './campaign';
 import { AWAY, boot, dock, fleet, STUDIO, stopAll, stubServer } from './testRemoteFleets';
 import { ship } from './testStations';
@@ -134,14 +134,50 @@ test('follows again at that station, into the same fleet', async () => {
   expect(page.bodies[post]).toEqual({ reference: rootUrl, fleet: 'zulu' });
 });
 
-test("keeps commitment auto-merge off for another station's campaign and sends nothing", async () => {
+const SWITCH = `/api/v1/stations/${STUDIO}/chat/zulu/commitments/k1/auto-merge`;
+const TOKEN = 'fake-token-merge';
+
+async function showSwitch(refusal?: { status: number; error: string }) {
+  const meta = document.createElement('meta');
+  meta.name = 'admiral-merge-token';
+  meta.content = TOKEN;
+  document.head.append(meta);
+  onTestFinished(() => meta.remove());
   const page = await show({ far: { commitment: { id: 'k1', ts: '', auto_merge: false } } });
+  page.server.answers[SWITCH] = { auto_merge: true };
+  const tokens: (string | null)[] = [];
+  const answer = fetch;
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+    const res = await answer(input, init);
+    if (init.method !== 'PUT') return res;
+    tokens.push(new Headers(init.headers).get('X-Admiral-Merge-Token'));
+    return refusal ? new Response(JSON.stringify({ error: refusal.error }), { status: refusal.status }) : res;
+  });
   await shown('Far parser');
-  const toggle = main().getByRole('switch', { name: 'Auto-merge' });
-  expect(toggle.hasAttribute('disabled') || toggle.getAttribute('aria-disabled') === 'true').toBe(true);
-  fireEvent.click(toggle);
-  await vi.waitFor(() => expect(screen.getByText(/Only on Studio itself/)).toBeTruthy());
-  expect(writes(page.server)).toEqual([]);
+  const toggle = () => main().getByRole('switch', { name: 'Auto-merge' });
+  expect(toggle().getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(toggle());
+  return { ...page, tokens, toggle };
+}
+
+test("turns on commitment auto-merge at the campaign's station, with the merge token", async () => {
+  const page = await showSwitch();
+  await vi.waitFor(() => expect(page.toggle().getAttribute('aria-checked')).toBe('true'));
+  expect(writes(page.server)).toEqual([`PUT ${SWITCH}`]);
+  expect(page.bodies[`PUT ${SWITCH}`]).toEqual({ on: true });
+  expect(page.tokens).toEqual([TOKEN]);
+  expect(screen.queryByText(/Only on .+ itself/)).toBeNull();
+});
+
+test.each([
+  ["its station's refusal as sent", 502, 'Studio refused this merge; it may need an update', 'Studio refused this merge; it may need an update', false],
+  ['a stale merge token as a reload', 403, "merging needs the shell's merge token", 'Admiral restarted, reload to change auto-merge', true],
+])("another station's commitment switch shows %s", async (_, status, error, said, reload) => {
+  const page = await showSwitch({ status, error });
+  await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toContain(said));
+  expect(screen.queryByRole('button', { name: 'Reload' }) !== null).toBe(reload);
+  expect(screen.queryByText(/Admiral restarted/) !== null).toBe(reload);
+  expect(page.toggle().getAttribute('aria-checked')).toBe('false');
 });
 
 test("Open bridge goes to the child's ship on that station, in that fleet", async () => {

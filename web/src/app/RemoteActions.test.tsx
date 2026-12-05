@@ -120,20 +120,101 @@ const layer = (n: number, position: number) => ({
 });
 const chained = { key: 'orders', name: 'Far board', plugin: 'github', fleet: 'zulu', icon_url: '', has_schema: false, state: 'running', error: null, warnings: [], capabilities: [], views: [{ id: 'mine', title: 'Far view', orders: [layer(41, 1), layer(42, 2)] }] };
 
-test("shows Stack on GitHub off on another station's chained PRs, and sends nothing", async () => {
-  const page = await show(`/app/orders?fleet=${AWAY}`);
-  socket().receive({ type: 'sources', sources: [] });
+const TOKEN = 'fake-token-merge';
+const STACK = `${RELAY}/sources/orders/stack`;
+const stacked = { shape: 'stacked', stack_number: 4, prs: [BOTTOM, 'https://github.com/acme/api/pull/42'] };
+
+// Keeps what each write carried, and answers a refused path with its status.
+function watchWrites(refusals: Record<string, { status: number; error: string }> = {}) {
+  const meta = document.createElement('meta');
+  meta.name = 'admiral-merge-token';
+  meta.content = TOKEN;
+  document.head.append(meta);
+  onTestFinished(() => meta.remove());
+  const writes: Record<string, { token: string | null; body: unknown }> = {};
+  const answer = fetch;
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+    const path = new URL(input, 'http://admiral.test').pathname;
+    if (init.method === 'POST') writes[path] = { token: new Headers(init.headers).get('X-Admiral-Merge-Token'), body: init.body ? JSON.parse(String(init.body)) : undefined };
+    const res = await answer(input, init);
+    const refused = refusals[path];
+    return refused ? new Response(JSON.stringify({ error: refused.error }), { status: refused.status }) : res;
+  });
+  return writes;
+}
+
+async function openAwaySources() {
   await vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fleet_open', station: STUDIO, fleet: 'zulu' }));
   socket().receive({ type: 'sources', station: STUDIO, sources: [chained] });
   socket().receive({ type: 'fleet_opened', station: STUDIO, fleet: 'zulu' });
   fireEvent.click(await screen.findByRole('tab', { name: /Far view/ }));
+}
 
-  const stack = await screen.findByRole('button', { name: 'Stack on GitHub' });
-  expect(isOff(stack)).toBe(true);
-  fireEvent.click(stack);
-  await vi.waitFor(() => expect(screen.getByText(ONLY)).toBeTruthy());
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(posts(page.server)).toEqual([]);
+const near = { ...chained, name: 'Near board', views: [{ ...chained.views[0], title: 'Near view' }] };
+
+async function openStackSheet() {
+  const open = await screen.findByRole('button', { name: 'Stack on GitHub' });
+  expect(isOff(open)).toBe(false);
+  fireEvent.click(open);
+  const dialog = await screen.findByRole('dialog', { name: 'Stack on GitHub' });
+  return within(dialog).getByRole('button', { name: 'Stack on GitHub' });
+}
+
+test.each([
+  ['this station', 'zulu', '/api/v1/sources/orders/stack'],
+  ['another station', AWAY, STACK],
+])('stacks a source\x27s chained PRs on %s, with the merge token', async (_, ref, path) => {
+  const page = await show(`/app/orders?fleet=${ref}`, (server) => {
+    server.answers[path] = stacked;
+  });
+  const writes = watchWrites();
+  socket().receive({ type: 'sources', sources: ref === AWAY ? [] : [near] });
+  if (ref === AWAY) await openAwaySources();
+  else fireEvent.click(await screen.findByRole('tab', { name: /Near view/ }));
+
+  fireEvent.click(await openStackSheet());
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(posts(page.server)).toEqual([`POST ${path}`]);
+  expect(writes[path]).toEqual({ token: TOKEN, body: { prs: stacked.prs } });
+});
+
+test.each([
+  ['its station\x27s refusal as sent', 502, 'Studio refused this merge; it may need an update', 'Studio refused this merge; it may need an update', false],
+  ['a stale merge token as a reload', 403, 'merging needs the shell\x27s merge token', 'Admiral restarted, reload to stack', true],
+])('another station\x27s stack link shows %s', async (_, status, error, shown, reload) => {
+  const page = await show(`/app/orders?fleet=${AWAY}`, (server) => {
+    server.answers[`${RELAY}/sources/orders/refresh`] = {};
+  });
+  watchWrites({ [STACK]: { status, error } });
+  socket().receive({ type: 'sources', sources: [] });
+  await openAwaySources();
+
+  fireEvent.click(await openStackSheet());
+  await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe(shown));
+  expect(screen.queryByRole('button', { name: 'Reload' }) !== null).toBe(reload);
+  // A refused token reached no GitHub, so only another failure rereads the source, at its own station.
+  const reread = reload ? [] : [`POST ${RELAY}/sources/orders/refresh`];
+  expect(posts(page.server)).toEqual([`POST ${STACK}`, ...reread]);
+});
+
+test('a stack link still running on this station leaves the same source key on another station ready', async () => {
+  const page = await show('/app/orders?fleet=zulu', (server) => {
+    // Never released: the request stays in flight for the whole test.
+    server.hold('/api/v1/sources/orders/stack');
+    server.answers[STACK] = stacked;
+  });
+  socket().receive({ type: 'sources', sources: [near] });
+  fireEvent.click(await screen.findByRole('tab', { name: /Near view/ }));
+  const first = await openStackSheet();
+  fireEvent.click(first);
+  await vi.waitFor(() => expect(first.getAttribute('aria-busy')).toBe('true'));
+
+  page.fleets.chooseFleet(AWAY);
+  await openAwaySources();
+  const second = await openStackSheet();
+  expect(second.getAttribute('aria-busy')).toBeNull();
+  fireEvent.click(second);
+  await vi.waitFor(() => expect(page.server.count(`POST ${STACK}`)).toBe(1));
 });
 
 test("opens the ship's page on that station after launching an order of its fleet", async () => {
