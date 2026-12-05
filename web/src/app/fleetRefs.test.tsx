@@ -82,8 +82,12 @@ describe('what is written back', () => {
   });
 
   it('corrects an unknown ref in place', async () => {
+    const far = { id: OTHER, name: 'Studio', online: true, fleets: [{ key: 'zulu', name: 'Far harbor' }], missing: [] };
+    vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(String(url).endsWith('/stations') ? { stations: [far] } : { fleets: all }), { status: 200 }));
     const f = await load(q(`${OTHER}:nope`), { stored: AWAY });
     const entries = history.length;
+    // A station ref is corrected only once the station list says it names nothing.
+    await (await import('./stations')).loadStations();
     f.watchFleets();
     await vi.waitFor(() => expect(f.loaded.value).toBe(true));
     expect(urlRef()).toBe(AWAY);

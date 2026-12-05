@@ -53,7 +53,7 @@ export function ScanNote({ scan }: { scan: Scan }) {
 }
 
 /** Previews a shared member by ref or URL, imports it, and manages the repos the fleet imports from. */
-export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose }: { fleet: LocalFleet; harness: string; reload: () => Promise<void>; onClose: () => void }) {
+export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFleet; harness: string; reload: () => Promise<void>; onClose: () => void }) {
   const id = useId();
   const [view, setView] = useState<Sharing | null>(null);
   const [sources, setSources] = useState<string[]>([]);
@@ -73,7 +73,7 @@ export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose 
 
   usePollUntil(
     async (isLive) => {
-      const r = await call<Sharing>('GET', crewApi({ key: fleetKey }, harness, '/sharing'));
+      const r = await call<Sharing>('GET', crewApi(fleet, harness, '/sharing'));
       if (!isLive()) return true;
       if (!r.ok) setError(r.error);
       else {
@@ -82,7 +82,7 @@ export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose 
       }
       return true;
     },
-    [fleetKey, harness],
+    [fleet, harness],
     { everyMs: 1000 },
   );
 
@@ -90,7 +90,7 @@ export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose 
     setBusy(true);
     setError('');
     setDone('');
-    const r = await call<Preview>('POST', crewApi({ key: fleetKey }, harness, '/imports/preview'), { ref: text });
+    const r = await call<Preview>('POST', crewApi(fleet, harness, '/imports/preview'), { ref: text });
     setBusy(false);
     if (!r.ok) {
       setPreview(null);
@@ -106,7 +106,7 @@ export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose 
   const putSources = async (next: string[]) => {
     setBusy(true);
     setError('');
-    const r = await call<{ sources: string[] }>('PUT', crewApi({ key: fleetKey }, harness, '/sources'), { sources: next });
+    const r = await call<{ sources: string[] }>('PUT', crewApi(fleet, harness, '/sources'), { sources: next });
     setBusy(false);
     if (!r.ok) {
       setError(r.error);
@@ -118,7 +118,7 @@ export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose 
 
   const browse = async (repo: string) => {
     setError('');
-    const r = await call<{ members: Row[] }>('GET', crewApi({ key: fleetKey }, harness, `/sources/${slash(repo)}`));
+    const r = await call<{ members: Row[] }>('GET', crewApi(fleet, harness, `/sources/${slash(repo)}`));
     if (!r.ok) return setError(r.error);
     setBrowsing({ repo, rows: r.data.members });
   };
@@ -127,7 +127,7 @@ export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose 
     setBusy(true);
     setError('');
     const typed = name.trim();
-    const r = await call<{ name: string; missing_skills: string[] }>('POST', crewApi({ key: fleetKey }, harness, '/imports'), { repo: `${p.owner}/${p.repo}`, path: p.path, commit: p.commit, sha256: p.sha256, ...(typed ? { name: typed } : {}) });
+    const r = await call<{ name: string; missing_skills: string[] }>('POST', crewApi(fleet, harness, '/imports'), { repo: `${p.owner}/${p.repo}`, path: p.path, commit: p.commit, sha256: p.sha256, ...(typed ? { name: typed } : {}) });
     setBusy(false);
     if (!r.ok) {
       if (r.suggested !== undefined) {
@@ -153,7 +153,7 @@ export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose 
     <section class="crew-import" aria-label="Import">
       {view && !view.connected ? (
         <p class="note">
-          Connect GitHub (github.com) for this fleet first. <ConnectGitHubLink fleetKey={fleetKey} />
+          Connect GitHub (github.com) for this fleet first. <ConnectGitHubLink fleet={fleet} />
         </p>
       ) : (
         <>
@@ -299,7 +299,7 @@ export function CrewImport({ fleet: { key: fleetKey }, harness, reload, onClose 
           {unpublishing ? (
             <UnpublishConfirm
               name={unpublishing}
-              fleetKey={fleetKey}
+              fleet={fleet}
               harness={harness}
               onCancel={() => setUnpublishing('')}
               onDone={async () => {

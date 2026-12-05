@@ -28,7 +28,7 @@ function Form({ start, harness, saved }: { start: string[]; harness: string; sav
   const [skills, setSkills] = useState(start);
   return (
     <>
-      <SkillPicker fleetKey="zulu" harness={harness} skills={skills} onChange={setSkills} role="scribe" pickMeWhen="Pick for notes." members={[] as CrewMember[]} />
+      <SkillPicker fleet={{ key: 'zulu' }} harness={harness} skills={skills} onChange={setSkills} role="scribe" pickMeWhen="Pick for notes." members={[] as CrewMember[]} />
       <button type="button" onClick={() => saved(skills)}>
         Save
       </button>

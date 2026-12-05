@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
 import { thisStation } from './shipAddress';
-import { inboxItems, retryShips, servedAttention, servedBadge, ships, shipsLink, watchShips, chats } from './shipsLink';
+import { inboxItems, remoteSources, retryShips, servedAttention, servedBadge, ships, shipsLink, sources, sourcesLoaded, watchShips, chats } from './shipsLink';
 
 class FakeSocket extends EventTarget {
   static all: FakeSocket[] = [];
@@ -146,6 +146,41 @@ describe('watchShips', () => {
     last().send({ ...said('from away'), station: 'fedcba9876543210fedcba9876543210' });
     expect(chats.value.alpha.messages.map((m) => m.text)).toEqual(['from here']);
     expect(chats.value['fedcba9876543210fedcba9876543210:alpha']?.messages.map((m) => m.text)).toEqual(['from away']);
+  });
+
+  it("keeps another station's sources apart, replacing that station's list whole", () => {
+    const AWAY = 'fedcba9876543210fedcba9876543210';
+    thisStation.value = '0123456789abcdef0123456789abcdef';
+    sources.value = [];
+    sourcesLoaded.value = false;
+    remoteSources.value = {};
+    stop = watchShips();
+    last().open();
+    const keys = (list: { key: string }[] | undefined) => list?.map((s) => s.key);
+
+    last().send({ type: 'sources', station: AWAY, sources: [{ key: 'far' }] });
+    expect(sources.value).toEqual([]);
+    expect(sourcesLoaded.value).toBe(false);
+    expect(keys(remoteSources.value[AWAY])).toEqual(['far']);
+
+    last().send({ type: 'sources', sources: [{ key: 'near' }] });
+    expect(sourcesLoaded.value).toBe(true);
+    last().send({ type: 'sources', station: AWAY, sources: [{ key: 'farther' }] });
+    expect(keys(sources.value)).toEqual(['near']);
+    expect(keys(remoteSources.value[AWAY])).toEqual(['farther']);
+  });
+
+  it("takes sources named with this station's own id as its own", () => {
+    thisStation.value = '0123456789abcdef0123456789abcdef';
+    sources.value = [];
+    sourcesLoaded.value = false;
+    remoteSources.value = {};
+    stop = watchShips();
+    last().open();
+    last().send({ type: 'sources', station: thisStation.value, sources: [{ key: 'near' }] });
+    expect(sources.value.map((s) => s.key)).toEqual(['near']);
+    expect(sourcesLoaded.value).toBe(true);
+    expect(remoteSources.value).toEqual({});
   });
 
   it('holds no attention count until the server serves one, and then the latest, 0 included', () => {

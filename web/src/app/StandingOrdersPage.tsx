@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { copyStandingOrders, fetchStandingOrders, saveStandingOrders, type Fleet } from './api';
 import { fleetAddress } from './fleetAddress';
-import { capabilities, loadCapabilities } from './capabilities';
+import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { NewStandingOrder } from './FilingForms';
 import { joinGuidance, type Kept } from './filing';
 import { fleets, loadFleets } from './fleets';
@@ -10,6 +10,7 @@ import { harnessName } from './harnessName';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
 import { RoutineTabs } from './RoutineTabs';
+import { onlyOn } from './stations';
 import { go, limitsPath } from './router';
 import { canAddCheck, checkTooLong, guidanceTooLong, judgeGap, judgeOff, loosenedSentences, MAX_CHECKS, MAX_CHECK_RUNES, MAX_GUIDANCE_RUNES, NEEDS_JUDGE, ordersErrorTarget, ordersMessage, ordersPatch, runes, saveFailure, type Sentence } from './standingOrders';
 
@@ -23,7 +24,7 @@ interface Orders {
 
 const PRESET: Record<string, string> = { work: 'Work', home: 'Home' };
 function NeedsJudge({ fleet }: { fleet: Fleet }) {
-  const current = capabilities.value.find((f) => f.key === fleet.key);
+  const current = capabilitiesOf(fleetAddress(fleet));
   return (
     <section class="orders-group needs-judge" aria-label="Needs the judge">
       <p class="line">These stay off until a harness is proven safe for judge calls.</p>
@@ -53,6 +54,16 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
   const [done, setDone] = useState<{ name: string; loosened: string[] } | null>(null);
+  const { station } = fleetAddress(fleet);
+  // The list of targets is this station's, and the copy would run on the other one.
+  if (station) {
+    return (
+      <div class="orders-copy">
+        <Button label="Copy to another fleet" disabled />
+        <span class="note">{onlyOn(station)}</span>
+      </div>
+    );
+  }
   if (others.length === 0) return null;
   const target = others.find((f) => f.key === to) ?? others[0]!;
   const copy = async () => {
@@ -160,7 +171,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     void loadCapabilities();
   }, [fleet.key]);
 
-  const judge = capabilities.value.find((f) => f.key === fleet.key)?.judge;
+  const judge = capabilitiesOf(fleetAddress(fleet))?.judge;
   const save = async (only: 'checks' | 'guidance', nextChecks: string[], nextGuidance: string) => {
     if (!shown) return;
     const body = ordersPatch({ checks: shown.checks, guidance: shown.guidance }, { checks: nextChecks, guidance: nextGuidance }, only);
@@ -183,6 +194,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
   const adding = newCheck.trim();
   const sentences = shown?.sentences ?? [];
   const link = (field: string) => limitsPath(fleet.key, field);
+  const { station } = fleetAddress(fleet);
 
   return (
     <main class="panel crew routines standing-orders">
@@ -193,7 +205,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
       <RoutineTabs current="standing-orders" />
       <p class="line">Standing orders apply only to work started by outside events: a Limit Admiral enforces, a Check a reviewer judges, or Guidance added to a ship’s prompt.</p>
       {judge ? <JudgeLine judge={judge} /> : null}
-      {judgeOff(capabilities.value.find((f) => f.key === fleet.key)) ? <NeedsJudge fleet={fleet} /> : null}
+      {judgeOff(capabilitiesOf(fleetAddress(fleet))) ? <NeedsJudge fleet={fleet} /> : null}
       {failed ? (
         <p class="alert" role="alert">
           {failed}
@@ -218,7 +230,9 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
             <ul class="limit-list">
               {sentences.map((s, i) => (
                 <li key={`${s.field}-${i}`}>
-                  {s.field ? (
+                  {s.field && station ? (
+                    <Button variant="link" label={s.sentence} disabled />
+                  ) : s.field ? (
                     <a
                       href={link(s.field)}
                       onClick={(e) => {
@@ -236,6 +250,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                 </li>
               ))}
             </ul>
+            {station && sentences.some((s) => s.field) ? <p class="note">{onlyOn(station)}</p> : null}
           </section>
 
           <section class="orders-group" aria-labelledby="orders-checks">

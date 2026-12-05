@@ -3,7 +3,7 @@ import { fleetAddress, fleetRef } from './fleetAddress';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { isExpanded, toggleExpanded } from './expandedParents';
-import { activeFleet, activeFleetRef, fleetSearch } from './fleets';
+import { activeFleet, activeFleetRef, fleetSearch, fleetSources } from './fleets';
 import { Icon } from './Icon';
 import { ListGroup } from './ListGroup';
 import { OrderPane } from './OrderPane';
@@ -24,14 +24,14 @@ import { linkSourceStack, refreshSource } from './api';
 import { StackSheet } from './StackSheet';
 import { go, loc } from './router';
 import { emptyLine, surfaceById } from './surfaces';
-import { ships, sources } from './shipsLink';
+import { ships } from './shipsLink';
 import { useNow } from './useNow';
 import { shipPath } from './shipAddress';
 
 /** The Needs you count the nav carries; zero for no fleet or no GitHub source. */
 export function needsYouCount(): number {
   const fleet = activeFleet.value;
-  return fleet ? forYou(sourcesForFleet(sources.value, fleet.key), Date.now(), ships.value).needsYou.length : 0;
+  return fleet ? forYou(sourcesForFleet(fleetSources.value, fleet.key), Date.now(), ships.value).needsYou.length : 0;
 }
 
 export function NeedsYouBadge() {
@@ -250,7 +250,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
   const [launching, setLaunching] = useState<OrderRef | null>(null);
   const [stacking, setStacking] = useState<ViewGroup | null>(null);
   const [again, setAgain] = useState<{ ship: Ship; kind: 'rereview'; url: string } | { ship: Ship; kind: 'fix' } | { ship: Ship; kind: 'wake'; pr?: MooredPR; stack?: string } | null>(null);
-  const list = fleet ? sourcesForFleet(sources.value, fleet.key) : [];
+  const list = fleet ? sourcesForFleet(fleetSources.value, fleet.key) : [];
   const all = tabs(list);
   const id = all.some((t) => t.id === tabOf()) ? tabOf() : (all[0]?.id ?? FOR_YOU);
   const choose = (next: string) => {

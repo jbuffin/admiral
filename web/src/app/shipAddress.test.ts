@@ -129,6 +129,22 @@ describe('API and socket paths', () => {
   });
 });
 
+describe('a path for a station that is not 32 lowercase hex characters', () => {
+  const builders: [string, (station: string) => string][] = [
+    ['shipApi', (station) => shipApi({ station, session: 's-abc' }, '/stop')],
+    ['itemApi', (station) => itemApi({ station, session: 's-abc' }, 'q-1')],
+    ['shipPath', (station) => shipPath({ station, session: 's-abc' })],
+    ['peekPath', (station) => peekPath({ station, session: 's-abc' })],
+    ['chatPeekPath', (station) => chatPeekPath('harbor', { station, session: 's-abc' }, 'q-1')],
+    ['bridgeSocketPath', (station) => bridgeSocketPath({ station, session: 's-abc' })],
+  ];
+
+  it.each(builders)('is never built by %s', (_, build) => {
+    expect(() => build(THERE)).not.toThrow();
+    for (const station of ['..', 'a/../..', 'studio', 'B2'.repeat(16)]) expect(() => build(station), station).toThrow('not a station id');
+  });
+});
+
 describe('the ship key', () => {
   it('is the bare session for this station’s ship', () => {
     for (const a of here) expect(shipKey(a)).toBe('s-abc');

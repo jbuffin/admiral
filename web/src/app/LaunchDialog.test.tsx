@@ -1925,10 +1925,12 @@ test("a hand launch in another station's fleet goes to that station's fleet-laun
   cleanup();
 
   serve();
-  open(undefined, studioFleet);
+  const { onLaunched } = open(undefined, studioFleet);
   await ready();
   fireEvent.click(launch());
   await waitFor(() => expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]));
+  // The new ship is that station's, so the caller must open it there.
+  await waitFor(() => expect(onLaunched.mock.calls).toEqual([['work-1', STUDIO]]));
 });
 
 test("with the Station picker showing and no station picked, a hand launch in another station's fleet still goes to that fleet", async () => {
@@ -1938,6 +1940,14 @@ test("with the Station picker showing and no station picked, a hand launch in an
   await screen.findByRole('group', { name: 'Station' });
   fireEvent.click(launch());
   await waitFor(() => expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]));
+});
+
+test("in another station's fleet the Station picker offers that station alone", async () => {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [ANVIL, 'work'])])) });
+  open(undefined, studioFleet);
+  const group = await screen.findByRole('group', { name: 'Station' });
+  const cards = within(group).getAllByRole('radio') as HTMLInputElement[];
+  expect(cards.map((c) => [c.closest('label')!.querySelector('.station-card-name')!.textContent, c.checked])).toEqual([['Studio', true]]);
 });
 
 test("a hand launch in another station's fleet waits the slow limit, longer than a local call's", async () => {
@@ -1965,19 +1975,29 @@ test.each([
   await waitFor(() => expect(launchPaths).toEqual([path]));
 });
 
-test.each([
-  ['a hand', undefined, {}],
-  ['an order', order, { source: 'orders', order_id: 'ord-api' }],
-])("another station as home does not redirect %s launch in another station's fleet", async (_, given, sent) => {
+test("in another station's fleet an order launch offers no Station picker and posts to that station's fleet-launch", async () => {
+  home(ANVIL);
+  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')])) });
+  open(order, studioFleet);
+  await ready();
+  await send(posts);
+
+  expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]);
+  expect(posts[0]).toMatchObject({ source: 'orders', order_id: 'ord-api' });
+  expect(relayed.filter((r) => r.station !== STUDIO && r.route !== 'load')).toEqual([]);
+  expect(localReads()).toBe(0);
+});
+
+test("another station as home does not redirect a hand launch in another station's fleet", async () => {
   home(ANVIL);
   const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [ANVIL, 'work'])])), remote: { [ANVIL]: studio() } });
-  open(given, studioFleet);
+  open(undefined, studioFleet);
   await screen.findByRole('group', { name: 'Station' });
   await ready();
   await send(posts);
 
   expect(launchPaths).toEqual([`/stations/${STUDIO}/fleet-launch`]);
-  expect(posts[0]).toMatchObject(sent);
   expect(relayed.filter((r) => r.station !== STUDIO && r.route !== 'load')).toEqual([]);
   expect(localReads()).toBe(0);
 });
