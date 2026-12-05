@@ -671,7 +671,7 @@ const fleetLaunchPath = (a: FleetAddress): string => (isLocalFleet(a) ? '/ships'
 export const launchInFleet = <T>(a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) => launchShip<T>(fleetLaunchPath(a), body, fleetLaunchOptions(a, opts));
 /** Where the launch form and the routine editor read a fleet's lists, to follow /api/v1. */
 export const launchListsPath = (a: FleetAddress, list: 'dirs' | 'skills' | 'crew'): string =>
-  // Another station's launch-orders dirs refuses an order, so its dirs sit beside fleet-launch.
+  // launch-orders/dirs reads a named order from this station; another station's fleet has its own, so its dirs go there.
   fleetApi(a, list === 'dirs' && !isLocalFleet(a) ? '/fleet-launch/dirs' : `/launch-orders/${list}`);
 
 export interface AllowRule {
