@@ -55,6 +55,8 @@ type Service struct {
 	Ships func() []ships.Ship
 	// Claims maps a ClaimKey to the ship holding that issue.
 	Claims func() map[string]string
+	// GroupClaims maps a ClaimKey to its holder on any station.
+	GroupClaims func() map[string]ships.Holder
 	// MaxShipsDefault gives the station's cap for a campaign that sets none.
 	MaxShipsDefault func() int
 	// Commitment gives the open work commitment on a campaign in a fleet's ledger; nil means none.
