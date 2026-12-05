@@ -21,7 +21,7 @@ export const inboxFresh = signal(false);
 export const sources = signal<Source[]>([]);
 // False until the first sources message, so a module path isn't judged against an empty list.
 export const sourcesLoaded = signal(false);
-/** Other stations' sources by station id. */
+/** Other stations' sources by station id, of the one fleet open on each, once that fleet's have arrived. */
 export const remoteSources = signal<Record<string, Source[]>>({});
 export const resources = signal<Resource[]>([]);
 // Each fleet's latest chat message, keyed by fleet; a message replaces only its own fleet's.
@@ -60,14 +60,45 @@ export function onShipsOpen(fn: () => void): () => void {
   return () => openers.delete(fn);
 }
 
+// A sources message names no fleet, so one is held back until the station says the fleet open here is the one it opened.
+const openThere = new Map<string, { fleet: string; ready: boolean; held?: Source[] }>();
+
+function showThere(station: string, list: Source[], fleet: string) {
+  remoteSources.value = { ...remoteSources.value, [station]: list.filter((s) => s.fleet === fleet).map((s) => ({ ...s, station })) };
+}
+
+function hearThere(station: string, list: Source[]) {
+  const open = openThere.get(station);
+  if (!open) return;
+  if (open.ready) showThere(station, list, open.fleet);
+  else open.held = list;
+}
+
+function openedThere(station: string, fleet: unknown) {
+  const open = openThere.get(station);
+  if (!open) return;
+  // Another fleet's answer means what follows it is still that fleet's.
+  open.ready = fleet === open.fleet;
+  if (open.ready && open.held) showThere(station, open.held, open.fleet);
+  open.held = undefined;
+}
+
+/** Follows one fleet of another station; asking again after a reconnect keeps what is already shown. */
+export function openRemoteFleet(station: string, fleet: string) {
+  if (openThere.get(station)?.fleet !== fleet) openThere.set(station, { fleet, ready: false });
+  sendShips({ type: 'fleet_open', station, fleet });
+}
+
+/** Stops following it and drops its sources, which nothing keeps current from here, sent or not. */
+export function closeRemoteFleet(station: string, fleet: string) {
+  openThere.delete(station);
+  const { [station]: _closed, ...rest } = remoteSources.value;
+  remoteSources.value = rest;
+  sendShips({ type: 'fleet_close', station, fleet });
+}
+
 /** Sends a message when the socket is up; nothing is queued. Whether it went is returned. */
 export function sendShips(msg: object): boolean {
-  // A closed fleet's sources stop being kept current, whether or not the close reaches the server.
-  const { type, station } = msg as { type?: string; station?: string };
-  if (type === 'fleet_close' && station) {
-    const { [station]: _closed, ...rest } = remoteSources.value;
-    remoteSources.value = rest;
-  }
   if (current?.readyState !== OPEN) return false;
   current.send(JSON.stringify(msg));
   return true;
@@ -141,11 +172,15 @@ export function watchShips(): () => void {
         chats.value = { ...chats.value, [refIn({ station: typeof station === 'string' ? station : undefined, fleet: msg.fleet })]: snap };
       } else if (msg.type === 'sources') {
         const from = otherStation(msg);
-        if (from) remoteSources.value = { ...remoteSources.value, [from]: (msg.sources ?? []).map((s: Source) => ({ ...s, station: from })) };
+        if (from) hearThere(from, msg.sources ?? []);
         else {
           sources.value = msg.sources ?? [];
           sourcesLoaded.value = true;
         }
+      }
+      else if (msg.type === 'fleet_opened') {
+        const from = otherStation(msg);
+        if (from) openedThere(from, msg.fleet);
       }
       else if (msg.type === 'resources') resources.value = msg.resources ?? [];
       else if (msg.type === 'attention' && isCount(msg.count)) {

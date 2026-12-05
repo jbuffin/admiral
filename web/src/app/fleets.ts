@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked } from '@preact/signals';
 import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
-import { onShipsMessage, onShipsOpen, remoteSources, sendShips, sources, sourcesLoaded } from './shipsLink';
+import { closeRemoteFleet, onShipsMessage, onShipsOpen, openRemoteFleet, remoteSources, sources, sourcesLoaded } from './shipsLink';
 import { fleetPaint } from './fleetPaint';
 import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress } from './fleetAddress';
 import { isLocal, thisStation } from './shipAddress';
@@ -202,15 +202,13 @@ function watchRemoteFleet() {
     const key = station ? activeFleetAddress.value!.key : null;
     if ((open?.station ?? null) === station && (open?.fleet ?? null) === key) return;
     untracked(() => {
-      if (open) {
-        sendShips({ type: 'fleet_close', ...open });
-      }
+      if (open) closeRemoteFleet(open.station, open.fleet);
       open = station && key ? { station, fleet: key } : null;
-      if (open) sendShips({ type: 'fleet_open', ...open });
+      if (open) openRemoteFleet(open.station, open.fleet);
     });
   });
   onShipsOpen(() => {
-    if (open) sendShips({ type: 'fleet_open', ...open });
+    if (open) openRemoteFleet(open.station, open.fleet);
     const station = activeStation.peek();
     if (station) void loadRemoteConfig(station);
   });

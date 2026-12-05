@@ -386,6 +386,8 @@ describe('fleet, order source and campaign requests', () => {
     '/api/plugins/%2e%2e/icon',
     '/api/plugins/gh.x/icon',
     '/api/plugins/a/b/icon',
+    '/api/plugins/a\\b/icon',
+    '/api/plugins/a?/icon',
     '/api/plugins/gh/icon?x=1',
     '/api/../x',
     '/api/ships',

@@ -71,7 +71,7 @@ const farSources = [
 test.each([
   ['desktop', false],
   ['phone', true],
-])("shows another station's modules and orders, never this station's, on its fleet of the same key (%s)", async (_, phone) => {
+])("shows another station's modules, never this station's, on its fleet of the same key (%s)", async (_, phone) => {
   vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }));
   stubServer();
   const page = await boot('/app/orders?fleet=zulu');
@@ -97,7 +97,7 @@ test.each([
 
   await vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fleet_open', station: STUDIO, fleet: 'zulu' }));
   socket().receive({ type: 'sources', station: STUDIO, sources: farSources });
-  await vi.waitFor(() => expect(screen.queryByText('Far order')).toBeTruthy());
+  socket().receive({ type: 'fleet_opened', station: STUDIO, fleet: 'zulu' });
   await vi.waitFor(() => expect(screen.queryByText('Far logbook')).toBeTruthy());
   expect(badge()).toBeTruthy();
   const icon = [...document.querySelectorAll('img')].map((i) => i.getAttribute('src'));

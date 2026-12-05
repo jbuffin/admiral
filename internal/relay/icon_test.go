@@ -71,6 +71,19 @@ func TestARelayedIconThatIsNoImageIsRefused(t *testing.T) {
 	}
 }
 
+func TestARefusedIconDoesNotCarryTheStationsCaching(t *testing.T) {
+	t.Parallel()
+	b := newStation(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=86400")
+		answers(http.StatusOK, "text/html", "<p>no</p>")(w, r)
+	})
+	rec := newBoard(t, b).send(t, http.MethodGet, fleetPath(bID, iconRest), "")
+	wantError(t, rec, http.StatusBadGateway)
+	if got := rec.Header().Get("Cache-Control"); got != "" {
+		t.Errorf("Cache-Control = %q, want none", got)
+	}
+}
+
 func TestAnIconRouteNamingThisStationIsAnsweredHere(t *testing.T) {
 	t.Parallel()
 	b := okStation(t)

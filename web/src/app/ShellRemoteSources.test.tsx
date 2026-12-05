@@ -64,6 +64,7 @@ const asked = () => vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fle
 async function far(list: unknown[] = farSources) {
   await vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fleet_open', station: STUDIO, fleet: 'zulu' }));
   socket().receive({ type: 'sources', station: STUDIO, sources: list });
+  socket().receive({ type: 'fleet_opened', station: STUDIO, fleet: 'zulu' });
 }
 const remoteModule = async (setup?: (server: Server) => void) => {
   const page = await show(`/app/deploys?fleet=${AWAY}`, setup);
@@ -128,6 +129,30 @@ test("switching to another station's fleet on a module both have shows that stat
   await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
   expect(text('Local release')).toBeNull();
   expect(page.server.count(`GET ${RELAY}/sources/deploys/page`)).toBeGreaterThan(0);
+});
+
+test("ignores the sources of the fleet just closed when another fleet on the same station is opening", async () => {
+  const page = await show(`/app/deploys?fleet=${AWAY}`, (server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] }), fleet('yankee', 'Far reef', { docks: [dock] })];
+  });
+  local();
+  await asked();
+  const REEF = `${STUDIO}:yankee`;
+  page.fleets.chooseFleet(REEF);
+  await vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fleet_open', station: STUDIO, fleet: 'yankee' }));
+
+  socket().receive({ type: 'sources', station: STUDIO, sources: farSources });
+  expect(page.router.loc.value.path).toBe('/app/deploys');
+  expect(urlRef()).toBe(REEF);
+  expect(text('Far deploys')).toBeNull();
+  expect(page.link.remoteSources.value[STUDIO]).toBeUndefined();
+
+  page.server.answers[`${RELAY}/sources/deploys/page`] = pageOf('Reef release');
+  socket().receive({ type: 'sources', station: STUDIO, sources: [{ ...module('Reef deploys'), fleet: 'yankee' }] });
+  socket().receive({ type: 'fleet_opened', station: STUDIO, fleet: 'yankee' });
+  await vi.waitFor(() => expect(text('Reef release')).toBeTruthy());
+  expect(urlRef()).toBe(REEF);
+  expect(text('Far deploys')).toBeNull();
 });
 
 test("keeps the module's path, loading, when the other station leaves the list", async () => {
@@ -252,10 +277,12 @@ test("says the fleet has no event source when its station has none, whatever thi
   expect(within(form).queryByRole('option', { name: 'Local review' })).toBeNull();
 });
 
-test("keeps GitHub settings on this station's sources when another station's are held", async () => {
-  const page = await show('/app/inbox?fleet=zulu');
-  const { githubSource } = await import('./GitHubPage');
-  socket().receive({ type: 'sources', station: STUDIO, sources: [{ ...farBoard, key: 'far-gh' }] });
-  local([]);
-  expect(githubSource('zulu')).toBeUndefined();
+test("shows nothing of another station's sources on a local fleet of the same key", async () => {
+  const page = await show('/app/orders?fleet=zulu');
+  local();
+  page.link.remoteSources.value = { [STUDIO]: farSources.map((s) => ({ ...s, station: STUDIO })) as never };
+  fireEvent.click(await screen.findByRole('tab', { name: /Local view/ }));
+  await vi.waitFor(() => expect(text('Local order')).toBeTruthy());
+  expect(screen.queryByRole('tab', { name: /Far view/ })).toBeNull();
+  expect(text('Far deploys')).toBeNull();
 });

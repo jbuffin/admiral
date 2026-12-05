@@ -194,6 +194,8 @@ func writeIcon(w http.ResponseWriter, station auth.PairedStation, status int, co
 	case (status < http.StatusOK || status >= http.StatusMultipleChoices) && kind == "application/json":
 		writeAnswer(w, status, answer)
 	default:
+		// The station's caching was copied for its own answer, not for this refusal.
+		w.Header().Del("Cache-Control")
 		writeError(w, http.StatusBadGateway, station.Name+" answered with an icon that is not png or svg")
 	}
 }
