@@ -10,6 +10,7 @@ type View struct {
 	DefaultFleet   string      `json:"default_fleet"`
 	// DefaultFleetFallback is true when default_fleet is unset or names a fleet that is gone.
 	DefaultFleetFallback bool       `json:"default_fleet_fallback"`
+	HomeStation          string     `json:"home_station"`
 	Error                *ErrorView `json:"error"` // the banner; null when the file is fine
 }
 
@@ -106,6 +107,7 @@ func hasScoped(s standing.Skip) bool {
 func (m *Manager) viewLocked() View {
 	v := View{Type: "config", Fleets: []FleetView{}, FavoriteSkills: m.cur.FavoriteSkills}
 	v.DefaultFleet, v.DefaultFleetFallback = m.cur.DefaultFleet()
+	v.HomeStation = m.cur.HomeStation
 	for _, f := range m.cur.Fleets {
 		opts := m.cur.ChatHarnessOptions(f)
 		off := m.cur.chatOffReason(f, opts)

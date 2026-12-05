@@ -93,6 +93,15 @@ func (m *Manager) SetDefaultFleet(key string) error {
 	return nil
 }
 
+// SetHomeStation reloads before it returns.
+func (m *Manager) SetHomeStation(stationID string) error {
+	if err := SetHomeStation(filepath.Dir(m.path), stationID); err != nil {
+		return err
+	}
+	m.reload()
+	return nil
+}
+
 // SetShipCaps reloads before it returns.
 func (m *Manager) SetShipCaps(maxShips, campaignMaxShips int) error {
 	if err := SetShipCaps(filepath.Dir(m.path), maxShips, campaignMaxShips); err != nil {

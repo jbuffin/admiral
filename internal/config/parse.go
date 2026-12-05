@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/standing"
+	"github.com/jbuffin/admiral/internal/station"
 )
 
 const Version = 1
@@ -24,9 +25,11 @@ type Config struct {
 	Fleets []Fleet // file order is marina order
 	// DefaultFleetKey is the top-level default_fleet as stored; DefaultFleet resolves it.
 	DefaultFleetKey string
-	FavoriteSkills  []string
-	Sources         json.RawMessage // as in the file; nil when there is no sources key
-	SourceList      []Source        // Sources, in panel order
+	// HomeStation mirrors the group's home station, which auth owns; "" when unset.
+	HomeStation    string
+	FavoriteSkills []string
+	Sources        json.RawMessage // as in the file; nil when there is no sources key
+	SourceList     []Source        // Sources, in panel order
 	// MaxShips counts every ship underway or needing you, hand launches included.
 	MaxShips int
 	// CampaignMaxShips is how many of one campaign's ships run at once unless the campaign sets its own.
@@ -197,6 +200,10 @@ func Parse(data []byte) (*Config, error) {
 		case "default_fleet":
 			if err := json.Unmarshal(m.raw, &cfg.DefaultFleetKey); err != nil {
 				return nil, fmt.Errorf("default_fleet: must be a fleet key string, got %s", m.raw)
+			}
+		case "home_station":
+			if err := json.Unmarshal(m.raw, &cfg.HomeStation); err != nil || cfg.HomeStation != "" && !station.ValidID(cfg.HomeStation) {
+				return nil, fmt.Errorf("home_station: must be a station id, got %s", m.raw)
 			}
 		case "max_ships":
 			if cfg.MaxShips, err = positiveInt("max_ships", m.raw); err != nil {

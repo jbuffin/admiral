@@ -67,6 +67,10 @@ type Auth struct {
 	nameMu      sync.Mutex // one rename at a time; taken before mu
 	linksMu     sync.Mutex // one change of links at a time; taken before mu
 	recentsMu   sync.Mutex // one change of recent stations at a time; taken before mu
+	homeMu      sync.Mutex // one change of the home station at a time; taken before mu
+	readMirror  func() string
+	writeMirror func(stationID string) error
+	configView  func() any
 	summary     func() Summary
 	statusWait  time.Duration
 	whois       func(context.Context, string) (TailnetNode, error)
@@ -82,7 +86,9 @@ type Auth struct {
 	stations []*stationRecord
 	links    linkSet
 	recents  recentSet
-	socks    map[*socket]struct{}
+	// homeStation is the group's set, unlike home, the directory the stores live in.
+	homeStation homeSet
+	socks       map[*socket]struct{}
 	// onStations hears of each station added, replaced or removed.
 	onStations []func()
 	code       liveCode
@@ -203,6 +209,9 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	if err := a.loadRecents(); err != nil {
 		return nil, err
 	}
+	if err := a.loadHome(); err != nil {
+		return nil, err
+	}
 	if err := a.loadChanges(); err != nil {
 		return nil, err
 	}
@@ -211,6 +220,8 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	a.HandleChange(kindName, a.applyName)
 	a.HandleChange(kindLinks, a.applyLinks)
 	a.HandleChange(kindRecents, a.applyRecents)
+	a.HandleChange(kindHome, a.applyHome)
+	a.syncMirror()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.prune() {
