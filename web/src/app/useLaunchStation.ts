@@ -38,8 +38,8 @@ function homeLine(name: string, why: string) {
   return `${name}, the home station, ${said}. Pick a station to launch.`;
 }
 
-/** The station a hand launch goes to, the home station until a tap; `onSwitch` runs before the station or its fleet changes. */
-export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => void) {
+/** The station a hand or order launch goes to, the home station until a tap; `onSwitch` runs before the station or its fleet changes. */
+export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () => void) {
   // Undefined until the stations list answers, null when it fails.
   const [list, setList] = useState<StationsView | null | undefined>(undefined);
   const view = list?.stations.length ? list : null;
@@ -54,7 +54,7 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
   switched.current = onSwitch;
 
   useEffect(() => {
-    if (!hand) return;
+    if (!offered) return;
     let live = true;
     void fetchStations().then((r) => {
       if (live) setList(r.ok ? r.data : null);
@@ -62,10 +62,10 @@ export function useLaunchStation(fleet: Fleet, hand: boolean, onSwitch: () => vo
     return () => {
       live = false;
     };
-  }, [hand]);
+  }, [offered]);
 
   const home = homeStation.value;
-  const elsewhere = hand && !!home && home !== (list?.self.id ?? thisStation.value);
+  const elsewhere = offered && !!home && home !== (list?.self.id ?? thisStation.value);
   // Where the home value puts the pick, undefined while the stations list is still unread.
   let target: string | null | undefined = '';
   let line = '';

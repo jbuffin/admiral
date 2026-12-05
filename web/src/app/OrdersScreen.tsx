@@ -480,7 +480,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
           }}
         />
       ) : null}
-      {launching && fleet ? <LaunchForm fleet={fleet} order={launching} onClose={() => setLaunching(null)} onLaunched={(session) => go(shipPath({ session }), fleetSearch.value)} /> : null}
+      {launching && fleet ? <LaunchForm fleet={fleet} order={launching} onClose={() => setLaunching(null)} onLaunched={(session, station) => go(shipPath({ station, session }), fleetSearch.value)} /> : null}
     </>
   );
 }

@@ -1,8 +1,12 @@
-import { render } from '@testing-library/preact';
+import { render, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Order, Source } from './api';
 import { OrderPane } from './OrderPane';
-import type { OrderRow } from './ordersView';
+import type { OrderRow, ViewGroup } from './ordersView';
+import { thisStation } from './shipAddress';
+import { ships } from './shipsLink';
+import type { Ship } from './api';
+import { SELF, STUDIO } from './testStations';
 
 beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => new Response('{}'))));
 afterEach(() => vi.unstubAllGlobals());
@@ -135,4 +139,20 @@ test('a PR row on a source that is not GitHub makes no PR request', async () => 
   await findByText('Launch ship');
   expect(queryByText('Loading review status…')).toBeNull();
   expect(calls().filter((u) => u.includes('/pr?url='))).toEqual([]);
+});
+
+test("a stack lists this station's ship and another station's ship that share a session", () => {
+  const layer = (n: number) => ({ id: `acme/api#${n}`, title: `Layer ${n}`, url: `https://github.com/acme/api/pull/${n}` }) as Order;
+  const rowOf = (order: Order, stackRow: boolean) => ({ key: `gh:${order.id}`, source: 'gh', order, reason: '', state: '', needsYou: false, inView: true, launchable: true, stackRow }) as OrderRow;
+  const held = (n: number, over: Partial<Ship>) => ({ session: 'saltpaw', name: 'saltpaw', status: 'underway', url: layer(n).url, launched: '2026-12-01T10:00:00Z', ...over }) as Ship;
+  thisStation.value = SELF;
+  ships.value = [held(7, {}), held(8, { station: STUDIO, order_station: SELF })];
+  try {
+    const group = { row: rowOf(layer(7), true), children: [rowOf(layer(8), false)] } as unknown as ViewGroup;
+    const { getByRole } = render(<OrderPane row={group.row} group={group} sources={[]} now={Date.now()} heading={false} onLaunch={() => undefined} />);
+    expect(within(getByRole('list', { name: 'Ships on this stack' })).getAllByRole('listitem')).toHaveLength(2);
+  } finally {
+    ships.value = [];
+    thisStation.value = '';
+  }
 });

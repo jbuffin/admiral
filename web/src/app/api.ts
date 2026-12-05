@@ -151,6 +151,8 @@ export interface FixOffer {
 export interface Ship {
   /** The 32-hex ID of the station the ship runs on. */
   station?: string;
+  /** The station whose order the ship works, when that is not the one it runs on. */
+  order_station?: string;
   session: string;
   name: string;
   fleet: string;
