@@ -18,7 +18,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 }
 ```
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change).
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change); `fleet-relay` means it relays [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [launches](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) to the station that has the fleet, and gives its fleets' colours in its summary.
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -1366,14 +1366,15 @@ Each `GET` asks every paired station it has a token for, all at once, within 2.5
 - `online` is false when the station did not answer its version in time, or shares no API version with this Mac. `version`, `ships` and `fleets` are then the last it gave, kept across restarts (`""`, 0 and `[]` if it never answered). Removing the station forgets them.
 - A station that answers its version but whose summary then fails or does not arrive in time is online: its `version` is current, `missing` still names what that version lacks, and `ships` and `fleets` are the last known.
 - `lastSeen` is when the station last answered, or last used its token here.
-- `missing` names the capabilities an online station lacks, of `station-status` and `station-load` in that order, so a page can disable what needs them. A station without `station-status` has a current `version`, and its `ships` and `fleets` are the last known.
+- `missing` names the capabilities an online station lacks, of `station-status`, `station-load` and `fleet-relay` in that order, so a page can disable what needs them. A station without `station-status` has a current `version`, and its `ships` and `fleets` are the last known.
 - Fleet keys, fleet names and the version a station sends are cut to 64 characters, with control and invisible format characters dropped, and its fleets to 100.
+- A fleet also has `color` and `ink` (`#RRGGBB`) and, for a colour from the default sequence, `color_index` (that station's position in it), when the station gave them. A value that is not such a colour, or an index outside 0 to 65536, drops that field alone.
 
 `DELETE` removes this Mac's record of one station and answers 204; its token stops working. An unknown ID is 404, a failed save 500, both `{"error"}`. Station records are not devices: they are not listed by `GET /api/v1/devices`, signing out devices leaves them, and they do not expire.
 
 ### `GET /api/v1/stations/summary`
 
-What one station tells the others about itself: `{"version","ships","fleets":[{"key","name"}]}`. Only a station token may call it: a device token or a request from this Mac gets 403 `{"error"}`.
+What one station tells the others about itself: `{"version","ships","fleets":[{"key","name","color","ink","color_index"}]}` (`color_index` is absent for a custom colour). Only a station token may call it: a device token or a request from this Mac gets 403 `{"error"}`.
 
 ### `GET /api/v1/station/load`
 
@@ -1493,7 +1494,7 @@ A ship's or crew boat's terminal on another station is relayed too, as a WebSock
 
 A ship's or crew boat's live conversation on another station is relayed over the ships socket: see [A ship on another station](#a-ship-on-another-station).
 
-Still local-only: an Admiral notice (`_admiral`) and any path not listed here or under [launching a ship](#launching-on-another-station-post-apiv1stationsidships). The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
+Still local-only: an Admiral notice (`_admiral`) and any path not listed here, under [launching a ship](#launching-on-another-station-post-apiv1stationsidships), [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) or [launching in its fleet](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch). The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
 
 ### Launch orders' lists of another station: `/api/v1/stations/<id>/launch-orders/<route>`
 
@@ -1547,7 +1548,7 @@ The station gets the body with `fleet` set to its own fleet, chosen from the [fl
 
 A body with `source` and `order_id` launches an order of the station the client opened on station `<id>`. The opened station reads the order from its own source, as a local launch does, and sends `<id>` the `source`, the `order_id` and `order`: `{"text", "title", "url", "repo", "view"}`. The browser's `text`, `order` and `order_station` are dropped. With `stack: true`, `order` and `order_id` are the layer's GitHub stack, as in a local launch.
 
-Station `<id>` takes `order` only from a paired station and asks none of its own sources. Its ship records `source`, `order_id`, `title`, `url`, the view and `order_station`. The ship takes `<id>`'s issue claim on `url` and holds none of `<id>`'s own orders. Its outcome log stays on `<id>`.
+Station `<id>` takes `order` only from a paired station and asks none of its own sources. A [launch in its own fleet](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) is the exception. Its ship records `source`, `order_id`, `title`, `url`, the view and `order_station`. The ship takes `<id>`'s issue claim on `url` and holds none of `<id>`'s own orders. Its outcome log stays on `<id>`.
 
 The opened station holds the order from before the call, across restarts, until it sees that the ship has ended:
 
@@ -1581,6 +1582,57 @@ A launch is made once, on the chosen station only. A 201, for this station's own
 | 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over 1 MiB |
 | 503 | The station hasn't finished joining, `<id>` is this station and it cannot launch yet, or this station cannot tell yet which ships run |
 | 504 | No answer within 3 minutes. The launch may still have run there, and the ship then appears in the ship list; no link is made |
+
+### A fleet's routes on another station: `/api/v1/stations/<id>/<route>`
+
+A client uses a fleet of a paired station through the station it opened. `<id>` is the station that has the fleet, and `<route>` is one of its own `/api/v1/` routes below, with the same method, request, query and answer. Path values are path-escaped. A fleet key is that station's own, passed through unchanged; no [fleet link](#linked-fleets) is needed.
+
+| Under | `GET` | Other methods |
+| --- | --- | --- |
+| `chat/<fleet>/` | `session`, `commitments`, `notes`, `instructions` | `POST` `messages`, `interrupt`, `new`, `restart`, `start`, `questions/<id>/answer`, `need-cards/<card>/answer`, `notes/<id>/promote`; `DELETE` `commitments/<id>`, `notes/<id>`; `PUT` `instructions` |
+| `fleets/<key>/` | `routines`, `routines/<id>/runs`, `routines/<id>/runs/<trigger>`, `routine-drafts/<id>`, `hold-fire`, `standing-orders`, `campaigns/search`, `repos` | `POST` `routines`, `routines/draft`, `routines/<id>/{on,off,mute}`, `routines/<id>/runs/<trigger>/{promote,undo}`, `hold-fire/{on,off}`, `standing-orders/{draft,copy}`, `campaigns/draft`; `PUT` `routines/<id>`, `standing-orders`; `DELETE` `routines/<id>` |
+| `campaigns` | `campaigns`, `campaigns/<id>` | `POST` `campaigns`, `campaigns/create`, `campaigns/<id>/{launch,unfollow}`; `PUT` `campaigns/<id>/{max-ships,override,work-repo}` |
+| `sources` | `sources`, `sources/<key>/{page,schema,repos,pr}`, `sources/<key>/rows/<id>`, `.../rows/<id>/actions/<action>/{launch,message}` | `POST` `.../rows/<id>/actions/<action>/{form,run,message}`, `sources/<key>/notices/<id>/actions/<action>/{form,run}`, `sources/<key>/{orders,refresh,page/refresh,search-count,connection/check}`; `PUT` and `DELETE` `sources/<key>/orders/<id>` |
+| other | `plugins/<name>/icon`, `config` | none |
+
+No other route is relayed. Among those left out: the auto-merge switches, a source's `stack`, the routes only AdmiralBot calls, fleet and source configuration, the default fleet, campaign order and global Hold fire.
+
+For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`, a plugin icon included; the station's `Cache-Control` is passed through. For this station's own `<id>`, the local route answers, with its own limits.
+
+| Limit | Value |
+| --- | --- |
+| Request body cap | 1 MiB; `GET` sends no body |
+| Answer cap | 128 MiB for `chat/<fleet>/session` and `sources/<key>/page`; 8 MiB for the `campaigns` routes that answer a campaign, `sources/<key>/pr` and `sources/<key>/rows/<id>`; 1 MiB otherwise |
+| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft`, `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search` and action `run`; 20 seconds otherwise |
+
+| Status | When |
+| --- | --- |
+| 403 | A paired station called, reads included |
+| 404 | `<id>` is neither this station nor a paired one; a path value is `.` or `..`; or the route is not listed (405 when only the method is not) |
+| 413 | The body for a paired station is over the cap or could not be read |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap |
+| 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve its fleets yet |
+| 504 | No answer in time |
+
+These are `{"error"}`. A call is made once: after a 502 or 504 on a write, the station may still have acted, so read before sending again.
+
+### Launching in another station's fleet: `POST /api/v1/stations/<id>/fleet-launch`
+
+Launches a ship in a fleet of station `<id>`, as that station's own [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) does. The body goes to it byte for byte, as `POST /api/v1/ships?fleet_launch=1`: `fleet` is its fleet, an order it names is its order, and no [fleet link](#linked-fleets) is checked or made. The query makes station `<id>` read that order from its own sources and ignore `order` and `order_station`, where without it a paired station's order is that station's. [Launching on another station](#launching-on-another-station-post-apiv1stationsidships) is the other case, a launch of this station's fleet that runs elsewhere.
+
+`POST /api/v1/stations/<id>/fleet-launch/dirs` reads the folders for it, as that station's `POST /api/v1/launch-orders/dirs` does, order included.
+
+`auto_merge: true`, in any letter case, is refused on `fleet-launch` before the station is called. The body cap is 4 MiB; the answer cap is 1 MiB, and 8 MiB for `dirs`; the time to answer is 3 minutes, and 20 seconds for `dirs`. On a 4xx or 5xx from the launch, `error` starts with the station's name. For this station's own `<id>`, the local route answers.
+
+| Status | When |
+| --- | --- |
+| 400 | A `fleet-launch` body for a paired station asks for auto-merge or is not JSON |
+| 403 | A paired station called |
+| 404 | `<id>` is neither this station nor a paired one |
+| 413 | The body for a paired station is over the cap or could not be read |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the cap |
+| 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve the route yet |
+| 504 | No answer in time. A launch may still have run there |
 
 ### `GET /api/v1/devices`
 

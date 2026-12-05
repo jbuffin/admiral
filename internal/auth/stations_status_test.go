@@ -57,7 +57,7 @@ type fakePeer struct {
 
 func newFakePeer() *fakePeer {
 	return &fakePeer{
-		version: map[string]any{"version": "0.42.0", "api_versions": []int{1}, "capabilities": []string{"stations", "station-groups", "station-status", "station-load"}},
+		version: map[string]any{"version": "0.42.0", "api_versions": []int{1}, "capabilities": []string{"stations", "station-groups", "station-status", "station-load", "fleet-relay"}},
 		summary: map[string]any{"version": "0.42.0", "ships": 3, "fleets": []map[string]string{{"key": "work", "name": "Work Fleet"}}},
 	}
 }
@@ -261,7 +261,7 @@ func TestStationWithoutTheStatusCapabilityIsOnlineAndNamesIt(t *testing.T) {
 	t.Run("never seen with it", func(t *testing.T) {
 		p := newStatusRig(t)
 		p.peer.change(func(f *fakePeer) { f.version, f.summary = old, nil })
-		wantStatus(t, p.b(), true, "0.9.0", 0, nil, []string{"station-status", "station-load"})
+		wantStatus(t, p.b(), true, "0.9.0", 0, nil, []string{"station-status", "station-load", "fleet-relay"})
 		if got := p.peer.requests(); len(got) != 1 {
 			t.Errorf("asked it %+v, want only its version", got)
 		}
@@ -270,7 +270,7 @@ func TestStationWithoutTheStatusCapabilityIsOnlineAndNamesIt(t *testing.T) {
 		p := newStatusRig(t)
 		wantStatus(t, p.b(), true, "0.42.0", 3, workFleet, nil)
 		p.peer.change(func(f *fakePeer) { f.version, f.summary = old, nil })
-		wantStatus(t, p.b(), true, "0.9.0", 3, workFleet, []string{"station-status", "station-load"})
+		wantStatus(t, p.b(), true, "0.9.0", 3, workFleet, []string{"station-status", "station-load", "fleet-relay"})
 	})
 }
 
@@ -278,7 +278,7 @@ func TestStationWhoseSummaryFailsIsOnlineWithWhatItLastSaid(t *testing.T) {
 	p := newStatusRig(t)
 	wantStatus(t, p.b(), true, "0.42.0", 3, workFleet, nil)
 	p.peer.change(func(f *fakePeer) {
-		f.version = map[string]any{"version": "0.44.0", "api_versions": []int{1}, "capabilities": []string{"station-status", "station-load"}}
+		f.version = map[string]any{"version": "0.44.0", "api_versions": []int{1}, "capabilities": []string{"station-status", "station-load", "fleet-relay"}}
 		f.summary = nil
 	})
 	wantStatus(t, p.b(), true, "0.44.0", 3, workFleet, nil)

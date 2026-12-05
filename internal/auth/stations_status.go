@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"slices"
 	"sync"
 	"time"
@@ -17,7 +18,10 @@ const (
 	capLoad   = stationload.Capability
 	// The whole listing, so one silent station never holds the page up.
 	statusDeadline = 2500 * time.Millisecond
+	capFleetRelay  = "fleet-relay"
 	maxFleets      = 100
+	// A palette index is a counter the page wraps, so this only refuses nonsense.
+	maxColorIndex = 1 << 16
 )
 
 // Summary is what this Mac tells the group about itself.
@@ -27,10 +31,48 @@ type Summary struct {
 	Fleets  []FleetSummary `json:"fleets"`
 }
 
-// FleetSummary names one configured fleet.
+// FleetSummary names one configured fleet and how its station colours it.
 type FleetSummary struct {
-	Key  string `json:"key"`
-	Name string `json:"name"`
+	Key        string `json:"key"`
+	Name       string `json:"name"`
+	Color      string `json:"color,omitempty"`
+	Ink        string `json:"ink,omitempty"`
+	ColorIndex *int   `json:"color_index,omitempty"`
+}
+
+var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+
+// UnmarshalJSON drops a bad colour field alone: another station chooses it, and it must not hide the fleet.
+func (f *FleetSummary) UnmarshalJSON(data []byte) error {
+	var got struct {
+		Key        string          `json:"key"`
+		Name       string          `json:"name"`
+		Color      json.RawMessage `json:"color"`
+		Ink        json.RawMessage `json:"ink"`
+		ColorIndex json.RawMessage `json:"color_index"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		return err
+	}
+	hex := func(raw json.RawMessage) string {
+		var s string
+		if json.Unmarshal(raw, &s) != nil || !hexColor.MatchString(s) {
+			return ""
+		}
+		return s
+	}
+	*f = FleetSummary{Key: got.Key, Name: got.Name, Color: hex(got.Color), Ink: hex(got.Ink)}
+	var index *int
+	if json.Unmarshal(got.ColorIndex, &index) == nil && index != nil && *index >= 0 && *index <= maxColorIndex {
+		f.ColorIndex = index
+	}
+	return nil
+}
+
+func sameFleet(a, b FleetSummary) bool {
+	x, y := a.ColorIndex, b.ColorIndex
+	a.ColorIndex, b.ColorIndex = nil, nil
+	return a == b && (x == nil) == (y == nil) && (x == nil || *x == *y)
 }
 
 // WithSummary gives this Mac's own summary.
@@ -108,7 +150,7 @@ func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error)
 		return probe{}, err
 	}
 	p := probe{version: cleanName(v.Version), missing: []string{}}
-	for _, c := range []string{capStatus, capLoad} {
+	for _, c := range []string{capStatus, capLoad, capFleetRelay} {
 		if !slices.Contains(v.Capabilities, c) {
 			p.missing = append(p.missing, c)
 		}
@@ -124,7 +166,7 @@ func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error)
 	s.Ships = max(s.Ships, 0)
 	s.Fleets = s.Fleets[:min(len(s.Fleets), maxFleets)]
 	for i, f := range s.Fleets {
-		s.Fleets[i] = FleetSummary{cleanName(f.Key), cleanName(f.Name)}
+		s.Fleets[i].Key, s.Fleets[i].Name = cleanName(f.Key), cleanName(f.Name)
 	}
 	p.summary = &s
 	return p, nil
@@ -177,7 +219,7 @@ func (a *Auth) keepAnswer(asked stationRecord, p probe) {
 	}
 	now := a.now()
 	// Only a change or a minute's age is worth a write.
-	if rec.Version == old.Version && rec.Ships == old.Ships && slices.Equal(rec.Fleets, old.Fleets) && now.Sub(old.LastSeen) < time.Minute {
+	if rec.Version == old.Version && rec.Ships == old.Ships && slices.EqualFunc(rec.Fleets, old.Fleets, sameFleet) && now.Sub(old.LastSeen) < time.Minute {
 		return
 	}
 	rec.LastSeen = now

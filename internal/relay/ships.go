@@ -97,6 +97,7 @@ func (r *Relay) Routes(mux *http.ServeMux) {
 		}
 	}
 	r.launchRoutes(mux)
+	r.fleetRoutes(mux)
 	mux.HandleFunc("POST /api/stations/{id}/ships", r.serveRelayedLaunch)
 	for _, route := range itemRoutes {
 		mux.HandleFunc(route.method+" /api/stations/{id}/inbox/{session}/{item}/"+route.name, r.serveItem(route))
@@ -116,7 +117,7 @@ func (r *Relay) serveShip(route stationRoute) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		r.serve(w, req, route, "/ships"+path+"/"+route.name, "/ships"+raw+"/"+route.name,
+		r.serve(w, req, req.PathValue("id"), route, "/ships"+path+"/"+route.name, "/ships"+raw+"/"+route.name,
 			cmp.Or(route.unready, "this station can't serve its ships yet"))
 	}
 }
@@ -133,23 +134,23 @@ func (r *Relay) serveItem(route stationRoute) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "item not found")
 			return
 		}
-		r.serve(w, req, route, "/inbox"+path+"/"+item+"/"+route.name, "/inbox"+raw+"/"+url.PathEscape(item)+"/"+route.name,
+		r.serve(w, req, req.PathValue("id"), route, "/inbox"+path+"/"+item+"/"+route.name, "/inbox"+raw+"/"+url.PathEscape(item)+"/"+route.name,
 			"this station can't act on its Inbox yet")
 	}
 }
 
-// serve answers a checked call here or on the station named in it; path and raw follow "/api".
-func (r *Relay) serve(w http.ResponseWriter, req *http.Request, route stationRoute, path, raw, unready string) {
-	if req.PathValue("id") == r.Self {
+// serve answers a checked call here or on the station with id; path and raw follow "/api".
+func (r *Relay) serve(w http.ResponseWriter, req *http.Request, id string, route stationRoute, path, raw, unready string) {
+	if id == r.Self {
 		r.serveOwn(w, req, "/api"+path, "/api"+raw, unready)
 		return
 	}
-	r.passOn(w, req, route, "/api/v1"+raw)
+	r.passOn(w, req, id, route, "/api/v1"+raw)
 }
 
-// passOn forwards req to target on the paired station its path names, and answers with what it says.
-func (r *Relay) passOn(w http.ResponseWriter, req *http.Request, route stationRoute, target string) {
-	station, ok := r.station(w, req.PathValue("id"))
+// passOn forwards req to target on the paired station with id, and answers with what it says.
+func (r *Relay) passOn(w http.ResponseWriter, req *http.Request, id string, route stationRoute, target string) {
+	station, ok := r.station(w, id)
 	if !ok {
 		return
 	}

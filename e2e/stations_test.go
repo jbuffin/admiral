@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -691,6 +692,114 @@ func TestAShipOnAnotherStationIsBoardedThroughTheOpenedOne(t *testing.T) {
 		if len(items) != 1 || items[0].Text != "appended on B" {
 			t.Errorf("station A was pushed %+v for %q, want the one appended item", items, c.crew)
 		}
+	}
+}
+
+func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	chat := &chatDock{w: wb, t: t, fleet: "w", cfgDir: filepath.Join(wb.userHom, ".claude"), cue: wb.cue}
+	if err := os.MkdirAll(filepath.Dir(chat.transcript("t1")), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	chat.writeCue("record", "bracketedpaste", sessionStartCue(chat.transcript("t1"), "startup"), "wait go", "exit 0")
+	wb.newFakeGH()
+	path := fakeStationPath(t)
+	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb,
+		env: func(*station, tailnetNode) []string { return []string{path} }})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+	wa.home, wb.home = a.Home, b.Home
+	_, idB := pairStations(t, a, b)
+	eventually(t, "station A being able to ask station B", func() (bool, string) {
+		code, body := send(t, http.MethodGet, a.base()+"/api/v1/stations/"+idB+"/launch-orders/station", nil)
+		return code == http.StatusOK, body
+	})
+	ok := func(method, url string, body any) string {
+		t.Helper()
+		code, got := send(t, method, url, body)
+		if code < 200 || code > 299 {
+			t.Fatalf("%s %s = %d: %s", method, url, code, got)
+		}
+		return got
+	}
+	// Only B has these, so an answer from A's own fleet w would show.
+	routine := wb.makeRoutine("w", map[string]any{"name": "Sweep on B", "enabled": false, "when": "0 3 * * *",
+		"before_acting": "report_only", "do": map[string]any{"prompt": "sweep"}})
+	ok(http.MethodPut, b.base()+"/api/fleets/w/standing-orders", map[string]any{"guidance": "Only station B says this."})
+	ok(http.MethodPost, b.base()+"/api/sources", map[string]any{"plugin": "github", "fleet": "w"})
+	if body := ok(http.MethodGet, b.base()+"/api/sources", nil); !strings.Contains(body, `"plugin":"github"`) {
+		t.Fatalf("station B does not list the source it was given: %s", body)
+	}
+	through := a.base() + "/api/v1/stations/" + idB
+
+	var listed struct {
+		Stations []struct {
+			ID      string   `json:"id"`
+			Online  bool     `json:"online"`
+			Missing []string `json:"missing"`
+			Fleets  []struct {
+				Key        string `json:"key"`
+				Color      string `json:"color"`
+				Ink        string `json:"ink"`
+				ColorIndex *int   `json:"color_index"`
+			} `json:"fleets"`
+		} `json:"stations"`
+	}
+	list := ok(http.MethodGet, a.base()+"/api/v1/stations", nil)
+	if err := json.Unmarshal([]byte(list), &listed); err != nil || len(listed.Stations) != 1 || listed.Stations[0].ID != idB || !listed.Stations[0].Online {
+		t.Fatalf("station A's stations (%v), want B online: %s", err, list)
+	}
+	if slices.Contains(listed.Stations[0].Missing, "fleet-relay") {
+		t.Errorf("station A says B lacks the fleet relay: %s", list)
+	}
+	hex := regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+	fleets := listed.Stations[0].Fleets
+	if len(fleets) != 1 || fleets[0].Key != "w" || !hex.MatchString(fleets[0].Color) || !hex.MatchString(fleets[0].Ink) || fleets[0].ColorIndex == nil {
+		t.Errorf("station A lists B's fleet without its colour: %s", list)
+	}
+
+	ok(http.MethodPost, through+"/chat/w/start", nil)
+	eventually(t, "B's chat being ready", func() (bool, string) {
+		s := fetchFleetChat(t, b.base(), "w")
+		return s.Running && s.Error == "", fmt.Sprintf("%+v", s)
+	})
+	ok(http.MethodPost, through+"/chat/w/messages", map[string]any{"text": "ahoy station B"})
+	eventually(t, "B's chat receiving the message", func() (bool, string) {
+		in := chat.stdin()
+		return strings.Contains(in, "ahoy station B"), fmt.Sprintf("it has %q", in)
+	})
+	if s := fetchFleetChat(t, a.base(), "w"); s.Running {
+		t.Errorf("station A's own chat of fleet w is running: %+v", s)
+	}
+
+	ok(http.MethodPost, through+"/fleets/w/routines/"+routine+"/on", nil)
+	var onB struct {
+		Routines []struct {
+			ID      string `json:"id"`
+			Enabled bool   `json:"enabled"`
+		} `json:"routines"`
+	}
+	body := ok(http.MethodGet, b.base()+"/api/fleets/w/routines", nil)
+	if err := json.Unmarshal([]byte(body), &onB); err != nil || !slices.ContainsFunc(onB.Routines, func(r struct {
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+	}) bool {
+		return r.ID == routine && r.Enabled
+	}) {
+		t.Errorf("B's routines after turning one on through A (%v): %s", err, body)
+	}
+	if body := ok(http.MethodGet, a.base()+"/api/fleets/w/routines", nil); strings.Contains(body, "Sweep on B") {
+		t.Errorf("station A has B's routine: %s", body)
+	}
+
+	if body := ok(http.MethodGet, through+"/fleets/w/standing-orders", nil); !strings.Contains(body, "Only station B says this.") {
+		t.Errorf("standing orders read through A = %s, want B's", body)
+	}
+	if body := ok(http.MethodGet, through+"/sources", nil); !strings.Contains(body, `"plugin":"github"`) {
+		t.Errorf("sources read through A = %s, want B's", body)
+	}
+	if body := ok(http.MethodGet, a.base()+"/api/sources", nil); strings.Contains(body, `"plugin":"github"`) {
+		t.Errorf("station A has B's source: %s", body)
 	}
 }
 
