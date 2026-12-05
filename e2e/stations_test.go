@@ -356,7 +356,7 @@ func TestStationServeFrontStampsTheCallersIdentity(t *testing.T) {
 }
 
 // socketShips reads a browser's ships socket until it lists exactly these "station/session" ships and ok accepts them.
-func socketShips(t *testing.T, c *websocket.Conn, what string, want []string, ok func([]shipOnStation) bool) {
+func socketShips(t *testing.T, c *websocket.Conn, what string, want []string, ok func(shipsMessage) bool) {
 	t.Helper()
 	slices.Sort(want)
 	ctx := testCtx(t)
@@ -366,10 +366,7 @@ func socketShips(t *testing.T, c *websocket.Conn, what string, want []string, ok
 		if err != nil {
 			failRequest(t, fmt.Sprintf("the ships socket %s: want %q, last listed %q", what, want, last), err)
 		}
-		var m struct {
-			Type  string
-			Ships []shipOnStation
-		}
+		var m shipsMessage
 		if json.Unmarshal(data, &m) != nil || m.Type != "ships" {
 			continue
 		}
@@ -378,10 +375,16 @@ func socketShips(t *testing.T, c *websocket.Conn, what string, want []string, ok
 			last = append(last, sh.Station+"/"+sh.Session)
 		}
 		slices.Sort(last)
-		if slices.Equal(last, want) && (ok == nil || ok(m.Ships)) {
+		if slices.Equal(last, want) && (ok == nil || ok(m)) {
 			return
 		}
 	}
+}
+
+type shipsMessage struct {
+	Type    string
+	Ships   []shipOnStation
+	Offline map[string]struct{ Seen, Reason string }
 }
 
 type shipOnStation struct {
@@ -471,7 +474,8 @@ func TestStationsListEachOthersShips(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb})
+	offlineSoon := func(*station, tailnetNode) []string { return []string{"ADMIRAL_STATION_OFFLINE_AFTER=2s"} }
+	a, b := startStations(t, stationSpec{world: wa, env: offlineSoon}, stationSpec{world: wb, env: offlineSoon})
 	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
 
 	idA, idB := pairStations(t, a, b)
@@ -513,13 +517,44 @@ func TestStationsListEachOthersShips(t *testing.T) {
 			t.Fatalf("PUT position of %s through station A: %d %s", move.session, code, body)
 		}
 		for name, socket := range map[string]*websocket.Conn{"A": socketA, "B": socketB} {
-			socketShips(t, socket, "on station "+name+" after "+move.session+" moved", slices.Clone(all), func(ships []shipOnStation) bool {
-				return slices.ContainsFunc(ships, func(sh shipOnStation) bool {
+			socketShips(t, socket, "on station "+name+" after "+move.session+" moved", slices.Clone(all), func(m shipsMessage) bool {
+				return slices.ContainsFunc(m.Ships, func(sh shipOnStation) bool {
 					return sh.Station == move.station && sh.Session == move.session && sh.Position != nil && *sh.Position == move.to
 				})
 			})
 		}
 	}
+
+	// A stopped station's ships stay listed as offline, across a restart of the opened one, until it returns.
+	var seen string
+	offlineB := func(m shipsMessage) bool {
+		off, is := m.Offline[idB]
+		seen = off.Seen
+		return is && off.Seen != ""
+	}
+	b.Stop()
+	socketShips(t, socketA, "on station A with B stopped", slices.Clone(all), offlineB)
+	lastSeen := seen
+
+	a.Stop()
+	a.tsProc = a.rig.start(true, false)
+	wa.in = &fleetInst{instance: a.instance}
+	socketA = dial(a.instance)
+	socketA.SetReadLimit(-1)
+	socketShips(t, socketA, "on station A restarted with B still stopped", slices.Clone(all), offlineB)
+	if seen != lastSeen {
+		t.Errorf("station A last saw B at %s before its restart and says %s after it", lastSeen, seen)
+	}
+
+	b.tsProc = b.rig.start(true, false)
+	wb.in = &fleetInst{instance: b.instance}
+	socketShips(t, socketA, "on station A with B back", slices.Clone(all), func(m shipsMessage) bool {
+		_, is := m.Offline[idB]
+		return !is
+	})
+	socketB = dial(b.instance)
+	socketB.SetReadLimit(-1)
+	socketShips(t, socketB, "on station B restarted", slices.Clone(all), nil)
 
 	// Usage stays on its station: B counts its ship's, A counts none of it.
 	wb.touch(onB, "go")
