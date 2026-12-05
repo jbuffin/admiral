@@ -250,7 +250,7 @@ const childRef = (url: string): string => {
 export function commitmentCardView(item: Extract<ThreadItem, { kind: 'commitment' }>, fleet?: string | FleetAddress): { eyebrow: string; text: string; reason: string; shipHref: string; settingsHref: string; childLabel: string } {
   const { outcome, ship, reason, child } = item.card;
   const eyebrow = { launched: 'AdmiralBot launched a ship', reminded: 'AdmiralBot reminds you', cant_run: "AdmiralBot can't run this", dropped: 'AdmiralBot dropped this', aged: 'Still want this?', ended: 'Campaign ended', too_large: 'Campaign too large to work on' }[outcome];
-  return { eyebrow, text: item.text, reason: reason ?? '', shipHref: outcome === 'launched' && ship ? shipPath({ session: ship }) : '', settingsHref: outcome === 'aged' && fleet ? chatSettingsPath(fleet as string) : '', childLabel: child ? childRef(child) : '' };
+  return { eyebrow, text: item.text, reason: reason ?? '', shipHref: outcome === 'launched' && ship ? shipPath({ session: ship }) : '', settingsHref: outcome === 'aged' && fleet ? chatSettingsPath(typeof fleet === 'string' ? fleet : fleet?.key) : '', childLabel: child ? childRef(child) : '' };
 }
 
 /** The eyebrow of an open question card: Admiral's own proposals read differently from AdmiralBot's questions. */

@@ -1954,8 +1954,11 @@ test("Auto-merge is off with its reason in another station's fleet, even under A
   open(undefined, studioFleet);
   await ready();
   fireEvent.click(autopilotBox());
-  expect(autoMergeBox().disabled).toBe(true);
-  expect(onlyThere().length).toBeGreaterThan(0);
+  const box = autoMergeBox();
+  expect(box.disabled || box.getAttribute('aria-disabled') === 'true').toBe(true);
+  fireEvent.click(box);
+  expect(autoMergeBox().checked).toBe(false);
+  await waitFor(() => expect(onlyThere().length).toBeGreaterThan(0));
   await send(posts);
   expect(posts[0]).toMatchObject({ autopilot: true });
   expect(posts[0].auto_merge ?? false).toBe(false);
