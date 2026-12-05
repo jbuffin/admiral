@@ -31,7 +31,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 
 A ship carries `station`, the `station.id` of the Admiral that runs it (see [Version](#version)), on a live and on a moored ship alike. The response's `home` is a different id: it names the data of the Admiral that answered, so it is not the home of a ship another station runs. `station` names the Admiral to call.
 
-On a socket opened on `/ws/v1` by anything but a paired station, the `ships` message is merged: this Admiral's own ships, then the last ships of every paired station, sent again whenever any of those lists changes or a station goes offline or returns. A station's ship is the object its station sent, so its `position` and other fields are that station's, and its session name may equal a local ship's: `station` plus `session` identifies a ship. A disconnected station keeps the ships it last sent, until it sends a new list or is removed; they are held in memory, so a restart of this Admiral forgets them.
+On a socket opened on `/ws/v1` by anything but a paired station, the `ships` message is merged: this Admiral's own ships, then the last ships of every paired station, sent again whenever any of those lists changes or a station goes offline or returns. A station's ship is the object its station sent, so its `position` and other fields are that station's, and its session name may equal a local ship's: `station` plus `session` identifies a ship. A disconnected station keeps the ships it last sent, until it sends a new list or is removed. Those ships and `seen` are also kept in `$ADMIRAL_HOME/station-ships.json`, so they survive a restart of this Admiral; a stored station is offline from that start until it sends a `ships` message. A station's stored fleets are not in that file: they are on its station record, as of the last stations listing (`GET /api/stations`).
 
 The merged message also has `offline`, listing only the paired stations that are offline, by station id; it is absent when none is:
 
@@ -39,11 +39,12 @@ The merged message also has `offline`, listing only the paired stations that are
 {"type": "ships", "ships": [], "offline": {"<station id>": {"seen": "<RFC 3339>", "reason": "on a different API version · update MacBook"}}}
 ```
 
-- A station is offline after 30 seconds with no subscription from this Admiral and a failing `GET /api/version`. `ADMIRAL_STATION_OFFLINE_AFTER` (a Go duration) changes the 30 seconds. It returns when it sends a `ships` message again.
+- A station whose ships are stored is offline as soon as this Admiral restarts, with the stored `seen`.
+- Otherwise a station is offline after 30 seconds with no subscription from this Admiral and a failing `GET /api/version`. `ADMIRAL_STATION_OFFLINE_AFTER` (a Go duration) changes the 30 seconds. However a station went offline, it returns when it sends a `ships` message again.
 - The version is checked when the 30 seconds end, and an answer starts another 30.
-- A station whose subscription keeps failing while it answers its version is not marked offline and keeps its last ships.
+- A station whose subscription keeps failing while it answers its version is not marked offline for that and keeps its last ships; one offline since a restart of this Admiral stays so until it sends a `ships` message.
 - A station whose version answer shares no API version with this Admiral is offline at once, and is not subscribed to until it does.
-- `seen` is when the last message arrived from the station on that subscription; it is omitted if none has since this Admiral started or paired it.
+- `seen` is when the last message arrived from the station on that subscription; after a restart of this Admiral it starts from the stored time. It is omitted if this Admiral has none.
 - `reason` is present only for a different API version, and names the older of the two stations.
 
 `GET /api/ships` is not merged, and neither is a socket on `/ws`, which the classic UI opens: both list local ships only.
@@ -1404,7 +1405,7 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
 Each `GET` asks every paired station it has a token for, all at once, within 2.5 seconds in total: its `GET /api/version`, then its summary when it shares an API version and has `station-status`.
 
 - `online` is false when the station did not answer its version in time, or shares no API version with this Mac. `version`, `ships` and `fleets` are then the last it gave, kept across restarts (`""`, 0 and `[]` if it never answered). Removing the station forgets them.
-- `reason` is there only for a station that answered with no shared API version: `on a different API version · update <name>`, naming the older of the two. This listing's `online` is asked afresh on each `GET`, so it can be false before the `ships` message lists the station under `offline`.
+- `reason` is there only for a station that answered with no shared API version: `on a different API version · update <name>`, naming the older of the two. This listing's `online` is asked afresh on each `GET`, so it can be false before the `ships` message lists the station under `offline`, and, after a restart of this Mac, true while the message still does.
 - A station that answers its version but whose summary then fails or does not arrive in time is online: its `version` is current, `missing` still names what that version lacks, and `ships` and `fleets` are the last known.
 - `lastSeen` is when the station last answered, or last used its token here.
 - `missing` names the capabilities an online station lacks, of `station-status`, `station-load` and `fleet-relay` in that order, so a page can disable what needs them. A station without `station-status` has a current `version`, and its `ships` and `fleets` are the last known.

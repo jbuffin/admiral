@@ -14,7 +14,8 @@ import (
 )
 
 // A station is offline once it has had no subscription for OfflineAfter and fails the version probe then (an answer
-// starts the wait over), or at once when it shares no API version with this one. Only a ships message brings it back.
+// starts the wait over), at once when it shares no API version with this one, or from the start when its ships were
+// stored. Only a ships message brings it back.
 
 type outage struct{ stop func() }
 
@@ -100,6 +101,7 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 		r.waitOutage(ctx, f)
 	} else if current {
 		f.outage, f.offline = nil, true
+		r.keep(f, true)
 	}
 	r.mu.Unlock()
 	if current && err != nil {
@@ -121,6 +123,7 @@ func (r *Relay) refuseVersion(f *stationFeed, reason string) {
 	if changed {
 		f.stopOutage()
 		f.offline, f.reason = true, reason
+		r.keep(f, true)
 	}
 	r.mu.Unlock()
 	if changed {

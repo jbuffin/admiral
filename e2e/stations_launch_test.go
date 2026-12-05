@@ -208,8 +208,8 @@ func TestAnOrderLaunchedOnAnotherStationLeavesItsSourceAndComesBackWithItsShip(t
 	if calls := plugin.callsOf("orders.launched"); len(calls) != 1 || calls[0].Params["id"] != added.ID {
 		t.Errorf("A's source was told launched %+v, want order %s once", calls, added.ID)
 	}
-	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, func(l []shipOnStation) bool {
-		return l[0].OrderStation == idA
+	socketShips(t, ships, "on station A", []string{idB + "/" + ship.Session}, func(m shipsMessage) bool {
+		return m.Ships[0].OrderStation == idA
 	})
 	// A launch in A's own fleet through B is A's own launch of A's order.
 	code, body = wa.srcReq(http.MethodPost, "/orders/orders", map[string]any{"text": "Splice the line"})

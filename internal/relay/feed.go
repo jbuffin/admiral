@@ -1,7 +1,7 @@
 package relay
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,21 +116,32 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	for _, s := range r.Stations.PairedStations() {
 		paired[s.ID] = s
 	}
-	removed, droppedShips, droppedItems := false, false, false
+	removed, droppedShips, droppedItems, seeded := false, false, false, false
 	r.mu.Lock()
 	r.dropBridges(paired)
 	r.dropConversations(paired)
 	if r.feeds == nil {
 		r.feeds = map[string]*stationFeed{}
 	}
+	repairedIDs := map[string]bool{}
 	for id, f := range r.feeds {
 		if s, ok := paired[id]; !ok || repaired(s, f.station) {
 			f.cancel()
 			removed = true
 			droppedShips = droppedShips || len(f.ships) > 0 || f.offline
 			f.stopOutage()
+			if ok {
+				repairedIDs[id] = true
+				r.keep(f, true)
+			}
 			droppedItems = droppedItems || len(f.items) > 0
 			delete(r.feeds, id)
+		}
+	}
+	for id := range r.stored {
+		if _, ok := paired[id]; !ok {
+			delete(r.stored, id)
+			r.storeChanged()
 		}
 	}
 	for id, s := range paired {
@@ -138,7 +149,10 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 			continue
 		}
 		feedCtx, cancel := context.WithCancel(ctx)
-		f := &stationFeed{station: s, cancel: cancel}
+		st, stored := r.stored[id]
+		// A re-paired station is answering now; any other stored one has not been heard from since this Admiral started.
+		f := &stationFeed{station: s, cancel: cancel, ships: st.Ships, seen: st.Seen, offline: stored && !repairedIDs[id]}
+		seeded = seeded || len(f.ships) > 0 || f.offline
 		r.feeds[id] = f
 		running.Add(1)
 		go func() {
@@ -148,7 +162,7 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 		}()
 	}
 	r.mu.Unlock()
-	if droppedShips {
+	if droppedShips || seeded {
 		r.changed()
 	}
 	if droppedItems {
@@ -219,6 +233,7 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 		// A first list, even an empty one, is a change: it is what frees an order sent to the station.
 		changed = f.offline || !f.listed || len(f.ships) > 0 || len(ships) > 0
 		f.ships, f.listed, f.offline, f.reason = ships, true, false, ""
+		r.keep(f, false)
 	}
 	r.mu.Unlock()
 	if changed {
@@ -235,7 +250,7 @@ func (r *Relay) unlist(f *stationFeed) {
 
 func (r *Relay) holdItems(f *stationFeed, items []json.RawMessage) {
 	r.mu.Lock()
-	same := r.feeds[f.station.ID] != f || slices.EqualFunc(f.items, items, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+	same := r.feeds[f.station.ID] != f || sameMessages(f.items, items)
 	if !same {
 		f.items = items
 	}
@@ -325,12 +340,9 @@ func (r *Relay) stationAttention(data []byte, id string) (*inbox.StationAttentio
 	}
 	// A viewed mark is kept per key, so what one station can list is capped: an entry per item or ship, and about two
 	// unread prefixes per ship.
-	items, ships := r.MaxItems, r.MaxShips
+	items, ships := r.MaxItems, r.maxShips()
 	if items == 0 {
 		items = inbox.MaxStationItems
-	}
-	if ships == 0 {
-		ships = defaultMaxShips
 	}
 	if len(m.Entries) > items+ships || len(m.Unread) > 2*ships {
 		return nil, errors.New("it lists more than one station may have")
@@ -339,6 +351,10 @@ func (r *Relay) stationAttention(data []byte, id string) (*inbox.StationAttentio
 	entries := slices.DeleteFunc(m.Entries, func(keys []string) bool { return slices.ContainsFunc(keys, admiralKey) })
 	return &inbox.StationAttention{Station: id, Count: len(entries), Entries: entries, Unread: m.Unread}, nil
 }
+
+func (r *Relay) maxMessage() int64 { return cmp.Or(r.MaxMessage, defaultMaxMessage) }
+
+func (r *Relay) maxShips() int { return cmp.Or(r.MaxShips, defaultMaxShips) }
 
 // subscribe reads one connection to its end; listed is whether the station gave a list on it.
 func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err error) {
@@ -352,15 +368,8 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 		return false, err
 	}
 	defer conn.CloseNow()
-	limit := r.MaxMessage
-	if limit == 0 {
-		limit = defaultMaxMessage
-	}
-	conn.SetReadLimit(limit)
-	most := r.MaxShips
-	if most == 0 {
-		most = defaultMaxShips
-	}
+	conn.SetReadLimit(r.maxMessage())
+	most := r.maxShips()
 
 	pingCtx, stopPing := context.WithCancel(ctx)
 	defer stopPing()
