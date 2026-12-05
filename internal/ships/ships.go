@@ -1007,6 +1007,16 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 				return Ship{}, issueHeld(holderOf(req, sh), sh.Session)
 			}
 		}
+		// Only a launch by hand gets past another station's claim, and a ship's own round is not a new claim.
+		byHand := another && req.RoutineKey == "" && req.CommitmentKey == "" && req.EventURL == ""
+		if req.Round == 0 && !byHand {
+			peers := s.peerClaims()
+			for _, u := range issues {
+				if h, held := peers[claimKeyOf(u)]; held {
+					return Ship{}, peerHeld(req, h)
+				}
+			}
+		}
 	}
 	if chat != "" && req.Round == 0 {
 		if holder, ok := s.lockChat(chat, "a launch in flight"); !ok {

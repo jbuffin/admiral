@@ -1,6 +1,7 @@
 package ships
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -60,6 +61,62 @@ func holderOf(req launcher.Request, sh Ship) string {
 		return "a ship in fleet " + cmpName(sh.FleetName, sh.Fleet)
 	}
 	return cmpName(sh.Name, sh.Session)
+}
+
+// Holder is a ship holding an issue in the group; Station and StationID are empty for this station's own.
+type Holder struct {
+	Ship               Ship
+	Station, StationID string
+}
+
+// GroupClaims maps each issue claimed on any station of the group (by ClaimKey) to its holder. This station's claim wins,
+// and a launch in flight here has only the holder's text as its ship's name.
+func (s *Service) GroupClaims() map[string]Holder {
+	out := s.peerClaims()
+	for k, sh := range claimingShips(append(s.List(), s.Pending()...)) {
+		out[k] = Holder{Ship: sh}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, holder := range s.issueLocks {
+		if h, held := out[k]; !held || h.StationID != "" {
+			out[k] = Holder{Ship: Ship{Name: holder}}
+		}
+	}
+	return out
+}
+
+// peerClaims is the issues other stations' listed ships hold; their pending launches are not seen.
+func (s *Service) peerClaims() map[string]Holder {
+	out := map[string]Holder{}
+	if s.StationShips == nil {
+		return out
+	}
+	var names map[string]string
+	if s.PairedStations != nil {
+		names = s.PairedStations()
+	}
+	for _, raw := range s.StationShips() {
+		var sh Ship
+		if json.Unmarshal(raw, &sh) != nil {
+			continue
+		}
+		for k := range claimingShips([]Ship{sh}) {
+			out[k] = Holder{Ship: sh, Station: cmp.Or(names[sh.Station], "another station"), StationID: sh.Station}
+		}
+	}
+	return out
+}
+
+// peerHeld refuses for another station's claim. Fleet keys of two stations are unrelated, so AdmiralBot sees only the fleet's name.
+func peerHeld(req launcher.Request, h Holder) *launcher.Error {
+	holder := h.Ship.Session
+	if req.ByFleet != "" {
+		holder = "a ship in fleet " + cmpName(h.Ship.FleetName, h.Ship.Fleet)
+	}
+	lerr := issueHeld(holder+" on "+h.Station, h.Ship.Session)
+	lerr.HeldStation, lerr.HeldStationID = h.Station, h.StationID
+	return lerr
 }
 
 // CheckIssueURLs refuses a URL that is not an https GitHub issue on one of hosts, and returns the claim-normalised forms.
@@ -272,7 +329,12 @@ func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req laun
 	req.OnInstruction = req.Via == actor.Via
 	got, lerr := s.Launch(r.Context(), req)
 	if lerr != nil {
-		writeError(w, lerr.Status, lerr.Msg)
+		body := lerr.Body()
+		// The session would name a ship AdmiralBot is told only the fleet of.
+		if _, ok := actor.FleetOf(r.Context()); ok {
+			delete(body, "held_by")
+		}
+		writeJSON(w, lerr.Status, body)
 		return
 	}
 	if req.OnInstruction && s.PostLaunchLine != nil {
