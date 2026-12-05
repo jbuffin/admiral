@@ -178,4 +178,9 @@ func TestARelayedCloneLaunchClonesTheSentRepo(t *testing.T) {
 	if rec := stationPost(s, thereID, body); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), checkout) {
 		t.Errorf("a relayed clone = %d %s, want the 409 naming the sent repo's checkout %s", rec.Code, rec.Body, checkout)
 	}
+	stale := strings.Replace(body, `"clone_repo":"github.com/acme/widget"`, `"clone_repo":"github.com/acme/other"`, 1)
+	const changed = "the order's repo changed to github.com/acme/widget; reopen the form"
+	if rec := stationPost(s, thereID, stale); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), changed) {
+		t.Errorf("a relayed clone of a stale form = %d %s, want a 409 saying %q", rec.Code, rec.Body, changed)
+	}
 }

@@ -279,7 +279,7 @@ func TestASentOrderIsStillHeldAfterARestart(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = st.Close() })
 			again := &sender{mooredFixture: &mooredFixture{home: r.home, s: &Service{Host: r.s.Host, Launcher: r.s.Launcher,
-				State: st, Hub: r.s.Hub, Outcomes: r.s.Outcomes}}, orders: r.orders, there: r.there}
+				State: st, Hub: r.s.Hub, Outcomes: r.s.Outcomes, MergeGuard: r.s.MergeGuard, GitHub: r.s.GitHub}}, orders: r.orders, there: r.there}
 			again.wire()
 			msg := again.wantHeld(t, "after the restart")
 			if !strings.Contains(msg, "Barnacle") {
