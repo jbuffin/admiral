@@ -1576,7 +1576,17 @@ const homeLines = () => within(screen.getByRole('dialog')).queryAllByText(/the h
 const justLaunch = () => screen.queryByRole('button', { name: 'Just launch' }) as HTMLButtonElement | null;
 const localReads = () => vi.mocked(fetch).mock.calls.filter(([p]) => String(p).includes('/launch-orders/') && !String(p).includes('/stations/')).length;
 
-// The sheet with a home station it can't use: the one line, nothing picked, and nothing to send.
+const fakeClock = () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+};
+// Typed text reads the lists again a moment later, when a station is picked.
+async function typeAndWait(text: string) {
+  fireEvent.input(screen.getByLabelText('Text'), { target: { value: text } });
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+}
+
+// The sheet with a home station it can't use: the one line, nothing picked, nothing read here and nothing to send.
 async function unusable(line: string, posts: unknown[]) {
   await waitFor(() => expect(homeLines()).toEqual([line]));
   expect(await checkedCards()).toEqual([]);
@@ -1585,7 +1595,11 @@ async function unusable(line: string, posts: unknown[]) {
   expect(justLaunch()?.disabled ?? true).toBe(true);
   expect(loadLine('MacBook Pro')).toBeUndefined();
   expect(within(checkout()).queryByRole('option', { name: /proj/ })).toBeNull();
+  const reads = localReads();
+  await typeAndWait('ahoy');
+  expect(localReads()).toBe(reads);
   fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  await act(async () => {});
   expect(posts).toEqual([]);
 }
 
@@ -1663,18 +1677,13 @@ test.each([
   ['This Mac', /^This Mac/, proj, `/stations/${SELF}/ships`],
   ['another station', /^Anvil/, farProj, `/stations/${ANVIL}/ships`],
 ])('an offline home station leaves nothing picked, says why and reads nothing here, until %s is tapped', async (_, name, dir, path) => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  onTestFinished(() => void vi.useRealTimers());
+  fakeClock();
   home(STUDIO);
   const posts = serve({ stations: () => json(stationsView([paired(ANVIL, 'Anvil'), paired(STUDIO, 'Studio', { online: false })], [linkOf([SELF, 'zulu'], [STUDIO, 'work'], [ANVIL, 'work'])])), remote: { [ANVIL]: studio() } });
   open();
 
   await unusable(OFFLINE_HOME, posts);
   expect((await cardNames())[0]).toBe('Studio');
-  const reads = localReads();
-  fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'ahoy' } });
-  await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
-  expect(localReads()).toBe(reads);
 
   await pick(name);
   await waitFor(() => expect(checkout().value).toBe(dir));
@@ -1684,6 +1693,7 @@ test.each([
 });
 
 test('a home station that goes unusable while the sheet is open unpicks this Mac and disables Launch and Just launch', async () => {
+  fakeClock();
   const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { online: false })], [linked])), skills: () => json(commodore) });
   open();
   await ready();
@@ -1700,6 +1710,7 @@ test.each([
   ['too old to answer its launch view', 'not found', [linked], { station: () => json({ error: 'not found' }, 404) }],
   ['where no fleet can launch', 'no dock has its executable', [], { station: view([farFleet('work', { can_launch: false, reason: 'no dock has its executable' })]) }],
 ])('a home station %s leaves nothing picked and says it can\'t launch, and why', async (_, why, links, remote) => {
+  fakeClock();
   home(STUDIO);
   const posts = across(remote, {}, links);
   open();
@@ -1718,6 +1729,7 @@ test.each([
 });
 
 test('a home station id this Mac does not know leaves nothing picked and says so, with this Mac first', async () => {
+  fakeClock();
   home(COVE);
   const posts = across();
   open();
@@ -1749,6 +1761,7 @@ test.each([
   ['fails to load', () => json({ error: 'database is down' }, 500)],
   ['comes back empty', () => json(stationsView())],
 ])('a stations list that %s offers this Mac alone, unpicked, when another station is home', async (_, stations) => {
+  fakeClock();
   home(STUDIO);
   const posts = serve({ stations });
   open();
@@ -1764,14 +1777,16 @@ test.each([
   expect(launchPaths).toHaveLength(1);
   expect(['/ships', `/stations/${SELF}/ships`]).toContain(launchPaths[0]);
 
-  // With no home station there is nothing to check, so there is no picker.
-  cleanup();
-  home('');
-  serve({ stations });
-  open();
-  await ready();
-  expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
-  await waitFor(() => expect(launch().disabled).toBe(false));
+  // With the home station unset, or this Mac's own, there is nothing to check, so there is no picker.
+  for (const id of ['', SELF]) {
+    cleanup();
+    home(id);
+    serve({ stations });
+    open();
+    await ready();
+    expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
+    await waitFor(() => expect(launch().disabled).toBe(false));
+  }
 });
 
 test("an unusable home station's name holding markup shows as text in the line", async () => {
