@@ -44,7 +44,7 @@ export function CrewUpdate({ name, fleet, harness, reload, onApplied, onClose }:
       setPreview(r.data);
       return true;
     },
-    [name, fleet.key, harness, round],
+    [name, fleet, harness, round],
     { everyMs: 1000 },
   );
 

@@ -23,7 +23,7 @@ function useInstalled(fleet: LocalFleet, harness: string): Listing {
     return () => {
       live = false;
     };
-  }, [fleet.key, harness]);
+  }, [fleet, harness]);
   return listing;
 }
 

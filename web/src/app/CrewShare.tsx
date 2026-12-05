@@ -83,7 +83,7 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: LocalFleet; harnes
       if (isLive()) setReadmeText(r.ok ? r.data.readme : '');
       return true;
     },
-    [fleet.key, harness, owner, name],
+    [fleet, harness, owner, name],
     { everyMs: 1000 },
   );
   const send = async (body: object) => {
@@ -188,7 +188,7 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
       }
       return true;
     },
-    [fleet.key, harness, base],
+    [fleet, harness, base],
     { everyMs: 1000, active: loading },
   );
   const reload = () => {

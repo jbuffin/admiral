@@ -82,7 +82,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFl
       }
       return true;
     },
-    [fleet.key, harness],
+    [fleet, harness],
     { everyMs: 1000 },
   );
 

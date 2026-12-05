@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useReducer, useRef, useState, useMemo } from 'preact/hooks';
 import { call, type Dock, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { CrewImport } from './CrewImport';
@@ -826,13 +826,14 @@ interface CrewProps {
 
 /** Crew is not relayed, so another station's fleet must never reach this station's crew of the same key. */
 export function CrewPage(props: CrewProps) {
-  const address = fleetAddress(props.fleet);
-  const at = localFleet(address);
+  const { key, station } = fleetAddress(props.fleet);
+  // One object per fleet, so effects that read it run on a switch and not on every render.
+  const at = useMemo(() => localFleet({ key, station }), [key, station]);
   if (at) return <OwnCrew {...props} at={at} />;
   return (
     <main class="panel crew">
       {props.title ? <h1>Crew</h1> : null}
-      <p class="line">{onlyOn(address.station!)}</p>
+      <p class="line">{onlyOn(station!)}</p>
     </main>
   );
 }
@@ -860,7 +861,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
   };
   useEffect(() => {
     void load();
-  }, [fleet.key, harness, sharingOn]);
+  }, [at, harness, sharingOn]);
 
   // The page-open check; until it answers the list shows what the last check stored.
   const [states, setStates] = useState<UpdateStates | null>(null);
@@ -870,7 +871,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
   const checked = useRef('');
   usePollUntil(
     async (isLive) => {
-      const where = `${fleet.key}/${harness}`;
+      const where = `${at.key}/${harness}`;
       // A new round of the same fleet keeps what is shown; another fleet or harness starts blank.
       if (!checked.current.startsWith(`${where}#`)) setStates(null);
       checked.current = `${where}#${checkRound}`;
@@ -881,7 +882,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
       if (r.ok) setStates(r.data.updates ?? {});
       return true;
     },
-    [fleet.key, harness, checkRound],
+    [at, harness, checkRound],
     { everyMs: 1000 },
   );
 
