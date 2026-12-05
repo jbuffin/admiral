@@ -6,7 +6,7 @@ import type { InboxItem } from './inbox';
 import { InboxPanel } from './InboxPanel';
 import { go, loc } from './router';
 import { loadStation, thisStation } from './shipAddress';
-import { inboxItems,inboxLoaded, ships, shipsLoaded, watchShips } from './shipsLink';
+import { chats, inboxItems, inboxLoaded,ships, shipsLoaded, watchShips } from './shipsLink';
 import { loadStations } from './stations';
 import { surfaceById } from './surfaces';
 import { SELF, ship, STUDIO, stubStations } from './testStations';
@@ -32,6 +32,7 @@ afterEach(() => {
   shipsLoaded.value = false;
   inboxItems.value = [];
   inboxLoaded.value = false;
+  chats.value = {};
   vi.unstubAllGlobals();
 });
 
@@ -141,6 +142,15 @@ test.each([
   fireEvent.click(await screen.findByRole('button', { name: 'Mute rule' }));
   fireEvent.click(screen.getByRole('button', { name: 'Mute this sender (ci)' }));
   await waitFor(() => expect(server.sent.filter((s) => s.endsWith('/mute'))).toEqual([`POST ${mute}`]));
+});
+
+test('another station’s withdrawn chat question is not called answered because this station’s chat answered one', async () => {
+  const asked: InboxItem = { ...question('_chat-zulu', 'q-chat', 'AdmiralBot'), fleet: 'zulu' };
+  chats.value = { zulu: { questions: [{ id: 'q-chat', answer: { text: 'yes' } }] } } as unknown as typeof chats.value;
+  await open(`/app/stations/${STUDIO}/inbox/_chat-zulu/item/q-chat`, [], [asked]);
+  await screen.findByRole('radio', { name: '8080' });
+  inboxItems.value = [];
+  expect((await screen.findByRole('alert')).textContent).toBe('AdmiralBot withdrew this question.');
 });
 
 test('Enter on another station’s stop opens that station’s ship', async () => {
