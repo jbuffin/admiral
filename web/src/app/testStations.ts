@@ -30,14 +30,14 @@ export const ship = (station: string | undefined, session: string, name: string,
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 /** Stubs fetch; `paired` may be changed between loads, `sent` records each request as "METHOD /path". */
-export function stubStations(paired: Record<string, string> = { [STUDIO]: 'Studio' }, routes: Record<string, unknown> = {}) {
+export function stubStations(paired: Record<string, string | { name: string; online?: boolean; lastSeen?: string; reason?: string }> = { [STUDIO]: 'Studio' }, routes: Record<string, unknown> = {}) {
   const server = { paired, sent: [] as string[] };
   const self = { id: SELF, name: 'MacBook Pro' };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const path = new URL(url, 'http://admiral.test').pathname;
     server.sent.push(`${init.method ?? 'GET'} ${path}`);
     if (path === '/api/v1/version') return json({ station: self });
-    if (path === '/api/v1/stations') return json({ self, stations: Object.entries(server.paired).map(([id, name]) => ({ id, name })) });
+    if (path === '/api/v1/stations') return json({ self, stations: Object.entries(server.paired).map(([id, s]) => (typeof s === 'string' ? { id, name: s } : { id, ...s })) });
     return path in routes ? json(routes[path]) : json({}, 404);
   });
   return server;

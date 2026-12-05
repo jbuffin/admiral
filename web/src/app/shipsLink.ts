@@ -10,6 +10,8 @@ import type { ShipAddress } from './shipAddress';
 export const ships = signal<Ship[]>([]);
 // False until the first ships message, so the empty state doesn't show before the list has arrived.
 export const shipsLoaded = signal(false);
+/** The offline stations by ID; one not listed is online. */
+export const offline = signal<Record<string, { seen?: string; reason?: string }>>({});
 // The items of the latest inbox message; each message replaces the last.
 export const inboxItems = signal<InboxItem[]>([]);
 // False until the first inbox message, so a Peek on a file item does not close before its item has arrived.
