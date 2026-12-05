@@ -82,7 +82,16 @@ func TestALaunchRefusedForAnotherStationsClaimIsSkippedOnEveryRunPath(t *testing
 		h.wantOneSkippedPeerHeld(r)
 	})
 	t.Run("accepted event proposal", func(t *testing.T) {
-		h, r, rec := proposed(t)
+		h := newHarness(t)
+		h.withEvents(standing.PresetLimits(standing.Home))
+		r := h.onRoutine(routines.AskFirst, nil)
+		ev := evFrom("Eng")
+		ev.Ref = heldIssue
+		h.sched.HandleEvent(ev)
+		rec := h.latest(r)
+		if rec.Outcome != routines.Proposed {
+			t.Fatalf("record = %+v, want a proposal", rec)
+		}
 		h.refuseForPeerClaim()
 		_, _ = h.sched.LaunchProposed(context.Background(), "work", r.ID, rec.ID)
 		h.wantLaunches(1)

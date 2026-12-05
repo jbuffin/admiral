@@ -30,6 +30,10 @@ func TestALaunchRefusedForAnotherStationsClaimTellsAdmiralBotToAskTheEngineer(t 
 	if !strings.Contains(low, "anyway") || !strings.Contains(low, "by hand") || !strings.Contains(low, "leave") {
 		t.Errorf("result %q does not offer launching anyway by hand or leaving it", text)
 	}
+	// AdmiralBot has no shell, so the CLI form of the question is no use to it.
+	if strings.Contains(low, "admiral chat ask") {
+		t.Errorf("result %q teaches a shell command", text)
+	}
 	// The server ignores AdmiralBot's anyway; the tool must not try again by itself.
 	if got := a.requests(); len(got) != 1 {
 		t.Errorf("requests = %+v, want one launch and no relaunch", got)
@@ -53,7 +57,7 @@ func TestTheLaunchToolSaysWhatToDoWhenAnotherStationHoldsTheIssue(t *testing.T) 
 			continue
 		}
 		low := strings.ToLower(tl.Description)
-		if !strings.Contains(low, "another station") || !strings.Contains(low, "by hand") ||
+		if !strings.Contains(low, "another station") || strings.Contains(low, "admiral chat ask") ||!strings.Contains(low, "by hand") ||
 			(!strings.Contains(low, "ask the engineer") && !strings.Contains(low, "ask_question")) {
 			t.Errorf("launch_ship description does not say to ask the engineer when another station holds the issue:\n%s", tl.Description)
 		}

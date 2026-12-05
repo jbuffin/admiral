@@ -94,11 +94,11 @@ func TestAHandLaunchOfAChildAnotherStationClaimsIsRefusedUntilItSaysAnyway(t *te
 	}
 
 	// A child this station holds keeps a refusal with no station.
-	r.svc.GroupClaims = nil
-	r.svc.Claims = func() map[string]string {
-		key, _ := ships.ClaimKey(issURL(21))
-		return map[string]string{key: "marlin"}
+	key, _ := ships.ClaimKey(issURL(21))
+	r.svc.GroupClaims = func() map[string]ships.Holder {
+		return map[string]ships.Holder{key: {Ship: ships.Ship{Name: "Marlin", Session: "marlin"}}}
 	}
+	r.svc.Claims = func() map[string]string { return map[string]string{key: "Marlin"} }
 	code, body = r.launch(c.ID, map[string]any{"child_url": issURL(21), "harness": "claude", "dir": "/tmp/widgets"})
 	if code != http.StatusConflict || strings.Contains(body, "held_station") {
 		t.Errorf("local-held launch = %d %s, want 409 with no held_station", code, body)
