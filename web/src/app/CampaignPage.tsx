@@ -471,7 +471,6 @@ function CampaignAutoMerge({ fleet, station, commitment, onSaved }: { fleet: str
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const busy = useRef(false);
-  const [asked, setAsked] = useState(false);
   const on = !!commitment.auto_merge;
   const id = useId();
   const labelId = `${id}-label`;
@@ -481,7 +480,7 @@ function CampaignAutoMerge({ fleet, station, commitment, onSaved }: { fleet: str
     busy.current = true;
     setError('');
     setStale(false);
-    const r = await setCampaignAutoMerge({ key: fleet }, commitment.id, !on);
+    const r = await setCampaignAutoMerge({ station, key: fleet }, commitment.id, !on);
     busy.current = false;
     if (r.ok) {
       onSaved(r.data.auto_merge);
@@ -500,15 +499,10 @@ function CampaignAutoMerge({ fleet, station, commitment, onSaved }: { fleet: str
           </span>
           <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it.</span>
         </div>
-        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} aria-disabled={station ? 'true' : undefined} onClick={() => (station ? setAsked(true) : void toggle())}>
+        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} onClick={() => void toggle()}>
           <span class="track" aria-hidden="true" />
         </button>
       </div>
-      {station && asked ? (
-        <p role="tooltip" class="menu-tip">
-          {onlyOn(station)}
-        </p>
-      ) : null}
       {error ? (
         <div class="peek-form">
           {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}

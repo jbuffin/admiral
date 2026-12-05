@@ -32,7 +32,6 @@ import { LaunchStationPicker } from './LaunchStationPicker';
 import { useLaunchStation, useStationResources, namedBy } from './useLaunchStation';
 import { showResult } from './ToastRegion';
 import { stationApi } from './shipAddress';
-import { onlyOn } from './stations';
 import { useCrewCheck } from './useCrewCheck';
 
 export interface OrderRef {
@@ -324,7 +323,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       model,
       effort: effortNow,
       autopilot: autopilot && autopilotReady,
-      autoMerge: !away && !elsewhere && autoMerge,
+      autoMerge: !away && autoMerge,
       resources: held,
       source: order?.source,
       orderId: order?.id,
@@ -491,13 +490,12 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           {farDock && !autopilotReady ? <p class="note">{farDock.autopilot_reason}</p> : null}
           {away ? null : (
             <label class="check">
-              <input type="checkbox" checked={autoMerge && !elsewhere} disabled={!autopilot || !!elsewhere} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
+              <input type="checkbox" checked={autoMerge} disabled={!autopilot} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
               <span>
                 Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it</span>
               </span>
             </label>
           )}
-          {elsewhere ? <p class="note">{onlyOn(elsewhere)}</p> : null}
           </>
           )}
           {error ? <p role="alert" class="launch-error">{error}</p> : null}

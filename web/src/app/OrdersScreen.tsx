@@ -16,7 +16,6 @@ import { ReReviewSheet } from './ReReview';
 import type { MooredPR, Ship } from './api';
 import { MakeCampaignSheet } from './MakeCampaignSheet';
 import { sheetIssues } from './makeCampaign';
-import { OnlyThere } from './OnlyThere';
 import { Sheet } from './Sheet';
 import { LaunchForm, type OrderRef } from './LaunchDialog';
 import { sourcesForFleet } from './launchForm';
@@ -28,6 +27,7 @@ import { emptyLine, surfaceById } from './surfaces';
 import { ships } from './shipsLink';
 import { useNow } from './useNow';
 import { shipPath } from './shipAddress';
+import type { SourceAddress } from './fleetAddress';
 
 /** The Needs you count the nav carries; zero for no fleet or no GitHub source. */
 export function needsYouCount(): number {
@@ -210,7 +210,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
 }
 
 /** A chain group's header: its PRs build on each other by branch but GitHub has not stacked them, so it says so and, for the viewer's own chain, offers the stacking. */
-function ChainRow({ group, phone, open, onToggle, onStack, station }: { group: ViewGroup; phone: boolean; open: boolean; onToggle: () => void; onStack: () => void; station?: string }) {
+function ChainRow({ group, phone, open, onToggle, onStack }: { group: ViewGroup; phone: boolean; open: boolean; onToggle: () => void; onStack: () => void }) {
   const line = chainGroupLine(group, phone)!;
   return (
     <li class={phone ? 'orow-phone' : 'orow'}>
@@ -222,7 +222,7 @@ function ChainRow({ group, phone, open, onToggle, onStack, station }: { group: V
           <strong>{line.lead}</strong>
           {line.rest}
         </span>
-        {!chainGroupCanStack(group) ? null : station ? <OnlyThere label="Stack on GitHub" station={station} /> : <Button label="Stack on GitHub" onClick={onStack}>Stack on GitHub</Button>}
+        {chainGroupCanStack(group) ? <Button label="Stack on GitHub" onClick={onStack}>Stack on GitHub</Button> : null}
       </div>
     </li>
   );
@@ -250,7 +250,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
   const [error, setError] = useState('');
   const [pick, setPick] = useState<SelectState>({ fleet: '', tab: '', on: false, checked: new Set() });
   const [launching, setLaunching] = useState<OrderRef | null>(null);
-  const [stacking, setStacking] = useState<ViewGroup | null>(null);
+  const [stacking, setStacking] = useState<{ group: ViewGroup; source: SourceAddress } | null>(null);
   const [again, setAgain] = useState<{ ship: Ship; kind: 'rereview'; url: string } | { ship: Ship; kind: 'fix' } | { ship: Ship; kind: 'wake'; pr?: MooredPR; stack?: string } | null>(null);
   const list = fleet ? sourcesForFleet(fleetSources.value, activeFleetAddress.value) : [];
   const all = tabs(list);
@@ -425,7 +425,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
                 return (
                   <Fragment key={g.row.key}>
                     {g.row.chainRow ? (
-                      <ChainRow group={g} phone={phone} open={isOpen} onToggle={() => toggleExpanded(id, g.row.order.id)} onStack={() => setStacking(g)} station={fleet?.station} />
+                      <ChainRow group={g} phone={phone} open={isOpen} onToggle={() => toggleExpanded(id, g.row.order.id)} onStack={() => setStacking({ group: g, source: { station: list.find((s) => s.key === g.row.source)?.station, key: g.row.source } })} />
                     ) : (
                       <Row row={g.row} phone={phone} muted={false} selected={g.row.key === chosen} onOpen={onOpen} onLaunch={onLaunch} onAgain={onAgain} action={acts.row} viewer={viewer} spaced={!parent} box={boxFor(g.row)} note={!!g.row.order.parent} parentGroup={parent ? { group: g, open: isOpen, onToggle: () => toggleExpanded(id, g.row.order.id) } : undefined} />
                     )}
@@ -467,18 +467,18 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
       {again?.kind === 'wake' ? <AnswerReviewSheet ship={again.ship} pr={again.pr} stack={again.stack} onClose={() => setAgain(null)} onBusy={() => {}} /> : null}
       {stacking ? (
         <StackSheet
-          lines={stacking.children.map((c) => ({ url: c.order.url ?? '', head: c.order.chain?.head, base: c.order.chain?.base }))}
-          pending={['source', stacking.row.source, 'stack-link']}
-          link={() => linkSourceStack(stacking.row.source, stacking.children.map((c) => c.order.url ?? ''))}
+          lines={stacking.group.children.map((c) => ({ url: c.order.url ?? '', head: c.order.chain?.head, base: c.order.chain?.base }))}
+          pending={['source', stacking.source.station ?? '', stacking.source.key, 'stack-link']}
+          link={() => linkSourceStack(stacking.source, stacking.group.children.map((c) => c.order.url ?? ''))}
           onClose={() => setStacking(null)}
           onShape={(r) => {
             // The group comes back as Stack #N; keep it open if the chain was.
-            const first = stacking.children[0]?.order.url ?? '';
+            const first = stacking.group.children[0]?.order.url ?? '';
             const url = r.stack_number ? first.replace(/\/pull\/\d+$/, `/stack/${r.stack_number}`) : '';
-            if (url && isExpanded(id, stacking.row.order.id) && !isExpanded(id, url)) toggleExpanded(id, url);
+            if (url && isExpanded(id, stacking.group.row.order.id) && !isExpanded(id, url)) toggleExpanded(id, url);
           }}
           failed={async () => {
-            await refreshSource({ key: stacking.row.source });
+            await refreshSource(stacking.source);
             return false;
           }}
         />

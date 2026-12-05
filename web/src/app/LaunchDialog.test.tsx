@@ -1989,7 +1989,7 @@ test.each([
   expect(onLaunched).not.toHaveBeenCalled();
 });
 
-test("a local fleet's Auto-merge gives no such reason", async () => {
+test("a local fleet's Auto-merge can be turned on under Autopilot", async () => {
   serve();
   open();
   await ready();

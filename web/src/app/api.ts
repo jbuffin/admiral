@@ -421,8 +421,8 @@ export function setAutoMerge(a: ShipAddress, on: boolean): Promise<Result<{ auto
 }
 
 /** The same switch for a campaign AdmiralBot works on. */
-export function setCampaignAutoMerge(fleet: LocalFleet, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
-  return call('PUT', `/chat/${encodeURIComponent(fleet.key)}/commitments/${encodeURIComponent(commitment)}/auto-merge`, { on }, mergeToken());
+export function setCampaignAutoMerge(fleet: FleetAddress, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
+  return call('PUT', chatPath(fleet, `commitments/${encodeURIComponent(commitment)}/auto-merge`), { on }, mergeToken());
 }
 
 /** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
@@ -458,8 +458,8 @@ export function linkStack(a: ShipAddress): Promise<Result<StackShape>> {
 }
 
 /** Links a source's chained PRs, bottom to top, into one GitHub stack and answers the shape it then reads. */
-export function linkSourceStack(source: string, prs: string[]): Promise<Result<StackShape>> {
-  return call<StackShape>('POST', `${ownSrc(source)}/stack`, { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+export function linkSourceStack(source: SourceAddress, prs: string[]): Promise<Result<StackShape>> {
+  return call<StackShape>('POST', src(source, '/stack'), { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 /** One PR a ship carries, read from GitHub: 404 when the ship doesn't carry it, 502 when GitHub fails. */
