@@ -480,6 +480,8 @@ export interface Source {
   name: string;
   plugin: string;
   fleet: string;
+  /** The browser sets it from the message that carried the source, never the server. */
+  station?: string;
   icon_url: string;
   has_schema: boolean;
   state: string;
@@ -1006,15 +1008,15 @@ export async function probeShipList(crew?: string): Promise<{ kind: 'ok'; ships:
   }
 }
 /** A chat terminal's reconnect check: the fleet's chat session is listed only while it is running, so a session that ended returns to the conversation. */
-export async function probeChatSession({ key: fleet }: LocalFleet): Promise<{ kind: 'ok'; ships: { session: string }[] } | { kind: 'signed-out' } | { kind: 'down' }> {
+export async function probeChatSession(a: FleetAddress): Promise<{ kind: 'ok'; ships: { session: string }[] } | { kind: 'signed-out' } | { kind: 'down' }> {
   try {
-    const res = await fetch(`${API}/chat/${encodeURIComponent(fleet)}/session`, { cache: 'no-store' });
+    const res = await fetch(`${API}${chatPath(a, 'session')}`, { cache: 'no-store' });
     if (res.status === 401) return { kind: 'signed-out' };
     // A fleet that is gone or whose chat is off has no session to rejoin.
     if (res.status === 404 || res.status === 409) return { kind: 'ok', ships: [] };
     if (!res.ok) return { kind: 'down' };
     const body = (await res.json()) as { running?: boolean };
-    return { kind: 'ok', ships: body.running ? [{ session: `_chat-${fleet}` }] : [] };
+    return { kind: 'ok', ships: body.running ? [{ session: `_chat-${a.key}` }] : [] };
   } catch {
     return { kind: 'down' };
   }

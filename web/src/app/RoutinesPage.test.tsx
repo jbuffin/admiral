@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Capability, Fleet, FleetCapabilities } from './api';
 import { capabilities, capabilitiesFailed, capabilitiesLoaded } from './capabilities';
+import { holdFire } from './holdFireLink';
+import { thisStation } from './shipAddress';
 import { RoutinesPage } from './RoutinesPage';
-import type { Routine, RoutineSpend } from './routines';
+import type { HoldFireState, Routine, RoutineSpend } from './routines';
 import { loc } from './router';
 import { sources } from './shipsLink';
 
@@ -83,6 +85,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   loc.value = start.value;
+  holdFire.value = null;
+  thisStation.value = '';
 });
 
 const page = (id: string | null = null, creating = false) => render(<RoutinesPage fleet={fleet} id={id} creating={creating} title phone={false} />);
@@ -542,4 +546,14 @@ test('each listed schedule reads in plain English with the server zone, and a ha
   expect(await screen.findByText('At 09:00, Monday through Friday (America/Denver)')).toBeTruthy();
   expect(screen.getByText('Fleet digest, At 08:00 (America/Denver)')).toBeTruthy();
   expect(screen.getByText('minute: 60 is outside 0-59')).toBeTruthy();
+});
+
+test("another station's fleet shows its own Hold fire state", async () => {
+  const station = 'fedcba9876543210fedcba9876543210';
+  thisStation.value = '0123456789abcdef0123456789abcdef';
+  holdFire.value = { fleet: `${station}:zulu`, state: { on: true, fleet: { on: true }, global: { on: false } } as HoldFireState };
+  const away = { ...fleet, station };
+  render(<RoutinesPage fleet={away} id={null} creating={false} title phone={false} />);
+  const toggle = await screen.findByRole('switch', { name: 'Hold fire' });
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
 });

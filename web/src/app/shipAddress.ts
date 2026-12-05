@@ -109,7 +109,7 @@ export function peekOf(path: string): PeekTarget | null {
 }
 
 /** Peek in place inside the Chat surface: an item of any session, opened beside the fleet's chat. */
-export const chatPeekPath = (fleetKey: string, a: ShipAddress, id: string): string => `/app${under(a)}/chat/${enc(fleetKey)}/item/${enc(a.session)}/${enc(id)}`;
+export const chatPeekPath = (ref: string, a: ShipAddress, id: string): string => `/app${under(a)}/chat/${enc(ref)}/item/${enc(a.session)}/${enc(id)}`;
 
 export function chatPeekOf(path: string): (PeekTarget & { item: string; fleet: string }) | null {
   try {

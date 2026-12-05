@@ -2,6 +2,7 @@ import { effect, signal } from '@preact/signals';
 import { call, fetchCampaigns, followCampaign } from './api';
 import type { Campaign } from './campaign';
 import { rememberFleet } from './fleets';
+import { refIn, type FleetAddress } from './fleetAddress';
 import { campaignPath, go } from './router';
 import { ships } from './shipsLink';
 
@@ -52,17 +53,18 @@ export function noteCampaign(c: Campaign) {
 }
 
 /** Puts a campaign into the list and opens its page, in the campaign's own fleet. */
-export function openCampaign(c: Campaign) {
+export function openCampaign(c: Campaign, station?: string) {
   noteCampaign(c);
-  rememberFleet(c.fleet);
-  go(campaignPath(c.id), `?fleet=${encodeURIComponent(c.fleet)}`);
+  const ref = refIn({ station, fleet: c.fleet });
+  rememberFleet(ref);
+  go(campaignPath(c.id), `?fleet=${encodeURIComponent(ref)}`);
 }
 
 /** Follows an issue and opens its page, in the campaign's own fleet; answers the refusal, or null. */
-export async function followReference(reference: string, fleet?: string): Promise<string | null> {
-  const r = await followCampaign<Campaign>(fleet ? { reference, fleet } : { reference });
+export async function followReference(reference: string, fleet?: FleetAddress): Promise<string | null> {
+  const r = await followCampaign<Campaign>(fleet ? { reference, fleet: fleet.key } : { reference }, fleet?.station);
   if (!r.ok) return r.error;
-  openCampaign(r.data);
+  openCampaign(r.data, fleet?.station);
   return null;
 }
 

@@ -1,7 +1,7 @@
 /** Fleet addresses: their string form, what reads as local, and what the types refuse. */
 import { fleetAddress, fleetAddressOf, fleetApi, fleetRef, isLocalFleet, localFleet, type LocalFleet } from './fleetAddress';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getNotes, saveFleet, setCampaignAutoMerge, type Fleet } from './api';
+import { fetchCampaign, fetchFleetHoldFire, fetchSources, getNotes, saveFleet, setCampaignAutoMerge, setFleetHoldFire, type Fleet } from './api';
 import { thisStation } from './shipAddress';
 
 const SELF = '0123456789abcdef0123456789abcdef';
@@ -40,7 +40,7 @@ describe('a fleet ref', () => {
     expect(seen).toEqual(['/api/v1/chat/work/notes']);
   });
 
-  it.each(['abc:work', `${OTHER}:`, ':work', `${OTHER.toUpperCase()}:work`])('%s is no address', (ref) => {
+  it.each(['abc:work', `${OTHER}:`, ':work', `${OTHER.toUpperCase()}:work`, '', '.', '..', 'a/b', 'a b', `${OTHER}:..`, `${OTHER}:a/b`])('"%s" is no address', (ref) => {
     expect(fleetAddressOf(ref)).toBeNull();
   });
 });
@@ -67,6 +67,30 @@ describe('a local or remote fleet', () => {
     const fleet = { key: 'work' } as Fleet;
     expect(fleetRef(fleetAddress(fleet))).toBe('work');
     expect(fleetAddress({ ...fleet, station: OTHER })).toEqual({ station: OTHER, key: 'work' });
+  });
+});
+
+describe('a station that is no station id', () => {
+  const calls: [string, (station: string) => unknown][] = [
+    ['a fleet read', (station) => fetchFleetHoldFire({ station, key: 'work' })],
+    ['a fleet action', (station) => setFleetHoldFire({ station, key: 'work' }, true)],
+    ['a campaign read', (station) => fetchCampaign({ station, id: 'c1' })],
+    ['a source list', (station) => fetchSources(station)],
+  ];
+
+  describe.each(['..', '.', 'abc', OTHER.toUpperCase(), `${OTHER}/..`])('"%s"', (station) => {
+    it.each(calls)('sends nothing for %s', async (_what, run) => {
+      const seen: string[] = [];
+      vi.stubGlobal('fetch', async (url: string) => {
+        seen.push(url);
+        return new Response('{}', { status: 200 });
+      });
+      // Refusing may throw or answer an error; either way nothing is sent.
+      await Promise.resolve()
+        .then(() => run(station))
+        .catch(() => {});
+      expect(seen).toEqual([]);
+    });
   });
 });
 

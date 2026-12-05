@@ -3,9 +3,11 @@ import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
 import { onShipsMessage, sources, sourcesLoaded } from './shipsLink';
 import { fleetPaint } from './fleetPaint';
+import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress } from './fleetAddress';
+import { thisStation } from './shipAddress';
 
 export { fleetPaint };
-export const fleets = signal<Fleet[]>([]);
+export const fleets = signal<(Fleet & { station?: string })[]>([]);
 export const loaded = signal(false);
 /** The default fleet the server resolved; `fallback` is true when none is picked or the picked one is gone. */
 export const defaultFleet = signal({ key: '', fallback: true });
@@ -31,35 +33,45 @@ const store = {
   },
 };
 
-/** ?fleet=, else the last one chosen, else the first; an unknown key falls through the same way. */
-export function resolveFleet(list: Fleet[], urlKey: string | null, storedKey: string | null): Fleet | null {
-  for (const k of [urlKey, storedKey]) {
-    const f = k && list.find((x) => x.key === k);
+/** ?fleet=, else the last one chosen, else the first; an unknown or malformed ref falls through the same way. */
+export function resolveFleet<F extends Fleet & { station?: string }>(list: F[], urlRef: string | null, storedRef: string | null): F | null {
+  for (const ref of [urlRef, storedRef]) {
+    const a = ref ? fleetAddressOf(ref) : null;
+    const f = a && list.find((x) => fleetRef(fleetAddress(x)) === fleetRef(a));
     if (f) return f;
   }
   return list[0] ?? null;
 }
 
-export const activeFleet = computed(() =>
-  resolveFleet(fleets.value, new URLSearchParams(loc.value.search).get('fleet'), store.get()),
-);
+const urlRef = () => new URLSearchParams(loc.value.search).get('fleet');
 
-provideFleets(() => ({ active: activeFleet.value?.key ?? null, keys: fleets.value.map((f) => f.key) }));
+// Until this station's id is known, a ref naming a station may be this station's own, so nothing may replace it.
+const undecided = (ref: string | null): ref is string => thisStation.value === '' && !!ref && !!fleetAddressOf(ref)?.station;
+
+export const activeFleet = computed(() => resolveFleet(fleets.value, urlRef(), store.get()));
+
+export const activeFleetAddress = computed<FleetAddress | null>(() => (activeFleet.value ? fleetAddress(activeFleet.value) : null));
+export const activeFleetRef = computed(() => (activeFleetAddress.value ? fleetRef(activeFleetAddress.value) : null));
+
+provideFleets(() => ({ active: activeFleetRef.value, keys: fleets.value.map((f) => fleetRef(fleetAddress(f))) }));
 
 export const fleetSearch = computed(() => {
+  const url = urlRef();
   // Until a fleet resolves (config loading or failed), the URL's own ?fleet= passes through.
-  const key = activeFleet.value?.key ?? new URLSearchParams(loc.value.search).get('fleet');
-  return key ? `?fleet=${encodeURIComponent(key)}` : '';
+  const ref = undecided(url) ? url : (activeFleetRef.value ?? url);
+  return ref ? `?fleet=${encodeURIComponent(ref)}` : '';
 });
 
 /** Remembers a fleet as the last one chosen, for a reload without ?fleet=. */
-export const rememberFleet = (key: string) => store.set(key);
+export const rememberFleet = (ref: string) => {
+  if (!undecided(ref)) store.set(ref);
+};
 
-export function chooseFleet(key: string) {
-  store.set(key);
+export function chooseFleet(ref: string) {
+  rememberFleet(ref);
   // The terminal path names one fleet's chat session; another fleet opens on its conversation.
   const path = chatTerminalOf(loc.value.path) === null ? loc.value.path : '/app/chat';
-  go(pathAfterFleetSwitch(path, loc.value.search, key, sources.value, sourcesLoaded.value), `?fleet=${encodeURIComponent(key)}`);
+  go(pathAfterFleetSwitch(path, loc.value.search, ref, sources.value, sourcesLoaded.value), `?fleet=${encodeURIComponent(ref)}`);
 }
 
 let loadSeq = 0;
@@ -89,13 +101,13 @@ export async function loadFleets() {
 }
 
 export function watchFleets() {
-  // An unknown ?fleet= falls back to the resolved fleet; show that key in the URL without a new history entry.
+  // An unknown ?fleet= falls back to the resolved fleet; show its ref in the URL without a new history entry.
   effect(() => {
-    const active = activeFleet.value;
-    const urlKey = new URLSearchParams(loc.value.search).get('fleet');
-    if (loaded.value && active && urlKey !== null && urlKey !== active.key) {
+    const active = activeFleetRef.value;
+    const url = urlRef();
+    if (loaded.value && active && url !== null && url !== active && !undecided(url)) {
       const draft = new URLSearchParams(loc.value.search).get('draft');
-      go(loc.value.path, `?fleet=${encodeURIComponent(active.key)}${draft ? `&draft=${encodeURIComponent(draft)}` : ''}`, true);
+      go(loc.value.path, `?fleet=${encodeURIComponent(active)}${draft ? `&draft=${encodeURIComponent(draft)}` : ''}`, true);
     }
   });
   void loadFleets();

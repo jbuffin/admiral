@@ -1,4 +1,5 @@
 import { batch, signal } from '@preact/signals';
+import { refIn } from './fleetAddress';
 import { probeShips, probeShipList, shipsSocketUrl, type Resource, type Ship, type Source } from './api';
 import { signedOut } from './session';
 import type { ChatSnapshot } from './chat';
@@ -128,8 +129,8 @@ export function watchShips(): () => void {
         const to = moveTarget(msg, location.href);
         if (to) location.assign(to);
       } else if (msg.type === 'chat' && typeof msg.fleet === 'string') {
-        const { type: _type, ...snap } = msg;
-        chats.value = { ...chats.value, [msg.fleet]: snap };
+        const { type: _type, station, ...snap } = msg;
+        chats.value = { ...chats.value, [refIn({ station: typeof station === 'string' ? station : undefined, fleet: msg.fleet })]: snap };
       } else if (msg.type === 'sources') {
         sources.value = msg.sources ?? [];
         sourcesLoaded.value = true;

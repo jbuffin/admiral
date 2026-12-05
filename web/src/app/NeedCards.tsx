@@ -13,6 +13,7 @@ import type { Entry, InboxItem } from './inbox';
 import type { NeedCard, ThreadItem } from './chat';
 import type { useChat } from './useChat';
 import { isLocal, localShip } from './shipAddress';
+import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
 
 type Chat = ReturnType<typeof useChat>;
 type Need = Extract<ThreadItem, { kind: 'need' }>;
@@ -111,20 +112,23 @@ function ReplyBox({ id, chat, placeholder }: { id: string; chat: Chat; placehold
 /** Whether the card has a reply: every open card except one the engineer answers only in the terminal. */
 const repliable = (card: NeedCard) => card.item_kind !== 'not_started' && !(card.item_kind === 'permission' && !card.answerable);
 
-function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: string }) {
+function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: FleetAddress }) {
+  const { station, key } = fleet;
+  const ref = fleetRef(fleet);
   const card = item.card;
   const reply = repliable(card) ? <ReplyBox id={item.id} chat={chat} placeholder={card.item_kind === 'stop' ? 'Or ask AdmiralBot about it' : 'Reply to AdmiralBot'} /> : null;
   const acting = useNeedActing(item.id, chat);
   const session = 'ship' in card ? card.ship : '_admiral';
-  const joined = inboxItems.value.find((i) => isLocal(i) && i.session === session && i.id === card.item);
-  const fleetName = fleets.value.find((f) => f.key === fleet)?.name || fleet;
+  // This station's Inbox and ships say nothing about another station's, whatever their names.
+  const joined = station ? undefined : inboxItems.value.find((i) => isLocal(i) && i.session === session && i.id === card.item);
+  const fleetName = fleets.value.find((f) => fleetRef(fleetAddress(f)) === ref)?.name || key;
   // A reread serves a new object for the same card; the body keeps its decisions only while the item it reads is the same one.
   const held = useRef(card);
   if (JSON.stringify(held.current) !== JSON.stringify(card)) held.current = card;
   const stable = held.current;
-  const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', session, id: stable.item, item: itemOf(stable, joined, fleet), folded: null, since: 0, fleet: { key: fleet, name: fleetName, color: '' } }), [item.id, session, stable, joined, fleet, fleetName]);
+  const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', station, session, id: stable.item, item: itemOf(stable, joined, key), folded: null, since: 0, fleet: { key, name: fleetName, color: '' } }), [item.id, station, key, session, stable, joined, fleetName]);
   const title = markHidden(item.text).text;
-  const listed = localShip(ships.value, session);
+  const listed = station ? undefined : localShip(ships.value, session);
   const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
@@ -188,11 +192,11 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: st
 const WORDS = { removed: 'Removed', moved_on: 'Moved on', settled_terminal: 'Settled in the terminal' } as const;
 const ANSWERED = { inbox: 'Answered in the Inbox', admiralbot: 'Answered via AdmiralBot', chat: 'Answered in the chat' } as const;
 
-export function NeedCardView({ item, chat, fleet }: { item: Need; chat: Chat; fleet: string }) {
+export function NeedCardView({ item, chat, fleet }: { item: Need; chat: Chat; fleet: FleetAddress }) {
   const { card } = item;
   if (card.state === 'open') return <OpenNeedCard item={item} chat={chat} fleet={fleet} />;
   const words = card.state === 'answered' ? ANSWERED[card.answered_in ?? 'chat'] : WORDS[card.state];
-  const name = 'ship' in card ? localShip(ships.value, card.ship)?.name || card.ship : '';
+  const name = 'ship' in card ? (fleet.station ? undefined : localShip(ships.value, card.ship)?.name) || card.ship : '';
   return (
     <div class="convo-card chat-card quiet">
       <p class="convo-card-title">{markHidden(item.text).text}</p>

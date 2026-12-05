@@ -1,6 +1,7 @@
 import { call, type Ship, fetchRoutineRun, promoteRoutineRun, undoRoutineRun } from './api';
 import type { LaunchCard } from './chat';
 import { wallClockNote } from './messageBox';
+import { fleetAddressOf } from './fleetAddress';
 import { shipPath, shipApi, type ShipAddress, localShip } from './shipAddress';
 
 export interface LaunchCardView {
@@ -46,14 +47,16 @@ export function launchCardView(item: { text: string; card: LaunchCard }, o: { sh
   };
 }
 
+const addressOf = (ref: string) => fleetAddressOf(ref) ?? { key: ref };
+
 export const stopShip = (a: ShipAddress) => call<unknown>('POST', shipApi(a, '/stop'));
 
-export const undoLaunch = (fleet: string, routine: string, trigger: string) => undoRoutineRun({ key: fleet }, routine, trigger);
+export const undoLaunch = (ref: string, routine: string, trigger: string) => undoRoutineRun(addressOf(ref), routine, trigger);
 
 /** The launch record's undone and promoted state, or undefined when it can't be read. */
-export async function fetchLaunchState(fleet: string, routine: string, trigger: string): Promise<LaunchState | undefined> {
-  const r = await fetchRoutineRun<{ undone?: boolean; promoted_ship?: string }>({ key: fleet }, routine, trigger);
+export async function fetchLaunchState(ref: string, routine: string, trigger: string): Promise<LaunchState | undefined> {
+  const r = await fetchRoutineRun<{ undone?: boolean; promoted_ship?: string }>(addressOf(ref), routine, trigger);
   return r.ok ? { undone: !!r.data?.undone, promotedShip: r.data?.promoted_ship ?? '' } : undefined;
 }
 
-export const promoteLaunch = (fleet: string, routine: string, trigger: string) => promoteRoutineRun({ key: fleet }, routine, trigger);
+export const promoteLaunch = (ref: string, routine: string, trigger: string) => promoteRoutineRun(addressOf(ref), routine, trigger);

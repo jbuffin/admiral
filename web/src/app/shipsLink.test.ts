@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
+import { thisStation } from './shipAddress';
 import { inboxItems, retryShips, servedAttention, servedBadge, ships, shipsLink, watchShips, chats } from './shipsLink';
 
 class FakeSocket extends EventTarget {
@@ -73,6 +74,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  thisStation.value = '';
   stop?.();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -132,6 +134,18 @@ describe('watchShips', () => {
     expect(chats.value.alpha.state).toBe('working');
     expect(chats.value.beta.messages.map((m) => m.text)).toEqual(['beta one']);
     expect(ships.value.map((s) => s.name)).toEqual(['a']);
+  });
+
+  it("keeps another station's chat apart from the local fleet of the same key", () => {
+    chats.value = {};
+    thisStation.value = '0123456789abcdef0123456789abcdef';
+    stop = watchShips();
+    last().open();
+    const said = (text: string) => ({ type: 'chat', fleet: 'alpha', running: true, state: 'idle', messages: [{ id: text, kind: 'message', role: 'user', text, at: '' }], questions: [] });
+    last().send(said('from here'));
+    last().send({ ...said('from away'), station: 'fedcba9876543210fedcba9876543210' });
+    expect(chats.value.alpha.messages.map((m) => m.text)).toEqual(['from here']);
+    expect(chats.value['fedcba9876543210fedcba9876543210:alpha']?.messages.map((m) => m.text)).toEqual(['from away']);
   });
 
   it('holds no attention count until the server serves one, and then the latest, 0 included', () => {
