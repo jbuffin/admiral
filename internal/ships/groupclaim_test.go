@@ -1,0 +1,188 @@
+package ships
+
+// An issue claimed on any station of the group refuses a second launch.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+)
+
+// claimRig is a service whose host is known and lists no session, with no tmux; it can refuse launches, not start them.
+func claimRig(t *testing.T) *mooredFixture {
+	t.Helper()
+	f := mooredService(t, nil)
+	dir := t.TempDir()
+	tmux := filepath.Join(dir, "tmux")
+	// Answers every control-mode command with an empty reply.
+	script := "#!/bin/sh\nwhile read -r line; do printf '%%begin 1 1 1\\n%%end 1 1 1\\n'; done\n"
+	if err := os.WriteFile(tmux, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Host = sessionhost.New(tmux, filepath.Join(dir, "tmux.sock"))
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	t.Cleanup(func() { stop(); <-done })
+	go func() { defer close(done); f.s.Host.Run(ctx) }()
+	select {
+	case <-f.s.Host.Ready():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the host never read the sessions")
+	}
+	return f
+}
+
+// ownClaim leaves this station a moored ship Saltpaw holding url.
+func ownClaim(t *testing.T, f *mooredFixture, url string) {
+	t.Helper()
+	err := moor.Write(f.home, moor.Record{Name: "Saltpaw", Session: "saltpaw", Fleet: "work", Harness: "claude",
+		URL: url, MooredAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// peerClaim has station Studio Mac list the ship Dory, in its fleet Work, holding url.
+func peerClaim(s *Service, url string) {
+	ship, _ := json.Marshal(map[string]any{"name": "Dory", "session": "dory", "fleet": "work", "fleet_name": "Work",
+		"url": url, "status": StatusUnderway, "station": thereID})
+	s.StationShips = func() []json.RawMessage { return []json.RawMessage{ship} }
+	s.PairedStations = func() map[string]string { return map[string]string{thereID: "Studio Mac"} }
+}
+
+func handLaunchOf(t *testing.T, s *Service, url string) *httptest.ResponseRecorder {
+	t.Helper()
+	return launchPost(t, s, `{"fleet":"work","harness":"claude","issues":["`+url+`"]}`)
+}
+
+// wantRefusalBody asserts a 409 whose body holds each of want; a want of "" means the key is absent.
+func wantRefusalBody(t *testing.T, rec *httptest.ResponseRecorder, want map[string]string) {
+	t.Helper()
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("launch = %d %s, want 409", rec.Code, rec.Body)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("body %s: %v", rec.Body, err)
+	}
+	for key, value := range want {
+		if got[key] != value {
+			t.Errorf("%s = %q, want %q (body %s)", key, got[key], value, rec.Body)
+		}
+	}
+}
+
+var heldByDory = map[string]string{"error": "this issue already has a ship (dory on Studio Mac)",
+	"cause": "issue_held", "held_by": "dory", "held_station": "Studio Mac", "held_station_id": thereID}
+
+func TestARefusalForThisStationsClaimNamesTheShipAndNoStation(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	ownClaim(t, f, keyIssueA)
+	wantRefusalBody(t, handLaunchOf(t, f.s, keyIssueA), map[string]string{"error": "this issue already has a ship (Saltpaw)",
+		"cause": "issue_held", "held_by": "saltpaw", "held_station": "", "held_station_id": ""})
+}
+
+func TestAHandLaunchOfAnIssueAnotherStationHoldsIsRefusedNamingShipAndStation(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	peerClaim(f.s, keyIssueA)
+	wantRefusalBody(t, handLaunchOf(t, f.s, keyIssueA), heldByDory)
+}
+
+func TestAnotherStationsClaimHoldsAnySpellingOfTheIssue(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	peerClaim(f.s, "https://github.com/Acme/Widgets/issues/41")
+	wantRefusalBody(t, handLaunchOf(t, f.s, keyIssueA+"#x"), heldByDory)
+}
+
+func TestAnUnreachableStationsLastKnownClaimStillRefuses(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	peerClaim(f.s, keyIssueA)
+	f.s.StationListing = func(string) ([]json.RawMessage, bool) { return nil, false }
+	wantRefusalBody(t, handLaunchOf(t, f.s, keyIssueA), heldByDory)
+}
+
+func TestNoUnattendedLaunchGetsPastAnotherStationsClaim(t *testing.T) {
+	t.Parallel()
+	issues := []string{keyIssueA}
+	for name, c := range map[string]struct {
+		actorFleet string
+		req        launcher.Request
+		holder     string
+	}{
+		"AdmiralBot": {"work", launcher.Request{Issues: issues, Anyway: true}, "a ship in fleet Work on Studio Mac"},
+		"routine":    {"", launcher.Request{Issues: issues, RoutineKey: "routine:r1", Anyway: true}, "dory on Studio Mac"},
+		"commitment": {"", launcher.Request{Issues: issues, CommitmentKey: "commitment:c1", Anyway: true}, "dory on Studio Mac"},
+		"event":      {"", launcher.Request{EventURL: keyIssueA}, "dory on Studio Mac"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := claimRig(t)
+			peerClaim(f.s, keyIssueA)
+			ctx := context.Background()
+			if c.actorFleet != "" {
+				ctx = actor.WithFleet(ctx, c.actorFleet)
+			}
+			c.req.Fleet, c.req.Harness = "work", "claude"
+			_, lerr := f.s.Launch(ctx, c.req)
+			want := "this issue already has a ship (" + c.holder + ")"
+			if lerr == nil || lerr.Status != http.StatusConflict || lerr.Cause != launcher.CauseIssueHeld || lerr.HeldBy != "dory" || lerr.Msg != want {
+				t.Fatalf("Launch = %+v, want a 409 %s held by dory: %q", lerr, launcher.CauseIssueHeld, want)
+			}
+		})
+	}
+}
+
+type issueOrder struct{ stubOrder }
+
+func (issueOrder) Order(string, string) (text, title, repo, url, panel string, err *launcher.Error) {
+	return "text", "title", "", keyIssueA, "p", nil
+}
+
+func TestAnOrderWhoseIssueThisStationHoldsIsNotSentToAnotherStation(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	f.s.Orders = issueOrder{}
+	ownClaim(t, f, keyIssueA)
+	_, lerr := f.s.ClaimOrder(launcher.OrderAsk{Source: "s", OrderID: "o9", Station: thereID, StationName: "Studio Mac"})
+	if lerr == nil || lerr.Status != http.StatusConflict || lerr.Cause != launcher.CauseIssueHeld || lerr.HeldBy != "saltpaw" {
+		t.Fatalf("ClaimOrder = %+v, want a 409 %s held by saltpaw", lerr, launcher.CauseIssueHeld)
+	}
+}
+
+func TestAHandLaunchWithAnywayGetsPastAnotherStationsClaim(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	peerClaim(r.s, keyIssueA)
+	r.wantHeld(t, func(q *launcher.Request) { q.Issues = []string{keyIssueA} }, Ship{Name: "dory on Studio Mac"})
+	r.mustLaunch(t, func(q *launcher.Request) { q.Issues, q.Anyway = []string{keyIssueA}, true })
+}
+
+func TestAShipsOwnWakeIsNotRefusedByAnotherStationsClaim(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	const url = "https://github.com/acme/widgets/issues/3" // the issue r.moored's ship holds
+	peerClaim(r.s, url)
+	_, lerr := r.s.Launch(context.Background(), r.keyReq(func(q *launcher.Request) { q.Issues = []string{url} }))
+	if lerr == nil || !strings.Contains(lerr.Msg, "on Studio Mac") {
+		t.Fatalf("a fresh launch = %v, want it refused for Studio Mac's claim", lerr)
+	}
+	r.moored(t, 0)
+	if _, lerr := r.s.Wake(context.Background(), "saltpaw", ""); lerr != nil {
+		t.Fatalf("Wake = %v, want the ship's own round to launch", lerr)
+	}
+}
