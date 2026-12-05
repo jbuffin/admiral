@@ -5,6 +5,7 @@ package relay_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,7 +17,7 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 )
 
-func TestAStationThatStopsAnsweringContributesNothing(t *testing.T) {
+func TestAStationThatStopsAnsweringIsNoticedAndItsShipsKept(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,9 +38,9 @@ func TestAStationThatStopsAnsweringContributesNothing(t *testing.T) {
 	run := start(t, stations, func(r *relay.Relay) { r.After, r.PingEvery = d.after, 50*time.Millisecond })
 
 	recv(t, run.ctx, d.asked, "a reconnect delay")
-	run.waitHeld()
-	if h := run.history(); len(h) == 0 || len(h[0]) != 1 {
-		t.Errorf("held %q, want the ship and then nothing", h)
+	// The relay asks for the delay only once it is done with the dropped connection.
+	if got, want := held(t, run.r), []string{aID + "/saltpaw"}; !slices.Equal(got, want) {
+		t.Errorf("holding %q after the drop, want %q kept", got, want)
 	}
 }
 

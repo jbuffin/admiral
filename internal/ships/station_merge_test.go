@@ -5,8 +5,10 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -46,7 +48,18 @@ func (l *stationList) set(sessions ...string) {
 	l.ships = ships
 }
 
-func mergeFixture(t *testing.T) (*mooredFixture, *stationList, func(path, station string) func() []map[string]any) {
+// dialer opens a ships socket; the call returns the reader of its next ships message.
+type dialer func(path, station string) func() []map[string]any
+
+// raw is dialer with the whole message, by top-level key.
+type rawDialer func(path, station string) func() map[string]json.RawMessage
+
+type dialers struct {
+	ships dialer
+	raw   rawDialer
+}
+
+func mergeFixture(t *testing.T) (*mooredFixture, *stationList, dialers) {
 	t.Helper()
 	f := mooredService(t, nil)
 	f.s.StationID = thisStation
@@ -61,7 +74,7 @@ func mergeFixture(t *testing.T) (*mooredFixture, *stationList, func(path, statio
 	t.Cleanup(cancel)
 
 	// dial returns the reader of the socket's next ships message.
-	dial := func(path, station string) func() []map[string]any {
+	raw := func(path, station string) func() map[string]json.RawMessage {
 		header := http.Header{}
 		if station != "" {
 			header.Set("X-Test-Station", station)
@@ -73,27 +86,35 @@ func mergeFixture(t *testing.T) (*mooredFixture, *stationList, func(path, statio
 		}
 		t.Cleanup(func() { _ = conn.CloseNow() })
 		conn.SetReadLimit(-1)
-		return func() []map[string]any {
+		return func() map[string]json.RawMessage {
 			t.Helper()
 			for {
 				_, data, err := conn.Read(ctx)
 				if err != nil {
 					t.Fatalf("no ships message: %v", err)
 				}
-				var m struct {
-					Type  string
-					Ships []map[string]any
-				}
+				var m map[string]json.RawMessage
 				if err := json.Unmarshal(data, &m); err != nil {
 					t.Fatalf("%v: %s", err, data)
 				}
-				if m.Type == "ships" {
-					return m.Ships
+				if string(m["type"]) == `"ships"` {
+					return m
 				}
 			}
 		}
 	}
-	return f, other, dial
+	ships := func(path, station string) func() []map[string]any {
+		next := raw(path, station)
+		return func() []map[string]any {
+			t.Helper()
+			var list []map[string]any
+			if err := json.Unmarshal(next()["ships"], &list); err != nil {
+				t.Fatal(err)
+			}
+			return list
+		}
+	}
+	return f, other, dialers{ships, raw}
 }
 
 func listed(ships []map[string]any) []string {
@@ -112,7 +133,7 @@ func TestABrowserSocketListsEveryStationsShips(t *testing.T) {
 	f, other, dial := mergeFixture(t)
 	f.s.State.SetPosition("saltpaw", state.Position{X: 0.1, Y: 0.2})
 	other.set("saltpaw") // the same session name as the local ship
-	next := dial("/ws/v1", "")
+	next := dial.ships("/ws/v1", "")
 
 	got := next()
 	want := []string{thisStation + "/saltpaw", otherStation + "/saltpaw"}
@@ -148,7 +169,7 @@ func TestStationSocketsAndLocalReadsStayLocalWhileBrowsersSeeEveryStation(t *tes
 	t.Parallel()
 	f, other, dial := mergeFixture(t)
 	other.set("marlin")
-	browser, station := dial("/ws/v1", ""), dial("/ws/v1", otherStation)
+	browser, station := dial.ships("/ws/v1", ""), dial.ships("/ws/v1", otherStation)
 	local := []string{thisStation + "/saltpaw"}
 
 	merged := []string{thisStation + "/saltpaw", otherStation + "/marlin"}
@@ -193,7 +214,7 @@ func TestASocketOnTheUnversionedPathListsLocalShipsOnly(t *testing.T) {
 	t.Parallel()
 	f, other, dial := mergeFixture(t)
 	other.set("marlin")
-	classic := dial("/ws", "")
+	classic := dial.ships("/ws", "")
 	local := []string{thisStation + "/saltpaw"}
 	if got := listed(classic()); !slices.Equal(got, local) {
 		t.Fatalf("on connect /ws lists %q, want %q", got, local)
@@ -234,6 +255,49 @@ func TestTheMergedMessageDoesNotGrowAStationsShipByEscapingIt(t *testing.T) {
 			}
 			return
 		}
+	}
+}
+
+func TestTheMergedMessageSaysWhichStationsAreOffline(t *testing.T) {
+	t.Parallel()
+	const neverSeen = "11111111111111111111111111111111"
+	f, other, dial := mergeFixture(t)
+	other.set("marlin")
+	var mu sync.Mutex
+	offline := map[string]server.OfflineStation{
+		otherStation: {Seen: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC), Reason: "on a different API version · update Mac Studio"},
+		neverSeen:    {},
+	}
+	f.s.StationOffline = func() map[string]server.OfflineStation {
+		mu.Lock()
+		defer mu.Unlock()
+		return maps.Clone(offline)
+	}
+	browser, station := dial.raw("/ws/v1", ""), dial.raw("/ws/v1", otherStation)
+
+	got := browser()
+	want := `{"` + neverSeen + `":{},"` + otherStation + `":{"seen":"2026-01-01T12:00:00Z","reason":"on a different API version · update Mac Studio"}}`
+	var wantOffline, gotOffline any
+	if err := json.Unmarshal([]byte(want), &wantOffline); err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal(got["offline"], &gotOffline)
+	if !reflect.DeepEqual(gotOffline, wantOffline) {
+		t.Errorf("offline = %s, want %s", got["offline"], want)
+	}
+	if !strings.Contains(string(got["ships"]), `"marlin"`) {
+		t.Errorf("ships = %s, want the offline station's ship still listed", got["ships"])
+	}
+	if own := station(); own["offline"] != nil {
+		t.Errorf("a station socket was told offline = %s", own["offline"])
+	}
+
+	mu.Lock()
+	offline = nil
+	mu.Unlock()
+	f.s.StationShipsChanged()
+	if after := string(browser()["offline"]); after != "" && after != "{}" {
+		t.Errorf("offline = %s once every station is online, want it absent or empty", after)
 	}
 }
 
