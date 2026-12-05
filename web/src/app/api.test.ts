@@ -414,14 +414,20 @@ describe('fleet, order source and campaign requests', () => {
 });
 
 describe('sourceAddress', () => {
-  const away = 'cccccccc-1111-2222-3333-444444444444';
-  const rows = [{ key: 'orders', station: away }];
+  const rows = [{ key: 'orders', station: OTHER }];
+  beforeEach(() => {
+    thisStation.value = SELF;
+  });
+  afterEach(() => {
+    thisStation.value = '';
+  });
 
   it.each([
-    ['another station\x27s listed source', 'orders', { station: away, key: 'zulu' }, rows, { station: away, key: 'orders' }],
-    ['another station\x27s unlisted source, never this station\x27s', 'gone', { station: away, key: 'zulu' }, rows, null],
+    ['another station\x27s listed source', 'orders', { station: OTHER, key: 'zulu' }, rows, { station: OTHER, key: 'orders' }],
+    ['another station\x27s unlisted source, never this station\x27s', 'gone', { station: OTHER, key: 'zulu' }, rows, null],
     ['this station\x27s listed source', 'orders', { key: 'zulu' }, [{ key: 'orders' }], { key: 'orders' }],
     ['this station\x27s unlisted source', 'gone', { key: 'zulu' }, [], { key: 'gone' }],
+    ['a source stamped with this station\x27s id', 'orders', { key: 'zulu' }, [{ key: 'orders', station: SELF }], { key: 'orders' }],
   ])('addresses %s', (_, key, fleet, list, want) => {
     expect(sourceAddress(list, key, fleet)).toEqual(want);
   });
