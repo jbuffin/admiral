@@ -32,12 +32,15 @@ export const fleetRef = (a: FleetAddress): string => {
 
 /** The address a ref names, or null when it names none. */
 export const fleetAddressOf = (ref: string): FleetAddress | null => {
-  if (!ref.includes(':')) return { key: ref };
-  const m = new RegExp(`^(${STATION_ID}):([^:]+)$`).exec(ref);
+  // The key is the server's rule: `.` or `..` would collapse in a path and reach another route.
+  const m = new RegExp(`^(?:(${STATION_ID}):)?([A-Za-z0-9_-]+)$`).exec(ref);
   if (!m) return null;
   const [, station, key] = m;
   return otherStation({ station }) ? { station, key } : { key };
 };
+
+/** The ref of the fleet a ship or campaign belongs to. */
+export const refIn = (x: { station?: string; fleet: string }): string => fleetRef({ station: x.station, key: x.fleet });
 
 export const isLocalFleet = (a: FleetAddress): boolean => isLocal(a);
 
@@ -46,6 +49,8 @@ export const localFleet = (a: FleetAddress): LocalFleet | null => (isLocal(a) ? 
 
 /** A path to follow /api/v1, behind the station's prefix when it is another's; `rest` starts with `/`. */
 export const onStation = (station: string | undefined, rest: string): string => {
+  // A station of `..` would collapse the relay prefix and land the call on this station.
+  if (station && !new RegExp(`^${STATION_ID}$`).test(station)) throw new Error('not a station id');
   const other = otherStation({ station });
   return other ? stationApi(other, rest) : rest;
 };

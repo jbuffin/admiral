@@ -15,8 +15,13 @@ import { AllowRulesPage } from './AllowRulesPage';
 import { OrderSources } from './OrderSources';
 import { GitHubPage, githubSource } from './GitHubPage';
 import { needsSignIn } from './githubViews';
+import type { Fleet } from './api';
+import { fleetAddress, localFleet, type LocalFleet } from './fleetAddress';
 
 const TITLES: Record<PreferencesPage, string> = { fleet: 'Fleet', admiralbot: 'AdmiralBot', github: 'GitHub', sources: 'Plugin sources', capabilities: 'Harness capabilities', usage: 'Usage', 'all-usage': 'Usage', ships: 'Ships', remote: 'Remote access', stations: 'Stations', install: 'Install app', notifications: 'Notifications', limits: 'Limits and quiet hours', 'allow-rules': 'Allow rules' };
+
+// A fleet's settings are only this station's.
+const isOwn = (f: Fleet & { station?: string }): f is Fleet & LocalFleet => localFleet(fleetAddress(f)) !== null;
 
 function NavLink({ path, current, children, dot }: { path: string; current: boolean; children: string; dot?: { label: string } }) {
   const search = fleetSearch.value;
@@ -63,7 +68,7 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
           Install app
         </NavLink>
       </div>
-      {fleets.value.map((f) => (
+      {fleets.value.filter(isOwn).map((f) => (
         <div key={f.key} role="group" aria-labelledby={`prefs-${f.key}`}>
           <div class="sec" id={`prefs-${f.key}`}>
             <span class="dot" style={{ background: fleetPaint(f).fill }} aria-hidden="true" />
@@ -101,14 +106,16 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
 
 export function Preferences({ phone }: { phone: boolean }) {
   const key = preferencesFleet(loc.value.path);
-  const fleet = fleets.value.find((f) => f.key === key);
+  const fleet = fleets.value.filter(isOwn).find((f) => f.key === key);
   const page = preferencesPage(loc.value.path);
 
   // On a phone the bare path is the list; otherwise bare and unknown paths open the active fleet's sources, else Remote access; signals are read at run time because a render can see the config half-loaded.
   useEffect(() => {
     const open = activeFleet.value;
-    if (!loaded.value || (phone && preferencesBare(loc.value.path)) || page === 'ships' || page === 'remote' || page === 'stations' || page === 'all-usage' || page === 'install' || page === 'notifications' || fleets.value.some((f) => f.key === key)) return;
-    go(open ? sourcesPath(open.key) : remotePath, fleetSearch.value, true);
+    if (!loaded.value || (phone && preferencesBare(loc.value.path)) || page === 'ships' || page === 'remote' || page === 'stations' || page === 'all-usage' || page === 'install' || page === 'notifications' || fleets.value.filter(isOwn).some((f) => f.key === key)) return;
+    // Settings are this station's, so another station's active fleet opens this one's first.
+    const own = open && isOwn(open) ? open : fleets.value.find(isOwn);
+    go(own ? sourcesPath(own.key) : remotePath, fleetSearch.value, true);
   }, [loaded.value, fleets.value, key, page]);
 
   const list = phone && preferencesBare(loc.value.path);

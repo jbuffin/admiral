@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { fleetAddressOf } from './fleetAddress';
 import { createCampaign, draftCampaign, fetchSettings } from './api';
 import { Button } from './Button';
 import type { Campaign } from './campaign';
@@ -8,6 +9,7 @@ import { accountForHost, campaignNote, createBody, createFailure, issuesHost, mo
 import { Sheet } from './Sheet';
 
 interface Props {
+  /** The fleet's ref. */
   fleet: string;
   /** The keys of the fleet's GitHub sources; the one for the issues' host names the account that writes. */
   sourceKeys: string[];
@@ -48,7 +50,7 @@ export function MakeCampaignSheet({ fleet, sourceKeys, issues: given, projects, 
   useEffect(() => {
     let live = true;
     void (async () => {
-      const r = await draftCampaign<Draft>({ key: fleet }, { issues: given.map(({ url, title }) => ({ url, title })) });
+      const r = await draftCampaign<Draft>(fleetAddressOf(fleet) ?? { key: fleet }, { issues: given.map(({ url, title }) => ({ url, title })) });
       if (!live) return;
       setDrafting(false);
       if (!r.ok) return setNote(`Couldn't draft a title and description: ${r.error}. Write your own.`);
@@ -79,9 +81,9 @@ export function MakeCampaignSheet({ fleet, sourceKeys, issues: given, projects, 
     if (creating || parentMade || !title.trim()) return;
     setCreating(true);
     setError('');
-    const r = await createCampaign<Campaign>(createBody(repo, title, body, issues));
+    const r = await createCampaign<Campaign>(createBody(repo, title, body, issues), fleetAddressOf(fleet)?.station);
     if (!alive.current) return;
-    if (r.ok) return openCampaign(r.data);
+    if (r.ok) return openCampaign(r.data, fleetAddressOf(fleet)?.station);
     setCreating(false);
     setParentMade(r.parent ? { parent: r.parent, linked: r.linked ?? [] } : null);
     setError(r.parent ? createFailure({ error: r.error, parent: r.parent, linked: r.linked }) : r.error);

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
-import { activeFleet, chooseFleet, fleetPaint, fleetSearch, fleets, loaded } from './fleets';
+import { fleetAddress, fleetRef } from './fleetAddress';
+import { activeFleet, activeFleetRef, chooseFleet, fleetPaint, fleetSearch, fleets, loaded } from './fleets';
 import type { Fleet } from './api';
 import { Icon } from './Icon';
 import { fleetPath, go } from './router';
@@ -29,8 +30,8 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
   // The desktop menu has no backdrop: a tap anywhere else closes it.
   useOutsidePress(open && !sheet, [panel, trigger], () => close(false));
 
-  const pick = (key: string) => {
-    chooseFleet(key);
+  const pick = (ref: string) => {
+    chooseFleet(ref);
     close();
   };
 
@@ -44,12 +45,12 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
     <>
       {fleets.value.map((f) => (
         <button
-          key={f.key}
+          key={fleetRef(fleetAddress(f))}
           type="button"
           role="menuitemradio"
-          aria-checked={f.key === active?.key}
+          aria-checked={fleetRef(fleetAddress(f)) === activeFleetRef.value}
           class="menu-item"
-          onClick={() => pick(f.key)}
+          onClick={() => pick(fleetRef(fleetAddress(f)))}
         >
           <Dot fleet={f} />
           <span class="menu-name">{f.name}</span>

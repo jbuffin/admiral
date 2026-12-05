@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { refIn } from './fleetAddress';
 import { fleets, fleetSearch } from './fleets';
 import { syncSharedQueue, queueRev } from './attention';
 import { sharedInboxQueue, type Entry, type InboxQueue } from './inbox';
@@ -197,7 +198,7 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
       const ship = shipAt(ships.value, open);
       if (!ship) return;
       ev.preventDefault();
-      go(shipPath(ship), bridgeSearch(open.fleet?.key ?? ship.fleet));
+      go(shipPath(ship), bridgeSearch(refIn({ station: open.station, fleet: open.fleet?.key ?? ship.fleet })));
     } else if (a.kind === 'move') {
       if (peekable.length === 0) return;
       ev.preventDefault();

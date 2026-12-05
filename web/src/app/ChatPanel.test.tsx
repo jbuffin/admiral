@@ -5,7 +5,8 @@ import type { InboxItem } from './inbox';
 import { ChatPanel } from './ChatPanel';
 import { fleets } from './fleets';
 import { loc } from './router';
-import { inboxItems, inboxLoaded, shipsLoaded } from './shipsLink';
+import { thisStation } from './shipAddress';
+import { chats, inboxItems, inboxLoaded, shipsLoaded } from './shipsLink';
 import type { Surface } from './surfaces';
 
 const surface = { id: 'chat', title: 'Chat', scoped: true, line: '' } as unknown as Surface;
@@ -26,6 +27,8 @@ afterEach(() => {
   inboxItems.value = start.items;
   shipsLoaded.value = start.ships;
   inboxLoaded.value = start.inbox;
+  chats.value = {};
+  thisStation.value = '';
 });
 
 test("a fleet whose chat is off shows the server's reason and a way to its settings, and has no Open terminal", () => {
@@ -158,4 +161,25 @@ test('off the phone the head keeps Open terminal and New chat as buttons with no
   expect(within(head()).getByRole('button', { name: 'Open terminal' })).toBeTruthy();
   expect(within(head()).getByRole('button', { name: 'New chat' })).toBeTruthy();
   expect(within(head()).queryByRole('button', { name: 'More actions' })).toBeNull();
+});
+
+test("a ref for another station's fleet reads its chat from that station", async () => {
+  const station = 'fedcba9876543210fedcba9876543210';
+  const seen: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    seen.push(url);
+    // The read fails, so the pushed snapshot is what stays on screen.
+    return url.endsWith('/session') ? new Response('{}', { status: 502 }) : new Response('{}');
+  });
+  thisStation.value = '0123456789abcdef0123456789abcdef';
+  const said = (text: string) => ({ fleet: 'alpha', running: true, state: 'idle', messages: [{ id: text, kind: 'message', role: 'user', text, at: '' }], questions: [] }) as unknown as (typeof chats.value)[string];
+  chats.value = { alpha: said('said at home'), [`${station}:alpha`]: said('said far away') };
+  fleets.value = [fleet('alpha', 'Homeport', { on: true }), { ...fleet('alpha', 'Far harbor', { on: true }), station }];
+  loc.value = { path: '/app/chat', search: `?fleet=${encodeURIComponent(`${station}:alpha`)}` };
+  render(<ChatPanel surface={surface} title phone />);
+  expect(screen.getByRole('heading', { name: 'AdmiralBot · Far harbor fleet' })).toBeTruthy();
+  await waitFor(() => expect(seen).toContain(`/api/v1/stations/${station}/chat/alpha/session`));
+  expect(seen.filter((u) => u.startsWith('/api/v1/chat/'))).toEqual([]);
+  expect(await screen.findByText('said far away')).toBeTruthy();
+  expect(screen.queryByText('said at home')).toBeNull();
 });

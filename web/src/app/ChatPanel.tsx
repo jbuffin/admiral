@@ -4,6 +4,7 @@ import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
 import { Icon } from './Icon';
 import { activeFleet, fleetPaint, fleetSearch } from './fleets';
+import { fleetAddress, fleetRef, localFleet, type FleetAddress } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
 import { ships, shipsLink } from './shipsLink';
@@ -30,7 +31,7 @@ import { useHideTabBar } from './tabBar';
 import { workingLabel } from './turns';
 import type { Surface } from './surfaces';
 import { blankDraft } from '../questions';
-import { bridgeSocketPath, chatPeekPath, chatPeekOf, shipKey } from './shipAddress';
+import { bridgeSocketPath, chatPeekPath, chatPeekOf, shipKey, shipPath } from './shipAddress';
 
 type Chat = ReturnType<typeof useChat>;
 
@@ -53,8 +54,8 @@ function QuestionCard({ item, chat }: { item: Extract<ThreadItem, { kind: 'quest
   );
 }
 
-function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'commitment' }>; fleet: string }) {
-  const v = commitmentCardView(item, fleet);
+function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'commitment' }>; fleet: FleetAddress }) {
+  const v = commitmentCardView(item, localFleet(fleet)?.key);
   return (
     <div class="convo-card chat-card">
       <p class="chat-card-eyebrow">{v.eyebrow}</p>
@@ -121,8 +122,9 @@ function FollowingCardView({ item }: { item: Extract<ThreadItem, { kind: 'follow
   );
 }
 
-function ShipCardView({ item }: { item: Extract<ThreadItem, { kind: 'ship' }> }) {
-  const v = shipCardView(item, ships.value);
+function ShipCardView({ item, station }: { item: Extract<ThreadItem, { kind: 'ship' }>; station?: string }) {
+  // Another station's chat must not resolve its ship names against this station's ships.
+  const v = shipCardView(item, station ? [] : ships.value);
   const [showFindings, setShowFindings] = useState(false);
   return (
     <div class="convo-card chat-card">
@@ -147,13 +149,13 @@ function ShipCardView({ item }: { item: Extract<ThreadItem, { kind: 'ship' }> })
       {v.branch ? <p class="line"><code>{v.branch}</code></p> : null}
       {v.prs.map((p) => (p.href ? <Button key={p.url} label={p.label} href={p.href} external /> : <p key={p.url} class="line">{p.url}</p>))}
       {v.findings ? <Button label="Findings" onClick={() => setShowFindings(true)} /> : null}
-      {showFindings ? <FindingsSheet ship={{ session: item.card.ship }}firstLaunched={item.card.first_launched} onClose={() => setShowFindings(false)} /> : null}
+      {showFindings ? <FindingsSheet ship={{ station, session: item.card.ship }} firstLaunched={item.card.first_launched} onClose={() => setShowFindings(false)} /> : null}
     </div>
   );
 }
 
-function LaunchLineView({ item }: { item: Extract<ThreadItem, { kind: 'launch_line' }> }) {
-  const v = launchLineView(item, ships.value);
+function LaunchLineView({ item, station }: { item: Extract<ThreadItem, { kind: 'launch_line' }>; station?: string }) {
+  const v = launchLineView(item, station ? [] : ships.value);
   const [open, setOpen] = useState(false);
   return (
     <div class="convo-card chat-card launch-line">
@@ -191,7 +193,7 @@ function LaunchLineView({ item }: { item: Extract<ThreadItem, { kind: 'launch_li
   );
 }
 
-function EventCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'event' }>; fleet: string }) {
+function EventCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'event' }>; fleet: FleetAddress }) {
   const c = item.card;
   return (
     <div class="convo-card chat-card">
@@ -212,7 +214,9 @@ function EventCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'eve
   );
 }
 
-function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'launch' }>; fleet: string }) {
+function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'launch' }>; fleet: FleetAddress }) {
+  const ref = fleetRef(fleet);
+  const { station } = fleet;
   const c = item.card;
   const [undone, setUndone] = useState(false);
   const [promotedShip, setPromotedShip] = useState('');
@@ -220,7 +224,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    void fetchLaunchState(fleet, c.routine, item.id).then((st) => {
+    void fetchLaunchState(ref, c.routine, item.id).then((st) => {
       if (!live || !st) return;
       if (st.undone) setUndone(true);
       if (st.promotedShip) setPromotedShip(st.promotedShip);
@@ -228,8 +232,10 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
     return () => {
       live = false;
     };
-  }, [fleet, c.routine, item.id]);
-  const v = launchCardView(item, { ships: ships.value, undone, promotedShip });
+  }, [ref, c.routine, item.id]);
+  const v = launchCardView(item, { ships: station ? [] : ships.value, undone, promotedShip });
+  const shipHref = station ? shipPath({ station, session: c.ship }) : v.shipHref;
+  const promotedHref = station && v.promotedShip ? shipPath({ station, session: v.promotedShip }) : v.promotedHref;
   const run = async <T,>(act: () => Promise<Result<T>>, then?: (data: T | null) => void) => {
     setError('');
     const r = await act();
@@ -249,11 +255,11 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
       ) : null}
       <p class="line">
         <a
-          href={v.shipHref + fleetSearch.value}
+          href={shipHref + fleetSearch.value}
           onClick={(e) => {
             if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
-            go(v.shipHref, fleetSearch.value);
+            go(shipHref, fleetSearch.value);
           }}
         >
           {v.ship}
@@ -264,11 +270,11 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
         <p class="line">
           Promoted to{' '}
           <a
-            href={v.promotedHref + fleetSearch.value}
+            href={promotedHref + fleetSearch.value}
             onClick={(e) => {
               if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              go(v.promotedHref, fleetSearch.value);
+              go(promotedHref, fleetSearch.value);
             }}
           >
             {v.promotedShip}
@@ -282,9 +288,9 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
           <p class="line">{confirming === 'undo' ? v.undoConfirm : v.promoteConfirm}</p>
           <Actions class="confirm-actions">
           {confirming === 'undo' ? (
-            <Button variant="danger" label="Confirm undo" pending={['launch', fleet, c.routine, item.id, 'undo']} onClick={() => run(() => undoLaunch(fleet, c.routine, item.id), () => { setUndone(true); setConfirming(''); })} />
+            <Button variant="danger" label="Confirm undo" pending={['launch', ref, c.routine, item.id, 'undo']} onClick={() => run(() => undoLaunch(ref, c.routine, item.id), () => { setUndone(true); setConfirming(''); })} />
           ) : (
-            <Button variant="danger" label="Confirm promote" pending={['launch', fleet, c.routine, item.id, 'promote']} onClick={() => run(() => promoteLaunch(fleet, c.routine, item.id), (d) => { setPromotedShip(d?.promoted_ship ?? ''); setConfirming(''); })} />
+            <Button variant="danger" label="Confirm promote" pending={['launch', ref, c.routine, item.id, 'promote']} onClick={() => run(() => promoteLaunch(ref, c.routine, item.id), (d) => { setPromotedShip(d?.promoted_ship ?? ''); setConfirming(''); })} />
           )}
           <Button label="Cancel" onClick={() => setConfirming('')} />
           </Actions>
@@ -292,7 +298,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
       ) : null}
       {error ? <p class="inbox-error" role="alert">{error}</p> : null}
       <Actions class="peek-actions">
-        {v.actions.stop && !confirming ? <Button label="Stop" busyLabel="Stopping" pending={['ship', shipKey({ session: c.ship }), 'stop']} onClick={() => run(() => stopShip({ session: c.ship }))} /> : null}
+        {v.actions.stop && !confirming ? <Button label="Stop" busyLabel="Stopping" pending={['ship', shipKey({ station, session: c.ship }), 'stop']} onClick={() => run(() => stopShip({ station, session: c.ship }))} /> : null}
         {v.actions.promote && !confirming ? <Button label="Promote" onClick={() => setConfirming('promote')} /> : null}
         {v.actions.undo && !confirming ? <Button label="Undo" onClick={() => setConfirming('undo')} /> : null}
         {v.actions.mute ? <MuteRule target={{ fleet, routine: c.routine, sender: c.sender, dedupe_key: c.dedupe_key, mute_by: c.mute_by }} /> : null}
@@ -365,12 +371,13 @@ function useFocusMessage(scroller: { current: HTMLDivElement | null }, pinned: {
   return flashId;
 }
 
-function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working: boolean; chat: Chat; fleet: string }) {
+function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working: boolean; chat: Chat; fleet: FleetAddress }) {
+  const ref = fleetRef(fleet);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const target = chatMessageOf(loc.value.path);
-  const flashId = useFocusMessage(scroller, pinned, target?.fleet === fleet ? target.message : null, items);
-  const linkSet = useMemo(() => computed(() => shipLinkSet(ships.value, fleet)), [fleet]).value;
+  const flashId = useFocusMessage(scroller, pinned, target?.fleet === ref ? target.message : null, items);
+  const linkSet = useMemo(() => computed(() => shipLinkSet(ships.value, ref)), [ref]).value;
   const linkShips = useMemo(() => shipsOfLinkSet(linkSet), [linkSet]);
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -408,16 +415,16 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
         ) : i.kind === 'commitment' ? (
           <CommitmentCard key={i.id} item={i} fleet={fleet} />
         ) : i.kind === 'launch_line' ? (
-          <LaunchLineView key={i.id} item={i} />
+          <LaunchLineView key={i.id} item={i} station={fleet.station} />
         ) : i.kind === 'ship' && i.thread?.length ? (
           <div key={i.id} class="report-thread" data-thread={i.id}>
-            <ShipCardView item={i} />
+            <ShipCardView item={i} station={fleet.station} />
             {replies(i.thread).map(([m, timed]) => (
-              <MessageView key={m.id} item={m} linkShips={linkShips} fleet={fleet} flash={flashId === m.id} timed={timed} />
+              <MessageView key={m.id} item={m} linkShips={linkShips} fleet={ref} flash={flashId === m.id} timed={timed} />
             ))}
           </div>
         ) : i.kind === 'ship' ? (
-          <ShipCardView key={i.id} item={i} />
+          <ShipCardView key={i.id} item={i} station={fleet.station} />
         ) : i.kind === 'campaign_draft' ? (
           <CampaignDraftCardView key={i.id} item={i} />
         ) : i.kind === 'following' ? (
@@ -425,7 +432,7 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
         ) : i.kind === 'need' ? (
           <NeedCardView key={i.id} item={i} chat={chat} fleet={fleet} />
         ) : (
-          <MessageView key={i.id} item={i} linkShips={linkShips} fleet={fleet} flash={flashId === i.id} timed={timed[idx]} />
+          <MessageView key={i.id} item={i} linkShips={linkShips} fleet={ref} flash={flashId === i.id} timed={timed[idx]} />
         ),
       )}
       {working ? <p class="working">{workingLabel([], Date.now())}</p> : null}
@@ -433,7 +440,7 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
   );
 }
 
-function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: string; phone: boolean }) {
+function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: FleetAddress; phone: boolean }) {
   const hideTabBar = useHideTabBar(phone);
   const { text, setText, send, sending, error, snap, interrupt } = chat;
   const running = snap?.state === 'working' || snap?.state === 'waiting';
@@ -446,7 +453,7 @@ function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: string; phone
       ) : null}
       {running ? (
         <div class="msg-tools">
-          <Button label="Interrupt" variant="quiet" disabled={sending} pending={['fleet', fleet, 'interrupt']} onClick={interrupt} />
+          <Button label="Interrupt" variant="quiet" disabled={sending} pending={['fleet', fleetRef(fleet), 'interrupt']} onClick={interrupt} />
         </div>
       ) : null}
       <MessageField label="Message AdmiralBot" placeholder="Ask AdmiralBot" text={text} setText={setText} send={() => void send()} disabled={false} canSend={!sending && text.trim() !== ''} primary onFocusChange={hideTabBar} />
@@ -454,21 +461,21 @@ function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: string; phone
   );
 }
 
-const openTerminal = (fleet: string) => go(chatTerminalPath(fleet), fleetSearch.value);
+const openTerminal = (fleet: FleetAddress) => go(chatTerminalPath(fleetRef(fleet)), fleetSearch.value);
 
-function OpenTerminal({ fleet }: { fleet: string }) {
+function OpenTerminal({ fleet }: { fleet: FleetAddress }) {
   return <Button label="Open terminal" onClick={() => openTerminal(fleet)} />;
 }
 
 /** The fleet's chat session through the bridge, in place of its conversation. */
-function ChatTerminal({ fleet, head }: { fleet: string; head: (buttons: ComponentChildren, items?: ComponentChildren, busy?: boolean) => ComponentChildren }) {
+function ChatTerminal({ fleet, head }: { fleet: FleetAddress; head: (buttons: ComponentChildren, items?: ComponentChildren, busy?: boolean) => ComponentChildren }) {
   const back = () => go('/app/chat', fleetSearch.value);
   const { host, link, linkState, activity } = useBridgeTerminal({
-    session: `_chat-${fleet}`,
+    session: `_chat-${fleet.key}`,
     open: true,
     gone: () => go('/app/chat', fleetSearch.value, true),
-    path: bridgeSocketPath({ session: `_chat-${fleet}` }),
-    probe: () => probeChatSession({ key: fleet }),
+    path: bridgeSocketPath({ station: fleet.station, session: `_chat-${fleet.key}` }),
+    probe: () => probeChatSession(fleet),
     signedOut: () => (shipsLink.value = 'signed-out'),
   });
   const canType = linkState === 'open';
@@ -496,8 +503,9 @@ function ChatTerminal({ fleet, head }: { fleet: string; head: (buttons: Componen
   );
 }
 
-function Conversation({ fleet, phone, head }: { fleet: string; phone: boolean; head: (buttons: ComponentChildren, items?: ComponentChildren, busy?: boolean) => ComponentChildren }) {
+function Conversation({ fleet, phone, head }: { fleet: FleetAddress; phone: boolean; head: (buttons: ComponentChildren, items?: ComponentChildren, busy?: boolean) => ComponentChildren }) {
   const chat = useChat(fleet);
+  const ref = fleetRef(fleet);
   const { snap } = chat;
   const items = snap ? threadOf(snap) : [];
   return (
@@ -505,13 +513,13 @@ function Conversation({ fleet, phone, head }: { fleet: string; phone: boolean; h
       {head(
         <>
           {snap?.running ? <OpenTerminal fleet={fleet} /> : null}
-          <Button label="New chat" busy={chat.resetting} pending={['fleet', fleet, 'new-chat']} onClick={() => chat.newChat()} />
+          <Button label="New chat" busy={chat.resetting} pending={['fleet', ref, 'new-chat']} onClick={() => chat.newChat()} />
         </>,
         <>
           {snap?.running ? <MenuItem label="Open terminal" onSelect={() => openTerminal(fleet)} /> : null}
           <MenuItem label="New chat" onSelect={() => chat.newChat()} />
         </>,
-        chat.resetting || isPending(['fleet', fleet, 'new-chat']),
+        chat.resetting || isPending(['fleet', ref, 'new-chat']),
       )}
       {snap?.error ? (
         <p class="msg-note">
@@ -539,7 +547,7 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
       now={now}
       peek={state}
       back={{ href: chatHref + search, go: () => go(chatHref, search) }}
-      rowHref={(t) => (t.item !== undefined ? chatPeekPath(fleet.key, t, t.item) : null)}
+      rowHref={(t) => (t.item !== undefined ? chatPeekPath(fleetRef(fleetAddress(fleet)), t, t.item) : null)}
       empty="Nothing needs you."
     />
   );
@@ -567,12 +575,14 @@ function Off({ fleet }: { fleet: Fleet }) {
 export function ChatPanel({ surface, title, phone }: { surface: Surface; title: boolean; phone: boolean }) {
   const fleet = activeFleet.value;
   const stacked = useStacked(phone);
-  const stray = fleet !== null && chatTerminalOf(loc.value.path) !== null && chatTerminalOf(loc.value.path) !== fleet.key;
+  const address = fleet && fleetAddress(fleet);
+  const ref = address && fleetRef(address);
+  const stray = fleet !== null && chatTerminalOf(loc.value.path) !== null && chatTerminalOf(loc.value.path) !== ref;
   // A terminal path for another fleet shows this fleet's conversation, so the address says so.
   useEffect(() => {
     if (stray) go('/app/chat', fleetSearch.value, true);
   }, [stray]);
-  if (!fleet) return null;
+  if (!fleet || !address || !ref) return null;
   const Heading = title ? 'h1' : 'h2';
   const head = (buttons: ComponentChildren, items?: ComponentChildren, busy = false) => (
     <div class="chat-head">
@@ -586,10 +596,10 @@ export function ChatPanel({ surface, title, phone }: { surface: Surface; title: 
   return (
     <main class="panel chat-panel" aria-label={surface.title}>
       <div class="chat-main">
-        {fleet.chat.on && chatTerminalOf(loc.value.path) === fleet.key ? (
-          <ChatTerminal key={fleet.key} fleet={fleet.key} head={head} />
+        {fleet.chat.on && chatTerminalOf(loc.value.path) === ref ? (
+          <ChatTerminal key={ref} fleet={address} head={head} />
         ) : fleet.chat.on ? (
-          <Conversation key={fleet.key} fleet={fleet.key} phone={phone} head={head} />
+          <Conversation key={ref} fleet={address} phone={phone} head={head} />
         ) : (
           <>
             {head(null)}

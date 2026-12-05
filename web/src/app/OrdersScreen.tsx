@@ -1,8 +1,9 @@
 import { Fragment } from 'preact';
+import { fleetAddress, fleetRef } from './fleetAddress';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { isExpanded, toggleExpanded } from './expandedParents';
-import { activeFleet, fleetSearch } from './fleets';
+import { activeFleet, activeFleetRef, fleetSearch } from './fleets';
 import { Icon } from './Icon';
 import { ListGroup } from './ListGroup';
 import { OrderPane } from './OrderPane';
@@ -258,7 +259,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
     setQuery('');
     setRepo('');
     setError('');
-    setPick(selectAfterChoose(pick, next, fleet?.key ?? ''));
+    setPick(selectAfterChoose(pick, next, activeFleetRef.value ?? ''));
     go('/app/orders', q.size ? `?${q}` : '', true);
   };
   const time = headerTime(list, id);
@@ -279,7 +280,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
   });
   const issueTab = isIssueTab(list, id);
   const poolRows = selectableRows(list, id, now, ships.value);
-  const cur = selection(pick, { tab: id, fleet: fleet?.key ?? '', rows: poolRows, issueTab });
+  const cur = selection(pick, { tab: id, fleet: activeFleetRef.value ?? '', rows: poolRows, issueTab });
   useEffect(() => {
     if (cur !== pick) setPick(cur);
   }, [cur]);
@@ -457,7 +458,7 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
         </Sheet>
       ) : null}
       {refs.length > 0 && fleet ? (
-        <MakeCampaignSheet key={refs.join(',')} fleet={fleet.key} sourceKeys={list.filter((s) => s.plugin === 'github').map((s) => s.key)} issues={sheetIssues(refs, campaignRows)} projects={[]} onClose={closeCampaign} />
+        <MakeCampaignSheet key={refs.join(',')} fleet={fleetRef(fleetAddress(fleet))} sourceKeys={list.filter((s) => s.plugin === 'github').map((s) => s.key)} issues={sheetIssues(refs, campaignRows)} projects={[]} onClose={closeCampaign} />
       ) : null}
       {again?.kind === 'rereview' ? <ReReviewSheet ship={again.ship} sendUrl={again.url} onClose={() => setAgain(null)} /> : null}
       {again?.kind === 'fix' ? <FixSheet ship={again.ship} onClose={() => setAgain(null)} onBusy={() => {}} /> : null}

@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
 import { muteRoutine } from './api';
 import { Actions, Button } from './Button';
+import { fleetRef, type FleetAddress } from './fleetAddress';
 
 export interface MuteTarget {
-  fleet: string;
+  fleet: FleetAddress;
   routine: string;
   sender?: string;
   dedupe_key?: string;
@@ -16,11 +17,11 @@ export function MuteRule({ target, disabled = false }: { target: MuteTarget; dis
   const [state, setState] = useState({ busy: false, error: '', done: '' });
   const by = (target.mute_by ?? []).filter((b) => (b === 'sender' ? target.sender : b === 'dedupe_key' ? target.dedupe_key : false));
   if (by.length === 0) return null;
-  const key = (kind: string) => ['routine', target.fleet, target.routine, 'mute', kind, kind === 'sender' ? target.sender! : target.dedupe_key!] as const;
+  const key = (kind: string) => ['routine', fleetRef(target.fleet), target.routine, 'mute', kind, kind === 'sender' ? target.sender! : target.dedupe_key!] as const;
   const mute = async (kind: 'sender' | 'dedupe_key') => {
     const value = kind === 'sender' ? target.sender! : target.dedupe_key!;
     setState({ busy: true, error: '', done: '' });
-    const r = await muteRoutine({ key: target.fleet }, target.routine, { by: kind, value });
+    const r = await muteRoutine(target.fleet, target.routine, { by: kind, value });
     setState(r.ok ? { busy: false, error: '', done: kind === 'sender' ? 'Muted this sender' : 'Muted this key' } : { busy: false, error: r.error, done: '' });
     if (r.ok) setOpen(false);
   };

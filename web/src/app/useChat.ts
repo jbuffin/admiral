@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { answerChatQuestion, answerNeedCard, fetchChatSession, interruptChat, newChatSession, sendChatMessage, startChat, type Result } from './api';
 import type { ChatSnapshot } from './chat';
+import { fleetRef, type FleetAddress } from './fleetAddress';
 import { chats, shipsLink } from './shipsLink';
 import { type AnswerBody, type Draft, blankDraft } from '../questions';
 
@@ -13,7 +14,8 @@ const blankReply: Reply = { text: '', sending: false, error: '' };
 const clean = (s: ChatSnapshot): ChatSnapshot => ({ ...s, messages: s.messages ?? [], questions: s.questions ?? [] });
 
 /** One fleet's chat: its snapshot, the composer's text, each question's draft and the actions. Opening it starts the session; the server leaves a running one alone. */
-export function useChat(fleet: string) {
+export function useChat(address: FleetAddress) {
+  const ref = fleetRef(address);
   const [snap, setSnap] = useState<ChatSnapshot | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
@@ -22,7 +24,6 @@ export function useChat(fleet: string) {
   const [replies, setReplies] = useState<Record<string, Reply>>({});
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const alive = useRef(true);
-  const address = { key: fleet };
 
   const reread = async () => {
     const r = await fetchChatSession<ChatSnapshot>(address);
@@ -43,9 +44,9 @@ export function useChat(fleet: string) {
     return () => {
       alive.current = false;
     };
-  }, [fleet]);
+  }, [ref]);
 
-  const pushed = chats.value[fleet];
+  const pushed = chats.value[ref];
   useEffect(() => {
     if (pushed) setSnap(clean(pushed));
   }, [pushed]);

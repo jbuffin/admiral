@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { fleetAddress, fleetRef, refIn } from './fleetAddress';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { setCampaignAutoMerge, fetchCampaign, followCampaign, setCampaignMaxShips, setCampaignOverride, setCampaignWorkRepo, unfollowCampaign, type Result } from './api';
 import { Actions, Button } from './Button';
@@ -33,7 +34,7 @@ import {
 import { campaignList, endedOpen, noteCampaign, refreshCampaigns, reorderCampaigns } from './campaignsLink';
 import { useCardDrag } from './cardDrag';
 import { AddCampaign } from './AddCampaign';
-import { activeFleet, fleetPaint, fleets } from './fleets';
+import { activeFleet, activeFleetRef, fleetPaint, fleets } from './fleets';
 import { Choice } from './Choice';
 import { Icon } from './Icon';
 import { Link } from './NavLink';
@@ -102,6 +103,8 @@ function draftingShips(fleet: string | undefined) {
 
 function DraftingRows({ fleet, cls }: { fleet: string | undefined; cls: string }) {
   const here = draftingShips(fleet);
+  // The shown fleet, not the ship's: a same-named fleet's ship must not switch fleets.
+  const shown = search(activeFleetRef.value ?? '');
   if (here.length === 0) return null;
   return (
     <ul class="camp-list drafting-list">
@@ -109,11 +112,11 @@ function DraftingRows({ fleet, cls }: { fleet: string | undefined; cls: string }
         <li key={shipKey(s)}>
           <a
             class={`${cls} drafting-row`}
-            href={shipPath(s) + search(s.fleet)}
+            href={shipPath(s) + shown}
             onClick={(e) => {
               if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              go(shipPath(s), search(s.fleet));
+              go(shipPath(s), shown);
             }}
           >
             <span class="drafting-dot" aria-hidden="true" />
@@ -131,14 +134,14 @@ function DraftingRows({ fleet, cls }: { fleet: string | undefined; cls: string }
 }
 
 function CampaignSidebar() {
-  const fleet = activeFleet.value;
-  const mine = campaignList.value.filter((c) => c.fleet === fleet?.key);
+  const fleet = activeFleetRef.value;
+  const mine = campaignList.value.filter((c) => refIn(c) === fleet);
   const active = mine.filter((c) => !c.ended);
   const ended = mine.filter((c) => c.ended).length;
   const here = typeof location === 'undefined' ? '' : location.pathname;
   return (
     <div class="camp-side">
-      <DraftingRows fleet={fleet?.key} cls="camp-row" />
+      <DraftingRows fleet={activeFleet.value?.key} cls="camp-row" />
       <ul class="camp-list">
         {active.map((c) => (
           <li key={c.id}>
@@ -157,7 +160,7 @@ function CampaignSidebar() {
           class="camp-ended"
           onClick={() => {
             endedOpen.value = true;
-            go('/app/campaigns', `?fleet=${encodeURIComponent(fleet?.key ?? '')}`);
+            go('/app/campaigns', `?fleet=${encodeURIComponent(fleet ?? '')}`);
           }}
         >
           Ended ({ended})
@@ -168,9 +171,9 @@ function CampaignSidebar() {
 }
 
 function AddCampaignModal() {
-  const fleet = activeFleet.value;
+  const fleet = activeFleetRef.value;
   if (!addOpen.value || !fleet) return null;
-  return <AddCampaign fleet={fleet.key} onClose={() => (addOpen.value = false)} />;
+  return <AddCampaign fleet={fleet} onClose={() => (addOpen.value = false)} />;
 }
 
 /** The desktop sidebar's Campaigns row and what follows it. */
@@ -194,8 +197,8 @@ export function CampaignsNav() {
 
 /** The Campaigns surface: the followed campaigns of the fleet, or the ended ones; the phone also gets the Add campaign button. */
 export function CampaignsList({ phone, title }: { phone: boolean; title: boolean }) {
-  const fleet = activeFleet.value;
-  const mine = campaignList.value.filter((c) => c.fleet === fleet?.key);
+  const fleet = activeFleetRef.value;
+  const mine = campaignList.value.filter((c) => refIn(c) === fleet);
   const ended = mine.filter((c) => c.ended);
   const showEnded = endedOpen.value;
   const list = showEnded ? ended : mine.filter((c) => !c.ended);
@@ -219,8 +222,8 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
         <Button label={`Following (${mine.length - ended.length})`} pressed={!showEnded} onClick={() => (endedOpen.value = false)} />
         <Button label={`Ended (${ended.length})`} pressed={showEnded} onClick={() => (endedOpen.value = true)} />
       </div>
-      {showEnded ? null : <DraftingRows fleet={fleet?.key} cls="camp-card" />}
-      {list.length === 0 && (showEnded || draftingShips(fleet?.key).length === 0) ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
+      {showEnded ? null : <DraftingRows fleet={activeFleet.value?.key} cls="camp-card" />}
+      {list.length === 0 && (showEnded || draftingShips(activeFleet.value?.key).length === 0) ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
       {error ? (
         <p class="alert" role="alert">
           {error}
@@ -540,7 +543,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     void load();
   }, [shipsKey]);
 
-  const fleet = fleets.value.find((f) => f.key === campaign?.fleet);
+  const fleet = fleets.value.find((f) => campaign && fleetRef(fleetAddress(f)) === refIn(campaign));
   const canStart = !!fleet && fleet.docks.length > 0;
   const sliceCtx = { ended: !!campaign?.ended, canStart };
   const checked = keepSelectable(selected, children, sliceCtx, ships.value);

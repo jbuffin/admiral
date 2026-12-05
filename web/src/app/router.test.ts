@@ -19,7 +19,7 @@ const page = vi.hoisted(() => {
 });
 
 import { githubPath, limitsFieldOf, limitsPath, standingOrdersPath, standingOrdersTab, routineCreating, installPath, usageAllPath, usagePath, campaignOf, campaignPath, crewOf, crewPath, loc, preferencesFleet, preferencesPage, startRouter, surfaceOf, chatSettingsPath, chatTerminalPath, chatTerminalOf, chatMessagePath, chatMessageOf, routineNewPath, routineOf, routinePath } from './router';
-import { chatPeekOf, peekOf, peekPath, shipAddressOf, thisStation } from './shipAddress';
+import { chatPeekOf, chatPeekPath, peekOf, peekPath, shipAddressOf, thisStation } from './shipAddress';
 import { sourcesLoaded } from './shipsLink';
 
 describe('campaign paths', () => {
@@ -372,5 +372,27 @@ describe('Stations route', () => {
     expect(preferencesFleet('/app/preferences/stations/fleet')).toBe('stations');
     expect(preferencesPage('/app/preferences/stations/fleet')).toBe('fleet');
     expect(surfaceOf('/app/preferences/zulu/stations')).toBeUndefined();
+  });
+});
+
+describe("a chat path for another station's fleet", () => {
+  const ref = 'fedcba9876543210fedcba9876543210:harbor';
+  const ship = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+
+  it('round-trips the ref through the message and terminal paths', () => {
+    expect(chatMessageOf(chatMessagePath(ref, 'm-7'))).toEqual({ fleet: ref, message: 'm-7' });
+    expect(chatTerminalOf(chatTerminalPath(ref))).toBe(ref);
+  });
+
+  it("keeps the ship's station in front and puts the ref in the fleet segment of a Peek path", () => {
+    const path = chatPeekPath(ref, { station: ship, session: 's-abc' }, 'q-1');
+    expect(path).toBe(`/app/stations/${ship}/chat/${encodeURIComponent(ref)}/item/s-abc/q-1`);
+    expect(chatPeekOf(path)).toEqual({ station: ship, fleet: ref, session: 's-abc', item: 'q-1' });
+  });
+
+  it("spells a local fleet's chat paths with its bare key", () => {
+    expect(chatTerminalPath('work')).toBe('/app/chat/work/terminal');
+    expect(chatMessagePath('work', 'm-7')).toBe('/app/chat/work/message/m-7');
+    expect(chatPeekPath('work', { session: 's-abc' }, 'q-1')).toBe('/app/chat/work/item/s-abc/q-1');
   });
 });

@@ -1,4 +1,5 @@
 import type { Source } from './api';
+import { fleetRef } from './fleetAddress';
 import { isModule, SURFACES } from './surfaces';
 
 /** A row id of `.` or `..` would be read as a path step, so such a row has no page of its own. */
@@ -28,7 +29,7 @@ export function resolveModule(path: string, sources: Source[], loaded: boolean):
   if (SURFACES.some((s) => s.id === m.key)) return null;
   if (!loaded) return { state: 'pending' };
   const source = sources.find((s) => s.key === m.key);
-  if (source && isModule(source)) return { state: 'open', source, fleet: source.fleet, row: m.row };
+  if (source && isModule(source)) return { state: 'open', source, fleet: fleetRef({ station: source.station, key: source.fleet }), row: m.row };
   // Until its plugin answers initialize, a source lists no capabilities, so it can't yet be told from a non-module.
   return source?.state === 'starting' ? { state: 'pending' } : { state: 'unknown' };
 }
