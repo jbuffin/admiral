@@ -5,7 +5,7 @@ import { Button } from './Button';
 import { ConversationView } from './ConversationView';
 import type { Conversation } from './conversation';
 import type { Entry } from './inbox';
-import { shipKey } from './shipAddress';
+import { otherStation, shipKey } from './shipAddress';
 
 /** The ended ship's conversation, read once through the item's own route: the ship is gone, so nothing follows it over the ships socket. */
 function useItemConversation(entry: Entry) {
@@ -61,7 +61,7 @@ export function DraftingEndedBody({ entry, children }: { entry: Entry; children?
       <div class="inbox-remove-row">
         <Button label="Follow an issue…" onClick={() => setFollowing(true)} />
       </div>
-      {following ? <AddCampaign fleet={{ key: ended?.fleet ?? entry.fleet?.key ?? '' }} onClose={() => setFollowing(false)} /> : null}
+      {following ? <AddCampaign fleet={{ station: otherStation(entry), key: ended?.fleet ?? entry.fleet?.key ?? '' }} onClose={() => setFollowing(false)} /> : null}
       {children}
     </>
   );

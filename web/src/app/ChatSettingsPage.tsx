@@ -141,7 +141,7 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
         ) : (
           <ul class="set-list" aria-label="Commitments">
             {commitments.map((c) => {
-              const t = triggerWords(c.trigger, ships.value, campaignList.value.find((x) => x.id === c.trigger.subject));
+              const t = triggerWords(c.trigger, ships.value, campaignList.value.find((x) => !x.station && x.id === c.trigger.subject));
               const href = t.href ? safeHref(t.href) : null;
               const marks = commitmentMarks(c);
               return (

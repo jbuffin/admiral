@@ -67,7 +67,7 @@ a { color: inherit; text-decoration: none; }
   box-shadow: 0 8px 24px var(--color-shadow);
 }
 .menu-item[aria-disabled='true'] { color: var(--color-muted); cursor: default; }
-.menu-tip { margin: 0 10px 6px; font-size: var(--font-size-meta); color: var(--color-muted); }
+.menu-tip { margin: 0 10px 6px; font-size: var(--font-size-meta); color: var(--color-muted); overflow-wrap: anywhere; }
 .menu-item[aria-checked='true'] { background: var(--color-sel); color: var(--color-text); }
 .menu-note { margin: 6px 10px 4px; font-size: var(--font-size-meta); color: var(--color-muted); }
 

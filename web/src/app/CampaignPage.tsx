@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { refIn, refOf } from './fleetAddress';
+import { refIn, refOf, type FleetAddress } from './fleetAddress';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { setCampaignAutoMerge, fetchCampaign, followCampaign, setCampaignMaxShips, setCampaignOverride, setCampaignWorkRepo, unfollowCampaign, type Result } from './api';
 import { Actions, Button } from './Button';
@@ -31,10 +31,10 @@ import {
   type Mode,
   type Row,
 } from './campaign';
-import { campaignList, endedOpen, noteCampaign, refreshCampaigns, reorderCampaigns } from './campaignsLink';
+import { campaignFrom, campaignList, campaignsReadFrom, endedOpen, noteCampaign, refreshCampaigns, reorderCampaigns } from './campaignsLink';
 import { useCardDrag } from './cardDrag';
 import { AddCampaign } from './AddCampaign';
-import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleets, openableFleets } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetPending, fleets, openableFleets } from './fleets';
 import { Choice } from './Choice';
 import { Icon } from './Icon';
 import { Link } from './NavLink';
@@ -48,7 +48,8 @@ import { Sheet } from './Sheet';
 import { commitmentMarks } from './chatSettings';
 import { ships } from './shipsLink';
 import { when } from './when';
-import { shipPath, shipKey, isLocal } from './shipAddress';
+import { shipPath, shipKey, otherStation } from './shipAddress';
+import { onlyOn } from './stations';
 import { StationPill } from './StationPill';
 
 function Ring({ done, total }: { done: number; total: number }) {
@@ -68,7 +69,7 @@ const search = (fleet: string) => `?fleet=${encodeURIComponent(fleet)}`;
 function open(e: MouseEvent, c: Campaign) {
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  go(campaignPath(c.id), search(c.fleet));
+  go(campaignPath(c.id), search(refIn(c)));
 }
 
 export const addOpen = signal(false);
@@ -97,11 +98,11 @@ function UnderwayCount({ n }: { n: number }) {
 // The mark before the skill's name; one place to change if the skill's own mark is wanted.
 const SKILL_MARK = '/';
 
-function draftingShips(fleet: string | undefined) {
-  return ships.value.filter((s) => s.drafting && s.fleet === fleet);
+function draftingShips(fleet: FleetAddress | null) {
+  return ships.value.filter((s) => s.drafting && s.fleet === fleet?.key && otherStation(s) === fleet.station);
 }
 
-function DraftingRows({ fleet, cls }: { fleet: string | undefined; cls: string }) {
+function DraftingRows({ fleet, cls }: { fleet: FleetAddress | null; cls: string }) {
   const here = draftingShips(fleet);
   // The shown fleet, not the ship's: a same-named fleet's ship must not switch fleets.
   const shown = search(activeFleetRef.value ?? '');
@@ -141,11 +142,11 @@ function CampaignSidebar() {
   const here = typeof location === 'undefined' ? '' : location.pathname;
   return (
     <div class="camp-side">
-      <DraftingRows fleet={activeFleet.value?.key} cls="camp-row" />
+      <DraftingRows fleet={activeFleetAddress.value} cls="camp-row" />
       <ul class="camp-list">
         {active.map((c) => (
           <li key={c.id}>
-            <a class="camp-row" href={campaignPath(c.id) + search(c.fleet)} aria-current={here.endsWith(`/campaigns/${c.id}`) ? 'page' : undefined} onClick={(e) => open(e, c)}>
+            <a class="camp-row" href={campaignPath(c.id) + search(refIn(c))} aria-current={here.endsWith(`/campaigns/${c.id}`) ? 'page' : undefined} onClick={(e) => open(e, c)}>
               <Ring done={c.progress.closed} total={c.progress.total} />
               <span class="camp-name">{c.title}</span>
               <span class="camp-meta">{campaignMeta(c)}</span>
@@ -203,7 +204,12 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
   const showEnded = endedOpen.value;
   const list = showEnded ? ended : mine.filter((c) => !c.ended);
   const [error, setError] = useState('');
+  const station = activeFleetAddress.value?.station;
+  const unread = !showEnded && !!station && !campaignsReadFrom.value.includes(station);
+  // The fleet whose reorder was just refused; only a station orders its own campaigns.
+  const [refused, setRefused] = useState('');
   const sort = useCardDrag(async (ids) => {
+    if (station) return setRefused(activeFleetRef.value);
     setError('');
     setError((await reorderCampaigns(ids)) ?? '');
   });
@@ -222,11 +228,16 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
         <Button label={`Following (${mine.length - ended.length})`} pressed={!showEnded} onClick={() => (endedOpen.value = false)} />
         <Button label={`Ended (${ended.length})`} pressed={showEnded} onClick={() => (endedOpen.value = true)} />
       </div>
-      {showEnded ? null : <DraftingRows fleet={activeFleet.value?.key} cls="camp-card" />}
-      {list.length === 0 && (showEnded || draftingShips(activeFleet.value?.key).length === 0) ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
+      {showEnded ? null : <DraftingRows fleet={activeFleetAddress.value} cls="camp-card" />}
+      {list.length === 0 && (showEnded || draftingShips(activeFleetAddress.value).length === 0) && !unread ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
       {error ? (
         <p class="alert" role="alert">
           {error}
+        </p>
+      ) : null}
+      {station && refused === activeFleetRef.value ? (
+        <p role="tooltip" class="menu-tip">
+          {onlyOn(station)}
         </p>
       ) : null}
       <ul class={`camp-cards${showEnded ? '' : ' sortable'}${sort.lifted ? ' sorting' : ''}`} ref={sort.list}>
@@ -234,7 +245,7 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
           <li key={c.id}>
             <a
               class="camp-card"
-              href={campaignPath(c.id) + search(c.fleet)}
+              href={campaignPath(c.id) + search(refIn(c))}
               draggable={false}
               data-card={c.id}
               data-lifted={sort.lifted === c.id ? '' : undefined}
@@ -263,14 +274,14 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   const saveOverride = async (mode: Mode | null) => {
     setError('');
     setBusy(true);
-    const r = await setCampaignOverride<Campaign>({ id: campaign.id }, overrideBody(node, mode));
+    const r = await setCampaignOverride<Campaign>({ station: campaign.station, id: campaign.id }, overrideBody(node, mode));
     setBusy(false);
     if (!r.ok) return setError(r.error);
     onSaved(r.data);
   };
   const status = node.status ?? 'ready';
   const canLaunch = canStart && !campaign.ended && (status === 'ready' || status === 'claimed-no-ship');
-  const ship = status === 'underway' ? (shipOfChild(node, ships.value) ?? ships.value.find((s) => isLocal(s) && (s.name === node.ship || s.session === node.ship))) : undefined;
+  const ship = status === 'underway' ? (shipOfChild(node, ships.value, campaign.station) ?? ships.value.find((s) => otherStation(s) === campaign.station && (s.name === node.ship || s.session === node.ship))) : undefined;
   const canLaunchAnother = !!ship && canStart && !campaign.ended;
   return (
     <Sheet label={node.title} onClose={onClose}>
@@ -341,11 +352,11 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
             <Button
               variant="primary"
               label="Open bridge"
-              href={shipPath(ship) + bridgeSearch(ship.fleet)}
+              href={shipPath(ship) + bridgeSearch(refIn(ship))}
               onClick={(e) => {
                 if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
-                go(shipPath(ship), bridgeSearch(ship.fleet));
+                go(shipPath(ship), bridgeSearch(refIn(ship)));
               }}
             />
           ) : null}
@@ -373,7 +384,7 @@ function WorkRepo({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
   const [error, setError] = useState('');
   const workRepoKey = ['campaign', campaign.id, 'work-repo'] as const;
   const save = async () => {
-    const r = await setCampaignWorkRepo<Campaign>({ id: campaign.id }, text.trim());
+    const r = await setCampaignWorkRepo<Campaign>({ station: campaign.station, id: campaign.id }, text.trim());
     if (!r.ok) return setError(r.error);
     setError('');
     setEditing(false);
@@ -411,7 +422,7 @@ function MaxShips({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
   const [error, setError] = useState('');
   const key = ['campaign', campaign.id, 'max-ships'] as const;
   const send = async (value: number | null) => {
-    const r = await setCampaignMaxShips<Campaign>({ id: campaign.id }, value);
+    const r = await setCampaignMaxShips<Campaign>({ station: campaign.station, id: campaign.id }, value);
     if (!r.ok) return setError(r.error);
     setError('');
     onSaved(r.data);
@@ -444,10 +455,11 @@ function MaxShips({ campaign, onSaved }: { campaign: Campaign; onSaved: (c: Camp
   );
 }
 
-function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: string; commitment: { id: string; auto_merge?: boolean }; onSaved: (on: boolean) => void }) {
+function CampaignAutoMerge({ fleet, station, commitment, onSaved }: { fleet: string; station?: string; commitment: { id: string; auto_merge?: boolean }; onSaved: (on: boolean) => void }) {
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const busy = useRef(false);
+  const [asked, setAsked] = useState(false);
   const on = !!commitment.auto_merge;
   const id = useId();
   const labelId = `${id}-label`;
@@ -476,10 +488,15 @@ function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: string; comm
           </span>
           <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it.</span>
         </div>
-        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} onClick={() => void toggle()}>
+        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} aria-disabled={station ? 'true' : undefined} onClick={() => (station ? setAsked(true) : void toggle())}>
           <span class="track" aria-hidden="true" />
         </button>
       </div>
+      {station && asked ? (
+        <p role="tooltip" class="menu-tip">
+          {onlyOn(station)}
+        </p>
+      ) : null}
       {error ? (
         <div class="peek-form">
           {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
@@ -501,11 +518,16 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const [doneOpen, setDoneOpen] = useState(false);
   const fastSince = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const live = useRef(true);
+  // Bumped when the page moves on, so an answer for the campaign it left is dropped.
+  const run = useRef(0);
+  // The id alone doesn't say whose campaign this is: '' is this station, null not known yet.
+  const from = fleetPending.value ? null : (activeFleetAddress.value?.station ?? '');
 
   const load = async () => {
-    const r = await fetchCampaign<Campaign>({ id });
-    if (!live.current) return;
+    if (from === null) return;
+    const mine = run.current;
+    const r = await fetchCampaign<Campaign>({ station: from || undefined, id });
+    if (mine !== run.current) return;
     clearTimeout(timer.current);
     if (!r.ok) {
       setMissing(r.error);
@@ -514,8 +536,8 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     } else {
       setMissing('');
       setRefreshFailed(false);
-      setCampaign(r.data);
-      noteCampaign(r.data);
+      setCampaign(campaignFrom(r.data, from));
+      noteCampaign(r.data, from);
       if (r.data.reading) fastSince.current ??= Date.now();
       else fastSince.current = null;
       timer.current = setTimeout(() => void load(), nextPoll({ reading: r.data.reading, fastForMs: fastSince.current ? Date.now() - fastSince.current : 0 }));
@@ -523,17 +545,16 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   };
 
   useEffect(() => {
-    live.current = true;
     setCampaign(null);
     void load();
     return () => {
-      live.current = false;
+      run.current++;
       clearTimeout(timer.current);
     };
-  }, [id]);
+  }, [id, from]);
 
   const children = leaves(campaign?.root);
-  const shipsKey = childShipsKey(campaign?.root ? [campaign.root, ...children] : children, ships.value);
+  const shipsKey = childShipsKey(campaign?.root ? [campaign.root, ...children] : children, ships.value, campaign?.station);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -545,7 +566,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
 
   const fleet = openableFleets.value.find((f) => campaign && refOf(f) === refIn(campaign));
   const canStart = !!fleet && fleet.docks.length > 0;
-  const sliceCtx = { ended: !!campaign?.ended, canStart };
+  const sliceCtx = { ended: !!campaign?.ended, canStart, station: campaign?.station };
   const checked = keepSelectable(selected, children, sliceCtx, ships.value);
   useEffect(() => {
     if (checked.length !== selected.length) setSelected(checked);
@@ -561,10 +582,10 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
 
   const groups = campaign.root ? groupChildren(campaign.root) : [];
   const { closed, total } = campaign.progress;
-  const shipName = (n: CampaignNode) => shipOfChild(n, ships.value)?.name;
+  const shipName = (n: CampaignNode) => shipOfChild(n, ships.value, campaign.station)?.name;
   const now = useNow();
   const clockOf = (n: CampaignNode) => {
-    const s = shipOfChild(n, ships.value);
+    const s = shipOfChild(n, ships.value, campaign.station);
     return s && isRunning(s) ? runningFor(s.launched, now) : '';
   };
   const unreadable = hasUnreadable(campaign.root);
@@ -572,19 +593,22 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const picked = [campaign.root, ...children].find((c) => c?.url === pickedUrl) ?? null;
   const toggle = (url: string) => setSelected(checked.includes(url) ? checked.filter((u) => u !== url) : [...checked, url]);
 
+  // A write's answer never says whose campaign it is, so the station it was read from stays.
+  const saved = (c: Campaign) => setCampaign({ ...campaign, ...c, station: campaign.station, root: c.root ?? campaign.root });
+
   const changeFollow = async (send: () => Promise<Result<Campaign>>) => {
     setFollowChangeError('');
     const r = await send();
     if (!r.ok) setFollowChangeError(r.error);
     else {
-      setCampaign({ ...r.data, root: r.data.root ?? campaign.root });
-      noteCampaign(r.data);
+      setCampaign(campaignFrom({ ...r.data, root: r.data.root ?? campaign.root }, campaign.station));
+      noteCampaign(r.data, campaign.station);
       void refreshCampaigns();
     }
   };
 
-  const unfollow = () => changeFollow(() => unfollowCampaign<Campaign>({ id: campaign.id }));
-  const followAgain = () => changeFollow(() => followCampaign<Campaign>({ reference: campaign.url }));
+  const unfollow = () => changeFollow(() => unfollowCampaign<Campaign>({ station: campaign.station, id: campaign.id }));
+  const followAgain = () => changeFollow(() => followCampaign<Campaign>({ reference: campaign.url, ...(campaign.station && { fleet: campaign.fleet }) }, campaign.station));
 
   const rootHref = safeHref(campaign.url);
   const ref = `${campaign.repo.replace(/^https?:\/\//, '')}#${campaign.number}`;
@@ -602,13 +626,13 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     <main class="panel camp-page">
       <div class="camp-bar">
         <a
-          href={`/app/campaigns${search(campaign.fleet)}`}
+          href={`/app/campaigns${search(refIn(campaign))}`}
           class="crumb"
           onClick={(e) => {
             if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
             endedOpen.value = campaign.ended;
-            go('/app/campaigns', search(campaign.fleet));
+            go('/app/campaigns', search(refIn(campaign)));
           }}
         >
           Campaigns
@@ -627,7 +651,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
           </span>
         ) : null}
         {campaign.ended ? <span class="pill ended">Ended</span> : null}
-        <WorkRepo campaign={campaign} onSaved={(c) => setCampaign({ ...campaign, ...c, root: c.root ?? campaign.root })} />
+        <WorkRepo campaign={campaign} onSaved={saved} />
         {!campaign.ended ? (
           <Button variant="quiet" label="Unfollow" pending={['campaign', campaign.id, 'unfollow']} onClick={unfollow} />
         ) : campaign.end_reason === 'unfollowed' ? (
@@ -645,7 +669,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
       <p class="meta">
         {campaign.reading ? 'Reading the tree…' : campaign.last_read ? `Last read ${when(campaign.last_read)}` : 'Not read yet'}
       </p>
-      {!campaign.ended ? <MaxShips key={`${campaign.id}:${campaign.max_ships ?? ''}`} campaign={campaign} onSaved={(c) => setCampaign({ ...campaign, ...c, root: c.root ?? campaign.root })} /> : null}
+      {!campaign.ended ? <MaxShips key={`${campaign.id}:${campaign.max_ships ?? ''}`} campaign={campaign} onSaved={saved} /> : null}
       {campaign.commitment ? (
         <p class="meta">{['AdmiralBot is working on this campaign', ...commitmentMarks(campaign.commitment)].join(' · ')}</p>
       ) : !campaign.ended ? (
@@ -655,6 +679,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
         <CampaignAutoMerge
           key={campaign.commitment.id}
           fleet={campaign.fleet}
+          station={campaign.station}
           commitment={campaign.commitment}
           onSaved={(on) => setCampaign((c) => (c?.commitment ? { ...c, commitment: { ...c.commitment, auto_merge: on } } : c))}
         />
@@ -720,7 +745,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
                             {r.prefix ? <span class="muted">{r.prefix} / </span> : null}
                             {r.node.title}
                           </span>
-                          {ship && !['done', 'blocked'].includes(r.node.status ?? '') ? <StationPill ship={shipOfChild(r.node, ships.value)!} /> : null}
+                          {ship && !['done', 'blocked'].includes(r.node.status ?? '') ? <StationPill ship={shipOfChild(r.node, ships.value, campaign.station)!} /> : null}
                           {blockers.length > 0 ? <span class="ti-sub">Waits on {blockers.join(', ')}</span> : null}
                         </span>
                         <span class="ti-state">
@@ -753,8 +778,8 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
             setPickedUrl('');
           }}
           onSaved={(c) => {
-            setCampaign({ ...campaign, ...c, root: c.root ?? campaign.root });
-            noteCampaign(c);
+            saved(c);
+            noteCampaign(c, campaign.station);
           }}
         />
       ) : null}
