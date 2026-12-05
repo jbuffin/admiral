@@ -382,6 +382,24 @@ func socketShips(t *testing.T, c *websocket.Conn, what string, want []string, ok
 	}
 }
 
+// firstShipsWith is the first ships message on c that lists the ship.
+func firstShipsWith(t *testing.T, c *websocket.Conn, station, session string) shipsMessage {
+	t.Helper()
+	ctx := testCtx(t)
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			failRequest(t, "the ships socket listing "+session, err)
+		}
+		var m shipsMessage
+		if json.Unmarshal(data, &m) == nil && m.Type == "ships" && slices.ContainsFunc(m.Ships, func(sh shipOnStation) bool {
+			return sh.Station == station && sh.Session == session
+		}) {
+			return m
+		}
+	}
+}
+
 type shipsMessage struct {
 	Type    string
 	Ships   []shipOnStation
@@ -588,10 +606,15 @@ func TestStationsListEachOthersShips(t *testing.T) {
 	wa.in = &fleetInst{instance: a.instance}
 	socketA = dial(a.instance)
 	socketA.SetReadLimit(-1)
-	socketShips(t, socketA, "on station A restarted with B still stopped", slices.Clone(all), offlineB)
-	if seen != lastSeen {
-		t.Errorf("station A last saw B at %s before its restart and says %s after it", lastSeen, seen)
+	// The first list naming B's ship already has B offline.
+	first := firstShipsWith(t, socketA, idB, onB)
+	if off, is := first.Offline[idB]; !is || off.Seen != lastSeen {
+		t.Fatalf("station A restarted lists B's ship with offline %+v, want B last seen at %s", first.Offline, lastSeen)
 	}
+	// An unchanged list is not sent again, so the full one is read on a new socket.
+	socketA = dial(a.instance)
+	socketA.SetReadLimit(-1)
+	socketShips(t, socketA, "on station A restarted with B still stopped", slices.Clone(all), offlineB)
 
 	b.tsProc = b.rig.start(true, false)
 	wb.in = &fleetInst{instance: b.instance}

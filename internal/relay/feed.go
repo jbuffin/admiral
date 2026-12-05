@@ -123,6 +123,7 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 	if r.feeds == nil {
 		r.feeds = map[string]*stationFeed{}
 	}
+	repairedIDs := map[string]bool{}
 	for id, f := range r.feeds {
 		if s, ok := paired[id]; !ok || repaired(s, f.station) {
 			f.cancel()
@@ -130,6 +131,7 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 			droppedShips = droppedShips || len(f.ships) > 0 || f.offline
 			f.stopOutage()
 			if ok {
+				repairedIDs[id] = true
 				r.keep(f, true)
 			}
 			droppedItems = droppedItems || len(f.items) > 0
@@ -147,8 +149,10 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 			continue
 		}
 		feedCtx, cancel := context.WithCancel(ctx)
-		f := &stationFeed{station: s, cancel: cancel, ships: r.stored[id].Ships, seen: r.stored[id].Seen}
-		seeded = seeded || len(f.ships) > 0
+		st, stored := r.stored[id]
+		// A re-paired station is answering now; any other stored one has not been heard from since this Admiral started.
+		f := &stationFeed{station: s, cancel: cancel, ships: st.Ships, seen: st.Seen, offline: stored && !repairedIDs[id]}
+		seeded = seeded || len(f.ships) > 0 || f.offline
 		r.feeds[id] = f
 		running.Add(1)
 		go func() {
