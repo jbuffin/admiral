@@ -1,5 +1,6 @@
 import { thisStation } from './shipAddress';
-import { hasPairedStation, stationName, stationOnline } from './stations';
+import { offlineStation } from './shipsLink';
+import { hasPairedStation, offlineDetail, stationName, stationOnline } from './stations';
 
 function Mac() {
   return (
@@ -27,10 +28,12 @@ export function StationPill({ ship }: { ship: { station?: string } }) {
   const id = ship.station || thisStation.value;
   if (!hasPairedStation() || !id) return null;
   const name = stationName(id);
+  const gone = offlineStation(id);
   return (
-    <span class="station-pill" title={`Runs on ${name}`}>
+    <span class={`station-pill${gone ? ' offline' : ''}`} title={gone ? `${name} · offline, ${offlineDetail(gone)}` : `Runs on ${name}`}>
       <Mac />
-      <span>{name}</span>
+      <span class="station-name">{name}</span>
+      {gone ? <span class="station-off">offline</span> : null}
     </span>
   );
 }

@@ -5,10 +5,10 @@ import { fleetSearch, homeStation, loadFleets, setFleetsView } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { useWatch } from './hooks/watch';
 import { LinkedFleets } from './LinkedFleets';
-import { relativeTime } from './prSections';
 import { expiryState, formatCode, signedOutLine } from './remoteAccess';
 import { go, remotePath } from './router';
 import { StationFigures } from './StationFigures';
+import { offlineDetail } from './stations';
 import { useStationFigures } from './useStationFigures';
 
 type OnResult = (r: Result<unknown>) => void;
@@ -18,9 +18,7 @@ const RELOAD_MS = 30_000;
 
 function statusLine(s: StationStatus | PairedStation): string {
   if (s.online) return 'Online';
-  const lastSeen = 'lastSeen' in s ? s.lastSeen : '';
-  // Go's zero time parses to before 1970.
-  return Date.parse(lastSeen) > 0 ? `Offline · seen ${relativeTime(lastSeen, Date.now())}` : 'Offline · never seen';
+  return `Offline · ${offlineDetail({ seen: 'lastSeen' in s ? s.lastSeen : undefined, reason: s.reason })}`;
 }
 
 function tailnetHost(remote: RemoteView | null): string {

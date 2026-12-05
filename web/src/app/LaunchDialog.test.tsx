@@ -5,8 +5,8 @@ import { setFleetsView } from './fleets';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
 import { LaunchForm, type CampaignChildRef, type OrderRef } from './LaunchDialog';
 import { thisStation } from './shipAddress';
-import { resources } from './shipsLink';
-import { SELF, STUDIO } from './testStations';
+import { offline, resources, ships, shipsFresh, shipsLoaded, watchShips } from './shipsLink';
+import { FakeSocket, SELF, STUDIO } from './testStations';
 import { ToastRegion } from './ToastRegion';
 
 const home = (id: string) => setFleetsView({ fleets: [], default_fleet: '', default_fleet_fallback: true, home_station: id });
@@ -1004,7 +1004,7 @@ const ANVIL = 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4';
 const BARNACLE = 'e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5';
 
 type Key = { key: string; name: string };
-const paired = (id: string, name: string, over: { online?: boolean; fleets?: Key[]; ships?: number; missing?: string[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
+const paired = (id: string, name: string, over: { online?: boolean; reason?: string; fleets?: Key[]; ships?: number; missing?: string[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
 const linkOf = (...pairs: [string, string][]) => ({ id: pairs.join('-'), fleets: pairs.map(([station, fleet]) => ({ station, fleet })) });
 const linked = linkOf([SELF, 'zulu'], [STUDIO, 'work']);
 function stationsView(stations: ReturnType<typeof paired>[] = [], links: ReturnType<typeof linkOf>[] = [], recent: string[] = [], ships = 0) {
@@ -1402,6 +1402,43 @@ test.each([
   await waitFor(() => expect(checkout().value).toBe(proj));
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
+});
+
+test.each([
+  ['when it was seen', { seen: '2026-12-05T11:46:00Z' }, 'Offline · seen 14m ago'],
+  ['the reason in place of that', { seen: '2026-12-05T11:46:00Z', reason: 'on a different API version · update **Studio**' }, 'Offline · on a different API version · update **Studio**'],
+])('an offline station’s card gains %s once the ships list says so', async (_, entry, said) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-05T12:00:00Z'));
+  FakeSocket.all = [];
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { online: false })], [linked])) });
+  vi.stubGlobal('WebSocket', FakeSocket);
+  const stop = watchShips();
+  onTestFinished(() => {
+    stop();
+    offline.value = {};
+    ships.value = [];
+    shipsLoaded.value = false;
+    shipsFresh.value = false;
+    vi.useRealTimers();
+  });
+  open();
+  await ready();
+  expect(await card(/^Studio/)).toContain('Offline');
+  expect(await card(/^Studio/)).not.toContain('·');
+
+  await act(() => FakeSocket.ships()[0].receive({ type: 'ships', ships: [], offline: { [STUDIO]: entry } }));
+  await waitFor(async () => expect(await card(/^Studio/)).toContain(said));
+  expect((await stationRadio(/^Studio/)).disabled).toBe(true);
+  if ('reason' in entry) expect(await card(/^Studio/)).not.toContain('ago');
+});
+
+test('before the ships list says anything, an offline station’s card gives the reason the stations list carries', async () => {
+  const reason = 'on a different API version · update Studio';
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { online: false, reason })], [linked])) });
+  open();
+  await ready();
+  expect(await card(/^Studio/)).toContain(`Offline · ${reason}`);
 });
 
 test('a station that went offline since the sheet opened is greyed as Offline, naming it only as the card title', async () => {
