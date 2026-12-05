@@ -294,7 +294,8 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   };
   const status = node.status ?? 'ready';
   const canLaunch = canStart && !campaign.ended && (status === 'ready' || status === 'claimed-no-ship');
-  const ship = status === 'underway' ? (shipOfChild(node, ships.value, campaign.station) ?? ships.value.find((s) => otherStation(s) === campaign.station && (s.name === node.ship || s.session === node.ship))) : undefined;
+  // A child held on another station names no local ship, even one of the same name.
+  const ship = status === 'underway' && !node.ship_station ? (shipOfChild(node, ships.value, campaign.station) ?? ships.value.find((s) => otherStation(s) === campaign.station && (s.name === node.ship || s.session === node.ship))) : undefined;
   const canLaunchAnother = !!ship && canStart && !campaign.ended;
   return (
     <Sheet label={node.title} onClose={onClose}>
@@ -302,6 +303,7 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
         <p class="mono">
           {node.repo ? `${node.repo}#${node.number}` : `#${node.number}`} · {statusLabel(status)}
           {node.ship ? ` · ${node.ship}` : ''}
+          {node.ship_station ? ` on ${node.ship_station}` : ''}
         </p>
         <IssueLabels labels={node.labels} />
         {safeHref(node.url) ? (
@@ -385,6 +387,7 @@ function stateOf(r: Row, ship: string | undefined, ended: boolean, clock: string
   const running = clock ? ` · ${clock}` : '';
   if (n.status === 'done') return 'closed';
   if (n.status === 'blocked') return '';
+  if (n.status === 'underway' && n.ship_station) return `Underway · ${n.ship ?? ''} on ${n.ship_station}${running}`;
   if (n.status === 'underway') return `Underway · ${ship ?? n.ship ?? ''}${running}`;
   if (ship) return `Underway · ${ship}${running}`;
   if (ended) return '';
@@ -589,10 +592,11 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
 
   const groups = campaign.root ? groupChildren(campaign.root) : [];
   const { closed, total } = campaign.progress;
-  const shipName = (n: CampaignNode) => shipOfChild(n, ships.value, campaign.station)?.name;
+  const localShip = (n: CampaignNode) => (n.ship_station ? undefined : shipOfChild(n, ships.value, campaign.station));
+  const shipName = (n: CampaignNode) => localShip(n)?.name;
   const now = useNow();
   const clockOf = (n: CampaignNode) => {
-    const s = shipOfChild(n, ships.value, campaign.station);
+    const s = localShip(n);
     return s && isRunning(s) ? runningFor(s.launched, now) : '';
   };
   const unreadable = hasUnreadable(campaign.root);
@@ -751,7 +755,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
                             {r.prefix ? <span class="muted">{r.prefix} / </span> : null}
                             {r.node.title}
                           </span>
-                          {ship && !['done', 'blocked'].includes(r.node.status ?? '') ? <StationPill ship={shipOfChild(r.node, ships.value, campaign.station)!} /> : null}
+                          {ship && !['done', 'blocked'].includes(r.node.status ?? '') ? <StationPill ship={localShip(r.node)!} /> : null}
                           {blockers.length > 0 ? <span class="ti-sub">Waits on {blockers.join(', ')}</span> : null}
                         </span>
                         <span class="ti-state">

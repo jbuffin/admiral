@@ -33,6 +33,7 @@ export interface CampaignNode {
   default_skill?: SkillView;
   blockers?: Blocker[];
   ship?: string;
+  ship_station?: string;
   children?: CampaignNode[];
 }
 

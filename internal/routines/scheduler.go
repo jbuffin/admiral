@@ -718,9 +718,9 @@ func (s *Scheduler) launch(ctx context.Context, fleet string, r Routine, l Launc
 		RoutineKey: routineKey(r.ID), TriggerID: id, EventURL: eventURL,
 	})
 	switch {
-	case lerr != nil && lerr.Cause == launcher.CauseIssueHeld && accepted:
+	case lerr != nil && lerr.Cause == launcher.CauseIssueHeld:
 		delete(s.waiting, r.ID)
-		return s.skipHeld(fleet, r, rec, lerr.HeldBy, lerr.Msg)
+		return s.skipHeld(fleet, r, rec, lerr.HeldBy, lerr.HeldStation, lerr.Msg)
 	case lerr != nil && lerr.Wait != "" && accepted:
 		return ErrBusy
 	case lerr != nil && lerr.Wait != "":
@@ -744,16 +744,33 @@ func (e busyHeld) Error() string        { return e.msg }
 func (e busyHeld) Is(target error) bool { return target == ErrBusy }
 
 // heldRecord turns rec into the skip written when a ship already holds the item; nothing launched, so it carries no restriction.
-func heldRecord(rec Trigger, heldBy string) Trigger {
-	rec.Outcome, rec.Reason, rec.HeldBy, rec.Restricted = Skipped, ReasonRefHasShip, heldBy, ""
+func heldRecord(rec Trigger, heldBy, station string) Trigger {
+	rec.Outcome, rec.Reason, rec.HeldBy, rec.HeldStation, rec.Restricted = Skipped, ReasonRefHasShip, heldBy, station, ""
 	return rec
 }
 
+// holder names the ship that already has ref: one of this station's, else another station's and that station.
+func (s *Scheduler) holder(fleet, ref string) (session, station string, ok bool) {
+	if s.Holder != nil {
+		if session, ok = s.Holder(fleet, ref); ok {
+			return session, "", true
+		}
+	}
+	if s.PeerHolder != nil {
+		return s.PeerHolder(fleet, ref)
+	}
+	return "", "", false
+}
+
 // skipHeld records that a ship already holds the item the run was for, launches nothing, and answers ErrBusy with msg.
-func (s *Scheduler) skipHeld(fleet string, r Routine, rec Trigger, heldBy, msg string) error {
-	s.recordFor(fleet, r, heldRecord(rec, heldBy))
+func (s *Scheduler) skipHeld(fleet string, r Routine, rec Trigger, heldBy, station, msg string) error {
+	s.recordFor(fleet, r, heldRecord(rec, heldBy, station))
 	if msg == "" {
-		msg = "this PR or issue already has a ship (" + heldBy + ")"
+		who := heldBy
+		if station != "" {
+			who += " on " + station
+		}
+		msg = "this PR or issue already has a ship (" + who + ")"
 	}
 	return busyHeld{msg}
 }

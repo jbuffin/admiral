@@ -58,10 +58,12 @@ type nodeView struct {
 	Status     string        `json:"status"`
 	Blockers   []blockerView `json:"blockers"`
 	Ship       string        `json:"ship"`
-	Mode       string        `json:"mode"`
-	Skill      skillView     `json:"skill"`
-	Labels     []string      `json:"labels"`
-	Children   []nodeView    `json:"children"`
+	// ShipStation is set when Ship runs on another station.
+	ShipStation string     `json:"ship_station,omitempty"`
+	Mode        string     `json:"mode"`
+	Skill       skillView  `json:"skill"`
+	Labels      []string   `json:"labels"`
+	Children    []nodeView `json:"children"`
 
 	Overridden   bool       `json:"overridden,omitempty"`
 	DefaultMode  string     `json:"default_mode,omitempty"`
@@ -115,7 +117,7 @@ func toNode(n *campaigns.Node) *nodeView {
 		return nil
 	}
 	out := &nodeView{Number: n.Number, Title: n.Title, URL: n.URL, Repo: n.Repo, Closed: n.Closed, Parent: n.Parent,
-		Unreadable: n.Unreadable, Status: string(n.Status), Ship: n.Ship, Mode: string(n.Mode),
+		Unreadable: n.Unreadable, Status: string(n.Status), Ship: n.Ship, ShipStation: n.ShipStation, Mode: string(n.Mode),
 		Skill:  skillView{n.Skill.Kind, n.Skill.Name, n.Skill.Args},
 		Labels: append([]string{}, n.Labels...), Blockers: []blockerView{}, Children: []nodeView{}}
 	if n.Overridden {
@@ -476,6 +478,9 @@ func (s *Service) launch(ctx context.Context, f Followed, childURL string, start
 	f, _ = s.Store.Get(f.ID)
 	n := find(s.view(f).Root, childURL)
 	if lerr := launchable(n, "that issue", startAnyway, anyway); lerr != nil {
+		if n != nil && n.Status == campaigns.Underway {
+			s.nameHolder(lerr, n.URL)
+		}
 		return nil, lerr
 	}
 	req.Source, req.OrderID = SourceKey, OrderID(f.ID, n.URL)
@@ -498,6 +503,14 @@ func (s *Service) launch(ctx context.Context, f Followed, childURL string, start
 		return nil, lerr
 	}
 	return got, nil
+}
+
+// nameHolder gives a held child's refusal the fields that let a launch by hand offer to go ahead anyway.
+func (s *Service) nameHolder(lerr *launcher.Error, url string) {
+	k, ok := ships.ClaimKey(url)
+	if h := s.groupClaims()[k]; ok && h.Station != "" {
+		lerr.Cause, lerr.HeldBy, lerr.HeldStation, lerr.HeldStationID = launcher.CauseIssueHeld, h.Ship.Session, h.Station, h.StationID
+	}
 }
 
 // sameSkill compares a picked skill with a child's resolved one; Commodore and Just launch ignore the name, which the
@@ -537,7 +550,11 @@ func launchable(n *campaigns.Node, what string, startAnyway, anyway bool) *launc
 	case n.Status == campaigns.Done:
 		return orderError(http.StatusConflict, what+" is done")
 	case n.Status == campaigns.Underway && !anyway:
-		return orderError(http.StatusConflict, what+" already has a ship ("+n.Ship+")")
+		who := n.Ship
+		if n.ShipStation != "" {
+			who += " on " + n.ShipStation
+		}
+		return orderError(http.StatusConflict, what+" already has a ship ("+who+")")
 	case n.Status == campaigns.Blocked:
 		urls := make([]string, 0, len(n.Blockers))
 		for _, b := range n.Blockers {

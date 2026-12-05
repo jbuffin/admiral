@@ -409,23 +409,39 @@ func hasChild(n *github.TreeNode, keys map[string]bool) bool {
 
 // view folds the campaign's tree with the live claims and the stored overrides.
 func (s *Service) view(f Followed) campaigns.Campaign {
-	claims := map[string]string{}
+	claims, stations := map[string]string{}, map[string]string{}
+	var held map[string]string
 	if s.Claims != nil {
-		held := s.Claims()
-		var walk func(n *github.TreeNode)
-		walk = func(n *github.TreeNode) {
-			if k, ok := ships.ClaimKey(n.URL); ok && held[k] != "" {
+		held = s.Claims()
+	}
+	group := s.groupClaims()
+	var walk func(n *github.TreeNode)
+	walk = func(n *github.TreeNode) {
+		if k, ok := ships.ClaimKey(n.URL); ok {
+			if held[k] != "" {
 				claims[n.URL] = held[k]
-			}
-			for _, c := range n.Children {
-				walk(c)
+			} else if h := group[k]; h.Station != "" {
+				claims[n.URL], stations[n.URL] = h.Ship.Name, h.Station
+				if h.Ship.Name == "" {
+					claims[n.URL] = h.Ship.Session
+				}
 			}
 		}
-		if f.Tree != nil {
-			walk(f.Tree)
+		for _, c := range n.Children {
+			walk(c)
 		}
 	}
-	return campaigns.Build(campaigns.Input{Tree: f.Tree, Claims: claims, Overrides: f.Overrides})
+	if f.Tree != nil {
+		walk(f.Tree)
+	}
+	return campaigns.Build(campaigns.Input{Tree: f.Tree, Claims: claims, Stations: stations, Overrides: f.Overrides})
+}
+
+func (s *Service) groupClaims() map[string]ships.Holder {
+	if s.GroupClaims == nil {
+		return nil
+	}
+	return s.GroupClaims()
 }
 
 func find(n *campaigns.Node, url string) *campaigns.Node {

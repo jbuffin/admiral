@@ -496,7 +496,7 @@ func serve(args []string) error {
 			}
 			return client.Host(), github.RouterFromFleets(current).Claims(fleet, client.Host()), true
 		},
-		Claims: shipService.Claims, Launch: shipService.Launch}
+		Claims: shipService.Claims, GroupClaims: shipService.GroupClaims, Launch: shipService.Launch}
 	defer campaignService.Close()
 	shipService.Orders = campaignService
 	shipService.FollowDrafted = campaignService.FollowDrafted
@@ -683,7 +683,7 @@ func serve(args []string) error {
 	shipService.EventShip = eventShip(routineStore, listedShips(allShips))
 	routineScheduler.EndHarness = wallClockEnder(host)
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
-	wireEvents(supervisor, routineStore, routineScheduler, allShips, lk, newReviewer(lk), lookoutActs, tmuxPath != "")
+	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "")
 	inboxService.LaunchEvent = launchEvent(routineScheduler)
 	wireStandingOrders(shipService.Launcher, routineStore, routineService, cfg)
 	chatService.OnReply = reportReplyPush(chatService, func(fleet string) string {

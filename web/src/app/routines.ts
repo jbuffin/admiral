@@ -37,6 +37,7 @@ export interface RoutineRun {
   outcome: Outcome;
   ship?: string;
   held_by?: string;
+  held_station?: string;
   via?: string;
   reason?: string;
   action?: string;
@@ -121,6 +122,8 @@ export function runLine(run: RoutineRun): { dot: RunDot; text: string; ship?: st
     case 'reported':
       return { dot: 'idle', text: `Report only, would have run: ${run.action ?? 'its action'}` };
     case 'skipped':
+      // No link: this station cannot open a ship on another one.
+      if (run.held_by && run.held_station) return { dot: 'idle', text: `Skipped: ${run.held_by} on ${run.held_station} is already on it` };
       if (run.held_by) return { dot: 'idle', text: `Skipped: ${run.held_by} is already on it`, ship: run.held_by };
       return { dot: 'idle', text: `Skipped${why}` };
     case 'missed':
