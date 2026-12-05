@@ -388,6 +388,8 @@ type shipOnStation struct {
 	Station  string   `json:"station"`
 	Session  string   `json:"session"`
 	Position *shipPos `json:"position"`
+	// OrderStation is the station whose source holds the ship's order.
+	OrderStation string `json:"order_station"`
 }
 
 // pairStations has b add a, and returns both station IDs.

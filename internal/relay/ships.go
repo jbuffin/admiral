@@ -38,8 +38,8 @@ type stationRoute struct {
 	slow         bool
 	merges       bool   // passes this station's merge guard first
 	unready      string // the 503 when this station has no routes of its own to serve it
-	// check refuses a body that may not be forwarded.
-	check func(http.ResponseWriter, []byte) bool
+	// rewrite is the body to forward, or the refusal it writes.
+	rewrite func(*Relay, http.ResponseWriter, []byte) ([]byte, bool)
 }
 
 // A body cap is never under what the ship's own station reads for that route.
@@ -158,8 +158,10 @@ func (r *Relay) passOn(w http.ResponseWriter, req *http.Request, route stationRo
 		if body, ok = readBody(w, req, route.maxBody); !ok {
 			return
 		}
-		if route.check != nil && !route.check(w, body) {
-			return
+		if route.rewrite != nil {
+			if body, ok = route.rewrite(r, w, body); !ok {
+				return
+			}
 		}
 	}
 	if req.URL.RawQuery != "" {
@@ -259,7 +261,7 @@ func (r *Relay) paired(id string) (auth.PairedStation, bool) {
 	return auth.PairedStation{}, false
 }
 
-// call is the station's answer to one request, or the failure it writes.
+// call is the station's answer to one request, or the failure it writes; a refused token keeps its status.
 func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.PairedStation, route stationRoute, method, target string, body []byte) (int, []byte, bool) {
 	timeout, fallback := r.Timeout, forwardTimeout
 	if route.slow {
@@ -294,7 +296,7 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	// A 401 passed on would tell the browser it is signed out of this Admiral.
 	if refusedToken(resp.StatusCode) {
 		writeError(w, http.StatusBadGateway, station.Name+" refused this Admiral's token")
-		return 0, nil, false
+		return resp.StatusCode, nil, false
 	}
 	// Cut JSON would read as a broken page, so an answer over the cap is refused whole.
 	if int64(len(answer)) > route.maxAnswer {

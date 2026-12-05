@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -41,6 +42,21 @@ type file struct {
 	CommitmentKeys map[string]string `json:"commitment_keys,omitempty"`
 	// The PR and stack URLs the server launched or ordered each session's ship on; auto-merge leaves them.
 	LaunchedOn map[string][]string `json:"launched_on,omitempty"`
+	// Keyed per claim, so a second launch of one order never overwrites the first's.
+	SentOrders map[string]SentOrder `json:"sent_orders,omitempty"`
+}
+
+// SentOrder is an order launched on another station, held until that station's ship for it ends.
+type SentOrder struct {
+	Source      string    `json:"source"`
+	OrderID     string    `json:"order_id"`
+	Station     string    `json:"station"`
+	StationName string    `json:"station_name"`
+	Session     string    `json:"session,omitempty"`
+	Seen        bool      `json:"seen,omitempty"`
+	At          time.Time `json:"at"` // when the call to the station last ended, or was made
+	Stack       bool      `json:"stack,omitempty"`
+	Told        bool      `json:"told,omitempty"` // the source was told it launched
 }
 
 // Text outlives the report's deletion and a restart. Once typed (or finished for good) Done is
@@ -111,6 +127,7 @@ func Open(dir string) (*Store, error) {
 	s.data.FirstLaunches = f.FirstLaunches
 	s.data.CommitmentKeys = f.CommitmentKeys
 	s.data.LaunchedOn = f.LaunchedOn
+	s.data.SentOrders = f.SentOrders
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}
@@ -304,6 +321,30 @@ func union(into, urls []string) []string {
 		}
 	}
 	return into
+}
+
+func (s *Store) SentOrders() map[string]SentOrder {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.data.SentOrders)
+}
+
+// SetSentOrder writes the file now: a lost record would let a restart launch the order twice.
+func (s *Store) SetSentOrder(id string, o SentOrder) error {
+	s.mu.Lock()
+	if s.data.SentOrders == nil {
+		s.data.SentOrders = map[string]SentOrder{}
+	}
+	s.data.SentOrders[id] = o
+	s.mu.Unlock()
+	return s.Flush()
+}
+
+func (s *Store) DropSentOrder(id string) error {
+	s.mu.Lock()
+	delete(s.data.SentOrders, id)
+	s.mu.Unlock()
+	return s.Flush()
 }
 
 // QueueResume ignores a known key, pending or done, and writes the file now: the report may be

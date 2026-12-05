@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
@@ -39,6 +40,14 @@ type Recents interface {
 
 var _ Recents = (*auth.Auth)(nil)
 
+// Orders reads this station's own sources for a launch on another station; *ships.Service is one.
+type Orders interface {
+	// ResolveOrder reads an order without holding it.
+	ResolveOrder(source, id string) (launcher.SentOrder, *launcher.Error)
+	// ClaimOrder reads an order and holds it until the claim's outcome.
+	ClaimOrder(launcher.OrderAsk) (launcher.OrderClaim, *launcher.Error)
+}
+
 type Relay struct {
 	// Self is this Admiral's station ID.
 	Self     string
@@ -47,6 +56,8 @@ type Relay struct {
 	Links Links
 	// Recents is told of each launch that started.
 	Recents Recents
+	// Orders resolves and claims the orders a launch on another station names.
+	Orders Orders
 	// HasFleet reports whether this Admiral has the fleet with that key.
 	HasFleet func(key string) bool
 	// StationOf is the station making the request, empty for any other caller.

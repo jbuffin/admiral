@@ -241,9 +241,7 @@ func TestALaunchRefusedHereCallsNoStation(t *testing.T) {
 		"new link beside the held one":  {linkedToBarnacle(), map[string]any{"station_fleet": "gamma", "link": true}, http.StatusConflict, "", nil},
 		"station fleet in another link": {&links{refuse: "fleet gamma is already in another link"}, map[string]any{"station_fleet": "gamma", "link": true}, http.StatusConflict, "", []string{"gamma is already in another link"}},
 		"fleet not here":                {linkedToBarnacle(), map[string]any{"fleet": "beta"}, http.StatusNotFound, "", nil},
-		"from a source":                 {linkedToBarnacle(), map[string]any{"source": "gh"}, http.StatusBadRequest, "", []string{"orders launch on this station for now"}},
-		"from an order":                 {linkedToBarnacle(), map[string]any{"order_id": "7"}, http.StatusBadRequest, "", []string{"orders launch on this station for now"}},
-		"on issues":                     {linkedToBarnacle(), map[string]any{"issues": []string{"https://github.com/acme/widget/issues/7"}}, http.StatusBadRequest, "", []string{"orders launch on this station for now"}},
+		"on issues":                     {linkedToBarnacle(), map[string]any{"issues": []string{"https://github.com/acme/widget/issues/7"}}, http.StatusBadRequest, "", []string{"a launch claiming issues runs only on this station for now"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

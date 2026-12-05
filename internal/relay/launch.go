@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/launcher"
 )
 
 // The body cap is what the station's own launch route reads.
@@ -38,12 +40,15 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	body, link, ok := r.launchFor(w, station, body)
+	body, link, claim, ok := r.launchFor(w, station, body)
 	if !ok {
 		return
 	}
 	// A browser that goes away must not cut a launch short, or leave its ship without the link.
 	status, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships", body)
+	if claim != nil {
+		settle(claim, status, answer, ok)
+	}
 	if !ok {
 		return
 	}
@@ -60,6 +65,30 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	writeAnswer(w, status, answer)
+}
+
+// settle tells the claim what became of its call; without an error status the station may be running the ship.
+func settle(claim *launcher.OrderClaim, status int, answer []byte, answered bool) {
+	switch {
+	case status >= http.StatusBadRequest:
+		claim.Refused()
+	case answered && status == http.StatusCreated:
+		var started struct {
+			Ship struct {
+				Session string `json:"session"`
+			} `json:"ship"`
+		}
+		// A ship that cannot be read is held by its station alone.
+		_ = json.Unmarshal(answer, &started)
+		session := started.Ship.Session
+		// The name is stored and shown in this station's refusals.
+		if !launcher.IsSessionName(session) {
+			session = ""
+		}
+		claim.Sent(session)
+	default:
+		claim.Unanswered()
+	}
 }
 
 // The ship already runs, so a failure here is only logged.
@@ -84,48 +113,78 @@ func (w *statusWriter) WriteHeader(status int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// launchFor is the body to send station, and the link to make once it has started the ship, or the refusal it writes.
-func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte) (forward []byte, link []auth.FleetRef, ok bool) {
+// launchFor is the body to send station, the link to make once it has started the ship and the claim on the order it
+// names, or the refusal it writes.
+func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, ok bool) {
 	var asked struct {
 		Fleet        string   `json:"fleet"`
 		StationFleet string   `json:"station_fleet"`
 		Link         bool     `json:"link"`
 		Source       string   `json:"source"`
 		OrderID      string   `json:"order_id"`
+		Stack        bool     `json:"stack"`
+		Anyway       bool     `json:"anyway"`
 		Issues       []string `json:"issues"`
 	}
 	var fields map[string]json.RawMessage
 	err := cmp.Or(json.Unmarshal(body, &asked), json.Unmarshal(body, &fields))
-	if err != nil || fields == nil {
-		writeError(w, http.StatusBadRequest, "request is not a JSON object")
-		return nil, nil, false
+	refuse := func(status int, msg string) ([]byte, []auth.FleetRef, *launcher.OrderClaim, bool) {
+		writeError(w, status, msg)
+		return nil, nil, nil, false
 	}
-	if asked.Source != "" || asked.OrderID != "" || len(asked.Issues) > 0 {
-		writeError(w, http.StatusBadRequest, ordersStayHere)
-		return nil, nil, false
-	}
-	if !r.HasFleet(asked.Fleet) {
-		writeError(w, http.StatusNotFound, "this station has no fleet "+asked.Fleet)
-		return nil, nil, false
+	ordered := asked.Source != "" || asked.OrderID != ""
+	switch {
+	case err != nil || fields == nil:
+		return refuse(http.StatusBadRequest, "request is not a JSON object")
+	case asked.Source == config.ReservedSourceKey:
+		return refuse(http.StatusBadRequest, "launch a campaign's child through its campaign")
+	case len(asked.Issues) > 0:
+		return refuse(http.StatusBadRequest, "a launch claiming issues runs only on this station for now")
+	case ordered && r.Orders == nil:
+		return refuse(http.StatusServiceUnavailable, "this station can't launch its orders on another station yet")
+	case !r.HasFleet(asked.Fleet):
+		return refuse(http.StatusNotFound, "this station has no fleet "+asked.Fleet)
 	}
 	fleet, link, ok := r.fleetOn(w, station, asked.Fleet, asked.StationFleet, asked.Link)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
-	// The station matches keys in any case, so every spelling goes, or one could outrank what was checked here.
+	drop := []string{"fleet", "station_fleet", "link", "source", "order_id", "issues", "order", "order_station"}
+	if ordered {
+		drop = append(drop, "text")
+	}
+	dropKeys(fields, drop...)
+	fields["fleet"], _ = json.Marshal(fleet)
+	// Claimed last, so a refusal above leaves no order held.
+	if ordered {
+		got, lerr := r.Orders.ClaimOrder(launcher.OrderAsk{Source: asked.Source, OrderID: asked.OrderID,
+			Stack: asked.Stack, Anyway: asked.Anyway, Station: station.ID, StationName: station.Name})
+		if lerr != nil {
+			writeError(w, lerr.Status, lerr.Msg)
+			return nil, nil, nil, false
+		}
+		claim = &got
+		fields["source"], _ = json.Marshal(asked.Source)
+		fields["order_id"], _ = json.Marshal(got.OrderID)
+		fields["order"], _ = json.Marshal(got.Order)
+	}
+	forward, err = json.Marshal(fields)
+	if err != nil {
+		if claim != nil {
+			claim.Refused()
+		}
+		return refuse(http.StatusBadRequest, "request is not valid JSON: "+err.Error())
+	}
+	return forward, link, claim, true
+}
+
+// dropKeys deletes every spelling of names: a station matches keys in any case, so one could outrank what was checked here.
+func dropKeys(fields map[string]json.RawMessage, names ...string) {
 	for key := range fields {
-		if slices.ContainsFunc([]string{"fleet", "station_fleet", "link", "source", "order_id", "issues"},
-			func(name string) bool { return strings.EqualFold(key, name) }) {
+		if slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(key, name) }) {
 			delete(fields, key)
 		}
 	}
-	fields["fleet"], _ = json.Marshal(fleet)
-	forward, err = json.Marshal(fields)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
-		return nil, nil, false
-	}
-	return forward, link, true
 }
 
 // fleetOn is the fleet of station a launch of this station's fleet uses, and the link it still has to make.

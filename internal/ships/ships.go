@@ -150,6 +150,8 @@ type Ship struct {
 	CrewLive  int                    `json:"crew_live"`
 	Tail      string                 `json:"tail"`
 	Station   string                 `json:"station,omitempty"`
+	// OrderStation is the station holding the order's source, when that is not the ship's own.
+	OrderStation string `json:"order_station,omitempty"`
 }
 
 type Orders interface {
@@ -203,6 +205,14 @@ type Service struct {
 	OnChange func()
 	// StationShips is the connected stations' ships, listed after this Admiral's own for every caller but a station.
 	StationShips func() []json.RawMessage
+	// StationListing is one station's ships, and whether it has listed them on its current connection.
+	StationListing func(station string) (ships []json.RawMessage, listed bool)
+	// PairedStations is the paired stations' names by ID; nil keeps every sent order whatever is paired.
+	PairedStations func() map[string]string
+	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
+	sentNow func() time.Time
+	sentMu  sync.Mutex      // orders the changes to sent orders; never taken while mu is held
+	sending map[string]bool // by record: the sent orders whose call is open; under sentMu
 
 	// EventShip reports whether a ship was launched restricted or from an outside event, and the trigger's tier
 	// ("T0" to "T3"); nil means it never was.
@@ -327,16 +337,19 @@ type Service struct {
 }
 
 type unlisted struct {
-	session    string
-	panel      string
-	at         time.Time
-	resources  []string
-	url        string
-	issues     []string
-	chat       string
-	routine    string
-	commitment string
-	fleet      string
+	orderStation string
+	// source and orderID name another station's order, whose entry is keyed by the session.
+	source, orderID string
+	session         string
+	panel           string
+	at              time.Time
+	resources       []string
+	url             string
+	issues          []string
+	chat            string
+	routine         string
+	commitment      string
+	fleet           string
 }
 
 // listedWithin: a ship killed before the host saw it must not hold its order for good.
@@ -414,7 +427,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 	sh := Ship{Session: session, Name: o["name"], Fleet: o["fleet"], FleetName: o["fleet-name"],
 		FleetColor: o["fleet-color"], Harness: o["harness"], Dir: o["dir"], Repo: filepath.Base(o["dir"]),
 		Source: o["source"], Panel: o["panel"], Title: o["title"], URL: o["url"], Link: o["link"], Titled: o["titled"] != "", OrderID: o["order"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Scout: o["scout"] != "", PromptKey: o["prompt-key"], Round: roundOf(o), Status: status(sess, now), Returning: o[sessionhost.OptReturning] != "",
-		Handing: o[sessionhost.OptHanding] != "", HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
+		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
 	if o["local-only"] != "" {
 		// The option only says the ship has a worktree: the name is Admiral's own, never text a ship could set.
 		sh.LocalOnly = true
@@ -494,7 +507,10 @@ func (s *Service) messageFor(c *server.Client) any {
 }
 
 // StationShipsChanged sends the sockets that list stations' ships the new list.
-func (s *Service) StationShipsChanged() { s.Hub.BroadcastOnceEach("ships", s.messageFor) }
+func (s *Service) StationShipsChanged() {
+	s.sweepSentOrders()
+	s.Hub.BroadcastOnceEach("ships", s.messageFor)
+}
 
 func (s *Service) broadcast() {
 	s.Hub.BroadcastOnceEach("ships", s.messageFor)
@@ -897,15 +913,20 @@ func needsHost(req launcher.Request) bool {
 // LaunchOrder serves hand launches and autopilot alike, so the refusal rules
 // cannot drift. A source's order launches with the source's text, whatever the request holds.
 func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
-	var panel string
-	stack := req.Stack && req.Source != "" && req.Round == 0
+	// Another station's order arrives resolved, and its holds are that station's.
+	theirs := req.OrderStation != ""
+	if theirs && req.Order != nil {
+		req.Text, req.Title, req.URL, req.Panel = req.Order.Text, req.Order.Title, req.Order.URL, req.Order.View
+	}
+	own := req.Source != "" && req.Round == 0 && !theirs
+	stack := req.Stack && own
 	layer, stackTitle := req.OrderID, ""
 	if stack { // the order becomes the GitHub stack's URL before the held-order check, so any layer's launch meets the same hold
-		number, url, ok := s.Orders.Stack(req.Source, layer)
-		if !ok {
-			return Ship{}, &launcher.Error{Status: http.StatusBadRequest, Msg: "that order is in no GitHub stack"}
+		url, title, lerr := s.stackOf(req.Source, layer)
+		if lerr != nil {
+			return Ship{}, lerr
 		}
-		stackTitle, req.URL, req.OrderID = "Stack #"+strconv.Itoa(number), url, url
+		stackTitle, req.URL, req.OrderID = title, url, url
 	}
 	key := OrderKey{req.Source, req.OrderID}
 	if req.Source == "" && req.Round == 0 { // only a source's order sets a title and URL, so a client's never stand
@@ -945,26 +966,24 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	// A hand launch's anyway opens a second ship on a held order or issue; AdmiralBot's never does.
 	another := req.Anyway && req.ByFleet == ""
-	if req.Source != "" && req.Round == 0 {
+	if own {
 		if !s.lockOrder(key) {
 			return Ship{}, s.orderRefused(req, key)
 		}
 		defer s.unlockOrder(key)
-		if !another && HiddenOrders(s.List())[key] {
+		if _, elsewhere := s.orderElsewhere(key); !another && (elsewhere || HiddenOrders(s.List())[key]) {
 			return Ship{}, s.orderRefused(req, key)
 		}
-		var lerr *launcher.Error
-		if stack {
-			url := req.URL
-			if _, _, _, _, panel, lerr = s.Orders.Order(req.Source, layer); lerr != nil {
-				return Ship{}, lerr
-			}
-			req.Text, req.Title, req.URL = url, stackTitle, url
-		} else if req.Text, req.Title, _, req.URL, panel, lerr = s.Orders.Order(req.Source, req.OrderID); lerr != nil {
+		order, lerr := s.ResolveOrder(req.Source, layer)
+		if lerr != nil {
 			return Ship{}, lerr
 		}
+		if stack {
+			order.Text, order.Title, order.URL = req.URL, stackTitle, req.URL
+		}
+		req.Text, req.Title, req.URL = order.Text, order.Title, order.URL
 		if req.Panel == "" {
-			req.Panel = panel
+			req.Panel = order.View
 		}
 		if len(req.Issues) > 0 {
 			req.URL = req.Issues[0]
@@ -1046,7 +1065,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		}
 	}
 	s.launched(req, got, req.Panel)
-	if req.Source != "" && req.Round == 0 && !stack {
+	if own && !stack {
 		s.Orders.Launched(req.Source, req.OrderID)
 	}
 	// Not the request's context: a client that hangs up must not abandon the read.
@@ -1066,10 +1085,14 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if listed {
 		sess = now
 	} else if req.Source != "" || len(req.Issues) > 0 || chat != "" || req.RoutineKey != "" || req.CommitmentKey != "" {
-		if req.Source == "" { // the pending listing is keyed by the order, so a sourceless launch is keyed by its session
+		// The pending listing is keyed by this station's order, so a launch of none is keyed by its session.
+		if req.Source == "" || theirs {
 			key = OrderKey{OrderID: got.Session}
 		}
 		s.holdUnlisted(key, got.Session, req.Panel, req.Resources)
+		if theirs {
+			s.setUnlistedOrder(key, req.OrderStation, req.Source, req.OrderID)
+		}
 		s.setUnlistedIssues(key, req.URL, req.Issues, chat, req.RoutineKey, req.CommitmentKey, req.Fleet)
 	}
 	s.broadcast()
@@ -1115,9 +1138,12 @@ func (s *Service) orderRefused(req launcher.Request, key OrderKey) *launcher.Err
 		return issueHeld("a launch in flight", "")
 	}
 	for _, sh := range all {
-		if sh.Source == key.Source && sh.OrderID == key.OrderID {
+		if sh.Source == key.Source && sh.OrderID == key.OrderID && sh.OrderStation == "" {
 			return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holderOf(req, sh) + ")"}
 		}
+	}
+	if holder, held := s.orderElsewhere(key); held {
+		return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holder + ")"}
 	}
 	return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (a launch in flight)"}
 }
@@ -1152,6 +1178,16 @@ func (s *Service) holdUnseen(session string) {
 	s.unseen[session] = time.Now()
 }
 
+// setUnlistedOrder names the other station's order an entry keyed by its session runs.
+func (s *Service) setUnlistedOrder(key OrderKey, station, source, orderID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.listing[key]; ok {
+		u.orderStation, u.source, u.orderID = station, source, orderID
+		s.listing[key] = u
+	}
+}
+
 func (s *Service) holdUnlisted(key OrderKey, session, panel string, resources []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1174,11 +1210,11 @@ func (s *Service) Pending() []Ship {
 			}
 			continue
 		}
-		orderID := key.OrderID
+		source, orderID := key.Source, key.OrderID
 		if key.Source == "" {
-			orderID = ""
+			source, orderID = u.source, u.orderID
 		}
-		out = append(out, Ship{Session: u.session, Source: key.Source, OrderID: orderID, Chat: u.chat, Routine: u.routine, Commitment: u.commitment, Fleet: u.fleet, Panel: u.panel, Resources: u.resources, URL: u.url, Issues: u.issues, Status: StatusUnderway,
+		out = append(out, Ship{Session: u.session, Source: source, OrderID: orderID, Chat: u.chat, Routine: u.routine, Commitment: u.commitment, Fleet: u.fleet, Panel: u.panel, Resources: u.resources, URL: u.url, Issues: u.issues, Status: StatusUnderway, OrderStation: u.orderStation,
 			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}})
 	}
 	return out
@@ -1397,6 +1433,9 @@ func (s *Service) launched(req launcher.Request, got *launcher.Launched, panel s
 	}
 	if len(req.Issues) > 0 {
 		fields["order_urls"] = req.Issues
+	}
+	if req.OrderStation != "" {
+		fields["order_station"] = req.OrderStation
 	}
 	if req.TriggerID != "" {
 		fields["trigger"] = map[string]string{"fleet": o["fleet"], "id": req.TriggerID}

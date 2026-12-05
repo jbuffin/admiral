@@ -25,14 +25,16 @@ type Record struct {
 	Skill    Skill  `json:"skill"`
 	Checkout string `json:"checkout"`
 	// The order the ship was launched from, so the order's row shows its ship while it is moored.
-	Source  string   `json:"source"`
-	Panel   string   `json:"panel"`
-	OrderID string   `json:"order_id"`
-	URL     string   `json:"url"`
-	Issues  []string `json:"issues,omitempty"`
-	Title   string   `json:"title"`
-	Link    string   `json:"link,omitempty"`
-	PRs     []string `json:"prs"`
+	Source  string `json:"source"`
+	Panel   string `json:"panel"`
+	OrderID string `json:"order_id"`
+	// OrderStation is the station holding the order's source, when that is not this one.
+	OrderStation string   `json:"order_station,omitempty"`
+	URL          string   `json:"url"`
+	Issues       []string `json:"issues,omitempty"`
+	Title        string   `json:"title"`
+	Link         string   `json:"link,omitempty"`
+	PRs          []string `json:"prs"`
 	// Reviewing is the subset of PRs the ship reviews and did not open.
 	Reviewing []string `json:"reviewing,omitempty"`
 	Resume    string   `json:"resume"`

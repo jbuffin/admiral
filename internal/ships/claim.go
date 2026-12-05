@@ -161,7 +161,9 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 			return Ship{}, &launcher.Error{Status: http.StatusBadRequest, Msg: "send dir or clone, not both"}
 		}
 		repo, text := "", req.Text
-		if req.Source != "" {
+		if req.OrderStation != "" && req.Order != nil {
+			text, repo = req.Order.Text, req.Order.Repo
+		} else if req.Source != "" {
 			var lerr *launcher.Error
 			if text, _, repo, _, _, lerr = s.Orders.Order(req.Source, req.OrderID); lerr != nil {
 				return Ship{}, lerr
@@ -234,6 +236,19 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 	if req.Source != "" && len(req.Issues) > 0 {
 		writeError(w, http.StatusBadRequest, "issues go only on a launch with no source")
 		return
+	}
+	// Only a paired station's order is taken as sent; anyone else's is read from this station's sources.
+	station := ""
+	if s.StationOf != nil {
+		station = s.StationOf(r)
+	}
+	if station == "" || req.Source == "" {
+		req.Order = nil
+	} else if req.Order == nil {
+		writeError(w, http.StatusBadRequest, "a station sends the order it launches")
+		return
+	} else {
+		req.OrderStation = station
 	}
 	if !req.AutoMerge {
 		s.launchRequest(w, r, req)
