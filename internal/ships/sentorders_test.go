@@ -358,7 +358,8 @@ func TestASightingTellsTheSourceNothingForAStackOrAnAnsweredLaunch(t *testing.T)
 		t.Parallel()
 		r := newSender(t)
 		r.claim(t).Sent("saltpaw")
-		r.feed(true, theirShip(hereID))
+		again := r.restarted(t)
+		again.feed(true, theirShip(hereID))
 		if len(r.orders.launched) != 1 {
 			t.Errorf("orders told launched = %q, want the 201's call alone", r.orders.launched)
 		}
@@ -399,6 +400,10 @@ func TestAGroupShipOfThisStationsOrderHoldsIt(t *testing.T) {
 	r := newSender(t)
 	r.feed(true, theirShip(thereID))
 	r.wantFree(t, "with a ship of the other station's own order")
+	r.s.PairedStations = func() map[string]string { return map[string]string{thereID: "Barnacle"} }
 	r.feed(true, theirShip(hereID))
-	r.wantHeld(t, "with a ship of this station's order and no record")
+	msg := r.wantHeld(t, "with a ship of this station's order and no record")
+	if !strings.Contains(msg, "Barnacle") {
+		t.Errorf("refusal %q, want it to name Barnacle", msg)
+	}
 }

@@ -1553,7 +1553,7 @@ The opened station holds the order from before the call, across restarts, until 
 
 | What happens | The hold |
 | --- | --- |
-| 201 | Kept. The source's `orders.launched` is called (never for a stack). A ship session that is not a ship session name is not kept |
+| 201 | Kept. The source's `orders.launched` is called (never for a stack). A session in the answer that isn't one Admiral gives a ship is dropped, and the hold then names `<id>` alone |
 | `<id>` answers 4xx or 5xx, 401 and 403 included | Released |
 | No answer: offline, timed out, or over the answer cap | Kept, since the ship may be running. The first time `<id>`'s ship list shows it, the source's `orders.launched` is called, once (never for a stack) |
 | `<id>`'s ship list showed the ship and no longer does | Released |
