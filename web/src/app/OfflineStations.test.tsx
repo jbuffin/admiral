@@ -91,7 +91,7 @@ test('an offline station’s moored row is dimmed with an offline pill, no moore
   expect(pillIn(row('Faraway')).getAttribute('title')).toBe('Studio · offline, seen 14m ago');
   expect(within(row('Faraway')).queryAllByRole('button', { name: actions })).toEqual([]);
   expect(row('Faraway').textContent).not.toContain('14m ago');
-  expect(screen.getByRole('link', { name: 'Faraway' }).getAttribute('href')).toBe(`/app/stations/${STUDIO}/ships/r-1`);
+  expect(screen.getByRole('link', { name: 'Faraway' }).getAttribute('href')).toBe(`/app/stations/${STUDIO}/ships/r-1?fleet=zulu`);
 
   expect(row('Nearby').classList.contains('offline')).toBe(false);
   expect(row('Nearby').textContent).not.toContain('offline');

@@ -18,6 +18,7 @@ const RELOAD_MS = 30_000;
 
 function statusLine(s: StationStatus | PairedStation): string {
   if (s.online) return 'Online';
+  if (s.reason) return `Offline · ${s.reason}`;
   const lastSeen = 'lastSeen' in s ? s.lastSeen : '';
   // Go's zero time parses to before 1970.
   return Date.parse(lastSeen) > 0 ? `Offline · seen ${relativeTime(lastSeen, Date.now())}` : 'Offline · never seen';
