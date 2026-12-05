@@ -2,14 +2,17 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Ship } from './api';
+import type { Order, Ship, Source } from './api';
 import { collapsed } from './collapsedRepoGroups';
 import { fleets, loaded } from './fleets';
+import { OrderPane } from './OrderPane';
+import { OrdersPanel } from './OrdersScreen';
+import type { OrderRow } from './ordersView';
 import { go, loc } from './router';
 import { Shell } from './Shell';
 import { loadStation, shipPath, thisStation } from './shipAddress';
 import { ShipStatusGroup } from './ShipStatusGroup';
-import { offline, ships, shipsLoaded, watchShips } from './shipsLink';
+import { offline, ships, shipsLoaded, sources, watchShips } from './shipsLink';
 import { loadStations } from './stations';
 import { FakeSocket, SELF, ship, STUDIO, stubStations } from './testStations';
 
@@ -41,6 +44,7 @@ afterEach(async () => {
   offline.value = {};
   thisStation.value = '';
   ships.value = [];
+  sources.value = [];
   shipsLoaded.value = false;
   fleets.value = [];
   loaded.value = false;
@@ -180,4 +184,26 @@ test('the normal ship view comes back when the station returns while its offline
   expect(within(tabs).getByRole('tab', { name: 'Terminal' })).toBeTruthy();
   expect(within(main()).getByRole('textbox', { name: 'Message' })).toBeTruthy();
   expect(main().textContent).not.toContain('is offline');
+});
+
+test('an order worked by an offline station’s moored ship offers no Fix or Merge until the station returns', async () => {
+  const { receive } = await connect();
+  const order = { id: 'acme/api#5', title: 'Fix the limits', url: 'https://github.com/acme/api/issues/5', repo: 'acme/api' } as Order;
+  sources.value = [{ key: 'gh', name: 'GitHub', plugin: 'github', fleet: 'zulu', state: 'running', warnings: [], capabilities: [], views: [{ id: 'assigned', title: 'Assigned', orders: [order] }] } as unknown as Source];
+  const list = [ship(STUDIO, 'r-1', 'Faraway', { status: 'moored', stack_ready: true, merge_method: 'squash', order_station: SELF, url: order.url, prs: [pr], fix: { pr: pr.url } as Ship['fix'] })];
+  await receive(list, away);
+  go('/app/orders', '?fleet=zulu&tab=gh%2Fassigned');
+  const row = { key: 'gh:acme/api#5', source: 'gh', order, reason: '', state: '', needsYou: false, inView: true, launchable: false } as OrderRow;
+  render(
+    <>
+      <OrdersPanel phone={false} title={false} />
+      <OrderPane row={row} sources={[]} now={NOW.getTime()} heading={false} onLaunch={() => undefined} />
+    </>,
+  );
+  const offered = () => [document.querySelector('.orow-again'), screen.queryByRole('button', { name: /merge/i })].map(Boolean);
+  expect(screen.getByRole('button', { name: /^Faraway, .*Open ship$/ })).toBeTruthy();
+  expect(offered()).toEqual([false, false]);
+
+  await receive(list);
+  await waitFor(() => expect(offered()).toEqual([true, true]));
 });
