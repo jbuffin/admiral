@@ -4,6 +4,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Campaign } from './campaign';
 import { ATTIC, AWAY, boot, listed, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
+import { ship } from './testStations';
 
 const timers = vi.spyOn(globalThis, 'setInterval');
 afterEach(() => {
@@ -88,6 +89,21 @@ describe('the campaigns kept', () => {
     await vi.waitFor(() => expect(page.held()).toEqual(LOCAL));
   });
 
+  test('an older read of a station that answers late never replaces a newer one', async () => {
+    const page = await start();
+    const answer = page.server.hold(there(STUDIO));
+    const older = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1));
+    // The first read is already waiting on the hold; the next one is answered at once.
+    delete page.server.holds[there(STUDIO)];
+    page.server.answers[there(STUDIO)] = { campaigns: [camp('n', 'Far newer')] };
+    await page.campaigns.refreshCampaigns();
+    page.server.answers[there(STUDIO)] = { campaigns: [camp('o', 'Far older')] };
+    answer();
+    await older;
+    await vi.waitFor(() => expect(page.held()).toEqual([...LOCAL, 'studio: Far newer']));
+  });
+
   test('a campaign noted from another station never overwrites the one here with the same id', async () => {
     const page = await start();
     page.campaigns.noteCampaign(camp('a', 'Local anchor'));
@@ -121,6 +137,10 @@ async function showList() {
   return page;
 }
 
+const farBuoy = () => screen.getByRole('link', { name: /Far buoy/ });
+const lifted = () => document.querySelector('[data-lifted]');
+const puts = (page: { server: { sent: string[] } }) => page.server.sent.filter((r) => r.startsWith('PUT '));
+
 describe("the list of another station's fleet", () => {
   test("shows that fleet's campaigns only, each linking to it", async () => {
     const page = await showList();
@@ -132,24 +152,18 @@ describe("the list of another station's fleet", () => {
     expect(page.router.loc.value).toEqual({ path: '/app/campaigns/f', search: `?fleet=${encodeURIComponent(AWAY)}` });
   });
 
-  test("doesn't say there are no campaigns before that station answers", async () => {
+  test("says there are no campaigns only once that station answers with none", async () => {
     const page = await start();
+    page.server.answers[there(STUDIO)] = { campaigns: [] };
     const answer = page.server.hold(there(STUDIO));
     const { CampaignsList } = await import('./CampaignPage');
     render(<CampaignsList phone={false} title />);
     const read = page.campaigns.refreshCampaigns();
-    await vi.waitFor(() => expect(page.server.count(`GET ${HERE}`)).toBe(1));
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1));
     await act(() => new Promise<void>((r) => setTimeout(r)));
     expect(screen.queryByText(EMPTY)).toBeNull();
     answer();
     await read;
-    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
-  });
-
-  test('says there are none once that station answers with none', async () => {
-    const page = await showList();
-    page.server.answers[there(STUDIO)] = { campaigns: [] };
-    await page.campaigns.refreshCampaigns();
     await vi.waitFor(() => expect(screen.getByText(EMPTY)).toBeTruthy());
   });
 
@@ -158,10 +172,40 @@ describe("the list of another station's fleet", () => {
     await page.campaigns.refreshCampaigns();
     await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
 
-    fireEvent.keyDown(screen.getByRole('link', { name: /Far buoy/ }), { key: 'ArrowUp', altKey: true });
+    expect(document.querySelector('.camp-cards.sortable')).toBeNull();
+    fireEvent.keyDown(farBuoy(), { key: 'ArrowUp', altKey: true });
 
     await vi.waitFor(() => expect(screen.getByText(/Only on Studio itself/)).toBeTruthy());
+    expect(lifted()).toBeNull();
     expect(titles()).toEqual(['Far anchor', 'Far buoy']);
-    expect(page.server.sent.filter((r) => r.startsWith('PUT '))).toEqual([]);
+    expect(puts(page)).toEqual([]);
   });
+
+  test.each(['mouse', 'touch'])('lifts no card on a %s press, and says only that station can', async (pointerType) => {
+    const page = await showList();
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
+    const pointer = { pointerId: 7, isPrimary: true, button: 0, pointerType, clientX: 10, clientY: 10 };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.pointerDown(farBuoy(), pointer);
+      // A mouse lifts by moving, a finger by holding still.
+      if (pointerType === 'mouse') fireEvent.pointerMove(farBuoy(), { ...pointer, clientY: 40 });
+      act(() => void vi.advanceTimersByTime(400));
+      expect(lifted()).toBeNull();
+      expect(screen.getByText(/Only on Studio itself/)).toBeTruthy();
+      fireEvent.pointerUp(farBuoy(), pointer);
+      expect(puts(page)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+test("a drafting ship of another station's same-named fleet shows its Drafting row, as the Ships list does", async () => {
+  const page = await start('/app/campaigns?fleet=zulu');
+  const { CampaignsList } = await import('./CampaignPage');
+  page.link.ships.value = [ship(STUDIO, 'far-1', 'Farpaw', { drafting: true })];
+  render(<CampaignsList phone={false} title />);
+  expect(screen.getByRole('link', { name: /Drafting a campaign.*Farpaw/ })).toBeTruthy();
 });

@@ -42,9 +42,15 @@ async function readHere() {
   if (r.ok && before === writes && !unanswered) keep(undefined, r.data.campaigns ?? []);
 }
 
+// Reads are numbered so an older answer that arrives late can't replace a newer one.
+let reads = 0;
+const applied = new Map<string, number>();
+
 async function readThere(station: string) {
+  const mine = ++reads;
   const r = await fetchCampaigns<Listed>(station);
-  if (!r.ok || shownStation() !== station) return;
+  if (!r.ok || shownStation() !== station || mine < (applied.get(station) ?? 0)) return;
+  applied.set(station, mine);
   keep(station, r.data.campaigns ?? []);
   if (!campaignsReadFrom.peek().includes(station)) campaignsReadFrom.value = [...campaignsReadFrom.peek(), station];
 }
