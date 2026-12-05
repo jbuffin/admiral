@@ -29,8 +29,10 @@ type Service struct {
 	Config *config.Manager
 	Sup    *Supervisor
 	Hub    *server.Hub
-	// MergeGuard wraps the stack route with its token check; with none the route refuses everything.
+	// MergeGuard wraps the stack route with its token check; a paired station's request passes, and with no guard everyone else is refused.
 	MergeGuard func(http.Handler) http.Handler
+	// StationOf names the paired station a request comes from, or "".
+	StationOf func(*http.Request) string
 	// IssueClaims maps each claimed GitHub issue (by ships.ClaimKey) to the ship holding it; with none, Launch is refused with 503.
 	IssueClaims func() map[string]string
 	// SendChat pastes text into the fleet's chat as the engineer; with none, a message is refused with 503.
@@ -258,7 +260,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/sources/{key}/orders/{id}", s.serveEditOrder)
 	mux.HandleFunc("DELETE /api/sources/{key}/orders/{id}", s.serveRemoveOrder)
 	mux.HandleFunc("GET /api/sources/{key}/pr", s.servePR)
-	mux.Handle("POST /api/sources/{key}/stack", s.mergeGuarded(http.HandlerFunc(s.serveStack)))
+	mux.Handle("POST /api/sources/{key}/stack", s.stationOrGuarded(http.HandlerFunc(s.serveStack)))
 	mux.HandleFunc("GET /api/plugins", s.servePlugins)
 	mux.HandleFunc("GET /api/plugins/{name}/icon", s.serveIcon)
 }

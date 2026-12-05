@@ -59,7 +59,7 @@ var (
 	mergeRouteText = regexp.MustCompile(`(?i)\bpulls/\S*merge|/merges\b`)
 	gateRouteText  = regexp.MustCompile(`(?i)\brulesets\b|/protection\b`)
 	// Admiral's own merge routes, direct or through a paired station: its owner lets a station's token past the guard.
-	admiralMergeText = regexp.MustCompile(`(?i)/api/(?:v1/)?(?:stations/[^/\s]+/)?ships/[^/\s]+/(?:merge|auto-merge|update-branch|ready-for-review|stack)\b`)
+	admiralMergeText = regexp.MustCompile(`(?i)/api/(?:v1/)?(?:stations/[^/\s]+/)?(?:ships/[^/\s]+/(?:merge|auto-merge|update-branch|ready-for-review|stack)|chat/[^/\s]+/commitments/[^/\s]+/auto-merge|sources/[^/\s]+/stack)\b`)
 )
 
 // Only tests set it: they count how often the text rule runs, which a clock cannot show reliably.

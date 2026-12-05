@@ -35,6 +35,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodDelete, name: "chat/{fleet}/commitments/{id}"},
 	{method: http.MethodDelete, name: "chat/{fleet}/notes/{id}"},
 	{method: http.MethodPut, name: "chat/{fleet}/instructions"},
+	{method: http.MethodPut, name: "chat/{fleet}/commitments/{id}/auto-merge", merges: true},
 
 	{method: http.MethodGet, name: "fleets/{key}/routines"},
 	{method: http.MethodPost, name: "fleets/{key}/routines"},
@@ -85,6 +86,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodGet, name: "sources/{key}/rows/{id}/actions/{action}/message"},
 	{method: http.MethodPost, name: "sources/{key}/rows/{id}/actions/{action}/message"},
 	{method: http.MethodPost, name: "sources/{key}/orders"},
+	{method: http.MethodPost, name: "sources/{key}/stack", slow: true, merges: true},
 	{method: http.MethodPost, name: "sources/{key}/refresh"},
 	{method: http.MethodPost, name: "sources/{key}/page/refresh"},
 	{method: http.MethodPost, name: "sources/{key}/search-count"},
@@ -109,7 +111,11 @@ func (r *Relay) fleetRoutes(mux *http.ServeMux) {
 		if route.maxAnswer == 0 {
 			route.maxAnswer = maxList
 		}
-		mux.HandleFunc(route.method+" "+station+route.name, r.serveFleet(route))
+		var h http.Handler = r.serveFleet(route)
+		if route.merges {
+			h = r.mergeGuarded(h)
+		}
+		mux.Handle(route.method+" "+station+route.name, h)
 	}
 	mux.HandleFunc("POST "+station+"fleet-launch", r.serveFleetLaunch)
 	mux.HandleFunc("POST "+station+"fleet-launch/dirs", r.serveFleetDirs)
@@ -155,18 +161,30 @@ func (r *Relay) serveFleetLaunch(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	body, ok := readBody(w, req, launchRoute.maxBody)
-	if !ok || !withoutAutoMerge(w, body) {
-		return
-	}
-	// A browser that goes away must not cut a launch short.
-	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships?"+launcher.FleetLaunchQuery+"=1", body)
 	if !ok {
 		return
 	}
-	if status >= http.StatusBadRequest {
-		answer = namedRefusal(station.Name, status, answer)
+	asked, ok := asksAutoMerge(w, body)
+	if !ok {
+		return
 	}
-	writeAnswer(w, status, answer)
+	route := launchRoute
+	route.merges = asked
+	var forward http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		// A browser that goes away must not cut a launch short.
+		status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, route, http.MethodPost, "/api/v1/ships?"+launcher.FleetLaunchQuery+"=1", body)
+		if !ok {
+			return
+		}
+		if status >= http.StatusBadRequest {
+			answer = namedRefusal(station.Name, status, answer)
+		}
+		writeAnswer(w, status, answer)
+	})
+	if route.merges {
+		forward = r.mergeGuarded(forward)
+	}
+	forward.ServeHTTP(w, req)
 }
 
 // serveFleetDirs reads the folders for such a launch; its order is on that station, so one may be named.
@@ -178,19 +196,15 @@ func (r *Relay) serveFleetDirs(w http.ResponseWriter, req *http.Request) {
 	r.serve(w, req, req.PathValue("station"), fleetDirsRoute, path, path, "this station can't serve its launch orders yet")
 }
 
-// withoutAutoMerge refuses a launch that asks for auto-merge: only the engineer at that station may grant it.
-func withoutAutoMerge(w http.ResponseWriter, body []byte) bool {
+// asksAutoMerge says whether a launch body turns auto-merge on, or writes the refusal of one it cannot read.
+func asksAutoMerge(w http.ResponseWriter, body []byte) (asks, ok bool) {
 	// Decoded as the launch route decodes it, so no spelling or repeated key it would read slips past.
 	var launch struct {
 		AutoMerge bool `json:"auto_merge"`
 	}
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&launch); err != nil {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
-		return false
+		return false, false
 	}
-	if launch.AutoMerge {
-		writeError(w, http.StatusBadRequest, "auto-merge can't be turned on for a ship launched on another station")
-		return false
-	}
-	return true
+	return launch.AutoMerge, true
 }

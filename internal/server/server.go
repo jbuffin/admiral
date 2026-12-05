@@ -68,6 +68,9 @@ type Server struct {
 	mergeToken     string
 }
 
+// MergeRefusedMessage is the error a merge guard answers, which a calling station matches.
+const MergeRefusedMessage = "merging needs the shell's merge token"
+
 // MergeTokenHeader carries the merge token the shell's page reads from its <meta name="admiral-merge-token">.
 const MergeTokenHeader = "X-Admiral-Merge-Token"
 
@@ -93,7 +96,7 @@ func (s *Server) MergeGuard(next http.Handler) http.Handler {
 		if badOrigin || subtle.ConstantTimeCompare([]byte(r.Header.Get(MergeTokenHeader)), []byte(s.token())) != 1 {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":"merging needs the shell's merge token"}` + "\n"))
+			_, _ = w.Write([]byte(`{"error":"` + MergeRefusedMessage + `"}` + "\n"))
 			return
 		}
 		next.ServeHTTP(w, r)

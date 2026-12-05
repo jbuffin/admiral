@@ -828,7 +828,9 @@ func serve(args []string) error {
 	shipService.MergeGuard = s.MergeGuard
 	shipService.StationOf = s.StationOf
 	sourceService.MergeGuard = s.MergeGuard
+	sourceService.StationOf = s.StationOf
 	chatService.MergeGuard = s.MergeGuard
+	chatService.StationOf = s.StationOf
 	shipService.CampaignAutoMerge = func(fleet string) map[string]bool {
 		open, err := chatService.Notes().Commitments(fleet)
 		if err != nil {
