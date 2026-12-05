@@ -46,7 +46,7 @@ export function MoreMenu({ busy = false, disabled = false, small, children }: { 
 }
 
 /** A menu item that acts, links or, when disabled, says why on a tap and leaves the menu open. A link keeps its element while it is disabled, so a loading answer does not swap the node under a tap. */
-export function MenuItem({ label, onSelect, href, link = href !== undefined, disabled = false, reason }: { label: string; onSelect?: () => void; href?: string; link?: boolean; disabled?: boolean; reason?: string }) {
+export function MenuItem({ label, onSelect, href, link = href !== undefined, disabled = false, reason, icon }: { icon?: ComponentChildren; label: string; onSelect?: () => void; href?: string; link?: boolean; disabled?: boolean; reason?: string }) {
   const close = useContext(CloseMenu);
   const [tipShown, setTipShown] = useState(false);
   const tip = useId();
@@ -57,7 +57,12 @@ export function MenuItem({ label, onSelect, href, link = href !== undefined, dis
     'aria-disabled': disabled ? ('true' as const) : undefined,
     'aria-describedby': showTip ? tip : undefined,
   };
-  const body = <span class="menu-name">{label}</span>;
+  const body = (
+    <>
+      {icon}
+      <span class="menu-name">{label}</span>
+    </>
+  );
   return (
     <div role="none">
       {link ? (

@@ -1,6 +1,6 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetSearch, loaded } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetSearch, fleetPending, loaded } from './fleets';
 import { useSubscribe } from './hooks/subscribe';
 import { FleetSwitcher } from './FleetSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -88,7 +88,7 @@ function EmptyState({ surface, title, children }: { surface: Surface; title: boo
   return (
     <main class="panel">
       {title ? <h1>{surface.title}</h1> : null}
-      <p class="line">{emptyLine(surface, loaded.value, !!fleet)}</p>
+      <p class="line">{emptyLine(surface, loaded.value && !fleetPending.value, !!fleet)}</p>
       {surface.scoped && fleet ? (
         <p class="fleet-label">
           <span class="dot" style={{ background: fleetPaint(fleet).fill }} aria-hidden="true" />

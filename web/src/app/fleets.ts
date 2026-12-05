@@ -1,13 +1,17 @@
-import { computed, effect, signal } from '@preact/signals';
+import { computed, effect, signal, untracked } from '@preact/signals';
 import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
-import { onShipsMessage, sources, sourcesLoaded } from './shipsLink';
+import { onShipsMessage, onShipsOpen, remoteSources, sendShips, sources, sourcesLoaded } from './shipsLink';
 import { fleetPaint } from './fleetPaint';
 import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress } from './fleetAddress';
-import { thisStation } from './shipAddress';
+import { isLocal, thisStation } from './shipAddress';
+import { needsUpdate, pairedStations, stationsSettled, type ListedStation } from './stations';
+import type { Limits } from './limitsForm';
 
 export { fleetPaint };
-export const fleets = signal<(Fleet & { station?: string })[]>([]);
+type ShownFleet = Fleet & { station?: string };
+/** This station's fleets only; settings pages replace the whole list. */
+export const fleets = signal<ShownFleet[]>([]);
 export const loaded = signal(false);
 /** The default fleet the server resolved; `fallback` is true when none is picked or the picked one is gone. */
 export const defaultFleet = signal({ key: '', fallback: true });
@@ -33,27 +37,144 @@ const store = {
   },
 };
 
-/** ?fleet=, else the last one chosen, else the first; an unknown or malformed ref falls through the same way. */
+/** ?fleet=, else the last one chosen, else this station's first; an unknown or malformed ref falls through the same way. */
 export function resolveFleet<F extends Fleet & { station?: string }>(list: F[], urlRef: string | null, storedRef: string | null): F | null {
   for (const ref of [urlRef, storedRef]) {
     const a = ref ? fleetAddressOf(ref) : null;
     const f = a && list.find((x) => fleetRef(fleetAddress(x)) === fleetRef(a));
     if (f) return f;
   }
-  return list[0] ?? null;
+  return list.find((f) => !f.station) ?? null;
 }
 
 const urlRef = () => new URLSearchParams(loc.value.search).get('fleet');
 
-// Until this station's id is known, a ref naming a station may be this station's own, so nothing may replace it.
-const undecided = (ref: string | null): ref is string => thisStation.value === '' && !!ref && !!fleetAddressOf(ref)?.station;
+const NO_CEILING = { level: 'A0' } as const;
+const NO_LIMITS: Limits = {
+  ceilings: { t1: NO_CEILING, t2: NO_CEILING, t3: NO_CEILING, t4: NO_CEILING, fleet: NO_CEILING },
+  sender_allowlist: [],
+  rates: { launches_per_hour: 0, launches_per_sender_per_day: 0, concurrent: 0 },
+  quiet_hours: [],
+  repo_allowlist: [],
+  wall_clock_minutes: 0,
+  spend: { lookout_call_usd: 0, daily_worker_usd: 0, reviewer_call_usd: 0 },
+  quota_hold_percent: 0,
+  write_deny: [],
+  skip: { labels: [], senders: [], dedupe_keys: [] },
+};
 
-export const activeFleet = computed(() => resolveFleet(fleets.value, urlRef(), store.get()));
+/** A listed fleet before its station's config answers: enough to draw every surface, with nothing to launch. */
+const summaryFleet = (station: string, f: ListedStation['fleets'][number], place: number): ShownFleet => ({
+  station,
+  key: f.key,
+  name: f.name,
+  color: f.color ?? '',
+  ink: f.ink ?? '',
+  color_index: f.color_index ?? (f.color ? undefined : place),
+  search_roots: [],
+  owners: [],
+  wake_reviewers: [],
+  clone_root: '',
+  can_launch: false,
+  docks: [],
+  chat: { harness: '', model: '', effort: '', context_threshold: 'never', on: false, off_reason: '', harnesses: [], harness_options: [], models: [], efforts: [] },
+  notify: true,
+  crew_sharing: { enabled: false, share_repo: '', sources: [] },
+  preset: 'work',
+  limits: NO_LIMITS,
+  sentences: [],
+  overridden: [],
+});
+
+// Each station's full fleet config, once its fleet has been opened.
+const remoteConfigs = signal<Record<string, Fleet[]>>({});
+
+/** Other stations' fleets, grouped by station name. */
+export const remoteFleets = computed<ShownFleet[]>(() =>
+  [...pairedStations.value]
+    .filter((s) => !isLocal({ station: s.id }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((s) =>
+      s.fleets
+        .filter((f) => fleetAddressOf(`${s.id}:${f.key}`))
+        .map((f, place) => {
+          const full = remoteConfigs.value[s.id]?.find((x) => x.key === f.key);
+          return full ? { ...full, station: s.id } : summaryFleet(s.id, f, place);
+        }),
+    ),
+);
+
+/** Every station's fleets, as the switcher lists them. */
+export const listedFleets = computed(() => [...fleets.value, ...remoteFleets.value]);
+/** The listed fleets that can be shown. */
+export const openableFleets = computed(() => listedFleets.value.filter((f) => !(f.station && needsUpdate(f.station))));
+
+// A ref naming a station may be this station's own, or a fleet not listed yet, so nothing may replace it.
+const undecided = (ref: string | null): ref is string => {
+  const a = ref ? fleetAddressOf(ref) : null;
+  if (!a?.station) return false;
+  return thisStation.value === '' || (!stationsSettled.value && !openableFleets.value.some((f) => fleetRef(fleetAddress(f)) === fleetRef(a)));
+};
+
+/** Whether the shown fleet waits on the station list. */
+export const fleetPending = computed(() => undecided(urlRef() ?? store.get()));
+
+export const activeFleet = computed(() => (fleetPending.value ? null : resolveFleet(openableFleets.value, urlRef(), store.get())));
 
 export const activeFleetAddress = computed<FleetAddress | null>(() => (activeFleet.value ? fleetAddress(activeFleet.value) : null));
 export const activeFleetRef = computed(() => (activeFleetAddress.value ? fleetRef(activeFleetAddress.value) : null));
 
-provideFleets(() => ({ active: activeFleetRef.value, keys: fleets.value.map((f) => fleetRef(fleetAddress(f))) }));
+provideFleets(() => ({ active: activeFleetRef.value, keys: openableFleets.value.map((f) => fleetRef(fleetAddress(f))) }));
+
+const activeStation = computed(() => {
+  const station = activeFleetAddress.value?.station;
+  return station && !isLocal({ station }) ? station : null;
+});
+
+let configSeq = 0;
+
+async function loadRemoteConfig(station: string) {
+  const mine = ++configSeq;
+  let answered: Fleet[] | null = null;
+  try {
+    answered = (await fetchFleetsView(station)).fleets;
+  } catch {
+    /* offline or unreadable: the summary stands */
+  }
+  if (mine !== configSeq || activeStation.peek() !== station) return;
+  const next = { ...remoteConfigs.peek() };
+  if (answered) next[station] = answered;
+  else delete next[station];
+  remoteConfigs.value = next;
+}
+
+/** Loads another station's config as its fleet opens, and tells the socket which one fleet is open. */
+function watchRemoteFleet() {
+  let open: { station: string; fleet: string } | null = null;
+  effect(() => {
+    const station = activeStation.value;
+    if (station) untracked(() => void loadRemoteConfig(station));
+  });
+  effect(() => {
+    const station = activeStation.value;
+    const key = station ? activeFleetAddress.value!.key : null;
+    if ((open?.station ?? null) === station && (open?.fleet ?? null) === key) return;
+    untracked(() => {
+      if (open) {
+        sendShips({ type: 'fleet_close', ...open });
+        const { [open.station]: _closed, ...rest } = remoteSources.value;
+        remoteSources.value = rest;
+      }
+      open = station && key ? { station, fleet: key } : null;
+      if (open) sendShips({ type: 'fleet_open', ...open });
+    });
+  });
+  onShipsOpen(() => {
+    if (open) sendShips({ type: 'fleet_open', ...open });
+    const station = activeStation.peek();
+    if (station) void loadRemoteConfig(station);
+  });
+}
 
 export const fleetSearch = computed(() => {
   const url = urlRef();
@@ -110,6 +231,7 @@ export function watchFleets() {
       go(loc.value.path, `?fleet=${encodeURIComponent(active)}${draft ? `&draft=${encodeURIComponent(draft)}` : ''}`, true);
     }
   });
+  watchRemoteFleet();
   void loadFleets();
   // The server sends config on every change, such as a dock's new model list; reloading takes the one parse of it.
   onShipsMessage((m) => {

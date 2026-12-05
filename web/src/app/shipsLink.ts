@@ -6,7 +6,7 @@ import type { ChatSnapshot } from './chat';
 import type { InboxItem } from './inbox';
 import { markPaired } from './pairing';
 import { moveTarget } from './remoteTailscale';
-import type { ShipAddress } from './shipAddress';
+import { otherStation, type ShipAddress } from './shipAddress';
 
 export const ships = signal<Ship[]>([]);
 // False until the first ships message, so the empty state doesn't show before the list has arrived.
@@ -134,8 +134,12 @@ export function watchShips(): () => void {
         const { type: _type, station, ...snap } = msg;
         chats.value = { ...chats.value, [refIn({ station: typeof station === 'string' ? station : undefined, fleet: msg.fleet })]: snap };
       } else if (msg.type === 'sources') {
-        sources.value = msg.sources ?? [];
-        sourcesLoaded.value = true;
+        const from = otherStation(msg);
+        if (from) remoteSources.value = { ...remoteSources.value, [from]: msg.sources ?? [] };
+        else {
+          sources.value = msg.sources ?? [];
+          sourcesLoaded.value = true;
+        }
       }
       else if (msg.type === 'resources') resources.value = msg.resources ?? [];
       else if (msg.type === 'attention' && isCount(msg.count)) {

@@ -56,7 +56,7 @@ describe("which of another station's fleets can be shown", () => {
   it('keeps showing it after this station saves its own fleets', async () => {
     const page = await ready(q(AWAY));
     await shows(page, 'Far harbor');
-    page.fleets.setFleetsView({ fleets: [fleet('alpha', 'Renamed') as never], default_fleet: 'alpha', default_fleet_fallback: true });
+    page.fleets.setFleetsView({ fleets: [fleet('alpha', 'Renamed') as never], default_fleet: 'alpha', default_fleet_fallback: true, home_station: '' });
     expect(page.fleets.activeFleet.value?.name).toBe('Far harbor');
     expect(urlRef()).toBe(AWAY);
   });

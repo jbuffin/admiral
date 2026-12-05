@@ -1085,7 +1085,7 @@ export interface StationStatus {
   online: boolean;
   version: string;
   ships: number;
-  fleets: { key: string; name: string }[];
+  fleets: { key: string; name: string; color?: string; ink?: string; color_index?: number }[];
   missing: string[];
 }
 

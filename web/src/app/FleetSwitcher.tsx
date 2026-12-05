@@ -1,6 +1,10 @@
 import { useRef, useState } from 'preact/hooks';
-import { fleetAddress, fleetRef } from './fleetAddress';
-import { activeFleet, activeFleetRef, chooseFleet, fleetPaint, fleetSearch, fleets, loaded } from './fleets';
+import { fleetAddress, fleetRef, isLocalFleet } from './fleetAddress';
+import { activeFleet, activeFleetRef, chooseFleet, fleetPaint, fleetPending, fleetSearch, listedFleets, loaded } from './fleets';
+import { MenuItem } from './MoreMenu';
+import { StationChip } from './StationPill';
+import { loadStations, needsUpdate, stationName } from './stations';
+import { isLocal } from './shipAddress';
 import type { Fleet } from './api';
 import { Icon } from './Icon';
 import { fleetPath, go } from './router';
@@ -19,10 +23,14 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
   const panel = useRef<HTMLDivElement>(null);
   const active = activeFleet.value;
   const [setup, setSetup] = useState(false);
+  // The disabled fleet whose reason was asked for.
+  const [why, setWhy] = useState('');
+  const away = active && !isLocalFleet(fleetAddress(active)) ? active.station : undefined;
 
   const close = (refocus = true) => {
     setOpen(false);
     setSetup(false);
+    setWhy('');
     if (refocus) trigger.current?.focus();
   };
 
@@ -43,19 +51,32 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
 
   const items = (
     <>
-      {fleets.value.map((f) => (
-        <button
-          key={fleetRef(fleetAddress(f))}
-          type="button"
-          role="menuitemradio"
-          aria-checked={fleetRef(fleetAddress(f)) === activeFleetRef.value}
-          class="menu-item"
-          onClick={() => pick(fleetRef(fleetAddress(f)))}
-        >
-          <Dot fleet={f} />
-          <span class="menu-name">{f.name}</span>
-        </button>
-      ))}
+      {listedFleets.value.map((f) => {
+        const ref = fleetRef(fleetAddress(f));
+        const station = isLocal(f) ? undefined : f.station;
+        const stale = station !== undefined && needsUpdate(station);
+        return (
+          <div key={ref} role="none">
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={ref === activeFleetRef.value}
+              aria-disabled={stale ? 'true' : undefined}
+              class="menu-item"
+              onClick={() => (stale ? setWhy(ref) : pick(ref))}
+            >
+              <Dot fleet={f} />
+              <span class="menu-name">{f.name}</span>
+              {station ? <StationChip station={station} /> : null}
+            </button>
+            {stale && why === ref ? (
+              <p role="tooltip" class="menu-tip">
+                {stationName(station)} needs an update for this
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
       <p class="menu-note">{LINE}</p>
       <button type="button" role="menuitem" class="menu-item" onClick={() => setSetup(true)}>
         <Icon name="plus" size={14} />
@@ -67,10 +88,13 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
         </p>
       ) : null}
       {active ? (
-        <button type="button" role="menuitem" class="menu-item" onClick={openSettings}>
-          <Icon name="preferences" size={14} />
-          <span class="menu-name">{active.name} fleet settings</span>
-        </button>
+        <MenuItem
+          icon={<Icon name="preferences" size={14} />}
+          label={`${active.name} fleet settings`}
+          onSelect={openSettings}
+          disabled={!!away}
+          reason={away ? `Only on ${stationName(away)} itself` : undefined}
+        />
       ) : null}
     </>
   );
@@ -83,10 +107,14 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
         class="switcher-trigger"
         aria-haspopup={sheet ? 'dialog' : 'menu'}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open) void loadStations();
+          setOpen(!open);
+        }}
       >
         {active ? <Dot fleet={active} /> : null}
-        <span class="switcher-name">{active ? active.name : loaded.value ? 'No fleets' : ' '}</span>
+        <span class="switcher-name">{active ? active.name : loaded.value && !fleetPending.value ? 'No fleets' : '\u00a0'}</span>
+        {away ? <StationChip station={away} /> : null}
         <Icon name="chevron" />
       </button>
       {open && !sheet ? (

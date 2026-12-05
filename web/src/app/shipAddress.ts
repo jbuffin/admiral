@@ -48,6 +48,8 @@ export const shipAt = <T extends ShipAddress>(list: readonly T[], a: ShipAddress
 
 const under = (a: ShipAddress): string => {
   const station = otherStation(a);
+  // A station of `..` would collapse the relay prefix and land the call on this station.
+  if (station && !STATION.test(station)) throw new Error('not a station id');
   return station ? `/stations/${enc(station)}` : '';
 };
 

@@ -4,7 +4,7 @@ import { AllowRulesBody } from './PeekAllowRules';
 import { blankReview, CampaignDraftBody, Failure, FindingsBody, ReviewBody, RoutineProposalBody, useFindings, type Acting } from './PeekItem';
 import { PeekQuestions } from './PeekQuestions';
 import { markHidden } from './crewItems';
-import { fleets, fleetSearch } from './fleets';
+import { fleetSearch, openableFleets } from './fleets';
 import { go } from './router';
 import { shipPath } from './shipAddress';
 import { ships, inboxItems } from './shipsLink';
@@ -121,7 +121,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const session = 'ship' in card ? card.ship : '_admiral';
   // This station's Inbox and ships say nothing about another station's, whatever their names.
   const joined = station ? undefined : inboxItems.value.find((i) => isLocal(i) && i.session === session && i.id === card.item);
-  const fleetName = fleets.value.find((f) => fleetRef(fleetAddress(f)) === ref)?.name || key;
+  const fleetName = openableFleets.value.find((f) => fleetRef(fleetAddress(f)) === ref)?.name || key;
   // A reread serves a new object for the same card; the body keeps its decisions only while the item it reads is the same one.
   const held = useRef(card);
   if (JSON.stringify(held.current) !== JSON.stringify(card)) held.current = card;

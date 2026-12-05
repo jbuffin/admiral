@@ -1,5 +1,5 @@
 import { computed, effect, signal } from '@preact/signals';
-import { call } from './api';
+import { call, type StationStatus } from './api';
 import { loadStation, thisStation } from './shipAddress';
 import { inboxItems, onShipsOpen, ships } from './shipsLink';
 
@@ -8,20 +8,37 @@ interface Station {
   name: string;
 }
 
-const known = signal<{ names: Map<string, string>; paired: boolean }>({ names: new Map(), paired: false });
+/** A paired station as the list last told it. */
+export type ListedStation = Pick<StationStatus, 'id' | 'name' | 'online' | 'missing' | 'fleets'>;
 
-/** Loads the names the station pill shows: the paired stations' and this station's own. */
+const known = signal<{ names: Map<string, string>; others: ListedStation[] }>({ names: new Map(), others: [] });
+/** Whether the list has been read or has failed to be; until then a station's fleet may still turn up. */
+export const stationsSettled = signal(false);
+let loadSeq = 0;
+
+export const pairedStations = computed(() => known.value.others);
+
+/** Loads the paired stations with their fleets, and the names the station pill shows. */
 export async function loadStations(): Promise<void> {
-  const r = await call<{ self?: Station; stations?: Station[] }>('GET', '/stations');
-  if (!r.ok) return;
-  const paired = r.data.stations ?? [];
-  const all = r.data.self ? [r.data.self, ...paired] : paired;
-  known.value = { names: new Map(all.map((s) => [s.id, s.name])), paired: paired.length > 0 };
+  const mine = ++loadSeq;
+  const r = await call<{ self?: Station; stations?: Partial<ListedStation>[] }>('GET', '/stations');
+  if (mine !== loadSeq) return;
+  if (r.ok) {
+    const others = (r.data.stations ?? []).map((s) => ({ id: s.id ?? '', name: s.name ?? '', online: s.online ?? true, missing: s.missing ?? [], fleets: s.fleets ?? [] }));
+    const all = r.data.self ? [r.data.self, ...others] : others;
+    known.value = { names: new Map(all.map((s) => [s.id, s.name])), others };
+  }
+  stationsSettled.value = true;
 }
 
-export const hasPairedStation = (): boolean => known.value.paired;
+export const hasPairedStation = (): boolean => known.value.others.length > 0;
 
 export const stationName = (id: string): string => known.value.names.get(id) ?? id.slice(0, 6);
+
+export const stationOnline = (id: string): boolean => known.value.others.find((s) => s.id === id)?.online ?? true;
+
+/** An online station whose build cannot relay a fleet. */
+export const needsUpdate = (id: string): boolean => known.value.others.some((s) => s.id === id && s.online && s.missing.includes('fleet-relay'));
 
 /** The other stations of these ships or items that the loaded list does not name, as one comparable string. */
 const unlistedStations = (list: { station?: string }[]): string =>
@@ -35,15 +52,20 @@ export function watchStation(onOpen: (fn: () => void) => () => void = onShipsOpe
   });
 }
 
-/** Loads the list now, and again when the ships or the Inbox items show a station it doesn't name. */
+/** Loads the list now, on each socket open, and when the ships or the Inbox items show a station it doesn't name. */
 export function watchStations(): () => void {
   void loadStations();
+  const offOpen = onShipsOpen(() => void loadStations());
   const unlisted = computed(() => unlistedStations([...ships.value, ...inboxItems.value]));
   // A computed notifies only on a new value, so a station that stays unlisted is asked for once.
   let seen = unlisted.peek();
-  return effect(() => {
+  const dispose = effect(() => {
     const next = unlisted.value;
     if (next && next !== seen) void loadStations();
     seen = next;
   });
+  return () => {
+    offOpen();
+    dispose();
+  };
 }
