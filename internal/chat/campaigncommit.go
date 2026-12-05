@@ -117,6 +117,11 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 
 func (s *Service) mergeGuarded(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The station the engineer opened has applied its own merge guard.
+		if s.StationOf != nil && s.StationOf(r) != "" {
+			h.ServeHTTP(w, r)
+			return
+		}
 		if s.MergeGuard == nil {
 			writeError(w, http.StatusForbidden, "merging is not available")
 			return

@@ -15,6 +15,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/server"
 )
 
 const (
@@ -321,6 +322,10 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 		fail(err)
 		return 0, nil, nil, false
 	}
+	if route.merges && resp.StatusCode == http.StatusForbidden && refusedMerge(answer) {
+		writeError(w, http.StatusBadGateway, station.Name+" refused this merge; it may need an update")
+		return resp.StatusCode, nil, nil, false
+	}
 	// A 401 passed on would tell the browser it is signed out of this Admiral.
 	if refusedToken(resp.StatusCode) {
 		writeError(w, http.StatusBadGateway, station.Name+" refused this Admiral's token")
@@ -356,6 +361,14 @@ func unreached(w http.ResponseWriter, station auth.PairedStation, err error) {
 
 func refusedToken(status int) bool {
 	return status == http.StatusUnauthorized || status == http.StatusForbidden
+}
+
+// An owner that does not yet let a station past its merge guard answers with that guard's refusal.
+func refusedMerge(answer []byte) bool {
+	var refusal struct {
+		Error string `json:"error"`
+	}
+	return json.Unmarshal(answer, &refusal) == nil && refusal.Error == server.MergeRefusedMessage
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {

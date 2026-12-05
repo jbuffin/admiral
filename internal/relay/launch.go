@@ -142,6 +142,9 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		return refuse(http.StatusBadRequest, "a launch claiming issues runs only on this station for now")
 	case ordered && r.Orders == nil:
 		return refuse(http.StatusServiceUnavailable, "this station can't launch its orders on another station yet")
+	// Every spelling is sent on, so any one of them being true counts.
+	case anyTrue(fields, "auto_merge"):
+		return refuse(http.StatusBadRequest, "auto-merge can't be turned on for a ship launched on another station")
 	case !r.HasFleet(asked.Fleet):
 		return refuse(http.StatusNotFound, "this station has no fleet "+asked.Fleet)
 	}
@@ -185,6 +188,16 @@ func dropKeys(fields map[string]json.RawMessage, names ...string) {
 			delete(fields, key)
 		}
 	}
+}
+
+// anyTrue says whether any spelling of name is true.
+func anyTrue(fields map[string]json.RawMessage, name string) bool {
+	for key, value := range fields {
+		if strings.EqualFold(key, name) && string(value) == "true" {
+			return true
+		}
+	}
+	return false
 }
 
 // fleetOn is the fleet of station a launch of this station's fleet uses, and the link it still has to make.

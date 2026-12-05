@@ -23,6 +23,11 @@ var readAllowance = func(parent context.Context) (context.Context, context.Cance
 // mergeGuarded looks the guard up per request, since main wires it after the routes are registered.
 func (s *Service) mergeGuarded(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The station the engineer opened has applied its own merge guard.
+		if s.StationOf != nil && s.StationOf(r) != "" {
+			h.ServeHTTP(w, r)
+			return
+		}
 		if s.MergeGuard == nil {
 			writeError(w, http.StatusForbidden, "merging is not available")
 			return

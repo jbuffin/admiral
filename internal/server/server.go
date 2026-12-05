@@ -96,7 +96,7 @@ func (s *Server) MergeGuard(next http.Handler) http.Handler {
 		if badOrigin || subtle.ConstantTimeCompare([]byte(r.Header.Get(MergeTokenHeader)), []byte(s.token())) != 1 {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":"merging needs the shell's merge token"}` + "\n"))
+			_, _ = w.Write([]byte(`{"error":"` + MergeRefusedMessage + `"}` + "\n"))
 			return
 		}
 		next.ServeHTTP(w, r)
