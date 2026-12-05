@@ -1742,7 +1742,7 @@ test.each([
 
 test('Launch waits for the stations list when another station is home', async () => {
   home(STUDIO);
-  serve({ stations: () => new Promise<Response>(() => {}) });
+  serve({ stations: () => new Promise<Response>(() => {}) as unknown as Response });
   open();
 
   await waitFor(() => expect(checkout().value).toBe(proj));
