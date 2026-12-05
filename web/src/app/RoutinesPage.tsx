@@ -99,7 +99,7 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
             {scope === 'all' ? 'All fleets' : 'Hold fire'}{' '}
             <Switch
               label={scope === 'all' ? 'Hold fire, all fleets' : 'Hold fire'}
-              on={!!(scope === 'all' ? state?.global.on : state?.fleet.on)}
+              on={scope === 'all' ? !station && !!state?.global.on : !!state?.fleet.on}
               busy={busy || !state || (scope === 'all' && !!station)}
               onToggle={() => void flip(scope)}
             />
