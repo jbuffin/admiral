@@ -1,6 +1,7 @@
 import type { Limits } from './limitsForm';
 import type { Dock, FleetCapabilities, Source } from './api';
 import { effortsFor, sourcesForFleet, type SkillChoice } from './launchForm';
+import type { FleetAddress } from './fleetAddress';
 
 export type Before = 'report_only' | 'ask_first' | 'act';
 export type Outcome = 'launched' | 'proposed' | 'skipped' | 'missed' | 'failed' | 'reported' | 'breaker' | 'queued';
@@ -308,8 +309,8 @@ export const eventValue = (on: NonNullable<Routine['on']>) => `event:${on.source
 export const triggerRemoved = (on: Routine['on'] | undefined): boolean => on?.kind === 'new_in_view';
 
 /** Every (kind, panel) entry the fleet's sources list, in the server's words, except a removed trigger. */
-export function eventChoices(sources: Source[], fleetKey: string): EventChoice[] {
-  return sourcesForFleet(sources, fleetKey).flatMap((s) =>
+export function eventChoices(sources: Source[], fleet: FleetAddress): EventChoice[] {
+  return sourcesForFleet(sources, fleet).flatMap((s) =>
     (s.events ?? [])
       .filter((e) => !triggerRemoved({ source: s.key, kind: e.kind }))
       .map((e) => {
@@ -321,14 +322,14 @@ export function eventChoices(sources: Source[], fleetKey: string): EventChoice[]
 }
 
 /** Why the event picker is empty: the fleet has no source, or its sources haven't listed their events. */
-export function noEventsNote(sources: Source[], fleetKey: string): string {
-  if (sourcesForFleet(sources, fleetKey).length === 0) return 'This fleet has no source that raises events. Add one under Sources and its events show here.';
+export function noEventsNote(sources: Source[], fleet: FleetAddress): string {
+  if (sourcesForFleet(sources, fleet).length === 0) return 'This fleet has no source that raises events. Add one under Sources and its events show here.';
   return "This source hasn't listed its events yet. They show here once it has.";
 }
 
 /** A routine's event in the catalog's words; the stored kind when the source no longer lists it. */
-export function eventWords(sources: Source[], fleetKey: string, on: NonNullable<Routine['on']>): string {
-  const hit = eventChoices(sources, fleetKey).find((c) => c.value === eventValue(on));
+export function eventWords(sources: Source[], fleet: FleetAddress, on: NonNullable<Routine['on']>): string {
+  const hit = eventChoices(sources, fleet).find((c) => c.value === eventValue(on));
   return hit?.title ?? on.kind.replace(/_/g, ' ');
 }
 

@@ -396,6 +396,10 @@ describe('fleet, order source and campaign requests', () => {
     expect(iconSrc(url, OTHER)).toBe('');
   });
 
+  it("holds a source stamped with this station's id to a plugin icon too", () => {
+    expect(iconSrc('/api/ships', SELF)).toBe('');
+  });
+
   it('leaves a local icon where it is', () => {
     expect(iconSrc('/api/plugins/gh/icon')).toBe('/api/v1/plugins/gh/icon');
     expect(iconSrc('/api/plugins/gh/icon', SELF)).toBe('/api/v1/plugins/gh/icon');

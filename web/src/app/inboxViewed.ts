@@ -1,14 +1,15 @@
 import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { call } from './api';
+import { shownSources } from './fleets';
 import { resolveModule } from './modules';
 import { loc, surfaceOf } from './router';
-import { servedBadge, sources, sourcesLoaded } from './shipsLink';
+import { servedBadge } from './shipsLink';
 
 // The same choice the shell makes: a path that names no surface and no module shows the Inbox.
 function inboxSurface(path: string): boolean {
   const known = surfaceOf(path);
   if (known) return known.id === 'inbox';
-  const state = resolveModule(path, sources.value, sourcesLoaded.value)?.state;
+  const state = resolveModule(path, shownSources.value.list, shownSources.value.loaded)?.state;
   return state !== 'open' && state !== 'pending';
 }
 

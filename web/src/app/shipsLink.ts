@@ -62,6 +62,12 @@ export function onShipsOpen(fn: () => void): () => void {
 
 /** Sends a message when the socket is up; nothing is queued. Whether it went is returned. */
 export function sendShips(msg: object): boolean {
+  // A closed fleet's sources stop being kept current, whether or not the close reaches the server.
+  const { type, station } = msg as { type?: string; station?: string };
+  if (type === 'fleet_close' && station) {
+    const { [station]: _closed, ...rest } = remoteSources.value;
+    remoteSources.value = rest;
+  }
   if (current?.readyState !== OPEN) return false;
   current.send(JSON.stringify(msg));
   return true;
@@ -135,7 +141,7 @@ export function watchShips(): () => void {
         chats.value = { ...chats.value, [refIn({ station: typeof station === 'string' ? station : undefined, fleet: msg.fleet })]: snap };
       } else if (msg.type === 'sources') {
         const from = otherStation(msg);
-        if (from) remoteSources.value = { ...remoteSources.value, [from]: msg.sources ?? [] };
+        if (from) remoteSources.value = { ...remoteSources.value, [from]: (msg.sources ?? []).map((s: Source) => ({ ...s, station: from })) };
         else {
           sources.value = msg.sources ?? [];
           sourcesLoaded.value = true;

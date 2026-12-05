@@ -1,6 +1,5 @@
 // Another station's fleet shows, reads and acts on that station's order sources, never this station's of the same key.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
-import { signal } from '@preact/signals';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AWAY, boot, dock, fleet, opens, socket, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
 
@@ -24,7 +23,7 @@ const board = (name: string, view: string, order: string, extra: Record<string, 
   ...extra,
 });
 const localBoard = board('Local board', 'Local view', 'Local order', { events: [{ kind: 'review_requested', title: 'Local review' }] });
-const farBoard = board('Far board', 'Far view', 'Far order', { events: [{ kind: 'review_requested', title: 'Far review' }] });
+const farBoard = board('Far board', 'Far view', 'Far order', { events: [{ kind: 'review_requested', title: 'Far review' }], capabilities: ['refresh'] });
 const localSources = [localBoard, module('Local deploys')];
 const farSources = [farBoard, module('Far deploys')];
 
@@ -109,16 +108,13 @@ test("leaves for the Inbox only once the other station's sources show it has no 
 
 test("does not count the Inbox as viewed while another station's module is still loading", async () => {
   const page = await show(`/app/deploys?fleet=${AWAY}`);
-  const { watchInboxViewed } = await import('./inboxViewed');
   local([localBoard]);
-  const stop = watchInboxViewed(signal(false));
   await asked();
   socket().receive({ type: 'attention', count: 1, badge: 1 });
   expect(page.server.count('POST /api/v1/inbox/viewed')).toBe(0);
 
   await far([farBoard]);
   await vi.waitFor(() => expect(page.server.count('POST /api/v1/inbox/viewed')).toBe(1));
-  stop();
 });
 
 test("switching to another station's fleet on a module both have shows that station's rows, though the page versions match", async () => {

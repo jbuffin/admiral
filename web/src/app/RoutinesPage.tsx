@@ -189,7 +189,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const hold = holdFire.value?.fleet === fleetRef(fleetAddress(fleet)) ? holdFire.value.state.on : false;
   const docks = autopilotDocks(caps, fleet.docks);
   const l = form.launch;
-  const choices = eventChoices(fleetSources.value, fleet.key);
+  const choices = eventChoices(fleetSources.value, fleetAddress(fleet));
   const groups = [...new Set(choices.map((c) => c.group))].map((g) => [g, choices.filter((c) => c.group === g)] as const);
   const [problem, setProblem] = useState(drafted);
   // A drafted problem goes with the first edit of the field it names.
@@ -315,7 +315,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
                 lastEvent.current = on;
                 set({ on });
               }}>
-              {!choices.some((c) => c.value === eventValue(form.on!)) ? <option value={eventValue(form.on)}>{triggerRemoved(form.on) ? 'New in view (removed)' : form.on.kind ? eventWords(fleetSources.value, fleet.key, form.on) : 'Choose an event'}</option> : null}
+              {!choices.some((c) => c.value === eventValue(form.on!)) ? <option value={eventValue(form.on)}>{triggerRemoved(form.on) ? 'New in view (removed)' : form.on.kind ? eventWords(fleetSources.value, fleetAddress(fleet), form.on) : 'Choose an event'}</option> : null}
               {groups.map(([group, list]) => (
                 <optgroup key={group} label={group}>
                   {list.map((c) => (
@@ -328,7 +328,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
             </select>
           </label>
           {triggerRemoved(form.on) ? <p class="note">{REMOVED_NOTE} Pick another event or a schedule to fix it.</p> : null}
-          {choices.length === 0 ? <p class="note">{noEventsNote(fleetSources.value, fleet.key)}</p> : triggerRemoved(form.on) ? null : <p class="note">Runs when this happens, with the Lookout reading the event first.</p>}
+          {choices.length === 0 ? <p class="note">{noEventsNote(fleetSources.value, fleetAddress(fleet))}</p> : triggerRemoved(form.on) ? null : <p class="note">Runs when this happens, with the Lookout reading the event first.</p>}
         </>
       ) : (
         <>
@@ -667,7 +667,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
                             <span class="pill">Broken</span> {REMOVED_NOTE}
                           </>
                         ) : r.on ? (
-                          `On: ${eventWords(fleetSources.value, fleet.key, r.on)}`
+                          `On: ${eventWords(fleetSources.value, fleetAddress(fleet), r.on)}`
                         ) : r.do.digest ? (
                           `Fleet digest, ${whenText(r.when, zone)}`
                         ) : (
