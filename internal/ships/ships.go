@@ -205,6 +205,8 @@ type Service struct {
 	OnChange func()
 	// StationShips is the connected stations' ships, listed after this Admiral's own for every caller but a station.
 	StationShips func() []json.RawMessage
+	// StationOffline is the offline stations, told to the same callers as StationShips.
+	StationOffline func() map[string]server.OfflineStation
 	// StationListing is one station's ships, and whether it has listed them on its current connection.
 	StationListing func(station string) (ships []json.RawMessage, listed bool)
 	// PairedStations is the paired stations' names by ID; nil keeps every sent order whatever is paired.
@@ -499,6 +501,11 @@ func (s *Service) messageFor(c *server.Client) any {
 		all = append(all, sh)
 	}
 	m := map[string]any{"type": "ships", "ships": all}
+	if s.StationOffline != nil {
+		if offline := s.StationOffline(); len(offline) > 0 {
+			m["offline"] = offline
+		}
+	}
 	encoded, err := server.Encode(m)
 	if err != nil {
 		return m

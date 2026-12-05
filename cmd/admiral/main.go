@@ -31,6 +31,7 @@ import (
 	"github.com/jbuffin/admiral/internal/commitments"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crewapi"
+	"github.com/jbuffin/admiral/internal/delay"
 	"github.com/jbuffin/admiral/internal/editors"
 	"github.com/jbuffin/admiral/internal/fleetmap"
 	"github.com/jbuffin/admiral/internal/github"
@@ -800,6 +801,7 @@ func serve(args []string) error {
 		Capabilities: capabilityList,
 		Station:      guard.Self}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
+		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Links: guard, Recents: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips = stationRelay.Ships
 	shipService.StationListing, stationRelay.Orders = stationRelay.Listing, shipService
@@ -811,6 +813,7 @@ func serve(args []string) error {
 		return names
 	}
 	guard.OnStationsChanged(shipService.StationShipsChanged)
+	shipService.StationOffline = stationRelay.Offline
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items

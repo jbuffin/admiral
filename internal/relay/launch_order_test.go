@@ -295,16 +295,22 @@ func TestListingTellsAStationWithNoShipsFromADisconnectedOne(t *testing.T) {
 	stations.set(auth.PairedStation{ID: aID, Name: "Station", URL: f.url, Token: "fake-token-call-a"})
 	// the redial is held back, so the drop can be read
 	redial := make(chan time.Time)
-	run := start(t, stations, func(r *relay.Relay) { r.After = func(time.Duration) <-chan time.Time { return redial } })
+	waiting := make(chan struct{}, 8)
+	run := start(t, stations, func(r *relay.Relay) {
+		r.After = func(time.Duration) <-chan time.Time {
+			waiting <- struct{}{}
+			return redial
+		}
+	})
 	first := recv(t, run.ctx, f.links, "a connection")
 	run.waitHeld(aID + "/saltpaw")
 	if got, listed := run.r.Listing(aID); !listed || len(got) != 1 {
 		t.Errorf("Listing = %d ships, listed %v, want the one ship, listed", len(got), listed)
 	}
 	close(first.drop)
-	run.waitHeld()
-	if got, listed := run.r.Listing(aID); listed || len(got) != 0 {
-		t.Errorf("Listing after the drop = %d ships, listed %v, want none and not listed", len(got), listed)
+	recv(t, run.ctx, waiting, "the wait to redial")
+	if got, listed := run.r.Listing(aID); listed || len(got) != 1 {
+		t.Errorf("Listing after the drop = %d ships, listed %v, want the one ship kept and not listed", len(got), listed)
 	}
 	redial <- time.Time{}
 	second := recv(t, run.ctx, f.links, "a second connection")

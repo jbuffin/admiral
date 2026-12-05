@@ -68,6 +68,14 @@ type Relay struct {
 	MergeGuard func(http.Handler) http.Handler
 	// After is the reconnect delay; nil means time.After.
 	After func(time.Duration) <-chan time.Time
+	// Now is the clock a station's offline state is timed by; nil means time.Now.
+	Now func() time.Time
+	// AfterFunc times how long a station is unreachable; nil means time.AfterFunc.
+	AfterFunc func(time.Duration, func()) (stop func())
+	// SelfName is this station's name.
+	SelfName func() string
+	// OfflineAfter is how long a station is unreachable before it counts as offline; zero means the default.
+	OfflineAfter time.Duration
 	// Changed is called, with no lock held, when any station's ships change.
 	Changed func()
 	// ItemsChanged and AttentionChanged are Changed for the items and the attention entries.

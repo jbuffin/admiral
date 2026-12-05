@@ -1,0 +1,158 @@
+package relay
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/server"
+)
+
+// A station is offline once it has had no subscription for OfflineAfter and fails the version probe then (an answer
+// starts the wait over), or at once when it shares no API version with this one. Only a ships message brings it back.
+
+type outage struct{ stop func() }
+
+// Offline is the paired stations that are offline now, by station ID.
+func (r *Relay) Offline() map[string]server.OfflineStation {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string]server.OfflineStation{}
+	for id, f := range r.feeds {
+		if f.offline {
+			out[id] = server.OfflineStation{Seen: f.seen, Reason: f.reason}
+		}
+	}
+	return out
+}
+
+// probe asks the station's version; reason is set when it answers with no API version shared with this one. The route
+// is unversioned because such a station may serve no /api/v1 one.
+func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.URL, "/")+"/api/version", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.Token)
+	res, err := stationClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", errors.New(res.Status)
+	}
+	var v struct {
+		APIVersions []int `json:"api_versions"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&v); err != nil {
+		return "", err
+	}
+	var self string
+	if r.SelfName != nil {
+		self = r.SelfName()
+	}
+	return server.OtherVersionReason(server.APIVersions, v.APIVersions, self, s.Name), nil
+}
+
+// startOutage starts the wait before f's station counts as offline, unless it is running or has run out.
+func (r *Relay) startOutage(ctx context.Context, f *stationFeed) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.feeds[f.station.ID] == f && !f.offline && f.outage == nil {
+		r.waitOutage(ctx, f)
+	}
+}
+
+// waitOutage is called with r.mu held.
+func (r *Relay) waitOutage(ctx context.Context, f *stationFeed) {
+	after := r.OfflineAfter
+	if after == 0 {
+		after = defaultOffline
+	}
+	o := &outage{}
+	f.outage = o
+	expire := func() { r.expire(ctx, f, o) }
+	if r.AfterFunc != nil {
+		o.stop = r.AfterFunc(after, expire)
+		return
+	}
+	timer := time.AfterFunc(after, expire)
+	o.stop = func() { timer.Stop() }
+}
+
+// expire marks the station offline, unless it still answers the probe, which starts the wait over.
+func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
+	if ctx.Err() != nil {
+		return
+	}
+	_, err := r.probe(ctx, f.station)
+	r.mu.Lock()
+	current := ctx.Err() == nil && r.feeds[f.station.ID] == f && f.outage == o
+	if current && err == nil {
+		r.waitOutage(ctx, f)
+	} else if current {
+		f.outage, f.offline = nil, true
+	}
+	r.mu.Unlock()
+	if current && err != nil {
+		r.changed()
+	}
+}
+
+// stopOutage is called with Relay.mu held.
+func (f *stationFeed) stopOutage() {
+	if f.outage != nil {
+		f.outage.stop()
+		f.outage = nil
+	}
+}
+
+func (r *Relay) refuseVersion(f *stationFeed, reason string) {
+	r.mu.Lock()
+	changed := r.feeds[f.station.ID] == f && f.reason != reason
+	if changed {
+		f.stopOutage()
+		f.offline, f.reason = true, reason
+	}
+	r.mu.Unlock()
+	if changed {
+		r.changed()
+	}
+}
+
+func (r *Relay) reasonOf(f *stationFeed) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return f.reason
+}
+
+// sameVersion drops the reason of a station that was on another API version; it stays offline until it returns.
+func (r *Relay) sameVersion(f *stationFeed) {
+	r.mu.Lock()
+	changed := r.feeds[f.station.ID] == f && f.reason != ""
+	if changed {
+		f.reason = ""
+	}
+	r.mu.Unlock()
+	if changed {
+		r.changed()
+	}
+}
+
+func (r *Relay) saw(f *stationFeed) {
+	now := time.Now
+	if r.Now != nil {
+		now = r.Now
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f.seen = now()
+}
