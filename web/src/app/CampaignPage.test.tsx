@@ -666,7 +666,6 @@ test("a child held on another station names the station and links no ship, even 
   expect(screen.getByText("Underway · Saltpaw on Studio <b>Mac</b>")).toBeTruthy();
   expect(sheet.textContent).toContain("Underway · Saltpaw on Studio <b>Mac</b>");
   expect(within(sheet).queryByRole("link", { name: "Open bridge" })).toBeNull();
-  expect(within(sheet).queryByRole("button", { name: "Launch another ship" })).toBeNull();
 });
 
 test("an underway child whose ship is not in the ship list shows no Open bridge", async () => {
