@@ -124,7 +124,7 @@ func (s *Service) ownIssueClaim(url string, anyway bool) *launcher.Error {
 	if inFlight {
 		return issueHeld(holder, "")
 	}
-	if sh, held := claimingShips(append(s.List(), s.Pending()...))[k]; held && !anyway {
+	if sh, held := s.ownHolder([]string{url}, ""); held && !anyway {
 		return issueHeld(holderOf(launcher.Request{}, sh), sh.Session)
 	}
 	return nil

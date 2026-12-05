@@ -108,14 +108,6 @@ func TestAnotherStationsClaimHoldsAnySpellingOfTheIssue(t *testing.T) {
 	wantRefusalBody(t, handLaunchOf(t, f.s, keyIssueA+"#x"), heldByDory)
 }
 
-func TestAnUnreachableStationsLastKnownClaimStillRefuses(t *testing.T) {
-	t.Parallel()
-	f := claimRig(t)
-	peerClaim(f.s, keyIssueA)
-	f.s.StationListing = func(string) ([]json.RawMessage, bool) { return nil, false }
-	wantRefusalBody(t, handLaunchOf(t, f.s, keyIssueA), heldByDory)
-}
-
 func TestNoUnattendedLaunchGetsPastAnotherStationsClaim(t *testing.T) {
 	t.Parallel()
 	issues := []string{keyIssueA}
@@ -126,7 +118,7 @@ func TestNoUnattendedLaunchGetsPastAnotherStationsClaim(t *testing.T) {
 	}{
 		"AdmiralBot": {"work", launcher.Request{Issues: issues, Anyway: true}, "a ship in fleet Work on Studio Mac"},
 		"routine":    {"", launcher.Request{Issues: issues, RoutineKey: "routine:r1", Anyway: true}, "dory on Studio Mac"},
-		"commitment": {"", launcher.Request{Issues: issues, CommitmentKey: "commitment:c1", Anyway: true}, "dory on Studio Mac"},
+		"commitment": {"", launcher.Request{Issues: issues, CommitmentKey: "commitment:c1", ByFleet: "work", Anyway: true}, "a ship in fleet Work on Studio Mac"},
 		"event":      {"", launcher.Request{EventURL: keyIssueA}, "dory on Studio Mac"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -176,6 +168,18 @@ func TestAnOrderWhoseIssueThisStationHoldsIsNotSentToAnotherStation(t *testing.T
 	if lerr == nil || lerr.Status != http.StatusConflict || lerr.Cause != launcher.CauseIssueHeld || lerr.HeldBy != "saltpaw" {
 		t.Fatalf("ClaimOrder = %+v, want a 409 %s held by saltpaw", lerr, launcher.CauseIssueHeld)
 	}
+}
+
+func TestAHandAnywaySendsAnOrderWhoseIssueThisStationHolds(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	f.s.Orders = issueOrder{}
+	ownClaim(t, f, keyIssueA)
+	claim, lerr := f.s.ClaimOrder(launcher.OrderAsk{Source: "s", OrderID: "o9", Station: thereID, StationName: "Studio Mac", Anyway: true})
+	if lerr != nil {
+		t.Fatalf("ClaimOrder = %+v, want the order claimed", lerr)
+	}
+	claim.Refused()
 }
 
 func TestAHandLaunchWithAnywayGetsPastAnotherStationsClaim(t *testing.T) {

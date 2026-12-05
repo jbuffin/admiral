@@ -86,6 +86,17 @@ func (s *Service) GroupClaims() map[string]Holder {
 	return out
 }
 
+// ownHolder is this station's listed or pending ship, other than self, holding the first claimed of issues.
+func (s *Service) ownHolder(issues []string, self string) (Ship, bool) {
+	claims := claimingShips(append(s.List(), s.Pending()...))
+	for _, u := range issues {
+		if sh, held := claims[claimKeyOf(u)]; held && cmpName(sh.Name, sh.Session) != self {
+			return sh, true
+		}
+	}
+	return Ship{}, false
+}
+
 // peerClaims is the issues other stations' listed ships hold; their pending launches are not seen.
 func (s *Service) peerClaims() map[string]Holder {
 	out := map[string]Holder{}

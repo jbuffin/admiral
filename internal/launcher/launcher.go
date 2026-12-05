@@ -172,6 +172,11 @@ type Request struct {
 // (empty for an uncommitted diff); the launch fails when the work it reads again is not that.
 type StartFrom struct{ Clone, Branch, Tip string }
 
+// Automated reports a launch a routine, a commitment or an event asked for.
+func (r Request) Automated() bool {
+	return r.RoutineKey != "" || r.CommitmentKey != "" || r.EventURL != ""
+}
+
 // eventShip is a normal ship an outside event started, which works in its own clone with the event in a file.
 func (r Request) eventShip() bool {
 	return r.Restricted == "" && r.WorkerLaunched && (r.EventText != "" || r.Template != "")
