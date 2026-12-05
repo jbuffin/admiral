@@ -111,11 +111,17 @@ function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, 
 
 function HomeStationRow({ view, onResult }: { view: StationsView; onResult: OnResult }) {
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
+  // Also redraws after a save that changed nothing, which puts the select back on the stored value.
+  const [busy, setBusy] = useState(false);
   const id = homeStation.value;
   const listed = id === view.self.id || view.stations.some((s) => s.id === id);
   const choose = async (next: string) => {
+    // A change event can still be dispatched to a disabled select.
+    if (busy) return;
     setError(null);
+    setBusy(true);
     const r = await saveHomeStation(next);
+    setBusy(false);
     onResult(r);
     if (!r.ok) return setError({ message: r.error, status: r.status });
     setFleetsView(r.data);
@@ -142,7 +148,7 @@ function HomeStationRow({ view, onResult }: { view: StationsView; onResult: OnRe
             </p>
           ) : null}
         </div>
-        <select aria-label="Home station" value={id} onChange={(e) => void choose(e.currentTarget.value)}>
+        <select aria-label="Home station" value={id} disabled={busy} onChange={(e) => void choose(e.currentTarget.value)}>
           <option value="">None</option>
           <option value={view.self.id}>This Mac</option>
           {view.stations.map((s) => (

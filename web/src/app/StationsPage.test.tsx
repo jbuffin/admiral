@@ -1001,14 +1001,26 @@ test.each([
 });
 
 test.each([
-  ['Make home station', () => press(row('Dock'), /^make home station$/i)],
-  ['the select', () => choose('s-dock')],
-])('after a save from %s the marker follows the answer, not the station chosen', async (_how, pick) => {
-  vi.mocked(api.saveHomeStation).mockResolvedValue(saved('s-attic'));
-  await renderHome('');
+  ['Make home station', () => press(row('Dock'), /^make home station$/i), '', 's-attic', 'Attic'],
+  ['the select', () => choose('s-dock'), '', 's-attic', 'Attic'],
+  ['the select, answering the id already stored,', () => choose('s-attic'), 's-dock', 's-dock', 'Dock'],
+])('after a save from %s the marker follows the answer, not the station chosen', async (_how, pick, from, answer, name) => {
+  vi.mocked(api.saveHomeStation).mockResolvedValue(saved(answer));
+  await renderHome(from);
   pick();
-  await waitFor(() => wantHome('Attic'));
-  expect(homeSelect().value).toBe('s-attic');
+  await waitFor(() => {
+    wantHome(name);
+    expect(homeSelect().value).toBe(answer);
+  });
+});
+
+test('the select is disabled while its save is on its way, and a second change sends nothing', async () => {
+  vi.mocked(api.saveHomeStation).mockImplementation(never);
+  await renderHome('');
+  choose('s-dock');
+  expect(homeSelect().disabled).toBe(true);
+  choose('s-attic');
+  expect(vi.mocked(api.saveHomeStation).mock.calls).toEqual([['s-dock']]);
 });
 
 test('a refused choice shows the error under the select, which returns to the stored value', async () => {
