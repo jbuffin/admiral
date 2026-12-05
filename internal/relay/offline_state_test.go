@@ -18,22 +18,19 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 )
 
-const quiet = 100 * time.Millisecond
-
 var epoch = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
 type timer struct {
-	due time.Time
-	ch  chan time.Time
+	due       time.Time
+	reconnect bool
+	fire      func(time.Time)
 }
 
-// fakeClock is the relay's Now and After; time moves only when the test says so.
+// fakeClock is the relay's Now, After and AfterFunc; time moves only when the test says so.
 type fakeClock struct {
 	mu     sync.Mutex
 	now    time.Time
-	timers []timer
-	// activity counts timers asked for and requests the station got.
-	activity atomic.Int64
+	timers []*timer
 }
 
 func (c *fakeClock) Now() time.Time {
@@ -46,19 +43,33 @@ func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ch := make(chan time.Time, 1)
-	if d <= 0 {
-		ch <- c.now
-	} else {
-		c.timers = append(c.timers, timer{c.now.Add(d), ch})
-	}
-	c.activity.Add(1)
+	c.timers = append(c.timers, &timer{c.now.Add(d), true, func(now time.Time) { ch <- now }})
 	return ch
 }
 
-// fireNext moves to the earliest timer due by to and fires it; with none it moves to to and reports false.
-func (c *fakeClock) fireNext(to time.Time) bool {
+func (c *fakeClock) AfterFunc(d time.Duration, f func()) func() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	t := &timer{due: c.now.Add(d), fire: func(time.Time) { f() }}
+	c.timers = append(c.timers, t)
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.timers = slices.DeleteFunc(c.timers, func(o *timer) bool { return o == t })
+	}
+}
+
+// reconnecting is whether the relay is parked in a reconnect delay.
+func (c *fakeClock) reconnecting() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.ContainsFunc(c.timers, func(t *timer) bool { return t.reconnect })
+}
+
+// fireNext moves to the earliest timer due by to and fires it; with none it moves to to and reports false. An
+// AfterFunc runs here, so it is done when this returns.
+func (c *fakeClock) fireNext(to time.Time) bool {
+	c.mu.Lock()
 	next := -1
 	for i, t := range c.timers {
 		if !t.due.After(to) && (next < 0 || t.due.Before(c.timers[next].due)) {
@@ -67,19 +78,20 @@ func (c *fakeClock) fireNext(to time.Time) bool {
 	}
 	if next < 0 {
 		c.now = to
+		c.mu.Unlock()
 		return false
 	}
 	t := c.timers[next]
 	c.timers = slices.Delete(c.timers, next, next+1)
 	c.now = t.due
-	t.ch <- t.due
+	c.mu.Unlock()
+	t.fire(t.due)
 	return true
 }
 
 // mac is a station whose subscription and version answer can each be taken away and given back.
 type mac struct {
 	url   string
-	clock *fakeClock
 	dials atomic.Int32
 
 	mu       sync.Mutex
@@ -88,11 +100,12 @@ type mac struct {
 	versions []int
 	greet    []string
 	conns    []*websocket.Conn
+	read     bool // the relay has read the latest connection's greeting
 }
 
-func newMac(t *testing.T, clock *fakeClock, greet ...string) *mac {
+func newMac(t *testing.T, greet ...string) *mac {
 	t.Helper()
-	m := &mac{clock: clock, versions: []int{1}, greet: greet}
+	m := &mac{versions: []int{1}, greet: greet}
 	srv := httptest.NewServer(http.HandlerFunc(m.serve))
 	t.Cleanup(srv.Close)
 	m.url = srv.URL
@@ -100,7 +113,6 @@ func newMac(t *testing.T, clock *fakeClock, greet ...string) *mac {
 }
 
 func (m *mac) serve(w http.ResponseWriter, r *http.Request) {
-	m.clock.activity.Add(1)
 	m.mu.Lock()
 	refuse, silent, versions, greet := m.refuse, m.silent, m.versions, m.greet
 	m.mu.Unlock()
@@ -124,15 +136,21 @@ func (m *mac) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		defer conn.CloseNow()
 		ctx := conn.CloseRead(r.Context())
+		m.mu.Lock()
+		m.conns, m.read = append(m.conns, conn), false
+		m.mu.Unlock()
 		for _, frame := range greet {
 			if conn.Write(ctx, websocket.MessageText, []byte(frame)) != nil {
 				return
 			}
 		}
+		// The pong comes once the relay has read past the greeting.
+		if conn.Ping(ctx) != nil {
+			return
+		}
 		m.mu.Lock()
-		m.conns = append(m.conns, conn)
+		m.read = slices.Contains(m.conns, conn)
 		m.mu.Unlock()
-		m.clock.activity.Add(1)
 		<-ctx.Done()
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -148,11 +166,17 @@ func (m *mac) set(change func(*mac)) {
 func (m *mac) cut() {
 	m.mu.Lock()
 	conns := m.conns
-	m.conns = nil
+	m.conns, m.read = nil, false
 	m.mu.Unlock()
 	for _, c := range conns {
 		_ = c.CloseNow()
 	}
+}
+
+func (m *mac) subscribed() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.read
 }
 
 func (m *mac) goDark() {
@@ -182,13 +206,13 @@ type offlineRig struct {
 func newOfflineRig(t *testing.T, prepare func(*mac), edit ...func(*relay.Relay)) *offlineRig {
 	t.Helper()
 	rig := &offlineRig{clock: &fakeClock{now: epoch}, stations: &paired{}}
-	rig.mac = newMac(t, rig.clock, shipsFrame(aID+"/saltpaw"))
+	rig.mac = newMac(t, shipsFrame(aID+"/saltpaw"))
 	if prepare != nil {
 		prepare(rig.mac)
 	}
 	rig.stations.set(auth.PairedStation{ID: aID, Name: "Mac Studio", URL: rig.mac.url, Token: "fake-token-call-a"})
 	rig.running = start(t, rig.stations, func(r *relay.Relay) {
-		r.Now, r.After = rig.clock.Now, rig.clock.After
+		r.Now, r.After, r.AfterFunc = rig.clock.Now, rig.clock.After, rig.clock.AfterFunc
 		r.SelfName = func() string { return "MacBook" }
 		inner := r.Changed
 		r.Changed = func() {
@@ -211,20 +235,10 @@ func (rig *offlineRig) history() []snapshot {
 	return slices.Clone(rig.snaps)
 }
 
-// settle returns once the relay has asked nothing of the clock or the station for a quiet window.
+// settle returns once the relay is waiting: parked in a reconnect delay, or reading a subscription.
 func (rig *offlineRig) settle() {
 	rig.t.Helper()
-	last, since := rig.clock.activity.Load(), time.Now()
-	for time.Since(since) < quiet {
-		select {
-		case <-time.After(quiet / 10):
-		case <-rig.ctx.Done():
-			rig.t.Fatal("the relay never settled")
-		}
-		if now := rig.clock.activity.Load(); now != last {
-			last, since = now, time.Now()
-		}
-	}
+	rig.eventually("the relay waiting", func() bool { return rig.clock.reconnecting() || rig.mac.subscribed() })
 }
 
 // at runs the clock to epoch+d, one timer at a time.

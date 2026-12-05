@@ -48,6 +48,10 @@ func TestTheBackoffStartsOverAfterAStationGivesAList(t *testing.T) {
 	t.Parallel()
 	var dials atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/version" {
+			http.NotFound(w, r)
+			return
+		}
 		if dials.Add(1) != 3 {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

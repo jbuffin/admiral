@@ -70,6 +70,8 @@ type Relay struct {
 	After func(time.Duration) <-chan time.Time
 	// Now is the clock a station's offline state is timed by; nil means time.Now.
 	Now func() time.Time
+	// AfterFunc times how long a station is unreachable; nil means time.AfterFunc.
+	AfterFunc func(time.Duration, func()) (stop func())
 	// SelfName is this station's name.
 	SelfName func() string
 	// OfflineAfter is how long a station is unreachable before it counts as offline; zero means the default.
@@ -125,9 +127,6 @@ func (r *Relay) Run(ctx context.Context) {
 		}
 	}
 }
-
-// Offline is the paired stations that are offline now, by station ID.
-func (r *Relay) Offline() map[string]server.OfflineStation { return nil }
 
 func (r *Relay) Connected(*server.Client) {}
 
