@@ -5,7 +5,7 @@ import { setFleetsView } from './fleets';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
 import { LaunchForm, type CampaignChildRef, type OrderRef } from './LaunchDialog';
 import { thisStation } from './shipAddress';
-import { offline, resources, watchShips } from './shipsLink';
+import { offline, resources, ships, shipsFresh, shipsLoaded, watchShips } from './shipsLink';
 import { FakeSocket, SELF, STUDIO } from './testStations';
 import { ToastRegion } from './ToastRegion';
 
@@ -996,7 +996,7 @@ const ANVIL = 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4';
 const BARNACLE = 'e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5';
 
 type Key = { key: string; name: string };
-const paired = (id: string, name: string, over: { online?: boolean; fleets?: Key[]; ships?: number; missing?: string[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
+const paired = (id: string, name: string, over: { online?: boolean; reason?: string; fleets?: Key[]; ships?: number; missing?: string[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
 const linkOf = (...pairs: [string, string][]) => ({ id: pairs.join('-'), fleets: pairs.map(([station, fleet]) => ({ station, fleet })) });
 const linked = linkOf([SELF, 'zulu'], [STUDIO, 'work']);
 function stationsView(stations: ReturnType<typeof paired>[] = [], links: ReturnType<typeof linkOf>[] = [], recent: string[] = [], ships = 0) {
@@ -1409,6 +1409,9 @@ test.each([
   onTestFinished(() => {
     stop();
     offline.value = {};
+    ships.value = [];
+    shipsLoaded.value = false;
+    shipsFresh.value = false;
     vi.useRealTimers();
   });
   open();
@@ -1420,6 +1423,14 @@ test.each([
   await waitFor(async () => expect(await card(/^Studio/)).toContain(said));
   expect((await stationRadio(/^Studio/)).disabled).toBe(true);
   if ('reason' in entry) expect(await card(/^Studio/)).not.toContain('ago');
+});
+
+test('before the ships list says anything, an offline station’s card gives the reason the stations list carries', async () => {
+  const reason = 'on a different API version · update Studio';
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { online: false, reason })], [linked])) });
+  open();
+  await ready();
+  expect(await card(/^Studio/)).toContain(`Offline · ${reason}`);
 });
 
 test('a station that went offline since the sheet opened is greyed as Offline, naming it only as the card title', async () => {

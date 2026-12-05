@@ -395,7 +395,6 @@ function OfflineShip({ ship, title, gone }: { ship: Ship; title: boolean; gone: 
       <div class="offline-info">
         <p class="offline-banner" role="status">{`${stationName(ship.station!)} is offline · ${offlineDetail(gone)}`}</p>
         <p class="line">Last known: {GROUP_TITLES[ship.status as VisibleStatus] ?? 'Sailing off'}</p>
-        {ship.title ? <p class="offline-title">{ship.title}</p> : null}
         {ship.prs?.length ? (
           <MooredPRs ship={ship} now={now} />
         ) : (
