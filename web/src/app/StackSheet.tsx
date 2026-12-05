@@ -36,6 +36,7 @@ export function StackSheet({ lines, pending, link, onClose, onShape, failed }: P
     running.current = true;
     setBusy(true);
     setError('');
+    setStale(false);
     const r = await link();
     if (r.ok) {
       onShape(r.data);

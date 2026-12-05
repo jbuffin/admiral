@@ -106,6 +106,5 @@ export function types() {
   void saveFleet({ station: OTHER, key: 'work' }, { notify: true });
   // @ts-expect-error a ref string is no local fleet
   void saveFleet(`${OTHER}:work`, { notify: true });
-  // @ts-expect-error auto-merge is not relayed
   void setCampaignAutoMerge({ station: OTHER, key: 'work' }, 'c1', true);
 }

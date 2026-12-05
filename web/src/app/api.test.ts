@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire } from './api';
 import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
@@ -410,5 +410,25 @@ describe('fleet, order source and campaign requests', () => {
   it('leaves a local icon where it is', () => {
     expect(iconSrc('/api/plugins/gh/icon')).toBe('/api/v1/plugins/gh/icon');
     expect(iconSrc('/api/plugins/gh/icon', SELF)).toBe('/api/v1/plugins/gh/icon');
+  });
+});
+
+describe('sourceAddress', () => {
+  const rows = [{ key: 'orders', station: OTHER }];
+  beforeEach(() => {
+    thisStation.value = SELF;
+  });
+  afterEach(() => {
+    thisStation.value = '';
+  });
+
+  it.each([
+    ['another station\x27s listed source', 'orders', { station: OTHER, key: 'zulu' }, rows, { station: OTHER, key: 'orders' }],
+    ['another station\x27s unlisted source, never this station\x27s', 'gone', { station: OTHER, key: 'zulu' }, rows, null],
+    ['this station\x27s listed source', 'orders', { key: 'zulu' }, [{ key: 'orders' }], { key: 'orders' }],
+    ['this station\x27s unlisted source', 'gone', { key: 'zulu' }, [], { key: 'gone' }],
+    ['a source stamped with this station\x27s id', 'orders', { key: 'zulu' }, [{ key: 'orders', station: SELF }], { key: 'orders' }],
+  ])('addresses %s', (_, key, fleet, list, want) => {
+    expect(sourceAddress(list, key, fleet)).toEqual(want);
   });
 });

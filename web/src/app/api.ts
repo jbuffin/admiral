@@ -2,7 +2,7 @@
 import { fleetApi, isLocalFleet, onStation, type CampaignAddress, type FleetAddress, type LocalFleet, type SourceAddress } from './fleetAddress';
 import type { Limits } from './limitsForm';
 import { signedOut } from './session';
-import { shipApi, itemApi, type ShipAddress } from './shipAddress';
+import { shipApi, itemApi, otherStation, type ShipAddress } from './shipAddress';
 export interface Dock {
   harness: string;
   executable: string;
@@ -421,8 +421,8 @@ export function setAutoMerge(a: ShipAddress, on: boolean): Promise<Result<{ auto
 }
 
 /** The same switch for a campaign AdmiralBot works on. */
-export function setCampaignAutoMerge(fleet: LocalFleet, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
-  return call('PUT', `/chat/${encodeURIComponent(fleet.key)}/commitments/${encodeURIComponent(commitment)}/auto-merge`, { on }, mergeToken());
+export function setCampaignAutoMerge(fleet: FleetAddress, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
+  return call('PUT', chatPath(fleet, `commitments/${encodeURIComponent(commitment)}/auto-merge`), { on }, mergeToken());
 }
 
 /** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
@@ -458,8 +458,8 @@ export function linkStack(a: ShipAddress): Promise<Result<StackShape>> {
 }
 
 /** Links a source's chained PRs, bottom to top, into one GitHub stack and answers the shape it then reads. */
-export function linkSourceStack(source: string, prs: string[]): Promise<Result<StackShape>> {
-  return call<StackShape>('POST', `${ownSrc(source)}/stack`, { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+export function linkSourceStack(source: SourceAddress, prs: string[]): Promise<Result<StackShape>> {
+  return call<StackShape>('POST', src(source, '/stack'), { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 /** One PR a ship carries, read from GitHub: 404 when the ship doesn't carry it, 502 when GitHub fails. */
@@ -530,6 +530,14 @@ export const iconSrc = (url: string, station?: string) => {
 /** A source's configuration, which is not relayed. */
 const ownSrc = (key: string) => `/sources/${encodeURIComponent(key)}`;
 const src = (s: SourceAddress, rest: string) => onStation(s.station, ownSrc(s.key) + rest);
+
+/** A listed source's address; null for another station's unlisted one, which must not read as this station's. */
+export function sourceAddress(list: { key: string; station?: string }[], key: string, fleet: FleetAddress | null | undefined): SourceAddress | null {
+  const row = list.find((s) => s.key === key);
+  if (!row && fleet && otherStation(fleet)) return null;
+  const station = row && otherStation(row);
+  return station ? { station, key } : { key };
+}
 
 export async function fetchSources(station?: string): Promise<Result<Source[]>> {
   const r = await call<Source[] | null>('GET', onStation(station, '/sources'));
