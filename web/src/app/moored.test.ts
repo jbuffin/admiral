@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { thisStation } from './shipAddress';
+import { SELF, STUDIO } from './testStations';
 import type { MooredPR, Order, Ship } from './api';
 import { askedAgainLine, mergeHint, mooredShipOn, moorSheetParts, needsYouAgain, nextStep, offersMoor, orderRowAction, prChips, prLabel, reReviewPlace, reviews, rowButtons, shipsOnOrder, staleNote } from './moored';
 import { GROUP_TITLES, groupShips, shipAge, shipRowAge } from './shipList';
@@ -207,6 +209,22 @@ describe('shipsOnOrder', () => {
 
   it.each(['underway', 'needs_you', 'moored'] as const)('counts a %s ship', (status) => {
     expect(names(shipsOnOrder([on('a', { status, url: issue })], order({ url: issue })))).toEqual(['a']);
+  });
+
+  describe('across stations', () => {
+    afterEach(() => void (thisStation.value = ''));
+
+    it("counts another station's ship only when it works this station's order", () => {
+      thisStation.value = SELF;
+      const ships = [on('sent', { url: issue, station: STUDIO, order_station: SELF }), on('theirs', { url: issue, station: STUDIO })];
+      expect(names(shipsOnOrder(ships, order({ url: issue })))).toEqual(['sent']);
+    });
+
+    it("leaves out a ship of this station that works another station's order", () => {
+      thisStation.value = STUDIO;
+      const ships = [on('borrowed', { url: issue, station: STUDIO, order_station: SELF }), on('own', { url: issue, station: STUDIO })];
+      expect(names(shipsOnOrder(ships, order({ url: issue })))).toEqual(['own']);
+    });
   });
 
   it.each(['anchored', 'sailing_off'] as const)('does not count an %s ship', (status) => {

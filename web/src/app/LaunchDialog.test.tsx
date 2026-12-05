@@ -1167,7 +1167,6 @@ test.each([
 });
 
 test.each([
-  ['an order', { order }],
   ['a campaign child', { campaign: child }],
   ['issues', { issues: [ISSUE] }],
 ])('%s launch has no Station picker and launches here although another station is home, where a hand launch opens', async (_, props) => {
@@ -1836,4 +1835,73 @@ test("an unusable home station's name holding markup shows as text in the line",
 
   await waitFor(() => expect(homeLines()).toEqual([`${name}, the home station, is offline. Pick a station to launch.`]));
   expect(screen.getByRole('dialog').querySelector('img[src="x"]')).toBeNull();
+});
+
+test("an order launched on another station reads that station's checkouts for the order and is posted there", async () => {
+  const posts = across();
+  const { onLaunched } = open(order, acme);
+  await ready();
+  await onStudio();
+  expect(relayed.find((r) => r.route === 'dirs')?.body).toMatchObject({ fleet: 'work', source: 'orders', order_id: 'ord-api' });
+
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+  expect(posts[0]).toMatchObject({ source: 'orders', order_id: 'ord-api', station_fleet: 'work' });
+  await waitFor(() => expect(onLaunched.mock.calls).toEqual([['work-1', STUDIO]]));
+});
+
+test.each([
+  ['Launch anyway', { anyway: true }],
+  ['a stack layer', { stack: true }],
+])('%s sent to another station stays what it was', async (_, flag) => {
+  const posts = across();
+  open({ ...order, ...flag }, acme);
+  await ready();
+  await onStudio();
+
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+  expect(posts[0]).toMatchObject({ source: 'orders', order_id: 'ord-api', ...flag });
+});
+
+test('an order launch opens on the home station and goes there', async () => {
+  home(STUDIO);
+  const posts = across();
+  open(order, acme);
+
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Studio']));
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+});
+
+test('an order launch with an offline home station waits for a pick', async () => {
+  home(STUDIO);
+  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { online: false })], [linked])) });
+  open(order, acme);
+
+  await waitFor(() => expect(homeLines()).toEqual([OFFLINE_HOME]));
+  expect(await checkedCards()).toEqual([]);
+  expect(launch().disabled).toBe(true);
+  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  await act(async () => {});
+  expect(posts).toEqual([]);
+
+  await pick(/^This Mac/);
+  await waitFor(() => expect(checkout().value).toBe(proj));
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
+});
+
+test.each([
+  ["the picked station's", 'Studio: this order already has a ship (s-1)'],
+  ["this station's own", 'this order already has a ship (s-1 on Studio)'],
+])('%s refusal of a held order shows as sent, naming the station once', async (_, error) => {
+  const posts = across({ ships: () => json({ error }, 409) });
+  open(order, acme);
+  await ready();
+  await onStudio();
+
+  await send(posts);
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(error));
 });

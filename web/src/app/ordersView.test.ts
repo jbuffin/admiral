@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { thisStation } from './shipAddress';
+import { SELF, STUDIO } from './testStations';
 import type { MooredPR, Order, OrderView, Ship, Source } from './api';
 import type { RowAction } from './moored';
 import { stackBarLine } from './prTab';
@@ -633,6 +635,20 @@ describe('parent groups in a view tab', () => {
       expect(count([ship({ link: issueUrl(32) })])).toBe(1);
     });
 
+    describe('across stations', () => {
+      afterEach(() => void (thisStation.value = ''));
+
+      it("counts another station's ship only when it works this station's order", () => {
+        thisStation.value = SELF;
+        expect(count([live({ session: 'a', station: STUDIO, order_station: SELF }), live({ session: 'b', station: STUDIO })])).toBe(1);
+      });
+
+      it("leaves out a ship of this station that works another station's order", () => {
+        thisStation.value = STUDIO;
+        expect(count([live({ session: 'a', station: STUDIO, order_station: SELF }), live({ session: 'b', station: STUDIO })])).toBe(1);
+      });
+    });
+
     it('counts a ship that holds two children once', () => {
       expect(count([ship({ url: issueUrl(31), issues: [issueUrl(31), issueUrl(32)] })])).toBe(1);
     });
@@ -936,6 +952,23 @@ describe('launching and showing ships on a GitHub stack', () => {
     it('is the launch arrow when no ship holds the layers, and the ship once one does', () => {
       expect(rowOf([]).row).toEqual({ kind: 'launch' });
       expect(pill(rowOf([ship({ url: S })]).row).ship.name).toBe('otter');
+    });
+
+    describe('across stations', () => {
+      afterEach(() => void (thisStation.value = ''));
+
+      it("is another station's ship only when it works this station's order", () => {
+        thisStation.value = SELF;
+        // The older launch would lose on rank to the newer one, were both counted.
+        const ships = [ship({ name: 'sent', url: S, station: STUDIO, order_station: SELF, launched: ago(2 * H) }), ship({ name: 'theirs', url: S, station: STUDIO })];
+        expect(pill(rowOf(ships).row).ship.name).toBe('sent');
+      });
+
+      it("is never a ship of this station that works another station's order", () => {
+        thisStation.value = STUDIO;
+        const ships = [ship({ name: 'borrowed', url: S, station: STUDIO, order_station: SELF }), ship({ name: 'own', url: S, station: STUDIO, launched: ago(2 * H) })];
+        expect(pill(rowOf(ships).row).ship.name).toBe('own');
+      });
     });
 
     it('is the ship\'s pill when its url is the stack URL, and each layer shows the same ship', () => {

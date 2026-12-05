@@ -34,6 +34,9 @@ export const otherStation = (a: { station?: string }): string | undefined => (a.
 /** Whether a ship is this station's; one with no station is. */
 export const isLocal = (a: { station?: string }): boolean => !a.station || a.station === thisStation.value;
 
+/** Whether a ship works one of this station's orders. */
+export const worksOwnOrder = (a: { station?: string; order_station?: string }): boolean => isLocal(a);
+
 /** False while `isLocal` may still be wrong: hold anything that can't be undone. */
 export const canTellLocal = (list: readonly { station?: string }[]): boolean => thisStation.value !== '' || !list.some((s) => s.station);
 
