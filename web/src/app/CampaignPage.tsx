@@ -207,7 +207,7 @@ export function CampaignsList({ phone, title }: { phone: boolean; title: boolean
   const station = activeFleetAddress.value?.station;
   const unread = !showEnded && !!station && !campaignsReadFrom.value.includes(station);
   // The fleet whose reorder was just refused; only a station orders its own campaigns.
-  const [refused, setRefused] = useState('');
+  const [refused, setRefused] = useState<string | null>(null);
   const sort = useCardDrag(async (ids) => {
     if (station) return setRefused(activeFleetRef.value);
     setError('');
