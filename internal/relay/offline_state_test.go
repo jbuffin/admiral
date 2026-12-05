@@ -274,6 +274,13 @@ func (rig *offlineRig) wantOnline(when string) {
 	}
 }
 
+func (rig *offlineRig) wantOffline(when string) {
+	rig.t.Helper()
+	if !rig.isOffline() {
+		rig.t.Fatalf("%s: online, want the station offline", when)
+	}
+}
+
 func (rig *offlineRig) wantShips(when string, want ...string) {
 	rig.t.Helper()
 	if got := held(rig.t, rig.r); !slices.Equal(got, want) {
@@ -305,7 +312,7 @@ func TestAStationUnreachableFor30sIsOfflineAndKeepsItsShips(t *testing.T) {
 	rig.wantShips("29 s unreachable", aID+"/saltpaw")
 
 	rig.at(time.Minute + 30*time.Second)
-	rig.eventually("the station offline at 30 s", rig.isOffline)
+	rig.wantOffline("30 s unreachable")
 	if got := rig.r.Offline()[aID]; got.Reason != "" || !got.Seen.Equal(epoch) {
 		t.Errorf("offline %+v, want seen %s and no reason", got, epoch)
 	}
@@ -365,8 +372,8 @@ func TestAnAnsweringVersionProbeKeepsAStationOnline(t *testing.T) {
 	rig.mac.set(func(m *mac) { m.silent = true })
 	rig.at(3*time.Minute + 29*time.Second)
 	rig.wantOnline("29 s after the probe stopped answering")
-	rig.at(6 * time.Minute)
-	rig.eventually("the station offline once the probe fails too", rig.isOffline)
+	rig.at(3*time.Minute + 30*time.Second)
+	rig.wantOffline("30 s after the last answered check")
 }
 
 func TestSeenIsTheLastMessageOnTheSubscription(t *testing.T) {
@@ -390,7 +397,7 @@ func TestSeenIsTheLastMessageOnTheSubscription(t *testing.T) {
 	rig.at(80 * time.Second)
 	rig.mac.set(func(m *mac) { m.silent = true })
 	rig.at(5 * time.Minute)
-	rig.eventually("the station offline", rig.isOffline)
+	rig.wantOffline("unreachable")
 	if got, want := rig.r.Offline()[aID].Seen, epoch.Add(5*time.Second); !got.Equal(want) {
 		t.Errorf("seen %s, want the last subscription message at %s", got, want)
 	}
@@ -402,7 +409,7 @@ func TestAStationNeverReachedIsOfflineAndNeverSeen(t *testing.T) {
 	rig.at(29 * time.Second)
 	rig.wantOnline("29 s unreachable")
 	rig.at(30 * time.Second)
-	rig.eventually("the station offline", rig.isOffline)
+	rig.wantOffline("unreachable")
 	if got := rig.r.Offline()[aID]; !got.Seen.IsZero() || got.Reason != "" {
 		t.Errorf("offline %+v, want no seen and no reason", got)
 	}
@@ -415,7 +422,7 @@ func TestTheOfflineDelayCanBeSet(t *testing.T) {
 	rig.at(4 * time.Second)
 	rig.wantOnline("4 s unreachable")
 	rig.at(5 * time.Second)
-	rig.eventually("the station offline after the set delay", rig.isOffline)
+	rig.wantOffline("the set delay")
 }
 
 func TestAReturningStationsShipsReplaceTheKeptOnes(t *testing.T) {
@@ -424,7 +431,7 @@ func TestAReturningStationsShipsReplaceTheKeptOnes(t *testing.T) {
 	rig.waitHeld(aID + "/saltpaw")
 	rig.mac.goDark()
 	rig.at(30 * time.Second)
-	rig.eventually("the station offline", rig.isOffline)
+	rig.wantOffline("unreachable")
 
 	// Back, but it has sent no ships yet.
 	rig.mac.comeBack()
@@ -450,7 +457,7 @@ func TestUnpairingAnOfflineStationDropsItAtOnce(t *testing.T) {
 	rig.waitHeld(aID + "/saltpaw")
 	rig.mac.goDark()
 	rig.at(30 * time.Second)
-	rig.eventually("the station offline", rig.isOffline)
+	rig.wantOffline("unreachable")
 	rig.wantShips("offline", aID+"/saltpaw")
 
 	rig.stations.set()
@@ -510,4 +517,20 @@ func TestAStationThatMovesToAnotherAPIVersionKeepsItsShips(t *testing.T) {
 	if n := rig.mac.dials.Load(); n != 1 {
 		t.Errorf("%d subscriptions, want none after the version changed", n)
 	}
+}
+
+func TestAFailedProbeDoesNotForgetAnotherAPIVersion(t *testing.T) {
+	t.Parallel()
+	rig := newOfflineRig(t, func(m *mac) { m.versions = []int{2} })
+	rig.eventually("the station offline with no time passing", rig.isOffline)
+
+	rig.mac.set(func(m *mac) { m.silent = true })
+	rig.at(3 * time.Minute)
+	if n := rig.mac.dials.Load(); n != 0 {
+		t.Errorf("subscribed %d times while the versions were not known to match", n)
+	}
+	if got, want := rig.r.Offline()[aID].Reason, "on a different API version · update MacBook"; got != want {
+		t.Errorf("reason %q, want %q", got, want)
+	}
+	rig.wantShips("another API version, probe failing")
 }
