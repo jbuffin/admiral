@@ -291,6 +291,10 @@ func (r *Runner) launchChild(ctx context.Context, fleet string, c ledger.Commitm
 			return 0, false
 		}
 		return 1, false
+	case lerr != nil && lerr.Cause == launcher.CauseIssueHeld && lerr.HeldStation != "":
+		// Another station's claim counts as claimed: nothing is recorded, so the child launches once the claim is gone.
+		earlier(now.Add(pollEvery))
+		return 0, false
 	case lerr != nil:
 		// The child is recorded as failed so it is never retried; the engineer can start it by hand.
 		if r.postChild(fleet, c, OutcomeCantRun, ch.URL, "", lerr.Msg) != nil {

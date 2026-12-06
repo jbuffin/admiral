@@ -406,28 +406,26 @@ func (s *Scheduler) HandleEvent(ev Event) {
 	zone := s.zone()
 	sender := senderOf(ev)
 	tier := TierOf(ev, f.Limits)
-	if s.Holder != nil {
-		// a held PR or issue costs no Lookout call, and the skip names the ship instead of leaving a silent gap
-		if session, held := s.Holder(ev.Fleet, ev.Ref); held {
-			key, repo := "", ""
-			if r := RepoOfRef(ev.Ref); ev.Verified && r != "" {
-				key, repo = GitHubKey(ev.Ref), r
-			}
-			for _, r := range matches {
-				rec := Trigger{Routine: r.ID, Tier: fmt.Sprintf("T%d", tier), At: now, Event: ev.Ref, Sender: sender, Rule: r.ID, Action: describe(r), DedupeKey: key}
-				// a muted sender or a repo outside the allowlist keeps its own reason, as in Decide
-				switch {
-				case f.Limits.Skipped(standing.SkipInput{Routine: r.ID, Sender: sender, DedupeKey: key}):
-					rec.Outcome, rec.Reason = Skipped, ReasonSkipFilter
-				case repo != "" && !f.Limits.RepoAllowed(repo): // an unverified event's repo is the Lookout's, which a held item never asks
-					rec.Outcome, rec.Reason = Skipped, ReasonRepo
-				default:
-					rec = heldRecord(rec, session)
-				}
-				s.record(ev.Fleet, rec)
-			}
-			return
+	// a held PR or issue costs no Lookout call, and the skip names the ship instead of leaving a silent gap
+	if session, station, held := s.holder(ev.Fleet, ev.Ref); held {
+		key, repo := "", ""
+		if r := RepoOfRef(ev.Ref); ev.Verified && r != "" {
+			key, repo = GitHubKey(ev.Ref), r
 		}
+		for _, r := range matches {
+			rec := Trigger{Routine: r.ID, Tier: fmt.Sprintf("T%d", tier), At: now, Event: ev.Ref, Sender: sender, Rule: r.ID, Action: describe(r), DedupeKey: key}
+			// a muted sender or a repo outside the allowlist keeps its own reason, as in Decide
+			switch {
+			case f.Limits.Skipped(standing.SkipInput{Routine: r.ID, Sender: sender, DedupeKey: key}):
+				rec.Outcome, rec.Reason = Skipped, ReasonSkipFilter
+			case repo != "" && !f.Limits.RepoAllowed(repo): // an unverified event's repo is the Lookout's, which a held item never asks
+				rec.Outcome, rec.Reason = Skipped, ReasonRepo
+			default:
+				rec = heldRecord(rec, session, station)
+			}
+			s.record(ev.Fleet, rec)
+		}
+		return
 	}
 	recs, readErr := s.Store.Records(ev.Fleet)
 	if readErr != nil {

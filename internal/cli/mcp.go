@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
@@ -53,6 +54,8 @@ type rpcResponse struct {
 type httpError struct {
 	Status int
 	Msg    string
+	// HeldStation is set when another station's ship holds the issue.
+	HeldStation string
 }
 
 func (e *httpError) Error() string { return e.Msg }
@@ -118,7 +121,15 @@ func (c *mcpClient) do(method, path string, body any, timeout time.Duration) ([]
 		return nil, err
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, &httpError{resp.StatusCode, errorText(bytes.TrimSpace(b))}
+		var held struct {
+			Cause       string `json:"cause"`
+			HeldStation string `json:"held_station"`
+		}
+		msg := errorText(bytes.TrimSpace(b))
+		if json.Unmarshal(b, &held) != nil || held.Cause != launcher.CauseIssueHeld {
+			held.HeldStation = ""
+		}
+		return nil, &httpError{resp.StatusCode, msg, held.HeldStation}
 	}
 	return b, nil
 }
@@ -462,7 +473,7 @@ var mcpTools = []mcpTool{
 			}
 			return c.get("/api/campaigns/" + url.PathEscape(a.ID))
 		}},
-	{"launch_ship", "Launch a ship, from an order (source and order_id) or freeform text. Every launch runs in autopilot mode unless with_me is true, and the max_ships cap never blocks it; the result says which mode the ship runs in. A drafting ship (drafting true) drafts a new campaign with a skill: use it only when the engineer tells you to draft a campaign with a skill; it needs dir and the skill's name, always runs With you (interactive) whatever with_me says, and the cap never blocks it. A scout (scout true) reads and reports back, changes nothing and always runs in autopilot. If autopilot is refused (the harness or fleet has no proven guard), tell the engineer the refusal as it came and that they can say \"with me\"; never relaunch interactive on your own. Set resources, model or effort only when the engineer names one or the fleet's map calls for a resource; otherwise the dock's defaults apply. A busy named resource refuses with its reason. reason is required: the one line the engineer reads in the chat beside the ship, such as \"to read the AWS logs\".",
+	{"launch_ship", "Launch a ship, from an order (source and order_id) or freeform text. Every launch runs in autopilot mode unless with_me is true, and the max_ships cap never blocks it; the result says which mode the ship runs in. A drafting ship (drafting true) drafts a new campaign with a skill: use it only when the engineer tells you to draft a campaign with a skill; it needs dir and the skill's name, always runs With you (interactive) whatever with_me says, and the cap never blocks it. A scout (scout true) reads and reports back, changes nothing and always runs in autopilot. If autopilot is refused (the harness or fleet has no proven guard), tell the engineer the refusal as it came and that they can say \"with me\"; never relaunch interactive on your own. If another station holds the issue, do not relaunch: use ask_question to ask the engineer whether to launch it anyway by hand or leave it. Set resources, model or effort only when the engineer names one or the fleet's map calls for a resource; otherwise the dock's defaults apply. A busy named resource refuses with its reason. reason is required: the one line the engineer reads in the chat beside the ship, such as \"to read the AWS logs\".",
 		obj([]string{"harness", "reason"}, map[string]any{
 			"harness":    str("the harness: claude, codex or copilot"),
 			"reason":     str("one line saying why the ship is launched, e.g. to read the AWS logs"),
@@ -797,6 +808,10 @@ func launchShip(c *mcpClient, raw json.RawMessage) (string, error) {
 	}
 	out, err := c.do("POST", "/api/ships", body, 120*time.Second)
 	if err != nil {
+		var refused *httpError
+		if errors.As(err, &refused) && refused.HeldStation != "" {
+			return "", fmt.Errorf("%w. Another station holds this issue, so don't launch it again: use ask_question to ask the engineer whether to launch it anyway by hand or leave it", refused)
+		}
 		return "", err
 	}
 	mode := "interactive"

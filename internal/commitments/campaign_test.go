@@ -280,6 +280,29 @@ func TestAWaitingChildArmsTheNextPassAThirtySecondsOut(t *testing.T) {
 	waitFor(t, "a pass 30s after the first, for the waiting child", func() bool { return g.clk.hasDeadline(t0.Add(30 * time.Second)) })
 }
 
+func TestAChildAnotherStationHoldsIsNotFailedAndLaunchesOnceTheClaimIsGone(t *testing.T) {
+	g := newRig(t)
+	c := g.work("claude")
+	g.ships.launch = func(n int, req launcher.Request) (commitments.ShipRef, *launcher.Error) {
+		if n == 1 {
+			return commitments.ShipRef{}, &launcher.Error{Status: 409, Msg: "this issue already has a ship", Cause: launcher.CauseIssueHeld, HeldStation: "Studio Mac"}
+		}
+		return commitments.ShipRef{Session: "ship-late"}, nil
+	}
+	g.camp.set(readOf(ready(21)))
+	g.tick()
+	if ch, recorded := g.children(c.ID)[issue(21)]; recorded {
+		t.Errorf("child = %+v after the refusal; want nothing recorded", ch)
+	}
+	if n := len(g.cards.cards()); n != 0 {
+		t.Errorf("%d cards %+v, want none", n, g.cards.cards())
+	}
+	g.tick()
+	if ch := g.children(c.ID)[issue(21)]; ch.State != ledger.ChildLaunched || ch.Ship != "ship-late" {
+		t.Errorf("child = %+v; want launched on ship-late", ch)
+	}
+}
+
 func TestAGateRefusalPostsCantRunWithItsMessageAndTheChildIsNeverRetried(t *testing.T) {
 	g := newRig(t)
 	c := g.work("claude")

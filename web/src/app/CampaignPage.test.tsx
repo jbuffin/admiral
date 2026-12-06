@@ -659,6 +659,15 @@ test("an underway child held by a nameless ship shows Open bridge to it, found b
   expect(location.pathname).toBe("/app/ships/orders-1");
 });
 
+test("a child held on another station names the station and links no ship, even a local one of the same name", async () => {
+  serveChild({ status: "underway", ship: "Saltpaw", ship_station: "Studio <b>Mac</b>" });
+  ships.value = [crewShip()];
+  const sheet = await childSheet();
+  expect(screen.getByText("Underway · Saltpaw on Studio <b>Mac</b>")).toBeTruthy();
+  expect(sheet.textContent).toContain("Underway · Saltpaw on Studio <b>Mac</b>");
+  expect(within(sheet).queryByRole("link", { name: "Open bridge" })).toBeNull();
+});
+
 test("an underway child whose ship is not in the ship list shows no Open bridge", async () => {
   serveChild({ status: "underway", ship: "Saltpaw" });
   ships.value = [];

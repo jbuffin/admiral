@@ -38,6 +38,12 @@ describe('Recent runs say each outcome in words', () => {
     expect(l.dot).toBe('ok');
   });
 
+  it('names the station of a holder on another station and links no ship', () => {
+    const l = runLine(run({ outcome: 'skipped', reason: 'ref_has_ship', held_by: 'dory', held_station: 'Studio Mac' } as Partial<RoutineRun>));
+    expect(l.text).toBe('Skipped: dory on Studio Mac is already on it');
+    expect(l.ship).toBeUndefined();
+  });
+
   it('says a prompt run sent the prompt, with no ship to link', () => {
     const l = runLine(run({ outcome: 'launched' }));
     expect(l.text).toMatch(/AdmiralBot prompt sent/i);

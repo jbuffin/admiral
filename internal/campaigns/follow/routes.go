@@ -1,6 +1,7 @@
 package follow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,10 +59,12 @@ type nodeView struct {
 	Status     string        `json:"status"`
 	Blockers   []blockerView `json:"blockers"`
 	Ship       string        `json:"ship"`
-	Mode       string        `json:"mode"`
-	Skill      skillView     `json:"skill"`
-	Labels     []string      `json:"labels"`
-	Children   []nodeView    `json:"children"`
+	// ShipStation is set when Ship runs on another station.
+	ShipStation string     `json:"ship_station,omitempty"`
+	Mode        string     `json:"mode"`
+	Skill       skillView  `json:"skill"`
+	Labels      []string   `json:"labels"`
+	Children    []nodeView `json:"children"`
 
 	Overridden   bool       `json:"overridden,omitempty"`
 	DefaultMode  string     `json:"default_mode,omitempty"`
@@ -115,7 +118,7 @@ func toNode(n *campaigns.Node) *nodeView {
 		return nil
 	}
 	out := &nodeView{Number: n.Number, Title: n.Title, URL: n.URL, Repo: n.Repo, Closed: n.Closed, Parent: n.Parent,
-		Unreadable: n.Unreadable, Status: string(n.Status), Ship: n.Ship, Mode: string(n.Mode),
+		Unreadable: n.Unreadable, Status: string(n.Status), Ship: n.Ship, ShipStation: n.ShipStation, Mode: string(n.Mode),
 		Skill:  skillView{n.Skill.Kind, n.Skill.Name, n.Skill.Args},
 		Labels: append([]string{}, n.Labels...), Blockers: []blockerView{}, Children: []nodeView{}}
 	if n.Overridden {
@@ -135,7 +138,11 @@ func toNode(n *campaigns.Node) *nodeView {
 }
 
 func (s *Service) json(f Followed) campaignView {
-	v := s.view(f)
+	return s.jsonOf(f, s.groupClaims())
+}
+
+func (s *Service) jsonOf(f Followed, group map[string]ships.Holder) campaignView {
+	v := s.viewOf(f, group)
 	out := campaignView{ID: f.ID, URL: f.URL, Fleet: f.Fleet, WorkRepo: f.WorkRepo, Ended: f.Ended(), ReadErr: f.ReadError,
 		Progress: progressView{v.Progress.Closed, v.Progress.Total}, Counts: map[string]int{}, Root: toNode(v.Root),
 		MaxShips: f.MaxShips, MaxShipsDefault: s.maxShipsDefault()}
@@ -291,7 +298,25 @@ func (s *Service) serveGet(w http.ResponseWriter, r *http.Request) {
 	if !f.Ended() && s.now().Sub(s.lastTried(f)) >= PageFloor {
 		s.startReread(f.ID, false)
 	}
-	writeJSON(w, http.StatusOK, s.json(f))
+	group := s.groupClaims()
+	out := s.jsonOf(f, group)
+	if _, acting := actor.FleetOf(r.Context()); acting && out.Root != nil {
+		hidePeerShips(out.Root, group)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// hidePeerShips keeps AdmiralBot's fleet privacy: another station's ship is known to it only by fleet and station.
+// group must be the one the view was built from, so every such node has its holder.
+func hidePeerShips(n *nodeView, group map[string]ships.Holder) {
+	if n.ShipStation != "" {
+		k, _ := ships.ClaimKey(n.URL)
+		h := group[k]
+		n.Ship = "a ship in fleet " + cmp.Or(h.Ship.FleetName, h.Ship.Fleet) + " on " + n.ShipStation
+	}
+	for i := range n.Children {
+		hidePeerShips(&n.Children[i], group)
+	}
 }
 
 func (s *Service) serveUnfollow(w http.ResponseWriter, r *http.Request) {
@@ -476,6 +501,9 @@ func (s *Service) launch(ctx context.Context, f Followed, childURL string, start
 	f, _ = s.Store.Get(f.ID)
 	n := find(s.view(f).Root, childURL)
 	if lerr := launchable(n, "that issue", startAnyway, anyway); lerr != nil {
+		if n != nil && n.Status == campaigns.Underway {
+			s.nameHolder(lerr, n.URL)
+		}
 		return nil, lerr
 	}
 	req.Source, req.OrderID = SourceKey, OrderID(f.ID, n.URL)
@@ -498,6 +526,14 @@ func (s *Service) launch(ctx context.Context, f Followed, childURL string, start
 		return nil, lerr
 	}
 	return got, nil
+}
+
+// nameHolder gives a held child's refusal the fields that let a launch by hand offer to go ahead anyway.
+func (s *Service) nameHolder(lerr *launcher.Error, url string) {
+	k, ok := ships.ClaimKey(url)
+	if h := s.groupClaims()[k]; ok && h.Station != "" {
+		lerr.Cause, lerr.HeldBy, lerr.HeldStation, lerr.HeldStationID = launcher.CauseIssueHeld, h.Ship.Session, h.Station, h.StationID
+	}
 }
 
 // sameSkill compares a picked skill with a child's resolved one; Commodore and Just launch ignore the name, which the
@@ -537,7 +573,11 @@ func launchable(n *campaigns.Node, what string, startAnyway, anyway bool) *launc
 	case n.Status == campaigns.Done:
 		return orderError(http.StatusConflict, what+" is done")
 	case n.Status == campaigns.Underway && !anyway:
-		return orderError(http.StatusConflict, what+" already has a ship ("+n.Ship+")")
+		who := n.Ship
+		if n.ShipStation != "" {
+			who += " on " + n.ShipStation
+		}
+		return orderError(http.StatusConflict, what+" already has a ship ("+who+")")
 	case n.Status == campaigns.Blocked:
 		urls := make([]string, 0, len(n.Blockers))
 		for _, b := range n.Blockers {

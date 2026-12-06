@@ -141,9 +141,24 @@ func wallClockEnder(host *sessionhost.Host) func(session string, minutes int) er
 	}
 }
 
+// peerHolder reads only issue claims: a PR is held by this station's ships alone.
+func peerHolder(group func() map[string]ships.Holder) func(fleet, ref string) (string, string, bool) {
+	return func(_, ref string) (string, string, bool) {
+		k, ok := ships.ClaimKey(ref)
+		if !ok {
+			return "", "", false
+		}
+		h := group()[k]
+		if h.Station == "" {
+			return "", "", false
+		}
+		return h.Ship.Session, h.Station, true
+	}
+}
+
 // wireEvents routes each source event to the scheduler, and answers an event routine's catalog check from the sources.
 // A held ship's dedupe_key is read from the trigger record that launched it.
-func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.Scheduler, list func() []ships.Ship, lk *lookout.Lookout, rv *reviewer.Reviewer, acts *lookout.Acts, hostRuns bool) {
+func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.Scheduler, list func() []ships.Ship, group func() map[string]ships.Holder, lk *lookout.Lookout, rv *reviewer.Reviewer, acts *lookout.Acts, hostRuns bool) {
 	sched.Enrich = lk.Enrich
 	sched.Review = rv.Review
 	sched.Acts = acts
@@ -176,6 +191,7 @@ func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.
 		sh, held := ships.RefHolder(list(), ref)
 		return sh.Session, held
 	}
+	sched.PeerHolder = peerHolder(group)
 	// one worker keeps events in order and off the source's read loop; a full queue drops the event
 	queue := make(chan routines.Event, 256)
 	ready := sched.Ready
