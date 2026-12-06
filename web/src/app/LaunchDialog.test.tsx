@@ -2161,7 +2161,7 @@ const tapAnyway = async () => {
 test.each([
   ['an order', { order }, ['/ships', '/ships', '/ships'], ['zulu-1']],
   ['an issues launch', { issues: [ISSUE] }, ['/ships', '/ships', '/ships'], ['zulu-1']],
-  ['a campaign child', { campaign: child }, [], ['zulu-1']],
+  ['a campaign child', { campaign: child }, ['/campaigns/camp-1/launch', '/campaigns/camp-1/launch', '/campaigns/camp-1/launch'], ['zulu-1']],
 ])('%s another station holds shows the ship and station, and only Launch anyway sends it past the claim', async (_, props, paths, launched) => {
   const held = () => heldElsewhere({ held_station: 'Cove <b>Mac</b>' });
   const posts = serve({ skills: () => json(withSkills('wayfinder')), ships: answering(held, held) });
