@@ -63,6 +63,9 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 	if ask.Stack {
 		order.Text, order.Title, order.URL = id, stackTitle, id
 	}
+	if lerr := s.ownIssueClaim(order.URL, ask.Anyway); lerr != nil {
+		return claim, lerr
+	}
 	record := rand.Text()
 	sent := state.SentOrder{Source: ask.Source, OrderID: id, Station: ask.Station, StationName: ask.StationName, At: s.now(), Stack: ask.Stack}
 	s.setSending(record, true)
@@ -107,6 +110,24 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 			s.sweepSentOrders()
 		},
 	}, nil
+}
+
+// ownIssueClaim keeps this station's claim hard for an order sent to another station, which would see it as soft.
+func (s *Service) ownIssueClaim(url string, anyway bool) *launcher.Error {
+	k, ok := ClaimKey(url)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	holder, inFlight := s.issueLocks[k]
+	s.mu.Unlock()
+	if inFlight {
+		return issueHeld(holder, "")
+	}
+	if sh, held := s.ownHolder([]string{url}, ""); held && !anyway {
+		return issueHeld(holderOf(launcher.Request{}, sh), sh.Session)
+	}
+	return nil
 }
 
 func (s *Service) now() time.Time {

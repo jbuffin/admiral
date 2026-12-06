@@ -311,6 +311,7 @@ func (r *Relay) stationItems(data []byte, id string) ([]json.RawMessage, error) 
 		if json.Unmarshal(item["session"], &session) == nil && strings.EqualFold(session, inbox.AdmiralSession) {
 			continue
 		}
+		dropFoldedStation(item)
 		item["station"] = station
 		clean, err := server.Encode(item)
 		if err != nil {
@@ -457,6 +458,7 @@ func own(all []json.RawMessage, id string) []json.RawMessage {
 		if json.Unmarshal(raw, &ship) != nil || json.Unmarshal(ship["station"], &station) != nil || station != id {
 			continue
 		}
+		dropFoldedStation(ship)
 		clean, err := server.Encode(ship)
 		if err != nil {
 			continue
@@ -464,4 +466,9 @@ func own(all []json.RawMessage, id string) []json.RawMessage {
 		out = append(out, json.RawMessage(clean))
 	}
 	return out
+}
+
+// A struct decode takes any case folding of "station" ("ſtation" too) for it, and the last one wins.
+func dropFoldedStation(m map[string]json.RawMessage) {
+	maps.DeleteFunc(m, func(k string, _ json.RawMessage) bool { return k != "station" && strings.EqualFold(k, "station") })
 }

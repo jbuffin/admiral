@@ -1001,10 +1001,17 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 			return Ship{}, issueHeld(holder, "")
 		}
 		defer s.unlockIssues(issues)
-		claims := claimingShips(append(s.List(), s.Pending()...))
-		for _, u := range issues {
-			if sh, held := claims[claimKeyOf(u)]; held && !another && cmpName(sh.Name, sh.Session) != self {
-				return Ship{}, issueHeld(holderOf(req, sh), sh.Session)
+		if sh, held := s.ownHolder(issues, self); held && !another {
+			return Ship{}, issueHeld(holderOf(req, sh), sh.Session)
+		}
+		// Only a launch by hand gets past another station's claim, and a ship's own round is not a new claim.
+		byHand := another && !req.Automated()
+		if req.Round == 0 && !byHand {
+			peers := s.peerClaims()
+			for _, u := range issues {
+				if h, held := peers[claimKeyOf(u)]; held {
+					return Ship{}, peerHeld(req, h)
+				}
 			}
 		}
 	}

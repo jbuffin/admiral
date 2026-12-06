@@ -172,6 +172,11 @@ type Request struct {
 // (empty for an uncommitted diff); the launch fails when the work it reads again is not that.
 type StartFrom struct{ Clone, Branch, Tip string }
 
+// Automated reports a launch a routine, a commitment or an event asked for.
+func (r Request) Automated() bool {
+	return r.RoutineKey != "" || r.CommitmentKey != "" || r.EventURL != ""
+}
+
 // eventShip is a normal ship an outside event started, which works in its own clone with the event in a file.
 func (r Request) eventShip() bool {
 	return r.Restricted == "" && r.WorkerLaunched && (r.EventText != "" || r.Template != "")
@@ -207,6 +212,22 @@ type Error struct {
 	Cause string
 	// HeldBy is the session of the ship holding what a CauseIssueHeld refusal names; empty when only a launch in flight holds it.
 	HeldBy string
+	// HeldStation and HeldStationID are the name and ID of the other station holding it; empty for this station's own claim.
+	HeldStation, HeldStationID string
+}
+
+// Body is the refusal's JSON body: the holder goes with a held issue, and any other refusal is its error alone.
+func (e *Error) Body() map[string]string {
+	body := map[string]string{"error": e.Msg}
+	if e.Cause != CauseIssueHeld {
+		return body
+	}
+	for k, v := range map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID} {
+		if v != "" {
+			body[k] = v
+		}
+	}
+	return body
 }
 
 // Why a launch was refused, for a caller that handles each differently.

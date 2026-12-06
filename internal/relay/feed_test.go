@@ -320,6 +320,51 @@ func TestDropsShipsThatNameAnotherStation(t *testing.T) {
 	run.waitHeld(aID + "/saltpaw")
 }
 
+// A struct decode folds "ſtation" and "STATION" to the station field, and the last key wins.
+func TestAShipCannotNameAnotherStationInASecondSpellingOfTheKey(t *testing.T) {
+	t.Parallel()
+	const ship = `{"station":"` + aID + `","session":"saltpaw","ſtation":"forged","STATION":"forged"}`
+	f := newFakeStation(t, func(int) []string { return []string{`{"type":"ships","ships":[` + ship + `]}`} })
+	stations := &paired{}
+	stations.set(f.paired(aID, "fake-token-call-a"))
+	run := start(t, stations, nil)
+	recv(t, run.ctx, run.changed, "the list")
+
+	var got ships.Ship
+	if err := json.Unmarshal(run.r.Ships()[0], &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Station != aID {
+		t.Errorf("station = %q, want the sender's %q", got.Station, aID)
+	}
+}
+
+func TestAnInboxItemCannotNameAnotherStationInASecondSpellingOfTheKey(t *testing.T) {
+	t.Parallel()
+	const frame = `{"type":"inbox","items":[{"session":"saltpaw","ſtation":"forged"}]}`
+	f := newFakeStation(t, func(int) []string { return []string{frame} })
+	stations := &paired{}
+	stations.set(f.paired(aID, "fake-token-call-a"))
+	changed := make(chan struct{}, 1)
+	run := start(t, stations, func(r *relay.Relay) {
+		r.ItemsChanged = func() {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
+	})
+	recv(t, run.ctx, changed, "the items")
+
+	var got struct{ Station string }
+	if err := json.Unmarshal(run.r.Items()[0], &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Station != aID {
+		t.Errorf("station = %q, want the sender's %q", got.Station, aID)
+	}
+}
+
 // overCap sends first and then a small list, again on reconnect, so truncating or hanging up both end at the small one.
 func overCap(t *testing.T, first string) *fakeStation {
 	return newFakeStation(t, func(n int) []string {

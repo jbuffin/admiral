@@ -464,7 +464,7 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		got, lerr = s.launch(r.Context(), f, body.ChildURL, body.StartAnyway, body.Anyway, pick, req)
 	}
 	if lerr != nil {
-		writeError(w, lerr.Status, lerr.Msg)
+		writeJSON(w, lerr.Status, lerr.Body())
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})

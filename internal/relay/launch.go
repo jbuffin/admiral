@@ -163,7 +163,7 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		got, lerr := r.Orders.ClaimOrder(launcher.OrderAsk{Source: asked.Source, OrderID: asked.OrderID,
 			Stack: asked.Stack, Anyway: asked.Anyway, Station: station.ID, StationName: station.Name})
 		if lerr != nil {
-			writeError(w, lerr.Status, lerr.Msg)
+			writeJSON(w, lerr.Status, lerr.Body())
 			return nil, nil, nil, false
 		}
 		claim = &got
