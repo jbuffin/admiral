@@ -2137,3 +2137,145 @@ test("an older station that names no resources never shows this station's in its
   await act(() => new Promise((r) => setTimeout(r)));
   expect(screen.queryByText(/this-mac-only/)).toBeNull();
 });
+
+// A refusal as the server sends it when another station holds the issue; the error names no one, so the holder comes from the fields.
+const heldElsewhere = (over: object = {}) => json({ error: 'this issue already has a ship', cause: 'issue_held', held_by: 'dory', held_station: 'Cove', held_station_id: COVE, ...over }, 409);
+const answering = (...replies: (() => Response)[]) => {
+  let n = 0;
+  return () => (replies[n++] ?? (() => json({ ship: { session: 'zulu-1' } }, 201)))();
+};
+const anywayButton = () => screen.queryByRole('button', { name: 'Launch anyway' });
+// A button ignores a tap while a launch is still spinning.
+const settled = () =>
+  waitFor(() => {
+    expect(screen.getByRole('dialog').querySelector('[aria-busy="true"]')).toBeNull();
+    expect(launch().disabled).toBe(false);
+  });
+const tapAnyway = async () => {
+  await settled();
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Launch anyway' });
+  await waitFor(() => expect(button.isConnected && !button.disabled).toBe(true));
+  fireEvent.click(button);
+};
+
+test.each([
+  ['an order', { order }, ['/ships', '/ships', '/ships'], ['zulu-1']],
+  ['an issues launch', { issues: [ISSUE] }, ['/ships', '/ships', '/ships'], ['zulu-1']],
+  ['a campaign child', { campaign: child }, ['/campaigns/camp-1/launch', '/campaigns/camp-1/launch', '/campaigns/camp-1/launch'], ['zulu-1']],
+])('%s another station holds shows the ship and station, and only Launch anyway sends it past the claim', async (_, props, paths, launched) => {
+  const held = () => heldElsewhere({ held_station: 'Cove <b>Mac</b>' });
+  const posts = serve({ skills: () => json(withSkills('wayfinder')), ships: answering(held, held) });
+  const onClose = vi.fn();
+  const onLaunched = vi.fn();
+  render(<LaunchForm fleet={fleet} {...props} onClose={onClose} onLaunched={onLaunched} />);
+  await ready();
+  await settled();
+
+  fireEvent.click(launch());
+  await screen.findByRole('button', { name: 'Launch anyway' });
+  expect(dialogText()).toContain('dory');
+  expect(dialogText()).toContain('Cove <b>Mac</b>');
+  expect(onLaunched).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+
+  await settled();
+  fireEvent.click(launch());
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1]).toEqual(posts[0]);
+  expect(posts[1]).not.toHaveProperty('anyway');
+
+  await tapAnyway();
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(posts).toHaveLength(3);
+  expect(posts[2]).toEqual({ ...posts[0], anyway: true });
+  expect(launchPaths).toEqual(paths);
+  expect(onLaunched.mock.calls).toEqual([launched]);
+});
+
+test('an order launched on another station that a third station holds offers Launch anyway, which goes to the chosen station again', async () => {
+  const posts = across({ ships: answering(() => heldElsewhere({ error: 'Studio: this issue already has a ship' })) });
+  const { onClose, onLaunched } = open(order, acme);
+  await ready();
+  await onStudio();
+
+  await send(posts);
+  await screen.findByRole('button', { name: 'Launch anyway' });
+  expect(dialogText()).toContain('dory');
+  expect(dialogText()).toContain('Cove');
+  expect(onLaunched).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+
+  await tapAnyway();
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(posts).toHaveLength(2);
+  expect(posts[1]).toEqual({ ...posts[0], anyway: true });
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`, `/stations/${STUDIO}/ships`]);
+  expect(onLaunched.mock.calls).toEqual([['zulu-1', STUDIO]]);
+});
+
+test('Launch anyway after a refused Just launch sends Just launch again, not the picked skill', async () => {
+  const posts = serve({ skills: () => json(commodore), ships: answering(() => heldElsewhere()) });
+  const { onClose } = open(order);
+  await ready();
+  await settled();
+
+  fireEvent.click(justLaunch()!);
+  await screen.findByRole('button', { name: 'Launch anyway' });
+  await tapAnyway();
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(posts[1]).toEqual({ ...posts[0], anyway: true });
+  expect(posts[1]).toMatchObject({ skill: { kind: 'none' } });
+});
+
+test("this station's own claim and any other refusal show their text with no Launch anyway, even after another station's claim offered it", async () => {
+  const own = 'this issue already has a ship (Saltpaw)';
+  const other = 'resource db is held by ship zulu-1';
+  serve({ ships: answering(() => json({ error: own, cause: 'issue_held', held_by: 'zulu-9' }, 409), () => heldElsewhere(), () => json({ error: other }, 409)) });
+  const { onLaunched } = open(order);
+  await ready();
+  await settled();
+
+  fireEvent.click(launch());
+  expect((await screen.findByRole('alert')).textContent).toBe(own);
+  expect(anywayButton()).toBeNull();
+
+  await settled();
+  fireEvent.click(launch());
+  await screen.findByRole('button', { name: 'Launch anyway' });
+
+  await settled();
+  fireEvent.click(launch());
+  await screen.findByText(other);
+  expect(anywayButton()).toBeNull();
+  expect(dialogText()).not.toContain('Cove');
+  expect(onLaunched).not.toHaveBeenCalled();
+});
+
+test("choosing another station drops the refused launch's holder and its Launch anyway", async () => {
+  across({}, { ships: () => heldElsewhere() });
+  open(order, acme);
+  await ready();
+  await settled();
+
+  fireEvent.click(launch());
+  await screen.findByRole('button', { name: 'Launch anyway' });
+  await pick(/^Studio/);
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  expect(anywayButton()).toBeNull();
+  expect(dialogText()).not.toContain('dory');
+});
+
+test('a campaign slice another station holds shows the refusal text and offers no Launch anyway', async () => {
+  const error = 'that issue already has a ship (dory on Cove)';
+  const posts = serve({ ships: () => json({ error }, 409) });
+  const onLaunched = vi.fn();
+  render(<LaunchForm fleet={fleet} campaign={{ ...child, issues: [child.url, ISSUE] }} onClose={vi.fn()} onLaunched={onLaunched} />);
+  await waitFor(() => expect(checkout().value).not.toBe(''));
+  await settled();
+
+  fireEvent.click(launch());
+  expect((await screen.findByRole('alert')).textContent).toBe(error);
+  expect(anywayButton()).toBeNull();
+  expect(posts).toHaveLength(1);
+  expect(onLaunched).not.toHaveBeenCalled();
+});

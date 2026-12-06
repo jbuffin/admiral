@@ -296,7 +296,7 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   const canLaunch = canStart && !campaign.ended && (status === 'ready' || status === 'claimed-no-ship');
   // A child held on another station names no local ship, even one of the same name.
   const ship = status === 'underway' && !node.ship_station ? (shipOfChild(node, ships.value, campaign.station) ?? ships.value.find((s) => otherStation(s) === campaign.station && (s.name === node.ship || s.session === node.ship))) : undefined;
-  const canLaunchAnother = !!ship && canStart && !campaign.ended;
+  const canLaunchAnother = (!!ship || (status === 'underway' && !!node.ship_station)) && canStart && !campaign.ended;
   return (
     <Sheet label={node.title} onClose={onClose}>
       <Actions class="detail">

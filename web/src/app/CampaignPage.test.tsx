@@ -683,6 +683,34 @@ test("on an ended campaign an underway child with a ship shows Open bridge and n
   expect(within(sheet).queryByRole("button", { name: "Launch another ship" })).toBeNull();
 });
 
+const peerHeld: Partial<CampaignNode> = { status: "underway", ship: "Saltpaw", ship_station: "Studio" };
+
+test("a child another station's ship holds offers Launch another ship and no Open bridge, and its launch posts anyway: true", async () => {
+  serveChild(peerHeld);
+  ships.value = [crewShip()];
+  const sheet = await childSheet();
+  expect(within(sheet).queryByRole("link", { name: "Open bridge" })).toBeNull();
+  expect(within(sheet).queryByRole("button", { name: "Launch" })).toBeNull();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Launch another ship" }));
+  await waitFor(() =>
+    expect((screen.getByLabelText("Checkout") as HTMLSelectElement).value).toBe(proj),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Launch" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]).toMatchObject({ child_url: childUrl, harness: "claude", dir: proj, anyway: true });
+});
+
+test("a child another station's ship holds offers Launch another ship only while the campaign is open", async () => {
+  serveChild(peerHeld);
+  const open = await childSheet();
+  expect(within(open).getByRole("button", { name: "Launch another ship" })).toBeTruthy();
+
+  cleanup();
+  serveChild(peerHeld, { ended: true, end_reason: "ended" });
+  const ended = await childSheet();
+  expect(within(ended).queryByRole("button", { name: "Launch another ship" })).toBeNull();
+});
+
 const three = (): Campaign[] => [
   { ...campaign, id: "camp-1", title: "Alpha plan" },
   { ...campaign, id: "camp-2", title: "Bravo plan" },
