@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/probes"
 )
 
 func TestSetupPrintsTheAdvisorOncePerFleetAsTheGateComputesIt(t *testing.T) {
@@ -66,5 +68,99 @@ func TestSetupProbePrintsTheAdvisorOnceAfterEveryHarnessOfTheFleet(t *testing.T)
 	last := strings.LastIndex(got, "Probing ")
 	if strings.Count(got, "Probing ") != 2 || strings.Index(got, "Advisor in fleet") < last {
 		t.Errorf("output %q must print the advisor after both harnesses are probed", got)
+	}
+}
+
+func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	signedOut := []probes.Line{{Label: "Pre-tool guard hook", Status: capabilities.Failed, Detail: "claude failed: Not logged in · Please run /login"}}
+
+	got := loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude")}}, signedOut)
+	if !strings.Contains(got, "CLAUDE_CONFIG_DIR=~/.claude claude") || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
+		t.Errorf("hint for ~/.claude = %q, want the login command and the note on the unset default", got)
+	}
+	got = loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude-work")}}, signedOut)
+	if !strings.Contains(got, "CLAUDE_CONFIG_DIR=~/.claude-work claude") || strings.Contains(got, "unset") {
+		t.Errorf("hint for ~/.claude-work = %q, want the login command alone", got)
+	}
+	passed := []probes.Line{{Label: "No tools", Status: capabilities.Passed}}
+	if got := loginHint(config.Harness{Name: "claude"}, passed); got != "" {
+		t.Errorf("hint with no signed-out probe = %q, want none", got)
+	}
+	if got := loginHint(config.Harness{Name: "codex"}, signedOut); got != "" {
+		t.Errorf("hint for codex = %q, want none", got)
+	}
+}
+
+func TestSetupNamesAPlainClaudeLoginForASignedOutDockWithNoConfigDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	signedOut := []probes.Line{{Label: "No tools", Status: capabilities.Failed, Detail: "claude error: Not logged in · Please run /login"}}
+
+	got := loginHint(config.Harness{Name: "claude"}, signedOut)
+	if !strings.Contains(got, "Run `claude`, type /login") || strings.Contains(got, "CLAUDE_CONFIG_DIR") {
+		t.Errorf("hint with CLAUDE_CONFIG_DIR unset = %q, want plain claude and no note on the variable", got)
+	}
+
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	got = loginHint(config.Harness{Name: "claude"}, signedOut)
+	if !strings.Contains(got, "CLAUDE_CONFIG_DIR=~/.claude claude") || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
+		t.Errorf("hint with ~/.claude set in Admiral's own env = %q, want the explicit login and the note", got)
+	}
+	got = loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": ""}}, signedOut)
+	if !strings.Contains(got, "Run `claude`, type /login") {
+		t.Errorf("hint for a dock that blanks CLAUDE_CONFIG_DIR = %q, want plain claude", got)
+	}
+}
+
+func TestSetupSpellsOutADocksOwnHomeInTheLoginCommand(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	dockHome := t.TempDir()
+	signedOut := []probes.Line{{Label: "No tools", Status: capabilities.Failed, Detail: "claude error: Not logged in · Please run /login"}}
+
+	got := loginHint(config.Harness{Name: "claude", Env: map[string]string{"HOME": dockHome}}, signedOut)
+	if want := "Run `HOME=" + dockHome + " claude`"; !strings.Contains(got, want) || strings.Contains(got, "CLAUDE_CONFIG_DIR") {
+		t.Errorf("hint for a dock with its own HOME = %q, want %q", got, want)
+	}
+	got = loginHint(config.Harness{Name: "claude", Env: map[string]string{"HOME": dockHome, "CLAUDE_CONFIG_DIR": "~/.claude"}}, signedOut)
+	want := "Run `HOME=" + dockHome + " CLAUDE_CONFIG_DIR=" + filepath.Join(dockHome, ".claude") + " claude`"
+	if !strings.Contains(got, want) || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
+		t.Errorf("hint for ~/.claude under a dock's HOME = %q, want %q and the note", got, want)
+	}
+}
+
+// signedOutClaude answers --version, then answers every probe the way a signed-out Claude Code does.
+const signedOutClaude = `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.1.300 (fake)"; exit 0; fi
+echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}'
+exit 1
+`
+
+func TestSetupProbePrintsTheLoginHintForASignedOutClaudeDock(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	dir := t.TempDir()
+	exe := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(exe, []byte(signedOutClaude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + strconv.Quote(exe) + `}}}}`
+	if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := probeFleets(dir, IO{Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if n := strings.Count(got, "Claude Code is not logged in for this fleet. Run `claude`, type /login"); n != 1 {
+		t.Errorf("login hints = %d in %q, want 1 naming plain claude", n, got)
+	}
+	if i := strings.Index(got, "not logged in for this fleet"); i < strings.LastIndex(got, "Not logged in ·") || i > strings.Index(got, "Advisor in fleet") {
+		t.Errorf("output %q must print the hint after the harness's probe lines and before the advisor", got)
 	}
 }

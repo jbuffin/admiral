@@ -16,6 +16,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
 type CallKind int
@@ -186,6 +187,9 @@ func Run(ctx context.Context, c Choice, call Call) (Reply, error) {
 				return Reply{}, &Failure{Kind: KindBadReply, Detail: "claude could not make its reply fit the schema", Cost: cost}
 			case res.IsError || runErr != nil:
 				msg := firstLine(strings.Join(res.Errors, " "))
+				if msg == "" && res.IsError {
+					msg = firstLine(res.Result) // where claude puts "Not logged in"
+				}
 				if msg == "" && res.Subtype != "success" {
 					msg = firstLine(res.Subtype)
 				}
@@ -308,11 +312,19 @@ func stripFence(s string) string {
 	return s
 }
 
+// firstLine is the first line of s with hidden runes (an ESC, a bidi or zero-width rune)
+// as spaces: a Failure's Detail reaches the terminal of admiral setup.
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]
 	}
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if textsafe.Hidden(r) {
+			return ' '
+		}
+		return r
+	}, s))
 	if len(s) > 200 {
 		s = s[:200]
 	}

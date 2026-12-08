@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
 // Store reads and writes $ADMIRAL_HOME/capabilities.json. It holds no state of its own:
@@ -213,9 +215,18 @@ func (s *Store) Proven(fleet, harness string, id ID) bool {
 
 const maxDetail = 200
 
-// oneLine collapses whitespace runs, newlines included, and caps the length.
+func unhide(r rune) rune {
+	if textsafe.Hidden(r) {
+		return ' '
+	}
+	return r
+}
+
+// oneLine turns hidden runes (an ESC, a bidi or zero-width rune) into spaces, so a
+// harness's output cannot drive the terminal that prints it, then collapses whitespace
+// runs, newlines included, and caps the length.
 func oneLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(strings.Map(unhide, s)), " ")
 	if r := []rune(s); len(r) > maxDetail {
 		s = string(r[:maxDetail-1]) + "…"
 	}
