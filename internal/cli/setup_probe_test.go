@@ -73,6 +73,7 @@ func TestSetupProbePrintsTheAdvisorOnceAfterEveryHarnessOfTheFleet(t *testing.T)
 func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	signedOut := []probes.Line{{Label: "Pre-tool guard hook", Status: capabilities.Failed, Detail: "claude failed: Not logged in · Please run /login"}}
 
 	got := loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude")}}, signedOut)
@@ -89,5 +90,44 @@ func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T)
 	}
 	if got := loginHint(config.Harness{Name: "codex"}, signedOut); got != "" {
 		t.Errorf("hint for codex = %q, want none", got)
+	}
+}
+
+func TestSetupNamesAPlainClaudeLoginForASignedOutDockWithNoConfigDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	signedOut := []probes.Line{{Label: "No tools", Status: capabilities.Failed, Detail: "claude error: Not logged in · Please run /login"}}
+
+	got := loginHint(config.Harness{Name: "claude"}, signedOut)
+	if !strings.Contains(got, "Run `claude`, type /login") || strings.Contains(got, "CLAUDE_CONFIG_DIR") {
+		t.Errorf("hint with CLAUDE_CONFIG_DIR unset = %q, want plain claude and no note on the variable", got)
+	}
+
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	got = loginHint(config.Harness{Name: "claude"}, signedOut)
+	if !strings.Contains(got, "CLAUDE_CONFIG_DIR=~/.claude claude") || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
+		t.Errorf("hint with ~/.claude set in Admiral's own env = %q, want the explicit login and the note", got)
+	}
+	got = loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": ""}}, signedOut)
+	if !strings.Contains(got, "Run `claude`, type /login") {
+		t.Errorf("hint for a dock that blanks CLAUDE_CONFIG_DIR = %q, want plain claude", got)
+	}
+}
+
+func TestSetupSpellsOutADocksOwnHomeInTheLoginCommand(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	dockHome := t.TempDir()
+	signedOut := []probes.Line{{Label: "No tools", Status: capabilities.Failed, Detail: "claude error: Not logged in · Please run /login"}}
+
+	got := loginHint(config.Harness{Name: "claude", Env: map[string]string{"HOME": dockHome}}, signedOut)
+	if want := "Run `HOME=" + dockHome + " claude`"; !strings.Contains(got, want) || strings.Contains(got, "CLAUDE_CONFIG_DIR") {
+		t.Errorf("hint for a dock with its own HOME = %q, want %q", got, want)
+	}
+	got = loginHint(config.Harness{Name: "claude", Env: map[string]string{"HOME": dockHome, "CLAUDE_CONFIG_DIR": "~/.claude"}}, signedOut)
+	want := "Run `HOME=" + dockHome + " CLAUDE_CONFIG_DIR=" + filepath.Join(dockHome, ".claude") + " claude`"
+	if !strings.Contains(got, want) || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
+		t.Errorf("hint for ~/.claude under a dock's HOME = %q, want %q and the note", got, want)
 	}
 }

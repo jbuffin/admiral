@@ -47,9 +47,10 @@ func probeFleets(dir string, std IO) error {
 	return nil
 }
 
-// loginHint names the command that signs claude in for the fleet's identity directory
-// when a probe found it signed out. Claude Code keys its macOS Keychain login to an
-// explicit CLAUDE_CONFIG_DIR, so ~/.claude set on purpose is not the login of a bare claude.
+// loginHint names the command that signs claude in as the dock does when a probe found
+// it signed out. Claude Code keys its macOS Keychain login to an explicit
+// CLAUDE_CONFIG_DIR, so ~/.claude set on purpose is not the login of a bare claude, and
+// the hint decides from whether the variable is set, not from the directory it resolves to.
 func loginHint(h config.Harness, lines []probes.Line) string {
 	if h.Name != "claude" {
 		return ""
@@ -64,19 +65,41 @@ func loginHint(h config.Harness, lines []probes.Line) string {
 	if !signedOut {
 		return ""
 	}
-	dir := config.IdentityDir("claude", h.Env)
-	shown := dir
-	home, err := os.UserHomeDir()
-	if err == nil {
-		if rel, err := filepath.Rel(home, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+	// The probe runs claude with h.Environ(): the dock's own env over Admiral's.
+	home := dockEnv(h, "HOME")
+	dockHome := home != "" && home != os.Getenv("HOME")
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	var cmd []string
+	if dockHome {
+		cmd = append(cmd, "HOME="+home)
+	}
+	explicitDefault := false
+	if dockEnv(h, "CLAUDE_CONFIG_DIR") != "" {
+		dir := config.IdentityDir("claude", h.Env)
+		shown := dir
+		// The engineer's shell expands ~ under its own HOME, so a dock's HOME is spelled out.
+		if rel, err := filepath.Rel(home, dir); !dockHome && home != "" && err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
 			shown = filepath.Join("~", rel)
 		}
+		cmd = append(cmd, "CLAUDE_CONFIG_DIR="+shown)
+		explicitDefault = home != "" && dir == filepath.Join(home, ".claude")
 	}
-	hint := fmt.Sprintf("\n  Claude Code is not logged in for this fleet. Run `CLAUDE_CONFIG_DIR=%s claude`, type /login, then run admiral setup again.\n", shown)
-	if err == nil && dir == filepath.Join(home, ".claude") {
+	cmd = append(cmd, "claude")
+	hint := fmt.Sprintf("\n  Claude Code is not logged in for this fleet. Run `%s`, type /login, then run admiral setup again.\n", strings.Join(cmd, " "))
+	if explicitDefault {
 		hint += "  CLAUDE_CONFIG_DIR set to ~/.claude has its own login, apart from the one claude uses when the variable is unset.\n"
 	}
 	return hint
+}
+
+// dockEnv is the value name has in the environment the harness runs with.
+func dockEnv(h config.Harness, name string) string {
+	if v, ok := h.Env[name]; ok {
+		return v
+	}
+	return os.Getenv(name)
 }
 
 func probeText(l probes.Line) string {
