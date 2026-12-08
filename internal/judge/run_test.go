@@ -323,6 +323,15 @@ func TestAClaudeErrorReadsItsResultWhenItListsNoErrors(t *testing.T) {
 	}
 }
 
+func TestAClaudeErrorDetailCarriesNoControlBytes(t *testing.T) {
+	r := newRig(t, "claude", full...)
+	r.reply(`{"type":"result","subtype":"success","is_error":true,"result":"\u001b]0;pwned\u0007Not logged in\u001b[2K · Please run /login"}`)
+	f := failure(t, func() error { _, err := r.run(judge.Strong, "hello", []byte(schema), 0.25); return err }())
+	if f.Detail != "]0;pwned Not logged in [2K · Please run /login" {
+		t.Errorf("detail = %q, want claude's result with its control bytes as spaces", f.Detail)
+	}
+}
+
 func TestAHarnessThatWritesMoreThanAMebibyteGivesABadReply(t *testing.T) {
 	for _, name := range []string{"claude", "codex"} {
 		t.Run(name, func(t *testing.T) {

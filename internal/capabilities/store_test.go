@@ -416,6 +416,15 @@ func TestDetailIsOneLineAndCapped(t *testing.T) {
 	}
 }
 
+func TestDetailTurnsControlAndHiddenRunesIntoSpaces(t *testing.T) {
+	s := Open(t.TempDir())
+	seed(t, s, "work", "claude", "1", AutopilotGuard, fail("\x1b[31mNot logged in\x1b[0m\u202e·\u200bPlease run /login\a"))
+	r, _, _ := s.Result("work", "claude", AutopilotGuard)
+	if r.Detail != "[31mNot logged in [0m · Please run /login" {
+		t.Errorf("Detail = %q, want no control, bidi or zero-width runes", r.Detail)
+	}
+}
+
 func TestFailedDetectionKeepsItsReasonUntilTheNextDetection(t *testing.T) {
 	s := Open(t.TempDir())
 	seed(t, s, "work", "claude", "2.1.300", AutopilotGuard, pass("ok"))
