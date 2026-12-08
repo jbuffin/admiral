@@ -186,6 +186,9 @@ func Run(ctx context.Context, c Choice, call Call) (Reply, error) {
 				return Reply{}, &Failure{Kind: KindBadReply, Detail: "claude could not make its reply fit the schema", Cost: cost}
 			case res.IsError || runErr != nil:
 				msg := firstLine(strings.Join(res.Errors, " "))
+				if msg == "" && res.IsError {
+					msg = firstLine(res.Result) // where claude puts "Not logged in"
+				}
 				if msg == "" && res.Subtype != "success" {
 					msg = firstLine(res.Subtype)
 				}

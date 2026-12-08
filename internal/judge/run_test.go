@@ -314,6 +314,15 @@ func TestAClaudeErrorWithNoErrorsNeverReadsSuccess(t *testing.T) {
 	}
 }
 
+func TestAClaudeErrorReadsItsResultWhenItListsNoErrors(t *testing.T) {
+	r := newRig(t, "claude", full...)
+	r.reply(`{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}`)
+	f := failure(t, func() error { _, err := r.run(judge.Strong, "hello", []byte(schema), 0.25); return err }())
+	if f.Kind != judge.KindError || f.Detail != "Not logged in · Please run /login" {
+		t.Errorf("failure = %+v, want an error whose detail is claude's result", f)
+	}
+}
+
 func TestAHarnessThatWritesMoreThanAMebibyteGivesABadReply(t *testing.T) {
 	for _, name := range []string{"claude", "codex"} {
 		t.Run(name, func(t *testing.T) {

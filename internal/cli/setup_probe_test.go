@@ -10,6 +10,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/probes"
 )
 
 func TestSetupPrintsTheAdvisorOncePerFleetAsTheGateComputesIt(t *testing.T) {
@@ -66,5 +67,27 @@ func TestSetupProbePrintsTheAdvisorOnceAfterEveryHarnessOfTheFleet(t *testing.T)
 	last := strings.LastIndex(got, "Probing ")
 	if strings.Count(got, "Probing ") != 2 || strings.Index(got, "Advisor in fleet") < last {
 		t.Errorf("output %q must print the advisor after both harnesses are probed", got)
+	}
+}
+
+func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	signedOut := []probes.Line{{Label: "Pre-tool guard hook", Status: capabilities.Failed, Detail: "claude failed: Not logged in · Please run /login"}}
+
+	got := loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude")}}, signedOut)
+	if !strings.Contains(got, "CLAUDE_CONFIG_DIR=~/.claude claude") || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
+		t.Errorf("hint for ~/.claude = %q, want the login command and the note on the unset default", got)
+	}
+	got = loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude-work")}}, signedOut)
+	if !strings.Contains(got, "CLAUDE_CONFIG_DIR=~/.claude-work claude") || strings.Contains(got, "unset") {
+		t.Errorf("hint for ~/.claude-work = %q, want the login command alone", got)
+	}
+	passed := []probes.Line{{Label: "No tools", Status: capabilities.Passed}}
+	if got := loginHint(config.Harness{Name: "claude"}, passed); got != "" {
+		t.Errorf("hint with no signed-out probe = %q, want none", got)
+	}
+	if got := loginHint(config.Harness{Name: "codex"}, signedOut); got != "" {
+		t.Errorf("hint for codex = %q, want none", got)
 	}
 }
