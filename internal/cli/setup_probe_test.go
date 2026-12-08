@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -129,5 +130,37 @@ func TestSetupSpellsOutADocksOwnHomeInTheLoginCommand(t *testing.T) {
 	want := "Run `HOME=" + dockHome + " CLAUDE_CONFIG_DIR=" + filepath.Join(dockHome, ".claude") + " claude`"
 	if !strings.Contains(got, want) || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
 		t.Errorf("hint for ~/.claude under a dock's HOME = %q, want %q and the note", got, want)
+	}
+}
+
+// signedOutClaude answers --version, then answers every probe the way a signed-out Claude Code does.
+const signedOutClaude = `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.1.300 (fake)"; exit 0; fi
+echo '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}'
+exit 1
+`
+
+func TestSetupProbePrintsTheLoginHintForASignedOutClaudeDock(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	dir := t.TempDir()
+	exe := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(exe, []byte(signedOutClaude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + strconv.Quote(exe) + `}}}}`
+	if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := probeFleets(dir, IO{Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if n := strings.Count(got, "Claude Code is not logged in for this fleet. Run `claude`, type /login"); n != 1 {
+		t.Errorf("login hints = %d in %q, want 1 naming plain claude", n, got)
+	}
+	if i := strings.Index(got, "not logged in for this fleet"); i < strings.LastIndex(got, "Not logged in ·") || i > strings.Index(got, "Advisor in fleet") {
+		t.Errorf("output %q must print the hint after the harness's probe lines and before the advisor", got)
 	}
 }
