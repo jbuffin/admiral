@@ -43,7 +43,7 @@ export const toggleChatOrder = chat.toggle;
 // What an entry asks of you: an answer to a stop, a question or a merge; the rest is a review.
 const needsAnswer = (e: Entry) => e.type !== 'item' || ANSWER.has(e.item!.kind);
 
-/** What the page's orders say about themselves, for its line and the ship rail's title. */
+/** What the page's orders say about themselves, for the ship rail's title. */
 export const orderWords = () => `Needs an answer ${answerOrder.value} first, to review ${reviewOrder.value} first`;
 
 /** The queue (oldest first) as the Inbox groups it, each group in its order; the page's orders unless given. */
