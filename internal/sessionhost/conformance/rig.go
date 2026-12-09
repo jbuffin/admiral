@@ -161,3 +161,6 @@ func changed(session, option, value string) func(sessionhost.Event) bool {
 		return ev.Kind == sessionhost.OptionChanged && ev.Session == session && ev.Option == option && ev.Value == value
 	}
 }
+
+// clientEnv is the PATH StartPane requires: the spawning client's.
+func clientEnv() map[string]string { return map[string]string{"PATH": os.Getenv("PATH")} }

@@ -57,7 +57,6 @@ func (h *Host) setPaneAt(ctx context.Context, pane, state, reason string) error 
 	return err
 }
 
-// quotedLine is args as one control-mode command.
 func quotedLine(args []string) string {
 	q := make([]string, len(args))
 	for i, a := range args {

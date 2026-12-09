@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -35,7 +36,7 @@ func missingSession(text string) bool {
 }
 
 func missingPane(text string) bool {
-	return strings.Contains(text, "can't find pane") || strings.Contains(text, "no such pane") ||
+	return strings.Contains(text, "can't find pane") || strings.Contains(text, "no such pane") || strings.Contains(text, "no such window") ||
 		strings.Contains(text, "no server running") || noSocketAnswers(errors.New(text))
 }
 
@@ -88,6 +89,9 @@ func (o tmuxOps) StartPane(ctx context.Context, session string, spec PaneSpec) (
 	if err := o.ready(ctx); err != nil {
 		return "", err
 	}
+	if spec.Env["PATH"] == "" {
+		return "", errors.New("sessionhost: StartPane needs Env[\"PATH\"], the spawning client's PATH")
+	}
 	pane, err := o.srv.startCrew(CrewSpec{Session: session, Name: spec.Name, Harness: spec.Harness, Dir: spec.Dir,
 		Role: spec.Role, Env: spec.Env, Command: spec.Command, ClientPath: spec.Env["PATH"]})
 	return PaneID(pane), classify(err, false)
@@ -106,8 +110,18 @@ func (o tmuxOps) KillPane(ctx context.Context, pane PaneID) error {
 	return err
 }
 
-func (o tmuxOps) HasSession(ctx context.Context, name string) bool {
-	return o.ready(ctx) == nil && o.srv.HasSession(ctx, name)
+func (o tmuxOps) HasSession(ctx context.Context, name string) (bool, error) {
+	if err := o.ready(ctx); err != nil {
+		return false, err
+	}
+	_, err := o.srv.run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + name}})
+	if err == nil {
+		return true, nil
+	}
+	if err = classify(err, false); errors.Is(err, ErrNoSession) {
+		return false, nil
+	}
+	return false, err
 }
 
 // target gives the tmux target of t and whether it names a pane.
@@ -118,6 +132,9 @@ func (t Target) tmux() (target string, pane bool) {
 	return sessionTarget(t.Session), false
 }
 
+// A name outside this set could change the format ReadOption builds.
+var optionName = regexp.MustCompile(`^[a-z0-9_-]+$`)
+
 func (o tmuxOps) SetOptions(ctx context.Context, t Target, opts []Option) error {
 	if err := o.ready(ctx); err != nil {
 		return err
@@ -126,26 +143,65 @@ func (o tmuxOps) SetOptions(ctx context.Context, t Target, opts []Option) error 
 		return nil
 	}
 	target, pane := t.tmux()
-	cmds := make([][]string, len(opts))
-	for i, opt := range opts {
-		cmds[i] = setOptionArgs("set-option", pane, target, opt)
+	var cmds [][]string
+	quiet := false
+	for _, opt := range opts {
+		if !optionName.MatchString(opt.Name) {
+			return fmt.Errorf("sessionhost: %q is not an option name", opt.Name)
+		}
+		quiet = quiet || opt.Unset || opt.IfUnset
+	}
+	if quiet {
+		// -q also hides a missing target, so a list of quiet writes checks it first.
+		cmds = append(cmds, []string{"has-session", "-t", strings.TrimSuffix(target, ":")})
+	}
+	for _, opt := range opts {
+		cmds = append(cmds, setOptionArgs("set-option", pane, target, opt))
 	}
 	// A list split across invocations could show half of it, so too big is an error and nothing is sent.
 	list := batches(cmds)
-	if len(list) > 1 {
-		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments", len(opts), maxCommand, maxArgs)}
+	if len(list) > 1 || tooBig(cmds) {
+		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments a command", len(opts), maxCommand, maxArgs)}
 	}
 	_, err := o.srv.run(call{ctx: ctx, args: list[0]})
 	return classify(err, pane)
 }
 
-func (o tmuxOps) ReadOption(ctx context.Context, t Target, name string) (string, error) {
-	target, pane := t.tmux()
-	out, err := o.paneCall(ctx, call{utf8After: true, args: []string{"display-message", "-p", "-t", target, "#{" + Prefix + name + "}"}})
-	if err != nil && !pane {
-		err = classify(err, false)
+// tooBig is true when one command alone passes what tmux takes, which batches cannot split.
+func tooBig(cmds [][]string) bool {
+	for _, c := range cmds {
+		if CommandSize(c) > maxCommand || len(c) > maxArgs {
+			return true
+		}
 	}
-	return strings.TrimSuffix(out, "\n"), err
+	return false
+}
+
+// display reads format on the target; tmux answers an empty line for a missing target, so the pane id leads the answer to prove it exists.
+func (o tmuxOps) display(ctx context.Context, t Target, format string) (string, error) {
+	target, pane := t.tmux()
+	out, err := o.paneCall(ctx, call{utf8After: true, args: []string{"display-message", "-p", "-t", target, "#{pane_id}|" + format}})
+	if err != nil {
+		if !pane {
+			err = classify(err, false)
+		}
+		return "", err
+	}
+	id, value, _ := strings.Cut(strings.TrimSuffix(out, "\n"), "|")
+	switch {
+	case id != "":
+		return value, nil
+	case pane:
+		return "", fmt.Errorf("%w: %s", ErrPaneGone, target)
+	}
+	return "", fmt.Errorf("%w: %s", ErrNoSession, t.Session)
+}
+
+func (o tmuxOps) ReadOption(ctx context.Context, t Target, name string) (string, error) {
+	if !optionName.MatchString(name) {
+		return "", fmt.Errorf("sessionhost: %q is not an option name", name)
+	}
+	return o.display(ctx, t, "#{"+Prefix+name+"}")
 }
 
 func (o tmuxOps) ReadSession(ctx context.Context, name string) (Session, error) {
@@ -177,11 +233,15 @@ func (o tmuxOps) EndHarness(ctx context.Context, session, reason string, grace t
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	pane := ShipTarget(session)
+	id, err := o.display(ctx, SessionTarget(session), "#{pane_id}")
+	if err != nil {
+		return err
+	}
+	pane := PaneTarget(PaneID(id))
 	lookup := func() (int, bool, error) {
-		out, err := o.srv.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane, "#{pane_dead}|#{pane_pid}"}})
+		out, err := o.display(ctx, pane, "#{pane_dead}|#{pane_pid}")
 		if err != nil {
-			return 0, false, classify(err, false)
+			return 0, false, err
 		}
 		dead, pid, _ := strings.Cut(strings.TrimSpace(out), "|")
 		if dead == "1" { // a dead pane has no pid
@@ -193,19 +253,25 @@ func (o tmuxOps) EndHarness(ctx context.Context, session, reason string, grace t
 	note := func() error {
 		return o.SetOptions(ctx, SessionTarget(session), []Option{{Name: OptStoppedBy, Value: reason}})
 	}
-	return endHarness(ctx, grace, lookup, note, pane)
+	return endHarness(ctx, grace, lookup, note, id)
 }
 
 func (o tmuxOps) Resize(ctx context.Context, pane PaneID, cols, rows int) (Size, error) {
-	id := string(pane)
-	if cols == 0 && rows == 0 {
-		if _, err := o.paneCall(ctx, call{args: []string{"set-option", "-wu", "-t", id, "window-size"}}); err != nil {
-			return Size{}, err
-		}
-	} else if _, err := o.paneCall(ctx, call{args: []string{"resize-window", "-t", id, "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}}); err != nil {
+	if _, err := o.paneCall(ctx, call{args: []string{"resize-window", "-t", string(pane), "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}}); err != nil {
 		return Size{}, err
 	}
-	out, err := o.paneCall(ctx, call{utf8After: true, args: []string{"display-message", "-p", "-t", id, "#{window_width}x#{window_height}"}})
+	return o.windowSize(ctx, pane)
+}
+
+func (o tmuxOps) ResetSize(ctx context.Context, pane PaneID) (Size, error) {
+	if _, err := o.paneCall(ctx, call{args: []string{"set-option", "-wu", "-t", string(pane), "window-size"}}); err != nil {
+		return Size{}, err
+	}
+	return o.windowSize(ctx, pane)
+}
+
+func (o tmuxOps) windowSize(ctx context.Context, pane PaneID) (Size, error) {
+	out, err := o.display(ctx, PaneTarget(pane), "#{window_width}x#{window_height}")
 	if err != nil {
 		return Size{}, err
 	}
@@ -238,12 +304,11 @@ func (o tmuxOps) Capture(ctx context.Context, pane PaneID) (string, error) {
 }
 
 func (o tmuxOps) ReadPaneStartCommand(ctx context.Context, pane PaneID) (string, error) {
-	out, err := o.paneCall(ctx, call{utf8After: true, args: []string{"display-message", "-p", "-t", string(pane), "#{pane_start_command}"}})
-	return strings.TrimSuffix(out, "\n"), err
+	return o.display(ctx, PaneTarget(pane), "#{pane_start_command}")
 }
 
 func (o tmuxOps) ReadPanePID(ctx context.Context, pane PaneID) (int, error) {
-	out, err := o.paneCall(ctx, call{utf8After: true, args: []string{"display-message", "-p", "-t", string(pane), "#{pane_pid}"}})
+	out, err := o.display(ctx, PaneTarget(pane), "#{pane_pid}")
 	if err != nil {
 		return 0, err
 	}

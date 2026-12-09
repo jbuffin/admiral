@@ -73,7 +73,6 @@ func ValidStopID(s string) bool {
 	return true
 }
 
-// StateCall is StateOptions as one tmux call on the pane.
 func StateCall(pane, reason string, ifUnset bool, state string) []string {
 	calls := make([][]string, 0, 3)
 	for _, o := range StateOptions(reason, ifUnset, state) {

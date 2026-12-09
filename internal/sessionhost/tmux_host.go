@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-// syncReads bounds how often Sync reads again when a cut row left a session unread.
+// syncReads bounds the re-reads Sync does while a cut row leaves a session unread.
 const syncReads = 5
 
 // tmuxHost is SessionHost over today's control-mode Host and the one-shot Ops.
@@ -40,14 +40,14 @@ func (h *tmuxHost) Sync(ctx context.Context) error {
 		return ErrHostUnavailable
 	}
 	for range syncReads {
-		partial, err := h.host.read(ctx)
+		incomplete, err := h.host.read(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			return fmt.Errorf("%w: %v", ErrHostUnavailable, err)
 		}
-		if !partial {
+		if !incomplete {
 			return nil
 		}
 	}

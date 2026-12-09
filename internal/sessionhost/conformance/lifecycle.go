@@ -53,7 +53,7 @@ func lifecycle(t *testing.T, factory Factory, bot string) {
 	sub(t, "StartPane adds a crew boat that stays after exit, and KillPane removes it", factory, bot, func(t *testing.T, r *rig) {
 		s := r.startShip("lead", false)
 		gate := r.t.TempDir() + "/boat-gate"
-		boat, err := r.h.StartPane(r.ctx, s.name, sessionhost.PaneSpec{Name: "scout", Harness: "codex", Dir: r.t.TempDir(), Role: "builder",
+		boat, err := r.h.StartPane(r.ctx, s.name, sessionhost.PaneSpec{Name: "scout", Harness: "codex", Dir: r.t.TempDir(), Env: clientEnv(), Role: "builder",
 			Command: []string{r.bot, gate}})
 		if err != nil {
 			t.Fatalf("StartPane: %v", err)

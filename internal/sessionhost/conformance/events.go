@@ -91,10 +91,14 @@ func events(t *testing.T, factory Factory, bot string) {
 		}
 		r.set(sessionhost.SessionTarget(s.name), set("title", "marker"))
 		r.sync()
+		// Everything the subscriber still held is read, so the first event it gets now follows the drop.
+		first := true
 		r.expect(slow, "the marker, after the subscriber read again", func(e sessionhost.Event) bool {
-			if e.Kind == sessionhost.Lagged {
-				sawLagged = true
+			if first && !sawLagged && e.Kind != sessionhost.Lagged {
+				t.Errorf("the first event after the drop is %v, want Lagged before any event published since", e.Kind)
 			}
+			first = false
+			sawLagged = sawLagged || e.Kind == sessionhost.Lagged
 			return changed(s.name, "title", "marker")(e)
 		})
 		if !sawLagged {

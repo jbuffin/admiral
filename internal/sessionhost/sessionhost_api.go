@@ -29,6 +29,7 @@ func SessionTarget(name string) Target { return Target{Session: name} }
 func PaneTarget(id PaneID) Target { return Target{Pane: id} }
 
 // PaneSpec starts a crew boat's pane inside a session; the pane stays after exit.
+// Env["PATH"] is required and is the spawning client's PATH, not the pane's environment: it decides which binaries the boat's hooks find first.
 type PaneSpec struct {
 	Name    string
 	Harness string
@@ -66,16 +67,19 @@ type Ops interface {
 	StartPane(ctx context.Context, session string, spec PaneSpec) (PaneID, error)
 	KillSession(ctx context.Context, name string) error
 	KillPane(ctx context.Context, pane PaneID) error
-	HasSession(ctx context.Context, name string) bool
+	// HasSession is false with a nil error for a missing session; an unavailable host is an error.
+	HasSession(ctx context.Context, name string) (bool, error)
 	// SetOptions applies the writes in the caller's order as one unit. It stops at the first failing write and keeps the earlier ones: there is no rollback. A batch too big for one invocation is a *LimitError and applies nothing.
 	SetOptions(ctx context.Context, target Target, opts []Option) error
-	// ReadOption is the option's value on the target, "" when unset; a session's own value is read, not a pane's.
+	// ReadOption is the option's value on the target, "" when unset; a session target reads it as the session's active pane sees it, so a pane's own value wins.
 	ReadOption(ctx context.Context, target Target, name string) (string, error)
 	ReadSession(ctx context.Context, name string) (Session, error)
 	// EndHarness notes why, then ends the pane's process tree and keeps the pane; ErrPaneDead when it had already ended.
 	EndHarness(ctx context.Context, session, reason string, grace time.Duration) error
-	// Resize gives the pane's window that size and returns the size it took; 0 by 0 gives the window back to automatic sizing.
+	// Resize gives the pane's window that size and returns the size it took.
 	Resize(ctx context.Context, pane PaneID, cols, rows int) (Size, error)
+	// ResetSize gives the pane's window back to automatic sizing and returns the size it took.
+	ResetSize(ctx context.Context, pane PaneID) (Size, error)
 	// PasteMessage pastes text as one bracketed paste, then presses Enter.
 	PasteMessage(ctx context.Context, pane PaneID, text string) error
 	// SendText types text as it is.
@@ -108,8 +112,7 @@ func Start(home string) SessionHost { return newTmuxHost(home) }
 
 func socketIn(home string) string { return filepath.Join(home, "tmux.sock") }
 
-// StateOptions are the writes of one state change, in order: the reason before the state, the stop id minted on needs_you and cleared on working.
-// ifUnset (-o) keeps permission:Bash whichever order Claude's PermissionRequest and Notification come in; a needs_you stop id is then minted only when none stands.
+// StateOptions are one state change's writes: ifUnset keeps permission:Bash whichever order Claude's two hooks come in, and a stop id is minted on needs_you only when none stands.
 func StateOptions(reason string, ifUnset bool, state string) []Option {
 	reasonOpt := Option{Name: "reason", Value: reason, IfUnset: ifUnset && reason != "", Unset: reason == ""}
 	opts := []Option{reasonOpt}
@@ -122,8 +125,7 @@ func StateOptions(reason string, ifUnset bool, state string) []Option {
 	return append(opts, Option{Name: "state", Value: state})
 }
 
-// setOptionArgs is the tmux call for one option: cmd is "set" or "set-option", pane picks -p, and target is a pane id or "=session:".
-// IfUnset is -o with -q so a set value does not skip the later writes of the list; Unset is -u with -q for the same reason.
+// setOptionArgs adds -q to -o and -u so a value already set (or never set) does not stop the later writes of the list.
 func setOptionArgs(cmd string, pane bool, target string, o Option) []string {
 	args := []string{cmd}
 	if pane {
