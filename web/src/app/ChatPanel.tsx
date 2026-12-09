@@ -552,7 +552,7 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
   return (
     <InboxRail
       title="Inbox · All fleets"
-      action={<OrderToggle label="Inbox" order={chatOrder.value} onClick={toggleChatOrder} />}
+      action={entries.length > 0 ? <OrderToggle label="Inbox" order={chatOrder.value} onClick={toggleChatOrder} /> : undefined}
       entries={entries}
       now={now}
       peek={state}

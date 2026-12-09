@@ -6,13 +6,13 @@ const ANSWER = new Set(['question', 'stop']);
 export type ReviewOrder = 'newest' | 'oldest';
 
 /** The stored value read defensively: anything but `oldest` means newest first. */
-export const parseReviewOrder = (raw: string | null): ReviewOrder => (raw === 'oldest' ? 'oldest' : 'newest');
+export const parseOrder = (raw: string | null): ReviewOrder => (raw === 'oldest' ? 'oldest' : 'newest');
 
 /** One list's order, kept on this device. */
 function stored(key: string) {
   let first: ReviewOrder = 'newest';
   try {
-    first = parseReviewOrder(localStorage.getItem(key));
+    first = parseOrder(localStorage.getItem(key));
   } catch {
     /* blocked storage reads as newest first */
   }

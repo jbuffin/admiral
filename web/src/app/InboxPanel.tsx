@@ -128,7 +128,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
   );
 }
 
-/** The shared inbox queue, in the order the Inbox shows it, as the list and the Chat surface's rail show it: its folds time out on the tick `watchAttention` runs. */
+/** The shared inbox queue as the Inbox page and the ship rail list it (the page's group orders): its folds time out on the tick `watchAttention` runs. */
 export function useInboxQueue() {
   const queue = sharedInboxQueue();
   syncSharedQueue(inboxItems.value, ships.value);

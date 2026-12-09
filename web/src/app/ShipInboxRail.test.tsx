@@ -88,7 +88,7 @@ const rail = () => screen.queryByRole('complementary', { name: 'Inbox' });
 const findRail = () => screen.findByRole('complementary', { name: 'Inbox' });
 const waitingRow = () => screen.queryByRole('link', { name: /Go to Inbox/ });
 
-test("boarding a ship with an open question shows a rail of that ship's items alone, questions first and then reviews newest first", async () => {
+test("boarding a ship with an open question shows a rail of that ship's items alone, questions first and then reviews, both newest first", async () => {
   board(
     shipOf('a-own', 'Calm Otter'),
     item('a-own', 'a-q', 'question', 'Which port?', 11),
@@ -97,7 +97,7 @@ test("boarding a ship with an open question shows a rail of that ship's items al
     item('_chat-alpha', 'a-c', 'question', 'AdmiralBot asks', 9),
   );
   const side = await findRail();
-  expect(within(side).getByRole('heading', { name: /^Inbox · Calm Otter/ }).textContent).toMatch(/to review newest first/i);
+  expect(within(side).getByRole('heading', { name: /^Inbox · Calm Otter/ }).textContent).toMatch(/needs an answer newest first.*to review newest first/i);
   const rows = within(side).getAllByRole('listitem');
   expect(rows).toHaveLength(2);
   expect(rows[0].textContent).toContain('Which port?');

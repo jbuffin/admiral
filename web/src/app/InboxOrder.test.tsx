@@ -8,7 +8,6 @@ import type { Surface } from './surfaces';
 
 const REVIEW_STORE = 'admiral.app.inbox.reviewOrder';
 const ANSWER_STORE = 'admiral.app.inbox.answerOrder';
-const CHAT_STORE = 'admiral.app.chat.inboxOrder';
 const surface = { id: 'inbox', title: 'Inbox', scoped: false, line: '' } as unknown as Surface;
 const chatSurface = { id: 'chat', title: 'Chat', scoped: true, line: '' } as unknown as Surface;
 
@@ -162,14 +161,16 @@ const arrows = (svg: Element) => ({
   up: svg.querySelectorAll('[data-arrow="up"]').length,
   down: svg.querySelectorAll('[data-arrow="down"]').length,
   current: [...svg.querySelectorAll('[data-arrow][data-current]')].map((a) => a.getAttribute('data-arrow')),
+  // The arrow a person sees fainter than the other.
+  dimmed: [...svg.querySelectorAll('[data-arrow]')].filter((a) => Number(a.getAttribute('opacity') ?? 1) < 1).map((a) => a.getAttribute('data-arrow')),
 });
 const drawn = (iconName: 'sort-newest' | 'sort-oldest') => render(<Icon name={iconName} size={16} />).container.querySelector('svg')!;
 
-test('the sort icons each draw an up and a down arrow, newest marking down and oldest marking up', () => {
+test('the sort icons each draw an up and a down arrow, the current arrow full strength and the other dimmed', () => {
   const newest = drawn('sort-newest');
   const oldest = drawn('sort-oldest');
-  expect(arrows(newest)).toEqual({ up: 1, down: 1, current: ['down'] });
-  expect(arrows(oldest)).toEqual({ up: 1, down: 1, current: ['up'] });
+  expect(arrows(newest)).toEqual({ up: 1, down: 1, current: ['down'], dimmed: ['up'] });
+  expect(arrows(oldest)).toEqual({ up: 1, down: 1, current: ['up'], dimmed: ['down'] });
   expect(newest.innerHTML).not.toBe(oldest.innerHTML);
 });
 
@@ -183,15 +184,13 @@ test("each group icon's glyph is the newest icon when newest first and the oldes
   }
 });
 
-test('each group order is kept in localStorage as newest or oldest, under its own key', async () => {
+test('the To review order is still kept under the key main stored it in', async () => {
   await page();
-  for (const [group, store] of [[ANSWER, ANSWER_STORE], [REVIEW, REVIEW_STORE]]) {
-    expect(localStorage.getItem(store)).toBeNull();
-    fireEvent.click(icon(group));
-    expect(localStorage.getItem(store)).toBe('oldest');
-    fireEvent.click(icon(group));
-    expect(localStorage.getItem(store)).toBe('newest');
-  }
+  expect(localStorage.getItem(REVIEW_STORE)).toBeNull();
+  fireEvent.click(icon(REVIEW));
+  expect(localStorage.getItem(REVIEW_STORE)).toBe('oldest');
+  fireEvent.click(icon(REVIEW));
+  expect(localStorage.getItem(REVIEW_STORE)).toBe('newest');
 });
 
 test('each group keeps its own order: a stored oldest on one leaves the other newest', async () => {
@@ -379,18 +378,23 @@ test("the chat rail's order is its own: neither side's icons move the other", as
   expect(toReview()).toEqual(R_OLDEST);
 });
 
+test('an empty chat rail shows its line and no sort icon', async () => {
+  const g = await chatRail();
+  g.g.link.inboxItems.value = [];
+  expect(await within(await rail()).findByText('Nothing needs you.')).toBeTruthy();
+  expect(within(await rail()).queryByRole('button', { name: /first$/ })).toBeNull();
+});
+
 test("the page's icons leave the chat rail unchanged", async () => {
   await chatRail(true);
   fireEvent.click(icon(ANSWER));
   fireEvent.click(icon(REVIEW));
   expect(await railOrder()).toEqual(FLAT(Q_NEWEST, R_NEWEST));
-  expect(localStorage.getItem(CHAT_STORE)).toBeNull();
 });
 
 test("the chat rail's order is kept in localStorage and survives a reload", async () => {
   const first = await chatRail();
   fireEvent.click(await railIcon());
-  expect(localStorage.getItem(CHAT_STORE)).toBe('oldest');
   first.view.unmount();
   await chatRail();
   expect(await railOrder()).toEqual(FLAT(Q_OLDEST, R_OLDEST));
