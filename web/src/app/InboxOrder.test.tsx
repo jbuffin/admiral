@@ -243,16 +243,23 @@ test('storage that cannot be written still lets each icon flip its order', async
   expect(toReview()).toEqual(R_OLDEST);
 });
 
-test.each([false, true])('the page line names both orders and follows both icons (phone: %s)', async (phone) => {
-  await page(phone);
-  const line = () => screen.getByText(/^Needs an answer (newest|oldest) first, to review (newest|oldest) first/i).textContent!;
-  expect(line()).toMatch(/needs an answer newest first.*to review newest first/i);
-  fireEvent.click(icon(ANSWER));
-  expect(line()).toMatch(/needs an answer oldest first.*to review newest first/i);
-  fireEvent.click(icon(REVIEW));
-  expect(line()).toMatch(/needs an answer oldest first.*to review oldest first/i);
-  fireEvent.click(icon(ANSWER));
-  expect(line()).toMatch(/needs an answer newest first.*to review oldest first/i);
+// The page itself carries no line naming the two orders; the phone shell draws the header, so the phone page renders without a title.
+const ORDER_LINE = /needs an answer (newest|oldest) first/i;
+
+test('the desktop page keeps its Inbox header and the first group follows it with no order line between', async () => {
+  await page(false);
+  const header = screen.getByRole('heading', { level: 1, name: 'Inbox' });
+  expect(header.nextElementSibling).toBe(screen.getAllByRole('region')[0]);
+  expect(screen.queryByText(ORDER_LINE)).toBeNull();
+});
+
+test('the phone page opens on its first group with no order line before it', async () => {
+  const g = await graph();
+  g.loc.value = { path: '/app/inbox', search: '' };
+  seed(g, queue((n) => `s-${n}`));
+  render(<g.InboxPanel surface={surface} title={false} phone />);
+  expect(screen.getByRole('main').firstElementChild).toBe(screen.getAllByRole('region')[0]);
+  expect(screen.queryByText(ORDER_LINE)).toBeNull();
 });
 
 test('j and k move through the rows in the order on screen, newest first in both groups', async () => {
