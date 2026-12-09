@@ -26,6 +26,9 @@ const (
 	KindUpgradeFailed = "upgrade_failed"
 	KindNotHomebrew   = "not_homebrew"
 	KindRestartFailed = "restart_failed"
+	KindNotNewer      = "not_newer"
+	KindNoUpgrade     = "no_upgrade"
+	KindRestarting    = "restarting"
 )
 
 const (
@@ -43,14 +46,15 @@ type Status struct {
 	Output string `json:"output,omitempty"`
 }
 
-// Upgrader runs `brew upgrade admiral` as one background job and restarts Admiral onto the result.
+// Upgrader updates and upgrades Admiral with brew as one background job, and restarts Admiral onto the result.
 type Upgrader struct {
 	Method     string
+	Version    string // the running version, which an upgrade has to beat
 	Stable     string // the prefix symlink found at startup, before any upgrade; never a Cellar path
 	Brew       func() (string, bool)
 	Run        func(ctx context.Context, name string, args ...string) ([]byte, error)
-	Probe      func(ctx context.Context, path string) error
-	Go         func(func()) // runs a job off the request; nil is a goroutine
+	Probe      func(ctx context.Context, path string) (string, error) // the version the binary at path reports
+	Go         func(func())                                           // runs a job off the request; nil is a goroutine
 	Restart    func(path string)
 	MergeGuard func(http.Handler) http.Handler
 
@@ -85,7 +89,7 @@ func (u *Upgrader) snapshot() Status {
 // view is the status as reported; the caller holds u.mu.
 func (u *Upgrader) view() Status {
 	if u.status.State == "" {
-		return Status{State: StateIdle, Kind: u.status.Kind, Error: u.status.Error}
+		return Status{State: StateIdle}
 	}
 	return u.status
 }
@@ -96,6 +100,12 @@ func (u *Upgrader) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.mu.Lock()
+	if u.restarting {
+		u.mu.Unlock()
+		// The exec would take brew's output pipes with it, partway through a pour.
+		writeJSON(w, http.StatusConflict, Status{State: StateSucceeded, Kind: KindRestarting, Error: "Admiral is restarting."})
+		return
+	}
 	if u.status.State == StateRunning {
 		s := u.status
 		u.mu.Unlock()
@@ -131,13 +141,33 @@ func (u *Upgrader) upgrade(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, upgradeTimeout)
 	defer cancel()
-	out, err := u.Run(ctx, brew, "upgrade", "admiral")
-	tail := commodore.LastLines(string(out), outputLines)
-	if err != nil {
-		finish(Status{State: StateFailed, Kind: KindUpgradeFailed, Error: "The upgrade failed.", Output: tail})
+	// `brew upgrade` alone can miss a release: brew updates its taps at most once a day on its own.
+	var tail string
+	for _, args := range [][]string{{"update"}, {"upgrade", "admiral"}} {
+		out, err := u.Run(ctx, brew, args...)
+		tail = commodore.LastLines(string(out), outputLines)
+		if err != nil {
+			finish(Status{State: StateFailed, Kind: KindUpgradeFailed, Error: "The upgrade failed.", Output: tail})
+			return
+		}
+	}
+	if u.stale(ctx) {
+		finish(Status{State: StateFailed, Kind: KindNotNewer, Error: "Homebrew didn't install a newer Admiral. Its tap may not have the new release yet.", Output: tail})
 		return
 	}
 	finish(Status{State: StateSucceeded, Output: tail})
+}
+
+// stale is whether brew left a version no newer than the running one, which it does without failing.
+// A binary that can't be asked is left to the restart, which asks again and says why.
+func (u *Upgrader) stale(ctx context.Context) bool {
+	if u.Stable == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
+	defer cancel()
+	installed, err := u.Probe(ctx, u.Stable)
+	return err == nil && !Available(u.Version, installed)
 }
 
 func (u *Upgrader) restart(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +180,12 @@ func (u *Upgrader) restart(w http.ResponseWriter, r *http.Request) {
 	if u.status.State == StateRunning {
 		u.mu.Unlock()
 		writeJSON(w, http.StatusConflict, Status{State: StateRunning, Kind: KindRestartFailed, Error: "The upgrade is still running."})
+		return
+	}
+	if u.status.State != StateSucceeded {
+		s := u.notUpgraded()
+		u.mu.Unlock()
+		writeJSON(w, http.StatusConflict, s)
 		return
 	}
 	u.status.Kind, u.status.Error = "", ""
@@ -170,11 +206,18 @@ func (u *Upgrader) restart(w http.ResponseWriter, r *http.Request) {
 	// The old Admiral keeps serving unless the new binary runs.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), versionTimeout)
 	defer cancel()
-	if err := u.Probe(ctx, stable); err != nil {
+	if _, err := u.Probe(ctx, stable); err != nil {
 		fail(fmt.Sprintf("The new Admiral did not start, so this one is still running: %v", err))
 		return
 	}
 	u.mu.Lock()
+	// An upgrade may have started while the version check ran.
+	if u.status.State != StateSucceeded {
+		s := u.notUpgraded()
+		u.mu.Unlock()
+		writeJSON(w, http.StatusConflict, s)
+		return
+	}
 	u.restarting = true
 	u.mu.Unlock()
 	writeJSON(w, http.StatusAccepted, Status{State: StateSucceeded})
@@ -183,6 +226,11 @@ func (u *Upgrader) restart(w http.ResponseWriter, r *http.Request) {
 		f.Flush()
 	}
 	u.spawn(func() { u.Restart(stable) })
+}
+
+// notUpgraded refuses a restart with no succeeded upgrade behind it; the caller holds u.mu.
+func (u *Upgrader) notUpgraded() Status {
+	return Status{State: u.view().State, Kind: KindNoUpgrade, Error: "There is no finished upgrade to restart into. Run Update first."}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -196,13 +244,19 @@ func RunCommand(ctx context.Context, name string, args ...string) ([]byte, error
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
-// ProbeVersion checks that the binary at path runs: `<path> --version` exits 0.
-func ProbeVersion(ctx context.Context, path string) error {
+// ProbeVersion runs `<path> --version` and returns the version in its `admiral <version> (<commit>)` line.
+func ProbeVersion(ctx context.Context, path string) (string, error) {
 	out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%s --version: %w (%s)", path, err, strings.TrimSpace(commodore.LastLines(string(out), 3)))
+		return "", fmt.Errorf("%s --version: %w (%s)", path, err, strings.TrimSpace(commodore.LastLines(string(out), 3)))
 	}
-	return nil
+	for _, line := range strings.Split(string(out), "\n") {
+		if rest, ok := strings.CutPrefix(line, "admiral "); ok {
+			version, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
+			return version, nil
+		}
+	}
+	return "", fmt.Errorf("%s --version reported no version", path)
 }
 
 // FindBrew looks brew up on the path, then at /opt/homebrew/bin/brew, then at /usr/local/bin/brew.

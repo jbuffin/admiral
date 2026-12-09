@@ -113,7 +113,12 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 1 && args[0] == "--version" {
-		fmt.Printf("admiral %s (%s)\n", version, commit)
+		// The version the update check runs with, which the test build takes from its seam; a release's is the stamped one.
+		running := version
+		if _, v, on := updateSeam(version); on {
+			running = v
+		}
+		fmt.Printf("admiral %s (%s)\n", running, commit)
 		return nil
 	}
 	if len(args) == 0 || args[0] == "" || args[0][0] == '-' {
@@ -812,7 +817,7 @@ func serve(args []string) error {
 	// A restart ends serve through the same path as a signal: the cause says which it was.
 	restartCtx, requestRestart := context.WithCancelCause(context.Background())
 	defer requestRestart(nil)
-	upgrader := &update.Upgrader{Method: update.InstallFor(updateVersion, updateExe).Method, Brew: findBrew, Run: update.RunCommand, Probe: update.ProbeVersion,
+	upgrader := &update.Upgrader{Method: update.InstallFor(updateVersion, updateExe).Method, Version: updateVersion, Brew: findBrew, Run: update.RunCommand, Probe: update.ProbeVersion,
 		Restart: func(path string) { requestRestart(&restartRequest{path: path}) }}
 	if upgrader.Method == "homebrew" {
 		upgrader.Stable, _ = update.StablePath(updateExe, brewPrefix, "/opt/homebrew/opt/admiral/bin/admiral")

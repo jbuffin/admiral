@@ -30,11 +30,15 @@ type upRig struct {
 	events    []string
 	ctxErr    error
 
-	started chan struct{} // one per brew run, as it starts
-	gate    chan struct{} // when set, a run blocks until it is closed
-	out     []byte
-	runErr  error
-	probe   error
+	started   chan struct{} // one per `brew upgrade`, as it starts
+	gate      chan struct{} // when set, `brew upgrade` blocks until it is closed
+	updateOut []byte        // what `brew update` prints and returns
+	updateErr error
+	out       []byte // what `brew upgrade` prints and returns
+	runErr    error
+	installed string // the version the binary at Stable reports
+	probe     error
+	onProbe   func()
 }
 
 type runCall struct {
@@ -44,14 +48,19 @@ type runCall struct {
 
 func newUpRig(t *testing.T) *upRig {
 	t.Helper()
-	r := &upRig{started: make(chan struct{}, 8)}
+	r := &upRig{started: make(chan struct{}, 8), installed: "0.9.2"}
 	r.u = &Upgrader{
-		Method: "homebrew",
-		Stable: "/opt/homebrew/bin/admiral",
-		Brew:   func() (string, bool) { return fakeBrew, true },
+		Method:  "homebrew",
+		Version: "0.9.1",
+		Stable:  "/opt/homebrew/bin/admiral",
+		Brew:    func() (string, bool) { return fakeBrew, true },
 		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			r.mu.Lock()
 			r.runs = append(r.runs, runCall{name, args})
+			if args[0] == "update" {
+				defer r.mu.Unlock()
+				return r.updateOut, r.updateErr
+			}
 			gate := r.gate
 			r.mu.Unlock()
 			r.started <- struct{}{}
@@ -63,11 +72,15 @@ func newUpRig(t *testing.T) *upRig {
 			r.ctxErr = ctx.Err()
 			return r.out, r.runErr
 		},
-		Probe: func(_ context.Context, path string) error {
+		Probe: func(_ context.Context, path string) (string, error) {
 			r.mu.Lock()
-			defer r.mu.Unlock()
 			r.probed = append(r.probed, path)
-			return r.probe
+			version, err, then := r.installed, r.probe, r.onProbe
+			r.mu.Unlock()
+			if then != nil {
+				then()
+			}
+			return version, err
 		},
 		Go: func(f func()) {
 			r.wg.Add(1)
@@ -162,6 +175,29 @@ func (r *upRig) probeCount() int {
 	return len(r.probed)
 }
 
+// ran is the brew arguments of each run, in order.
+func (r *upRig) ran() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, c := range r.runs {
+		out = append(out, strings.Join(c.args, " "))
+	}
+	return out
+}
+
+// succeed runs one upgrade to success, then forgets what it ran and probed so a test counts only what follows.
+func (r *upRig) succeed(t *testing.T) {
+	t.Helper()
+	r.start()
+	r.wg.Wait()
+	wantState(t, r.status(), StateSucceeded)
+	<-r.started
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.runs, r.probed = nil, nil
+}
+
 func wantState(t *testing.T, got answer, state string) {
 	t.Helper()
 	if got.code != http.StatusOK || got.str("state") != state {
@@ -177,7 +213,7 @@ func TestStatusIsIdleBeforeAnyUpgradeAndRunsNothing(t *testing.T) {
 	}
 }
 
-func TestStartRunsBrewUpgradeAdmiralAndReportsEachState(t *testing.T) {
+func TestStartRunsBrewUpdateThenUpgradeAdmiralAndReportsEachState(t *testing.T) {
 	r := newUpRig(t)
 	r.gate = make(chan struct{})
 	// The request carries input; none of it reaches the command.
@@ -192,8 +228,9 @@ func TestStartRunsBrewUpgradeAdmiralAndReportsEachState(t *testing.T) {
 	wantState(t, r.status(), StateSucceeded)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.runs) != 1 || r.runs[0].name != fakeBrew || strings.Join(r.runs[0].args, " ") != "upgrade admiral" {
-		t.Fatalf("ran %+v, want exactly [%s upgrade admiral]", r.runs, fakeBrew)
+	if len(r.runs) != 2 || r.runs[0].name != fakeBrew || strings.Join(r.runs[0].args, " ") != "update" ||
+		r.runs[1].name != fakeBrew || strings.Join(r.runs[1].args, " ") != "upgrade admiral" {
+		t.Fatalf("ran %+v, want exactly [%[2]s update] then [%[2]s upgrade admiral]", r.runs, fakeBrew)
 	}
 }
 
@@ -210,8 +247,8 @@ func TestAStartWhileOneRunsAnswersTheRunningJobAndNeverStartsAnother(t *testing.
 	}
 	close(r.gate)
 	r.wg.Wait()
-	if n := r.runCount(); n != 1 {
-		t.Fatalf("brew ran %d times, want 1", n)
+	if n := r.runCount(); n != 2 {
+		t.Fatalf("brew ran %d times, want 2 (one update, one upgrade)", n)
 	}
 }
 
@@ -267,6 +304,56 @@ func TestAFailedUpgradeKeepsTheTailOfBrewsOutput(t *testing.T) {
 	}
 }
 
+func TestAFailedBrewUpdateFailsTheJobWithItsOutputAndUpgradesNothing(t *testing.T) {
+	r := newUpRig(t)
+	r.updateOut, r.updateErr = []byte("Error: Fetching jbuffin/admiral failed"), errors.New("exit status 1")
+	r.start()
+	r.wg.Wait()
+	got := r.status()
+	if got.str("state") != StateFailed || got.str("kind") != KindUpgradeFailed || !strings.Contains(got.str("output"), "Fetching jbuffin/admiral failed") {
+		t.Fatalf("status = %v, want failed, upgrade_failed and brew's output", got.body)
+	}
+	if ran := strings.Join(r.ran(), ","); ran != "update" {
+		t.Fatalf("ran %q, want only the update", ran)
+	}
+}
+
+func TestAnUpgradeThatLeavesNothingNewerFailsAsNotNewer(t *testing.T) {
+	for _, installed := range []string{"0.9.1", "0.9.0"} {
+		t.Run(installed, func(t *testing.T) {
+			r := newUpRig(t)
+			r.installed = installed
+			r.out = []byte("Warning: admiral 0.9.1 already installed")
+			r.start()
+			r.wg.Wait()
+			got := r.status()
+			if got.str("state") != StateFailed || got.str("kind") != KindNotNewer || !strings.Contains(got.str("error"), "didn't install a newer Admiral") {
+				t.Fatalf("status = %v, want failed and not_newer", got.body)
+			}
+			if !strings.Contains(got.str("output"), "already installed") {
+				t.Fatalf("output = %q, want brew's output", got.str("output"))
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if len(r.probed) != 1 || r.probed[0] != r.u.Stable {
+				t.Fatalf("probed %v, want the stable path %s once", r.probed, r.u.Stable)
+			}
+		})
+	}
+}
+
+// A new binary that can't be asked its version is the restart's to report: it probes again and keeps the old Admiral.
+func TestAnUpgradeWhoseNewBinaryWillNotRunSucceedsAndTheRestartSaysWhy(t *testing.T) {
+	r := newUpRig(t)
+	r.probe = errors.New("exec format error")
+	r.succeed(t)
+	got := r.restart()
+	r.wg.Wait()
+	if got.str("kind") != KindRestartFailed || r.restartCount() != 0 {
+		t.Fatalf("restart = %d %v, restarted %d, want restart_failed and no restart", got.code, got.body, r.restartCount())
+	}
+}
+
 func TestStartingAgainAfterAFailureRunsASecondUpgrade(t *testing.T) {
 	r := newUpRig(t)
 	r.runErr = errors.New("exit status 1")
@@ -284,8 +371,8 @@ func TestStartingAgainAfterAFailureRunsASecondUpgrade(t *testing.T) {
 	}
 	r.wg.Wait()
 	wantState(t, r.status(), StateSucceeded)
-	if n := r.runCount(); n != 2 {
-		t.Fatalf("brew ran %d times, want 2", n)
+	if n := r.runCount(); n != 4 {
+		t.Fatalf("brew ran %d times, want 4 (two updates, two upgrades)", n)
 	}
 }
 
@@ -311,6 +398,7 @@ func TestOnlyAHomebrewInstallMayUpgrade(t *testing.T) {
 
 func TestRestartVerifiesThenAnswers202BeforeTriggeringTheRestart(t *testing.T) {
 	r := newUpRig(t)
+	r.succeed(t)
 	rec := &orderWriter{ResponseRecorder: httptest.NewRecorder(), r: r}
 	r.serve(rec, rec.ResponseRecorder, httptest.NewRequest(http.MethodPost, "/api/update/restart", nil))
 	r.wg.Wait()
@@ -330,49 +418,104 @@ func TestRestartVerifiesThenAnswers202BeforeTriggeringTheRestart(t *testing.T) {
 	}
 }
 
-func TestRestartTargetsTheStableSymlinkNotTheKegItNowPointsAt(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+func TestRestartRefusesUnlessThisAdmiralsUpgradeSucceeded(t *testing.T) {
+	for name, state := range map[string]string{"nothing upgraded": StateIdle, "upgrade failed": StateFailed} {
+		t.Run(name, func(t *testing.T) {
+			r := newUpRig(t)
+			if state == StateFailed {
+				r.runErr = errors.New("exit status 1")
+				r.start()
+				r.wg.Wait()
+			}
+			got := r.restart()
+			r.wg.Wait()
+			if got.code != http.StatusConflict || got.str("kind") != KindNoUpgrade || got.str("error") == "" {
+				t.Fatalf("restart = %d %v, want 409 no_upgrade with a message", got.code, got.body)
+			}
+			if r.probeCount() != 0 || r.restartCount() != 0 {
+				t.Fatalf("probed %d, restarted %d, want neither", r.probeCount(), r.restartCount())
+			}
+			wantState(t, r.status(), state)
+		})
 	}
-	for _, v := range []string{"1.0.0", "2.0.0"} {
-		keg := filepath.Join(root, "Cellar", "admiral", v, "bin")
-		if err := os.MkdirAll(keg, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(keg, "admiral"), []byte(v), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	link := filepath.Join(root, "bin", "admiral")
-	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(root, "Cellar", "admiral", "1.0.0", "bin", "admiral"), link); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestRestartWhileTheUpgradeRunsAnswers409(t *testing.T) {
 	r := newUpRig(t)
-	r.u.Stable = link
-	// brew upgrade repoints the symlink at the new keg and may delete the old one.
-	if err := os.Remove(link); err != nil {
-		t.Fatal(err)
+	r.gate = make(chan struct{})
+	r.start()
+	<-r.started
+	got := r.restart()
+	if got.code != http.StatusConflict || got.str("kind") != KindRestartFailed || !strings.Contains(got.str("error"), "still running") {
+		t.Fatalf("restart = %d %v, want 409 saying the upgrade is still running", got.code, got.body)
 	}
-	if err := os.Symlink(filepath.Join(root, "Cellar", "admiral", "2.0.0", "bin", "admiral"), link); err != nil {
-		t.Fatal(err)
-	}
-	if got := r.restart(); got.code != http.StatusAccepted {
-		t.Fatalf("restart = %d %v, want 202", got.code, got.body)
-	}
+	close(r.gate)
 	r.wg.Wait()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if len(r.restarted) != 1 || r.restarted[0] != link || len(r.probed) != 1 || r.probed[0] != link {
-		t.Fatalf("probed %v and restarted %v, want the symlink %s for both, never a Cellar path", r.probed, r.restarted, link)
+	if r.restartCount() != 0 {
+		t.Fatalf("restarted %d times", r.restartCount())
+	}
+}
+
+func TestAStartWhileRestartingIsRefusedAndRunsNothing(t *testing.T) {
+	r := newUpRig(t)
+	r.succeed(t)
+	r.restart()
+	got := r.start()
+	r.wg.Wait()
+	if got.code != http.StatusConflict || got.str("kind") != KindRestarting {
+		t.Fatalf("start = %d %v, want 409 restarting", got.code, got.body)
+	}
+	if n := r.runCount(); n != 0 {
+		t.Fatalf("brew ran %d times during a restart", n)
+	}
+}
+
+// The version check takes a while, and an upgrade can be started meanwhile.
+func TestAnUpgradeStartedDuringTheRestartsVersionCheckStopsTheRestart(t *testing.T) {
+	r := newUpRig(t)
+	r.succeed(t)
+	r.gate = make(chan struct{})
+	r.onProbe = func() {
+		r.mu.Lock()
+		r.onProbe = nil
+		r.mu.Unlock()
+		r.start()
+		<-r.started
+	}
+	got := r.restart()
+	if got.code != http.StatusConflict {
+		t.Fatalf("restart = %d %v, want 409 while the upgrade runs", got.code, got.body)
+	}
+	close(r.gate)
+	r.wg.Wait()
+	if n := r.restartCount(); n != 0 {
+		t.Fatalf("restarted %d times under a running upgrade", n)
+	}
+}
+
+func TestProbeVersionReadsWhatVersionPrints(t *testing.T) {
+	script := func(body string) string {
+		path := filepath.Join(t.TempDir(), "admiral")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// The line `admiral --version` prints, with a release's version stamp.
+	got, err := ProbeVersion(context.Background(), script(`echo "admiral 1.2.3 (abc1234)"`))
+	if err != nil || got != "1.2.3" || !Available("1.2.2", got) {
+		t.Fatalf("ProbeVersion = %q, %v; want 1.2.3", got, err)
+	}
+	for name, body := range map[string]string{"exits 1": "exit 1", "no version": "echo hello"} {
+		if got, err := ProbeVersion(context.Background(), script(body)); err == nil {
+			t.Errorf("%s: ProbeVersion = %q, want an error", name, got)
+		}
 	}
 }
 
 func TestRestartIgnoresAnyPathTheRequestSupplies(t *testing.T) {
 	r := newUpRig(t)
+	r.succeed(t)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/update/restart?path=/tmp/evil&exe=/tmp/evil", strings.NewReader(`{"path":"/opt/homebrew/Cellar/admiral/9.9.9/bin/admiral","exe":"/tmp/evil","args":["--evil"]}`))
 	req.Header.Set("X-Admiral-Exe", "/tmp/evil")
@@ -387,6 +530,7 @@ func TestRestartIgnoresAnyPathTheRequestSupplies(t *testing.T) {
 
 func TestARestartWhoseVersionCheckFailsKeepsTheOldAdmiralAndSaysWhy(t *testing.T) {
 	r := newUpRig(t)
+	r.succeed(t)
 	r.probe = errors.New("exec format error")
 	got := r.restart()
 	r.wg.Wait()
@@ -404,6 +548,8 @@ func TestARestartWhoseVersionCheckFailsKeepsTheOldAdmiralAndSaysWhy(t *testing.T
 func TestARestartWithNoStablePathRefusesWithoutProbingOrTriggering(t *testing.T) {
 	r := newUpRig(t)
 	r.u.Stable = ""
+	// With no link there is nothing to ask, so the upgrade itself still succeeds.
+	r.succeed(t)
 	got := r.restart()
 	r.wg.Wait()
 	if got.code < 400 || got.str("kind") != KindRestartFailed || got.str("error") == "" {
@@ -441,6 +587,7 @@ func TestBothPostRoutesRefuseWithoutTheShellTokenAndStatusStaysOpen(t *testing.T
 
 func TestTheGuardIsWhatLetsAPostThrough(t *testing.T) {
 	r := newUpRig(t)
+	r.succeed(t)
 	r.u.MergeGuard = func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			if req.Header.Get("X-Admiral-Merge-Token") != "token" {
