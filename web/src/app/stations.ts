@@ -46,8 +46,38 @@ export const onlyOn = (station: string): string => `Only on ${stationName(statio
 
 export const needsUpdateReason = (name: string): string => `${name} needs an update for this`;
 
-/** An online station whose build cannot relay a fleet. */
-export const needsUpdate = (id: string): boolean => known.value.others.some((s) => s.id === id && s.online && s.missing.includes('fleet-relay'));
+/** The station capability each gated feature needs; launching here and relayed actions are keyed to a chosen marker, not a dependency the relay code checks. */
+export const stationCapabilityFor = {
+  openFleet: 'fleet-relay',
+  launchHere: 'fleet-relay',
+  relayedAction: 'fleet-relay',
+} as const;
+
+export type StationFeature = keyof typeof stationCapabilityFor;
+
+/** The readable name of each station capability a person is told about; a capability not listed is left out of what is shown. */
+const capabilityLabels: Record<string, string> = {
+  'fleet-relay': 'Fleet relay',
+  'station-status': 'Station status',
+  'station-groups': 'Station groups',
+  'fleet-links': 'Fleet links',
+};
+
+/** What a station lacks, as readable labels: names without a label, and station-load (a peer may lack it for good), are left out. */
+export const missingLabels = (missing: string[]): string[] => missing.flatMap((c) => (capabilityLabels[c] ? [capabilityLabels[c]!] : []));
+
+/** An online station whose build lacks what `feature` needs. */
+export const needsUpdate = (id: string, feature: StationFeature = 'relayedAction'): boolean =>
+  known.value.others.some((s) => s.id === id && s.online && lacks(s.missing, feature));
+
+/** Whether a missing list holds what `feature` needs. */
+export const lacks = (missing: string[], feature: StationFeature): boolean => missing.includes(stationCapabilityFor[feature]);
+
+/** Why a relayed action on this station's ship or Inbox item is off: undefined unless the station is online and lacks what relaying needs. */
+export const relayReason = (station: string | undefined): string | undefined =>
+  station && needsUpdate(station) ? needsUpdateReason(stationName(station)) : undefined;
+
+export const LAUNCH_NEEDS_UPDATE = 'Update Admiral to launch here';
 
 /** What follows "offline": why, else when the station was last seen. */
 export function offlineDetail({ seen, reason }: { seen?: string; reason?: string }): string {

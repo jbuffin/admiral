@@ -1,6 +1,7 @@
 import { Fragment } from 'preact';
 import { fleetAddress } from './fleetAddress';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { relayReason } from './stations';
 import { Button } from './Button';
 import { isExpanded, toggleExpanded } from './expandedParents';
 import { activeFleet, activeFleetAddress, activeFleetRef, fleetSearch, fleetSources } from './fleets';
@@ -149,7 +150,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
     ) : (
       <>
         {act.again && !offlineStation(act.ship.station) ? (
-          <Button class="orow-again" label={act.again.kind === 'rereview' ? (row.stackRow ? 'Re-review stack' : 'Re-review') : act.again.kind === 'fix' ? fixLabel(act.ship) : 'Wake'} onClick={() => onAgain(act.ship, act.again!)} />
+          <Button class="orow-again" label={act.again.kind === 'rereview' ? (row.stackRow ? 'Re-review stack' : 'Re-review') : act.again.kind === 'fix' ? fixLabel(act.ship) : 'Wake'} reason={relayReason(act.ship.station)} onClick={() => onAgain(act.ship, act.again!)} />
         ) : null}
         <button type="button" class={`orow-pill${act.needsYou ? ' needs' : ''}`} aria-label={`${act.ship.name}, ${act.word}. Open ship`} onClick={() => go(shipPath(act.ship), fleetSearch.value)}>
           <span class="orow-pill-name">{act.ship.name}</span>

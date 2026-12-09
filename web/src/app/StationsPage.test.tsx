@@ -179,7 +179,7 @@ test('a station missing a capability keeps its row and shows Needs update with w
   vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['fleet-relay'] })]));
   render(<Stations />);
   const dock = await findRow('Dock');
-  expect(text(dock)).toMatch(/Needs update: \S/);
+  expect(dock.querySelector('.station-update')?.textContent).toBe('Needs update: Fleet relay');
   expect(text(dock)).not.toContain('fleet-relay');
   expect(text(row('Studio'))).not.toContain('Needs update');
 });
@@ -187,9 +187,8 @@ test('a station missing a capability keeps its row and shows Needs update with w
 test('the Needs update badge leaves out station-load, which a Windows station lacks for good', async () => {
   vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['station-load', 'fleet-relay'] })]));
   render(<Stations />);
-  const badge = text(await findRow('Dock')).match(/Needs update: .*/)?.[0] ?? '';
-  expect(badge).toMatch(/Needs update: \S/);
-  expect(badge).not.toMatch(/load/i);
+  const badge = (await findRow('Dock')).querySelector('.station-update')?.textContent;
+  expect(badge).toBe('Needs update: Fleet relay');
 });
 
 test.each([['station-load'], ['bridge']])('a station lacking only %s shows no Needs update badge', async (name) => {

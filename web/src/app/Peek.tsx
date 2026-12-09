@@ -10,7 +10,7 @@ import { refIn } from './fleetAddress';
 import type { Entry } from './inbox';
 import { rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, titleLines } from './inboxRow';
 import { discardFold, lockedBy, submitFold } from './itemActions';
-import { Button } from './Button';
+import { Button, ReasonContext } from './Button';
 import { AllowRulesBody } from './PeekAllowRules';
 import { CrewMemberBody, CrewNotesBody, MissionBody, isCrewKind, type MemberStep, readCrew, useCrewNotes } from './PeekCrew';
 import { crewRemoveFold, readMission } from './crewItems';
@@ -29,6 +29,7 @@ import { chats, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
 import { shipPath, itemApi, shipKey, shipAt, canTellLocal } from './shipAddress';
+import { relayReason } from './stations';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const WITHDRAWN = 'AdmiralBot withdrew this question.';
@@ -195,6 +196,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
     </div>
   );
   return (
+    <ReasonContext.Provider value={relayReason(entry.station)}>
     <section class="peek" role="region" aria-label="Peek">
       <div class="peek-head">
         <a
@@ -261,5 +263,6 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         )}
       </div>
     </section>
+    </ReasonContext.Provider>
   );
 }

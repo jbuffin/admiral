@@ -1,11 +1,13 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useId, useMemo } from 'preact/hooks';
+import { useContext, useEffect, useId, useMemo, useState } from 'preact/hooks';
 import { createActionGroup, isPending, runPending, type PendingKey } from './busy';
 import { buttonModel, type ButtonModelProps } from './buttonModel';
 
 type Group = ReturnType<typeof createActionGroup>;
 const GroupContext = createContext<Group | null>(null);
+/** Why every action button below is off, for a group that all needs the same thing (an item of a station that needs an update). */
+export const ReasonContext = createContext<string | undefined>(undefined);
 
 export function Actions({ children, class: cls = 'actions' }: { children: ComponentChildren; class?: string }) {
   const group = useMemo(createActionGroup, []);
@@ -29,11 +31,15 @@ export interface ButtonProps extends Omit<ButtonModelProps, 'busy'> {
 // useId repeats across render roots, and a pending key outlives its button by the spinner's minimum.
 let mounted = 0;
 
-export function Button({ pending, onClick, children, ...props }: ButtonProps) {
+export function Button({ pending, reason: own, onClick, children, ...props }: ButtonProps) {
   const group = useContext(GroupContext);
+  const shared = useContext(ReasonContext);
+  // A link goes somewhere and acts on nothing.
+  const reason = own ?? (props.href === undefined ? shared : undefined);
   const id = useId();
   const localKey = useMemo<PendingKey>(() => ['local', id, String(++mounted)], [id]);
   const key = pending ?? localKey;
+  const [asked, setAsked] = useState(false);
   const busy = !!props.busy || isPending(key);
   const m = buttonModel({ ...props, text: typeof children === 'string' ? children : undefined, busy, disabled: props.disabled || (group?.disabledFor(id) ?? false) });
 
@@ -44,6 +50,11 @@ export function Button({ pending, onClick, children, ...props }: ButtonProps) {
   }, [busy]);
 
   const tap = (e: MouseEvent) => {
+    if (reason) {
+      e.preventDefault();
+      setAsked(true);
+      return;
+    }
     if (m.ignoreTap) {
       e.preventDefault();
       return;
@@ -52,7 +63,7 @@ export function Button({ pending, onClick, children, ...props }: ButtonProps) {
   };
 
   const Tag = m.tag as 'button';
-  return (
+  const button = (
     <Tag
       id={m.id}
       class={m.class}
@@ -62,12 +73,24 @@ export function Button({ pending, onClick, children, ...props }: ButtonProps) {
       aria-busy={m.ariaBusy}
       aria-pressed={m.ariaPressed}
       aria-expanded={m.ariaExpanded}
-      disabled={m.disabled}
+      disabled={m.disabled && !reason}
+      aria-disabled={reason ? 'true' : undefined}
       onBlur={m.onBlur}
       onClick={m.href !== undefined ? onClick : tap}
     >
       <span class="label">{props.icon ? children : (children ?? props.label)}</span>
       <span class="spinner" aria-hidden="true" />
     </Tag>
+  );
+  if (!reason) return button;
+  return (
+    <span class="btn-reason">
+      {button}
+      {asked ? (
+        <span role="tooltip" class="menu-tip">
+          {reason}
+        </span>
+      ) : null}
+    </span>
   );
 }

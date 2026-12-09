@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { relayReason } from './stations';
 import { Button } from './Button';
 import { call, fetchStackShape, mergeShip, updateBranch, type Ship, type StackShape } from './api';
 import { fleetSearch } from './fleets';
@@ -38,7 +39,7 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
   };
   return (
     <div class="peek-merge">
-      <Button label="Merge" variant="primary" pending={['ship', shipKey(ship), 'merge', pr ?? '']} disabled={locked} onClick={merge} />
+      <Button label="Merge" variant="primary" pending={['ship', shipKey(ship), 'merge', pr ?? '']} disabled={locked} reason={relayReason(ship.station)} onClick={merge} />
       {hint ? <span class="merge-hint">{hint}</span> : null}
       {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
     </div>
@@ -68,7 +69,7 @@ export function UpdateBranchControl({ ship, pr, onError, locked = false, onBusy 
   };
   return (
     <div class="peek-merge">
-      <Button label="Update branch" pending={['ship', shipKey(ship), 'update-branch', pr]} disabled={locked} onClick={update} />
+      <Button label="Update branch" pending={['ship', shipKey(ship), 'update-branch', pr]} disabled={locked} reason={relayReason(ship.station)} onClick={update} />
       {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
     </div>
   );

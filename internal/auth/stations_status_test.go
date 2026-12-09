@@ -272,7 +272,7 @@ func TestStationOnAnotherAPIVersionIsOffline(t *testing.T) {
 }
 
 // advertised is what this station's build advertises: the three probed names and one more.
-var advertised = []string{"stations", "station-groups", "station-status", "station-load", "fleet-relay", "bridge"}
+var advertised = []string{"stations", "station-status", "station-load", "fleet-relay", "bridge"}
 
 func TestStationWithoutTheStatusCapabilityIsOnlineAndNamesIt(t *testing.T) {
 	old := map[string]any{"version": "0.9.0", "api_versions": []int{1}, "capabilities": []string{"stations", "station-groups"}}

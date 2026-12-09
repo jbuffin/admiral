@@ -18,6 +18,10 @@ _Avoid_: model source, provider, endpoint
 Something a harness has been proven to do on this machine, which a feature needs before it turns on. A capability counts only once its probe passes, whatever the harness claims.
 _Avoid_: support, feature flag
 
+**Station capability**:
+A name a station's build advertises in `GET /api/version`, such as `fleet-relay`, which another station checks before it turns a feature on. It tells what the build can do, never its version, and is distinct from a harness **Capability**.
+_Avoid_: feature flag, version check
+
 **Judge call**:
 A one-shot, tool-less model call Admiral makes for a decision: the Lookout, the reviewer, the filing drafter, the advisor and the titler.
 _Avoid_: worker turn

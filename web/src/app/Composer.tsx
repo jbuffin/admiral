@@ -10,6 +10,7 @@ import { useReleaseFocusWhen } from './hooks/focus';
 import { editable, usePrimaryPaste } from './hooks/primaryPaste';
 import { acceptSkill, matchSkills, skillQuery, type SkillList } from './skillMenu';
 import { shipApi, shipKey, type ShipAddress } from './shipAddress';
+import { relayReason } from './stations';
 
 /** What the box talks to: the ship, or one of its boats when `crew` is set. */
 export interface Target extends ShipAddress {
@@ -294,6 +295,7 @@ export function InterruptButton({ target, box }: { target: Target; box: ReturnTy
 export function Composer({ target, box, interrupt = true, focus = false, primary = false, onFocusChange }: { target: Target; box: ReturnType<typeof useComposer>; interrupt?: boolean; focus?: boolean; primary?: boolean; onFocusChange?: (focused: boolean) => void }) {
   const { state } = target;
   const { text, setText, bubbles, error, send, sending, waking } = box;
+  const reason = relayReason(target.station);
   return (
     <div class="msg-box">
       {bubbles.map((b) => (
@@ -306,7 +308,7 @@ export function Composer({ target, box, interrupt = true, focus = false, primary
           {error}
         </p>
       ) : null}
-      {state.note ? <p class="msg-note">{state.note}</p> : null}
+      {reason ? <p class="msg-note">{reason}</p> : state.note ? <p class="msg-note">{state.note}</p> : null}
       {interrupt && target.interruptible ? (
         <div class="msg-tools">
           <InterruptButton target={target} box={box} />
@@ -314,11 +316,11 @@ export function Composer({ target, box, interrupt = true, focus = false, primary
       ) : null}
       <MessageField
         label="Message"
-        placeholder={state.enabled ? (state.placeholder ?? `Message the ${target.crew === undefined ? 'ship' : 'boat'}`) : ''}
+        placeholder={state.enabled && !reason ? (state.placeholder ?? `Message the ${target.crew === undefined ? 'ship' : 'boat'}`) : ''}
         text={text}
         setText={setText}
         send={send}
-        disabled={!state.enabled}
+        disabled={!state.enabled || !!reason}
         busy={sending}
         locked={waking}
         canSend={text.trim() !== ''}
