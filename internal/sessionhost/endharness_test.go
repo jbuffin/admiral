@@ -126,6 +126,29 @@ func waitGone(t *testing.T, pid int) {
 	t.Errorf("process %d is still running after EndHarness", pid)
 }
 
+// A viewer can leave a crew boat's pane active; the ship's own pane is still the one to end.
+func TestEndHarnessThroughOpsEndsTheShipNotTheActiveCrewPane(t *testing.T) {
+	t.Parallel()
+	h, ctx := testHost(t)
+	startShip(t, h, "flagship", "sleep 600 & wait")
+	tmux := needTmux(t)
+	out, err := exec.Command(tmux, "-S", h.Socket(), "split-window", "-t", "flagship:", "-P", "-F", "#{pane_id}", "sleep 600").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	crew := strings.TrimSpace(string(out))
+	if out, err := exec.Command(tmux, "-S", h.Socket(), "set-option", "-p", "-t", crew, "@admiral-crew-name", "scout").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if err := OpenAt(tmux, h.Socket()).EndHarness(ctx, "flagship", "wall_clock:60", 2*time.Second); err != nil {
+		t.Fatalf("EndHarness: %v", err)
+	}
+	waitDead(t, h, "flagship")
+	if dead, err := exec.Command(tmux, "-S", h.Socket(), "display-message", "-p", "-t", crew, "#{pane_dead}").Output(); err != nil || strings.TrimSpace(string(dead)) != "0" {
+		t.Errorf("the crew pane's dead flag = %q (%v), want 0: only the ship's harness ends", dead, err)
+	}
+}
+
 func TestEndHarnessKillsAChildThatIgnoresTermAndHupInTheSameGroup(t *testing.T) {
 	t.Parallel()
 	h, ctx := testHost(t)

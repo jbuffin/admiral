@@ -283,10 +283,12 @@ func (o serverOps) EndHarness(ctx context.Context, session, reason string, grace
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	id, err := o.display(ctx, SessionTarget(session), "#{pane_id}")
+	// The ship's own pane, which is not the active one while a viewer is on a crew boat's.
+	ship, err := o.ReadSession(ctx, session)
 	if err != nil {
 		return err
 	}
+	id := ship.PaneID
 	pane := PaneTarget(PaneID(id))
 	lookup := func() (int, bool, error) {
 		out, err := o.display(ctx, pane, "#{pane_dead}|#{pane_pid}")
