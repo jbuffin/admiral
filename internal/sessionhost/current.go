@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// The hooks run inside a ship's pane and reach its tmux server through $ADMIRAL_TMUX_SOCKET (the path in $TMUX for a ship
-// launched before it), so they need no running Admiral. A pane's process has no $TMUX, so a stray bare tmux can't reach the server.
+// The hooks reach the ship's tmux server through $ADMIRAL_TMUX_SOCKET (the path in $TMUX for an older ship), so they need no running Admiral.
 
 // CurrentDeadline bounds each read on the current server, so a stuck server
 // can't stall a hook (the final write has no deadline).

@@ -985,9 +985,9 @@ elif [ -d "$(dirname "$ADMIRAL_REPORT")" ]; then
 fi
 # A pane has no $TMUX: Admiral names the server and the pane (ADMIRAL_TMUX_SOCKET, ADMIRAL_PANE); a ship launched before that still has $TMUX and $TMUX_PANE.
 pane=${ADMIRAL_PANE:-$TMUX_PANE}
+case $pane in %*[!0-9]*|%|[!%]*|"") pane= ;; esac # only %<digits>, as the Go side checks
 sock=${ADMIRAL_TMUX_SOCKET:-${TMUX%%,*}}
 tm() { tmux -S "$sock" "$@"; }
-export pane sock # the codexreply cue's child script uses them
 first=$(tm show-options -t "$pane" 2>&1)
 firstw=$(tm show-options -w -t "$pane" 2>&1)
 me=$(basename "$0")
@@ -1383,7 +1383,7 @@ sleep "${FAKE_REPLY_DELAY:-0}"
 if [ "$1" = 1 ]; then
   mkdir -p "$(dirname "$FAKE_TRANSCRIPT")"
   printf '%s\n' '{"timestamp":"2026-11-12T10:00:00.000Z","ordinal":0,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":200,"cache_write_input_tokens":0,"output_tokens":60,"reasoning_output_tokens":20,"total_tokens":560}}}}' >>"$FAKE_TRANSCRIPT"
-  tmux -S "$sock" set -p -t "$pane" @admiral-transcript "1700000000000000000 startup $FAKE_TRANSCRIPT"
+  tmux -S "$FAKE_SOCK" set -p -t "$FAKE_PANE" @admiral-transcript "1700000000000000000 startup $FAKE_TRANSCRIPT"
 fi
 jq -cn --rawfile t "$FAKE_MSG" --arg r "$FAKE_REPLY" --argjson n "$1" '
   {timestamp: (now | todate), ordinal: ($n * 2 + 1), type: "event_msg", payload: {type: "item_completed", item: {type: "UserMessage", id: ("fake-user-" + ($n | tostring)), content: [{text: $t}]}}},
@@ -1392,7 +1392,7 @@ EOF4
 			printf '%s\n' '› Ask Codex to do anything' '  ← for agents · ? for shortcuts'
 			stty raw -echo <&3 2>/dev/null
 			: >"$d/cues-done"
-			export FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_TRANSCRIPT="$path" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
+			export FAKE_SOCK="$sock" FAKE_PANE="$pane" FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_TRANSCRIPT="$path"FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
 			cat -u <&3 | tee -a "$d/stdin" | awk 'BEGIN { RS = "\r" }
 				{
 					gsub("\033\\[[0-9;?]*[ -/]*[@-~]", ""); gsub(/\033/, "")

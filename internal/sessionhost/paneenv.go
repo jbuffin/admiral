@@ -42,20 +42,28 @@ func CurrentPane() string {
 	return p
 }
 
-// privateTmpDir is the TMUX_TMPDIR of one tmux session and its crew boats: beside the server's socket, short because a
-// socket path is limited to 104 bytes on macOS, and never the directory that holds Admiral's own socket.
+// privateTmpDir is the TMUX_TMPDIR of a session and its crew boats: short (macOS caps a socket path at 104 bytes), never Admiral's own.
 func (s Server) privateTmpDir(session string) (string, error) {
 	sum := sha256.Sum256([]byte(session))
 	dir := filepath.Join(filepath.Dir(s.socket), "tp", hex.EncodeToString(sum[:4]))
 	return dir, os.MkdirAll(dir, 0o700)
 }
 
-// isolated runs argv with the variables that reach Admiral's server removed. tmux sets TMUX and TMUX_PANE in the pane after
-// it applies the session environment and -e, so only the exec side can drop them.
-// It is sh, not env -u, because env reads a leading argument with an "=" (a home path can hold one) as an assignment;
-// the fixed script takes argv as positional parameters, so nothing re-parses it.
+// isolated unsets TMUX and TMUX_PANE on the exec side (tmux sets them after -e); sh, not env -u, which reads an argv[0] holding "=" as an assignment.
 func isolated(argv []string) []string {
 	return append([]string{"/bin/sh", "-c", `unset TMUX TMUX_PANE; exec "$0" "$@"`}, argv...)
+}
+
+// respawnIsolated puts the pane env after env: tmux keeps the last -e for a key, and a dock's env must not undo isolation.
+func respawnIsolated(target, cdir string, env, paneEnv, argv []string) []string {
+	args := []string{"respawn-pane", "-k", "-t", target}
+	if cdir != "" {
+		args = append(args, "-c", cdir)
+	}
+	for _, kv := range env {
+		args = append(args, "-e", kv)
+	}
+	return append(append(append(args, paneEnv...), "--"), isolated(argv)...)
 }
 
 // paneEnvArgs are the respawn-pane -e values that let a pane's process name the server and the pane explicitly.

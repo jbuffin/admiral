@@ -16,8 +16,7 @@ func (w *world) serverAnswers() bool {
 	return err == nil
 }
 
-// otherServer starts a tmux server under its own TMUX_TMPDIR, as a user's own tmux would be, and returns the directory
-// and the socket the server listens on.
+// otherServer starts a tmux server under its own TMUX_TMPDIR, as a user's own tmux would be.
 func (w *world) otherServer(name string) (dir, sock string) {
 	w.t.Helper()
 	dir = filepath.Join(w.root, name)
@@ -34,8 +33,7 @@ func (w *world) otherServer(name string) (dir, sock string) {
 	return dir, sock
 }
 
-// waitCommandEnded waits for the ship's `sh` cue to finish, or for Admiral's server to stop answering: a pane that lost its
-// server dies with it and never marks the cue done, so the failure then names the kill and not a deadline.
+// waitCommandEnded waits for the ship's `sh` cue to finish, or for Admiral's server to stop answering (a killed server takes the pane with it).
 func (w *world) waitCommandEnded(session string) {
 	w.t.Helper()
 	until(w.t, "the pane's command to end or Admiral's tmux server to stop answering", func() bool {

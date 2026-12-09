@@ -88,3 +88,37 @@ func readPaneEnv(t *testing.T, out string) map[string]string {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// A dock's env can't undo a pane's isolation: tmux keeps the last -e for a key.
+func TestADocksEnvDoesNotOverrideThePanesIsolation(t *testing.T) {
+	tmux := needTmux(t)
+	dock := map[string]string{"TMUX_TMPDIR": "/dock/tmp", "ADMIRAL_PANE": "%99", "ADMIRAL_TMUX_SOCKET": "/dock/sock"}
+	dump := `env > "$0.tmp"; mv "$0.tmp" "$0"; exec sleep 60`
+	for _, name := range []string{"StartCrew", "StartDetached"} {
+		t.Run(name, func(t *testing.T) {
+			tmp, sock := tmuxRig(t, tmux)
+			out := filepath.Join(tmp, "env.out")
+			s := NewServer(tmux, sock)
+			var err error
+			if name == "StartCrew" {
+				if err = s.StartSession(SessionSpec{Name: "ship", Dir: tmp, Argv: []string{"sleep", "60"}, Anchor: true}); err != nil {
+					t.Fatal(err)
+				}
+				err = s.StartCrew(CrewSpec{Session: "ship", Name: "scout", Harness: "claude", Dir: tmp, Env: dock, Command: []string{"/bin/sh", "-c", dump, out}})
+			} else {
+				var env []string
+				for k, v := range dock {
+					env = append(env, k+"="+v)
+				}
+				err = s.StartDetached("setup", 80, 24, env, []string{"/bin/sh", "-c", dump, out})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := readPaneEnv(t, out)
+			if got["ADMIRAL_TMUX_SOCKET"] != sock || got["ADMIRAL_PANE"] == "%99" || strings.HasPrefix(got["TMUX_TMPDIR"], "/dock") {
+				t.Errorf("the dock's env won: %q %q %q", got["ADMIRAL_TMUX_SOCKET"], got["ADMIRAL_PANE"], got["TMUX_TMPDIR"])
+			}
+		})
+	}
+}
