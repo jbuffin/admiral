@@ -49,12 +49,13 @@ type Set struct {
 
 // member is one Fleet tmux server. Its fields below host are guarded by Set.mu.
 type member struct {
-	host    *Host
-	running bool      // a loop is connected or reconnecting
-	gone    bool      // the server died; it stays so until Ensure
-	held    []Session // the rows it held when its connection dropped, kept while it is lost
-	names   []string  // those rows' names and the unreadable ones: what Gone reports
-	run     *memberRun
+	host       *Host
+	running    bool      // a loop is connected or reconnecting
+	gone       bool      // the server died; it stays so until Ensure
+	held       []Session // the rows it held when its connection dropped, kept while it is lost
+	heldUnread []string  // the unreadable names it held, kept while it is lost
+	names      []string  // those rows' names and the unreadable ones: what Gone reports
+	run        *memberRun
 }
 
 // memberRun is one start of a member's loop.
@@ -169,7 +170,7 @@ func (s *Set) loop(ctx context.Context, m *member, r *memberRun, noStart bool) {
 			held := h.Sessions()
 			names := slices.Concat(sessionNames(held), h.Unreadable())
 			s.mu.Lock()
-			m.held, m.names = held, names
+			m.held, m.names, m.heldUnread = held, names, h.Unreadable()
 			s.mu.Unlock()
 		}
 		h.set(nil, nil, false, false)
@@ -187,7 +188,7 @@ func (s *Set) loop(ctx context.Context, m *member, r *memberRun, noStart bool) {
 			if names == nil {
 				names = []string{}
 			}
-			m.gone, m.running, m.held, m.names = true, false, nil, nil
+			m.gone, m.running, m.held, m.names, m.heldUnread = true, false, nil, nil, nil
 			s.publishLocked(Event{Kind: Gone, Socket: sock, Sessions: names})
 			s.mu.Unlock()
 			return

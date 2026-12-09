@@ -1,6 +1,14 @@
 package sessionhost
 
-import "context"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+)
 
 // Servers is one view over every tmux server Admiral reads: the station and the Fleet tmux servers.
 // *Set implements it, and so does the station-only adapter StationOnly.
@@ -26,25 +34,131 @@ func StationOnly(h *Host) Servers { return stationOnly{h} }
 
 type stationOnly struct{ h *Host }
 
-func (stationOnly) Sessions() []Session                    { return nil }
-func (stationOnly) Snapshot() ([]Session, map[string]bool) { return nil, nil }
-func (stationOnly) Unreadable() []string                   { return nil }
-func (stationOnly) Sync(context.Context) error             { return nil }
-func (stationOnly) Refresh()                               {}
-func (stationOnly) Subscribe() (<-chan Event, func())      { return make(chan Event), func() {} }
-func (stationOnly) Ready() <-chan struct{}                 { return make(chan struct{}) }
-func (stationOnly) Known() bool                            { return false }
-func (stationOnly) MemberKnown(string) bool                { return false }
-func (stationOnly) Host(string) (*Host, bool)              { return nil, false }
-func (stationOnly) SocketsOf(string) []string              { return nil }
+func (v stationOnly) Sessions() []Session { return v.h.Sessions() }
+func (v stationOnly) Snapshot() ([]Session, map[string]bool) {
+	rows, lost := v.h.Snapshot()
+	if lost {
+		return rows, map[string]bool{v.h.sock: true}
+	}
+	return rows, nil
+}
+func (v stationOnly) Unreadable() []string              { return v.h.Unreadable() }
+func (v stationOnly) Sync(ctx context.Context) error    { return v.h.Sync(ctx) }
+func (v stationOnly) Refresh()                          { v.h.Refresh() }
+func (v stationOnly) Subscribe() (<-chan Event, func()) { return v.h.Subscribe() }
+func (v stationOnly) Ready() <-chan struct{}            { return v.h.Ready() }
+func (v stationOnly) Known() bool                       { return v.h.Known() }
+func (v stationOnly) MemberKnown(sock string) bool      { return sock == v.h.sock && v.h.Known() }
+func (v stationOnly) Host(sock string) (*Host, bool) {
+	if sock == v.h.sock {
+		return v.h, true
+	}
+	return nil, false
+}
+func (v stationOnly) SocketsOf(name string) []string {
+	for _, r := range v.h.Sessions() {
+		if r.Name == name {
+			return []string{v.h.sock}
+		}
+	}
+	return nil
+}
 
 var _ Servers = (*Set)(nil)
 
-func (s *Set) Snapshot() (sessions []Session, lost map[string]bool) { return nil, nil }
-func (s *Set) Unreadable() []string                                 { return nil }
-func (s *Set) Sync(ctx context.Context) error                       { return nil }
-func (s *Set) Refresh()                                             {}
-func (s *Set) SocketsOf(name string) []string                       { return nil }
+// memberList is every member in socket order, with the rows each held while lost.
+func (s *Set) memberList() (socks []string, ms []*member, held [][]Session, gone []bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for sock := range s.members {
+		socks = append(socks, sock)
+	}
+	sort.Strings(socks)
+	for _, sock := range socks {
+		m := s.members[sock]
+		ms = append(ms, m)
+		held = append(held, m.held)
+		gone = append(gone, m.gone)
+	}
+	return
+}
+
+// Snapshot is every member's rows; a gone member is neither listed nor lost, though its own Host says lost.
+func (s *Set) Snapshot() (sessions []Session, lost map[string]bool) {
+	lost = map[string]bool{}
+	rows, stLost := s.station.Snapshot()
+	sessions = rows
+	if stLost {
+		lost[s.station.sock] = true
+	}
+	socks, ms, held, gone := s.memberList()
+	for i, m := range ms {
+		if gone[i] {
+			continue
+		}
+		rows, l := m.host.Snapshot()
+		if l {
+			rows = held[i]
+			lost[socks[i]] = true
+		}
+		sessions = append(sessions, rows...)
+	}
+	return sessions, lost
+}
+
+// Unreadable is the merged unreadable names, with those a lost member held.
+func (s *Set) Unreadable() []string {
+	out := s.station.Unreadable()
+	_, ms, _, gone := s.memberList()
+	for i, m := range ms {
+		if gone[i] {
+			continue
+		}
+		names := m.host.Unreadable()
+		if _, lost := m.host.Snapshot(); lost {
+			s.mu.Lock()
+			names = m.heldUnread
+			s.mu.Unlock()
+		}
+		out = append(out, names...)
+	}
+	return out
+}
+
+// Sync reads every member that is up and joins the errors.
+func (s *Set) Sync(ctx context.Context) error {
+	errs := []error{s.station.Sync(ctx)}
+	socks, ms, _, gone := s.memberList()
+	for i, m := range ms {
+		if gone[i] || s.State(socks[i]) != MemberUp {
+			continue
+		}
+		errs = append(errs, m.host.Sync(ctx))
+	}
+	return errors.Join(errs...)
+}
+
+// Refresh asks every member for a fresh read.
+func (s *Set) Refresh() {
+	s.station.Refresh()
+	_, ms, _, gone := s.memberList()
+	for i, m := range ms {
+		if !gone[i] {
+			m.host.Refresh()
+		}
+	}
+}
+
+// SocketsOf is every socket whose member holds the name.
+func (s *Set) SocketsOf(name string) []string {
+	var out []string
+	for _, row := range s.Sessions() {
+		if row.Name == name && !slices.Contains(out, row.Socket) {
+			out = append(out, row.Socket)
+		}
+	}
+	return out
+}
 
 // Resolver finds the tmux server a ship runs on. It runs one Sync when the ship is not listed yet,
 // then returns an error naming the sockets when the ship is on none or on two.
@@ -52,18 +166,73 @@ type Resolver func(ship string) (socket string, srv Server, h *Host, err error)
 
 // NewResolver resolves through view and builds the Server with the tmux binary.
 func NewResolver(view Servers, tmux string) Resolver {
-	return func(string) (string, Server, *Host, error) { return "", Server{}, nil, errNotBuilt }
+	return func(ship string) (string, Server, *Host, error) {
+		socks := view.SocketsOf(ship)
+		if len(socks) == 0 {
+			// A ship launched within the last poll isn't listed yet.
+			_ = view.Sync(context.Background())
+			socks = view.SocketsOf(ship)
+		}
+		switch len(socks) {
+		case 0:
+			return "", Server{}, nil, fmt.Errorf("no ship named %q on any tmux server", ship)
+		case 1:
+		default:
+			slices.Sort(socks)
+			return "", Server{}, nil, fmt.Errorf("ship %q is on more than one tmux server: %s", ship, strings.Join(socks, ", "))
+		}
+		h, _ := view.Host(socks[0])
+		return socks[0], NewServer(tmux, socks[0]), h, nil
+	}
 }
 
 // ReadHome reads the station socket and every <home>/tmux/*.sock that passes the directory and socket
-// checks, with plain list reads that start no server, and fills Session.Socket.
-func ReadHome(tmux, home string) ([]Session, error) { return nil, errNotBuilt }
+// checks, with plain list reads that start no server, and fills Session.Socket. One socket's error
+// drops only its rows; the errors are joined.
+func ReadHome(tmux, home string) ([]Session, error) {
+	socks := []string{filepath.Join(home, "tmux.sock")}
+	dir, present, err := checkTmuxDirOnly(home)
+	var errs []error
+	switch {
+	case err != nil:
+		errs = append(errs, fmt.Errorf("fleet tmux servers under %s are not read: %w", dir, err))
+	case present:
+		listed, _ := filepath.Glob(filepath.Join(dir, "*.sock"))
+		for _, sock := range listed {
+			if ownSocket(sock) {
+				socks = append(socks, sock)
+			}
+		}
+	}
+	var out []Session
+	for _, sock := range socks {
+		rows, err := ReadOnce(tmux, sock)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", sock, err))
+			continue
+		}
+		for _, r := range rows {
+			r.Socket = sock
+			out = append(out, r)
+		}
+	}
+	return out, errors.Join(errs...)
+}
 
 // SocketOfShip is the one socket holding the name in rows, or an error naming both on a clash or none.
-func SocketOfShip(rows []Session, name string) (string, error) { return "", errNotBuilt }
-
-var errNotBuilt = errorString("not built yet")
-
-type errorString string
-
-func (e errorString) Error() string { return string(e) }
+func SocketOfShip(rows []Session, name string) (string, error) {
+	var socks []string
+	for _, r := range rows {
+		if r.Name == name && !slices.Contains(socks, r.Socket) {
+			socks = append(socks, r.Socket)
+		}
+	}
+	switch len(socks) {
+	case 0:
+		return "", fmt.Errorf("no ship named %q on any tmux server", name)
+	case 1:
+		return socks[0], nil
+	}
+	slices.Sort(socks)
+	return "", fmt.Errorf("ship %q is on more than one tmux server: %s", name, strings.Join(socks, ", "))
+}

@@ -70,8 +70,8 @@ func TestALostMemberKeepsItsRowsAndItsUnreadableNames(t *testing.T) {
 	r.mkTmuxDir()
 	a := r.fleetSock("a")
 	r.serve(a, "a1", "u1")
-	// A value with a newline can't be read, so the session is alive but unreadable.
-	r.run(a, "set-option", "-t", "=u1:", "@admiral-name", "x\ny")
+	// Invalid UTF-8 slips past the control-character filter, so its separator forges a field: alive but unreadable.
+	r.run(a, "set-option", "-t", "=u1:", "@admiral-name", "\xff\x1fx")
 	var hung atomic.Bool
 	real := r.set.probe
 	r.set.probe = func(ctx context.Context, sock string) (probeResult, error) {
