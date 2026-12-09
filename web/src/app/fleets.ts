@@ -1,9 +1,9 @@
 import { computed, effect, signal, untracked } from '@preact/signals';
 import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
-import { closeRemoteFleet, offlineStation, onShipsMessage, onShipsOpen, openRemoteFleet, remoteSources, sources, sourcesLoaded } from './shipsLink';
+import { closeRemoteFleet, lastSources, offlineStation, onShipsMessage, onShipsOpen, openRemoteFleet, remoteSources, sources, sourcesLoaded } from './shipsLink';
 import { fleetPaint } from './fleetPaint';
-import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress, refOf } from './fleetAddress';
+import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress, refIn, refOf } from './fleetAddress';
 import { isLocal, thisStation } from './shipAddress';
 import { needsUpdate, needsUpdateReason, pairedStations, stationName, stationsSettled, type ListedStation } from './stations';
 import type { Limits } from './limitsForm';
@@ -171,14 +171,16 @@ export const fleetGone = computed(() => {
 // An offline station is neither read nor opened; its held config and sources stay for what the page still lists.
 const reachableStation = computed(() => (fleetGone.value ? null : activeStation.value));
 
-function sourcesOn(station: string | null) {
-  if (!station) return { list: sources.value, loaded: sourcesLoaded.value };
-  const list = remoteSources.value[station];
+function sourcesOn(there: FleetAddress | null) {
+  const station = there?.station;
+  if (!station || isLocal({ station })) return { list: sources.value, loaded: sourcesLoaded.value };
+  // The live list is dropped on switching away and may be another fleet's, so offline reads what this fleet last sent.
+  const list = offlineStation(station) ? lastSources.value[refIn({ station, fleet: there.key })] : remoteSources.value[station];
   return { list: list ?? [], loaded: !!list };
 }
 
 /** The sources the shown fleet may read, from its own station only, and whether that station has sent them. */
-export const shownSources = computed(() => (fleetPending.value || (shownStation.value && !activeStation.value) ? { list: [], loaded: false } : sourcesOn(shownStation.value)));
+export const shownSources = computed(() => (fleetPending.value || (shownStation.value && !activeStation.value) ? { list: [], loaded: false } : sourcesOn(activeFleetAddress.value)));
 export const fleetSources = computed(() => shownSources.value.list);
 
 let configSeq = 0;
@@ -246,8 +248,7 @@ export function chooseFleet(ref: string) {
   rememberFleet(ref);
   // The terminal path names one fleet's chat session; another fleet opens on its conversation.
   const path = chatTerminalOf(loc.value.path) === null ? loc.value.path : '/app/chat';
-  const to = fleetAddressOf(ref);
-  const there = sourcesOn(to?.station && !isLocal(to) ? to.station : null);
+  const there = sourcesOn(fleetAddressOf(ref));
   go(pathAfterFleetSwitch(path, loc.value.search, ref, there.list, there.loaded), `?fleet=${encodeURIComponent(ref)}`);
 }
 

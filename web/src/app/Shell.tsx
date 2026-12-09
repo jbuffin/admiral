@@ -187,7 +187,13 @@ function Panel({ surface, title, phone }: { surface: Surface; title: boolean; ph
   }
   if (surface.id === 'campaigns') {
     const id = campaignOf(loc.value.path);
-    return id ? <CampaignPage key={id} id={id} title={title} /> : <CampaignsList phone={!!phone} title={title} />;
+    return id ? (
+      <OfflineFleet name="Campaigns" title={title}>
+        <CampaignPage key={id} id={id} title={title} />
+      </OfflineFleet>
+    ) : (
+      <CampaignsList phone={!!phone} title={title} />
+    );
   }
   if (surface.id === 'routines') {
     const fleet = activeFleet.value;

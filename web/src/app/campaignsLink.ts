@@ -27,11 +27,15 @@ export function campaignFrom(c: Campaign, station?: string): Campaign {
   return other ? { ...rest, station: other } : rest;
 }
 
+// Each other station's list as last read, for its nav once it is offline and can't be read again.
+const lastRead = new Map<string, Campaign[]>();
+
 /** Replaces one station's campaigns and leaves the others'. */
 function keep(station: string | undefined, list: Campaign[]) {
   const others = campaignList.value.filter((c) => c.station !== station);
   const mine = list.map((c) => campaignFrom(c, station));
   campaignList.value = station ? [...others, ...mine] : [...mine, ...others];
+  if (station) lastRead.set(station, mine);
 }
 
 const shownStation = () => otherStation({ station: activeFleetAddress.peek()?.station });
@@ -114,10 +118,11 @@ export function watchCampaigns() {
   const away = computed(() => !!offlineStation(station.value ?? undefined));
   effect(() => {
     const shown = station.value;
-    // Read so the effect runs again when the shown station drops or returns.
-    void away.value;
+    const gone = away.value;
     untracked(() => {
       campaignList.value = campaignList.value.filter((c) => !c.station || c.station === shown);
+      const kept = gone && shown ? lastRead.get(shown) : undefined;
+      if (kept && !campaignList.value.some((c) => c.station === shown)) campaignList.value = [...campaignList.value, ...kept];
       campaignsReadFrom.value = campaignsReadFrom.value.filter((s) => s === shown);
       void refreshCampaigns();
     });

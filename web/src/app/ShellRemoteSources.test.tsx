@@ -1,11 +1,14 @@
 // Another station's fleet shows, reads and acts on that station's order sources, never this station's of the same key.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { askedStudio, AWAY, boot, dock, fleet, GONE, OFFLINE_LINE, opens, reachedStudio, settled, socket, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
 
+const timers = vi.spyOn(globalThis, 'setInterval');
 afterEach(() => {
   cleanup();
+  for (const r of timers.mock.results) clearInterval(r.value as ReturnType<typeof setInterval>);
+  timers.mockClear();
   stopAll();
 });
 
@@ -79,6 +82,8 @@ const row = async () => (await screen.findByRole('button', { name: 'Open Far rel
 const press = (scope: HTMLElement, name: string) => fireEvent.click(within(scope).getByRole('button', { name }));
 /** Every module call that went to this station's own routes instead of the fleet's. */
 const strays = (server: Server) => server.sent.filter((r) => / \/api\/v1\/sources\//.test(r));
+const nav = () => within(screen.getByRole('navigation', { name: 'Main' }));
+const fleetsOpened = () => askedStudio().filter((m) => m.type === 'fleet_open').length;
 
 // Which station's module a path opens
 
@@ -313,6 +318,8 @@ test("a module's deep link reads that the station is offline instead of loading,
   expect(askedStudio()).toEqual([]);
   expect(page.router.loc.value.path).toBe('/app/deploys');
   expect(urlRef()).toBe(AWAY);
+  // Nothing was ever received from it, so its nav has no module to list, not even this station's of the same fleet key.
+  expect(nav().queryByRole('link', { name: /deploys/ })).toBeNull();
 });
 
 test("the Orders surface reads that the station is offline instead of loading, and asks the station for nothing", async () => {
@@ -372,4 +379,101 @@ test('the Orders surface loads again, with no reload, once the station returns',
   await vi.waitFor(() => expect(text('Far order')).toBeTruthy());
   expect(text(OFFLINE_LINE)).toBeNull();
   expect(text('Local order')).toBeNull();
+});
+
+// Switching back to an offline station's fleet
+
+const choose = (page: Awaited<ReturnType<typeof show>>, ref: string) => act(async () => page.fleets.chooseFleet(ref));
+const setOffline = (page: Awaited<ReturnType<typeof show>>, map: typeof GONE | Record<string, never>) =>
+  act(async () => {
+    page.link.offline.value = map;
+  });
+
+test('keeps the module links of a fleet left before its station dropped, until fresh sources replace them', async () => {
+  const REEF = `${STUDIO}:yankee`;
+  const page = await remoteModule((server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] }), fleet('yankee', 'Far reef', { docks: [dock] })];
+  });
+  await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
+  // Another fleet of the same station sends its own sources, which must not replace the first fleet's.
+  await choose(page, REEF);
+  socket().receive({ type: 'sources', station: STUDIO, sources: [{ ...module('Reef deploys'), fleet: 'yankee' }] });
+  socket().receive({ type: 'fleet_opened', station: STUDIO, fleet: 'yankee' });
+  await choose(page, 'alpha');
+  await setOffline(page, GONE);
+  const reached = reachedStudio(page.server).length;
+  const opened = fleetsOpened();
+
+  await choose(page, AWAY);
+  fireEvent.click(await nav().findByRole('link', { name: /Far deploys/ }));
+  expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+  expect(loading()).toBeNull();
+  expect(nav().queryByRole('link', { name: /Reef deploys/ })).toBeNull();
+  expect(reachedStudio(page.server)).toHaveLength(reached);
+  expect(fleetsOpened()).toBe(opened);
+
+  await setOffline(page, {});
+  await vi.waitFor(() => expect(fleetsOpened()).toBe(opened + 1));
+  await far([farBoard, module('Newer deploys')]);
+  await vi.waitFor(() => expect(nav().getByRole('link', { name: /Newer deploys/ })).toBeTruthy());
+  expect(nav().queryByRole('link', { name: /Far deploys/ })).toBeNull();
+});
+
+const followed = (title: string) => ({
+  id: 'camp-1',
+  url: 'https://github.com/acme/api/issues/20',
+  fleet: 'zulu',
+  title,
+  number: 20,
+  repo: 'https://github.com/acme/api',
+  work_repo: '',
+  ended: false,
+  last_read: '',
+  read_error: '',
+  progress: { closed: 0, total: 1 },
+  counts: { ready: 1 },
+  followed_at: '',
+  ready_with_you: 0,
+  ready_without_you: 0,
+  reading: false,
+});
+
+test('keeps the campaign links of a fleet left before its station dropped, each opening to the line', async () => {
+  const page = await show(`/app/campaigns?fleet=${AWAY}`, (server) => {
+    server.answers['/api/v1/campaigns'] = { campaigns: [] };
+    server.answers[`${RELAY}/campaigns`] = { campaigns: [followed('Far parser')] };
+  });
+  (await import('./campaignsLink')).watchCampaigns();
+  await nav().findByRole('link', { name: /Far parser/ });
+  await choose(page, 'alpha');
+  expect(nav().queryByRole('link', { name: /Far parser/ })).toBeNull();
+  await setOffline(page, GONE);
+  const reached = reachedStudio(page.server).length;
+
+  await choose(page, AWAY);
+  fireEvent.click(await nav().findByRole('link', { name: /Far parser/ }));
+  expect(page.router.loc.value.path).toBe('/app/campaigns/camp-1');
+  expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+  expect(reachedStudio(page.server)).toHaveLength(reached);
+
+  page.server.answers[`${RELAY}/campaigns`] = { campaigns: [followed('Newer parser')] };
+  await setOffline(page, {});
+  await vi.waitFor(() => expect(nav().getByRole('link', { name: /Newer parser/ })).toBeTruthy());
+  expect(nav().queryByRole('link', { name: /Far parser/ })).toBeNull();
+});
+
+// Hold fire
+
+test('asks an offline station for no Hold fire state, and asks again once it returns', async () => {
+  const page = await show(`/app/deploys?fleet=${AWAY}`, undefined, GONE);
+  const { watchHoldFire } = await import('./holdFireLink');
+  onTestFinished(watchHoldFire());
+  local();
+  await settled(page);
+  fireEvent.focus(window);
+  const hold = `GET ${RELAY}/fleets/zulu/hold-fire`;
+  expect(page.server.count(hold)).toBe(0);
+
+  await setOffline(page, {});
+  await vi.waitFor(() => expect(page.server.count(hold)).toBe(1));
 });
