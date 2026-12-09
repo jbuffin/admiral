@@ -1,10 +1,12 @@
 package ships
 
 import (
-	"github.com/jbuffin/admiral/internal/sessionhost"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // A track waits only on its own server; one with no server yet waits while any member is lost.
@@ -72,6 +74,12 @@ func TestAShipNameOnTwoServersGetsNoInput(t *testing.T) {
 		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), a) || !strings.Contains(rec.Body.String(), f.stationSock) {
 			t.Errorf("%s to a name on two servers = %d %s, want 409 naming both sockets", path, rec.Code, rec.Body)
 		}
+	}
+	// AdmiralBot's and the chat card's answers take this route, not the HTTP ones.
+	var refused *StopRefused
+	err := f.s.AnswerStop(f.ctx, "twin", StopAnswer{StopID: "x", Reason: "stop", Text: "which one"})
+	if !errors.As(err, &refused) || !strings.Contains(err.Error(), a) || !strings.Contains(err.Error(), f.stationSock) {
+		t.Errorf("AnswerStop on a name on two servers = %v, want a refusal naming both sockets", err)
 	}
 	for _, sock := range []string{a, f.stationSock} {
 		if f.screenHas(t, sock, "twin", "which one") {
