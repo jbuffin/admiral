@@ -5,7 +5,7 @@ import { capabilities, capabilitiesFailed, capabilitiesLoaded } from './capabili
 import { holdFire } from './holdFireLink';
 import { thisStation } from './shipAddress';
 import { RoutinesPage } from './RoutinesPage';
-import type { HoldFireState, Routine, RoutineSpend } from './routines';
+import type { HoldFireState, Routine } from './routines';
 import { loc } from './router';
 import { sources } from './shipsLink';
 
@@ -27,7 +27,7 @@ interface Call {
 }
 
 let routines: Routine[];
-let spend: RoutineSpend | undefined;
+let spend: unknown;
 let zone: string | undefined;
 let calls: Call[];
 let draftReply: () => Response | Promise<Response>;
@@ -319,20 +319,13 @@ test('a kept digest draft opens in the editor with the digest picked, and Save s
   await waitFor(() => expect(routines.map((r) => r.do)).toEqual([{ digest: { extra: 'lead with PRs' } }]));
 });
 
-test('the daily worker cap notice names the spend once it is reached, and the page says nothing before', async () => {
-  spend = { today_usd: 1.5, cap_usd: 2, reached: false };
-  const { unmount } = page();
+test('the page shows no worker spend notice, whatever spend the server still sends', async () => {
+  spend = { today_usd: 2, cap_usd: 2, reached: true, unreadable: true };
+  page();
   await screen.findByRole('heading', { name: 'Routines' });
   await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
   expect(screen.queryByRole('status')).toBeNull();
-  expect(document.body.textContent).not.toMatch(/stop at A1|proposal/i);
-  unmount();
-
-  spend = { today_usd: 2, cap_usd: 2, reached: true };
-  page();
-  const note = await screen.findByText(/\$2\.00/);
-  expect(note.textContent).toBe('Worker spend today is $2.00 of the $2.00 cap, so events stop at a proposal until the day turns.');
-  expect(note.getAttribute('role')).toBe('status');
+  expect(document.body.textContent).not.toMatch(/worker spend|could not be read|\$2\.00/i);
 });
 
 const GONE = /expired or can.t be found/;

@@ -1,7 +1,6 @@
 package standing_test
 
 import (
-	"reflect"
 	"testing"
 	"time"
 
@@ -129,32 +128,5 @@ func TestSkipFilters(t *testing.T) {
 				t.Errorf("Skipped(%+v) = %v, want %v", c.in, got, c.want)
 			}
 		})
-	}
-}
-
-func TestWriteDenyBecomesEditWriteRulesAndASandboxList(t *testing.T) {
-	l := standing.Limits{WriteDeny: []string{".github/workflows/**", "deploy/*.yml"}}
-	want := standing.Denial{
-		Rules:     []string{"Edit(.github/workflows/**)", "Write(.github/workflows/**)", "Edit(deploy/*.yml)", "Write(deploy/*.yml)"},
-		DenyWrite: []string{".github/workflows/**", "deploy/*.yml"},
-	}
-	if got := l.WriteDenial(); !reflect.DeepEqual(got, want) {
-		t.Errorf("WriteDenial = %+v, want %+v", got, want)
-	}
-}
-
-func TestWallClockAndSpendCaps(t *testing.T) {
-	work := standing.PresetLimits(standing.Work) // 60 minutes, $10 a day
-	if work.WallClockExceeded(59 * time.Minute) {
-		t.Error("59 minutes exceeded a 60 minute wall clock")
-	}
-	if !work.WallClockExceeded(61 * time.Minute) {
-		t.Error("61 minutes did not exceed a 60 minute wall clock")
-	}
-	if work.DailySpendReached(9.99) {
-		t.Error("$9.99 reached a $10 daily cap")
-	}
-	if !work.DailySpendReached(10) {
-		t.Error("$10 did not reach a $10 daily cap")
 	}
 }

@@ -9,17 +9,16 @@ import type { FleetCapabilities } from './api';
 import type { Limits } from './limitsForm';
 import { proposeOnlyNote } from './routines';
 
-const limits = (t1: string, t4 = 'A1'): Limits =>
+const limits = (t1: string): Limits =>
   ({
     sender_allowlist: [],
     quiet_hours: [],
     repo_allowlist: [],
-    write_deny: [],
     wall_clock_minutes: 60,
     quota_hold_percent: 90,
     skip: { labels: [], senders: [], dedupe_keys: [] },
     rates: { concurrent: 2, launches_per_hour: 4 },
-    ceilings: { t1: { level: t1 }, t2: { level: 'A1' }, t3: { level: 'A0' }, t4: { level: t4 }, fleet: { level: 'A1' } },
+    ceilings: { t1: { level: t1 }, t2: { level: 'A1' }, t3: { level: 'A0' }, fleet: { level: 'A1' } },
   }) as unknown as Limits;
 
 const caps = (restricted: boolean): FleetCapabilities => ({ key: 'work', name: 'Work', harnesses: [], restricted });
@@ -30,7 +29,7 @@ describe('The Routines screen says when A3 routines run as propose only', () => 
   });
 
   it('shows it for an A3 ceiling on any tier', () => {
-    expect(proposeOnlyNote(caps(false), limits('A1', 'A3'))).toMatch(/propose only/i);
+    expect(proposeOnlyNote(caps(false), { ...limits('A1'), ceilings: { ...limits('A1').ceilings, t2: { level: 'A3' } } } as Limits)).toMatch(/propose only/i);
   });
 
   it('is hidden once a harness is restricted-capable', () => {

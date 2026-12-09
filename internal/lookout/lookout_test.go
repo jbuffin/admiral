@@ -106,11 +106,10 @@ func (r *rig) with(mod func(map[string]any)) {
 
 func TestALookoutCallIsAToollessLookoutKindCallWithTheSchemaTheBudgetAndA45SecondTimeout(t *testing.T) {
 	r := newRig(t)
-	r.limits.Spend.LookoutCallUSD = 0.4
 	en := r.l.Enrich(ghEvent())
 	c := r.call()
-	if c.Kind != judge.Lookout || c.BudgetUSD != 0.4 || c.Timeout != 45*time.Second {
-		t.Errorf("call = kind %v, budget %v, timeout %v; want Lookout, 0.4 and 45s", c.Kind, c.BudgetUSD, c.Timeout)
+	if c.Kind != judge.Lookout || c.BudgetUSD != 0.25 || c.Timeout != 45*time.Second {
+		t.Errorf("call = kind %v, budget %v, timeout %v; want Lookout, 0.25 and 45s", c.Kind, c.BudgetUSD, c.Timeout)
 	}
 	if en.Failure != "" || en.Summary == "" || en.DedupeKey != "gh:acme/api#7" || en.Repo != "acme/api" {
 		t.Errorf("enrichment = %+v, want the reply's summary, dedupe key and repo with no failure", en)
@@ -352,13 +351,12 @@ func TestAPluginRefThatIsNotAPlainLinkStaysInsideTheFence(t *testing.T) {
 
 func TestATimedOutCallOnAHarnessWithAPerCallCapIsRecordedAtTheCapAsAnEstimate(t *testing.T) {
 	r := newRig(t)
-	r.limits.Spend.LookoutCallUSD = 0.4
 	r.err = &judge.Failure{Kind: judge.KindTimeout, Detail: "45s"}
 	r.l.Choose = func(string) (judge.Choice, error) {
 		return judge.Choice{Name: "claude", Exe: "claude", CallCap: true}, nil
 	}
 	en := r.l.Enrich(ghEvent())
-	if len(en.Costs) != 1 || en.Costs[0].USD != 0.4 || !strings.Contains(en.Costs[0].Call, "estimated") {
-		t.Errorf("costs = %+v, want one estimated cost of the 0.4 cap", en.Costs)
+	if len(en.Costs) != 1 || en.Costs[0].USD != 0.25 || !strings.Contains(en.Costs[0].Call, "estimated") {
+		t.Errorf("costs = %+v, want one estimated cost of the 0.25 cap", en.Costs)
 	}
 }

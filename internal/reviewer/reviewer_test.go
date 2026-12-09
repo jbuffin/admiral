@@ -44,14 +44,12 @@ func answer(fields map[string]any) *stub {
 	return &stub{reply: judge.Reply{Fields: fields, Cost: judge.Cost{USD: 0.03, Reported: true}}}
 }
 
-func rig(s *stub, choice judge.Choice, callUSD float64) *reviewer.Reviewer {
+func rig(s *stub, choice judge.Choice) *reviewer.Reviewer {
 	return &reviewer.Reviewer{
 		Choose: func(string) (judge.Choice, error) { return choice, nil },
 		Judge:  s.run,
 		Limits: func(string) standing.Limits {
-			l := standing.PresetLimits(standing.Home)
-			l.Spend.ReviewerCallUSD = callUSD
-			return l
+			return standing.PresetLimits(standing.Home)
 		},
 	}
 }
@@ -74,7 +72,7 @@ func input() routines.ReviewInput {
 
 func review(t *testing.T, s *stub, in routines.ReviewInput) routines.Review {
 	t.Helper()
-	return rig(s, judge.Choice{Name: "claude"}, 0.10).Review(in)
+	return rig(s, judge.Choice{Name: "claude"}).Review(in)
 }
 
 // onlyCall is the one judge call a review makes.
@@ -181,7 +179,7 @@ func TestTheCallIsAStrongModelCallWithTheReviewersOwnBudgetAndAVerdictCheckIdAnd
 
 func TestAnUnsetReviewerBudgetFallsBackToAPositiveCap(t *testing.T) {
 	s := answer(map[string]any{"verdict": "allow", "check_id": "", "reason": "fine"})
-	rig(s, judge.Choice{Name: "claude"}, 0).Review(input())
+	rig(s, judge.Choice{Name: "claude"}).Review(input())
 	if len(s.calls) != 1 || s.calls[0].BudgetUSD <= 0 {
 		t.Errorf("calls = %+v, want one with a positive budget", s.calls)
 	}
@@ -253,12 +251,12 @@ func TestAFailedCallFailsClosedToAskNamingTheKindAndKeepsAReportedCost(t *testin
 
 func TestATimeoutOnAHarnessWithAPerCallCapRecordsTheCapAsAnEstimateAndWithoutOneNothing(t *testing.T) {
 	timeout := &judge.Failure{Kind: judge.KindTimeout, Detail: "too slow"}
-	capped := rig(&stub{err: timeout}, judge.Choice{Name: "claude", CallCap: true}, 0.10).Review(input())
+	capped := rig(&stub{err: timeout}, judge.Choice{Name: "claude", CallCap: true}).Review(input())
 	wantFailed(t, capped, "timeout")
 	if len(capped.Costs) != 1 || capped.Costs[0] != (routines.Cost{Call: "reviewer_estimated", USD: 0.10}) {
 		t.Errorf("capped costs = %+v, want one reviewer_estimated of the 0.10 cap", capped.Costs)
 	}
-	free := rig(&stub{err: timeout}, judge.Choice{Name: "claude"}, 0.10).Review(input())
+	free := rig(&stub{err: timeout}, judge.Choice{Name: "claude"}).Review(input())
 	wantFailed(t, free, "timeout")
 	if len(free.Costs) != 0 {
 		t.Errorf("uncapped costs = %+v, want none: nothing is known to have been spent", free.Costs)
@@ -267,7 +265,7 @@ func TestATimeoutOnAHarnessWithAPerCallCapRecordsTheCapAsAnEstimateAndWithoutOne
 
 func TestNoJudgeHarnessMakesNoCallAndFailsClosedToAskSayingSo(t *testing.T) {
 	s := &stub{}
-	r := rig(s, judge.Choice{}, 0.10)
+	r := rig(s, judge.Choice{})
 	r.Choose = func(string) (judge.Choice, error) {
 		return judge.Choice{}, &judge.NoJudgeHarness{Reason: "none proven"}
 	}
