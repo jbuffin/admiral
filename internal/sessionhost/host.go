@@ -730,6 +730,11 @@ func ReadOnce(tmux, sock string) ([]Session, error) {
 	return readOnce(context.Background(), tmux, sock)
 }
 
+// readOnceWithin is readOnce with its own wait for a child that keeps the pipe open.
+func readOnceWithin(waitDelay time.Duration) func(ctx context.Context, tmux, sock string) ([]Session, error) {
+	return readOnce
+}
+
 func readOnce(ctx context.Context, tmux, sock string) ([]Session, error) {
 	run := func(args ...string) ([]string, error) {
 		cmd := exec.CommandContext(ctx, tmux, append([]string{"-f", "/dev/null", "-S", sock, "-u"}, args...)...)

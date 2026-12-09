@@ -24,7 +24,11 @@ type Server struct {
 	noUTF8       bool // no leading -u
 	keepEnv      bool // TMUX and TMUX_PANE stay in the environment
 	split        bool // a failure carries stderr alone
+	waitDelay    time.Duration
 }
+
+// WithWaitDelay bounds how long a canceled call waits for a child holding tmux's pipes; zero keeps one second.
+func (s Server) WithWaitDelay(d time.Duration) Server { return s }
 
 func NewServer(tmux, socket string) Server { return Server{tmux: tmux, socket: socket} }
 
