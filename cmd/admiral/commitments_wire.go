@@ -63,3 +63,17 @@ func checkoutFor(req launcher.Request, roots []string) (string, bool) {
 	}
 	return "", false
 }
+
+// crossedShips is the ships a fleet launched from this station and that run on another, as the relayed list shows them.
+func crossedShips(station string, svc *ships.Service) func(fleet string) []commitments.CrossedShip {
+	return func(fleet string) []commitments.CrossedShip {
+		var out []commitments.CrossedShip
+		if svc.StationShips == nil {
+			return nil
+		}
+		for _, sh := range ships.LaunchedFrom(svc.StationShips(), station, fleet) {
+			out = append(out, commitments.CrossedShip{Session: sh.Session, Launched: sh.Launched, Status: sh.Status})
+		}
+		return out
+	}
+}

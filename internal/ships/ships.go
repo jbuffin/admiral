@@ -802,6 +802,10 @@ func (s *Service) serveList(w http.ResponseWriter, r *http.Request) {
 	list := s.List()
 	if fleet, ok := actor.FleetOf(r.Context()); ok {
 		list = slices.DeleteFunc(list, func(sh Ship) bool { return sh.Fleet != fleet })
+		// The fleet's crossed ships run on another station, so only the relayed list shows them.
+		if s.StationShips != nil {
+			list = append(list, LaunchedFrom(s.StationShips(), s.StationID, fleet)...)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ships": list, "home": home.ID(s.Launcher.Home)})
 }

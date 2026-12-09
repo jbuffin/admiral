@@ -98,6 +98,20 @@ func (s *Service) checkTrigger(cfg *config.Config, f config.Fleet, t ledger.Trig
 				}
 			}
 		}
+		if s.StationShips != nil {
+			for _, sh := range s.StationShips() {
+				if sh.Session == t.Subject && sh.LaunchedBy(s.StationID, f.Key) {
+					switch {
+					case t.Kind == ledger.TriggerShipSailed:
+						return t, fmt.Sprintf("ship %q runs on another station, and ship_sailed isn't supported yet for it; promise on it anchoring instead", t.Subject)
+					case sh.Launched == "":
+						return t, fmt.Sprintf("ship %q has no launch stamp, so a trigger on it could never fire", t.Subject)
+					}
+					t.Launched = sh.Launched
+					return t, ""
+				}
+			}
+		}
 		return t, fmt.Sprintf("no ship %q in fleet %s", t.Subject, f.Name)
 	case ledger.TriggerPRMerged, ledger.TriggerPRClosed, ledger.TriggerIssueClosed:
 		pull := t.Kind != ledger.TriggerIssueClosed

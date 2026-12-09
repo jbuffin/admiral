@@ -31,6 +31,13 @@ type ShipRef struct {
 	Status string
 }
 
+// CrossedShip is a ship the fleet launched on another station, as that station lists it.
+type CrossedShip struct {
+	Session  string
+	Launched string
+	Status   string
+}
+
 // Proposal is a question that asks the engineer whether to start a With-you child with them.
 type Proposal struct {
 	ID    string // unique per fleet: campaign-<commitment id>-<4 hex of the child URL's hash>-<n>
@@ -117,6 +124,8 @@ type Runner struct {
 	Proposals Proposals
 	// Campaign reads a followed campaign for a campaign commitment's pass.
 	Campaign func(id string) campaigns.Read
+	// Crossed is the ships a fleet launched on other stations; their outcome log is not here, so only the listed status judges them.
+	Crossed func(fleet string) []CrossedShip
 	// Ready closes once the host has listed the ships, so a restart finds the ship a launch already made.
 	Ready <-chan struct{}
 	// GitHubFor is the client of a fleet's GitHub host, nil when the fleet has none.
@@ -231,6 +240,11 @@ func (r *Runner) tick(ctx context.Context) time.Time {
 					_ = r.Ledger.MarkShown(fleet, c.ID)
 				}
 			case c.Trigger.Kind == ledger.TriggerShipSailed || c.Trigger.Kind == ledger.TriggerShipAnchored:
+				if st, ok := r.crossedStatus(fleet, c); ok {
+					fire = c.Trigger.Kind == ledger.TriggerShipAnchored && st == "anchored"
+					earlier(now.Add(pollEvery))
+					break
+				}
 				if log == nil {
 					log = r.readLog(list)
 				}
@@ -251,6 +265,19 @@ func (r *Runner) tick(ctx context.Context) time.Time {
 	}
 	r.pruneLogs()
 	return next
+}
+
+// crossedStatus is the listed status of the ship a ship trigger names, when the fleet launched it on another station.
+func (r *Runner) crossedStatus(fleet string, c ledger.Commitment) (string, bool) {
+	if r.Crossed == nil {
+		return "", false
+	}
+	for _, sh := range r.Crossed(fleet) {
+		if sh.Session == c.Trigger.Subject && sh.Launched == c.Trigger.Launched {
+			return sh.Status, true
+		}
+	}
+	return "", false
 }
 
 func (r *Runner) post(fleet string, c ledger.Commitment, outcome, ship, why string) error {
