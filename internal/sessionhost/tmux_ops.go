@@ -17,7 +17,7 @@ type serverOps struct {
 	missing bool // no tmux binary
 }
 
-// typing is the server that input calls go through: the flags the ships' input path has always passed, so error text and the locale stay as they were.
+// typing is the server that input calls go through: no forced UTF-8, so the locale stays the caller's, and stderr in errors, so a failed keystroke says why.
 func (o serverOps) typing() Server { return o.srv.WithoutUTF8().StderrErrors() }
 
 // A warning tmux prints on stderr must not become part of what a pane read answers.

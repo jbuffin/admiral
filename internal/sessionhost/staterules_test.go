@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// The writes of the other state rules, as ships made them over the control connection before.
+// Each state rule is pinned down to its exact argv, because an unset and an empty value read differently in tmux.
 func TestStopAnsweredOptions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

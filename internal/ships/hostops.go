@@ -90,7 +90,7 @@ func (s *Service) setSessionOptions(ctx context.Context, session string, opts ma
 	return s.Host.SetOptions(ctx, sessionhost.SessionTarget(session), list)
 }
 
-// readPaneOption is the pane's option; a pane that is gone reads as unset, as it did before the host named it.
+// readPaneOption is the pane's option; a pane that is gone reads as unset, since it holds nothing a caller can act on.
 func (s *Service) readPaneOption(ctx context.Context, pane sessionhost.PaneID, name string) (string, error) {
 	v, err := s.Host.ReadOption(ctx, sessionhost.PaneTarget(pane), name)
 	if errors.Is(err, sessionhost.ErrPaneGone) {
