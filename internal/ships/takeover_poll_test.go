@@ -29,6 +29,7 @@ type peerStation struct {
 	ships   []map[string]any
 	listed  bool
 	offline bool
+	since   time.Time // when it last had no list, once wired with window
 }
 
 func (p *peerStation) set(listed, offline bool, ships ...map[string]any) {
@@ -65,6 +66,23 @@ func (p *peerStation) wire(s *Service) {
 		return nil
 	}
 	s.PairedStations = func() map[string]string { return map[string]string{thereID: "Studio Mac"} }
+}
+
+// window wires the relay's unlisted-since and outage window, which cap how long an unlisted station holds a round.
+func (p *peerStation) window(s *Service, d time.Duration) {
+	s.OfflineWindow = func() time.Duration { return d }
+	s.StationUnlisted = func(string) (time.Time, bool) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.since, !p.listed
+	}
+}
+
+// unlistedFor says the station last had a list d ago.
+func (p *peerStation) unlistedFor(d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.since = time.Now().Add(-d)
 }
 
 // settledPeer is a station that has listed the given ships.
@@ -273,27 +291,30 @@ func kicked(f *mooredFixture) bool {
 	}
 }
 
-func TestTheMooredPollIsKickedWhenAStationSettlesOrPeerPRsChange(t *testing.T) {
+// holdARound moors a ship whose review is due and polls once with p unsettled, so the poll holds its round.
+func holdARound(t *testing.T, f *mooredFixture, g *pollGitHub, p *peerStation) {
+	t.Helper()
+	g.set(prSeven, reviewed())
+	f.moorStamped(t, "Nelson", firstEarly, prSeven)
+	p.set(false, false)
+	f.s.PollMoored(context.Background())
+	if sh, _ := f.ship(t, "Nelson"); sh.Waiting != "" {
+		t.Fatalf("waiting = %q, want the round held", sh.Waiting)
+	}
+}
+
+func TestTheMooredPollIsKickedWhenPeerPRsChange(t *testing.T) {
 	t.Parallel()
 	f := mooredService(t, map[string]*pollGitHub{"work": {}})
 	p := &peerStation{}
 	p.wire(f.s)
-	p.set(false, false)
+	p.set(true, false)
 	f.s.StationShipsChanged()
 	kicked(f)
 
 	f.s.StationShipsChanged()
 	if kicked(f) {
 		t.Error("an identical list kicked the poll: two stations would poll each other in a loop")
-	}
-	p.set(true, false)
-	f.s.StationShipsChanged()
-	if !kicked(f) {
-		t.Error("a station turning settled did not kick the poll")
-	}
-	f.s.StationShipsChanged()
-	if kicked(f) {
-		t.Error("the same settled list again kicked the poll")
 	}
 	p.set(true, false, peerShip("Dory", firstLate, prSeven))
 	f.s.StationShipsChanged()
@@ -311,18 +332,244 @@ func TestTheMooredPollIsKickedWhenAStationSettlesOrPeerPRsChange(t *testing.T) {
 	}
 }
 
-func TestAStationGoingOfflineSettlesAndKicksThePoll(t *testing.T) {
+// The relay unlists a station on a disconnect without telling anyone, and calls back only when it lists again or goes offline.
+func TestAHeldRoundIsKickedWhenTheStationListsAgainWithTheSameShips(t *testing.T) {
+	t.Parallel()
+	g := &pollGitHub{}
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	p := &peerStation{}
+	p.wire(f.s)
+	p.set(true, false)
+	f.s.StationShipsChanged()
+	kicked(f)
+
+	holdARound(t, f, g, p) // the station went unlisted with no callback, and a round came due
+
+	p.set(true, false) // the same ships, listed again
+	f.s.StationShipsChanged()
+	if !kicked(f) {
+		t.Error("a station listing the same ships again did not kick the poll that held a round for it")
+	}
+	f.s.StationShipsChanged()
+	if kicked(f) {
+		t.Error("the same list again kicked the poll")
+	}
+}
+
+func TestARelistWithNoHeldRoundKicksNothing(t *testing.T) {
 	t.Parallel()
 	f := mooredService(t, map[string]*pollGitHub{"work": {}})
 	p := &peerStation{}
 	p.wire(f.s)
-	p.set(false, false)
+	p.set(true, false)
 	f.s.StationShipsChanged()
 	kicked(f)
+
+	p.set(false, false)
+	p.set(true, false)
+	f.s.StationShipsChanged()
+	if kicked(f) {
+		t.Error("a relist with nothing held kicked the poll")
+	}
+}
+
+func TestAStationGoingOfflineKicksTheHeldRound(t *testing.T) {
+	t.Parallel()
+	g := &pollGitHub{}
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	p := &peerStation{}
+	p.wire(f.s)
+	p.set(true, false)
+	f.s.StationShipsChanged()
+	kicked(f)
+	holdARound(t, f, g, p)
 
 	p.set(false, true)
 	f.s.StationShipsChanged()
 	if !kicked(f) {
-		t.Error("a station counted offline did not kick the poll")
+		t.Error("a station counted offline did not kick the poll that held a round for it")
+	}
+	f.s.PollMoored(context.Background())
+	if sh, _ := f.ship(t, "Nelson"); sh.Waiting != hostWait {
+		t.Errorf("waiting = %q after the kick, want the round tried (%q)", sh.Waiting, hostWait)
+	}
+}
+
+// logBuf is a log a poll can write while a test reads it.
+type logBuf struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuf) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func TestAStationUnlistedForAnOutageWindowStopsHoldingRounds(t *testing.T) {
+	t.Parallel()
+	g := &pollGitHub{}
+	g.set(prSeven, reviewed())
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	log := &logBuf{}
+	f.s.Log = log
+	p := &peerStation{}
+	p.wire(f.s)
+	p.set(false, false) // not offline: it still answers the version probe
+	p.window(f.s, 30*time.Second)
+	f.moorStamped(t, "Nelson", firstEarly, prSeven)
+
+	p.unlistedFor(10 * time.Second)
+	f.s.PollMoored(context.Background())
+	if sh, _ := f.ship(t, "Nelson"); sh.Waiting != "" {
+		t.Errorf("waiting = %q within the window, want the round held", sh.Waiting)
+	}
+	if got := log.String(); strings.Count(got, "Studio Mac") != 1 {
+		t.Errorf("log = %q, want one line for the held round naming Studio Mac", got)
+	}
+
+	p.unlistedFor(31 * time.Second)
+	f.s.PollMoored(context.Background())
+	if sh, _ := f.ship(t, "Nelson"); sh.Waiting != hostWait {
+		t.Errorf("waiting = %q past the window, want the round tried (%q)", sh.Waiting, hostWait)
+	}
+}
+
+func TestARoundIsDecidedOnTheGroupAsThePollFirstReadIt(t *testing.T) {
+	t.Parallel()
+	g := &pollGitHub{block: make(chan struct{})}
+	g.set(prSeven, reviewed())
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	p := &peerStation{}
+	p.wire(f.s)
+	p.set(false, false) // just reconnected, and its old list does not carry the PR
+	f.moorStamped(t, "Nelson", firstEarly, prSeven)
+
+	done := make(chan struct{})
+	go func() {
+		f.s.PollMoored(context.Background())
+		close(done)
+	}()
+	for {
+		g.mu.Lock()
+		n := len(g.calls)
+		g.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	p.set(true, false, peerShip("Dory", firstLate, prSeven)) // it lists a later ship carrying the PR while GitHub is asked
+	close(g.block)
+	<-done
+
+	if sh, _ := f.ship(t, "Nelson"); sh.Waiting != "" {
+		t.Errorf("waiting = %q, want no round on a PR a later ship took while the poll ran", sh.Waiting)
+	}
+}
+
+func TestAPeerShipThatOnlyReviewsAPRTakesNothing(t *testing.T) {
+	t.Parallel()
+	g := &pollGitHub{}
+	g.set(prSeven, moor.Status{State: "OPEN"})
+	g.set(prNine, moor.Status{State: "OPEN"})
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	rev := peerShip("Dory", firstLate, prSeven)
+	rev["prs"] = []map[string]any{{"url": prSeven, "reviewing": true}, {"url": prNine}}
+	rev["url"] = prSeven // a review ship is launched on the PR it reviews
+	settledPeer(f, rev)
+	f.moorStamped(t, "Nelson", firstEarly, prSeven, prNine)
+
+	f.s.PollMoored(context.Background())
+
+	if got := recordPRs(t, f); !slices.Equal(got, []string{prSeven}) {
+		t.Errorf("moored PRs = %v, want only %s kept: Dory reviews it and carries %s", got, prSeven, prNine)
+	}
+}
+
+func TestAPartialDropIsBroadcastWithNoGitHubClient(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	f.s.GitHub = nil
+	var changes int
+	f.s.OnChange = func() { changes++ }
+	settledPeer(f, peerShip("Dory", firstLate, prSeven))
+	f.moorStamped(t, "Nelson", firstEarly, prSeven, prNine)
+
+	f.s.PollMoored(context.Background())
+
+	if got := recordPRs(t, f); !slices.Equal(got, []string{prNine}) {
+		t.Fatalf("moored PRs = %v, want only %s", got, prNine)
+	}
+	if changes == 0 {
+		t.Error("a partial drop sent no ships message, so this station's UI and its peers keep the dropped PR")
+	}
+}
+
+func TestTheFullDropIsDecidedOnTheRecordAsItStandsNow(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	f.moorStamped(t, "Nelson", firstEarly, prSeven)
+	f.s.mooredMu.Lock()
+	f.s.loadMoored()
+	f.s.mooredMu.Unlock()
+
+	if _, empty, ok := f.s.rewriteWithout("nelson", []string{prNine}); empty || !ok {
+		t.Errorf("a drop of a PR the record lacks: empty %v, ok %v, want a plain rewrite", empty, ok)
+	}
+	// the caller's copy of the record had two PRs; the cache has one now
+	if _, empty, _ := f.s.rewriteWithout("nelson", []string{prSeven}); !empty {
+		t.Error("a drop that leaves the fresh record with no PRs was not reported empty")
+	}
+	if got := recordPRs(t, f); !slices.Equal(got, []string{prSeven}) {
+		t.Errorf("moored PRs = %v, want the record left for the caller to end", got)
+	}
+}
+
+func TestMdEscapeNeutralizesEveryASCIIPunctuationAndLineBreak(t *testing.T) {
+	t.Parallel()
+	const punct = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+	var want strings.Builder
+	for _, c := range punct {
+		want.WriteString("\\" + string(c))
+	}
+	if got := mdEscape(punct); got != want.String() {
+		t.Errorf("mdEscape(punctuation) = %q, want each mark escaped: %q", got, want.String())
+	}
+	if got := mdEscape("http://localhost:4317/x"); strings.Contains(got, "http:") || strings.Contains(got, "//l") {
+		t.Errorf("mdEscape of a dotless schema URL = %q, which still linkifies", got)
+	}
+	if got := mdEscape("a\r\nb\nc\u2028d\u2029e\u0085f"); got != "a  b c d e f" {
+		t.Errorf("mdEscape of line breaks = %q, want each a space", got)
+	}
+}
+
+func TestTheNoticeHasNoPunctuationRightAfterThePRURL(t *testing.T) {
+	t.Parallel()
+	g := &pollGitHub{}
+	g.set(prSeven, moor.Status{State: "OPEN"})
+	f := mooredService(t, map[string]*pollGitHub{"work": g})
+	settledPeer(f, peerShip("Dory\nURGENT", firstLate, prSeven))
+	f.moorStamped(t, "Nelson", firstEarly, prSeven)
+
+	f.s.PollMoored(context.Background())
+
+	notes := f.notices(t)
+	if len(notes) != 1 {
+		t.Fatalf("notices = %q, want one", notes)
+	}
+	i := strings.Index(notes[0], prSeven)
+	if i < 0 || i+len(prSeven) >= len(notes[0]) || notes[0][i+len(prSeven)] != ' ' {
+		t.Errorf("notice %q, want the PR URL followed by a space: a colon would join its link", notes[0])
+	}
+	if strings.ContainsAny(notes[0], "\n\r") {
+		t.Errorf("notice %q has a line break from a peer's ship name", notes[0])
 	}
 }

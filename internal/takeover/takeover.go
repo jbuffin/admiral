@@ -1,7 +1,10 @@
 // Package takeover decides which of a moored ship's PRs a later ship on another station has taken over.
 package takeover
 
-import "cmp"
+import (
+	"cmp"
+	"time"
+)
 
 // Mine is the moored ship; StationID is this station's.
 type Mine struct {
@@ -48,8 +51,23 @@ func Dropped(m Mine, peers []Peer, key func(string) (string, bool)) []Taken {
 	return out
 }
 
-// later says whether p was launched after m; the stamps share one UTC format, so they compare as text, and none is oldest.
+// later says whether p was launched after m. A stamp that is not RFC 3339 is the oldest, so a peer's garbage never takes a PR.
 func later(p Peer, m Mine) bool {
-	pf, mf := cmp.Or(p.FirstLaunched, p.Launched), cmp.Or(m.FirstLaunched, m.Launched)
-	return cmp.Or(cmp.Compare(pf, mf), cmp.Compare(p.Session, m.Session), cmp.Compare(p.StationID, m.StationID)) > 0
+	pt, pok := stamp(cmp.Or(p.FirstLaunched, p.Launched))
+	mt, mok := stamp(cmp.Or(m.FirstLaunched, m.Launched))
+	byTime := 0
+	if pok && mok {
+		byTime = pt.Compare(mt)
+	} else if pok != mok {
+		byTime = 1
+		if mok {
+			byTime = -1
+		}
+	}
+	return cmp.Or(byTime, cmp.Compare(p.Session, m.Session), cmp.Compare(p.StationID, m.StationID)) > 0
+}
+
+func stamp(v string) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339, v)
+	return t, err == nil
 }

@@ -190,3 +190,22 @@ func TestNoPeersDropsNothing(t *testing.T) {
 		t.Fatalf("Dropped = %+v, want none", got)
 	}
 }
+
+func TestStampsCompareAsTimesAndGarbageNeverTakes(t *testing.T) {
+	t.Parallel()
+	// the same instant in another offset is a tie, which the session name settles: "dory" sorts before "nelson"
+	if got := takeover.Dropped(mine("2026-12-01T10:00:00Z", pr7), []takeover.Peer{peer("2026-12-01T12:00:00+02:00", pr7)}, key); len(got) != 0 {
+		t.Errorf("an equal instant in another offset: Dropped = %+v, want a tie that the session name settles against the peer", got)
+	}
+	if got := takeover.Dropped(mine("2026-12-01T10:00:00Z", pr7), []takeover.Peer{peer("2026-12-01T09:00:00-02:00", pr7)}, key); len(got) != 1 {
+		t.Errorf("09:00-02:00 is 11:00Z: Dropped = %+v, want the PR dropped, though as text the stamp sorts before 10:00Z", got)
+	}
+	if got := takeover.Dropped(mine("2026-12-01T10:00:00Z", pr7), []takeover.Peer{peer("2026-12-01T10:00:00.5Z", pr7)}, key); len(got) != 1 {
+		t.Errorf("a later fractional second: Dropped = %+v, want the PR dropped", got)
+	}
+	for _, junk := range []string{"~", "9999", "zzz", "2026-12-02 10:00:00"} {
+		if got := takeover.Dropped(mine(t1, pr7), []takeover.Peer{peer(junk, pr7)}, key); len(got) != 0 {
+			t.Errorf("peer stamp %q took a PR: %+v", junk, got)
+		}
+	}
+}
