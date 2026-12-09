@@ -2,16 +2,20 @@ import { type Browser, test as base, expect } from '@playwright/test';
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  closeSync,
+  constants,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readlinkSync,
   renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { writeFile as writeFilePromise } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -215,6 +219,7 @@ export class Instance implements Admiral {
     writeFileSync(join(state, 'new-version'), newVersion + '\n');
     copyFileSync(bin, join(state, 'new-binary'));
     const gate = join(state, 'gate');
+    this.gates.push(gate);
     const made = spawnSync('mkfifo', [gate]);
     if (made.status !== 0) throw new Error(`mkfifo: ${made.stderr}`);
     // tmux and git are the only host tools Admiral needs; the PATH below holds no Homebrew directory.
@@ -240,6 +245,7 @@ export class Instance implements Admiral {
   lanUrl = '';
   token = '';
   private binary = bin;
+  private gates: string[] = [];
   private lan = false;
   private listen = '127.0.0.1:0';
   private lanPort = '';
@@ -340,6 +346,12 @@ export class Instance implements Admiral {
   }
 
   async stop() {
+    // A test that failed before releasing leaves a fake brew (or a release write) blocked on its gate; a read-write open never blocks.
+    for (const gate of this.gates) {
+      const fd = openSync(gate, constants.O_RDWR);
+      writeSync(fd, 'x');
+      closeSync(fd);
+    }
     await this.stopServer();
     // Admiral starts a tmux server that outlives it; end this home's.
     // Admiral is gone by now, so nothing starts a new one; wait until the socket stops answering.

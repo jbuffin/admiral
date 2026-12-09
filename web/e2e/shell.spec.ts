@@ -1347,10 +1347,10 @@ test('a failed Homebrew upgrade shows why in the dialog and leaves Update to try
 test('off Homebrew the update dialog keeps today\'s notice and Admiral refuses to run an upgrade', async ({ page, admiral }) => {
   await withReleases(async (releases) => {
     seedFleets(admiral, { live: true });
-    // The keg only supplies a PATH with no Homebrew dirs; Admiral runs from this build, not the keg, and brew is missing.
+    // Admiral runs from this build, not the keg, so the working fake brew leaves the install method as the only reason to refuse.
     const keg = admiral.fakeKeg();
     await admiral.start({
-      env: { ...withFakeGh(admiral), ...keg.env, ADMIRAL_E2E_BREW: '', ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_TEST_VERSION: '0.9.1', ADMIRAL_UPDATE_FIRST_CHECK: '200ms' },
+      env: { ...withFakeGh(admiral), ...keg.env, ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_TEST_VERSION: '0.9.1', ADMIRAL_UPDATE_FIRST_CHECK: '200ms' },
     });
     await page.goto(admiral.url + 'app/');
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /update available/i }).tap();
