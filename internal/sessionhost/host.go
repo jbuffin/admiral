@@ -500,7 +500,7 @@ func (h *Host) poll(ctx context.Context) error {
 	return err
 }
 
-// read is one poll; incomplete says a cut row left a session unread, so the published sessions may lack a recent write.
+// read is one poll; incomplete says a cut row left a known session unread, so the published sessions may lack a recent write.
 func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	h.pollMu.Lock()
 	defer h.pollMu.Unlock()
@@ -529,7 +529,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	if h.onRead != nil {
 		h.onRead()
 	}
-	return partial || cutKnown, nil
+	return cutKnown, nil
 }
 
 // inflight is a command list written to tmux and not yet fully answered.
