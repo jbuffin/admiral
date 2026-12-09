@@ -186,8 +186,8 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   useEffect(() => {
     if (closing) leave();
   }, [closing]);
-  const foldKey = (k: string, text: string) => {
-    queue.fold(k, text, Date.now(), known?.key === k ? known : undefined);
+  const foldKey = (k: string, text: string, own?: Entry) => {
+    queue.fold(k, text, Date.now(), own?.key === k ? own : known?.key === k ? known : undefined);
     rerender();
   };
   return { open: gone ? known : open, closing, gone, foldKey };
@@ -258,7 +258,7 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
           </div>
           <ul class="ship-list">
             {g.rows.map((e) => (
-              <Row key={e.key} e={e} now={now} phone={phone} selected={open?.key === e.key && !closing} fold={(text) => foldKey(e.key, text)} />
+              <Row key={e.key} e={e} now={now} phone={phone} selected={open?.key === e.key && !closing} fold={(text) => foldKey(e.key, text, e)} />
             ))}
           </ul>
         </section>

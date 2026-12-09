@@ -239,3 +239,36 @@ test('a facts name that is not a string makes the line plain', () => {
   row(e);
   expect(screen.queryByRole('button', { name: /^Clear:/ })).toBeNull();
 });
+
+// The server's push can take the item away before the remove's own response comes back.
+const clearWithPushFirst = async (item: InboxItem, label: RegExp) => {
+  await panel([item]);
+  let release: (r: Response) => void = () => {};
+  const real = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn((path: string, init?: RequestInit) => (String(path).endsWith('/remove') ? new Promise<Response>((r) => (release = r)) : real(path, init))));
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  await act(async () => {
+    inboxItems.value = [];
+  });
+  await act(async () => release(new Response('{}', { status: 200 })));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Removed from the inbox'));
+};
+
+test('a cleared line still shows the fold when the push that removes it lands before the response', async () => {
+  await clearWithPushFirst(line('offline-s-22', { since: SINCE }), /^Clear:/);
+});
+
+test('a dismissed plain notice shows the fold when the push that removes it lands before the response', async () => {
+  const plain = { ...line('plain-1', { since: SINCE }), notice: { body: 'Hello' }, title: 'Heads up' } as InboxItem;
+  await panel([plain]);
+  fireEvent.click(screen.getByRole('button', { name: /Heads up/ }));
+  let release: (r: Response) => void = () => {};
+  const real = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn((path: string, init?: RequestInit) => (String(path).endsWith('/remove') ? new Promise<Response>((r) => (release = r)) : real(path, init))));
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await act(async () => {
+    inboxItems.value = [];
+  });
+  await act(async () => release(new Response('{}', { status: 200 })));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Removed from the inbox'));
+});
