@@ -223,7 +223,7 @@ type Service struct {
 	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
 	sentNow func() time.Time
 	// ticks replaces Run's ticker so a test decides when a tick happens; nil is a real ticker.
-	ticks  <-chan time.Time
+	ticks   <-chan time.Time
 	sentMu  sync.Mutex      // orders the changes to sent orders; never taken while mu is held
 	sending map[string]bool // by record: the sent orders whose call is open; under sentMu
 
