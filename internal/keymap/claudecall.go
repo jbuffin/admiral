@@ -246,15 +246,17 @@ func reviewShows(qs []CallQuestion) func(string) bool {
 	var re strings.Builder
 	re.WriteString("^")
 	for _, q := range qs {
-		var parts []string
+		var parts, drawn []string
 		for _, c := range q.Choose {
 			parts = append(parts, q.Labels[c-1])
+			drawn = append(drawn, q.Labels[c-1])
 		}
 		if q.Other != "" {
 			parts = append(parts, q.Other)
+			drawn = append(drawn, drawnOther(q))
 		}
 		want.WriteString("●" + compact(q.Text) + "→" + compact(strings.Join(parts, ", ")))
-		re.WriteString(regexp.QuoteMeta(compact(q.Header) + ":" + compact(strings.Join(parts, ", "))))
+		re.WriteString(regexp.QuoteMeta(compact(q.Header) + ":" + compact(strings.Join(drawn, ", "))))
 	}
 	re.WriteString("$")
 	// 2.1.340 lists "Header:  answer" per question: the block must be exactly those, in order. An empty header can't be checked, so it never matches.
@@ -265,6 +267,14 @@ func reviewShows(qs []CallQuestion) func(string) bool {
 		}
 		return onReview(screen) && strings.Contains(compact(screen), want.String())
 	}
+}
+
+// drawnOther is the Other text as 2.1.340's review draws it: a multi-select answer holding a double quote is quote-wrapped with backslash and quote escaped, anything else is raw.
+func drawnOther(q CallQuestion) string {
+	if !q.Multi || !strings.Contains(q.Other, `"`) {
+		return q.Other
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(q.Other) + `"`
 }
 
 func noEmptyHeader(qs []CallQuestion) bool {

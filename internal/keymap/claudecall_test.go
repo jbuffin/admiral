@@ -524,6 +524,60 @@ func TestClaudeCallPlanChecksReadTheRecordedScreensOf2_1_340(t *testing.T) {
 	}
 }
 
+// Recorded on Claude Code 2.1.340: a multi-select Other holding a double quote is drawn quote-wrapped with backslash and quote escaped; one with only a backslash, and a single-choice Other, are drawn raw.
+func TestClaudeCallPlanReadsHowClaude2_1_340DrawsAnOtherAnswerOnTheReview(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("testdata", "claude", "v2.1.340-batch-review-"+name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	colour := func(other string) keymap.CallQuestion {
+		return keymap.CallQuestion{Header: "Colour", Text: "Which colour?", Labels: labels("Red", "Green", "Blue"), Choose: nil, Other: other}
+	}
+	toppings := func(other string) keymap.CallQuestion {
+		return keymap.CallQuestion{Header: "Toppings", Text: "Which toppings?", Labels: labels("Cheese", "Ham", "Olives"), Multi: true, Other: other}
+	}
+	red := func() keymap.CallQuestion { c := colour(""); c.Choose = []int{1}; return c }()
+	accepts := func(screen string, qs ...keymap.CallQuestion) bool {
+		p, ok := claudeMap(t).Plan(qs)
+		if !ok {
+			t.Fatal("no plan")
+		}
+		return p.Review(screen)
+	}
+	const quoted = `Honestly, "all of the above" - truly`
+	const both = `back\slash and "quoted" text`
+	for name, c := range map[string]struct {
+		screen string
+		qs     []keymap.CallQuestion
+	}{
+		"a multi-select Other with quotes":              {"multi-quote", []keymap.CallQuestion{red, toppings(quoted)}},
+		"a multi-select Other with a quote and a slash": {"multi-quote-backslash", []keymap.CallQuestion{red, toppings(both)}},
+		"a raw backslash and a single-choice quote":     {"multi-backslash-single-quote", []keymap.CallQuestion{colour(`say "hi" now`), toppings(`back\slash here`)}},
+	} {
+		if !accepts(read(c.screen), c.qs...) {
+			t.Errorf("the review of %s is not accepted for the intended answers", name)
+		}
+	}
+	rawScreen := strings.Replace(read("multi-quote"), `"Honestly, \"all of the above\" - truly"`, quoted, 1)
+	for name, c := range map[string]struct {
+		screen string
+		qs     []keymap.CallQuestion
+	}{
+		"the raw text where Claude drew the escaped form": {rawScreen, []keymap.CallQuestion{red, toppings(quoted)}},
+		"a near-miss answer":                              {read("multi-quote"), []keymap.CallQuestion{red, toppings(`Honestly, "all of the above" - truly!`)}},
+		"a doubled backslash that Claude drew once":       {read("multi-quote-backslash"), []keymap.CallQuestion{red, toppings(`back\\slash and "quoted" text`)}},
+		"an escaped single-choice Other":                  {read("multi-backslash-single-quote"), []keymap.CallQuestion{colour(`say \"hi\" now`), toppings(`back\slash here`)}},
+		"an escaped backslash-only Other":                 {read("multi-backslash-single-quote"), []keymap.CallQuestion{colour(`say "hi" now`), toppings(`back\\slash here`)}},
+	} {
+		if accepts(c.screen, c.qs...) {
+			t.Errorf("the review is accepted for %s", name)
+		}
+	}
+}
+
 // Recorded on Claude Code 2.1.340: a lone single-choice question answered with Other has no review and the menu closes.
 func TestClaudeCallPlanChecksReadTheRecordedLoneQuestionOf2_1_340(t *testing.T) {
 	read := func(name string) string {
