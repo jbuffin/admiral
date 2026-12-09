@@ -53,6 +53,7 @@ func withScoutContract(req Request, prompt string) string {
 
 const closingSteps = "## Closing steps\n\n" +
 	"When the work is done: commit it on your branch, push the branch, and open a pull request. " +
+	"When the work was reviewing or changing an existing pull request, open no new one, and list that pull request in prs. " +
 	"Then write your Admiral report to the file named by $ADMIRAL_REPORT as JSON with version 2, a result of done, partial or failed, " +
 	"and prs listing the pull request you opened as [{\"url\": ...}], each url the full URL (https://host/owner/repo/pull/N). " +
 	"If you found something worth reading later, write it in markdown to the file named by $ADMIRAL_FINDINGS."
