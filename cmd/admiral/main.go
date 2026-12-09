@@ -611,7 +611,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	chatService := &chat.Service{Actor: minter, Host: host, Servers: servers, Hub: hub, Launcher: shipService.Launcher, Config: cfg.Current, ConfigChanges: cfg.Subscribe, Tmux: tmuxPath, Socket: sock, Home: absDir, Outcomes: outcomeLog}
+	chatService := &chat.Service{Actor: minter, Host: sessionHost, Hub: hub, Launcher: shipService.Launcher, Config: cfg.Current, ConfigChanges: cfg.Subscribe, Tmux: tmuxPath, Socket: sock, Home: absDir, Outcomes: outcomeLog}
 	chatService.Inbox = inboxService
 	inboxService.OnChange = func() { pushFeed.InboxChanged(); attentionService.Changed(); chatService.InboxChanged() }
 	inboxService.OnSettled = chatService.InboxSettled
@@ -651,7 +651,7 @@ func serve(args []string) error {
 	if err := chatService.RemoveOldLayout(); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: chat: %v\n", err)
 	}
-	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Tmux: tmuxPath, Socket: sock, Servers: servers, Asking: shipService.Asking}
+	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Asking: shipService.Asking}
 	inboxService.DraftingConversation = func(d inbox.DraftingEnded, query string) (int, []byte) {
 		return convService.RecordedConversation(d.Harness, d.Fleet, d.Transcript, d.StartCmd, query)
 	}
@@ -674,7 +674,7 @@ func serve(args []string) error {
 			fmt.Fprintf(os.Stderr, "admiral: permission log of %s: %v\n", ship, err)
 		}
 	}
-	liveTmux := &uselive.Tmux{Server: sessionhost.NewServer(tmuxPath, sock), Servers: memberServers(sessionHost, tmuxPath, sock), Dir: liveLogin, Harness: shipService.Harness}
+	liveTmux := &uselive.Tmux{Host: sessionHost, Dir: liveLogin, Harness: shipService.Harness}
 	claudeFeed := &uselive.Claude{Store: liveUsage, Login: liveLogin, Panes: liveTmux.ClaudePanes}
 	copilotFeed := &uselive.Copilot{Store: liveUsage, Files: liveTmux.CopilotFiles}
 	// one store, so a scheduler built on it shares the write lock

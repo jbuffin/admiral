@@ -39,7 +39,7 @@ func (rs *resetState) forget(pane string) {
 // ResetTick starts the reset each running chat is due; tickLoop calls it after Tick. A reset runs on its own goroutine,
 // one at a time per fleet, so a slow flush never holds up the tick.
 func (s *Service) ResetTick() {
-	if s.view() == nil {
+	if s.Host == nil {
 		return
 	}
 	now := time.Now()
@@ -138,11 +138,11 @@ func (s *fleetChat) turnSinceReset(key string) bool {
 func (s *fleetChat) readPaneOption(name string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	srv, err := s.server()
+	target, err := s.target()
 	if err != nil {
 		return "", err
 	}
-	return srv.ReadPaneOption(ctx, "="+s.name()+":", name)
+	return s.Host.ReadOption(ctx, target, name)
 }
 
 // scheduledReset flushes, clears and marks one chat that a rule found due, unless the chat is no longer idle or
@@ -259,14 +259,13 @@ func (s *fleetChat) clearChat(pane, path, dir, raw, marker string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	// Typed, then Enter: the way an engineer runs a command.
-	srv, err := s.server()
-	if err != nil {
+	if err := s.oneServer(); err != nil {
 		return err
 	}
-	if err := srv.SendLiteral(ctx, pane, resetCommand(harness)); err != nil {
+	if err := s.Host.SendText(ctx, sessionhost.PaneID(pane), resetCommand(harness)); err != nil {
 		return err
 	}
-	if err := srv.SendEnter(ctx, pane); err != nil {
+	if err := s.Host.SendKey(ctx, sessionhost.PaneID(pane), sessionhost.KeyEnter); err != nil {
 		return err
 	}
 	s.recordReset(harness, path, dir, s.key, raw)

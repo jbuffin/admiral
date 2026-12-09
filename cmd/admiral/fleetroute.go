@@ -38,19 +38,3 @@ func wallClockEnderVia(h harnessEnder) func(session string, minutes int) error {
 		return err
 	}
 }
-
-// memberServers is the station's server and the server of each socket the view lists a ship on.
-func memberServers(view serverReads, tmux, station string) func() []sessionhost.Server {
-	return func() []sessionhost.Server {
-		out := []sessionhost.Server{sessionhost.NewServer(tmux, station)}
-		seen := map[string]bool{station: true}
-		rows, _ := view.Snapshot()
-		for _, sess := range rows {
-			if sess.Socket != "" && !seen[sess.Socket] {
-				seen[sess.Socket] = true
-				out = append(out, sessionhost.NewServer(tmux, sess.Socket))
-			}
-		}
-		return out
-	}
-}

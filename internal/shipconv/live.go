@@ -61,12 +61,11 @@ func (s *Service) socketOf(sh ships.Ship) (sock, startCmd string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	host := s.serverOn(row.Socket)
-	sock, err := host.ReadPaneOption(ctx, pane, "codex-socket")
+	sock, err := s.Ships.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), "codex-socket")
 	if err != nil {
 		return "", ""
 	}
-	startCmd, err = host.ReadPaneStartCommand(ctx, pane)
+	startCmd, err = s.Ships.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(pane))
 	if err != nil {
 		return "", ""
 	}
@@ -102,8 +101,9 @@ func (s *Service) paneSig(want map[string]ships.Ship) string {
 	for k, sh := range want {
 		parts = append(parts, k+"|"+sh.Launched)
 	}
-	if s.liveSocket == nil && s.view() != nil {
-		for _, sess := range s.view().Sessions() {
+	if s.liveSocket == nil && s.Ships != nil && s.Ships.Host != nil {
+		rows, _ := s.Ships.Host.Snapshot()
+		for _, sess := range rows {
 			if _, ok := want[sess.Name]; ok {
 				parts = append(parts, sess.Name+"="+sess.Socket+sess.PaneID)
 			}

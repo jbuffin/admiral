@@ -45,12 +45,18 @@ func (s *Service) RemoveOldLayout() error {
 	}
 	// The single chat's session would outlive the layout it was started in, still holding its
 	// working directory and a skill that is gone.
-	if s.Tmux != "" {
-		srv := sessionhost.NewServer(s.Tmux, s.Socket).WithoutUTF8().StderrErrors()
+	if s.Tmux != "" && s.Host != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if srv.HasSession(ctx, sessionhost.ChatName) {
-			if err := srv.KillSession(ctx, sessionhost.ChatName); err != nil {
+		// The single chat only ever ran on the station's server.
+		old := sessionhost.Target{Session: sessionhost.ChatName, Socket: s.Socket}
+		_, err := s.Host.ReadOption(ctx, old, sessionhost.ChatFleetOpt)
+		switch {
+		case errors.Is(err, sessionhost.ErrNoSession):
+		case err != nil:
+			return err
+		default:
+			if err := s.Host.KillTarget(ctx, old); err != nil && !errors.Is(err, sessionhost.ErrNoSession) {
 				return err
 			}
 			log.Printf("admiral: ended the %s session, left by the single chat", sessionhost.ChatName)
