@@ -80,6 +80,11 @@ var (
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
+		var restart *restartRequest
+		if errors.As(err, &restart) {
+			// Only a failed exec returns.
+			err = restart.exec(os.Args[1:])
+		}
 		var help *cli.HelpError
 		if errors.As(err, &help) {
 			fmt.Println(help)
@@ -108,7 +113,12 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 1 && args[0] == "--version" {
-		fmt.Printf("admiral %s (%s)\n", version, commit)
+		// The version the update check runs with, which the test build takes from its seam; a release's is the stamped one.
+		running := version
+		if _, v, on := updateSeam(version); on {
+			running = v
+		}
+		fmt.Printf("admiral %s (%s)\n", running, commit)
 		return nil
 	}
 	if len(args) == 0 || args[0] == "" || args[0][0] == '-' {
@@ -204,10 +214,24 @@ type guardRoutes struct{ *auth.Auth }
 
 func (guardRoutes) Connected(*server.Client) {}
 
-// updateRoutes puts the update check's route on the server's mux.
-type updateRoutes struct{ *update.Checker }
+// updateRoutes puts the update check's and the upgrade job's routes on the server's mux.
+type updateRoutes struct {
+	*update.Checker
+	upgrader *update.Upgrader
+}
+
+func (r updateRoutes) Routes(mux *http.ServeMux) {
+	r.Checker.Routes(mux)
+	r.upgrader.Routes(mux)
+}
 
 func (updateRoutes) Connected(*server.Client) {}
+
+// restartRequest is what serve returns when the engineer asked Admiral to restart onto path: main execs it once serve's
+// deferred cleanup has flushed state and closed the logs.
+type restartRequest struct{ path, bound string }
+
+func (r *restartRequest) Error() string { return "restarting onto " + r.path }
 
 // loadRoutes puts this station's load route on the server's mux.
 type loadRoutes struct{ *stationload.Reader }
@@ -790,6 +814,14 @@ func serve(args []string) error {
 	}
 	updateChanged, updateUnsubscribe := cfg.Subscribe()
 	defer updateUnsubscribe()
+	// A restart ends serve through the same path as a signal: the cause says which it was.
+	restartCtx, requestRestart := context.WithCancelCause(context.Background())
+	defer requestRestart(nil)
+	upgrader := &update.Upgrader{Method: update.InstallFor(updateVersion, updateExe).Method, Version: updateVersion, Brew: findBrew, Run: update.RunCommand, Probe: update.ProbeVersion,
+		Restart: func(path string) { requestRestart(&restartRequest{path: path}) }}
+	if upgrader.Method == "homebrew" {
+		upgrader.Stable, _ = update.StablePath(updateExe, brewPrefix, "/opt/homebrew/opt/admiral/bin/admiral")
+	}
 	updateChecker := update.New(update.Options{BaseURL: updateBase, Version: updateVersion, Exe: updateExe, Changed: updateChanged,
 		Enabled: func() bool { return updateReachable && cfg.Current().UpdateCheck }})
 	crewService := &crewapi.Service{Home: absDir, Config: cfg, GitHub: sources.FleetGitHub}
@@ -806,7 +838,7 @@ func serve(args []string) error {
 		Hub: hub, Modules: []server.Module{shipService, sourceService, inboxService, attentionService,
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService, Resources: resourceSet.State}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
-			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
+			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker, upgrader}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
 		Capabilities: capabilityList,
 		Station:      guard.Self}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
@@ -840,6 +872,7 @@ func serve(args []string) error {
 		return ids
 	}
 	s.Modules = append(s.Modules, stationRelay)
+	upgrader.MergeGuard = s.MergeGuard
 	shipService.MergeGuard = s.MergeGuard
 	shipService.StationOf = s.StationOf
 	sourceService.MergeGuard = s.MergeGuard
@@ -962,7 +995,7 @@ func serve(args []string) error {
 		fmt.Printf("On other devices: no network address found; this Mac is reachable only at http://127.0.0.1:%s/\n", port)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(restartCtx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	drained := make(chan struct{})
 	go func() {
@@ -978,6 +1011,12 @@ func serve(args []string) error {
 	select {
 	case <-ctx.Done():
 		<-drained
+		var restart *restartRequest
+		if errors.As(context.Cause(ctx), &restart) {
+			host, _, _ := net.SplitHostPort(lis.Addr()) // Addr is the address as asked for, so a :0 port is still 0 in it
+			restart.bound = net.JoinHostPort(host, port)
+			return restart
+		}
 		return nil
 	case err = <-lis.fatal:
 		return err

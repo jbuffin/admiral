@@ -828,6 +828,33 @@ export async function fetchCommodoreStatus(): Promise<CommodoreDock[] | null> {
   }
 }
 
+export interface UpgradeStatus {
+  state: 'idle' | 'running' | 'succeeded' | 'failed';
+  kind?: string;
+  error?: string;
+  output?: string;
+}
+
+/** The Homebrew upgrade job's state, or null when the server cannot give one. */
+export async function fetchUpgradeStatus(): Promise<UpgradeStatus | null> {
+  try {
+    const res = await fetch(`${API}/update/upgrade`, { cache: 'no-store' });
+    return res.ok ? ((await res.json()) as UpgradeStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Starts `brew upgrade admiral` on the server. Sends the merge token, which only this page's Admiral accepts. */
+export function startUpgrade(): Promise<Result<UpgradeStatus>> {
+  return call('POST', '/update/upgrade', undefined, mergeToken());
+}
+
+/** Asks Admiral to re-run itself from the upgraded install; ships keep running. */
+export function restartAdmiral(): Promise<Result<unknown>> {
+  return call('POST', '/update/restart', undefined, mergeToken());
+}
+
 export const shipsSocketUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/v1`;
 
 const PROXY_DOWN = new Set([502, 503, 504]);

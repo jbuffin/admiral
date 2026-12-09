@@ -1,0 +1,43 @@
+#!/bin/sh
+# Fake `brew` for the update-button e2e tests. Admiral reaches it through ADMIRAL_E2E_BREW; $FAKEBREW_DIR is a folder the test owns:
+#   prefix       the keg's root (what `brew --prefix` prints)
+#   new-binary   the Admiral build that `brew upgrade admiral` installs
+#   new-version  the version it installs it as
+#   keep         when present, `brew upgrade admiral` succeeds and installs nothing, as it does with a stale tap
+#   gate         a FIFO: the upgrade waits here until the test writes to it
+#   fail         when present, the upgrade prints this file and exits 1 instead of installing
+state="$FAKEBREW_DIR"
+prefix=$(cat "$state/prefix")
+case "$*" in
+  "--prefix")
+    echo "$prefix"
+    ;;
+  "--prefix admiral")
+    echo "$prefix/opt/admiral"
+    ;;
+  "update")
+    echo "==> Updating Homebrew..."
+    ;;
+  "upgrade admiral")
+    echo "==> Upgrading admiral"
+    cat "$state/gate" >/dev/null
+    if [ -f "$state/fail" ]; then
+      cat "$state/fail"
+      exit 1
+    fi
+    if [ -f "$state/keep" ]; then
+      echo "Warning: admiral already installed" >&2
+      exit 0
+    fi
+    new=$(cat "$state/new-version")
+    mkdir -p "$prefix/Cellar/admiral/$new/bin"
+    cp "$state/new-binary" "$prefix/Cellar/admiral/$new/bin/admiral"
+    ln -sfn "../Cellar/admiral/$new/bin/admiral" "$prefix/bin/admiral"
+    ln -sfn "../Cellar/admiral/$new" "$prefix/opt/admiral"
+    echo "==> Pouring admiral--$new"
+    ;;
+  *)
+    echo "fakebrew: unexpected call: $*" >&2
+    exit 2
+    ;;
+esac
