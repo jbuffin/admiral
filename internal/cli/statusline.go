@@ -44,7 +44,7 @@ type statuslineEnv struct {
 func Statusline(args []string, std IO) error {
 	home, _ := os.UserHomeDir()
 	return runStatusline(args, std, statuslineEnv{
-		Pane: os.Getenv("TMUX_PANE"), ConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), Home: home,
+		Pane: sessionhost.CurrentPane(), ConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), Home: home,
 		ManagedPath: managedSettingsPath, Timeout: statuslineTimeout,
 		Now: time.Now, Write: writeWithin,
 	})

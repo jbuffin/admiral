@@ -24,7 +24,7 @@ func newShipNoteRig(t *testing.T, ship string) *shipNoteRig {
 	r := &shipNoteRig{home: t.TempDir(), user: t.TempDir()}
 	bin := t.TempDir()
 	r.tmuxLog = filepath.Join(t.TempDir(), "tmux.log")
-	script := "#!/bin/sh\necho \"$@\" >> '" + r.tmuxLog + "'\n"
+	script := "#!/bin/sh\n[ \"$1\" = -S ] && shift 2\necho \"$@\" >> '" + r.tmuxLog + "'\n"
 	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

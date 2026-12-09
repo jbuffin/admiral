@@ -12,7 +12,7 @@ func fakeTmuxLog(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + log + "'\n"
+	script := "#!/bin/sh\n[ \"$1\" = -S ] && shift 2\nprintf '%s\\n' \"$*\" >> '" + log + "'\n"
 	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

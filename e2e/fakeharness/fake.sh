@@ -108,8 +108,8 @@
 #                  an engineer's plain-English description into one AdmiralBot routine for a fleet."; it
 #                  answers a nightly report-only routine whose do.prompt checks dependencies.
 #
-# Otherwise it runs inside a ship's tmux pane (so TMUX and TMUX_PANE are set by tmux, and
-# plain `tmux` talks to the ship's own server). It needs two variables from the
+# Otherwise it runs inside a ship's tmux pane (a pane has no TMUX or TMUX_PANE: Admiral sets
+# ADMIRAL_TMUX_SOCKET and ADMIRAL_PANE, and the fake falls back to the two for an older pane). It needs two variables from the
 # fleet's `env` in config.json:
 #
 #   FAKE_RECORD_DIR  directory the recording goes in (required)
@@ -130,7 +130,7 @@
 #   name      the session option @admiral-name, as read at start
 #   options   the output of `tmux show-options`, run as its first action (all session options)
 #   window-options
-#             the output of `tmux show-options -w -t "$TMUX_PANE"` at the same moment (the
+#             the output of `tmux show-options -w -t "$ADMIRAL_PANE"` at the same moment (the
 #             options of the pane's window), so a test proves a crew window's options
 #             were set before the harness started
 #   dirs      "inbox=yes|no reports=yes|no": whether $ADMIRAL_INBOX is a directory and
@@ -139,7 +139,7 @@
 #
 # Cue file: read once after recording, one cue per line, run in order:
 #
-#   hook <state>   run `tmux set -p -t "$TMUX_PANE" @admiral-state <state>` (state is
+#   hook <state>   run `tmux -S "$ADMIRAL_TMUX_SOCKET" set -p -t "$ADMIRAL_PANE" @admiral-state <state>` (state is
 #                  needs_you or working). It names the pane: a bare `set -p` lands
 #                  on the session's active pane, which is not a crew boat's
 #   event <Event> <json>
@@ -983,19 +983,24 @@ if [ -z "$ADMIRAL_REPORT" ]; then
 elif [ -d "$(dirname "$ADMIRAL_REPORT")" ]; then
   dirs=${dirs%reports=no}reports=yes
 fi
-first=$(tmux show-options 2>&1)
-firstw=$(tmux show-options -w -t "$TMUX_PANE" 2>&1)
+# A pane has no $TMUX: Admiral names the server and the pane (ADMIRAL_TMUX_SOCKET, ADMIRAL_PANE); a ship launched before that still has $TMUX and $TMUX_PANE.
+pane=${ADMIRAL_PANE:-$TMUX_PANE}
+sock=${ADMIRAL_TMUX_SOCKET:-${TMUX%%,*}}
+tm() { tmux -S "$sock" "$@"; }
+export pane sock # the codexreply cue's child script uses them
+first=$(tm show-options -t "$pane" 2>&1)
+firstw=$(tm show-options -w -t "$pane" 2>&1)
 me=$(basename "$0")
-sess=$(tmux display-message -p '#{session_name}')
+sess=$(tm display-message -p -t "$pane" '#{session_name}')
 d="$FAKE_RECORD_DIR/$sess"
-crew=$(tmux show-options -wqv -t "$TMUX_PANE" @admiral-crew-name)
+crew=$(tm show-options -wqv -t "$pane" @admiral-crew-name)
 [ -n "$crew" ] && d="$d/crew/$crew"
 mkdir -p "$d"
 echo "$me" >"$d/harness"
 printf '%s\0' "$@" >"$d/argv"
 env >"$d/env"
 pwd -P >"$d/cwd"
-tmux show-options -qv @admiral-name >"$d/name" 2>/dev/null
+tm show-options -qv @admiral-name >"$d/name" 2>/dev/null
 printf '%s\n' "$first" >"$d/options"
 printf '%s\n' "$firstw" >"$d/window-options"
 printf '%s\n' "$dirs" >"$d/dirs"
@@ -1021,7 +1026,7 @@ exec 3<&0 # the terminal, for a `record` cue: the loop below reads the cue file 
 if [ -n "$FAKE_CUE" ] && [ -f "$FAKE_CUE" ]; then
 	while read -r cmd arg; do
 		case "$cmd" in
-		hook) tmux set -p -t "$TMUX_PANE" @admiral-state "$arg" ;;
+		hook) tm set -p -t "$pane" @admiral-state "$arg" ;;
 		event)
 			ev=${arg%% *}
 			payload=${arg#"$ev"}
@@ -1308,7 +1313,7 @@ EOF5
 			;;
 		interrupted)
 			until [ -f "$d/stdin" ] && LC_ALL=C grep -q "$(printf '\033')" "$d/stdin"; do sleep 0.1; done
-			raw=$(tmux show-options -pqv -t "$TMUX_PANE" @admiral-transcript)
+			raw=$(tm show-options -pqv -t "$pane" @admiral-transcript)
 			path=${raw#* * }
 			if [ -z "$raw" ] || [ "$path" = "$raw" ]; then
 				echo "interrupted cue: no @admiral-transcript on the pane" | tee "$d/interrupted-error" >&2
@@ -1378,7 +1383,7 @@ sleep "${FAKE_REPLY_DELAY:-0}"
 if [ "$1" = 1 ]; then
   mkdir -p "$(dirname "$FAKE_TRANSCRIPT")"
   printf '%s\n' '{"timestamp":"2026-11-12T10:00:00.000Z","ordinal":0,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":200,"cache_write_input_tokens":0,"output_tokens":60,"reasoning_output_tokens":20,"total_tokens":560}}}}' >>"$FAKE_TRANSCRIPT"
-  tmux set -p -t "$TMUX_PANE" @admiral-transcript "1700000000000000000 startup $FAKE_TRANSCRIPT"
+  tmux -S "$sock" set -p -t "$pane" @admiral-transcript "1700000000000000000 startup $FAKE_TRANSCRIPT"
 fi
 jq -cn --rawfile t "$FAKE_MSG" --arg r "$FAKE_REPLY" --argjson n "$1" '
   {timestamp: (now | todate), ordinal: ($n * 2 + 1), type: "event_msg", payload: {type: "item_completed", item: {type: "UserMessage", id: ("fake-user-" + ($n | tostring)), content: [{text: $t}]}}},
@@ -1400,13 +1405,13 @@ EOF4
 			exit
 			;;
 		usage)
-			raw=$(tmux show-options -pqv -t "$TMUX_PANE" @admiral-transcript)
+			raw=$(tm show-options -pqv -t "$pane" @admiral-transcript)
 			case "$me" in
 			codex)
 				path="${CODEX_HOME:-$HOME/.codex}/sessions/2026/11/11/rollout-2026-11-11T15-22-11-$sess.jsonl"
 				mkdir -p "$(dirname "$path")"
 				printf '%s\n' '{"timestamp":"2026-11-11T20:20:00.000Z","ordinal":1,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":200,"cache_write_input_tokens":0,"output_tokens":60,"reasoning_output_tokens":20,"total_tokens":560}}}}' >>"$path"
-				tmux set -p -t "$TMUX_PANE" @admiral-transcript "1700000000000000000 startup $path"
+				tm set -p -t "$pane" @admiral-transcript "1700000000000000000 startup $path"
 				;;
 			*)
 				path=${raw#* * }
