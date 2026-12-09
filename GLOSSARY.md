@@ -305,7 +305,7 @@ What a ship is told to do when it launches. When AdmiralBot launches it, this is
 _Avoid_: brief (that is AdmiralBot's own page), prompt, instructions
 
 **Crew boat**:
-A smaller boat rafted beside a ship: a teammate the ship's skill started with `admiral crew`, in its own tmux window, which the engineer can board. It may carry a **role** the skill gave it, such as `test-writer`. A crew boat that ended its turn is idle: it waits for its lead, not the engineer.
+A smaller boat rafted beside a ship: a teammate the ship's skill started with `admiral crew`, in its own window on the session host, which the engineer can board. It may carry a **role** the skill gave it, such as `test-writer`. A crew boat that ended its turn is idle: it waits for its lead, not the engineer.
 _Avoid_: child, worker, sub-ship
 
 **Crew member**:

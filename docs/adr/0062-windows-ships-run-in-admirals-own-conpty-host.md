@@ -36,3 +36,13 @@ Admiral runs natively on Windows 11, with no WSL and no tmux ([Map: Admiral runs
 - Anything running as the user can drive ships through the pipe, as with the tmux socket. The trust domain is unchanged.
 - `admiral attach` has no Windows form for the first release, a parity exception that shows as a missing capability (ADR 0061).
 - Admiral depends on a fork of `tuios.dev/vt` until its grow patch lands upstream.
+
+## Amendment (2026-12-09)
+
+[Grilling: what is the Go shape of the SessionHost interface?](https://github.com/jbuffin/admiral/issues/1197) fixed the parts of the interface that the pipe protocol will mirror. Because that protocol only adds operations, these are hard to undo once a host ships.
+
+- **The pane is the only address below a session.** Callers address a session by Admiral's name and anything inside it by an opaque, host-assigned pane id. Each window has one pane, so window ids and target strings stay inside the tmux side.
+- **Two layers.** `Ops` holds the operations, and any process can use it: the server, the CLI and `admiral hook`. `SessionHost` is `Ops` plus the watcher (`Snapshot`, `Subscribe`, `Sync`), which only the server runs.
+- **Join is per pane.** It returns a snapshot and the output that follows it, with no bytes missing or repeated. The pane counts as focused while at least one join is open, and the bridge leaves when its last browser on that pane is gone or hidden. Input and resize are `Ops` calls by pane, so the bridge alone keeps ADR 0011's sizing rule.
+
+The rest of that ticket's answer is easy to change and lives in its resolution.
