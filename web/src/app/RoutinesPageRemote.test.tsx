@@ -1,0 +1,51 @@
+// The Routines tab of another station's fleet: what it reads from that station, and what it says while that station is offline.
+import { render, screen } from '@testing-library/preact';
+import { act } from 'preact/test-utils';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { askedStudio, AWAY, boot, dock, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, STUDIO, stopAll, stubServer } from './testRemoteFleets';
+
+afterEach(stopAll);
+
+const ROUTINES = `/api/v1/stations/${STUDIO}/fleets/zulu/routines`;
+
+async function show(offline?: Record<string, { seen?: string; reason?: string }>) {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const server = stubServer();
+  server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+  server.answers[ROUTINES] = { routines: [{ id: 'r1', name: 'Far sweep', enabled: true, when: '30 3 * * *', do: { launch: { harness: 'claude', dir: '/h/proj', text: 'go' } }, before_acting: 'act', notify: false }] };
+  const page = await boot(`/app/routines?fleet=${AWAY}`, { offline });
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+  return { server, ...page };
+}
+
+describe('an offline station', () => {
+  test("reads that it is offline in the fleet's Routines tab, and asks the station for nothing", async () => {
+    const { server, ...page } = await show(GONE);
+    await settled(page);
+    expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+    expect(screen.queryByText(/No routines yet/)).toBeNull();
+    expect(reachedStudio(server)).toEqual([]);
+    expect(askedStudio()).toEqual([]);
+  });
+
+  test('lists the far routines again, with no reload, once the station returns', async () => {
+    const { server, ...page } = await show(GONE);
+    await settled(page);
+    await screen.findByText(OFFLINE_LINE);
+    await act(async () => {
+      page.link.offline.value = {};
+    });
+    expect(await screen.findByText('Far sweep')).toBeTruthy();
+    expect(screen.queryByText(OFFLINE_LINE)).toBeNull();
+    expect(server.count(`GET ${ROUTINES}`)).toBeGreaterThan(0);
+  });
+
+  test('lists the routines of an online station as before', async () => {
+    const { server, ...page } = await show();
+    await settled(page);
+    expect(await screen.findByText('Far sweep')).toBeTruthy();
+    expect(screen.queryByText(OFFLINE_LINE)).toBeNull();
+    expect(server.count(`GET ${ROUTINES}`)).toBeGreaterThan(0);
+  });
+});

@@ -1,7 +1,8 @@
 // Another station's fleet shows, reads and acts on that station's order sources, never this station's of the same key.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { act } from 'preact/test-utils';
 import { afterEach, expect, test, vi } from 'vitest';
-import { AWAY, boot, dock, fleet, opens, socket, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
+import { askedStudio, AWAY, boot, dock, fleet, GONE, OFFLINE_LINE, opens, reachedStudio, settled, socket, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
 
 afterEach(() => {
   cleanup();
@@ -43,14 +44,14 @@ const pageOf = (title: string, extra: Record<string, unknown> = {}) => ({
 
 type Server = ReturnType<typeof stubServer>;
 
-async function show(url: string, setup: (server: Server) => void = () => {}) {
+async function show(url: string, setup: (server: Server) => void = () => {}, offline?: Record<string, { seen?: string; reason?: string }>) {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   const server = stubServer();
   server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
   server.answers['/api/v1/sources/deploys/page'] = pageOf('Local release');
   server.answers[`${RELAY}/sources/deploys/page`] = pageOf('Far release');
   setup(server);
-  const page = await boot(url);
+  const page = await boot(url, { offline });
   const { Shell } = await import('./Shell');
   render(<Shell />);
   await vi.waitFor(() => expect(socket()).toBeTruthy());
@@ -296,4 +297,60 @@ test("shows nothing of another station's sources on a local fleet of the same ke
   await vi.waitFor(() => expect(text('Local order')).toBeTruthy());
   expect(screen.queryByRole('tab', { name: /Far view/ })).toBeNull();
   expect(text('Far deploys')).toBeNull();
+});
+
+// An offline station
+
+test("a module's deep link reads that the station is offline instead of loading, and asks the station for nothing", async () => {
+  const page = await show(`/app/deploys?fleet=${AWAY}`, undefined, GONE);
+  local();
+  await settled(page);
+  expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+  expect(loading()).toBeNull();
+  expect(reachedStudio(page.server)).toEqual([]);
+  expect(askedStudio()).toEqual([]);
+  expect(page.router.loc.value.path).toBe('/app/deploys');
+  expect(urlRef()).toBe(AWAY);
+});
+
+test("the Orders surface reads that the station is offline instead of loading, and asks the station for nothing", async () => {
+  const page = await show(`/app/orders?fleet=${AWAY}`, undefined, GONE);
+  local();
+  await settled(page);
+  expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+  expect(loading()).toBeNull();
+  expect(text('Far order')).toBeNull();
+  expect(reachedStudio(page.server)).toEqual([]);
+  expect(askedStudio()).toEqual([]);
+});
+
+test('a module page that was open when the station dropped gives way to the line, and its nav link stays listed and opens to it', async () => {
+  const page = await remoteModule();
+  await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
+  const before = reachedStudio(page.server).length;
+  await act(async () => {
+    page.link.offline.value = GONE;
+  });
+  expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+  expect(text('Far release')).toBeNull();
+  const nav = screen.getByRole('navigation', { name: 'Main' });
+  const link = within(nav).getByRole('link', { name: /Far deploys/ });
+  fireEvent.click(link);
+  expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+  expect(loading()).toBeNull();
+  expect(page.router.loc.value.path).toBe('/app/deploys');
+  expect(reachedStudio(page.server)).toHaveLength(before);
+});
+
+test('a module page loads again, with no reload, once the station returns', async () => {
+  const page = await show(`/app/deploys?fleet=${AWAY}`, undefined, GONE);
+  local();
+  await settled(page);
+  await screen.findByText(OFFLINE_LINE);
+  await act(async () => {
+    page.link.offline.value = {};
+  });
+  await far();
+  await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
+  expect(text(OFFLINE_LINE)).toBeNull();
 });

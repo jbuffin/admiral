@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Surface } from './surfaces';
-import { AWAY, boot, FakeSocket, fleet, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
+import { askedStudio, AWAY, boot, FakeSocket, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
 
 afterEach(stopAll);
 
@@ -14,12 +14,12 @@ const control = (label: string) => screen.getByText(label).closest('a, button') 
 const heading = (name: string) => screen.findByRole('heading', { name: new RegExp(`AdmiralBot · ${name} fleet`) });
 const reason = () => vi.waitFor(() => expect(screen.getByText(/Only on Studio itself/)).toBeTruthy());
 
-async function show(url: string, { phone = false, setup = (_: ReturnType<typeof stubServer>) => {} } = {}) {
+async function show(url: string, { phone = false, offline = undefined as Record<string, { seen?: string; reason?: string }> | undefined, setup = (_: ReturnType<typeof stubServer>) => {} } = {}) {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: phone && q === '(max-width: 640px)', addEventListener() {}, removeEventListener() {} }));
   const server = stubServer();
   server.configs[STUDIO] = [fleet('zulu', 'Far harbor')];
   setup(server);
-  const page = await boot(url);
+  const page = await boot(url, { offline });
   const { ChatPanel } = await import('./ChatPanel');
   render(<ChatPanel surface={surface} title phone={phone} />);
   return { server, ...page };
@@ -169,5 +169,48 @@ describe('a local fleet', () => {
     expect(isDisabled(open)).toBe(false);
     fireEvent.click(open);
     expect(page.router.loc.value.path).toBe('/app/chat/zulu/terminal');
+  });
+});
+
+describe('an offline station', () => {
+  const composer = () => screen.queryByRole('textbox', { name: 'Message AdmiralBot' });
+
+  test("reads that it is offline in the fleet's chat, and asks the station for nothing", async () => {
+    const { server, ...page } = await show(remote, { offline: GONE });
+    await settled(page);
+    expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+    expect(composer()).toBeNull();
+    expect(document.querySelector('.chat-off')).toBeNull();
+    expect(reachedStudio(server)).toEqual([]);
+    expect(askedStudio()).toEqual([]);
+  });
+
+  test('puts the line in place of a conversation that was open when the station dropped', async () => {
+    const page = await show(remote);
+    await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
+    await act(async () => {
+      page.link.offline.value = GONE;
+    });
+    expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+    expect(composer()).toBeNull();
+  });
+
+  test('loads the conversation again, with no reload, once the station returns', async () => {
+    const { server, ...page } = await show(remote, { offline: GONE });
+    await settled(page);
+    await screen.findByText(OFFLINE_LINE);
+    await act(async () => {
+      page.link.offline.value = {};
+    });
+    await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
+    expect(screen.queryByText(OFFLINE_LINE)).toBeNull();
+    await vi.waitFor(() => expect(reachedStudio(server).some((r) => r.startsWith('POST ') && r.endsWith('/start'))).toBe(true));
+  });
+
+  test("leaves another station's chat alone", async () => {
+    const page = await show(remote, { offline: { [`${STUDIO.replace(/b/g, 'd')}`]: { reason: 'elsewhere' } } });
+    await settled(page);
+    await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
+    expect(document.body.textContent).not.toContain('is offline');
   });
 });

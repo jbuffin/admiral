@@ -1,12 +1,16 @@
 // The Campaign page of another station's campaign: what it reads, acts on and links to.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Campaign, CampaignNode } from './campaign';
-import { AWAY, boot, dock, fleet, STUDIO, stopAll, stubServer } from './testRemoteFleets';
+import { act } from 'preact/test-utils';
+import { askedStudio, AWAY, boot, dock, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, STUDIO, stopAll, stubServer } from './testRemoteFleets';
 import { ship } from './testStations';
 
+const timers = vi.spyOn(globalThis, 'setInterval');
 afterEach(() => {
   cleanup();
+  for (const r of timers.mock.results) clearInterval(r.value as ReturnType<typeof setInterval>);
+  timers.mockClear();
   stopAll();
 });
 
@@ -198,4 +202,56 @@ test("showing another station's fleet on the same campaign path reads that stati
   page.router.go('/app/campaigns/camp-1', `?fleet=${ref}`);
   await shown('Far parser');
   expect(page.server.count(`GET ${THERE}`)).toBe(1);
+});
+
+describe('the Campaigns list of an offline station', () => {
+  async function list(offline?: Record<string, { seen?: string; reason?: string }>) {
+    const server = stubServer();
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+    server.answers['/api/v1/campaigns'] = { campaigns: [] };
+    server.answers[`/api/v1/stations/${STUDIO}/campaigns`] = { campaigns: [campaign('Far parser')] };
+    const page = await boot(`/app/campaigns?fleet=${AWAY}`, { offline });
+    const link = await import('./campaignsLink');
+    link.watchCampaigns();
+    await vi.waitFor(() => expect(page.fleets.fleets.value.length).toBe(2));
+    await vi.waitFor(() => expect(page.address.thisStation.value).not.toBe(''));
+    const { CampaignsList } = await import('./CampaignPage');
+    render(<CampaignsList phone={false} title />);
+    return { server, campaigns: link, ...page };
+  }
+
+  test("reads that the station is offline instead of loading, and never reads campaigns from it", async () => {
+    const { server, campaigns, ...page } = await list(GONE);
+    await settled(page);
+    await act(async () => void (await campaigns.refreshCampaigns()));
+    expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+    expect(screen.queryByText(/Follow a campaign with Add campaign/)).toBeNull();
+    expect(reachedStudio(server)).toEqual([]);
+    expect(askedStudio()).toEqual([]);
+  });
+
+  test('lists the far campaigns once the station returns, with no reload', async () => {
+    const { server, ...page } = await list(GONE);
+    await settled(page);
+    await screen.findByText(OFFLINE_LINE);
+    await act(async () => {
+      page.link.offline.value = {};
+    });
+    await vi.waitFor(() => expect(screen.getByRole('link', { name: /Far parser/ })).toBeTruthy());
+    expect(screen.queryByText(OFFLINE_LINE)).toBeNull();
+    expect(server.count(`GET /api/v1/stations/${STUDIO}/campaigns`)).toBeGreaterThan(0);
+  });
+
+  test("keeps a fleet of this station reading as before while another station is offline", async () => {
+    const server = stubServer();
+    server.answers['/api/v1/campaigns'] = { campaigns: [] };
+    const page = await boot('/app/campaigns?fleet=alpha', { offline: GONE });
+    const link = await import('./campaignsLink');
+    link.watchCampaigns();
+    await vi.waitFor(() => expect(page.fleets.fleets.value.length).toBe(2));
+    const { CampaignsList } = await import('./CampaignPage');
+    render(<CampaignsList phone={false} title />);
+    await screen.findByText(/Follow a campaign with Add campaign/);
+    expect(screen.queryByText(OFFLINE_LINE)).toBeNull();
+  });
 });

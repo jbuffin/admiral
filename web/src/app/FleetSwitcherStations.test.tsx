@@ -1,7 +1,7 @@
 // The fleet switcher with other stations' fleets: order, color, station chip, and what is disabled.
 import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ATTIC, AWAY, boot, listed, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
+import { ATTIC, AWAY, boot, GONE, listed, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
 
 afterEach(stopAll);
 
@@ -69,16 +69,38 @@ test('writes the ref of a chosen remote fleet and marks its station on the switc
   expect(trigger().textContent).toContain('Far harbor');
 });
 
-test("keeps an offline station's fleet listed, marked offline, and opens it", async () => {
-  await open(undefined, (server) => {
-    server.stations = [studio({ online: false })];
-  });
+test("keeps an offline station's fleet listed, dashed with its station's chip, and opens it", async () => {
+  const page = await open();
   await listedRows(4);
-  expect(within(row('Far harbor')).getByTitle('Studio is offline')).toBeTruthy();
+  expect(within(row('Far harbor')).getByTitle('On Studio')).toBeTruthy();
+  page.link.offline.value = GONE;
+  await vi.waitFor(() => expect(within(row('Far harbor')).getByTitle('Studio is offline')).toBeTruthy());
+  expect(within(row('Far harbor')).getByText('Studio · offline')).toBeTruthy();
+  expect(row('Far harbor').querySelector('.station-chip.offline')).not.toBeNull();
+  expect(within(row('Far reef')).getByTitle('Studio is offline')).toBeTruthy();
   expect(isDisabled(row('Far harbor'))).toBe(false);
   fireEvent.click(row('Far harbor'));
   expect(urlRef()).toBe(AWAY);
   await vi.waitFor(() => expect(within(trigger()).getByTitle('Studio is offline')).toBeTruthy());
+});
+
+test("draws the chip from the relay's offline map alone, not from the station list's own probe", async () => {
+  await open(undefined, (server) => {
+    server.stations = [studio({ online: false })];
+  });
+  await listedRows(4);
+  expect(within(row('Far harbor')).getByTitle('On Studio')).toBeTruthy();
+  expect(row('Far harbor').querySelector('.station-chip.offline')).toBeNull();
+});
+
+test("draws the chip solid again once the station returns", async () => {
+  const page = await open();
+  await listedRows(4);
+  page.link.offline.value = GONE;
+  await vi.waitFor(() => expect(row('Far harbor').querySelector('.station-chip.offline')).not.toBeNull());
+  page.link.offline.value = {};
+  await vi.waitFor(() => expect(within(row('Far harbor')).getByTitle('On Studio')).toBeTruthy());
+  expect(row('Far harbor').querySelector('.station-chip.offline')).toBeNull();
 });
 
 test('disables the fleets of an online station that needs an update, saying so', async () => {
