@@ -36,7 +36,7 @@ import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
 import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, canTellLocal, isLocal, localShip } from './shipAddress';
 import { StationPill } from './StationPill';
-import { offlineDetail, stationName } from './stations';
+import { offlineDetail, offlineReason, stationName } from './stations';
 import { MooredPRs } from './MooredPRs';
 import { reasonWords } from './inboxRow';
 import { relativeTime } from './prSections';
@@ -393,7 +393,7 @@ function OfflineShip({ ship, title, gone }: { ship: Ship; title: boolean; gone: 
         <ShipOrder ship={ship} />
       </div>
       <div class="offline-info">
-        <p class="offline-banner" role="status">{`${stationName(ship.station!)} is offline · ${offlineDetail(gone)}`}</p>
+        <p class="offline-banner" role="status">{`${offlineReason(ship.station!)} · ${offlineDetail(gone)}`}</p>
         <p class="line">Last known: {GROUP_TITLES[ship.status as VisibleStatus] ?? 'Sailing off'}</p>
         {ship.prs?.length ? (
           <MooredPRs ship={ship} now={now} />

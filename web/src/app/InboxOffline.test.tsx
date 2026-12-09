@@ -227,3 +227,34 @@ test('a stop Peek whose station returns shows the message box again', async () =
   });
   expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
 });
+
+test('an offline question whose ship is still listed keeps its form, off with the reason, and opens no conversation', async () => {
+  offline.value = gone;
+  const server = await open(`/app/stations/${STUDIO}/inbox/s-kept/item/q-kept`, [ship(STUDIO, 's-kept', 'Gull')], [question('s-kept', 'q-kept', 'Gull')]);
+  fireEvent.click(await screen.findByRole('radio', { name: '8080' }));
+  expect(screen.getByRole('region', { name: 'Peek' }).textContent).toContain(REASON);
+  expect(screen.getByRole('button', { name: 'Send answers' }).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove from inbox' }));
+  expect(screen.getByRole('tooltip').textContent).toBe(REASON);
+  expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+  go('/app/inbox', '');
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Peek' })).toBeNull());
+  expect(posts(server)).toEqual([]);
+});
+
+test('the E key does not open the remove confirm of an offline station’s item', async () => {
+  offline.value = gone;
+  await open(`/app/stations/${STUDIO}/inbox/s-key/item/q-key`, [], [question('s-key', 'q-key', 'Gull')]);
+  await screen.findByRole('button', { name: 'Remove from inbox' });
+  fireEvent.keyDown(document.body, { key: 'e' });
+  expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+});
+
+test('leaving an offline station’s Ready to merge Peek sends no ready-seen mark', async () => {
+  offline.value = gone;
+  const server = await open(`/app/stations/${STUDIO}/inbox/s-rdy/merge`, [{ ...mergeable('s-rdy', 'Anchorage'), moored_at: '2026-11-01T10:00:00Z' } as Ship]);
+  await screen.findByRole('button', { name: 'Merge' });
+  go('/app/inbox', '');
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Peek' })).toBeNull());
+  expect(server.sent.filter((s) => s.endsWith('/ready-seen'))).toEqual([]);
+});
