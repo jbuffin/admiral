@@ -198,7 +198,7 @@ func (s *Service) RunTurns(ctx context.Context) {
 // TurnTick is one pass of the queue's loop for every fleet: it tracks the running turn, types the head item when the
 // chat is idle, and carries out a New chat clear that was deferred.
 func (s *Service) TurnTick() {
-	if s.Host == nil {
+	if s.view() == nil {
 		return
 	}
 	for _, fc := range s.onFleets() {
