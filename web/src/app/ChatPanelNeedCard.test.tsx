@@ -279,13 +279,17 @@ test('a permission card the menu cannot answer has no buttons and says to answer
   expect(el.textContent).toMatch(/terminal/i);
 });
 
-test('a stop card has a box for the ship and Send to ship, which posts the text and clears nothing before', async () => {
-  const posts = serve(() => [stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined })]);
+const finished = (over: Partial<NeedCard> = {}) => stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined, ...over });
+const nextPrompt = (el: HTMLElement) => within(el).getByRole('textbox', { name: 'Next prompt for Calm Otter' }) as HTMLInputElement;
+
+test('an open stop card has one single-line next-prompt box and Send, which posts the text and nothing before', async () => {
+  const posts = serve(() => [finished()]);
   const el = await shown();
-  const send = () => within(el).getByRole('button', { name: 'Send to ship' }) as HTMLButtonElement;
+  const send = () => within(el).getByRole('button', { name: 'Send' }) as HTMLButtonElement;
   expect(send().disabled).toBe(true);
-  const box = within(el).getByRole('textbox', { name: 'Next prompt' });
-  expect(box.getAttribute('placeholder')).toBe('Next prompt for the ship');
+  expect(within(el).getAllByRole('textbox')).toHaveLength(1);
+  const box = nextPrompt(el);
+  expect(box.tagName).toBe('INPUT');
   fireEvent.input(box, { target: { value: 'now run the tests' } });
   expect(posts).toHaveLength(0);
   fireEvent.click(send());
@@ -294,13 +298,117 @@ test('a stop card has a box for the ship and Send to ship, which posts the text 
   expect(posts[0].body).toEqual({ text: 'now run the tests' });
 });
 
-test.each([
-  ['that takes a prompt', true],
-  ['answered only in the terminal', false],
-])('an open stop card %s says the ship is waiting for its next prompt', async (_k, answerable) => {
-  serve(() => [stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined, answerable })]);
+test('Enter in the next-prompt box sends the same, and Enter on a blank box sends nothing', async () => {
+  const posts = serve(() => [finished()]);
   const el = await shown();
-  expect(within(el).getByText("It's waiting for its next prompt.")).not.toBeNull();
+  const box = nextPrompt(el);
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(posts).toHaveLength(0);
+  fireEvent.input(box, { target: { value: '   ' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(posts).toHaveLength(0);
+  fireEvent.input(box, { target: { value: 'now run the tests' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0].url).toBe('/api/v1/chat/alpha/need-cards/need-s/answer');
+  expect(posts[0].body).toEqual({ text: 'now run the tests' });
+});
+
+test.each([
+  ['isComposing', { isComposing: true }],
+  ['keyCode 229', { keyCode: 229 }],
+  ['a held key repeating', { repeat: true }],
+])('Enter that confirms an input method (%s) sends nothing', async (_k, init) => {
+  const posts = serve(() => [finished()]);
+  const el = await shown();
+  const box = nextPrompt(el);
+  fireEvent.input(box, { target: { value: 'now run the tests' } });
+  fireEvent.keyDown(box, { key: 'Enter', ...init });
+  expect(posts).toHaveLength(0);
+});
+
+test('the next-prompt box says what it is for', async () => {
+  serve(() => [finished()]);
+  const el = await shown();
+  expect(nextPrompt(el).placeholder).toBe('Next prompt for Calm Otter');
+});
+
+test('a tail with a bidi control written as a character reference shows no raw control', async () => {
+  ships.value = [live({ tail: 'safe &#x202E;txt.exe &#x2067; done' })];
+  serve(() => [finished()]);
+  const el = await shown();
+  const text = el.querySelector('.need-tail')!.textContent!;
+  expect(text).not.toMatch(/[‮⁧]/);
+  expect(text).toContain('U+202E');
+});
+
+test('Send stays held while the next-prompt box holds only spaces', async () => {
+  serve(() => [finished()]);
+  const el = await shown();
+  fireEvent.input(nextPrompt(el), { target: { value: '   ' } });
+  expect((within(el).getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test('a failed next prompt shows its error under the box and keeps the text', async () => {
+  serve(() => [finished()], () => new Response(JSON.stringify({ error: 'tmux is gone' }), { status: 500 }));
+  const el = await shown();
+  fireEvent.input(nextPrompt(el), { target: { value: 'now run the tests' } });
+  fireEvent.click(within(el).getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(within(el).getByRole('alert').textContent).toContain('tmux is gone'));
+  expect(nextPrompt(el).value).toBe('now run the tests');
+});
+
+test('an open stop card the server leaves to the terminal has no next-prompt box', async () => {
+  serve(() => [finished({ answerable: false })]);
+  const el = await shown();
+  expect(within(el).queryByRole('textbox')).toBeNull();
+  expect(within(el).queryByRole('button', { name: 'Send' })).toBeNull();
+});
+
+test('an open stop card shows no ship eyebrow, no waiting line and no AdmiralBot reply box', async () => {
+  serve(() => [finished()]);
+  const el = await shown();
+  expect(el.querySelector('.chat-card-eyebrow')).toBeNull();
+  expect(el.textContent).not.toContain("It's waiting for its next prompt.");
+  expect(within(el).queryByRole('textbox', { name: 'Reply to AdmiralBot' })).toBeNull();
+  expect(within(el).queryByRole('button', { name: 'Send reply' })).toBeNull();
+  expect(within(el).queryByPlaceholderText('Or ask AdmiralBot about it')).toBeNull();
+});
+
+test('an open stop card shows the ship tail as one line, with its markdown rendered', async () => {
+  ships.value = [live({ tail: 'Ran `go test ./...` and it passed' })];
+  serve(() => [finished()]);
+  const el = await shown();
+  const line = el.querySelector('.need-tail') as HTMLElement;
+  expect(line.textContent!.trim()).toBe('Ran go test ./... and it passed');
+  expect(line.querySelector('code')?.textContent).toBe('go test ./...');
+});
+
+test('hostile HTML in a ship tail stays inert', async () => {
+  ships.value = [live({ tail: '<img src=x onerror="window.__tailRan = 1"> done <script>window.__tailRan = 2</script>' })];
+  serve(() => [finished()]);
+  const el = await shown();
+  expect(el.querySelector('.need-tail')).not.toBeNull();
+  expect(el.querySelector('img, script')).toBeNull();
+  expect((window as unknown as { __tailRan?: number }).__tailRan).toBeUndefined();
+});
+
+test.each([
+  ['an empty tail', live({ tail: '' })],
+  ['no tail', live()],
+])('an open stop card with %s has no tail line', async (_k, ship) => {
+  ships.value = [ship];
+  serve(() => [finished()]);
+  const el = await shown();
+  expect(el.querySelector('.need-tail')).toBeNull();
+});
+
+test('a stop card for a ship not in the list has no tail line', async () => {
+  ships.value = [];
+  serve(() => [finished()]);
+  const el = await shown();
+  expect(el.querySelector('.need-tail')).toBeNull();
+  expect(el.textContent).toContain('Calm Otter finished its turn');
 });
 
 test('an open stop card links to its ship, and a plain click opens it in the app', async () => {

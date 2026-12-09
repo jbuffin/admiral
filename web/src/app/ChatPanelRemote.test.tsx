@@ -125,6 +125,26 @@ test("answers an allow-rules card on a remote fleet's chat at that station", asy
   await vi.waitFor(() => expect(posted(page.server)).toEqual([`POST /api/v1/stations/${STUDIO}/chat/zulu/need-cards/n1/answer`]));
 });
 
+test("a stop card on a remote fleet's chat shows no tail even when a local ship has that session", async () => {
+  const stop = { id: 's1', kind: 'need_card', text: 'Saltpaw finished its turn', at, card: { ship: 'saltpaw', item: 't1', item_kind: 'stop', answerable: true, state: 'open' } };
+  const ship = { session: 'saltpaw', name: 'Saltpaw', first_launched: at, status: 'working', tail: 'a local ship line' };
+  const page = await show(remote, {
+    setup: (server) => {
+      server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(stop);
+    },
+  });
+  page.link.ships.value = [ship as never];
+  const card = await vi.waitFor(() => {
+    const el = document.querySelector('.chat-card') as HTMLElement;
+    expect(el).not.toBeNull();
+    return el;
+  });
+  expect(page.link.ships.value[0]?.tail).toBe('a local ship line');
+  expect(card.textContent).toContain('Saltpaw finished its turn');
+  expect(card.textContent).not.toContain('a local ship line');
+  expect(card.querySelector('.need-tail')).toBeNull();
+});
+
 test("a Following card on a remote fleet's chat links the campaign in that fleet", async () => {
   const following = { id: 'f1', kind: 'following_card', text: 'Following the campaign', at, card: { ship: 'saltpaw', campaign_id: 'c-7', title: 'Chart the reef' } };
   await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(following)) });
