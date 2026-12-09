@@ -62,6 +62,7 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 	}
 	if ask.Stack {
 		order.Text, order.Title, order.URL = id, stackTitle, id
+		order.Layers = s.Orders.StackPRs(ask.Source, ask.OrderID)
 	}
 	if lerr := s.ownIssueClaim(order.URL, ask.Anyway); lerr != nil {
 		return claim, lerr

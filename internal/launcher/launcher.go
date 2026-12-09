@@ -38,6 +38,8 @@ type SentOrder struct {
 	URL   string `json:"url"`
 	Repo  string `json:"repo"`
 	View  string `json:"view"`
+	// Layers is the pull request of each layer of a stack order, which only its own station can read.
+	Layers []string `json:"layers,omitempty"`
 }
 
 // OrderAsk is a launch of one of this station's orders on another station.

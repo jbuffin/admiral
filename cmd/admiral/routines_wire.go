@@ -140,10 +140,14 @@ func wallClockEnder(host *sessionhost.Host) func(session string, minutes int) er
 	}
 }
 
-// peerHolder reads only issue claims: a PR is held by this station's ships alone.
+// peerHolder reads another station's claims: its issues, and the pull requests its moored ships carry.
+// A PR this station's ships carry is not a group claim, so it is held here by those ships alone.
 func peerHolder(group func() map[string]ships.Holder) func(fleet, ref string) (string, string, bool) {
 	return func(_, ref string) (string, string, bool) {
 		k, ok := ships.ClaimKey(ref)
+		if !ok {
+			k, ok = ships.PRKey(ref)
+		}
 		if !ok {
 			return "", "", false
 		}

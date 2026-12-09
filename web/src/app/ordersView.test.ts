@@ -906,7 +906,7 @@ describe('launching and showing ships on a GitHub stack', () => {
     it('is the stack on the bottom open shown layer, titled Stack #N and filled with the stack URL', () => {
       const g = groupOf([layer(41, 1, { pr: pr({ state: 'CLOSED' }) }), layer(43, 3), layer(42, 2)]);
       expect(g.row.launchable).toBe(true);
-      expect(launchRef(g.row)).toEqual({ source: 'gh', id: 'acme/api#42', title: 'Stack #7', text: S, stack: true });
+      expect(launchRef(g.row)).toEqual({ source: 'gh', id: 'acme/api#42', title: 'Stack #7', text: S, stack: true, pr: true });
     });
 
     it('skips a bottom layer the filter hides', () => {
@@ -1398,7 +1398,7 @@ describe('chain groups in a view tab', () => {
   it('launches each layer as a single PR and never launches the group row', () => {
     const [g] = groups(mine);
     expect(g.row.launchable).toBe(false);
-    expect(launchRef(g.children[1])).toEqual({ source: 'gh', id: 'acme/api#42', title: 'Title of acme/api#42', text: 'Title of acme/api#42' });
+    expect(launchRef(g.children[1])).toEqual({ source: 'gh', id: 'acme/api#42', title: 'Title of acme/api#42', text: 'Title of acme/api#42', pr: true });
     expect(shape([g])[0].slice(1)).toEqual(['acme/api#41', 'acme/api#42', 'acme/api#43']);
   });
 

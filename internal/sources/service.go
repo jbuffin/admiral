@@ -1269,6 +1269,33 @@ func (s *Service) Stack(source, id string) (number int, url string, ok bool) {
 	return 0, "", false
 }
 
+// StackPRs is the pull request of each layer of the stack the order sits in, in the order the source lists them; none for an order in no stack.
+func (s *Service) StackPRs(source, id string) []string {
+	rn := s.Sup.runner(source)
+	if rn == nil {
+		return nil
+	}
+	rn.mu.Lock()
+	defer rn.mu.Unlock()
+	stack := ""
+	for _, p := range rn.panels {
+		for _, o := range p.Orders {
+			if o.ID == id && o.Stack != nil {
+				stack = o.Stack.URL
+			}
+		}
+	}
+	var out []string
+	for _, p := range rn.panels {
+		for _, o := range p.Orders {
+			if stack != "" && o.Stack != nil && o.Stack.URL == stack && o.URL != "" && !slices.Contains(out, o.URL) {
+				out = append(out, o.URL)
+			}
+		}
+	}
+	return out
+}
+
 func (s *Service) Launched(source, id string) {
 	if rn := s.Sup.runner(source); rn != nil {
 		rn.launched(id)

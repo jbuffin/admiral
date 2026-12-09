@@ -31,6 +31,7 @@ func (o localOrders) Stack(source, id string) (int, string, bool) {
 	*o.asked = append(*o.asked, "stack "+id)
 	return 0, "", false
 }
+func (localOrders) StackPRs(source, id string) []string { return nil }
 
 func (o localOrders) Launched(source, id string) { *o.asked = append(*o.asked, "launched "+id) }
 

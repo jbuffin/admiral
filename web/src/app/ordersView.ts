@@ -403,8 +403,8 @@ export function repoOptions(rows: OrderRow[]): string[] {
 /** The Launch dialog's order for a row's arrow. */
 export const launchRef = (r: OrderRow) =>
   r.stackRow
-    ? { source: r.source, id: r.stackLayer ?? '', title: r.order.title, text: r.order.url ?? '', stack: true }
-    : { source: r.source, id: r.order.id, title: r.order.title, text: r.order.text || r.order.title };
+    ? { source: r.source, id: r.stackLayer ?? '', title: r.order.title, text: r.order.url ?? '', stack: true, pr: true }
+    : { source: r.source, id: r.order.id, title: r.order.title, text: r.order.text || r.order.title, ...(r.order.pr && { pr: true }) };
 
 /** The error text of each view the tab lists, shown above its rows. */
 export function viewErrors(sources: Source[], id: string): string[] {
