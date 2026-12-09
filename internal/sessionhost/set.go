@@ -2,6 +2,13 @@ package sessionhost
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -15,44 +22,407 @@ const (
 	MemberGone
 )
 
-// Set is the station Host plus one member per live Fleet tmux server. Stub: the implementer fills it in.
+// probeTimeout bounds one probe, so a hung server can't block discovery or a member's loop.
+const probeTimeout = 3 * time.Second
+
+// Set is the station Host plus one member per live Fleet tmux server. The caller runs the station;
+// Set.Run runs the fleet members only.
 type Set struct {
 	tmux, home string
 	station    *Host
 	// pollEvery and retryEvery are handed to each member's Host; tests shorten them.
 	pollEvery, retryEvery time.Duration
-	ready                 chan struct{}
+
+	ready     chan struct{}
+	readyOnce sync.Once
+	loops     sync.WaitGroup
+
+	mu      sync.Mutex
+	ctx     context.Context // Run's, which every member loop lives under
+	members map[string]*member
+	subs    map[chan Event]struct{}
 }
 
+// member is one Fleet tmux server. Its fields below host are guarded by Set.mu.
+type member struct {
+	host    *Host
+	running bool      // a loop is connected or reconnecting
+	gone    bool      // the server died; it stays so until Ensure
+	held    []Session // the rows it held when its connection dropped, kept while it is lost
+	run     *memberRun
+}
+
+// memberRun is one start of a member's loop.
+type memberRun struct {
+	first     chan struct{} // closed after the first read, or the first failure to connect
+	firstOnce sync.Once
+}
+
+func (r *memberRun) markFirst() { r.firstOnce.Do(func() { close(r.first) }) }
+
 func NewSet(tmux, home string, station *Host) *Set {
-	return &Set{tmux: tmux, home: home, station: station, pollEvery: PollInterval, retryEvery: time.Second, ready: make(chan struct{})}
+	s := &Set{tmux: tmux, home: home, station: station, pollEvery: PollInterval, retryEvery: time.Second,
+		ready: make(chan struct{}), members: map[string]*member{}, subs: map[chan Event]struct{}{}}
+	station.mu.Lock()
+	station.forward = s.publish
+	if station.home == "" {
+		station.home = home // one bell script for every server
+	}
+	station.mu.Unlock()
+	return s
+}
+
+func (s *Set) publish(ev Event) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ch := range s.subs {
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+}
+
+// Subscribe merges every member's events and the set's own Gone; a slow subscriber loses events, as with a Host.
+func (s *Set) Subscribe() (<-chan Event, func()) {
+	ch := make(chan Event, 256)
+	s.mu.Lock()
+	s.subs[ch] = struct{}{}
+	s.mu.Unlock()
+	return ch, func() {
+		s.mu.Lock()
+		delete(s.subs, ch)
+		s.mu.Unlock()
+	}
+}
+
+type probeResult int
+
+const (
+	probeAnswers probeResult = iota
+	probeNone                // nothing listens: the server is dead
+	probeUnclear             // a hung server or a path or permission error: it may be alive
+)
+
+// probe asks the server on sock to list its sessions. It never starts one.
+func (s *Set) probe(ctx context.Context, sock string) (probeResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	_, err := NewServer(s.tmux, sock).run(call{ctx: ctx, args: []string{"list-sessions"}})
+	switch {
+	case err == nil:
+		return probeAnswers, nil
+	case noSocketAnswers(err) || strings.Contains(err.Error(), "no server running"):
+		return probeNone, nil
+	}
+	return probeUnclear, err
+}
+
+func (s *Set) newMember(sock string) *member {
+	h := New(s.tmux, sock)
+	h.home, h.pollEvery, h.retryEvery, h.alwaysReset, h.forward = s.home, s.pollEvery, s.retryEvery, true, s.publish
+	m := &member{host: h}
+	h.onRead = func() {
+		s.mu.Lock()
+		r := m.run
+		s.mu.Unlock()
+		if r != nil {
+			r.markFirst()
+		}
+	}
+	return m
+}
+
+// start runs the member's loop under Run's context. s.mu is held.
+func (s *Set) start(m *member, noStart bool) {
+	r := &memberRun{first: make(chan struct{})}
+	m.run, m.running, m.gone = r, true, false
+	s.loops.Add(1)
+	go func() {
+		defer s.loops.Done()
+		s.loop(s.ctx, m, r, noStart)
+	}()
+}
+
+// loop keeps the member connected. A drop is lost, with its rows kept; then one probe decides:
+// a server that answers is joined again with -N, one that doesn't is gone and the loop ends.
+func (s *Set) loop(ctx context.Context, m *member, r *memberRun, noStart bool) {
+	h := m.host
+	sock := h.sock
+	for ctx.Err() == nil {
+		h.noStart = noStart
+		err := h.connect(ctx)
+		held := h.Sessions()
+		names := slices.Concat(sessionNames(held), h.Unreadable())
+		h.set(nil, nil, false, false)
+		s.mu.Lock()
+		m.held = held
+		s.mu.Unlock()
+		r.markFirst()
+		if ctx.Err() != nil {
+			break
+		}
+		res, perr := s.probe(ctx, sock)
+		if res == probeNone {
+			slices.Sort(names)
+			names = slices.Compact(names)
+			s.mu.Lock()
+			m.gone, m.running, m.held = true, false, nil
+			s.mu.Unlock()
+			s.publish(Event{Kind: Gone, Socket: sock, Sessions: names})
+			return
+		}
+		fmt.Fprintf(os.Stderr, "admiral: tmux server %s: %v (probe: %v)\n", sock, err, perr)
+		noStart = true
+		select {
+		case <-ctx.Done():
+		case <-time.After(h.retryEvery):
+		}
+	}
+	s.mu.Lock()
+	m.running = false
+	s.mu.Unlock()
+}
+
+func sessionNames(rows []Session) []string {
+	names := []string{}
+	for _, r := range rows {
+		if r.Name != Internal {
+			names = append(names, r.Name)
+		}
+	}
+	return names
 }
 
 // Run joins the fleet servers that answer and keeps them until ctx ends; it does not run the station.
 func (s *Set) Run(ctx context.Context, fleets []string) {
-	close(s.ready)
+	s.mu.Lock()
+	s.ctx = ctx
+	s.mu.Unlock()
+	defer s.loops.Wait()
+
+	var found []string
+	add := func(sock string) {
+		if sock != s.station.sock && !slices.Contains(found, sock) {
+			found = append(found, sock)
+		}
+	}
+	for _, f := range fleets {
+		sock, err := FleetSocket(s.home, f, fleets)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "admiral: fleet %q has no tmux socket: %v\n", f, err)
+			continue
+		}
+		add(sock)
+	}
+	listed, _ := filepath.Glob(filepath.Join(s.home, "tmux", "*.sock"))
+	for _, sock := range listed {
+		add(sock)
+	}
+	results := make([]probeResult, len(found))
+	var wg sync.WaitGroup
+	for i, sock := range found {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := s.probe(ctx, sock)
+			if res == probeUnclear {
+				fmt.Fprintf(os.Stderr, "admiral: tmux socket %s is not joined: %v\n", sock, err)
+			}
+			results[i] = res
+		}()
+	}
+	wg.Wait()
+
+	var joined []*memberRun
+	s.mu.Lock()
+	for i, sock := range found {
+		if results[i] != probeAnswers || s.members[sock] != nil {
+			continue
+		}
+		m := s.newMember(sock)
+		s.members[sock] = m
+		s.start(m, true)
+		joined = append(joined, m.run)
+	}
+	s.mu.Unlock()
+
+	// A slow member holds only this gate, never another member's reads.
+	for _, ch := range append([]<-chan struct{}{s.station.Ready()}, runChans(joined)...) {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+		}
+	}
+	s.readyOnce.Do(func() { close(s.ready) })
 	<-ctx.Done()
 }
 
+func runChans(runs []*memberRun) []<-chan struct{} {
+	var out []<-chan struct{}
+	for _, r := range runs {
+		out = append(out, r.first)
+	}
+	return out
+}
+
 // Ensure starts the fleet server on socket if it is not up, and returns after its first read.
-func (s *Set) Ensure(ctx context.Context, socket string) error { return nil }
+func (s *Set) Ensure(ctx context.Context, socket string) error {
+	if socket == s.station.sock {
+		return fmt.Errorf("%s is the station's socket, not a fleet's", socket)
+	}
+	if _, err := EnsureTmuxDir(s.home); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.ctx == nil {
+		s.mu.Unlock()
+		return fmt.Errorf("the set is not running")
+	}
+	m := s.members[socket]
+	if m == nil {
+		m = s.newMember(socket)
+		s.members[socket] = m
+	}
+	if !m.running {
+		s.start(m, false)
+	}
+	run := m.run
+	s.mu.Unlock()
 
-func (s *Set) State(socket string) MemberState { return MemberAbsent }
+	select {
+	case <-run.first:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	tick := time.NewTicker(s.pollEvery)
+	defer tick.Stop()
+	for {
+		switch s.State(socket) {
+		case MemberUp:
+			return nil
+		case MemberGone, MemberAbsent:
+			return fmt.Errorf("tmux server on %s did not start", socket)
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
 
-// Sessions is every member's rows, each with its Socket.
-func (s *Set) Sessions() []Session { return nil }
+func (s *Set) State(socket string) MemberState {
+	if socket == s.station.sock {
+		return upOrLost(s.station)
+	}
+	s.mu.Lock()
+	m := s.members[socket]
+	var gone bool
+	if m != nil {
+		gone = m.gone
+	}
+	s.mu.Unlock()
+	switch {
+	case m == nil:
+		return MemberAbsent
+	case gone:
+		return MemberGone
+	}
+	return upOrLost(m.host)
+}
+
+func upOrLost(h *Host) MemberState {
+	if h.Known() {
+		return MemberUp
+	}
+	return MemberLost
+}
+
+// Sessions is every member's rows, each with its Socket. A lost member's rows are those it held.
+func (s *Set) Sessions() []Session {
+	out := s.station.Sessions()
+	s.mu.Lock()
+	socks := make([]string, 0, len(s.members))
+	for sock := range s.members {
+		socks = append(socks, sock)
+	}
+	sort.Strings(socks)
+	members := make([]*member, len(socks))
+	held := make([][]Session, len(socks))
+	for i, sock := range socks {
+		members[i] = s.members[sock]
+		held[i] = members[i].held
+	}
+	s.mu.Unlock()
+	for i, m := range members {
+		rows, lost := m.host.Snapshot()
+		if lost {
+			rows = held[i]
+		}
+		out = append(out, rows...)
+	}
+	return out
+}
 
 // SocketOf names the one member that holds the session; ok is false when none or several do.
-func (s *Set) SocketOf(name string) (socket string, ok bool) { return "", false }
+func (s *Set) SocketOf(name string) (socket string, ok bool) {
+	for _, row := range s.Sessions() {
+		if row.Name != name {
+			continue
+		}
+		if socket != "" && socket != row.Socket {
+			return "", false
+		}
+		socket = row.Socket
+	}
+	return socket, socket != ""
+}
 
-func (s *Set) Host(socket string) (*Host, bool) { return nil, false }
+func (s *Set) Host(socket string) (*Host, bool) {
+	if socket == s.station.sock {
+		return s.station, true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.members[socket]; m != nil {
+		return m.host, true
+	}
+	return nil, false
+}
 
 // MemberKnown is Known for one member; a gone member is known and empty.
-func (s *Set) MemberKnown(socket string) bool { return false }
+func (s *Set) MemberKnown(socket string) bool {
+	if socket == s.station.sock {
+		return s.station.Known()
+	}
+	s.mu.Lock()
+	m := s.members[socket]
+	s.mu.Unlock()
+	if m == nil {
+		return false
+	}
+	return s.State(socket) == MemberGone || m.host.Known()
+}
 
 // Known is true when the station is known and every fleet member is known or gone.
-func (s *Set) Known() bool { return false }
+func (s *Set) Known() bool {
+	if !s.station.Known() {
+		return false
+	}
+	s.mu.Lock()
+	socks := make([]string, 0, len(s.members))
+	for sock := range s.members {
+		socks = append(socks, sock)
+	}
+	s.mu.Unlock()
+	for _, sock := range socks {
+		if !s.MemberKnown(sock) {
+			return false
+		}
+	}
+	return true
+}
 
+// Ready closes once the station is ready and every member joined at Run has finished its first attempt.
 func (s *Set) Ready() <-chan struct{} { return s.ready }
-
-func (s *Set) Subscribe() (<-chan Event, func()) { return make(chan Event), func() {} }
