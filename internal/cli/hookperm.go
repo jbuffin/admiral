@@ -40,15 +40,16 @@ type boat struct{ harness, crew, ship string }
 
 // boatOf reads the pane's harness, crew name and ship; a crew boat is a window of its ship's session.
 func boatOf(pane string) (boat, bool) {
-	out, err := tmuxOut(sessionhost.BoatCall(pane)...)
+	found, err := paneSession(pane)
 	if err != nil {
 		return boat{}, false
 	}
-	parts := strings.SplitN(out, sessionhost.RowSeparator, 3)
-	if len(parts) != 3 {
-		return boat{}, false
+	b := boat{harness: strings.TrimSpace(found.Harness), ship: found.Session}
+	for _, p := range found.Panes {
+		if string(p.ID) == pane {
+			b.crew = p.CrewName
+		}
 	}
-	b := boat{strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2])}
 	return b, b.ship != "" && !sessionhost.IsChatSession(b.ship)
 }
 
@@ -56,7 +57,9 @@ func boatOf(pane string) (boat, bool) {
 // app-server instead, which alone says whether a person or the reviewer answered.
 func recordPermission(pane, event string, p hookPayload) {
 	home, ok := logHome()
-	if !ok || !sessionhost.SafeToken.MatchString(strings.TrimPrefix(pane, "%")) {
+	// The log and the open-prompt file are keyed by tmux's own number, pane may name its server too.
+	number := strings.TrimPrefix(sessionhost.TmuxPane(pane), "%")
+	if !ok || !sessionhost.SafeToken.MatchString(number) {
 		return
 	}
 	switch event {
@@ -64,7 +67,7 @@ func recordPermission(pane, event string, p hookPayload) {
 		recordCopilot(home, pane, p)
 		return
 	}
-	openPath := filepath.Join(home, permlog.Dir, ".open", strings.TrimPrefix(pane, "%"))
+	openPath := filepath.Join(home, permlog.Dir, ".open", number)
 	open := readOpen(openPath)
 	switch event {
 	case "PermissionRequest":

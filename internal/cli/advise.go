@@ -31,16 +31,7 @@ var adviseTimeout = time.Minute
 // shipFleet finds a live ship's fleet, which only its tmux session option holds. It is a
 // seam so unit tests need no tmux.
 var shipFleet = func(dir, ship string) (config.Fleet, bool) {
-	tmux, err := sessionhost.FindTmux()
-	if err != nil {
-		return config.Fleet{}, false
-	}
-	rows, _ := sessionhost.ReadHome(tmux, dir)
-	sock, err := sessionhost.SocketOfShip(rows, ship)
-	if err != nil {
-		return config.Fleet{}, false
-	}
-	key, err := sessionhost.NewServer(tmux, sock).ShipOption(ship, "fleet")
+	key, err := sessionhost.Open(dir, nil).ReadSessionOption(context.Background(), ship, "fleet")
 	if err != nil || key == "" {
 		return config.Fleet{}, false
 	}

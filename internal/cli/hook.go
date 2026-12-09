@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,7 +25,12 @@ func Hook(args []string, std IO) error {
 	if len(args) == 0 {
 		return nil
 	}
-	pane := sessionhost.CurrentPane()
+	// A missing tmux fails each call below by itself, and the permission log is kept without it.
+	ops, id, err := sessionhost.OpenFromEnv()
+	pane := string(id)
+	if err != nil {
+		pane = sessionhost.CurrentPane()
+	}
 	// Codex's chat shares these event names but not Claude Code's context format.
 	claudeChat := os.Getenv("ADMIRAL_CHAT_HARNESS") == "claude"
 	if claudeChat {
@@ -39,7 +45,8 @@ func Hook(args []string, std IO) error {
 	var p hookPayload
 	valid := json.Unmarshal(raw, &p) == nil
 	now := time.Now().UTC()
-	call := sessionhost.SetPaneCall(pane, sessionhost.ActivityOption, now.Format(time.RFC3339))
+	own := sessionhost.ActivityOptions(now)
+	var later []sessionhost.PaneBatch
 	if valid {
 		w := hookDecision(args[0], p)
 		mon, held := monitorCall(pane, args[0], p)
@@ -53,28 +60,29 @@ func Hook(args []string, std IO) error {
 			w = leadDecision(args[0], p, readCrewFacts(pane, now))
 		}
 		if w.state != "" {
-			call = sessionhost.Join(call,
-				sessionhost.StateCall(pane, w.reason, w.ifUnset, w.state),
-				sessionhost.UnsetPaneCall(pane, crewHeldOption))
+			own = append(own, sessionhost.StateOptions(w.reason, w.ifUnset, w.state)...)
+			own = append(own, unset(crewHeldOption)...)
 		}
 		if w.crewHeld {
-			call = sessionhost.Join(call, sessionhost.SetPaneCall(pane, crewHeldOption, "1"))
+			own = append(own, set(crewHeldOption, "1")...)
 		}
 		if w.flagLead != "" {
-			call = sessionhost.Join(call,
-				sessionhost.StateCall(w.flagLead, stopWrite.reason, stopWrite.ifUnset, stopWrite.state),
-				sessionhost.UnsetPaneCall(w.flagLead, crewHeldOption))
+			later = append(later, sessionhost.PaneBatch{Pane: sessionhost.PaneID(w.flagLead),
+				Options: append(sessionhost.StateOptions(stopWrite.reason, stopWrite.ifUnset, stopWrite.state), unset(crewHeldOption)...)})
 		}
-		call = sessionhost.Join(call, mon,
+		later = append(later, sessionhost.PaneBatch{Pane: id, Options: slices.Concat(mon,
 			subagentCall(pane, args[0], p, now),
 			transcriptCall(pane, args[0], p, now),
 			chatPromptCall(pane, args[0], os.Getenv("ADMIRAL_CHAT_FLEET"), now),
-			rolloutsCall(pane, args[0], p),
+			rolloutsCall(pane, args[0], p))},
 			// Last, so a failure here can't undo the writes before it.
-			crewTranscriptCall(pane, args[0], p))
+			sessionhost.PaneBatch{Pane: id, CrewOnly: true, Options: crewTranscriptCall(pane, args[0], p)})
 		recordPermission(pane, args[0], p)
 	}
-	_ = sessionhost.WriteCurrent(call)
+	if ops != nil {
+		// No deadline: the harness bounds its own hook.
+		_ = ops.SetPaneBatches(context.Background(), append([]sessionhost.PaneBatch{{Pane: id, Options: own}}, later...))
+	}
 	return nil
 }
 
@@ -89,14 +97,53 @@ func keepsQuestion(w hookWrite, reason string) hookWrite {
 
 // paneReason is the pane's recorded reason; an unreadable pane reads as asking, so a failed read never undoes a question.
 func paneReason(pane string) string {
-	out, err := tmuxOut(sessionhost.PaneOptionCall(pane, sessionhost.ReasonOption)...)
+	out, err := ownOption(pane, sessionhost.ReasonOption)
 	if err != nil {
 		return "question"
 	}
 	return strings.TrimSpace(out)
 }
 
-func tmuxOut(args ...string) (string, error) { return sessionhost.ReadCurrent(args...) }
+// paneRead runs one read of the pane's host, each within a deadline of its own.
+func paneRead[T any](read func(context.Context, sessionhost.Ops) (T, error)) (T, error) {
+	ops, _, err := sessionhost.OpenFromEnv()
+	if err != nil {
+		var none T
+		return none, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sessionhost.CurrentDeadline)
+	defer cancel()
+	return read(ctx, ops)
+}
+
+// ownOption does not fall back to the window's and the session's option.
+func ownOption(pane, option string) (string, error) {
+	return paneRead(func(ctx context.Context, ops sessionhost.Ops) (string, error) {
+		return ops.ReadOwnOption(ctx, sessionhost.PaneID(pane), bare(option))
+	})
+}
+
+// paneHarness is inherited: a crew boat's harness is set on its window.
+func paneHarness(pane string) (string, error) {
+	return paneRead(func(ctx context.Context, ops sessionhost.Ops) (string, error) {
+		return ops.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), bare(sessionhost.HarnessOption))
+	})
+}
+
+func paneSession(pane string) (sessionhost.PaneSession, error) {
+	return paneRead(func(ctx context.Context, ops sessionhost.Ops) (sessionhost.PaneSession, error) {
+		return ops.ReadPaneSession(ctx, sessionhost.PaneID(pane))
+	})
+}
+
+// bare is an option's name as Ops takes it, without the prefix it adds itself.
+func bare(option string) string { return strings.TrimPrefix(option, sessionhost.Prefix) }
+
+func set(option, value string) []sessionhost.Option {
+	return []sessionhost.Option{{Name: bare(option), Value: value}}
+}
+
+func unset(option string) []sessionhost.Option { return sessionhost.UnsetOptions(bare(option)) }
 
 type hookPayload struct {
 	ToolName              string          `json:"tool_name"`         // Claude Code
@@ -321,7 +368,7 @@ func newLeadSession(event string, p hookPayload) bool {
 func (p hookPayload) lead() bool { return p.AgentID == "" }
 
 // subagentCall writes nothing when a tmux read fails.
-func subagentCall(pane, event string, p hookPayload, now time.Time) []string {
+func subagentCall(pane, event string, p hookPayload, now time.Time) []sessionhost.Option {
 	var cur []sessionhost.Subagent
 	harness := ""
 	switch event {
@@ -329,7 +376,7 @@ func subagentCall(pane, event string, p hookPayload, now time.Time) []string {
 		if !newLeadSession(event, p) {
 			return nil
 		}
-		return sessionhost.UnsetPaneCall(pane, sessionhost.SubagentsOption)
+		return unset(sessionhost.SubagentsOption)
 	case "agentStop", "userPromptSubmitted":
 		if !p.lead() {
 			return nil
@@ -340,12 +387,12 @@ func subagentCall(pane, event string, p hookPayload, now time.Time) []string {
 			return nil
 		}
 		if event == "Stop" {
-			harness, _ = tmuxOut(sessionhost.CurrentHarnessCall(pane)...)
+			harness, _ = paneHarness(pane)
 			if harness == "codex" {
 				return nil
 			}
 		}
-		raw, err := tmuxOut(sessionhost.PaneOptionCall(pane, sessionhost.SubagentsOption)...)
+		raw, err := ownOption(pane, sessionhost.SubagentsOption)
 		if err != nil {
 			return nil
 		}
@@ -358,9 +405,9 @@ func subagentCall(pane, event string, p hookPayload, now time.Time) []string {
 	case next == sessionhost.EncodeSubagents(cur):
 		return nil
 	case next == "":
-		return sessionhost.UnsetPaneCall(pane, sessionhost.SubagentsOption)
+		return unset(sessionhost.SubagentsOption)
 	}
-	return sessionhost.SetPaneCall(pane, sessionhost.SubagentsOption, next)
+	return set(sessionhost.SubagentsOption, next)
 }
 
 const monitorsOption = sessionhost.MonitorsOption
@@ -422,16 +469,16 @@ func monitorList(event string, p hookPayload, cur []string) (next []string, held
 }
 
 // monitorCall writes nothing and holds nothing when the tmux read fails.
-func monitorCall(pane, event string, p hookPayload) (call []string, held bool) {
+func monitorCall(pane, event string, p hookPayload) (writes []sessionhost.Option, held bool) {
 	switch {
 	case monitorID(event, p) != "":
 	case event == "Stop" && slices.ContainsFunc(p.BackgroundTasks, func(t backgroundTask) bool { return t.Status == "running" }):
 	case event == "Stop" && p.BackgroundTasks != nil:
-		return sessionhost.UnsetPaneCall(pane, monitorsOption), false
+		return unset(monitorsOption), false
 	default:
 		return nil, false
 	}
-	raw, err := tmuxOut(sessionhost.PaneOptionCall(pane, monitorsOption)...)
+	raw, err := ownOption(pane, monitorsOption)
 	if err != nil {
 		return nil, false
 	}
@@ -441,14 +488,14 @@ func monitorCall(pane, event string, p hookPayload) (call []string, held bool) {
 	case slices.Equal(next, cur):
 		return nil, held
 	case len(next) == 0:
-		return sessionhost.UnsetPaneCall(pane, monitorsOption), held
+		return unset(monitorsOption), held
 	}
-	return sessionhost.SetPaneCall(pane, monitorsOption, strings.Join(next, " ")), held
+	return set(monitorsOption, strings.Join(next, " ")), held
 }
 
 // transcriptCall writes time, source and path in one option so a reader never sees
 // a torn pair; the .jsonl ending keeps it from ending in tmux's ";" separator.
-func transcriptCall(pane, event string, p hookPayload, now time.Time) []string {
+func transcriptCall(pane, event string, p hookPayload, now time.Time) []sessionhost.Option {
 	path := p.TranscriptPath
 	switch event {
 	case "SessionStart":
@@ -474,7 +521,7 @@ func transcriptCall(pane, event string, p hookPayload, now time.Time) []string {
 			stamp += ",0"
 		}
 	}
-	return sessionhost.SetPaneCall(pane, sessionhost.TranscriptOption, stamp+" "+source+" "+path)
+	return set(sessionhost.TranscriptOption, stamp+" "+source+" "+path)
 }
 
 var copilotSessionID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -488,24 +535,24 @@ func copilotChatTranscript(chatFleet, copilotHome, id string) string {
 }
 
 // chatPromptCall stamps each prompt of a fleet's chat; a freeform launch's idempotency key is built from the stamp.
-func chatPromptCall(pane, event, chatFleet string, now time.Time) []string {
+func chatPromptCall(pane, event, chatFleet string, now time.Time) []sessionhost.Option {
 	if event != "UserPromptSubmit" && event != "userPromptSubmitted" || chatFleet == "" {
 		return nil
 	}
-	return sessionhost.SetPaneCall(pane, sessionhost.Prefix+sessionhost.ChatPromptOpt, strconv.FormatInt(now.UnixNano(), 10))
+	return set(sessionhost.Prefix+sessionhost.ChatPromptOpt, strconv.FormatInt(now.UnixNano(), 10))
 }
 
 // rolloutsCall keeps every rollout a Codex pane starts, since /new and a resume each begin one whose
 // tokens the next does not hold. It reads nothing for other events, paths and harnesses.
-func rolloutsCall(pane, event string, p hookPayload) []string {
+func rolloutsCall(pane, event string, p hookPayload) []sessionhost.Option {
 	path := p.TranscriptPath
 	if event != "SessionStart" || !sessionhost.RolloutPathOK(path) {
 		return nil
 	}
-	if h, err := tmuxOut(sessionhost.CurrentHarnessCall(pane)...); err != nil || strings.TrimSpace(h) != "codex" {
+	if h, err := paneHarness(pane); err != nil || strings.TrimSpace(h) != "codex" {
 		return nil
 	}
-	cur, err := tmuxOut(sessionhost.PaneOptionCall(pane, sessionhost.RolloutsOption)...)
+	cur, err := ownOption(pane, sessionhost.RolloutsOption)
 	if err != nil {
 		return nil
 	}
@@ -514,7 +561,7 @@ func rolloutsCall(pane, event string, p hookPayload) []string {
 	if next == cur {
 		return nil
 	}
-	return sessionhost.SetPaneCall(pane, sessionhost.RolloutsOption, next)
+	return set(sessionhost.RolloutsOption, next)
 }
 
 // A lead held by a Monitor isn't marked crew-held: the Monitor wakes it.
@@ -567,8 +614,7 @@ func crewPaneWorking(f crewPaneFact, now time.Time) bool {
 // readCrewFacts has a crew pane write its own idle before reading the others: of
 // two boats that stop together, the later read sees both idle.
 func readCrewFacts(pane string, now time.Time) crewFacts {
-	const sep = sessionhost.RowSeparator
-	out, err := tmuxOut(sessionhost.SessionPanesCall(pane)...)
+	found, err := paneSession(pane)
 	if err != nil {
 		return crewFacts{CrewReadFailed: true}
 	}
@@ -579,19 +625,16 @@ func readCrewFacts(pane string, now time.Time) crewFacts {
 		fact crewPaneFact
 	}
 	var crew []row
-	for _, line := range strings.Split(out, "\n") {
-		c := strings.Split(line, sep)
-		if len(c) != 6 {
-			continue
+	for _, r := range found.Panes {
+		id := string(r.ID)
+		if r.CrewName == "" && r.CrewHeld != "" {
+			lead = id
 		}
-		if c[2] == "" && c[5] != "" {
-			lead = c[0]
-		}
-		if c[0] == pane {
+		if id == pane {
 			own = true
-			f.ThisIsCrew = c[2] != ""
-		} else if c[2] != "" {
-			crew = append(crew, row{c[0], crewPaneFact{Dead: c[1] == "1", HasActivity: c[4] != "", Launched: c[3]}})
+			f.ThisIsCrew = r.CrewName != ""
+		} else if r.CrewName != "" {
+			crew = append(crew, row{id, crewPaneFact{Dead: r.Dead, HasActivity: r.Activity != "", Launched: r.Launched}})
 		}
 	}
 	if !own {
@@ -601,11 +644,13 @@ func readCrewFacts(pane string, now time.Time) crewFacts {
 		if lead == "" {
 			return f
 		}
-		_, _ = tmuxOut(sessionhost.SetPaneCall(pane, sessionhost.StateOption, sessionhost.CrewIdle)...)
+		_, _ = paneRead(func(ctx context.Context, ops sessionhost.Ops) (struct{}, error) {
+			return struct{}{}, ops.SetPaneBatches(ctx, []sessionhost.PaneBatch{{Pane: sessionhost.PaneID(pane), Options: set(sessionhost.StateOption, sessionhost.CrewIdle)}})
+		})
 	}
 	for _, r := range crew {
 		if !r.fact.Dead {
-			r.fact.State, _ = tmuxOut(sessionhost.PaneOptionCall(r.id, sessionhost.StateOption)...)
+			r.fact.State, _ = ownOption(r.id, sessionhost.StateOption)
 		}
 		if crewPaneWorking(r.fact, now) {
 			f.CrewWorking = true
@@ -623,15 +668,15 @@ var paneID = regexp.MustCompile(`^%[0-9]+$`)
 
 // crewTranscriptCall's path needs no escaping: ValidCrewTranscriptPath refused
 // every character that would need it.
-func crewTranscriptCall(pane, event string, p hookPayload) []string {
+func crewTranscriptCall(pane, event string, p hookPayload) []sessionhost.Option {
 	path := p.TranscriptPath
 	if event == "agentStop" && p.lead() && p.TranscriptCopilot != "" {
 		path = p.TranscriptCopilot
 	}
-	if !paneID.MatchString(pane) || !sessionhost.ValidCrewTranscriptPath(path) {
+	if !paneID.MatchString(sessionhost.TmuxPane(pane)) ||!sessionhost.ValidCrewTranscriptPath(path) {
 		return nil
 	}
-	return sessionhost.CrewTranscriptCall(pane, path)
+	return set(sessionhost.CrewTranscriptOption, path)
 }
 
 // chatContext is the stdout a fleet's chat hook prints for event, in the form Claude Code adds to context; "" when

@@ -37,7 +37,7 @@ type statuslineEnv struct {
 	ManagedPath string // the managed settings file
 	Timeout     time.Duration
 	Now         func() time.Time
-	Write       func(call []string) error
+	Write       func([]sessionhost.PaneBatch) error
 }
 
 // Statusline never fails: Claude blanks its status line on a non-zero exit.
@@ -50,9 +50,18 @@ func Statusline(args []string, std IO) error {
 	})
 }
 
-// A hung tmux server must not stop the engineer's line from running.
-func writeWithin(call []string) error {
-	return sessionhost.WriteCurrentWithin(call, sessionhost.CurrentDeadline)
+// A hung tmux server must not stop the engineer's line from running. Every batch is the line's own pane.
+func writeWithin(batches []sessionhost.PaneBatch) error {
+	ops, pane, err := sessionhost.OpenFromEnv()
+	if err != nil {
+		return err
+	}
+	for i := range batches {
+		batches[i].Pane = pane
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sessionhost.CurrentDeadline)
+	defer cancel()
+	return ops.SetPaneBatches(ctx, batches)
 }
 
 func runStatusline(args []string, std IO, env statuslineEnv) error {
@@ -63,7 +72,7 @@ func runStatusline(args []string, std IO, env statuslineEnv) error {
 	// Kept before the engineer's line runs: Claude cancels a running line on the next update.
 	if env.Pane != "" && env.Write != nil {
 		if v := keptStatusline(raw, env.Now()); v != "" {
-			_ = env.Write(sessionhost.SetPaneCall(env.Pane, sessionhost.StatuslineOption, v))
+			_ = env.Write([]sessionhost.PaneBatch{{Pane: sessionhost.PaneID(env.Pane), Options: set(sessionhost.StatuslineOption, v)}})
 		}
 	}
 	// AdmiralBot loads project settings only, so Claude would show no user status line there.

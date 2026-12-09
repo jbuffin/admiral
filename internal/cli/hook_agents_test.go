@@ -245,7 +245,7 @@ func TestSubagentCallClearsOnANewLeadSession(t *testing.T) {
 			if err := json.Unmarshal([]byte(c.payload), &p); err != nil {
 				t.Fatal(err)
 			}
-			if got := subagentCall("%1", c.event, p, now); !reflect.DeepEqual(got, unset) {
+			if got := argv("%1", subagentCall("%1", c.event, p, now)); !reflect.DeepEqual(got, unset) {
 				t.Errorf("subagentCall = %v, want the call that unsets the list: %v", got, unset)
 			}
 		})
