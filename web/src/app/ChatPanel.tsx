@@ -547,7 +547,7 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
   const state = usePeekEntry(peek, entries, queue, rerender, leave);
   return (
     <InboxRail
-      title="Inbox · All fleets · oldest first"
+      title="Inbox · All fleets"
       entries={entries}
       now={now}
       peek={state}

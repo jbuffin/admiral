@@ -32,7 +32,7 @@ function BridgeRail({ ship, rail: { queue, entries, now, rerender } }: { ship: S
   const peek = usePeekEntry(target, entries, queue, rerender, leave);
   return (
     <InboxRail
-      title={`Inbox · ${ship.name} · oldest first`}
+      title={`Inbox · ${ship.name}`}
       entries={entries}
       now={now}
       peek={peek}
