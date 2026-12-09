@@ -45,6 +45,7 @@ import { IssueLabels } from './IssueLabels';
 import { LaunchForm } from './LaunchDialog';
 import { campaignPath, go } from './router';
 import { bridgeSearch } from './peekLink';
+import { usePollUntil } from './hooks/poll';
 import { Sheet } from './Sheet';
 import { MessageSheet } from './ModuleActions';
 import { commitmentMarks } from './chatSettings';
@@ -537,11 +538,16 @@ function WorkOnThis({ campaign, workRef, onSent }: { campaign: Campaign; workRef
   const text = `work on ${workRef}${autoMerge ? ' with auto-merge on' : ''}`;
 
   // The fast re-read gives AdmiralBot a minute to record the commitment before the page offers to send again.
-  useEffect(() => {
-    if (sent === null) return;
-    const t = setTimeout(() => setAgain(true), SLOW_POLL_MS);
-    return () => clearTimeout(t);
-  }, [sent]);
+  const sentAt = useRef(0);
+  usePollUntil(
+    () => {
+      if (Date.now() - sentAt.current < SLOW_POLL_MS) return false;
+      setAgain(true);
+      return true;
+    },
+    [sent],
+    { everyMs: 1000, active: sent !== null && !again },
+  );
 
   const send = async (message: string) => {
     if (sending.current) return;
@@ -566,6 +572,7 @@ function WorkOnThis({ campaign, workRef, onSent }: { campaign: Campaign; workRef
     setBusy(false);
     setAsking(false);
     if (!ok) return;
+    sentAt.current = Date.now();
     setSent(message);
     setAgain(false);
     onSent();
