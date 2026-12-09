@@ -129,8 +129,10 @@ export const reachedStudio = (server: ReturnType<typeof stubServer>) => server.s
 export const askedStudio = () => opens().filter((m) => m.station === STUDIO);
 
 /** Lets the page finish loading and each socket open run, which re-asks every station, before a test looks for what was not sent. */
-export async function settled(page: { fleets: { loaded: { value: boolean } } }) {
+export async function settled(page: { fleets: { loaded: { value: boolean }; activeFleetAddress: { value: { station?: string } | null } } }) {
   await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+  // The fleet must already resolve to Studio, or a socket open has nothing to ask for with or without the gate.
+  await vi.waitFor(() => expect(page.fleets.activeFleetAddress.value?.station).toBe(STUDIO));
   for (const s of FakeSocket.ships()) s.onopen?.();
   await act(async () => {
     await Promise.resolve();

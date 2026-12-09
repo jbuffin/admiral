@@ -307,6 +307,8 @@ test("a module's deep link reads that the station is offline instead of loading,
   await settled(page);
   expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
   expect(loading()).toBeNull();
+  expect(text('Local release')).toBeNull();
+  expect(strays(page.server)).toEqual([]);
   expect(reachedStudio(page.server)).toEqual([]);
   expect(askedStudio()).toEqual([]);
   expect(page.router.loc.value.path).toBe('/app/deploys');
@@ -320,6 +322,8 @@ test("the Orders surface reads that the station is offline instead of loading, a
   expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
   expect(loading()).toBeNull();
   expect(text('Far order')).toBeNull();
+  expect(text('Local order')).toBeNull();
+  expect(strays(page.server)).toEqual([]);
   expect(reachedStudio(page.server)).toEqual([]);
   expect(askedStudio()).toEqual([]);
 });
@@ -353,4 +357,18 @@ test('a module page loads again, with no reload, once the station returns', asyn
   await far();
   await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
   expect(text(OFFLINE_LINE)).toBeNull();
+});
+
+test('the Orders surface loads again, with no reload, once the station returns', async () => {
+  const page = await show(`/app/orders?fleet=${AWAY}`, undefined, GONE);
+  local();
+  await settled(page);
+  await screen.findByText(OFFLINE_LINE);
+  await act(async () => {
+    page.link.offline.value = {};
+  });
+  await far();
+  await vi.waitFor(() => expect(text('Far order')).toBeTruthy());
+  expect(text(OFFLINE_LINE)).toBeNull();
+  expect(text('Local order')).toBeNull();
 });
