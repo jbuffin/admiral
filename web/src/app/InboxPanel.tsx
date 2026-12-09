@@ -5,6 +5,7 @@ import { syncSharedQueue, queueRev } from './attention';
 import { sharedInboxQueue, type Entry, type InboxQueue } from './inbox';
 import { call } from './api';
 import { Button } from './Button';
+import { Icon } from './Icon';
 import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
 import { MarkdownView } from './MarkdownView';
@@ -168,7 +169,13 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
 
 function OrderToggle() {
   const label = reviewOrder.value === 'newest' ? 'To review: newest first' : 'To review: oldest first';
-  return <Button label={label} variant="quiet" onClick={toggleReviewOrder} />;
+  return (
+    <span class="order-toggle" title={label}>
+      <Button icon variant="quiet" label={label} onClick={toggleReviewOrder}>
+        <Icon name={reviewOrder.value === 'newest' ? 'sort-newest' : 'sort-oldest'} size={16} />
+      </Button>
+    </span>
+  );
 }
 
 export function InboxPanel({ surface, title, phone }: { surface: Surface; title: boolean; phone: boolean }) {
@@ -226,12 +233,15 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
   const list = (
     <main class={phone ? 'panel' : 'panel inbox-list'}>
       {title ? <h1>{surface.title}</h1> : null}
-      <p class="line">Needs an answer oldest first, {orderWords()}. <OrderToggle /></p>
-      {groups.map((g) => (
+      <p class="line">Needs an answer oldest first, {orderWords()}.</p>
+      {groups.map((g, i) => (
         <section key={g.id} class="ship-group" aria-labelledby={`inbox-${g.id}`}>
-          <h2 id={`inbox-${g.id}`} class="group-head">
-            {g.title} <span class="count">{g.rows.length}</span>
-          </h2>
+          <div class="group-bar">
+            <h2 id={`inbox-${g.id}`} class="group-head">
+              {g.title} <span class="count">{g.rows.length}</span>
+            </h2>
+            {i === 0 ? <OrderToggle /> : null}
+          </div>
           <ul class="ship-list">
             {g.rows.map((e) => (
               <Row key={e.key} e={e} now={now} phone={phone} selected={open?.key === e.key && !closing} fold={(text) => foldKey(e.key, text)} />
