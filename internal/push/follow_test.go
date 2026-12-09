@@ -43,6 +43,7 @@ type followRig struct {
 	f        *push.Followers
 	w        *push.Watcher
 	url      string
+	base     string // the server's http URL
 	ready    atomic.Bool
 	watching atomic.Bool
 	notifyOn sync.Map // fleet -> false when Notify is off
@@ -61,11 +62,17 @@ type followOpts struct {
 	queue       int
 	send        func(*server.Client, []byte) error
 	record      push.FollowRecorder
+	badge       func([]ships.Ship, []inbox.Item) int
+	modules     []server.Module
 }
 
 // newFollowRig serves /ws/v1 with an Authorization header meaning bearer, behind a Watcher feeding the Followers and the hub.
 func newFollowRig(t *testing.T, o ...followOpts) *followRig {
 	t.Helper()
+	var modules []server.Module
+	if len(o) > 0 {
+		modules = o[0].modules
+	}
 	r := &followRig{t: t, joined: make(chan struct{}, 64), handled: make(chan struct{}, 64), hub: server.NewHub(), clock: &followClock{now: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)}}
 	r.ready.Store(true)
 	cfg := push.FollowersConfig{Now: r.clock.Now, Ready: r.ready.Load}
@@ -77,13 +84,16 @@ func newFollowRig(t *testing.T, o ...followOpts) *followRig {
 	if len(o) > 0 && o[0].hubWatching {
 		watching = r.hub.Watching
 	}
+	if len(o) > 0 && o[0].badge != nil {
+		r.f.SetBadge(o[0].badge)
+	}
 	r.w = push.NewWatcher(watching, func(fleet string) bool {
 		v, ok := r.notifyOn.Load(fleet)
 		return !ok || v.(bool)
 	}, push.NewAlertSink(r.hub), r.f)
 	srv := httptest.NewServer((&server.Server{
 		Hub:     r.hub,
-		Modules: []server.Module{joinProbe{r.joined}},
+		Modules: append([]server.Module{joinProbe{r.joined}}, modules...),
 		Bearer:  func(req *http.Request) bool { return req.Header.Get("Authorization") != "" },
 		Device:  func(req *http.Request) string { return req.Header.Get("X-Device") },
 		Messages: map[string]server.MessageHandler{
@@ -104,6 +114,7 @@ func newFollowRig(t *testing.T, o ...followOpts) *followRig {
 		},
 	}).Handler())
 	t.Cleanup(srv.Close)
+	r.base = srv.URL
 	r.url = "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/v1"
 	r.w.Ships([]ships.Ship{working("Dory"), working("Nemo")})
 	r.w.Inbox(nil)

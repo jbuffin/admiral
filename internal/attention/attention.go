@@ -100,6 +100,8 @@ type Service struct {
 	Ready func() bool
 	// Home is $ADMIRAL_HOME, where what was viewed is kept; empty keeps it in memory only.
 	Home string
+	// Moved is called after the viewed POST has marked what was viewed, with no lock held, so push followers can send the new badge.
+	Moved func()
 
 	// mu guards what follows. Lists are read under it where they decide what to forget or mark.
 	mu     sync.Mutex
@@ -119,6 +121,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 }
+
+// Badge is the group's badge count for these lists of this Admiral's ships and inbox: entries not yet viewed, with the connected stations' entries read live.
+func (s *Service) Badge(shipList []ships.Ship, items []inbox.Item) int { return 0 }
 
 func (s *Service) ready() bool { return s.Ready == nil || s.Ready() }
 

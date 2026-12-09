@@ -200,6 +200,12 @@ func (f *Followers) Snapshot(shipList []ships.Ship, items []inbox.Item) {
 	f.mu.Unlock()
 }
 
+// SetBadge sets how Followers works out the group's badge count from this Admiral's lists.
+func (f *Followers) SetBadge(badge func([]ships.Ship, []inbox.Item) int) {}
+
+// BadgeMoved tells Followers the badge may have moved with no push, so each follower that lacks the current one gets it.
+func (f *Followers) BadgeMoved() {}
+
 // Settle sends the count to each follower that has not had it.
 func (f *Followers) Settle() {
 	f.mu.Lock()

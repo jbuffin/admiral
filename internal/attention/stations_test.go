@@ -80,11 +80,10 @@ func TestTheCountAndBadgeCoverEveryConnectedStation(t *testing.T) {
 	g.connected(station(aID, theirs), station(bID, theirs, "stop:x@t"))
 	wantCounts(t, conn, 4, 4, "with two stations connected")
 	bearer, _ := g.connect(true)
-	if got := rawNext(t, bearer); got != `{"count":4,"type":"attention"}` {
-		t.Errorf("a bearer device was sent %s, want the group count and no badge", got)
-	}
+	wantCounts(t, bearer, 4, 4, "a bearer device on connect")
 	g.view()
 	wantCounts(t, conn, 4, 0, "after viewing")
+	wantCounts(t, bearer, 4, 0, "a bearer device after viewing")
 	g.connected(station(aID, theirs))
 	wantCounts(t, conn, 2, 0, "once a station disconnects")
 }
