@@ -53,8 +53,24 @@ A named thing with a capacity, such as a phone for on-device checks, that a laun
 _Avoid_: device, lock (a lock is how a person holds a unit, not the resource), blocked
 
 **Routine**:
-The engineer's standing rule for one fleet: when a schedule or a source event fires, do an action, gated by **Before acting**. A scheduled run is the engineer's own act; a source event goes through the Lookout. An event routine on the built-in GitHub source fires only for events on a repository among its checkout's remotes. It is never an order, a commitment or a standing order.
+The engineer's standing rule for one fleet: when a schedule or a source event fires, do an action, gated by **Before acting**. A scheduled run is the engineer's own act; a source event goes through the Lookout. An event routine on the built-in GitHub source fires only for events on a repository among its checkout's remotes, or, when its scope is **Every project** or **Chosen projects**, on those of the fleet's projects. It is never an order, a commitment or a standing order.
 _Avoid_: schedule, automation, cron job
+
+**Every project**:
+An event routine's scope that covers all of the fleet's projects instead of one checkout. Its ship launches in a checkout of the repo the event came from.
+_Avoid_: all repos, fleet-wide, any checkout
+
+**Chosen projects**:
+An event routine's scope that covers the fleet's projects the engineer picked. Like Every project, its ship launches in a checkout of the event's repo.
+_Avoid_: repo list, allowlist (that is the fleet's Repos Limit)
+
+**Checks failed**:
+The event fired when a check, from any CI and on any run, turns a watched ref red: a branch, or one of the engineer's own open pull requests. It fires once when the ref turns red, never again while it stays red, and is dropped if the ref turns green before a ship launches. Another person's pull request never fires it.
+_Avoid_: CI failure, action failure, broken build, red build
+
+**Watch**:
+What a Checks failed routine looks at: which branches (the default branch unless others are named), whether the engineer's own pull requests count, and which check names. Separate routines can hold separate watches.
+_Avoid_: filter, subscription, trigger
 
 **Mute rule**:
 A skip entry the engineer adds from an event card or an event proposal: it skips later events of one routine from one sender, or with one dedupe key. It lands in the fleet's Limits, scoped to that routine, and is removed there.

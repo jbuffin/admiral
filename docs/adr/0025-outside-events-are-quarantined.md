@@ -1,6 +1,6 @@
 # 25. Outside events are quarantined: trigger tiers, a Go-computed ceiling and a tool-less Lookout
 
-Status: accepted, amended by [ADR 0035](0035-harness-features-follow-probed-capabilities.md) (A3 drops to A1 without a restricted-capable harness, Admiral picks the judge harness and models, and the advisor joins the judge calls)
+Status: accepted, amended by [ADR 0035](0035-harness-features-follow-probed-capabilities.md) (A3 drops to A1 without a restricted-capable harness, Admiral picks the judge harness and models, and the advisor joins the judge calls); amended by [ADR 0068](0068-checks-failed-events-are-tiered-by-the-red-commit.md) (Checks failed events are tiered by the red commit and are not ignored when an Admiral ship made it)
 
 ## Context
 
