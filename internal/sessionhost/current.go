@@ -73,31 +73,13 @@ func ValidStopID(s string) bool {
 	return true
 }
 
-// The reason goes first so the poll never sees needs_you without it. ifUnset (-o) keeps
-// permission:Bash whichever order Claude's PermissionRequest and Notification come in;
-// -q keeps a set reason from making tmux skip the state write.
-// Each needs_you write mints the stop id (an ifUnset one only when none stands) and working clears it, so an
-// answer can be bound to the one prompt it was posted for. The answered mark is left alone: it names its stop, and the card reads it after the ship works.
+// StateCall is StateOptions as one tmux call on the pane.
 func StateCall(pane, reason string, ifUnset bool, state string) []string {
-	reasonCall := []string{"set", "-p"}
-	switch {
-	case reason == "":
-		reasonCall = append(reasonCall, "-u", "-t", pane, ReasonOption)
-	case ifUnset:
-		reasonCall = append(reasonCall, "-o", "-q", "-t", pane, ReasonOption, reason)
-	default:
-		reasonCall = append(reasonCall, "-t", pane, ReasonOption, reason)
+	calls := make([][]string, 0, 3)
+	for _, o := range StateOptions(reason, ifUnset, state) {
+		calls = append(calls, setOptionArgs("set", true, pane, o))
 	}
-	var stop []string
-	switch {
-	case state == "needs_you" && ifUnset:
-		stop = []string{"set", "-p", "-o", "-q", "-t", pane, Prefix + OptStopID, NewStopID()}
-	case state == "needs_you":
-		stop = []string{"set", "-p", "-t", pane, Prefix + OptStopID, NewStopID()}
-	case state == "working":
-		stop = UnsetPaneCall(pane, Prefix+OptStopID)
-	}
-	return Join(reasonCall, stop, SetPaneCall(pane, StateOption, state))
+	return Join(calls...)
 }
 
 // CrewTranscriptCall sets the option only where the pane's window has a crew name, so a

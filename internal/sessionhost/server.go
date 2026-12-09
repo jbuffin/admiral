@@ -331,11 +331,17 @@ type CrewSpec struct {
 
 // StartCrew kills the window when it cannot be started.
 func (s Server) StartCrew(spec CrewSpec) error {
+	_, err := s.startCrew(spec)
+	return err
+}
+
+// startCrew is StartCrew and gives the new boat's pane id.
+func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 	target := "=" + spec.Session + ":"
 	cdir := literalDir(spec.Dir)
 	win, err := s.runSpawn(call{args: append([]string{"new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", target, "-n", spec.Name, "-c", cdir, "--"}, placeholder...)})
 	if err != nil {
-		return fmt.Errorf("tmux could not create the crew window: %s", strings.TrimSpace(win))
+		return "", fmt.Errorf("tmux could not create the crew window: %s", strings.TrimSpace(win))
 	}
 	w, pane, _ := strings.Cut(strings.TrimSpace(win), " ")
 	kill := func() { _, _ = s.run(call{args: []string{"kill-window", "-t", w}}) }
@@ -355,7 +361,7 @@ func (s Server) StartCrew(spec CrewSpec) error {
 	paneEnv, err := s.paneEnvArgs(spec.Session, pane)
 	if err != nil {
 		kill()
-		return fmt.Errorf("could not make the ship's private tmux directory: %w", err)
+		return "", fmt.Errorf("could not make the ship's private tmux directory: %w", err)
 	}
 	var envKVs []string
 	keys := make([]string, 0, len(spec.Env))
@@ -369,7 +375,7 @@ func (s Server) StartCrew(spec CrewSpec) error {
 		kv := k + "=" + spec.Env[k]
 		if len(kv) > MaxMessage {
 			kill()
-			return &LimitError{fmt.Sprintf("environment variable %s is too long to launch", k)}
+			return "", &LimitError{fmt.Sprintf("environment variable %s is too long to launch", k)}
 		}
 		envKVs = append(envKVs, kv)
 	}
@@ -377,10 +383,10 @@ func (s Server) StartCrew(spec CrewSpec) error {
 	for _, batch := range batches(cmds) {
 		if out, err := s.runSpawn(call{args: batch, path: spec.ClientPath}); err != nil {
 			kill()
-			return fmt.Errorf("tmux could not start the crew boat: %s", strings.TrimSpace(out))
+			return "", fmt.Errorf("tmux could not start the crew boat: %s", strings.TrimSpace(out))
 		}
 	}
-	return nil
+	return pane, nil
 }
 
 var ErrWindowGone = errors.New("crew window is gone")
