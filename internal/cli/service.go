@@ -172,7 +172,7 @@ func stableProgramPath() (string, error) {
 		out, err := exec.Command("brew", args...).Output()
 		return string(out), err
 	}
-	// brew isn't on PATH: the usual prefix, if it points at this install.
+	// When no brew on PATH names a link to this install, StablePath takes the usual prefix if that does.
 	if cand, ok := update.StablePath(resolved, brew, "/opt/homebrew/opt/admiral/bin/admiral"); ok {
 		return cand, nil
 	}
