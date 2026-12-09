@@ -422,6 +422,28 @@ test('keeps the module links of a fleet left before its station dropped, until f
   expect(nav().queryByRole('link', { name: /Far deploys/ })).toBeNull();
 });
 
+test("an offline station's kept module link draws the fallback glyph instead of asking the station for its icon", async () => {
+  const withIcon = [farBoard, { ...module('Far deploys'), icon_url: '/api/plugins/testplug/icon' }];
+  const icon = `/api/v1/stations/${STUDIO}/plugins/testplug/icon`;
+  const page = await show(`/app/deploys?fleet=${AWAY}`);
+  local();
+  await far(withIcon);
+  const link = () => nav().getByRole('link', { name: /Far deploys/ });
+  const img = () => link().querySelector('img');
+  await vi.waitFor(() => expect(img()?.getAttribute('src')).toBe(icon));
+  await choose(page, 'alpha');
+  await setOffline(page, GONE);
+
+  await choose(page, AWAY);
+  await vi.waitFor(() => expect(link()).toBeTruthy());
+  expect(img()).toBeNull();
+  expect(link().querySelector('svg')).toBeTruthy();
+
+  await setOffline(page, {});
+  await far(withIcon);
+  await vi.waitFor(() => expect(img()?.getAttribute('src')).toBe(icon));
+});
+
 const followed = (title: string) => ({
   id: 'camp-1',
   url: 'https://github.com/acme/api/issues/20',

@@ -16,7 +16,7 @@ import { forYouLinkText } from './orderDetail';
 import { watchPresence } from './presence';
 import { ToastRegion } from './ToastRegion';
 import { fleetRef } from './fleetAddress';
-import { ships, shipsLoaded } from './shipsLink';
+import { offlineStation, ships, shipsLoaded } from './shipsLink';
 import { ShellOverlays } from './ShellOverlays';
 import { call, iconSrc, type Ship } from './api';
 import { CrewPage } from './CrewPage';
@@ -68,6 +68,8 @@ function ModuleLink({ item, class: cls, size, onNavigate }: { item: ModuleItem; 
   const current = !surfaceOf(loc.value.path) && moduleOf(loc.value.path)?.key === item.key;
   const search = fleetSearch.value;
   const href = modulePath(item.key);
+  // An offline station is asked for nothing, and an icon is a request too.
+  const icon = offlineStation(item.station) ? '' : iconSrc(item.icon_url, item.station);
   return (
     <a
       class={cls}
@@ -80,7 +82,7 @@ function ModuleLink({ item, class: cls, size, onNavigate }: { item: ModuleItem; 
         onNavigate?.();
       }}
     >
-      {iconSrc(item.icon_url, item.station) ? <img src={iconSrc(item.icon_url, item.station)} alt="" width={size} height={size} /> : <Icon name="orders" size={size} />}
+      {icon ? <img src={icon} alt="" width={size} height={size} /> : <Icon name="orders" size={size} />}
       {item.name}
       <WaitingBadge count={item.waiting} />
     </a>
