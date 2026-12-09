@@ -106,7 +106,8 @@ func readRows(read func(nonce string) ([]string, error)) (whole, cut []string, e
 }
 
 // partial: a cut row named no known session, so one missing from this read may still be there.
-func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]Session, unreadable []string, partial bool) {
+// cutKnown: a cut row of a known session, which a later read may give whole; a malformed row stays malformed.
+func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]Session, unreadable []string, partial, cutKnown bool) {
 	sessions, unreadable = parseRows(whole, known)
 	for _, row := range cut {
 		name, _, named := strings.Cut(row, sep) // without a separator the name itself may be cut
@@ -114,7 +115,11 @@ func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]
 			partial = true
 			continue
 		}
-		if name != Internal && !slices.Contains(unreadable, name) {
+		if name == Internal {
+			continue
+		}
+		cutKnown = true
+		if !slices.Contains(unreadable, name) {
 			delete(sessions, name)
 			unreadable = append(unreadable, name)
 		}
@@ -127,7 +132,7 @@ func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]
 		}
 	}
 	sort.Strings(unreadable)
-	return sessions, unreadable, partial
+	return sessions, unreadable, partial, cutKnown
 }
 
 // A range of literal bytes: the colon in [[:cntrl:]] would end a tmux format modifier.
@@ -514,7 +519,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	next, unreadable, partial := parseRead(rows, cut, known)
+	next, unreadable, partial, cutKnown := parseRead(rows, cut, known)
 	h.noteClashes(crewClashes(rows, known))
 	if h.onFirst != nil && !closed(h.ready) {
 		h.onFirst(slices.Collect(maps.Keys(next)))
@@ -524,7 +529,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	if h.onRead != nil {
 		h.onRead()
 	}
-	return partial || len(unreadable) > 0, nil
+	return partial || cutKnown, nil
 }
 
 // inflight is a command list written to tmux and not yet fully answered.
@@ -820,7 +825,7 @@ func readSessions(run func(args ...string) ([]string, error)) ([]Session, error)
 	if err != nil {
 		return nil, err
 	}
-	found, _, _ := parseRead(rows, cut, known)
+	found, _, _, _ := parseRead(rows, cut, known)
 	out := make([]Session, 0, len(found))
 	for _, s := range found {
 		out = append(out, s)

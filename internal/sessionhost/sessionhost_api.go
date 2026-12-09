@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -52,6 +53,13 @@ type PaneSpec struct {
 
 // Size is a pane's window in character cells.
 type Size struct{ Cols, Rows int }
+
+// SizeMemo is what Grow saw before it resized: RestoreSize puts it back.
+type SizeMemo struct {
+	Before Size
+	Own    string // the window's own window-size option, "" when unset
+	Grown  bool
+}
 
 // Key is a key SendKey presses.
 type Key string
@@ -175,6 +183,15 @@ func TmuxServers(h SessionHost) (view Servers, station *Host, ok bool) {
 	return t.view, t.host, true
 }
 
+// StartAt is Start for a caller that holds the tmux path and socket itself, and also gives the *Host under it for code that still takes one: Run it once. Transitional: the *Host goes with the last such caller.
+func StartAt(tmux, sock string) (SessionHost, *Host) {
+	h := &tmuxHost{tmuxOps: opsAt(tmux, sock), host: New(tmux, sock)}
+	return h, h.host
+}
+
+// OpenAt is Open for a caller that holds the tmux path and socket itself. Transitional, like StartAt.
+func OpenAt(tmux, sock string) Ops { return opsAt(tmux, sock) }
+
 func socketIn(home string) string { return filepath.Join(home, "tmux.sock") }
 
 // StateOptions are one state change's writes: ifUnset keeps permission:Bash whichever order Claude's two hooks come in, and a stop id is minted on needs_you only when none stands.
@@ -188,6 +205,25 @@ func StateOptions(reason string, ifUnset bool, state string) []Option {
 		opts = append(opts, Option{Name: OptStopID, Unset: true})
 	}
 	return append(opts, Option{Name: "state", Value: state})
+}
+
+// StopAnsweredOptions marks which route answered the stop; value is "<id>" or "<id> <via>", and empty clears the mark.
+func StopAnsweredOptions(value string) []Option {
+	return []Option{{Name: OptStopAnswered, Value: value, Unset: value == ""}}
+}
+
+// ActivityOptions stamps the pane's activity as a hook does, in UTC, so a key counts as the boat's first sign of life.
+func ActivityOptions(at time.Time) []Option {
+	return []Option{{Name: strings.TrimPrefix(ActivityOption, Prefix), Value: at.UTC().Format(time.RFC3339)}}
+}
+
+// UnsetOptions removes each option quietly: one never set is no error.
+func UnsetOptions(names ...string) []Option {
+	opts := make([]Option, len(names))
+	for i, n := range names {
+		opts[i] = Option{Name: n, Unset: true}
+	}
+	return opts
 }
 
 // setOptionArgs adds -q to -o and -u so a value already set (or never set) does not stop the later writes of the list.
