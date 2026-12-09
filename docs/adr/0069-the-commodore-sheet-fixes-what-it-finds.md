@@ -21,7 +21,7 @@ The Commodore badge could Install and Update, but a **Loose copy** only got advi
 ### AdmiralBot
 
 - Two MCP tools, `fix_commodore` and `commodore_status`, call those routes for the chat's own fleet. AdmiralBot still has no file or shell tools.
-- It fixes only on the engineer's current instruction, typed or sent from the sheet, never on a commitment, a routine, a digest, a report turn or a scout. Routines and ships can't. The fix record names who started it.
+- It fixes only on the engineer's current instruction, typed or sent from the sheet, never on a commitment or a routine. The server refuses the call in a report, digest or scout turn; the rest stays with the prompt, as in ADR 0023. Routines and ships can't. The fix record names who started it.
 
 ### Switching a loose copy to the harness plugin
 
