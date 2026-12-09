@@ -11,8 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
-
+	"github.com/jbuffin/admiral/internal/fsnotify"
 	"github.com/jbuffin/admiral/internal/standing"
 )
 

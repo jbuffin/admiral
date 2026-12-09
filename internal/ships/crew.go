@@ -130,7 +130,7 @@ func runningSubagents(agents []sessionhost.Subagent) []sessionhost.Subagent {
 func crewSignature(sh Ship) string {
 	var b strings.Builder
 	for _, c := range sh.Crew {
-		b.WriteString("|" + c.Name + "=" + c.Status + ":" + c.Reason)
+		b.WriteString("|" + c.Name + "=" + c.Status + ":" + c.Reason + ":" + strconv.FormatBool(c.Conversation))
 	}
 	for _, a := range sh.Agents {
 		// A space is in neither a safe token nor a time.

@@ -222,6 +222,8 @@ type Service struct {
 	PairedStations func() map[string]string
 	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
 	sentNow func() time.Time
+	// ticks replaces Run's ticker so a test decides when a tick happens; nil is a real ticker.
+	ticks   <-chan time.Time
 	sentMu  sync.Mutex      // orders the changes to sent orders; never taken while mu is held
 	sending map[string]bool // by record: the sent orders whose call is open; under sentMu
 
@@ -604,6 +606,7 @@ func (s *Service) Run(ctx context.Context) {
 	events, cancel := s.Host.Subscribe()
 	defer cancel()
 	defer s.settleWG.Wait()
+	var seen string
 	select {
 	case <-s.Host.Ready():
 		// A ship that died while Admiral was stopped gets its `ended` first.
@@ -617,14 +620,17 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		_ = s.Host.Sync(ctx)
 		s.keep()
-		s.broadcast()
+		seen = s.broadcastSeen()
 	case <-ctx.Done():
 		return
 	}
 	sailing := map[string]time.Time{} // exit-0 ships by when they were first seen dead
-	seen := s.signature()
-	timer := time.NewTicker(tick)
-	defer timer.Stop()
+	ticks := s.ticks
+	if ticks == nil {
+		timer := time.NewTicker(tick)
+		defer timer.Stop()
+		ticks = timer.C
+	}
 	for {
 		var bells []string
 		resumed := false
@@ -644,7 +650,7 @@ func (s *Service) Run(ctx context.Context) {
 				}
 			}
 			changed = true
-		case <-timer.C:
+		case <-ticks:
 			changed = s.signature() != seen
 		case <-ctx.Done():
 			return
@@ -668,14 +674,20 @@ func (s *Service) Run(ctx context.Context) {
 			s.keep()
 		}
 		if changed {
-			s.broadcast()
-			seen = s.signature()
+			seen = s.broadcastSeen()
 		}
 	}
 }
 
 func prunes(ev sessionhost.Event) bool {
 	return ev.Kind == sessionhost.SessionRemoved || ev.Kind == sessionhost.Resumed
+}
+
+// broadcastSeen takes the signature before sending, so a change made while sending differs from it and goes out again.
+func (s *Service) broadcastSeen() string {
+	sig := s.signature()
+	s.broadcast()
+	return sig
 }
 
 func (s *Service) signature() string {
