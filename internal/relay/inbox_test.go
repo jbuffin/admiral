@@ -157,7 +157,7 @@ func TestANewInboxOrAttentionMessageFiresItsChangeCallback(t *testing.T) {
 	}
 }
 
-func TestADroppedStationsItemsAndAttentionAreClearedUntilItSendsThemAgain(t *testing.T) {
+func TestADroppedStationsItemsAndAttentionAreKeptUntilItSendsThemAgain(t *testing.T) {
 	t.Parallel()
 	f := newFakeStation(t, func(n int) []string {
 		if n == 1 {
@@ -171,17 +171,31 @@ func TestADroppedStationsItemsAndAttentionAreClearedUntilItSendsThemAgain(t *tes
 	w.waitAttention(fromA(1, "item:saltpaw/q1"))
 	close(l.drop)
 	recv(t, w.ctx, w.delay.asked, "a reconnect delay")
-	w.waitItems()
-	w.waitAttention()
+	// The reconnect is parked in the delay, so nothing can race these.
+	if got, want := heldItems(t, w.r), []string{aID + "/q1"}; !slices.Equal(got, want) {
+		t.Errorf("holding items %q after the drop, want %q kept", got, want)
+	}
+	if got, want := w.r.Attention(), []attention.Remote{fromA(1, "item:saltpaw/q1")}; !reflect.DeepEqual(got, want) {
+		t.Errorf("attention %+v after the drop, want %+v kept", got, want)
+	}
 	select {
 	case w.delay.fire <- time.Time{}:
 	case <-w.ctx.Done():
 		t.Fatal("nothing waited on the delay")
 	}
 	w.waitHeld(aID + "/back")
-	if got := w.r.Attention(); len(got) != 0 {
-		t.Errorf("attention %+v on a connection that has sent none", got)
+	// It has returned but sent no items or attention yet, so the last ones stand.
+	if got, want := heldItems(t, w.r), []string{aID + "/q1"}; !slices.Equal(got, want) {
+		t.Errorf("holding items %q on a connection that has sent none, want %q", got, want)
 	}
+	if got, want := w.r.Attention(), []attention.Remote{fromA(1, "item:saltpaw/q1")}; !reflect.DeepEqual(got, want) {
+		t.Errorf("attention %+v on a connection that has sent none, want %+v", got, want)
+	}
+	l2 := recv(t, w.ctx, f.links, "the second connection")
+	l2.send <- inboxFrame("q2")
+	l2.send <- attentionFrame(2, "item:saltpaw/q2")
+	w.waitItems(aID + "/q2")
+	w.waitAttention(fromA(2, "item:saltpaw/q2"))
 }
 
 func TestAnInboxOrAttentionMessageItCannotHoldKeepsTheLastOneAndTheConnection(t *testing.T) {
