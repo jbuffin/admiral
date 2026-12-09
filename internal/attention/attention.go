@@ -134,6 +134,14 @@ func (s *Service) Badge(shipList []ships.Ship, items []inbox.Item) int {
 	return s.notViewed(entries)
 }
 
+// RemoteChanged is for when a station's entries come or go: it broadcasts the change and tells the followers the badge may have moved.
+func (s *Service) RemoteChanged() {
+	s.Changed()
+	if s.Moved != nil {
+		s.Moved()
+	}
+}
+
 func (s *Service) ready() bool { return s.Ready == nil || s.Ready() }
 
 // load reads the viewed keys once; a missing or corrupt file means nothing was viewed. Callers hold mu.

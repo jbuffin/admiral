@@ -61,17 +61,21 @@ type follower struct {
 type Followers struct {
 	cfg FollowersConfig
 
-	mu        sync.Mutex
-	seq       int
-	ring      []ringEntry
-	followers map[int]*follower
-	known     bool // the Watcher has processed both lists
-	count     int
-	badgeFn   func([]ships.Ship, []inbox.Item) int
-	shipList  []ships.Ship // the lists the last Snapshot held, which BadgeMoved recounts the badge from
-	items     []inbox.Item
-	gen       int // counts Snapshots, so a recount that raced one does not overwrite it
-	badge     int // the group's badge for those lists, -1 when no getter is set
+	// badgeMu serialises counting the badge, and is taken before f.mu and the getter's own locks, never under f.mu.
+	badgeMu sync.Mutex
+
+	mu          sync.Mutex
+	seq         int
+	ring        []ringEntry
+	followers   map[int]*follower
+	known       bool // the Watcher has processed both lists
+	count       int
+	badgeFn     func([]ships.Ship, []inbox.Item) int
+	shipList    []ships.Ship // the lists the last Snapshot held, which BadgeMoved recounts the badge from
+	items       []inbox.Item
+	snapshotted bool // a Snapshot has stored lists
+	unsettled   bool // a Snapshot has run whose pass has not yet settled
+	badge       int  // the group's badge for those lists, -1 when no getter is set
 
 	// smu guards socks and is never held across a Record call, so auth can ask Connected while it holds its own lock.
 	smu     sync.Mutex
@@ -223,17 +227,19 @@ type Snapshotter interface {
 
 func (f *Followers) Snapshot(shipList []ships.Ship, items []inbox.Item) {
 	n := attention.Count(shipList, items)
+	// badgeMu holds the getter and the store together with BadgeMoved's, so a recount never loses to an older one.
+	f.badgeMu.Lock()
+	defer f.badgeMu.Unlock()
 	f.mu.Lock()
 	fn := f.badgeFn
 	f.mu.Unlock()
-	// The getter takes the attention service's lock, so it runs outside f.mu.
 	badge := -1
 	if fn != nil {
 		badge = fn(shipList, items)
 	}
 	f.mu.Lock()
 	f.known, f.count, f.badge = true, n, badge
-	f.shipList, f.items, f.gen = shipList, items, f.gen+1
+	f.shipList, f.items, f.snapshotted, f.unsettled = shipList, items, true, true
 	f.mu.Unlock()
 }
 
@@ -245,27 +251,36 @@ func (f *Followers) SetBadge(badge func([]ships.Ship, []inbox.Item) int) {
 }
 
 // BadgeMoved tells Followers the badge may have moved with no push, so each follower that lacks the current one gets it.
-// It recounts from the lists the last Snapshot held, so it never counts an entry whose push has not gone yet.
+// It recounts from the lists the last Snapshot held, so it never counts an entry whose push has not gone yet, and it
+// leaves the sending to the Watcher's Settle while a pass has snapshotted but not settled, so a count never goes ahead of its push.
 func (f *Followers) BadgeMoved() {
+	f.badgeMu.Lock()
+	defer f.badgeMu.Unlock()
 	f.mu.Lock()
-	fn, shipList, items, gen := f.badgeFn, f.shipList, f.items, f.gen
+	fn, shipList, items, snapshotted := f.badgeFn, f.shipList, f.items, f.snapshotted
 	f.mu.Unlock()
-	if fn == nil || gen == 0 {
+	if fn == nil || !snapshotted {
 		return
 	}
 	badge := fn(shipList, items)
 	f.mu.Lock()
-	if f.gen == gen {
-		f.badge = badge
+	defer f.mu.Unlock()
+	f.badge = badge
+	if !f.unsettled {
+		f.settle()
 	}
-	f.mu.Unlock()
-	f.Settle()
 }
 
-// Settle sends the count and badge to each follower that has not had them.
+// Settle is the Watcher's: it sends the count and badge to each follower that has not had them, once a pass's pushes have gone.
 func (f *Followers) Settle() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.unsettled = false
+	f.settle()
+}
+
+// settle is called with f.mu held.
+func (f *Followers) settle() {
 	att := f.current()
 	if att == nil {
 		return

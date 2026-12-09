@@ -4,6 +4,7 @@ package push_test
 
 import (
 	"net/http"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -217,4 +218,49 @@ func TestViewingFromACookieOrABearerClientClearsTheFollowersBadgeAndAnItemRaises
 	if m := r.wantNext(live, "attention"); m.num("count") != 2 || badgeOf(t, m) != 0 {
 		t.Fatalf("after a bearer client viewed, got %v, want count 2 and badge 0", m)
 	}
+}
+
+func TestAViewDuringTheWatchersCountKeepsTheViewedBadge(t *testing.T) {
+	var remote atomic.Int32
+	remote.Store(2)
+	var calls atomic.Int32
+	blocked, release, passDone, moved := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	getter := func(sh []ships.Ship, items []inbox.Item) int {
+		v := attention.Count(sh, items) + int(remote.Load())
+		if calls.Add(1) == 3 { // the Watcher's pass, counted before the view
+			close(blocked)
+			<-release
+		}
+		return v
+	}
+	r := newFollowRig(t, followOpts{badge: getter})
+	r.ask("Dory")
+	live := r.follower()
+	calls.Store(2)
+	go func() { r.w.Ships([]ships.Ship{needsYou("Dory", "question"), working("Nemo")}); close(passDone) }()
+	<-blocked
+	remote.Store(0)
+	go func() { r.f.BadgeMoved(); close(moved) }()
+	// Give an unserialised recount the chance to finish and be overwritten by the older count; serialised, it waits for the pass.
+	for i := 0; i < 2000; i++ {
+		runtime.Gosched()
+	}
+	close(release)
+	<-passDone
+	<-moved
+	m := r.wantNext(live, "attention")
+	if m.num("count") != 1 || badgeOf(t, m) != 1 {
+		t.Errorf("after the view, got %v, want count 1 and badge 1", m)
+	}
+	r.quiet(live)
+}
+
+func TestABadgeMoveBetweenTheWatchersSnapshotAndItsPushSendsNothingAhead(t *testing.T) {
+	var remote atomic.Int32
+	r := newFollowRig(t, followOpts{badge: groupBadge(&remote)})
+	live := r.follower()
+	r.f.Snapshot([]ships.Ship{needsYou("Dory", "question"), working("Nemo")}, nil)
+	remote.Store(1)
+	r.f.BadgeMoved()
+	r.quiet(live)
 }

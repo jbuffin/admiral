@@ -823,7 +823,7 @@ func serve(args []string) error {
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
 	stationRelay.ItemsChanged = inboxService.StationItemsChanged
 	attentionService.Remote = stationRelay.Attention
-	stationRelay.AttentionChanged = func() { attentionService.Changed(); followers.BadgeMoved() }
+	stationRelay.AttentionChanged = attentionService.RemoteChanged
 	attentionService.Paired = func() []string {
 		var ids []string
 		for _, st := range guard.PairedStations() {

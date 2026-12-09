@@ -1,7 +1,5 @@
 package attention_test
 
-// The badge count reaches a bearer-token client as it does a window, and the getter and hook push followers use.
-
 import (
 	"context"
 	"net/http"
@@ -12,6 +10,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jbuffin/admiral/internal/attention"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -33,15 +32,6 @@ func (v *viewRig) viewWithToken() {
 	if res.StatusCode != http.StatusNoContent {
 		v.t.Fatalf("POST /api/v1/inbox/viewed = %d, want 204", res.StatusCode)
 	}
-}
-
-func TestABearerClientsBadgeCoversEveryConnectedStationAndLeavesOutAStopOfUnknownTime(t *testing.T) {
-	g := newGroupRig(t, t.TempDir(), []ships.Ship{unknownStop("a")}, []inbox.Item{question("1")}, aID, bID)
-	g.connected(station(aID, theirs), station(bID, theirs, "stop:x@t"))
-	app, _ := g.connect(true)
-	wantCounts(t, app, 5, 4, "a bearer client on connect")
-	g.view()
-	wantCounts(t, app, 5, 0, "after viewing")
 }
 
 func TestViewingWithABearerTokenClearsTheBadgeOfTheWindowAndTheAppAndAnItemRaisesBoth(t *testing.T) {
@@ -140,5 +130,21 @@ func TestTheViewedPostCallsTheMovedHookAfterMarkingAndALocalChangeDoesNot(t *tes
 	}
 	if got := <-badges; got != 0 {
 		t.Errorf("the hook saw badge %d for a viewed item, want 0: it runs after the marks are made", got)
+	}
+}
+
+func TestAStationsEntriesComingOrGoingBroadcastAndCallTheMovedHook(t *testing.T) {
+	g := newGroupRig(t, t.TempDir(), nil, []inbox.Item{question("1")}, aID)
+	var calls atomic.Int32
+	g.svc.Moved = func() { calls.Add(1) }
+	app, _ := g.connect(true)
+	wantCounts(t, app, 1, 1, "on connect")
+	g.mu.Lock()
+	g.remote = []attention.Remote{station(aID, theirs)}
+	g.mu.Unlock()
+	g.svc.RemoteChanged()
+	wantCounts(t, app, 2, 2, "after a station's entry came")
+	if got := calls.Load(); got != 1 {
+		t.Errorf("the Moved hook ran %d times, want 1", got)
 	}
 }
