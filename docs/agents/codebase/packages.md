@@ -6,6 +6,7 @@ The Go packages and what each owns, and the top-level directories. Read it to fi
   - `internal/auth` is access control (per-device tokens in `$ADMIRAL_HOME/devices.json`, pairing codes, the device API; see [devices](devices.md)).
   - `internal/server` is HTTP and WebSocket.
   - `internal/home` finds `$ADMIRAL_HOME`.
+  - `internal/fsnotify` is an in-repo copy of fsnotify v1.9.0 with a kqueue remove-before-close fix; drop it once upstream releases the fix.
   - `internal/station` is this Mac's station: its fixed ID, kept in `$ADMIRAL_HOME/station.json`, and short name. The default name is computed on each start and never written there; only a `name` already in the file wins over it. A damaged file stops start-up, because a new ID would orphan paired stations. A `-tags e2e` build takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST` instead of the Mac.
   - `internal/crew` resolves crew members and their notes from layer directories it is handed (read-only; it reads no environment variable).
   - `internal/pathid` answers "same place" and "inside" for paths: `Resolve` follows links (on Windows through the open handle's final path), keeps what does not exist yet below its deepest existing parent, and returns an error rather than a spelling when it cannot resolve.
