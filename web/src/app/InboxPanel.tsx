@@ -16,7 +16,7 @@ import { keyAction, keyHint } from './peekKeys';
 import { peekKey } from './peekLink';
 import { entryAge, fleetLabel, rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, titleLines } from './inboxRow';
 import { go, loc, surfacePath } from './router';
-import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
+import { inboxItems, inboxLoaded, offlineStation, ships, shipsLoaded } from './shipsLink';
 import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
 import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget, shipAt, isLocal } from './shipAddress';
@@ -57,6 +57,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
   const target: PeekTarget = targetOf(e);
   const href = peekHref?.(target) ?? peekPath(target);
   const seen = e.type === 'stop' && !e.crew && e.ship?.seen === true;
+  const dim = offlineStation(e.station) ? ' offline' : '';
   const body = (
     <>
       {fleet && phone ? <span class="ship-bar" style={{ background: fleet.fill }} aria-hidden="true" /> : null}
@@ -82,14 +83,14 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
   );
   if (e.folded !== null) {
     return (
-      <li class="ship-row inbox-row inbox-folded">
+      <li class={`ship-row inbox-row inbox-folded${dim}`}>
         <span class="ship-name">{rowShip(e)}</span> {on ? <StationPill ship={on} /> : null}{shipTitle ? <span class="inbox-title">{shipTitle} </span> : null}<span class="inbox-confirm" role="status">{e.folded}</span>
         {fleet ? <span class="inbox-fleet">{fleet.name}</span> : null}
       </li>
     );
   }
   return (
-    <li class={`ship-row inbox-row${selected ? ' selected' : ''}`}>
+    <li class={`ship-row inbox-row${selected ? ' selected' : ''}${dim}`}>
       {notice ? (
         <>
           <button type="button" class="ship-link inbox-link" aria-expanded={open} onClick={() => setOpen(!open)}>

@@ -3,7 +3,7 @@ import { call, type Ship } from './api';
 import { readyToMerge, type Entry } from './inbox';
 import { peekKey } from './peekLink';
 import { loc } from './router';
-import { ships } from './shipsLink';
+import { offlineStation, ships } from './shipsLink';
 import { chatPeekOf, peekOf, shipApi, shipKey, shipAt, isLocal, type ShipAddress } from './shipAddress';
 
 /** The start of the stop the ship needs you for itself and that nobody has looked at yet. */
@@ -22,7 +22,7 @@ export function useSeenOnLeave(ship: Ship | undefined, { relayed = false } = {})
     () => () => {
       const l = last.current;
       // A stop answered, or a ship gone, while the view was open has nothing left to mark.
-      if (l && shipKey(l.address) === who && unseenStop(shipAt(ships.value, l.address)) === l.since) void call('POST', shipApi(l.address, '/seen'), { stop_since: l.since });
+      if (l && !offlineStation(l.address.station) && shipKey(l.address) === who && unseenStop(shipAt(ships.value, l.address)) === l.since) void call('POST', shipApi(l.address, '/seen'), { stop_since: l.since });
     },
     [who],
   );
@@ -44,6 +44,7 @@ export function useReadySeenOnLeave(entry: Entry, ship: Ship | undefined): void 
       const path = loc.value.path;
       const still = peekOf(path) ?? chatPeekOf(path);
       if (still && peekKey(still) === key) return;
+      if (offlineStation(l.address.station)) return;
       const now = shipAt(ships.value, l.address);
       if (unseenReady(now) === l.mooredAt) void call('POST', shipApi(l.address, '/ready-seen'), { moored_at: l.mooredAt });
     },

@@ -25,11 +25,11 @@ import { go, surfacePath } from './router';
 import { targetFor, useShipConversation } from './ShipView';
 import { lastTurn } from './turns';
 import { useReadySeenOnLeave, useSeenOnLeave } from './seen';
-import { chats, ships, shipsLoaded } from './shipsLink';
+import { chats, offlineStation, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
 import { shipPath, itemApi, shipKey, shipAt, canTellLocal } from './shipAddress';
-import { relayReason } from './stations';
+import { relayReason, stationName } from './stations';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const WITHDRAWN = 'AdmiralBot withdrew this question.';
@@ -249,6 +249,8 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         ) : onBridge ? (
           // The bridge beside it already shows the conversation and its message box.
           form
+        ) : ship && offlineStation(entry.station) ? (
+          <p class="line">{`${stationName(entry.station!)} is offline`}</p>
         ) : ship ? (
           <ShipTurn key={entry.key} ship={ship} boat={boat} fleetKey={fleetKey} item={item} primary={primary}>
             {form}

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/pr
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
-import type { InboxItem } from './inbox';
+import { HOLD_MS, sharedInboxQueue, type InboxItem } from './inbox';
 import { InboxPanel } from './InboxPanel';
 import { go, loc } from './router';
 import { loadStation, thisStation } from './shipAddress';
@@ -30,6 +30,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   unwatch();
+  // A folded row is held in the shared queue; let it expire so it doesn't count in the next test.
+  sharedInboxQueue().tick(Date.now() + HOLD_MS + 1);
   go('/app/inbox', '');
   loc.value = { path: '/app/inbox', search: '' };
   offline.value = {};
@@ -202,13 +204,13 @@ test('a question’s Peek re-enables its buttons when the station returns', asyn
   offline.value = gone;
   const server = await open(`/app/stations/${STUDIO}/inbox/s-back/item/q-back`, [], [question('s-back', 'q-back', 'Gull')]);
   fireEvent.click(await screen.findByRole('radio', { name: '8080' }));
-  const sendAnswers = screen.getByRole('button', { name: 'Send answers' });
-  expect(sendAnswers.getAttribute('aria-disabled')).toBe('true');
+  const peek = screen.getByRole('region', { name: 'Peek' });
+  expect(screen.getByRole('button', { name: 'Send answers' }).getAttribute('aria-disabled')).toBe('true');
   act(() => {
     offline.value = {};
   });
   // The same Peek stays mounted: a return re-enables with no reload.
-  expect(screen.getByRole('button', { name: 'Send answers' })).toBe(sendAnswers);
+  expect(screen.getByRole('region', { name: 'Peek' })).toBe(peek);
   expect(screen.getByRole('button', { name: 'Send answers' }).getAttribute('aria-disabled')).not.toBe('true');
   expect(screen.getByRole('button', { name: 'Remove from inbox' }).getAttribute('aria-disabled')).not.toBe('true');
   expect(posts(server)).toEqual([]);
