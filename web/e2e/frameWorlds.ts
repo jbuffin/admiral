@@ -33,7 +33,7 @@ export function worlds(opts: { phone: boolean }): World[] {
     },
     visits: [
       { name: 'Ships', url: () => 'app/ships?fleet=zulu', ready: (p) => rowLink(p, ships[5]), shortHeight: 360 },
-      { name: 'Inbox', url: () => 'app/inbox?fleet=zulu', ready: (p) => main(p).getByText('Question q25'), longAtDefault: true },
+      { name: 'Inbox', url: () => 'app/inbox?fleet=zulu', ready: (p) => main(p).getByText('Question q25'), last: (p) => main(p).locator('.inbox-row').last(), longAtDefault: true },
       { name: 'Ship view', url: () => `app/ships/${encodeURIComponent(ships[0].session)}?fleet=zulu`, ready: (p) => viewPanel(p).getByText('Step 60:'), longAtDefault: true },
       { name: 'Chat', url: () => 'app/chat?fleet=harbor', ready: (p) => main(p).getByText('Chat line 60:'), longAtDefault: true },
     ],
