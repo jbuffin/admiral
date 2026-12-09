@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import type { Ship } from './api';
 import { fleetSearch } from './fleets';
 import { useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
+import { orderWords } from './inboxOrder';
 import { InboxRail } from './InboxRail';
 import { InboxWaiting } from './InboxWaiting';
 import { shipKey, shipPath, type PeekTarget } from './shipAddress';
@@ -32,7 +33,7 @@ function BridgeRail({ ship, rail: { queue, entries, now, rerender } }: { ship: S
   const peek = usePeekEntry(target, entries, queue, rerender, leave);
   return (
     <InboxRail
-      title={`Inbox · ${ship.name} · oldest first`}
+      title={`Inbox · ${ship.name} · ${orderWords()}`}
       entries={entries}
       now={now}
       peek={peek}
