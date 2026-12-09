@@ -9,6 +9,18 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
+// The page follows a boat only once its list says there is a conversation, so that alone must send the list again.
+func TestABoatsTranscriptBeingRecordedChangesTheShipsSignature(t *testing.T) {
+	t.Parallel()
+	signature := func(transcript string) string {
+		boats := crewBoats([]sessionhost.Crew{{Name: "rev", Harness: "claude", Transcript: transcript}}, time.Time{})
+		return crewSignature(Ship{Crew: boats})
+	}
+	if without, with := signature(""), signature("/x/projects/p/s.jsonl"); without == with {
+		t.Errorf("signature = %q with and without a transcript, want the ships list sent again", with)
+	}
+}
+
 func TestCrewBoatsCarryRoleAndConversationFlagButNotThePath(t *testing.T) {
 	t.Parallel()
 	boats := crewBoats([]sessionhost.Crew{
