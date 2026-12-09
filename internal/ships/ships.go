@@ -606,6 +606,7 @@ func (s *Service) Run(ctx context.Context) {
 	events, cancel := s.Host.Subscribe()
 	defer cancel()
 	defer s.settleWG.Wait()
+	var seen string
 	select {
 	case <-s.Host.Ready():
 		// A ship that died while Admiral was stopped gets its `ended` first.
@@ -619,12 +620,11 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		_ = s.Host.Sync(ctx)
 		s.keep()
-		s.broadcast()
+		seen = s.broadcastSeen()
 	case <-ctx.Done():
 		return
 	}
 	sailing := map[string]time.Time{} // exit-0 ships by when they were first seen dead
-	seen := s.signature()
 	ticks := s.ticks
 	if ticks == nil {
 		timer := time.NewTicker(tick)
@@ -674,14 +674,20 @@ func (s *Service) Run(ctx context.Context) {
 			s.keep()
 		}
 		if changed {
-			s.broadcast()
-			seen = s.signature()
+			seen = s.broadcastSeen()
 		}
 	}
 }
 
 func prunes(ev sessionhost.Event) bool {
 	return ev.Kind == sessionhost.SessionRemoved || ev.Kind == sessionhost.Resumed
+}
+
+// broadcastSeen takes the signature before sending, so a change made while sending differs from it and goes out again.
+func (s *Service) broadcastSeen() string {
+	sig := s.signature()
+	s.broadcast()
+	return sig
 }
 
 func (s *Service) signature() string {
