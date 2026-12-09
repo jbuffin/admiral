@@ -161,6 +161,8 @@ type Orders interface {
 	Order(source, id string) (text, title, repo, url, panel string, err *launcher.Error)
 	// Stack is the GitHub stack the order sits in; ok is false when it sits in none.
 	Stack(source, id string) (number int, url string, ok bool)
+	// StackPRs is the pull request of each layer of the stack the order sits in; none when it sits in none.
+	StackPRs(source, id string) []string
 	Launched(source, id string)
 }
 
@@ -937,12 +939,14 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	own := req.Source != "" && req.Round == 0 && !theirs
 	stack := req.Stack && own
 	layer, stackTitle := req.OrderID, ""
+	var layerPRs []string
 	if stack { // the order becomes the GitHub stack's URL before the held-order check, so any layer's launch meets the same hold
 		url, title, lerr := s.stackOf(req.Source, layer)
 		if lerr != nil {
 			return Ship{}, lerr
 		}
 		stackTitle, req.URL, req.OrderID = title, url, url
+		layerPRs = s.Orders.StackPRs(req.Source, layer)
 	}
 	key := OrderKey{req.Source, req.OrderID}
 	if req.Source == "" && req.Round == 0 { // only a source's order sets a title and URL, so a client's never stand
@@ -1017,9 +1021,13 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		byHand := another && !req.Automated()
 		if req.Round == 0 && !byHand {
 			peers := s.peerClaims()
-			for _, u := range issues {
-				if h, held := peers[claimKeyOf(u)]; held {
-					return Ship{}, peerHeld(req, h)
+			for _, u := range append(slices.Clone(issues), layerPRs...) {
+				if h, held := peers[groupKeyOf(u)]; held {
+					what := "issue"
+					if claimKeyOf(u) == "" {
+						what = "PR"
+					}
+					return Ship{}, peerHeld(req, h, what)
 				}
 			}
 		}
@@ -1123,7 +1131,8 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	return s.ship(sess), nil
 }
 
-// claimed is the issues a launch holds: its slice, else its one issue URL when it came from a source's order, else the issue of the event that started it.
+// claimed is the issues a launch holds: its slice, else its one URL when it came from a source's order, else the issue or pull request of the event that started it.
+// A pull request is checked against other stations' claims alone.
 func claimed(req launcher.Request) []string {
 	if len(req.Issues) > 0 {
 		return req.Issues
@@ -1131,7 +1140,7 @@ func claimed(req launcher.Request) []string {
 	if req.Source != "" && req.URL != "" {
 		return []string{req.URL}
 	}
-	if _, ok := ClaimKey(req.EventURL); ok {
+	if groupKeyOf(req.EventURL) != "" {
 		return []string{req.EventURL}
 	}
 	return nil

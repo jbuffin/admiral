@@ -17,6 +17,7 @@ func (o repoOrder) Order(source, id string) (text, title, repo, url, panel strin
 	return "", "title", o.repo, "", "p", nil
 }
 func (repoOrder) Stack(source, id string) (int, string, bool) { return 0, "", false }
+func (repoOrder) StackPRs(source, id string) []string         { return nil }
 
 func (repoOrder) Launched(source, id string) {}
 

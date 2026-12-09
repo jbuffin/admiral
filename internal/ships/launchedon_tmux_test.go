@@ -131,6 +131,7 @@ func TestALaunchOnAStackRecordsTheStacksURL(t *testing.T) {
 type stackOrder struct{ urlOrder }
 
 func (stackOrder) Stack(source, id string) (int, string, bool) { return 12, reviewStack, true }
+func (stackOrder) StackPRs(source, id string) []string         { return nil }
 
 // A layer stays recorded even if it later leaves the stack.
 func TestTheOrdersCheckAddsEveryLayerOfItsStackToTheRecord(t *testing.T) {

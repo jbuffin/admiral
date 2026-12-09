@@ -560,6 +560,14 @@ func (s *Service) Stack(source, id string) (number int, url string, ok bool) {
 	return s.Next.Stack(source, id)
 }
 
+// StackPRs hands every order to Next, for the same reason as Stack.
+func (s *Service) StackPRs(source, id string) []string {
+	if source == SourceKey || s.Next == nil {
+		return nil
+	}
+	return s.Next.StackPRs(source, id)
+}
+
 // Order answers for a campaign child (source SourceKey, id from OrderID) and hands the rest to Next.
 func (s *Service) Order(source, id string) (text, title, repo, url, panel string, err *launcher.Error) {
 	if source != SourceKey {

@@ -34,6 +34,7 @@ func (o *sourceOrders) Order(source, id string) (text, title, repo, url, panel s
 func (o *sourceOrders) Stack(source, id string) (int, string, bool) {
 	return 3, "https://github.com/acme/widgets/stacks/3", true
 }
+func (*sourceOrders) StackPRs(source, id string) []string { return nil }
 
 func (o *sourceOrders) Launched(source, id string) {
 	o.mu.Lock()

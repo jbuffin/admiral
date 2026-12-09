@@ -43,6 +43,8 @@ export interface OrderRef {
   anyway?: boolean;
   /** Launch on the GitHub stack the order's layer sits in. */
   stack?: boolean;
+  /** The order is a pull request, so another station's claim reads "this PR". */
+  pr?: boolean;
   /** Lines the dialog shows under the title: who a GitHub stack launch reviews, and the layers that already have a ship. */
   notes?: string[];
 }
@@ -89,7 +91,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const [autopilot, setAutopilot] = useState(false);
   const [autoMerge, setAutoMerge] = useState(false);
   const [error, setError] = useState('');
-  // Another station's claim on the issue, which Launch anyway may pass.
+  // Another station's claim on the issue or pull request, which Launch anyway may pass.
   const [claim, setClaim] = useState<{ by: string; station: string; just: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   // Which control started the launch in flight, so only it spins.
@@ -503,7 +505,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           )}
           </>
           )}
-          {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this issue.` : error}</p> : null}
+          {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this ${order?.pr ? 'PR' : 'issue'}.` : error}</p> : null}
         </div>
         <Actions class="launch-foot">
           <Button label="Cancel" onClick={onClose} />
