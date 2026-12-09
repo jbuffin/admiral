@@ -99,6 +99,14 @@ type Ops interface {
 	Resize(ctx context.Context, pane PaneID, cols, rows int) (Size, error)
 	// ResetSize gives the pane's window back to automatic sizing and returns the size it took.
 	ResetSize(ctx context.Context, pane PaneID) (Size, error)
+	// Grow gives the pane's window at least cols by rows, never smaller, and returns the size it took and what RestoreSize needs.
+	Grow(ctx context.Context, pane PaneID, cols, rows int) (Size, SizeMemo, error)
+	// RestoreSize puts back the window's size and its own window-size option from the memo of Grow, and returns the size it took.
+	RestoreSize(ctx context.Context, pane PaneID, memo SizeMemo) (Size, error)
+	// Paste pastes text as one bracketed paste and presses no key; keepLF keeps LF as LF.
+	Paste(ctx context.Context, pane PaneID, text string, keepLF bool) error
+	// ReadSessionOption is the session's own value, "" when unset, whatever a pane of it holds.
+	ReadSessionOption(ctx context.Context, session, name string) (string, error)
 	// PasteMessage pastes text as one bracketed paste, then presses Enter.
 	PasteMessage(ctx context.Context, pane PaneID, text string) error
 	// SendText types text as it is.

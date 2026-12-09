@@ -55,7 +55,7 @@ func Run(t *testing.T, factory Factory) {
 	for _, tier := range []struct {
 		name string
 		run  func(*testing.T, Factory, string)
-	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}} {
+	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}} {
 		t.Run(tier.name, func(t *testing.T) { tier.run(t, factory, bot) })
 	}
 }
