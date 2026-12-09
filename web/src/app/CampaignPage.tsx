@@ -545,7 +545,7 @@ function WorkOnThis({ campaign, workRef, onSent }: { campaign: Campaign; workRef
       setAgain(true);
       return true;
     },
-    [sent],
+    [],
     { everyMs: 1000, active: sent !== null && !again },
   );
 
