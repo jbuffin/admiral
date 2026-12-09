@@ -214,6 +214,10 @@ type Service struct {
 	StationOffline func() map[string]server.OfflineStation
 	// StationListing is one station's ships, and whether it has listed them on its current connection.
 	StationListing func(station string) (ships []json.RawMessage, listed bool)
+	// StationUnlisted is when a station last had no list (its pairing or last disconnect), and false while it is listed.
+	StationUnlisted func(station string) (since time.Time, ok bool)
+	// OfflineWindow is how long a station may stay unlisted before a feedback round stops waiting for it.
+	OfflineWindow func() time.Duration
 	// PairedStations is the paired stations' names by ID; nil keeps every sent order whatever is paired.
 	PairedStations func() map[string]string
 	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
@@ -329,6 +333,8 @@ type Service struct {
 	running      map[string]*running // live ships' PRs by session; under mooredMu
 	committed    map[string]bool     // by session: a wake is making the session, so no ending takes the record; under mooredMu
 	moorKick     chan struct{}
+	peerStateMu  sync.Mutex
+	peerSeen     string            // the last peers' state a kick was judged on; under peerStateMu
 	mergeMethods map[string]string // by fleet and repository: its default merge method; under mooredMu
 	merging      map[string]bool   // by session: a merge is under way; under mooredMu
 	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
@@ -524,6 +530,7 @@ func (s *Service) messageFor(c *server.Client) any {
 func (s *Service) StationShipsChanged() {
 	s.sweepSentOrders()
 	s.Hub.BroadcastOnceEach("ships", s.messageFor)
+	s.kickOnPeerChange()
 }
 
 func (s *Service) broadcast() {

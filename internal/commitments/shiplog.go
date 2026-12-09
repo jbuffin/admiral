@@ -188,7 +188,7 @@ const (
 //
 //	stance            ship_sailed                      ship_anchored
 //	clean end, no moor within SettleGrace  fires               drops: the ship sailed off
-//	unmoored merged, closed, prs_done      fires               drops: the ship sailed off
+//	unmoored merged, closed, prs_done, taken_over fires               drops: the ship sailed off
 //	ended with an error (or KILL unexplained)  waits: it can be woken   fires
 //	moored, woken (running)                waits               waits
 //	stopped                                drops               drops (a stop is not anchoring)
@@ -257,7 +257,7 @@ func apply(cur stance, e rec) stance {
 		return dismissed
 	case "unmoored":
 		switch e.reason {
-		case "merged", "closed", "prs_done":
+		case "merged", "closed", "prs_done", "taken_over":
 			return sailed
 		case "dismissed":
 			return dismissed

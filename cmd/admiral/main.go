@@ -824,6 +824,7 @@ func serve(args []string) error {
 	}
 	guard.OnStationsChanged(shipService.StationShipsChanged)
 	shipService.StationOffline = stationRelay.Offline
+	shipService.StationUnlisted, shipService.OfflineWindow = stationRelay.Unlisted, stationRelay.OfflineWindow
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
 	s.Messages = withMessage(withMessage(s.Messages, "fleet_open", s.FleetOpen), "fleet_close", s.FleetClose)
 	s.Messages = stationRelay.Messages(s.Messages)

@@ -383,7 +383,7 @@ func (v *voyage) apply(r ShipRecord) {
 		}
 	case "unmoored":
 		switch r.Reason {
-		case "merged", "closed", "prs_done":
+		case "merged", "closed", "prs_done", "taken_over":
 			if v.UnmooredAt.IsZero() {
 				v.UnmooredAt = r.At
 			}

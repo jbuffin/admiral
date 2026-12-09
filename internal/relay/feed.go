@@ -38,7 +38,9 @@ type stationFeed struct {
 	ships   []json.RawMessage
 	// listed is whether the current connection has sent a list.
 	listed bool
-	items  []json.RawMessage
+	// unlistedSince is when the station last stopped having a list: its pairing, or the disconnect that ended its last one; zero while listed.
+	unlistedSince time.Time
+	items         []json.RawMessage
 	// attention is nil until the current connection sends one.
 	attention *inbox.StationAttention
 	// seen is when the last message arrived on a subscription.
@@ -71,6 +73,33 @@ func (r *Relay) Listing(station string) ([]json.RawMessage, bool) {
 		return nil, false
 	}
 	return slices.Clone(f.ships), f.listed
+}
+
+// Unlisted is when the station last had no list, from its pairing or its last disconnect on; ok is false while it is
+// listed or unknown. A retry that fails to list does not move it.
+func (r *Relay) Unlisted(station string) (since time.Time, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.feeds[station]
+	if f == nil || f.listed {
+		return time.Time{}, false
+	}
+	return f.unlistedSince, true
+}
+
+// OfflineWindow is how long a station may go unheard before it counts as offline.
+func (r *Relay) OfflineWindow() time.Duration {
+	if r.OfflineAfter == 0 {
+		return defaultOffline
+	}
+	return r.OfflineAfter
+}
+
+func (r *Relay) clock() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 // ShipSessions is the session of every ship in Ships.
@@ -151,7 +180,7 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 		feedCtx, cancel := context.WithCancel(ctx)
 		st, stored := r.stored[id]
 		// A re-paired station is answering now; any other stored one has not been heard from since this Admiral started.
-		f := &stationFeed{station: s, cancel: cancel, ships: st.Ships, seen: st.Seen, offline: stored && !repairedIDs[id]}
+		f := &stationFeed{station: s, cancel: cancel, ships: st.Ships, seen: st.Seen, offline: stored && !repairedIDs[id], unlistedSince: r.clock()}
 		seeded = seeded || len(f.ships) > 0 || f.offline
 		r.feeds[id] = f
 		running.Add(1)
@@ -232,7 +261,7 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 		f.stopOutage()
 		// A first list, even an empty one, is a change: it is what frees an order sent to the station.
 		changed = f.offline || !f.listed || len(f.ships) > 0 || len(ships) > 0
-		f.ships, f.listed, f.offline, f.reason = ships, true, false, ""
+		f.ships, f.listed, f.offline, f.reason, f.unlistedSince = ships, true, false, "", time.Time{}
 		r.keep(f, false)
 	}
 	r.mu.Unlock()
@@ -245,6 +274,9 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 func (r *Relay) unlist(f *stationFeed) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if f.listed {
+		f.unlistedSince = r.clock()
+	}
 	f.listed = false
 }
 
