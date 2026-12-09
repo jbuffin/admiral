@@ -61,7 +61,7 @@ func TestAWakeOfAShipThatForgedItsRoundAndCommitmentDoesNotJoinTheCampaign(t *te
 	f.launched(t, "saltpaw")
 	r.setPaneOption(t, "@admiral-round", "-1")
 	r.setPaneOption(t, "@admiral-commitment", campaignChild(onCommitment))
-	for _, sess := range r.s.Host.Sessions() {
+	for _, sess := range r.s.sessions() {
 		r.s.moor(context.Background(), sess, nil)
 	}
 	r.kill(t, "saltpaw")

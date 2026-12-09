@@ -148,7 +148,7 @@ func (s *Service) draftTurnKey(sess sessionhost.Session, now time.Time) string {
 // asked only when the ship wrote something. It runs before the moor and sail-off steps, which would otherwise take the ship first.
 func (s *Service) advanceDrafting() {
 	now := time.Now()
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if !sess.IsShip() {
 			continue
 		}
@@ -284,9 +284,9 @@ func (s *Service) conversationBinding(sess sessionhost.Session, harness string) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	host := s.serverOn(sess.Socket)
-	raw, rerr := host.ReadPaneOption(ctx, sess.PaneID, "transcript")
-	cmd, cerr := host.ReadPaneStartCommand(ctx, sess.PaneID)
+	pane := sessionhost.PaneID(sess.PaneID)
+	raw, rerr := s.readPaneOption(ctx, pane, "transcript")
+	cmd, cerr := s.Host.ReadPaneStartCommand(ctx, pane)
 	if rerr != nil || cerr != nil {
 		return "", "", "", false
 	}

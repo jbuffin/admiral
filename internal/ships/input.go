@@ -24,8 +24,7 @@ import (
 
 // target is one pane a message or an interrupt goes to: the ship's own, or a crew boat's.
 type target struct {
-	pane      string
-	sock      string // the tmux server the pane is on; a pane id means something only there
+	pane      sessionhost.PaneID
 	what      string // "ship <name>" or "crew boat <name>", for messages
 	exited    bool
 	harness   string
@@ -51,19 +50,22 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 		return target{}, false
 	}
 	if name == "" {
-		pane := sess.PaneID
-		if pane == "" {
-			pane = sessionhost.ShipTarget(session)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		pane, err := s.shipPane(ctx, session)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "ship "+session+" could not be read: "+err.Error())
+			return target{}, false
 		}
 		st := status(sess, time.Now())
-		return target{pane: pane, sock: sess.Socket, what: "ship " + session, exited: st == StatusAnchored || st == StatusSailingOff,
+		return target{pane: pane, what: "ship " + session, exited: st == StatusAnchored || st == StatusSailingOff,
 			harness: sess.Options["harness"], needsYou: st == StatusNeedsYou, reason: reasonOf(sess),
 			clearSeen: func() error { _, err := s.InputSeen(session); return err }}, true
 	}
 	for _, c := range sess.Crew {
 		c.State, c.Reason = crewStatus(c, time.Now())
 		if c.Name == name {
-			return target{pane: c.PaneID, sock: sess.Socket, what: "crew boat " + name, exited: c.State == sessionhost.CrewAnchored,
+			return target{pane: sessionhost.PaneID(c.PaneID), what: "crew boat " + name, exited: c.State == sessionhost.CrewAnchored,
 				harness: c.Harness, needsYou: c.State == sessionhost.CrewNeedsYou, reason: c.Reason, crew: name,
 				clearSeen: func() error { _, err := s.CrewInputSeen(session, c.WindowID); return err }}, true
 		}
@@ -106,7 +108,7 @@ func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	undo := s.markStopAnswered(ctx, t, "", viaOf(r))
-	if err := s.tmuxOn(t.sock).PasteMessage(ctx, t.pane, text); err != nil {
+	if err := s.Host.PasteMessage(ctx, t.pane, text); err != nil {
 		undo()
 		writeError(w, http.StatusBadGateway, "could not send the message: "+err.Error())
 		return
@@ -135,7 +137,7 @@ func (s *Service) serveInterrupt(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	undo := s.markStopAnswered(ctx, t, "", viaOf(r))
-	if err := s.tmuxOn(t.sock).SendEscape(ctx, t.pane); err != nil {
+	if err := s.Host.SendKey(ctx, t.pane, sessionhost.KeyEscape); err != nil {
 		undo()
 		writeError(w, http.StatusBadGateway, "could not interrupt: "+err.Error())
 		return
@@ -321,7 +323,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// One answer at a time per pane, from the gate to the state change: a second tap must see what the first did.
-	mu, _ := s.answering.LoadOrStore(t.pane, new(sync.Mutex))
+	mu, _ := s.answering.LoadOrStore(string(t.pane), new(sync.Mutex))
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -338,7 +340,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusConflict, t.what+" has exited")
 			return
 		}
-		liveID, answered, err := s.readStopBinding(ctx, t.sock, t.pane)
+		liveID, answered, err := s.readStopBinding(ctx, t.pane)
 		switch {
 		case err != nil:
 			refuse(http.StatusConflict, t.what+" could not be read: "+err.Error())
@@ -355,18 +357,17 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	undo = s.markStopAnswered(ctx, t, req.StopID, viaOf(r))
 	if plan != nil {
-		tm := s.tmuxOn(t.sock)
 		// Claude clips its menu to the pane, and a phone's terminal leaves the pane too short for the plan to read the menu.
-		restore, err := tm.GrowWindow(ctx, t.pane, planCols, planRows)
+		_, memo, err := s.Host.Grow(ctx, t.pane, planCols, planRows)
 		if err != nil {
 			refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
 			return
 		}
 		why, err := runPlan(ctx, *plan, paneIO{
-			capture: func(ctx context.Context) (string, error) { return tm.CapturePane(ctx, t.pane) },
-			send:    func(ctx context.Context, keys string) error { return tm.SendLiteral(ctx, t.pane, keys) },
+			capture: func(ctx context.Context) (string, error) { return s.Host.Capture(ctx, t.pane) },
+			send:    func(ctx context.Context, keys string) error { return s.Host.SendText(ctx, t.pane, keys) },
 		})
-		_ = restore(ctx)
+		_, _ = s.Host.RestoreSize(ctx, t.pane, memo)
 		switch {
 		case err != nil:
 			refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
@@ -375,7 +376,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusConflict, why)
 			return
 		}
-	} else if err := s.tmuxOn(t.sock).SendLiteral(ctx, t.pane, keys); err != nil {
+	} else if err := s.Host.SendText(ctx, t.pane, keys); err != nil {
 		refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
 		return
 	}
@@ -404,14 +405,10 @@ func (s *Service) finishPermission(ctx context.Context, t target, session, choic
 	}
 	if choice == "deny" {
 		// The pane sits at its prompt after a deny; Claude's hooks don't say so, and Codex's Interrupt hook says it only after a flush, so write it now.
-		h, err := s.hostOn(t.sock)
-		if err != nil {
+		if err := s.setPaneState(ctx, string(t.pane), "needs_you", "stop"); err != nil {
 			return err
 		}
-		if err := h.SetPaneNeedsYou(ctx, t.pane, "stop"); err != nil {
-			return err
-		}
-		_ = s.syncOn(ctx, t.sock)
+		_ = s.Host.SyncSession(ctx, session)
 		s.broadcast()
 		return nil
 	}
@@ -428,12 +425,11 @@ func stopStillOpen(stopID, liveID, answered string) bool {
 }
 
 // readStopBinding reads the pane's live stop id and its answered mark.
-func (s *Service) readStopBinding(ctx context.Context, sock, pane string) (liveID, answered string, err error) {
-	tm := s.tmuxOn(sock)
-	if liveID, err = tm.ReadPaneOption(ctx, pane, sessionhost.OptStopID); err != nil {
+func (s *Service) readStopBinding(ctx context.Context, pane sessionhost.PaneID) (liveID, answered string, err error) {
+	if liveID, err = s.readPaneOption(ctx, pane, sessionhost.OptStopID); err != nil {
 		return "", "", err
 	}
-	answered, err = tm.ReadPaneOption(ctx, pane, sessionhost.OptStopAnswered)
+	answered, err = s.readPaneOption(ctx, pane, sessionhost.OptStopAnswered)
 	return liveID, answered, err
 }
 
@@ -441,13 +437,13 @@ func (s *Service) readStopBinding(ctx context.Context, sock, pane string) (liveI
 // A crew boat's pane and a ship that does not need you carry no stop.
 // A stopID the caller named is the one marked, so a hook that swaps stops after the check can't get its new stop marked.
 func (s *Service) markStopAnswered(ctx context.Context, t target, stopID, via string) func() {
-	if t.crew != "" || !t.needsYou {
+	if t.crew != "" || !t.needsYou || t.pane == "" {
 		return func() {}
 	}
 	id := stopID
 	if id == "" {
 		var err error
-		id, err = s.tmuxOn(t.sock).ReadPaneOption(ctx, t.pane, sessionhost.OptStopID)
+		id, err = s.readPaneOption(ctx, t.pane, sessionhost.OptStopID)
 		if err != nil {
 			return func() {}
 		}
@@ -458,10 +454,10 @@ func (s *Service) markStopAnswered(ctx context.Context, t target, stopID, via st
 	if via != "" {
 		id += " " + via
 	}
-	if s.markAnswered(ctx, t.sock, t.pane, id) != nil {
+	if s.markStopAnsweredOn(ctx, t.pane, id) != nil {
 		return func() {}
 	}
-	return func() { _ = s.markAnswered(context.WithoutCancel(ctx), t.sock, t.pane, "") }
+	return func() { _ = s.markStopAnsweredOn(context.WithoutCancel(ctx), t.pane, "") }
 }
 
 // answerKeys gives the keys or the plan that answers, or why the pane cannot take the answer now.
@@ -474,11 +470,11 @@ func (s *Service) answerKeys(ctx context.Context, t target, session string, req 
 		return "", nil, t.what + " has no answer keys for its harness: answer in its terminal"
 	}
 	// The poll cache can trail a hook by half a second, so the pane's own options decide.
-	state, err := s.tmuxOn(t.sock).ReadPaneOption(ctx, t.pane, "state")
+	state, err := s.readPaneOption(ctx, t.pane, "state")
 	if err != nil {
 		return "", nil, t.what + " could not be read: " + err.Error()
 	}
-	reason, err := s.tmuxOn(t.sock).ReadPaneOption(ctx, t.pane, "reason")
+	reason, err := s.readPaneOption(ctx, t.pane, "reason")
 	if err != nil {
 		return "", nil, t.what + " could not be read: " + err.Error()
 	}

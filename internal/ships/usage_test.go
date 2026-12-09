@@ -28,7 +28,7 @@ func newUsageRig(t *testing.T) *usageRig {
 	w := outcomes.New(r.dir, t.Logf)
 	t.Cleanup(w.Close)
 	r.s = &Service{
-		Host:     sessionhost.New("tmux", filepath.Join(home, "tmux.sock")),
+		Host:     newTestHost("tmux", filepath.Join(home, "tmux.sock")),
 		Outcomes: w,
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{} }},
 	}

@@ -17,7 +17,6 @@ import (
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/server"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
 )
 
@@ -56,7 +55,7 @@ func newPaneRunning(t *testing.T, harness string, questions []conversation.Item,
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(dir)
 	})
-	h := sessionhost.New(tmux, sock)
+	h := newTestHost(tmux, sock)
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go h.Run(ctx)
@@ -98,7 +97,7 @@ func newPaneRunning(t *testing.T, harness string, questions []conversation.Item,
 
 func (p *answerPane) needsYou(reason string) {
 	p.t.Helper()
-	if err := p.s.Host.SetPaneNeedsYou(context.Background(), p.pane, reason); err != nil {
+	if err := p.s.setPaneState(context.Background(), p.pane, "needs_you", reason); err != nil {
 		p.t.Fatal(err)
 	}
 	if err := p.s.Host.Sync(context.Background()); err != nil {

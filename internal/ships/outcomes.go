@@ -3,6 +3,7 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -152,7 +153,7 @@ func (s *Service) baselineAll() {
 	if s.tracks == nil {
 		s.tracks = map[string]*track{}
 	}
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if _, ok := s.tracks[sess.Name]; ok || !sess.IsShip() {
 			continue
 		}
@@ -225,7 +226,7 @@ func (s *Service) observe(ctx context.Context) {
 		s.queueEnded(e)
 	}
 	for _, w := range writes {
-		if h, err := s.hostOn(w.sock); err == nil && h.SetOptions(ctx, w.session, w.opts) == nil {
+		if s.setSessionOptions(ctx, w.session, w.opts) == nil {
 			s.mu.Lock()
 			if tr, ok := s.tracks[w.session]; ok {
 				tr.saved = w.opts
@@ -274,10 +275,7 @@ func (s *Service) queueEnded(e ending) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		h, merr := s.hostOn(sess.Socket)
-		if merr == nil {
-			merr = h.SetOptions(ctx, name, map[string]string{sessionhost.OptEnded: "1"})
-		}
+		merr := s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptEnded: "1"})
 		s.mu.Lock()
 		end.written = true
 		killed := end.clean
@@ -285,7 +283,7 @@ func (s *Service) queueEnded(e ending) {
 		s.mu.Unlock()
 		// A killed ship's session is usually gone by now. Without the marker the
 		// next start writes `ended` a second time.
-		if merr != nil && !killed && !sessionhost.IsNoSession(merr) {
+		if merr != nil && !killed && !errors.Is(merr, sessionhost.ErrNoSession) {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its ended marker cannot be set: %v\n", name, merr)
 		}
 		if clean {

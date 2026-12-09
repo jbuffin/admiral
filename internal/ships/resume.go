@@ -2,10 +2,10 @@ package ships
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // enterPause is how long Codex needs between a paste and the Enter that submits it.
@@ -33,26 +33,16 @@ func (s *Service) TypeResume(session, text string) (afloat, typed bool, err erro
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	typed, err = s.typeAtPrompt(ctx, sess.Socket, sess.PaneID, sh.Harness, text)
+	typed, err = s.typeAtPrompt(ctx, sessionhost.PaneID(sess.PaneID), sh.Harness, text)
 	return true, typed, err
 }
 
 // typeAtPrompt types text into the pane's prompt and submits it. typed is true once the text is in the prompt, even when Enter failed: typing it again would double it.
-func (s *Service) typeAtPrompt(ctx context.Context, sock, pane, harness, text string) (typed bool, err error) {
-	srv := s.tmuxOn(sock)
+func (s *Service) typeAtPrompt(ctx context.Context, pane sessionhost.PaneID, harness, text string) (typed bool, err error) {
 	if !strings.Contains(text, "\n") {
-		err = srv.SendLiteral(ctx, pane, text)
+		err = s.Host.SendText(ctx, pane, text)
 	} else {
-		var b [8]byte
-		if _, err := rand.Read(b[:]); err != nil {
-			return false, err
-		}
-		buf := "admiral-resume-" + hex.EncodeToString(b[:])
-		if err = srv.LoadBuffer(ctx, buf, text); err == nil {
-			if err = srv.PasteBuffer(ctx, pane, buf, true); err != nil {
-				_ = srv.DeleteBuffer(ctx, buf)
-			}
-		}
+		err = s.Host.Paste(ctx, pane, text, true)
 	}
 	if err != nil {
 		return false, err
@@ -60,7 +50,7 @@ func (s *Service) typeAtPrompt(ctx context.Context, sock, pane, harness, text st
 	if harness == "codex" {
 		time.Sleep(enterPause)
 	}
-	if err := srv.SendEnter(ctx, pane); err != nil {
+	if err := s.Host.SendKey(ctx, pane, sessionhost.KeyEnter); err != nil {
 		return true, err
 	}
 	return true, nil

@@ -8,7 +8,6 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 type repoOrder struct{ repo string }
@@ -26,7 +25,7 @@ func cloneService(t *testing.T, root, orderRepo string) *Service {
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{root},
 		Harnesses: []config.Harness{{Name: "claude"}}}}}
 	return &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"),
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"),
 		Orders:   repoOrder{orderRepo},
 		Launcher: &launcher.Launcher{Config: func() *config.Config { return cfg }},
 	}

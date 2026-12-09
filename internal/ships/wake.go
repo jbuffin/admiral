@@ -288,7 +288,7 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 	}
 	s.releaseWhenListed(got.Session, release)
 	if kept := s.dropMoored(session, got.Launched); len(kept) > 0 {
-		if err := s.setOptions(context.Background(), got.Session, map[string]string{"reviewing": strings.Join(kept, ",")}); err != nil {
+		if err := s.setSessionOptions(context.Background(), got.Session, map[string]string{"reviewing": strings.Join(kept, ",")}); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its reviewed PRs cannot be saved on the session: %v\n", got.Session, err)
 		}
 	}

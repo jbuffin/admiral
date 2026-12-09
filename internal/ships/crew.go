@@ -179,17 +179,13 @@ func (s *Service) CrewInputSeen(session, windowID string) (sessionhost.Crew, err
 		return c, ErrExited
 	case sessionhost.CrewNeedsYou:
 		// The stamp goes first: a boat that is working with no stamp would read as not started again.
-		h, err := s.hostOn(s.sockOf(session))
-		if err != nil {
+		if err := s.stampPaneActivity(ctx, c.PaneID, time.Now()); err != nil {
 			return sessionhost.Crew{}, err
 		}
-		if err := h.StampPaneActivity(ctx, c.PaneID, time.Now()); err != nil {
+		if err := s.setPaneState(ctx, c.PaneID, "working", ""); err != nil {
 			return sessionhost.Crew{}, err
 		}
-		if err := h.SetPaneWorking(ctx, c.PaneID); err != nil {
-			return sessionhost.Crew{}, err
-		}
-		_ = h.Sync(ctx)
+		_ = s.Host.SyncSession(ctx, session)
 		s.broadcast()
 		if c, ok = find(); !ok {
 			return sessionhost.Crew{}, ErrNotFound
@@ -215,12 +211,12 @@ func (s *Service) serveCrewClose(w http.ResponseWriter, r *http.Request) {
 			boat = c
 		}
 	}
-	if boat.WindowID == "" {
+	if boat.PaneID == "" {
 		writeError(w, http.StatusNotFound, "crew boat "+name+" not found")
 		return
 	}
-	switch err := s.Launcher.On(sess.Socket).CloseCrew(ctx, boat); {
-	case errors.Is(err, sessionhost.ErrWindowGone):
+	switch err := s.Launcher.CloseCrew(ctx, boat); {
+	case errors.Is(err, sessionhost.ErrPaneGone):
 		writeError(w, http.StatusNotFound, "crew boat "+name+" not found")
 		return
 	case err != nil:

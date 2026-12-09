@@ -19,7 +19,6 @@ import (
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/state"
 )
@@ -43,7 +42,7 @@ func newTwoFleets(t *testing.T) *twoFleets {
 	w := outcomes.New(filepath.Join(home, "outcomes"), t.Logf)
 	t.Cleanup(w.Close)
 	shipService := &ships.Service{
-		Host:       sessionhost.New("no-such-tmux", filepath.Join(home, "tmux.sock")),
+		Host:       newTestHost("no-such-tmux", filepath.Join(home, "tmux.sock")),
 		Launcher:   &launcher.Launcher{Home: home, Config: func() *config.Config { return cfg }},
 		State:      st,
 		Hub:        server.NewHub(),

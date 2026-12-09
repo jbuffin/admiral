@@ -16,7 +16,6 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // claimRig is a service whose host is known and lists no session, with no tmux; it can refuse launches, not start them.
@@ -30,7 +29,7 @@ func claimRig(t *testing.T) *mooredFixture {
 	if err := os.WriteFile(tmux, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f.s.Host = sessionhost.New(tmux, filepath.Join(dir, "tmux.sock"))
+	f.s.Host = newTestHost(tmux, filepath.Join(dir, "tmux.sock"))
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	t.Cleanup(func() { stop(); <-done })

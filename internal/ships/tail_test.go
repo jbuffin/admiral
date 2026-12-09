@@ -13,7 +13,6 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
 )
 
@@ -36,7 +35,7 @@ func tailService(t *testing.T) (*Service, func(string)) {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(dir)
 	})
-	h := sessionhost.New(tmux, sock)
+	h := newTestHost(tmux, sock)
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go h.Run(ctx)

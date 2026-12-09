@@ -650,7 +650,7 @@ func TestAutoMergeToggleRefusesALiveReviewOnlyShip(t *testing.T) {
 	t.Parallel()
 	r := newHandRig(t)
 	mux := guardedMux(r.s)
-	if err := r.s.Host.SetOptions(context.Background(), "saltpaw", map[string]string{"reviewing": wakePR, "prs": wakePR}); err != nil {
+	if err := r.s.setSessionOptions(context.Background(), "saltpaw", map[string]string{"reviewing": wakePR, "prs": wakePR}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.s.Host.Sync(context.Background()); err != nil {

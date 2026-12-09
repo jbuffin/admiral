@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // A background wake (PollMoored) still refuses at once: moorwake_test.go and reviewing_test.go cover "Waiting for Admiral's terminal host".
@@ -22,7 +21,7 @@ type wakeCall struct {
 
 // heldHost swaps in a host over the rig's tmux that does not read until the returned func runs.
 func (r *wakeRig) heldHost() (startHost func()) {
-	h := sessionhost.New(r.s.Launcher.Tmux, r.s.Launcher.Socket)
+	h := newTestHost(r.s.Launcher.Tmux, r.s.Launcher.Socket)
 	r.s.Host = h
 	return func() { go h.Run(r.ctx) }
 }

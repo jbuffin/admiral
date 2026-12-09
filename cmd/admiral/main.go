@@ -379,21 +379,23 @@ func serve(args []string) error {
 	}
 	sock := filepath.Join(dir, "tmux.sock")
 	hub := server.NewHub()
-	host := sessionhost.New(tmuxPath, sock)
-	host.HoldReconnect = stationReconnectHold()
-	// The one list of ships over the station and every Fleet tmux server. Without tmux there is only the station's Host.
-	var servers sessionhost.Servers = sessionhost.StationOnly(host)
-	var fleetSet *sessionhost.Set
-	if tmuxPath != "" {
-		fleetSet = sessionhost.NewSet(tmuxPath, dir, host)
-		servers = fleetSet
+	fleetKeys := func() []string {
+		var keys []string
+		for _, f := range cfg.Current().Fleets {
+			keys = append(keys, f.Key)
+		}
+		return keys
 	}
+	// One host over the station and every Fleet tmux server; chat, conversations and the bridge still read its view.
+	sessionHost := sessionhost.Start(dir, fleetKeys)
+	servers, host, _ := sessionhost.TmuxServers(sessionHost)
+	host.HoldReconnect = stationReconnectHold()
 	outcomeLog := outcomes.New(filepath.Join(dir, "outcomes"), func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "admiral: "+format+"\n", args...)
 	})
 	outcomeLog.OnFail = outcomeWriteFailed
-	shipService := &ships.Service{StationID: ident.ID, Host: host, Servers: servers, State: st, Hub: hub, Outcomes: outcomeLog, Launcher: &launcher.Launcher{
-		Tmux: tmuxPath, Socket: sock, Home: dir, Port: port, Build: version + " " + commit, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
+	shipService := &ships.Service{StationID: ident.ID, Host: sessionHost, State: st, Hub: hub, Outcomes: outcomeLog, Launcher: &launcher.Launcher{
+		Tmux: tmuxPath, Socket: sock, Ops: sessionHost, Sessions: liveSessions(sessionHost), Home: dir, Port: port, Build: version + " " + commit, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
 		Kept: func(session string) bool { _, ok := st.KeptInbox(session); return ok },
 		AutopilotGate: func(fleet config.Fleet, harness string) error {
 			return autopilotgate.Check(dir, fleet, harness)
@@ -615,7 +617,7 @@ func serve(args []string) error {
 	inboxService.OnSettled = chatService.InboxSettled
 	shipService.Launcher.BeforeChat = chatService.WithdrawQuestions
 	// Guarded: a nil Set stored in the interface would not read as nil.
-	if fleetSet != nil {
+	if fleetSet, ok := servers.(*sessionhost.Set); ok {
 		shipService.Launcher.Fleets = fleetSet
 	}
 	shipService.ChatPrompt = chatService.PromptKey
@@ -958,13 +960,7 @@ func serve(args []string) error {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}
 	if tmuxPath != "" {
-		runs = append(runs, host.Run, func(ctx context.Context) {
-			keys := make([]string, 0, len(cfg.Current().Fleets))
-			for _, f := range cfg.Current().Fleets {
-				keys = append(keys, f.Key)
-			}
-			fleetSet.Run(ctx, keys)
-		}, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
+		runs = append(runs, sessionHost.Run, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
 	}
 	for _, run := range runs {
 		background.Add(1)

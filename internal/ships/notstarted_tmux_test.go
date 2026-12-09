@@ -58,7 +58,7 @@ func newStuckRig(t *testing.T) *stuckRig {
 	run("set-option", "-w", "-t", "=stuck:mate", "@admiral-harness", "claude")
 	run("set-option", "-w", "-t", "=stuck:mate", "@admiral-launched", launched)
 
-	h := sessionhost.New(tmux, sock)
+	h := newTestHost(tmux, sock)
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go h.Run(ctx)
@@ -98,7 +98,7 @@ func TestEveryCrewReaderSeesAStuckBoatAsNotStartedUntilTheEngineersKey(t *testin
 	if boats[0].State != sessionhost.CrewNeedsYou || boats[0].Reason != "not_started" {
 		t.Fatalf("Service.Crew: state %q reason %q, want needs_you not_started", boats[0].State, boats[0].Reason)
 	}
-	raw := r.s.Host.Sessions()[0].Crew[0]
+	raw := r.s.sessions()[0].Crew[0]
 	if st, reason := CrewStatus(raw, time.Now()); st != sessionhost.CrewNeedsYou || reason != "not_started" {
 		t.Fatalf("CrewStatus: %q %q, want needs_you not_started", st, reason)
 	}

@@ -370,7 +370,7 @@ func (s *Service) stillMoored(r moor.Record) bool {
 // notLive is the records whose ship has no live session, the ones mooredShips lists.
 func (s *Service) notLive(recs []moor.Record) []moor.Record {
 	live := map[string]bool{}
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		live[sess.Name] = true
 	}
 	var out []moor.Record

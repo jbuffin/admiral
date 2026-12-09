@@ -11,7 +11,6 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 type oneOrder struct{}
@@ -26,7 +25,7 @@ func (oneOrder) Launched(source, id string) {}
 
 func TestPendingListsAnUnlistedShipUntilItExpires(t *testing.T) {
 	t.Parallel()
-	s := &Service{Host: sessionhost.New("tmux", t.TempDir()+"/tmux.sock")}
+	s := &Service{Host: newTestHost("tmux", t.TempDir()+"/tmux.sock")}
 	s.holdUnlisted(OrderKey{"s", "o1"}, "ship-1", "p", nil)
 	got := s.Pending()
 	if len(got) != 1 || got[0].Source != "s" || got[0].OrderID != "o1" || got[0].Panel != "p" || got[0].Status != StatusUnderway {
@@ -69,7 +68,7 @@ func sliceService(t *testing.T) *mooredFixture {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(dir)
 	})
-	f.s.Host = sessionhost.New(tmux, sock)
+	f.s.Host = newTestHost(tmux, sock)
 	f.s.Orders = sliceOrders{}
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)

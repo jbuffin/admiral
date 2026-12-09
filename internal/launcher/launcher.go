@@ -1382,7 +1382,8 @@ func (l *Launcher) sessionRows() ([][2]string, error) {
 	}
 	sessions, err := l.Sessions()
 	if err != nil {
-		return nil, err
+		// The host is not connected yet, so ask tmux itself.
+		return sessionhost.SessionRowsAt(l.Tmux, l.Socket)
 	}
 	rows := make([][2]string, len(sessions))
 	for i, s := range sessions {

@@ -920,7 +920,9 @@ func (s *Service) view() sessionhost.Servers {
 	case s.Servers != nil:
 		return s.Servers
 	case s.Ships != nil && s.Ships.Host != nil:
-		return sessionhost.StationOnly(s.Ships.Host)
+		if view, _, ok := sessionhost.TmuxServers(s.Ships.Host); ok {
+			return view
+		}
 	}
 	return nil
 }

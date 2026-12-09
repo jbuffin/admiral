@@ -6,7 +6,6 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/standing"
 	"github.com/jbuffin/admiral/internal/usage"
 )
@@ -19,7 +18,7 @@ func TestEachRefusalASecondTryCouldClearCarriesItsCause(t *testing.T) {
 		cfg := &config.Config{MaxShips: maxShips, Resources: map[string]config.Resource{"phone": {Capacity: 1}}, Fleets: fleets(t)}
 		cfg.Fleets[0].Limits = standing.PresetLimits(standing.Work)
 		return &Service{
-			Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
+			Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
 			Launcher: &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return cfg }},
 		}
 	}
