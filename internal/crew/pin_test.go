@@ -45,3 +45,29 @@ func TestReadFileRefusesALinkOutsideTheLayer(t *testing.T) {
 		t.Error("ReadFile through a link out of the layer = nil, want a refusal")
 	}
 }
+
+func TestWithinResolvesBothPathsAndRefusesWhatItCannotResolve(t *testing.T) {
+	dir, other := t.TempDir(), t.TempDir()
+	layerLink := filepath.Join(t.TempDir(), "layer")
+	dangling := filepath.Join(dir, "dangling.md")
+	for _, l := range [][2]string{{dir, layerLink}, {filepath.Join(dir, "nowhere.md"), dangling}, {other, filepath.Join(dir, "out")}} {
+		if err := os.Symlink(l[0], l[1]); err != nil {
+			t.Skipf("cannot create a symlink here: %v", err)
+		}
+	}
+	writePinMember(t, dir, "scout", "scribe")
+	for name, c := range map[string]struct {
+		path, layer string
+		want        bool
+	}{
+		"a file under the layer":                    {filepath.Join(dir, "scout.md"), dir, true},
+		"a file named through a link to the layer":  {filepath.Join(dir, "scout.md"), layerLink, true},
+		"a dangling link in the layer":              {dangling, dir, false},
+		"a link leaving the layer":                  {filepath.Join(dir, "out"), dir, false},
+		"a sibling sharing the layer's name prefix": {dir + "x" + string(filepath.Separator) + "a.md", dir, false},
+	} {
+		if got := within(c.path, c.layer); got != c.want {
+			t.Errorf("%s: within(%q, %q) = %v, want %v", name, c.path, c.layer, got, c.want)
+		}
+	}
+}
