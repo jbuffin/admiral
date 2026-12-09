@@ -432,7 +432,9 @@ func (h *Host) connect(ctx context.Context) error {
 // The script stamps the ringing pane with the time and its own pid, so two bells in a second differ.
 // It is one file for every server and takes the socket as its first argument, so a bell on one server marks only that server's pane.
 func (h *Host) bellHook() (string, error) {
+	h.mu.Lock()
 	home := h.home
+	h.mu.Unlock()
 	if home == "" {
 		home = filepath.Dir(h.sock)
 	}

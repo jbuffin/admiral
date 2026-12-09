@@ -22,8 +22,8 @@ const (
 	MemberGone
 )
 
-// probeTimeout bounds one probe, so a hung server can't block discovery or a member's loop.
-const probeTimeout = 3 * time.Second
+// defaultProbeTimeout bounds one probe, so a hung server can't block discovery or a member's loop.
+const defaultProbeTimeout = 3 * time.Second
 
 // Set is the station Host plus one member per live Fleet tmux server. The caller runs the station;
 // Set.Run runs the fleet members only.
@@ -32,6 +32,9 @@ type Set struct {
 	station    *Host
 	// pollEvery and retryEvery are handed to each member's Host; tests shorten them.
 	pollEvery, retryEvery time.Duration
+	probeTimeout          time.Duration
+	// probe asks whether a server answers on a socket; tests replace it.
+	probe func(ctx context.Context, sock string) (probeResult, error)
 
 	ready     chan struct{}
 	readyOnce sync.Once
@@ -39,6 +42,7 @@ type Set struct {
 
 	mu      sync.Mutex
 	ctx     context.Context // Run's, which every member loop lives under
+	closed  bool            // Run is ending: no loop starts, so none can race loops.Wait
 	members map[string]*member
 	subs    map[chan Event]struct{}
 }
@@ -49,6 +53,7 @@ type member struct {
 	running bool      // a loop is connected or reconnecting
 	gone    bool      // the server died; it stays so until Ensure
 	held    []Session // the rows it held when its connection dropped, kept while it is lost
+	names   []string  // those rows' names and the unreadable ones: what Gone reports
 	run     *memberRun
 }
 
@@ -60,8 +65,9 @@ type memberRun struct {
 
 func (r *memberRun) markFirst() { r.firstOnce.Do(func() { close(r.first) }) }
 
+// NewSet may be called before or after station.Run starts.
 func NewSet(tmux, home string, station *Host) *Set {
-	s := &Set{tmux: tmux, home: home, station: station, pollEvery: PollInterval, retryEvery: time.Second,
+	s := &Set{tmux: tmux, home: home, station: station, pollEvery: PollInterval, retryEvery: time.Second, probeTimeout: defaultProbeTimeout,
 		ready: make(chan struct{}), members: map[string]*member{}, subs: map[chan Event]struct{}{}}
 	station.mu.Lock()
 	station.forward = s.publish
@@ -69,12 +75,17 @@ func NewSet(tmux, home string, station *Host) *Set {
 		station.home = home // one bell script for every server
 	}
 	station.mu.Unlock()
+	s.probe = s.probeServer
 	return s
 }
 
 func (s *Set) publish(ev Event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.publishLocked(ev)
+}
+
+func (s *Set) publishLocked(ev Event) {
 	for ch := range s.subs {
 		select {
 		case ch <- ev:
@@ -104,9 +115,9 @@ const (
 	probeUnclear             // a hung server or a path or permission error: it may be alive
 )
 
-// probe asks the server on sock to list its sessions. It never starts one.
-func (s *Set) probe(ctx context.Context, sock string) (probeResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+// probeServer asks the server on sock to list its sessions. It never starts one.
+func (s *Set) probeServer(ctx context.Context, sock string) (probeResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.probeTimeout)
 	defer cancel()
 	_, err := NewServer(s.tmux, sock).run(call{ctx: ctx, args: []string{"list-sessions"}})
 	switch {
@@ -149,27 +160,36 @@ func (s *Set) start(m *member, noStart bool) {
 func (s *Set) loop(ctx context.Context, m *member, r *memberRun, noStart bool) {
 	h := m.host
 	sock := h.sock
+	defer r.markFirst() // a loop that never attempted must not hold Ensure or Run's gate
 	for ctx.Err() == nil {
 		h.noStart = noStart
 		err := h.connect(ctx)
-		held := h.Sessions()
-		names := slices.Concat(sessionNames(held), h.Unreadable())
+		// Only a read since the last drop knows what the server held; a failed reconnect knows nothing.
+		if _, lost := h.Snapshot(); !lost {
+			held := h.Sessions()
+			names := slices.Concat(sessionNames(held), h.Unreadable())
+			s.mu.Lock()
+			m.held, m.names = held, names
+			s.mu.Unlock()
+		}
 		h.set(nil, nil, false, false)
-		s.mu.Lock()
-		m.held = held
-		s.mu.Unlock()
 		r.markFirst()
 		if ctx.Err() != nil {
 			break
 		}
 		res, perr := s.probe(ctx, sock)
 		if res == probeNone {
+			// Gone is published before the member can start again, so a later Resumed never precedes it.
+			s.mu.Lock()
+			names := slices.Clone(m.names)
 			slices.Sort(names)
 			names = slices.Compact(names)
-			s.mu.Lock()
-			m.gone, m.running, m.held = true, false, nil
+			if names == nil {
+				names = []string{}
+			}
+			m.gone, m.running, m.held, m.names = true, false, nil, nil
+			s.publishLocked(Event{Kind: Gone, Socket: sock, Sessions: names})
 			s.mu.Unlock()
-			s.publish(Event{Kind: Gone, Socket: sock, Sessions: names})
 			return
 		}
 		fmt.Fprintf(os.Stderr, "admiral: tmux server %s: %v (probe: %v)\n", sock, err, perr)
@@ -199,7 +219,12 @@ func (s *Set) Run(ctx context.Context, fleets []string) {
 	s.mu.Lock()
 	s.ctx = ctx
 	s.mu.Unlock()
-	defer s.loops.Wait()
+	defer func() {
+		s.mu.Lock()
+		s.closed = true
+		s.mu.Unlock()
+		s.loops.Wait()
+	}()
 
 	var found []string
 	add := func(sock string) {
@@ -207,17 +232,25 @@ func (s *Set) Run(ctx context.Context, fleets []string) {
 			found = append(found, sock)
 		}
 	}
-	for _, f := range fleets {
-		sock, err := FleetSocket(s.home, f, fleets)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "admiral: fleet %q has no tmux socket: %v\n", f, err)
-			continue
+	// A directory others can write to could hold a planted server, so nothing under it is joined.
+	dir, present, err := checkTmuxDirOnly(s.home)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "admiral: no fleet tmux server is joined, %s is not safe: %v\n", dir, err)
+	} else if present {
+		for _, f := range fleets {
+			sock, err := FleetSocket(s.home, f, fleets)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "admiral: fleet %q has no tmux socket: %v\n", f, err)
+				continue
+			}
+			add(sock)
 		}
-		add(sock)
-	}
-	listed, _ := filepath.Glob(filepath.Join(s.home, "tmux", "*.sock"))
-	for _, sock := range listed {
-		add(sock)
+		listed, _ := filepath.Glob(filepath.Join(dir, "*.sock"))
+		for _, sock := range listed {
+			add(sock)
+		}
+		// Only a socket of ours counts: a symlink would join one server twice and a plain file is no server.
+		found = slices.DeleteFunc(found, func(sock string) bool { return !ownSocket(sock) })
 	}
 	results := make([]probeResult, len(found))
 	var wg sync.WaitGroup
@@ -271,11 +304,15 @@ func (s *Set) Ensure(ctx context.Context, socket string) error {
 	if socket == s.station.sock {
 		return fmt.Errorf("%s is the station's socket, not a fleet's", socket)
 	}
-	if _, err := EnsureTmuxDir(s.home); err != nil {
+	dir, err := EnsureTmuxDir(s.home)
+	if err != nil {
 		return err
 	}
+	if filepath.Dir(socket) != dir {
+		return fmt.Errorf("%s is outside %s", socket, dir)
+	}
 	s.mu.Lock()
-	if s.ctx == nil {
+	if s.ctx == nil || s.closed || s.ctx.Err() != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("the set is not running")
 	}

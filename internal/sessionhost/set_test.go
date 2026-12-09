@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -20,6 +21,7 @@ type fleetRig struct {
 	station     *Host
 	set         *Set
 	ctx         context.Context
+	stop        context.CancelFunc
 }
 
 func newFleetRig(t *testing.T) *fleetRig {
@@ -32,7 +34,7 @@ func newFleetRig(t *testing.T) *fleetRig {
 	set.pollEvery, set.retryEvery = testPoll, testPoll
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
-	return &fleetRig{t: t, tmux: tmux, home: home, stationSock: stationSock, station: station, set: set, ctx: ctx}
+	return &fleetRig{t: t, tmux: tmux, home: home, stationSock: stationSock, station: station, set: set, ctx: ctx, stop: stop}
 }
 
 func (r *fleetRig) fleetSock(name string) string { return filepath.Join(r.home, "tmux", name+".sock") }
@@ -411,5 +413,152 @@ func TestABellOnOneServerMarksOnlyItsSession(t *testing.T) {
 	}
 	if stamps[a] == "" || stamps[b] != "" {
 		t.Errorf("bell stamps by socket = %v, want a's set and b's empty", stamps)
+	}
+}
+
+func TestADirectoryOthersCanWriteJoinsNothing(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.mkTmuxDir()
+	a := r.fleetSock("a")
+	r.serve(a, "a1")
+	if err := os.Chmod(filepath.Dir(a), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	r.start("a")
+
+	if got := r.set.State(a); got != MemberAbsent || len(r.names()[a]) != 0 {
+		t.Errorf("State = %v, rows = %v; a live server in a directory open to others must not be joined", got, r.names()[a])
+	}
+}
+
+func TestASymlinkedSocketIsNotJoinedAsAnotherMember(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.mkTmuxDir()
+	a, link := r.fleetSock("a"), r.fleetSock("x")
+	r.serve(a, "a1")
+	if err := os.Symlink(a, link); err != nil {
+		t.Fatal(err)
+	}
+
+	r.start("a")
+	r.wantUp(a)
+
+	if got := r.set.State(link); got != MemberAbsent {
+		t.Errorf("State(link) = %v, want absent: a symlink would join one server twice", got)
+	}
+	if sock, ok := r.set.SocketOf("a1"); !ok || sock != a {
+		t.Errorf("SocketOf(a1) = %q, %v; want %q once", sock, ok, a)
+	}
+}
+
+// The probe answers once while the server is already dead, so the reconnect fails; what the member held must survive that.
+func TestAFailedReconnectKeepsWhatTheMemberHeld(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.mkTmuxDir()
+	a := r.fleetSock("a")
+	r.serve(a, "a1", "a2")
+	calls := make(chan struct{}, 8)
+	release := make(chan struct{})
+	real := r.set.probe
+	var armed atomic.Bool // discovery's probe is the real one
+	r.set.probe = func(ctx context.Context, sock string) (probeResult, error) {
+		if sock != a || !armed.Load() {
+			return real(ctx, sock)
+		}
+		calls <- struct{}{}
+		if len(calls) == 1 {
+			return probeAnswers, nil // the server is dying: the probe saw it a moment ago
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return real(ctx, sock)
+	}
+	r.start("a")
+	r.wantUp(a)
+	armed.Store(true)
+	events, cancel := r.set.Subscribe()
+	defer cancel()
+
+	r.kill(a)
+	within(t, "the second probe, after a failed reconnect", func() bool { return len(calls) >= 2 })
+
+	if got := r.names()[a]; !slices.Equal(got, []string{"a1", "a2"}) || r.set.State(a) != MemberLost {
+		t.Errorf("rows = %v, State = %v after a failed reconnect; want a1 a2 kept while lost", got, r.set.State(a))
+	}
+	close(release)
+	seen := collect(t, events, "Gone", is(Gone, a))
+	got := slices.Clone(seen[len(seen)-1].Sessions)
+	slices.Sort(got)
+	if want := []string{"a1", "a2"}; !slices.Equal(got, want) {
+		t.Errorf("Gone.Sessions = %v, want %v", got, want)
+	}
+}
+
+// -N keeps a reconnect from reviving a dead server; without it tmux starts one on the socket.
+func TestAHostThatMustNotStartAServerDoesNot(t *testing.T) {
+	t.Parallel()
+	tmux := needTmux(t)
+	home, _ := tmuxRig(t, tmux)
+	sock := filepath.Join(home, "tmux", "x.sock")
+	if err := os.Mkdir(filepath.Dir(sock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h := New(tmux, sock)
+	h.home, h.pollEvery, h.noStart = home, testPoll, true
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- h.connect(ctx) }()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("connect to an absent server succeeded")
+		}
+	case <-time.After(10 * time.Second):
+		stop()
+		t.Fatal("within 10s: connect did not give up, so a server was started")
+	}
+	if _, err := os.Lstat(sock); err == nil {
+		t.Error("a socket exists: connect started a server")
+	}
+	if exec.Command(tmux, "-f", "/dev/null", "-S", sock, "list-sessions").Run() == nil {
+		t.Error("a server answers on the socket")
+	}
+}
+
+func TestEnsureRefusesASocketOutsideTheTmuxDirectory(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.start()
+	elsewhere := filepath.Join(r.home, "elsewhere.sock")
+	if err := r.set.Ensure(r.ctx, elsewhere); err == nil || r.answers(elsewhere) {
+		t.Errorf("Ensure = %v, answers = %v; want a refusal and no server", err, r.answers(elsewhere))
+	}
+}
+
+func TestEnsureAfterTheSetEndedReturns(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.start()
+	r.stop()
+	done := make(chan error, 1)
+	go func() { done <- r.set.Ensure(context.Background(), r.fleetSock("a")) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("Ensure after the set ended succeeded")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("within 10s: Ensure after the set ended never returned")
+	}
+	if r.answers(r.fleetSock("a")) {
+		t.Error("a server was started after the set ended")
 	}
 }

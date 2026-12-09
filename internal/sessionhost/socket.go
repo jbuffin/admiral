@@ -62,14 +62,44 @@ func EnsureTmuxDir(home string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return "", fmt.Errorf("%s is not a plain directory", dir)
-	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() {
-		return "", fmt.Errorf("%s is not owned by this user", dir)
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("%s has mode %o, want 0700", dir, fi.Mode().Perm())
+	if err := checkTmuxDir(dir, fi); err != nil {
+		return "", err
 	}
 	return dir, nil
+}
+
+func checkTmuxDir(dir string, fi os.FileInfo) error {
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return fmt.Errorf("%s is not a plain directory", dir)
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() {
+		return fmt.Errorf("%s is not owned by this user", dir)
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s has mode %o, want 0700", dir, fi.Mode().Perm())
+	}
+	return nil
+}
+
+// checkTmuxDirOnly is EnsureTmuxDir's check without creating or fixing anything; a missing directory is present=false.
+func checkTmuxDirOnly(home string) (dir string, present bool, err error) {
+	dir = filepath.Join(home, "tmux")
+	fi, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return dir, false, nil
+	}
+	if err != nil {
+		return dir, false, err
+	}
+	return dir, true, checkTmuxDir(dir, fi)
+}
+
+// ownSocket is true for a socket file the user owns; a symlink or a plain file is not one.
+func ownSocket(path string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode()&os.ModeSocket == 0 {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid()
 }
