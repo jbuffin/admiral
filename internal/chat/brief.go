@@ -135,7 +135,7 @@ func (s *fleetChat) renderBrief(ti tickInputs) {
 		}
 	}
 	for _, sh := range ti.ships {
-		if sh.Fleet == s.key {
+		if sh.OwnerFleet(s.StationID) == s.key {
 			in.Ships = append(in.Ships, brief.Ship{Name: sh.Name, Status: sh.Status, Via: sh.Via, Title: sh.Title})
 		}
 	}

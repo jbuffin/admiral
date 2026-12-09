@@ -686,11 +686,11 @@ func serve(args []string) error {
 	zoneAbbr, _ := time.Now().In(time.Local).Zone()
 	routineService := &routines.Service{Store: routineStore, Zone: routines.ZoneName(time.Local.String(), zoneAbbr, os.Readlink), OnChange: routineScheduler.Changed, Stop: routineShips{shipService}.Stop, Launch: routineShips{shipService}.Launch}
 	lookoutActs := &lookout.Acts{Cards: chatService, Proposals: inboxService}
-	routineService.Listed = listedShips(allShips)
-	shipService.EventShip = eventShip(routineStore, listedShips(allShips))
+	routineService.Listed = listedShips(allShips, ident.ID)
+	shipService.EventShip = eventShip(routineStore, listedShips(allShips, ident.ID))
 	routineScheduler.EndHarness = wallClockEnder(host)
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
-	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "")
+	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "", ident.ID)
 	inboxService.LaunchEvent = launchEvent(routineScheduler)
 	wireStandingOrders(shipService.Launcher, routineStore, routineService, cfg)
 	chatService.OnReply = reportReplyPush(chatService, func(fleet string) string {

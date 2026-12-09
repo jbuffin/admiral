@@ -101,6 +101,9 @@ type Service struct {
 	OnQuestions func()
 	// Ships and Campaigns feed the brief; nil reads as empty.
 	Ships func() []ships.Ship
+	// StationID is this station's ID, and StationShips the ships the paired stations list; with Ships they say which ships a fleet here launched on another station.
+	StationID    string
+	StationShips func() []ships.Ship
 	// AnswerStop answers a ship's stop through the ship answer gate; the need card route calls it. Nil refuses every answer.
 	AnswerStop func(ctx context.Context, session string, a ships.StopAnswer) error
 	Campaigns  func() []follow.Followed

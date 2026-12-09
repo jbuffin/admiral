@@ -24,6 +24,9 @@ func (s *Service) stopPass() {
 	byName := make(map[string]ships.Ship, len(list))
 	for _, sh := range list {
 		byName[sh.Session] = sh
+		if sh.OwnerFleet(s.StationID) != sh.Fleet {
+			continue
+		}
 		kind, identity := needcard.StopKind(sh.Reason), needcard.StopIdentity(sh)
 		id, _ := res.ForShip(sh)
 		if id == "" {

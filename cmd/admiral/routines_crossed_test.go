@@ -17,7 +17,7 @@ func TestARoutineOfTheRunningFleetDoesNotSeeACrossedShipAsItsOwn(t *testing.T) {
 		}
 	}
 	var work []string
-	for _, sh := range listedShips(list)() {
+	for _, sh := range listedShips(list, "")() {
 		if sh.Fleet == "work" {
 			work = append(work, sh.Session)
 		}
@@ -32,7 +32,7 @@ func TestARoutineOfTheLaunchingFleetSeesItsCrossedShipOnAnotherStationAsItsOwn(t
 	const here = "11111111111111111111111111111111"
 	relayed := ships.Ship{Session: "far-gull", Fleet: "work", Station: "22222222222222222222222222222222", Routine: "routine:r1", Status: "underway", LaunchingStation: here, LaunchingFleet: "alpha"}
 	var alpha []string
-	for _, sh := range listedShips(func() []ships.Ship { return []ships.Ship{relayed} })() {
+	for _, sh := range listedShips(func() []ships.Ship { return []ships.Ship{relayed} }, here)() {
 		if sh.Fleet == "alpha" {
 			alpha = append(alpha, sh.Session)
 		}
