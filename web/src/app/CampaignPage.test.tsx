@@ -935,3 +935,226 @@ test('only a campaign AdmiralBot works on has the Auto-merge switch', async () =
   await opened();
   expect(mergeSwitch()).toBeNull();
 });
+
+// "Tell AdmiralBot to work on this": the campaign page sends the chat message an engineer would type.
+const COVE = "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6";
+const tellLabel = "Tell AdmiralBot to work on this";
+const notReady = /AdmiralBot's chat isn't ready yet\. Open the chat to set it up\./;
+const chatUp = { fleet: "zulu", running: true, state: "idle", messages: [], questions: [] };
+
+type Call = { method: string; path: string; body: unknown };
+let calls: Call[];
+let chat: Record<string, unknown>;
+let sendReply: () => Response;
+let sends: () => Call[];
+
+// Answers the chat routes of fleet zulu, on this station or behind a station's relay prefix, and the campaign reads under the same prefix.
+function stubChat() {
+  const base = globalThis.fetch;
+  calls = [];
+  chat = chatUp;
+  sendReply = () => json({}, 200);
+  sends = () => calls.filter((c) => c.method === "POST" && c.path.endsWith("/chat/zulu/messages"));
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    const url = new URL(path, "http://admiral.test").pathname;
+    if (url.includes("/chat/zulu/")) {
+      calls.push({ method, path: url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.endsWith("/session")) return json(chat);
+      if (url.endsWith("/messages")) return sendReply();
+      return json({}, 200);
+    }
+    const unprefixed = path.replace(/\/stations\/[0-9a-f]{32}/, "");
+    if (/\/campaigns\/camp-1$/.test(url) && method === "GET") calls.push({ method, path: url, body: undefined });
+    return base(unprefixed, init);
+  });
+}
+
+const tellButton = () => screen.queryByRole("button", { name: tellLabel });
+const chatLinks = () => screen.queryAllByRole("link", { name: "Open the chat" });
+const reads = () => calls.filter((c) => c.method === "GET" && /\/campaigns\/camp-1$/.test(c.path));
+const starts = () => calls.filter((c) => c.path.endsWith("/chat/zulu/start"));
+
+const tell = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: tellLabel }));
+  const sheet = await screen.findByRole("dialog", { name: tellLabel });
+  fireEvent.click(within(sheet).getByRole("button", { name: tellLabel }));
+  return sheet;
+};
+
+test("a campaign nobody works shows the Tell AdmiralBot button and an Auto-merge switch that is off", async () => {
+  stubChat();
+  await opened();
+  expect(await screen.findByRole("button", { name: tellLabel })).toBeTruthy();
+  expect(mergeSwitch()!.getAttribute("aria-checked")).toBe("false");
+});
+
+test("a campaign AdmiralBot works on shows no button, and its commitment's switch only", async () => {
+  stubChat();
+  served = { ...campaign, commitment: working };
+  render(<CampaignPage id="camp-1" title />);
+  await screen.findByText(/AdmiralBot is working on this campaign/);
+  expect(tellButton()).toBeNull();
+  expect(screen.getAllByRole("switch", { name: /auto-merge/i })).toHaveLength(1);
+});
+
+test("an ended campaign with no commitment shows no button and no switch", async () => {
+  stubChat();
+  served = { ...campaign, ended: true };
+  render(<CampaignPage id="camp-1" title />);
+  await screen.findByText("Ended");
+  expect(tellButton()).toBeNull();
+  expect(mergeSwitch()).toBeNull();
+});
+
+test("the button asks to confirm the exact message, and Cancel sends nothing", async () => {
+  stubChat();
+  await opened();
+  fireEvent.click(await screen.findByRole("button", { name: tellLabel }));
+  const sheet = await screen.findByRole("dialog", { name: tellLabel });
+  expect(within(sheet).getByText("work on acme/widgets#20")).toBeTruthy();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+});
+
+test("confirming sends AdmiralBot 'work on <ref>' on the campaign's fleet, then shows Sent to AdmiralBot with a link to that chat, and never starts the chat", async () => {
+  stubChat();
+  await opened();
+  await tell();
+  await waitFor(() => expect(sends()).toHaveLength(1));
+  expect(sends()[0]).toMatchObject({ path: "/api/v1/chat/zulu/messages", body: { text: "work on acme/widgets#20" } });
+  expect((await screen.findAllByText(/Sent to AdmiralBot/)).length).toBeGreaterThan(0);
+  expect(chatLinks().map((a) => a.getAttribute("href"))).toContain("/app/chat?fleet=zulu");
+  expect(tellButton()).toBeNull();
+  expect(mergeSwitch()).toBeNull();
+  expect(starts()).toEqual([]);
+});
+
+test("with Auto-merge on the message asks for auto-merge", async () => {
+  stubChat();
+  await opened();
+  fireEvent.click(await screen.findByRole("switch", { name: /auto-merge/i }));
+  expect(mergeSwitch()!.getAttribute("aria-checked")).toBe("true");
+  const sheet = await tell();
+  expect(within(sheet).queryByText("work on acme/widgets#20 with auto-merge on")).toBeTruthy();
+  await waitFor(() => expect(sends()).toHaveLength(1));
+  expect(sends()[0].body).toEqual({ text: "work on acme/widgets#20 with auto-merge on" });
+});
+
+test("a campaign of another station sends through that station's relay and links its chat", async () => {
+  fleets.value = [{ ...fleet, station: COVE } as unknown as Fleet];
+  go("/app/campaigns/camp-1", `?fleet=${COVE}:zulu`);
+  stubChat();
+  render(<CampaignPage id="camp-1" title />);
+  await tell();
+  await waitFor(() => expect(sends()).toHaveLength(1));
+  expect(sends()[0].path).toBe(`/api/v1/stations/${COVE}/chat/zulu/messages`);
+  expect(sends()[0].body).toEqual({ text: "work on acme/widgets#20" });
+  await screen.findAllByText(/Sent to AdmiralBot/);
+  expect(chatLinks().map((a) => a.getAttribute("href"))).toContain(`/app/chat?fleet=${encodeURIComponent(`${COVE}:zulu`)}`);
+});
+
+test.each([
+  ["not running", { fleet: "zulu", running: false, state: "", messages: [], questions: [] }],
+  ["reporting it is not set up", { fleet: "zulu", running: true, state: "", messages: [], questions: [], error: "AdmiralBot's chat is not set up" }],
+])("a chat that is %s sends nothing, says it isn't ready with a link to the chat screen, and never starts it", async (_, state) => {
+  stubChat();
+  chat = state;
+  await opened();
+  await tell();
+  expect(await screen.findByText(notReady)).toBeTruthy();
+  expect(chatLinks().map((a) => a.getAttribute("href"))).toContain("/app/chat?fleet=zulu");
+  expect(sends()).toEqual([]);
+  expect(starts()).toEqual([]);
+  expect(screen.queryByText(/Sent to AdmiralBot/)).toBeNull();
+  expect(tellButton()).toBeTruthy();
+});
+
+test("a 409 from the send says the chat isn't ready, with the link, and the button stays usable", async () => {
+  stubChat();
+  sendReply = () => json({ error: "Open the terminal to finish starting the chat" }, 409);
+  await opened();
+  await tell();
+  expect(await screen.findByText(notReady)).toBeTruthy();
+  expect(sends()).toHaveLength(1);
+  expect(chatLinks().map((a) => a.getAttribute("href"))).toContain("/app/chat?fleet=zulu");
+  expect(starts()).toEqual([]);
+  expect(screen.queryByText(/Sent to AdmiralBot/)).toBeNull();
+  expect(tellButton()).toBeTruthy();
+});
+
+test("a send the server refuses shows its message and the button stays usable", async () => {
+  stubChat();
+  sendReply = () => json({ error: "the chat relay is down" }, 500);
+  await opened();
+  await tell();
+  expect((await screen.findByRole("alert")).textContent).toContain("the chat relay is down");
+  expect(screen.queryByText(/Sent to AdmiralBot/)).toBeNull();
+  expect(tellButton()).toBeTruthy();
+});
+
+test("a double tap on the confirm sends once", async () => {
+  stubChat();
+  await opened();
+  fireEvent.click(await screen.findByRole("button", { name: tellLabel }));
+  const confirm = within(await screen.findByRole("dialog", { name: tellLabel })).getByRole("button", { name: tellLabel });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  await screen.findAllByText(/Sent to AdmiralBot/);
+  expect(sends()).toHaveLength(1);
+});
+
+const settle = async (ms = 0) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+  go("/app/campaigns");
+});
+
+test("after a send the page re-reads every few seconds until AdmiralBot's commitment shows, then the working line and its switch take over", async () => {
+  vi.useFakeTimers();
+  stubChat();
+  render(<CampaignPage id="camp-1" title />);
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: tellLabel }));
+  await settle();
+  fireEvent.click(within(screen.getByRole("dialog", { name: tellLabel })).getByRole("button", { name: tellLabel }));
+  await settle();
+  expect(screen.getAllByText(/Sent to AdmiralBot/).length).toBeGreaterThan(0);
+  const before = reads().length;
+
+  await settle(3000);
+  expect(reads().length).toBeGreaterThan(before);
+  expect(screen.queryByText(/AdmiralBot is working on this campaign/)).toBeNull();
+
+  served = { ...campaign, commitment: working };
+  await settle(3000);
+  expect(screen.getByText(/AdmiralBot is working on this campaign/)).toBeTruthy();
+  expect(screen.queryByText(/Sent to AdmiralBot/)).toBeNull();
+  expect(mergeSwitch()).toBeTruthy();
+  expect(tellButton()).toBeNull();
+});
+
+test("when fast polling ends with no commitment, Send again shows and sends the message again", async () => {
+  vi.useFakeTimers();
+  stubChat();
+  render(<CampaignPage id="camp-1" title />);
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: tellLabel }));
+  await settle();
+  fireEvent.click(within(screen.getByRole("dialog", { name: tellLabel })).getByRole("button", { name: tellLabel }));
+  await settle();
+  await settle(30_000);
+  expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
+
+  await settle(31_000);
+  const again = screen.getByRole("button", { name: "Send again" });
+  fireEvent.click(again);
+  await settle();
+  expect(sends()).toHaveLength(2);
+});
