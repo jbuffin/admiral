@@ -112,7 +112,7 @@ test('the page holds exactly the settings the sections list, no more', async () 
   render(<LimitsPage fleet={fleet} />);
   await screen.findByRole('heading', { name: 'Trust ceilings' });
   const want = SECTIONS.flatMap((s) => s.rows.map(([label]) => label));
-  const got = [...document.querySelectorAll('.limit-row .label')].map((el) => el.textContent);
+  const got = [...document.querySelectorAll('.limit-row > .t > .label')].map((el) => el.textContent);
   expect(got).toEqual(want);
 });
 
