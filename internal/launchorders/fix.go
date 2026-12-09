@@ -215,11 +215,14 @@ func (s *Service) runFix(ctx context.Context, rec fixRecord, sw commodore.Switch
 	if errors.Is(err, commodore.ErrAutoUpdate) {
 		rec.Message = err.Error()
 	} else if err != nil {
-		return failed(commodore.RunFailure(sw.Dock.Name, action, out, err))
+		return failed(commodore.RunFailure(sw.Dock, action, out, err))
 	}
 	if after := commodore.Detect(sw.Dock); after.State != commodore.StateOK {
-		return failed(codeInternal, "The "+rec.Action+" ran, but Commodore is still "+after.State+" here.",
-			commodore.Commands(sw.Dock.Name, action))
+		var steps []string
+		for _, c := range commodore.ByHand(sw.Dock, action) {
+			steps = append(steps, "`"+c+"`")
+		}
+		return failed(codeInternal, "The "+rec.Action+" ran, but Commodore is still "+after.State+" here.", steps)
 	}
 	return rec
 }

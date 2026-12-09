@@ -520,7 +520,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 			"error":    err.Error(),
 			"code":     code,
 			"output":   commodore.LastLines(out, 20),
-			"commands": commodore.Commands(dock.Name, action),
+			"commands": commodore.ByHand(dock, action),
 			"state":    done.State,
 		}
 		if command != "" {
@@ -530,7 +530,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if done.State.State != commodore.StateOK {
-		done.Commands = commodore.Commands(dock.Name, action)
+		done.Commands = commodore.ByHand(dock, action)
 	}
 	writeJSON(w, http.StatusOK, done)
 }

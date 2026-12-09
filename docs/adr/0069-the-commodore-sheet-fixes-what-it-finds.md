@@ -31,7 +31,7 @@ The Commodore badge could Install and Update, but a **Loose copy** only got advi
 4. Move them into `$ADMIRAL_HOME/commodore-backup/<fleet>-<harness>/<UTC time>/`. Nothing is deleted, and a link moves as a link. A failed move puts back what was moved.
 5. Check the dock again. If a loose copy still wins, everything is put back. If the harness plugin is old, update it once.
 
-The result names the backup and the commands that undo the switch.
+The result names the backup and the commands that undo the switch. A harness command shown for the engineer to run carries the dock's configuration-directory variable when the dock's `env` sets one, because their terminal doesn't.
 
 Admiral never moves a copy from a folder another fleet also reads (Codex and Copilot both read `~/.agents/skills`, which corrects ADR 0040's note that only Codex does). Folders are compared by resolved path, and another fleet also reads a folder when a link in one of its skill folders resolves to it or under it. That switch fails and shows the commands to run by hand.
 

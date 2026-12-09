@@ -390,13 +390,15 @@ test.each([
   ['AdmiralBot', "AdmiralBot couldn't fix this", 'timed-out', "The update didn't finish in time, so Admiral stopped it and Commodore is unchanged."],
   ['engineer', "This didn't work", 'command-failed', "failed, so Commodore wasn't updated."],
 ] as const)('a failed fix by %s shows what went wrong, the numbered steps, and the button again', async (by, lead, code, words) => {
-  const fixSteps = ['`codex plugin marketplace upgrade jbuffinskills`', 'Then press **Update** again.'];
+  const command = "CODEX_HOME='/home/fake-engineer/.codex-work' codex plugin marketplace upgrade jbuffinskills";
+  const fixSteps = [`\`${command}\``, 'Then press **Update** again.'];
   docks = [{ ...outdated, fix: failed(by, { code, message: 'codex plugin marketplace upgrade jbuffinskills: exit status 1', steps: fixSteps }) }];
   render(<CommodoreBadge />);
   const work = await section(await openSheet(), 'Work');
   expect(within(work).getByText(lead)).toBeTruthy();
   expect(work.textContent).toContain(words);
-  expect(steps(work)).toEqual(['codex plugin marketplace upgrade jbuffinskills', 'Then press Update again.']);
+  expect(steps(work)).toEqual([command, 'Then press Update again.']);
+  expect([...work.querySelectorAll('ol li code')].map((c) => c.textContent)).toEqual([command]);
   expect(within(work).getByRole<HTMLButtonElement>('button', { name: 'Update' }).disabled).toBe(false);
 });
 

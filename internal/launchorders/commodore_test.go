@@ -97,6 +97,15 @@ func (r *cmdrig) identity(fleet, harness string) string {
 	return filepath.Join(r.root, "id", fleet+"-"+harness)
 }
 
+// byHand is the commands as typed in a terminal for work's dock, which sets its configuration directory.
+func (r *cmdrig) byHand(harness string, commands ...string) []any {
+	var out []any
+	for _, c := range commands {
+		out = append(out, identityVars[harness]+"='"+r.identity("work", harness)+"' "+c)
+	}
+	return out
+}
+
 // fake runs the fake harness's plugin command in a dock's identity, to set up what the request starts from.
 func (r *cmdrig) fake(harness, version string, args ...string) {
 	r.t.Helper()
@@ -421,7 +430,7 @@ func TestAFailedInstallAnswers502WithOutputCommandsAndTheUnchangedState(t *testi
 	if out, _ := body["output"].(string); strings.TrimRight(out, "\n") != strings.TrimRight(numbered(11, 30), "\n") {
 		t.Errorf("output = %q, want the last 20 of 30 lines", body["output"])
 	}
-	wantCmds := []any{"claude plugin marketplace add jbuffin/skills", "claude plugin install jasonbuffin@jbuffinskills"}
+	wantCmds := r.byHand("claude", "claude plugin marketplace add jbuffin/skills", "claude plugin install jasonbuffin@jbuffinskills")
 	if !reflect.DeepEqual(body["commands"], wantCmds) {
 		t.Errorf("commands = %v, want %v", body["commands"], wantCmds)
 	}
@@ -436,7 +445,7 @@ func TestAShortFailureOutputComesBackWhole(t *testing.T) {
 	if out, _ := body["output"].(string); strings.TrimRight(out, "\n") != "one\ntwo" {
 		t.Errorf("output = %q, want the two lines", body["output"])
 	}
-	wantCmds := []any{"codex plugin marketplace add jbuffin/skills", "codex plugin add jasonbuffin@jbuffinskills"}
+	wantCmds := r.byHand("codex", "codex plugin marketplace add jbuffin/skills", "codex plugin add jasonbuffin@jbuffinskills")
 	if !reflect.DeepEqual(body["commands"], wantCmds) {
 		t.Errorf("commands = %v, want %v", body["commands"], wantCmds)
 	}
@@ -454,7 +463,7 @@ func TestAFailedUpdateKeepsTheOutdatedState(t *testing.T) {
 	if !reflect.DeepEqual(body["state"], want) {
 		t.Errorf("state = %v, want %v", body["state"], want)
 	}
-	if !reflect.DeepEqual(body["commands"], []any{"claude plugin update jasonbuffin@jbuffinskills"}) {
+	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin update jasonbuffin@jbuffinskills")) {
 		t.Errorf("commands = %v, want the update command", body["commands"])
 	}
 }
@@ -470,7 +479,7 @@ func TestADockCLIThatFailsOrIsNotLoggedInAnswers502WithItsOutput(t *testing.T) {
 		if out, _ := body["output"].(string); !strings.Contains(out, c.want) {
 			t.Errorf("%s: output %q lacks %q", c.cue, out, c.want)
 		}
-		if !reflect.DeepEqual(body["commands"], []any{"copilot plugin marketplace add jbuffin/skills", "copilot plugin install jasonbuffin@jbuffinskills"}) {
+		if !reflect.DeepEqual(body["commands"], r.byHand("copilot", "copilot plugin marketplace add jbuffin/skills", "copilot plugin install jasonbuffin@jbuffinskills")) {
 			t.Errorf("%s: commands = %v", c.cue, body["commands"])
 		}
 		if !reflect.DeepEqual(body["state"], map[string]any{"state": "missing"}) {
@@ -488,8 +497,13 @@ func TestAMissingBinaryAnswers502WithTheCommandsToRunByHand(t *testing.T) {
 	if e, _ := body["error"].(string); e == "" {
 		t.Errorf("error = %v, want a message", body["error"])
 	}
-	if !reflect.DeepEqual(body["commands"], []any{"claude plugin marketplace add jbuffin/skills", "claude plugin install jasonbuffin@jbuffinskills"}) {
-		t.Errorf("commands = %v", body["commands"])
+	// "nobin" has its own identity directory.
+	want := []any{}
+	for _, c := range []string{"claude plugin marketplace add jbuffin/skills", "claude plugin install jasonbuffin@jbuffinskills"} {
+		want = append(want, "CLAUDE_CONFIG_DIR='"+r.identity("nobin", "claude")+"' "+c)
+	}
+	if !reflect.DeepEqual(body["commands"], want) {
+		t.Errorf("commands = %v, want %v", body["commands"], want)
 	}
 	if !reflect.DeepEqual(body["state"], map[string]any{"state": "missing"}) {
 		t.Errorf("state = %v, want missing", body["state"])
@@ -735,7 +749,18 @@ func TestAnUpdateThatRanButLeftCommodoreOutdatedAnswersTheCommandsToRunByHand(t 
 	if code != http.StatusOK || body["state"] != "outdated" || body["installed"] != "3.2.0" || body["version"] != "3.2.0" {
 		t.Fatalf("update = %d %v, want 200, still outdated at 3.2.0", code, body)
 	}
-	if !reflect.DeepEqual(body["commands"], []any{"claude plugin update jasonbuffin@jbuffinskills"}) {
+	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin update jasonbuffin@jbuffinskills")) {
 		t.Errorf("commands = %v, want the update command", body["commands"])
+	}
+}
+
+func TestADockWithNoConfigurationDirectoryOfItsOwnGetsTheBareCommands(t *testing.T) {
+	// The dock inherits Admiral's environment, which must not be the test runner's.
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	r := newCmdRig(t, &fakeInstaller{err: errors.New("exit status 1")}, map[string]string{"CLAUDE_CONFIG_DIR": ""})
+	_, body := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "install"})
+	want := []any{"claude plugin marketplace add jbuffin/skills", "claude plugin install jasonbuffin@jbuffinskills"}
+	if !reflect.DeepEqual(body["commands"], want) {
+		t.Errorf("commands = %v, want %v", body["commands"], want)
 	}
 }

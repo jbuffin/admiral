@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -317,8 +318,23 @@ func TestAFailedFixShowsItsCodeAndSteps(t *testing.T) {
 	if f.State != "failed" || f.Code != "command-failed" || f.Finished == "" {
 		t.Fatalf("fix = %+v, want failed command-failed", f)
 	}
-	if steps := strings.Join(f.Steps, "\n"); !strings.Contains(steps, "codex plugin marketplace upgrade jbuffinskills") {
-		t.Errorf("steps = %q, want the command to run by hand", f.Steps)
+	want := "`CODEX_HOME='" + r.identity("work", "codex") + "' codex plugin marketplace upgrade jbuffinskills`"
+	if !slices.Equal(f.Steps, []string{want}) {
+		t.Errorf("steps = %q, want %q", f.Steps, want)
+	}
+}
+
+func TestAFixThatRanButLeftCommodoreOutdatedShowsTheCommandAsCode(t *testing.T) {
+	r := newFixRig(t, func(r *cmdrig) commodore.Installer { return r.installerWriting("3.2.0") }, nil)
+	r.installPlugin("claude", "3.1.0")
+
+	r.mustStart(`{"harness":"claude"}`)
+	r.finished(1)
+
+	f := r.record("claude")
+	want := "`CLAUDE_CONFIG_DIR='" + r.identity("work", "claude") + "' claude plugin update jasonbuffin@jbuffinskills`"
+	if f.State != "failed" || !slices.Equal(f.Steps, []string{want}) {
+		t.Errorf("fix = %+v, want failed with the step %q", f, want)
 	}
 }
 

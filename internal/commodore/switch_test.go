@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -362,4 +363,59 @@ func TestAFailedUpdateAfterASwitchStillSaysHowToUndoIt(t *testing.T) {
 	if strings.Contains(res.Message, backup) {
 		t.Errorf("message = %q, want only what the command said", res.Message)
 	}
+}
+
+func TestStepsNameTheDocksOwnConfigurationDirectory(t *testing.T) {
+	cases := map[string]struct {
+		harness, variable, update, uninstall string
+	}{
+		"claude":  {"claude", "CLAUDE_CONFIG_DIR", "claude plugin update jasonbuffin@jbuffinskills", "claude plugin uninstall jasonbuffin@jbuffinskills"},
+		"codex":   {"codex", "CODEX_HOME", "codex plugin marketplace upgrade jbuffinskills", "codex plugin remove jasonbuffin@jbuffinskills"},
+		"copilot": {"copilot", "COPILOT_HOME", "copilot plugin update jasonbuffin@jbuffinskills", "copilot plugin uninstall jasonbuffin@jbuffinskills"},
+	}
+	for name, c := range cases {
+		for _, set := range []bool{true, false} {
+			which := "bare"
+			if set {
+				which = "prefixed"
+			}
+			t.Run(name+"-"+which, func(t *testing.T) {
+				// A dock without the variable must not pick one up from whoever runs the tests.
+				t.Setenv(c.variable, "")
+				r := newRig(t, c.harness)
+				prefix := ""
+				if set {
+					r.identity = filepath.Join(r.home, "my identity")
+					r.env[c.variable] = r.identity
+					prefix = c.variable + "='" + r.identity + "' "
+				} else {
+					r.identity = filepath.Join(r.home, "."+c.harness)
+					delete(r.env, c.variable)
+				}
+				looseSkill(t, r.identitySkills(), "commodore")
+				s := r.switcher()
+				s.Installer = &switchInstaller{runner: r.runner(), version: map[commodore.Action]string{commodore.Install: "3.4.0"}, fails: map[commodore.Action]bool{commodore.Update: true}}
+
+				res := s.Run(context.Background())
+
+				backup := filepath.Join(r.backupRoot(), "home-"+c.harness, "20261209T231500Z")
+				want := []string{
+					"`" + prefix + c.update + "`",
+					"To undo the switch: `mv " + quoted(backup+"/identity-skills/commodore") + " " + quoted(r.identitySkills()) + "/`",
+					"To undo the switch: `" + prefix + c.uninstall + "`",
+				}
+				if !slices.Equal(res.Steps, want) {
+					t.Errorf("steps = %q, want %q", res.Steps, want)
+				}
+			})
+		}
+	}
+}
+
+// quoted is a path as the steps write it in a shell command.
+func quoted(p string) string {
+	if strings.Contains(p, " ") {
+		return "'" + p + "'"
+	}
+	return p
 }

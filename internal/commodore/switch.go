@@ -115,7 +115,7 @@ func (s Switch) Run(ctx context.Context) SwitchResult {
 		for _, m := range moves {
 			res.Steps = append(res.Steps, "mv "+quote(m.to)+" "+quote(m.dir.Dir)+"/")
 		}
-		res.Steps = append(res.Steps, uninstallCommand(s.Dock.Name))
+		res.Steps = append(res.Steps, inDock(s.Dock, uninstallCommand(s.Dock.Name)))
 	}
 	if state.State == StateOutdated {
 		if out, err := s.Installer.Run(ctx, s.Dock, Update); err != nil {
@@ -210,12 +210,12 @@ func (s Switch) failed(code, message string, steps []string) SwitchResult {
 }
 
 func (s Switch) failedRun(err error, output string, a Action) SwitchResult {
-	code, message, steps := RunFailure(s.Dock.Name, a, output, err)
+	code, message, steps := RunFailure(s.Dock, a, output, err)
 	return s.failed(code, message, steps)
 }
 
 // RunFailure is a failed run's code, its message with the end of the output, and the commands that do the same by hand, as markdown.
-func RunFailure(harness string, a Action, output string, err error) (code, message string, steps []string) {
+func RunFailure(dock config.Harness, a Action, output string, err error) (code, message string, steps []string) {
 	code = FailCommand
 	var run *RunError
 	if errors.As(err, &run) {
@@ -225,7 +225,7 @@ func RunFailure(harness string, a Action, output string, err error) (code, messa
 	if tail := LastLines(output, 20); tail != "" {
 		message += "\n" + tail
 	}
-	for _, c := range Commands(harness, a) {
+	for _, c := range ByHand(dock, a) {
 		steps = append(steps, "`"+c+"`")
 	}
 	return code, message, steps
@@ -306,8 +306,10 @@ func quote(p string) string {
 	if strings.IndexFunc(p, func(r rune) bool { return !plain(r) }) < 0 {
 		return p
 	}
-	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+	return singleQuote(p)
 }
+
+func singleQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func uninstallCommand(harness string) string {
 	if harness == "codex" {
