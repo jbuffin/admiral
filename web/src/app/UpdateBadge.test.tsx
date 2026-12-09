@@ -260,7 +260,7 @@ test('Update sends one POST with the shell token and shows the upgrade is runnin
     meta.name = 'admiral-merge-token';
     meta.content = 'tok-123';
     document.head.append(meta);
-    upgradeStatus = () => json(running);
+    upgradeStatus = () => json(posts(UPGRADE).length ? running : idle);
     await openSheet();
     fireEvent.click(present(updateButton(), 'Update'));
     await vi.advanceTimersByTimeAsync(0);
