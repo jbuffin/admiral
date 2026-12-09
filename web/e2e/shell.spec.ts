@@ -1263,6 +1263,42 @@ test('the side nav shows an update badge when the update check finds a newer rel
   }
 });
 
+test('the update badges sit on their own row above the version, which keeps the theme toggle on its line at every width that shows the side nav', async ({ page, admiral }) => {
+  await withReleases(async (releases) => {
+    // No dock has Commodore, so its badge shows beside the update badge: the widest the badge row gets.
+    seedFleets(admiral, { live: true });
+    await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_TEST_VERSION: '0.9.1', ADMIRAL_UPDATE_FIRST_CHECK: '200ms' } });
+    await page.goto(admiral.url + 'app/');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const update = nav.getByRole('button', { name: 'Update available', exact: true });
+    const commodore = nav.getByRole('button', { name: 'Commodore not installed', exact: true });
+    const version = nav.getByText('dev', { exact: true });
+    const toggle = nav.getByRole('button', { name: /^Switch to (light|dark) mode$/ });
+    await expect(update).toBeVisible();
+    await expect(commodore).toBeVisible();
+
+    // The phone shell has no side nav, so the narrowest width here is the one just above it.
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1194, height: 834 }, { width: 641, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await expect(version).toBeVisible();
+      const [v, t, u, c, n] = await Promise.all([version, toggle, update, commodore, nav].map((l) => l.boundingBox()));
+      const middle = (b: typeof v) => b!.y + b!.height / 2;
+      // One line: the toggle is centered on the version and to its right, inside the nav.
+      expect(Math.abs(middle(t) - middle(v)), `${viewport.width}px`).toBeLessThan(4);
+      expect(t!.x, `${viewport.width}px`).toBeGreaterThan(v!.x + v!.width);
+      expect(t!.x + t!.width, `${viewport.width}px`).toBeLessThanOrEqual(n!.x + n!.width + 1);
+      // Both badges are above that line.
+      expect(u!.y + u!.height, `${viewport.width}px`).toBeLessThanOrEqual(v!.y);
+      expect(c!.y + c!.height, `${viewport.width}px`).toBeLessThanOrEqual(v!.y);
+      // The toggle's hit target, which reaches above its row, leaves the badges' lower edges to the badges.
+      for (const b of [u!, c!]) {
+        const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent ?? '', [b.x + b.width / 2, b.y + b.height - 1]);
+        expect(hit, `${viewport.width}px`).toMatch(/^(Update available|Commodore not installed)$/);
+      }
+    }
+  });
+});
+
 // A releases server that always names 99.0.0 as the newest, for the update-button journeys below.
 async function withReleases(body: (url: string) => Promise<void>) {
   const releases: Server = createServer((_req, res) => {
