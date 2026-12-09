@@ -61,22 +61,23 @@ type Auth struct {
 	pushKey func() string
 	start   time.Time
 	// following is whether a device has a follower socket open now; nil means none does.
-	following   func(device string) bool
-	self        station.Identity // guarded by selfMu
-	selfMu      sync.RWMutex
-	nameMu      sync.Mutex // one rename at a time; taken before mu
-	linksMu     sync.Mutex // one change of links at a time; taken before mu
-	recentsMu   sync.Mutex // one change of recent stations at a time; taken before mu
-	homeMu      sync.Mutex // one change of the home station at a time; taken before mu
-	readMirror  func() string
-	writeMirror func(stationID string) error
-	configView  func() any
-	summary     func() Summary
-	statusWait  time.Duration
-	whois       func(context.Context, string) (TailnetNode, error)
-	peers       func(context.Context) ([]TailnetPeer, error)
-	apiVersions []int
-	peerURL     func(dnsName string) string
+	following    func(device string) bool
+	self         station.Identity // guarded by selfMu
+	selfMu       sync.RWMutex
+	nameMu       sync.Mutex // one rename at a time; taken before mu
+	linksMu      sync.Mutex // one change of links at a time; taken before mu
+	recentsMu    sync.Mutex // one change of recent stations at a time; taken before mu
+	homeMu       sync.Mutex // one change of the home station at a time; taken before mu
+	readMirror   func() string
+	writeMirror  func(stationID string) error
+	configView   func() any
+	summary      func() Summary
+	capabilities []string
+	statusWait   time.Duration
+	whois        func(context.Context, string) (TailnetNode, error)
+	peers        func(context.Context) ([]TailnetPeer, error)
+	apiVersions  []int
+	peerURL      func(dnsName string) string
 	// discoveryDeadline bounds the list of machines to add.
 	discoveryDeadline time.Duration
 	spread            spreader // guarded by mu

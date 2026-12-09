@@ -512,6 +512,11 @@ func serve(args []string) error {
 		return vapidKey.Public()
 	}
 	var followers *push.Followers
+	loadSource := stationLoadSource()
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay"}
+	if loadSource.Supported() {
+		capabilityList = append(capabilityList, stationload.Capability)
+	}
 	guard, err := auth.New(dir, port, auth.WithStart(time.Now()), auth.WithFollowing(func(device string) bool { return followers != nil && followers.Connected(device) }), auth.WithBaseURL(func() string { return pairingBase(port, cfg.Current) }),
 		auth.WithRemote(func() (bool, []string) {
 			r := cfg.Current().Remote
@@ -526,7 +531,7 @@ func serve(args []string) error {
 				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex})
 			}
 			return s
-		}), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()),
+		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()),
 		auth.WithHomeMirror(func() string { return cfg.Current().HomeStation }, func(stationID string) error {
 			err := cfg.SetHomeStation(stationID)
 			if errors.Is(err, config.ErrConflict) {
@@ -779,7 +784,6 @@ func serve(args []string) error {
 	updateChecker := update.New(update.Options{BaseURL: updateBase, Version: updateVersion, Exe: updateExe, Changed: updateChanged,
 		Enabled: func() bool { return updateReachable && cfg.Current().UpdateCheck }})
 	crewService := &crewapi.Service{Home: absDir, Config: cfg, GitHub: sources.FleetGitHub}
-	loadSource := stationLoadSource()
 	loadReader := stationload.New(loadSource, time.Now, func() []string {
 		paths := []string{absDir}
 		for _, f := range cfg.Current().Fleets {
@@ -789,10 +793,6 @@ func serve(args []string) error {
 		}
 		return paths
 	})
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay"}
-	if loadSource.Supported() {
-		capabilityList = append(capabilityList, stationload.Capability)
-	}
 	s := &server.Server{Path: auth.PathName, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, StationOf: func(r *http.Request) string { id, _ := auth.StationID(r); return id }, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
 		Hub: hub, Modules: []server.Module{shipService, sourceService, inboxService, attentionService,
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService, Resources: resourceSet.State}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,

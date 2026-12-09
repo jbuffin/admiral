@@ -1072,6 +1072,17 @@ test("each card shows its own station's load figures, and no home tag or ship co
   for (const name of [/^This Mac/, /^Studio/]) expect(await card(name)).not.toMatch(/home|ships?\b/i);
 });
 
+test('a station without the fleet relay keeps its load figures on its card while it cannot be picked', async () => {
+  const load = (cpuPercent: number) => () => json({ cpuPercent, ramPercent: 40, memoryPressure: 1, ssdPercent: 50 });
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { missing: ['fleet-relay'] })], [linked])), load: load(11), remote: { [STUDIO]: studio({ load: load(22) }) } });
+  open();
+  await ready();
+
+  await waitFor(async () => expect(await figureIn(/^Studio/, 'CPU')).toBe('CPU22%'));
+  expect(await card(/^Studio/)).toContain('Update Admiral to launch here');
+  expect((await stationRadio(/^Studio/)).disabled).toBe(true);
+});
+
 test("the cards' figures are read again about every five seconds while the sheet is open", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   onTestFinished(() => void vi.useRealTimers());
@@ -1371,6 +1382,7 @@ test.each([
   ['an offline station', { online: false }, [linked], {}, /Offline/],
   ['a station the launching fleet is linked past', {}, [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}, /Not linked there/],
   ['a station where no fleet can launch', {}, [], { station: view([farFleet('work', { can_launch: false, reason: 'No dock in this fleet has its executable' })]) }, /No dock in this fleet has its executable/],
+  ['a station online without the fleet relay', { missing: ['fleet-relay'] }, [linked], {}, /Update Admiral to launch here/],
   ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /All fleets linked/],
   ['a station whose free fleets cannot launch and say nothing', {}, [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], { station: view([farFleet('lab'), farFleet('work', { can_launch: false })]) }, /Can't launch/],
 ])('%s is greyed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
@@ -1384,6 +1396,18 @@ test.each([
   expect(await card(/^Studio/)).not.toMatch(/Unreachable/i);
   expect((await stationRadio(/^This (Mac|PC)/)).checked).toBe(true);
   await waitFor(() => expect(checkout().value).toBe(proj));
+});
+
+// Layout is invisible to jsdom: `said` is what lets the reason wrap in full under the name at any width.
+test('a station without the fleet relay shows its whole reason, wrapped under the name', async () => {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { missing: ['fleet-relay'] })], [linked])), remote: { [STUDIO]: studio({}) } });
+  open();
+  await ready();
+
+  const label = (await stationRadio(/^Studio/)).closest('label')!;
+  await waitFor(() => expect(label.textContent).toContain('Update Admiral to launch here'));
+  expect(label.classList.contains('said')).toBe(true);
+  expect(label.querySelector('.meta')!.getAttribute('title')).toBe('Update Admiral to launch here');
 });
 
 test.each([

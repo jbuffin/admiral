@@ -113,7 +113,7 @@ export const remoteFleets = computed<ShownFleet[]>(() =>
 /** Every station's fleets, as the switcher lists them. */
 export const listedFleets = computed(() => [...fleets.value, ...remoteFleets.value]);
 /** The listed fleets that can be shown. */
-export const openableFleets = computed(() => listedFleets.value.filter((f) => !(f.station && needsUpdate(f.station))));
+export const openableFleets = computed(() => listedFleets.value.filter((f) => !(f.station && needsUpdate(f.station, 'openFleet'))));
 
 // A ref naming a station may be this station's own, or a fleet not listed yet, so nothing may replace it.
 const undecided = (ref: string | null): ref is string => {
@@ -134,7 +134,7 @@ let shown: { ref: string; fleet: ShownFleet; name: string } | null = null;
 function stranded(): ShownFleet | null {
   if (!shown || shown.ref !== (urlRef() ?? store.get())) return null;
   const id = shown.fleet.station!;
-  const stale = needsUpdate(id);
+  const stale = needsUpdate(id, 'openFleet');
   if (!stale && pairedStations.value.some((s) => s.id === id)) return null;
   const reason = stale ? needsUpdateReason(shown.name) : `${shown.name} isn't available`;
   return { ...shown.fleet, unavailable: reason, can_launch: false, docks: [], chat: { ...shown.fleet.chat, on: false, off_reason: reason } };

@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Conversation } from './conversation';
-import { Composer, MessageField, useComposer, type Target } from './Composer';
+import { Composer, InterruptButton, MessageField, useComposer, type Target } from './Composer';
+import { loadStations } from './stations';
+import { STUDIO, stubStations } from './testStations';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -317,4 +319,20 @@ test('tapping Send keeps the box focused, and tapping elsewhere in the field doe
   expect(fireEvent.mouseDown(send)).toBe(false);
   expect(fireEvent.mouseDown(screen.getByRole('textbox', { name: 'Message' }))).toBe(true);
   expect(fireEvent.mouseDown(field)).toBe(true);
+});
+
+test("Interrupt on a ship of a station without the fleet relay is off, says why on a tap, and posts nothing", async () => {
+  const server = stubStations({ [STUDIO]: { name: 'Studio', online: true, missing: ['fleet-relay'] } });
+  await loadStations();
+  const remote: Target = { ...ship, station: STUDIO, interruptible: true };
+  function Bar() {
+    const box = useComposer(remote, conv);
+    return <InterruptButton target={remote} box={box} />;
+  }
+  render(<Bar />);
+  const button = screen.getByRole('button', { name: 'Interrupt' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByRole('tooltip').textContent).toBe('Studio needs an update for this');
+  expect(server.sent.filter((s) => s.startsWith('POST'))).toEqual([]);
 });

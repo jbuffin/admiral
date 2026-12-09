@@ -62,7 +62,7 @@ function EditForm({ n, i, draft, setDraft, save, cancel, locked }: { n: CrewNote
       {problems.note && <span class="inbox-hint">{problems.note}</span>}
       <div class="inbox-send-row" role="group" aria-label={`Scope for note ${i}`}>
         {(['fleet', 'repo'] as const).map((s) => (
-          <Button key={s} label={s === 'fleet' ? 'Fleet' : 'Repo'} pressed={draft.scope === s} disabled={locked} onClick={() => setDraft({ ...draft, scope: s })} />
+          <Button local key={s} label={s === 'fleet' ? 'Fleet' : 'Repo'} pressed={draft.scope === s} disabled={locked} onClick={() => setDraft({ ...draft, scope: s })} />
         ))}
       </div>
       {draft.scope === 'repo' && (
@@ -73,7 +73,7 @@ function EditForm({ n, i, draft, setDraft, save, cancel, locked }: { n: CrewNote
       )}
       <div class="inbox-send-row">
         <Button label="Save" variant="primary" disabled={locked || Object.keys(problems).length > 0} onClick={save} />
-        <Button label="Cancel" onClick={cancel} />
+        <Button local label="Cancel" onClick={cancel} />
       </div>
       <span class="inbox-hint">At most {NOTE_MAX} characters, on one line. {n.replaces !== null ? 'The line it replaces stays as proposed.' : ''}</span>
     </div>
@@ -137,7 +137,7 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
               </p>
             )}
             <div class="inbox-send-row" role="group" aria-label={`Decision for note ${i}`}>
-              <Button label="Keep" pressed={dec === 'keep'} disabled={off} onClick={() => pick('keep')} />
+              <Button local label="Keep" pressed={dec === 'keep'} disabled={off} onClick={() => pick('keep')} />
               <Button
                 label="Edit"
                 pressed={dec === 'edit'}
@@ -148,7 +148,7 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
                   setDraft(n.id, d.edit(n.id) ?? { note: n.note, scope: n.scope, repo: n.repo });
                 }}
               />
-              <Button label="Drop" pressed={dec === 'drop'} disabled={off} onClick={() => pick('drop')} />
+              <Button local label="Drop" pressed={dec === 'drop'} disabled={off} onClick={() => pick('drop')} />
             </div>
           </section>
         );
@@ -214,7 +214,7 @@ export function CrewMemberBody({ entry, item, step, setStep, acting, decided }: 
           <p>{CONFIRM[step]}</p>
           <Actions class="inbox-send-row">
             <Button label={`${step === 'keep' ? 'Keep' : 'Drop'} ${item.member}`} variant={step === 'keep' ? 'primary' : 'danger'} pending={itemKey(entry, `crew-member:${step}`)} disabled={acting.locked} onClick={() => answer(step)} />
-            <Button label="Cancel" onClick={() => go('idle')} />
+            <Button local label="Cancel" onClick={() => go('idle')} />
           </Actions>
         </div>
       )}
@@ -261,7 +261,7 @@ export function MissionBody({ entry, item, step, setStep, acting, decided }: { e
           <p>{MISSION_CONFIRM[step]}</p>
           <Actions class="inbox-send-row">
             <Button label={`${step === 'keep' ? 'Keep' : 'Drop'} ${item.name}`} variant={step === 'keep' ? 'primary' : 'danger'} pending={itemKey(entry, `mission:${step}`)} disabled={acting.locked} onClick={() => answer(step)} />
-            <Button label="Cancel" onClick={() => go('idle')} />
+            <Button local label="Cancel" onClick={() => go('idle')} />
           </Actions>
         </div>
       )}

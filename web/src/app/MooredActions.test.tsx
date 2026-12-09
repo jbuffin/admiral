@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import { MooredActions } from './MooredActions';
+import { loadStations } from './stations';
+import { STUDIO, stubStations } from './testStations';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -64,4 +66,32 @@ test('a refused request reports its message and leaves the buttons on', async ()
   await waitFor(() => expect(onError).toHaveBeenLastCalledWith('could not remove the moored record'));
 
   await waitFor(() => expect((screen.getByRole('button', { name: 'Dismiss' }) as HTMLButtonElement).disabled).toBe(false));
+});
+
+const remoteShip = (session: string) => ({ ...ship(session), station: STUDIO }) as Ship;
+const REASON = 'Studio needs an update for this';
+
+async function studioWith(missing: string[], online = true) {
+  const server = stubStations({ [STUDIO]: { name: 'Studio', online, missing } });
+  await loadStations();
+  return server;
+}
+
+test("an online station without the fleet relay keeps a ship's actions, off, and a tap says why", async () => {
+  const server = await studioWith(['fleet-relay']);
+  render(<MooredActions ship={remoteShip('relay-off')} onError={() => undefined} />);
+  expect(names()).toEqual(['Wake', 'Dismiss', "Don't follow reviews"]);
+  for (const b of screen.getAllByRole('button')) expect(b.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Wake' }));
+  expect(screen.getByRole('tooltip').textContent).toBe(REASON);
+  expect(server.sent.filter((s) => s.startsWith('POST'))).toEqual([]);
+});
+
+test.each([
+  ['lacking only a capability no action needs', ['station-status'], true],
+  ['offline, which keeps its own reason', ['fleet-relay'], false],
+])('a ship of a station %s keeps its actions on', async (_, missing, online) => {
+  await studioWith(missing, online);
+  render(<MooredActions ship={remoteShip('relay-on')} onError={() => undefined} />);
+  for (const b of screen.getAllByRole('button')) expect(b.getAttribute('aria-disabled')).toBeNull();
 });

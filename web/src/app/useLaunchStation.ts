@@ -3,6 +3,7 @@ import { fetchLaunchView, fetchStations, type Fleet, type LaunchView, type Stati
 import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { homeStation } from './fleets';
 import { thisStation } from './shipAddress';
+import { lacks, LAUNCH_NEEDS_UPDATE } from './stations';
 
 const OTHER_LINKS = 'All fleets linked';
 
@@ -18,6 +19,7 @@ const inALink = (view: StationsView, station: string, fleet: string) => view.lin
 export function greyed(view: StationsView, fleet: string, station: string): string {
   const s = view.stations.find((x) => x.id === station)!;
   if (!s.online) return 'Offline';
+  if (lacks(s.missing, 'launchHere')) return LAUNCH_NEEDS_UPDATE;
   const linked = linkedFleet(view, fleet, station);
   if (linked === '') return 'Not linked there';
   return linked === null && s.fleets.length > 0 && s.fleets.every((f) => inALink(view, station, f.key)) ? OTHER_LINKS : '';

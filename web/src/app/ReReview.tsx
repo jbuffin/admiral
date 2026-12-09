@@ -62,7 +62,7 @@ export function ReReviewSheet({ ship, prUrl, sendUrl, onClose }: { ship: Ship; p
         </p>
       ) : null}
       <Actions class="launch-foot">
-        <Button label="Cancel" onClick={onClose} />
+        <Button local label="Cancel" onClick={onClose} />
         <Button label={label} variant="primary" busy={rr.busy} onClick={() => void rr.send()} />
       </Actions>
     </Sheet>

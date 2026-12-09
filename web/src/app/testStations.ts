@@ -30,7 +30,7 @@ export const ship = (station: string | undefined, session: string, name: string,
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 /** Stubs fetch; `paired` may be changed between loads, `sent` records each request as "METHOD /path". */
-export function stubStations(paired: Record<string, string | { name: string; online?: boolean; lastSeen?: string; reason?: string }> = { [STUDIO]: 'Studio' }, routes: Record<string, unknown> = {}) {
+export function stubStations(paired: Record<string, string | { name: string; online?: boolean; lastSeen?: string; reason?: string; missing?: string[] }> = { [STUDIO]: 'Studio' }, routes: Record<string, unknown> = {}) {
   const server = { paired, sent: [] as string[] };
   const self = { id: SELF, name: 'MacBook Pro' };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {

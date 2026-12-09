@@ -54,7 +54,7 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
       {listedFleets.value.map((f) => {
         const ref = refOf(f);
         const station = isLocal(f) ? undefined : f.station;
-        const stale = station !== undefined && needsUpdate(station);
+        const stale = station !== undefined && needsUpdate(station, 'openFleet');
         return (
           <div key={ref} role="none">
             <button

@@ -168,3 +168,42 @@ test('Enter on another station’s stop opens that station’s ship', async () =
   fireEvent.keyDown(document.body, { key: 'Enter' });
   await waitFor(() => expect(loc.value.path).toBe(`/app/stations/${STUDIO}/ships/s-enter`));
 });
+
+const REASON = 'Studio needs an update for this';
+const stale = { [STUDIO]: { name: 'Studio', missing: ['fleet-relay'] } };
+
+async function openStale(path: string, list: Ship[], items: InboxItem[] = []) {
+  const server = stubStations(stale);
+  vi.stubGlobal('WebSocket', Socket);
+  unwatch = watchShips();
+  await loadStation();
+  await loadStations();
+  ships.value = list;
+  shipsLoaded.value = true;
+  inboxItems.value = items;
+  inboxLoaded.value = true;
+  go(path, '');
+  render(<InboxPanel surface={surfaceById('inbox')} title={false} phone={false} />);
+  return server;
+}
+
+test('an item of a station without the fleet relay keeps its actions, off, and a tap says why', async () => {
+  const server = await openStale(`/app/stations/${STUDIO}/inbox/s-stale/item/q-stale`, [], [question('s-stale', 'q-stale')]);
+  fireEvent.click(await screen.findByRole('radio', { name: '8080' }));
+  const sendAnswers = screen.getByRole('button', { name: 'Send answers' });
+  expect(sendAnswers.getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Remove from inbox' }).getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(sendAnswers);
+  expect(screen.getByRole('tooltip').textContent).toBe(REASON);
+  expect(server.sent.filter((s) => s.startsWith('POST'))).toEqual([]);
+});
+
+test('a stop of a station without the fleet relay keeps its message box, off, with the reason shown', async () => {
+  const server = await openStale('/app/inbox', [stop(STUDIO, 's-stale-stop', 'Faraway')]);
+  fireEvent.click(screen.getByRole('link', { name: /Faraway/ }));
+  const box = (await screen.findByRole('textbox', { name: 'Message' })) as HTMLTextAreaElement;
+  expect(box.disabled || box.getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(screen.getByRole('region', { name: 'Peek' }).textContent).toContain(REASON);
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(server.sent.filter((s) => s.startsWith('POST'))).toEqual([]);
+});

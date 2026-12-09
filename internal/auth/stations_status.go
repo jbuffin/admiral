@@ -79,6 +79,9 @@ func sameFleet(a, b FleetSummary) bool {
 // WithSummary gives this Mac's own summary.
 func WithSummary(summary func() Summary) Option { return func(a *Auth) { a.summary = summary } }
 
+// WithCapabilities gives the capabilities this station advertises, which a listing checks each station for.
+func WithCapabilities(names []string) Option { return func(a *Auth) { a.capabilities = names } }
+
 // WithStatusDeadline bounds how long listing the stations waits for them.
 func WithStatusDeadline(d time.Duration) Option { return func(a *Auth) { a.statusWait = d } }
 
@@ -158,8 +161,9 @@ func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error)
 		return probe{}, err
 	}
 	p := probe{version: cleanName(v.Version), missing: []string{}}
-	for _, c := range []string{capStatus, capLoad, capFleetRelay} {
-		if !slices.Contains(v.Capabilities, c) {
+	// station-status and station-load are probed even when this station does not advertise them.
+	for _, c := range slices.Concat([]string{capStatus, capLoad}, a.capabilities, []string{capFleetRelay}) {
+		if !slices.Contains(v.Capabilities, c) && !slices.Contains(p.missing, c) {
 			p.missing = append(p.missing, c)
 		}
 	}

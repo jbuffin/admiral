@@ -8,7 +8,7 @@ import { LinkedFleets } from './LinkedFleets';
 import { expiryState, formatCode, signedOutLine } from './remoteAccess';
 import { go, remotePath } from './router';
 import { StationFigures } from './StationFigures';
-import { offlineDetail } from './stations';
+import { missingLabels, offlineDetail } from './stations';
 import { useStationFigures } from './useStationFigures';
 
 type OnResult = (r: Result<unknown>) => void;
@@ -94,7 +94,7 @@ function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, 
           </span>
           {station.fleets.length ? <span>Fleets: {station.fleets.map((f) => f.name).join(', ')}</span> : null}
         </span>
-        {station.missing.length ? <span class="station-update">Needs update: {station.missing.join(', ')}</span> : null}
+        {missingLabels(station.missing).length ? <span class="station-update">Needs update: {missingLabels(station.missing).join(', ')}</span> : null}
         {error ? (
           <span class="note error-text" role="alert">
             {error}
