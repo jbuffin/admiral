@@ -1,16 +1,23 @@
 package e2e
 
 import (
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
 // Each fleet's ships run on that fleet's own tmux server, so one server's death takes only its own ships (ADR 0068).
 
-func twoFleetWorld(t *testing.T) (w *world, alpha, bravo shipJSON) {
+func twoFleetWorld(t *testing.T, before ...func(*world)) (w *world, alpha, bravo shipJSON) {
 	t.Helper()
 	w = newWorld(t)
+	for _, set := range before {
+		set(w)
+	}
 	w.cueFleets(map[string][]string{"alpha": inputCue, "bravo": inputCue})
 	w.start()
 	alpha = w.parkedShip("alpha", "ra")
@@ -171,7 +178,15 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 
 func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 	t.Parallel()
-	w, alpha, bravo := twoFleetWorld(t)
+	// A lost station is not reconnected until this test opens the gate.
+	var gate string
+	w, alpha, bravo := twoFleetWorld(t, func(w *world) {
+		gate = filepath.Join(w.root, "station-gate")
+		if err := syscall.Mkfifo(gate, 0o600); err != nil {
+			w.t.Fatal(err)
+		}
+		w.extra = append(w.extra, "ADMIRAL_E2E_STATION_GATE="+gate)
+	})
 	station := func() (pid string, ok bool) {
 		out, err := w.tmuxAt(w.sock(), "display-message", "-p", "-t", "=_admiral:", "#{pid}")
 		return strings.TrimSpace(out), err == nil && out != ""
@@ -192,11 +207,25 @@ func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 
 	w.killServer(w.sock())
 
-	// Written at once, so a fleet's writes don't wait for the station to return.
+	until(t, "Admiral noticing the station server is gone and holding its reconnect", func() bool {
+		return strings.Contains(w.in.stderrBuf.String(), "e2e: holding the station's reconnect\n")
+	})
 	for session := range ships {
 		w.sendReaches(session, "no station")
 	}
 	holdThat(t, "a fleet ship stopped being underway on its server when the station server died", spared)
+	// Still down, so each write above reached its ship with no station.
+	if pid, ok := station(); ok {
+		t.Fatalf("a station server (pid %s, was %s) answers while its reconnect is held", pid, old)
+	}
+	eventually(t, "Admiral waiting at the station gate", func() (bool, string) {
+		// Opening to write without blocking succeeds only once Admiral is opening it to read.
+		f, err := os.OpenFile(gate, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return false, err.Error()
+		}
+		return true, fmt.Sprint(f.Close())
+	})
 	eventually(t, "Admiral starting a new station server", func() (bool, string) {
 		pid, ok := station()
 		return ok && pid != old, "station server pid " + pid
