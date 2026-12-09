@@ -426,3 +426,83 @@ func TestClaudeCallPlanOnRecordedMarkdownLongOtherAndNarrowMenus(t *testing.T) {
 		t.Error("the recorded four-question menu on a 20-column pane is not seen as fresh")
 	}
 }
+
+// Recorded on Claude Code 2.1.340 (VERSION-2.1.340): the tab bar has no ← or ☐, Other is "Type something else", and the review lists "Question:  answer" under no heading.
+func TestClaudeCallPlanChecksReadTheRecordedScreensOf2_1_340(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("testdata", "claude", "v2.1.340-"+name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	colour := keymap.CallQuestion{Text: "Which colour?", Labels: labels("Red", "Green", "Blue"), Other: "purple please"}
+	toppings := keymap.CallQuestion{Text: "Which toppings?", Labels: labels("Cheese", "Ham", "Olives"), Multi: true, Choose: []int{1}, Other: "extra jalapenos"}
+	plan, ok := claudeMap(t).Plan([]keymap.CallQuestion{colour, toppings})
+	if !ok {
+		t.Fatal("no plan")
+	}
+	// Steps: 0-2 answer Colour with Other, 3 ticks Cheese, 4-5 reach and type Other, 6 moves to Next, 7 leaves the tab.
+	if len(plan.Steps) != 8 {
+		t.Fatalf("the plan has %d steps, want 8", len(plan.Steps))
+	}
+	checks := []struct {
+		name string
+		ok   bool
+	}{
+		{"the first menu is fresh", plan.Fresh(read("batch-q1-menu"))},
+		{"the cursor reaches the Other row", plan.Steps[0].Done(read("batch-q1-other-entry"))},
+		{"the Other text shows", plan.Steps[1].Done(read("batch-q1-other-typed"))},
+		{"Enter on Other moves to the second tab", plan.Steps[2].Done(read("batch-q2-multi-menu"))},
+		{"Enter ticks Cheese", plan.Steps[3].Done(read("batch-q2-after-toggle"))},
+		{"the cursor reaches the multi-select's Other row", plan.Steps[4].Done(read("batch-q2-other-typed"))},
+		{"the multi-select's Other text shows", plan.Steps[5].Done(read("batch-q2-other-typed"))},
+		{"the cursor reaches Next", plan.Steps[6].Done(read("batch-q2-cursor-on-next"))},
+		{"Next moves to the review", plan.Steps[7].Done(read("batch-review"))},
+		{"the review holds the intended answers", plan.Review(read("batch-review"))},
+	}
+	for _, c := range checks {
+		if !c.ok {
+			t.Errorf("recorded 2.1.340 screen: %s: check fails", c.name)
+		}
+	}
+	for _, name := range []string{"batch-q2-multi-menu", "batch-q1-other-entry", "batch-q2-after-toggle"} {
+		if plan.Fresh(read(name)) {
+			t.Errorf("the recorded %s screen is seen as a fresh first menu", name)
+		}
+	}
+	other, _ := claudeMap(t).Plan([]keymap.CallQuestion{{Text: "Which colour?", Labels: labels("Red", "Green", "Blue"), Other: "green"}, toppings})
+	if other.Review(read("batch-review")) {
+		t.Error("the recorded review of purple please is accepted for green")
+	}
+	if plan.Submit.Done(read("batch-review")) {
+		t.Error("the review screen satisfies Submit before it was sent")
+	}
+	if !plan.Submit.Done(read("after-batch-submit")) {
+		t.Error("the pane after Submit does not satisfy Submit")
+	}
+}
+
+// Recorded on Claude Code 2.1.340: a lone single-choice question answered with Other has no review and the menu closes.
+func TestClaudeCallPlanChecksReadTheRecordedLoneQuestionOf2_1_340(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("testdata", "claude", "v2.1.340-"+name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	plan, ok := claudeMap(t).Plan([]keymap.CallQuestion{{Text: "Which size?", Labels: labels("Small", "Large"), Other: "medium"}})
+	if !ok {
+		t.Fatal("no plan")
+	}
+	if !plan.Fresh(read("single-menu")) {
+		t.Error("the recorded lone menu is not seen as fresh")
+	}
+	if !plan.Steps[len(plan.Steps)-1].Done(read("single-after-submit")) {
+		t.Error("the pane after the answer does not satisfy the last step")
+	}
+	if plan.Steps[len(plan.Steps)-1].Done(read("single-other-typed")) {
+		t.Error("the menu still open with the text typed satisfies the last step")
+	}
+}

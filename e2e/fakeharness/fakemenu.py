@@ -1,17 +1,40 @@
 #!/usr/bin/env python3
 # A stand-in for Claude Code's AskUserQuestion menu: draws tabs, option rows, an Other row, a Submit row and a review screen,
-# and logs every key it reads to argv[2]. argv[1] is the JSON list of {text, labels, multi}.
+# and logs every key it reads to argv[2]. argv[1] is the JSON list of {text, labels, multi, header}; the header is optional.
+# An optional argv[3] of "v2.1.340" draws the menu the way Claude Code 2.1.340 does (no tab glyphs, rows indented two spaces).
 import json, os, signal, sys, tty, termios, select
 
 qs = json.loads(sys.argv[1]); log = open(sys.argv[2], 'ab', buffering=0)
 n = len(qs); tab = 0; cur = [0]*n; tick = [[False]*len(q['labels']) for q in qs]; other = ['']*n; done = [False]*n
 review = False; finished = False
+v340 = len(sys.argv) > 3 and sys.argv[3] == 'v2.1.340'
+def head(i): return qs[i].get('header') or 'Q'
 def rows(i): return len(qs[i]['labels']) + (2 if qs[i]['multi'] else 1)
 def ans(i):
     p = [l for l, t in zip(qs[i]['labels'], tick[i]) if t]
     if other[i]: p.append(other[i])
     return ', '.join(p)
+def draw340():
+    out = ['❯ earlier prompt', '────────']
+    if finished: return out + ['submitted']
+    marked = lambda i: done[i] or (qs[i]['multi'] and (any(tick[i]) or other[i]))
+    if n == 1 and not qs[0]['multi']: out += ['  Ask · ' + head(0)]
+    else: out += ['  Ask  ' + '   '.join(head(i) + (' ✔' if review or marked(i) else '') for i in range(n)) + '   Submit']
+    if review:
+        w = max(len(head(i)) for i in range(n)) + 5
+        out += [(head(i) + ':').ljust(w) + ans(i) for i in range(n)]
+        return out + ['  ❯ 1. Submit answers', '    2. Cancel', '  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel']
+    q = qs[tab]; k = len(q['labels']); c = lambda r: '  ❯' if cur[tab] == r else '   '
+    out += ['  ' + q['text']]
+    for j, l in enumerate(q['labels']):
+        if q['multi']: out += [f"{c(j)} {j+1}. [{'✔' if tick[tab][j] else ' '}] {l}", '           a description']
+        else: out += [f"{c(j)} {j+1}. {l}", '       a description']
+    typed = cur[tab] == k and other[tab]
+    if q['multi']: out += [f"{c(k)} {k+1}. [{'✔' if other[tab] else ' '}] {other[tab] or 'Type something else'}", f"{c(k+1)}    Next"]
+    else: out += [f"{c(k)} {k+1}. {other[tab] or 'Type something else'}"]
+    return out + ['  ↑/↓ to navigate · Enter to ' + ('submit' if typed else 'select') + ' · Esc to cancel']
 def draw():
+    if v340: return emit(draw340())
     out = ['❯ earlier prompt', '────────']
     single = n == 1 and not qs[0]['multi']
     if review:
@@ -33,6 +56,8 @@ def draw():
         else: out += [f"{c(k)} {k+1}. {other[tab] or 'Type something.'}"]
         if q['multi']: out += [f"{c(k+1)}    " + ('Submit' if tab == n-1 else 'Next')]
         out += ['────────', '  Chat about this', '', 'Enter to select']
+    emit(out)
+def emit(out):
     # Like Claude, keep only the bottom of a frame taller than the pane, so the tabs and question scroll off a short one.
     out = out[-(os.get_terminal_size(1).lines - 1):]
     sys.stdout.write('\x1b[2J\x1b[H' + '\r\n'.join(out) + '\r\n'); sys.stdout.flush()

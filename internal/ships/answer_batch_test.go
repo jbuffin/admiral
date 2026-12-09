@@ -40,6 +40,12 @@ func batchBody(t *testing.T, reason, item string, answers ...batchAnswer) string
 // newMenuPane runs the items' call in a pane that draws Claude's menu and logs the keys it reads.
 func newMenuPane(t *testing.T, items []conversation.Item) *answerPane {
 	t.Helper()
+	return newMenuPaneDrawn(t, items, "")
+}
+
+// newMenuPaneDrawn is newMenuPane with the menu drawn the way the named Claude Code version draws it ("" is the original drawing).
+func newMenuPaneDrawn(t *testing.T, items []conversation.Item, drawing string) *answerPane {
+	t.Helper()
 	type q struct {
 		Text   string   `json:"text"`
 		Labels []string `json:"labels"`
@@ -59,7 +65,7 @@ func newMenuPane(t *testing.T, items []conversation.Item) *answerPane {
 		t.Fatal(err)
 	}
 	return newPaneRunning(t, "claude", items, func(stdin string) string {
-		return "exec python3 " + script + " '" + string(spec) + "' " + stdin
+		return "exec python3 " + script + " '" + string(spec) + "' " + stdin + " " + drawing
 	})
 }
 
@@ -209,6 +215,21 @@ func TestClaudeBatchAnswerTypesEachTabsKeys(t *testing.T) {
 	answers := []batchAnswer{{"options": []int{2}}, {"options": []int{1, 3}}, {"other": "Medium, thanks"}, {"options": []int{2}}}
 	if code, msg := p.post(batchBody(t, "question", "call#0", answers...)); code != http.StatusOK {
 		t.Fatalf("the whole call answered = %d %s, want 200", code, msg)
+	}
+	const down = "\x1b[B"
+	want := strings.Join([]string{"2", "\r", down + down, "\r", down + down, "\r", "4", "Medium, thanks", "\r", "2", "1"}, "")
+	if got := p.sent(want); got != want {
+		t.Errorf("the menu read %q, want %q", got, want)
+	}
+}
+
+func TestClaudeBatchAnswerTypesEachTabsKeysOnTheMenuClaude2_1_340Draws(t *testing.T) {
+	t.Parallel()
+	p := newMenuPaneDrawn(t, callItems("call", true), "v2.1.340")
+	p.needsYou("question")
+	answers := []batchAnswer{{"options": []int{2}}, {"options": []int{1, 3}}, {"other": "Medium, thanks"}, {"options": []int{2}}}
+	if code, msg := p.post(batchBody(t, "question", "call#0", answers...)); code != http.StatusOK {
+		t.Fatalf("the whole call answered on the 2.1.340 menu = %d %s, want 200", code, msg)
 	}
 	const down = "\x1b[B"
 	want := strings.Join([]string{"2", "\r", down + down, "\r", down + down, "\r", "4", "Medium, thanks", "\r", "2", "1"}, "")
