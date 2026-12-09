@@ -45,7 +45,7 @@ function serve(details: Record<string, PRDetail>, ready: () => Response = () => 
 const readyPosts = (sent: Sent[]) => sent.filter((s) => s.method === 'POST' && s.path.endsWith('/ready-for-review'));
 const results = (rows: { url: string; outcome: string; error?: string }[]) => new Response(JSON.stringify({ results: rows }));
 
-test('an open draft is labelled Draft and an open PR that is out of draft Ready for review, and a merged PR neither', async () => {
+test('an open draft is labeled Draft and an open PR that is out of draft Ready for review, and a merged PR neither', async () => {
   serve({ [url(1)]: detail(1, { draft: true }) });
   const a = render(<PRTab ship={ship('chip-draft', [pr(1)])} />);
   await screen.findByText('Layer 1');
@@ -119,7 +119,7 @@ test('Mark ready for review posts nothing until the sheet is confirmed, then pos
   expect(post.token).toBe(TOKEN);
 });
 
-test('cancelling the sheet posts nothing', async () => {
+test('canceling the sheet posts nothing', async () => {
   const sent = serve({ [url(1)]: detail(1) });
   render(<PRTab ship={ship('mark-cancel', [pr(1)])} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Mark ready for review' }));

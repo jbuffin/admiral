@@ -145,7 +145,7 @@ export async function openPreferences(page: Page, opts: { fleet?: string; sectio
 /** The phone Preferences page's way back to the list. */
 export const preferencesBack = (page: Page) => page.getByRole('main').getByRole('button', { name: /^Back/ }).or(page.getByRole('main').getByRole('link', { name: /^Back/ })).first();
 
-/** Fully on screen, and the topmost thing at its centre is the control itself, so nothing (the tab bar) covers it. */
+/** Fully on screen, and the topmost thing at its center is the control itself, so nothing (the tab bar) covers it. */
 export async function expectReachable(page: Page, control: Locator) {
   await expect(control).toBeInViewport({ ratio: 1 });
   const box = (await control.boundingBox())!;
@@ -156,7 +156,7 @@ export async function expectReachable(page: Page, control: Locator) {
   expect(covered, 'nothing covers the control').toBe(false);
 }
 
-/** A finger's tap at the control's centre: unlike `locator.tap()` it does not scroll anything into view first. */
+/** A finger's tap at the control's center: unlike `locator.tap()` it does not scroll anything into view first. */
 export async function touchTap(page: Page, control: Locator) {
   const box = (await control.boundingBox())!;
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
@@ -801,7 +801,7 @@ export function installSkill(a: Admiral, fleet: string, harness: 'claude' | 'cod
   writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n`);
 }
 
-/** The launch form's Skill picker as a person finds it: a combobox labelled Skill and the options of its open list. */
+/** The launch form's Skill picker as a person finds it: a combobox labeled Skill and the options of its open list. */
 export function skillPicker(page: Page, form: Locator, press: (l: Locator) => Promise<void>) {
   const box = form.getByRole('combobox', { name: 'Skill', exact: true });
   const list = page.getByRole('listbox');

@@ -300,7 +300,7 @@ test('a touch drag moves a group the same way', () => {
   expect(heads()).toEqual([S, W, T]);
 });
 
-test('a cancelled pointer leaves the order and the stored order unchanged', () => {
+test('a canceled pointer leaves the order and the stored order unchanged', () => {
   show(three(), true);
   drag(W, 290, 'pointerCancel');
   expect(heads()).toEqual([W, S, T]);

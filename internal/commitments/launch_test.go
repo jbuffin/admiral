@@ -230,10 +230,10 @@ func TestACancelBeforeTheLaunchLockLaunchesNothingAndPostsNoCard(t *testing.T) {
 	id = c.ID
 	g.tick()
 	if launched != 0 {
-		t.Errorf("%d ships launched for a commitment cancelled before the launch lock", launched)
+		t.Errorf("%d ships launched for a commitment canceled before the launch lock", launched)
 	}
 	if cards := g.cards.cards(); len(cards) != 0 {
-		t.Errorf("cards = %+v, want none: the engineer cancelled it", cards)
+		t.Errorf("cards = %+v, want none: the engineer canceled it", cards)
 	}
 	if open := g.open(); len(open) != 0 {
 		t.Errorf("open = %+v, want none", open)

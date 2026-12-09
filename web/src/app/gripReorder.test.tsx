@@ -44,7 +44,7 @@ test('a touch drag of a grip past a row saves the order it shows, and the row fo
   expect(reordering.value).toBeNull();
 });
 
-test('a drag that is cancelled, or ends where it began, saves nothing', () => {
+test('a drag that is canceled, or ends where it began, saves nothing', () => {
   const commit = vi.fn();
   render(<List commit={commit} />);
   layOut();

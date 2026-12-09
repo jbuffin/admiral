@@ -18,7 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('returns focus to the button that opened the card when the card is cancelled', async () => {
+it('returns focus to the button that opened the card when the card is canceled', async () => {
   const opener = page(async () => true);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(document.activeElement).toBe(opener));

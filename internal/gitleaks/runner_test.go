@@ -238,6 +238,6 @@ func TestACancelledContextFailsWithoutRunningGitleaks(t *testing.T) {
 		t.Errorf("result = %+v, want failed", got)
 	}
 	if _, err := os.Stat(filepath.Join(r.state, "last")); err == nil {
-		t.Errorf("a scan ran although the context was already cancelled")
+		t.Errorf("a scan ran although the context was already canceled")
 	}
 }

@@ -81,7 +81,7 @@ describe('the Peek routes', () => {
     expect(peekPath({ ...there, rereview: true })).toBe('/app/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/inbox/s-abc/rereview');
   });
 
-  it('parses another station’s Inbox path, normalising this station’s ID away', () => {
+  it('parses another station’s Inbox path, normalizing this station’s ID away', () => {
     expect(peekOf('/app/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/inbox/s-abc/item/q-1')).toEqual({ ...there, item: 'q-1' });
     expect(peekOf('/app/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/inbox/s-abc/merge')).toEqual({ ...there, merge: true });
     expect(peekOf('/app/stations/a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1/inbox/s-abc/crew/scout')).toEqual({ session: 's-abc', crew: 'scout' });

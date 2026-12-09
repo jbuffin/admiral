@@ -377,7 +377,7 @@ func TestDraftPassesTheRequestsContextToTheCallSoStopCancelsIt(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			close(cancelled)
-			return judge.Reply{}, &judge.Failure{Kind: judge.KindError, Detail: "the call was cancelled"}
+			return judge.Reply{}, &judge.Failure{Kind: judge.KindError, Detail: "the call was canceled"}
 		case <-time.After(10 * time.Second):
 			return judge.Reply{Fields: validDraft()}, nil
 		}
@@ -401,7 +401,7 @@ func TestDraftPassesTheRequestsContextToTheCallSoStopCancelsIt(t *testing.T) {
 	select {
 	case <-cancelled:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the judge call's context was not cancelled when the client went away")
+		t.Fatal("the judge call's context was not canceled when the client went away")
 	}
 	<-done
 }

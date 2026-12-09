@@ -152,7 +152,7 @@ describe('renderMarkdown: links and images', () => {
     }
   });
 
-  it('shows an image as a link labelled with its alt text and never as an img', () => {
+  it('shows an image as a link labeled with its alt text and never as an img', () => {
     const html = renderMarkdown('![the diagram](https://x.test/y.png)');
     expect(html).not.toContain('<img');
     expect(html).toMatch(/<a [^>]*href="https:\/\/x\.test\/y\.png"[^>]*>the diagram<\/a>/);

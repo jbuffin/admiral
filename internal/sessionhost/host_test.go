@@ -133,7 +133,7 @@ func TestCancelledCommandDoesNotShiftReplies(t *testing.T) {
 		dead, cancel := context.WithCancel(context.Background())
 		cancel()
 		if got, err := h.command(dead, "display-message -p first"); err == nil && (len(got) != 1 || got[0] != "first") {
-			t.Fatalf("round %d: a cancelled command that was answered got %q, want its own reply [first]", i, got)
+			t.Fatalf("round %d: a canceled command that was answered got %q, want its own reply [first]", i, got)
 		}
 		got, err := h.command(ctx, "display-message -p second")
 		if err != nil || len(got) != 1 || got[0] != "second" {
@@ -142,7 +142,7 @@ func TestCancelledCommandDoesNotShiftReplies(t *testing.T) {
 		// A list answers once per command; the replies of a canceled list and
 		// of the next must each be counted, or SetNeedsYou shifts them.
 		if got, err := h.commandList(dead, "display-message -p x", "display-message -p y"); err == nil && (len(got) != 1 || got[0] != "y") {
-			t.Fatalf("round %d: a cancelled list that was answered got %q, want its last reply [y]", i, got)
+			t.Fatalf("round %d: a canceled list that was answered got %q, want its last reply [y]", i, got)
 		}
 		got, err = h.commandList(ctx, "display-message -p a", "display-message -p b")
 		if err != nil || len(got) != 1 || got[0] != "b" {
@@ -265,11 +265,11 @@ func TestFailedListDoesNotShiftReplies(t *testing.T) {
 		dead, cancel := context.WithCancel(context.Background())
 		cancel()
 		if _, err := h.commandList(dead, failing...); err == nil {
-			t.Fatalf("round %d: a cancelled list should report an error", i)
+			t.Fatalf("round %d: a canceled list should report an error", i)
 		}
 		got, err = h.command(ctx, "display-message -p after-cancel")
 		if err != nil || len(got) != 1 || got[0] != "after-cancel" {
-			t.Fatalf("round %d: the command after a cancelled failing list got %q (%v), want [after-cancel]", i, got, err)
+			t.Fatalf("round %d: the command after a canceled failing list got %q (%v), want [after-cancel]", i, got, err)
 		}
 	}
 }

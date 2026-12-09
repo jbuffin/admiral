@@ -1413,7 +1413,7 @@ test('a station without the fleet relay shows its whole reason, wrapped under th
 test.each([
   ['an older station without the route', 404, 'not found'],
   ['a station that does not answer in time', 504, 'Studio did not answer in time'],
-])('a failed launch-view read from %s greys the card with a reason naming it, and the sheet stays on this station', async (_, status, error) => {
+])('a failed launch-view read from %s grays the card with a reason naming it, and the sheet stays on this station', async (_, status, error) => {
   const posts = across({ station: () => json({ error }, status) });
   open();
   await ready();

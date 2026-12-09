@@ -435,7 +435,7 @@ func TestStatuslineCancelKillsTheEngineersLine(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Errorf("the engineer's child %d outlived the wrapper that Claude cancelled", pid)
+	t.Errorf("the engineer's child %d outlived the wrapper that Claude canceled", pid)
 }
 
 func TestStatuslineEndsARecursionByAnySpelling(t *testing.T) {

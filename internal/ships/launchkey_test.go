@@ -441,7 +441,7 @@ func TestASourcelessIssueURLMustBeHttpsOnAHostTheFleetUses(t *testing.T) {
 	}
 	got := r.mustLaunch(t, func(q *launcher.Request) { q.Issues = []string{"https://GitHub.com/Acme/Widgets/issues/41/"} })
 	if got.URL != keyIssueA {
-		t.Errorf("ship url = %q, want the normalised %q", got.URL, keyIssueA)
+		t.Errorf("ship url = %q, want the normalized %q", got.URL, keyIssueA)
 	}
 }
 

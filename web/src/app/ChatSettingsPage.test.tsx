@@ -190,7 +190,7 @@ test('a harness not yet proven is listed grayed out with why and a way to check 
   expect(screen.getByRole('button', { name: /Check again.*Codex/ })).toBeTruthy();
 });
 
-test('a fleet with no Claude Code dock lists the harnesses it has, greys the unproven one and says why its chat is off', () => {
+test('a fleet with no Claude Code dock lists the harnesses it has, grays the unproven one and says why its chat is off', () => {
   const off = { ...harbor, chat: chat({ on: false, off_reason: 'No Claude Code dock in this fleet.', harness: 'codex', harness_options: [{ ...codex, offered: true, reason: '' }, { ...claude, harness: 'copilot', offered: false, reason: 'Copilot is not proven', models: ['m'], efforts: [''] }] }) } as unknown as Fleet;
   render(<ChatSettingsPage fleet={off} />);
   expect(screen.getAllByText(/No Claude Code dock/i).length).toBeGreaterThan(0);

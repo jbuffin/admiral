@@ -453,7 +453,7 @@ func TestACancelThatLandsDuringTheLaunchStopsItThroughTheBeforeCheck(t *testing.
 			t.Error(err)
 		}
 		after = req.Before("/work/repo")
-		return commitments.ShipRef{}, refusal(409, "the commitment was cancelled", "")
+		return commitments.ShipRef{}, refusal(409, "the commitment was canceled", "")
 	}
 	g.camp.set(readOf(ready(21)))
 	g.tick()
@@ -464,7 +464,7 @@ func TestACancelThatLandsDuringTheLaunchStopsItThroughTheBeforeCheck(t *testing.
 		t.Errorf("Before gave %v then %v around the cancel; want nil then an error", before, after)
 	}
 	if n := len(g.cards.cards()); n != 0 {
-		t.Errorf("%d cards %+v for a cancelled launch, want none", n, g.cards.cards())
+		t.Errorf("%d cards %+v for a canceled launch, want none", n, g.cards.cards())
 	}
 }
 
