@@ -57,7 +57,6 @@ const replyBox = (el: HTMLElement) => within(el).queryByRole('textbox', { name: 
 test.each([
   ['a question', question],
   ['a permission prompt', permission],
-  ['a stop', stopCard],
   ['a routine proposal', routine],
   ['a review', review],
 ])('an open card for %s has a reply box under it', async (_k, make) => {
@@ -69,6 +68,7 @@ test.each([
 });
 
 test.each([
+  ['a stop card', stopCard()],
   ['a not-started card', notStarted()],
   ['a permission card answered in the terminal', permission('need-t', false)],
   ['an answered card', { ...question('need-a'), card: { ...question('need-a').card, state: 'answered', answered_in: 'chat' } }],
@@ -82,11 +82,12 @@ test.each([
   expect(within(el).queryByRole('button', { name: 'Send reply' })).toBeNull();
 });
 
-test("a stop card's reply box says it asks AdmiralBot, and another card's keeps its placeholder", async () => {
+test('a stop card has no reply box and a question keeps its placeholder', async () => {
   const s = stopCard();
   const q = question();
   await shown(s, q);
-  expect(replyBox(cardOf(s.text))?.getAttribute('placeholder')).toBe('Or ask AdmiralBot about it');
+  expect(replyBox(cardOf(s.text))).toBeNull();
+  expect(within(cardOf(s.text)).queryByPlaceholderText('Or ask AdmiralBot about it')).toBeNull();
   expect(replyBox(cardOf(q.text))?.getAttribute('placeholder')).toBe('Reply to AdmiralBot');
 });
 
@@ -111,18 +112,6 @@ test('Send reply is held while the box is empty', async () => {
   expect(send.disabled).toBe(true);
   fireEvent.input(replyBox(cardOf(c.text)) as HTMLTextAreaElement, { target: { value: '   ' } });
   expect(send.disabled).toBe(true);
-});
-
-test("a stop card keeps its Next prompt box and the reply is its own control that does not use the box's text", async () => {
-  const c = stopCard();
-  await shown(c);
-  const el = cardOf(c.text);
-  fireEvent.input(within(el).getByRole('textbox', { name: 'Next prompt' }), { target: { value: 'run the tests' } });
-  fireEvent.input(replyBox(el) as HTMLTextAreaElement, { target: { value: 'why did it stop?' } });
-  fireEvent.click(within(el).getByRole('button', { name: 'Send reply' }));
-  await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0].body).toEqual({ text: 'why did it stop?', need_card: 'need-s' });
-  expect((within(el).getByRole('textbox', { name: 'Next prompt' }) as HTMLTextAreaElement).value).toBe('run the tests');
 });
 
 test('each card keeps its own reply text and sends under its own id', async () => {
