@@ -203,12 +203,16 @@ func (s *Service) stopShip(session string, fields map[string]any) error {
 func (s *Service) endSession(ctx context.Context, session string, keepInbox bool) error {
 	s.mu.Lock()
 	tr := s.tracks[session]
+	sock := ""
+	if tr != nil {
+		sock = tr.sock
+	}
 	s.mu.Unlock()
 	if err := s.killShip(ctx, session, keepInbox); err != nil {
 		return err
 	}
-	if tr != nil && tr.sock != "" {
-		_ = s.syncOn(ctx, tr.sock)
+	if sock != "" {
+		_ = s.syncOn(ctx, sock)
 	} else {
 		_ = s.view().Sync(ctx)
 	}
