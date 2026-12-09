@@ -218,10 +218,8 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if err != nil {
 		return fmt.Errorf("tmux could not list the windows of %s: %w", req.Session, err)
 	}
-	for _, c := range ship.Crew {
-		if c.Name == req.Name {
-			return fmt.Errorf("%w: %q is already a crew boat of this ship", ErrCrewNameTaken, req.Name)
-		}
+	if slices.Contains(ship.ClashedCrew, req.Name) || slices.ContainsFunc(ship.Crew, func(c sessionhost.Crew) bool { return c.Name == req.Name }) {
+		return fmt.Errorf("%w: %q is already a crew boat of this ship", ErrCrewNameTaken, req.Name)
 	}
 	_, err = ops.StartPane(ctx, req.Session, sessionhost.PaneSpec{Name: req.Name, Harness: req.Harness, Dir: dir,
 		Role: req.Role, Env: env, Command: command})

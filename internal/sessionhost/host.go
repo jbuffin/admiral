@@ -196,9 +196,11 @@ type Session struct {
 	BellStamp  string    // changes on every bell
 	Activity   time.Time // the @admiral-activity stamp: SessionStart or any hook; zero before the first
 	PaneID     string    // the ship's own pane, so writes never land on a crew boat's
-	// Neither is part of set()'s event diff. Subagents is empty once the ship's pane is dead.
+	// Crew, Subagents and ClashedCrew are no part of set()'s event diff. Subagents is empty once the ship's pane is dead.
 	Crew      []Crew
 	Subagents []Subagent
+	// ClashedCrew names are claimed by two windows: neither is in Crew, and the name is still taken.
+	ClashedCrew []string
 	// PanePaths is every pane's current directory, by window then pane; a path is whatever the pane's process chose.
 	PanePaths []string
 	// Socket is the tmux server the session lives on; a Set fills it in.
@@ -637,9 +639,14 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 		}
 		sessions[name] = s
 	}
-	crew := parseCrew(rows, known)
+	crew, clashes := readCrew(rows, known)
+	clashed := map[string][]string{}
+	for _, c := range clashes {
+		i := strings.LastIndex(c, "/") // a session name may hold a slash, a crew name cannot
+		clashed[c[:i]] = append(clashed[c[:i]], c[i+1:])
+	}
 	for name, s := range sessions {
-		s.Crew, s.PanePaths = crew[name], paths[name]
+		s.Crew, s.PanePaths, s.ClashedCrew = crew[name], paths[name], clashed[name]
 		sessions[name] = s
 	}
 	for name := range bad {
