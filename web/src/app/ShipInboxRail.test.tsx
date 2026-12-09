@@ -97,7 +97,7 @@ test("boarding a ship with an open question shows a rail of that ship's items al
     item('_chat-alpha', 'a-c', 'question', 'AdmiralBot asks', 9),
   );
   const side = await findRail();
-  expect(within(side).getByRole('heading', { name: /^Inbox · Calm Otter/ }).textContent).not.toMatch(/oldest first/i);
+  expect(within(side).getByRole('heading', { name: /^Inbox · Calm Otter/ }).textContent).toMatch(/to review newest first/i);
   const rows = within(side).getAllByRole('listitem');
   expect(rows).toHaveLength(2);
   expect(rows[0].textContent).toContain('Which port?');

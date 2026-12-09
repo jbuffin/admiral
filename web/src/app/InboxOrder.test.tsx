@@ -150,9 +150,12 @@ test('storage that cannot be written still lets the toggle flip the order', asyn
   expect(toReview()).toEqual(OLDEST);
 });
 
-test.each([false, true])('the Oldest first line no longer claims the whole inbox is oldest first while To review is newest first (phone: %s)', async (phone) => {
+test.each([false, true])('the page line says which order To review is in, in both modes (phone: %s)', async (phone) => {
   await page(phone);
-  expect(screen.queryAllByText(/^oldest first\.?$|^every fleet, oldest first\.?$/i).filter((el) => !el.closest('button'))).toEqual([]);
+  const line = () => screen.getByText(/^Needs an answer oldest first, /).textContent;
+  expect(line()).toMatch(/to review newest first/i);
+  fireEvent.click(toggle());
+  expect(line()).toMatch(/to review oldest first/i);
 });
 
 test('j and k move through the rows in the order on screen, newest first', async () => {
@@ -193,9 +196,12 @@ test("the ship's rail lists Needs an answer oldest first and then To review newe
   expect(await railOrder()).toEqual(FLAT_NEWEST);
 });
 
-test("the ship's rail title does not say oldest first while To review is newest first", async () => {
-  await shipRail();
-  expect(within(await rail()).getByRole('heading', { name: /^Inbox · Calm Otter/ }).textContent).not.toMatch(/oldest first/i);
+test("the ship's rail title names the order of To review and follows the toggle", async () => {
+  await shipRail(true);
+  const title = async () => within(await rail()).getByRole('heading', { name: /^Inbox · Calm Otter/ }).textContent;
+  expect(await title()).toMatch(/to review newest first/i);
+  fireEvent.click(toggle());
+  expect(await title()).toMatch(/to review oldest first/i);
 });
 
 test("the ship's rail lists To review oldest first when oldest first is stored", async () => {
@@ -235,9 +241,12 @@ test("the chat panel's Inbox rail lists Needs an answer oldest first and then To
   expect(await railOrder()).toEqual(FLAT_NEWEST);
 });
 
-test("the chat panel's Inbox rail title does not say oldest first while To review is newest first", async () => {
-  await chatRail();
-  expect(within(await rail()).getByRole('heading', { name: /^Inbox · All fleets/ }).textContent).not.toMatch(/oldest first/i);
+test("the chat panel's Inbox rail title names the order of To review and follows the toggle", async () => {
+  await chatRail(true);
+  const title = async () => within(await rail()).getByRole('heading', { name: /^Inbox · All fleets/ }).textContent;
+  expect(await title()).toMatch(/to review newest first/i);
+  fireEvent.click(toggle());
+  expect(await title()).toMatch(/to review oldest first/i);
 });
 
 test("the chat panel's Inbox rail lists To review oldest first when oldest first is stored", async () => {

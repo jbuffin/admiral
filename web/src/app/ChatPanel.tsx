@@ -17,6 +17,7 @@ import { KEYS, touchKeyboard } from '../keys';
 import { commitmentCardView, launchLineView, needsTerminal, shipCardView, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
 import { MessageTime } from './MessageTime';
 import { useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
+import { orderWords } from './inboxOrder';
 import { InboxRail } from './InboxRail';
 import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
@@ -547,7 +548,7 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
   const state = usePeekEntry(peek, entries, queue, rerender, leave);
   return (
     <InboxRail
-      title="Inbox · All fleets"
+      title={`Inbox · All fleets · ${orderWords()}`}
       entries={entries}
       now={now}
       peek={state}

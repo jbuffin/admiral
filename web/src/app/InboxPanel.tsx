@@ -20,7 +20,7 @@ import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
 import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget, shipAt, isLocal } from './shipAddress';
 import { StationPill } from './StationPill';
-import { inboxOrder, needsAnswer, reviewOrder, toggleReviewOrder } from './inboxOrder';
+import { inboxOrder, orderWords, reviewOrder, toggleReviewOrder } from './inboxOrder';
 
 // Below this width (a portrait iPad) the shell's sidebar, the list and a usable Peek no longer fit side by side.
 export const STACKED_QUERY = '(max-width: 1099px)';
@@ -131,14 +131,15 @@ export function useInboxQueue() {
   const queue = sharedInboxQueue();
   syncSharedQueue(inboxItems.value, ships.value);
   void queueRev.value;
-  const entries = inboxOrder(queue.entries());
+  const groups = inboxOrder(queue.entries());
+  const entries = [...groups.answer, ...groups.review];
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
-  return { queue, entries, now, rerender: () => queueRev.value++ };
+  return { queue, groups, entries, now, rerender: () => queueRev.value++ };
 }
 
 /** The entry a Peek path opens, and the fold that closes it. */
@@ -165,8 +166,6 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   return { open: gone ? known : open, closing, gone, foldKey };
 }
 
-const ORDER_LINE = { newest: 'Needs an answer oldest first, to review newest first.', oldest: 'Oldest first.' };
-
 function OrderToggle() {
   const label = reviewOrder.value === 'newest' ? 'To review: newest first' : 'To review: oldest first';
   return <Button label={label} variant="quiet" onClick={toggleReviewOrder} />;
@@ -174,11 +173,11 @@ function OrderToggle() {
 
 export function InboxPanel({ surface, title, phone }: { surface: Surface; title: boolean; phone: boolean }) {
   const stacked = useStacked(phone);
-  const { queue, entries, now, rerender } = useInboxQueue();
+  const { queue, groups: ordered, entries, now, rerender } = useInboxQueue();
 
   const groups = [
-    { id: 'answer', title: 'Needs an answer', rows: entries.filter(needsAnswer) },
-    { id: 'review', title: 'To review', rows: entries.filter((e) => !needsAnswer(e)) },
+    { id: 'answer', title: 'Needs an answer', rows: ordered.answer },
+    { id: 'review', title: 'To review', rows: ordered.review },
   ].filter((g) => g.rows.length > 0);
 
   const peek = peekOf(loc.value.path);
@@ -227,7 +226,7 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
   const list = (
     <main class={phone ? 'panel' : 'panel inbox-list'}>
       {title ? <h1>{surface.title}</h1> : null}
-      {phone ? null : <p class="line">{ORDER_LINE[reviewOrder.value]} <OrderToggle /></p>}
+      <p class="line">Needs an answer oldest first, {orderWords()}. <OrderToggle /></p>
       {groups.map((g) => (
         <section key={g.id} class="ship-group" aria-labelledby={`inbox-${g.id}`}>
           <h2 id={`inbox-${g.id}`} class="group-head">
@@ -240,7 +239,7 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
           </ul>
         </section>
       ))}
-      {phone ? <p class="line">Every fleet. <OrderToggle /></p> : <p class="key-hint">{keyHint(open?.type)}</p>}
+      {phone ? <p class="line">Every fleet.</p> : <p class="key-hint">{keyHint(open?.type)}</p>}
     </main>
   );
   if (stacked) return list;

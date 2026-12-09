@@ -31,10 +31,13 @@ export function toggleReviewOrder() {
 }
 
 // What an entry asks of you: an answer to a stop, a question or a merge; the rest is a review.
-export const needsAnswer = (e: Entry) => e.type !== 'item' || ANSWER.has(e.item!.kind);
+const needsAnswer = (e: Entry) => e.type !== 'item' || ANSWER.has(e.item!.kind);
 
-/** The queue (oldest first) as the Inbox shows it: Needs an answer oldest first, then To review in the chosen order. */
-export function inboxOrder(entries: Entry[]): Entry[] {
+/** What the order says about itself, for the page's line and the rails' titles. */
+export const orderWords = () => `to review ${reviewOrder.value} first`;
+
+/** The queue (oldest first) as the Inbox groups it: Needs an answer oldest first, To review in the chosen order. */
+export function inboxOrder(entries: Entry[]) {
   const review = entries.filter((e) => !needsAnswer(e));
-  return [...entries.filter(needsAnswer), ...(reviewOrder.value === 'newest' ? review.reverse() : review)];
+  return { answer: entries.filter(needsAnswer), review: reviewOrder.value === 'newest' ? review.reverse() : review };
 }
