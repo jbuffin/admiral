@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// Each fleet's ships run on that fleet's own tmux server, so one server's death takes only its own ships (ADR 0068).
+// Each fleet's ships run on that fleet's own tmux server, so one server's death takes only its own ships (ADR 0070).
 
 func twoFleetWorld(t *testing.T, before ...func(*world)) (w *world, alpha, bravo shipJSON) {
 	t.Helper()
