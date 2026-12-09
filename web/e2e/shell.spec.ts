@@ -899,7 +899,7 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   await expect(main).not.toContainText('Open the terminal to finish starting the chat');
 
   // The Inbox rail sits beside the conversation with the ships' items from every fleet.
-  await expect(main.getByText('Inbox · All fleets · oldest first')).toBeVisible();
+  await expect(main.getByRole('heading', { name: /^Inbox · All fleets/ })).toBeVisible();
   await expect(main.getByRole('listitem').filter({ hasText: login.name })).toContainText('Which port should the login use?');
 
   // The composer sends to this fleet's chat only.
@@ -1151,7 +1151,7 @@ test("a chat held before its first SessionStart shows the not-started note with 
   await admiral.start();
   const main = page.getByRole('main');
   const open = main.getByRole('button', { name: 'Open terminal', exact: true }).first();
-  const rail = main.getByText('Inbox · All fleets · oldest first');
+  const rail = main.getByRole('heading', { name: /^Inbox · All fleets/ });
   // A terminal path for another fleet shows the shown fleet's conversation and says so in the address.
   await page.goto(admiral.url + 'app/chat/harbor/terminal?fleet=lagoon');
   await expect(page).toHaveURL(/\/app\/chat\?fleet=lagoon$/);

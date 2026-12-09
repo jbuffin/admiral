@@ -284,7 +284,7 @@ test("on the phone, the Chat tab shows the fleet's AdmiralBot conversation and i
   await expect(main.getByRole('button', { name: 'New chat', exact: true })).toHaveCount(0);
   await expect(main).toContainText('Where are the ships');
   await expect(main.locator('strong', { hasText: 'afloat' })).toBeVisible();
-  await expect(main.getByText('Inbox · All fleets · oldest first')).toHaveCount(0);
+  await expect(main.getByRole('heading', { name: /^Inbox · All fleets/ })).toHaveCount(0);
 
   const box = main.getByRole('textbox', { name: 'Message AdmiralBot' });
   const field = (await box.boundingBox())!;
@@ -316,7 +316,7 @@ test("on the phone, a chat held before its first SessionStart opens its terminal
   await main.getByRole('button', { name: 'Open terminal', exact: true }).first().tap();
   await expect(page).toHaveURL(/\/app\/chat\/lagoon\/terminal/);
   await expect(main.locator('.xterm')).toBeVisible();
-  await expect(main.getByText('Inbox · All fleets · oldest first')).toHaveCount(0);
+  await expect(main.getByRole('heading', { name: /^Inbox · All fleets/ })).toHaveCount(0);
   const back = main.getByRole('menuitem', { name: 'Back to chat', exact: true });
   await expect(headMenu(page, '.chat-head')).toBeVisible();
   await expect(main.getByRole('button', { name: 'Back to chat', exact: true })).toHaveCount(0);
