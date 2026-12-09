@@ -20,6 +20,8 @@ import { campaignList, endedOpen } from "./campaignsLink";
 import { fleets } from "./fleets";
 import { bridgeSearch } from "./peekLink";
 import { go } from "./router";
+import { thisStation } from "./shipAddress";
+import { loadStations } from "./stations";
 import { resources, ships } from "./shipsLink";
 
 const rootUrl = "https://github.com/acme/widgets/issues/20";
@@ -925,7 +927,7 @@ test('an Auto-merge change refused for an old merge token says to reload', async
   expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
 });
 
-test('only a campaign AdmiralBot works on has the Auto-merge switch', async () => {
+test('a campaign nobody works on has only the local Auto-merge switch for the message', async () => {
   served = { ...campaign, commitment: working };
   render(<CampaignPage id='camp-1' title />);
   expect(await screen.findByRole('switch', { name: /auto-merge/i })).toBeTruthy();
@@ -933,7 +935,8 @@ test('only a campaign AdmiralBot works on has the Auto-merge switch', async () =
 
   served = campaign;
   await opened();
-  expect(mergeSwitch()).toBeNull();
+  expect(mergeSwitch()!.getAttribute('aria-checked')).toBe('false');
+  expect(screen.getAllByRole('switch', { name: /auto-merge/i })).toHaveLength(1);
 });
 
 // "Tell AdmiralBot to work on this": the campaign page sends the chat message an engineer would type.
@@ -1043,9 +1046,15 @@ test("with Auto-merge on the message asks for auto-merge", async () => {
 });
 
 test("a campaign of another station sends through that station's relay and links its chat", async () => {
-  fleets.value = [{ ...fleet, station: COVE } as unknown as Fleet];
   go("/app/campaigns/camp-1", `?fleet=${COVE}:zulu`);
   stubChat();
+  thisStation.value = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+  const chatStub = globalThis.fetch;
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) =>
+    path.endsWith("/stations") ? json({ stations: [{ id: COVE, name: "Cove", fleets: [{ key: "zulu", name: "Westwind" }] }] }) : chatStub(path, init),
+  );
+  await loadStations();
+  vi.stubGlobal("fetch", chatStub);
   render(<CampaignPage id="camp-1" title />);
   await tell();
   await waitFor(() => expect(sends()).toHaveLength(1));
@@ -1111,9 +1120,12 @@ const settle = async (ms = 0) => {
   });
 };
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
-  go("/app/campaigns");
+  go("/app/campaigns", "");
+  thisStation.value = "";
+  vi.stubGlobal("fetch", async () => json({ stations: [] }));
+  await loadStations();
 });
 
 test("after a send the page re-reads every few seconds until AdmiralBot's commitment shows, then the working line and its switch take over", async () => {
