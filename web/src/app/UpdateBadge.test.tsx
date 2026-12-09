@@ -316,8 +316,9 @@ test('a failed upgrade shows why and the tail of brew\'s output, and Update trie
 
 test('a start the server refuses shows its reason and keeps the Update button', () =>
   withClock(async () => {
-    startUpgrade = () => json({ error: "Homebrew wasn't found on this Mac.", kind: 'brew_missing' }, 409);
-    upgradeStatus = () => json(idle);
+    // The server accepts the start; the job then finds no brew.
+    const missing = { state: 'failed', kind: 'brew_missing', error: "Homebrew wasn't found on this Mac." };
+    upgradeStatus = () => json(posts(UPGRADE).length ? missing : idle);
     const dialog = await openSheet();
     fireEvent.click(present(updateButton(), 'Update'));
     await until(() => (dialog.textContent ?? '').includes("Homebrew wasn't found"));
@@ -348,6 +349,52 @@ test('Restart Admiral sends one POST with the shell token, and the page reloads 
     answer = () => json({ ...available, current_version: '0.9.2', update_available: false });
     await until(() => reload.mock.calls.length > 0);
     expect(reload).toHaveBeenCalledTimes(1);
+  }));
+
+// A quick restart can finish between two reads: the new Admiral answers with the same version, and no upgrade job.
+test('a restart that never shows Admiral going down still ends in a reload', () =>
+  withClock(async () => {
+    upgradeStatus = () => json(posts(RESTART).length ? idle : succeeded);
+    const reload = vi.fn();
+    await openSheet({ reload });
+    fireEvent.click(present(restartButton(), 'Restart Admiral'));
+    await until(() => reload.mock.calls.length > 0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  }));
+
+test('an upgrade that installed nothing newer says so, shows brew\'s output and offers Update again', () =>
+  withClock(async () => {
+    upgradeStatus = () =>
+      json({ state: 'failed', kind: 'not_newer', error: "Homebrew didn't install a newer Admiral. Its tap may not have the new release yet.", output: 'Warning: admiral 0.9.1 already installed' });
+    const dialog = await openSheet();
+    expect(screen.getByRole('alert').textContent).toContain("didn't install a newer Admiral");
+    expect(dialog.textContent).toContain('already installed');
+    expect(updateButton()?.hasAttribute('disabled')).toBe(false);
+    expect(restartButton()).toBeNull();
+  }));
+
+test('a long failed log shows its end, where the error is', () =>
+  withClock(async () => {
+    // jsdom lays nothing out, so every element is given a height to scroll through.
+    const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(440);
+    try {
+      upgradeStatus = () => json({ state: 'failed', kind: 'upgrade_failed', error: 'The upgrade failed.', output: 'line 1\nError: disk full' });
+      const dialog = await openSheet();
+      expect(dialog.querySelector('pre')?.scrollTop).toBe(440);
+    } finally {
+      height.mockRestore();
+    }
+  }));
+
+test('once the upgrade has succeeded the sheet drops the manual steps', () =>
+  withClock(async () => {
+    upgradeStatus = () => json(succeeded);
+    const dialog = await openSheet();
+    expect(dialog.textContent).toContain('The upgrade finished');
+    expect(dialog.textContent).not.toContain('Upgrade with these steps');
+    expect(dialog.textContent).not.toContain('brew upgrade admiral');
+    expect(dialog.textContent).not.toContain('restart it the way you started it');
   }));
 
 test('a restart the server refuses shows why, does not reload, and keeps Restart Admiral', () =>

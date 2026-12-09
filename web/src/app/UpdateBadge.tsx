@@ -12,6 +12,11 @@ const UNCHECKED_WINDOW_MS = 2 * 60_000;
 // How often the sheet asks how the upgrade, or the restart, is going.
 const PROGRESS_MS = 1_000;
 
+// One function for every render, so the log is scrolled when it appears and not again.
+const scrollToEnd = (el: HTMLElement | null) => {
+  if (el) el.scrollTop = el.scrollHeight;
+};
+
 /** Beside the build version: shown only while the server says a newer public release is out. */
 export function UpdateBadge({ reload = () => location.reload() }: { reload?: () => void } = {}) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
@@ -67,17 +72,19 @@ function UpdateSheet({ status, reload, onClose }: { status: UpdateStatus; reload
     { everyMs: PROGRESS_MS, active: homebrew && (!job || running) },
   );
 
-  // The new Admiral has a new merge token, so the page reloads once it answers with another version, or answers at all after the old one stopped.
+  // The new Admiral has a new merge token, so the page reloads once it answers. The old one may still answer at first: the new one is known by another
+  // version, by having been unreachable, or by no longer holding the finished upgrade, which a restart can be too quick to show any other way.
   const wentDown = useRef(false);
   usePollUntil(
     async (live) => {
-      const s = await fetchUpdateStatus();
+      const [s, upgrade] = await Promise.all([fetchUpdateStatus(), fetchUpgradeStatus()]);
       if (!live()) return true;
       if (!s) {
         wentDown.current = true;
         return false;
       }
-      if (!wentDown.current && s.current_version === status.current_version) return false;
+      const old = !wentDown.current && s.current_version === status.current_version && (!upgrade || upgrade.state === 'succeeded');
+      if (old) return false;
       reload();
       return true;
     },
@@ -105,16 +112,20 @@ function UpdateSheet({ status, reload, onClose }: { status: UpdateStatus; reload
       <p class="sheet-sub">
         Admiral {status.latest_version} is out. You are running {status.current_version}.
       </p>
-      <p class="sheet-sub">Upgrade with these steps, in order:</p>
-      <ol class="update-steps">
-        {status.upgrade_commands.map((c) => (
-          <li key={c.command}>
-            <span class="update-step-label">{c.label}</span>
-            <CopyCommand command={c.command} />
-          </li>
-        ))}
-      </ol>
-      <p class="sheet-sub">{status.restart_note}</p>
+      {done ? null : (
+        <>
+          <p class="sheet-sub">Upgrade with these steps, in order:</p>
+          <ol class="update-steps">
+            {status.upgrade_commands.map((c) => (
+              <li key={c.command}>
+                <span class="update-step-label">{c.label}</span>
+                <CopyCommand command={c.command} />
+              </li>
+            ))}
+          </ol>
+          <p class="sheet-sub">{status.restart_note}</p>
+        </>
+      )}
       <p class="sheet-sub">
         Admiral is running from <code>{status.executable_path}</code>.
       </p>
@@ -138,7 +149,11 @@ function UpdateSheet({ status, reload, onClose }: { status: UpdateStatus; reload
           {failure}
         </p>
       ) : null}
-      {job?.state === 'failed' && job.output ? <pre class="update-output">{job.output}</pre> : null}
+      {job?.state === 'failed' && job.output ? (
+        <pre class="update-output" ref={scrollToEnd}>
+          {job.output}
+        </pre>
+      ) : null}
       <div class="launch-foot">
         <Button label="View the release on GitHub" href={status.release_url} external />
         {homebrew && !done ? // Its own instance while the job runs: a button that just sent the request is busy, and a busy button is not disabled.
