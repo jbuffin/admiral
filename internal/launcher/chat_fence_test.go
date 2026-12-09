@@ -2,6 +2,8 @@ package launcher
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // chatRun is one chat start against a real tmux and a harness that records its argv and env.
@@ -738,5 +741,42 @@ func TestEveryChatPromptNeverAsksTheEngineerToPickAKind(t *testing.T) {
 				t.Errorf("%s prompt's ask_question sentence leaves the choice of a kind open: %q", harness, s)
 			}
 		}
+	}
+}
+
+func TestAChatIsNotStartedWhenTheServersEnvironmentCannotBeRead(t *testing.T) {
+	t.Parallel()
+	for what, broke := range map[string]func(c *chatRun, fake *tmuxtest.Fake){
+		"the read fails": func(c *chatRun, fake *tmuxtest.Fake) { fake.FailCommand(c.sock, "show-environment", "boom") },
+		"the read hangs": func(c *chatRun, fake *tmuxtest.Fake) {
+			c.l.EnsureTimeout = 200 * time.Millisecond
+			fake.HangCommand(c.sock, "show-environment")
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			c := newChatRun(t)
+			fake := tmuxtest.New(t, filepath.Dir(c.sock))
+			c.l.Tmux = fake.Path
+			broke(c, fake)
+
+			done := make(chan error, 1)
+			go func() { done <- c.l.StartChat("work") }()
+			var err error
+			select {
+			case err = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the chat start waited on the tmux server with no deadline")
+			}
+
+			var refused *Error
+			if !errors.As(err, &refused) || refused.Status != http.StatusServiceUnavailable {
+				t.Errorf("StartChat = %v, want 503", err)
+			}
+			out, lerr := exec.Command(c.tmux, "-S", c.sock, "list-sessions", "-F", "#{session_name}").Output()
+			if lerr != nil || strings.TrimSpace(string(out)) != sessionhost.Internal {
+				t.Errorf("sessions = %q, %v, want the holder alone", out, lerr)
+			}
+		})
 	}
 }

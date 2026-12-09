@@ -407,10 +407,13 @@ func (s Server) KillWindow(ctx context.Context, windowID string) error {
 	return errors.New(out)
 }
 
-// A server that is not up yet is an error.
-func (s Server) GlobalEnvNames() ([]string, error) {
-	out, err := s.run(call{args: []string{"show-environment", "-g"}})
+// A server that is not up yet has none.
+func (s Server) GlobalEnvNames(ctx context.Context) ([]string, error) {
+	out, err := s.run(call{ctx: ctx, args: []string{"show-environment", "-g"}})
 	if err != nil {
+		if strings.Contains(err.Error(), "no server running") || noSocketAnswers(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	var names []string

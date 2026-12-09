@@ -41,6 +41,12 @@ if [ -e "$sock.hang" ]; then
 	: >"$sock.blocked"
 	while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
 fi
+for a in "$@"; do
+	if [ -f "$sock.fail-$a" ]; then cat "$sock.fail-$a" >&2; exit 1; fi
+	if [ -e "$sock.hang-$a" ]; then
+		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
+	fi
+done
 if [ -e "$sock.mute" ]; then
 	case " $* " in *" -C "*)
 		: >"$sock.blocked"
@@ -94,6 +100,18 @@ func (f *Fake) Linger(sock string) { f.t.Helper(); f.arm(sock, ".linger", "") }
 
 // Mute holds only control mode on sock until Release: the server answers a probe, and its first read never lands.
 func (f *Fake) Mute(sock string) { f.t.Helper(); f.arm(sock, ".mute", "") }
+
+// FailCommand is Fail for the calls on sock that run command.
+func (f *Fake) FailCommand(sock, command, stderr string) {
+	f.t.Helper()
+	f.arm(sock, ".fail-"+command, stderr+"\n")
+}
+
+// HangCommand is Hang for the calls on sock that run command.
+func (f *Fake) HangCommand(sock, command string) {
+	f.t.Helper()
+	f.arm(sock, ".hang-"+command, "")
+}
 
 // Hang holds every call on sock until Release.
 func (f *Fake) Hang(sock string) { f.t.Helper(); f.arm(sock, ".hang", "") }

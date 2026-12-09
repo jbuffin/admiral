@@ -239,17 +239,16 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 	}
 
 	// work's own starts get as long as any launch gives a server it asks about, cut short here.
-	own := *l
-	own.EnsureTimeout = 300 * time.Millisecond
+	l.EnsureTimeout = 300 * time.Millisecond
 	request.Fleet = "work"
 	for what, start := range map[string]func() error{
 		"launch": func() error {
-			if _, lerr := own.Launch(request); lerr != nil {
+			if _, lerr := l.Launch(request); lerr != nil {
 				return lerr
 			}
 			return nil
 		},
-		"chat": func() error { return own.StartChat("work") },
+		"chat": func() error { return l.StartChat("work") },
 	} {
 		var lerr *Error
 		if err := start(); !errors.As(err, &lerr) || lerr.Status != http.StatusServiceUnavailable {

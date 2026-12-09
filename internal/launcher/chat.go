@@ -1,6 +1,8 @@
 package launcher
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/codexpane"
@@ -358,17 +361,21 @@ func (l *Launcher) StartChat(key string) error {
 		return refuse(http.StatusBadRequest, "the chat's command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
 	}
 	// The tmux server's global ADMIRAL_* names (and, for Copilot, the names its env filter drops): -r hides them from this session
-	// (-u would fall back to the server's). A server that isn't up yet has none.
-	if globals, err := sessionhost.NewServer(l.Tmux, sock).GlobalEnvNames(); err == nil {
-		for _, name := range globals {
-			_, own := env[name]
-			switch {
-			case chatVar.MatchString(name) && name != "ADMIRAL_HOME" && name != "ADMIRAL_CHAT_FLEET":
-				unset[name] = true
-			// A login, provider or collector set globally in a tmux server that outlived Admiral would ride into the chat's pane.
-			case dock.Name == "copilot" && !own && !CopilotEnvKept(name):
-				unset[name] = true
-			}
+	// (-u would fall back to the server's). Unread, they would ride into the chat, so it is not started.
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	globals, err := sessionhost.NewServer(l.Tmux, sock).GlobalEnvNames(ctx)
+	if err != nil {
+		return refuse(http.StatusServiceUnavailable, "could not read the tmux server's environment, so the chat was not started: %v", err)
+	}
+	for _, name := range globals {
+		_, own := env[name]
+		switch {
+		case chatVar.MatchString(name) && name != "ADMIRAL_HOME" && name != "ADMIRAL_CHAT_FLEET":
+			unset[name] = true
+		// A login, provider or collector set globally in a tmux server that outlived Admiral would ride into the chat's pane.
+		case dock.Name == "copilot" && !own && !CopilotEnvKept(name):
+			unset[name] = true
 		}
 	}
 	names := make([]string, 0, len(unset))
