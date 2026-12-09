@@ -194,7 +194,7 @@ func TestLaunchedAnOrderRereadsTheCampaign(t *testing.T) {
 	c := r.follow(rootURL)
 	before := r.gh.rootReads()
 	r.svc.Launched(SourceKey, OrderID(c.ID, issURL(21)))
-	eventually(t, "a reread after Launched", func() bool { return r.gh.rootReads() > before })
+	r.reaches("a reread after Launched", func() bool { return r.gh.rootReads() > before })
 }
 
 func TestLaunchHandsTheLauncherAClaimedSourceOrderWithAutopilotOff(t *testing.T) {
@@ -336,18 +336,19 @@ func TestOpeningTheCampaignRereadsNoMoreOftenThanEvery30Seconds(t *testing.T) {
 	r.holds("opening the page within 30 s reread the tree", func() bool { return r.gh.rootReads() > reads })
 	r.clock.Advance(25 * time.Second)
 	r.get(c.ID)
-	eventually(t, "a reread once 30 s passed", func() bool { return r.gh.rootReads() > reads })
+	r.reaches("a reread once 30 s passed", func() bool { return r.gh.rootReads() > reads })
 }
 
 func TestOnlyOneRereadRunsAtATime(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
-	r.gh.delay(50 * time.Millisecond)
+	g := r.gh.hold(rootKey)
 	reads := r.gh.rootReads()
 	r.clock.Advance(time.Minute)
 	for i := 0; i < 5; i++ {
 		r.get(c.ID)
 	}
+	g.release()
 	r.idle()
 	if got := r.gh.rootReads() - reads; got > 1 {
 		t.Errorf("%d rereads started while one was in flight, want at most 1", got)
@@ -384,8 +385,8 @@ func TestAChildShipAnchoringOrLeavingRereadsTheCampaign(t *testing.T) {
 			r.holds("the baseline snapshot caused a reread", func() bool { return r.gh.rootReads() > 1 })
 			r.setShips(tc.after...)
 			if tc.wantRereread {
-				r.svc.ShipsChanged()
-				eventually(t, "a reread after the child's ship changed", func() bool { return r.gh.rootReads() > 1 })
+				r.shipsChanged()
+				r.reaches("a reread after the child's ship changed", func() bool { return r.gh.rootReads() > 1 })
 			} else {
 				r.shipsChanged()
 				r.holds("an unrelated change caused a reread", func() bool { return r.gh.rootReads() > 1 })
@@ -397,10 +398,12 @@ func TestAChildShipAnchoringOrLeavingRereadsTheCampaign(t *testing.T) {
 func TestShipsChangedDoesNotBlockOnTheReread(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	var holding atomic.Bool
-	release := make(chan struct{})
+	release, entered := make(chan struct{}), make(chan struct{})
+	enter := sync.OnceFunc(func() { close(entered) })
 	clients := r.svc.Clients
 	r.svc.Clients = func(fleet, host string) (*github.Client, bool) {
 		if holding.Load() {
+			enter()
 			<-release
 		}
 		return clients(fleet, host)
@@ -416,7 +419,10 @@ func TestShipsChangedDoesNotBlockOnTheReread(t *testing.T) {
 	r.setShips()
 	// Nothing times the held read out, so a ShipsChanged that waits for it never returns.
 	r.svc.ShipsChanged()
-	eventually(t, "the reread to start", r.reading)
+	await(t, "the reread to start", entered)
+	if !r.reading() {
+		t.Error("the reread is held but the campaign does not say it is reading")
+	}
 	unblock()
 	r.idle()
 }
@@ -430,7 +436,7 @@ func TestTickRereadsEveryFiveMinutesByTheInjectedClock(t *testing.T) {
 	r.holds("a tick before 5 min reread", func() bool { return r.gh.rootReads() > reads })
 	r.clock.Advance(90 * time.Second)
 	r.svc.Tick()
-	eventually(t, "a tick at 5 min reread", func() bool { return r.gh.rootReads() > reads })
+	r.reaches("a reread at the tick after 5 min", func() bool { return r.gh.rootReads() > reads })
 }
 
 func TestAFailedRereadKeepsTheLastTreeAndShowsTheError(t *testing.T) {
@@ -441,7 +447,7 @@ func TestAFailedRereadKeepsTheLastTreeAndShowsTheError(t *testing.T) {
 	}
 	r.clock.Advance(10 * time.Minute)
 	r.svc.Tick()
-	eventually(t, "the read error to show", func() bool { return r.get(c.ID).ReadErr != "" })
+	r.reaches("the read error showing", func() bool { return r.get(c.ID).ReadErr != "" })
 	if got := r.get(c.ID); got.Root == nil || got.Root.find(21) == nil {
 		t.Errorf("after a failed read the tree is %+v, want the last good tree kept", got.Root)
 	}
@@ -469,7 +475,7 @@ func TestACampaignEndsWhenEveryNodeIsClosed(t *testing.T) {
 			r.clock.Advance(10 * time.Minute)
 			r.svc.Tick()
 			if tc.ends {
-				eventually(t, "the campaign to end", func() bool { return r.get(c.ID).Ended })
+				r.reaches("the campaign ending", func() bool { return r.get(c.ID).Ended })
 			} else {
 				r.holds("the campaign ended while work is open", func() bool { return r.get(c.ID).Ended })
 			}
@@ -563,11 +569,10 @@ func TestTheSameChildInTwoCampaignsLaunchesWithEachCampaignsOwnChoices(t *testin
 func TestShutdownIsNotRecordedAsAReadError(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
-	r.gh.delay(300 * time.Millisecond)
-	reads := r.gh.rootReads()
+	g := r.gh.hold(rootKey)
 	r.clock.Advance(10 * time.Minute)
 	r.svc.Tick()
-	eventually(t, "the read to start", func() bool { return r.gh.rootReads() > reads })
+	await(t, "the read to start", g.reached())
 	r.svc.Close()
 	if got := r.get(c.ID).ReadErr; got != "" {
 		t.Errorf("read error after shutdown = %q, want none", got)
@@ -662,11 +667,18 @@ func TestTheCappedBlockerStandInIsMarked(t *testing.T) {
 func TestTheViewSaysWhileAReadIsInFlightAndWhenItLastTried(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
-	r.gh.delay(50 * time.Millisecond) // a tree read makes several gh calls
+	g := r.gh.hold(rootKey)
 	r.clock.Advance(10 * time.Minute)
 	r.svc.Tick()
-	eventually(t, "reading", func() bool { return r.get(c.ID).Reading })
-	eventually(t, "the read to finish", func() bool { return !r.get(c.ID).Reading })
+	await(t, "the read to start", g.reached())
+	if !r.get(c.ID).Reading {
+		t.Fatal("the campaign does not say it is reading while its read is held")
+	}
+	g.release()
+	r.idle()
+	if r.get(c.ID).Reading {
+		t.Error("the campaign still says it is reading after the read finished")
+	}
 	want := r.clock.Now().UTC().Format(time.RFC3339)
 	if got := r.get(c.ID); got.LastTried != want {
 		t.Errorf("last_tried = %q, want %q", got.LastTried, want)
@@ -677,7 +689,7 @@ func TestTheViewSaysWhileAReadIsInFlightAndWhenItLastTried(t *testing.T) {
 	r.clock.Advance(10 * time.Minute)
 	r.svc.Tick()
 	want = r.clock.Now().UTC().Format(time.RFC3339)
-	eventually(t, "a failed attempt to show in last_tried", func() bool {
+	r.reaches("a failed attempt showing in last_tried", func() bool {
 		g := r.get(c.ID)
 		return g.ReadErr != "" && g.LastTried == want && g.LastRead != want
 	})
@@ -686,7 +698,7 @@ func TestTheViewSaysWhileAReadIsInFlightAndWhenItLastTried(t *testing.T) {
 func TestTheGetThatStartsARereadAnswersReading(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
-	r.gh.delay(100 * time.Millisecond)
+	r.gh.hold(rootKey) // released at cleanup
 	r.clock.Advance(time.Minute)
 	if got := r.get(c.ID); !got.Reading {
 		t.Errorf("the page open that started a reread answered reading %v, want true", got.Reading)
@@ -783,7 +795,7 @@ func TestLaunchASliceStartsOneCommodoreShipHoldingEveryChildAndNamingThemInItsTe
 	}
 	before := r.gh.rootReads()
 	r.svc.Launched(SourceKey, q.OrderID)
-	eventually(t, "a reread after the slice launched", func() bool { return r.gh.rootReads() > before })
+	r.reaches("a reread after the slice launched", func() bool { return r.gh.rootReads() > before })
 
 	r.mu.Lock()
 	r.claims[issURL(31)], r.claims[issURL(32)] = "calm-otter", "calm-otter"

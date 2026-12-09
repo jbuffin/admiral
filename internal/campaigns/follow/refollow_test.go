@@ -55,7 +55,7 @@ func TestFollowingAnUnfollowedCampaignAgainClearsItsEndAndResumesRereads(t *test
 	r.clock.Advance(10 * time.Minute)
 	reads = r.gh.rootReads()
 	r.svc.Tick()
-	eventually(t, "a followed-again campaign was reread", func() bool { return r.gh.rootReads() > reads })
+	r.reaches("a reread of the followed-again campaign", func() bool { return r.gh.rootReads() > reads })
 }
 
 func TestFollowingAnUnfollowedCampaignAgainEndsItAsEndedWhenItsTreeClosedMeanwhile(t *testing.T) {
