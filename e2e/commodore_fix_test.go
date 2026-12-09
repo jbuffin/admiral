@@ -24,6 +24,24 @@ func TestAdmiralBot_FixesItsFleetsCommodore(t *testing.T) {
 
 	w.writeCue(`event UserPromptSubmit {"prompt":"fix Commodore on this fleet"}`, "mcp fix", "mcp status")
 	w.start()
+
+	// The two docks must start out with an issue each, or the end state below proves nothing.
+	code, body := send(t, http.MethodGet, c.in.LocalURL+"/api/commodore/status", nil)
+	var before struct {
+		Docks []struct{ Fleet, Harness, State, Installed string }
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &before) != nil {
+		t.Fatalf("GET /api/commodore/status = %d: %s", code, body)
+	}
+	start := map[string]string{}
+	for _, d := range before.Docks {
+		if d.Fleet == chatFleet {
+			start[d.Harness] = strings.TrimSpace(d.State + " " + d.Installed)
+		}
+	}
+	if start["claude"] != "unknown-version" || start["codex"] != "outdated 3.4.0" {
+		t.Fatalf("fleet %s starts as %v, want a loose claude dock and codex outdated at 3.4.0", chatFleet, start)
+	}
 	c.start()
 
 	started := c.mcpCall("fix", "fix_commodore", map[string]any{})
