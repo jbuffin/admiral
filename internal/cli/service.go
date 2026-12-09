@@ -17,6 +17,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/tailscale"
+	"github.com/jbuffin/admiral/internal/update"
 )
 
 const ServiceLabel = "dev.jasonbuffin.admiral"
@@ -167,20 +168,13 @@ func stableProgramPath() (string, error) {
 	if err != nil || !strings.Contains(resolved, "/Cellar/") {
 		return exe, nil
 	}
-	for _, args := range [][]string{{"--prefix"}, {"--prefix", "admiral"}} {
+	brew := func(args ...string) (string, error) {
 		out, err := exec.Command("brew", args...).Output()
-		if err != nil {
-			continue
-		}
-		cand := filepath.Join(strings.TrimSpace(string(out)), "bin", "admiral")
-		if r, err := filepath.EvalSymlinks(cand); err == nil && r == resolved {
-			return cand, nil
-		}
+		return string(out), err
 	}
 	// brew isn't on PATH: the usual prefix, if it points at this install.
-	const fixed = "/opt/homebrew/opt/admiral/bin/admiral"
-	if r, err := filepath.EvalSymlinks(fixed); err == nil && r == resolved {
-		return fixed, nil
+	if cand, ok := update.StablePath(resolved, brew, "/opt/homebrew/opt/admiral/bin/admiral"); ok {
+		return cand, nil
 	}
 	return exe, nil
 }

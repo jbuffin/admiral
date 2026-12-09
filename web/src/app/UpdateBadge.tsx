@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
-import { fetchUpdateStatus, type UpdateStatus } from './api';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { usePollUntil } from './hooks/poll';
+import { fetchUpdateStatus, fetchUpgradeStatus, restartAdmiral, startUpgrade, type UpdateStatus, type UpgradeStatus } from './api';
 import { CopyCommand } from './CopyCommand';
 import { Button } from './Button';
 import { Sheet } from './Sheet';
@@ -8,9 +9,11 @@ const REFRESH_MS = 5 * 60_000;
 // The first check comes about a minute after Admiral starts, so ask again soon until one has landed, but only for a while: a check that fails waits 12 hours for its retry.
 const UNCHECKED_MS = 5_000;
 const UNCHECKED_WINDOW_MS = 2 * 60_000;
+// How often the sheet asks how the upgrade, or the restart, is going.
+const PROGRESS_MS = 1_000;
 
 /** Beside the build version: shown only while the server says a newer public release is out. */
-export function UpdateBadge(_props: { reload?: () => void } = {}) {
+export function UpdateBadge({ reload = () => location.reload() }: { reload?: () => void } = {}) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -40,12 +43,63 @@ export function UpdateBadge(_props: { reload?: () => void } = {}) {
       <button type="button" class="update-badge" onClick={() => setOpen(true)}>
         Update available
       </button>
-      {open ? <UpdateSheet status={status} onClose={() => setOpen(false)} /> : null}
+      {open ? <UpdateSheet status={status} reload={reload} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-function UpdateSheet({ status, onClose }: { status: UpdateStatus; onClose: () => void }) {
+function UpdateSheet({ status, reload, onClose }: { status: UpdateStatus; reload: () => void; onClose: () => void }) {
+  const homebrew = status.install_method === 'homebrew';
+  const [job, setJob] = useState<UpgradeStatus | null>(null);
+  const [refused, setRefused] = useState('');
+  const [restarting, setRestarting] = useState(false);
+  const running = job?.state === 'running';
+
+  // Brew runs on the server: read its state on open, then ask every second until it leaves "running".
+  usePollUntil(
+    async (live) => {
+      const s = await fetchUpgradeStatus();
+      if (!live()) return true;
+      if (s) setJob(s);
+      return s !== null && s.state !== 'running';
+    },
+    [],
+    { everyMs: PROGRESS_MS, active: homebrew && (!job || running) },
+  );
+
+  // The new Admiral has a new merge token, so the page reloads once it answers with another version, or answers at all after the old one stopped.
+  const wentDown = useRef(false);
+  usePollUntil(
+    async (live) => {
+      const s = await fetchUpdateStatus();
+      if (!live()) return true;
+      if (!s) {
+        wentDown.current = true;
+        return false;
+      }
+      if (!wentDown.current && s.current_version === status.current_version) return false;
+      reload();
+      return true;
+    },
+    [status.current_version, reload],
+    { everyMs: PROGRESS_MS, active: restarting },
+  );
+
+  const update = async () => {
+    setRefused('');
+    const r = await startUpgrade();
+    if (r.ok) setJob(r.data);
+    else setRefused(r.error);
+  };
+  const restart = async () => {
+    setRefused('');
+    const r = await restartAdmiral();
+    if (r.ok) setRestarting(true);
+    else setRefused(r.error);
+  };
+  const failure = refused || (job?.state === 'failed' || job?.kind ? job.error : '');
+  const done = job?.state === 'succeeded';
+
   return (
     <Sheet label="Update available" onClose={onClose} wide kind="update-sheet">
       <p class="sheet-sub">
@@ -64,9 +118,33 @@ function UpdateSheet({ status, onClose }: { status: UpdateStatus; onClose: () =>
       <p class="sheet-sub">
         Admiral is running from <code>{status.executable_path}</code>.
       </p>
+      {running ? (
+        <p class="sheet-sub" role="status">
+          Upgrading Admiral with Homebrew…
+        </p>
+      ) : null}
+      {done && !restarting ? (
+        <p class="sheet-sub" role="status">
+          The upgrade finished. Restart Admiral to run the new version; your ships keep running.
+        </p>
+      ) : null}
+      {restarting ? (
+        <p class="sheet-sub" role="status">
+          Restarting Admiral…
+        </p>
+      ) : null}
+      {failure ? (
+        <p class="sheet-sub update-error" role="alert">
+          {failure}
+        </p>
+      ) : null}
+      {job?.state === 'failed' && job.output ? <pre class="update-output">{job.output}</pre> : null}
       <div class="launch-foot">
         <Button label="View the release on GitHub" href={status.release_url} external />
-        <Button label="Close" variant="primary" onClick={onClose} />
+        {homebrew && !done ? // Its own instance while the job runs: a button that just sent the request is busy, and a busy button is not disabled.
+          <Button key={running ? 'running' : 'ready'} label="Update" disabled={running} onClick={update} /> : null}
+        {homebrew && done ? <Button label="Restart Admiral" variant="primary" disabled={restarting} onClick={restart} /> : null}
+        <Button label="Close" variant={homebrew && done ? undefined : 'primary'} onClick={onClose} />
       </div>
     </Sheet>
   );

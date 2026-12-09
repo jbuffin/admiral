@@ -1794,6 +1794,21 @@ Whether a newer public Admiral release exists, and how to upgrade. Admiral asks 
 - `release_url` is the release's page, kept only when GitHub's `html_url` is an `https://` link, else a page built from the tag; before the first check it is the latest-release page.
 - AdmiralBot may read it. `POST /api/update` is not a route.
 
+### `GET /api/update/upgrade`, `POST /api/update/upgrade` and `POST /api/update/restart` (also under `/api/v1`)
+
+Homebrew installs only: the update sheet's **Update** and **Restart Admiral** buttons.
+
+```json
+{"state": "failed", "kind": "upgrade_failed", "error": "The upgrade failed.", "output": "Error: disk is full"}
+```
+
+- `GET` answers the job's status: `state` is `idle`, `running`, `succeeded` or `failed`; `kind`, `error` and `output` are empty unless something went wrong. `output` is the last 20 lines of brew's output.
+- `POST /api/update/upgrade` starts `brew upgrade admiral` in the background (a fixed command, no request input; 30 minutes at most) and answers 202 with the status. A second start while one runs is 202 with the running status. An install that is not Homebrew is 409 `not_homebrew` and the state stays `idle`.
+- `POST /api/update/restart` probes `<stable path> --version`, answers 202 and then re-executes Admiral from the stable `brew --prefix` path with the same arguments and process ID. A probe failure is 500 `restart_failed` and the old Admiral keeps serving, with the state left at `succeeded` so the sheet can offer Restart again. While an upgrade runs it is 409.
+- `kind` is `brew_missing` (no Homebrew on the Mac), `upgrade_failed`, `not_homebrew` or `restart_failed`.
+- Both `POST`s need the shell's merge token in `X-Admiral-Merge-Token`, as the other shell-only writes do; without it they are 403. The sheet offers Restart only when the state is `succeeded`, but the server does not check that.
+- AdmiralBot may not call any of them.
+
 ## AdmiralBot's requests
 
 A fleet's chat calls Admiral with its actor token in the `X-Admiral-Actor` header. The token is `HMAC-SHA256(secret, fleet + "\n" + nonce)`: the secret is a random key in `$ADMIRAL_HOME/actor-secret` (mode 0600) and the nonce is minted per chat session and kept in the tmux session option `@admiral-chat-nonce`, so a token survives an Admiral restart while its chat lives and is new with each chat session. The token is never logged and never put in a command line or a file.
