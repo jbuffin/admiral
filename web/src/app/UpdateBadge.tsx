@@ -10,7 +10,7 @@ const UNCHECKED_MS = 5_000;
 const UNCHECKED_WINDOW_MS = 2 * 60_000;
 
 /** Beside the build version: shown only while the server says a newer public release is out. */
-export function UpdateBadge() {
+export function UpdateBadge(_props: { reload?: () => void } = {}) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
