@@ -1804,7 +1804,7 @@ Homebrew installs only: the update sheet's **Update** and **Restart Admiral** bu
 
 - `GET` answers the job's status: `state` is `idle`, `running`, `succeeded` or `failed`; `kind`, `error` and `output` are empty unless something went wrong. `output` is the last 20 lines of brew's output.
 - `POST /api/update/upgrade` starts `brew upgrade admiral` in the background (a fixed command, no request input; 30 minutes at most) and answers 202 with the status. A second start while one runs is 202 with the running status. An install that is not Homebrew is 409 `not_homebrew` and the state stays `idle`.
-- `POST /api/update/restart` probes `<stable path> --version`, answers 202 and then re-executes Admiral from the stable `brew --prefix` path with the same arguments and process ID. A probe failure is 500 `restart_failed` and the old Admiral keeps serving, with the state left at `succeeded` so the sheet can offer Restart again. While an upgrade runs it is 409.
+- `POST /api/update/restart` probes `<stable path> --version`, answers 202 and then re-executes Admiral from the stable `brew --prefix` path with the same arguments and process ID. A probe failure is 500 `restart_failed` and the old Admiral keeps serving, with the state unchanged (`succeeded` when the sheet offers Restart), so it can offer Restart again. While an upgrade runs it is 409.
 - `kind` is `brew_missing` (no Homebrew on the Mac), `upgrade_failed`, `not_homebrew` or `restart_failed`.
 - Both `POST`s need the shell's merge token in `X-Admiral-Merge-Token`, as the other shell-only writes do; without it they are 403. The sheet offers Restart only when the state is `succeeded`, but the server does not check that.
 - AdmiralBot may not call any of them.
