@@ -360,6 +360,9 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		// Claude clips its menu to the pane, and a phone's terminal leaves the pane too short for the plan to read the menu.
 		_, memo, err := s.Host.Grow(ctx, t.pane, planCols, planRows)
 		if err != nil {
+			if memo.Grown {
+				_, _ = s.Host.RestoreSize(ctx, t.pane, memo)
+			}
 			refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
 			return
 		}

@@ -275,10 +275,15 @@ func (o serverOps) EndHarness(ctx context.Context, session, reason string, grace
 }
 
 func (o serverOps) Resize(ctx context.Context, pane PaneID, cols, rows int) (Size, error) {
-	if _, err := o.paneCall(ctx, call{args: []string{"resize-window", "-t", string(pane), "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}}); err != nil {
+	if err := o.resizeWindow(ctx, pane, cols, rows); err != nil {
 		return Size{}, err
 	}
 	return o.windowSize(ctx, pane)
+}
+
+func (o serverOps) resizeWindow(ctx context.Context, pane PaneID, cols, rows int) error {
+	_, err := o.paneCall(ctx, call{args: []string{"resize-window", "-t", string(pane), "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}})
+	return err
 }
 
 func (o serverOps) ResetSize(ctx context.Context, pane PaneID) (Size, error) {
@@ -288,7 +293,7 @@ func (o serverOps) ResetSize(ctx context.Context, pane PaneID) (Size, error) {
 	return o.windowSize(ctx, pane)
 }
 
-// Grow resizes only a window smaller than asked, to the larger of each side, and keeps in the memo what RestoreSize puts back.
+// Grow resizes only a window smaller than asked, to the larger of each side, and keeps in the memo what RestoreSize puts back; the memo says Grown even when a later step fails.
 func (o serverOps) Grow(ctx context.Context, pane PaneID, cols, rows int) (Size, SizeMemo, error) {
 	cur, err := o.windowSize(ctx, pane)
 	if err != nil {
@@ -298,12 +303,12 @@ func (o serverOps) Grow(ctx context.Context, pane PaneID, cols, rows int) (Size,
 	if cur.Cols >= cols && cur.Rows >= rows {
 		return cur, memo, nil
 	}
-	own, err := o.paneCall(ctx, call{utf8After: true, args: []string{"show-options", "-wqv", "-t", string(pane), "window-size"}})
+	own, err := o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: []string{"show-options", "-wqv", "-t", string(pane), "window-size"}})
 	if err != nil {
 		return Size{}, SizeMemo{}, err
 	}
 	memo.Own = strings.TrimSpace(own)
-	if _, err := o.Resize(ctx, pane, max(cur.Cols, cols), max(cur.Rows, rows)); err != nil {
+	if err := o.resizeWindow(ctx, pane, max(cur.Cols, cols), max(cur.Rows, rows)); err != nil {
 		return Size{}, SizeMemo{}, err
 	}
 	memo.Grown = true
@@ -316,7 +321,8 @@ func (o serverOps) RestoreSize(ctx context.Context, pane PaneID, memo SizeMemo) 
 	if !memo.Grown {
 		return o.windowSize(ctx, pane)
 	}
-	if _, err := o.Resize(ctx, pane, memo.Before.Cols, memo.Before.Rows); err != nil {
+	// No size is read until window-size is back, so a failed read cannot leave it manual.
+	if err := o.resizeWindow(ctx, pane, memo.Before.Cols, memo.Before.Rows); err != nil {
 		return Size{}, err
 	}
 	args := []string{"set-option", "-wu", "-t", string(pane), "window-size"}
