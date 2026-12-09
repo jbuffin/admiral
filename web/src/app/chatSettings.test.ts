@@ -162,6 +162,17 @@ describe("a commitment row's marks", () => {
   it('shows why a waiting commitment waits when the server says', () => {
     expect(commitmentMarks({ waiting: true, wait_reason: 'Held for quota: Claude 5-hour window is at 93%' })).toEqual(['Held for quota: Claude 5-hour window is at 93%']);
   });
+  it('shows why a campaign child waits next to the count', () => {
+    const reason = 'Autopilot ships at once: 10 of 10 running across all fleets';
+    const marks = commitmentMarks({ launched: 1, waiting_children: 2, children: [{ url: 'u1', state: 'launched' }, { url: 'u2', state: 'waiting', reason }, { url: 'u3', state: 'waiting', reason }] } as never);
+    expect(marks.join(' ')).toContain('2 waiting');
+    expect(marks.filter((m) => m.includes(reason))).toHaveLength(1);
+  });
+  it('shows each distinct reason when children wait for different caps', () => {
+    const marks = commitmentMarks({ waiting_children: 2, children: [{ url: 'u2', state: 'waiting', reason: 'Ships per campaign: 2 of 2 running' }, { url: 'u3', state: 'waiting', reason: 'Autopilot ships at once: 10 of 10 running across all fleets' }] } as never);
+    expect(marks.join(' ')).toContain('Ships per campaign: 2 of 2 running');
+    expect(marks.join(' ')).toContain('Autopilot ships at once: 10 of 10 running across all fleets');
+  });
   it("marks one the engineer was already asked about with the chat card's wording", () => {
     expect(commitmentMarks({ shown: true })).toContain('Still want this?');
   });
