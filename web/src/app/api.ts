@@ -1,5 +1,6 @@
 // The only place the shell builds /api/v1 URLs.
 import { fleetApi, isLocalFleet, onStation, type CampaignAddress, type FleetAddress, type LocalFleet, type SourceAddress } from './fleetAddress';
+import type { CommodoreState } from './launchForm';
 import type { Limits } from './limitsForm';
 import { signedOut } from './session';
 import { shipApi, itemApi, otherStation, type ShipAddress } from './shipAddress';
@@ -801,6 +802,27 @@ export async function fetchUpdateStatus(): Promise<UpdateStatus | null> {
   try {
     const res = await fetch(`${API}/update`, { cache: 'no-store' });
     return res.ok ? ((await res.json()) as UpdateStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface CommodoreDock {
+  /** False when the dock's executable is not on this machine, so Commodore cannot be installed there. */
+  executable_found: boolean;
+  fleet: string;
+  fleet_name: string;
+  harness: string;
+  state: CommodoreState;
+  installed?: string;
+  minimum?: string;
+}
+
+/** Commodore's state on every dock of this station, or null when the server cannot give it. */
+export async function fetchCommodoreStatus(): Promise<CommodoreDock[] | null> {
+  try {
+    const res = await fetch(`${API}/commodore/status`, { cache: 'no-store' });
+    return res.ok ? ((await res.json()) as { docks: CommodoreDock[] }).docks : null;
   } catch {
     return null;
   }
