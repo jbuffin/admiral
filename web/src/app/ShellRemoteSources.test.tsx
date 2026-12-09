@@ -368,6 +368,7 @@ test('the Orders surface loads again, with no reload, once the station returns',
     page.link.offline.value = {};
   });
   await far();
+  fireEvent.click(await screen.findByRole('tab', { name: /Far view/ }));
   await vi.waitFor(() => expect(text('Far order')).toBeTruthy());
   expect(text(OFFLINE_LINE)).toBeNull();
   expect(text('Local order')).toBeNull();

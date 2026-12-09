@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked } from '@preact/signals';
 import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
-import { closeRemoteFleet, onShipsMessage, onShipsOpen, openRemoteFleet, remoteSources, sources, sourcesLoaded } from './shipsLink';
+import { closeRemoteFleet, offlineStation, onShipsMessage, onShipsOpen, openRemoteFleet, remoteSources, sources, sourcesLoaded } from './shipsLink';
 import { fleetPaint } from './fleetPaint';
 import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress, refOf } from './fleetAddress';
 import { isLocal, thisStation } from './shipAddress';
@@ -161,6 +161,16 @@ const shownStation = computed(() => {
 /** The station to read and watch, if the shown fleet's can be. */
 const activeStation = computed(() => (activeFleet.value?.unavailable ? null : shownStation.value));
 
+/** The shown fleet's station while the relay says it is offline, with what is known of it. */
+export const fleetGone = computed(() => {
+  const station = shownStation.value;
+  const gone = offlineStation(station ?? undefined);
+  return station && gone ? { station, gone } : null;
+});
+
+// An offline station is neither read nor opened; its held config and sources stay for what the page still lists.
+const reachableStation = computed(() => (fleetGone.value ? null : activeStation.value));
+
 function sourcesOn(station: string | null) {
   if (!station) return { list: sources.value, loaded: sourcesLoaded.value };
   const list = remoteSources.value[station];
@@ -181,7 +191,7 @@ async function loadRemoteConfig(station: string) {
   } catch {
     /* offline or unreadable: the summary stands */
   }
-  if (mine !== configSeq || activeStation.peek() !== station) return;
+  if (mine !== configSeq || reachableStation.peek() !== station) return;
   const next = { ...remoteConfigs.peek() };
   if (answered) next[station] = answered;
   else delete next[station];
@@ -191,23 +201,31 @@ async function loadRemoteConfig(station: string) {
 /** Loads another station's config as its fleet opens, and tells the socket which one fleet is open. */
 function watchRemoteFleet() {
   let open: { station: string; fleet: string } | null = null;
+  let paused = false;
   effect(() => {
-    const station = activeStation.value;
+    const station = reachableStation.value;
     if (station) untracked(() => void loadRemoteConfig(station));
   });
   effect(() => {
+    // While the station is offline the open fleet is left as it is, so the sources already held still list.
+    if (fleetGone.value) {
+      paused = true;
+      return;
+    }
     const station = activeStation.value;
     const key = station ? activeFleetAddress.value!.key : null;
-    if ((open?.station ?? null) === station && (open?.fleet ?? null) === key) return;
+    const same = (open?.station ?? null) === station && (open?.fleet ?? null) === key;
+    if (same && !paused) return;
+    paused = false;
     untracked(() => {
-      if (open) closeRemoteFleet(open.station, open.fleet);
+      if (!same && open) closeRemoteFleet(open.station, open.fleet);
       open = station && key ? { station, fleet: key } : null;
       if (open) openRemoteFleet(open.station, open.fleet);
     });
   });
   onShipsOpen(() => {
-    if (open) openRemoteFleet(open.station, open.fleet);
-    const station = activeStation.peek();
+    if (open && !fleetGone.peek()) openRemoteFleet(open.station, open.fleet);
+    const station = reachableStation.peek();
     if (station) void loadRemoteConfig(station);
   });
 }

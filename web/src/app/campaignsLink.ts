@@ -5,7 +5,7 @@ import { activeFleetAddress, rememberFleet } from './fleets';
 import { refIn, type FleetAddress } from './fleetAddress';
 import { campaignPath, go } from './router';
 import { otherStation } from './shipAddress';
-import { ships } from './shipsLink';
+import { offlineStation, ships } from './shipsLink';
 
 export const campaignList = signal<Campaign[]>([]);
 // Other stations whose campaigns have been read, so an unread list isn't called empty.
@@ -57,7 +57,7 @@ async function readThere(station: string) {
 
 export async function refreshCampaigns() {
   const station = shownStation();
-  await Promise.all([readHere(), station ? readThere(station) : undefined]);
+  await Promise.all([readHere(), station && !offlineStation(station) ? readThere(station) : undefined]);
 }
 
 /** Shows the campaigns with these ids in this order at once and saves it, as the server does: in the slots they already hold. Answers the refusal, or null. */
@@ -112,6 +112,8 @@ export function watchCampaigns() {
   const station = computed(() => otherStation({ station: activeFleetAddress.value?.station }));
   effect(() => {
     const shown = station.value;
+    // Read so the effect runs again when the shown station returns.
+    void offlineStation(shown ?? undefined);
     untracked(() => {
       campaignList.value = campaignList.value.filter((c) => !c.station || c.station === shown);
       campaignsReadFrom.value = campaignsReadFrom.value.filter((s) => s === shown);

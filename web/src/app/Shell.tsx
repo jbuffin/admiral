@@ -1,6 +1,6 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetSearch, fleetPending, fleetSources, loaded, shownSources } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetGone, fleetPaint, fleetSearch, fleetPending, fleetSources, loaded, shownSources } from './fleets';
 import { useSubscribe } from './hooks/subscribe';
 import { FleetSwitcher } from './FleetSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -31,6 +31,7 @@ import { WaitingBadge } from './WaitingBadge';
 import { CampaignPage, CampaignsList, CampaignsNav } from './CampaignPage';
 import { Link } from './NavLink';
 import { ChatPanel } from './ChatPanel';
+import { OfflineFleet } from './StationPill';
 import { NeedsYouBadge, OrdersPanel, needsYouCount } from './OrdersScreen';
 import { InboxPanel } from './InboxPanel';
 import { watchAttention } from './attention';
@@ -173,11 +174,12 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
 
 function Panel({ surface, title, phone }: { surface: Surface; title: boolean; phone?: boolean }) {
   const ship = shipAddressOf(loc.value.path);
+  const gone = fleetGone.value;
   if (ship) return <ShipView address={ship} title={title} phone={!!phone} />;
   if (surface.id === 'inbox') return <InboxPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'chat') return <ChatPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'ships') return <ShipsPanel surface={surface} title={title} />;
-  if (surface.id === 'orders' && activeFleet.value) return <OrdersPanel key={activeFleetRef.value} phone={!!phone} title={title} />;
+  if (surface.id === 'orders' && activeFleet.value) return gone ? <OfflineFleet station={gone.station} gone={gone.gone} /> : <OrdersPanel key={activeFleetRef.value} phone={!!phone} title={title} />;
   if (surface.id === 'campaigns') {
     const id = campaignOf(loc.value.path);
     return id ? <CampaignPage key={id} id={id} title={title} /> : <CampaignsList phone={!!phone} title={title} />;
@@ -185,6 +187,7 @@ function Panel({ surface, title, phone }: { surface: Surface; title: boolean; ph
   if (surface.id === 'routines') {
     const fleet = activeFleet.value;
     if (fleet && standingOrdersTab(loc.value.path)) return <StandingOrdersPage key={activeFleetRef.value} fleet={fleet} title={title} />;
+    if (fleet && gone) return <OfflineFleet station={gone.station} gone={gone.gone} />;
     if (fleet) {
       return <RoutinesPage key={activeFleetRef.value} fleet={fleet} id={routineOf(loc.value.path)} creating={routineCreating(loc.value.path)} title={title} phone={!!phone} />;
     }
@@ -220,7 +223,7 @@ function Stage({ surface, mod, title, phone }: { surface: Surface; mod: ModuleVi
   return (
     <div class="stage">
       <HoldFireBanner />
-      {mod ? mod.pending ? <ModuleSkeleton name={mod.name} title={title} phone={phone} /> : <ModulePage key={fleetRef({ station: mod.station, key: mod.key })} sourceKey={mod.key} station={mod.station} title={title} phone={phone} /> : surface.id === 'preferences' ? <Preferences phone={!!phone} /> : <Panel surface={surface} title={title} phone={phone} />}
+      {mod && fleetGone.value ? <OfflineFleet station={fleetGone.value.station} gone={fleetGone.value.gone} /> : mod ? mod.pending ? <ModuleSkeleton name={mod.name} title={title} phone={phone} /> : <ModulePage key={fleetRef({ station: mod.station, key: mod.key })} sourceKey={mod.key} station={mod.station} title={title} phone={phone} /> : surface.id === 'preferences' ? <Preferences phone={!!phone} /> : <Panel surface={surface} title={title} phone={phone} />}
     </div>
   );
 }
