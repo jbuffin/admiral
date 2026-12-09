@@ -101,6 +101,10 @@ func (s Server) run(c call) (string, error) {
 		argv = append([]string{"-u"}, argv...)
 	}
 	cmd := exec.CommandContext(c.ctx, s.tmux, append(argv, c.args...)...)
+	if c.ctx.Done() != nil {
+		// A client hands its output to the server, so a hung server holds the pipe open after the client is killed.
+		cmd.WaitDelay = time.Second
+	}
 	if !s.keepEnv {
 		for _, kv := range os.Environ() {
 			if strings.HasPrefix(kv, "TMUX=") || strings.HasPrefix(kv, "TMUX_PANE=") || (c.path != "" && strings.HasPrefix(kv, "PATH=")) {

@@ -131,6 +131,7 @@ type track struct {
 	saved map[string]string // the options last written to tmux
 	end   *endState         // set once `ended` is queued
 	seen  bool              // the host has listed the session; a launch is tracked before it does
+	sock  string            // the tmux server the session was last listed on; "" until it is
 	// looked is the Since of the stop the engineer has looked at; a new stop has a new Since.
 	looked time.Time
 }
@@ -151,7 +152,7 @@ func (s *Service) baselineAll() {
 	if s.tracks == nil {
 		s.tracks = map[string]*track{}
 	}
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		if _, ok := s.tracks[sess.Name]; ok || !sess.IsShip() {
 			continue
 		}
@@ -159,7 +160,7 @@ func (s *Service) baselineAll() {
 		for _, n := range tallyOptions {
 			saved[n] = sess.Options[n]
 		}
-		s.tracks[sess.Name] = &track{tally: baseline(sess, now), saved: saved, seen: true}
+		s.tracks[sess.Name] = &track{tally: baseline(sess, now), saved: saved, seen: true, sock: sess.Socket}
 	}
 }
 
@@ -176,13 +177,13 @@ func (s *Service) observe(ctx context.Context) {
 	defer s.pass.Unlock()
 	now := time.Now()
 	type write struct {
-		session string
-		opts    map[string]string
+		session, sock string
+		opts          map[string]string
 	}
 	var writes []write
 	var endings []ending
 	live := map[string]bool{}
-	sessions, lost := s.Host.Snapshot()
+	sessions, lost := s.view().Snapshot()
 	s.mu.Lock()
 	for _, sess := range sessions {
 		live[sess.Name] = true
@@ -191,6 +192,7 @@ func (s *Service) observe(ctx context.Context) {
 			continue
 		}
 		tr.seen = true
+		tr.sock = sess.Socket
 		at := now
 		if sess.PaneDead && !sess.DeadTime.IsZero() {
 			at = sess.DeadTime
@@ -206,14 +208,15 @@ func (s *Service) observe(ctx context.Context) {
 			endings = append(endings, ending{sess, next, tr.end, tr})
 		}
 		if o := next.options(); !maps.Equal(o, tr.saved) {
-			writes = append(writes, write{sess.Name, o})
+			writes = append(writes, write{sess.Name, sess.Socket, o})
 		}
 	}
-	for _, name := range s.Host.Unreadable() {
+	for _, name := range s.view().Unreadable() {
 		live[name] = true
 	}
 	for name, tr := range s.tracks {
-		if !lost && !live[name] && tr.seen {
+		// A track waits only on its own server: a lost fleet holds its ships, and the others go on.
+		if !live[name] && tr.seen && !trackLost(tr, lost) {
 			delete(s.tracks, name)
 		}
 	}
@@ -222,7 +225,7 @@ func (s *Service) observe(ctx context.Context) {
 		s.queueEnded(e)
 	}
 	for _, w := range writes {
-		if s.Host.SetOptions(ctx, w.session, w.opts) == nil {
+		if h, err := s.hostOn(w.sock); err == nil && h.SetOptions(ctx, w.session, w.opts) == nil {
 			s.mu.Lock()
 			if tr, ok := s.tracks[w.session]; ok {
 				tr.saved = w.opts
@@ -271,7 +274,10 @@ func (s *Service) queueEnded(e ending) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		merr := s.Host.SetOptions(ctx, name, map[string]string{sessionhost.OptEnded: "1"})
+		h, merr := s.hostOn(sess.Socket)
+		if merr == nil {
+			merr = h.SetOptions(ctx, name, map[string]string{sessionhost.OptEnded: "1"})
+		}
 		s.mu.Lock()
 		end.written = true
 		killed := end.clean
@@ -320,7 +326,19 @@ func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) err
 	s.mu.Lock()
 	tr := s.tracks[name] // before the kill, so a pass can't prune it from under us
 	s.mu.Unlock()
-	if err := s.Host.KillSession(ctx, name); err != nil {
+	var kill func() error
+	if found {
+		kill = func() error {
+			h, err := s.hostOn(sess.Socket)
+			if err != nil {
+				return err
+			}
+			return h.KillSession(ctx, name)
+		}
+	} else {
+		kill = func() error { return s.killSession(ctx, name) }
+	}
+	if err := kill(); err != nil {
 		if kept {
 			_ = s.State.DropInbox(name)
 		}
@@ -484,4 +502,12 @@ func viaOfCtx(ctx context.Context) string {
 		return actor.Via
 	}
 	return ""
+}
+
+// trackLost says the track's server is lost; a track not yet listed on any server waits while any is lost.
+func trackLost(tr *track, lost map[string]bool) bool {
+	if tr.sock == "" {
+		return len(lost) > 0
+	}
+	return lost[tr.sock]
 }

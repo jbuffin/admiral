@@ -198,9 +198,11 @@ type Service struct {
 	// FollowDrafted follows the campaign a drafting ship of the fleet filed and returns its id and the title Admiral read; its error is the reason it was refused and is shown on the ship.
 	FollowDrafted func(fleet, ref string) (id, title string, err error)
 	Host          *sessionhost.Host
-	Launcher      *launcher.Launcher
-	State         *state.Store
-	Hub           *server.Hub
+	// Servers is the view over the station and every Fleet tmux server; nil reads Host alone.
+	Servers  sessionhost.Servers
+	Launcher *launcher.Launcher
+	State    *state.Store
+	Hub      *server.Hub
 	// MergeGuard wraps the Merge route with its token check; with none the route refuses everything.
 	MergeGuard func(http.Handler) http.Handler
 	// CampaignAutoMerge gives the ids of a fleet's open campaign commitments with auto-merge on; nil means none.
@@ -493,7 +495,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 func (s *Service) List() []Ship {
 	out := []Ship{}
 	live := map[string]bool{}
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		live[sess.Name] = true
 		if sess.IsShip() {
 			out = append(out, s.ship(sess))
@@ -603,22 +605,22 @@ func (s *Service) stationOrGuarded(h http.Handler) http.Handler {
 var tick = 500 * time.Millisecond
 
 func (s *Service) Run(ctx context.Context) {
-	events, cancel := s.Host.Subscribe()
+	events, cancel := s.view().Subscribe()
 	defer cancel()
 	defer s.settleWG.Wait()
 	var seen string
 	select {
-	case <-s.Host.Ready():
+	case <-s.view().Ready():
 		// A ship that died while Admiral was stopped gets its `ended` first.
 		s.baselineAll()
 		s.observe(ctx)
 		// An exit-0 ship from before a restart is checked at once, not after another sail-off delay.
-		for _, sess := range s.Host.Sessions() {
+		for _, sess := range s.view().Sessions() {
 			if sess.IsShip() && exitedCleanly(sess) {
 				s.settle(ctx, sess)
 			}
 		}
-		_ = s.Host.Sync(ctx)
+		_ = s.view().Sync(ctx)
 		s.keep()
 		seen = s.broadcastSeen()
 	case <-ctx.Done():
@@ -632,7 +634,7 @@ func (s *Service) Run(ctx context.Context) {
 		ticks = timer.C
 	}
 	for {
-		var bells []string
+		var bells []sessionhost.Event
 		resumed := false
 		gone, changed := false, false
 		select {
@@ -641,7 +643,7 @@ func (s *Service) Run(ctx context.Context) {
 				gone = gone || prunes(ev)
 				resumed = resumed || ev.Kind == sessionhost.Resumed
 				if ev.Kind == sessionhost.Bell {
-					bells = append(bells, ev.Session)
+					bells = append(bells, ev)
 				}
 				select {
 				case ev = <-events:
@@ -655,8 +657,8 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		}
-		for _, name := range bells {
-			s.bell(ctx, name)
+		for _, ev := range bells {
+			s.bell(ctx, ev)
 		}
 		if resumed {
 			s.baselineAll()
@@ -680,7 +682,7 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 func prunes(ev sessionhost.Event) bool {
-	return ev.Kind == sessionhost.SessionRemoved || ev.Kind == sessionhost.Resumed
+	return ev.Kind == sessionhost.SessionRemoved || ev.Kind == sessionhost.Resumed || ev.Kind == sessionhost.Gone
 }
 
 // broadcastSeen takes the signature before sending, so a change made while sending differs from it and goes out again.
@@ -700,13 +702,25 @@ func (s *Service) signature() string {
 
 // bell exists because Codex has no waiting hook. The state goes into the pane so
 // it has one source of truth and survives a restart.
-func (s *Service) bell(ctx context.Context, session string) {
-	sess, ok := s.find(session)
-	if !ok || sess.Options["harness"] != "codex" || sess.PaneDead || sess.State == "needs_you" {
+func (s *Service) bell(ctx context.Context, ev sessionhost.Event) {
+	// The event names its own server: two servers may hold a ship by one name.
+	var sess sessionhost.Session
+	found := false
+	for _, row := range s.view().Sessions() {
+		if row.Name == ev.Session && row.IsShip() && (ev.Socket == "" || row.Socket == ev.Socket) {
+			sess, found = row, true
+			break
+		}
+	}
+	if !found || sess.Options["harness"] != "codex" || sess.PaneDead || sess.State == "needs_you" {
 		return
 	}
-	if err := s.Host.SetNeedsYou(ctx, session, "bell"); err == nil {
-		_ = s.Host.Sync(ctx)
+	h, err := s.hostOn(sess.Socket)
+	if err != nil {
+		return
+	}
+	if err := h.SetNeedsYou(ctx, sess.Name, "bell"); err == nil {
+		_ = h.Sync(ctx)
 	}
 }
 
@@ -722,12 +736,12 @@ func (s *Service) Asking(session string, asking bool) {
 	defer cancel()
 	switch {
 	case asking && sess.State != "needs_you":
-		if s.Host.SetNeedsYou(ctx, session, "bell") == nil {
-			_ = s.Host.Sync(ctx)
+		if s.setNeedsYou(ctx, session, "bell") == nil {
+			_ = s.syncShip(ctx, session)
 		}
 	case !asking && sess.State == "needs_you" && sess.Reason == "bell":
-		if s.Host.SetWorking(ctx, session) == nil {
-			_ = s.Host.Sync(ctx)
+		if s.setWorking(ctx, session) == nil {
+			_ = s.syncShip(ctx, session)
 		}
 	}
 }
@@ -735,7 +749,7 @@ func (s *Service) Asking(session string, asking bool) {
 func (s *Service) sailOff(ctx context.Context, since map[string]time.Time) {
 	now := time.Now()
 	live := map[string]bool{}
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		if !sess.IsShip() || !exitedCleanly(sess) {
 			continue
 		}
@@ -755,7 +769,7 @@ func (s *Service) sailOff(ctx context.Context, since map[string]time.Time) {
 }
 
 func (s *Service) find(session string) (sessionhost.Session, bool) {
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		if sess.Name == session && sess.IsShip() {
 			return sess, true
 		}
@@ -768,10 +782,15 @@ func (s *Service) keep() {
 	launches, busy := s.launches, s.launching > 0 // before the sessions are read, so a launch meanwhile is noticed
 	s.mu.Unlock()
 	live := map[string]bool{}
-	for _, sess := range s.Host.Sessions() {
+	rows, lost := s.view().Snapshot()
+	// By design one lost member pauses keep for every fleet.
+	if len(lost) > 0 {
+		return // a lost fleet's ships are only unlisted, not over
+	}
+	for _, sess := range rows {
 		live[sess.Name] = true
 	}
-	for _, name := range s.Host.Unreadable() { // alive, only unreadable
+	for _, name := range s.view().Unreadable() { // alive, only unreadable
 		live[name] = true
 	}
 	s.State.Keep(live)
@@ -1007,7 +1026,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if req.Round > 0 {
 		self = cmpName(req.Name, req.Session)
 	}
-	if needsHost(req) && !s.Host.Known() {
+	if needsHost(req) && !s.stationKnown() {
 		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: NotKnownMsg, Wait: WaitHost, Cause: launcher.CauseHost}
 	}
 	// A hand launch's anyway opens a second ship on a held order or issue; AdmiralBot's never does.
@@ -1134,7 +1153,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	// Not the request's context: a client that hangs up must not abandon the read.
 	syncCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	_ = s.Host.Sync(syncCtx)
+	_ = s.view().Sync(syncCtx)
 	cancel()
 	if _, _, _, ok := moor.ParsePR(req.URL); ok || len(req.LaunchPRs) > 0 {
 		s.RefreshMoored() // a review ship is found by the next poll, not after the poll interval
@@ -1337,7 +1356,7 @@ func (s *Service) servePosition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found := false
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		found = found || (sess.Name == session && sess.IsShip())
 	}
 	if !found {
@@ -1392,10 +1411,10 @@ func (s *Service) InputSeen(session string) (Ship, error) {
 	case StatusAnchored, StatusSailingOff:
 		return s.ship(sess), ErrExited
 	case StatusNeedsYou:
-		if err := s.Host.SetWorking(ctx, session); err != nil {
+		if err := s.setWorking(ctx, session); err != nil {
 			return Ship{}, err
 		}
-		_ = s.Host.Sync(ctx)
+		_ = s.syncShip(ctx, session)
 		s.broadcast()
 	}
 	sess, _ = s.find(session)
@@ -1487,7 +1506,7 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 	if name := sess.Options["name"]; name != "" { // an anchored woken ship's mooring will not come back
 		s.removeWake(name)
 	}
-	_ = s.Host.Sync(ctx)
+	_ = s.view().Sync(ctx)
 	s.keep()
 	s.broadcast()
 	writeJSON(w, http.StatusOK, map[string]any{"dismissed": session})

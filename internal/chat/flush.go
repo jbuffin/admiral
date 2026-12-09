@@ -39,7 +39,7 @@ func (rs *resetState) forget(pane string) {
 // ResetTick starts the reset each running chat is due; tickLoop calls it after Tick. A reset runs on its own goroutine,
 // one at a time per fleet, so a slow flush never holds up the tick.
 func (s *Service) ResetTick() {
-	if s.Host == nil {
+	if s.view() == nil {
 		return
 	}
 	now := time.Now()

@@ -35,7 +35,12 @@ var shipFleet = func(dir, ship string) (config.Fleet, bool) {
 	if err != nil {
 		return config.Fleet{}, false
 	}
-	key, err := sessionhost.NewServer(tmux, filepath.Join(dir, "tmux.sock")).ShipOption(ship, "fleet")
+	rows, _ := sessionhost.ReadHome(tmux, dir)
+	sock, err := sessionhost.SocketOfShip(rows, ship)
+	if err != nil {
+		return config.Fleet{}, false
+	}
+	key, err := sessionhost.NewServer(tmux, sock).ShipOption(ship, "fleet")
 	if err != nil || key == "" {
 		return config.Fleet{}, false
 	}

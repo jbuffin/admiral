@@ -210,8 +210,9 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		return fmt.Errorf("the prompt is too long to launch: its command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
 	}
 
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	mu := l.lock()
+	mu.Lock()
+	defer mu.Unlock()
 	names, err := srv.CrewNames(req.Session)
 	if err != nil {
 		return fmt.Errorf("tmux could not list the windows of %s: %w", req.Session, err)
@@ -229,8 +230,9 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 // exit still counts what the boat used. Keeping them is best effort: a failure never keeps the boat open.
 func (l *Launcher) CloseCrew(ctx context.Context, boat sessionhost.Crew) error {
 	srv := l.server()
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	mu := l.lock()
+	mu.Lock()
+	defer mu.Unlock()
 	var paths []string
 	if boat.Harness == "codex" && boat.PaneID != "" {
 		if raw, err := srv.ReadPaneOption(ctx, boat.PaneID, "rollouts"); err == nil {
@@ -258,4 +260,13 @@ func (l *Launcher) autopilotGate(fleet config.Fleet, harness string) error {
 		return errors.New("no autopilot gate is configured")
 	}
 	return l.AutopilotGate(fleet, harness)
+}
+
+// On is a copy of the launcher that reaches the tmux server on socket, so a crew window opens and closes
+// on its ship's own server. It shares the original's lock, and starts no server.
+func (l *Launcher) On(socket string) *Launcher {
+	return &Launcher{Tmux: l.Tmux, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build,
+		BeforeChat: l.BeforeChat, Config: l.Config, Kept: l.Kept, Elsewhere: l.Elsewhere,
+		AutopilotGate: l.AutopilotGate, ScoutGate: l.ScoutGate, Warn: l.Warn, Guidance: l.Guidance,
+		Checkouts: l.Checkouts, Worktrees: l.Worktrees, shared: l.lock()}
 }

@@ -380,11 +380,18 @@ func serve(args []string) error {
 	sock := filepath.Join(dir, "tmux.sock")
 	hub := server.NewHub()
 	host := sessionhost.New(tmuxPath, sock)
+	// The one list of ships over the station and every Fleet tmux server. Without tmux there is only the station's Host.
+	var servers sessionhost.Servers = sessionhost.StationOnly(host)
+	var fleetSet *sessionhost.Set
+	if tmuxPath != "" {
+		fleetSet = sessionhost.NewSet(tmuxPath, dir, host)
+		servers = fleetSet
+	}
 	outcomeLog := outcomes.New(filepath.Join(dir, "outcomes"), func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "admiral: "+format+"\n", args...)
 	})
 	outcomeLog.OnFail = outcomeWriteFailed
-	shipService := &ships.Service{StationID: ident.ID, Host: host, State: st, Hub: hub, Outcomes: outcomeLog, Launcher: &launcher.Launcher{
+	shipService := &ships.Service{StationID: ident.ID, Host: host, Servers: servers, State: st, Hub: hub, Outcomes: outcomeLog, Launcher: &launcher.Launcher{
 		Tmux: tmuxPath, Socket: sock, Home: dir, Port: port, Build: version + " " + commit, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
 		Kept: func(session string) bool { _, ok := st.KeptInbox(session); return ok },
 		AutopilotGate: func(fleet config.Fleet, harness string) error {
@@ -419,6 +426,7 @@ func serve(args []string) error {
 	stopping := make(chan struct{})
 	lockRoute := &lockroute.Route{Set: resourceSet, Stopping: stopping, OnTake: func() { resourceService.Broadcast() }}
 	bridgeService := bridge.New(tmuxPath, sock, shipService)
+	bridgeService.Resolve = sessionhost.NewResolver(servers, tmuxPath)
 	if exe, err := os.Executable(); err == nil && tmuxPath != "" {
 		bridgeService.Host, bridgeService.Setup = host, &bridge.SetupCommand{Exe: exe, Home: dir}
 	}
@@ -597,7 +605,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	chatService := &chat.Service{Actor: minter, Host: host, Hub: hub, Launcher: shipService.Launcher, Config: cfg.Current, ConfigChanges: cfg.Subscribe, Tmux: tmuxPath, Socket: sock, Home: absDir, Outcomes: outcomeLog}
+	chatService := &chat.Service{Actor: minter, Host: host, Servers: servers, Hub: hub, Launcher: shipService.Launcher, Config: cfg.Current, ConfigChanges: cfg.Subscribe, Tmux: tmuxPath, Socket: sock, Home: absDir, Outcomes: outcomeLog}
 	chatService.Inbox = inboxService
 	inboxService.OnChange = func() { pushFeed.InboxChanged(); attentionService.Changed(); chatService.InboxChanged() }
 	inboxService.OnSettled = chatService.InboxSettled
@@ -633,7 +641,7 @@ func serve(args []string) error {
 	if err := chatService.RemoveOldLayout(); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: chat: %v\n", err)
 	}
-	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Tmux: tmuxPath, Socket: sock, Asking: shipService.Asking}
+	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Tmux: tmuxPath, Socket: sock, Servers: servers, Asking: shipService.Asking}
 	inboxService.DraftingConversation = func(d inbox.DraftingEnded, query string) (int, []byte) {
 		return convService.RecordedConversation(d.Harness, d.Fleet, d.Transcript, d.StartCmd, query)
 	}
@@ -656,7 +664,7 @@ func serve(args []string) error {
 			fmt.Fprintf(os.Stderr, "admiral: permission log of %s: %v\n", ship, err)
 		}
 	}
-	liveTmux := &uselive.Tmux{Server: sessionhost.NewServer(tmuxPath, sock), Dir: liveLogin, Harness: shipService.Harness}
+	liveTmux := &uselive.Tmux{Server: sessionhost.NewServer(tmuxPath, sock), Servers: memberServers(servers, tmuxPath, sock), Dir: liveLogin, Harness: shipService.Harness}
 	claudeFeed := &uselive.Claude{Store: liveUsage, Login: liveLogin, Panes: liveTmux.ClaudePanes}
 	copilotFeed := &uselive.Copilot{Store: liveUsage, Files: liveTmux.CopilotFiles}
 	// one store, so a scheduler built on it shares the write lock
@@ -664,7 +672,7 @@ func serve(args []string) error {
 	routineStore := &routines.Store{Home: absDir, Now: clock.Now, Fleets: func(k string) (config.Fleet, bool) { return cfg.Current().Fleet(k) },
 		ResourceKnown: func(name string) bool { _, ok := cfg.Current().Resources[name]; return ok }}
 	cfg.RoutineNamer = func(fleet string) standing.RoutineNamer { return routineStore.Namer(fleet) }
-	routineScheduler := &routines.Scheduler{Store: routineStore, Clock: clock, Ships: routineShips{shipService}, Chat: chatService, Facts: newFleetFacts(routineStore, chatService, shipService.List, inboxService, campaignService), Proposer: routineProposer{inboxService}, Zone: time.Local, Ready: host.Ready(), HostKnown: host.Known,
+	routineScheduler := &routines.Scheduler{Store: routineStore, Clock: clock, Ships: routineShips{shipService}, Chat: chatService, Facts: newFleetFacts(routineStore, chatService, shipService.List, inboxService, campaignService), Proposer: routineProposer{inboxService}, Zone: time.Local, Ready: servers.Ready(), HostKnown: host.Known,
 		GitHubHosts: func(fleet string) []string {
 			c := cfg.Current()
 			if f, ok := c.Fleet(fleet); ok {
@@ -688,7 +696,7 @@ func serve(args []string) error {
 			return f.Name
 		}}}
 	commitmentRunner := &commitments.Runner{Home: absDir, Ledger: chatService.Notes(), Clock: commitments.Clock{Now: time.Now, After: time.After},
-		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Crossed: crossedShips(ident.ID, shipService), Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: host.Ready(),
+		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Crossed: crossedShips(ident.ID, shipService), Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: servers.Ready(),
 		GitHubFor: func(fleet, host string) commitments.GitHub {
 			if c, ok := supervisor.GitHubClient(fleet, host); ok {
 				return c
@@ -705,21 +713,18 @@ func serve(args []string) error {
 	chatService.Notes().OnChange = commitmentRunner.Changed
 	shipService.PostLaunchLine = chatService.PostLaunchLine
 	shipService.PostFollowingCard = chatService.PostFollowingCard
-	shipCards := newShipCardRunner(absDir, chatService.PostShipCard, shipService.List, host.Ready())
+	shipCards := newShipCardRunner(absDir, chatService.PostShipCard, shipService.List, servers.Ready())
 	shipCards.cards.QueueReports(shipReportHook(chatService.EnqueueShipReport, shipService.ReportResult))
 	shipCards.cards.QueueScoutReports(chatService.EnqueueScoutReport)
 	shipCards.cards.TurnOver(chatService.TurnOver)
 	shipCards.cards.KeptFindings(chatService.KeptFindings)
-	shipCards.cards.HostState(func() (bool, []string) {
-		_, lost := host.Snapshot()
-		return lost, host.Unreadable()
-	})
+	shipCards.cards.HostState(func() (bool, []string) { return hostState(servers) })
 	zoneAbbr, _ := time.Now().In(time.Local).Zone()
 	routineService := &routines.Service{Store: routineStore, Zone: routines.ZoneName(time.Local.String(), zoneAbbr, os.Readlink), OnChange: routineScheduler.Changed, Stop: routineShips{shipService}.Stop, Launch: routineShips{shipService}.Launch}
 	lookoutActs := &lookout.Acts{Cards: chatService, Proposals: inboxService}
 	routineService.Listed = listedShips(allShips, ident.ID)
 	shipService.EventShip = eventShip(routineStore, listedShips(allShips, ident.ID))
-	routineScheduler.EndHarness = wallClockEnder(host)
+	routineScheduler.EndHarness = wallClockEnderVia(sessionhost.NewResolver(servers, tmuxPath))
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
 	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "", ident.ID)
 	inboxService.LaunchEvent = launchEvent(routineScheduler)
@@ -803,7 +808,7 @@ func serve(args []string) error {
 	shipService.Tail = tails.Tail
 	shipService.Candidates = convService.PRCandidates
 	shipService.KeepCandidates = convService.KeepCandidates
-	titler := newTitler(dir, cfg, host, shipService, tails, supervisor)
+	titler := newTitler(dir, cfg, sessionhost.NewResolver(servers, tmuxPath), shipService, tails, supervisor)
 	shipService.Titling = titler.Titling
 	shipService.Questions = convService.PendingQuestions
 	shipService.Approving = convService.ApprovalPending
@@ -934,7 +939,13 @@ func serve(args []string) error {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}
 	if tmuxPath != "" {
-		runs = append(runs, host.Run, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
+		runs = append(runs, host.Run, func(ctx context.Context) {
+			keys := make([]string, 0, len(cfg.Current().Fleets))
+			for _, f := range cfg.Current().Fleets {
+				keys = append(keys, f.Key)
+			}
+			fleetSet.Run(ctx, keys)
+		}, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
 	}
 	for _, run := range runs {
 		background.Add(1)

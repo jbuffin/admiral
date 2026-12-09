@@ -89,7 +89,7 @@ func (s *Service) readPanes(sess sessionhost.Session) *paneFacts {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), paneReadLimit)
 	defer cancel()
-	srv := sessionhost.NewServer(s.Launcher.Tmux, s.Launcher.Socket)
+	srv := s.serverOn(sess.Socket)
 	f := &paneFacts{crewRollouts: map[string]string{}}
 	if sess.PaneID != "" && HasConversation(sess.Options["harness"]) {
 		f.transcript, f.startCmd, f.rollouts, _ = srv.ReadPaneFacts(ctx, sess.PaneID)

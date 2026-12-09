@@ -12,16 +12,22 @@ import (
 // Interval is the loop's tick: one tmux read and one poll of each feed.
 const Interval = 2 * time.Second
 
-// readLimit bounds a tick's tmux read so a hung tmux cannot stall the loop.
+// readLimit bounds each server's tmux read so a hung tmux cannot stall the loop.
 const readLimit = 5 * time.Second
 
 // Tmux reads the panes once per tick and hands the same snapshot to the Claude and Copilot feeds.
 type Tmux struct {
 	Server sessionhost.Server
+	// Servers is every member to read each tick, the station and the Fleet tmux servers; nil reads Server alone.
+	Servers func() []sessionhost.Server
 	// Dir is the identity dir of a ship's harness login, "" when unknown.
 	Dir func(ship string) string
 	// Harness is the harness of a ship's record; a pane's own @admiral-harness is writable by whatever runs in it.
 	Harness func(ship string) string
+
+	// limit and read stand in for readLimit and ReadLivePanes in a test; unset in use.
+	limit time.Duration
+	read  func(context.Context, sessionhost.Server) ([]sessionhost.LivePane, error)
 
 	mu    sync.Mutex
 	panes []sessionhost.LivePane
@@ -29,9 +35,48 @@ type Tmux struct {
 }
 
 func (t *Tmux) refresh(ctx context.Context) {
-	rctx, cancel := context.WithTimeout(ctx, readLimit)
-	defer cancel()
-	panes, err := t.Server.ReadLivePanes(rctx)
+	servers := []sessionhost.Server{t.Server}
+	if t.Servers != nil {
+		servers = t.Servers()
+	}
+	limit, read := t.limit, t.read
+	if limit == 0 {
+		limit = readLimit
+	}
+	if read == nil {
+		read = func(ctx context.Context, srv sessionhost.Server) ([]sessionhost.LivePane, error) {
+			return srv.ReadLivePanes(ctx)
+		}
+	}
+	// All at once, each to its own deadline: a hung member holds back no other's panes.
+	got := make([][]sessionhost.LivePane, len(servers))
+	errs := make([]error, len(servers))
+	var wg sync.WaitGroup
+	for i, srv := range servers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rctx, cancel := context.WithTimeout(ctx, limit)
+			defer cancel()
+			got[i], errs[i] = read(rctx, srv)
+		}()
+	}
+	wg.Wait()
+	var panes []sessionhost.LivePane
+	var err error
+	failed := 0
+	for i, e := range errs {
+		if e != nil {
+			// One member's failure drops only its own panes.
+			failed++
+			err = e
+			continue
+		}
+		panes = append(panes, got[i]...)
+	}
+	if failed < len(servers) {
+		err = nil
+	}
 	t.mu.Lock()
 	t.panes, t.err = panes, err
 	t.mu.Unlock()

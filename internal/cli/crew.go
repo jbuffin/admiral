@@ -76,11 +76,12 @@ func crewTarget(ship string) (*crewShip, error) {
 	}
 	sock := filepath.Join(dir, "tmux.sock")
 	session := env
+	// The ship's own server holds its crew: the home's station socket, or a Fleet tmux server.
+	sessions, rerr := sessionhost.ReadHome(tmux, dir)
 	if ship != "" {
 		session = ""
-		sessions, err := sessionhost.ReadOnce(tmux, sock)
-		if err != nil {
-			return nil, err
+		if rerr != nil && len(sessions) == 0 {
+			return nil, rerr
 		}
 		for _, s := range sessions {
 			if s.IsShip() && (s.Name == ship || s.Options["name"] == ship) {
@@ -97,6 +98,11 @@ func crewTarget(ship string) (*crewShip, error) {
 		if (os.Getenv("ADMIRAL_AUTOPILOT") == "1" || os.Getenv(launcher.ScoutEnv) != "") && session != env {
 			return nil, fmt.Errorf("an autopilot ship cannot reach crew of another ship (--ship %s is not this ship)", ship)
 		}
+	}
+	if found, err := sessionhost.SocketOfShip(sessions, session); err == nil {
+		sock = found
+	} else if ship != "" || len(sessions) > 0 {
+		return nil, err
 	}
 	l := &launcher.Launcher{Tmux: tmux, Socket: sock, Home: dir,
 		AutopilotGate: func(fleet config.Fleet, harness string) error {

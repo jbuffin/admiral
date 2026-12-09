@@ -84,7 +84,7 @@ func (s *Service) openHeadsOf(session string) map[string]string {
 // refreshOpenPRs reads each live ship's report when its file changed and asks GitHub about its PRs, off the pass loop.
 func (s *Service) refreshOpenPRs(ctx context.Context) {
 	live := map[string]bool{}
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		if !sess.IsShip() || sess.PaneDead {
 			continue
 		}
@@ -153,7 +153,7 @@ func (s *Service) dueCheck(ctx context.Context, sess sessionhost.Session, st *op
 // autoMoor moors each live ship whose own turn has ended on a done report that has open PRs, or whose launch order has an
 // open one; a ship whose own PRs conflict is told to resolve them first.
 func (s *Service) autoMoor(ctx context.Context) {
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		if !sess.IsShip() || sess.PaneDead || sess.Options["scout"] != "" || sess.Options[sessionhost.OptReturning] != "" || s.beingHanded(sess) ||
 			status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" {
 			continue
@@ -228,7 +228,7 @@ func (s *Service) promptResolve(ctx context.Context, sess sessionhost.Session, s
 		s.rearm(sess, st)
 		return true
 	}
-	undo := s.markStopAnswered(ctx, target{pane: cur.PaneID, needsYou: true}, "", "")
+	undo := s.markStopAnswered(ctx, target{pane: cur.PaneID, sock: cur.Socket, needsYou: true}, "", "")
 	_, typed, err := s.TypeResume(sess.Name, prompt)
 	if err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to resolve its conflicts: %v\n", sess.Name, err)
@@ -285,7 +285,7 @@ func (s *Service) ownConflicts(ctx context.Context, sess sessionhost.Session, pr
 // finishLocal ends each live local-only quick ship whose own turn has ended on a done report with no PRs: there is no PR
 // to moor, so the ship sails off as finished and keeps its worktree and branch.
 func (s *Service) finishLocal(ctx context.Context) {
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		o := sess.Options
 		if !sess.IsShip() || sess.PaneDead || o["local-only"] == "" || o["scout"] != "" || o["skill-kind"] != "" && o["skill-kind"] != "none" ||
 			o[sessionhost.OptReturning] != "" || s.beingHanded(sess) || status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" {

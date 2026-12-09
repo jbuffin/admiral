@@ -65,8 +65,8 @@ func shipSessions(dir string) ([]sessionhost.Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tmux not found on PATH")
 	}
-	sessions, err := sessionhost.ReadOnce(tmux, filepath.Join(dir, "tmux.sock"))
-	if err != nil {
+	sessions, err := sessionhost.ReadHome(tmux, dir)
+	if err != nil && len(sessions) == 0 {
 		return nil, err
 	}
 	var out []sessionhost.Session
@@ -185,31 +185,13 @@ func Attach(args []string, std IO) error {
 	if err != nil {
 		return fmt.Errorf("tmux not found on PATH")
 	}
-	sock := filepath.Join(dir, "tmux.sock")
 	sessions, err := shipSessions(dir)
 	if err != nil {
 		return err
 	}
-	find := func(name string) *sessionhost.Session {
-		for i, s := range sessions {
-			if s.Name == name || s.Options["name"] == name {
-				return &sessions[i]
-			}
-		}
-		return nil
-	}
-	ship, crewName := find(name), ""
-	if ship == nil && len(args) > 1 {
-		shipName := strings.Join(args[:len(args)-1], " ")
-		if err := refuse(shipName); err != nil {
-			return err
-		}
-		if ship = find(shipName); ship != nil {
-			crewName = args[len(args)-1]
-		}
-	}
-	if ship == nil {
-		return fmt.Errorf("no ship called %q (admiral ships lists them)", name)
+	ship, crewName, err := attachShip(sessions, args, refuse)
+	if err != nil {
+		return err
 	}
 	// The ship's own window, never "=session": that is whichever window is current.
 	where, readOnly := sessionhost.ShipTarget(ship.Name), false
@@ -231,7 +213,38 @@ func Attach(args []string, std IO) error {
 		where = sessionhost.CrewTarget(ship.Name, boat.WindowID)
 	}
 	fmt.Fprintln(std.Out, "Ctrl-b d to detach")
-	return sessionhost.ExecAttach(tmux, sock, where, readOnly)
+	return sessionhost.ExecAttach(tmux, ship.Socket, where, readOnly)
+}
+
+// attachShip is the ship, and the crew boat when one is named, that attach's arguments mean among sessions.
+// A ship name on two tmux servers is refused: attaching to either would be a guess.
+func attachShip(sessions []sessionhost.Session, args []string, refuse func(name string) error) (*sessionhost.Session, string, error) {
+	name := strings.Join(args, " ")
+	find := func(name string) *sessionhost.Session {
+		for i, s := range sessions {
+			if s.Name == name || s.Options["name"] == name {
+				return &sessions[i]
+			}
+		}
+		return nil
+	}
+	ship, crewName := find(name), ""
+	if ship == nil && len(args) > 1 {
+		shipName := strings.Join(args[:len(args)-1], " ")
+		if err := refuse(shipName); err != nil {
+			return nil, "", err
+		}
+		if ship = find(shipName); ship != nil {
+			crewName = args[len(args)-1]
+		}
+	}
+	if ship == nil {
+		return nil, "", fmt.Errorf("no ship called %q (admiral ships lists them)", name)
+	}
+	if _, err := sessionhost.SocketOfShip(sessions, ship.Name); err != nil {
+		return nil, "", err
+	}
+	return ship, crewName, nil
 }
 
 func Completion(args []string, std IO) error {

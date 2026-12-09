@@ -727,14 +727,25 @@ func (h *Host) set(next map[string]Session, unreadable []string, partial, ok boo
 // ReadOnce uses no control connection, so it starts no tmux server. It passes -u because
 // without a UTF-8 locale tmux prints the separator as "_" and every row is unreadable.
 func ReadOnce(tmux, sock string) ([]Session, error) {
+	return readOnce(context.Background(), tmux, sock)
+}
+
+func readOnce(ctx context.Context, tmux, sock string) ([]Session, error) {
 	run := func(args ...string) ([]string, error) {
-		out, err := exec.Command(tmux, append([]string{"-f", "/dev/null", "-S", sock, "-u"}, args...)...).Output()
+		cmd := exec.CommandContext(ctx, tmux, append([]string{"-f", "/dev/null", "-S", sock, "-u"}, args...)...)
+		cmd.WaitDelay = time.Second // a child that keeps the pipe open must not outlast the deadline
+		out, err := cmd.Output()
 		if err != nil {
 			return nil, err
 		}
 		return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
 	}
-	return readSessions(run)
+	rows, err := readSessions(run)
+	// A killed list-sessions reads like no server at all, so the deadline is reported here.
+	if cerr := ctx.Err(); cerr != nil {
+		return nil, fmt.Errorf("the tmux server did not answer: %w", cerr)
+	}
+	return rows, err
 }
 
 func readSessions(run func(args ...string) ([]string, error)) ([]Session, error) {
