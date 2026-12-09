@@ -18,6 +18,8 @@ const readLimit = 5 * time.Second
 // Tmux reads the panes once per tick and hands the same snapshot to the Claude and Copilot feeds.
 type Tmux struct {
 	Server sessionhost.Server
+	// Servers is every member to read each tick, the station and the Fleet tmux servers; nil reads Server alone.
+	Servers func() []sessionhost.Server
 	// Dir is the identity dir of a ship's harness login, "" when unknown.
 	Dir func(ship string) string
 	// Harness is the harness of a ship's record; a pane's own @admiral-harness is writable by whatever runs in it.

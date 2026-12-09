@@ -198,9 +198,11 @@ type Service struct {
 	// FollowDrafted follows the campaign a drafting ship of the fleet filed and returns its id and the title Admiral read; its error is the reason it was refused and is shown on the ship.
 	FollowDrafted func(fleet, ref string) (id, title string, err error)
 	Host          *sessionhost.Host
-	Launcher      *launcher.Launcher
-	State         *state.Store
-	Hub           *server.Hub
+	// Servers is the view over the station and every Fleet tmux server; nil reads Host alone.
+	Servers  sessionhost.Servers
+	Launcher *launcher.Launcher
+	State    *state.Store
+	Hub      *server.Hub
 	// MergeGuard wraps the Merge route with its token check; with none the route refuses everything.
 	MergeGuard func(http.Handler) http.Handler
 	// CampaignAutoMerge gives the ids of a fleet's open campaign commitments with auto-merge on; nil means none.

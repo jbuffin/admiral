@@ -79,7 +79,9 @@ type wire struct {
 
 // Service runs one chat per fleet whose chat is on.
 type Service struct {
-	Host     *sessionhost.Host
+	Host *sessionhost.Host
+	// Servers is the view over the station and every Fleet tmux server; nil reads Host alone.
+	Servers  sessionhost.Servers
 	Hub      *server.Hub
 	Launcher *launcher.Launcher
 	Config   func() *config.Config

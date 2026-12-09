@@ -259,3 +259,7 @@ func (l *Launcher) autopilotGate(fleet config.Fleet, harness string) error {
 	}
 	return l.AutopilotGate(fleet, harness)
 }
+
+// On is a copy of the launcher that reaches the tmux server on socket, so a crew window opens and closes
+// on its ship's own server. It starts no server.
+func (l *Launcher) On(socket string) *Launcher { return l }

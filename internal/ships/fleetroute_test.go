@@ -1,0 +1,299 @@
+package ships
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/state"
+)
+
+// fleetFixture is a Service over a Set: the station and Fleet tmux servers on private sockets under one short home.
+// Launches don't go to a fleet socket yet, so a fleet's ships are started on it directly.
+type fleetFixture struct {
+	*mooredFixture
+	tmux, short, stationSock string
+	station                  *sessionhost.Host
+	set                      *sessionhost.Set
+	ctx                      context.Context
+}
+
+func newFleetFixture(t *testing.T) *fleetFixture {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal("tmux is required:", err)
+	}
+	// Short, because a socket path past 103 bytes can't be bound on macOS; mooredService's home is too long.
+	short, err := os.MkdirTemp("/tmp", "fs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: filepath.Join(short, "tmux.sock")}
+	t.Cleanup(func() {
+		_ = exec.Command(tmux, "-S", f.stationSock, "kill-server").Run()
+		fleets, _ := filepath.Glob(filepath.Join(short, "tmux", "*.sock"))
+		for _, sock := range fleets {
+			_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
+		}
+		_ = os.RemoveAll(short)
+	})
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	f.ctx = ctx
+	f.station = sessionhost.New(tmux, f.stationSock)
+	f.set = sessionhost.NewSet(tmux, short, f.station)
+	f.s.Host, f.s.Servers = f.station, f.set
+	f.s.Launcher.Tmux, f.s.Launcher.Socket = tmux, f.stationSock
+	go f.station.Run(ctx)
+	go f.set.Run(ctx, nil)
+	for _, ch := range []<-chan struct{}{f.station.Ready(), f.set.Ready()} {
+		select {
+		case <-ch:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the station or the set never became ready")
+		}
+	}
+	return f
+}
+
+func (f *fleetFixture) fleetSock(name string) string {
+	return filepath.Join(f.short, "tmux", name+".sock")
+}
+
+// ship starts a live ship named name on sock, a fleet's server or the station's, running cat so a pasted message shows.
+func (f *fleetFixture) ship(t *testing.T, sock, name string) {
+	t.Helper()
+	if sock != f.stationSock {
+		if err := f.set.Ensure(f.ctx, sock); err != nil {
+			t.Fatalf("Ensure %s: %v", sock, err)
+		}
+	}
+	err := sessionhost.NewServer(f.tmux, sock).StartSession(sessionhost.SessionSpec{Name: name, Dir: f.short, Argv: []string{"cat"}, Anchor: true,
+		Options: [][2]string{{"name", name}, {"fleet", "work"}, {"harness", "claude"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, name+" to be listed", func() bool { _, ok := f.listed(name); return ok })
+}
+
+func (f *fleetFixture) listed(session string) (Ship, bool) {
+	for _, sh := range f.s.List() {
+		if sh.Session == session {
+			return sh, true
+		}
+	}
+	return Ship{}, false
+}
+
+func (f *fleetFixture) tmuxOn(t *testing.T, sock string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command(f.tmux, append([]string{"-f", "/dev/null", "-S", sock}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("tmux %v on %s: %v\n%s", args, sock, err, out)
+	}
+	return string(out)
+}
+
+func (f *fleetFixture) hasSession(sock, name string) bool {
+	return exec.Command(f.tmux, "-f", "/dev/null", "-S", sock, "has-session", "-t", "="+name+":").Run() == nil
+}
+
+func (f *fleetFixture) postJSON(path, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	f.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func (f *fleetFixture) screenHas(t *testing.T, sock, session, text string) bool {
+	t.Helper()
+	return strings.Contains(f.tmuxOn(t, sock, "capture-pane", "-p", "-t", "="+session+":"), text)
+}
+
+func TestAFleetShipIsListedAndGetsInputOnItsOwnServer(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	a := f.fleetSock("a")
+	f.ship(t, a, "alpha")
+
+	rec := f.postJSON("/api/ships/alpha/messages", `{"text":"hello fleet a"}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("input to a fleet ship = %d %s, want 200", rec.Code, rec.Body)
+	}
+	waitUntil(t, "the message on the fleet server's pane", func() bool { return f.screenHas(t, a, "alpha", "hello fleet a") })
+}
+
+func TestAFleetShipsCrewWindowClosesOnItsOwnServer(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	a := f.fleetSock("a")
+	f.ship(t, a, "alpha")
+	err := sessionhost.NewServer(f.tmux, a).StartCrew(sessionhost.CrewSpec{Session: "alpha", Name: "scout", Harness: "claude", Dir: f.short, Command: []string{"cat"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the crew boat to be listed", func() bool { l, _ := f.s.Crew("alpha"); return len(l) == 1 })
+
+	rec := f.post("/api/ships/alpha/crew/scout/close")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("closing a fleet ship's crew boat = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if windows := f.tmuxOn(t, a, "list-windows", "-t", "=alpha:", "-F", "#{window_name}"); strings.Contains(windows, "scout") {
+		t.Errorf("the crew window is still open on the fleet server: %q", windows)
+	}
+}
+
+func TestAFleetShipIsEndedOnItsOwnServerAndAStationShipStaysOnTheStation(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	a := f.fleetSock("a")
+	f.ship(t, a, "alpha")
+	f.ship(t, f.stationSock, "legacy")
+
+	if err := f.s.Stop("alpha"); err != nil {
+		t.Fatalf("Stop a fleet ship: %v", err)
+	}
+
+	if f.hasSession(a, "alpha") {
+		t.Error("alpha still runs on the fleet server")
+	}
+	if !f.hasSession(f.stationSock, "legacy") {
+		t.Error("stopping a fleet ship ended the station's ship")
+	}
+}
+
+// A5: a ship on the station socket works as it does today.
+func TestALegacyStationShipIsListedGetsInputAndIsEnded(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	f.ship(t, f.stationSock, "legacy")
+
+	if rec := f.postJSON("/api/ships/legacy/messages", `{"text":"hello station"}`); rec.Code != http.StatusOK {
+		t.Fatalf("input to a station ship = %d %s, want 200", rec.Code, rec.Body)
+	}
+	waitUntil(t, "the message on the station's pane", func() bool { return f.screenHas(t, f.stationSock, "legacy", "hello station") })
+	if err := f.s.Stop("legacy"); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if f.hasSession(f.stationSock, "legacy") {
+		t.Error("legacy still runs on the station")
+	}
+}
+
+// A3 at the ships layer: one fleet's server dying leaves the other fleet's ship alone.
+func TestAKilledFleetServersShipLeavesTheListWithNoOutcomeAndTheOtherFleetCarriesOn(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	a, b := f.fleetSock("a"), f.fleetSock("b")
+	f.ship(t, a, "alpha")
+	f.ship(t, b, "beta")
+	f.s.mu.Lock()
+	if f.s.tracks == nil {
+		f.s.tracks = map[string]*track{}
+	}
+	trA, trB := &track{seen: true}, &track{seen: true}
+	f.s.tracks["alpha"], f.s.tracks["beta"] = trA, trB
+	f.s.mu.Unlock()
+	ctx, stop := context.WithCancel(f.ctx)
+	defer stop()
+	go f.s.Run(ctx)
+
+	_ = exec.Command(f.tmux, "-f", "/dev/null", "-S", a, "kill-server").Run()
+	waitUntil(t, "A's member to be gone", func() bool { return f.set.State(a) == sessionhost.MemberGone })
+	waitUntil(t, "alpha to leave the list", func() bool { _, ok := f.listed("alpha"); return !ok })
+	waitUntil(t, "alpha's track to be dropped", func() bool {
+		f.s.mu.Lock()
+		defer f.s.mu.Unlock()
+		return f.s.tracks["alpha"] == nil
+	})
+
+	f.s.mu.Lock()
+	kept := f.s.tracks["beta"]
+	f.s.mu.Unlock()
+	if kept != trB {
+		t.Error("beta's track was replaced or dropped when fleet A's server died")
+	}
+	if _, ok := f.listed("beta"); !ok {
+		t.Error("beta left the list when fleet A's server died")
+	}
+	if rec := f.postJSON("/api/ships/beta/messages", `{"text":"still here"}`); rec.Code != http.StatusOK {
+		t.Errorf("a write to beta = %d %s, want 200", rec.Code, rec.Body)
+	}
+	f.s.Outcomes.Close()
+	logs, _ := filepath.Glob(filepath.Join(f.home, "outcomes", "*"))
+	for _, p := range logs {
+		b, _ := os.ReadFile(p)
+		for _, name := range []string{"alpha", "beta"} {
+			if strings.Contains(string(b), `"`+name+`"`) {
+				t.Errorf("%s holds an outcome for %s: a dead server's ships are not closed ships", p, name)
+			}
+		}
+	}
+}
+
+// lostView is a view whose fleet A is lost and holds no rows, as a member whose first connect failed does.
+type lostView struct {
+	sessionhost.Servers
+	lostSock string
+	ready    chan struct{}
+}
+
+func (v lostView) Sessions() []sessionhost.Session { return nil }
+func (v lostView) Snapshot() ([]sessionhost.Session, map[string]bool) {
+	return nil, map[string]bool{v.lostSock: true}
+}
+func (v lostView) Unreadable() []string    { return nil }
+func (v lostView) Known() bool             { return false }
+func (v lostView) Ready() <-chan struct{}  { return v.ready }
+func (v lostView) MemberKnown(string) bool { return true }
+
+func TestKeepPrunesNoShipStateWhileAMemberIsLost(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	f.s.Servers = lostView{Servers: sessionhost.StationOnly(f.s.Host), lostSock: "/home/tmux/a.sock"}
+	at := time.Now()
+	if err := f.s.State.SetFirstLaunch("alpha", at); err != nil {
+		t.Fatal(err)
+	}
+
+	f.s.keep()
+
+	if _, ok := f.s.State.FirstLaunch("alpha"); !ok {
+		t.Error("keep pruned alpha's state while its fleet's server was only lost: its ships may be back")
+	}
+}
+
+// A wake or a sent order on the station is gated on the station alone: a hung fleet must not hold it.
+func TestAStationGatedPathIsNotBlockedWhileAFleetIsLost(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	closed := make(chan struct{})
+	close(closed)
+	// The service's own Host never read; only the view's station did.
+	f.s.Host = sessionhost.New(f.tmux, f.stationSock)
+	f.s.Servers = lostView{Servers: f.set, lostSock: f.fleetSock("a"), ready: closed}
+
+	afloat, typed, err := f.s.TypeResume("nobody", "go")
+
+	if afloat || typed || err != nil {
+		t.Errorf("TypeResume of an unlisted ship = %v, %v, %v; want false, false, nil: the station is known, so the ship is not afloat", afloat, typed, err)
+	}
+}
+
+var _ = slices.Contains[[]string]
+var _ = state.Open
