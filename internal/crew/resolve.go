@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // The layer labels an Input's Layers map is keyed by.
@@ -270,8 +272,10 @@ func realPath(p string) string {
 	return filepath.Clean(p)
 }
 
-func within(path, root string) bool {
-	return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/")
+// within reports whether path is the layer directory or below it; a path or directory that cannot be resolved is not within.
+func within(path, layerDir string) bool {
+	ok, err := pathid.Inside(path, layerDir)
+	return err == nil && ok
 }
 
 func strerror(err error) string {

@@ -89,7 +89,7 @@ func LoadSidecar(dir, layerReal, stem string, memberRaw []byte) (*Shared, []byte
 		}
 		return nil, nil, sidecarProblem("sidecar can't be read: " + strerror(err))
 	}
-	if !within(realPath(path), layerReal) {
+	if !within(path, layerReal) {
 		return nil, nil, sidecarProblem("sidecar resolves outside its layer directory")
 	}
 	raw, err := readBounded(path)

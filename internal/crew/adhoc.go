@@ -27,7 +27,7 @@ func adHocProblem(dir string) string {
 
 // A file that can't be read holds no ad-hoc-run line.
 func namesThisRun(path, layerReal, runID string) bool {
-	if !within(realPath(path), layerReal) {
+	if !within(path, layerReal) {
 		return false
 	}
 	f, err := os.Open(path)

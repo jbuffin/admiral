@@ -161,7 +161,7 @@ func readMember(path, layerReal, layer, stem string) (Member, []Diagnostic, bool
 	if info.Size() > maxBytes {
 		return none, nil, false, nil, &memberError{code: "too-large", message: "file is over 65536 bytes"}
 	}
-	if !within(realPath(path), layerReal) {
+	if !within(path, layerReal) {
 		return none, nil, false, nil, &memberError{code: "outside-layer", message: "file resolves outside its layer directory"}
 	}
 	raw, err := readBounded(path)
