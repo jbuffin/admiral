@@ -360,7 +360,7 @@ func TestCopilotChatEnvHasItsOwnHomeThePluginOnlyFlagAndNoOtherConfigOrLogin(t *
 	}
 	want := map[string]string{"ADMIRAL_HOME": c.home, "ADMIRAL_CHAT_FLEET": "work", "ADMIRAL_PORT": "4242", "ADMIRAL_CHAT_HARNESS": "copilot"}
 	for k, v := range vars {
-		if strings.HasPrefix(k, "ADMIRAL_") && want[k] != v {
+		if strings.HasPrefix(k, "ADMIRAL_") && want[k] != v && k != sessionhost.SocketEnv && k != sessionhost.PaneEnv { // the session host names the pane to its process
 			t.Errorf("env holds %s=%q: only %v belong to the chat", k, v, want)
 		}
 	}

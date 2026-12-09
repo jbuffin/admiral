@@ -23,7 +23,9 @@ func chatHook(t *testing.T, home, fleet, event, payload string) string {
 	t.Setenv("ADMIRAL_CHAT_HARNESS", "claude")
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	t.Setenv("TMUX_PANE", "%99")
+	t.Setenv("TMUX_PANE", "")
+	t.Setenv("ADMIRAL_TMUX_SOCKET", filepath.Join(t.TempDir(), "tmux.sock"))
+	t.Setenv("ADMIRAL_PANE", "%99")
 	var out, errOut bytes.Buffer
 	if err := Hook([]string{event}, IO{In: strings.NewReader(payload), Out: &out, Err: &errOut}); err != nil {
 		t.Fatalf("Hook(%s) = %v, want nil: a hook never fails", event, err)

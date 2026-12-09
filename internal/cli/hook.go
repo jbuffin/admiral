@@ -24,7 +24,7 @@ func Hook(args []string, std IO) error {
 	if len(args) == 0 {
 		return nil
 	}
-	pane := os.Getenv("TMUX_PANE")
+	pane := sessionhost.CurrentPane()
 	// Codex's chat shares these event names but not Claude Code's context format.
 	claudeChat := os.Getenv("ADMIRAL_CHAT_HARNESS") == "claude"
 	if claudeChat {

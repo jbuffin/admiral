@@ -672,20 +672,28 @@ func TestIsolationAndTmuxEnvironment(t *testing.T) {
 	}
 
 	r := one.record(a.Session)
-	if tm := r.env["TMUX"]; !strings.HasPrefix(tm, one.sock()+",") {
-		t.Errorf("the ship's TMUX = %q, want tmux's own value starting with %s,", tm, one.sock())
+	if v, ok := r.env["TMUX"]; ok {
+		t.Errorf("the ship's process has TMUX=%q; it would let the process reach Admiral's server", v)
 	}
-	if p := r.env["TMUX_PANE"]; !strings.HasPrefix(p, "%") || p == "%99" {
-		t.Errorf("the ship's TMUX_PANE = %q, want its real pane id, not the bogus %%99", p)
+	if v, ok := r.env["TMUX_PANE"]; ok {
+		t.Errorf("the ship's process has TMUX_PANE=%q; Admiral names the pane in ADMIRAL_PANE", v)
+	}
+	if got := r.env["ADMIRAL_TMUX_SOCKET"]; got != one.sock() {
+		t.Errorf("the ship's ADMIRAL_TMUX_SOCKET = %q, want %s", got, one.sock())
+	}
+	wantPane := one.mustTmux("list-panes", "-s", "-t", "="+a.Session, "-F", "#{pane_id}")
+	if got := r.env["ADMIRAL_PANE"]; got == "" || got != wantPane {
+		t.Errorf("the ship's ADMIRAL_PANE = %q, want its own pane id %q", got, wantPane)
+	}
+	if got := r.env["TMUX_TMPDIR"]; got == "" || got == one.tmuxTmp || got == one.home {
+		t.Errorf("the ship's TMUX_TMPDIR = %q, want a private directory, not the shared %s or Admiral's %s", got, one.tmuxTmp, one.home)
 	}
 	one.waitFile(a.Session, "cues-done")
 	if got := showOption(t, one, a.Session, "-p", "-v", "@admiral-state"); got != "needs_you" {
 		t.Errorf("after the hook command ran, pane option @admiral-state = %q, want needs_you", got)
 	}
 
-	// (tmux gives every pane its own TMUX and TMUX_PANE whatever the client's
-	// environment holds, so this proves the ship's values are right, not that
-	// Admiral strips the bogus ones.)
+	// The bogus TMUX and TMUX_PANE in Admiral's own environment must not reach the ship either.
 
 	out, err := exec.Command("tmux", "-S", one.defaultSocket(), "list-sessions").CombinedOutput()
 	if err == nil {
