@@ -65,8 +65,8 @@ func shipSessions(dir string) ([]sessionhost.Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("tmux not found on PATH")
 	}
-	sessions, err := sessionhost.ReadOnce(tmux, filepath.Join(dir, "tmux.sock"))
-	if err != nil {
+	sessions, err := sessionhost.ReadHome(tmux, dir)
+	if err != nil && len(sessions) == 0 {
 		return nil, err
 	}
 	var out []sessionhost.Session
@@ -185,7 +185,6 @@ func Attach(args []string, std IO) error {
 	if err != nil {
 		return fmt.Errorf("tmux not found on PATH")
 	}
-	sock := filepath.Join(dir, "tmux.sock")
 	sessions, err := shipSessions(dir)
 	if err != nil {
 		return err
@@ -231,7 +230,7 @@ func Attach(args []string, std IO) error {
 		where = sessionhost.CrewTarget(ship.Name, boat.WindowID)
 	}
 	fmt.Fprintln(std.Out, "Ctrl-b d to detach")
-	return sessionhost.ExecAttach(tmux, sock, where, readOnly)
+	return sessionhost.ExecAttach(tmux, ship.Socket, where, readOnly)
 }
 
 func Completion(args []string, std IO) error {
