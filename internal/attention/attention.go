@@ -100,6 +100,8 @@ type Service struct {
 	Ready func() bool
 	// Home is $ADMIRAL_HOME, where what was viewed is kept; empty keeps it in memory only.
 	Home string
+	// Moved is called after the viewed POST has marked what was viewed, with no lock held, so push followers can send the new badge.
+	Moved func()
 
 	// mu guards what follows. Lists are read under it where they decide what to forget or mark.
 	mu     sync.Mutex
@@ -115,9 +117,29 @@ func (s *Service) Routes(mux *http.ServeMux) {
 				log.Printf("attention: %v", err)
 			}
 			s.Changed()
+			if s.Moved != nil {
+				s.Moved()
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// Badge is the group's badge count for these lists of this Admiral's ships and inbox: entries not yet viewed, with the connected stations' entries read live.
+func (s *Service) Badge(shipList []ships.Ship, items []inbox.Item) int {
+	entries := counted(shipList, items)
+	for _, r := range s.remote() {
+		entries = append(entries, remoteEntries(r)...)
+	}
+	return s.notViewed(entries)
+}
+
+// RemoteChanged is for when a station's entries come or go: it broadcasts the change and tells the followers the badge may have moved.
+func (s *Service) RemoteChanged() {
+	s.Changed()
+	if s.Moved != nil {
+		s.Moved()
+	}
 }
 
 func (s *Service) ready() bool { return s.Ready == nil || s.Ready() }
@@ -282,7 +304,7 @@ func isAdmiralItem(key string) bool {
 	return ok && strings.EqualFold(session, inbox.AdmiralSession)
 }
 
-// message is the group's count, with the badge count, the entries not yet viewed, for every client but a bearer one.
+// message is the group's count, with the badge count, the entries not yet viewed.
 // A station gets this Admiral's own entries, to count them itself; the classic UI gets this Admiral's count.
 func (s *Service) message(c *server.Client) any {
 	shipList := s.Ships()
@@ -306,19 +328,27 @@ func (s *Service) message(c *server.Client) any {
 	if c.Versioned() {
 		for _, r := range s.remote() {
 			count += r.Count
-			for _, keys := range r.Entries {
-				prefixed := make([]string, len(keys))
-				for i, k := range keys {
-					prefixed[i] = remoteKey(r.Station, k)
-				}
-				entries = append(entries, prefixed)
-			}
+			entries = append(entries, remoteEntries(r)...)
 		}
 	}
-	m := map[string]any{"type": "attention", "count": count}
-	if c.Bearer() {
-		return m
+	return map[string]any{"type": "attention", "count": count, "badge": s.notViewed(entries)}
+}
+
+// remoteEntries is one station's entries, their keys prefixed with the station.
+func remoteEntries(r Remote) [][]string {
+	var entries [][]string
+	for _, keys := range r.Entries {
+		prefixed := make([]string, len(keys))
+		for i, k := range keys {
+			prefixed[i] = remoteKey(r.Station, k)
+		}
+		entries = append(entries, prefixed)
 	}
+	return entries
+}
+
+// notViewed is how many entries have a key not yet viewed.
+func (s *Service) notViewed(entries [][]string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
@@ -328,8 +358,7 @@ func (s *Service) message(c *server.Client) any {
 			badge++
 		}
 	}
-	m["badge"] = badge
-	return m
+	return badge
 }
 
 func (s *Service) Connected(c *server.Client) {

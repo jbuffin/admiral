@@ -353,32 +353,25 @@ func TestWithNothingViewedLeftTheFileHoldsAnEmptyList(t *testing.T) {
 	}
 }
 
-// The native app signs in with a bearer token and must receive what it always has.
-func TestABearerClientGetsOnlyTheCountOnConnectAndOnChange(t *testing.T) {
+// The native app signs in with a bearer token and shows the same badge as the web.
+func TestABearerClientGetsTheCountAndBadgeOnConnectAndOnChange(t *testing.T) {
 	v := newViewRig(t, t.TempDir(), nil, []inbox.Item{question("1")})
 	conn, _ := v.connect(true)
-	if got, want := rawNext(t, conn), `{"count":1,"type":"attention"}`; got != want {
+	if got, want := rawNext(t, conn), `{"badge":1,"count":1,"type":"attention"}`; got != want {
 		t.Fatalf("on connect got %s, want %s", got, want)
 	}
 	v.setItems([]inbox.Item{question("1"), question("2")})
-	if got, want := rawNext(t, conn), `{"count":2,"type":"attention"}`; got != want {
+	if got, want := rawNext(t, conn), `{"badge":2,"count":2,"type":"attention"}`; got != want {
 		t.Errorf("on change got %s, want %s", got, want)
 	}
 }
 
-func TestViewingAndWhatOnlyMovesTheBadgeSendABearerClientNothing(t *testing.T) {
+func TestViewingAndWhatOnlyMovesTheBadgeReachABearerClientAsTheyDoAWindow(t *testing.T) {
 	v := newViewRig(t, t.TempDir(), []ships.Ship{stoppedAt("a", "2026-12-01T10:00:00Z")}, nil)
-	app, client := v.connect(true)
-	window := v.window()
-	rawNext(t, app)
-	wantCounts(t, window, 1, 1, "window on connect")
+	app, _ := v.connect(true)
+	wantCounts(t, app, 1, 1, "app on connect")
 	v.view()
-	wantCounts(t, window, 1, 0, "window after viewing")
+	wantCounts(t, app, 1, 0, "app after viewing")
 	v.setShips([]ships.Ship{stoppedAt("a", "2026-12-01T11:00:00Z")})
-	wantCounts(t, window, 1, 1, "window after a new stop")
-	// A direct send arrives after anything written before it.
-	v.hub.SendTo(client.ID(), map[string]any{"type": "marker"})
-	if got, want := rawNext(t, app), `{"type":"marker"}`; got != want {
-		t.Errorf("the bearer client got %s first, want nothing before the marker", got)
-	}
+	wantCounts(t, app, 1, 1, "app after a new stop")
 }

@@ -50,22 +50,32 @@ type ringEntry struct {
 }
 
 type follower struct {
-	c        *server.Client
-	q        chan []byte
-	done     chan struct{}
-	lastSent int // the count last sent, -1 for none
+	c         *server.Client
+	q         chan []byte
+	done      chan struct{}
+	lastSent  int // the count last sent, -1 for none
+	lastBadge int // the badge last sent, -1 for none
 }
 
 // Followers sends push events to the bearer-paired sockets that follow them and keeps the ring they catch up from.
 type Followers struct {
 	cfg FollowersConfig
 
-	mu        sync.Mutex
-	seq       int
-	ring      []ringEntry
-	followers map[int]*follower
-	known     bool // the Watcher has processed both lists
-	count     int
+	// badgeMu serialises counting the badge, and is taken before f.mu and the getter's own locks, never under f.mu.
+	badgeMu sync.Mutex
+
+	mu          sync.Mutex
+	seq         int
+	ring        []ringEntry
+	followers   map[int]*follower
+	known       bool // the Watcher has processed both lists
+	count       int
+	badgeFn     func([]ships.Ship, []inbox.Item) int
+	shipList    []ships.Ship // the lists the last Snapshot held, which BadgeMoved recounts the badge from
+	items       []inbox.Item
+	snapshotted bool // a Snapshot has stored lists
+	unsettled   bool // a Snapshot has run whose pass has not yet settled
+	badge       int  // the group's badge for those lists, -1 when no getter is set
 
 	// smu guards socks and is never held across a Record call, so auth can ask Connected while it holds its own lock.
 	smu     sync.Mutex
@@ -97,6 +107,7 @@ type pushMsg struct {
 	Seq       int    `json:"seq"`
 	Kind      Kind   `json:"kind"`
 	Attention *int   `json:"attention,omitempty"`
+	Badge     *int   `json:"badge,omitempty"`
 	Card      string `json:"card,omitempty"`
 	// Choices is an array on every push, empty when no one tap answers the need.
 	Choices []needcard.Choice `json:"choices"`
@@ -109,6 +120,7 @@ type clearMsg struct {
 	Seq       int    `json:"seq"`
 	Tag       string `json:"tag"`
 	Attention *int   `json:"attention,omitempty"`
+	Badge     *int   `json:"badge,omitempty"`
 }
 
 // current is the count to send, or nil before the lists are known or the host is ready. Called with f.mu held.
@@ -120,6 +132,25 @@ func (f *Followers) current() *int {
 	return &n
 }
 
+// currentBadge is the badge to send beside the count, or nil when there is no count or no getter. Called with f.mu held.
+func (f *Followers) currentBadge(att *int) *int {
+	if att == nil || f.badge < 0 {
+		return nil
+	}
+	b := f.badge
+	return &b
+}
+
+// attentionMsg is the standalone attention message for the count and badge.
+func attentionMsg(att int, badge *int) []byte {
+	m := map[string]any{"type": "attention", "count": att}
+	if badge != nil {
+		m["badge"] = *badge
+	}
+	b, _ := json.Marshal(m)
+	return b
+}
+
 // Deliver is the Sink side: a Push or a Clear becomes a ring entry and goes to every follower.
 func (f *Followers) Deliver(d Decided) {
 	if d.Outcome != Push && d.Outcome != Clear {
@@ -128,6 +159,7 @@ func (f *Followers) Deliver(d Decided) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	att := f.current()
+	badge := f.currentBadge(att)
 	f.seq++
 	var msg any
 	if d.Outcome == Push {
@@ -135,9 +167,9 @@ func (f *Followers) Deliver(d Decided) {
 		if choices == nil {
 			choices = []needcard.Choice{}
 		}
-		msg = pushMsg{Type: "push", Boot: f.cfg.Boot, Seq: f.seq, Kind: d.Event.Kind, Attention: att, Card: d.Event.Card, Choices: choices, Payload: PayloadOf(d.Event)}
+		msg = pushMsg{Type: "push", Boot: f.cfg.Boot, Seq: f.seq, Kind: d.Event.Kind, Attention: att, Badge: badge, Card: d.Event.Card, Choices: choices, Payload: PayloadOf(d.Event)}
 	} else {
-		msg = clearMsg{Type: "push_clear", Boot: f.cfg.Boot, Seq: f.seq, Tag: d.Event.Key, Attention: att}
+		msg = clearMsg{Type: "push_clear", Boot: f.cfg.Boot, Seq: f.seq, Tag: d.Event.Key, Attention: att, Badge: badge}
 	}
 	b, err := json.Marshal(msg)
 	if err != nil {
@@ -152,7 +184,7 @@ func (f *Followers) Deliver(d Decided) {
 	for _, fw := range f.followers {
 		f.enqueue(fw, b)
 		if att != nil {
-			fw.lastSent = *att
+			fw.lastSent, fw.lastBadge = *att, badgeValue(badge)
 		}
 	}
 }
@@ -195,26 +227,80 @@ type Snapshotter interface {
 
 func (f *Followers) Snapshot(shipList []ships.Ship, items []inbox.Item) {
 	n := attention.Count(shipList, items)
+	// badgeMu holds the getter and the store together with BadgeMoved's, so a recount never loses to an older one.
+	f.badgeMu.Lock()
+	defer f.badgeMu.Unlock()
 	f.mu.Lock()
-	f.known, f.count = true, n
+	fn := f.badgeFn
+	f.mu.Unlock()
+	badge := -1
+	if fn != nil {
+		badge = fn(shipList, items)
+	}
+	f.mu.Lock()
+	f.known, f.count, f.badge = true, n, badge
+	f.shipList, f.items, f.snapshotted, f.unsettled = shipList, items, true, true
 	f.mu.Unlock()
 }
 
-// Settle sends the count to each follower that has not had it.
+// SetBadge sets how Followers works out the group's badge count from this Admiral's lists; without it no badge is sent.
+func (f *Followers) SetBadge(badge func([]ships.Ship, []inbox.Item) int) {
+	f.mu.Lock()
+	f.badgeFn = badge
+	f.mu.Unlock()
+}
+
+// BadgeMoved tells Followers the badge may have moved with no push, so each follower that lacks the current one gets it.
+// It recounts from the lists the last Snapshot held, so it never counts an entry whose push has not gone yet, and it
+// leaves the sending to the Watcher's Settle while a pass has snapshotted but not settled, so a count never goes ahead of its push.
+func (f *Followers) BadgeMoved() {
+	f.badgeMu.Lock()
+	defer f.badgeMu.Unlock()
+	f.mu.Lock()
+	fn, shipList, items, snapshotted := f.badgeFn, f.shipList, f.items, f.snapshotted
+	f.mu.Unlock()
+	if fn == nil || !snapshotted {
+		return
+	}
+	badge := fn(shipList, items)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.badge = badge
+	if !f.unsettled {
+		f.settle()
+	}
+}
+
+// Settle is the Watcher's: it sends the count and badge to each follower that has not had them, once a pass's pushes have gone.
 func (f *Followers) Settle() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.unsettled = false
+	f.settle()
+}
+
+// settle is called with f.mu held.
+func (f *Followers) settle() {
 	att := f.current()
 	if att == nil {
 		return
 	}
-	b, _ := json.Marshal(map[string]any{"type": "attention", "count": *att})
+	badge := f.currentBadge(att)
+	b := attentionMsg(*att, badge)
 	for _, fw := range f.followers {
-		if fw.lastSent != *att {
+		if fw.lastSent != *att || fw.lastBadge != badgeValue(badge) {
 			f.enqueue(fw, b)
-			fw.lastSent = *att
+			fw.lastSent, fw.lastBadge = *att, badgeValue(badge)
 		}
 	}
+}
+
+// badgeValue is the badge as lastBadge tracks it, -1 for none.
+func badgeValue(b *int) int {
+	if b == nil {
+		return -1
+	}
+	return *b
 }
 
 // Handle is the message handler for "push_follow".
@@ -239,7 +325,7 @@ func (f *Followers) Handle(ctx context.Context, c *server.Client, raw json.RawMe
 	defer f.mu.Unlock()
 	fw := f.followers[c.ID()]
 	if fw == nil {
-		fw = &follower{c: c, q: make(chan []byte, f.cfg.Queue), done: make(chan struct{}), lastSent: -1}
+		fw = &follower{c: c, q: make(chan []byte, f.cfg.Queue), done: make(chan struct{}), lastSent: -1, lastBadge: -1}
 		f.followers[c.ID()] = fw
 		go f.run(ctx, fw)
 	}
@@ -253,8 +339,9 @@ drain:
 		}
 	}
 	c.SetFollowing(true)
-	fw.lastSent = -1
+	fw.lastSent, fw.lastBadge = -1, -1
 	att := f.current()
+	badge := f.currentBadge(att)
 	switch {
 	case !haveAfter:
 	case !validAfter || !f.inRing(after, req.Boot):
@@ -262,10 +349,11 @@ drain:
 			Type      string `json:"type"`
 			Boot      string `json:"boot"`
 			Attention *int   `json:"attention,omitempty"`
-		}{"push_reset", f.cfg.Boot, att})
+			Badge     *int   `json:"badge,omitempty"`
+		}{"push_reset", f.cfg.Boot, att, badge})
 		f.enqueue(fw, b)
 		if att != nil {
-			fw.lastSent = *att
+			fw.lastSent, fw.lastBadge = *att, badgeValue(badge)
 		}
 		return
 	default:
@@ -279,9 +367,8 @@ drain:
 		}
 	}
 	if att != nil {
-		b, _ := json.Marshal(map[string]any{"type": "attention", "count": *att})
-		f.enqueue(fw, b)
-		fw.lastSent = *att
+		f.enqueue(fw, attentionMsg(*att, badge))
+		fw.lastSent, fw.lastBadge = *att, badgeValue(badge)
 	}
 }
 

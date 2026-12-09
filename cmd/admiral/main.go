@@ -566,6 +566,8 @@ func serve(args []string) error {
 	}, append([]push.Sink{push.NewAlertSink(push.Async(hub))}, pushSinks...)...)
 	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
 	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && host.Known() }, Home: absDir}
+	followers.SetBadge(attentionService.Badge)
+	attentionService.Moved = followers.BadgeMoved
 
 	minter, err := actor.NewMinter(absDir)
 	if err != nil {
@@ -820,7 +822,8 @@ func serve(args []string) error {
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
 	stationRelay.ItemsChanged = inboxService.StationItemsChanged
-	attentionService.Remote, stationRelay.AttentionChanged = stationRelay.Attention, attentionService.Changed
+	attentionService.Remote = stationRelay.Attention
+	stationRelay.AttentionChanged = attentionService.RemoteChanged
 	attentionService.Paired = func() []string {
 		var ids []string
 		for _, st := range guard.PairedStations() {
