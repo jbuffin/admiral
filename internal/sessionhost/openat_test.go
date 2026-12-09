@@ -19,7 +19,11 @@ func TestOpenAtWritesShowInStartAtsSnapshotAfterOneRun(t *testing.T) {
 	done := make(chan struct{})
 	go func() { host.Run(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
-	<-host.Ready()
+	select {
+	case <-host.Ready():
+	case <-done:
+		t.Fatal("Run returned before the host was ready")
+	}
 	select {
 	case <-shared.Ready():
 	default:

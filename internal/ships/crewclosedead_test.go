@@ -1,11 +1,13 @@
 package ships
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -16,7 +18,7 @@ import (
 type lastSeen struct{ sessionhost.SessionHost }
 
 func (lastSeen) Snapshot() ([]sessionhost.Session, bool) {
-	return []sessionhost.Session{{Name: "dory", Options: map[string]string{"name": "Dory"},
+	return []sessionhost.Session{{Name: "dory", Options: map[string]string{"name": "Dory"}, PaneID: "%0",
 		Crew: []sessionhost.Crew{{Name: "scribe", Session: "dory", PaneID: "%1"}}}}, false
 }
 
@@ -40,5 +42,20 @@ func TestClosingACrewBoatOnADeadServerIsAServerError(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("code = %d %s, want 500", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAnsweringAShipOnADeadServerSaysItCouldNotBeRead(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "sa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	s := &Service{Host: lastSeen{SessionHost: sessionhost.Start(dir)}}
+
+	err = s.AnswerStop(context.Background(), "dory", StopAnswer{Reason: "permission", Choice: "yes"})
+
+	if err == nil || !strings.Contains(err.Error(), "could not be read") {
+		t.Errorf("AnswerStop = %v, want a ship that could not be read", err)
 	}
 }
