@@ -7,7 +7,7 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// liveSessions lists every session the host holds for the launcher's naming, after a Sync so a ship launched a moment ago is in it; sessions whose options could not be read are alive and count with no name.
+// liveSessions lists every session the host holds for the launcher's naming, after a Sync so a ship launched a moment ago is in it; a session whose rows could not be read is alive and counts with the display name it holds itself.
 func liveSessions(h sessionhost.SessionHost) func() ([]sessionhost.Session, error) {
 	return func() ([]sessionhost.Session, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -20,7 +20,12 @@ func liveSessions(h sessionhost.SessionHost) func() ([]sessionhost.Session, erro
 			return nil, sessionhost.ErrHostUnavailable
 		}
 		for _, name := range h.Unreadable() {
-			sessions = append(sessions, sessionhost.Session{Name: name})
+			s := sessionhost.Session{Name: name}
+			// Its display name is taken too; one that ended or cannot be asked still counts by its session name.
+			if shown, err := h.ReadSessionOption(ctx, name, "name"); err == nil {
+				s.Options = map[string]string{"name": shown}
+			}
+			sessions = append(sessions, s)
 		}
 		return sessions, nil
 	}

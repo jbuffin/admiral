@@ -274,7 +274,8 @@ type Launcher struct {
 	Socket string
 	// Ops is the session host's calls; nil falls back to one built from Tmux and Socket.
 	Ops sessionhost.Ops
-	// Sessions lists the live ships for naming; nil reads tmux directly.
+	// Sessions lists the host's ships, whose names count as taken beside tmux's own list.
+	// Transitional: nil leaves only tmux's list, and goes once every caller sets it.
 	Sessions func() ([]sessionhost.Session, error)
 	Home     string // $ADMIRAL_HOME
 	Port     string // the port Admiral listens on; the chat's ADMIRAL_PORT
@@ -1375,19 +1376,22 @@ func (l *Launcher) HostOps() sessionhost.Ops {
 	return sessionhost.OpenAt(l.Tmux, l.Socket)
 }
 
-// sessionRows are (session name, @admiral-name) pairs of the live ships. A host that is not running has none.
+// sessionRows are (session name, @admiral-name) pairs taken by live sessions: tmux's own list, since the snapshot leaves out a session with only crew panes, and the snapshot's names. A server that is not running has none.
 func (l *Launcher) sessionRows() ([][2]string, error) {
-	if l.Sessions == nil {
-		return sessionhost.SessionRowsAt(l.Tmux, l.Socket)
+	var sessions []sessionhost.Session
+	if l.Sessions != nil {
+		var err error
+		// A host not connected yet has no snapshot, and tmux's list still counts.
+		if sessions, err = l.Sessions(); err != nil && !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			return nil, err
+		}
 	}
-	sessions, err := l.Sessions()
+	rows, err := sessionhost.SessionRowsAt(l.Tmux, l.Socket)
 	if err != nil {
-		// The host is not connected yet, so ask tmux itself.
-		return sessionhost.SessionRowsAt(l.Tmux, l.Socket)
+		return nil, err
 	}
-	rows := make([][2]string, len(sessions))
-	for i, s := range sessions {
-		rows[i] = [2]string{s.Name, s.Options["name"]}
+	for _, s := range sessions {
+		rows = append(rows, [2]string{s.Name, s.Options["name"]})
 	}
 	return rows, nil
 }
