@@ -1,3 +1,4 @@
+import { unreadableVersion } from './commodoreOutcome';
 import { skillWarning } from './crewSkills';
 import { matchSkills } from './skillMenu';
 import type { SkillView } from './campaign';
@@ -15,7 +16,7 @@ export type CommodoreState = 'missing' | 'ok' | 'outdated' | 'unknown-version';
 export interface SkillsAnswer {
   /** What the dock's harness types before a skill name: / for Claude Code and Copilot, $ for Codex. */
   mark: string;
-  commodore: { found: boolean; name: string; state: CommodoreState; installed?: string; minimum?: string };
+  commodore: { found: boolean; name: string; state: CommodoreState; installed?: string; minimum?: string; loose?: boolean; path?: string };
   skills: { name: string; description: string; favorite: boolean }[];
 }
 export interface LaunchFormState {
@@ -99,10 +100,10 @@ export function commodoreAction(state: CommodoreState): 'install' | 'update' | n
   return state === 'missing' ? 'install' : state === 'outdated' ? 'update' : null;
 }
 
-/** The line under the skill box for a Commodore that is outdated or a loose copy; versions are free text from a manifest. */
+/** The line under the skill box for a Commodore that is outdated or has no readable version; versions are free text from a manifest. */
 export function commodoreNote(c: SkillsAnswer['commodore']): string | null {
   if (c.state === 'outdated') return `Commodore ${c.installed} is older than this Admiral needs (${c.minimum})`;
-  if (c.state === 'unknown-version') return 'Commodore version unknown (installed as loose skills)';
+  if (c.state === 'unknown-version') return c.loose ? 'Commodore version unknown (installed as loose skills)' : unreadableVersion(c.path);
   return null;
 }
 

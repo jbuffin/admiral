@@ -1,6 +1,6 @@
 import { Button } from './Button';
 import { OnlyThere } from './OnlyThere';
-import type { CommodoreOutcome } from './commodoreOutcome';
+import { unreadableSteps, type CommodoreOutcome } from './commodoreOutcome';
 import { commodoreAction, commodoreNote, type SkillsAnswer } from './launchForm';
 
 export interface CommodoreRun {
@@ -31,7 +31,9 @@ export function LaunchCommodoreOffer({ commodore, run, note: done, station, onRu
   return (
     <div class="commodore-offer">
       {note ? <p class="note">{note}</p> : null}
-      {commodore.state === 'unknown-version' ? <p class="note">To fix a loose copy, press Switch to plugin in the Commodore sheet, which the badge beside the version opens.</p> : null}
+      {commodore.state === 'unknown-version' ? (
+        <p class="note">{commodore.loose ? 'To fix a loose copy, press Switch to plugin in the Commodore sheet, which the badge beside the version opens.' : unreadableSteps(commodore.path)}</p>
+      ) : null}
       {action ? (
         <div>
           {station ? <OnlyThere label={label} station={station} /> : <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} onClick={() => onRun(action)} />}

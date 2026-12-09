@@ -143,7 +143,8 @@ describe('campaignLaunch', () => {
 describe('commodoreNote', () => {
   it('names the versions of an outdated Commodore as text, says a loose copy has no version, and is silent otherwise', () => {
     expect(commodoreNote({ found: true, name: 'commodore', state: 'outdated', installed: '3.1.0', minimum: '3.5.0' })).toBe('Commodore 3.1.0 is older than this Admiral needs (3.5.0)');
-    expect(commodoreNote({ found: true, name: 'commodore', state: 'unknown-version' })).toBe('Commodore version unknown (installed as loose skills)');
+    expect(commodoreNote({ found: true, name: 'commodore', state: 'unknown-version', loose: true })).toBe('Commodore version unknown (installed as loose skills)');
+    expect(commodoreNote({ found: true, name: 'pkg:commodore', state: 'unknown-version', path: '/home/fake-engineer/pkg' })).toBe("Commodore loads from /home/fake-engineer/pkg, but its version can't be read, so Admiral can't tell what to fix.");
     expect(commodoreNote({ found: true, name: 'commodore', state: 'ok' })).toBeNull();
     expect(commodoreNote({ found: false, name: '', state: 'missing' })).toBeNull();
   });

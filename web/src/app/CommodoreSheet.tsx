@@ -6,6 +6,7 @@ import { commodoreFailed, commodoreSucceeded, harnessName, type CommodoreAsk, ty
 import { Failure } from './PeekItem';
 import { fleetRef } from './fleetAddress';
 import { Flag } from './Flag';
+import { MarkdownView } from './MarkdownView';
 import { usePollUntil } from './hooks/poll';
 import { commodoreAction } from './launchForm';
 import { CommodoreOutcomeNote, CommodoreRunNotes } from './LaunchCommodoreOffer';
@@ -23,6 +24,8 @@ const ASK = 'Ask AdmiralBot to fix';
 
 const dockKey = (d: CommodoreDock) => `${d.fleet}\n${d.harness}`;
 const running = (d: CommodoreDock) => d.fix?.state === 'running';
+// The fix route skips a version Admiral can't read, unless the copy is loose.
+const fixable = (d: CommodoreDock) => d.state !== 'unknown-version' || !!d.loose;
 
 function names(docks: CommodoreDock[]): string {
   const all = docks.map((d) => harnessName(d.harness));
@@ -139,7 +142,7 @@ function FleetSection({ rows, all, reload, confirm }: { rows: CommodoreDock[]; a
       {rows.map((d) => (
         <DockRow key={dockKey(d)} dock={d} reload={reload} />
       ))}
-      <AskAdmiralBot fleet={rows[0]!.fleet} issues={issues} all={all} reload={reload} confirm={confirm} />
+      <AskAdmiralBot fleet={rows[0]!.fleet} issues={issues.filter(fixable)} all={all} reload={reload} confirm={confirm} />
     </section>
   );
 }
@@ -239,7 +242,8 @@ function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<
   const action = commodoreAction(dock.state);
   const label = action === 'install' ? 'Install' : 'Update';
   const { run, note, start, read } = useCommodoreRun({ key: dock.fleet }, dock.harness, label);
-  const [refused, setRefused] = useState<CommodoreOutcome | null>(null);
+  // A refusal holds only until the dock has a record it did not have at the press.
+  const [refused, setRefused] = useState<{ outcome: CommodoreOutcome; before?: string } | null>(null);
   const readNow = useRef(read);
   readNow.current = read;
   // Docks can share one identity, so every row reads again after any run.
@@ -258,8 +262,9 @@ function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<
 
   const switchToPlugin = async () => {
     setRefused(null);
+    const before = fix?.started;
     const r = await startCommodoreFix({ key: dock.fleet }, dock.harness);
-    if (!r.ok) setRefused(commodoreFailed({ action: 'install', harness: dock.harness, fleet: dock.fleet, button: 'Switch to plugin' }, r));
+    if (!r.ok) setRefused({ outcome: commodoreFailed({ action: 'install', harness: dock.harness, fleet: dock.fleet, button: 'Switch to plugin' }, r), before });
     await reload();
   };
 
@@ -286,7 +291,7 @@ function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<
       {fix?.state === 'done' && dock.state === 'ok' ? <FixDone dock={dock} /> : null}
       {fix?.state === 'failed' && dock.state !== 'ok' && !run && !note ? <FixFailed dock={dock} /> : null}
       {button}
-      {refused && !fixing ? <CommodoreOutcomeNote outcome={refused} /> : null}
+      {refused && !fixing && refused.before === fix?.started ? <CommodoreOutcomeNote outcome={refused.outcome} /> : null}
       <CommodoreRunNotes run={run} note={note} />
     </div>
   );
@@ -308,11 +313,7 @@ function FixDone({ dock }: { dock: CommodoreDock }) {
         <strong>Fixed</strong>
       </p>
       <CommodoreOutcomeNote outcome={commodoreSucceeded(askOf(dock), { state: 'ok', warning: message })} />
-      {backup ? (
-        <p class="note">
-          The loose copies are in <code>{backup}</code>.
-        </p>
-      ) : null}
+      <Backup path={backup} />
       {steps?.length ? <p class="note">To undo it, run these in a terminal:</p> : null}
       {steps?.map((s) => (
         <code key={s} class="commodore-command">
@@ -326,9 +327,17 @@ function FixDone({ dock }: { dock: CommodoreDock }) {
 // The codes the launch dialog already has words for; for the others the server's message says what happened.
 const WORDED = new Set(['command-failed', 'timed-out', 'no-executable', 'unsupported-harness']);
 
+function Backup({ path }: { path?: string }) {
+  return path ? (
+    <p class="note">
+      The loose copies are in <code>{path}</code>.
+    </p>
+  ) : null;
+}
+
 function FixFailed({ dock }: { dock: CommodoreDock }) {
-  const { by, code = '', message = '', steps } = dock.fix!;
-  let words: ComponentChildren = <p class="note commodore-message">{message}</p>;
+  const { by, code = '', message = '', steps, backup } = dock.fix!;
+  let words: ComponentChildren = <MarkdownView variant="restricted" class="note commodore-message" src={message} />;
   if (WORDED.has(code)) {
     // The message is the failed command and its error, then the end of what it printed.
     const [first = '', ...output] = message.split('\n');
@@ -349,21 +358,16 @@ function FixFailed({ dock }: { dock: CommodoreDock }) {
         <strong>{by === 'AdmiralBot' ? "AdmiralBot couldn't fix this" : "This didn't work"}</strong>
       </p>
       {words}
+      <Backup path={backup} />
       {steps?.length ? (
         <ol class="commodore-steps">
           {steps.map((s) => (
-            <li key={s}>{marked(s)}</li>
+            <li key={s}>
+              <MarkdownView variant="inline" src={s} />
+            </li>
           ))}
         </ol>
       ) : null}
     </>
   );
 }
-
-/** A step with its `commands` as code and its **button names** in bold. */
-const marked = (step: string) =>
-  step.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((part, i) => {
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 1) return <code key={i}>{part.slice(1, -1)}</code>;
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 3) return <strong key={i}>{part.slice(2, -2)}</strong>;
-    return part;
-  });

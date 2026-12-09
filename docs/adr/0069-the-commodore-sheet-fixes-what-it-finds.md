@@ -33,7 +33,7 @@ The Commodore badge could Install and Update, but a **Loose copy** only got advi
 
 The result names the backup and the commands that undo the switch.
 
-Admiral never moves a copy from a folder another fleet also reads (Codex and Copilot both read `~/.agents/skills`, which corrects ADR 0040's note that only Codex does). Folders are compared by resolved path. That switch fails and shows the commands to run by hand.
+Admiral never moves a copy from a folder another fleet also reads (Codex and Copilot both read `~/.agents/skills`, which corrects ADR 0040's note that only Codex does). Folders are compared by resolved path, and another fleet also reads a folder when a link in one of its skill folders resolves to it or under it. That switch fails and shows the commands to run by hand.
 
 ### The sheet
 
@@ -53,4 +53,5 @@ Admiral never moves a copy from a folder another fleet also reads (Codex and Cop
 
 - The package's skill names come from the installed harness plugin, so a skill the package has since dropped stays loose.
 - A switch of one dock can move folders in `~/.agents/skills` that a link in another dock of the same fleet points to. That dock then reads as `missing`, and **Install** fixes it.
+- AdmiralBot's install or update can reach a configuration directory another fleet shares. This is accepted: it is the same package, and the engineer can already do it from the sheet.
 - A fix's record is lost on restart. The dock's state is read from disk, so nothing else is.

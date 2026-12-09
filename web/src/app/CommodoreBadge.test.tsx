@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CommodoreBadge } from './CommodoreBadge';
 
-type Fix = { state: 'running' | 'done' | 'failed'; action: 'update' | 'switch' | 'install'; by: 'engineer' | 'AdmiralBot'; started: string; finished?: string; code?: string; message?: string; backup?: string; steps?: string[] };
+type Fix = { state: 'running' | 'done' | 'failed'; action: 'update' | 'switch' | 'install' | 'none'; by: 'engineer' | 'AdmiralBot'; started: string; finished?: string; code?: string; message?: string; backup?: string; steps?: string[] };
 type Dock = { executable_found: boolean; fleet: string; fleet_name: string; harness: string; state: string; installed?: string; minimum?: string; loose?: boolean; path?: string; fix?: Fix };
 
 const FLEET_NAMES: Record<string, string> = { work: 'Work', home: 'Home', away: 'Away' };
@@ -16,6 +16,7 @@ const ok = (fleet = 'work', harness = 'claude') => dock(fleet, harness, 'ok');
 let docks: Dock[];
 let statusReply: () => Response | Promise<Response>;
 let installReply: (body: Record<string, unknown>) => Response | Promise<Response>;
+let fixReply: () => Response | Promise<Response>;
 let posts: Record<string, unknown>[];
 let fixes: { path: string; body: unknown }[];
 let sent: { path: string; body: unknown }[];
@@ -38,7 +39,7 @@ const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
   const posted = () => (init?.body ? JSON.parse(String(init.body)) : undefined);
   if (/\/fleets\/[a-z]+\/commodore\/fix$/.test(url) && init?.method === 'POST') {
     fixes.push({ path: url, body: posted() });
-    return json({ docks: [] }, 202);
+    return fixReply();
   }
   const fleet = /\/fleets\/([a-z]+)\/commodore$/.exec(url)?.[1];
   if (fleet) return tracked({ docks: docks.filter((d) => d.fleet === fleet) });
@@ -61,6 +62,7 @@ beforeEach(() => {
   fetchMock.mockClear();
   posts = [];
   fixes = [];
+  fixReply = () => json({ docks: [] }, 202);
   sent = [];
   chat = { running: true, state: 'idle', messages: [], questions: [] };
   docks = [missing];
@@ -388,26 +390,115 @@ test.each([
   ['AdmiralBot', "AdmiralBot couldn't fix this", 'timed-out', "The update didn't finish in time, so Admiral stopped it and Commodore is unchanged."],
   ['engineer', "This didn't work", 'command-failed', "failed, so Commodore wasn't updated."],
 ] as const)('a failed fix by %s shows what went wrong, the numbered steps, and the button again', async (by, lead, code, words) => {
-  const fixSteps = ['codex plugin marketplace upgrade jbuffinskills', 'Then press **Update** again.'];
+  const fixSteps = ['`codex plugin marketplace upgrade jbuffinskills`', 'Then press **Update** again.'];
   docks = [{ ...outdated, fix: failed(by, { code, message: 'codex plugin marketplace upgrade jbuffinskills: exit status 1', steps: fixSteps }) }];
   render(<CommodoreBadge />);
   const work = await section(await openSheet(), 'Work');
   expect(within(work).getByText(lead)).toBeTruthy();
   expect(work.textContent).toContain(words);
-  expect(steps(work).map((t) => t?.replace(/\*\*/g, ''))).toEqual(fixSteps.map((t) => t.replace(/\*\*/g, '')));
+  expect(steps(work)).toEqual(['codex plugin marketplace upgrade jbuffinskills', 'Then press Update again.']);
   expect(within(work).getByRole<HTMLButtonElement>('button', { name: 'Update' }).disabled).toBe(false);
 });
 
-test("a switch Admiral won't make shows the server's message and steps as written", async () => {
-  const message = 'Commodore is loose in /home/fake-engineer/.agents/skills, which the fleets Home also read, so Admiral won’t move it from here.';
-  const fixSteps = ['In a terminal, move the package’s loose skills out of that folder: mkdir -p /tmp/b && mv /home/fake-engineer/.agents/skills/commodore /tmp/b/', 'Close this sheet and open it again.'];
+test("a switch Admiral won't make renders the server's markdown, with any HTML in it left as text", async () => {
+  const message = 'Commodore is loose in `/home/fake-engineer/<b>/.agents/skills`, which the fleet `Home` also reads, so Admiral won’t move it from here.';
+  const fixSteps = [
+    'In a terminal, move the package’s loose skills out of that folder: `mkdir -p /tmp/b && mv /home/fake-engineer/.agents/skills/commodore /tmp/b/`',
+    'Close this sheet and open it again. Then press **Switch to plugin** on each of those fleets, or ask each fleet’s AdmiralBot.',
+  ];
   docks = [{ ...looseDock('work', 'codex'), fix: failed('AdmiralBot', { action: 'switch', code: 'shared-copy', message, steps: fixSteps }) }];
   render(<CommodoreBadge />);
   const work = await section(await openSheet(), 'Work');
-  expect(work.textContent).toContain(message);
-  expect(steps(work)).toEqual(fixSteps);
+  expect(work.textContent).toContain('Commodore is loose in /home/fake-engineer/<b>/.agents/skills, which the fleet Home also read');
+  expect(steps(work)).toEqual(fixSteps.map((t) => t.replace(/[`*]/g, '')));
+  expect(work.textContent).not.toMatch(/`|\*\*/);
+  expect([...work.querySelectorAll('code')].map((c) => c.textContent)).toContain('Home');
+  expect([...work.querySelectorAll('ol strong')].map((c) => c.textContent)).toEqual(['Switch to plugin']);
+  expect(work.querySelector('b')).toBeNull();
   expect(within(work).getByRole<HTMLButtonElement>('button', { name: 'Switch to plugin' }).disabled).toBe(false);
 });
+
+test('an update that fails after a switch says where the loose copies are and how to undo it, apart from the output', async () => {
+  const backup = '/home/fake-engineer/.admiral/commodore-backup/work-codex/20261209T231500Z';
+  const fixSteps = ['`codex plugin marketplace upgrade jbuffinskills`', `To undo the switch: \`mv ${backup}/agents-skills/commodore /home/fake-engineer/.agents/skills/\``];
+  const message = 'codex plugin marketplace upgrade jbuffinskills: exit status 1\nboom';
+  docks = [{ ...outdated, fix: failed('engineer', { action: 'switch', code: 'command-failed', message, backup, steps: fixSteps }) }];
+  render(<CommodoreBadge />);
+  const work = await section(await openSheet(), 'Work');
+  expect(work.textContent).toContain(`The loose copies are in ${backup}.`);
+  expect(steps(work)).toEqual(fixSteps.map((t) => t.replace(/`/g, '')));
+  expect(work.querySelector('pre')?.textContent).toBe('boom');
+});
+
+const unreadable = (fleet: string, harness: string) => dock(fleet, harness, 'unknown-version', { loose: false, path: '/home/fake-engineer/skills/jasonbuffin' });
+
+test("a fleet whose only trouble is a version Admiral can't read has no Ask AdmiralBot to fix", async () => {
+  docks = [unreadable('work', 'claude'), dock('home', 'codex', 'missing')];
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  expect(within(await section(dialog, 'Home')).getByRole('button', { name: 'Ask AdmiralBot to fix' })).toBeTruthy();
+  expect(within(await section(dialog, 'Work')).queryByRole('button', { name: 'Ask AdmiralBot to fix' })).toBeNull();
+});
+
+test('the message to AdmiralBot names only the docks a fix would start', async () => {
+  docks = [...botDocks(), unreadable('work', 'copilot')];
+  render(<CommodoreBadge />);
+  const { text } = await askTheBot();
+  expect(text).toBe(MESSAGE);
+});
+
+test('Switch to plugin takes one press while it is being sent, and a busy answer goes once the fix shows', () =>
+  withClock(async () => {
+    docks = [loose];
+    let answer!: (r: Response) => void;
+    fixReply = () => new Promise<Response>((r) => (answer = r));
+    render(<CommodoreBadge />);
+    await vi.advanceTimersByTimeAsync(100);
+    fireEvent.click(screen.getByRole('button', { name: /commodore update/i }));
+    await vi.advanceTimersByTimeAsync(100);
+    const press = () => screen.getByRole<HTMLButtonElement>('button', { name: /switch to plugin|switching/i });
+    fireEvent.click(press());
+    await vi.advanceTimersByTimeAsync(100);
+    expect(press().disabled || press().getAttribute('aria-disabled') === 'true' || press().getAttribute('aria-busy') === 'true').toBe(true);
+    fireEvent.click(press());
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fixes).toHaveLength(1);
+    answer(json({ code: 'busy', error: 'Commodore is already being fixed on this dock' }, 409));
+    await vi.advanceTimersByTimeAsync(100);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toMatch(/already running/);
+    docks = [{ ...loose, fix: { ...running('AdmiralBot'), action: 'switch', state: 'done', finished: '2026-12-09T23:01:00Z' } }];
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    expect(dialog.textContent).not.toMatch(/already running/);
+  }));
+
+test('a loose dock being fixed shows a spinner and a disabled Switch to plugin', async () => {
+  docks = [{ ...loose, fix: { ...running('engineer'), action: 'switch' } }];
+  render(<CommodoreBadge />);
+  const home = await section(await openSheet(), 'Home');
+  expect(home.querySelector('.spinner')).toBeTruthy();
+  expect(within(home).getByRole<HTMLButtonElement>('button', { name: 'Switch to plugin' }).disabled).toBe(true);
+});
+
+test("once AdmiralBot's fix has finished, the fleet is no longer read every few seconds", () =>
+  withClock(async () => {
+    docks = botDocks();
+    render(<CommodoreBadge />);
+    await vi.advanceTimersByTimeAsync(100);
+    fireEvent.click(screen.getByRole('button', { name: /commodore update/i }));
+    await vi.advanceTimersByTimeAsync(100);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask AdmiralBot to fix' }));
+    await vi.advanceTimersByTimeAsync(100);
+    send(screen.getByText(MESSAGE).closest<HTMLElement>('[role="dialog"]')!);
+    await vi.advanceTimersByTimeAsync(100);
+    const fix: Fix = { state: 'done', action: 'switch', by: 'AdmiralBot', started: '2026-12-09T23:00:00Z', finished: '2026-12-09T23:01:00Z' };
+    docks = botDocks().map((d, i) => (i === 0 ? { ...ok('work', 'claude'), fix } : d));
+    await vi.advanceTimersByTimeAsync(10_000);
+    const [fleet, all] = [fleetReads('work'), reads()];
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fleetReads('work')).toBe(fleet);
+    expect(reads()).toBe(all);
+  }));
 
 test('every missing dock gets its own Install button', async () => {
   docks = [missing, dock('work', 'codex', 'missing'), dock('home', 'claude', 'missing')];

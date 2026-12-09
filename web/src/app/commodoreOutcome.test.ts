@@ -66,11 +66,19 @@ describe('a run that answered 200', () => {
   });
 
   test('a run that left loose skills in charge says how to switch', () => {
-    const o = commodoreSucceeded(update, { state: 'unknown-version' });
+    const o = commodoreSucceeded(update, { state: 'unknown-version', loose: true });
     says(o);
     expect(o.what).toMatch(/loose skills/);
     expect(o.next).toMatch(/Switch to plugin/);
     expect(o.next).not.toMatch(/delete/i);
+  });
+
+  test("a run that left a version Admiral can't read names the folder and never offers a switch", () => {
+    const o = commodoreSucceeded(update, { state: 'unknown-version', path: '/home/fake-engineer/.claude/skills/pkg' });
+    says(o);
+    expect(o.what).toMatch(/can't be read/);
+    expect(o.next).toBe('Check that /home/fake-engineer/.claude/skills/pkg is the copy you mean to use. To use the harness plugin instead, move that folder out of the way and press Install.');
+    expect(`${o.what} ${o.worry} ${o.next}`).not.toMatch(/Switch to plugin|loose/);
   });
 });
 
@@ -83,7 +91,8 @@ describe('a run that did not answer 200', () => {
     ['another run holds the dock', fail({ status: 409, code: 'busy' }), { tone: 'fine', what: "Another install or update of Commodore is already running on this Claude Code dock, so this one didn't start." }, /Wait for it to finish/],
     ['Commodore is already current', fail({ status: 409, code: 'nothing-to-update', state: 'ok' }), { tone: 'fine', what: 'Commodore is already up to date on this dock, so there was nothing to update.' }, /^No action needed/],
     ['Commodore is gone', fail({ status: 409, code: 'nothing-to-update', state: 'missing' }), { tone: 'fine', what: 'Commodore is no longer installed on this dock, so there was nothing to update.' }, /press Install Commodore/],
-    ['Commodore is a loose copy', fail({ status: 409, code: 'nothing-to-update', state: 'unknown-version' }), { tone: 'fine', what: "Commodore is installed on this dock as loose skills, not as the plugin, so Update can't change it." }, /Switch to plugin/],
+    ['Commodore is a loose copy', fail({ status: 409, code: 'nothing-to-update', state: 'unknown-version', loose: true }), { tone: 'fine', what: "Commodore is installed on this dock as loose skills, not as the plugin, so Update can't change it." }, /Switch to plugin/],
+    ['Commodore has a version nothing can read', fail({ status: 409, code: 'nothing-to-update', state: 'unknown-version', path: '/home/fake-engineer/pkg' }), { tone: 'fine', what: "Admiral can't read the version of Commodore on this dock, so Update can't change it." }, /^Check that \/home\/fake-engineer\/pkg is the copy/],
     ['the fleet is gone', fail({ status: 404, code: 'fleet-not-found' }), { tone: 'fine', what: "Fleet work is no longer in Admiral's settings, so nothing was updated." }, /current fleets/],
     ['the dock is gone', fail({ status: 400, code: 'no-dock' }), { tone: 'fine', what: 'Fleet work no longer has a Claude Code dock, so nothing was updated.' }, /current docks/],
     ['the request was malformed', fail({ status: 400, code: 'bad-request', error: 'request is not valid JSON' }), { tone: 'problem', what: 'Admiral rejected the update request as malformed, so nothing was updated.', detail: 'request is not valid JSON' }, /report it/],

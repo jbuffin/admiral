@@ -777,7 +777,7 @@ test('a manifest\'s version strings show as text, never as HTML', async () => {
 });
 
 test('loose Commodore skills say the version is unknown and how to switch, offer no Update or Install and no warning, and stay pickable', async () => {
-  serve({ skills: () => json(withState('claude', { found: true, name: 'commodore', state: 'unknown-version' })) });
+  serve({ skills: () => json(withState('claude', { found: true, name: 'commodore', state: 'unknown-version', loose: true })) });
   open();
   await ready();
 
@@ -789,6 +789,18 @@ test('loose Commodore skills say the version is unknown and how to switch, offer
   expect(dialogText()).not.toMatch(/older than/);
   expect(box().value).toBe('Commodore');
   expect(launch().disabled).toBe(false);
+});
+
+test("a Commodore whose version nothing can read names its folder and offers no switch", async () => {
+  serve({ skills: () => json(withState('claude', { found: true, name: 'pkg:commodore', state: 'unknown-version', path: '/home/fake-engineer/pkg' })) });
+  open();
+  await ready();
+
+  expect(await screen.findByText("Commodore loads from /home/fake-engineer/pkg, but its version can't be read, so Admiral can't tell what to fix.")).toBeTruthy();
+  expect(dialogText()).toContain('move that folder out of the way and press Install.');
+  expect(dialogText()).not.toMatch(/Switch to plugin|loose/);
+  expect(updateButton()).toBeNull();
+  expect(installButton()).toBeNull();
 });
 
 test('an install still running when the engineer changes dock never paints its failure onto the other dock, and the other dock\'s own Install stays pressable', async () => {
@@ -2148,7 +2160,7 @@ test.each([
 });
 
 test("in another station's fleet an unknown Commodore version keeps its note", async () => {
-  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: true, name: 'commodore', state: 'unknown-version' } }) }) } });
+  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: true, name: 'commodore', state: 'unknown-version', loose: true } }) }) } });
   open(undefined, studioFleet);
   expect(await screen.findByText('Commodore version unknown (installed as loose skills)')).toBeTruthy();
   expect(dialogText()).not.toMatch(/remove the loose/i);
