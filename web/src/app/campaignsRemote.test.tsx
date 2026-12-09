@@ -1,7 +1,7 @@
 // The campaign list across this station and another's fleet: what is kept, shown and reordered.
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Campaign } from './campaign';
 import { ATTIC, AWAY, boot, listed, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
 import { ship } from './testStations';
@@ -78,7 +78,7 @@ describe('the campaigns kept', () => {
 
   test("showing another station's fleet reads that station, and leaving it drops its campaigns", async () => {
     const page = await start('/app/campaigns?fleet=zulu');
-    page.campaigns.watchCampaigns();
+    onTestFinished(page.campaigns.watchCampaigns());
     await vi.waitFor(() => expect(page.held()).toEqual(LOCAL));
 
     page.fleets.chooseFleet(AWAY);
@@ -87,6 +87,21 @@ describe('the campaigns kept', () => {
     await vi.waitFor(() => expect(page.held()).toEqual(['attic: Loft anchor', ...LOCAL]));
     page.fleets.chooseFleet('zulu');
     await vi.waitFor(() => expect(page.held()).toEqual(LOCAL));
+  });
+
+  test('stopping the watch ends its reads: the pending one, the minute one and those a change asks for', async () => {
+    const page = await start();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const stop = page.campaigns.watchCampaigns();
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    const reads = () => page.server.sent.filter((r) => r.endsWith('/campaigns')).length;
+    const before = reads();
+    page.fleets.chooseFleet(`${ATTIC}:zulu`);
+    page.link.ships.value = [];
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    expect(reads()).toBe(before);
   });
 
   test('an older read of a station that answers late never replaces a newer one', async () => {

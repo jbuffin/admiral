@@ -12,6 +12,9 @@ afterEach(() => {
   stopAll();
 });
 
+// Compiled while the file is collected, so no test's time limit pays for the first import on a loaded machine.
+await import('./Shell');
+
 const RELAY = `/api/v1/stations/${STUDIO}`;
 const ONLY = 'Only on Studio itself';
 
@@ -443,7 +446,7 @@ test('keeps the campaign links of a fleet left before its station dropped, each 
     server.answers['/api/v1/campaigns'] = { campaigns: [] };
     server.answers[`${RELAY}/campaigns`] = { campaigns: [followed('Far parser')] };
   });
-  (await import('./campaignsLink')).watchCampaigns();
+  onTestFinished((await import('./campaignsLink')).watchCampaigns());
   await nav().findByRole('link', { name: /Far parser/ });
   await choose(page, 'alpha');
   expect(nav().queryByRole('link', { name: /Far parser/ })).toBeNull();

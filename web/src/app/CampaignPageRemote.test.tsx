@@ -212,7 +212,7 @@ describe('the Campaigns list of an offline station', () => {
     server.answers[`/api/v1/stations/${STUDIO}/campaigns`] = { campaigns: [campaign('Far parser')] };
     const page = await boot(`/app/campaigns?fleet=${AWAY}`, { offline });
     const link = await import('./campaignsLink');
-    link.watchCampaigns();
+    onTestFinished(link.watchCampaigns());
     await vi.waitFor(() => expect(page.fleets.fleets.value.length).toBe(2));
     await vi.waitFor(() => expect(page.address.thisStation.value).not.toBe(''));
     const { CampaignsList } = await import('./CampaignPage');
@@ -263,7 +263,7 @@ describe('the Campaigns list of an offline station', () => {
     server.answers['/api/v1/campaigns'] = { campaigns: [] };
     const page = await boot('/app/campaigns?fleet=alpha', { offline: GONE });
     const link = await import('./campaignsLink');
-    link.watchCampaigns();
+    onTestFinished(link.watchCampaigns());
     await vi.waitFor(() => expect(page.fleets.fleets.value.length).toBe(2));
     const { CampaignsList } = await import('./CampaignPage');
     render(<CampaignsList phone={false} title />);

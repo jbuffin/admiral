@@ -110,13 +110,13 @@ export async function followReference(reference: string, fleet?: FleetAddress): 
   return null;
 }
 
-/** Keeps the list fresh: now, every minute, and shortly after the ships change. */
+/** Keeps the list fresh until the returned function is called: now, every minute, and shortly after the ships change. */
 export function watchCampaigns() {
   // Only the shown station's campaigns are kept, so changing it drops the last one's and reads afresh.
   const station = computed(() => otherStation({ station: activeFleetAddress.value?.station }));
   // A flag, not the map: the relay sends a new map with every ships message.
   const away = computed(() => !!offlineStation(station.value ?? undefined));
-  effect(() => {
+  const stopShown = effect(() => {
     const shown = station.value;
     const gone = away.value;
     untracked(() => {
@@ -127,11 +127,17 @@ export function watchCampaigns() {
       void refreshCampaigns();
     });
   });
-  setInterval(() => void refreshCampaigns(), 60_000);
+  const timer = setInterval(() => void refreshCampaigns(), 60_000);
   let later: ReturnType<typeof setTimeout> | undefined;
-  effect(() => {
+  const stopShips = effect(() => {
     void ships.value;
     clearTimeout(later);
     later = setTimeout(() => void refreshCampaigns(), 800);
   });
+  return () => {
+    stopShown();
+    stopShips();
+    clearInterval(timer);
+    clearTimeout(later);
+  };
 }
