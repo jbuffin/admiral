@@ -89,10 +89,12 @@ export const actionWords = (action: ChatCommitment['action']): string => (action
 export const cancelErrorMessage = (status: number | undefined, error: string): string => (status === 404 ? 'That commitment already closed.' : error);
 
 /** The marks a commitment row carries: a campaign's counts and open proposal, waiting, with the reason when the server gave one, and already asked about. */
-export function commitmentMarks(c: Pick<ChatCommitment, 'waiting' | 'wait_reason' | 'shown' | 'launched' | 'waiting_children' | 'proposal'>): string[] {
+export function commitmentMarks(c: Pick<ChatCommitment, 'waiting' | 'wait_reason' | 'shown' | 'launched' | 'waiting_children' | 'children' | 'proposal'>): string[] {
+  const why = [...new Set((c.children ?? []).filter((ch) => ch.state === 'waiting' && ch.reason).map((ch) => ch.reason as string))];
   return [
     ...(c.launched ? [`${c.launched} launched`] : []),
     ...(c.waiting_children ? [`${c.waiting_children} waiting`] : []),
+    ...why,
     ...(c.proposal ? ['Waiting for your answer'] : []),
     ...(c.waiting ? [c.wait_reason || 'Waiting for room'] : []),
     ...(c.shown ? ['Still want this?'] : []),

@@ -613,6 +613,7 @@ export interface ChatCommitment {
   harness?: string;
   launched?: number;
   waiting_children?: number;
+  children?: { url: string; state: string; reason?: string }[];
   proposal?: { url: string; question: string };
   ts: string;
   via?: string;

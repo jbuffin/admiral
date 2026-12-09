@@ -40,6 +40,12 @@ type CampaignCommitment struct {
 	Launched        int
 	WaitingChildren int
 	AutoMerge       bool
+	Children        []CampaignChild
+}
+
+// CampaignChild is one child as the commitment's events left it, with the reason it waits or failed.
+type CampaignChild struct {
+	URL, State, Reason string
 }
 
 // Service follows campaigns and launches their children.

@@ -158,7 +158,7 @@ func TestAChildLaunchIsFoldedWithItsShipAndTheCommitmentStaysOpen(t *testing.T) 
 func TestAWaitingChildBecomesLaunchedAndIsCountedOnceUnderItsLastState(t *testing.T) {
 	l, _ := newLedger(t)
 	c := mustWork(t, l, "camp-1")
-	if err := l.ChildWaiting("home", c.ID, campURL); err != nil {
+	if err := l.ChildWaiting("home", c.ID, campURL, ""); err != nil {
 		t.Fatalf("ChildWaiting: %v", err)
 	}
 	if got, _ := find(t, l, "home", c.ID); got.WaitingChildren != 1 || got.Launched != 0 || len(got.Children) != 1 || got.Children[0].State != ChildWaiting {
@@ -263,7 +263,7 @@ func TestTheChildEventBoundCountsEveryKindOfChildEvent(t *testing.T) {
 	c := mustWork(t, l, "camp-1")
 	for i := 0; i < MaxChildEvents/2; i++ {
 		u := fmt.Sprintf("https://github.com/acme/widgets/issues/%d", 100+i)
-		if err := l.ChildWaiting("home", c.ID, u); err != nil {
+		if err := l.ChildWaiting("home", c.ID, u, ""); err != nil {
 			t.Fatalf("waiting %d: %v", i, err)
 		}
 		if err := l.ChildLaunched("home", c.ID, u, "ship"); err != nil {

@@ -199,8 +199,10 @@ func (l *Ledger) ChildProposed(fleet, id, url, questionID string) error {
 func (l *Ledger) ChildWithdrawn(fleet, id, url, reason string) error {
 	return l.childEvent(fleet, id, event{Event: EventChildWithdrawn, URL: url, Reason: reason})
 }
-func (l *Ledger) ChildWaiting(fleet, id, url string) error {
-	return l.childEvent(fleet, id, event{Event: EventChildWaiting, URL: url})
+
+// ChildWaiting records that the child is held, and what holds it.
+func (l *Ledger) ChildWaiting(fleet, id, url, reason string) error {
+	return l.childEvent(fleet, id, event{Event: EventChildWaiting, URL: url, Reason: reason})
 }
 func (l *Ledger) ChildDeclined(fleet, id, url string) error {
 	return l.childEvent(fleet, id, event{Event: EventChildDeclined, URL: url})
