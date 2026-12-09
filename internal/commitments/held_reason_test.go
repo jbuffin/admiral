@@ -162,6 +162,21 @@ func TestAChildAnotherStationHoldsIsWaitingWithTheStationNamed(t *testing.T) {
 	}
 }
 
+func TestAChildOnAPRAnotherStationsMooredShipCarriesWaitsNamingThePR(t *testing.T) {
+	g := newRig(t)
+	c := g.work("claude")
+	g.ships.launch = func(n int, req launcher.Request) (commitments.ShipRef, *launcher.Error) {
+		return commitments.ShipRef{}, &launcher.Error{Status: 409, Msg: "this PR already has a ship", Cause: launcher.CauseIssueHeld, HeldStation: "Studio Mac"}
+	}
+	g.camp.set(readOf(ready(22)))
+	g.tick()
+	ch := g.children(c.ID)[issue(22)]
+	if ch.State != ledger.ChildWaiting {
+		t.Fatalf("child = %+v, want waiting, not failed", ch)
+	}
+	wantReasonNaming(t, issue(22), ch.Reason, "Studio Mac", "PR")
+}
+
 func TestASingleLaunchTheStationCapRefusesWaitsWithTheCapsNameAndCountOnce(t *testing.T) {
 	g := newRig(t)
 	g.ships.launch = func(int, launcher.Request) (commitments.ShipRef, *launcher.Error) {

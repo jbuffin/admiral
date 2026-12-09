@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/campaigns"
@@ -321,7 +322,11 @@ func (r *Runner) launchChild(ctx context.Context, fleet string, c ledger.Commitm
 	case lerr != nil && lerr.Cause == launcher.CauseIssueHeld && lerr.HeldStation != "":
 		// The child stays launchable: it goes out once the other station's claim is gone.
 		earlier(now.Add(pollEvery))
-		why := "Another station holds this issue: " + lerr.HeldStation
+		what := "issue"
+		if strings.HasPrefix(lerr.Msg, "this PR ") {
+			what = "PR"
+		}
+		why := "Another station holds this " + what + ": " + lerr.HeldStation
 		if withYou {
 			return 0, false, why
 		}
