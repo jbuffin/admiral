@@ -575,7 +575,7 @@ twoStations('a ship launched from the header on another station is boarded and l
   await say(stations.b, { session, name: session }, 'Ahoy from the other station');
   await expect(viewPanel(page)).toContainText('Ahoy from the other station');
 
-  // The ship crossed: B lists it with the fleet and station that launched it, and A's list names it once under that fleet.
+  // The ship crossed: B lists it with the fleet and station that launched it.
   const idA = (await (await fetch(`${admiral.url}api/version`)).json()).station.id as string;
   await expect
     .poll(async () => {

@@ -138,3 +138,15 @@ func TestTheRunningFleetCannotPromiseOnItsOwnCrossedShip(t *testing.T) {
 		t.Errorf("POST ship_anchored on the running fleet's crossed ship = %d %s, want a 4xx: the ship is alpha's", rec.Code, rec.Body)
 	}
 }
+
+func TestTheRunningFleetQueuesNoReportTurnForACrossedShipThatAnchors(t *testing.T) {
+	t.Parallel()
+	x := newReporting(t)
+	far := crossed(launchedBy(quickBot("far-gull"), "chat:m1"), thereStation, "alpha")
+	x.observe(time.Minute, []ships.Ship{far})
+	anchored := far
+	anchored.Status = ships.StatusAnchored
+	x.observe(2*time.Minute, []ships.Ship{anchored})
+	x.control(3 * time.Minute)
+	x.want("control-gull:anchored")
+}
