@@ -15,7 +15,7 @@ export interface Kept {
 
 export const MAX_PROSE_RUNES = 4000;
 
-const GROUPS = ['ceilings', 'rates', 'spend', 'skip'];
+const GROUPS = ['ceilings', 'rates', 'skip'];
 
 /**
  * The Limits patch without the changes the person removed; undefined when nothing is left to send.

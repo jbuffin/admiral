@@ -52,8 +52,7 @@ func newRig(t *testing.T) *rig {
 			}
 			return judge.Reply{Fields: r.fields(schema), Cost: r.cost, Structured: true}, nil
 		},
-		Limits: func(string) standing.Limits { return r.limits },
-		Repos:  func(string) []string { return r.repos },
+		Repos: func(string) []string { return r.repos },
 		Item: func(context.Context, routines.Event) (string, string, error) {
 			r.items++
 			return "Fix the quarry lantern", bodyToken, nil

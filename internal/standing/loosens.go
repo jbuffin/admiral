@@ -15,18 +15,7 @@ func ceilingRank(c Ceiling) int {
 }
 
 func ceilingLoosens(old, next Ceiling) bool {
-	if ceilingRank(next) > ceilingRank(old) || old.AsksFirst && !next.AsksFirst {
-		return true
-	}
-	o, n := old.Threshold, next.Threshold
-	if n == nil {
-		return false
-	}
-	nr := ceilingRank(Ceiling{Level: n.Level, Restricted: n.Restricted})
-	if o == nil {
-		return nr > ceilingRank(next)
-	}
-	return nr > ceilingRank(Ceiling{Level: o.Level, Restricted: o.Restricted}) || n.Events < o.Events || n.Days > o.Days
+	return ceilingRank(next) > ceilingRank(old) || old.AsksFirst && !next.AsksFirst
 }
 
 // quietLoosens is whether some minute of the week held by old is free in next.
@@ -61,7 +50,6 @@ func Loosens(old, next Limits) []string {
 	add("ceilings.t1", ceilingLoosens(old.Ceilings.T1, next.Ceilings.T1))
 	add("ceilings.t2", ceilingLoosens(old.Ceilings.T2, next.Ceilings.T2))
 	add("ceilings.t3", ceilingLoosens(old.Ceilings.T3, next.Ceilings.T3))
-	add("ceilings.t4", ceilingLoosens(old.Ceilings.T4, next.Ceilings.T4))
 	add("ceilings.fleet", ceilingLoosens(old.Ceilings.Fleet, next.Ceilings.Fleet))
 	// An empty sender allowlist allows no one, so only a new entry loosens it.
 	add("sender_allowlist", addsEntry(old.SenderAllowlist, next.SenderAllowlist))
@@ -72,11 +60,7 @@ func Loosens(old, next Limits) []string {
 	// An empty repo allowlist allows any repo, so emptying it loosens and filling it narrows.
 	add("repo_allowlist", len(old.RepoAllowlist) > 0 && (len(next.RepoAllowlist) == 0 || addsEntry(old.RepoAllowlist, next.RepoAllowlist)))
 	add("wall_clock_minutes", next.WallClockMinutes > old.WallClockMinutes)
-	add("spend.lookout_call_usd", next.Spend.LookoutCallUSD > old.Spend.LookoutCallUSD)
-	add("spend.daily_worker_usd", next.Spend.DailyWorkerUSD > old.Spend.DailyWorkerUSD)
-	add("spend.reviewer_call_usd", next.Spend.ReviewerCallUSD > old.Spend.ReviewerCallUSD)
 	add("quota_hold_percent", next.QuotaHoldPercent > old.QuotaHoldPercent)
-	add("write_deny", dropsEntry(old.WriteDeny, next.WriteDeny))
 	add("skip.labels", dropsEntry(old.Skip.Labels, next.Skip.Labels))
 	add("skip.senders", dropsEntry(old.Skip.Senders, next.Skip.Senders))
 	add("skip.dedupe_keys", dropsEntry(old.Skip.DedupeKeys, next.Skip.DedupeKeys))

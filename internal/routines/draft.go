@@ -169,8 +169,7 @@ func ordersPrompt(prose string) string {
 	b := config.Bounds
 	template := strings.NewReplacer("{{fields}}", strings.Join(fields, "\n"),
 		"{{launch_rate}}", strconv.Itoa(b.LaunchRate), "{{concurrent}}", strconv.Itoa(b.Concurrent),
-		"{{wall_clock}}", strconv.Itoa(b.WallClockMinutes), "{{spend}}", strconv.Itoa(b.SpendUSD),
-		"{{threshold_events}}", strconv.Itoa(b.ThresholdEvents), "{{threshold_days}}", strconv.Itoa(b.ThresholdDays),
+		"{{wall_clock}}", strconv.Itoa(b.WallClockMinutes),
 		"{{quota_hold}}", strconv.Itoa(b.QuotaHoldPercent)).Replace(ordersWriter)
 	return fencedPrompt(template, "The engineer's text:", prose)
 }

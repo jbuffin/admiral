@@ -48,9 +48,6 @@ func rig(s *stub, choice judge.Choice) *reviewer.Reviewer {
 	return &reviewer.Reviewer{
 		Choose: func(string) (judge.Choice, error) { return choice, nil },
 		Judge:  s.run,
-		Limits: func(string) standing.Limits {
-			return standing.PresetLimits(standing.Home)
-		},
 	}
 }
 

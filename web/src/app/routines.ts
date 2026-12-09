@@ -48,12 +48,6 @@ export interface RoutineRun {
   costs?: { call: string; usd: number }[];
   dedupe_key?: string;
 }
-export interface RoutineSpend {
-  today_usd: number;
-  cap_usd: number;
-  reached: boolean;
-  unreadable?: boolean;
-}
 interface Switch {
   on: boolean;
   by?: string;
@@ -90,6 +84,7 @@ const REASON_WORDS: Record<string, string> = {
   top_action: "the sender's tier allows nothing more",
   daily_spend_reached: 'the daily worker spend is reached',
   daily_spend_unknown: "today's worker spend could not be read",
+  launch_counts_unknown: "launch counts couldn't be read",
   quiet_hours: 'quiet hours',
   hold_fire: 'Hold fire is on',
   dedupe_key_held: 'the same event was already held',
@@ -118,7 +113,7 @@ export function runLine(run: RoutineRun): { dot: RunDot; text: string; ship?: st
     case 'queued':
       return { dot: 'ok', text: `Digest queued for AdmiralBot${run.via === 'proposal' ? ' (from an accepted proposal)' : ''}` };
     case 'proposed':
-      return { dot: 'ok', text: 'Proposed, waiting in the Inbox for your go-ahead' };
+      return { dot: 'ok', text: `Proposed, waiting in the Inbox for your go-ahead${why}` };
     case 'reported':
       return { dot: 'idle', text: `Report only, would have run: ${run.action ?? 'its action'}` };
     case 'skipped':
@@ -147,13 +142,6 @@ export function runCost(run: RoutineRun): string {
 /** The event's link when it is https; null for anything else. */
 export function eventHref(event: string | undefined): string | null {
   return event?.startsWith('https://') ? event : null;
-}
-
-/** The sentence for a fleet whose daily worker spend is reached; null before that. */
-export function spendNotice(spend: RoutineSpend | undefined): string | null {
-  if (!spend?.reached) return null;
-  if (spend.unreadable) return "Today's worker spend could not be read, so events stop at a proposal until it can.";
-  return `Worker spend today is $${spend.today_usd.toFixed(2)} of the $${spend.cap_usd.toFixed(2)} cap, so events stop at a proposal until the day turns.`;
 }
 
 /** True when the runs (newest first) hold a breaker record newer than `lastSeen`, the newest run id the screen showed before; false on a first load. */
@@ -339,8 +327,8 @@ export function eventWords(sources: Source[], fleet: FleetAddress, on: NonNullab
 /** The fleet-level note on the Routines screen when A3 routines run as propose only. */
 export function proposeOnlyNote(caps: FleetCapabilities | undefined, limits: Limits | undefined): string {
   if (!caps || !limits || caps.restricted !== false) return '';
-  const { t1, t2, t3, t4 } = limits.ceilings;
-  if (![t1, t2, t3, t4].some((c) => c.level === 'A3')) return '';
+  const { t1, t2, t3 } = limits.ceilings;
+  if (![t1, t2, t3].some((c) => c.level === 'A3')) return '';
   return 'Draft fix routines run as propose only: no harness in this fleet has passed the restricted-ship probe.';
 }
 

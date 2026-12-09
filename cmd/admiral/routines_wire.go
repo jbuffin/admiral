@@ -21,7 +21,6 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/sources"
-	"github.com/jbuffin/admiral/internal/standing"
 )
 
 // routineShips adapts the ship service to what the routines scheduler needs.
@@ -213,9 +212,9 @@ func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.
 	}
 }
 
-// newReviewer builds the step reviewer on the same fleet judge harness and Limits as the Lookout.
+// newReviewer builds the step reviewer on the same fleet judge harness as the Lookout.
 func newReviewer(lk *lookout.Lookout) *reviewer.Reviewer {
-	return &reviewer.Reviewer{Choose: lk.Choose, Limits: lk.Limits}
+	return &reviewer.Reviewer{Choose: lk.Choose}
 }
 
 // newLookout builds the Lookout for a fleet's judge harness; the item's text is read through the fleet's GitHub client.
@@ -227,10 +226,6 @@ func newLookout(home string, cfg *config.Manager, repos config.RepoLookup, sup *
 				return judge.Choice{}, errors.New("no such fleet")
 			}
 			return judge.Choose(f, capabilities.Open(home))
-		},
-		Limits: func(fleet string) standing.Limits {
-			f, _ := cfg.Current().Fleet(fleet)
-			return f.Limits
 		},
 		Repos: repos,
 		Item: func(ctx context.Context, ev routines.Event) (string, string, error) {

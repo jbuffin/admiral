@@ -747,7 +747,7 @@ func TestStandingOrderDraftMakesOneStrongCallWithTheBudgetTimeoutSchemaAndAFence
 			t.Errorf("the prompt does not name the Limit %q", s.Field)
 		}
 	}
-	for _, key := range []string{"ceilings", "sender_allowlist", "rates", "quiet_hours", "repo_allowlist", "wall_clock_minutes", "quota_hold_percent", "skip", "1440", "10000"} {
+	for _, key := range []string{"ceilings", "sender_allowlist", "rates", "quiet_hours", "repo_allowlist", "wall_clock_minutes", "quota_hold_percent", "skip", "1440"} {
 		if !strings.Contains(c.Prompt, key) {
 			t.Errorf("the prompt does not name %q (a Limit field or a bound)", key)
 		}

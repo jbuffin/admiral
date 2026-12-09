@@ -3,7 +3,6 @@ package standing
 import (
 	"slices"
 	"strings"
-	"time"
 )
 
 type Counts struct {
@@ -76,24 +75,3 @@ func (l Limits) Skipped(in SkipInput) bool {
 		scopedMatch(l.Skip.Senders, in.Routine, func(v string) bool { return in.Sender != "" && strings.EqualFold(v, in.Sender) }) ||
 		scopedMatch(l.Skip.DedupeKeys, in.Routine, func(v string) bool { return in.DedupeKey != "" && v == in.DedupeKey })
 }
-
-type Denial struct {
-	Rules     []string // Claude Code deny rules: Edit(glob) and Write(glob) per glob
-	DenyWrite []string // the sandbox denyWrite list
-}
-
-func (l Limits) WriteDenial() Denial {
-	var d Denial
-	for _, g := range l.WriteDeny {
-		d.Rules = append(d.Rules, "Edit("+g+")", "Write("+g+")")
-		d.DenyWrite = append(d.DenyWrite, g)
-	}
-	return d
-}
-
-func (l Limits) WallClockExceeded(elapsed time.Duration) bool {
-	return elapsed > time.Duration(l.WallClockMinutes)*time.Minute
-}
-
-// DailySpendReached is whether the day's worker spend has hit the cap.
-func (l Limits) DailySpendReached(spentUSD float64) bool { return spentUSD >= l.Spend.DailyWorkerUSD }
