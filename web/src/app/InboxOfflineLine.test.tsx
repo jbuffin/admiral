@@ -11,7 +11,7 @@ import { loadStation, thisStation } from './shipAddress';
 import { inboxItems, inboxLoaded, offline, ships, shipsLoaded } from './shipsLink';
 import { loadStations } from './stations';
 import { surfaceById } from './surfaces';
-import { STUDIO, stubStations } from './testStations';
+import { STUDIO, stubStations, UNKNOWN } from './testStations';
 
 // Local-zone times, so the clock the page shows is whatever zone the test runs in.
 const NOW = new Date(2026, 11, 9, 15, 0);
@@ -211,4 +211,31 @@ test('while the remove is in flight the row shows it is busy, and a second tap s
   fireEvent.click(b);
   expect(sent).toEqual([`POST ${remove('offline-s-17')}`]);
   await act(async () => release(new Response('{}', { status: 200 })));
+});
+
+test('an unpaired station reads by the name its facts carry, and with no name by its ID prefix', () => {
+  const named = entry('offline-s-18', { since: SINCE });
+  (named.item!.notice!.offline as { station: string; name?: string }).station = UNKNOWN;
+  (named.item!.notice!.offline as { name?: string }).name = 'Old Laptop';
+  const { unmount } = row(named);
+  expect(text()).toBe('Old Laptop went offline');
+  unmount();
+  const bare = entry('offline-s-19', { since: SINCE });
+  (bare.item!.notice!.offline as { station: string }).station = UNKNOWN;
+  row(bare);
+  expect(text()).toBe(`${UNKNOWN.slice(0, 6)} went offline`);
+});
+
+test('a paired station reads by its listed name, not the name in its facts', () => {
+  const e = entry('offline-s-20', { since: SINCE });
+  (e.item!.notice!.offline as { name?: string }).name = 'Stale Name';
+  row(e);
+  expect(text()).toBe('Studio went offline');
+});
+
+test('a facts name that is not a string makes the line plain', () => {
+  const e = entry('offline-s-21', { since: SINCE });
+  (e.item!.notice!.offline as { name?: unknown }).name = 7;
+  row(e);
+  expect(screen.queryByRole('button', { name: /^Clear:/ })).toBeNull();
 });
