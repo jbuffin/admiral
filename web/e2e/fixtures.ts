@@ -7,10 +7,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { writeFile as writeFilePromise } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +23,7 @@ import { cleanEnv } from './shipEnv';
 const bin = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'admiral');
 
 const fakeGhDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testdata', 'fakegh');
+const fakeBrew = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testdata', 'fakebrew', 'brew');
 const fakeGitleaksDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testdata', 'fakegitleaks');
 
 const testPlugin = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testplugin', 'plugin.py');
@@ -36,6 +40,21 @@ export interface Flags {
   put(name: string, content?: string): void;
   remove(name: string): void;
   starts(): number;
+}
+
+export interface FakeKeg {
+  /** The Cellar copy to start Admiral from, as Homebrew would have run it. */
+  binary: string;
+  /** The `bin/admiral` link Homebrew keeps pointing at the newest keg: what a restart must run. */
+  stable: string;
+  /** What the link resolves to now, e.g. `.../Cellar/admiral/99.0.0/bin/admiral`. */
+  target(): string;
+  /** Admiral's environment: the fake brew, a PATH without Homebrew, and the version read from the Cellar directory. */
+  env: Record<string, string>;
+  /** The next `brew upgrade admiral` prints this and exits 1. */
+  failWith(output: string): void;
+  /** Lets a running `brew upgrade admiral` finish; resolves once it has started waiting and been released. */
+  release(): Promise<void>;
 }
 
 // One Admiral per test, so scenarios can each start from a different config.
@@ -64,8 +83,10 @@ export interface Admiral {
   };
   /** The fake `gitleaks` (e2e/testdata/fakegitleaks): pass `env` to `start`; `path` is the PATH to put it in front of, such as the fake gh's. */
   fakeGitleaks(path?: string, version?: string): { dir: string; env: Record<string, string> };
-  /** `lan` listens on 0.0.0.0, pairs a device and fills `lanUrl` and `token`; `env` wins over the server's environment. */
-  start(opts?: { lan?: boolean; env?: Record<string, string> }): Promise<void>;
+  /** A Homebrew keg under home holding a copy of this build as `version`, a fake `brew` that upgrades it to `newVersion`, and a PATH with no Homebrew dirs: start from `binary` with `env`. */
+  fakeKeg(version?: string, newVersion?: string): FakeKeg;
+  /** `lan` listens on 0.0.0.0, pairs a device and fills `lanUrl` and `token`; `env` wins over the server's environment; `binary` is the executable to run instead of this build. */
+  start(opts?: { lan?: boolean; env?: Record<string, string>; binary?: string }): Promise<void>;
   /** With `start({ lan: true })`: a URL Admiral sees as the LAN (http://127.0.0.1:<lan port>/) and the token of a device paired from it. */
   lanUrl: string;
   token: string;
@@ -176,16 +197,58 @@ export class Instance implements Admiral {
     return { dir, env: { FAKEGITLEAKS_DIR: dir, PATH: `${fakeGitleaksDir}:${path}` } };
   }
 
+  fakeKeg(version = '0.9.1', newVersion = '99.0.0'): FakeKeg {
+    const prefix = join(this.home, 'brew');
+    const state = join(prefix, '.fake');
+    const run = join(prefix, 'Cellar', 'admiral', version, 'bin');
+    const tools = join(this.home, 'keg-tools');
+    for (const d of [run, join(prefix, 'bin'), join(prefix, 'opt'), state, tools]) mkdirSync(d, { recursive: true });
+    copyFileSync(bin, join(run, 'admiral'));
+    chmodSync(join(run, 'admiral'), 0o755);
+    const stable = join(prefix, 'bin', 'admiral');
+    symlinkSync(`../Cellar/admiral/${version}/bin/admiral`, stable);
+    symlinkSync(`../Cellar/admiral/${version}`, join(prefix, 'opt', 'admiral'));
+    const brew = join(prefix, 'bin', 'brew');
+    copyFileSync(fakeBrew, brew);
+    chmodSync(brew, 0o755);
+    writeFileSync(join(state, 'prefix'), prefix + '\n');
+    writeFileSync(join(state, 'new-version'), newVersion + '\n');
+    copyFileSync(bin, join(state, 'new-binary'));
+    const gate = join(state, 'gate');
+    const made = spawnSync('mkfifo', [gate]);
+    if (made.status !== 0) throw new Error(`mkfifo: ${made.stderr}`);
+    // tmux and git are the only host tools Admiral needs; the PATH below holds no Homebrew directory.
+    for (const tool of ['tmux', 'git']) {
+      const found = (process.env.PATH ?? '').split(':').map((d) => join(d, tool)).find((p) => existsSync(p));
+      if (found) symlinkSync(found, join(tools, tool));
+    }
+    return {
+      binary: join(run, 'admiral'),
+      stable,
+      target: () => resolve(dirname(stable), readlinkSync(stable)),
+      env: {
+        ADMIRAL_E2E_BREW: brew,
+        FAKEBREW_DIR: state,
+        PATH: [fakeGhDir, tools, '/usr/bin', '/bin'].join(':'),
+        ADMIRAL_UPDATE_TEST_VERSION: 'cellar',
+      },
+      failWith: (output) => writeFileSync(join(state, 'fail'), output),
+      release: () => writeFilePromise(gate, 'go'),
+    };
+  }
+
   lanUrl = '';
   token = '';
+  private binary = bin;
   private lan = false;
   private listen = '127.0.0.1:0';
   private lanPort = '';
   private extraEnv: Record<string, string> = {};
 
-  async start(opts: { lan?: boolean; env?: Record<string, string> } = {}) {
+  async start(opts: { lan?: boolean; env?: Record<string, string>; binary?: string } = {}) {
     this.lan = !!opts.lan;
     this.extraEnv = opts.env ?? {};
+    this.binary = opts.binary ?? bin;
     this.listen = this.lan ? '0.0.0.0:0' : '127.0.0.1:0';
     // Admiral takes its own listen port and LAN port from the kernel (:0) and reports the LAN port; a restart keeps both.
     this.lanPort = '0';
@@ -213,7 +276,7 @@ export class Instance implements Admiral {
       // The test build's LAN needs no network: while on 0.0.0.0, Admiral also serves 127.0.0.1:<lanPort> as a LAN peer (cmd/admiral/listen_tcp_e2e.go).
       const lan = this.lan ? { ADMIRAL_LAN_IP: '192.0.2.10', ADMIRAL_E2E_LAN_PORT: this.lanPort } : {};
       const env: NodeJS.ProcessEnv = { ...cleanEnv(), ...lan, ...this.extraEnv, ADMIRAL_HOME: this.home };
-      const proc = spawn(bin, ['--listen', this.listen], {
+      const proc = spawn(this.binary, ['--listen', this.listen], {
         env,
         stdio: ['ignore', 'pipe', 'pipe'],
       });

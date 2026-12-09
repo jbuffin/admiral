@@ -1262,3 +1262,109 @@ test('the side nav shows an update badge when the update check finds a newer rel
     await new Promise((done) => releases.close(done));
   }
 });
+
+// A releases server that always names 99.0.0 as the newest, for the update-button journeys below.
+async function withReleases(body: (url: string) => Promise<void>) {
+  const releases: Server = createServer((_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/jbuffin/admiral/releases/tag/v99.0.0' }));
+  });
+  await new Promise<void>((done) => releases.listen(0, '127.0.0.1', done));
+  try {
+    await body(`http://127.0.0.1:${(releases.address() as AddressInfo).port}`);
+  } finally {
+    await new Promise((done) => releases.close(done));
+  }
+}
+
+const tmuxHas = (a: Admiral, session: string) => spawnSync('tmux', ['-S', join(a.home, 'tmux.sock'), 'has-session', '-t', session]).status === 0;
+const runningVersion = async (a: Admiral) => ((await (await fetch(`${a.url}api/v1/update`)).json()) as { current_version: string }).current_version;
+
+test('on a Homebrew install the update dialog upgrades Admiral and restarts it onto the new version while its ships keep running', async ({ page, admiral }) => {
+  const keg = admiral.fakeKeg('0.9.1', '99.0.0');
+  await withReleases(async (releases) => {
+    seedFleets(admiral, { live: true });
+    await admiral.start({
+      binary: keg.binary,
+      env: { ...withFakeGh(admiral), ...keg.env, ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_FIRST_CHECK: '200ms' },
+    });
+    const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', order: 'ord-billing' });
+    setState(admiral, ship, 'working');
+    await page.goto(admiral.url + 'app/ships');
+    await expect(row(page, ship)).toBeVisible();
+    expect(tmuxHas(admiral, ship.session)).toBe(true);
+    await page.evaluate(() => ((window as unknown as { beforeRestart: boolean }).beforeRestart = true));
+
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await nav.getByRole('button', { name: /update available/i }).tap();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Restart Admiral' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Update', exact: true }).tap();
+
+    // The fake brew waits on its gate, so the dialog shows the running upgrade for as long as the test wants.
+    await expect(dialog.getByText(/upgrading/i)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Update', exact: true })).toBeDisabled();
+    expect(keg.target()).toContain('/Cellar/admiral/0.9.1/');
+    await keg.release();
+
+    await expect(dialog.getByRole('button', { name: 'Restart Admiral' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
+    expect(keg.target()).toContain('/Cellar/admiral/99.0.0/');
+    expect(await runningVersion(admiral)).toBe('0.9.1');
+
+    await dialog.getByRole('button', { name: 'Restart Admiral' }).tap();
+    // The page reloads itself onto the new Admiral: its own marker is gone and the badge no longer offers an update.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { beforeRestart?: boolean }).beforeRestart)).toBeUndefined();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(row(page, ship)).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /update available/i })).toHaveCount(0);
+    expect(await runningVersion(admiral)).toBe('99.0.0');
+    // The ship's tmux session lives on the socket the old Admiral left it on.
+    expect(tmuxHas(admiral, ship.session)).toBe(true);
+  });
+});
+
+test('a failed Homebrew upgrade shows why in the dialog and leaves Update to try again', async ({ page, admiral }) => {
+  const keg = admiral.fakeKeg('0.9.1', '99.0.0');
+  await withReleases(async (releases) => {
+    seedFleets(admiral, { live: true });
+    await admiral.start({ binary: keg.binary, env: { ...withFakeGh(admiral), ...keg.env, ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_FIRST_CHECK: '200ms' } });
+    keg.failWith('Error: Cannot download admiral-99.0.0\nError: disk is full\n');
+    await page.goto(admiral.url + 'app/');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /update available/i }).tap();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Update', exact: true }).tap();
+    await keg.release();
+    await expect(dialog).toContainText('The upgrade failed');
+    await expect(dialog).toContainText('Error: disk is full');
+    await expect(dialog.getByRole('button', { name: 'Update', exact: true })).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Restart Admiral' })).toHaveCount(0);
+    expect(keg.target()).toContain('/Cellar/admiral/0.9.1/');
+    expect(await runningVersion(admiral)).toBe('0.9.1');
+  });
+});
+
+test('off Homebrew the update dialog keeps today\'s notice and Admiral refuses to run an upgrade', async ({ page, admiral }) => {
+  await withReleases(async (releases) => {
+    seedFleets(admiral, { live: true });
+    // The keg only supplies a PATH with no Homebrew dirs; Admiral runs from this build, not the keg, and brew is missing.
+    const keg = admiral.fakeKeg();
+    await admiral.start({
+      env: { ...withFakeGh(admiral), ...keg.env, ADMIRAL_E2E_BREW: '', ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_TEST_VERSION: '0.9.1', ADMIRAL_UPDATE_FIRST_CHECK: '200ms' },
+    });
+    await page.goto(admiral.url + 'app/');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /update available/i }).tap();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('99.0.0');
+    await expect(dialog).toContainText('restart it the way you started it');
+    await expect(dialog.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Restart Admiral' })).toHaveCount(0);
+
+    // Even a request with the page's own shell token is refused, and says why.
+    const token = await page.locator('meta[name="admiral-merge-token"]').getAttribute('content');
+    const refused = await fetch(`${admiral.url}api/v1/update/upgrade`, { method: 'POST', headers: { 'X-Admiral-Merge-Token': token ?? '', Origin: new URL(admiral.url).origin } });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.status).toBeLessThan(500);
+    expect(await refused.json()).toMatchObject({ kind: 'not_homebrew', error: expect.stringContaining('not a Homebrew install') });
+  });
+});
