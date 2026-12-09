@@ -60,6 +60,19 @@ func classify(err error, pane bool) error {
 	return err
 }
 
+// paneError is classify for input and reads on a pane, saying only what tmux said: HTTP replies quote it.
+func paneError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return saidError{kind: classify(err, true), said: err}
+}
+
+type saidError struct{ kind, said error }
+
+func (e saidError) Error() string   { return e.said.Error() }
+func (e saidError) Unwrap() []error { return []error{e.kind, e.said} }
+
 // paneCall runs a tmux call on a pane.
 func (o serverOps) paneCall(ctx context.Context, c call) (string, error) {
 	return o.paneCallOn(ctx, o.srv, c)
@@ -71,7 +84,7 @@ func (o serverOps) paneCallOn(ctx context.Context, srv Server, c call) (string, 
 	}
 	c.ctx = ctx
 	out, err := srv.run(c)
-	return out, classify(err, true)
+	return out, paneError(err)
 }
 
 func sessionTarget(name string) string { return "=" + name + ":" }
@@ -332,14 +345,14 @@ func (o serverOps) PasteMessage(ctx context.Context, pane PaneID, text string) e
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	return classify(o.typing().PasteMessage(ctx, string(pane), text), true)
+	return paneError(o.typing().PasteMessage(ctx, string(pane), text))
 }
 
 func (o serverOps) Paste(ctx context.Context, pane PaneID, text string, keepLF bool) error {
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	return classify(o.srv.pasteText(ctx, string(pane), text, keepLF), true)
+	return paneError(o.srv.pasteText(ctx, string(pane), text, keepLF))
 }
 
 func (o serverOps) SendText(ctx context.Context, pane PaneID, text string) error {
