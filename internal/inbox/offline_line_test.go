@@ -84,7 +84,7 @@ func TestTheFirstDropWritesOneLineThatReachesTheListWithoutAWatcher(t *testing.T
 	if !it.Created.Equal(t0) {
 		t.Errorf("created = %s, want the first drop %s", it.Created, t0)
 	}
-	if got, want := facts(t, it), (OfflineLine{Station: stationA, Since: t0, Drops: 1}); got != want {
+	if got, want := facts(t, it), (OfflineLine{Station: stationA, Name: "Mac Studio", Since: t0, Drops: 1}); got != want {
 		t.Errorf("facts = %+v, want %+v", got, want)
 	}
 }
@@ -102,6 +102,7 @@ func TestTheLineCarriesItsFactsAsDataForTheShell(t *testing.T) {
 		Notice  struct {
 			Body    string `json:"body"`
 			Offline struct {
+				Name    string `json:"name"`
 				Station string `json:"station"`
 				Since   string `json:"since"`
 				Drops   int    `json:"drops"`
@@ -113,7 +114,7 @@ func TestTheLineCarriesItsFactsAsDataForTheShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := wire.Notice.Offline
-	if o.Station != stationA || o.Since != "2026-12-09T12:02:00Z" || o.Drops != 1 || o.Back != "2026-12-09T13:10:00Z" {
+	if o.Name != "Mac Studio" || o.Station != stationA || o.Since != "2026-12-09T12:02:00Z" || o.Drops != 1 || o.Back != "2026-12-09T13:10:00Z" {
 		t.Errorf("notice.offline = %+v, want the station, RFC 3339 since and back, and 1 drop (item %s)", o, b)
 	}
 	if wire.Notice.Body == "" {
@@ -165,7 +166,7 @@ func TestTheReturnMarksTheLineBackAndKeepsItsPlace(t *testing.T) {
 	if it.ID != first.ID || !it.Created.Equal(t0) {
 		t.Errorf("id %q created %s, want the same line %q created %s", it.ID, it.Created, first.ID, t0)
 	}
-	if got, want := facts(t, it), (OfflineLine{Station: stationA, Since: t0, Drops: 1, Back: backAt}); got != want {
+	if got, want := facts(t, it), (OfflineLine{Station: stationA, Name: "Mac Studio", Since: t0, Drops: 1, Back: backAt}); got != want {
 		t.Errorf("facts = %+v, want %+v", got, want)
 	}
 	if titleOf(it) != "Mac Studio was offline" {
@@ -247,7 +248,7 @@ func TestAReturnWithNoLineWritesNothing(t *testing.T) {
 	}
 	// The no-op leaves nothing behind: the next drop is an ordinary first drop.
 	drop(t, s, stationA, t0.Add(time.Hour))
-	if got, want := facts(t, onlyLine(t, s)), (OfflineLine{Station: stationA, Since: t0.Add(time.Hour), Drops: 1}); got != want {
+	if got, want := facts(t, onlyLine(t, s)), (OfflineLine{Station: stationA, Name: "Mac Studio", Since: t0.Add(time.Hour), Drops: 1}); got != want {
 		t.Errorf("facts = %+v, want %+v", got, want)
 	}
 }
@@ -284,5 +285,61 @@ func TestADropThatLandsAfterItsOwnReturnLeavesNoLine(t *testing.T) {
 	drop(t, s, stationA, later)
 	if got := facts(t, onlyLine(t, s)); !got.Since.Equal(later) || got.Drops != 1 {
 		t.Errorf("facts = %+v, want a line for the later drop at %s", got, later)
+	}
+}
+
+func TestARestartedAdmiralHearingAReturnAgainLeavesTheBackTimeAlone(t *testing.T) {
+	home := t.TempDir()
+	s := &Service{Home: home, Hub: server.NewHub()}
+	drop(t, s, stationA, t0)
+	back(t, s, stationA, t0.Add(68*time.Minute))
+
+	// A restart forgets the in-memory order guard; every stored station's first list then reads as a return.
+	again := &Service{Home: home, Hub: server.NewHub()}
+	back(t, again, stationA, t0.Add(5*time.Hour))
+	again.Refresh() // the startup scan
+
+	got := facts(t, onlyLine(t, again))
+	if want := t0.Add(68 * time.Minute); !got.Back.Equal(want) {
+		t.Errorf("back = %s, want the first return %s", got.Back, want)
+	}
+}
+
+func TestALineStillOfflineWhenAdmiralStoppedIsMarkedBackByTheFirstReturnAfterTheRestart(t *testing.T) {
+	home := t.TempDir()
+	drop(t, &Service{Home: home, Hub: server.NewHub()}, stationA, t0)
+	again := &Service{Home: home, Hub: server.NewHub()}
+	back(t, again, stationA, t0.Add(5*time.Hour))
+	if got := facts(t, onlyLine(t, again)); !got.Back.Equal(t0.Add(5 * time.Hour)) {
+		t.Errorf("back = %s, want the first return this Admiral saw", got.Back)
+	}
+}
+
+func TestWithMoreThanOneStandingLineTheNewestIsUpdated(t *testing.T) {
+	home := t.TempDir()
+	s := &Service{Home: home, Hub: server.NewHub()}
+	drop(t, s, stationA, t0)
+	// A second line for the station, as a stray file would be: same shape, a later first drop.
+	dir := filepath.Join(home, "inbox", AdmiralSession)
+	oldID := "offline-" + stationA + "-" + strconv.FormatInt(t0.Unix(), 10)
+	newer := t0.Add(time.Hour)
+	newID := "offline-" + stationA + "-" + strconv.FormatInt(newer.Unix(), 10)
+	b, err := os.ReadFile(filepath.Join(dir, oldID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = []byte(strings.NewReplacer(oldID, newID, t0.Format(time.RFC3339), newer.Format(time.RFC3339)).Replace(string(b)))
+	if err := os.WriteFile(filepath.Join(dir, newID+".json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	drop(t, s, stationA, t0.Add(2*time.Hour))
+	s.Refresh()
+	byID := map[string]OfflineLine{}
+	for _, it := range offlineLines(s) {
+		byID[it.ID] = facts(t, it)
+	}
+	if len(byID) != 2 || byID[oldID].Drops != 1 || byID[newID].Drops != 2 {
+		t.Errorf("lines = %+v, want the older untouched and the newer at 2 drops", byID)
 	}
 }

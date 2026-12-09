@@ -167,11 +167,7 @@ func (r *Relay) sameVersion(f *stationFeed) {
 }
 
 func (r *Relay) saw(f *stationFeed) {
-	now := time.Now
-	if r.Now != nil {
-		now = r.Now
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	f.seen = now()
+	f.seen = r.clock()
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 // OfflineLine is the facts of a station's offline line; Back is zero while the station is still offline.
 type OfflineLine struct {
+	Name    string    `json:"name"`
 	Station string    `json:"station"`
 	Since   time.Time `json:"since"`
 	Drops   int       `json:"drops"`
@@ -35,8 +37,8 @@ const offlinePrefix = "offline-"
 // standing is an offline line found on disk.
 type standing struct {
 	OfflineLine
-	id, name string
-	created  time.Time
+	id      string
+	created time.Time
 }
 
 // StationWentOffline starts the station's offline line, or counts one more drop on the line that stands.
@@ -50,19 +52,25 @@ func (s *Service) StationWentOffline(station, name string, at time.Time) error {
 	if !s.offlineEvent(station, at) {
 		return nil
 	}
-	dir := filepath.Join(s.Home, "inbox", AdmiralSession)
-	line := standing{OfflineLine{Station: station, Since: at, Drops: 1}, offlinePrefix + station + "-" + strconv.FormatInt(at.Unix(), 10), name, at}
+	if err := os.MkdirAll(filepath.Join(s.Home, "inbox", AdmiralSession), 0o700); err != nil {
+		return err
+	}
+	dir, err := openShipDir(s.Home, AdmiralSession)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	line := standing{OfflineLine{Station: station, Name: name, Since: at, Drops: 1}, offlinePrefix + station + "-" + strconv.FormatInt(at.Unix(), 10), at}
 	if old, ok := standingLine(dir, station); ok {
 		old.Drops++
-		old.Back, old.name = time.Time{}, name
+		old.Back, old.Name = time.Time{}, name
 		line = old
-	} else if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
 	}
 	return s.writeOfflineLine(dir, line)
 }
 
-// StationCameBack marks the station's standing line as over; with no line it does nothing.
+// StationCameBack marks the station's standing line as over; with no line, or one already back, it does nothing,
+// so a restart, which reads every stored station's first list as a return, leaves the first return's time.
 func (s *Service) StationCameBack(station string, at time.Time) error {
 	if !validStationID(station) {
 		return errors.New("not a station id")
@@ -72,12 +80,17 @@ func (s *Service) StationCameBack(station string, at time.Time) error {
 	if !s.offlineEvent(station, at) {
 		return nil
 	}
-	line, ok := standingLine(filepath.Join(s.Home, "inbox", AdmiralSession), station)
-	if !ok {
+	dir, err := openShipDir(s.Home, AdmiralSession)
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
+	line, ok := standingLine(dir, station)
+	if !ok || !line.Back.IsZero() {
 		return nil
 	}
 	line.Back = at
-	return s.writeOfflineLine(filepath.Join(s.Home, "inbox", AdmiralSession), line)
+	return s.writeOfflineLine(dir, line)
 }
 
 // offlineEvent records an event for the station and says whether it is newer than the last; answerMu is held.
@@ -92,9 +105,9 @@ func (s *Service) offlineEvent(station string, at time.Time) bool {
 	return true
 }
 
-// standingLine reads the station's newest line; the id carries the first drop, so it sorts by time.
-func standingLine(dir, station string) (standing, bool) {
-	entries, _ := os.ReadDir(dir)
+// standingLine reads the station's newest line.
+func standingLine(dir *os.Root, station string) (standing, bool) {
+	entries, _ := fs.ReadDir(dir.FS(), ".")
 	prefix := offlinePrefix + station + "-"
 	var best standing
 	found := false
@@ -103,36 +116,26 @@ func standingLine(dir, station string) (standing, bool) {
 		if !ok || !strings.HasPrefix(id, prefix) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		it, err := readItem(dir, AdmiralSession, id)
 		if err != nil {
 			continue
 		}
-		var f struct {
-			Title   string    `json:"title"`
-			Created time.Time `json:"created"`
-			Notice  struct {
-				Offline *OfflineLine `json:"offline"`
-			} `json:"notice"`
-		}
-		if json.Unmarshal(b, &f) != nil || f.Notice.Offline == nil {
-			continue
-		}
-		name := strings.TrimSuffix(strings.TrimSuffix(f.Title, " went offline"), " was offline")
+		l, ok := it.OfflineLine()
 		// More than one line for a station should not happen; the newest one is the one that moves on.
-		if !found || f.Created.After(best.created) {
-			best, found = standing{*f.Notice.Offline, id, name, f.Created}, true
+		if ok && (!found || it.Created.After(best.created)) {
+			best, found = standing{l, id, it.Created}, true
 		}
 	}
 	return best, found
 }
 
 // writeOfflineLine rewrites the line's file whole, keeping its id and created so it keeps its place, and puts it in the list.
-func (s *Service) writeOfflineLine(dir string, l standing) error {
-	title, body := l.name+" went offline", ""
+func (s *Service) writeOfflineLine(dir *os.Root, l standing) error {
+	title, body := l.Name+" went offline", ""
 	clock := func(t time.Time) string { return t.UTC().Format("15:04") }
 	switch {
 	case !l.Back.IsZero():
-		title = l.name + " was offline"
+		title = l.Name + " was offline"
 		body = fmt.Sprintf("Was offline %s\u2013%s UTC", clock(l.Since), clock(l.Back))
 		if l.Drops > 1 {
 			body += fmt.Sprintf(", %d times", l.Drops)
@@ -153,19 +156,12 @@ func (s *Service) writeOfflineLine(dir string, l standing) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".offline-*")
-	if err != nil {
+	tmp := fmt.Sprintf(".offline-%d", time.Now().UnixNano())
+	if err := dir.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name()) // no-op after the rename
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, l.id+".json")); err != nil {
+	if err := dir.Rename(tmp, l.id+".json"); err != nil {
+		dir.Remove(tmp)
 		return err
 	}
 	s.Refresh()
