@@ -182,7 +182,7 @@ test('a new list for the open page updates the options and keeps the model chose
   expect(chosenModel()).toBe('Opus');
 });
 
-test('a harness not yet proven is listed greyed out with why and a way to check it again', async () => {
+test('a harness not yet proven is listed grayed out with why and a way to check it again', async () => {
   render(<ChatSettingsPage fleet={stored} />);
   await screen.findByRole('heading', { name: 'What AdmiralBot knows' });
   expect(greyed(pick('Harness', 'Codex'))).toBe(true);

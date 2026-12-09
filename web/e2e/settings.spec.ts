@@ -150,7 +150,7 @@ const viewRows = (page: Page) => page.getByRole('list', { name: 'Views' }).getBy
 const viewRow = (page: Page, title: string) => viewRows(page).filter({ has: page.getByRole('button', { name: title, exact: true }) });
 const githubNavLink = (page: Page, fleet: string) => prefsNav(page).getByRole('group', { name: `${fleet} fleet` }).getByRole('link', { name: /^GitHub/ });
 
-test('a signed-out fleet says how to sign in with its views greyed, and turns Connected once gh is signed in', async ({ page, admiral }) => {
+test('a signed-out fleet says how to sign in with its views grayed, and turns Connected once gh is signed in', async ({ page, admiral }) => {
   const gh = admiral.fakeGh();
   gh.viewer('jbuffin-work');
   gh.count('a-broken', 'reviews:approved', { fail: 'GitHub does not know the qualifier reviews:approved' });

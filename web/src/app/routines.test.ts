@@ -249,9 +249,9 @@ describe('the form and the request body', () => {
   });
 
   it('sends a prompt routine with a prompt and no launch', () => {
-    const f = formOfRoutine({ ...stored, do: { prompt: 'summarise the night' } });
+    const f = formOfRoutine({ ...stored, do: { prompt: 'summarize the night' } });
     expect(f.mode).toBe('prompt');
-    expect(routineBody(f)).toMatchObject({ do: { prompt: 'summarise the night' } });
+    expect(routineBody(f)).toMatchObject({ do: { prompt: 'summarize the night' } });
     expect((routineBody(f).do as Record<string, unknown>).launch).toBeUndefined();
   });
 

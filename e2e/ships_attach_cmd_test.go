@@ -139,7 +139,7 @@ func TestU12_S4_ShipsAndAttach(t *testing.T) {
 		}
 	})
 
-	t.Run("with the server stopped ships still lists, labelled, and attach still works", func(t *testing.T) {
+	t.Run("with the server stopped ships still lists, labeled, and attach still works", func(t *testing.T) {
 		w := w.sub(t)
 		w.in.Stop()
 		r := w.admiral("ships", "--port", w.in.Port)

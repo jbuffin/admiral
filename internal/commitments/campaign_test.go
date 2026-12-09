@@ -68,7 +68,7 @@ func ready(n int) *campaigns.Node { return child(issue(n), campaigns.WithoutYou,
 
 // readOf is an open, followed campaign whose ready children are the nodes given, each with an order.
 func readOf(nodes ...*campaigns.Node) campaigns.Read {
-	root := &campaigns.Node{URL: issue(20), Title: "Ship the harbour", Repo: "acme/widgets", Parent: true, Children: nodes}
+	root := &campaigns.Node{URL: issue(20), Title: "Ship the harbor", Repo: "acme/widgets", Parent: true, Children: nodes}
 	r := campaigns.Read{ID: campID, Found: true, Followed: true, Orders: map[string]campaigns.Order{}}
 	r.Campaign.Root = root
 	for _, n := range nodes {

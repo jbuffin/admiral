@@ -149,7 +149,7 @@ describe('a commitment card', () => {
   const entry = (outcome: 'launched' | 'reminded' | 'cant_run' | 'dropped' | 'aged', extra: { ship?: string; reason?: string } = {}) => ({
     id: `commitment-c1-${outcome}`,
     kind: 'commitment' as const,
-    text: 'ferry the harbour quartz',
+    text: 'ferry the harbor quartz',
     at: '2026-01-02T03:04:06Z',
     card: { commitment: 'c1', outcome, ...extra },
   });
@@ -174,7 +174,7 @@ describe('a commitment card', () => {
 
   it('says what happened, with the commitment text, and links a launched ship by its page', () => {
     const v = commitmentCardView(itemOf('launched', { ship: 'saltpaw-2' }));
-    expect(v.text).toBe('ferry the harbour quartz');
+    expect(v.text).toBe('ferry the harbor quartz');
     expect(v.eyebrow.toLowerCase()).toContain('launched');
     expect(v.shipHref).toBe(shipPath({ session: 'saltpaw-2' }));
   });
@@ -194,7 +194,7 @@ describe('a commitment card', () => {
     const v = commitmentCardView(itemOf('aged'));
     expect(v.eyebrow, 'an aged card has no eyebrow').toBeTruthy();
     expect(v.eyebrow.toLowerCase()).toContain('still want');
-    expect(v.text).toBe('ferry the harbour quartz');
+    expect(v.text).toBe('ferry the harbor quartz');
     expect(v.shipHref).toBe('');
     const others = (['launched', 'reminded', 'cant_run', 'dropped'] as const).map((o) => commitmentCardView(itemOf(o)).eyebrow);
     expect(others).not.toContain(v.eyebrow);

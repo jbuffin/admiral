@@ -466,7 +466,7 @@ func (r *wakeRig) promptRig(key *string) {
 	r.s.ChatPrompt = func(string) string { return *key }
 }
 
-func freeform(q *launcher.Request) { q.Text = "look at the harbour log" }
+func freeform(q *launcher.Request) { q.Text = "look at the harbor log" }
 
 func TestAnActorsSecondFreeformLaunchInOnePromptIsRefusedNamingTheFirst(t *testing.T) {
 	t.Parallel()

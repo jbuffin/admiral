@@ -50,7 +50,7 @@ func TestAReadyWithYouChildIsProposedOnceAndNotAgainAcrossARestart(t *testing.T)
 	if q.Fleet != fleet || q.Child != issue(21) || !strings.HasPrefix(q.ID, "campaign-"+c.ID+"-") {
 		t.Errorf("question = %+v; want a campaign-%s-… question for %s in %s", q, c.ID, issue(21), fleet)
 	}
-	if !strings.Contains(q.Title, "Child 21") || !strings.Contains(q.Title, "Ship the harbour") {
+	if !strings.Contains(q.Title, "Child 21") || !strings.Contains(q.Title, "Ship the harbor") {
 		t.Errorf("title %q; want it to name the child and the campaign", q.Title)
 	}
 	g.tick()

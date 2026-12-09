@@ -431,7 +431,7 @@ export async function launchShip(
 }
 
 /** Launches a ship the way AdmiralBot does: with the chat's own actor token, read from the MCP config Admiral wrote when it started the chat, so the ship carries `via: admiralbot`. The fleet's only dock is the chat's, so for the launch the dock's cue file holds the ship's own cue (a SessionStart on a transcript of its own) and the chat's cue, which its running Claude has already read, is put back after. With `sailOff` the ship's cue ends in a clean exit, so the ship sails off. */
-export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'Look at the harbour log', reason = 'to look at the harbour log', sailOff = false, scout = false): Promise<LaunchedShip> {
+export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'Look at the harbor log', reason = 'to look at the harbor log', sailOff = false, scout = false): Promise<LaunchedShip> {
   const dir = join(a.home, 'proj');
   mkdirSync(dir, { recursive: true });
   spawnSync('git', ['init', '-q'], { cwd: dir });

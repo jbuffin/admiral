@@ -11,7 +11,7 @@ test('up to two recent stations follow the home station, newest first, and the r
   expect(names(orderStations(self, others, ['echo', 'dory', 'cove']))).toEqual(['Mac', 'Echo', 'Dory', 'Anvil', 'Barnacle', 'Cove']);
 });
 
-test('a recent station that is the home one, not listed, offline or greyed takes no recent place', () => {
+test('a recent station that is the home one, not listed, offline or grayed takes no recent place', () => {
   const list = [station('Anvil', 'Offline'), station('Barnacle', 'no fleet to use'), station('Cove'), station('Dory'), station('Echo')];
   const recent = ['mac', 'gone', 'anvil', 'barnacle', 'echo', 'dory'];
   expect(names(orderStations(self, list, recent))).toEqual(['Mac', 'Echo', 'Dory', 'Cove', 'Anvil', 'Barnacle']);
@@ -23,7 +23,7 @@ test('a given home station comes first and is not listed again as a recent one',
   expect(got).toEqual(['Dory', 'Echo', 'Cove', 'Anvil', 'Barnacle']);
 });
 
-test.each(['Offline', 'Not linked there'])('a home station that is greyed as %s still comes first', (why) => {
+test.each(['Offline', 'Not linked there'])('a home station that is grayed as %s still comes first', (why) => {
   expect(names(orderStations(self, [station('Anvil'), station('Echo', why)], [], 'echo'))[0]).toBe('Echo');
 });
 

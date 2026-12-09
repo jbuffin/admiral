@@ -556,7 +556,7 @@ func TestChatSession_ConversationSendNewChatAndRestart(t *testing.T) {
 	appendLines(t, tp1,
 		`{"type":"mode","mode":"default"}`,
 		`{"type":"file-history-snapshot","messageId":"snap"}`,
-		userLine("u-1", "Please summarise the harbour log", nil),
+		userLine("u-1", "Please summarize the harbor log", nil),
 		assistantLine("a-1", "msg_1", map[string]any{"type": "thinking", "thinking": "THINKING-NOISE"}),
 		assistantLine("a-2", "msg_1", map[string]any{"type": "tool_use", "id": "toolu_1", "name": "Read", "input": map[string]any{"file_path": "/nowhere"}}),
 		userLine("u-2", []any{map[string]any{"type": "tool_result", "tool_use_id": "toolu_1", "content": "TOOLRESULT-NOISE"}}, nil),
@@ -570,7 +570,7 @@ func TestChatSession_ConversationSendNewChatAndRestart(t *testing.T) {
 		userLine("u-3d", "Another Claude session sent a message: META-SESSION-NOISE", map[string]any{"isMeta": true}),
 		userLine("u-4", []any{map[string]any{"type": "text", "text": "Now list the ships"}}, nil),
 	)
-	first := []string{"user: Please summarise the harbour log", "assistant: The log has three entries.", "user: <task-notification>Subagent finished</task-notification>", "user: Now list the ships"}
+	first := []string{"user: Please summarize the harbor log", "assistant: The log has three entries.", "user: <task-notification>Subagent finished</task-notification>", "user: Now list the ships"}
 
 	t.Run("the transcript becomes the conversation", func(t *testing.T) {
 		c := &chatWorld{world: w.at(t), cfgDir: c.cfgDir}

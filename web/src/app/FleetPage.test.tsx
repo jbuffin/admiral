@@ -105,7 +105,7 @@ test('Notify saves at once, sends only itself and shows the stored state', async
   await waitFor(() => expect(screen.getByRole('switch', { name: 'Notify' }).getAttribute('aria-checked')).toBe('false'));
 });
 
-test('a colour-only save sends only the colour, and Use default sends an empty one', async () => {
+test('a color-only save sends only the color, and Use default sends an empty one', async () => {
   const view = render(<FleetPage fleet={stored} />);
   fireEvent.input(screen.getByLabelText('Color'), { target: { value: '#1a2b3c' } });
   expect(screen.getByRole('img', { name: 'Fleet color' })).toBeTruthy();

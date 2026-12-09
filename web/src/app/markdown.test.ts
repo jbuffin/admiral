@@ -177,7 +177,7 @@ describe('renderMarkdown: links and images', () => {
 });
 
 describe('renderMarkdown: code highlighting', () => {
-  it('colours the tokens of a fence in a known language and keeps its text', () => {
+  it('colors the tokens of a fence in a known language and keeps its text', () => {
     const src = 'func main() {\n\tx := "a"\n}';
     const html = renderMarkdown('```go\n' + src + '\n```');
     expect(html).toMatch(/<span class="hljs-keyword">func<\/span>/);

@@ -236,7 +236,7 @@ describe('the state word', () => {
     expect(state({}, { hot: true })).toBe('Review requested');
   });
 
-  it('colours the word only for a row in Needs you', () => {
+  it('colors the word only for a row in Needs you', () => {
     const g = forYou(
       [gh([view('my-prs', 'My PRs', [order('acme/api#1', { pr: pr({ review: 'CHANGES_REQUESTED' }) }), order('acme/api#2', { pr: pr({ ready: true, review: 'APPROVED' }) })])])],
       NOW,
@@ -245,7 +245,7 @@ describe('the state word', () => {
     expect(g.waiting.map((r) => [r.state, r.needsYou])).toEqual([['Ready to merge', false]]);
   });
 
-  it('gives a view-tab row the same word, coloured when the order is in Needs you', () => {
+  it('gives a view-tab row the same word, colored when the order is in Needs you', () => {
     const src = gh([view('review-requested', 'Review requested', [order('acme/api#1', { pr: pr(), reviewed_since_push: false }), order('acme/api#2', { pr: pr(), reviewed_since_push: true })])]);
     expect(viewRows([src], 'gh/review-requested', NOW).map((r) => [r.state, r.needsYou])).toEqual([
       ['Review requested', true],

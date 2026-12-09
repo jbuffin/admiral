@@ -457,7 +457,7 @@ func TestOrdersAddCommand(t *testing.T) {
 
 	t.Run("text on stdin or after -- adds an order and prints its id", func(t *testing.T) {
 		w := w.at(t)
-		r := w.botCLI(env, "Review the harbour log\nsecond line\n", "orders", "add", "--source", "orders", "--panel", panel)
+		r := w.botCLI(env, "Review the harbor log\nsecond line\n", "orders", "add", "--source", "orders", "--panel", panel)
 		w.expectExit(r, 0, "orders add (stdin)")
 		id := strings.TrimSpace(r.stdout)
 		if id == "" || strings.ContainsAny(id, " \t\n") {
@@ -564,7 +564,7 @@ func TestAdmiralBot_ChatDrivesAdmiralOverMCP(t *testing.T) {
 	t.Parallel()
 	c := newBotWorld(t, botOpts{})
 	w := c.world
-	prompt := `event UserPromptSubmit {"prompt":"look at the harbour log"}`
+	prompt := `event UserPromptSubmit {"prompt":"look at the harbor log"}`
 	w.writeCue(prompt, "mcp launch", "mcp again", prompt, "mcp next", "mcp stop-other", "mcp stop-own",
 		"mcp note", "wait briefed", `event SessionStart {"source":"clear"}`, `event PreCompact {"trigger":"auto","session_id":"s"}`, "mcp promise")
 	// every AdmiralBot launch is autopilot, which needs the guard proven in the chat's fleet
@@ -573,7 +573,7 @@ func TestAdmiralBot_ChatDrivesAdmiralOverMCP(t *testing.T) {
 	other := w.launch(w.order("ship", "claude", "otherrepo", noSkill, "x"))
 	c.start()
 
-	launch := map[string]any{"harness": "claude", "dir": w.checkout("repo1"), "skill": "none", "text": "Look at the harbour log", "reason": "to read the harbour log"}
+	launch := map[string]any{"harness": "claude", "dir": w.checkout("repo1"), "skill": "none", "text": "Look at the harbor log", "reason": "to read the harbor log"}
 	first := c.mcpCall("launch", "launch_ship", launch)
 	if first.IsError {
 		t.Fatalf("launch_ship was refused: %s", first.text())
@@ -658,7 +658,7 @@ func TestAdmiralBot_ChatDrivesAdmiralOverMCP(t *testing.T) {
 	})
 
 	t.Run("a note it saves is in the brief the next SessionStart loads", func(t *testing.T) {
-		const fact = "the harbour log is rotated on Mondays"
+		const fact = "the harbor log is rotated on Mondays"
 		if r := c.mcpCall("note", "save_note", map[string]any{"text": fact}); r.IsError {
 			t.Fatalf("save_note was refused: %s", r.text())
 		}
@@ -698,7 +698,7 @@ func TestAdmiralBot_ChatDrivesAdmiralOverMCP(t *testing.T) {
 				ID   string `json:"id"`
 				Text string `json:"text"`
 			}
-			if json.Unmarshal([]byte(line), &ev) == nil && strings.Contains(ev.Text, "harbour log") {
+			if json.Unmarshal([]byte(line), &ev) == nil && strings.Contains(ev.Text, "harbor log") {
 				id = ev.ID
 			}
 		}
@@ -713,7 +713,7 @@ func TestAdmiralBot_ChatDrivesAdmiralOverMCP(t *testing.T) {
 	})
 
 	t.Run("a time commitment it records fires as a card in the chat with no new turn", func(t *testing.T) {
-		const promise = "tell me the harbour log is rotated"
+		const promise = "tell me the harbor log is rotated"
 		due := time.Now().UTC().Add(3 * time.Second).Format(time.RFC3339)
 		r := c.mcpCall("promise", "make_commitment", map[string]any{"text": promise, "trigger": "time", "subject": due, "action": "remind"})
 		if r.IsError {

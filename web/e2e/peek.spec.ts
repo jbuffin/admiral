@@ -19,9 +19,9 @@ test('Peek opens a stop on its last turn with the answer card and the message bo
     line.user('An earlier request'),
     line.assistant('An earlier reply'),
     line.turnEnd(5_000),
-    line.user('Pick a colour for the banner'),
+    line.user('Pick a color for the banner'),
     ...filler,
-    line.ask('toolu_q1', [{ question: 'Which colour?', options: ['Red', 'Green', 'Blue'] }]),
+    line.ask('toolu_q1', [{ question: 'Which color?', options: ['Red', 'Green', 'Blue'] }]),
   ]);
   setReason(admiral, ship, 'question');
   setState(admiral, ship, 'needs_you');

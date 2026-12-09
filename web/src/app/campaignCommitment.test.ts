@@ -15,8 +15,8 @@ const cardItem = (outcome: string, extra: Record<string, string> = {}) =>
 
 describe('a campaign commitment in words', () => {
   it('names the campaign by its title and links its issue', () => {
-    const w = triggerWords({ kind: 'campaign' as never, subject: 'camp-1' }, [], { title: 'Ship the harbour', url: 'https://github.com/acme/widgets/issues/20' } as never);
-    expect(w.text).toBe('Campaign Ship the harbour');
+    const w = triggerWords({ kind: 'campaign' as never, subject: 'camp-1' }, [], { title: 'Ship the harbor', url: 'https://github.com/acme/widgets/issues/20' } as never);
+    expect(w.text).toBe('Campaign Ship the harbor');
     expect(w.href).toBe('https://github.com/acme/widgets/issues/20');
   });
   it('falls back to owner/repo#n when the campaign has no title', () => {

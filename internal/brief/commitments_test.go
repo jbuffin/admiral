@@ -208,9 +208,9 @@ func campaignPromise(campaign string, launched, waiting int) Commitment {
 }
 
 func TestACampaignCommitmentLineSaysWhatItWorksOnAndHowFarItIs(t *testing.T) {
-	out := Render(Input{Now: t0.Add(48 * time.Hour), Commitments: []Commitment{campaignPromise("Ship the harbour", 2, 1)}})
+	out := Render(Input{Now: t0.Add(48 * time.Hour), Commitments: []Commitment{campaignPromise("Ship the harbor", 2, 1)}})
 	line := lineWith(t, commitmentSection(t, out), "TEXT-work-the-campaign")
-	for _, want := range []string{"c-camp01", "work on Ship the harbour", "2 launched", "1 waiting"} {
+	for _, want := range []string{"c-camp01", "work on Ship the harbor", "2 launched", "1 waiting"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line %q lacks %q", line, want)
 		}

@@ -117,9 +117,9 @@ func TestARoutineSurvivesAReopenWithEveryField(t *testing.T) {
 
 func TestAnAdmiralBotPromptRoutineSaves(t *testing.T) {
 	r := newRig(t)
-	in := routines.Routine{Name: "Standup", When: "0 9 * * *", Before: routines.ReportOnly, Do: routines.Do{Prompt: "Summarise the board"}}
+	in := routines.Routine{Name: "Standup", When: "0 9 * * *", Before: routines.ReportOnly, Do: routines.Do{Prompt: "Summarize the board"}}
 	got := r.create("work", in)
-	if got.Do.Prompt != "Summarise the board" || got.Do.Launch != nil {
+	if got.Do.Prompt != "Summarize the board" || got.Do.Launch != nil {
 		t.Fatalf("prompt Do changed: %+v", got.Do)
 	}
 }

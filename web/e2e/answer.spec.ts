@@ -50,8 +50,8 @@ test('the answer card follows the pane: one answer per tap, a refusal clears it,
   const chatter = (from: number) => Array.from({ length: 30 }, (_, i) => line.assistant(`Step ${from + i}: still working through the build.`));
   await appendLines(admiral, ship, [
     ...chatter(1),
-    line.ask('toolu_s1', [{ question: 'Which colour?', options: ['Red', 'Green'] }]),
-    line.askResult('toolu_s1', { 'Which colour?': 'Green' }),
+    line.ask('toolu_s1', [{ question: 'Which color?', options: ['Red', 'Green'] }]),
+    line.askResult('toolu_s1', { 'Which color?': 'Green' }),
     ...chatter(31),
   ]);
   setReason(admiral, ship, 'permission:Bash');
@@ -107,7 +107,7 @@ test('the answer card follows the pane: one answer per tap, a refusal clears it,
   await expect(button(page, 'Deny')).toBeEnabled();
 
   // A prompt Admiral cannot answer (a multi-select of nine) shows the terminal card; only Open terminal leaves the Conversation tab.
-  await appendLines(admiral, ship, [line.ask('toolu_m1', [{ question: 'Which colours?', options: ['Red', 'Green', 'Blue', 'Cyan', 'Pink', 'Gold', 'Gray', 'Teal', 'Plum'], multiSelect: true }])]);
+  await appendLines(admiral, ship, [line.ask('toolu_m1', [{ question: 'Which colors?', options: ['Red', 'Green', 'Blue', 'Cyan', 'Pink', 'Gold', 'Gray', 'Teal', 'Plum'], multiSelect: true }])]);
   setReason(admiral, ship, 'question');
   await expect(terminalCard(page)).toBeVisible();
   await expect(button(page, 'Cyan')).toHaveCount(0);
