@@ -329,12 +329,14 @@ func (s *Service) serveCommodoreStatus(w http.ResponseWriter, r *http.Request) {
 		Fleet     string `json:"fleet"`
 		FleetName string `json:"fleet_name"`
 		Harness   string `json:"harness"`
+		// Found is false when the dock's executable is not on this machine, so Commodore cannot be installed there.
+		Found bool `json:"executable_found"`
 		commodore.State
 	}
 	docks := []dockState{}
 	for _, f := range s.Config.Current().Fleets {
 		for _, d := range f.Harnesses {
-			docks = append(docks, dockState{f.Key, f.Name, d.Name, commodore.Detect(d)})
+			docks = append(docks, dockState{f.Key, f.Name, d.Name, d.Found, commodore.Detect(d)})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"docks": docks})

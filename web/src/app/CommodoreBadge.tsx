@@ -2,13 +2,14 @@ import { useCallback, useRef, useState } from 'preact/hooks';
 import { fetchCommodoreStatus, type CommodoreDock } from './api';
 import { Button } from './Button';
 import { usePollUntil } from './hooks/poll';
+import { commodoreAction, LOOSE_COPY_STEP, type CommodoreState } from './launchForm';
 import { CommodoreRunNotes } from './LaunchCommodoreOffer';
 import { Sheet } from './Sheet';
 import { useCommodoreRun } from './useCommodoreRun';
 
 const REFRESH_MS = 5 * 60_000;
 
-const STATE_WORDS: Record<CommodoreDock['state'], string> = {
+const STATE_WORDS: Record<CommodoreState, string> = {
   ok: 'Commodore is installed and up to date',
   missing: 'Commodore is not installed',
   outdated: 'Commodore is out of date',
@@ -34,7 +35,9 @@ export function CommodoreBadge() {
     [],
     { everyMs: REFRESH_MS },
   );
-  const label = docks?.some((d) => d.state === 'missing') ? 'Commodore not installed' : docks?.some((d) => d.state !== 'ok') ? 'Commodore update' : null;
+  // A dock with no executable here can never install Commodore, so it would keep the badge up for good.
+  const usable = docks?.filter((d) => d.executable_found) ?? [];
+  const label = usable.some((d) => d.state === 'missing') ? 'Commodore not installed' : usable.some((d) => d.state !== 'ok') ? 'Commodore update' : null;
   return (
     <>
       {label ? (
@@ -42,13 +45,22 @@ export function CommodoreBadge() {
           {label}
         </button>
       ) : null}
-      {open && docks ? <CommodoreSheet docks={docks} reload={reload} onClose={() => setOpen(false)} /> : null}
+      {open ? <CommodoreSheet docks={usable} reload={reload} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
 function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDock[]; reload: () => Promise<void>; onClose: () => void }) {
   const ready = docks.every((d) => d.state === 'ok');
+  // What the badge showed may be minutes old: the engineer may have fixed a dock since.
+  usePollUntil(
+    async () => {
+      await reload();
+      return true;
+    },
+    [reload],
+    { everyMs: REFRESH_MS },
+  );
   return (
     <Sheet label="Set up Commodore" onClose={onClose} wide kind="commodore-sheet">
       <p class="sheet-sub">
@@ -79,7 +91,7 @@ function CommodoreDockRow({ dock, reload }: { dock: CommodoreDock; reload: () =>
     [reload],
     { everyMs: REFRESH_MS, active: run?.status === 'refreshing' },
   );
-  const action = dock.state === 'missing' ? 'install' : dock.state === 'outdated' ? 'update' : null;
+  const action = commodoreAction(dock.state);
   const busy = run?.status === 'running' || run?.status === 'refreshing';
   return (
     <div class="commodore-dock">
@@ -91,7 +103,7 @@ function CommodoreDockRow({ dock, reload }: { dock: CommodoreDock; reload: () =>
         {STATE_WORDS[dock.state]}
         {dock.state === 'outdated' ? ` (${dock.installed} is older than ${dock.minimum})` : ''}
       </p>
-      {dock.state === 'unknown-version' ? <p class="note">Remove the loose skill copy, then Install.</p> : null}
+      {dock.state === 'unknown-version' ? <p class="note">{LOOSE_COPY_STEP}</p> : null}
       {action ? (
         <Button
           label={action === 'install' ? 'Install Commodore' : 'Update Commodore'}

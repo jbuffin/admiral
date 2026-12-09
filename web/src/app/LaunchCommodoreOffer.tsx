@@ -1,6 +1,6 @@
 import { Button } from './Button';
 import { OnlyThere } from './OnlyThere';
-import { commodoreNote, type SkillsAnswer } from './launchForm';
+import { commodoreAction, commodoreNote, LOOSE_COPY_STEP, type SkillsAnswer } from './launchForm';
 
 export interface CommodoreRun {
   action: 'install' | 'update';
@@ -25,13 +25,13 @@ interface Props {
 export function LaunchCommodoreOffer({ commodore, run, warning, station, onRun }: Props) {
   const busy = run?.status === 'running' || run?.status === 'refreshing';
   const note = commodoreNote(commodore);
-  const action = commodore.state === 'missing' ? 'install' : commodore.state === 'outdated' ? 'update' : null;
+  const action = commodoreAction(commodore.state);
   if (!action && !note && !run && !warning) return null;
   const label = action === 'install' ? 'Install Commodore' : 'Update';
   return (
     <div class="commodore-offer">
       {note ? <p class="note">{note}</p> : null}
-      {commodore.state === 'unknown-version' ? <p class="note">To switch, remove the loose skills, then Install.</p> : null}
+      {commodore.state === 'unknown-version' ? <p class="note">{LOOSE_COPY_STEP}</p> : null}
       {action ? (
         <div>
           {station ? <OnlyThere label={label} station={station} /> : <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} onClick={() => onRun(action)} />}

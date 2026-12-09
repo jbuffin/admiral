@@ -11,6 +11,7 @@ type statusDock struct {
 	Fleet     string `json:"fleet"`
 	FleetName string `json:"fleet_name"`
 	Harness   string `json:"harness"`
+	Found     bool   `json:"executable_found"`
 	State     string `json:"state"`
 	Installed string `json:"installed"`
 	Minimum   string `json:"minimum"`
@@ -61,6 +62,11 @@ func TestStatusListsEveryDockOfEveryFleetWithItsState(t *testing.T) {
 	}
 	if d := got["nobin/claude"]; d.FleetName != "No binary" {
 		t.Errorf("nobin/claude fleet_name = %q, want No binary", d.FleetName)
+	}
+	for key, d := range got {
+		if want := key != "nobin/claude"; d.Found != want {
+			t.Errorf("%s executable_found = %v, want %v", key, d.Found, want)
+		}
 	}
 }
 

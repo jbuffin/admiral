@@ -82,3 +82,20 @@ func TestACommodoreThatGoesAwayDuringAHandFailsTheHandAndLeavesTheShipLive(t *te
 		t.Error("the relaunch went ahead")
 	}
 }
+
+func TestADockRemovedDuringAHandFailsTheHandAndLeavesTheShipLive(t *testing.T) {
+	t.Parallel()
+	r := newHandRig(t)
+	ref := r.queue(t, `{"kind":"issue"}`)
+	writeRef(t, ref, "https://github.com/acme/widgets/issues/9\n")
+	r.s.Launcher.Config().Fleets[0].Harnesses = nil
+	r.endTurn(t)
+
+	waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
+	if !r.afloat() {
+		t.Fatal("the ship was stopped for a relaunch that could not happen")
+	}
+	if got := outcomeLines(t, r.home, "saltpaw", "stopped"); len(got) != 0 {
+		t.Errorf("stopped records = %v, want none", got)
+	}
+}

@@ -95,6 +95,13 @@ export function sourcesForFleet<T extends SourceView>(sources: T[], fleet: Fleet
 }
 
 /** The line under the skill box for a Commodore that is outdated or a loose copy; versions are free text from a manifest. */
+/** What a dock's state lets the engineer do: install on none, update on an old one, and nothing on a loose copy, which Admiral never deletes. */
+export function commodoreAction(state: CommodoreState): 'install' | 'update' | null {
+  return state === 'missing' ? 'install' : state === 'outdated' ? 'update' : null;
+}
+
+export const LOOSE_COPY_STEP = 'To switch, remove the loose skills, then Install.';
+
 export function commodoreNote(c: SkillsAnswer['commodore']): string | null {
   if (c.state === 'outdated') return `Commodore ${c.installed} is older than this Admiral needs (${c.minimum})`;
   if (c.state === 'unknown-version') return 'Commodore version unknown (installed as loose skills)';

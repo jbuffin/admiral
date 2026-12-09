@@ -1,5 +1,6 @@
 // The only place the shell builds /api/v1 URLs.
 import { fleetApi, isLocalFleet, onStation, type CampaignAddress, type FleetAddress, type LocalFleet, type SourceAddress } from './fleetAddress';
+import type { CommodoreState } from './launchForm';
 import type { Limits } from './limitsForm';
 import { signedOut } from './session';
 import { shipApi, itemApi, otherStation, type ShipAddress } from './shipAddress';
@@ -802,10 +803,12 @@ export async function fetchUpdateStatus(): Promise<UpdateStatus | null> {
 }
 
 export interface CommodoreDock {
+  /** False when the dock's executable is not on this machine, so Commodore cannot be installed there. */
+  executable_found: boolean;
   fleet: string;
   fleet_name: string;
   harness: string;
-  state: 'missing' | 'ok' | 'outdated' | 'unknown-version';
+  state: CommodoreState;
   installed?: string;
   minimum?: string;
 }

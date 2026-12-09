@@ -2,9 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CommodoreBadge } from './CommodoreBadge';
 
-type Dock = { fleet: string; fleet_name: string; harness: string; state: string; installed?: string; minimum?: string };
+type Dock = { executable_found: boolean; fleet: string; fleet_name: string; harness: string; state: string; installed?: string; minimum?: string };
 
-const dock = (fleet: string, harness: string, state: string, extra: Partial<Dock> = {}): Dock => ({ fleet, fleet_name: fleet === 'work' ? 'Work' : 'Home', harness, state, ...extra });
+const dock = (fleet: string, harness: string, state: string, extra: Partial<Dock> = {}): Dock => ({ executable_found: true, fleet, fleet_name: fleet === 'work' ? 'Work' : 'Home', harness, state, ...extra });
 const missing = dock('work', 'claude', 'missing');
 const outdated = dock('work', 'codex', 'outdated', { installed: '3.1.0', minimum: '3.5.0' });
 const loose = dock('home', 'claude', 'unknown-version');
@@ -15,6 +15,18 @@ let statusReply: () => Response | Promise<Response>;
 let installReply: (body: Record<string, unknown>) => Response | Promise<Response>;
 let posts: Record<string, unknown>[];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+// The status answers whose bodies the component has been handed, so a test can wait for them to be read.
+let parsing: Promise<unknown>[];
+const tracked = (body: unknown) => {
+  const res = json(body);
+  const read = res.json.bind(res);
+  res.json = () => {
+    const p = read();
+    parsing.push(p);
+    return p;
+  };
+  return res;
+};
 const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
   if (String(path).endsWith('/launch-orders/commodore') && init?.method === 'POST') {
     const body = JSON.parse(init.body as string);
@@ -30,7 +42,8 @@ beforeEach(() => {
   fetchMock.mockClear();
   posts = [];
   docks = [missing];
-  statusReply = () => json({ docks });
+  parsing = [];
+  statusReply = () => tracked({ docks });
   installReply = () => json({ state: 'ok' });
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -39,10 +52,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// A badge that is absent must have looked first, or a component that never asks would pass.
+// A badge that is absent must have looked first, or a component that never asks would pass. The signal is every
+// answer handed over and read; one turn of the event loop then lets the component act on it.
 async function settled() {
   await waitFor(() => expect(reads()).toBeGreaterThan(0));
-  await new Promise((r) => setTimeout(r, 20));
+  await Promise.allSettled(fetchMock.mock.results.map((r) => r.value));
+  await Promise.allSettled(parsing);
+  await new Promise((r) => setTimeout(r, 0));
 }
 
 const notInstalled = () => screen.queryByRole('button', { name: /commodore not installed/i });
@@ -118,7 +134,7 @@ test('the badge shows without a click posting anything, and opening the sheet po
   docks = [missing, outdated];
   render(<CommodoreBadge />);
   await openSheet();
-  await new Promise((r) => setTimeout(r, 20));
+  await settled();
   expect(posts).toEqual([]);
 });
 
@@ -219,4 +235,33 @@ test('after a run every row reads the status again, including a dock that shares
   fireEvent.click(install()[0]!);
   await waitFor(() => expect(reads()).toBeGreaterThan(before));
   await waitFor(() => expect(install()).toHaveLength(0));
+});
+
+test('a dock whose executable is not on this machine gives no badge and no row', async () => {
+  docks = [dock('home', 'codex', 'missing', { executable_found: false })];
+  render(<CommodoreBadge />);
+  await settled();
+  expect(notInstalled()).toBeNull();
+  expect(update()).toBeNull();
+});
+
+test('an unfound dock gets no row beside a dock that can be set up', async () => {
+  docks = [missing, dock('home', 'codex', 'missing', { executable_found: false })];
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  expect(install()).toHaveLength(1);
+  expect(dialog.textContent).not.toContain('Home');
+});
+
+test('opening the sheet reads the status again, so a fix made since the last poll shows', async () => {
+  docks = [loose];
+  render(<CommodoreBadge />);
+  const badge = await screen.findByRole('button', { name: /commodore update/i });
+  await settled();
+  const before = reads();
+  docks = [dock('home', 'claude', 'missing')];
+  fireEvent.click(badge);
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  await waitFor(() => expect(within(dialog).getAllByRole('button', { name: 'Install Commodore' })).toHaveLength(1));
 });

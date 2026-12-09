@@ -366,7 +366,8 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if s.Launcher != nil {
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, sess.Name)
 	}
-	if sh.HandRefusal == "" {
+	// The scan reads the disk, so a ship that cannot be handed anyway skips it.
+	if sh.HandRefusal == "" && sh.SkillKind != "commodore" && sh.Status != StatusAnchored && sh.Status != StatusSailingOff {
 		sh.HandRefusal = s.handNoCommodore(sh.Fleet, sh.Harness, sh.Dir)
 	}
 	sh.OriginRepo = s.originRepo(checkoutOf(sh))

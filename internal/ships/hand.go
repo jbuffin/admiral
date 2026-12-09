@@ -180,11 +180,11 @@ func (s *Service) handNoCommodore(fleetKey, harness, dir string) string {
 	}
 	fleet, ok := s.Launcher.Config().Fleet(fleetKey)
 	if !ok {
-		return ""
+		return "fleet " + fleetKey + " is no longer in the config: a relaunch could not happen"
 	}
 	dock, ok := fleet.Harness(harness)
 	if !ok {
-		return ""
+		return "fleet " + fleet.Name + " has no " + harness + " dock any more: a relaunch could not happen"
 	}
 	if _, found := launcher.CommodoreInvocation(dock, dir); found {
 		return ""
