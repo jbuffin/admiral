@@ -11,7 +11,10 @@ import type { Item } from "./api";
 import type { AnswerCard } from "./answerCard";
 import { QuestionCall } from "./QuestionCall";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const asked = [
   {

@@ -21,8 +21,8 @@ def draw340():
     if n == 1 and not qs[0]['multi']: out += ['  Ask · ' + head(0)]
     else: out += ['  Ask  ' + '   '.join(head(i) + (' ✔' if review or marked(i) else '') for i in range(n)) + '   Submit']
     if review:
-        w = max(len(head(i)) for i in range(n)) + 5
-        out += [(head(i) + ':').ljust(w) + ans(i) for i in range(n)]
+        w = max(len(head(i)) for i in range(n)) + 3
+        out += ['  ' + (head(i) + ':').ljust(w) + ans(i) for i in range(n)]
         return out + ['  ❯ 1. Submit answers', '    2. Cancel', '  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel']
     q = qs[tab]; k = len(q['labels']); c = lambda r: '  ❯' if cur[tab] == r else '   '
     out += ['  ' + q['text']]

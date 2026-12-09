@@ -21,6 +21,7 @@ func callItems(id string, pending bool) []conversation.Item {
 	for i, multi := range []bool{false, true, false, false} {
 		it := askItem(id+"#"+string(rune('0'+i)), pending, "A", "B", "C")
 		it.Question.MultiSelect = multi
+		it.Question.Header = []string{"Colour", "Toppings", "Size", "Delivery"}[i]
 		items = append(items, it)
 	}
 	return items
@@ -47,13 +48,14 @@ func newMenuPane(t *testing.T, items []conversation.Item) *answerPane {
 func newMenuPaneDrawn(t *testing.T, items []conversation.Item, drawing string) *answerPane {
 	t.Helper()
 	type q struct {
+		Header string   `json:"header"`
 		Text   string   `json:"text"`
 		Labels []string `json:"labels"`
 		Multi  bool     `json:"multi"`
 	}
 	var qs []q
 	for _, it := range items {
-		x := q{Text: it.Question.Text, Multi: it.Question.MultiSelect}
+		x := q{Header: it.Question.Header, Text: it.Question.Text, Multi: it.Question.MultiSelect}
 		for _, o := range it.Question.Options {
 			x.Labels = append(x.Labels, o.Label)
 		}
