@@ -81,6 +81,27 @@ export function seedAdHocMember(a: Admiral, member: string, opts: { id: string; 
 export async function proveJudge(page: Page, server: string) {
   const res = await page.request.post(server + 'api/v1/harness-capabilities/check', { data: { fleet: 'zulu', harness: 'claude' } });
   expect(res.ok()).toBe(true);
+  await expectClaudeJudge(page, server);
+}
+
+/** The version the live fake claude (e2e/fakeharness/claude) prints for `--version` when nothing sets FAKE_VERSION. */
+const LIVE_FAKE_CLAUDE_VERSION = '2.1.300 (fake)';
+
+/**
+ * Stores passes for the judge's four checks on zulu's live claude dock, as a finished Check again would, so a test that only
+ * needs judge calls skips the full check: it runs every probe, the restricted sandbox runs among them, and takes about ten
+ * seconds on an idle Mac. Call before `start`, so the server's own writes to the store never race this one.
+ */
+export function seedProvenJudge(a: Admiral) {
+  const at = new Date().toISOString();
+  const passed = { passed: true, at };
+  const judge = { 'judge.no_tools': passed, 'judge.no_network': passed, 'judge.json_schema': passed, 'judge.call_cap': passed };
+  const record = { version: LIVE_FAKE_CLAUDE_VERSION, detected_at: at, versions: { [LIVE_FAKE_CLAUDE_VERSION]: judge }, probed_version: LIVE_FAKE_CLAUDE_VERSION, probed_at: at };
+  write(join(a.home, 'capabilities.json'), JSON.stringify({ fleets: { zulu: { claude: record } } }));
+}
+
+/** zulu's judge harness is claude. */
+export async function expectClaudeJudge(page: Page, server: string) {
   const caps = await page.request.get(server + 'api/v1/harness-capabilities');
   const body = (await caps.json()) as { fleets: { key: string; judge: { harness: string | null } }[] };
   expect(body.fleets.find((f) => f.key === 'zulu')!.judge.harness).toBe('claude');
