@@ -2,11 +2,30 @@ package e2e
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"testing"
 )
+
+func TestAPaneIDOnTwoServersIsReadOnTheSessionsOwn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	if err := os.MkdirAll(filepath.Join(w.home, "tmux"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, fleet := range []string{"one", "two"} {
+		if out, err := w.tmuxAt(w.fleetSock(fleet), "-f", "/dev/null", "new-session", "-d", "-s", fleet, "cat"); err != nil {
+			t.Fatalf("start %s's server: %v\n%s", fleet, err, out)
+		}
+	}
+	pane := w.mustTmux("display-message", "-p", "-t", "=two:", "#{pane_id}")
+	if got := w.on("two").mustTmux("display-message", "-p", "-t", pane, "#{session_name}"); got != "two" {
+		t.Errorf("pane %s read on session two's server is in %q, want two", pane, got)
+	}
+}
 
 // homeSocks lists the sockets an Admiral at home may have a tmux server on: the station's, then one per fleet.
 func homeSocks(home string) []string {
@@ -23,9 +42,20 @@ func killHomeTmux(home string) {
 // fleetSock is the socket a fleet with a plain key starts its ships and chat on.
 func (w *world) fleetSock(fleet string) string { return filepath.Join(w.home, "tmux", fleet+".sock") }
 
+// on is the world with every target read on the server that holds session, for a pane or window id that more than
+// one server has.
+func (w *world) on(session string) *world {
+	c := *w
+	c.pinned = w.sockFor("-t", "="+session)
+	return &c
+}
+
 // sockFor is the socket of the server holding what args target, and the station's when no server does.
 func (w *world) sockFor(args ...string) string {
 	i := slices.Index(args, "-t")
+	if i >= 0 && w.pinned != "" {
+		return w.pinned
+	}
 	if i < 0 || i+1 >= len(args) {
 		return w.sock()
 	}
@@ -53,7 +83,7 @@ func (w *world) sockFor(args ...string) string {
 	case 1:
 		return found[0]
 	}
-	w.t.Fatalf("tmux target %s is on more than one server: %v", target, found)
+	w.t.Fatalf("tmux target %s is on more than one server, so say which with on(session): %v", target, found)
 	return ""
 }
 

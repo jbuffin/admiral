@@ -48,19 +48,21 @@ func newBoundFixture(t *testing.T, bound time.Duration, wrap ...func(short strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := tmux
-	for _, w := range wrap {
-		path = w(short)
-	}
-	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: filepath.Join(short, "tmux.sock"), path: path}
+	stationSock := filepath.Join(short, "tmux.sock")
+	// Registered before wrap makes a fake, so a failed test releases the fake's gates before its servers are killed.
 	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", f.stationSock, "kill-server").Run()
+		_ = exec.Command(tmux, "-S", stationSock, "kill-server").Run()
 		fleets, _ := filepath.Glob(filepath.Join(short, "tmux", "*.sock"))
 		for _, sock := range fleets {
 			_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		}
 		_ = os.RemoveAll(short)
 	})
+	path := tmux
+	for _, w := range wrap {
+		path = w(short)
+	}
+	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: stationSock, path: path}
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	f.ctx = ctx

@@ -38,6 +38,8 @@ type world struct {
 	cloneRoot string
 	// stationSources are the order sources a station world's config declares.
 	stationSources map[string]any
+	// pinned is the one server on() reads targets on.
+	pinned string
 }
 
 // fleetInst is an instance whose environment is explicit, so a restart gets

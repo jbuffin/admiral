@@ -134,7 +134,7 @@ type Request struct {
 	Bare bool `json:"-"`
 	// Context is a woken ship's context document: the launch writes it beside the report and names it in ADMIRAL_CONTEXT.
 	Context string `json:"-"`
-	// Before runs under the launch lock with the validated checkout, just before the session is made; its error refuses the launch.
+	// Before runs after the name is held, just before the session is made, with the validated checkout; its error refuses the launch.
 	Before func(dir string) error `json:"-"`
 	// By and PR say what started a round, for the `woken` event.
 	By string `json:"-"`

@@ -2,6 +2,8 @@ package sessionhost
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -69,9 +71,36 @@ func TestReadOnceReportsAPipeHeldPastItsWaitDelay(t *testing.T) {
 	}
 }
 
-func TestWithWaitDelaySetsTheServersDelay(t *testing.T) {
+// The script's child keeps the pipes after the kill, so only the wait delay ends the call. The clock starts at the
+// kill, and the bound is the one-second default the injected delay replaces.
+func TestAHungCallReturnsWithinTheInjectedWaitDelay(t *testing.T) {
 	t.Parallel()
-	if got := NewServer("tmux", "/s").WithWaitDelay(time.Minute).waitDelay; got != time.Minute {
-		t.Errorf("waitDelay = %v, want %v", got, time.Minute)
+	dir := t.TempDir()
+	hung, tmux := filepath.Join(dir, "hung"), filepath.Join(dir, "tmux")
+	script := "#!/bin/sh\n(while [ -d '" + dir + "' ]; do sleep 0.05; done) &\n: >'" + hung + "'\nwait\n"
+	if err := os.WriteFile(tmux, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := NewServer(tmux, "/s").WithWaitDelay(time.Millisecond).run(call{ctx: ctx, args: []string{"ls"}})
+		done <- err
+	}()
+	reached, deadline := time.NewTicker(time.Millisecond), time.After(10*time.Second)
+	defer reached.Stop()
+	for _, err := os.Stat(hung); err != nil; _, err = os.Stat(hung) {
+		select {
+		case <-reached.C:
+		case <-deadline:
+			t.Fatal("the call never reached tmux")
+		}
+	}
+	killed := time.Now()
+	cancel()
+	err := <-done
+	if took := time.Since(killed); err == nil || took >= time.Second {
+		t.Errorf("the hung call returned %v after %v, want an error within the injected wait delay", err, took)
 	}
 }
