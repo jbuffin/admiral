@@ -21,12 +21,14 @@ import (
 type fleetFixture struct {
 	*mooredFixture
 	tmux, short, stationSock string
+	path                     string // the tmux the Set runs; tmux itself unless wrapped
 	station                  *sessionhost.Host
 	set                      *sessionhost.Set
 	ctx                      context.Context
 }
 
-func newFleetFixture(t *testing.T) *fleetFixture {
+// newFleetFixture runs the Set on the tmux binary wrap answers for the short home, so a test can put a fake in its way.
+func newFleetFixture(t *testing.T, wrap ...func(short string) string) *fleetFixture {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("needs tmux: skipped under -short")
@@ -40,7 +42,11 @@ func newFleetFixture(t *testing.T) *fleetFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: filepath.Join(short, "tmux.sock")}
+	path := tmux
+	for _, w := range wrap {
+		path = w(short)
+	}
+	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: filepath.Join(short, "tmux.sock"), path: path}
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", f.stationSock, "kill-server").Run()
 		fleets, _ := filepath.Glob(filepath.Join(short, "tmux", "*.sock"))
@@ -52,8 +58,8 @@ func newFleetFixture(t *testing.T) *fleetFixture {
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	f.ctx = ctx
-	f.station = sessionhost.New(tmux, f.stationSock)
-	f.set = sessionhost.NewSet(tmux, short, f.station)
+	f.station = sessionhost.New(path, f.stationSock)
+	f.set = sessionhost.NewSet(path, short, f.station)
 	f.s.Host, f.s.Servers = f.station, f.set
 	f.s.Launcher.Tmux, f.s.Launcher.Socket = tmux, f.stationSock
 	go f.station.Run(ctx)

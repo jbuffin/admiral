@@ -4,6 +4,7 @@ package launcher
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"github.com/jbuffin/admiral/internal/standing"
@@ -256,6 +257,15 @@ type Launched struct {
 	Options map[string]string // without the @admiral- prefix
 }
 
+// Fleets is what a launch needs from the set of Fleet tmux servers.
+type Fleets interface {
+	Ensure(ctx context.Context, socket string) error
+	Snapshot() (sessions []sessionhost.Session, lost map[string]bool)
+	SocketsOf(name string) []string
+}
+
+var _ Fleets = (*sessionhost.Set)(nil)
+
 type Launcher struct {
 	Tmux   string // the tmux binary
 	Socket string
@@ -284,6 +294,10 @@ type Launcher struct {
 	Checkouts Checkouts
 	// Worktrees makes the worktree a no-skill ship works in; nil runs it in the checkout.
 	Worktrees Worktrees
+	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
+	Fleets Fleets
+	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
+	EnsureTimeout time.Duration
 
 	mu sync.Mutex // one launch at a time, so two don't pick one name
 	// shared is the mu of the launcher this one was copied from by On; nil on an original.

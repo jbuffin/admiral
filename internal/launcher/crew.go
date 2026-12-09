@@ -268,5 +268,5 @@ func (l *Launcher) On(socket string) *Launcher {
 	return &Launcher{Tmux: l.Tmux, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build,
 		BeforeChat: l.BeforeChat, Config: l.Config, Kept: l.Kept, Elsewhere: l.Elsewhere,
 		AutopilotGate: l.AutopilotGate, ScoutGate: l.ScoutGate, Warn: l.Warn, Guidance: l.Guidance,
-		Checkouts: l.Checkouts, Worktrees: l.Worktrees, shared: l.lock()}
+		Checkouts: l.Checkouts, Worktrees: l.Worktrees, Fleets: l.Fleets, EnsureTimeout: l.EnsureTimeout, shared: l.lock()}
 }
