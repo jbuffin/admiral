@@ -219,7 +219,7 @@ func TestAGitHubWorktreeShipsLaunchTextSaysHowToReviewOrChangeAnExistingPullRequ
 			t.Errorf("launch text = %q, want it built from the command %q", text, cmd)
 		}
 	}
-	for _, want := range []string{"gh pr checkout", "another worktree", "in origin"} {
+	for _, want := range []string{"gh pr checkout", "another worktree", "in origin", "isCrossRepository is false", "default branch"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("launch text = %q, want it to contain %q", text, want)
 		}
