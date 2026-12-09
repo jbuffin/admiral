@@ -302,12 +302,12 @@ func (w *kqueue) remove(name string, unwatchFiles bool) error {
 		return err
 	}
 
+	// Forget the watch before closing: an Add on another goroutine can be handed this number the moment it is closed.
+	isDir := w.watches.remove(info.wd, name)
 	unix.Close(info.wd)
 	if w.afterClose != nil {
 		w.afterClose(info.wd)
 	}
-
-	isDir := w.watches.remove(info.wd, name)
 
 	// Find all watched paths that are in this directory that are not external.
 	if unwatchFiles && isDir {
