@@ -23,6 +23,7 @@ const (
 	fixFailed  = "failed"
 
 	actionSwitch = "switch"
+	actionNone   = "none" // nothing is run: the record only says what to do by hand
 )
 
 const codeNothingToFix = "nothing-to-fix"
@@ -71,7 +72,7 @@ func fixAction(d dockState, named bool) string {
 		return actionSwitch
 	// Asked for by name, an unreadable version gets a record that says what to do by hand.
 	case d.State.State == commodore.StateUnknownVersion && named:
-		return string(commodore.Install)
+		return actionNone
 	}
 	return ""
 }
@@ -155,7 +156,7 @@ func (s *Service) serveFix(w http.ResponseWriter, r *http.Request) {
 			s.record(fleet.Key, dock.Name, rec)
 			unlock()
 			if rec.State == fixFailed {
-				log.Printf("admiral: Commodore %s failed on %s/%s: %s", rec.Action, fleet.Key, dock.Name, rec.Message)
+				log.Printf("admiral: fixing Commodore (%s) failed on %s/%s: %s", rec.Action, fleet.Key, dock.Name, rec.Message)
 			}
 			if s.FixDone != nil {
 				s.FixDone(fleet.Key, dock.Name)

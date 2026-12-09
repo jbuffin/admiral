@@ -323,7 +323,7 @@ func draftCampaign(c *mcpClient, raw json.RawMessage) (string, error) {
 	return "Left a campaign draft in the Inbox, not created: the engineer reviews it there and creates or dismisses it. Link it in your reply: /app/inbox/_admiral/item/" + url.PathEscape(r.ID), nil
 }
 
-// fleetGetHarness is fleetGet with the optional harness argument sent as ?harness=.
+// fixCommodore starts a fix on the chat's own fleet, on one dock when harness is given.
 func fixCommodore(c *mcpClient, raw json.RawMessage) (string, error) {
 	var a struct{ Harness string }
 	if err := json.Unmarshal(raw, &a); err != nil {
@@ -339,6 +339,7 @@ func fixCommodore(c *mcpClient, raw json.RawMessage) (string, error) {
 	return c.post(path, map[string]string{"harness": a.Harness})
 }
 
+// fleetGetHarness is fleetGet with the optional harness argument sent as ?harness=.
 func fleetGetHarness(rest string) func(*mcpClient, json.RawMessage) (string, error) {
 	return func(c *mcpClient, raw json.RawMessage) (string, error) {
 		var a struct{ Harness string }

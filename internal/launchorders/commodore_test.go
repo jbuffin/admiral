@@ -256,6 +256,9 @@ func TestSkillsReportsALooseCommodoreAsUnknownVersion(t *testing.T) {
 	if _, has := c["installed"]; has {
 		t.Errorf("commodore = %v, want no installed version for a loose skill", c)
 	}
+	if path, _ := c["path"].(string); c["loose"] != true || !strings.HasSuffix(path, filepath.Join("skills", "commodore")) {
+		t.Errorf("commodore = %v, want loose, with the folder it loads from", c)
+	}
 }
 
 func TestSkillsReportsAPluginWithNoManifestVersionAsUnknownVersion(t *testing.T) {
@@ -263,8 +266,12 @@ func TestSkillsReportsAPluginWithNoManifestVersionAsUnknownVersion(t *testing.T)
 	r.installPlugin("claude", "3.5.0")
 	manifest := filepath.Join(r.identity("work", "claude"), "plugins", "cache", "jbuffinskills", "jasonbuffin", "3.5.0", ".claude-plugin", "plugin.json")
 	writeFile(t, manifest, `{"name":"jasonbuffin","skills":["./skills/engineering/"]}`)
-	if c := r.commodoreField("work", "claude"); c["state"] != "unknown-version" {
+	c := r.commodoreField("work", "claude")
+	if c["state"] != "unknown-version" {
 		t.Errorf("commodore = %v, want unknown-version", c)
+	}
+	if path, _ := c["path"].(string); c["loose"] != nil || path == "" {
+		t.Errorf("commodore = %v, want the folder it loads from, and not loose", c)
 	}
 }
 
@@ -358,6 +365,8 @@ func TestUpdateIsRefusedUnlessTheStateIsOutdated(t *testing.T) {
 		r = newCmdRigWith(t, r, inst)
 		if code, body := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "update"}); code != http.StatusConflict {
 			t.Errorf("update from %s = %d %v, want 409", c.name, code, body)
+		} else if state, _ := body["state"].(map[string]any); (state["loose"] == true) != (c.version == "loose") {
+			t.Errorf("update from %s answers state %v, want it to say whether the copy is loose", c.name, state)
 		}
 		if got := inst.called(); len(got) != 0 {
 			t.Errorf("update from %s ran the installer: %q", c.name, got)

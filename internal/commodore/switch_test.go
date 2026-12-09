@@ -127,7 +127,9 @@ type switchInstaller struct {
 	runner *commodore.Runner
 	// version is what the fake plugin writes for each action.
 	version map[commodore.Action]string
-	ran     []commodore.Action
+	// fails names the actions the fake harness refuses.
+	fails map[commodore.Action]bool
+	ran   []commodore.Action
 }
 
 func (i *switchInstaller) Run(ctx context.Context, dock config.Harness, a commodore.Action) (string, error) {
@@ -137,6 +139,9 @@ func (i *switchInstaller) Run(ctx context.Context, dock config.Harness, a commod
 		env[k] = v
 	}
 	env["FAKE_PLUGIN_VERSION"] = i.version[a]
+	if i.fails[a] {
+		env["FAKE_PLUGIN"] = "fail"
+	}
 	dock.Env = env
 	return i.runner.Run(ctx, dock, a)
 }
@@ -271,4 +276,90 @@ func TestSwitchPutsEverythingBackWhenTheLooseCopyStillWins(t *testing.T) {
 	assertSkillAt(t, teammates, "agent-teammates")
 	assertContains(t, "message", res.Message, commodoreDir, "put everything back")
 	assertContains(t, "steps", strings.Join(res.Steps, "\n"), "mv "+commodoreDir+" "+r.backupRoot(), "Switch to plugin")
+}
+
+func TestSwitchLeavesACopyThatAnotherFleetsDockLinksTo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		harness, other, identityVar string
+		folder                      func(*rig) string
+	}{
+		"a Claude dock linking into the shared agents folder": {"codex", "claude", "CLAUDE_CONFIG_DIR", (*rig).agentsSkills},
+		"a Copilot dock linking into this identity":           {"claude", "copilot", "COPILOT_HOME", (*rig).identitySkills},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, tc.harness)
+			dir := looseSkill(t, tc.folder(r), "commodore")
+			otherHome, otherIdentity := t.TempDir(), t.TempDir()
+			link := filepath.Join(otherIdentity, "skills", "commodore")
+			if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dir, link); err != nil {
+				t.Fatal(err)
+			}
+			s := r.switcher()
+			s.Others = []commodore.OtherDock{{FleetName: "Work", Dock: config.Harness{Name: tc.other, Env: map[string]string{"HOME": otherHome, tc.identityVar: otherIdentity}}}}
+
+			res := s.Run(context.Background())
+
+			if res.Code != "shared-copy" {
+				t.Fatalf("code = %q, want shared-copy (%+v)", res.Code, res)
+			}
+			assertContains(t, "message", res.Message, "Work")
+			assertSkillAt(t, dir, "commodore")
+			assertSkillAt(t, link, "commodore")
+			assertGone(t, r.backupRoot())
+		})
+	}
+}
+
+// The other fleet's link passes through this dock's own link, which the switch would move.
+func TestSwitchLeavesALinkThatAnotherFleetsLinkPassesThrough(t *testing.T) {
+	r := newRig(t, "claude")
+	target := looseSkill(t, filepath.Join(r.home, "checkout"), "commodore")
+	own := filepath.Join(r.identitySkills(), "commodore")
+	otherIdentity := t.TempDir()
+	link := filepath.Join(otherIdentity, "skills", "commodore")
+	for from, to := range map[string]string{own: target, link: own} {
+		if err := os.MkdirAll(filepath.Dir(from), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, from); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := r.switcher()
+	s.Others = []commodore.OtherDock{{FleetName: "Work", Dock: config.Harness{Name: "claude", Env: map[string]string{"HOME": t.TempDir(), "CLAUDE_CONFIG_DIR": otherIdentity}}}}
+
+	res := s.Run(context.Background())
+
+	if res.Code != "shared-copy" {
+		t.Fatalf("code = %q, want shared-copy (%+v)", res.Code, res)
+	}
+	assertSkillAt(t, link, "commodore")
+}
+
+func TestAFailedUpdateAfterASwitchStillSaysHowToUndoIt(t *testing.T) {
+	r := newRig(t, "claude")
+	looseSkill(t, r.identitySkills(), "commodore")
+	s := r.switcher()
+	s.Installer = &switchInstaller{runner: r.runner(), version: map[commodore.Action]string{commodore.Install: "3.4.0"}, fails: map[commodore.Action]bool{commodore.Update: true}}
+
+	res := s.Run(context.Background())
+
+	if res.Code != commodore.FailCommand {
+		t.Fatalf("code = %q, want %q (%+v)", res.Code, commodore.FailCommand, res)
+	}
+	backup := filepath.Join(r.backupRoot(), "home-claude", "20261209T231500Z")
+	if res.Backup != backup {
+		t.Errorf("backup = %q, want %q", res.Backup, backup)
+	}
+	steps := strings.Join(res.Steps, "\n")
+	update, undo := strings.Index(steps, "claude plugin update"), strings.Index(steps, "mv "+backup+"/identity-skills/commodore "+r.identitySkills()+"/")
+	if update < 0 || undo < update {
+		t.Errorf("steps = %q, want the update commands, then the undo", res.Steps)
+	}
+	if strings.Contains(res.Message, backup) {
+		t.Errorf("message = %q, want only what the command said", res.Message)
+	}
 }

@@ -322,11 +322,26 @@ func (s *Service) serveSkills(w http.ResponseWriter, r *http.Request) {
 	cmd := struct {
 		Found bool   `json:"found"`
 		Name  string `json:"name"`
-		commodore.State
-	}{State: commodore.Detect(dock)}
+		answerState
+	}{answerState: detectAnswer(dock)}
 	cmd.Name, cmd.Found = skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
 	// FindCommodore answers "" when it finds nothing, so Name needs no reset.
 	writeJSON(w, http.StatusOK, map[string]any{"mark": skillindex.Mark(dock.Name), "skills": list, "commodore": cmd})
+}
+
+// answerState is looseState as a skills read or an install answers it: the extra fields only when the version can't be read.
+type answerState struct {
+	commodore.State
+	Loose bool   `json:"loose,omitempty"`
+	Path  string `json:"path,omitempty"`
+}
+
+func detectAnswer(d config.Harness) answerState {
+	l := detectLoose(d)
+	if l.State.State != commodore.StateUnknownVersion {
+		l.Path = ""
+	}
+	return answerState(l)
 }
 
 // serveCommodoreStatus reads Commodore's state on every dock of every fleet; it installs nothing.
@@ -336,23 +351,30 @@ type dockState struct {
 	Harness   string `json:"harness"`
 	// Found is false when the dock's executable is not on this machine, so Commodore cannot be installed there.
 	Found bool `json:"executable_found"`
+	looseState
+	Fix *fixRecord `json:"fix,omitempty"`
+}
+
+// looseState is a dock's Commodore state, and whether it loads from a plain skill folder rather than the harness plugin.
+type looseState struct {
 	commodore.State
-	// Loose is true when Commodore loads from a plain commodore skill folder, not the harness plugin.
-	Loose bool       `json:"loose"`
-	Path  string     `json:"path,omitempty"`
-	Fix   *fixRecord `json:"fix,omitempty"`
+	// Loose is true when Commodore loads from a plain commodore skill folder.
+	Loose bool   `json:"loose"`
+	Path  string `json:"path,omitempty"`
+}
+
+func detectLoose(d config.Harness) looseState {
+	c, detected := skillindex.LookupCommodore(d.Name, d.Environ(), "")
+	return looseState{State: commodore.StateOf(c, detected), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
 }
 
 func (s *Service) dockState(f config.Fleet, d config.Harness) dockState {
 	// The record is read first, so a fix reported done never carries the state from before it.
 	fix := s.fix(f.Key, d.Name)
-	c, detected := skillindex.LookupCommodore(d.Name, d.Environ(), "")
 	return dockState{
 		Fleet: f.Key, FleetName: f.Name, Harness: d.Name, Found: d.Found,
-		State: commodore.StateOf(c, detected),
-		Loose: detected && c.Plugin == "" && c.Name == "commodore",
-		Path:  c.Dir,
-		Fix:   fix,
+		looseState: detectLoose(d),
+		Fix:        fix,
 	}
 }
 
@@ -426,7 +448,7 @@ func writeCoded(w http.ResponseWriter, status int, code, msg string) {
 // commodoreDone is the answer to a run that worked: the dock's new state, the plugin version it now has, and the
 // commands to run by hand when the state is still not ok.
 type commodoreDone struct {
-	commodore.State
+	answerState
 	Version  string   `json:"version,omitempty"`
 	Warning  string   `json:"warning,omitempty"`
 	Commands []string `json:"commands,omitempty"`
@@ -471,7 +493,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": "Commodore is " + before.State + " here, so there is nothing to update",
 			"code":  codeNothingToUpdate,
-			"state": before,
+			"state": detectAnswer(dock),
 		})
 		return
 	}
@@ -482,7 +504,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	}
 	// The run finishes even if the client goes away, so a half-done install is not left behind.
 	out, err := installer.Run(context.WithoutCancel(r.Context()), dock, action)
-	done := commodoreDone{State: commodore.Detect(dock), Version: commodore.Version(dock)}
+	done := commodoreDone{answerState: detectAnswer(dock), Version: commodore.Version(dock)}
 	if errors.Is(err, commodore.ErrAutoUpdate) {
 		log.Printf("admiral: Commodore installed on %s/%s: %v", fleet.Key, dock.Name, err)
 		done.Warning = err.Error()

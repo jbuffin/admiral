@@ -41,7 +41,7 @@ type Switch struct {
 	Rename     func(from, to string) error // nil is os.Rename
 }
 
-// SwitchResult is how a switch ended: Code is empty when it worked. Steps undo a done switch, or finish a failed one by hand.
+// SwitchResult is how a switch ended: Code is empty when it worked. Steps are the commands that undo a done switch, or a failed one's markdown steps to finish by hand.
 type SwitchResult struct {
 	State   State
 	Code    string
@@ -121,8 +121,8 @@ func (s Switch) Run(ctx context.Context) SwitchResult {
 		if out, err := s.Installer.Run(ctx, s.Dock, Update); err != nil {
 			failed := s.failedRun(err, out, Update)
 			failed.Backup = res.Backup
-			if res.Backup != "" {
-				failed.Message += "\nThe loose copies are in `" + res.Backup + "`."
+			for _, undo := range res.Steps {
+				failed.Steps = append(failed.Steps, "To undo the switch: `"+undo+"`")
 			}
 			return failed
 		}
@@ -133,12 +133,15 @@ func (s Switch) Run(ctx context.Context) SwitchResult {
 
 // plan lists the loose skill folders to move, or the failure when Commodore's sits in a folder another fleet reads.
 func (s Switch) plan(names []string, backup string) ([]move, *SwitchResult) {
-	read := map[string][]string{} // resolved folder to the other fleets that read it
+	var others []reach
 	for _, o := range s.Others {
 		for _, d := range skillindex.LooseDirs(o.Dock.Name, o.Dock.Environ()) {
-			key := resolved(d.Dir)
-			if !slices.Contains(read[key], o.FleetName) {
-				read[key] = append(read[key], o.FleetName)
+			others = append(others, reach{o.FleetName, resolved(d.Dir)})
+			entries, _ := os.ReadDir(d.Dir)
+			for _, e := range entries {
+				for _, p := range linkedPaths(filepath.Join(d.Dir, e.Name())) {
+					others = append(others, reach{o.FleetName, p})
+				}
 			}
 		}
 	}
@@ -159,12 +162,13 @@ func (s Switch) plan(names []string, backup string) ([]move, *SwitchResult) {
 			}
 			here = append(here, move{from, filepath.Join(backup, d.Label, name), d})
 		}
+		readers := readersOf(others, key)
 		switch {
-		case read[key] == nil:
+		case len(readers) == 0:
 			moves = append(moves, here...)
 		case slices.ContainsFunc(here, func(m move) bool { return filepath.Base(m.from) == "commodore" }):
 			blocked = append(blocked, here...)
-			for _, f := range read[key] {
+			for _, f := range readers {
 				if !slices.Contains(fleets, f) {
 					fleets = append(fleets, f)
 				}
@@ -210,7 +214,7 @@ func (s Switch) failedRun(err error, output string, a Action) SwitchResult {
 	return s.failed(code, message, steps)
 }
 
-// RunFailure is a failed run's code, its message with the end of the output, and the commands that do the same by hand.
+// RunFailure is a failed run's code, its message with the end of the output, and the commands that do the same by hand, as markdown.
 func RunFailure(harness string, a Action, output string, err error) (code, message string, steps []string) {
 	code = FailCommand
 	var run *RunError
@@ -221,7 +225,10 @@ func RunFailure(harness string, a Action, output string, err error) (code, messa
 	if tail := LastLines(output, 20); tail != "" {
 		message += "\n" + tail
 	}
-	return code, message, Commands(harness, a)
+	for _, c := range Commands(harness, a) {
+		steps = append(steps, "`"+c+"`")
+	}
+	return code, message, steps
 }
 
 func byHand(path, backup string) []string {
@@ -247,6 +254,39 @@ func putBack(moves []move, rename func(from, to string) error) string {
 		return ""
 	}
 	return "Admiral couldn't put these back, so they are still in the backup: " + strings.Join(left, ", ") + "."
+}
+
+// reach is a path another fleet's dock loads through: a loose folder, or a step of a link in one.
+type reach struct{ fleet, path string }
+
+// readersOf names the fleets that load through the folder or something in it.
+func readersOf(others []reach, folder string) []string {
+	var fleets []string
+	for _, r := range others {
+		in := r.path == folder || strings.HasPrefix(r.path, folder+string(filepath.Separator))
+		if in && !slices.Contains(fleets, r.fleet) {
+			fleets = append(fleets, r.fleet)
+		}
+	}
+	return fleets
+}
+
+// linkedPaths lists every path a link passes through to its target, since moving any of them breaks it.
+func linkedPaths(path string) []string {
+	var out []string
+	// The bound ends a link loop.
+	for range 40 {
+		target, err := os.Readlink(path)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(resolved(filepath.Dir(path)), target)
+		}
+		path = filepath.Join(resolved(filepath.Dir(target)), filepath.Base(target))
+		out = append(out, path)
+	}
+	return out
 }
 
 // resolved is a folder's path with its links followed, so two ways to one folder compare equal.

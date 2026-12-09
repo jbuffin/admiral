@@ -363,6 +363,9 @@ func TestAnUnreadableVersionIsFixedOnlyByHand(t *testing.T) {
 	if f.State != "failed" || f.Code != "unknown-version" {
 		t.Fatalf("fix = %+v, want failed unknown-version", f)
 	}
+	if f.Action != "none" {
+		t.Errorf("action = %q, want none: nothing is installed or updated", f.Action)
+	}
 	if path == "" || !strings.Contains(f.Message, path) || !strings.Contains(f.Message, "its version can't be read") {
 		t.Errorf("message = %q (path %q), want it to name the folder and say the version can't be read", f.Message, path)
 	}
