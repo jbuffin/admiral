@@ -40,6 +40,8 @@ type Service struct {
 
 	// Resolve finds the server a ship runs on; nil attaches on Socket.
 	Resolve sessionhost.Resolver
+	// Sockets lists the servers a session is on, from the cache; nil reads Host, the station's alone.
+	Sockets func(session string) []string
 
 	// Host and Setup are optional and serve the setup terminal, watched like a ship but
 	// never listed as one.

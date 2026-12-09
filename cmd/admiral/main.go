@@ -427,6 +427,7 @@ func serve(args []string) error {
 	lockRoute := &lockroute.Route{Set: resourceSet, Stopping: stopping, OnTake: func() { resourceService.Broadcast() }}
 	bridgeService := bridge.New(tmuxPath, sock, shipService)
 	bridgeService.Resolve = sessionhost.NewResolver(servers, tmuxPath)
+	bridgeService.Sockets = servers.SocketsOf
 	if exe, err := os.Executable(); err == nil && tmuxPath != "" {
 		bridgeService.Host, bridgeService.Setup = host, &bridge.SetupCommand{Exe: exe, Home: dir}
 	}
