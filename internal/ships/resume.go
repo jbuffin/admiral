@@ -15,7 +15,10 @@ const enterPause = 300 * time.Millisecond
 // `stop`), never into a crew boat. One line goes in literally, so a slash command
 // runs; more lines go as one bracketed paste.
 func (s *Service) TypeResume(session, text string) (afloat, typed bool, err error) {
-	sess, ok := s.find(session)
+	sess, ok, err := s.findOne(session)
+	if err != nil {
+		return true, false, err // afloat: the text waits, it is not finished for a ship that is gone
+	}
 	if !ok {
 		// Before the host's first snapshot every ship is missing: wait, so a
 		// restart does not finish a text for a ship that is still afloat.

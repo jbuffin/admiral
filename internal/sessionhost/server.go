@@ -2,6 +2,7 @@ package sessionhost
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -28,7 +29,7 @@ type Server struct {
 }
 
 // WithWaitDelay bounds how long a canceled call waits for a child holding tmux's pipes; zero keeps one second.
-func (s Server) WithWaitDelay(d time.Duration) Server { return s }
+func (s Server) WithWaitDelay(d time.Duration) Server { s.waitDelay = d; return s }
 
 func NewServer(tmux, socket string) Server { return Server{tmux: tmux, socket: socket} }
 
@@ -107,7 +108,7 @@ func (s Server) run(c call) (string, error) {
 	cmd := exec.CommandContext(c.ctx, s.tmux, append(argv, c.args...)...)
 	if c.ctx.Done() != nil {
 		// A client hands its output to the server, so a hung server holds the pipe open after the client is killed.
-		cmd.WaitDelay = time.Second
+		cmd.WaitDelay = cmp.Or(s.waitDelay, time.Second)
 	}
 	if !s.keepEnv {
 		for _, kv := range os.Environ() {

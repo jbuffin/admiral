@@ -39,16 +39,16 @@ func probe(port, dir string) (shipsBody, bool) {
 
 // readShips prefers the running server so the status matches the dashboard, and
 // falls back to tmux with the server down.
-func readShips(port, dir string) (list []ships.Ship, running bool, err error) {
+func readShips(port, dir string, warn io.Writer) (list []ships.Ship, running bool, err error) {
 	if body, ok := probe(port, dir); ok {
 		return body.Ships, true, nil
 	}
-	list, err = shipsFromTmux(dir)
+	list, err = shipsFromTmux(dir, warn)
 	return list, false, err
 }
 
-func shipsFromTmux(dir string) ([]ships.Ship, error) {
-	sessions, err := shipSessions(dir)
+func shipsFromTmux(dir string, warn io.Writer) ([]ships.Ship, error) {
+	sessions, err := shipSessionsWarning(dir, warn)
 	if err != nil {
 		return nil, err
 	}
@@ -61,6 +61,11 @@ func shipsFromTmux(dir string) ([]ships.Ship, error) {
 }
 
 func shipSessions(dir string) ([]sessionhost.Session, error) {
+	return shipSessionsWarning(dir, io.Discard)
+}
+
+// shipSessionsWarning is shipSessions that says which servers it could not read, when the others answered.
+func shipSessionsWarning(dir string, warn io.Writer) ([]sessionhost.Session, error) {
 	tmux, err := sessionhost.FindTmux()
 	if err != nil {
 		return nil, fmt.Errorf("tmux not found on PATH")
@@ -69,6 +74,7 @@ func shipSessions(dir string) ([]sessionhost.Session, error) {
 	if err != nil && len(sessions) == 0 {
 		return nil, err
 	}
+	warnUnread(warn, err)
 	var out []sessionhost.Session
 	for _, s := range sessions {
 		if s.IsShip() {
@@ -76,6 +82,12 @@ func shipSessions(dir string) ([]sessionhost.Session, error) {
 		}
 	}
 	return out, nil
+}
+
+func warnUnread(w io.Writer, err error) {
+	if err != nil {
+		fmt.Fprintln(w, "warning: some ships may be missing:", printable(err.Error()))
+	}
 }
 
 // The fields come from option text an agent can write, so none reaches the
@@ -121,7 +133,7 @@ func Ships(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	list, running, err := readShips(*port, dir)
+	list, running, err := readShips(*port, dir, std.Err)
 	if err != nil {
 		return err
 	}

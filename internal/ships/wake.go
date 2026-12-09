@@ -330,7 +330,10 @@ func (s *Service) wakeable(session string, needResume bool) (moor.Record, *launc
 		}
 	}
 	s.mooredMu.Unlock()
-	sess, live := s.find(session)
+	sess, live, err := s.findOne(session)
+	if err != nil {
+		return rec, &launcher.Error{Status: http.StatusConflict, Msg: err.Error()}
+	}
 	switch {
 	case live && found:
 		return rec, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " is live, and only a moored ship can be woken"}

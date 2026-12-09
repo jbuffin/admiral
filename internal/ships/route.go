@@ -62,10 +62,24 @@ func (s *Service) hostOfName(name string) (sessionhost.Session, *sessionhost.Hos
 		return sessionhost.Session{}, s.Host, nil
 	case 1:
 		h, err := s.hostOn(socks[0])
+		for _, row := range s.view().Sessions() {
+			if row.Name == name {
+				return row, h, err
+			}
+		}
 		return sessionhost.Session{}, h, err
 	}
 	slices.Sort(socks)
 	return sessionhost.Session{}, nil, fmt.Errorf("ship %q is on more than one tmux server: %s", name, strings.Join(socks, ", "))
+}
+
+// findOne is find for a writer: it refuses a name on two servers, where find takes whichever row comes first.
+func (s *Service) findOne(name string) (sessionhost.Session, bool, error) {
+	row, _, err := s.hostOfName(name)
+	if err != nil {
+		return sessionhost.Session{}, false, err
+	}
+	return row, row.Name == name && row.IsShip(), nil
 }
 
 func (s *Service) setOptions(ctx context.Context, name string, opts map[string]string) error {
