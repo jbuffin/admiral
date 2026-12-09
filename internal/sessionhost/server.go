@@ -432,10 +432,20 @@ func (s Server) HasSession(ctx context.Context, name string) bool {
 // session, counts as done: the harness may exit on its own before the kill arrives.
 func (s Server) KillSession(ctx context.Context, name string) error {
 	_, err := s.run(call{ctx: ctx, args: []string{"kill-session", "-t", "=" + name}})
-	if err != nil && (IsNoSession(err) || strings.Contains(err.Error(), "no server running") || noSocketAnswers(err)) {
+	if sessionGone(err) {
 		return nil
 	}
 	return err
+}
+
+// SessionGone says the server answered that it holds no such session; no answer in time is not gone.
+func (s Server) SessionGone(ctx context.Context, name string) bool {
+	_, err := s.run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + name}})
+	return sessionGone(err)
+}
+
+func sessionGone(err error) bool {
+	return err != nil && (IsNoSession(err) || strings.Contains(err.Error(), "no server running") || noSocketAnswers(err))
 }
 
 // noSocketAnswers reports a socket nothing listens on; a permission or path-length error may hide a live session.

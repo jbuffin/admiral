@@ -311,7 +311,7 @@ type Launcher struct {
 type launchState struct {
 	mu sync.Mutex // one name pick at a time, so two launches don't pick one name
 	// picked is the sessions of launches that the live names don't show yet.
-	picked map[string]bool
+	picked map[string]*nameHold
 	crews  sync.Map // socket → *sync.Mutex
 }
 
@@ -830,8 +830,40 @@ func (l *Launcher) viewReady(sock string) *Error {
 	return nil
 }
 
+type nameHold struct {
+	sock string // the server its session was made on, "" while the launch runs
+}
+
+// dropDead frees the held names whose session ended before any view listed it: session's, or every one when it is "".
+// Each server is asked outside the lock.
+func (l *Launcher) dropDead(session string) {
+	st := l.state()
+	st.mu.Lock()
+	made := map[string]*nameHold{}
+	for s, h := range st.picked {
+		if h.sock != "" && (session == "" || s == session) {
+			made[s] = h
+		}
+	}
+	st.mu.Unlock()
+	for s, h := range made {
+		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+		gone := sessionhost.NewServer(l.Tmux, h.sock).SessionGone(ctx, s)
+		cancel()
+		if !gone {
+			continue
+		}
+		st.mu.Lock()
+		if st.picked[s] == h { // not a hold taken while the server was asked
+			delete(st.picked, s)
+		}
+		st.mu.Unlock()
+	}
+}
+
 // holdName picks the launch's name and holds it until releaseName, so the rest of the launch runs unlocked.
 func (l *Launcher) holdName(req Request, branchDir string) (name, session string, err error) {
+	l.dropDead(req.Session)
 	st := l.state()
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -839,21 +871,23 @@ func (l *Launcher) holdName(req Request, branchDir string) (name, session string
 		return "", "", err
 	}
 	if st.picked == nil {
-		st.picked = map[string]bool{}
+		st.picked = map[string]*nameHold{}
 	}
-	st.picked[session] = true
+	st.picked[session] = &nameHold{}
 	return name, session, nil
 }
 
 // releaseName gives the name back once the live names show its session, or the launch made none. A view that does not
-// show it yet keeps the name until a later pick sees it there.
+// show it yet keeps the name until a later pick sees it there, or finds the session ended on its server.
 func (l *Launcher) releaseName(session, sock string, created bool) {
-	if created && l.Fleets != nil && !l.listedOn(sock, session) {
-		return
-	}
+	unlisted := created && l.Fleets != nil && !l.listedOn(sock, session)
 	st := l.state()
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	if unlisted {
+		st.picked[session].sock = sock
+		return
+	}
 	delete(st.picked, session)
 }
 
@@ -913,7 +947,7 @@ func (l *Launcher) nameFor(req Request, branchDir string) (name, session string,
 		return "", "", err
 	}
 	// A hold the view now shows is spent, and the view answers for it.
-	if sessions[req.Session] || l.state().picked[req.Session] {
+	if sessions[req.Session] || l.state().picked[req.Session] != nil {
 		return "", "", refuse(http.StatusConflict, "ship %s is already live", req.Session)
 	}
 	return req.Name, req.Session, nil

@@ -256,3 +256,64 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 		}
 	}
 }
+
+func TestANameHeldForASessionThatEndedUnlistedIsFreed(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal("tmux is required:", err)
+	}
+	for what, relaunch := range map[string]bool{"a relaunch of the ship": true, "a launch that picks": false} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			home, err := os.MkdirTemp("/tmp", "fn")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sock := filepath.Join(home, "tmux", "work.sock")
+			t.Cleanup(func() {
+				_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
+				_ = os.RemoveAll(home)
+			})
+			exe := filepath.Join(home, "fake-claude")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(home, "src")
+			for _, d := range []string{dir, filepath.Dir(sock)} {
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dock := config.Harness{Name: "claude", Executable: exe, Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": dir}}
+			cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{dir}, Harnesses: []config.Harness{dock}}}}
+			// The view never lists the session, as when it dies before its server is next read.
+			l := &Launcher{Tmux: tmux, Socket: filepath.Join(home, "tmux.sock"), Home: home, Fleets: viewFleets{},
+				Elsewhere: allBut(names[7]), Config: func() *config.Config { return cfg }}
+			request := Request{Fleet: "work", Harness: "claude", Dir: dir, Skill: Skill{Kind: "none"}}
+			first, lerr := l.Launch(request)
+			if lerr != nil {
+				t.Fatal(lerr)
+			}
+			if relaunch {
+				request.Name, request.Session = names[7], first.Session
+			}
+			// While the session is on the server its name stays taken: a relaunch is refused and a pick takes another.
+			second, lerr := l.Launch(request)
+			if relaunch && lerr == nil || !relaunch && (lerr != nil || second.Session == first.Session) {
+				t.Fatalf("a launch beside the live session = %+v, %v", second, lerr)
+			}
+
+			if out, err := exec.Command(tmux, "-S", sock, "kill-session", "-t", "="+first.Session).CombinedOutput(); err != nil {
+				t.Fatalf("end the session: %v: %s", err, out)
+			}
+
+			if again, lerr := l.Launch(request); lerr != nil || again.Session != first.Session {
+				t.Fatalf("the launch after its session ended = %+v, %v, want session %q", again, lerr, first.Session)
+			}
+		})
+	}
+}
