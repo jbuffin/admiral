@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, LAUNCH_TIMEOUT_MS } from './api';
 import type { LocalFleet } from './fleetAddress';
 import type { CommodoreRun } from './LaunchCommodoreOffer';
+import { commodoreFailed, commodoreSucceeded, type CommodoreDone, type CommodoreOutcome } from './commodoreOutcome';
 
 // A map by dock that a late async result can read and write without a stale closure.
 function useByDock<T>() {
@@ -23,17 +24,17 @@ export function useCommodoreRun(local: LocalFleet | null, harness: string) {
   const dockNow = useRef(dock);
   dockNow.current = dock;
   const runs = useByDock<CommodoreRun>();
-  const warnings = useByDock<string>();
-  // The warning of a good run shows once the skills are read again, with the answer it belongs to.
-  const warnNext = useRef<Record<string, string>>({});
+  const notes = useByDock<CommodoreOutcome>();
+  // What a good run came to shows once the skills are read again, with the answer it belongs to.
+  const noteNext = useRef<Record<string, CommodoreOutcome>>({});
   // Bumped after a good run, so the skills are read again for the same dock.
   const [refresh, setRefresh] = useState(0);
 
   const settle = (d: string) => {
     runs.put(d, undefined);
-    const text = warnNext.current[d];
-    delete warnNext.current[d];
-    if (text) warnings.put(d, text);
+    const note = noteNext.current[d];
+    delete noteNext.current[d];
+    if (note) notes.put(d, note);
   };
 
   // A dock left while its re-read was pending never sees that read land.
@@ -47,11 +48,12 @@ export function useCommodoreRun(local: LocalFleet | null, harness: string) {
     const cur = runs.now.current[d];
     if (cur && cur.status !== 'failed') return;
     runs.put(d, { action, status: 'running' });
-    warnings.put(d, undefined);
-    delete warnNext.current[d];
-    const r = await call<{ state: string; warning?: string }>('POST', '/launch-orders/commodore', { fleet, harness, action }, undefined, { timeoutMs: LAUNCH_TIMEOUT_MS });
-    if (!r.ok) return runs.put(d, { action, status: 'failed', error: r.error, output: r.output, commands: r.commands });
-    if (typeof r.data.warning === 'string') warnNext.current[d] = r.data.warning;
+    notes.put(d, undefined);
+    delete noteNext.current[d];
+    const ask = { action, harness, fleet: fleet ?? '' };
+    const r = await call<CommodoreDone>('POST', '/launch-orders/commodore', { fleet, harness, action }, undefined, { timeoutMs: LAUNCH_TIMEOUT_MS });
+    if (!r.ok) return runs.put(d, { action, status: 'failed', outcome: commodoreFailed(ask, r) });
+    noteNext.current[d] = commodoreSucceeded(ask, r.data ?? { state: '' });
     if (dockNow.current !== d) return settle(d);
     runs.put(d, { action, status: 'refreshing' });
     setRefresh((n) => n + 1);
@@ -59,7 +61,8 @@ export function useCommodoreRun(local: LocalFleet | null, harness: string) {
 
   return {
     run: runs.map[dock] ?? null,
-    warning: warnings.map[dock] ?? null,
+    /** What the last good run on this dock came to. */
+    note: notes.map[dock] ?? null,
     refresh,
     start,
     /** The skills of this dock have been read again. */

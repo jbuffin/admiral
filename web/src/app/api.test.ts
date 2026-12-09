@@ -73,7 +73,7 @@ const hangUntilAborted = () =>
       }),
   );
 
-const timedOut = (limit: string) => ({ ok: false, error: `Admiral didn't answer in ${limit}. It may still finish, so check before trying again.` });
+const timedOut = (limit: string) => ({ ok: false, error: `Admiral didn't answer in ${limit}. It may still finish, so check before trying again.`, timedOut: true });
 
 describe('call timeout', () => {
   beforeEach(() => vi.useFakeTimers());

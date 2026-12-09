@@ -610,3 +610,123 @@ func TestAnAutoUpdateFailureAfterAGoodInstallIs200WithAWarning(t *testing.T) {
 		t.Errorf("body = %v, want the state too", body)
 	}
 }
+
+// Every answer but a plain good run names its outcome with a code, so the page can say what happened and what to do.
+func TestEveryRefusalNamesItsCode(t *testing.T) {
+	r := newCmdRig(t, &fakeInstaller{}, nil)
+	for _, c := range []struct {
+		name string
+		body any
+		want string
+	}{
+		{"unknown fleet", map[string]string{"fleet": "nope", "harness": "claude", "action": "update"}, "fleet-not-found"},
+		{"a fleet with no such dock", map[string]string{"fleet": "nobin", "harness": "codex", "action": "update"}, "no-dock"},
+		{"an unknown action", map[string]string{"fleet": "work", "harness": "claude", "action": "remove"}, "bad-request"},
+	} {
+		if _, body := r.post(c.body); body["code"] != c.want {
+			t.Errorf("%s: code = %v, want %s (%v)", c.name, body["code"], c.want, body)
+		}
+	}
+	resp, err := http.Post(r.srv.URL+"/api/launch-orders/commodore", "application/json", strings.NewReader("{not json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if body["code"] != "bad-request" {
+		t.Errorf("a body that is not JSON: code = %v, want bad-request", body["code"])
+	}
+}
+
+func TestNothingToUpdateNamesItsCodeAndTheStateItFound(t *testing.T) {
+	r := newCmdRig(t, nil, nil)
+	r.installPlugin("claude", "3.5.0")
+	r = newCmdRigWith(t, r, &fakeInstaller{})
+	code, body := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "update"})
+	if code != http.StatusConflict || body["code"] != "nothing-to-update" {
+		t.Fatalf("update of a current Commodore = %d %v, want 409 nothing-to-update", code, body)
+	}
+	if !reflect.DeepEqual(body["state"], map[string]any{"state": "ok"}) {
+		t.Errorf("state = %v, want ok", body["state"])
+	}
+}
+
+func TestABusyDockNamesItsCode(t *testing.T) {
+	inst := &fakeInstaller{entered: make(chan string), release: make(chan struct{}), err: errors.New("exit status 1")}
+	r := newCmdRig(t, inst, nil)
+	first := make(chan int, 1)
+	go func() {
+		code, _ := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "install"})
+		first <- code
+	}()
+	select {
+	case <-inst.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first request never reached the installer")
+	}
+	if _, body := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "install"}); body["code"] != "busy" {
+		t.Errorf("second request: %v, want code busy", body)
+	}
+	close(inst.release)
+	<-first
+}
+
+func TestAFailedRunNamesHowItFailedAndWhichCommand(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		err         error
+		code, cmd   string
+		wantCommand bool
+	}{
+		{"exit status", &commodore.RunError{Code: commodore.FailCommand, Command: "claude plugin update jasonbuffin@jbuffinskills", Err: errors.New("exit status 1")}, "command-failed", "claude plugin update jasonbuffin@jbuffinskills", true},
+		{"timeout", &commodore.RunError{Code: commodore.FailTimedOut, Command: "claude plugin update jasonbuffin@jbuffinskills", Err: errors.New("timed out after 5m0s")}, "timed-out", "claude plugin update jasonbuffin@jbuffinskills", true},
+		{"unsupported", &commodore.RunError{Code: commodore.FailUnsupported, Err: errors.New("cannot update Commodore")}, "unsupported-harness", "", false},
+		{"an error of no known kind", errors.New("exit status 2"), "command-failed", "", false},
+	} {
+		r := newCmdRig(t, nil, nil)
+		r.installPlugin("claude", "3.1.0")
+		r = newCmdRigWith(t, r, &fakeInstaller{err: c.err})
+		code, body := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "update"})
+		if code != http.StatusBadGateway || body["code"] != c.code {
+			t.Errorf("%s: %d %v, want 502 %s", c.name, code, body, c.code)
+			continue
+		}
+		if got, has := body["command"]; has != c.wantCommand || (has && got != c.cmd) {
+			t.Errorf("%s: command = %v, want %q", c.name, got, c.cmd)
+		}
+	}
+}
+
+func TestAMissingBinaryNamesItsCode(t *testing.T) {
+	r := newCmdRig(t, nil, nil)
+	if _, body := r.post(map[string]string{"fleet": "nobin", "harness": "claude", "action": "install"}); body["code"] != "no-executable" {
+		t.Errorf("install with no binary: %v, want code no-executable", body)
+	}
+}
+
+func TestAGoodUpdateAnswersTheNewVersionAndNoCommands(t *testing.T) {
+	r := newCmdRig(t, nil, nil)
+	r.installPlugin("claude", "3.1.0")
+	r = newCmdRigWith(t, r, r.installerWriting("3.6.0"))
+	code, body := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "update"})
+	if code != http.StatusOK || body["state"] != "ok" || body["version"] != "3.6.0" {
+		t.Fatalf("update = %d %v, want 200, ok and version 3.6.0", code, body)
+	}
+	if _, has := body["commands"]; has {
+		t.Errorf("commands = %v, want none after a good update", body["commands"])
+	}
+}
+
+func TestAnUpdateThatRanButLeftCommodoreOutdatedAnswersTheCommandsToRunByHand(t *testing.T) {
+	r := newCmdRig(t, nil, nil)
+	r.installPlugin("claude", "3.1.0")
+	r = newCmdRigWith(t, r, r.installerWriting("3.2.0"))
+	code, body := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "update"})
+	if code != http.StatusOK || body["state"] != "outdated" || body["installed"] != "3.2.0" || body["version"] != "3.2.0" {
+		t.Fatalf("update = %d %v, want 200, still outdated at 3.2.0", code, body)
+	}
+	if !reflect.DeepEqual(body["commands"], []any{"claude plugin update jasonbuffin@jbuffinskills"}) {
+		t.Errorf("commands = %v, want the update command", body["commands"])
+	}
+}

@@ -265,3 +265,53 @@ test('opening the sheet reads the status again, so a fix made since the last pol
   await waitFor(() => expect(reads()).toBeGreaterThan(before));
   await waitFor(() => expect(within(dialog).getAllByRole('button', { name: 'Install Commodore' })).toHaveLength(1));
 });
+
+test('a good update says Commodore is updated to the new version and that no action is needed', async () => {
+  docks = [outdated];
+  installReply = () => {
+    docks = [ok('work', 'codex')];
+    return json({ state: 'ok', version: '3.6.0' });
+  };
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  fireEvent.click(updateButtons()[0]!);
+  expect(await within(dialog).findByText('Commodore is updated to 3.6.0.')).toBeTruthy();
+  expect(within(dialog).getByText('Nothing to worry about.')).toBeTruthy();
+  expect(dialog.textContent).toMatch(/No action needed\./);
+});
+
+test('a failed update says which command failed, that it is a real problem, and what to do, with the output and the command to run by hand', async () => {
+  docks = [outdated];
+  const commands = ['codex plugin marketplace upgrade jbuffinskills'];
+  installReply = () => json({ error: `${commands[0]}: exit status 1`, code: 'command-failed', command: commands[0], output: 'fatal: could not read from remote', commands, state: { state: 'outdated', installed: '3.1.0', minimum: '3.5.0' } }, 502);
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  fireEvent.click(updateButtons()[0]!);
+  expect(await within(dialog).findByText("codex plugin marketplace upgrade jbuffinskills failed, so Commodore wasn't updated.")).toBeTruthy();
+  expect(within(dialog).getByText('This is a real problem: Commodore on this dock is unchanged.')).toBeTruthy();
+  expect(within(dialog).getByText(/^Read the output below for the reason/)).toBeTruthy();
+  expect(dialog.querySelector('pre')?.textContent).toBe('fatal: could not read from remote');
+  expect(within(dialog).getByText(commands[0]!, { selector: 'code.commodore-command' })).toBeTruthy();
+  expect(updateButtons()).toHaveLength(1);
+});
+
+test('an update refused because Commodore is already current says there is nothing to worry about', async () => {
+  docks = [outdated];
+  installReply = () => json({ error: 'Commodore is ok here, so there is nothing to update', code: 'nothing-to-update', state: { state: 'ok' } }, 409);
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  fireEvent.click(updateButtons()[0]!);
+  expect(await within(dialog).findByText('Commodore is already up to date on this dock, so there was nothing to update.')).toBeTruthy();
+  expect(within(dialog).getByText(/^Nothing to worry about/)).toBeTruthy();
+  expect(dialog.querySelector('.commodore-outcome .warn')).toBeNull();
+});
+
+test('an update that cannot reach Admiral says so, and that it is not a Commodore problem', async () => {
+  docks = [outdated];
+  installReply = () => Promise.reject(new TypeError('Failed to fetch'));
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  fireEvent.click(updateButtons()[0]!);
+  expect(await within(dialog).findByText("This page couldn't reach Admiral, so the update may not have started.")).toBeTruthy();
+  expect(dialog.textContent).toContain('not a problem with Commodore');
+});

@@ -78,7 +78,7 @@ function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDock[]; re
 }
 
 function CommodoreDockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<void> }) {
-  const { run, warning, start, read } = useCommodoreRun({ key: dock.fleet }, dock.harness);
+  const { run, note, start, read } = useCommodoreRun({ key: dock.fleet }, dock.harness);
   const readNow = useRef(read);
   readNow.current = read;
   // Docks can share one identity, so every row reads again after any run.
@@ -112,7 +112,7 @@ function CommodoreDockRow({ dock, reload }: { dock: CommodoreDock; reload: () =>
           onClick={() => void start(action)}
         />
       ) : null}
-      <CommodoreRunNotes run={run} warning={warning} />
+      <CommodoreRunNotes run={run} note={note} />
     </div>
   );
 }

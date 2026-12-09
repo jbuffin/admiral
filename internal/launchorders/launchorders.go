@@ -342,7 +342,31 @@ func (s *Service) serveCommodoreStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"docks": docks})
 }
 
+// The codes of the commodore route's refusals, beside commodore's Fail* codes for a run that failed.
+const (
+	codeBadRequest      = "bad-request"
+	codeFleetNotFound   = "fleet-not-found"
+	codeNoDock          = "no-dock"
+	codeBusy            = "busy"
+	codeNothingToUpdate = "nothing-to-update"
+	codeInternal        = "internal"
+)
+
+func writeCoded(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
+}
+
+// commodoreDone is the answer to a run that worked: the dock's new state, the plugin version it now has, and the
+// commands to run by hand when the state is still not ok.
+type commodoreDone struct {
+	commodore.State
+	Version  string   `json:"version,omitempty"`
+	Warning  string   `json:"warning,omitempty"`
+	Commands []string `json:"commands,omitempty"`
+}
+
 // serveCommodore installs or updates Commodore as a plugin in a dock's own identity.
+// Every answer but a plain 200 carries a code, so the page can say what happened and what to do next.
 func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Fleet   string `json:"fleet"`
@@ -350,22 +374,22 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 		Action  string `json:"action"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
+		writeCoded(w, http.StatusBadRequest, codeBadRequest, "request is not valid JSON: "+err.Error())
 		return
 	}
 	fleet, ok := s.Config.Current().Fleet(req.Fleet)
 	if !ok {
-		writeError(w, http.StatusNotFound, "fleet "+req.Fleet+" not found")
+		writeCoded(w, http.StatusNotFound, codeFleetNotFound, "fleet "+req.Fleet+" not found")
 		return
 	}
 	dock, ok := fleet.Harness(req.Harness)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "fleet "+fleet.Name+" has no "+req.Harness+" dock")
+		writeCoded(w, http.StatusBadRequest, codeNoDock, "fleet "+fleet.Name+" has no "+req.Harness+" dock")
 		return
 	}
 	action := commodore.Action(req.Action)
 	if action != commodore.Install && action != commodore.Update {
-		writeError(w, http.StatusBadRequest, `action must be "install" or "update"`)
+		writeCoded(w, http.StatusBadRequest, codeBadRequest, `action must be "install" or "update"`)
 		return
 	}
 	// Fleets can share one identity, and its settings and plugin cache take one writer at a time.
@@ -373,7 +397,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	s.installing.Lock()
 	if s.running[key] {
 		s.installing.Unlock()
-		writeError(w, http.StatusConflict, "Commodore is already being installed or updated on this dock")
+		writeCoded(w, http.StatusConflict, codeBusy, "Commodore is already being installed or updated on this dock")
 		return
 	}
 	if s.running == nil {
@@ -389,38 +413,53 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 
 	before := commodore.Detect(dock)
 	if action == commodore.Update && before.State != commodore.StateOutdated {
-		writeError(w, http.StatusConflict, "Commodore is "+before.State+" here, so there is nothing to update")
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": "Commodore is " + before.State + " here, so there is nothing to update",
+			"code":  codeNothingToUpdate,
+			"state": before,
+		})
 		return
 	}
 	installer := s.Installer
 	if installer == nil {
 		home, err := filepath.Abs(s.Home)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeCoded(w, http.StatusInternalServerError, codeInternal, err.Error())
 			return
 		}
 		installer = &commodore.Runner{Home: home, Timeout: commodore.InstallTimeout}
 	}
 	// The run finishes even if the client goes away, so a half-done install is not left behind.
 	out, err := installer.Run(context.WithoutCancel(r.Context()), dock, action)
+	done := commodoreDone{State: commodore.Detect(dock), Version: commodore.Version(dock)}
 	if errors.Is(err, commodore.ErrAutoUpdate) {
 		log.Printf("admiral: Commodore installed on %s/%s: %v", fleet.Key, dock.Name, err)
-		writeJSON(w, http.StatusOK, struct {
-			commodore.State
-			Warning string `json:"warning"`
-		}{commodore.Detect(dock), err.Error()})
-		return
+		done.Warning = err.Error()
+		err = nil
 	}
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{
+		code, command := commodore.FailCommand, ""
+		var re *commodore.RunError
+		if errors.As(err, &re) {
+			code, command = re.Code, re.Command
+		}
+		body := map[string]any{
 			"error":    err.Error(),
+			"code":     code,
 			"output":   commodore.LastLines(out, 20),
 			"commands": commodore.Commands(dock.Name, action),
-			"state":    commodore.Detect(dock),
-		})
+			"state":    done.State,
+		}
+		if command != "" {
+			body["command"] = command
+		}
+		writeJSON(w, http.StatusBadGateway, body)
 		return
 	}
-	writeJSON(w, http.StatusOK, commodore.Detect(dock))
+	if done.State.State != commodore.StateOK {
+		done.Commands = commodore.Commands(dock.Name, action)
+	}
+	writeJSON(w, http.StatusOK, done)
 }
 
 // serveShipSkills lists the skills a ship's or boat's message box offers: its
