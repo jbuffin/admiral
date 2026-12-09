@@ -305,8 +305,16 @@ One harness session and the identity that outlives it, launched by the engineer,
 _Avoid_: boat (for the lead), agent, card
 
 **Session host**:
-The process that owns ships' terminals on a station and keeps them running when Admiral restarts or upgrades: tmux on Admiral's own socket on a Mac, and Admiral's own ConPTY host (`admiral host`) on Windows. It is the only record of a live ship.
+The process that owns ships' terminals on a station and keeps them running when Admiral restarts or upgrades: tmux on a Mac (one **Fleet tmux server** per fleet and the **Station tmux server**), and Admiral's own ConPTY host (`admiral host`) on Windows. It is the only record of a live ship.
 _Avoid_: tmux (for both), terminal server, multiplexer
+
+**Fleet tmux server**:
+The tmux server that runs one fleet's ships, crew windows and chat on a Mac, on its own socket under `<home>/tmux/`. It starts on the first launch into the fleet and is not restarted when it dies: its ships are lost, other fleets carry on, and the next launch starts it again.
+_Avoid_: fleet server, the tmux server (when one fleet's is meant)
+
+**Station tmux server**:
+The tmux server on `<home>/tmux.sock`. It holds `_admiral`, `_setup` and the ships launched before each fleet had its own server, which keep running there. Admiral restarts it if it dies and never kills it.
+_Avoid_: station server, the tmux server (when this one is meant), shared server
 
 **Scout**:
 A ship that looks at something (a repo, logs, the web, an issue) and reports back, changing nothing and opening no PR. It runs to the end, leaves its findings and sails off on its own; AdmiralBot sends it and brings its findings to the engineer.
@@ -422,7 +430,7 @@ A ship whose harness has exited with an error. It stays anchored, still in open 
 _Avoid_: docked, finished, done
 
 **Lost**:
-A ship whose session disappeared without ending, through a reboot, a crash or a killed tmux server or session. It keeps its name and waits in open water until the engineer resumes it under the same name or dismisses it. Only its own station marks it lost: a ship on a station that can't be reached is offline, not lost.
+A ship whose session disappeared without ending, through a reboot, a crash or a killed tmux session or tmux server (only the ships on that Fleet tmux server or the Station tmux server are lost). It keeps its name and waits in open water until the engineer resumes it under the same name or dismisses it. Only its own station marks it lost: a ship on a station that can't be reached is offline, not lost.
 _Avoid_: crashed, dead, orphaned
 
 **Moored**:

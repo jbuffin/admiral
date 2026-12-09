@@ -52,8 +52,9 @@ Everything lives in `~/.admiral/`, or in `$ADMIRAL_HOME` if you set it: your con
 
 ```sh
 admiral service uninstall
-tmux -S ~/.admiral/tmux.sock kill-server   # ends every running ship; use $ADMIRAL_HOME/tmux.sock if you set it
+for s in ~/.admiral/tmux/*.sock; do tmux -S "$s" kill-server; done   # ends each fleet's ships; use $ADMIRAL_HOME/tmux/ if you set it
+tmux -S ~/.admiral/tmux.sock kill-server   # ends ships started before fleets had their own server; use $ADMIRAL_HOME/tmux.sock if you set it
 brew uninstall admiral                     # or, for a script install: rm ~/.local/bin/admiral (or <PREFIX>/bin/admiral)
 ```
 
-Admiral's tmux server and its ships outlive the service, so end them with `kill-server` before you delete the data folder. Uninstalling leaves `~/.admiral/`; delete it to remove everything.
+Admiral's tmux servers (one per fleet, and the station's) and their ships outlive the service, so end each with `kill-server` before you delete the data folder. Uninstalling leaves `~/.admiral/`; delete it to remove everything.
