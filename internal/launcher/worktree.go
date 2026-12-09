@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,7 +33,8 @@ var errGitTimeout = errors.New("timed out")
 func worktreePath(home, session string) string { return filepath.Join(home, "worktrees", session) }
 
 // GitWorktrees makes worktrees under $ADMIRAL_HOME/worktrees with git. Timeout bounds each git call; zero means 30s.
-type GitWorktrees struct{ Timeout time.Duration }
+// RemoteTimeout bounds the calls that talk to origin instead; zero means Timeout.
+type GitWorktrees struct{ Timeout, RemoteTimeout time.Duration }
 
 // boundedGit runs one git call in dir that ends at the deadline and can never wait on a person: no credential or
 // host-key prompt, unless the engineer's environment already says how git should ask.
@@ -79,6 +81,11 @@ func (g GitWorktrees) git(dir string, args ...string) (string, error) {
 	return boundedGit(g.Timeout, dir, args...)
 }
 
+// remote is git for a call that talks to origin.
+func (g GitWorktrees) remote(dir string, args ...string) (string, error) {
+	return boundedGit(cmp.Or(g.RemoteTimeout, g.Timeout), dir, args...)
+}
+
 func fetchFailed(dir string, err error) error {
 	if errors.Is(err, errGitTimeout) {
 		return fmt.Errorf("fetching the origin remote of %s timed out: %w", dir, err)
@@ -98,7 +105,7 @@ func (g GitWorktrees) Fetch(dir string) (string, error) {
 		return g.localDefault(dir)
 	}
 	// A plain fetch doesn't set refs/remotes/origin/HEAD, so ask the remote which branch is its default.
-	head, err := g.git(dir, "ls-remote", "--symref", "origin", "HEAD")
+	head, err := g.remote(dir, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", fetchFailed(dir, err)
 	}
@@ -112,7 +119,7 @@ func (g GitWorktrees) Fetch(dir string) (string, error) {
 		return "", fmt.Errorf("the origin remote of %s names no default branch", dir)
 	}
 	tracking := "refs/remotes/origin/" + branch
-	if _, err := g.git(dir, "fetch", "--quiet", "origin", "+refs/heads/"+branch+":"+tracking); err != nil {
+	if _, err := g.remote(dir, "fetch", "--quiet", "origin", "+refs/heads/"+branch+":"+tracking); err != nil {
 		return "", fetchFailed(dir, err)
 	}
 	return tracking, nil

@@ -492,7 +492,8 @@ func TestARelaunchOfAShipWithNoWorktreeRunsInTheCheckoutAndMakesNone(t *testing.
 
 func TestALaunchWhoseFetchHangsIsRefusedAsTimedOutAndPutsNoShipToSea(t *testing.T) {
 	p, _, _ := worktreeRig(t)
-	p.l.Worktrees = GitWorktrees{Timeout: 200 * time.Millisecond}
+	// Only the call the shim hangs gets the short bound: a healthy one on a loaded machine may take longer.
+	p.l.Worktrees = GitWorktrees{RemoteTimeout: 200 * time.Millisecond}
 	real, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
