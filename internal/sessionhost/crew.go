@@ -161,10 +161,10 @@ func ReadCrew(tmux, sock, session string) ([]Crew, error) {
 }
 
 // The server's bell handling only flags ships, so a Codex crew boat that rang is marked
-// needs you on its own pane here.
-func crewBell(tmux, sock string) string {
-	t := shQuote(tmux) + " -S " + shQuote(sock)
-	return `crew=$(` + t + ` show-options -wqv -t "$2" @admiral-crew-name)` + "\n" +
-		`harness=$(` + t + ` show-options -wqv -t "$2" @admiral-harness)` + "\n" +
-		`if [ -n "$crew" ] && [ "$harness" = codex ]; then ` + t + ` set-option -p -t "$2" @admiral-reason bell \; set-option -p -t "$2" @admiral-state needs_you; fi` + "\n"
+// needs you on its own pane here. The script's first argument is the socket and its third the window.
+func crewBell(tmux string) string {
+	t := shQuote(tmux) + ` -S "$1"`
+	return `crew=$(` + t + ` show-options -wqv -t "$3" @admiral-crew-name)` + "\n" +
+		`harness=$(` + t + ` show-options -wqv -t "$3" @admiral-harness)` + "\n" +
+		`if [ -n "$crew" ] && [ "$harness" = codex ]; then ` + t + ` set-option -p -t "$3" @admiral-reason bell \; set-option -p -t "$3" @admiral-state needs_you; fi` + "\n"
 }

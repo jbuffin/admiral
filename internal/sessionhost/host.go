@@ -195,6 +195,8 @@ type Session struct {
 	Subagents []Subagent
 	// PanePaths is every pane's current directory, by window then pane; a path is whatever the pane's process chose.
 	PanePaths []string
+	// Socket is the tmux server the session lives on; a Set fills it in.
+	Socket string
 }
 
 // The chat's Claude can set options on its own session and must not make itself a
@@ -213,6 +215,7 @@ const (
 	Bell
 	Resumed // the first read after a Reset
 	Reset   // the connection to tmux was lost: no sessions are known until it is back
+	Gone    // a Fleet tmux server is dead and stays dead until Ensure: Sessions holds the names it last held
 )
 
 type Event struct {
@@ -222,6 +225,10 @@ type Event struct {
 	Value   string
 	Status  int
 	Signal  string // PaneDied: set when a signal killed the pane (Status is then 0)
+	// Socket is the tmux server the event came from.
+	Socket string
+	// Sessions is the names a Gone server last held, without _admiral.
+	Sessions []string
 }
 
 type Host struct {
@@ -229,6 +236,18 @@ type Host struct {
 	tmux      string // the tmux binary
 	env       []string
 	pollEvery time.Duration // how often a quiet host reads again; tests shorten it
+	// retryEvery is the wait before Run reconnects; tests shorten it.
+	retryEvery time.Duration
+	// home holds harness/bell.sh, one script for every server; empty means the socket's directory.
+	home string
+	// noStart makes connect refuse to start a server (tmux -N), so a server that died is never revived by a reconnect.
+	noStart bool
+	// alwaysReset sends Reset for every loss, even with no ships held; a Set's fleet members do.
+	alwaysReset bool
+	// forward gets every event too; a Set merges them.
+	forward func(Event)
+	// onRead runs after each successful read.
+	onRead func()
 
 	mu       sync.Mutex
 	sessions map[string]Session
@@ -257,7 +276,7 @@ func New(tmux, sock string) *Host {
 			env = append(env, kv)
 		}
 	}
-	return &Host{sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, sessions: map[string]Session{},
+	return &Host{sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
 		subs: map[chan Event]struct{}{}, wake: make(chan struct{}, 1), ready: make(chan struct{})}
 }
 
@@ -344,14 +363,17 @@ func (h *Host) Run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(h.retryEvery):
 		}
 	}
 }
 
 func (h *Host) connect(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, h.tmux, "-f", "/dev/null", "-S", h.sock, "-u", "-C", "new-session", "-A", "-s", Internal,
-		"tail", "-f", "/dev/null")
+	args := []string{"-f", "/dev/null", "-S", h.sock, "-u"}
+	if h.noStart {
+		args = append([]string{"-N"}, args...)
+	}
+	cmd := exec.CommandContext(ctx, h.tmux, append(args, "-C", "new-session", "-A", "-s", Internal, "tail", "-f", "/dev/null")...)
 	cmd.Env = h.env
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -408,17 +430,40 @@ func (h *Host) connect(ctx context.Context) error {
 }
 
 // The script stamps the ringing pane with the time and its own pid, so two bells in a second differ.
+// It is one file for every server and takes the socket as its first argument, so a bell on one server marks only that server's pane.
 func (h *Host) bellHook() (string, error) {
-	script := filepath.Join(filepath.Dir(h.sock), "harness", "bell.sh")
-	body := "#!/bin/sh\n" + shQuote(h.tmux) + " -S " + shQuote(h.sock) +
-		` set-option -p -t "$2" @admiral-bell "$(date +%s)-$$"` + "\n" + crewBell(h.tmux, h.sock)
+	h.mu.Lock()
+	home := h.home
+	h.mu.Unlock()
+	if home == "" {
+		home = filepath.Dir(h.sock)
+	}
+	script := filepath.Join(home, "harness", "bell.sh")
+	body := "#!/bin/sh\n" + shQuote(h.tmux) + ` -S "$1" set-option -p -t "$3" @admiral-bell "$(date +%s)-$$"` + "\n" + crewBell(h.tmux)
 	if err := os.MkdirAll(filepath.Dir(script), 0o700); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+	// Written aside and renamed, so a server running the script never reads half of it while another host rewrites it.
+	tmp, err := os.CreateTemp(filepath.Dir(script), "bell.sh.*")
+	if err != nil {
 		return "", err
 	}
-	run := "run-shell -b " + tmuxQuote(shQuote(script)+" #{q:hook_session_name} #{hook_window}")
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.WriteString(body); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if err := tmp.Chmod(0o700); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp.Name(), script); err != nil {
+		return "", err
+	}
+	run := "run-shell -b " + tmuxQuote(shQuote(script)+" #{q:socket_path} #{q:hook_session_name} #{hook_window}")
 	return "set-hook -g alert-bell " + tmuxQuote(run), nil
 }
 
@@ -452,6 +497,9 @@ func (h *Host) poll(ctx context.Context) error {
 	h.noteClashes(crewClashes(rows, known))
 	h.set(next, unreadable, partial, true)
 	h.once.Do(func() { close(h.ready) })
+	if h.onRead != nil {
+		h.onRead()
+	}
 	return nil
 }
 
@@ -606,6 +654,7 @@ func (h *Host) set(next map[string]Session, unreadable []string, partial, ok boo
 		}
 	}
 	var events []Event
+	wasLost := h.lost
 	if !ok {
 		h.lost = true
 	} else if h.lost {
@@ -613,6 +662,8 @@ func (h *Host) set(next map[string]Session, unreadable []string, partial, ok boo
 		events = append(events, Event{Kind: Resumed})
 	}
 	for name, s := range next {
+		s.Socket = h.sock
+		next[name] = s
 		old, had := prev[name]
 		if !had {
 			events = append(events, Event{Kind: SessionAdded, Session: name})
@@ -638,9 +689,13 @@ func (h *Host) set(next map[string]Session, unreadable []string, partial, ok boo
 			events = append(events, Event{Kind: SessionRemoved, Session: name})
 		}
 	}
-	if !ok && len(prev) > 0 {
+	if !ok && ((h.alwaysReset && !wasLost) || len(prev) > 0) {
 		events = append(events, Event{Kind: Reset})
 	}
+	for i := range events {
+		events[i].Socket = h.sock
+	}
+	forward := h.forward
 	if next == nil {
 		next = map[string]Session{}
 	}
@@ -662,6 +717,9 @@ func (h *Host) set(next map[string]Session, unreadable []string, partial, ok boo
 			case ch <- ev:
 			default:
 			}
+		}
+		if forward != nil {
+			forward(ev)
 		}
 	}
 }

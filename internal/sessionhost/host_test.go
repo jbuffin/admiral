@@ -65,7 +65,7 @@ func TestBellsAndPaneDeath(t *testing.T) {
 	}
 }
 
-// tmuxRig makes a short-pathed dir for one test's tmux server and kills the server when the test ends.
+// tmuxRig makes a short-pathed dir for one test's tmux servers and kills them when the test ends.
 func tmuxRig(t *testing.T, tmux string) (dir, sock string) {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "sh")
@@ -75,6 +75,11 @@ func tmuxRig(t *testing.T, tmux string) (dir, sock string) {
 	sock = filepath.Join(dir, "tmux.sock")
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
+		// A Set's Fleet servers listen under <dir>/tmux.
+		fleets, _ := filepath.Glob(filepath.Join(dir, "tmux", "*.sock"))
+		for _, f := range fleets {
+			_ = exec.Command(tmux, "-S", f, "kill-server").Run()
+		}
 		_ = os.RemoveAll(dir)
 	})
 	return dir, sock
