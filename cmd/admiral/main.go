@@ -1008,7 +1008,8 @@ func serve(args []string) error {
 		<-drained
 		var restart *restartRequest
 		if errors.As(context.Cause(ctx), &restart) {
-			restart.bound = lis.Addr()
+			host, _, _ := net.SplitHostPort(lis.Addr()) // Addr is the address as asked for, so a :0 port is still 0 in it
+			restart.bound = net.JoinHostPort(host, port)
 			return restart
 		}
 		return nil
