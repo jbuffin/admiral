@@ -33,6 +33,7 @@ func (m Map) Question(option int) (keys string, ok bool) {
 
 // CallQuestion is one question of a call and its answer: the listed options chosen (1-based, ascending) and an Other text.
 type CallQuestion struct {
+	Header string
 	Text   string
 	Labels []string
 	Multi  bool

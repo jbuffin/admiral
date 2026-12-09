@@ -436,8 +436,8 @@ func TestClaudeCallPlanChecksReadTheRecordedScreensOf2_1_340(t *testing.T) {
 		}
 		return string(b)
 	}
-	colour := keymap.CallQuestion{Text: "Which colour?", Labels: labels("Red", "Green", "Blue"), Other: "purple please"}
-	toppings := keymap.CallQuestion{Text: "Which toppings?", Labels: labels("Cheese", "Ham", "Olives"), Multi: true, Choose: []int{1}, Other: "extra jalapenos"}
+	colour := keymap.CallQuestion{Header: "Colour", Text: "Which colour?", Labels: labels("Red", "Green", "Blue"), Other: "purple please"}
+	toppings := keymap.CallQuestion{Header: "Toppings", Text: "Which toppings?", Labels: labels("Cheese", "Ham", "Olives"), Multi: true, Choose: []int{1}, Other: "extra jalapenos"}
 	plan, ok := claudeMap(t).Plan([]keymap.CallQuestion{colour, toppings})
 	if !ok {
 		t.Fatal("no plan")
@@ -471,12 +471,53 @@ func TestClaudeCallPlanChecksReadTheRecordedScreensOf2_1_340(t *testing.T) {
 			t.Errorf("the recorded %s screen is seen as a fresh first menu", name)
 		}
 	}
-	other, _ := claudeMap(t).Plan([]keymap.CallQuestion{{Text: "Which colour?", Labels: labels("Red", "Green", "Blue"), Other: "green"}, toppings})
-	if other.Review(read("batch-review")) {
-		t.Error("the recorded review of purple please is accepted for green")
+	review := func(qs ...keymap.CallQuestion) bool {
+		p, ok := claudeMap(t).Plan(qs)
+		if !ok {
+			t.Fatal("no plan")
+		}
+		return p.Review(read("batch-review"))
+	}
+	colourWith := func(c keymap.CallQuestion) keymap.CallQuestion {
+		c.Header, c.Text, c.Labels = "Colour", "Which colour?", labels("Red", "Green", "Blue")
+		return c
+	}
+	toppingsWith := toppings
+	for name, qs := range map[string][]keymap.CallQuestion{
+		"purple please for green":      {colourWith(keymap.CallQuestion{Other: "green"}), toppings},
+		"purple please for purple":     {colourWith(keymap.CallQuestion{Other: "purple"}), toppings},
+		"Cheese, jalapenos for Cheese": {colour, func() keymap.CallQuestion { t := toppingsWith; t.Other = ""; return t }()},
+		"an option for the Other":      {colourWith(keymap.CallQuestion{Choose: []int{1}}), toppings},
+		"a question missing":           {toppings},
+		"another header":               {func() keymap.CallQuestion { c := colour; c.Header = "Shade"; return c }(), toppings},
+		"no header to check":           {func() keymap.CallQuestion { c := colour; c.Header = ""; return c }(), toppings},
+	} {
+		if review(qs...) {
+			t.Errorf("the recorded review of purple please and Cheese, extra jalapenos is accepted for %s", name)
+		}
+	}
+	listed := func(extra string) string {
+		return strings.Replace(read("batch-review"), "  Toppings:  Cheese, extra jalapenos", "  Toppings:  Cheese, extra jalapenos"+extra, 1)
+	}
+	if !plan.Review(listed("")) {
+		t.Error("the review is not accepted for the intended answers")
+	}
+	if plan.Review(listed(", Ham")) {
+		t.Error("a review that lists a stray tick after the answers is accepted")
+	}
+	if plan.Review(strings.Replace(read("batch-review"), "  Colour:", "  Extra:     something\n  Colour:", 1)) {
+		t.Error("a review that lists an extra line is accepted")
 	}
 	if plan.Submit.Done(read("batch-review")) {
 		t.Error("the review screen satisfies Submit before it was sent")
+	}
+	three, _ := claudeMap(t).Plan([]keymap.CallQuestion{colour, toppings, {Header: "Size", Text: "Which size?", Labels: labels("Small", "Large"), Other: "medium"}})
+	if three.Fresh(read("batch-q1-menu")) {
+		t.Error("a three-question plan is fresh on the two-question menu")
+	}
+	lone, _ := claudeMap(t).Plan([]keymap.CallQuestion{{Header: "Size", Text: "Which colour?", Labels: labels("Red"), Other: "x"}, toppings})
+	if lone.Fresh(read("batch-q1-menu")) {
+		t.Error("a plan whose headers are not on the tab line is fresh")
 	}
 	if !plan.Submit.Done(read("after-batch-submit")) {
 		t.Error("the pane after Submit does not satisfy Submit")
@@ -492,12 +533,16 @@ func TestClaudeCallPlanChecksReadTheRecordedLoneQuestionOf2_1_340(t *testing.T) 
 		}
 		return string(b)
 	}
-	plan, ok := claudeMap(t).Plan([]keymap.CallQuestion{{Text: "Which size?", Labels: labels("Small", "Large"), Other: "medium"}})
+	plan, ok := claudeMap(t).Plan([]keymap.CallQuestion{{Header: "Size", Text: "Which size?", Labels: labels("Small", "Large"), Other: "medium"}})
 	if !ok {
 		t.Fatal("no plan")
 	}
 	if !plan.Fresh(read("single-menu")) {
 		t.Error("the recorded lone menu is not seen as fresh")
+	}
+	two, _ := claudeMap(t).Plan([]keymap.CallQuestion{{Header: "Size", Text: "Which size?", Labels: labels("Small", "Large"), Other: "medium"}, {Header: "Colour", Text: "Which colour?", Labels: labels("Red"), Other: "x"}})
+	if two.Fresh(read("single-menu")) {
+		t.Error("a two-question plan is fresh on the recorded lone menu")
 	}
 	if !plan.Steps[len(plan.Steps)-1].Done(read("single-after-submit")) {
 		t.Error("the pane after the answer does not satisfy the last step")

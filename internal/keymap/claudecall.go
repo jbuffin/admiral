@@ -117,32 +117,75 @@ func compact(s string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(s, "│", " ")), "")
 }
 
+// tabInfo is what the tab line says: the drawing, how many tabs are answered and, on 2.1.340, each question's header.
+type tabInfo struct {
+	old      bool
+	answered int
+	asked    int // 2.1.322 only: the unanswered tabs
+	headers  []string
+}
+
+var spaces2 = regexp.MustCompile(`\s{2,}`)
+
+func parseTabs(line string) tabInfo {
+	t := strings.TrimSpace(line)
+	if !strings.HasPrefix(t, "Ask") {
+		return tabInfo{old: true, answered: strings.Count(t, "☒"), asked: strings.Count(t, "☐")}
+	}
+	// "Ask · Size" is a lone single-choice question; otherwise the headers sit between Ask and the Submit tab, a ✔ after each answered one.
+	rest := strings.TrimPrefix(t, "Ask")
+	var parts []string
+	if strings.HasPrefix(rest, " · ") {
+		parts = []string{strings.TrimPrefix(rest, " · ")}
+	} else {
+		parts = spaces2.Split(strings.TrimSpace(rest), -1)
+		if n := len(parts); n > 0 && parts[n-1] == "Submit" {
+			parts = parts[:n-1]
+		}
+	}
+	info := tabInfo{}
+	for _, h := range parts {
+		if strings.HasSuffix(h, "✔") {
+			info.answered++
+			h = strings.TrimSpace(strings.TrimSuffix(h, "✔"))
+		}
+		info.headers = append(info.headers, h)
+	}
+	return info
+}
+
 // menu is the part of the screen from the tab line down, which is where Claude draws the question; ok is false when no menu is shown.
-func menu(screen string) (tabs, rest string, ok bool) {
+func menu(screen string) (tabs tabInfo, rest string, ok bool) {
 	lines := strings.Split(screen, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		t := strings.TrimSpace(lines[i])
 		if strings.HasPrefix(t, "←") || strings.HasPrefix(t, "☐") || strings.HasPrefix(t, "☒") || newTabs.MatchString(lines[i]) {
-			return t, strings.Join(lines[i+1:], "\n"), true
+			return parseTabs(lines[i]), strings.Join(lines[i+1:], "\n"), true
 		}
 	}
-	return "", "", false
+	return tabInfo{}, "", false
 }
 
-func oldTabs(tabs string) bool { return !strings.HasPrefix(tabs, "Ask") }
-
-// answered counts the tabs Claude marks as answered: ☒ before 2.1.340, ✔ after it (where the Submit tab carries none).
-func answered(tabs string) int {
-	if oldTabs(tabs) {
-		return strings.Count(tabs, "☒")
+// tabsMatch is true when the tab line is for these questions: 2.1.322 counts them, 2.1.340 lists their headers. An empty header can't be checked, so it never matches.
+func tabsMatch(t tabInfo, qs []CallQuestion) bool {
+	if t.old {
+		return t.asked == len(qs)
 	}
-	return strings.Count(tabs, "✔")
+	if len(t.headers) != len(qs) {
+		return false
+	}
+	for i, q := range qs {
+		if q.Header == "" || compact(t.headers[i]) != compact(q.Header) {
+			return false
+		}
+	}
+	return true
 }
 
 func fresh(qs []CallQuestion) func(string) bool {
 	return func(screen string) bool {
 		tabs, rest, ok := menu(screen)
-		return ok && answered(tabs) == 0 && (!oldTabs(tabs) || strings.Count(tabs, "☐") == len(qs)) &&
+		return ok && tabs.answered == 0 && tabsMatch(tabs, qs) &&
 			strings.Contains(compact(rest), compact(qs[0].Text)) && cursorRow(1).MatchString(rest) && !strings.Contains(rest, "✔")
 	}
 }
@@ -151,7 +194,7 @@ func fresh(qs []CallQuestion) func(string) bool {
 func onQuestion(q CallQuestion, i int) func(string) bool {
 	return func(screen string) bool {
 		tabs, rest, ok := menu(screen)
-		return ok && answered(tabs) == i && strings.Contains(compact(rest), compact(q.Text)) && cursorRow(1).MatchString(rest)
+		return ok && tabs.answered == i && strings.Contains(compact(rest), compact(q.Text)) && cursorRow(1).MatchString(rest)
 	}
 }
 
@@ -187,7 +230,7 @@ func onReview(screen string) bool {
 // reviewBlock is what 2.1.340 lists on its review: one "Header:  answer" line per question, down to the Submit answers row.
 func reviewBlock(screen string) (string, bool) {
 	tabs, rest, ok := menu(screen)
-	if !ok || oldTabs(tabs) {
+	if !ok || tabs.old {
 		return "", false
 	}
 	loc := submitAnswersRow.FindStringIndex(rest)
@@ -211,15 +254,24 @@ func reviewShows(qs []CallQuestion) func(string) bool {
 			parts = append(parts, q.Other)
 		}
 		want.WriteString("●" + compact(q.Text) + "→" + compact(strings.Join(parts, ", ")))
-		re.WriteString(".*?:" + regexp.QuoteMeta(compact(strings.Join(parts, ", "))))
+		re.WriteString(regexp.QuoteMeta(compact(q.Header) + ":" + compact(strings.Join(parts, ", "))))
 	}
 	re.WriteString("$")
-	// 2.1.340 lists answers under each question's header, which a CallQuestion does not carry, so it matches the answers alone, in order, with nothing else listed.
+	// 2.1.340 lists "Header:  answer" per question: the block must be exactly those, in order. An empty header can't be checked, so it never matches.
 	listed := regexp.MustCompile(re.String())
 	return func(screen string) bool {
 		if block, ok := reviewBlock(screen); ok {
-			return listed.MatchString(block)
+			return noEmptyHeader(qs) && listed.MatchString(block)
 		}
 		return onReview(screen) && strings.Contains(compact(screen), want.String())
 	}
+}
+
+func noEmptyHeader(qs []CallQuestion) bool {
+	for _, q := range qs {
+		if q.Header == "" {
+			return false
+		}
+	}
+	return true
 }

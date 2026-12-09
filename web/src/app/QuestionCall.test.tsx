@@ -528,3 +528,52 @@ test("the typed answer is still on the card after it unmounts and mounts again f
   expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
   expect(document.body.textContent).not.toContain(longOther);
 });
+
+test("after a refusal the form can be edited and sent again, and a second refusal shows its own reason", async () => {
+  const replies = [
+    refusedInTerminal,
+    () =>
+      new Response('{"error":"the pane moved on: answer in the terminal"}', {
+        status: 409,
+      }),
+  ];
+  const posts = stubPosts(() => (replies.shift() ?? refusedInTerminal)());
+  await answerAndGetRefused("edit-and-resend");
+
+  fireEvent.click(screen.getByRole("radio", { name: /^Green/ }));
+  fireEvent.input(screen.getAllByLabelText("Other answer")[1], {
+    target: { value: "Large, please" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send answers" }));
+
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1].body).toMatchObject({
+    answers: [{ options: [2] }, { options: [], other: "Large, please" }],
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain(
+      "the pane moved on",
+    ),
+  );
+  expect(screen.getByRole("button", { name: "Send answers" })).toBeTruthy();
+});
+
+test("a lone single-choice option that is tapped and refused shows as picked", async () => {
+  const posts = stubPosts(refusedInTerminal);
+  const one = four.slice(2, 3);
+  render(
+    <QuestionCall
+      items={callOf(one)}
+      card={cardOf(one)}
+      ship={{ session: "lone-refused" }}
+      openTerminal={() => undefined}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Large/ }));
+  await screen.findByRole("alert");
+
+  expect(posts).toHaveLength(1);
+  expect(
+    screen.getByRole("radio", { name: /^Large/ }).getAttribute("aria-checked"),
+  ).toBe("true");
+});
