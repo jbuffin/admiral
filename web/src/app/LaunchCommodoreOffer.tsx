@@ -1,7 +1,7 @@
 import { Button } from './Button';
 import { OnlyThere } from './OnlyThere';
 import type { CommodoreOutcome } from './commodoreOutcome';
-import { commodoreAction, commodoreNote, LOOSE_COPY_STEP, type SkillsAnswer } from './launchForm';
+import { commodoreAction, commodoreNote, type SkillsAnswer } from './launchForm';
 
 export interface CommodoreRun {
   action: 'install' | 'update';
@@ -31,7 +31,7 @@ export function LaunchCommodoreOffer({ commodore, run, note: done, station, onRu
   return (
     <div class="commodore-offer">
       {note ? <p class="note">{note}</p> : null}
-      {commodore.state === 'unknown-version' ? <p class="note">{LOOSE_COPY_STEP}</p> : null}
+      {commodore.state === 'unknown-version' ? <p class="note">To fix a loose copy, press Switch to plugin in the Commodore sheet, which the badge beside the version opens.</p> : null}
       {action ? (
         <div>
           {station ? <OnlyThere label={label} station={station} /> : <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} onClick={() => onRun(action)} />}
@@ -48,7 +48,7 @@ export function CommodoreRunNotes({ run, note }: { run: CommodoreRun | null; not
   return outcome ? <CommodoreOutcomeNote outcome={outcome} /> : null;
 }
 
-function CommodoreOutcomeNote({ outcome: o }: { outcome: CommodoreOutcome }) {
+export function CommodoreOutcomeNote({ outcome: o }: { outcome: CommodoreOutcome }) {
   return (
     <div class="commodore-outcome" data-tone={o.tone} role="status">
       <p class={o.tone === 'problem' ? 'note warn' : 'note'}>

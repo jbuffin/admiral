@@ -1,6 +1,6 @@
 # 40. Admiral installs Commodore as a harness plugin
 
-Status: accepted, amended 2026-12-03 for Windows (a separate Windows minimum, below which Commodore is disabled)
+Status: accepted, amended 2026-12-03 for Windows (a separate Windows minimum, below which Commodore is disabled), amended by [ADR 0069](0069-the-commodore-sheet-fixes-what-it-finds.md) (a loose copy is moved into a backup and switched to the harness plugin, and AdmiralBot may fix its fleet's Commodore)
 
 ## Context
 
@@ -33,3 +33,5 @@ Admiral needs Commodore: built-in crew members come from the installed Commodore
 - Codex also reads `~/.agents/skills`, so a loose `commodore` there still wins over the plugin until the engineer removes it.
 
 Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)): the `jbuffin/skills` package doesn't run on native Windows yet; its port is [Map: Windows support for the team skills](https://github.com/jbuffin/skills/issues/93), and Admiral's Windows release doesn't wait for it. Admiral carries a **separate Windows minimum Commodore version**. Below it, on a Windows station, Admiral refuses where the Mac only warns: Commodore is disabled with the reason "This Commodore doesn't run on Windows yet", the launch dialog defaults to no skill, and Hand to Commodore, AdmiralBot's Commodore ships, campaign stack launches and Add crew are disabled with the same reason. Install Commodore and Update still run. Only a Claude ship leads Commodore on Windows; Codex and Copilot ships can't take it there. Both are parity exceptions, shown as missing capabilities, and the first lifts once a meeting version exists. The package fixes its own line endings; Admiral adds no install-time workaround.
+
+Amended 2026-12-09 ([ADR 0069](0069-the-commodore-sheet-fixes-what-it-finds.md)): Admiral still deletes nothing, but a switch the engineer or AdmiralBot starts moves a loose copy of the package's skills into a backup under `$ADMIRAL_HOME` and installs the harness plugin. AdmiralBot may install, update or switch its own fleet's Commodore on the engineer's instruction; routines and ships still can't. Copilot also reads `~/.agents/skills`, not only Codex.

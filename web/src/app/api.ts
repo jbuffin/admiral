@@ -818,7 +818,27 @@ export interface CommodoreDock {
   state: CommodoreState;
   installed?: string;
   minimum?: string;
+  /** Commodore loads from skill folders, not from the harness plugin. */
+  loose?: boolean;
+  path?: string;
+  fix?: CommodoreFix;
 }
+
+/** A dock's last fix, which stays until the next one or until Admiral restarts. */
+export interface CommodoreFix {
+  state: 'running' | 'done' | 'failed';
+  action: 'install' | 'update' | 'switch';
+  by: 'engineer' | 'AdmiralBot';
+  started: string;
+  finished?: string;
+  code?: string;
+  message?: string;
+  backup?: string;
+  steps?: string[];
+}
+
+export const fetchFleetCommodore = (fleet: LocalFleet) => call<{ docks: CommodoreDock[] }>('GET', `/fleets/${encodeURIComponent(fleet.key)}/commodore`);
+export const startCommodoreFix = (fleet: LocalFleet, harness: string) => call<unknown>('POST', `/fleets/${encodeURIComponent(fleet.key)}/commodore/fix`, { harness });
 
 /** Commodore's state on every dock of this station, or null when the server cannot give it. */
 export async function fetchCommodoreStatus(): Promise<CommodoreDock[] | null> {

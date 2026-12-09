@@ -23,6 +23,8 @@ export interface CommodoreAsk {
   harness: string;
   /** The fleet's key, for a command that names it. */
   fleet: string;
+  /** The label of the button the words send the engineer back to, where it is not the launch dialog's. */
+  button?: string;
 }
 
 /** The answer to a run that worked. */
@@ -36,12 +38,12 @@ export interface CommodoreDone {
 }
 
 const HARNESS_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot CLI' };
-const harnessName = (h: string) => HARNESS_NAMES[h] ?? h;
+export const harnessName = (h: string) => HARNESS_NAMES[h] ?? h;
 const button = (a: CommodoreAsk['action']) => (a === 'install' ? 'Install Commodore' : 'Update');
 const pastTense = (a: CommodoreAsk['action']) => (a === 'install' ? 'installed' : 'updated');
 const BY_HAND = 'To run it by hand in a terminal:';
 const REOPEN = 'Close this and open it again';
-const LOOSE_FIX = `Delete the loose Commodore skill folders from this dock's configuration directory (for Claude Code, skills/commodore in ~/.claude or its CLAUDE_CONFIG_DIR), then ${REOPEN.toLowerCase()} and press Install Commodore.`;
+const LOOSE_FIX = 'Press Switch to plugin in the Commodore sheet, which the badge beside the version opens. It installs the harness plugin and moves the loose skills into a backup.';
 const SIGN_IN = /not (logged|signed) in|log ?in|sign ?in|unauthori[sz]ed|authenticat/i;
 
 /** Words for a run the server answered with 200. */
@@ -99,7 +101,7 @@ export function commodoreSucceeded(ask: CommodoreAsk, done: CommodoreDone): Comm
 export function commodoreFailed(ask: CommodoreAsk, r: Extract<Result<unknown>, { ok: false }>): CommodoreOutcome {
   const { action, harness, fleet } = ask;
   const name = harnessName(harness);
-  const again = `press ${button(action)} again`;
+  const again = `press ${ask.button ?? button(action)} again`;
   const byHand = r.commands?.length ? { commandsLabel: BY_HAND, commands: r.commands } : {};
   const output = r.output ? { output: r.output } : {};
 
@@ -144,6 +146,13 @@ export function commodoreFailed(ask: CommodoreAsk, r: Extract<Result<unknown>, {
         what: `Another install or update of Commodore is already running on this ${name} dock, so this one didn't start.`,
         worry: 'Nothing to worry about: it was started from another window, or from a fleet that shares this configuration directory.',
         next: `Wait for it to finish (up to 5 minutes), then ${REOPEN.toLowerCase()} to see the result.`,
+      };
+    case 'nothing-to-fix':
+      return {
+        tone: 'fine',
+        what: `Commodore has nothing left to fix on this ${name} dock, so nothing was changed.`,
+        worry: 'Nothing to worry about: it was fixed after this page last checked.',
+        next: `${REOPEN} to see Commodore's state now.`,
       };
     case 'nothing-to-update':
       if (r.state === 'ok') {

@@ -67,6 +67,9 @@ var allowed = []struct {
 	{"GET", []string{"fleets", "*", "repos"}, fleetKey},
 	{"GET", []string{"fleets", "*", "cloneable"}, fleetKey},
 	{"GET", []string{"fleets", "*", "docks"}, fleetKey},
+	{"GET", []string{"fleets", "*", "commodore"}, fleetKey},
+	// AdmiralBot runs the fix itself, only on the engineer's instruction; Install and Update stay the engineer's
+	{"POST", []string{"fleets", "*", "commodore", "fix"}, fleetKey},
 	{"GET", []string{"fleets", "*", "crew"}, fleetKey},
 	{"GET", []string{"fleets", "*", "crew", "skills"}, fleetKey},
 	// AdmiralBot reads the drafting skill; the engineer alone sets it

@@ -32,6 +32,10 @@ What a session starts on, named in the harness's launch prompt with the order's 
 **Commodore**:
 The default skill: it plans the work, assembles a task force of teammates and sees it through to a merged PR. Admiral starts it like any other skill.
 
+**Loose copy**:
+A dock's Commodore that loads from a plain `commodore` skill folder, not the harness plugin. Admiral can't read its version. A switch moves the package's loose skill folders into a backup and installs the harness plugin.
+_Avoid_: loose plugin, manual install
+
 **Order**:
 One item from an order source, shown as a card in the Orders sidebar, not yet launched: freeform text, a URL or anything else, handed to the chosen skill as it is. Launching an order puts a ship to sea, whether the engineer launches it or a routine or AdmiralBot does.
 _Avoid_: job, ticket, card (in code)
@@ -262,7 +266,7 @@ _Avoid_: configured skill, skill list
 A skill a harness on this Mac can load for a fleet's dock, from the harness's own skills folder or its plugins. A skill inside a repo counts only for that repo. The same skill can be installed on several harnesses, under its plain name on one and a plugin's name on another, and is still one skill.
 
 **AdmiralBot**:
-A fleet's coordinator, which the engineer talks to in that fleet's chat from any device. It does no work itself: it reads Admiral and the fleet's map, and acts by launching ships (a scout, a quick ship or a Commodore ship, its choice), working a campaign, drafting a campaign (a drafting ship, or a draft the engineer confirms in Admiral), adding orders, answering inbox items and need cards, giving a ship its next prompt, waking, stopping and dismissing ships, drafting a routine or turning one off, turning Hold fire on in its fleet and keeping its ledger, only on the engineer's instruction or a commitment they agreed to, and everything it writes is marked **via AdmiralBot**. Each fleet has its own, with a disposable context refilled from its brief. It is not a ship and takes no part in caps or resources. When it needs the engineer to choose, it asks a **chat question**, which shows in the Inbox as an "AdmiralBot asked" item while it waits and is answered there or in the chat.
+A fleet's coordinator, which the engineer talks to in that fleet's chat from any device. It does no work itself but one thing, fixing its own fleet's **Commodore**, which needs the engineer's current instruction and never a commitment. Otherwise it reads Admiral and the fleet's map, and acts by launching ships (a scout, a quick ship or a Commodore ship, its choice), working a campaign, drafting a campaign (a drafting ship, or a draft the engineer confirms in Admiral), adding orders, answering inbox items and need cards, giving a ship its next prompt, waking, stopping and dismissing ships, drafting a routine or turning one off, turning Hold fire on in its fleet and keeping its ledger, only on the engineer's instruction or a commitment they agreed to, and everything it writes is marked **via AdmiralBot**. Each fleet has its own, with a disposable context refilled from its brief. It is not a ship and takes no part in caps or resources. When it needs the engineer to choose, it asks a **chat question**, which shows in the Inbox as an "AdmiralBot asked" item while it waits and is answered there or in the chat.
 _Avoid_: assistant, chat ship, chat agent, background session, handoff (say "a launch via AdmiralBot")
 
 **Ledger**:

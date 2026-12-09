@@ -1,0 +1,277 @@
+package commodore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/skillindex"
+)
+
+// The values of SwitchResult.Code besides RunError's.
+const (
+	FailSharedCopy = "shared-copy"     // a loose copy sits in a folder another fleet reads
+	FailMove       = "move-failed"     // a loose skill folder could not be renamed into the backup
+	FailStillLoose = "still-loose"     // the harness plugin still does not load after the move
+	FailUnknown    = "unknown-version" // Commodore's version cannot be read and it is not a loose copy
+	FailInternal   = "internal"
+)
+
+// OtherDock is another fleet's dock, whose loose skill folders a switch must not change.
+type OtherDock struct {
+	FleetName string
+	Dock      config.Harness
+}
+
+// Switch moves a dock from loose skills to the harness plugin. It moves loose skill folders into a backup and deletes nothing.
+type Switch struct {
+	Fleet      string
+	Dock       config.Harness
+	Others     []OtherDock
+	BackupRoot string
+	Installer  Installer
+	Now        func() time.Time
+	Rename     func(from, to string) error // nil is os.Rename
+}
+
+// SwitchResult is how a switch ended: Code is empty when it worked. Steps undo a done switch, or finish a failed one by hand.
+type SwitchResult struct {
+	State   State
+	Code    string
+	Message string
+	Backup  string
+	Steps   []string
+}
+
+type move struct {
+	from, to string
+	dir      skillindex.LooseDir
+}
+
+func (s Switch) Run(ctx context.Context) SwitchResult {
+	var warning string
+	if out, err := s.Installer.Run(ctx, s.Dock, Install); errors.Is(err, ErrAutoUpdate) {
+		warning = err.Error()
+	} else if err != nil {
+		return s.failedRun(err, out, Install)
+	}
+	names, err := skillindex.PluginSkills(s.Dock.Name, s.Dock.Environ(), pluginKey)
+	if err != nil {
+		return s.failed(FailInternal, "Admiral installed the harness plugin but couldn't read its skill names, so it moved nothing: "+err.Error(), nil)
+	}
+	backup := filepath.Join(s.BackupRoot, s.Fleet+"-"+s.Dock.Name, s.Now().UTC().Format("20060102T150405Z"))
+	moves, shared := s.plan(names, backup)
+	if shared != nil {
+		return *shared
+	}
+
+	rename := s.Rename
+	if rename == nil {
+		rename = os.Rename
+	}
+	for i, m := range moves {
+		err := os.MkdirAll(filepath.Dir(m.to), 0o700)
+		// A rename can replace what is already there, and a backup is never overwritten.
+		if _, statErr := os.Lstat(m.to); err == nil && statErr == nil {
+			err = fmt.Errorf("%s already exists", m.to)
+		}
+		if err == nil {
+			err = rename(m.from, m.to)
+		}
+		if err != nil {
+			outcome := "Nothing was changed."
+			if left := putBack(moves[:i], rename); left != "" {
+				outcome = left
+			}
+			return s.failed(FailMove, fmt.Sprintf("Admiral couldn't move `%s`: `%v`. %s", m.from, err, outcome), byHand(m.from, backup))
+		}
+	}
+
+	state := Detect(s.Dock)
+	if state.State != StateOK && state.State != StateOutdated {
+		winner, _ := skillindex.LookupCommodore(s.Dock.Name, s.Dock.Environ(), "")
+		message := "Admiral installed the harness plugin but " + s.Dock.Name + " doesn't load it, so Admiral put everything back."
+		var steps []string
+		if winner.Dir != "" {
+			message = fmt.Sprintf("Commodore still loads as loose skills from `%s`, so Admiral put everything back.", winner.Dir)
+			steps = byHand(winner.Dir, backup)
+		}
+		if left := putBack(moves, rename); left != "" {
+			message += " " + left
+		}
+		return s.failed(FailStillLoose, message, steps)
+	}
+
+	res := SwitchResult{State: state, Message: warning}
+	if len(moves) > 0 {
+		res.Backup = backup
+		for _, m := range moves {
+			res.Steps = append(res.Steps, "mv "+quote(m.to)+" "+quote(m.dir.Dir)+"/")
+		}
+		res.Steps = append(res.Steps, uninstallCommand(s.Dock.Name))
+	}
+	if state.State == StateOutdated {
+		if out, err := s.Installer.Run(ctx, s.Dock, Update); err != nil {
+			failed := s.failedRun(err, out, Update)
+			failed.Backup = res.Backup
+			if res.Backup != "" {
+				failed.Message += "\nThe loose copies are in `" + res.Backup + "`."
+			}
+			return failed
+		}
+		res.State = Detect(s.Dock)
+	}
+	return res
+}
+
+// plan lists the loose skill folders to move, or the failure when Commodore's sits in a folder another fleet reads.
+func (s Switch) plan(names []string, backup string) ([]move, *SwitchResult) {
+	read := map[string][]string{} // resolved folder to the other fleets that read it
+	for _, o := range s.Others {
+		for _, d := range skillindex.LooseDirs(o.Dock.Name, o.Dock.Environ()) {
+			key := resolved(d.Dir)
+			if !slices.Contains(read[key], o.FleetName) {
+				read[key] = append(read[key], o.FleetName)
+			}
+		}
+	}
+	var moves, blocked []move
+	var fleets []string
+	seen := map[string]bool{}
+	for _, d := range skillindex.LooseDirs(s.Dock.Name, s.Dock.Environ()) {
+		key := resolved(d.Dir)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		var here []move
+		for _, name := range names {
+			from := filepath.Join(d.Dir, name)
+			if fi, err := os.Lstat(from); err != nil || !(fi.IsDir() || fi.Mode()&fs.ModeSymlink != 0) {
+				continue
+			}
+			here = append(here, move{from, filepath.Join(backup, d.Label, name), d})
+		}
+		switch {
+		case read[key] == nil:
+			moves = append(moves, here...)
+		case slices.ContainsFunc(here, func(m move) bool { return filepath.Base(m.from) == "commodore" }):
+			blocked = append(blocked, here...)
+			for _, f := range read[key] {
+				if !slices.Contains(fleets, f) {
+					fleets = append(fleets, f)
+				}
+			}
+		}
+	}
+	if len(blocked) == 0 {
+		return moves, nil
+	}
+	var folders, commands []string
+	for i := 0; i < len(blocked); {
+		d, to := blocked[i].dir, backup
+		var froms []string
+		for ; i < len(blocked) && blocked[i].dir == d; i++ {
+			froms = append(froms, quote(blocked[i].from))
+		}
+		// Two shared folders hold the same names, so each gets its own place.
+		if len(folders) > 0 {
+			to = filepath.Join(backup, d.Label)
+		}
+		folders = append(folders, "`"+d.Dir+"`")
+		commands = append(commands, "mkdir -p "+quote(to)+" && mv "+strings.Join(froms, " ")+" "+quote(to)+"/")
+	}
+	who := "the fleet `" + fleets[0] + "` also reads"
+	if len(fleets) > 1 {
+		who = "the fleets `" + strings.Join(fleets, "`, `") + "` also read"
+	}
+	res := s.failed(FailSharedCopy,
+		fmt.Sprintf("Commodore is loose in %s, which %s, so Admiral won't move it from here.", strings.Join(folders, " and "), who),
+		[]string{
+			"In a terminal, move the package's loose skills out of that folder: `" + strings.Join(commands, " && ") + "`",
+			"Close this sheet and open it again. Then press **Switch to plugin** on each of those fleets, or ask each fleet's AdmiralBot.",
+		})
+	return nil, &res
+}
+
+func (s Switch) failed(code, message string, steps []string) SwitchResult {
+	return SwitchResult{State: Detect(s.Dock), Code: code, Message: message, Steps: steps}
+}
+
+func (s Switch) failedRun(err error, output string, a Action) SwitchResult {
+	code, message, steps := RunFailure(s.Dock.Name, a, output, err)
+	return s.failed(code, message, steps)
+}
+
+// RunFailure is a failed run's code, its message with the end of the output, and the commands that do the same by hand.
+func RunFailure(harness string, a Action, output string, err error) (code, message string, steps []string) {
+	code = FailCommand
+	var run *RunError
+	if errors.As(err, &run) {
+		code = run.Code
+	}
+	message = err.Error()
+	if tail := LastLines(output, 20); tail != "" {
+		message += "\n" + tail
+	}
+	return code, message, Commands(harness, a)
+}
+
+func byHand(path, backup string) []string {
+	return []string{
+		"Move it by hand: `mkdir -p " + quote(backup) + " && mv " + quote(path) + " " + quote(backup) + "/`",
+		"Then press **Switch to plugin** again.",
+	}
+}
+
+// putBack undoes moves, last first, and says what stayed in the backup.
+func putBack(moves []move, rename func(from, to string) error) string {
+	var left []string
+	for i := len(moves) - 1; i >= 0; i-- {
+		m := moves[i]
+		if _, err := os.Lstat(m.to); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := rename(m.to, m.from); err != nil {
+			left = append(left, "`"+m.to+"`")
+		}
+	}
+	if len(left) == 0 {
+		return ""
+	}
+	return "Admiral couldn't put these back, so they are still in the backup: " + strings.Join(left, ", ") + "."
+}
+
+// resolved is a folder's path with its links followed, so two ways to one folder compare equal.
+func resolved(dir string) string {
+	if p, err := filepath.EvalSymlinks(dir); err == nil {
+		return p
+	}
+	return filepath.Clean(dir)
+}
+
+// quote leaves a plain path as it is and single-quotes one a shell would split or expand.
+func quote(p string) string {
+	plain := func(r rune) bool {
+		return r == '/' || r == '.' || r == '-' || r == '_' || r == '+' || r == '@' ||
+			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+	}
+	if strings.IndexFunc(p, func(r rune) bool { return !plain(r) }) < 0 {
+		return p
+	}
+	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+}
+
+func uninstallCommand(harness string) string {
+	if harness == "codex" {
+		return "codex plugin remove " + pluginKey
+	}
+	return harness + " plugin uninstall " + pluginKey
+}
