@@ -20,6 +20,9 @@ type serverOps struct {
 // typing is the server that input calls go through: the flags the ships' input path has always passed, so error text and the locale stay as they were.
 func (o serverOps) typing() Server { return o.srv.WithoutUTF8().StderrErrors() }
 
+// A warning tmux prints on stderr must not become part of what a pane read answers.
+func (o serverOps) reading() Server { return o.srv.StderrErrors() }
+
 func (o serverOps) ready(ctx context.Context) error {
 	if o.missing {
 		return ErrHostUnavailable
@@ -182,7 +185,7 @@ func tooBig(cmds [][]string) bool {
 // display reads format on the target; tmux answers an empty line for a missing target, so the pane id leads the answer to prove it exists.
 func (o serverOps) display(ctx context.Context, t Target, format string) (string, error) {
 	target, pane := t.tmux()
-	out, err := o.paneCall(ctx, call{utf8After: true, args: []string{"display-message", "-p", "-t", target, "#{pane_id}|" + format}})
+	out, err := o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: []string{"display-message", "-p", "-t", target, "#{pane_id}|" + format}})
 	if err != nil {
 		if !pane {
 			err = classify(err, false)
@@ -368,7 +371,7 @@ func (o serverOps) ReadSessionOption(ctx context.Context, session, name string) 
 }
 
 func (o serverOps) Capture(ctx context.Context, pane PaneID) (string, error) {
-	return o.paneCall(ctx, call{utf8After: true, args: []string{"capture-pane", "-p", "-J", "-t", string(pane)}})
+	return o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: []string{"capture-pane", "-p", "-J", "-t", string(pane)}})
 }
 
 func (o serverOps) ReadPaneStartCommand(ctx context.Context, pane PaneID) (string, error) {
