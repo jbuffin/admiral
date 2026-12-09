@@ -1,0 +1,50 @@
+
+ ▐▛███▛█   Claude Code v2.1.340
+▝▜██████▀  Opus 5.5 · Claude Ultra
+ ▝▝   ▝▝   /tmp/repo · /rc
+
+
+❯ Use the AskUserQuestion tool now with exactly 2 questions. Q1: header "Colour", "Which colour?", single select, options Red, Green, Blue
+  (each with a short description). Q2: header "Toppings", "Which toppings?", multiSelect true, options Cheese, Ham, Olives. Do nothing
+  else.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Colour ✔   Toppings ✔   Submit
+
+  Colour:    Red
+  Toppings:  "onions, peppers"
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel
+
+
+
+

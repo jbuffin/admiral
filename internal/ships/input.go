@@ -566,7 +566,7 @@ func callKeys(m keymap.Map, t target, qs []conversation.Item, req answerRequest)
 		for j, o := range it.Question.Options {
 			labels[j] = o.Label
 		}
-		cq[i] = keymap.CallQuestion{Text: it.Question.Text, Labels: labels, Multi: it.Question.MultiSelect, Choose: opts, Other: other}
+		cq[i] = keymap.CallQuestion{Header: it.Question.Header, Text: it.Question.Text, Labels: labels, Multi: it.Question.MultiSelect, Choose: opts, Other: other}
 	}
 	p, ok := m.Plan(cq)
 	if !ok {

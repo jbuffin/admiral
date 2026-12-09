@@ -426,3 +426,184 @@ func TestClaudeCallPlanOnRecordedMarkdownLongOtherAndNarrowMenus(t *testing.T) {
 		t.Error("the recorded four-question menu on a 20-column pane is not seen as fresh")
 	}
 }
+
+// Recorded on Claude Code 2.1.340 (VERSION-2.1.340): the tab bar has no ← or ☐, Other is "Type something else", and the review lists "Question:  answer" under no heading.
+func TestClaudeCallPlanChecksReadTheRecordedScreensOf2_1_340(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("testdata", "claude", "v2.1.340-"+name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	colour := keymap.CallQuestion{Header: "Colour", Text: "Which colour?", Labels: labels("Red", "Green", "Blue"), Other: "purple please"}
+	toppings := keymap.CallQuestion{Header: "Toppings", Text: "Which toppings?", Labels: labels("Cheese", "Ham", "Olives"), Multi: true, Choose: []int{1}, Other: "extra jalapenos"}
+	plan, ok := claudeMap(t).Plan([]keymap.CallQuestion{colour, toppings})
+	if !ok {
+		t.Fatal("no plan")
+	}
+	// Steps: 0-2 answer Colour with Other, 3 ticks Cheese, 4-5 reach and type Other, 6 moves to Next, 7 leaves the tab.
+	if len(plan.Steps) != 8 {
+		t.Fatalf("the plan has %d steps, want 8", len(plan.Steps))
+	}
+	checks := []struct {
+		name string
+		ok   bool
+	}{
+		{"the first menu is fresh", plan.Fresh(read("batch-q1-menu"))},
+		{"the cursor reaches the Other row", plan.Steps[0].Done(read("batch-q1-other-entry"))},
+		{"the Other text shows", plan.Steps[1].Done(read("batch-q1-other-typed"))},
+		{"Enter on Other moves to the second tab", plan.Steps[2].Done(read("batch-q2-multi-menu"))},
+		{"Enter ticks Cheese", plan.Steps[3].Done(read("batch-q2-after-toggle"))},
+		{"the cursor reaches the multi-select's Other row", plan.Steps[4].Done(read("batch-q2-other-typed"))},
+		{"the multi-select's Other text shows", plan.Steps[5].Done(read("batch-q2-other-typed"))},
+		{"the cursor reaches Next", plan.Steps[6].Done(read("batch-q2-cursor-on-next"))},
+		{"Next moves to the review", plan.Steps[7].Done(read("batch-review"))},
+		{"the review holds the intended answers", plan.Review(read("batch-review"))},
+	}
+	for _, c := range checks {
+		if !c.ok {
+			t.Errorf("recorded 2.1.340 screen: %s: check fails", c.name)
+		}
+	}
+	for _, name := range []string{"batch-q2-multi-menu", "batch-q1-other-entry", "batch-q2-after-toggle"} {
+		if plan.Fresh(read(name)) {
+			t.Errorf("the recorded %s screen is seen as a fresh first menu", name)
+		}
+	}
+	review := func(qs ...keymap.CallQuestion) bool {
+		p, ok := claudeMap(t).Plan(qs)
+		if !ok {
+			t.Fatal("no plan")
+		}
+		return p.Review(read("batch-review"))
+	}
+	colourWith := func(c keymap.CallQuestion) keymap.CallQuestion {
+		c.Header, c.Text, c.Labels = "Colour", "Which colour?", labels("Red", "Green", "Blue")
+		return c
+	}
+	toppingsWith := toppings
+	for name, qs := range map[string][]keymap.CallQuestion{
+		"purple please for green":      {colourWith(keymap.CallQuestion{Other: "green"}), toppings},
+		"purple please for purple":     {colourWith(keymap.CallQuestion{Other: "purple"}), toppings},
+		"Cheese, jalapenos for Cheese": {colour, func() keymap.CallQuestion { t := toppingsWith; t.Other = ""; return t }()},
+		"an option for the Other":      {colourWith(keymap.CallQuestion{Choose: []int{1}}), toppings},
+		"a question missing":           {toppings},
+		"another header":               {func() keymap.CallQuestion { c := colour; c.Header = "Shade"; return c }(), toppings},
+		"no header to check":           {func() keymap.CallQuestion { c := colour; c.Header = ""; return c }(), toppings},
+	} {
+		if review(qs...) {
+			t.Errorf("the recorded review of purple please and Cheese, extra jalapenos is accepted for %s", name)
+		}
+	}
+	listed := func(extra string) string {
+		return strings.Replace(read("batch-review"), "  Toppings:  Cheese, extra jalapenos", "  Toppings:  Cheese, extra jalapenos"+extra, 1)
+	}
+	if !plan.Review(listed("")) {
+		t.Error("the review is not accepted for the intended answers")
+	}
+	if plan.Review(listed(", Ham")) {
+		t.Error("a review that lists a stray tick after the answers is accepted")
+	}
+	if plan.Review(strings.Replace(read("batch-review"), "  Colour:", "  Extra:     something\n  Colour:", 1)) {
+		t.Error("a review that lists an extra line is accepted")
+	}
+	if plan.Submit.Done(read("batch-review")) {
+		t.Error("the review screen satisfies Submit before it was sent")
+	}
+	three, _ := claudeMap(t).Plan([]keymap.CallQuestion{colour, toppings, {Header: "Size", Text: "Which size?", Labels: labels("Small", "Large"), Other: "medium"}})
+	if three.Fresh(read("batch-q1-menu")) {
+		t.Error("a three-question plan is fresh on the two-question menu")
+	}
+	lone, _ := claudeMap(t).Plan([]keymap.CallQuestion{{Header: "Size", Text: "Which colour?", Labels: labels("Red"), Other: "x"}, toppings})
+	if lone.Fresh(read("batch-q1-menu")) {
+		t.Error("a plan whose headers are not on the tab line is fresh")
+	}
+	if !plan.Submit.Done(read("after-batch-submit")) {
+		t.Error("the pane after Submit does not satisfy Submit")
+	}
+}
+
+// Recorded on Claude Code 2.1.340: a multi-select Other holding a double quote is drawn quote-wrapped with backslash and quote escaped; one with only a backslash, and a single-choice Other, are drawn raw.
+func TestClaudeCallPlanReadsHowClaude2_1_340DrawsAnOtherAnswerOnTheReview(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("testdata", "claude", "v2.1.340-batch-review-"+name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	colour := func(other string) keymap.CallQuestion {
+		return keymap.CallQuestion{Header: "Colour", Text: "Which colour?", Labels: labels("Red", "Green", "Blue"), Choose: nil, Other: other}
+	}
+	toppings := func(other string) keymap.CallQuestion {
+		return keymap.CallQuestion{Header: "Toppings", Text: "Which toppings?", Labels: labels("Cheese", "Ham", "Olives"), Multi: true, Other: other}
+	}
+	red := func() keymap.CallQuestion { c := colour(""); c.Choose = []int{1}; return c }()
+	accepts := func(screen string, qs ...keymap.CallQuestion) bool {
+		p, ok := claudeMap(t).Plan(qs)
+		if !ok {
+			t.Fatal("no plan")
+		}
+		return p.Review(screen)
+	}
+	const quoted = `Honestly, "all of the above" - truly`
+	const both = `back\slash and "quoted" text`
+	for name, c := range map[string]struct {
+		screen string
+		qs     []keymap.CallQuestion
+	}{
+		"a multi-select Other with quotes":              {"multi-quote", []keymap.CallQuestion{red, toppings(quoted)}},
+		"a multi-select Other with a quote and a slash": {"multi-quote-backslash", []keymap.CallQuestion{red, toppings(both)}},
+		"a multi-select Other with a comma":             {"multi-comma", []keymap.CallQuestion{red, toppings("onions, peppers")}},
+		"a raw backslash and a single-choice quote":     {"multi-backslash-single-quote", []keymap.CallQuestion{colour(`say "hi" now`), toppings(`back\slash here`)}},
+	} {
+		if !accepts(read(c.screen), c.qs...) {
+			t.Errorf("the review of %s is not accepted for the intended answers", name)
+		}
+	}
+	rawScreen := strings.Replace(read("multi-quote"), `"Honestly, \"all of the above\" - truly"`, quoted, 1)
+	for name, c := range map[string]struct {
+		screen string
+		qs     []keymap.CallQuestion
+	}{
+		"the raw text where Claude drew the escaped form": {rawScreen, []keymap.CallQuestion{red, toppings(quoted)}},
+		"the raw comma text where Claude drew it wrapped": {strings.Replace(read("multi-comma"), `"onions, peppers"`, "onions, peppers", 1), []keymap.CallQuestion{red, toppings("onions, peppers")}},
+		"a near-miss answer":                              {read("multi-quote"), []keymap.CallQuestion{red, toppings(`Honestly, "all of the above" - truly!`)}},
+		"a doubled backslash that Claude drew once":       {read("multi-quote-backslash"), []keymap.CallQuestion{red, toppings(`back\\slash and "quoted" text`)}},
+		"an escaped single-choice Other":                  {read("multi-backslash-single-quote"), []keymap.CallQuestion{colour(`say \"hi\" now`), toppings(`back\slash here`)}},
+		"an escaped backslash-only Other":                 {read("multi-backslash-single-quote"), []keymap.CallQuestion{colour(`say "hi" now`), toppings(`back\\slash here`)}},
+	} {
+		if accepts(c.screen, c.qs...) {
+			t.Errorf("the review is accepted for %s", name)
+		}
+	}
+}
+
+// Recorded on Claude Code 2.1.340: a lone single-choice question answered with Other has no review and the menu closes.
+func TestClaudeCallPlanChecksReadTheRecordedLoneQuestionOf2_1_340(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("testdata", "claude", "v2.1.340-"+name+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	plan, ok := claudeMap(t).Plan([]keymap.CallQuestion{{Header: "Size", Text: "Which size?", Labels: labels("Small", "Large"), Other: "medium"}})
+	if !ok {
+		t.Fatal("no plan")
+	}
+	if !plan.Fresh(read("single-menu")) {
+		t.Error("the recorded lone menu is not seen as fresh")
+	}
+	two, _ := claudeMap(t).Plan([]keymap.CallQuestion{{Header: "Size", Text: "Which size?", Labels: labels("Small", "Large"), Other: "medium"}, {Header: "Colour", Text: "Which colour?", Labels: labels("Red"), Other: "x"}})
+	if two.Fresh(read("single-menu")) {
+		t.Error("a two-question plan is fresh on the recorded lone menu")
+	}
+	if !plan.Steps[len(plan.Steps)-1].Done(read("single-after-submit")) {
+		t.Error("the pane after the answer does not satisfy the last step")
+	}
+	if plan.Steps[len(plan.Steps)-1].Done(read("single-other-typed")) {
+		t.Error("the menu still open with the text typed satisfies the last step")
+	}
+}

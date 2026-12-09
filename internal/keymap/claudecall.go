@@ -101,10 +101,15 @@ func closed(q CallQuestion) func(string) bool {
 }
 
 var (
-	cursorRow   = func(n int) *regexp.Regexp { return regexp.MustCompile(`(?m)^❯ +` + strconv.Itoa(n) + `\. `) }
-	cursorOrNot = func(n int) *regexp.Regexp { return regexp.MustCompile(`(?m)^[❯ ] +` + strconv.Itoa(n) + `\. `) }
-	// Claude labels the row under a multi-select Next on every tab but the last, where it says Submit.
-	submitRow = regexp.MustCompile(`(?m)^❯ +(Next|Submit)\s*$`)
+	// Rows are indented two spaces from 2.1.340 on and flush left before.
+	cursorRow   = func(n int) *regexp.Regexp { return regexp.MustCompile(`(?m)^ *❯ +` + strconv.Itoa(n) + `\. `) }
+	cursorOrNot = func(n int) *regexp.Regexp { return regexp.MustCompile(`(?m)^[❯ ]+` + strconv.Itoa(n) + `\. `) }
+	// Claude labels the row under a multi-select Next on every tab but the last, where it said Submit before 2.1.340.
+	submitRow = regexp.MustCompile(`(?m)^ *❯ +(Next|Submit)\s*$`)
+	// Claude 2.1.340 draws the tab bar as "Ask  Colour ✔  Toppings  Submit", or "Ask · Size" for a lone question.
+	newTabs = regexp.MustCompile(`^ {2}Ask(  | · )\S`)
+	// The 2.1.340 review has no heading: its menu is Submit answers over Cancel.
+	submitAnswersRow = regexp.MustCompile(`(?m)^ *(❯ +)?1\. Submit answers\s*$`)
 )
 
 // compact drops spacing and the │ gutter Claude draws down a question that wraps, so text matches however the pane wrapped it.
@@ -112,22 +117,75 @@ func compact(s string) string {
 	return strings.Join(strings.Fields(strings.ReplaceAll(s, "│", " ")), "")
 }
 
+// tabInfo is what the tab line says: the drawing, how many tabs are answered and, on 2.1.340, each question's header.
+type tabInfo struct {
+	old      bool
+	answered int
+	asked    int // 2.1.322 only: the unanswered tabs
+	headers  []string
+}
+
+var spaces2 = regexp.MustCompile(`\s{2,}`)
+
+func parseTabs(line string) tabInfo {
+	t := strings.TrimSpace(line)
+	if !strings.HasPrefix(t, "Ask") {
+		return tabInfo{old: true, answered: strings.Count(t, "☒"), asked: strings.Count(t, "☐")}
+	}
+	// "Ask · Size" is a lone single-choice question; otherwise the headers sit between Ask and the Submit tab, a ✔ after each answered one.
+	rest := strings.TrimPrefix(t, "Ask")
+	var parts []string
+	if strings.HasPrefix(rest, " · ") {
+		parts = []string{strings.TrimPrefix(rest, " · ")}
+	} else {
+		parts = spaces2.Split(strings.TrimSpace(rest), -1)
+		if n := len(parts); n > 0 && parts[n-1] == "Submit" {
+			parts = parts[:n-1]
+		}
+	}
+	info := tabInfo{}
+	for _, h := range parts {
+		if strings.HasSuffix(h, "✔") {
+			info.answered++
+			h = strings.TrimSpace(strings.TrimSuffix(h, "✔"))
+		}
+		info.headers = append(info.headers, h)
+	}
+	return info
+}
+
 // menu is the part of the screen from the tab line down, which is where Claude draws the question; ok is false when no menu is shown.
-func menu(screen string) (tabs, rest string, ok bool) {
+func menu(screen string) (tabs tabInfo, rest string, ok bool) {
 	lines := strings.Split(screen, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		t := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(t, "←") || strings.HasPrefix(t, "☐") || strings.HasPrefix(t, "☒") {
-			return t, strings.Join(lines[i+1:], "\n"), true
+		if strings.HasPrefix(t, "←") || strings.HasPrefix(t, "☐") || strings.HasPrefix(t, "☒") || newTabs.MatchString(lines[i]) {
+			return parseTabs(lines[i]), strings.Join(lines[i+1:], "\n"), true
 		}
 	}
-	return "", "", false
+	return tabInfo{}, "", false
+}
+
+// tabsMatch is true when the tab line is for these questions: 2.1.322 counts them, 2.1.340 lists their headers. An empty header can't be checked, so it never matches.
+func tabsMatch(t tabInfo, qs []CallQuestion) bool {
+	if t.old {
+		return t.asked == len(qs)
+	}
+	if len(t.headers) != len(qs) {
+		return false
+	}
+	for i, q := range qs {
+		if q.Header == "" || compact(t.headers[i]) != compact(q.Header) {
+			return false
+		}
+	}
+	return true
 }
 
 func fresh(qs []CallQuestion) func(string) bool {
 	return func(screen string) bool {
 		tabs, rest, ok := menu(screen)
-		return ok && strings.Count(tabs, "☒") == 0 && strings.Count(tabs, "☐") == len(qs) &&
+		return ok && tabs.answered == 0 && tabsMatch(tabs, qs) &&
 			strings.Contains(compact(rest), compact(qs[0].Text)) && cursorRow(1).MatchString(rest) && !strings.Contains(rest, "✔")
 	}
 }
@@ -136,7 +194,7 @@ func fresh(qs []CallQuestion) func(string) bool {
 func onQuestion(q CallQuestion, i int) func(string) bool {
 	return func(screen string) bool {
 		tabs, rest, ok := menu(screen)
-		return ok && strings.Count(tabs, "☒") == i && strings.Contains(compact(rest), compact(q.Text)) && cursorRow(1).MatchString(rest)
+		return ok && tabs.answered == i && strings.Contains(compact(rest), compact(q.Text)) && cursorRow(1).MatchString(rest)
 	}
 }
 
@@ -145,7 +203,7 @@ func cursorOn(n int) func(string) bool {
 }
 
 func ticked(n int) func(string) bool {
-	re := regexp.MustCompile(`(?m)^[❯ ] +` + strconv.Itoa(n) + `\. \[✔\]`)
+	re := regexp.MustCompile(`(?m)^[❯ ]+` + strconv.Itoa(n) + `\. \[✔\]`)
 	return func(screen string) bool { _, rest, ok := menu(screen); return ok && re.MatchString(rest) }
 }
 
@@ -161,20 +219,69 @@ func onSubmitRow(screen string) bool {
 	return ok && submitRow.MatchString(rest)
 }
 
-func onReview(screen string) bool { return strings.Contains(compact(screen), "Reviewyouranswers") }
+func onReview(screen string) bool {
+	if strings.Contains(compact(screen), "Reviewyouranswers") {
+		return true
+	}
+	_, rest, ok := menu(screen)
+	return ok && submitAnswersRow.MatchString(rest)
+}
+
+// reviewBlock is what 2.1.340 lists on its review: one "Header:  answer" line per question, down to the Submit answers row.
+func reviewBlock(screen string) (string, bool) {
+	tabs, rest, ok := menu(screen)
+	if !ok || tabs.old {
+		return "", false
+	}
+	loc := submitAnswersRow.FindStringIndex(rest)
+	if loc == nil {
+		return "", false
+	}
+	return compact(rest[:loc[0]]), true
+}
 
 // reviewShows is true when the review screen lists every question with exactly the intended answer, in order.
 func reviewShows(qs []CallQuestion) func(string) bool {
 	var want strings.Builder
+	var re strings.Builder
+	re.WriteString("^")
 	for _, q := range qs {
-		var parts []string
+		var parts, drawn []string
 		for _, c := range q.Choose {
 			parts = append(parts, q.Labels[c-1])
+			drawn = append(drawn, q.Labels[c-1])
 		}
 		if q.Other != "" {
 			parts = append(parts, q.Other)
+			drawn = append(drawn, drawnOther(q))
 		}
 		want.WriteString("●" + compact(q.Text) + "→" + compact(strings.Join(parts, ", ")))
+		re.WriteString(regexp.QuoteMeta(compact(q.Header) + ":" + compact(strings.Join(drawn, ", "))))
 	}
-	return func(screen string) bool { return onReview(screen) && strings.Contains(compact(screen), want.String()) }
+	re.WriteString("$")
+	// 2.1.340 lists "Header:  answer" per question: the block must be exactly those, in order. An empty header can't be checked, so it never matches.
+	listed := regexp.MustCompile(re.String())
+	return func(screen string) bool {
+		if block, ok := reviewBlock(screen); ok {
+			return noEmptyHeader(qs) && listed.MatchString(block)
+		}
+		return onReview(screen) && strings.Contains(compact(screen), want.String())
+	}
+}
+
+// drawnOther is the Other text as 2.1.340's review draws it: a multi-select answer holding a double quote or a comma is quote-wrapped with backslash and quote escaped, anything else is raw.
+func drawnOther(q CallQuestion) string {
+	if !q.Multi || !strings.ContainsAny(q.Other, `",`) {
+		return q.Other
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(q.Other) + `"`
+}
+
+func noEmptyHeader(qs []CallQuestion) bool {
+	for _, q := range qs {
+		if q.Header == "" {
+			return false
+		}
+	}
+	return true
 }
