@@ -1,0 +1,55 @@
+// Package takeover decides which of a moored ship's PRs a later ship on another station has taken over.
+package takeover
+
+import "cmp"
+
+// Mine is the moored ship; StationID is this station's.
+type Mine struct {
+	Session, StationID, FirstLaunched, Launched string
+	PRs                                         []string
+}
+
+// Peer is a ship another station lists; Station is that station's name.
+type Peer struct {
+	Session, Name, Station, StationID, FirstLaunched, Launched, URL string
+	PRs                                                             []string
+}
+
+// Taken is a PR as the moored record spells it, and the ship that carries it now.
+type Taken struct {
+	PR string
+	By Peer
+}
+
+// Dropped is each of m's PRs that a peer launched later carries, in m's order. The older ship yields, and the tie
+// goes to the session name, then the station ID, so exactly one of two ships gives way whichever station checks.
+func Dropped(m Mine, peers []Peer, key func(string) (string, bool)) []Taken {
+	carried := map[string]Peer{}
+	for _, p := range peers {
+		if p.Session == m.Session && p.StationID == m.StationID || !later(p, m) {
+			continue
+		}
+		for _, u := range append([]string{p.URL}, p.PRs...) {
+			if k, ok := key(u); ok {
+				if _, seen := carried[k]; !seen {
+					carried[k] = p
+				}
+			}
+		}
+	}
+	var out []Taken
+	for _, u := range m.PRs {
+		if k, ok := key(u); ok {
+			if p, taken := carried[k]; taken {
+				out = append(out, Taken{PR: u, By: p})
+			}
+		}
+	}
+	return out
+}
+
+// later says whether p was launched after m; the stamps share one UTC format, so they compare as text, and none is oldest.
+func later(p Peer, m Mine) bool {
+	pf, mf := cmp.Or(p.FirstLaunched, p.Launched), cmp.Or(m.FirstLaunched, m.Launched)
+	return cmp.Or(cmp.Compare(pf, mf), cmp.Compare(p.Session, m.Session), cmp.Compare(p.StationID, m.StationID)) > 0
+}

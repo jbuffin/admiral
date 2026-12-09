@@ -329,6 +329,8 @@ type Service struct {
 	running      map[string]*running // live ships' PRs by session; under mooredMu
 	committed    map[string]bool     // by session: a wake is making the session, so no ending takes the record; under mooredMu
 	moorKick     chan struct{}
+	peerStateMu  sync.Mutex
+	peerSeen     string            // the last peers' state a kick was judged on; under peerStateMu
 	mergeMethods map[string]string // by fleet and repository: its default merge method; under mooredMu
 	merging      map[string]bool   // by session: a merge is under way; under mooredMu
 	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
@@ -524,6 +526,7 @@ func (s *Service) messageFor(c *server.Client) any {
 func (s *Service) StationShipsChanged() {
 	s.sweepSentOrders()
 	s.Hub.BroadcastOnceEach("ships", s.messageFor)
+	s.kickOnPeerChange()
 }
 
 func (s *Service) broadcast() {

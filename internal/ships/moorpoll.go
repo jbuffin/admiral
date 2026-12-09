@@ -70,13 +70,14 @@ func (s *Service) RunMoored(ctx context.Context) {
 func (s *Service) PollMoored(ctx context.Context) {
 	s.pollMu.Lock()
 	defer s.pollMu.Unlock()
-	if s.GitHub == nil {
-		return
-	}
 	s.mooredMu.Lock()
 	s.loadMoored()
 	recs := s.notLive(s.moored)
 	s.mooredMu.Unlock()
+	recs = s.dropTakenOver(recs) // before any round or landing, and with no GitHub needed
+	if s.GitHub == nil {
+		return
+	}
 	byFleet := map[string][]moor.Record{}
 	var fleets []string
 	for _, r := range recs {
@@ -238,6 +239,9 @@ func (s *Service) decide(ctx context.Context, r moor.Record, answers map[string]
 		return
 	}
 	d := moor.DecideWake(moor.WakeInput{Record: wr, State: state, Answers: answers, Reviewers: reviewers, Now: now, Debounce: s.WakeDebounce})
+	if d.Wake && !s.stationsSettled() { // a station not yet heard from may carry one of these PRs
+		return
+	}
 	next, batches, ok := s.propose(r, state, d, now)
 	if !ok {
 		return
