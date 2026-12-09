@@ -68,6 +68,8 @@ A ship also carries `origin_repo`, the `owner/repo` of the `origin` remote of th
 
 A ship launched for [another station's order](#an-order-of-this-station) also carries `order_station`, that station's id, on a live, pending and moored ship alike; `source` and `order_id` then name an order of that station, not of this one. Other ships omit it.
 
+A ship launched across a [fleet link](#linked-fleets) also carries `launching_station`, the id of the station that launched it, and `launching_fleet`, that station's fleet key; `fleet` stays the fleet it runs under. The station takes them only from an authenticated paired station, never from the body; the relaying station names the fleet. Other ships omit both. A request with a fleet's actor token also lists that fleet's crossed ships from the paired stations' lists, and a promise on one can be `ship_anchored` only: its outcome log is on the other station.
+
 A ship AdmiralBot launched also carries `via` (`"admiralbot"`); the engineer's ships omit it. A request that carries an actor token sees only its fleet's ships (see "AdmiralBot's requests").
 
 A ship carries `launched` (RFC 3339), the stamp of its latest launch, which a wake or a Hand to Commodore relaunch resets, and `first_launched`, the stamp of its first launch, which they never move. A ship or moored record from before `first_launched` was kept serves its `launched` there; `first_launched` is absent only when both stamps are empty. The chat links a ship's name in an AdmiralBot reply when AdmiralBot launched the ship (`via`), it is in the chat's fleet and its `first_launched` is at or before the reply.
