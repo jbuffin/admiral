@@ -91,10 +91,12 @@ function StopCardBody({ id, card, chat, name }: { id: string; card: StopCard; ch
             class="inbox-input"
             type="text"
             value={text}
+            placeholder={`Next prompt for ${name}`}
             aria-label={`Next prompt for ${name}`}
             onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.isComposing && !held) void send();
+              if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+              if (e.key === 'Enter' && !held) void send();
             }}
           />
           <Button disabled={held} onClick={() => void send()} label="Send" variant="primary" />
@@ -173,7 +175,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
             {open}
           </>
         )}
-        {tail ? <div class="need-tail"><MarkdownView variant="inline" copy={false} src={tail} /></div> : null}
+        {tail ? <div class="need-tail"><MarkdownView variant="approval" tag="span" copy={false} src={tail} /></div> : null}
         <StopCardBody id={item.id} card={card} chat={chat} name={name} />
         {stop ? null : reply}
       </div>

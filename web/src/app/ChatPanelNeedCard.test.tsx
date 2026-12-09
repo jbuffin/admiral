@@ -314,6 +314,34 @@ test('Enter in the next-prompt box sends the same, and Enter on a blank box send
   expect(posts[0].body).toEqual({ text: 'now run the tests' });
 });
 
+test.each([
+  ['isComposing', { isComposing: true }],
+  ['keyCode 229', { keyCode: 229 }],
+  ['a held key repeating', { repeat: true }],
+])('Enter that confirms an input method (%s) sends nothing', async (_k, init) => {
+  const posts = serve(() => [finished()]);
+  const el = await shown();
+  const box = nextPrompt(el);
+  fireEvent.input(box, { target: { value: 'now run the tests' } });
+  fireEvent.keyDown(box, { key: 'Enter', ...init });
+  expect(posts).toHaveLength(0);
+});
+
+test('the next-prompt box says what it is for', async () => {
+  serve(() => [finished()]);
+  const el = await shown();
+  expect(nextPrompt(el).placeholder).toBe('Next prompt for Calm Otter');
+});
+
+test('a tail with a bidi control written as a character reference shows no raw control', async () => {
+  ships.value = [live({ tail: 'safe &#x202E;txt.exe &#x2067; done' })];
+  serve(() => [finished()]);
+  const el = await shown();
+  const text = el.querySelector('.need-tail')!.textContent!;
+  expect(text).not.toMatch(/[‮⁧]/);
+  expect(text).toContain('U+202E');
+});
+
 test('Send stays held while the next-prompt box holds only spaces', async () => {
   serve(() => [finished()]);
   const el = await shown();
@@ -352,7 +380,7 @@ test('an open stop card shows the ship tail as one line, with its markdown rende
   serve(() => [finished()]);
   const el = await shown();
   const line = el.querySelector('.need-tail') as HTMLElement;
-  expect(line.textContent).toBe('Ran go test ./... and it passed');
+  expect(line.textContent!.trim()).toBe('Ran go test ./... and it passed');
   expect(line.querySelector('code')?.textContent).toBe('go test ./...');
 });
 
