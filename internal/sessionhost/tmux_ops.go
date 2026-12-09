@@ -30,15 +30,18 @@ func (o serverOps) ready(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// Across the tmux versions the repo supports a missing target is "can't find ..." or "no such ...", and a socket nothing listens on means no session.
+// Across the tmux versions the repo supports a missing target is "can't find ..." or "no such ...".
+// deadServer is a socket nothing listens on, which holds no session but cannot say a pane is gone.
+func deadServer(text string) bool {
+	return strings.Contains(text, "no server running") || noSocketAnswers(errors.New(text))
+}
+
 func missingSession(text string) bool {
-	return strings.Contains(text, "can't find session") || strings.Contains(text, "no such session") ||
-		strings.Contains(text, "no server running") || noSocketAnswers(errors.New(text))
+	return strings.Contains(text, "can't find session") || strings.Contains(text, "no such session") || deadServer(text)
 }
 
 func missingPane(text string) bool {
-	return strings.Contains(text, "can't find pane") || strings.Contains(text, "no such pane") || strings.Contains(text, "no such window") ||
-		strings.Contains(text, "no server running") || noSocketAnswers(errors.New(text))
+	return strings.Contains(text, "can't find pane") || strings.Contains(text, "no such pane") || strings.Contains(text, "no such window")
 }
 
 // classify names a missing session or pane in err with the package's errors; any other failure is err itself.
@@ -52,6 +55,8 @@ func classify(err error, pane bool) error {
 	}
 	text := err.Error()
 	switch {
+	case pane && deadServer(text):
+		return fmt.Errorf("%w: %s", ErrHostUnavailable, strings.TrimSpace(text))
 	case pane && missingPane(text):
 		return fmt.Errorf("%w: %s", ErrPaneGone, strings.TrimSpace(text))
 	case !pane && missingSession(text):
