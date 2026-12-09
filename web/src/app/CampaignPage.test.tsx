@@ -1124,7 +1124,7 @@ afterEach(async () => {
   vi.useRealTimers();
   go("/app/campaigns", "");
   thisStation.value = "";
-  vi.stubGlobal("fetch", async () => json({ stations: [] }));
+  vi.stubGlobal("fetch", async (path: string) => (path.endsWith("/stations") ? json({ stations: [] }) : json({ error: "gone" }, 404)));
   await loadStations();
 });
 
