@@ -41,7 +41,7 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
     <div class="peek-merge">
       <Button label="Merge" variant="primary" pending={['ship', shipKey(ship), 'merge', pr ?? '']} disabled={locked} reason={relayReason(ship.station)} onClick={merge} />
       {hint ? <span class="merge-hint">{hint}</span> : null}
-      {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
+      {stale ? <Button local label="Reload" onClick={() => location.reload()} /> : null}
     </div>
   );
 }
@@ -70,7 +70,7 @@ export function UpdateBranchControl({ ship, pr, onError, locked = false, onBusy 
   return (
     <div class="peek-merge">
       <Button label="Update branch" pending={['ship', shipKey(ship), 'update-branch', pr]} disabled={locked} reason={relayReason(ship.station)} onClick={update} />
-      {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
+      {stale ? <Button local label="Reload" onClick={() => location.reload()} /> : null}
     </div>
   );
 }

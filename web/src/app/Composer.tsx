@@ -287,7 +287,7 @@ export function MessageField({ label, placeholder, text, setText, send, disabled
 /** Interrupt, quiet beside the tabs or over the box: it presses Esc in the pane. */
 export function InterruptButton({ target, box }: { target: Target; box: ReturnType<typeof useComposer> }) {
   return (
-    <Button label="Interrupt" variant="quiet" disabled={box.sending} pending={['ship', shipKey(target), 'interrupt', target.crew ?? '']} onClick={box.interrupt} />
+    <Button label="Interrupt" variant="quiet" disabled={box.sending} reason={relayReason(target.station)} pending={['ship', shipKey(target), 'interrupt', target.crew ?? '']} onClick={box.interrupt} />
   );
 }
 

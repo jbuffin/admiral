@@ -236,7 +236,7 @@ export function ReviewBody({ entry, ui, set, acting, submit, discard }: { entry:
               </span>
             </button>
           ))}
-          <Button label="Cancel" onClick={() => go('idle')} />
+          <Button local label="Cancel" onClick={() => go('idle')} />
         </div>
       )}
       {ui.step === 'confirm' && (
@@ -246,7 +246,7 @@ export function ReviewBody({ entry, ui, set, acting, submit, discard }: { entry:
           </p>
           <Actions class="inbox-send-row">
             <Button label={`Submit ${ui.event}`} variant="primary" pending={itemKey(entry, 'submit')} disabled={acting.locked} onClick={() => submit()} />
-            <Button label="Change" disabled={acting.locked} onClick={() => go('choose')} />
+            <Button local label="Change" disabled={acting.locked} onClick={() => go('choose')} />
           </Actions>
         </div>
       )}
@@ -255,7 +255,7 @@ export function ReviewBody({ entry, ui, set, acting, submit, discard }: { entry:
           <p>Discard this pending review? The draft comments are deleted from GitHub.</p>
           <Actions class="inbox-send-row">
             <Button label="Discard review" variant="danger" pending={itemKey(entry, 'discard')} disabled={acting.locked} onClick={() => discard()} />
-            <Button label="Keep it" disabled={acting.locked} onClick={() => go('idle')} />
+            <Button local label="Keep it" disabled={acting.locked} onClick={() => go('idle')} />
           </Actions>
         </div>
       )}
@@ -327,7 +327,7 @@ function FindingCardView({ card, n, d, draft, setDraft, locked, changed }: CardP
                     changed();
                   }}
                 />
-                <Button label="Cancel" onClick={() => setDraft(undefined)} />
+                <Button local label="Cancel" onClick={() => setDraft(undefined)} />
               </div>
             </>
           )}
@@ -343,7 +343,7 @@ function FindingCardView({ card, n, d, draft, setDraft, locked, changed }: CardP
       )}
       <div class="inbox-send-row" role="group" aria-label={`Decision for card ${n}`}>
         {DECISIONS.filter(([name]) => name !== 'Edit' || (shown && (shown.kind === 'diff' || shown.kind === 'reply'))).map(([name, value]) => (
-          <Button key={name} label={name} pressed={dec === value} disabled={locked} onClick={() => press(name)} />
+          <Button local key={name} label={name} pressed={dec === value} disabled={locked} onClick={() => press(name)} />
         ))}
       </div>
     </section>

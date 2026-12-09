@@ -4,7 +4,7 @@ import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { StationFigures, type Figures } from './StationFigures';
 import { offlineStation } from './shipsLink';
 import { orderStations } from './stationOrder';
-import { offlineDetail } from './stations';
+import { LAUNCH_NEEDS_UPDATE, offlineDetail } from './stations';
 import { greyed } from './useLaunchStation';
 import { useReportedFigures } from './useStationFigures';
 
@@ -36,7 +36,7 @@ function StationCard({ station, thisMac, name, why, on, onChoose, onFigures }: C
   const gone = why === 'Offline' ? (offlineStation(station.id) ?? (station.reason ? { reason: station.reason } : undefined)) : undefined;
   const said = gone ? `${why} · ${offlineDetail(gone)}` : why;
   return (
-    <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}${gone?.reason ? ' said' : ''}`}>
+    <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}${gone?.reason || why === LAUNCH_NEEDS_UPDATE ? ' said' : ''}`}>
       <input type="radio" name="station" checked={on} disabled={!!why} onChange={onChoose} />
       <span class="station-card-name">{name}</span>
       {why ? <span class="meta" title={said}>{said}</span> : null}

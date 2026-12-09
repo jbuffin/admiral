@@ -24,6 +24,8 @@ export interface ButtonProps extends Omit<ButtonModelProps, 'busy'> {
   pending?: PendingKey;
   /** Why the button is off; a tap on it shows this instead of acting. */
   reason?: string;
+  /** Acts on this page alone, so a shared reason (a Peek of a station that cannot relay) never disables it. */
+  local?: boolean;
   onClick?: (e: MouseEvent) => unknown;
   children?: ComponentChildren;
 }
@@ -31,11 +33,11 @@ export interface ButtonProps extends Omit<ButtonModelProps, 'busy'> {
 // useId repeats across render roots, and a pending key outlives its button by the spinner's minimum.
 let mounted = 0;
 
-export function Button({ pending, reason: own, onClick, children, ...props }: ButtonProps) {
+export function Button({ pending, reason: own, local, onClick, children, ...props }: ButtonProps) {
   const group = useContext(GroupContext);
   const shared = useContext(ReasonContext);
   // A link goes somewhere and acts on nothing.
-  const reason = own ?? (props.href === undefined ? shared : undefined);
+  const reason = own ?? (props.href === undefined && !local ? shared : undefined);
   const id = useId();
   const localKey = useMemo<PendingKey>(() => ['local', id, String(++mounted)], [id]);
   const key = pending ?? localKey;

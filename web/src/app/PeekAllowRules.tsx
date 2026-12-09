@@ -73,8 +73,8 @@ export function AllowRulesBody({ entry, acting, fleet }: { entry: Entry; acting:
             ))}
             {c.reason && <p class="inbox-why allow-rule-reason">{hide(c.reason)}</p>}
             <div class="inbox-send-row" role="group" aria-label={`Decision for rule ${i}`}>
-              <Button label="Add" pressed={decisions[c.id] === 'add'} disabled={off} onClick={() => pick(c.id, 'add')} />
-              <Button label="Skip" pressed={decisions[c.id] === 'skip'} disabled={off} onClick={() => pick(c.id, 'skip')} />
+              <Button local label="Add" pressed={decisions[c.id] === 'add'} disabled={off} onClick={() => pick(c.id, 'add')} />
+              <Button local label="Skip" pressed={decisions[c.id] === 'skip'} disabled={off} onClick={() => pick(c.id, 'skip')} />
             </div>
           </section>
         );

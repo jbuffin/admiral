@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { expect, test, vi } from 'vitest';
-import { Button } from './Button';
+import { Button, ReasonContext } from './Button';
 
 // A new render root numbers its ids from the start, so its first button gets the id the old root's first button had.
 test('a button mounted where a busy one just unmounted is not busy and takes a tap', () => {
@@ -36,4 +36,21 @@ test('a button without a reason is not aria-disabled and takes the tap', () => {
   fireEvent.click(wake);
   expect(onClick).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('tooltip')).toBeNull();
+});
+
+test('a shared reason disables a button that relays, and leaves a local one on', () => {
+  const onLocal = vi.fn();
+  const onRelay = vi.fn();
+  render(
+    <ReasonContext.Provider value="Studio needs an update for this">
+      <Button label="Send" onClick={onRelay} />
+      <Button local label="Cancel" onClick={onLocal} />
+    </ReasonContext.Provider>,
+  );
+  expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Cancel' }).getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(onRelay).not.toHaveBeenCalled();
+  expect(onLocal).toHaveBeenCalledTimes(1);
 });

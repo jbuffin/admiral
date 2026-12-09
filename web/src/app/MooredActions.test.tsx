@@ -88,7 +88,7 @@ test("an online station without the fleet relay keeps a ship's actions, off, and
 });
 
 test.each([
-  ['with every capability', ['station-status'], true],
+  ['lacking only a capability no action needs', ['station-status'], true],
   ['offline, which keeps its own reason', ['fleet-relay'], false],
 ])('a ship of a station %s keeps its actions on', async (_, missing, online) => {
   await studioWith(missing, online);

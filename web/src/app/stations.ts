@@ -75,7 +75,7 @@ export const lacks = (missing: string[], feature: StationFeature): boolean => mi
 
 /** Why a relayed action on this station's ship or Inbox item is off: undefined unless the station is online and lacks what relaying needs. */
 export const relayReason = (station: string | undefined): string | undefined =>
-  station && needsUpdate(station) ? needsUpdateReason(stationName(station)) : undefined;
+  station && needsUpdate(station, 'relayedAction') ? needsUpdateReason(stationName(station)) : undefined;
 
 export const LAUNCH_NEEDS_UPDATE = 'Update Admiral to launch here';
 

@@ -1398,6 +1398,18 @@ test.each([
   await waitFor(() => expect(checkout().value).toBe(proj));
 });
 
+// Layout is invisible to jsdom: `said` is what lets the reason wrap in full under the name at any width.
+test('a station without the fleet relay shows its whole reason, wrapped under the name', async () => {
+  serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { missing: ['fleet-relay'] })], [linked])), remote: { [STUDIO]: studio({}) } });
+  open();
+  await ready();
+
+  const label = (await stationRadio(/^Studio/)).closest('label')!;
+  await waitFor(() => expect(label.textContent).toContain('Update Admiral to launch here'));
+  expect(label.classList.contains('said')).toBe(true);
+  expect(label.querySelector('.meta')!.getAttribute('title')).toBe('Update Admiral to launch here');
+});
+
 test.each([
   ['an older station without the route', 404, 'not found'],
   ['a station that does not answer in time', 504, 'Studio did not answer in time'],
