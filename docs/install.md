@@ -25,9 +25,9 @@ launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral
 
 ## Upgrade a Homebrew install from the app
 
-On a Homebrew install the update sheet has an **Update** button. It runs `brew upgrade admiral` on the Mac and shows the progress and any error. When the upgrade has finished, **Restart Admiral** appears. Restarting runs the new binary under the same process ID, so a launchd service stays registered and your ships keep running (they are tmux sessions). The page reloads when the new Admiral answers.
+On a Homebrew install the update sheet has an **Update** button. It runs `brew update` and then `brew upgrade admiral` on the Mac and shows the progress and any error. If that leaves no newer Admiral (the Homebrew tap can lag behind the release), the sheet says so. When the upgrade has finished, **Restart Admiral** appears. Restarting runs the new binary under the same process ID, so a launchd service stays registered and your ships keep running (they are tmux sessions). The page reloads when the new Admiral answers.
 
-- Restart only appears after an Update in this Admiral. An upgrade you ran in a terminal still needs the restart in the notice's steps.
+- Restart only appears after an Update succeeded in this Admiral. If you already upgraded in a terminal, **Update** finds the new version installed and then offers the restart.
 - Before it restarts, Admiral runs `admiral --version` from the stable `brew --prefix` path. If that fails, the old Admiral keeps running and the sheet shows the error.
 - If the restart itself fails after that check, a launchd service is relaunched by `KeepAlive`, subject to launchd's throttle. An Admiral you started by hand stays down: start it again.
 - Script and source installs, and Windows, keep the manual steps.
