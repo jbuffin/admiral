@@ -981,6 +981,12 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
   .launch-row .tool-head, .launch-row .btn.link.launch-name { min-height: var(--shape-min-touch-target); margin-block: -13px; }
   .launch-line .launch-text { margin-top: 14px; }
 }
+.need-head { display: flex; align-items: center; gap: 8px; }
+.need-head .line { flex: 1; min-width: 0; margin: 0; }
+.need-head .btn { flex: none; }
+.need-tail { margin: 4px 0 8px; font-size: var(--font-size-meta); color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.need-prompt { display: flex; align-items: center; gap: 8px; }
+.need-prompt .inbox-input { flex: 1; min-width: 0; }
 .chat-card-reply { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-line); }
 .chat-rail { flex: none; width: 320px; overflow-y: auto; border-left: 1px solid var(--color-line); padding-left: 16px; }
 .rail-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--color-muted); }
