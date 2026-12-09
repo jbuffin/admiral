@@ -20,6 +20,8 @@ export interface ButtonProps extends Omit<ButtonModelProps, 'busy'> {
   busy?: boolean;
   /** What the request acts on and the action; with it, busy survives the button unmounting. */
   pending?: PendingKey;
+  /** Why the button is off; a tap on it shows this instead of acting. */
+  reason?: string;
   onClick?: (e: MouseEvent) => unknown;
   children?: ComponentChildren;
 }

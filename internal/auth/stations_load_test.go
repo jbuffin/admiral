@@ -179,15 +179,19 @@ func TestRelayAnswers503ForAStationWithNoTokenYet(t *testing.T) {
 func TestStationListNamesEveryCapabilityAStationLacks(t *testing.T) {
 	for _, c := range []struct {
 		name    string
-		caps    []string
+		mine    []string // what this station advertises
+		caps    []string // what the peer's version lists
 		missing []string
 		ships   int
 	}{
-		{"the load and the fleet relay", []string{"stations", "station-status"}, []string{"station-load", "fleet-relay"}, 3},
-		{"only the fleet relay", []string{"stations", "station-status", "station-load"}, []string{"fleet-relay"}, 3},
+		{"the load and the fleet relay", advertised, []string{"stations", "station-status", "bridge"}, []string{"station-load", "fleet-relay"}, 3},
+		{"only the fleet relay", advertised, []string{"stations", "station-status", "station-load", "bridge"}, []string{"fleet-relay"}, 3},
+		{"a capability only this station's build advertises", advertised, []string{"stations", "station-status", "station-load", "fleet-relay"}, []string{"bridge"}, 3},
+		{"the load, though this station does not advertise it", []string{"stations", "station-status"}, []string{"stations", "station-status"}, []string{"station-load", "fleet-relay"}, 3},
+		{"nothing the peer has beyond this station's build", []string{"stations", "station-status"}, []string{"stations", "station-status", "station-load", "fleet-relay", "bridge"}, []string{}, 3},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			p := newStatusRig(t)
+			p := newStatusRig(t, auth.WithCapabilities(c.mine))
 			p.peer.change(func(f *fakePeer) {
 				f.version = map[string]any{"version": "0.42.0", "api_versions": []int{1}, "capabilities": c.caps}
 			})

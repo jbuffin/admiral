@@ -79,6 +79,9 @@ func sameFleet(a, b FleetSummary) bool {
 // WithSummary gives this Mac's own summary.
 func WithSummary(summary func() Summary) Option { return func(a *Auth) { a.summary = summary } }
 
+// WithCapabilities gives the capabilities this station advertises, which a listing checks each station for.
+func WithCapabilities(names []string) Option { return func(a *Auth) { a.capabilities = names } }
+
 // WithStatusDeadline bounds how long listing the stations waits for them.
 func WithStatusDeadline(d time.Duration) Option { return func(a *Auth) { a.statusWait = d } }
 

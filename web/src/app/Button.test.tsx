@@ -16,3 +16,24 @@ test('a button mounted where a busy one just unmounted is not busy and takes a t
   fireEvent.click(fresh);
   expect(next).toHaveBeenCalledTimes(1);
 });
+
+test('a button with a reason stays in place, is aria-disabled, ignores the tap and shows the reason after it', () => {
+  const onClick = vi.fn();
+  render(<Button label="Wake" reason="Studio needs an update for this" onClick={onClick} />);
+  const wake = screen.getByRole('button', { name: 'Wake' });
+  expect(wake.getAttribute('aria-disabled')).toBe('true');
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.click(wake);
+  expect(onClick).not.toHaveBeenCalled();
+  expect(screen.getByRole('tooltip').textContent).toBe('Studio needs an update for this');
+});
+
+test('a button without a reason is not aria-disabled and takes the tap', () => {
+  const onClick = vi.fn();
+  render(<Button label="Wake" onClick={onClick} />);
+  const wake = screen.getByRole('button', { name: 'Wake' });
+  expect(wake.getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(wake);
+  expect(onClick).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+});

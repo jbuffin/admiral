@@ -175,12 +175,27 @@ test.each(['', '0001-01-01T00:00:00Z'])('an offline station with the last-seen t
   expect(within(await findRow('Dock')).getByText('Offline · never seen')).toBeTruthy();
 });
 
-test('a station missing a capability keeps its row and shows Needs update with what it lacks', async () => {
-  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['station-status'] })]));
+test('a station missing a capability keeps its row and shows Needs update with what it lacks, by name', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['fleet-relay'] })]));
   render(<Stations />);
   const dock = await findRow('Dock');
-  expect(text(dock)).toMatch(/Needs update: station-status/);
+  expect(text(dock)).toMatch(/Needs update: \S/);
+  expect(text(dock)).not.toContain('fleet-relay');
   expect(text(row('Studio'))).not.toContain('Needs update');
+});
+
+test('the Needs update badge leaves out station-load, which a Windows station lacks for good', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['station-load', 'fleet-relay'] })]));
+  render(<Stations />);
+  const badge = text(await findRow('Dock')).match(/Needs update: .*/)?.[0] ?? '';
+  expect(badge).toMatch(/Needs update: \S/);
+  expect(badge).not.toMatch(/load/i);
+});
+
+test.each([['station-load'], ['bridge']])('a station lacking only %s shows no Needs update badge', async (name) => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: [name] })]));
+  render(<Stations />);
+  expect(text(await findRow('Dock'))).not.toContain('Needs update');
 });
 
 test('the list reloads every 30 seconds while the page is open', async () => {
