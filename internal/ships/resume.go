@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"strings"
 	"time"
-
 )
 
 // enterPause is how long Codex needs between a paste and the Enter that submits it.
