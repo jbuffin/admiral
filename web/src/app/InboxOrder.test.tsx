@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, Ship } from './api';
+import { Icon } from './Icon';
 import type { InboxItem } from './inbox';
 import type { Surface } from './surfaces';
 
@@ -109,11 +110,11 @@ test.each([false, true])('the one toggle is an icon on the Needs an answer headi
   expect(head.contains(toggle())).toBe(false);
   expect(toggle().textContent?.trim()).toBe('');
   expect(toggle().getAttribute('aria-label')).toBe('To review: newest first');
-  expect(screen.getByTitle('To review: newest first').contains(toggle())).toBe(true);
+  expect(toggle().getAttribute('title')).toBe('To review: newest first');
 });
 
-test('with nothing to answer the toggle sits on the To review heading line', async () => {
-  await page(false, () => queue((n) => `s-${n}`).filter((i) => i.kind === 'review'));
+test.each([false, true])('with nothing to answer the toggle sits on the To review heading line (phone: %s)', async (phone) => {
+  await page(phone, () => queue((n) => `s-${n}`).filter((i) => i.kind === 'review'));
   expect(screen.queryByRole('heading', { name: /^Needs an answer/ })).toBeNull();
   expect(screen.getAllByRole('button', { name: /^To review: / })).toHaveLength(1);
   expect(screen.getByRole('heading', { name: /^To review/ }).parentElement!.contains(toggle())).toBe(true);
@@ -122,11 +123,15 @@ test('with nothing to answer the toggle sits on the To review heading line', asy
 test('the icon changes with the order', async () => {
   await page();
   const glyph = () => toggle().querySelector('svg')!.innerHTML;
-  const newest = glyph();
+  const drawn = (name: 'sort-newest' | 'sort-oldest') => render(<Icon name={name} size={16} />).container.querySelector('svg')!.innerHTML;
+  const newest = drawn('sort-newest');
+  const oldest = drawn('sort-oldest');
+  expect(newest).not.toBe(oldest);
+  expect(glyph()).toBe(newest);
   fireEvent.click(toggle());
   expect(toggle().getAttribute('aria-label')).toBe('To review: oldest first');
-  expect(screen.getByTitle('To review: oldest first').contains(toggle())).toBe(true);
-  expect(glyph()).not.toBe(newest);
+  expect(toggle().getAttribute('title')).toBe('To review: oldest first');
+  expect(glyph()).toBe(oldest);
 });
 
 test('the choice is kept in localStorage as newest or oldest', async () => {

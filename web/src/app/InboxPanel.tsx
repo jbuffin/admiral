@@ -170,11 +170,9 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
 function OrderToggle() {
   const label = reviewOrder.value === 'newest' ? 'To review: newest first' : 'To review: oldest first';
   return (
-    <span class="order-toggle" title={label}>
-      <Button icon variant="quiet" label={label} onClick={toggleReviewOrder}>
-        <Icon name={reviewOrder.value === 'newest' ? 'sort-newest' : 'sort-oldest'} size={16} />
-      </Button>
-    </span>
+    <Button icon variant="quiet" class="order-toggle" label={label} title={label} onClick={toggleReviewOrder}>
+      <Icon name={reviewOrder.value === 'newest' ? 'sort-newest' : 'sort-oldest'} size={16} />
+    </Button>
   );
 }
 
