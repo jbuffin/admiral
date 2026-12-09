@@ -3,7 +3,7 @@ package ships
 import "encoding/json"
 
 // OwnerFleet is the fleet whose automation (ship cards, need cards, the brief, commitments, routines, report turns)
-// owns sh as seen from the station with this ID. A ship another station's fleet launched across a link belongs to that
+// owns sh as seen from the station with this ID; it takes this station's own listing, not another station's. A ship another station's fleet launched across a link belongs to that
 // fleet, on that station only; on the station it runs on its own fleet stands back, so the answer is "". Any other ship
 // belongs to its own fleet.
 func (sh Ship) OwnerFleet(station string) string {
@@ -15,6 +15,9 @@ func (sh Ship) OwnerFleet(station string) string {
 	}
 	return ""
 }
+
+// Crossed says another station's fleet launched sh across a link.
+func (sh Ship) Crossed() bool { return sh.LaunchingStation != "" }
 
 // LaunchedBy says fleet on station launched sh across a link, so it is that fleet's to drive and list.
 func (sh Ship) LaunchedBy(station, fleet string) bool {

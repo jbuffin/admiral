@@ -324,7 +324,8 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		req.OrderStation = station
 	}
 	// A fleet launch is the station's own fleet's work, so only a launch across a link names the launching fleet.
-	if station != "" && !r.URL.Query().Has(launcher.FleetLaunchQuery) {
+	// An older relay names no fleet, and half a record would stand the running fleet back with nobody to take over.
+	if station != "" && sent.LaunchingFleet != "" && !r.URL.Query().Has(launcher.FleetLaunchQuery) {
 		req.LaunchingStation, req.LaunchingFleet = station, sent.LaunchingFleet
 	}
 	if !req.AutoMerge {

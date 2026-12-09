@@ -184,7 +184,7 @@ func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Ti
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	// A snapshot is this station's own list, so a ship with another owner is a crossed one, and its running fleet stands back.
-	snap = slices.DeleteFunc(slices.Clone(snap), func(s ships.Ship) bool { return s.OwnerFleet("") != s.Fleet })
+	snap = slices.DeleteFunc(slices.Clone(snap), func(s ships.Ship) bool { return s.Crossed() })
 	seeding := !d.st.Seeded
 	d.at = now
 	var errs []error

@@ -82,6 +82,19 @@ func TestOnlyAStationCallersWordCountsForTheLaunchingFleetAndStation(t *testing.
 	}
 }
 
+func TestAStationsLaunchThatNamesNoFleetLeavesAPlainShip(t *testing.T) {
+	t.Parallel()
+	r, _ := relayedRig(t)
+	body := strings.Replace(crossedBody(r.checkout), `"launching_fleet":"alpha",`, "", 1)
+	if rec := stationPost(r.s, thereID, body); rec.Code != http.StatusCreated {
+		t.Fatalf("a station's launch = %d %s, want 201", rec.Code, rec.Body)
+	}
+	got := onlyShip(t, r.s)
+	if got["launching_station"] != nil || got["launching_fleet"] != nil {
+		t.Errorf("launching = %v / %v, want neither recorded without a fleet", got["launching_station"], got["launching_fleet"])
+	}
+}
+
 func TestAStationSpoofingTheLaunchingStationKeepsItsOwnID(t *testing.T) {
 	t.Parallel()
 	r, _ := relayedRig(t)
