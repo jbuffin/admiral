@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
 )
 
 const peerPR = "https://github.com/acme/widgets/pull/7"
@@ -156,7 +159,17 @@ func TestAShipsOwnWakeIsNotRefusedByAnotherStationsPullRequestClaim(t *testing.T
 	peerShipWithPRs(r.s, StatusMoored, wakePR) // the PR r.moored's ship carries
 	r.s.Orders = urlOrder{url: wakePR}
 	r.wantHeld(t, func(q *launcher.Request) { q.Source, q.OrderID = "s", "o1" }, Ship{Name: "dory on Studio Mac"})
-	r.moored(t, 0)
+	// The moored record's own URL is the PR the peer carries, so only the round exempts the wake.
+	err := moor.Write(r.home, moor.Record{Name: "Saltpaw", Session: "saltpaw", Fleet: "work", Harness: "claude", Model: "opus",
+		Skill: moor.Skill{Kind: "skill", Name: "review"}, Checkout: r.checkout, Source: "s", OrderID: "o1", Panel: "p",
+		URL: wakePR, Title: "Fix it", PRs: []string{wakePR}, Resources: r.resources,
+		Resume: "/commodore resume run-7", Round: 0, MooredAt: time.Now().UTC().Truncate(time.Second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.s.mooredMu.Lock()
+	r.s.mooredLoaded = false
+	r.s.mooredMu.Unlock()
 	if _, lerr := r.s.Wake(context.Background(), "saltpaw", ""); lerr != nil {
 		t.Fatalf("Wake = %v, want the ship's own round to launch", lerr)
 	}
@@ -170,7 +183,6 @@ type layeredOrder struct {
 
 func (layeredOrder) Stack(source, id string) (int, string, bool) { return 12, reviewStack, true }
 
-// StackPRs is the PR of each layer of the order's stack; the implementer may rename it with the interface it widens.
 func (o layeredOrder) StackPRs(source, id string) []string { return o.layerPRs }
 
 func TestAStackLaunchIsHeldWhenAnyLayerIsCarriedByAPeersMooredShip(t *testing.T) {
@@ -204,5 +216,83 @@ func TestMyPRsLaunchAnotherShipOnThisStationsOwnPullRequestStillLaunches(t *test
 	r.mustLaunch(t, func(q *launcher.Request) { order(q); q.Anyway = true })
 	if got := r.s.GroupClaims(); len(got) != 0 {
 		t.Errorf("GroupClaims = %+v, want none: this station's PRs are not claimed", got)
+	}
+}
+
+func TestPRKeyReadsOnlyTheFirstPullRequestOfAShortURL(t *testing.T) {
+	t.Parallel()
+	if key, ok := PRKey(peerPR + "/files#diff"); !ok || key != urlKey(peerPR) {
+		t.Errorf("PRKey(a PR's files page) = %q, %v, want the PR's key", key, ok)
+	}
+	many := strings.Repeat("https://github.com/acme/widgets/pull/1 ", 40)
+	if len(many) <= maxPRKeyURL {
+		t.Fatalf("the test string is %d bytes, want over %d", len(many), maxPRKeyURL)
+	}
+	if key, ok := PRKey(many); ok {
+		t.Errorf("PRKey(a long run of PR URLs) = %q, want not a key", key)
+	}
+	if key, ok := PRKey(peerPR + strings.Repeat("x", maxPRKeyURL)); ok {
+		t.Errorf("PRKey(an over-length URL) = %q, want not a key", key)
+	}
+	if key, ok := PRKey(peerPR + " https://github.com/acme/widgets/pull/8"); !ok || key != urlKey(peerPR) {
+		t.Errorf("PRKey(two PR URLs) = %q, %v, want the first", key, ok)
+	}
+}
+
+func TestALaunchWhoseTextNamesAPeersPullRequestMeetsTheClaim(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	peerShipWithPRs(f.s, StatusMoored, peerPR)
+	ctx := actor.WithFleet(context.Background(), "work")
+	_, lerr := f.s.Launch(ctx, launcher.Request{Fleet: "work", Harness: "claude", Text: "please review " + peerPR})
+	want := "this PR already has a ship (a ship in fleet Work on Studio Mac)"
+	if lerr == nil || lerr.Status != http.StatusConflict || lerr.Cause != launcher.CauseIssueHeld || lerr.Msg != want {
+		t.Fatalf("AdmiralBot Launch = %+v, want a 409 %s: %q", lerr, launcher.CauseIssueHeld, want)
+	}
+	rec := launchPost(t, f.s, `{"fleet":"work","harness":"claude","text":"look at `+peerPR+`"}`)
+	wantRefusalBody(t, rec, prHeldByDory)
+}
+
+func TestAHandFreeformLaunchNamingAPeersPullRequestLaunchesWithAnyway(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	peerShipWithPRs(r.s, StatusMoored, peerPR)
+	named := func(q *launcher.Request) { q.Text = "review " + peerPR }
+	r.wantHeld(t, named, Ship{Name: "dory on Studio Mac"})
+	r.mustLaunch(t, func(q *launcher.Request) { named(q); q.Anyway = true })
+}
+
+// A stack or PR order launched on another station arrives resolved, so its layers travel with it.
+func TestAnOrderLaunchedOnThisStationFromAnotherChecksThePullRequestsItCarries(t *testing.T) {
+	t.Parallel()
+	for name, order := range map[string]launcher.SentOrder{
+		"stack":     {Text: reviewStack, Title: "Stack #12", URL: reviewStack, Layers: []string{layerURL(5), peerPR}},
+		"single PR": {Text: "review it", Title: "Review it", URL: peerPR},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := claimRig(t)
+			peerShipWithPRs(f.s, StatusMoored, peerPR)
+			req := launcher.Request{Fleet: "work", Harness: "claude", Source: "s", OrderID: order.URL, OrderStation: thereID, Order: &order}
+			_, lerr := f.s.Launch(context.Background(), req)
+			if lerr == nil || lerr.Status != http.StatusConflict || lerr.Msg != prHeldByDory["error"] {
+				t.Fatalf("Launch = %+v, want a 409 %q", lerr, prHeldByDory["error"])
+			}
+		})
+	}
+}
+
+func TestAStackSentToAnotherStationCarriesItsLayersWithTheClaim(t *testing.T) {
+	t.Parallel()
+	r := newSender(t)
+	layers := []string{layerURL(5), peerPR}
+	r.s.Orders = layeredOrder{urlOrder{url: layerURL(5)}, layers}
+	got, lerr := r.s.ClaimOrder(launcher.OrderAsk{Source: "s", OrderID: "o1", Stack: true, Station: thereID, StationName: "Studio Mac"})
+	if lerr != nil {
+		t.Fatalf("ClaimOrder = %d %s, want the stack claimed", lerr.Status, lerr.Msg)
+	}
+	defer got.Refused()
+	if got.Order.URL != reviewStack || !slices.Equal(got.Order.Layers, layers) {
+		t.Errorf("claim order = url %q layers %q, want %q and %q", got.Order.URL, got.Order.Layers, reviewStack, layers)
 	}
 }

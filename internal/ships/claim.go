@@ -21,7 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launcher"
 )
 
-// ClaimKey normalises a GitHub issue URL for the claim; ok is false for any other URL, so a plugin
+// ClaimKey normalizes a GitHub issue URL for the claim; ok is false for any other URL, so a plugin
 // source's non-issue link never holds a claim.
 func ClaimKey(url string) (key string, ok bool) {
 	u := strings.TrimSpace(url)
@@ -35,18 +35,24 @@ func ClaimKey(url string) (key string, ok bool) {
 	return strings.ToLower(fmt.Sprintf("https://%s/%s/%s/issues/%d", r.Host, r.Owner, r.Repo, r.Number)), true
 }
 
-// PRKey normalises a pull request URL, or the page of one, for the claim across the group; ok is false for any other URL.
+// maxPRKeyURL is the longest URL PRKey reads: a peer's ship list is its own input, and a real PR URL is far shorter.
+const maxPRKeyURL = 512
+
+// PRKey normalizes a pull request URL, or the page of one, for the claim across the group; ok is false for any other URL.
 // It agrees with urlKey on an exact PR URL.
 func PRKey(url string) (key string, ok bool) {
 	u := strings.TrimSpace(url)
+	if len(u) > maxPRKeyURL {
+		return "", false
+	}
 	if i := strings.IndexByte(u, '#'); i >= 0 {
 		u = u[:i]
 	}
-	prs := conversation.PRURLsInText(u)
-	if len(prs) == 0 {
+	pr := conversation.FirstPRURL(u)
+	if pr == "" {
 		return "", false
 	}
-	return urlKey(prs[0]), true
+	return urlKey(pr), true
 }
 
 // groupKeyOf is the key a URL holds in the group's claims: an issue's ClaimKey, else a pull request's PRKey, else "".

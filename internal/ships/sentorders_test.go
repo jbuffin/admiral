@@ -5,6 +5,7 @@ package ships
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -164,10 +165,10 @@ func TestAnOrderIsResolvedFromThisStationsSources(t *testing.T) {
 	t.Parallel()
 	r := newSender(t)
 	want := launcher.SentOrder{Text: "Mend the mainsail", Title: "Torn sail", Repo: "https://github.com/acme/widgets", View: "Rigging"}
-	if got, lerr := r.s.ResolveOrder("s", "o1"); lerr != nil || got != want {
+	if got, lerr := r.s.ResolveOrder("s", "o1"); lerr != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("ResolveOrder = %+v, %v, want %+v", got, lerr, want)
 	}
-	if got := r.claim(t); got.Order != want || got.OrderID != "o1" {
+	if got := r.claim(t); !reflect.DeepEqual(got.Order, want) || got.OrderID != "o1" {
 		t.Errorf("claim after a resolve = %q %+v, want o1 %+v", got.OrderID, got.Order, want)
 	}
 	if _, lerr := r.s.ResolveOrder("s", "gone"); lerr == nil || lerr.Status != http.StatusNotFound {

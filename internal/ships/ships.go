@@ -936,10 +936,13 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if theirs && req.Order != nil {
 		req.Text, req.Title, req.URL, req.Panel = req.Order.Text, req.Order.Title, req.Order.URL, req.Order.View
 	}
+	var layerPRs []string
+	if theirs && req.Order != nil { // only the order's own station reads its stack, so the layers arrive with it
+		layerPRs = slices.Clone(req.Order.Layers[:min(len(req.Order.Layers), maxFreshPerPoll)])
+	}
 	own := req.Source != "" && req.Round == 0 && !theirs
 	stack := req.Stack && own
 	layer, stackTitle := req.OrderID, ""
-	var layerPRs []string
 	if stack { // the order becomes the GitHub stack's URL before the held-order check, so any layer's launch meets the same hold
 		url, title, lerr := s.stackOf(req.Source, layer)
 		if lerr != nil {
@@ -1017,18 +1020,25 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if sh, held := s.ownHolder(issues, self); held && !another {
 			return Ship{}, issueHeld(holderOf(req, sh), sh.Session)
 		}
-		// Only a launch by hand gets past another station's claim, and a ship's own round is not a new claim.
-		byHand := another && !req.Automated()
-		if req.Round == 0 && !byHand {
-			peers := s.peerClaims()
-			for _, u := range append(slices.Clone(issues), layerPRs...) {
-				if h, held := peers[groupKeyOf(u)]; held {
-					what := "issue"
-					if claimKeyOf(u) == "" {
-						what = "PR"
-					}
-					return Ship{}, peerHeld(req, h, what)
+	}
+	// Only a launch by hand gets past another station's claim, and a ship's own round is not a new claim.
+	// A stack's layers and the pull requests a freeform launch names are held like an order's own.
+	if byHand := another && !req.Automated(); req.Round == 0 && !byHand {
+		var peers map[string]Holder
+		for _, u := range slices.Concat(claimed(req), layerPRs, req.LaunchPRs) {
+			k := groupKeyOf(u)
+			if k == "" {
+				continue
+			}
+			if peers == nil {
+				peers = s.peerClaims()
+			}
+			if h, held := peers[k]; held {
+				what := "issue"
+				if claimKeyOf(u) == "" {
+					what = "PR"
 				}
+				return Ship{}, peerHeld(req, h, what)
 			}
 		}
 	}
