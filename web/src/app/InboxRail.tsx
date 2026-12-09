@@ -2,10 +2,12 @@ import type { Entry } from './inbox';
 import { Row, type usePeekEntry } from './InboxPanel';
 import { Peek } from './Peek';
 import type { PeekTarget } from './shipAddress';
+import type { ComponentChildren } from 'preact';
 
 /** A rail of Inbox entries beside another surface; the open one shows in Peek in the list's place. */
 export function InboxRail({
   title,
+  action,
   entries,
   now,
   peek: { open, closing, gone, foldKey },
@@ -16,6 +18,7 @@ export function InboxRail({
   onBridge,
 }: {
   title: string;
+  action?: ComponentChildren;
   entries: Entry[];
   now: number;
   peek: ReturnType<typeof usePeekEntry>;
@@ -34,7 +37,10 @@ export function InboxRail({
   }
   return (
     <aside class="chat-rail" aria-label="Inbox">
-      <h2 class="rail-title">{title}</h2>
+      <div class="group-bar rail-bar">
+        <h2 class="rail-title">{title}</h2>
+        {action}
+      </div>
       {entries.length === 0 && empty ? (
         <p class="line">{empty}</p>
       ) : (

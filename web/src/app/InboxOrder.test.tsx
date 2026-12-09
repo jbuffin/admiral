@@ -1,4 +1,4 @@
-/** The Inbox's "To review" order and its toggle, on the page and in both rails. */
+/** Each Inbox group's sort icon on the page, the AdmiralBot chat rail's own icon, and the ship rail that follows the page. */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, Ship } from './api';
@@ -6,11 +6,12 @@ import { Icon } from './Icon';
 import type { InboxItem } from './inbox';
 import type { Surface } from './surfaces';
 
-const STORE = 'admiral.app.inbox.reviewOrder';
+const REVIEW_STORE = 'admiral.app.inbox.reviewOrder';
+const ANSWER_STORE = 'admiral.app.inbox.answerOrder';
 const surface = { id: 'inbox', title: 'Inbox', scoped: false, line: '' } as unknown as Surface;
 const chatSurface = { id: 'chat', title: 'Chat', scoped: true, line: '' } as unknown as Surface;
 
-// The preference loads when its module does, so each test builds a fresh module graph; the queue is a singleton inside it.
+// The preferences load when their module does, so each test builds a fresh module graph; the queue is a singleton inside it.
 async function graph() {
   vi.resetModules();
   const link = await import('./shipsLink');
@@ -72,9 +73,15 @@ const order = (list: HTMLElement) => within(list).getAllByRole('listitem').map((
 const section = (name: RegExp) => screen.getByRole('heading', { name }).closest('section')!;
 const toReview = () => order(section(/^To review/));
 const needsAnswer = () => order(section(/^Needs an answer/));
-const toggle = () => screen.getByRole('button', { name: /^To review: (newest|oldest) first$/ });
-const NEWEST = [REVIEWS[2], REVIEWS[1], REVIEWS[0]];
-const OLDEST = [REVIEWS[0], REVIEWS[1], REVIEWS[2]];
+const heading = (group: string) => screen.getByRole('heading', { name: new RegExp(`^${group}`) });
+const icon = (group: string) => screen.getByRole('button', { name: new RegExp(`^${group}: (newest|oldest) first$`) });
+const name = (group: string) => icon(group).getAttribute('aria-label');
+const ANSWER = 'Needs an answer';
+const REVIEW = 'To review';
+const Q_NEWEST = [QUESTIONS[1], QUESTIONS[0]];
+const Q_OLDEST = [QUESTIONS[0], QUESTIONS[1]];
+const R_NEWEST = [REVIEWS[2], REVIEWS[1], REVIEWS[0]];
+const R_OLDEST = [REVIEWS[0], REVIEWS[1], REVIEWS[2]];
 
 async function page(phone = false, items?: (g: Graph) => InboxItem[]) {
   const g = await graph();
@@ -84,86 +91,136 @@ async function page(phone = false, items?: (g: Graph) => InboxItem[]) {
   return { g, view };
 }
 
-test.each([false, true])('with no stored choice the To review group lists the newest first and Needs an answer the oldest first (phone: %s)', async (phone) => {
+test.each([false, true])('with nothing stored both groups list the newest first (phone: %s)', async (phone) => {
   await page(phone);
-  expect(toReview()).toEqual(NEWEST);
-  expect(needsAnswer()).toEqual(QUESTIONS);
+  expect(needsAnswer()).toEqual(Q_NEWEST);
+  expect(toReview()).toEqual(R_NEWEST);
 });
 
-test.each([false, true])('the toggle is a button on the page that flips To review to oldest first and back, leaving Needs an answer alone (phone: %s)', async (phone) => {
+test.each([
+  [ANSWER, false],
+  [ANSWER, true],
+  [REVIEW, false],
+  [REVIEW, true],
+])('the %s heading line carries one icon-only sort button named for its order (phone: %s)', async (group, phone) => {
   await page(phone);
-  const before = toggle().getAttribute('aria-label') ?? toggle().textContent;
-  fireEvent.click(toggle());
-  expect(toReview()).toEqual(OLDEST);
-  expect(needsAnswer()).toEqual(QUESTIONS);
-  expect(toggle().getAttribute('aria-label') ?? toggle().textContent).not.toBe(before);
-  fireEvent.click(toggle());
-  expect(toReview()).toEqual(NEWEST);
-  expect(toggle().getAttribute('aria-label') ?? toggle().textContent).toBe(before);
+  expect(screen.getAllByRole('button', { name: new RegExp(`^${group}: `) })).toHaveLength(1);
+  const head = heading(group);
+  expect(head.parentElement!.contains(icon(group))).toBe(true);
+  expect(head.contains(icon(group))).toBe(false);
+  expect(icon(group).textContent?.trim()).toBe('');
+  expect(name(group)).toBe(`${group}: newest first`);
+  expect(icon(group).getAttribute('title')).toBe(`${group}: newest first`);
 });
 
-test.each([false, true])('the one toggle is an icon on the Needs an answer heading line, with the order as its name and tooltip (phone: %s)', async (phone) => {
+test('an empty group is not shown and neither is its icon; the other group keeps its own icon', async () => {
+  for (const [gone, kept] of [[ANSWER, REVIEW], [REVIEW, ANSWER]]) {
+    const kind = gone === ANSWER ? 'review' : 'question';
+    const { view } = await page(false, () => queue((n) => `s-${n}`).filter((i) => i.kind === kind));
+    expect(screen.queryByRole('heading', { name: new RegExp(`^${gone}`) })).toBeNull();
+    expect(screen.queryByRole('button', { name: new RegExp(`^${gone}: `) })).toBeNull();
+    expect(heading(kept).parentElement!.contains(icon(kept))).toBe(true);
+    expect(name(kept)).toBe(`${kept}: newest first`);
+    view.unmount();
+  }
+});
+
+test.each([false, true])('the Needs an answer icon reverses only that group and a second tap restores it (phone: %s)', async (phone) => {
   await page(phone);
-  expect(screen.getAllByRole('button', { name: /^To review: / })).toHaveLength(1);
-  const head = screen.getByRole('heading', { name: /^Needs an answer/ });
-  expect(head.parentElement!.contains(toggle())).toBe(true);
-  expect(head.contains(toggle())).toBe(false);
-  expect(toggle().textContent?.trim()).toBe('');
-  expect(toggle().getAttribute('aria-label')).toBe('To review: newest first');
-  expect(toggle().getAttribute('title')).toBe('To review: newest first');
+  fireEvent.click(icon(ANSWER));
+  expect(needsAnswer()).toEqual(Q_OLDEST);
+  expect(toReview()).toEqual(R_NEWEST);
+  expect(name(ANSWER)).toBe('Needs an answer: oldest first');
+  expect(name(REVIEW)).toBe('To review: newest first');
+  fireEvent.click(icon(ANSWER));
+  expect(needsAnswer()).toEqual(Q_NEWEST);
+  expect(toReview()).toEqual(R_NEWEST);
 });
 
-test.each([false, true])('with nothing to answer the toggle sits on the To review heading line (phone: %s)', async (phone) => {
-  await page(phone, () => queue((n) => `s-${n}`).filter((i) => i.kind === 'review'));
-  expect(screen.queryByRole('heading', { name: /^Needs an answer/ })).toBeNull();
-  expect(screen.getAllByRole('button', { name: /^To review: / })).toHaveLength(1);
-  expect(screen.getByRole('heading', { name: /^To review/ }).parentElement!.contains(toggle())).toBe(true);
+test.each([false, true])('the To review icon reverses only that group and a second tap restores it (phone: %s)', async (phone) => {
+  await page(phone);
+  fireEvent.click(icon(REVIEW));
+  expect(toReview()).toEqual(R_OLDEST);
+  expect(needsAnswer()).toEqual(Q_NEWEST);
+  expect(name(REVIEW)).toBe('To review: oldest first');
+  expect(name(ANSWER)).toBe('Needs an answer: newest first');
+  fireEvent.click(icon(REVIEW));
+  expect(toReview()).toEqual(R_NEWEST);
+  expect(needsAnswer()).toEqual(Q_NEWEST);
 });
 
-test('the icon changes with the order', async () => {
+test("an icon's title follows its order", async () => {
   await page();
-  const glyph = () => toggle().querySelector('svg')!.innerHTML;
-  const drawn = (name: 'sort-newest' | 'sort-oldest') => render(<Icon name={name} size={16} />).container.querySelector('svg')!.innerHTML;
+  fireEvent.click(icon(ANSWER));
+  expect(icon(ANSWER).getAttribute('title')).toBe('Needs an answer: oldest first');
+  expect(icon(REVIEW).getAttribute('title')).toBe('To review: newest first');
+});
+
+// The glyph is the up/down sort pair; a component test sees its two arrows and which one is marked current, not path coordinates.
+const arrows = (svg: Element) => ({
+  up: svg.querySelectorAll('[data-arrow="up"]').length,
+  down: svg.querySelectorAll('[data-arrow="down"]').length,
+  current: [...svg.querySelectorAll('[data-arrow][data-current]')].map((a) => a.getAttribute('data-arrow')),
+  // The arrow a person sees fainter than the other.
+  dimmed: [...svg.querySelectorAll('[data-arrow]')].filter((a) => Number(a.getAttribute('opacity') ?? 1) < 1).map((a) => a.getAttribute('data-arrow')),
+});
+const drawn = (iconName: 'sort-newest' | 'sort-oldest') => render(<Icon name={iconName} size={16} />).container.querySelector('svg')!;
+
+test('the sort icons each draw an up and a down arrow, the current arrow full strength and the other dimmed', () => {
   const newest = drawn('sort-newest');
   const oldest = drawn('sort-oldest');
-  expect(newest).not.toBe(oldest);
-  expect(glyph()).toBe(newest);
-  fireEvent.click(toggle());
-  expect(toggle().getAttribute('aria-label')).toBe('To review: oldest first');
-  expect(toggle().getAttribute('title')).toBe('To review: oldest first');
-  expect(glyph()).toBe(oldest);
+  expect(arrows(newest)).toEqual({ up: 1, down: 1, current: ['down'], dimmed: ['up'] });
+  expect(arrows(oldest)).toEqual({ up: 1, down: 1, current: ['up'], dimmed: ['down'] });
+  expect(newest.innerHTML).not.toBe(oldest.innerHTML);
 });
 
-test('the choice is kept in localStorage as newest or oldest', async () => {
+test("each group icon's glyph is the newest icon when newest first and the oldest icon when oldest first", async () => {
   await page();
-  fireEvent.click(toggle());
-  expect(localStorage.getItem(STORE)).toBe('oldest');
-  fireEvent.click(toggle());
-  expect(localStorage.getItem(STORE)).toBe('newest');
+  for (const group of [ANSWER, REVIEW]) {
+    const glyph = () => icon(group).querySelector('svg')!.innerHTML;
+    expect(glyph()).toBe(drawn('sort-newest').innerHTML);
+    fireEvent.click(icon(group));
+    expect(glyph()).toBe(drawn('sort-oldest').innerHTML);
+  }
 });
 
-test('a reload in the same browser shows the choice the toggle made', async () => {
+test('the To review order is still kept under the key main stored it in', async () => {
+  await page();
+  expect(localStorage.getItem(REVIEW_STORE)).toBeNull();
+  fireEvent.click(icon(REVIEW));
+  expect(localStorage.getItem(REVIEW_STORE)).toBe('oldest');
+  fireEvent.click(icon(REVIEW));
+  expect(localStorage.getItem(REVIEW_STORE)).toBe('newest');
+});
+
+test('each group keeps its own order: a stored oldest on one leaves the other newest', async () => {
+  localStorage.setItem(ANSWER_STORE, 'oldest');
   const first = await page();
-  fireEvent.click(toggle());
+  expect(needsAnswer()).toEqual(Q_OLDEST);
+  expect(toReview()).toEqual(R_NEWEST);
+  first.view.unmount();
+  localStorage.setItem(ANSWER_STORE, 'newest');
+  localStorage.setItem(REVIEW_STORE, 'oldest');
+  await page();
+  expect(needsAnswer()).toEqual(Q_NEWEST);
+  expect(toReview()).toEqual(R_OLDEST);
+});
+
+test('a reload in the same browser shows the choices the icons made', async () => {
+  const first = await page();
+  fireEvent.click(icon(ANSWER));
   first.view.unmount();
   await page();
-  expect(toReview()).toEqual(OLDEST);
-});
-
-test('a stored oldest shows To review oldest first with no click, and a stored newest shows it newest first', async () => {
-  localStorage.setItem(STORE, 'oldest');
-  const first = await page();
-  expect(toReview()).toEqual(OLDEST);
-  first.view.unmount();
-  localStorage.setItem(STORE, 'newest');
-  await page();
-  expect(toReview()).toEqual(NEWEST);
+  expect(needsAnswer()).toEqual(Q_OLDEST);
+  expect(toReview()).toEqual(R_NEWEST);
 });
 
 test.each(['', 'sideways', 'OLDEST', '"oldest"', 'null'])('an unknown stored value %j reads as newest first', async (stored) => {
-  localStorage.setItem(STORE, stored);
+  localStorage.setItem(ANSWER_STORE, stored);
+  localStorage.setItem(REVIEW_STORE, stored);
   await page();
-  expect(toReview()).toEqual(NEWEST);
+  expect(needsAnswer()).toEqual(Q_NEWEST);
+  expect(toReview()).toEqual(R_NEWEST);
 });
 
 test('storage that cannot be read reads as newest first', async () => {
@@ -171,44 +228,59 @@ test('storage that cannot be read reads as newest first', async () => {
     throw new Error('blocked');
   });
   await page();
-  expect(toReview()).toEqual(NEWEST);
+  expect(needsAnswer()).toEqual(Q_NEWEST);
+  expect(toReview()).toEqual(R_NEWEST);
 });
 
-test('storage that cannot be written still lets the toggle flip the order', async () => {
+test('storage that cannot be written still lets each icon flip its order', async () => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new Error('blocked');
   });
   await page();
-  fireEvent.click(toggle());
-  expect(toReview()).toEqual(OLDEST);
+  fireEvent.click(icon(ANSWER));
+  expect(needsAnswer()).toEqual(Q_OLDEST);
+  fireEvent.click(icon(REVIEW));
+  expect(toReview()).toEqual(R_OLDEST);
 });
 
-test.each([false, true])('the page line says which order To review is in, in both modes (phone: %s)', async (phone) => {
+test.each([false, true])('the page line names both orders and follows both icons (phone: %s)', async (phone) => {
   await page(phone);
-  const line = () => screen.getByText(/^Needs an answer oldest first, /).textContent;
-  expect(line()).toMatch(/to review newest first/i);
-  fireEvent.click(toggle());
-  expect(line()).toMatch(/to review oldest first/i);
+  const line = () => screen.getByText(/^Needs an answer (newest|oldest) first, to review (newest|oldest) first/i).textContent!;
+  expect(line()).toMatch(/needs an answer newest first.*to review newest first/i);
+  fireEvent.click(icon(ANSWER));
+  expect(line()).toMatch(/needs an answer oldest first.*to review newest first/i);
+  fireEvent.click(icon(REVIEW));
+  expect(line()).toMatch(/needs an answer oldest first.*to review oldest first/i);
+  fireEvent.click(icon(ANSWER));
+  expect(line()).toMatch(/needs an answer newest first.*to review oldest first/i);
 });
 
-test('j and k move through the rows in the order on screen, newest first', async () => {
+test('j and k move through the rows in the order on screen, newest first in both groups', async () => {
   const { g } = await page();
-  fireEvent.keyDown(document.body, { key: 'k' });
-  expect(g.loc.value.path).toMatch(/\/item\/r-9$/);
-});
-
-test('j and k follow the toggle: oldest first puts the newest review last', async () => {
-  const { g } = await page();
-  fireEvent.click(toggle());
-  fireEvent.keyDown(document.body, { key: 'k' });
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(g.loc.value.path).toMatch(/\/item\/q-12$/);
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(g.loc.value.path).toMatch(/\/item\/q-8$/);
+  fireEvent.keyDown(document.body, { key: 'j' });
   expect(g.loc.value.path).toMatch(/\/item\/r-11$/);
+});
+
+test('j and k follow both icons', async () => {
+  const { g } = await page();
+  fireEvent.click(icon(REVIEW));
+  fireEvent.click(icon(ANSWER));
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(g.loc.value.path).toMatch(/\/item\/q-8$/);
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(g.loc.value.path).toMatch(/\/item\/q-12$/);
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(g.loc.value.path).toMatch(/\/item\/r-9$/);
 });
 
 const ship = (session: string, name: string) => ({ session, name, harness: 'codex', status: 'underway', fleet: 'alpha', fleet_color: '#2a9d8f', launched: '2026-01-01T07:00:00Z', crew: [], prs: [] }) as unknown as Ship;
 const rail = () => screen.findByRole('complementary', { name: 'Inbox' });
 const railOrder = async () => order(await rail());
-const FLAT_NEWEST = [...QUESTIONS, ...NEWEST];
-const FLAT_OLDEST = [...QUESTIONS, ...OLDEST];
+const FLAT = (answer: string[], review: string[]) => [...answer, ...review];
 
 async function shipRail(withPage = false) {
   const g = await graph();
@@ -224,32 +296,18 @@ async function shipRail(withPage = false) {
   return g;
 }
 
-test("the ship's rail lists Needs an answer oldest first and then To review newest first", async () => {
-  await shipRail();
-  expect(await railOrder()).toEqual(FLAT_NEWEST);
-});
-
-test("the ship's rail title names the order of To review and follows the toggle", async () => {
+test("the ship's rail has no sort button and follows the page's two icons, with its title naming both orders", async () => {
   await shipRail(true);
-  const title = async () => within(await rail()).getByRole('heading', { name: /^Inbox · Calm Otter/ }).textContent;
-  expect(await title()).toMatch(/to review newest first/i);
-  fireEvent.click(toggle());
-  expect(await title()).toMatch(/to review oldest first/i);
-});
-
-test("the ship's rail lists To review oldest first when oldest first is stored", async () => {
-  localStorage.setItem(STORE, 'oldest');
-  await shipRail();
-  expect(await railOrder()).toEqual(FLAT_OLDEST);
-});
-
-test("the ship's rail changes when the toggle on the page is clicked", async () => {
-  await shipRail(true);
-  expect(await railOrder()).toEqual(FLAT_NEWEST);
-  fireEvent.click(toggle());
-  expect(await railOrder()).toEqual(FLAT_OLDEST);
-  fireEvent.click(toggle());
-  expect(await railOrder()).toEqual(FLAT_NEWEST);
+  const title = async () => within(await rail()).getByRole('heading', { name: /^Inbox · Calm Otter/ }).textContent!;
+  expect(within(await rail()).queryByRole('button', { name: /first$/ })).toBeNull();
+  expect(await railOrder()).toEqual(FLAT(Q_NEWEST, R_NEWEST));
+  expect(await title()).toMatch(/needs an answer newest first.*to review newest first/i);
+  fireEvent.click(icon(ANSWER));
+  expect(await railOrder()).toEqual(FLAT(Q_OLDEST, R_NEWEST));
+  expect(await title()).toMatch(/needs an answer oldest first.*to review newest first/i);
+  fireEvent.click(icon(REVIEW));
+  expect(await railOrder()).toEqual(FLAT(Q_OLDEST, R_OLDEST));
+  expect(await title()).toMatch(/needs an answer oldest first.*to review oldest first/i);
 });
 
 const alpha = () => ({ key: 'alpha', name: 'Homeport', color: '#2a9d8f', docks: [], chat: { on: true, off_reason: '', harnesses: [], harness_options: [], models: [], efforts: [] } }) as unknown as Fleet;
@@ -260,37 +318,85 @@ async function chatRail(withPage = false) {
   g.fleets.value = [alpha()];
   g.loc.value = { path: '/app/chat', search: '?fleet=alpha' };
   seed(g, queue((n) => `chat-s-${n}`));
-  render(
+  const view = render(
     <>
       <g.ChatPanel surface={chatSurface} title phone={false} />
       {withPage ? <g.InboxPanel surface={surface} title phone={false} /> : null}
     </>,
   );
-  return g;
+  return { g, view };
 }
 
-test("the chat panel's Inbox rail lists Needs an answer oldest first and then To review newest first", async () => {
+const railIcon = async () => within(await rail()).getByRole('button', { name: /^Inbox: (newest|oldest) first$/ });
+
+test("the chat rail's title line carries one icon-only sort button named for its order, outside the heading", async () => {
   await chatRail();
-  expect(await railOrder()).toEqual(FLAT_NEWEST);
+  const button = await railIcon();
+  const head = within(await rail()).getByRole('heading', { level: 2 });
+  expect(within(await rail()).getAllByRole('button', { name: /first$/ })).toHaveLength(1);
+  expect(head.parentElement!.contains(button)).toBe(true);
+  expect(head.contains(button)).toBe(false);
+  expect(button.textContent?.trim()).toBe('');
+  expect(button.getAttribute('aria-label')).toBe('Inbox: newest first');
+  expect(button.getAttribute('title')).toBe('Inbox: newest first');
+  fireEvent.click(button);
+  expect((await railIcon()).getAttribute('aria-label')).toBe('Inbox: oldest first');
+  expect((await railIcon()).getAttribute('title')).toBe('Inbox: oldest first');
 });
 
-test("the chat panel's Inbox rail title names the order of To review and follows the toggle", async () => {
-  await chatRail(true);
-  const title = async () => within(await rail()).getByRole('heading', { name: /^Inbox · All fleets/ }).textContent;
-  expect(await title()).toMatch(/to review newest first/i);
-  fireEvent.click(toggle());
-  expect(await title()).toMatch(/to review oldest first/i);
-});
-
-test("the chat panel's Inbox rail lists To review oldest first when oldest first is stored", async () => {
-  localStorage.setItem(STORE, 'oldest');
+test("the chat rail lists Needs an answer above To review, newest first, and its icon flips both parts", async () => {
   await chatRail();
-  expect(await railOrder()).toEqual(FLAT_OLDEST);
+  expect(await railOrder()).toEqual(FLAT(Q_NEWEST, R_NEWEST));
+  fireEvent.click(await railIcon());
+  expect(await railOrder()).toEqual(FLAT(Q_OLDEST, R_OLDEST));
+  fireEvent.click(await railIcon());
+  expect(await railOrder()).toEqual(FLAT(Q_NEWEST, R_NEWEST));
 });
 
-test("the chat panel's Inbox rail changes when the toggle on the page is clicked", async () => {
+test("the chat rail's glyph shows its order", async () => {
+  await chatRail();
+  const glyph = async () => (await railIcon()).querySelector('svg')!.innerHTML;
+  expect(await glyph()).toBe(drawn('sort-newest').innerHTML);
+  fireEvent.click(await railIcon());
+  expect(await glyph()).toBe(drawn('sort-oldest').innerHTML);
+});
+
+test("the chat rail's order is its own: neither side's icons move the other", async () => {
   await chatRail(true);
-  expect(await railOrder()).toEqual(FLAT_NEWEST);
-  fireEvent.click(toggle());
-  expect(await railOrder()).toEqual(FLAT_OLDEST);
+  fireEvent.click(await railIcon());
+  expect(await railOrder()).toEqual(FLAT(Q_OLDEST, R_OLDEST));
+  expect(needsAnswer()).toEqual(Q_NEWEST);
+  expect(toReview()).toEqual(R_NEWEST);
+  fireEvent.click(icon(ANSWER));
+  fireEvent.click(icon(REVIEW));
+  expect(needsAnswer()).toEqual(Q_OLDEST);
+  expect(toReview()).toEqual(R_OLDEST);
+  expect(await railOrder()).toEqual(FLAT(Q_OLDEST, R_OLDEST));
+  fireEvent.click(await railIcon());
+  expect(await railOrder()).toEqual(FLAT(Q_NEWEST, R_NEWEST));
+  expect(needsAnswer()).toEqual(Q_OLDEST);
+  expect(toReview()).toEqual(R_OLDEST);
+});
+
+test('an empty chat rail shows its line and no sort icon', async () => {
+  const g = await chatRail();
+  g.g.link.inboxItems.value = [];
+  expect(await within(await rail()).findByText('Nothing needs you.')).toBeTruthy();
+  expect(within(await rail()).queryByRole('button', { name: /first$/ })).toBeNull();
+});
+
+test("the page's icons leave the chat rail unchanged", async () => {
+  await chatRail(true);
+  fireEvent.click(icon(ANSWER));
+  fireEvent.click(icon(REVIEW));
+  expect(await railOrder()).toEqual(FLAT(Q_NEWEST, R_NEWEST));
+});
+
+test("the chat rail's order is kept in localStorage and survives a reload", async () => {
+  const first = await chatRail();
+  fireEvent.click(await railIcon());
+  first.view.unmount();
+  await chatRail();
+  expect(await railOrder()).toEqual(FLAT(Q_OLDEST, R_OLDEST));
+  expect((await railIcon()).getAttribute('aria-label')).toBe('Inbox: oldest first');
 });
