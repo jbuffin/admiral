@@ -12,7 +12,6 @@ import (
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/permlog"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -55,18 +54,14 @@ func (s *Service) socketOf(sh ships.Ship) (sock, startCmd string) {
 	if s.liveSocket != nil {
 		return s.liveSocket(sh)
 	}
-	pane := ""
-	for _, sess := range s.Ships.Host.Sessions() {
-		if sess.Name == sh.Session {
-			pane = sess.PaneID
-		}
-	}
+	row, _ := s.rowOf(sh.Session)
+	pane := row.PaneID
 	if pane == "" {
 		return "", ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	host := sessionhost.NewServer(s.Tmux, s.Socket)
+	host := s.serverOn(row.Socket)
 	sock, err := host.ReadPaneOption(ctx, pane, "codex-socket")
 	if err != nil {
 		return "", ""
@@ -107,10 +102,10 @@ func (s *Service) paneSig(want map[string]ships.Ship) string {
 	for k, sh := range want {
 		parts = append(parts, k+"|"+sh.Launched)
 	}
-	if s.liveSocket == nil && s.Ships != nil && s.Ships.Host != nil {
-		for _, sess := range s.Ships.Host.Sessions() {
+	if s.liveSocket == nil && s.view() != nil {
+		for _, sess := range s.view().Sessions() {
 			if _, ok := want[sess.Name]; ok {
-				parts = append(parts, sess.Name+"="+sess.PaneID)
+				parts = append(parts, sess.Name+"="+sess.Socket+sess.PaneID)
 			}
 		}
 	}

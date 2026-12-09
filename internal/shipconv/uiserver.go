@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/conversation"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
@@ -53,13 +52,11 @@ func (s *Service) observe(ctx context.Context, w *watch, port int) {
 }
 
 func (s *Service) panePID(sh ships.Ship) (int, bool) {
-	for _, sess := range s.Ships.Host.Sessions() {
-		if sess.Name == sh.Session && sess.PaneID != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			pid, err := sessionhost.NewServer(s.Tmux, s.Socket).ReadPanePID(ctx, sess.PaneID)
-			return pid, err == nil
-		}
+	if sess, ok := s.rowOf(sh.Session); ok && sess.PaneID != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		pid, err := s.serverOn(sess.Socket).ReadPanePID(ctx, sess.PaneID)
+		return pid, err == nil
 	}
 	return 0, false
 }

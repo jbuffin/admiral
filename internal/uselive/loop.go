@@ -33,7 +33,26 @@ type Tmux struct {
 func (t *Tmux) refresh(ctx context.Context) {
 	rctx, cancel := context.WithTimeout(ctx, readLimit)
 	defer cancel()
-	panes, err := t.Server.ReadLivePanes(rctx)
+	servers := []sessionhost.Server{t.Server}
+	if t.Servers != nil {
+		servers = t.Servers()
+	}
+	var panes []sessionhost.LivePane
+	var err error
+	failed := 0
+	for _, srv := range servers {
+		p, e := srv.ReadLivePanes(rctx)
+		if e != nil {
+			// One member's failure drops only its own panes.
+			failed++
+			err = e
+			continue
+		}
+		panes = append(panes, p...)
+	}
+	if failed < len(servers) {
+		err = nil
+	}
 	t.mu.Lock()
 	t.panes, t.err = panes, err
 	t.mu.Unlock()

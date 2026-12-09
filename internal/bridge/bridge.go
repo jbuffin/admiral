@@ -214,8 +214,13 @@ func (s *Service) enter(session string, t target, b *browser) (*watch, error) {
 // ship's window under a browser that only watches a crew boat, so start pins every window.
 func (c *conn) start() {
 	defer close(c.ready)
-	sizes := c.windowSizes()
-	cl, err := sessionhost.Attach(c.s.Tmux, c.s.Socket, "="+c.session+":", c.notify)
+	sock, err := c.socket()
+	if err != nil {
+		c.fail(err)
+		return
+	}
+	sizes := c.windowSizes(sock)
+	cl, err := sessionhost.Attach(c.s.Tmux, sock, "="+c.session+":", c.notify)
 	if err != nil {
 		c.fail(err)
 		return
@@ -239,9 +244,9 @@ func (c *conn) start() {
 }
 
 // windowSizes is read before the client attaches: afterwards the windows may already be resized.
-func (c *conn) windowSizes() []string {
+func (c *conn) windowSizes(sock string) []string {
 	var cmds []string
-	for _, w := range sessionhost.NewServer(c.s.Tmux, c.s.Socket).KeepingTMUXEnv().StderrErrors().WindowSizes(c.session) {
+	for _, w := range sessionhost.NewServer(c.s.Tmux, sock).KeepingTMUXEnv().StderrErrors().WindowSizes(c.session) {
 		cmds = append(cmds, sessionhost.ResizeWindowCmd(w.ID, w.Cols, w.Rows))
 	}
 	return cmds
@@ -711,4 +716,13 @@ func (w *watch) input(b *browser, data string) {
 	w.mu.Unlock()
 	cmds := sessionhost.SendBytesCmds(pane, []byte(data), 256)
 	w.c.client.Do(cmds, nil)
+}
+
+// socket is the server the session runs on: the ship's own, found by the resolver. The setup terminal is the station's.
+func (c *conn) socket() (string, error) {
+	if c.s.Resolve == nil || c.session == sessionhost.SetupName {
+		return c.s.Socket, nil
+	}
+	sock, _, _, err := c.s.Resolve(c.session)
+	return sock, err
 }

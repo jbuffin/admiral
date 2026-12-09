@@ -42,3 +42,18 @@ func titleSetter(res sessionhost.Resolver) func(ctx context.Context, session str
 		return h.SetOptions(ctx, session, opts)
 	}
 }
+
+// memberServers is the station's server and the server of each socket the view lists a ship on.
+func memberServers(view sessionhost.Servers, tmux, station string) func() []sessionhost.Server {
+	return func() []sessionhost.Server {
+		out := []sessionhost.Server{sessionhost.NewServer(tmux, station)}
+		seen := map[string]bool{station: true}
+		for _, sess := range view.Sessions() {
+			if sess.Socket != "" && !seen[sess.Socket] {
+				seen[sess.Socket] = true
+				out = append(out, sessionhost.NewServer(tmux, sess.Socket))
+			}
+		}
+		return out
+	}
+}

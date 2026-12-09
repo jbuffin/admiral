@@ -426,6 +426,7 @@ func serve(args []string) error {
 	stopping := make(chan struct{})
 	lockRoute := &lockroute.Route{Set: resourceSet, Stopping: stopping, OnTake: func() { resourceService.Broadcast() }}
 	bridgeService := bridge.New(tmuxPath, sock, shipService)
+	bridgeService.Resolve = sessionhost.NewResolver(servers, tmuxPath)
 	if exe, err := os.Executable(); err == nil && tmuxPath != "" {
 		bridgeService.Host, bridgeService.Setup = host, &bridge.SetupCommand{Exe: exe, Home: dir}
 	}
@@ -640,7 +641,7 @@ func serve(args []string) error {
 	if err := chatService.RemoveOldLayout(); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: chat: %v\n", err)
 	}
-	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Tmux: tmuxPath, Socket: sock, Asking: shipService.Asking}
+	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Tmux: tmuxPath, Socket: sock, Servers: servers, Asking: shipService.Asking}
 	inboxService.DraftingConversation = func(d inbox.DraftingEnded, query string) (int, []byte) {
 		return convService.RecordedConversation(d.Harness, d.Fleet, d.Transcript, d.StartCmd, query)
 	}
@@ -663,7 +664,7 @@ func serve(args []string) error {
 			fmt.Fprintf(os.Stderr, "admiral: permission log of %s: %v\n", ship, err)
 		}
 	}
-	liveTmux := &uselive.Tmux{Server: sessionhost.NewServer(tmuxPath, sock), Dir: liveLogin, Harness: shipService.Harness}
+	liveTmux := &uselive.Tmux{Server: sessionhost.NewServer(tmuxPath, sock), Servers: memberServers(servers, tmuxPath, sock), Dir: liveLogin, Harness: shipService.Harness}
 	claudeFeed := &uselive.Claude{Store: liveUsage, Login: liveLogin, Panes: liveTmux.ClaudePanes}
 	copilotFeed := &uselive.Copilot{Store: liveUsage, Files: liveTmux.CopilotFiles}
 	// one store, so a scheduler built on it shares the write lock
