@@ -60,6 +60,7 @@ var shipRows = []struct {
 	{"sailed: unmoored as merged fires", ledger.TriggerShipSailed, step{unmooredAt("merged", time.Minute), later, fires, ""}, nil},
 	{"sailed: unmoored as closed fires", ledger.TriggerShipSailed, step{unmooredAt("closed", time.Minute), later, fires, ""}, nil},
 	{"sailed: unmoored as prs_done fires", ledger.TriggerShipSailed, step{unmooredAt("prs_done", time.Minute), later, fires, ""}, nil},
+	{"sailed: unmoored as taken_over fires", ledger.TriggerShipSailed, step{unmooredAt("taken_over", time.Minute), later, fires, ""}, nil},
 	{"sailed: nothing happened waits", ledger.TriggerShipSailed, step{func(*rig) {}, later, waits, ""}, &step{clean(2 * time.Hour), 3 * time.Hour, fires, ""}},
 	{"sailed: an anchored ship waits", ledger.TriggerShipSailed, step{errored(time.Minute), later, waits, ""}, &step{dismissedAt(2 * time.Hour), 3 * time.Hour, drops, "dismissed"}},
 	{"sailed: a moored ship waits", ledger.TriggerShipSailed, step{all(clean(time.Minute), mooredAt(2*time.Minute)), later, waits, ""}, &step{unmooredAt("merged", 2*time.Hour), 3 * time.Hour, fires, ""}},
