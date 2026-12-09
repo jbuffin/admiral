@@ -564,7 +564,9 @@ func TestStatuslineAHungTmuxDoesNotStopTheEngineersLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("TMUX_PANE", "%7")
+	// A named socket, or the write makes no tmux call and the deadline never runs.
+	t.Setenv("ADMIRAL_TMUX_SOCKET", filepath.Join(r.home, "tmux.sock"))
+	t.Setenv("ADMIRAL_PANE", "%7")
 	t.Setenv("CLAUDE_CONFIG_DIR", r.cfg)
 	t.Setenv("HOME", r.home)
 	var o bytes.Buffer

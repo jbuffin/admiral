@@ -41,6 +41,9 @@ func newShipNoteRig(t *testing.T, ship string) *shipNoteRig {
 	}
 	t.Setenv("TMUX", filepath.Join(r.home, "tmux.sock")+",4242,0")
 	t.Setenv("TMUX_PANE", "%7")
+	// A ship's own ADMIRAL_* would win over the two above, so a test inside a ship would read its pane.
+	t.Setenv("ADMIRAL_TMUX_SOCKET", filepath.Join(r.home, "tmux.sock"))
+	t.Setenv("ADMIRAL_PANE", "%7")
 	return r
 }
 
