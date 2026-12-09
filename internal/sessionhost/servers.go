@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Servers is one view over every tmux server Admiral reads: the station and the Fleet tmux servers.
@@ -96,8 +97,8 @@ func (s *Set) Snapshot() (sessions []Session, lost map[string]bool) {
 		if gone[i] {
 			continue
 		}
-		rows, l := m.host.Snapshot()
-		if l {
+		rows, _ := m.host.Snapshot()
+		if s.State(socks[i]) == MemberLost {
 			rows = held[i]
 			lost[socks[i]] = true
 		}
@@ -109,13 +110,13 @@ func (s *Set) Snapshot() (sessions []Session, lost map[string]bool) {
 // Unreadable is the merged unreadable names, with those a lost member held.
 func (s *Set) Unreadable() []string {
 	out := s.station.Unreadable()
-	_, ms, _, gone := s.memberList()
+	socks, ms, _, gone := s.memberList()
 	for i, m := range ms {
 		if gone[i] {
 			continue
 		}
 		names := m.host.Unreadable()
-		if _, lost := m.host.Snapshot(); lost {
+		if s.State(socks[i]) == MemberLost {
 			s.mu.Lock()
 			names = m.heldUnread
 			s.mu.Unlock()
@@ -125,16 +126,27 @@ func (s *Set) Unreadable() []string {
 	return out
 }
 
-// Sync reads every member that is up and joins the errors.
+// Sync reads every member that is up, all at once so a hung one holds none of the others, and joins the errors.
 func (s *Set) Sync(ctx context.Context) error {
-	errs := []error{s.station.Sync(ctx)}
 	socks, ms, _, gone := s.memberList()
+	errs := make([]error, len(ms)+1)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		errs[0] = s.station.Sync(ctx)
+	}()
 	for i, m := range ms {
 		if gone[i] || s.State(socks[i]) != MemberUp {
 			continue
 		}
-		errs = append(errs, m.host.Sync(ctx))
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i+1] = m.host.Sync(ctx)
+		}()
 	}
+	wg.Wait()
 	return errors.Join(errs...)
 }
 
@@ -170,7 +182,9 @@ func NewResolver(view Servers, tmux string) Resolver {
 		socks := view.SocketsOf(ship)
 		if len(socks) == 0 {
 			// A ship launched within the last poll isn't listed yet.
-			_ = view.Sync(context.Background())
+			ctx, cancel := context.WithTimeout(context.Background(), defaultProbeTimeout)
+			_ = view.Sync(ctx)
+			cancel()
 			socks = view.SocketsOf(ship)
 		}
 		switch len(socks) {
