@@ -632,7 +632,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			opts = append(opts, [2]string{"local-only", "1"})
 		}
 		if wt != "" && req.Session == "" {
-			prompt = withClosingSteps(req, withOtherRepositories(req, beforeSteps, wt, session), localOnly)
+			prompt = withClosingSteps(req, withOtherRepositories(req, beforeSteps, wt, session, localOnly), localOnly)
 		}
 	}
 	if !restricted && !evented {

@@ -23,7 +23,7 @@ func fleetRepoRoots(fleet config.Fleet) (roots, clone string) {
 }
 
 // A launch with no text of its own starts the harness with none, so it gets no section.
-func withOtherRepositories(req Request, prompt, worktree, session string) string {
+func withOtherRepositories(req Request, prompt, worktree, session string, localOnly bool) string {
 	if req.Prompt != "" || req.Bare || prompt == "" {
 		return prompt
 	}
@@ -36,5 +36,9 @@ func withOtherRepositories(req Request, prompt, worktree, session string) string
 		"If you did not make it, it belongs to another ship: never reuse, reset or delete it; stop and say so. " +
 		"Never switch branches or commit in that checkout itself. " +
 		"Clone into $ADMIRAL_CLONE_ROOT only when no checkout exists, then work in a worktree of that clone the same way."
+	// pull/N/head is a GitHub ref.
+	if !localOnly {
+		section += "\n\n" + prGuidance
+	}
 	return prompt + "\n\n" + section
 }

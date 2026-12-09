@@ -15,6 +15,10 @@ const (
 	rootsVar = "ADMIRAL_SEARCH_ROOTS"
 	cloneVar = "ADMIRAL_CLONE_ROOT"
 	section  = "## Other repositories"
+
+	prFetchText  = "git fetch origin pull/N/head"
+	prDetachText = "git switch --detach FETCH_HEAD"
+	prPushText   = "git push origin HEAD:<branch>"
 )
 
 var staleRoots = map[string]string{rootsVar: "/stale/roots", cloneVar: "/stale/clone"}
@@ -166,6 +170,103 @@ func TestADraftingShipsLaunchTextHasTheOtherRepositoriesSection(t *testing.T) {
 	if !strings.Contains(text, "admiral/"+out.Session) {
 		t.Errorf("a drafting ship's launch text = %q, want its session %s", text, out.Session)
 	}
+	wantPRGuidance(t, text)
+}
+
+// wantPRGuidance reports each of the existing-pull-request commands the launch text lacks.
+func wantPRGuidance(t *testing.T, text string) {
+	t.Helper()
+	for _, want := range []string{prFetchText, prDetachText, prPushText} {
+		if !strings.Contains(text, want) {
+			t.Errorf("launch text = %q, want it to contain %q", text, want)
+		}
+	}
+}
+
+// wantNoPRGuidance reports any pull request command in the launch text.
+func wantNoPRGuidance(t *testing.T, text string) {
+	t.Helper()
+	for _, no := range []string{"pull/N/head", "FETCH_HEAD", "HEAD:<branch>"} {
+		if strings.Contains(text, no) {
+			t.Errorf("launch text = %q, want no pull request guidance (found %q)", text, no)
+		}
+	}
+}
+
+// githubControl launches a GitHub worktree ship, so a test of who gets no guidance also shows that someone does.
+func githubControl(t *testing.T, p *pinRig) {
+	t.Helper()
+	req := p.noSkill()
+	req.Text = "ship the fix"
+	if _, err := p.l.Launch(req); err != nil {
+		t.Fatalf("control Launch: %v", err)
+	}
+	wantPRGuidance(t, p.lastArg(t))
+}
+
+func TestAGitHubWorktreeShipsLaunchTextSaysHowToReviewOrChangeAnExistingPullRequest(t *testing.T) {
+	t.Parallel()
+	p := githubRig(t, "https://github.com/acme/api.git")
+	req := p.noSkill()
+	req.Text = "ship the fix"
+	if _, err := p.l.Launch(req); err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	text := p.lastArg(t)
+	wantPRGuidance(t, text)
+	for _, cmd := range []string{prFetchCommand, prDetachCommand, prPushCommand} {
+		if cmd == "" || !strings.Contains(text, cmd) {
+			t.Errorf("launch text = %q, want it built from the command %q", text, cmd)
+		}
+	}
+	for _, want := range []string{"gh pr checkout", "another worktree", "in origin", "isCrossRepository is false", "default branch"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("launch text = %q, want it to contain %q", text, want)
+		}
+	}
+	for _, no := range []string{"--force", "worktree remove", "worktree move"} {
+		if strings.Contains(text, no) {
+			t.Errorf("launch text = %q, want it never to suggest %q", text, no)
+		}
+	}
+}
+
+func TestAChatQuickShipsPullRequestGuidanceComesBeforeItsClosingSteps(t *testing.T) {
+	t.Parallel()
+	p := githubRig(t, "https://github.com/acme/api.git")
+	if _, err := p.l.Launch(p.chatLaunch()); err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	text := p.lastArg(t)
+	guidance, steps := strings.Index(text, prFetchText), strings.Index(text, "## Closing steps")
+	if guidance < 0 || steps < 0 || guidance > steps {
+		t.Errorf("launch text = %q, want the pull request guidance and then the closing steps", text)
+	}
+}
+
+func TestALocalOnlyWorktreeShipGetsTheOtherRepositoriesSectionWithNoPullRequestGuidance(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		rig  func(t *testing.T) *pinRig
+	}{
+		{"no origin", func(t *testing.T) *pinRig { return newLocalRig(t, "", "main").pinRig }},
+		{"a non-GitHub origin", func(t *testing.T) *pinRig { return githubRig(t, "https://gitlab.com/acme/api.git") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			githubControl(t, githubRig(t, "https://github.com/acme/api.git"))
+			p := c.rig(t)
+			req := p.noSkill()
+			req.Text = "ship the fix"
+			if _, err := p.l.Launch(req); err != nil {
+				t.Fatalf("Launch: %v", err)
+			}
+			text := p.lastArg(t)
+			if !strings.Contains(text, section) {
+				t.Errorf("launch text = %q, want a %q section", text, section)
+			}
+			wantNoPRGuidance(t, text)
+		})
+	}
 }
 
 func TestALaunchThatMakesNoWorktreeOrIsNotAdmiralsTextGetsNoOtherRepositoriesSection(t *testing.T) {
@@ -193,52 +294,63 @@ func TestALaunchThatMakesNoWorktreeOrIsNotAdmiralsTextGetsNoOtherRepositoriesSec
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			p, _, _ := worktreeRig(t)
+			p := githubRig(t, "https://github.com/acme/api.git")
+			githubControl(t, p)
 			p.allowGates()
 			if _, err := p.l.Launch(c.build(p)); err != nil {
 				t.Fatalf("Launch: %v", err)
 			}
-			if text := p.lastArg(t); strings.Contains(text, section) {
+			text := p.lastArg(t)
+			if strings.Contains(text, section) {
 				t.Errorf("launch text = %q, want no %q section", text, section)
 			}
+			wantNoPRGuidance(t, text)
 		})
 	}
 }
 
 func TestAQuickShipInAFleetWhoseWorktreeIsNotMadeGetsNoOtherRepositoriesSection(t *testing.T) {
 	t.Parallel()
-	p := newPinRig(t, nil) // no worktree seam: the ship runs in the request's dir
+	p := githubRig(t, "https://github.com/acme/api.git")
+	githubControl(t, p)
+	p.l.Worktrees = nil // no worktree seam: the ship runs in the request's dir
 	req := p.noSkill()
 	req.Text = "ship the fix"
 	if _, err := p.l.Launch(req); err != nil {
 		t.Fatalf("Launch: %v", err)
 	}
-	if text := p.lastArg(t); strings.Contains(text, section) {
+	text := p.lastArg(t)
+	if strings.Contains(text, section) {
 		t.Errorf("launch text = %q, want no %q section when no worktree was made", text, section)
 	}
+	wantNoPRGuidance(t, text)
 }
 
 func TestARelaunchInItsExistingWorktreeGetsNoOtherRepositoriesSection(t *testing.T) {
 	t.Parallel()
-	p, _, _ := worktreeRig(t)
+	p := githubRig(t, "https://github.com/acme/api.git")
 	req := p.noSkill()
 	req.Text = "ship the fix"
 	first, err := p.l.Launch(req)
 	if err != nil {
 		t.Fatalf("Launch: %v", err)
 	}
-	if text := p.lastArg(t); !strings.Contains(text, section) {
+	text := p.lastArg(t)
+	if !strings.Contains(text, section) {
 		t.Fatalf("the first launch's text = %q, want the section a relaunch must not repeat", text)
 	}
+	wantPRGuidance(t, text)
 	p.killSession(t, first.Session)
 	again := p.noSkill()
 	again.Text, again.Session, again.Name = "ship the fix", first.Session, first.Options["name"]
 	if _, err := p.l.Launch(again); err != nil {
 		t.Fatalf("relaunch: %v", err)
 	}
-	if text := p.lastArg(t); strings.Contains(text, section) {
-		t.Errorf("a relaunch's launch text = %q, want no %q section: it reuses the worktree", text, section)
+	later := p.lastArg(t)
+	if strings.Contains(later, section) {
+		t.Errorf("a relaunch's launch text = %q, want no %q section: it reuses the worktree", later, section)
 	}
+	wantNoPRGuidance(t, later)
 }
 
 func TestARefusedOverLongOrderLeavesNoBranchAndNoWorktree(t *testing.T) {
