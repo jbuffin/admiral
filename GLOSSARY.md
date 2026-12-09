@@ -378,7 +378,7 @@ The engineer had the Inbox on screen. It marks every entry in the attention coun
 _Avoid_: read
 
 **Badge count**:
-The entries of the attention count not yet viewed (see **Inbox viewed**), shown in the web app's tab title, as a favicon dot and as the app icon badge.
+The entries of the attention count not yet viewed (see **Inbox viewed**), shown in the web app's tab title, as a favicon dot and as the app icon badge, and on the native app's icon and Inbox button. It is the group's, so the web app and the native app show one number.
 _Avoid_: unread, unseen
 
 **Anchored**:

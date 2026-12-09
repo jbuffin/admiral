@@ -96,10 +96,12 @@ func TestBadgeIsTheEntriesNotYetViewedOfTheListsItIsGivenAndReadsTheStationsLive
 	if got := g.svc.Badge(ships0, items); got != 2 {
 		t.Errorf("after asking about empty lists, Badge = %d, want 2: asking marked or forgot nothing", got)
 	}
+	g.pair()
 	g.connected()
 	if got := g.svc.Badge(nil, []inbox.Item{question("1")}); got != 0 {
 		t.Errorf("once the station left, Badge of the viewed item = %d, want 0", got)
 	}
+	g.pair(aID)
 	g.connected(station(aID, theirs))
 	if got := g.svc.Badge(nil, []inbox.Item{question("1")}); got != 1 {
 		t.Errorf("once the station is back, Badge = %d, want 1: its entry left the count, so it is new again", got)

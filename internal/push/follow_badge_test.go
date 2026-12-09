@@ -154,6 +154,7 @@ func TestNoBadgeIsSentBeforeTheCountIsKnown(t *testing.T) {
 	r.quiet(conn)
 	// Once ready, the badge comes with the count.
 	r.ready.Store(true)
+	conn = r.dial(true) // the quiet read's deadline closed the first socket
 	r.follow(conn, 5, "no-such-boot")
 	if m := r.wantNext(conn, "push_reset"); badgeOf(t, m) != 1 {
 		t.Errorf("reset %v, want badge 1 once ready", m)
