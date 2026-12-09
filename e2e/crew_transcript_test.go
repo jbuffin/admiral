@@ -115,7 +115,7 @@ func TestCrewTranscript_HooksPerHarnessAndReadBack(t *testing.T) {
 	shipPane := strings.TrimSpace(w.mustTmux("display-message", "-p", "-t", "="+sess+":0", "#{pane_id}"))
 	hook := func(pane, event, stdin string) {
 		t.Helper()
-		r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sock() + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
+		r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sockFor("-t", pane) + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
 		w.expectExit(r, 0, "admiral hook "+event)
 	}
 	payload := func(kv ...any) string {

@@ -71,10 +71,10 @@ func TestTheChatsSessionRowIsFromTheServerItIsWrittenTo(t *testing.T) {
 	}
 
 	if got, ok := row("/h/tmux/a.sock", "/h/tmux/b.sock"); ok {
-		t.Errorf("the name on two members gave the row on %s, but writes go to the station", got.Socket)
+		t.Errorf("the name on two members gave the row on %s, but writes to it are refused", got.Socket)
 	}
-	if got, ok := row("/h/tmux/a.sock", "/h/tmux.sock"); !ok || got.Socket != "/h/tmux.sock" {
-		t.Errorf("the name on a member and the station = %q, %v; want the station's row", got.Socket, ok)
+	if got, ok := row("/h/tmux/a.sock", "/h/tmux.sock"); ok {
+		t.Errorf("the name on a member and the station gave the row on %s: the station is no fallback for a name on two", got.Socket)
 	}
 	if got, ok := row("/h/tmux/a.sock"); !ok || got.Socket != "/h/tmux/a.sock" {
 		t.Errorf("the name on one member = %q, %v; want that member's row", got.Socket, ok)

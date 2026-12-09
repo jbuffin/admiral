@@ -31,15 +31,21 @@ func TestOnIsACopyOnAnotherSocketAndLeavesTheOriginal(t *testing.T) {
 
 func TestACopyOnAnotherSocketSharesTheOriginalsLock(t *testing.T) {
 	t.Parallel()
-	l := &Launcher{}
-	copies := map[string]*Launcher{"a copy": l.On("/a.sock"), "a copy of a copy": l.On("/a.sock").On("/b.sock")}
-	l.lock().Lock()
-	defer l.lock().Unlock()
+	// The lock is per server, so only copies on one socket share it: a hung server holds no other's crew.
+	l := &Launcher{Socket: "/a.sock"}
+	copies := map[string]*Launcher{"a copy": l.On("/a.sock"), "a copy of a copy": l.On("/b.sock").On("/a.sock")}
+	l.crewLock().Lock()
+	defer l.crewLock().Unlock()
 	for name, c := range copies {
-		if c.lock().TryLock() {
-			c.lock().Unlock()
+		if c.crewLock().TryLock() {
+			c.crewLock().Unlock()
 			t.Errorf("%s has its own lock, so two writes of one ship's option can overlap", name)
 		}
+	}
+	if other := l.On("/b.sock").crewLock(); !other.TryLock() {
+		t.Error("a copy on another server waits on this one's lock")
+	} else {
+		other.Unlock()
 	}
 }
 

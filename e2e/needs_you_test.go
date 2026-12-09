@@ -243,7 +243,7 @@ func TestHooksSetNeedsYouAndUnderway(t *testing.T) {
 // test ends, the way the bridge does.
 func (w *world) attachControlClient(session string) {
 	w.t.Helper()
-	cmd := exec.Command("tmux", "-S", w.sock(), "-C", "attach", "-t", session)
+	cmd := exec.Command("tmux", "-S", w.sockFor("-t", session), "-C", "attach", "-t", session)
 	cmd.Env = w.baseEnv()
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

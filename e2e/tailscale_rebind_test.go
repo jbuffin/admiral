@@ -44,7 +44,7 @@ func (r *tsRig) startDerivedOnce(mode bool) *tsProc {
 	}
 	in := &instance{Home: r.home, Port: r.port, LocalURL: "http://127.0.0.1:" + r.port, LANIP: fakeLAN, LANPort: lanPort, cmd: cmd, done: make(chan struct{}), stderrBuf: out}
 	go func() { _ = cmd.Wait(); close(in.done) }()
-	t.Cleanup(func() { killTmux(filepath.Join(r.home, "tmux.sock")) })
+	t.Cleanup(func() { killHomeTmux(r.home) })
 	t.Cleanup(in.Stop)
 	return &tsProc{instance: in, out: out}
 }

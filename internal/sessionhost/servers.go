@@ -26,6 +26,11 @@ type Servers interface {
 	Ready() <-chan struct{}
 	Known() bool
 	MemberKnown(socket string) bool
+	// AwaitRead, ReadFor, ReadAll and TakeLate are *Set's.
+	AwaitRead(ctx context.Context, socket string) error
+	ReadFor(socket string) bool
+	ReadAll() bool
+	TakeLate(name string) bool
 	Host(socket string) (*Host, bool)
 	// SocketsOf is every socket whose member holds the name.
 	SocketsOf(name string) []string
@@ -51,6 +56,17 @@ func (v stationOnly) Subscribe() (<-chan Event, func()) { return v.h.Subscribe()
 func (v stationOnly) Ready() <-chan struct{}            { return v.h.Ready() }
 func (v stationOnly) Known() bool                       { return v.h.Known() }
 func (v stationOnly) MemberKnown(sock string) bool      { return sock == v.h.sock && v.h.Known() }
+func (v stationOnly) AwaitRead(ctx context.Context, _ string) error {
+	select {
+	case <-v.h.Ready():
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func (v stationOnly) ReadFor(string) bool  { return v.h.Known() }
+func (v stationOnly) ReadAll() bool        { return v.h.Known() }
+func (v stationOnly) TakeLate(string) bool { return false }
 func (v stationOnly) Host(sock string) (*Host, bool) {
 	if sock == v.h.sock {
 		return v.h, true
@@ -149,6 +165,20 @@ func (s *Set) Sync(ctx context.Context) error {
 	}
 	wg.Wait()
 	return errors.Join(errs...)
+}
+
+// SyncSocket is Sync for one server, so the caller never waits on another's.
+func (s *Set) SyncSocket(ctx context.Context, socket string) error {
+	if socket == s.station.sock {
+		return s.station.Sync(ctx)
+	}
+	s.mu.Lock()
+	m := s.members[socket]
+	s.mu.Unlock()
+	if m == nil {
+		return fmt.Errorf("%s is not a server of the set", socket)
+	}
+	return m.host.Sync(ctx)
 }
 
 // Refresh asks every member for a fresh read.

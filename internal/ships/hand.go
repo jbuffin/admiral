@@ -74,7 +74,11 @@ func (s *Service) handDir(session string) (string, bool) {
 // ask starts has ended the ref is checked and the ship is stopped and relaunched as Commodore on it.
 func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
-	sess, ok := s.find(session)
+	sess, ok, err := s.findOne(session)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if !ok {
 		if _, moored := s.mooredRecord(session); moored {
 			writeError(w, http.StatusConflict, "ship "+session+" is moored: it has no conversation to hand to Commodore")
@@ -282,8 +286,8 @@ func (s *Service) clearOrphanHand(name string) {
 		return
 	}
 	defer s.handing.Delete(name)
-	cur, ok := s.find(name)
-	if _, has := s.hands.Load(name); !ok || has || cur.Options[sessionhost.OptHanding] == "" {
+	cur, ok, err := s.findOne(name) // a name on two servers is left alone: neither mark can be told to be the lost one
+	if _, has := s.hands.Load(name); err != nil || !ok || has || cur.Options[sessionhost.OptHanding] == "" {
 		return
 	}
 	const why = "Admiral lost track of the hand"

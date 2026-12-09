@@ -324,10 +324,10 @@ func startAdmiralOnce(t *testing.T, home, listen string, env []string) (*instanc
 	}
 	in := &instance{Home: home, listen: listen, extraEnv: env, cmd: cmd, done: make(chan struct{}), stderrBuf: stderr}
 	go func() { _ = cmd.Wait(); close(in.done) }()
-	// Admiral starts a tmux server that outlives it; end this home's. Cleanups
+	// Admiral starts tmux servers that outlive it; end this home's. Cleanups
 	// run last-registered-first, so this one is registered first to run after
 	// Admiral has stopped (a live Admiral would start a new tmux).
-	t.Cleanup(func() { killTmux(filepath.Join(home, "tmux.sock")) })
+	t.Cleanup(func() { killHomeTmux(home) })
 	t.Cleanup(in.Stop)
 
 	lines := make(chan string, 8)

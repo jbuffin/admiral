@@ -218,7 +218,7 @@ func (w *world) seenBoat(p crewPane) crewPane {
 
 func (w *world) hookAt(pane, event, stdin string) {
 	w.t.Helper()
-	r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sock() + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
+	r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sockFor("-t", pane) + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
 	w.expectExit(r, 0, "admiral hook "+event)
 }
 

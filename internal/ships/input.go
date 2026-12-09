@@ -46,7 +46,7 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 		return target{}, false
 	}
 	// A name on two servers is refused: typing at either would be a guess.
-	if _, err := s.hostOfName(session); err != nil {
+	if _, _, err := s.hostOfName(session); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return target{}, false
 	}

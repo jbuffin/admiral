@@ -142,10 +142,8 @@ func TestAnswerStopTypesTheTextOfAFinishedTurnAndTheStopIsGone(t *testing.T) {
 	if err := p.answerStop(context.Background(), StopAnswer{StopID: id, Reason: "stop", Text: "now run the tests"}); err != nil {
 		t.Fatalf("AnswerStop text = %v, want nil", err)
 	}
-	if got := p.sentWith("now run the tests"); !strings.Contains(got, "now run the tests") {
-		t.Errorf("the pane read %q, want the text typed", got)
-	}
-	before := p.read()
+	// Enter goes as its own call after the text, so the snapshot waits for it too.
+	before := p.sentWith("now run the tests\r")
 	err := p.answerStop(context.Background(), StopAnswer{StopID: "stale", Reason: "stop", Text: "second"})
 	if !errors.Is(err, ErrStopMoved) {
 		t.Errorf("AnswerStop with another stop id = %v, want ErrStopMoved", err)
@@ -250,7 +248,7 @@ func TestAnswerStopAnswersAStopOnceWhicheverRouteGotThereFirst(t *testing.T) {
 	if err := p.answerStop(context.Background(), StopAnswer{StopID: id, Reason: "stop", Text: "first"}); err != nil {
 		t.Fatalf("AnswerStop = %v, want nil", err)
 	}
-	sent := p.sentWith("first")
+	sent := p.sentWith("first\r")
 	if err := p.answerStop(context.Background(), StopAnswer{StopID: id, Reason: "stop", Text: "second"}); !errors.Is(err, ErrStopMoved) {
 		t.Errorf("a second answer to the same stop = %v, want ErrStopMoved", err)
 	}

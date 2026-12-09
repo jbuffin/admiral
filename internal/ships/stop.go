@@ -42,7 +42,7 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	if !ok {
 		return ErrNotFound
 	}
-	if _, err := s.hostOfName(session); err != nil {
+	if _, _, err := s.hostOfName(session); err != nil {
 		return &StopRefused{err.Error()}
 	}
 	pane := sess.PaneID

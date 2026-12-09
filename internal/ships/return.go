@@ -21,7 +21,11 @@ const ReturnPrompt = "Return to port: this run is over and Admiral will stop thi
 // turn that prompt starts has ended too.
 func (s *Service) serveReturn(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
-	sess, ok := s.find(session)
+	sess, ok, err := s.findOne(session)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if !ok {
 		if _, moored := s.mooredRecord(session); moored {
 			writeError(w, http.StatusConflict, "ship "+session+" is moored: it has no session to clean up")

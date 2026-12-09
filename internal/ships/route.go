@@ -55,20 +55,35 @@ func (s *Service) serverOn(sock string) sessionhost.Server {
 }
 
 // hostOfName is the Host of the one server holding the name; a name on two servers is refused, and a name on none is the station's.
-func (s *Service) hostOfName(name string) (*sessionhost.Host, error) {
+func (s *Service) hostOfName(name string) (sessionhost.Session, *sessionhost.Host, error) {
 	socks := s.view().SocketsOf(name)
 	switch len(socks) {
 	case 0:
-		return s.Host, nil
+		return sessionhost.Session{}, s.Host, nil
 	case 1:
-		return s.hostOn(socks[0])
+		h, err := s.hostOn(socks[0])
+		for _, row := range s.view().Sessions() {
+			if row.Name == name {
+				return row, h, err
+			}
+		}
+		return sessionhost.Session{}, h, err
 	}
 	slices.Sort(socks)
-	return nil, fmt.Errorf("ship %q is on more than one tmux server: %s", name, strings.Join(socks, ", "))
+	return sessionhost.Session{}, nil, fmt.Errorf("ship %q is on more than one tmux server: %s", name, strings.Join(socks, ", "))
+}
+
+// findOne is find for a writer: it refuses a name on two servers, where find takes whichever row comes first.
+func (s *Service) findOne(name string) (sessionhost.Session, bool, error) {
+	row, _, err := s.hostOfName(name)
+	if err != nil {
+		return sessionhost.Session{}, false, err
+	}
+	return row, row.Name == name && row.IsShip(), nil
 }
 
 func (s *Service) setOptions(ctx context.Context, name string, opts map[string]string) error {
-	h, err := s.hostOfName(name)
+	_, h, err := s.hostOfName(name)
 	if err != nil {
 		return err
 	}
@@ -76,7 +91,7 @@ func (s *Service) setOptions(ctx context.Context, name string, opts map[string]s
 }
 
 func (s *Service) unsetPaneOption(ctx context.Context, name, opt string) error {
-	h, err := s.hostOfName(name)
+	_, h, err := s.hostOfName(name)
 	if err != nil {
 		return err
 	}
@@ -84,7 +99,7 @@ func (s *Service) unsetPaneOption(ctx context.Context, name, opt string) error {
 }
 
 func (s *Service) setWorking(ctx context.Context, name string) error {
-	h, err := s.hostOfName(name)
+	_, h, err := s.hostOfName(name)
 	if err != nil {
 		return err
 	}
@@ -92,7 +107,7 @@ func (s *Service) setWorking(ctx context.Context, name string) error {
 }
 
 func (s *Service) setNeedsYou(ctx context.Context, name, reason string) error {
-	h, err := s.hostOfName(name)
+	_, h, err := s.hostOfName(name)
 	if err != nil {
 		return err
 	}
@@ -100,7 +115,7 @@ func (s *Service) setNeedsYou(ctx context.Context, name, reason string) error {
 }
 
 func (s *Service) killSession(ctx context.Context, name string) error {
-	h, err := s.hostOfName(name)
+	_, h, err := s.hostOfName(name)
 	if err != nil {
 		return err
 	}
@@ -109,7 +124,7 @@ func (s *Service) killSession(ctx context.Context, name string) error {
 
 // syncShip reads the one server holding the name, so a hung fleet never holds a write to another.
 func (s *Service) syncShip(ctx context.Context, name string) error {
-	h, err := s.hostOfName(name)
+	_, h, err := s.hostOfName(name)
 	if err != nil {
 		return err
 	}

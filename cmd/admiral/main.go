@@ -427,6 +427,7 @@ func serve(args []string) error {
 	lockRoute := &lockroute.Route{Set: resourceSet, Stopping: stopping, OnTake: func() { resourceService.Broadcast() }}
 	bridgeService := bridge.New(tmuxPath, sock, shipService)
 	bridgeService.Resolve = sessionhost.NewResolver(servers, tmuxPath)
+	bridgeService.Sockets = servers.SocketsOf
 	if exe, err := os.Executable(); err == nil && tmuxPath != "" {
 		bridgeService.Host, bridgeService.Setup = host, &bridge.SetupCommand{Exe: exe, Home: dir}
 	}
@@ -585,9 +586,10 @@ func serve(args []string) error {
 		pushSinks = append(pushSinks, sender)
 	}
 	// A sink joins here: NewWatcher takes it after the notify func.
-	followers = push.NewFollowers(push.FollowersConfig{Ready: func() bool { return inboxService.Scanned() && host.Known() }, Record: guard})
+	// A push goes out without a count while a server is unread: a count that left its ships out would drop a badge.
+	followers = push.NewFollowers(push.FollowersConfig{Ready: func() bool { return inboxService.Scanned() && servers.ReadAll() }, Record: guard})
 	pushSinks = append(pushSinks, followers)
-	pushFeed := &push.Feed{Ships: shipService.List, Items: inboxService.List, InboxReady: inboxService.Scanned, ShipsReady: host.Known}
+	pushFeed := &push.Feed{Ships: shipService.List, Items: inboxService.List, InboxReady: inboxService.Scanned, ShipsReady: func() bool { return servers.ReadFor("") }}
 	pushFeed.Watcher = push.NewWatcher(hub.Watching, func(fleet string) bool {
 		for _, f := range cfg.Current().Fleets {
 			if f.Key == fleet {
@@ -596,8 +598,9 @@ func serve(args []string) error {
 		}
 		return true
 	}, append([]push.Sink{push.NewAlertSink(push.Async(hub))}, pushSinks...)...)
+	pushFeed.Watcher.Late = servers.TakeLate
 	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
-	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && host.Known() }, Home: absDir}
+	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && servers.ReadFor("") }, Complete: servers.ReadAll, Home: absDir}
 	followers.SetBadge(attentionService.Badge)
 	attentionService.Moved = followers.BadgeMoved
 
@@ -610,6 +613,10 @@ func serve(args []string) error {
 	inboxService.OnChange = func() { pushFeed.InboxChanged(); attentionService.Changed(); chatService.InboxChanged() }
 	inboxService.OnSettled = chatService.InboxSettled
 	shipService.Launcher.BeforeChat = chatService.WithdrawQuestions
+	// Guarded: a nil Set stored in the interface would not read as nil.
+	if fleetSet != nil {
+		shipService.Launcher.Fleets = fleetSet
+	}
 	shipService.ChatPrompt = chatService.PromptKey
 	shipService.PromptKey = chatService.PromptKey
 	chatService.Findings = shipService.Findings()

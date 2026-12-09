@@ -56,7 +56,9 @@ type crewShip struct {
 
 // crewTarget finds the home as the guard does: ADMIRAL_HOME, or the one
 // ADMIRAL_REPORT lies in.
-func crewTarget(ship string) (*crewShip, error) {
+func crewTarget(ship string) (*crewShip, error) { return crewTargetWarning(ship, io.Discard) }
+
+func crewTargetWarning(ship string, warn io.Writer) (*crewShip, error) {
 	env := os.Getenv("ADMIRAL_SHIP")
 	if ship == "" && env == "" {
 		return nil, usagef("not inside an Admiral ship (ADMIRAL_SHIP is not set); pass --ship <name> to name one")
@@ -78,6 +80,9 @@ func crewTarget(ship string) (*crewShip, error) {
 	session := env
 	// The ship's own server holds its crew: the home's station socket, or a Fleet tmux server.
 	sessions, rerr := sessionhost.ReadHome(tmux, dir)
+	if len(sessions) > 0 {
+		warnUnread(warn, rerr)
+	}
 	if ship != "" {
 		session = ""
 		if rerr != nil && len(sessions) == 0 {
@@ -168,7 +173,7 @@ func crewLaunch(args []string, std IO) error {
 	if fs.NArg() > 0 || *name == "" || *dir == "" || !hasPrompt || len(prompt) == 0 {
 		return usagef("%s", Usage("crew"))
 	}
-	c, err := crewTarget(*ship)
+	c, err := crewTargetWarning(*ship, std.Err)
 	if err != nil {
 		return err
 	}
@@ -205,7 +210,7 @@ func crewSend(args []string, std IO) error {
 	if len(rest) == 0 || len(rest) > 2 {
 		return usagef("%s", Usage("crew"))
 	}
-	c, err := crewTarget(*ship)
+	c, err := crewTargetWarning(*ship, std.Err)
 	if err != nil {
 		return err
 	}
@@ -276,7 +281,7 @@ func crewList(args []string, std IO) error {
 	if fs.NArg() > 0 {
 		return usagef("%s", Usage("crew"))
 	}
-	c, err := crewTarget(*ship)
+	c, err := crewTargetWarning(*ship, std.Err)
 	if err != nil {
 		return err
 	}
@@ -321,7 +326,7 @@ func crewClose(args []string, std IO) error {
 	if len(rest) != 1 {
 		return usagef("%s", Usage("crew"))
 	}
-	c, err := crewTarget(*ship)
+	c, err := crewTargetWarning(*ship, std.Err)
 	if err != nil {
 		return err
 	}

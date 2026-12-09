@@ -1,0 +1,136 @@
+// Package tmuxtest is a tmux that a test can break on one socket.
+package tmuxtest
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// Fake runs the real tmux, and only on a socket under its test's home.
+type Fake struct {
+	Path string
+
+	t     testing.TB
+	mu    sync.Mutex
+	armed []string
+}
+
+// The loops end with the home, so a test that fails leaves no script behind.
+const script = `#!/bin/sh
+home=@HOME@
+sock=
+prev=
+for a in "$@"; do
+	if [ "$prev" = -S ]; then sock=$a; break; fi
+	prev=$a
+done
+case "$sock" in
+"$home"/*) ;;
+*) echo "tmuxtest: refusing the socket '$sock'" >&2; exit 1 ;;
+esac
+if [ -e "$sock.fail" ]; then cat "$sock.fail" >&2; exit 1; fi
+if [ -e "$sock.linger" ]; then
+	(while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done) &
+	exit 0
+fi
+if [ -e "$sock.hang" ]; then
+	: >"$sock.blocked"
+	while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
+fi
+for a in "$@"; do
+	if [ -f "$sock.fail-$a" ]; then cat "$sock.fail-$a" >&2; exit 1; fi
+	if [ -e "$sock.hang-$a" ]; then
+		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
+	fi
+done
+if [ -e "$sock.mute" ]; then
+	case " $* " in *" -C "*)
+		: >"$sock.blocked"
+		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done ;;
+	esac
+fi
+exec @TMUX@ "$@"
+`
+
+// New writes the script, named tmux so that it can lead PATH, under home, which must be short enough for a socket.
+func New(t testing.TB, home string) *Fake {
+	t.Helper()
+	real, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal("tmux is required:", err)
+	}
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	f := &Fake{t: t, Path: filepath.Join(home, "fake", "tmux")}
+	if err := os.MkdirAll(filepath.Dir(f.Path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.NewReplacer("@HOME@", quote(home), "@TMUX@", quote(real)).Replace(script)
+	if err := os.WriteFile(f.Path, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, sock := range f.armed {
+			_ = os.WriteFile(sock+".gate", nil, 0o600)
+		}
+	})
+	return f
+}
+
+func (f *Fake) arm(sock, suffix, content string) {
+	f.t.Helper()
+	f.mu.Lock()
+	f.armed = append(f.armed, sock)
+	f.mu.Unlock()
+	if err := os.WriteFile(sock+suffix, []byte(content), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// Fail makes every call on sock exit 1 with stderr.
+func (f *Fake) Fail(sock, stderr string) { f.t.Helper(); f.arm(sock, ".fail", stderr+"\n") }
+
+// Linger makes a call on sock succeed while a child holds its pipes until Release.
+func (f *Fake) Linger(sock string) { f.t.Helper(); f.arm(sock, ".linger", "") }
+
+// Mute holds only control mode on sock until Release: the server answers a probe, and its first read never lands.
+func (f *Fake) Mute(sock string) { f.t.Helper(); f.arm(sock, ".mute", "") }
+
+// FailCommand is Fail for the calls on sock that run command.
+func (f *Fake) FailCommand(sock, command, stderr string) {
+	f.t.Helper()
+	f.arm(sock, ".fail-"+command, stderr+"\n")
+}
+
+// HangCommand is Hang for the calls on sock that run command.
+func (f *Fake) HangCommand(sock, command string) {
+	f.t.Helper()
+	f.arm(sock, ".hang-"+command, "")
+}
+
+// Hang holds every call on sock until Release.
+func (f *Fake) Hang(sock string) { f.t.Helper(); f.arm(sock, ".hang", "") }
+
+func (f *Fake) Release(sock string) {
+	f.t.Helper()
+	if err := os.WriteFile(sock+".gate", nil, 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// Blocked is whether a call has reached a hung sock.
+func (f *Fake) Blocked(sock string) bool {
+	_, err := os.Stat(sock + ".blocked")
+	return err == nil
+}
+
+// Released is whether Release was called, so a call that returned first did not wait on sock.
+func (f *Fake) Released(sock string) bool {
+	_, err := os.Stat(sock + ".gate")
+	return err == nil
+}

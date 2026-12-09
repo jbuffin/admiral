@@ -37,9 +37,17 @@ func (s *Service) standIn(session string) (ships.Ship, bool) {
 	if s.Host == nil || !own {
 		return ships.Ship{}, false
 	}
+	underway := ships.Ship{Session: session, Name: name, Status: ships.StatusUnderway}
+	// A fleet's chat runs on its fleet's server, which the station's cache never lists.
+	if s.Sockets != nil && session != sessionhost.SetupName {
+		if len(s.Sockets(session)) == 0 {
+			return ships.Ship{}, false
+		}
+		return underway, true
+	}
 	for _, sess := range s.Host.Sessions() {
 		if sess.Name == session {
-			return ships.Ship{Session: sess.Name, Name: name, Status: ships.StatusUnderway}, true
+			return underway, true
 		}
 	}
 	return ships.Ship{}, false

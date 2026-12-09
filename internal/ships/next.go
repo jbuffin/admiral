@@ -40,7 +40,11 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session := r.PathValue("session")
-	sess, ok := s.find(session)
+	sess, ok, err := s.findOne(session)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if !ok {
 		if _, moored := s.mooredRecord(session); moored {
 			writeError(w, http.StatusConflict, "ship "+session+" is moored: wake it instead")

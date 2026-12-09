@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/campaigns"
@@ -261,7 +262,7 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 	}
 	// The wait holds no lock and no reservation, and comes before admit so the cap counts real ships.
 	if needsHost(req) {
-		if lerr := s.AwaitHost(ctx); lerr != nil {
+		if lerr := s.awaitFleet(ctx, req.Fleet); lerr != nil {
 			return Ship{}, lerr
 		}
 	}
@@ -570,16 +571,41 @@ func checkScout(req launcher.Request) *launcher.Error {
 	return nil
 }
 
-// AwaitHost holds a request until the host's first read lands or the request ends. Without tmux the host never reads,
-// so there is nothing to wait for and the caller goes on to its own 503.
-func (s *Service) AwaitHost(ctx context.Context) *launcher.Error {
+// AwaitHost holds a request until the station has been read, and each fleet's server too or past its bound, or the
+// request ends. Without tmux the host never reads, so there is nothing to wait for and the caller goes on to its own 503.
+func (s *Service) AwaitHost(ctx context.Context) *launcher.Error { return s.awaitRead(ctx, "") }
+
+func (s *Service) awaitRead(ctx context.Context, sock string) *launcher.Error {
 	if s.Launcher.Tmux == "" {
 		return nil
 	}
-	select {
-	case <-s.view().Ready():
-		return nil
-	case <-ctx.Done():
-		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: ctx.Err().Error(), Wait: WaitHost, Cause: launcher.CauseHost}
+	if err := s.view().AwaitRead(ctx, sock); err != nil {
+		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: err.Error(), Wait: WaitHost, Cause: launcher.CauseHost}
 	}
+	return nil
+}
+
+// awaitFleet is AwaitHost for a launch into fleet, which also waits for that fleet's own server.
+func (s *Service) awaitFleet(ctx context.Context, fleet string) *launcher.Error {
+	// A hung server must not hold the request longer than the launch itself would wait for it.
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.Launcher.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	return s.awaitRead(ctx, s.fleetSock(fleet))
+}
+
+// fleetSock is the socket of the server a launch into fleet starts on, "" when there is none to name: the launcher
+// refuses such a fleet further on.
+func (s *Service) fleetSock(fleet string) string {
+	if s.Launcher.Fleets == nil {
+		return ""
+	}
+	f, ok := s.Launcher.Config().Fleet(fleet)
+	if !ok {
+		return ""
+	}
+	sock, err := s.Launcher.FleetServer(f.Key)
+	if err != nil {
+		return ""
+	}
+	return sock
 }

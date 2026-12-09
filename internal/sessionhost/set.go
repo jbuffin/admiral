@@ -2,7 +2,9 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,9 +27,16 @@ const (
 // defaultProbeTimeout bounds one probe, so a hung server can't block discovery or a member's loop.
 const defaultProbeTimeout = 3 * time.Second
 
+// DefaultReadBound is how long a server nobody asked about can hold a caller before it counts as unread. A healthy local
+// server is read in milliseconds, and this stays well under the ten seconds a server asked about gets.
+const DefaultReadBound = 3 * time.Second
+
 // Set is the station Host plus one member per live Fleet tmux server. The caller runs the station;
 // Set.Run runs the fleet members only.
 type Set struct {
+	// ReadBound is DefaultReadBound unless a test changes it before Run.
+	ReadBound time.Duration
+
 	tmux, home string
 	station    *Host
 	// pollEvery and retryEvery are handed to each member's Host; tests shorten them.
@@ -38,13 +47,17 @@ type Set struct {
 
 	ready     chan struct{}
 	readyOnce sync.Once
-	loops     sync.WaitGroup
+	// discovered closes once Run has joined the servers it found, so before it no member list is complete.
+	discovered chan struct{}
+	discover   sync.Once
+	loops      sync.WaitGroup
 
 	mu      sync.Mutex
 	ctx     context.Context // Run's, which every member loop lives under
 	closed  bool            // Run is ending: no loop starts, so none can race loops.Wait
 	members map[string]*member
 	subs    map[chan Event]struct{}
+	late    map[string]bool // sessions a server already held when it was first read, past its bound
 }
 
 // member is one Fleet tmux server. Its fields below host are guarded by Set.mu.
@@ -62,6 +75,8 @@ type member struct {
 type memberRun struct {
 	first     chan struct{} // closed after the first read, or the first failure to connect
 	firstOnce sync.Once
+	overdue   chan struct{} // closed ReadBound after the start
+	over      chan struct{} // closed when the loop ends
 }
 
 func (r *memberRun) markFirst() { r.firstOnce.Do(func() { close(r.first) }) }
@@ -69,7 +84,8 @@ func (r *memberRun) markFirst() { r.firstOnce.Do(func() { close(r.first) }) }
 // NewSet may be called before or after station.Run starts.
 func NewSet(tmux, home string, station *Host) *Set {
 	s := &Set{tmux: tmux, home: home, station: station, pollEvery: PollInterval, retryEvery: time.Second, probeTimeout: defaultProbeTimeout,
-		ready: make(chan struct{}), members: map[string]*member{}, subs: map[chan Event]struct{}{}}
+		ReadBound: DefaultReadBound, ready: make(chan struct{}), discovered: make(chan struct{}), members: map[string]*member{},
+		subs: map[chan Event]struct{}{}, late: map[string]bool{}}
 	station.mu.Lock()
 	station.forward = s.publish
 	if station.home == "" {
@@ -142,16 +158,36 @@ func (s *Set) newMember(sock string) *member {
 			r.markFirst()
 		}
 	}
+	h.onFirst = func(names []string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if m.run != nil && closed(m.run.overdue) {
+			for _, n := range names {
+				s.late[n] = true
+			}
+		}
+	}
 	return m
+}
+
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 // start runs the member's loop under Run's context. s.mu is held.
 func (s *Set) start(m *member, noStart bool) {
-	r := &memberRun{first: make(chan struct{})}
+	r := &memberRun{first: make(chan struct{}), overdue: make(chan struct{}), over: make(chan struct{})}
 	m.run, m.running, m.gone = r, true, false
+	time.AfterFunc(s.ReadBound, func() { close(r.overdue) })
 	s.loops.Add(1)
 	go func() {
 		defer s.loops.Done()
+		defer close(r.over)
 		s.loop(s.ctx, m, r, noStart)
 	}()
 }
@@ -280,6 +316,7 @@ func (s *Set) Run(ctx context.Context, fleets []string) {
 		joined = append(joined, m.run)
 	}
 	s.mu.Unlock()
+	s.discover.Do(func() { close(s.discovered) })
 
 	// A slow member holds only this gate, never another member's reads.
 	for _, ch := range append([]<-chan struct{}{s.station.Ready()}, runChans(joined)...) {
@@ -311,6 +348,10 @@ func (s *Set) Ensure(ctx context.Context, socket string) error {
 	}
 	if filepath.Dir(socket) != dir {
 		return fmt.Errorf("%s is outside %s", socket, dir)
+	}
+	// tmux would follow a link to whatever server it names; discovery takes no such path either.
+	if _, err := os.Lstat(socket); !errors.Is(err, fs.ErrNotExist) && !ownSocket(socket) {
+		return fmt.Errorf("%s is not a socket of yours, so no fleet server is started on it", socket)
 	}
 	s.mu.Lock()
 	if s.ctx == nil || s.closed || s.ctx.Err() != nil {
@@ -464,3 +505,75 @@ func (s *Set) Known() bool {
 
 // Ready closes once the station is ready and every member joined at Run has finished its first attempt.
 func (s *Set) Ready() <-chan struct{} { return s.ready }
+
+// AwaitRead waits until the station and the server on socket have been read, and every other member has been read, is
+// gone or is past its ReadBound. A socket that is no member's, "" included, is not waited for.
+func (s *Set) AwaitRead(ctx context.Context, socket string) error {
+	// What has already happened is never answered with the context's end.
+	for _, ch := range []<-chan struct{}{s.discovered, s.station.Ready()} {
+		if closed(ch) {
+			continue
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	type wait struct{ read, over, overdue <-chan struct{} }
+	var waits []wait
+	s.mu.Lock()
+	for sock, m := range s.members {
+		w := wait{read: m.host.Ready(), over: m.run.over, overdue: m.run.overdue}
+		if sock == socket {
+			w.overdue = nil
+		}
+		waits = append(waits, w)
+	}
+	s.mu.Unlock()
+	for _, w := range waits {
+		if closed(w.read) || closed(w.over) || w.overdue != nil && closed(w.overdue) {
+			continue
+		}
+		select {
+		case <-w.read:
+		case <-w.over:
+		case <-w.overdue:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// ReadFor is AwaitRead's question without the wait; the station must also not be lost.
+func (s *Set) ReadFor(socket string) bool { return s.read(socket, true) }
+
+// ReadAll is whether no server's sessions are still unknown: every member has been read once or is gone. Only then does
+// a ship missing from the list mean there is none.
+func (s *Set) ReadAll() bool { return s.read("", false) }
+
+func (s *Set) read(socket string, bounded bool) bool {
+	if !closed(s.discovered) || !s.station.Known() {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for sock, m := range s.members {
+		if m.gone || closed(m.host.Ready()) || bounded && sock != socket && closed(m.run.overdue) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// TakeLate reports, once, that a session was already there when its server was first read past the bound, so it is
+// not news.
+func (s *Set) TakeLate(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	late := s.late[name]
+	delete(s.late, name)
+	return late
+}

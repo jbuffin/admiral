@@ -2,6 +2,7 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // fleetRig is a station and Fleet tmux servers on private sockets under one short temp home.
@@ -560,5 +563,77 @@ func TestEnsureAfterTheSetEndedReturns(t *testing.T) {
 	}
 	if r.answers(r.fleetSock("a")) {
 		t.Error("a server was started after the set ended")
+	}
+}
+
+func TestAServerUnreadPastTheBoundHoldsOnlyWhoAsksAboutItAndIsNotEmpty(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.mkTmuxDir()
+	a := r.fleetSock("a")
+	r.serve(a, "old")
+	fake := tmuxtest.New(t, r.home)
+	fake.Mute(a)
+	r.set = NewSet(fake.Path, r.home, r.station)
+	r.set.ReadBound, r.set.pollEvery, r.set.retryEvery = 50*time.Millisecond, testPoll, testPoll
+	go r.station.Run(r.ctx)
+	go r.set.Run(r.ctx, nil)
+
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+	defer cancel()
+	if err := r.set.AwaitRead(ctx, ""); err != nil {
+		t.Fatal("a caller that asks about no server waited on a's:", err)
+	}
+	if !r.set.ReadFor("") || r.set.ReadFor(a) || r.set.ReadAll() {
+		t.Errorf("ReadFor(none) %v, ReadFor(a) %v, ReadAll %v; want true, false, false", r.set.ReadFor(""), r.set.ReadFor(a), r.set.ReadAll())
+	}
+	ended, end := context.WithCancel(ctx)
+	end()
+	if err := r.set.AwaitRead(ended, a); !errors.Is(err, context.Canceled) {
+		t.Errorf("AwaitRead of a = %v, want it still waiting when the request ends", err)
+	}
+
+	fake.Release(a)
+	h, ok := r.set.Host(a)
+	if !ok {
+		t.Fatal("a is no member")
+	}
+	select {
+	case <-h.Ready():
+	case <-ctx.Done():
+		t.Fatal("a was never read")
+	}
+
+	if !r.set.ReadAll() || !r.set.ReadFor(a) {
+		t.Error("a read late still counts as unread")
+	}
+	if !r.set.TakeLate("old") || r.set.TakeLate("old") {
+		t.Error("a session a late first read found must be late exactly once")
+	}
+}
+
+func TestEnsureTakesNoSocketPathThatIsALinkOrAPlainFile(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.mkTmuxDir()
+	r.serve(r.stationSock, "held")
+	r.start()
+	link, file := r.fleetSock("link"), r.fleetSock("file")
+	if err := os.Symlink(r.stationSock, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+	defer cancel()
+
+	for _, sock := range []string{link, file} {
+		if err := r.set.Ensure(ctx, sock); err == nil || !strings.Contains(err.Error(), sock+" is not a socket") {
+			t.Errorf("Ensure(%s) = %v, want it refused by name", sock, err)
+		}
+		if state := r.set.State(sock); state != MemberAbsent {
+			t.Errorf("%s became a member (state %v)", sock, state)
+		}
 	}
 }

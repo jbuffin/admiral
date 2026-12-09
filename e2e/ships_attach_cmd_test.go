@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -86,7 +85,7 @@ func TestU12_S4_ShipsAndAttach(t *testing.T) {
 		attach := func(name string) cliResult {
 			return w.admiralWith(cliOpts{path: []string{dir}, env: []string{"FAKE_TMUX_RECORD=" + rec}}, "attach", name)
 		}
-		sock := filepath.Join(w.home, "tmux.sock")
+		sock := w.fleetSock("work")
 
 		r := attach(live.Name)
 		w.expectExit(r, 0, "attach by display name")

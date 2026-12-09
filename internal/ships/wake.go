@@ -222,7 +222,7 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 		Title: rec.Title, URL: rec.URL, Link: rec.Link, Issues: rec.Issues, Panel: rec.Panel, Resources: rec.Resources, PRs: rec.PRs,
 		Name: rec.Name, Session: rec.Session, Round: round, Prompt: promptText, Context: doc, Bare: opts.bare && !moor.ValidResume(rec.Resume), Text: opts.text, Autopilot: by == "feedback" || by == "proposal", Unattended: by == "feedback", By: by, PR: pr, WokenVia: wokenVia, Via: rec.Via, FirstLaunched: cmpFirst(rec.FirstLaunched, rec.Launched), ChatKey: rec.Chat, RoutineKey: rec.Routine, CommitmentKey: rec.Commitment, AutoMerge: rec.AutoMerge}
 	var undo undoFunc
-	// The launcher runs this under its lock, just before it makes the session: a Dismiss or a merged PR that
+	// The launcher runs this after the name is held, just before the session is made: a Dismiss or a merged PR that
 	// ended the mooring while this wake waited wins, and from here on an ending loses to the wake.
 	req.Before = func(dir string) error {
 		if !s.commitWake(rec) {
@@ -330,7 +330,10 @@ func (s *Service) wakeable(session string, needResume bool) (moor.Record, *launc
 		}
 	}
 	s.mooredMu.Unlock()
-	sess, live := s.find(session)
+	sess, live, err := s.findOne(session)
+	if err != nil {
+		return rec, &launcher.Error{Status: http.StatusConflict, Msg: err.Error()}
+	}
 	switch {
 	case live && found:
 		return rec, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " is live, and only a moored ship can be woken"}

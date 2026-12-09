@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -374,4 +376,41 @@ func TestViewingAndWhatOnlyMovesTheBadgeReachABearerClientAsTheyDoAWindow(t *tes
 	wantCounts(t, app, 1, 0, "app after viewing")
 	v.setShips([]ships.Ship{stoppedAt("a", "2026-12-01T11:00:00Z")})
 	wantCounts(t, app, 1, 1, "app after a new stop")
+}
+
+func TestWhatWasViewedOfAShipOnAnUnreadServerStays(t *testing.T) {
+	stopped := []ships.Ship{stoppedAt("a", polledAt)}
+	v := newViewRig(t, t.TempDir(), stopped, nil)
+	var unread atomic.Bool
+	v.svc.Complete = func() bool { return !unread.Load() }
+	v.view()
+
+	unread.Store(true)
+	v.setShips(nil)
+	srv := httptest.NewServer((&server.Server{Hub: v.hub, Modules: []server.Module{v.svc},
+		StationOf: func(*http.Request) string { return aID },
+	}).Handler())
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/v1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	var sent struct {
+		Unread []string `json:"unread"`
+	}
+	if err := json.Unmarshal([]byte(rawNext(t, conn)), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"stop:", "crew:", "rereview:", "stack"}; !slices.Equal(sent.Unread, want) {
+		t.Errorf("a station was sent unread %q, want %q", sent.Unread, want)
+	}
+
+	unread.Store(false)
+	v.setShips(stopped)
+	if got := v.svc.Badge(stopped, nil); got != 0 {
+		t.Errorf("Badge = %d once the server was read, want 0: the stop was viewed before", got)
+	}
 }

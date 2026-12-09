@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -248,6 +249,8 @@ type Host struct {
 	forward func(Event)
 	// onRead runs after each successful read.
 	onRead func()
+	// onFirst gets the first read's session names before anything can list them.
+	onFirst func(names []string)
 
 	mu       sync.Mutex
 	sessions map[string]Session
@@ -495,6 +498,9 @@ func (h *Host) poll(ctx context.Context) error {
 	}
 	next, unreadable, partial := parseRead(rows, cut, known)
 	h.noteClashes(crewClashes(rows, known))
+	if h.onFirst != nil && !closed(h.ready) {
+		h.onFirst(slices.Collect(maps.Keys(next)))
+	}
 	h.set(next, unreadable, partial, true)
 	h.once.Do(func() { close(h.ready) })
 	if h.onRead != nil {
@@ -730,28 +736,43 @@ func ReadOnce(tmux, sock string) ([]Session, error) {
 	return readOnce(context.Background(), tmux, sock)
 }
 
-func readOnce(ctx context.Context, tmux, sock string) ([]Session, error) {
-	run := func(args ...string) ([]string, error) {
-		cmd := exec.CommandContext(ctx, tmux, append([]string{"-f", "/dev/null", "-S", sock, "-u"}, args...)...)
-		cmd.WaitDelay = time.Second // a child that keeps the pipe open must not outlast the deadline
-		out, err := cmd.Output()
-		if err != nil {
-			return nil, err
+// readOnceWithin is readOnce with its own wait for a child that keeps the pipe open.
+func readOnceWithin(waitDelay time.Duration) func(ctx context.Context, tmux, sock string) ([]Session, error) {
+	return func(ctx context.Context, tmux, sock string) ([]Session, error) {
+		run := func(args ...string) ([]string, error) {
+			cmd := exec.CommandContext(ctx, tmux, append([]string{"-f", "/dev/null", "-S", sock, "-u"}, args...)...)
+			cmd.WaitDelay = waitDelay // a child that keeps the pipe open must not outlast the deadline
+			out, err := cmd.Output()
+			if err != nil {
+				var exit *exec.ExitError
+				var stderr string
+				if errors.As(err, &exit) {
+					stderr = string(exit.Stderr)
+				}
+				return nil, &CallError{Command: args[0], Output: stderr, Err: err}
+			}
+			return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
 		}
-		return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
+		rows, err := readSessions(run)
+		// A killed call reads like any other failure, so the deadline is reported here.
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, fmt.Errorf("the tmux server did not answer: %w", cerr)
+		}
+		return rows, err
 	}
-	rows, err := readSessions(run)
-	// A killed list-sessions reads like no server at all, so the deadline is reported here.
-	if cerr := ctx.Err(); cerr != nil {
-		return nil, fmt.Errorf("the tmux server did not answer: %w", cerr)
-	}
-	return rows, err
+}
+
+func readOnce(ctx context.Context, tmux, sock string) ([]Session, error) {
+	return readOnceWithin(time.Second)(ctx, tmux, sock)
 }
 
 func readSessions(run func(args ...string) ([]string, error)) ([]Session, error) {
 	names, err := run("list-sessions", "-F", "#{session_name}")
 	if err != nil {
-		return nil, nil // no server on the socket: nothing is running
+		if noSocketAnswers(err) || strings.Contains(err.Error(), "no server running") {
+			return nil, nil // nothing is running
+		}
+		return nil, err
 	}
 	known := map[string]bool{}
 	for _, n := range names {

@@ -236,7 +236,7 @@ func TestCrew_LaunchSendListCloseAndRestart(t *testing.T) {
 
 		// A hook event from scout's pane: `admiral hook` on the private socket.
 		hook := w.admiralWith(cliOpts{
-			env:   []string{"TMUX=" + w.sock() + ",0,0", "TMUX_PANE=" + w.paneOf(sess, "scout").pane},
+			env:   []string{"TMUX=" + w.sockFor("-t", sess) + ",0,0", "TMUX_PANE=" + w.paneOf(sess, "scout").pane},
 			stdin: `{"hook_event_name":"PostToolUse","tool_name":"Bash"}`,
 		}, "hook", "PostToolUse")
 		w.expectExit(hook, 0, "admiral hook")

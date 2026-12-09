@@ -10,10 +10,15 @@ import (
 
 // Panes cannot kill Admiral's tmux server: the pane process reaches only its own private server.
 
-// serverAnswers is whether Admiral's tmux server on the world's socket answers.
+// serverAnswers is whether both the station's server and the work fleet's, which holds these ships, answer.
 func (w *world) serverAnswers() bool {
-	_, err := w.tmux("list-sessions")
-	return err == nil
+	// Each is asked by name: w.tmux("list-sessions") succeeds while any one server answers.
+	for _, sock := range []string{w.sock(), w.fleetSock("work")} {
+		if _, err := w.tmuxAt(sock, "list-sessions"); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // otherServer starts a tmux server under its own TMUX_TMPDIR, as a user's own tmux would be.

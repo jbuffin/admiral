@@ -17,16 +17,24 @@ import (
 )
 
 // fleetFixture is a Service over a Set: the station and Fleet tmux servers on private sockets under one short home.
-// Launches don't go to a fleet socket yet, so a fleet's ships are started on it directly.
+// Routing is under test here, not launching, so a fleet's ships are started on its server directly.
 type fleetFixture struct {
 	*mooredFixture
 	tmux, short, stationSock string
+	path                     string // the tmux the Set runs; tmux itself unless wrapped
 	station                  *sessionhost.Host
 	set                      *sessionhost.Set
 	ctx                      context.Context
 }
 
-func newFleetFixture(t *testing.T) *fleetFixture {
+// newFleetFixture runs the Set on the tmux binary wrap answers for the short home, so a test can put a fake in its way.
+func newFleetFixture(t *testing.T, wrap ...func(short string) string) *fleetFixture {
+	t.Helper()
+	return newBoundFixture(t, 0, wrap...)
+}
+
+// newBoundFixture with a bound waits for the station alone, since a test that sets one holds a server unread.
+func newBoundFixture(t *testing.T, bound time.Duration, wrap ...func(short string) string) *fleetFixture {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("needs tmux: skipped under -short")
@@ -40,25 +48,35 @@ func newFleetFixture(t *testing.T) *fleetFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: filepath.Join(short, "tmux.sock")}
+	stationSock := filepath.Join(short, "tmux.sock")
+	// Registered before wrap makes a fake, so a failed test releases the fake's gates before its servers are killed.
 	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", f.stationSock, "kill-server").Run()
+		_ = exec.Command(tmux, "-S", stationSock, "kill-server").Run()
 		fleets, _ := filepath.Glob(filepath.Join(short, "tmux", "*.sock"))
 		for _, sock := range fleets {
 			_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		}
 		_ = os.RemoveAll(short)
 	})
+	path := tmux
+	for _, w := range wrap {
+		path = w(short)
+	}
+	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: stationSock, path: path}
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	f.ctx = ctx
-	f.station = sessionhost.New(tmux, f.stationSock)
-	f.set = sessionhost.NewSet(tmux, short, f.station)
+	f.station = sessionhost.New(path, f.stationSock)
+	f.set = sessionhost.NewSet(path, short, f.station)
 	f.s.Host, f.s.Servers = f.station, f.set
 	f.s.Launcher.Tmux, f.s.Launcher.Socket = tmux, f.stationSock
+	waits := []<-chan struct{}{f.station.Ready(), f.set.Ready()}
+	if bound > 0 {
+		f.set.ReadBound, waits = bound, waits[:1]
+	}
 	go f.station.Run(ctx)
 	go f.set.Run(ctx, nil)
-	for _, ch := range []<-chan struct{}{f.station.Ready(), f.set.Ready()} {
+	for _, ch := range waits {
 		select {
 		case <-ch:
 		case <-time.After(10 * time.Second):

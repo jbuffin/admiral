@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   renameSync,
   rmSync,
@@ -59,6 +60,13 @@ export interface FakeKeg {
   failWith(output: string): void;
   /** Lets a running `brew upgrade admiral` finish; resolves once it has started waiting and been released. */
   release(): Promise<void>;
+}
+
+/** Every socket an Admiral at home may have a tmux server on: the station's, then one per fleet. */
+export function homeSocks(home: string) {
+  const dir = join(home, 'tmux');
+  const fleets = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.sock')) : [];
+  return [join(home, 'tmux.sock'), ...fleets.map((n) => join(dir, n))];
 }
 
 // One Admiral per test, so scenarios can each start from a different config.
@@ -353,12 +361,13 @@ export class Instance implements Admiral {
       closeSync(fd);
     }
     await this.stopServer();
-    // Admiral starts a tmux server that outlives it; end this home's.
-    // Admiral is gone by now, so nothing starts a new one; wait until the socket stops answering.
-    const sock = join(this.home, 'tmux.sock');
-    spawnSync('tmux', ['-S', sock, 'kill-server']);
-    for (let i = 0; i < 20 && spawnSync('tmux', ['-S', sock, 'list-sessions']).status === 0; i++) {
-      await new Promise((r) => setTimeout(r, 100));
+    // Admiral starts tmux servers that outlive it; end this home's.
+    // Admiral is gone by now, so nothing starts a new one; wait until each socket stops answering.
+    for (const sock of homeSocks(this.home)) {
+      spawnSync('tmux', ['-S', sock, 'kill-server']);
+      for (let i = 0; i < 20 && spawnSync('tmux', ['-S', sock, 'list-sessions']).status === 0; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
     }
     rmSync(this.home, { recursive: true, force: true });
   }

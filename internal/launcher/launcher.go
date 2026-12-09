@@ -4,6 +4,7 @@ package launcher
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"github.com/jbuffin/admiral/internal/standing"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -132,7 +134,7 @@ type Request struct {
 	Bare bool `json:"-"`
 	// Context is a woken ship's context document: the launch writes it beside the report and names it in ADMIRAL_CONTEXT.
 	Context string `json:"-"`
-	// Before runs under the launch lock with the validated checkout, just before the session is made; its error refuses the launch.
+	// Before runs after the name is held, just before the session is made, with the validated checkout; its error refuses the launch.
 	Before func(dir string) error `json:"-"`
 	// By and PR say what started a round, for the `woken` event.
 	By string `json:"-"`
@@ -256,6 +258,17 @@ type Launched struct {
 	Options map[string]string // without the @admiral- prefix
 }
 
+// Fleets is what a launch needs from the set of Fleet tmux servers.
+type Fleets interface {
+	Ensure(ctx context.Context, socket string) error
+	// AwaitRead waits for the server on socket, and only up to a bound for the others.
+	AwaitRead(ctx context.Context, socket string) error
+	Snapshot() (sessions []sessionhost.Session, lost map[string]bool)
+	SocketsOf(name string) []string
+}
+
+var _ Fleets = (*sessionhost.Set)(nil)
+
 type Launcher struct {
 	Tmux   string // the tmux binary
 	Socket string
@@ -284,18 +297,35 @@ type Launcher struct {
 	Checkouts Checkouts
 	// Worktrees makes the worktree a no-skill ship works in; nil runs it in the checkout.
 	Worktrees Worktrees
+	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
+	Fleets Fleets
+	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
+	EnsureTimeout time.Duration
 
-	mu sync.Mutex // one launch at a time, so two don't pick one name
-	// shared is the mu of the launcher this one was copied from by On; nil on an original.
-	shared *sync.Mutex
+	own launchState
+	// shared is the state of the launcher this one was copied from by On; nil on an original.
+	shared *launchState
 }
 
-// lock is the one mutex of a launcher and every copy On made of it.
-func (l *Launcher) lock() *sync.Mutex {
+// launchState is what a launcher and every copy On made of it share.
+type launchState struct {
+	mu sync.Mutex // one name pick at a time, so two launches don't pick one name
+	// picked is the sessions of launches that the live names don't show yet.
+	picked map[string]*nameHold
+	crews  sync.Map // socket → *sync.Mutex
+}
+
+func (l *Launcher) state() *launchState {
 	if l.shared != nil {
 		return l.shared
 	}
-	return &l.mu
+	return &l.own
+}
+
+// crewLock is one lock per server, so a hung server holds only its own crew windows.
+func (l *Launcher) crewLock() *sync.Mutex {
+	mu, _ := l.state().crews.LoadOrStore(l.Socket, &sync.Mutex{})
+	return mu.(*sync.Mutex)
 }
 
 // Checkouts makes the checkout a restricted ship works in.
@@ -564,17 +594,25 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if err != nil {
 		return nil, err
 	}
-	mu := l.lock()
-	mu.Lock()
-	defer mu.Unlock()
 	branchDir := ""
 	if tracking != "" {
 		branchDir = req.Dir
 	}
-	name, session, err := l.nameFor(req, branchDir)
+	// The server comes up first, so a launch before the set runs says so rather than waiting on its first read.
+	sock, serr := l.startOn(fleet.Key)
+	if serr != nil {
+		return nil, serr
+	}
+	if serr := l.viewReady(sock); serr != nil {
+		return nil, serr
+	}
+	name, session, err := l.holdName(req, branchDir)
 	if err != nil {
 		return nil, err
 	}
+	launched := false
+	// Deferred first, so it runs after what a failed launch removes.
+	defer func() { l.releaseName(session, sock, launched) }()
 	opts[0][1] = name
 	if req.Drafting {
 		home, err := filepath.Abs(l.Home)
@@ -594,7 +632,6 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			}
 		}
 	}
-	launched := false
 	var tempLink string
 	if restricted || evented || promoted {
 		var made restrictedShip
@@ -719,7 +756,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			log.Printf("admiral: could not start the permission log of %s: %v", session, err)
 		}
 	}
-	if err := l.createSession(session, req.Dir, opts, paneOpts, env, unset, argv, true); err != nil {
+	if err := l.createSession(sock, session, req.Dir, opts, paneOpts, env, unset, argv, true); err != nil {
 		if runCrew != "" {
 			home, _ := filepath.Abs(l.Home)
 			_ = removeRunCrew(home, session)
@@ -749,21 +786,169 @@ func roundOption(round int) string {
 	return strconv.Itoa(round)
 }
 
+// startOn is the socket a launch into the fleet starts on, with that server up when it is the fleet's own.
+func (l *Launcher) startOn(fleet string) (string, *Error) {
+	sock, serr := l.FleetServer(fleet)
+	if serr != nil || l.Fleets == nil {
+		return sock, serr
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	if err := l.Fleets.Ensure(ctx, sock); err != nil {
+		return "", refuse(http.StatusServiceUnavailable, "the fleet's tmux server cannot be started: %s", err)
+	}
+	return sock, nil
+}
+
+// FleetServer is the socket of the server a fleet's ships and chat start on.
+func (l *Launcher) FleetServer(fleet string) (string, *Error) {
+	if l.Fleets == nil {
+		return l.Socket, nil
+	}
+	var keys []string
+	for _, f := range l.Config().Fleets {
+		keys = append(keys, f.Key)
+	}
+	sock, err := sessionhost.FleetSocket(l.Home, fleet, keys)
+	if err != nil {
+		return "", refuse(http.StatusInternalServerError, "%s", err)
+	}
+	return sock, nil
+}
+
+// viewReady waits until the station and the server on sock have been read: before that, a live name there can be
+// unlisted. Another fleet's server holds it only up to the view's bound.
+func (l *Launcher) viewReady(sock string) *Error {
+	if l.Fleets == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	if err := l.Fleets.AwaitRead(ctx, sock); err != nil {
+		return refuse(http.StatusServiceUnavailable, "Admiral has not finished reading its tmux servers")
+	}
+	return nil
+}
+
+type nameHold struct {
+	sock string // the server its session was made on, "" while the launch runs
+}
+
+// dropDead frees the held names whose session ended before any view listed it: session's, or every one when it is "".
+// Each server is asked outside the lock.
+func (l *Launcher) dropDead(session string) {
+	st := l.state()
+	st.mu.Lock()
+	made := map[string]*nameHold{}
+	for s, h := range st.picked {
+		if h.sock != "" && (session == "" || s == session) {
+			made[s] = h
+		}
+	}
+	st.mu.Unlock()
+	for s, h := range made {
+		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+		gone := sessionhost.NewServer(l.Tmux, h.sock).SessionGone(ctx, s)
+		cancel()
+		if !gone {
+			continue
+		}
+		st.mu.Lock()
+		if st.picked[s] == h { // not a hold taken while the server was asked
+			delete(st.picked, s)
+		}
+		st.mu.Unlock()
+	}
+}
+
+// holdName picks the launch's name and holds it until releaseName, so the rest of the launch runs unlocked.
+func (l *Launcher) holdName(req Request, branchDir string) (name, session string, err error) {
+	l.dropDead(req.Session)
+	st := l.state()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if name, session, err = l.nameFor(req, branchDir); err != nil {
+		return "", "", err
+	}
+	if st.picked == nil {
+		st.picked = map[string]*nameHold{}
+	}
+	st.picked[session] = &nameHold{}
+	return name, session, nil
+}
+
+// releaseName gives the name back once the live names show its session, or the launch made none. A view that does not
+// show it yet keeps the name until a later pick sees it there, or finds the session ended on its server.
+func (l *Launcher) releaseName(session, sock string, created bool) {
+	unlisted := created && l.Fleets != nil && !l.listedOn(sock, session)
+	st := l.state()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if unlisted {
+		st.picked[session].sock = sock
+		return
+	}
+	delete(st.picked, session)
+}
+
+// listedOn has the view read sock again, where it can, and says whether it then shows the session there.
+func (l *Launcher) listedOn(sock, session string) bool {
+	l.syncOn(sock)
+	rows, _ := l.Fleets.Snapshot()
+	return slices.ContainsFunc(rows, func(r sessionhost.Session) bool { return r.Name == session && r.Socket == sock })
+}
+
+// syncOn reads one server's view again, so what was just started there is listed; it never waits on another server.
+func (l *Launcher) syncOn(sock string) {
+	if s, ok := l.Fleets.(interface {
+		SyncSocket(context.Context, string) error
+	}); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+		defer cancel()
+		_ = s.SyncSocket(ctx, sock)
+	}
+}
+
+// liveNames is the live sessions and ship names: of every server when Fleets is set, a lost one's held rows
+// included, else of Socket.
+func (l *Launcher) liveNames() (sessions, shipNames map[string]bool, err error) {
+	sessions, shipNames = map[string]bool{}, map[string]bool{}
+	if l.Fleets == nil {
+		rows, err := l.server().SessionRows()
+		if err != nil {
+			return nil, nil, refuse(http.StatusInternalServerError, "tmux could not list its sessions: %s", err)
+		}
+		for _, r := range rows {
+			sessions[r[0]], shipNames[r[1]] = true, true
+		}
+		return sessions, shipNames, nil
+	}
+	rows, _ := l.Fleets.Snapshot()
+	for _, r := range rows {
+		sessions[r.Name], shipNames[r.Options["name"]] = true, true
+	}
+	if u, ok := l.Fleets.(interface{ Unreadable() []string }); ok {
+		for _, n := range u.Unreadable() {
+			sessions[n] = true
+		}
+	}
+	return sessions, shipNames, nil
+}
+
 // nameFor is the name a launch takes: a relaunch keeps its own and refuses while that session is live;
-// the caller holds l.mu, so no other launch takes the name in between.
+// the caller holds the state's lock, so no other launch takes the name in between.
 func (l *Launcher) nameFor(req Request, branchDir string) (name, session string, err error) {
 	if req.Session == "" {
 		name, err = l.pickNameIn(branchDir)
 		return name, Slug(name), err
 	}
-	rows, err := l.server().SessionRows()
+	sessions, _, err := l.liveNames()
 	if err != nil {
-		return "", "", refuse(http.StatusInternalServerError, "tmux could not list its sessions: %s", err)
+		return "", "", err
 	}
-	for _, r := range rows {
-		if r[0] == req.Session {
-			return "", "", refuse(http.StatusConflict, "ship %s is already live", req.Session)
-		}
+	// A hold the view now shows is spent, and the view answers for it.
+	if sessions[req.Session] || l.state().picked[req.Session] != nil {
+		return "", "", refuse(http.StatusConflict, "ship %s is already live", req.Session)
 	}
 	return req.Name, req.Session, nil
 }
@@ -1113,13 +1298,16 @@ func (l *Launcher) pickName() (string, error) { return l.pickNameIn("") }
 // pickNameIn also skips a name whose admiral/<session> branch survives in dir's repo, which a new worktree would collide
 // with; dir is empty when the launch makes no worktree.
 func (l *Launcher) pickNameIn(dir string) (string, error) {
-	rows, err := l.server().SessionRows()
+	sessions, shipNames, err := l.liveNames()
 	if err != nil {
-		return "", refuse(http.StatusInternalServerError, "tmux could not list its sessions: %s", err)
+		return "", err
 	}
-	sessions, shipNames := map[string]bool{}, map[string]bool{}
-	for _, r := range rows {
-		sessions[r[0]], shipNames[r[1]] = true, true
+	picked := l.state().picked
+	for session := range picked {
+		if sessions[session] {
+			delete(picked, session) // listed now, so the live names hold it
+		}
+		sessions[session] = true
 	}
 	moored, _ := moor.List(l.Home)
 	for _, r := range moored {
@@ -1163,8 +1351,8 @@ func taken(shipNames, sessions map[string]bool, kept func(session string) bool) 
 	}
 }
 
-func (l *Launcher) createSession(session, dir string, opts, paneOpts [][2]string, env map[string]string, unset, argv []string, anchor bool) error {
-	err := l.server().StartSession(sessionhost.SessionSpec{Name: session, Dir: dir, Options: opts, PaneOptions: paneOpts, Env: env, Unset: unset, Argv: argv, Anchor: anchor})
+func (l *Launcher) createSession(sock, session, dir string, opts, paneOpts [][2]string, env map[string]string, unset, argv []string, anchor bool) error {
+	err := sessionhost.NewServer(l.Tmux, sock).StartSession(sessionhost.SessionSpec{Name: session, Dir: dir, Options: opts, PaneOptions: paneOpts, Env: env, Unset: unset, Argv: argv, Anchor: anchor})
 	var limit *sessionhost.LimitError
 	if errors.As(err, &limit) {
 		return refuse(http.StatusBadRequest, "%s", limit.Msg)

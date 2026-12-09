@@ -1,13 +1,17 @@
 package launcher
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/codexpane"
@@ -275,6 +279,29 @@ func (l *Launcher) StartChat(key string) error {
 	}
 
 	session := sessionhost.ChatSession(fleet.Key)
+	// A chat on any server, the station's from before included, is this fleet's chat.
+	if l.Fleets != nil {
+		// Unread servers would hide a chat, and a second one would be started.
+		own, serr := l.FleetServer(fleet.Key)
+		if serr != nil {
+			return serr
+		}
+		if serr := l.viewReady(own); serr != nil {
+			return serr
+		}
+		switch socks := l.Fleets.SocketsOf(session); {
+		case len(socks) > 1:
+			slices.Sort(socks)
+			return refuse(http.StatusConflict, "the chat is on more than one tmux server: %s", strings.Join(socks, ", "))
+		case len(socks) == 1:
+			return nil
+		}
+	}
+	// Before the token is written, so a server that cannot start leaves it alone.
+	sock, serr := l.startOn(fleet.Key)
+	if serr != nil {
+		return serr
+	}
 	nonce, nerr := actor.NewNonce()
 	if nerr != nil {
 		return refuse(http.StatusInternalServerError, "could not make the chat's identity: %v", nerr)
@@ -334,17 +361,21 @@ func (l *Launcher) StartChat(key string) error {
 		return refuse(http.StatusBadRequest, "the chat's command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
 	}
 	// The tmux server's global ADMIRAL_* names (and, for Copilot, the names its env filter drops): -r hides them from this session
-	// (-u would fall back to the server's). A server that isn't up yet has none.
-	if globals, err := l.server().GlobalEnvNames(); err == nil {
-		for _, name := range globals {
-			_, own := env[name]
-			switch {
-			case chatVar.MatchString(name) && name != "ADMIRAL_HOME" && name != "ADMIRAL_CHAT_FLEET":
-				unset[name] = true
-			// A login, provider or collector set globally in a tmux server that outlived Admiral would ride into the chat's pane.
-			case dock.Name == "copilot" && !own && !CopilotEnvKept(name):
-				unset[name] = true
-			}
+	// (-u would fall back to the server's). Unread, they would ride into the chat, so it is not started.
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	globals, err := sessionhost.NewServer(l.Tmux, sock).GlobalEnvNames(ctx)
+	if err != nil {
+		return refuse(http.StatusServiceUnavailable, "could not read the tmux server's environment, so the chat was not started: %v", err)
+	}
+	for _, name := range globals {
+		_, own := env[name]
+		switch {
+		case chatVar.MatchString(name) && name != "ADMIRAL_HOME" && name != "ADMIRAL_CHAT_FLEET":
+			unset[name] = true
+		// A login, provider or collector set globally in a tmux server that outlived Admiral would ride into the chat's pane.
+		case dock.Name == "copilot" && !own && !CopilotEnvKept(name):
+			unset[name] = true
 		}
 	}
 	names := make([]string, 0, len(unset))
@@ -356,9 +387,10 @@ func (l *Launcher) StartChat(key string) error {
 	if l.BeforeChat != nil {
 		l.BeforeChat(fleet.Key)
 	}
-	if err := l.createSession(session, dir, opts, nil, env, names, argv, false); err != nil {
+	if err := l.createSession(sock, session, dir, opts, nil, env, names, argv, false); err != nil {
 		return err
 	}
+	l.syncOn(sock)
 	return nil
 }
 
