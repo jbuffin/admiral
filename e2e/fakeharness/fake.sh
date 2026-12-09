@@ -1392,7 +1392,7 @@ EOF4
 			printf '%s\n' '› Ask Codex to do anything' '  ← for agents · ? for shortcuts'
 			stty raw -echo <&3 2>/dev/null
 			: >"$d/cues-done"
-			export FAKE_SOCK="$sock" FAKE_PANE="$pane" FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_TRANSCRIPT="$path"FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
+			export FAKE_SOCK="$sock" FAKE_PANE="$pane" FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_TRANSCRIPT="$path" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
 			cat -u <&3 | tee -a "$d/stdin" | awk 'BEGIN { RS = "\r" }
 				{
 					gsub("\033\\[[0-9;?]*[ -/]*[@-~]", ""); gsub(/\033/, "")
