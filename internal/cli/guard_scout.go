@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/probes"
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -85,21 +86,10 @@ func resolvePath(p string) (string, bool) {
 	return cur, true
 }
 
-// inside also compares by file identity: on a Mac other letter case or /System/Volumes/Data names the same checkout.
+// A path that cannot be resolved counts as inside, so the caller refuses it.
 func inside(p, root string) bool {
-	if p == root || strings.HasPrefix(p, root+"/") {
-		return true
-	}
-	rootInfo, err := os.Stat(root)
-	if err != nil {
-		return true
-	}
-	for q := p; q != "/" && q != "."; q = filepath.Dir(q) {
-		if fi, err := os.Stat(q); err == nil && os.SameFile(fi, rootInfo) {
-			return true
-		}
-	}
-	return false
+	in, err := pathid.Inside(p, root)
+	return err != nil || in
 }
 
 // scoutDecision judges one hook call for a scout ship. It refuses a payload it cannot read.

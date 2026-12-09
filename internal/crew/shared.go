@@ -74,14 +74,14 @@ func readBounded(path string) ([]byte, error) {
 }
 
 // ReadSidecar returns nil, nil when the member has no sidecar, and a problem when one is there but unusable.
-// It is the one guarded reader: a link must lead to a regular file inside layerReal, and the file is at most 64 KiB.
-func ReadSidecar(dir, layerReal, stem string, memberRaw []byte) (*Shared, error) {
-	shared, _, err := LoadSidecar(dir, layerReal, stem, memberRaw)
+// It is the one guarded reader: a link must lead to a regular file inside layerDir, and the file is at most 64 KiB.
+func ReadSidecar(dir, layerDir, stem string, memberRaw []byte) (*Shared, error) {
+	shared, _, err := LoadSidecar(dir, layerDir, stem, memberRaw)
 	return shared, err
 }
 
 // LoadSidecar is ReadSidecar that also returns the bytes it parsed, for a caller that rewrites an attached sidecar.
-func LoadSidecar(dir, layerReal, stem string, memberRaw []byte) (*Shared, []byte, error) {
+func LoadSidecar(dir, layerDir, stem string, memberRaw []byte) (*Shared, []byte, error) {
 	path := filepath.Join(dir, stem+SidecarSuffix)
 	if _, err := os.Lstat(path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
@@ -89,7 +89,7 @@ func LoadSidecar(dir, layerReal, stem string, memberRaw []byte) (*Shared, []byte
 		}
 		return nil, nil, sidecarProblem("sidecar can't be read: " + strerror(err))
 	}
-	if !within(realPath(path), layerReal) {
+	if !within(path, layerDir) {
 		return nil, nil, sidecarProblem("sidecar resolves outside its layer directory")
 	}
 	raw, err := readBounded(path)
