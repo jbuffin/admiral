@@ -182,7 +182,7 @@ func TestDiscoveredGreysOutAMacWithTheCheckItFailed(t *testing.T) {
 			}
 			e := got[bad]
 			if e.OK || e.ShortName != "bad" {
-				t.Errorf("entry %+v, want it greyed out", e)
+				t.Errorf("entry %+v, want it grayed out", e)
 			}
 			for _, r := range append(c.reasons, bad) {
 				if !strings.Contains(e.Reason, r) {
@@ -190,7 +190,7 @@ func TestDiscoveredGreysOutAMacWithTheCheckItFailed(t *testing.T) {
 				}
 			}
 			if n := len(o.requests("")); (n > 0) != c.called {
-				t.Errorf("the greyed-out Mac got %d requests, want called = %v", n, c.called)
+				t.Errorf("the grayed-out Mac got %d requests, want called = %v", n, c.called)
 			}
 		})
 	}

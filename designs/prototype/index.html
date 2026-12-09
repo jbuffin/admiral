@@ -1223,7 +1223,7 @@ a{color:#1C6FD1}a:hover{color:#14304A}
  * template with {{holes}}, <sc-if>, <sc-for> and a `class Component extends
  * DCLogic` whose renderVals() feeds the template. This file renders that same
  * template with React so the prototype runs in any browser, outside the design
- * canvas. It is a reference for behaviour and look, not production code.
+ * canvas. It is a reference for behavior and look, not production code.
  *
  * One extension beyond that format: <sc-def>/<sc-use> partials, so the chat
  * reuses the inbox's question card instead of copying it. The design canvas
@@ -2709,7 +2709,7 @@ class Component extends DCLogic {
       style: phone ? 'position: absolute; top: 0; bottom: 0; left: env(safe-area-inset-left); right: env(safe-area-inset-right); display: flex; flex-direction: column; outline: none; background-color: #FFF1CF'
         : size === 'middle' ? 'position: fixed; left: 0; right: 0; ' + vvBox + '; z-index: 40; display: flex; flex-direction: column; outline: none; background-color: #FFF1CF'
         : 'position: fixed; z-index: 15; right: ' + chatRight + '; bottom: ' + (kbd ? clientH - (s.vvt + s.vvh) + 12 : 96) + 'px; width: 380px; max-width: calc(100vw - 40px); height: 560px; max-height: ' + (kbd ? (s.vvh - 24) + 'px' : 'calc(100dvh - 185px)') + '; display: flex; flex-direction: column; outline: none; overflow: hidden; background-color: #FFF1CF; border: 3px solid #14304A; border-radius: 20px; box-shadow: 0 8px 0 #0B1F33',
-      // The 380px floating panel is too narrow for three labelled buttons on one row, so there they are icons (with a name and a tooltip).
+      // The 380px floating panel is too narrow for three labeled buttons on one row, so there they are icons (with a name and a tooltip).
       labels: size !== 'wide',
       title: 'AdmiralBot', sub: 'Claude · ' + fleetOf(cfg.fleet).name + ' · ' + cfg.model + (cfg.effort ? ' · ' + cfg.effort : ''),
       showClose: !phone, close: () => self.closeChat(),

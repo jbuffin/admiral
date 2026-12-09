@@ -20,7 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launcher"
 )
 
-// ClaimKey normalises a GitHub issue URL for the claim; ok is false for any other URL, so a plugin
+// ClaimKey normalizes a GitHub issue URL for the claim; ok is false for any other URL, so a plugin
 // source's non-issue link never holds a claim.
 func ClaimKey(url string) (key string, ok bool) {
 	u := strings.TrimSpace(url)

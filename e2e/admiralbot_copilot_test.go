@@ -73,7 +73,7 @@ func TestAdmiralBot_CopilotChatStartsOnlyOnceBothProbesPassAndIsFenced(t *testin
 	w.writeCue("copilotready", "mcp ships", "copilotreply Two ships are at anchor.")
 	w.start()
 
-	// Greyed until the engineer checks: nothing is stored.
+	// Grayed until the engineer checks: nothing is stored.
 	if code, body := copilotChatStart(c); code == http.StatusOK {
 		t.Fatalf("a Copilot chat started with its probes unchecked: %s", body)
 	}

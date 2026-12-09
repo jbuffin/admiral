@@ -135,7 +135,7 @@ func TestGuardRefusesMergesOnAnAutopilotShip(t *testing.T) {
 		gql("graphql updatePullRequest with a base", `updatePullRequest(input: {pullRequestId: "X", baseRefName: "unprotected"}) { clientMutationId }`, wantRulePrBaseChange),
 		gql("graphql updatePullRequest with its input in a variable", `updatePullRequest(input: $in) { clientMutationId }`, wantRulePrBaseChange),
 
-		// API paths that GitHub may normalise, and expansions after a prefix a
+		// API paths that GitHub may normalize, and expansions after a prefix a
 		// route extends.
 		b("api double slash", `gh api -X PUT repos/o/r//pulls/5/merge`, wantRuleGhAPIMerge),
 		b("api dot-dot", `gh api -X PUT repos/o/r/pulls/5/../5/merge`, wantRuleGhAPIMerge),

@@ -22,7 +22,7 @@ const builtinGitHub = "github"
 
 const builtinGitHubDescription = "Issues and pull requests from GitHub searches, through the gh CLI."
 
-// The Octicons mark; its licence is LICENSE-octicons.
+// The Octicons mark; its license is LICENSE-octicons.
 //
 //go:embed github-icon.svg
 var githubIcon []byte

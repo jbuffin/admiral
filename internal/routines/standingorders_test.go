@@ -732,7 +732,7 @@ func TestStandingOrderDraftMakesOneStrongCallWithTheBudgetTimeoutSchemaAndAFence
 	}
 	first := strings.SplitN(c.Prompt, "\n", 2)[0]
 	if first == "" {
-		t.Error("the prompt has no first line for the fake judge to recognise")
+		t.Error("the prompt has no first line for the fake judge to recognize")
 	}
 	if !strings.Contains(c.Prompt, "\n```\n"+draftProse+"\n```") && !strings.Contains(c.Prompt, "\n````\n"+draftProse+"\n````") {
 		t.Errorf("the prose is not in a fenced block:\n%s", c.Prompt)

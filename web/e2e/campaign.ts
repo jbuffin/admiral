@@ -235,7 +235,7 @@ export async function proposalJourney(page: Page, a: Admiral, tap: (l: Locator) 
   expect(followed.status, await followed.clone().text()).toBe(201);
   const campaign = ((await followed.json()) as { id: string }).id;
   workOnCampaign(a, 'harbor', campaign);
-  // A hand-written ledger line wakes nothing, and the follow's reread may land before it. Cancelling a throwaway commitment through the API writes the ledger and wakes the runner.
+  // A hand-written ledger line wakes nothing, and the follow's reread may land before it. Canceling a throwaway commitment through the API writes the ledger and wakes the runner.
   appendFileSync(join(a.home, 'chat', 'harbor', 'ledger.jsonl'), JSON.stringify({ v: 1, ts: new Date().toISOString(), event: 'added', id: 'cw0', kind: 'commitment', text: 'a throwaway', via: 'admiralbot', trigger: { kind: 'none' }, action: 'remind' }) + '\n');
   const woke = await fetch(`${a.url}api/v1/chat/harbor/commitments/cw0`, { method: 'DELETE' });
   expect(woke.status, await woke.clone().text()).toBeLessThan(300);

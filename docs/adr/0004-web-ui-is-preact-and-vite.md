@@ -17,7 +17,7 @@ The UI is mostly live state the server pushes: ships changing state, needing you
 - **Harness logos are a separate `<symbol>` set** that the flag draws with `<use>`. Builds we share include lettered placeholders under the same ids until Anthropic and GitHub grant written permission to use their logos ([#11](https://github.com/jbuffin/admiral/issues/11)).
 - **Drag is our own Pointer Events code**, with no drag library. Order cards use `touch-action: pan-y`, so a vertical swipe still scrolls the sidebar and only a sideways move picks an order up (story 65); ships in open water use `touch-action: none`.
 - **The terminal is `@xterm/xterm` with `@xterm/addon-fit`**, loaded the first time a bridge opens. It uses `@xterm/addon-webgl` where available and falls back to the DOM renderer.
-- **Fonts are bundled.** Bricolage Grotesque, Archivo and JetBrains Mono are included as WOFF2 subsets with their OFL licences. The UI never loads Google Fonts.
+- **Fonts are bundled.** Bricolage Grotesque, Archivo and JetBrains Mono are included as WOFF2 subsets with their OFL licenses. The UI never loads Google Fonts.
 - **Tests** use Vitest for logic, plus Playwright on WebKit with iPad emulation for the drag and bridge flows, following the testing rule in `AGENTS.md`. Before a release, check on a real iPad by hand.
 - **No size budget.** First-load size is not a constraint.
 
@@ -41,4 +41,4 @@ Amended 2026-11-10 (new shell, [#258](https://github.com/jbuffin/admiral/issues/
 
 - **Logos load at runtime.** The new shell doesn't use the `<symbol>` set. Each flag is an `<img>` from `/api/v1/logos/<harness>`, which serves `$ADMIRAL_HOME/logos/<harness>.svg`. When that answers 404, the flag shows a lettered tile. The official logos come from the engineer's own machine and never ship in a build, so a shared build needs no permission from Anthropic or GitHub ([#11](https://github.com/jbuffin/admiral/issues/11)). Swapping in the official logos means adding files there, not changing the symbol set.
 - **Its CSS custom properties are generated from `designs/redesign/tokens.json`**, not `designs/tokens.json`.
-- **Its fonts are Inter and JetBrains Mono**, bundled the same way as WOFF2 subsets with their OFL licences. Bricolage Grotesque and Archivo are for the old UI only.
+- **Its fonts are Inter and JetBrains Mono**, bundled the same way as WOFF2 subsets with their OFL licenses. Bricolage Grotesque and Archivo are for the old UI only.

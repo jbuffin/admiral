@@ -1,4 +1,4 @@
-// The colour each of another station's fleets is painted with, as listing the stations reports it.
+// The color each of another station's fleets is painted with, as listing the stations reports it.
 package auth_test
 
 import (

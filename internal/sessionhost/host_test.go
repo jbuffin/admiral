@@ -139,7 +139,7 @@ func TestCancelledCommandDoesNotShiftReplies(t *testing.T) {
 		if err != nil || len(got) != 1 || got[0] != "second" {
 			t.Fatalf("round %d: the next command got %q (%v), want its own reply [second]", i, got, err)
 		}
-		// A list answers once per command; the replies of a cancelled list and
+		// A list answers once per command; the replies of a canceled list and
 		// of the next must each be counted, or SetNeedsYou shifts them.
 		if got, err := h.commandList(dead, "display-message -p x", "display-message -p y"); err == nil && (len(got) != 1 || got[0] != "y") {
 			t.Fatalf("round %d: a cancelled list that was answered got %q, want its last reply [y]", i, got)

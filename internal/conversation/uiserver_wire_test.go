@@ -1,6 +1,6 @@
 package conversation_test
 
-// The Copilot --ui-server observer's wire behaviour against a scripted peer.
+// The Copilot --ui-server observer's wire behavior against a scripted peer.
 
 import (
 	"bufio"

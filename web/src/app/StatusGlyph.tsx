@@ -2,7 +2,7 @@ import type { Ship } from './api';
 import { reviews } from './moored';
 import type { VisibleStatus } from './shipList';
 
-// Paths copied from designs/redesign/icons/status-*.svg; the colour comes from the surrounding text colour.
+// Paths copied from designs/redesign/icons/status-*.svg; the color comes from the surrounding text color.
 const GLYPHS: Record<VisibleStatus | 'ready', preact.ComponentChildren> = {
   needs_you: (
     <>

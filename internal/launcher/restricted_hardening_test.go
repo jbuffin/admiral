@@ -703,7 +703,7 @@ func TestARelaunchAcceptsADirsOwnGitmodulesThatTheShipLeftAlone(t *testing.T) {
 	}
 }
 
-// patchIndexMode rewrites the raw mode of path's entry in a version 2 index and fixes the checksum, which git does not canonicalise.
+// patchIndexMode rewrites the raw mode of path's entry in a version 2 index and fixes the checksum, which git does not canonicalize.
 func patchIndexMode(t *testing.T, clone, path string, mode uint32) {
 	t.Helper()
 	file := filepath.Join(clone, ".git", "index")

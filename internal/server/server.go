@@ -320,7 +320,7 @@ func (s *Server) serveFleetSave(w http.ResponseWriter, r *http.Request) {
 		CloneRoot     *string   `json:"clone_root"`
 		Color         *string   `json:"color"`
 		Notify        *bool     `json:"notify"`
-		// Each key is checked on save, so a misspelt one is refused.
+		// Each key is checked on save, so a misspelled one is refused.
 		CrewSharing map[string]json.RawMessage `json:"crew_sharing"`
 		Chat        map[string]json.RawMessage `json:"chat"`
 		Preset      *string                    `json:"preset"`

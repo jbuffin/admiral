@@ -66,7 +66,7 @@ type Diagnostic struct {
 	Message string  `json:"message"`
 }
 
-// Result serialises to the object the shared fixtures expect: members when Exit is 0, errors when it is 1.
+// Result serializes to the object the shared fixtures expect: members when Exit is 0, errors when it is 1.
 type Result struct {
 	Exit     int
 	Members  []Member

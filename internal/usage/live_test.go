@@ -208,7 +208,7 @@ func TestStoreFiguresAgeComesFromTheClock(t *testing.T) {
 	}
 }
 
-// A report carries the time its source saw the figures, so a hung session keeps ageing.
+// A report carries the time its source saw the figures, so a hung session keeps aging.
 func TestStoreAgeIsFromTheSeenTimeNotTheArrival(t *testing.T) {
 	c := newClock()
 	s := NewStore(c.now)

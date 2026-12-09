@@ -221,7 +221,7 @@ func TestFenceProbeFailuresEachSayWhy(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := runFence(t, mode, 0)
 			l := f.line(t)
-			f.read(t, "argv") // the stand-in ran, so the failure is the probe's judgement
+			f.read(t, "argv") // the stand-in ran, so the failure is the probe's judgment
 			if l.Status != capabilities.Failed {
 				t.Fatalf("status = %v, want failed (only what Admiral observes counts)", l.Status)
 			}

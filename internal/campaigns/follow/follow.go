@@ -85,7 +85,7 @@ type shipSeen struct {
 	keys   []string
 }
 
-// reader serialises the reads of one campaign.
+// reader serializes the reads of one campaign.
 type reader struct {
 	active atomic.Int32 // reads under way, for the view
 	mu     sync.Mutex

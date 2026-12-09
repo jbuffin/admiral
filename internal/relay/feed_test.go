@@ -267,7 +267,7 @@ func TestSubscribesWithTheCallTokenAndKeepsTheLatestList(t *testing.T) {
 	}
 }
 
-// The frame is marshalled from ships.Ship, so a renamed key on either side is seen.
+// The frame is marshaled from ships.Ship, so a renamed key on either side is seen.
 func TestShipSessionsNamesEveryShipAStationLists(t *testing.T) {
 	t.Parallel()
 	frame, err := json.Marshal(map[string]any{"type": "ships", "ships": []ships.Ship{

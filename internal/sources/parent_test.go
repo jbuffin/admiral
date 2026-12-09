@@ -77,7 +77,7 @@ func parseOne(t *testing.T, order obj) obj {
 		t.Fatalf("parseOrders = %d orders, %v; a bad parent must not fail the list or drop the order", len(got), err)
 	}
 	if p, _ := asJSON(t, got[0])["parent"].(obj); p == nil || p["id"] != "a/b#9" {
-		t.Fatalf("the neighbour's valid parent = %v, want it kept", p)
+		t.Fatalf("the neighbor's valid parent = %v, want it kept", p)
 	}
 	m := asJSON(t, got[1])
 	if m["id"] != "child" {

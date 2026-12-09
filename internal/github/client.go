@@ -281,7 +281,7 @@ func (n lookupNode) hit() IssueHit {
 }
 
 // SearchIssues runs one GitHub search light enough for a type-ahead: at most lookupMax issues in the order GitHub ranks
-// them, under the quick-call limit and cancelled through ctx. Pull requests are left out.
+// them, under the quick-call limit and canceled through ctx. Pull requests are left out.
 func (c *Client) SearchIssues(ctx context.Context, token, query string) ([]IssueHit, error) {
 	data, err := c.runQuery(ctx, token, lookupQuery, false, 0, "q="+query)
 	if err != nil {

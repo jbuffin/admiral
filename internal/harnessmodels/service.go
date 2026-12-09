@@ -19,7 +19,7 @@ type Service struct {
 
 	mu     sync.Mutex
 	served map[string][]string // the listed models per dock; read by the config view, so never behind a listing
-	// locks serialises a dock's listings, so a Check again waits for the one running instead of racing its store write
+	// locks serializes a dock's listings, so a Check again waits for the one running instead of racing its store write
 	locks map[string]*sync.Mutex
 }
 

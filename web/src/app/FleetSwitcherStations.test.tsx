@@ -1,4 +1,4 @@
-// The fleet switcher with other stations' fleets: order, colour, station chip, and what is disabled.
+// The fleet switcher with other stations' fleets: order, color, station chip, and what is disabled.
 import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ATTIC, AWAY, boot, listed, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';

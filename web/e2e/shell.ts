@@ -291,7 +291,7 @@ export function watchPage(page: Page, server: string) {
     // Moor's refusal is a 409; any other status on an ending stays an error.
     if (r.request().method() === 'POST' && /^\/api\/v1\/ships\/[^/]+\/(stop|return)$/.test(path) && r.status() === 409) refusedLaunches++;
   });
-  // WebKit logs a same-origin fetch cancelled by navigation as an access-control error, sometimes as a page error.
+  // WebKit logs a same-origin fetch canceled by navigation as an access-control error, sometimes as a page error.
   const cancelledFetch = (text: string) => /due to access control checks\.?$/.test(text) && text.includes(host);
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
@@ -617,7 +617,7 @@ export async function readyOnTheServer(a: Admiral, ship: LaunchedShip, method?: 
     .toEqual({ ready: true, method });
 }
 
-/** The colour a design token paints, as the browser computes it, so a test names the token and not an RGB. */
+/** The color a design token paints, as the browser computes it, so a test names the token and not an RGB. */
 async function tokenColor(page: Page, token: '--color-ok' | '--color-err') {
   return page.evaluate((t) => {
     const probe = document.createElement('span');
@@ -629,7 +629,7 @@ async function tokenColor(page: Page, token: '--color-ok' | '--color-err') {
   }, token);
 }
 
-/** A PR chip paints its text in the ok (green) or err (red) colour, not the muted one a shared chip rule would give it. */
+/** A PR chip paints its text in the ok (green) or err (red) color, not the muted one a shared chip rule would give it. */
 export async function expectChipTone(page: Page, chip: Locator, tone: 'ok' | 'err') {
   await expect(chip).toHaveCSS('color', await tokenColor(page, tone === 'ok' ? '--color-ok' : '--color-err'));
 }
@@ -842,7 +842,7 @@ export function skillPicker(page: Page, form: Locator, press: (l: Locator) => Pr
 /**
  * The launch journey on the Ships screen of the active fleet (Westwind): launching from an order and from the header with
  * freeform text, a skill, a model, an effort and a resource, and the layout of the form on a long order. The form's own
- * behaviour is in LaunchDialog.test.tsx and the server's refusals are in the Go tests. `press` is the click or tap of the device.
+ * behavior is in LaunchDialog.test.tsx and the server's refusals are in the Go tests. `press` is the click or tap of the device.
  */
 export async function launchFromTheShell(page: Page, a: Admiral, press: (l: Locator) => Promise<void>, opts: { phone: boolean }) {
   const main = page.getByRole('main');

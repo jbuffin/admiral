@@ -8,7 +8,7 @@ Status: accepted
 
 ## Decision
 
-**Removing a station takes it out of the group and changes nothing on it. Each side stops seeing and honouring the other. The removed Mac keeps running its own ships alone, and no ship is stopped, dismissed or moved.**
+**Removing a station takes it out of the group and changes nothing on it. Each side stops seeing and honoring the other. The removed Mac keeps running its own ships alone, and no ship is stopped, dismissed or moved.**
 
 - **Who removes.** Any station can remove any other with **Remove** on the Stations page or `admiral stations remove`. A station can also leave with **Leave group** on its own Stations page. Removal is never refused, even for the home station or an offline Mac, and there is no undo. The confirmation names what stops showing ("12 ships, 3 moored, stop showing here; they keep running on MacBook Pro").
 - **It spreads.** Removal is a change to the group's membership. A member that is unreachable at the time applies it when it comes back. A removed Mac that was offline learns of it when its station tokens are refused, and from then on it runs alone.

@@ -160,7 +160,7 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 	wants = append(wants, "go1.", "Octicons")
 	fonts, _ := filepath.Glob(filepath.Join(repoRoot, "web", "public", "licenses", "OFL-*.txt"))
 	if len(fonts) == 0 {
-		t.Fatal("no OFL licence files under web/public/licenses/")
+		t.Fatal("no OFL license files under web/public/licenses/")
 	}
 	for _, f := range fonts {
 		b, _ := os.ReadFile(f)
@@ -180,7 +180,7 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 			body = body[:i]
 		}
 		if len(strings.TrimSpace(body)) < 40 {
-			t.Errorf("THIRD_PARTY_NOTICES entry %q has no licence text", header)
+			t.Errorf("THIRD_PARTY_NOTICES entry %q has no license text", header)
 		}
 	}
 }

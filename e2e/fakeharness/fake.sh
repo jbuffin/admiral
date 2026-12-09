@@ -174,7 +174,7 @@
 #                  (like Claude, it draws only the bottom of a frame taller than the pane, and redraws on a resize)
 #   print <text>   print <text> and a newline, so a cue file can draw a dialog's lines
 #   lines <n>      print n numbered lines, "line 0001" to "line <n>", each in an SGR
-#                  colour (\033[31m..\033[36m, cycling) and reset at the end
+#                  color (\033[31m..\033[36m, cycling) and reset at the end
 #   altscreen      switch to the alternate screen (\033[?1049h), set application cursor
 #                  keys (\033[?1h) and bracketed paste (\033[?2004h), clear it and print
 #                  "ALT SCREEN" at the top left, leaving the cursor at column 10, row 0

@@ -81,7 +81,7 @@ Admiral enforces these in Go, with no model involved:
 The engineer writes standing orders in plain language, and each one is filed into one of three kinds:
 
 - **Hard limits.** Admiral stores structured fields: tier ceilings, sender allowlists, caps, rates, quiet hours, repo allowlist, restricted profile and Hold fire. The UI shows each one as a sentence generated *from* the fields. An LLM may draft the fields from prose, but the engineer confirms them before they apply.
-- **Reviewer-checked.** Examples: "never touch billing/", "skip issues labelled security". The reviewer is a separate `claude -p` on a stronger model than the worker, with no tools. Like the auto-mode classifier, it sees the structured proposal and the standing orders, never the raw event.
+- **Reviewer-checked.** Examples: "never touch billing/", "skip issues labeled security". The reviewer is a separate `claude -p` on a stronger model than the worker, with no tools. Like the auto-mode classifier, it sees the structured proposal and the standing orders, never the raw event.
 - **Guidance.** Text added to the ship's template as advice.
 
 ## Defaults

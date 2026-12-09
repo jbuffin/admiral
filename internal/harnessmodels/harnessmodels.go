@@ -241,7 +241,7 @@ func listClaude(c *conv, _ string) ([]string, error) {
 	}
 }
 
-// listCodex asks app-server, which answers for the signed-in account; a signed-out `codex debug models` prints the bundled catalogue.
+// listCodex asks app-server, which answers for the signed-in account; a signed-out `codex debug models` prints the bundled catalog.
 func listCodex(c *conv, _ string) ([]string, error) {
 	if _, err := c.call("initialize", map[string]any{"clientInfo": map[string]any{"name": "admiral", "title": "Admiral", "version": "0"}}, false); err != nil {
 		return nil, err

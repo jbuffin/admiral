@@ -13,7 +13,7 @@ What Admiral uses tmux for today (from `internal/sessionhost`, `internal/bridge`
 3. **`remain-on-exit`**: a dead pane stays readable, with `pane_dead_status`, `pane_dead_signal` and `pane_dead_time` (ADR 0008, anchored ships).
 4. **A metadata store on the sessions themselves**: about 25 `@admiral-*` user options at session, window and pane scope. These are the only record of a ship. Harness hooks write them from inside the pane with `tmux set -p -t $TMUX_PANE` (ADR 0007, 0014), and hooks read them back with `show-options` and `display -p`.
 5. **Control mode** (`tmux -C`): one client for the poll (`list-panes -a -F <format>` every 500 ms, plus `%sessions-changed`) and one per watched ship for the bridge (`%output` per pane, `%window-close`, `%begin`/`%end` framing, and a parser Admiral wrote).
-6. **Snapshots**: `capture-pane -p -e` gives the screen and up to 2,000 lines of scrollback with SGR colours. The cursor and modes (alternate screen, application cursor, bracketed paste, mouse) come from format variables. `history-limit 10000`.
+6. **Snapshots**: `capture-pane -p -e` gives the screen and up to 2,000 lines of scrollback with SGR colors. The cursor and modes (alternate screen, application cursor, bracketed paste, mouse) come from format variables. `history-limit 10000`.
 7. **Input**: `send-keys -H` (hex bytes), `send-keys -l`, and `load-buffer` plus `paste-buffer -p` for bracketed-paste prompts (chat, resume, crew send).
 8. **Sizing**: per-window `refresh-client -C @win:CxR`, and the pinned size stays after detach.
 9. **Bell**: a global `alert-bell` hook stamps `@admiral-bell`. This is the Codex needs-you signal.
@@ -40,7 +40,7 @@ So a native Windows Admiral is viable on the harness side.
 
 This is the cheapest way to "support Windows", but it supports Linux-on-Windows, not Windows.
 
-**B. A tmux clone on Windows (psmux and similar).** psmux is a Rust, ConPTY-based tmux with about 83 commands, a format engine and hooks. Its docs do not mention control mode (`-C`), `@user` options, `-S` sockets, `capture-pane -e` or `send-keys -H`, and those are exactly what Admiral needs. A third-party clone also tends to lag tmux's behaviour. Not recommended as the foundation, though `admiral attach` could use it later.
+**B. A tmux clone on Windows (psmux and similar).** psmux is a Rust, ConPTY-based tmux with about 83 commands, a format engine and hooks. Its docs do not mention control mode (`-C`), `@user` options, `-S` sockets, `capture-pane -e` or `send-keys -H`, and those are exactly what Admiral needs. A third-party clone also tends to lag tmux's behavior. Not recommended as the foundation, though `admiral attach` could use it later.
 
 **C. Admiral's own session host on Windows (ConPTY), with tmux kept on macOS and Linux.** The building blocks:
 

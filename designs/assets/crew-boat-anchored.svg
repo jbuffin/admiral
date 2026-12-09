@@ -1,4 +1,4 @@
-<!-- Admiral crew boat whose teammate's harness exited (anchored). Sail furled, stripe grey, red mark, no bob. Replace #FF7A59 with the harness color, #C9B6FF with the bot color. It stays until the engineer closes it from the bridge's ⋯ menu. -->
+<!-- Admiral crew boat whose teammate's harness exited (anchored). Sail furled, stripe gray, red mark, no bob. Replace #FF7A59 with the harness color, #C9B6FF with the bot color. It stays until the engineer closes it from the bridge's ⋯ menu. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="56" viewBox="0 0 64 56" fill="none">
 <path d="M4 50 q7 -5 14 0 t14 0 t14 0 t14 0" stroke="#DDF7F3" stroke-width="2.5" stroke-linecap="round"/>
 <path d="M4 37 L60 37 L54 46 Q46 51 32 51 L18 51 Q8 49 4 37 Z" fill="#A0613A" stroke="#14304A" stroke-width="2.5" stroke-linejoin="round"/>

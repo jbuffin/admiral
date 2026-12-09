@@ -16,7 +16,7 @@ export interface OrderRow {
   reason: string;
   /** The state word; empty when none applies. */
   state: string;
-  /** In For you's Needs you group; the state word is coloured only then. */
+  /** In For you's Needs you group; the state word is colored only then. */
   needsYou: boolean;
   /** False for a parent row built from a child's `parent`: no view of the source lists it. */
   inView: boolean;

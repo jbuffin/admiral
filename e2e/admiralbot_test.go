@@ -165,7 +165,7 @@ func (w *world) botCLI(env []string, stdin string, args ...string) cliResult {
 }
 
 // expectExitOf is expectExit for a command that must exist: an exit code from
-// a binary that does not know the command is not the behaviour under test.
+// a binary that does not know the command is not the behavior under test.
 func (w *world) expectExitOf(r cliResult, want int, what string) {
 	w.t.Helper()
 	if strings.Contains(r.stderr, "unknown command") {

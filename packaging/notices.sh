@@ -1,18 +1,18 @@
 #!/bin/sh
-# Prints THIRD_PARTY_NOTICES: the licence text of the Go toolchain, every Go
+# Prints THIRD_PARTY_NOTICES: the license text of the Go toolchain, every Go
 # module the binary links (not the whole module graph, which lists modules
 # that are never downloaded), every production npm package in the UI (the whole
 # tree, from the lockfile), the bundled fonts and the GitHub plugin icon. Run
 # from the repo root after `npm --prefix web ci`; `make release` calls it. It
-# fails when an entry has no licence text.
+# fails when an entry has no license text.
 set -eu
 
-# licence_text <dir> prints the first licence file in dir, or fails.
+# licence_text <dir> prints the first license file in dir, or fails.
 licence_text() {
 	for f in "$1"/LICENSE "$1"/LICENSE.md "$1"/LICENSE.txt "$1"/LICENSE-MIT "$1"/LICENSE-MIT.txt "$1"/LICENCE "$1"/COPYING; do
 		if [ -s "$f" ]; then cat "$f"; return 0; fi
 	done
-	echo "notices.sh: no licence text in '$1'" >&2
+	echo "notices.sh: no license text in '$1'" >&2
 	return 1
 }
 

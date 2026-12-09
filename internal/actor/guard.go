@@ -11,7 +11,7 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// Guard is the middleware that recognises an actor token and fences the request it carries.
+// Guard is the middleware that recognizes an actor token and fences the request it carries.
 // Each lookup answers the fleet of what the request names, and false when that fleet can't be found.
 type Guard struct {
 	Tokens        func(token string) (fleet string, ok bool)
@@ -92,7 +92,7 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if !auth.IsLocal(r) {
-			refuse(w, http.StatusForbidden, "an actor token is honoured only on this Mac")
+			refuse(w, http.StatusForbidden, "an actor token is honored only on this Mac")
 			return
 		}
 		fleet, ok := g.Tokens(token)
@@ -123,7 +123,7 @@ type matched struct {
 	ids  []string // the "*" segments, in order
 }
 
-// match finds the route an actor request calls, after the same /api/v1 normalisation the mux applies, or false.
+// match finds the route an actor request calls, after the same /api/v1 normalization the mux applies, or false.
 // A path the mux would clean or decode differently is refused rather than matched.
 func match(r *http.Request) (matched, bool) {
 	p := r.URL.Path

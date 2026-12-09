@@ -174,7 +174,7 @@ test('a signed-out fleet says how to sign in with its views greyed, and turns Co
   await expect(page.getByRole('main')).toContainText(`${WORK}'s issues and pull requests. They show in Orders, and routines can watch them.`);
   await expect(githubNavLink(page, WORK)).toHaveAttribute('aria-current', 'page');
 
-  // Signed out: what to run, with Copy, and the views greyed under the board's line.
+  // Signed out: what to run, with Copy, and the views grayed under the board's line.
   const connection = page.getByRole('region', { name: 'Connection', exact: true });
   await expect(connection).toContainText('Not signed in to github.com');
   await expect(connection).toContainText('Run this in a terminal on the Mac, then check again');

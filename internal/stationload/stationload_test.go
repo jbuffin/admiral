@@ -331,7 +331,7 @@ func TestDecodeLoadAvg(t *testing.T) {
 // Offsets follow struct vm_statistics64 in xnu's osfmk/mach/vm_statistics.h at f6217f8.
 func TestDecodeVMStatistics(t *testing.T) {
 	b := make([]byte, 160)
-	// Every field gets its own value, so reading a neighbour shows.
+	// Every field gets its own value, so reading a neighbor shows.
 	for i := 0; i < len(b); i += 4 {
 		binary.LittleEndian.PutUint32(b[i:], uint32(90000+i))
 	}

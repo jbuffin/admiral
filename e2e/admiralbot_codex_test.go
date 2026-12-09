@@ -75,7 +75,7 @@ func TestAdmiralBot_CodexChatStartsOnlyOnceBothProbesPassAndIsFenced(t *testing.
 	w.writeCue("codexready", "mcp ships", "codexreply Two ships are at anchor.")
 	w.start()
 
-	// Greyed until the engineer checks: nothing is stored.
+	// Grayed until the engineer checks: nothing is stored.
 	if code, body := codexChatStart(c); code == http.StatusOK {
 		t.Fatalf("a Codex chat started with its probes unchecked: %s", body)
 	}

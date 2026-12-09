@@ -108,14 +108,14 @@ test('Notify saves at once, sends only itself and shows the stored state', async
 test('a colour-only save sends only the colour, and Use default sends an empty one', async () => {
   const view = render(<FleetPage fleet={stored} />);
   fireEvent.input(screen.getByLabelText('Color'), { target: { value: '#1a2b3c' } });
-  expect(screen.getByRole('img', { name: 'Fleet colour' })).toBeTruthy();
+  expect(screen.getByRole('img', { name: 'Fleet color' })).toBeTruthy();
   fireEvent.click(save());
   await waitFor(() => expect(puts).toEqual([{ color: '#1a2b3c' }]));
   view.rerender(<FleetPage fleet={stored} />);
   await settled(save());
 
   fireEvent.click(screen.getByRole('button', { name: 'Use default' }));
-  expect(screen.getByRole('img', { name: 'Default colour' })).toBeTruthy();
+  expect(screen.getByRole('img', { name: 'Default color' })).toBeTruthy();
   fireEvent.click(save());
   await waitFor(() => expect(puts[1]).toEqual({ color: '' }));
   await settled(save());

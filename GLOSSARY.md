@@ -114,7 +114,7 @@ The station's cap (`max_ships`) on ships underway or needing you, past which no 
 A fleet's Limit (`limits.rates.concurrent`, 1 to 100) on the ships started by outside events that run at once.
 
 **Ships per campaign**:
-The most of one campaign's ships its commitment keeps running (`campaign_max_ships`); a campaign may set its own Ships per campaign. With-you ships count and wait like the rest. Only ships launched by the campaign's current commitment are counted, not those of a cancelled earlier one. A ship launched by hand from the campaign page is neither counted nor held back, and Autopilot ships at once still applies on top. Neither is Event ships at once, a fleet's Limit on ships started by outside events.
+The most of one campaign's ships its commitment keeps running (`campaign_max_ships`); a campaign may set its own Ships per campaign. With-you ships count and wait like the rest. Only ships launched by the campaign's current commitment are counted, not those of a canceled earlier one. A ship launched by hand from the campaign page is neither counted nor held back, and Autopilot ships at once still applies on top. Neither is Event ships at once, a fleet's Limit on ships started by outside events.
 
 **Limit**:
 A standing order that Admiral's code enforces: a confirmed setting from a fixed catalog, such as a ceiling, an allowlist, a rate, quiet hours or a skip filter.
@@ -228,7 +228,7 @@ _Avoid_: slot, target
 
 **Model list**:
 The model names a dock's harness offers, which Admiral asks the harness for at startup and on Check again. A dock with no listed answer serves the built-in list. It is not a capability probe: it proves nothing, and no feature waits on it.
-_Avoid_: model probe, model catalogue
+_Avoid_: model probe, model catalog
 
 **Launch orders**:
 The dialog that opens on a dock, with an order dropped on it or with none. With an order, the engineer chooses what the session starts with: Commodore (the default, a task force), a favorite skill, a custom skill typed in with type-ahead over installed skills, or no skill at all, which sends the order's text to the harness as it is. Without an order there is no skill to choose: the engineer may type the text the harness starts with, or leave it empty to start the harness idle, and the ship has no order.
@@ -433,7 +433,7 @@ What a ship, crew boat or AdmiralBot and the engineer said and did in a harness 
 _Avoid_: transcript (the harness's file), log, chat (AdmiralBot's), history
 
 **Agents tab**:
-A ship's fourth tab beside Conversation, Terminal and PR: the list of its crew boats, subagents, agent-team teammates and background tasks, running first, then finished newest first, labelled with the running count. "Agents" is the product's name for the tab and doesn't make "agent" a synonym for Crew member. Finished entries stay for the life of the ship's lead session.
+A ship's fourth tab beside Conversation, Terminal and PR: the list of its crew boats, subagents, agent-team teammates and background tasks, running first, then finished newest first, labeled with the running count. "Agents" is the product's name for the tab and doesn't make "agent" a synonym for Crew member. Finished entries stay for the life of the ship's lead session.
 _Avoid_: using "agent" for a crew member
 
 **Background task**:

@@ -44,7 +44,7 @@ export function NeedsYouBadge() {
 const MARK_PR = <path d="M4 5.1v5.8M12 10.9V6.5a2 2 0 0 0-2-2H7.5M9 3 7.5 4.5 9 6" />;
 
 // The icon is hidden from assistive tech, as a button's children are presentational; the row's button carries the state in its name.
-// A needs-you PR keeps its accent colour, so draft shows by a dashed stroke on every PR and ready for review by green on the rest.
+// A needs-you PR keeps its accent color, so draft shows by a dashed stroke on every PR and ready for review by green on the rest.
 function Mark({ pr, needs, stack, draft }: { pr: boolean; needs: boolean; stack?: boolean; draft?: boolean }) {
   const named = pr && !stack && draft !== undefined;
   return (

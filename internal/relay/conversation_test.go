@@ -339,7 +339,7 @@ func TestAConversationAddressedElsewhereNeverReachesThisStationsOwn(t *testing.T
 			br.say(t, openMsg("saltpaw", "", station))
 			br.say(t, openMsg("saltpaw", "scout", station))
 			br.say(t, closeMsg("saltpaw", "", station))
-			// Written by hand: the look-alike key has to come after the exact one, and a marshalled map sorts it first.
+			// Written by hand: the look-alike key has to come after the exact one, and a marshaled map sorts it first.
 			for _, lookalike := range []string{"Station", "STATION"} {
 				raw := fmt.Sprintf(`{"type":"conversation_open","ship":"saltpaw","station":%q,%q:""}`, station, lookalike)
 				if err := br.c.Write(testCtx(t), websocket.MessageText, []byte(raw)); err != nil {

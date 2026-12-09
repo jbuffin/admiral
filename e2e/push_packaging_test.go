@@ -23,6 +23,6 @@ func TestPackagingPushTestSeamIsInTheE2EBuildAndNotInTheRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	if bytes.Contains(rel, []byte(seam)) {
-		t.Fatalf("the release binary contains %s: a release must not honour a variable that makes it trust other roots", seam)
+		t.Fatalf("the release binary contains %s: a release must not honor a variable that makes it trust other roots", seam)
 	}
 }

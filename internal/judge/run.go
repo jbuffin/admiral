@@ -165,7 +165,7 @@ func Run(ctx context.Context, c Choice, call Call) (Reply, error) {
 		return Reply{}, &Failure{Kind: KindTimeout, Detail: fmt.Sprintf("%s did not answer within %s", c.Name, timeout)}
 	}
 	if ctx.Err() != nil {
-		return Reply{}, &Failure{Kind: KindError, Detail: "the call was cancelled"}
+		return Reply{}, &Failure{Kind: KindError, Detail: "the call was canceled"}
 	}
 
 	var text string

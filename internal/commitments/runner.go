@@ -308,7 +308,7 @@ func (r *Runner) fire(ctx context.Context, fleet string, c ledger.Commitment) {
 			return nil
 		}
 		cancelled = true
-		return errors.New("the commitment was cancelled")
+		return errors.New("the commitment was canceled")
 	}
 	ship, lerr := r.Ships.Launch(ctx, req)
 	switch {

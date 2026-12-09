@@ -146,7 +146,7 @@ type server struct {
 }
 
 // stop ends the server and everything it started, and leaves no socket behind. A server that
-// has already exited was reaped, so its pid may be anyone's now: no group is signalled then.
+// has already exited was reaped, so its pid may be anyone's now: no group is signaled then.
 func (s *server) stop(o Options) {
 	if s != nil && s.cmd.Process != nil {
 		pgid := s.cmd.Process.Pid

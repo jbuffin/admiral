@@ -28,7 +28,7 @@ _Scope note: crew boats also record their transcript path, in their own pane opt
 
 **ADR 0012.** Admiral still records no conversation IDs and never resumes. The transcript path holds Claude's session id, and it lives only in the chat pane's tmux option (crew boats: ADR 0021), for the chat only, and nothing uses it to resume. A restarted Admiral reads the option back and serves the same conversation. A dead tmux server loses it, as ADR 0018 says.
 
-**The chat is never a ship.** `IsShip` refuses `_setup` and `_chat` by name, so the chat, whose Claude can run `tmux set` on its own session, can't make itself a ship by setting `@admiral-name`. Admiral's tmux socket is one trust domain: the chat can still drive ships through tmux (send keys, rename a session), so the name guard is defence in depth against a plain `set @admiral-name`, not isolation.
+**The chat is never a ship.** `IsShip` refuses `_setup` and `_chat` by name, so the chat, whose Claude can run `tmux set` on its own session, can't make itself a ship by setting `@admiral-name`. Admiral's tmux socket is one trust domain: the chat can still drive ships through tmux (send keys, rename a session), so the name guard is defense in depth against a plain `set @admiral-name`, not isolation.
 
 ## Considered options
 

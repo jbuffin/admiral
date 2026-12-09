@@ -18,7 +18,7 @@ func liveFleet(t *testing.T, cues ...string) *world {
 	return w
 }
 
-// A joining browser gets the screen and the last 2,000 lines with colours,
+// A joining browser gets the screen and the last 2,000 lines with colors,
 // then the live stream.
 func TestBridgeS1_JoinGetsScreenAndScrollbackThenStreams(t *testing.T) {
 	t.Parallel()
@@ -28,15 +28,15 @@ func TestBridgeS1_JoinGetsScreenAndScrollbackThenStreams(t *testing.T) {
 	w.waitFile(s.Session, "cues-done")
 	w.in.waitStatusList(t, s.Session, "underway")
 
-	// The fake did print coloured lines; a failure below is the bridge.
+	// The fake did print colored lines; a failure below is the bridge.
 	pane := w.mustTmux("capture-pane", "-p", "-e", "-S", "-2000", "-t", w.target(s.Session))
 	if !sgr.MatchString(pane) || !strings.Contains(stripSGR(pane), "line 3000") {
-		t.Fatalf("setup: the fake's pane has no coloured lines up to line 3000:\n%.300s", pane)
+		t.Fatalf("setup: the fake's pane has no colored lines up to line 3000:\n%.300s", pane)
 	}
 
 	b, j := w.joinBridge(t, s.Session, 100, 30)
 	if !sgr.MatchString(j.Screen) || !sgr.MatchString(j.Scrollback) {
-		t.Errorf("join carries no SGR colour codes (screen %.80q, scrollback %.80q)", j.Screen, j.Scrollback)
+		t.Errorf("join carries no SGR color codes (screen %.80q, scrollback %.80q)", j.Screen, j.Scrollback)
 	}
 	if !strings.Contains(stripSGR(j.Screen), "line 3000") {
 		t.Errorf("the joined screen lacks the last printed line, 'line 3000': %.200q", stripSGR(j.Screen))

@@ -154,7 +154,7 @@ function newRenderer() {
     }
     return open(tokens, idx, options, env, self);
   };
-  // An image is never fetched: it shows as a link labelled with its alt text.
+  // An image is never fetched: it shows as a link labeled with its alt text.
   md.renderer.rules.image = (tokens, idx) => {
     const t = tokens[idx];
     const label = md.utils.escapeHtml(t.content || String(t.attrGet('src') ?? ''));

@@ -69,7 +69,7 @@ func parseOneStack(t *testing.T, order obj) obj {
 		t.Fatalf("parseOrders = %d orders, %v; a bad stack must not fail the list or drop the order", len(got), err)
 	}
 	if s, _ := asJSON(t, got[0])["stack"].(obj); s == nil || s["number"] != float64(9) {
-		t.Fatalf("the neighbour's valid stack = %v, want it kept", s)
+		t.Fatalf("the neighbor's valid stack = %v, want it kept", s)
 	}
 	m := asJSON(t, got[1])
 	if m["id"] != "layer" {

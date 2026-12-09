@@ -11,7 +11,7 @@ import (
 
 const liveThread = "00000000-0000-4000-8000-0000000000a1"
 
-// liveSample is a recorded app-server stream, sanitised: the thread/resume answer, then what the server pushed.
+// liveSample is a recorded app-server stream, sanitized: the thread/resume answer, then what the server pushed.
 func liveSample(t *testing.T) []string {
 	t.Helper()
 	data, err := os.ReadFile("testdata/codex-live-sample.jsonl")

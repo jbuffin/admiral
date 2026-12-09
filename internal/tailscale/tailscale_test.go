@@ -170,7 +170,7 @@ func TestInspectCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	rep := Inspect(ctx, "7420")
-	if run, _ := rep.Check(CheckRunning); !strings.Contains(run.Detail, "cancelled") {
-		t.Errorf("running check %+v, want cancelled", run)
+	if run, _ := rep.Check(CheckRunning); !strings.Contains(run.Detail, "canceled") {
+		t.Errorf("running check %+v, want canceled", run)
 	}
 }

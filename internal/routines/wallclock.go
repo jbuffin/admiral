@@ -67,14 +67,14 @@ func (s *Scheduler) nextWallClock() time.Time {
 	return best
 }
 
-// ErrAlreadyEnded is what Scheduler.EndHarness answers for a harness that had ended before it was signalled.
+// ErrAlreadyEnded is what Scheduler.EndHarness answers for a harness that had ended before it was signaled.
 var ErrAlreadyEnded = errors.New("the harness had already ended")
 
 // WallClockReason is the stopped-by value of a ship the wall clock ended; the page reads the minutes back from it.
 func WallClockReason(minutes int) string { return "wall_clock:" + strconv.Itoa(minutes) }
 
 // wallClock ends the harness of each worker-launched ship past its fleet's wall clock and fails its launch record with the reason.
-// The ship's pane stays, so it shows anchored. The due ships are claimed under the lock and signalled after it, so a harness that
+// The ship's pane stays, so it shows anchored. The due ships are claimed under the lock and signaled after it, so a harness that
 // is slow to end does not hold up event decisions.
 func (s *Scheduler) wallClock(now time.Time) {
 	s.mu.Lock()
