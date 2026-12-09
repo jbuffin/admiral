@@ -91,6 +91,30 @@ func TestALaunchStartsOnItsFleetsServer(t *testing.T) {
 	f.isListed(t, a, b)
 }
 
+func TestAFleetShipsPaneAndCrewWindowNameItsFleetsSocket(t *testing.T) {
+	t.Parallel()
+	f := newFleetLaunch(t)
+	say := `echo "sock=$ADMIRAL_TMUX_SOCKET;"; exec cat`
+	exe := filepath.Join(f.short, "fake-claude")
+	script := "#!/bin/sh\ncase \"$1\" in --version) echo \"2.1.300 (Claude Code)\"; exit 0;; esac\n" + say + "\n"
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	work := f.fleetSock("work")
+
+	session := f.launch(t, "work")
+	err := sessionhost.NewServer(f.tmux, work).StartCrew(sessionhost.CrewSpec{Session: session, Name: "scout", Harness: "claude", Dir: f.short, Command: []string{"sh", "-c", say}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for what, target := range map[string]string{"ship": "=" + session + ":^", "crew window": "=" + session + ":scout"} {
+		waitUntil(t, "the "+what+"'s pane to name "+work, func() bool {
+			return strings.Contains(f.tmuxOn(t, work, "capture-pane", "-p", "-J", "-t", target), "sock="+work+";")
+		})
+	}
+}
+
 func TestALauncherWithNoFleetsStartsOnItsSocket(t *testing.T) {
 	t.Parallel()
 	f := newFleetLaunch(t)
