@@ -678,8 +678,8 @@ func TestIsolationAndTmuxEnvironment(t *testing.T) {
 	if v, ok := r.env["TMUX_PANE"]; ok {
 		t.Errorf("the ship's process has TMUX_PANE=%q; Admiral names the pane in ADMIRAL_PANE", v)
 	}
-	if got := r.env["ADMIRAL_TMUX_SOCKET"]; got != one.sock() {
-		t.Errorf("the ship's ADMIRAL_TMUX_SOCKET = %q, want %s", got, one.sock())
+	if got := r.env["ADMIRAL_TMUX_SOCKET"]; got != one.fleetSock("work") {
+		t.Errorf("the ship's ADMIRAL_TMUX_SOCKET = %q, want %s", got, one.fleetSock("work"))
 	}
 	wantPane := one.mustTmux("list-panes", "-s", "-t", "="+a.Session, "-F", "#{pane_id}")
 	if got := r.env["ADMIRAL_PANE"]; got == "" || got != wantPane {

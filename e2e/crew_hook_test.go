@@ -34,7 +34,7 @@ func TestCrewHook_LeadWaitsForWorkingCrew(t *testing.T) {
 
 	hook := func(pane, event, stdin string) {
 		t.Helper()
-		r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sock() + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
+		r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sockFor("-t", pane) + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
 		w.expectExit(r, 0, "admiral hook "+event)
 	}
 	opt := func(pane, name string) string {
@@ -166,7 +166,7 @@ func TestHook_StopWaitsForMonitor(t *testing.T) {
 
 	hook := func(event, stdin string) {
 		t.Helper()
-		r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sock() + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
+		r := w.admiralWith(cliOpts{env: []string{"TMUX=" + w.sockFor("-t", pane) + ",0,0", "TMUX_PANE=" + pane}, stdin: stdin}, "hook", event)
 		w.expectExit(r, 0, "admiral hook "+event)
 	}
 	opt := func(name string) string {

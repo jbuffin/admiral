@@ -17,7 +17,7 @@ import (
 )
 
 // fleetFixture is a Service over a Set: the station and Fleet tmux servers on private sockets under one short home.
-// Launches don't go to a fleet socket yet, so a fleet's ships are started on it directly.
+// Routing is under test here, not launching, so a fleet's ships are started on its server directly.
 type fleetFixture struct {
 	*mooredFixture
 	tmux, short, stationSock string

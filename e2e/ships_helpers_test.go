@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -78,7 +79,7 @@ func newWorld(t *testing.T) *world {
 	w.installCommodore()
 	t.Cleanup(func() {
 		// Registered before any Admiral this world starts, so it runs after they stop.
-		killTmux(w.sock())
+		killHomeTmux(w.home)
 		killTmux(w.defaultSocket())
 		w.noTmuxLeft(t)
 		_ = os.RemoveAll(root)
@@ -87,10 +88,11 @@ func newWorld(t *testing.T) *world {
 }
 
 // noTmuxLeft fails the test whose world still has a tmux server after its sockets were killed, and kills it:
-// once the home is removed nothing can reach the server again. The Admiral socket's server carries the path in its
+// once the home is removed nothing can reach the server again. A server on an Admiral socket carries the path in its
 // command line; one on the default socket (the setup terminal's) has none, so it is found by asking it.
 func (w *world) noTmuxLeft(t *testing.T) {
-	pattern := tmuxOnPattern(w.sock())
+	// The station socket, and any fleet socket under the home whether or not its file is still there.
+	pattern := "(" + tmuxOnPattern(w.sock()) + "|-S " + regexp.QuoteMeta(filepath.Join(w.home, "tmux")+"/") + ")"
 	ctx := testCtx(t)
 	for {
 		out, _ := exec.Command("pgrep", "-f", "--", pattern).Output()
@@ -102,7 +104,7 @@ func (w *world) noTmuxLeft(t *testing.T) {
 		case <-ctx.Done():
 			if len(out) > 0 {
 				_ = exec.Command("pkill", "-9", "-f", "--", pattern).Run()
-				t.Errorf("a tmux server on %s outlived the test and was killed; stop the Admiral that started it before kill-server", w.sock())
+				t.Errorf("a tmux server under %s outlived the test and was killed; stop the Admiral that started it before kill-server", w.home)
 			}
 			if defaultUp {
 				killTmux(w.defaultSocket())
@@ -148,15 +150,6 @@ func (w *world) baseEnv() []string {
 	return append(env, w.extra...)
 }
 
-// tmux runs the tmux binary against this world's Admiral socket. -u keeps a tab
-// in a format intact, as the server's own reads do: without it tmux can print "_".
-func (w *world) tmux(args ...string) (string, error) {
-	cmd := exec.Command("tmux", append([]string{"-u", "-S", w.sock()}, args...)...)
-	cmd.Env = w.baseEnv()
-	out, err := cmd.CombinedOutput()
-	return strings.TrimRight(string(out), "\n"), err
-}
-
 func (w *world) mustTmux(args ...string) string {
 	w.t.Helper()
 	out, err := w.tmux(args...)
@@ -166,8 +159,8 @@ func (w *world) mustTmux(args ...string) string {
 	return out
 }
 
-// sessions lists the tmux session names on Admiral's socket (none when no
-// server runs), without the hidden internal session.
+// sessions lists the tmux session names on Admiral's sockets (none when no
+// server runs), without the hidden internal sessions.
 func (w *world) sessions() []string {
 	out, err := w.tmux("list-sessions", "-F", "#{session_name}")
 	names := []string{}

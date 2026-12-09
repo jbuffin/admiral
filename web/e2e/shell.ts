@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Locator, type Page, expect } from '@playwright/test';
-import type { Admiral } from './fixtures';
+import { type Admiral, homeSocks } from './fixtures';
 import { cleanEnv } from './shipEnv';
 
 // Fleet names are unusual words so a text assertion can't match anything else on the page.
@@ -223,7 +223,7 @@ export function chatStarts(a: Admiral, fleet: ChatFleet) {
 
 /** Stamps a new prompt on the chat's pane, as its UserPromptSubmit hook does, which the fake Claude Code does not run: a ship launched for the earlier prompt no longer holds this one. */
 export const chatPrompts = (a: Admiral, fleet: ChatFleet) =>
-  spawnSync('tmux', ['-S', join(a.home, 'tmux.sock'), 'set-option', '-p', '-t', `${chatSession(fleet)}:`, '@admiral-chat-prompt', String(BigInt(Date.now()) * 1000000n)], { encoding: 'utf8' });
+  tmux(a, chatSession(fleet), 'set-option', '-p', '-t', `${chatSession(fleet)}:`, '@admiral-chat-prompt', String(BigInt(Date.now()) * 1000000n));
 
 /** Has a chat seeded with `mcpChat` call launch_ship with these arguments, as its model does on the engineer's request. */
 export function chatLaunches(a: Admiral, fleet: ChatFleet, args: Record<string, unknown>) {
@@ -244,7 +244,7 @@ export function chatTurnEnds(a: Admiral, fleet: ChatFleet, step: 'turn-end' | 'r
 }
 
 /** Ends the fleet's chat session, as quitting Claude Code in its terminal does. */
-export const chatEnds = (a: Admiral, fleet: ChatFleet) => spawnSync('tmux', ['-S', join(a.home, 'tmux.sock'), 'kill-session', '-t', chatSession(fleet)], { encoding: 'utf8' });
+export const chatEnds = (a: Admiral, fleet: ChatFleet) => tmux(a, chatSession(fleet), 'kill-session', '-t', chatSession(fleet));
 
 /** What was typed into the fleet's chat pane, as the harness received it. */
 export const chatReceived = (a: Admiral, fleet: ChatFleet) => {
@@ -650,18 +650,23 @@ export async function launchCrew(a: Admiral, ship: LaunchedShip, name: string, r
   rmSync(cue, { force: true });
 }
 
-const tmux = (a: Admiral, ...args: string[]) => spawnSync('tmux', ['-S', join(a.home, 'tmux.sock'), ...args], { encoding: 'utf8' });
+/** Runs tmux on the server holding the session: the station's or a fleet's, and the station's when none has it. */
+function tmux(a: Admiral, session: string, ...args: string[]) {
+  const holders = homeSocks(a.home).filter((s) => spawnSync('tmux', ['-S', s, 'has-session', '-t', `=${session}`]).status === 0);
+  expect(holders.length, `${session} is on more than one tmux server: ${holders.join(', ')}`).toBeLessThan(2);
+  return spawnSync('tmux', ['-S', holders[0] ?? join(a.home, 'tmux.sock'), ...args], { encoding: 'utf8' });
+}
 
 /** What a harness hook does: `needs_you` makes the ship ask for you, `working` puts it underway. */
 export function setState(a: Admiral, ship: LaunchedShip, state: 'needs_you' | 'working') {
-  const r = tmux(a, 'set', '-p', '-t', ship.session, '@admiral-state', state);
+  const r = tmux(a, ship.session, 'set', '-p', '-t', ship.session, '@admiral-state', state);
   expect(r.status, r.stderr).toBe(0);
 }
 
 /** What a harness hook records beside the state: why the pane needs you (`permission:Bash`, `question`, `stop`…). With `boat`, on that crew boat's pane. */
 export function setReason(a: Admiral, ship: LaunchedShip, reason: string, boat?: string) {
   const target = boat === undefined ? ship.session : boatPane(a, ship, boat);
-  const r = tmux(a, 'set', '-p', '-t', target, '@admiral-reason', reason);
+  const r = tmux(a, ship.session, 'set', '-p', '-t', target, '@admiral-reason', reason);
   expect(r.status, r.stderr).toBe(0);
 }
 
@@ -709,7 +714,7 @@ export async function appendLines(a: Admiral, ship: LaunchedShip, lines: Transcr
   const args = readFileSync(argv, 'utf8').split('\0');
   const id = args[args.indexOf('--session-id') + 1];
   // Admiral records the transcript's path once the ship is launched; reads find the file by session id.
-  await expect.poll(() => tmux(a, 'show-options', '-pv', '-t', ship.session, '@admiral-transcript').stdout.trim()).not.toBe('');
+  await expect.poll(() => tmux(a, ship.session, 'show-options', '-pv', '-t', ship.session, '@admiral-transcript').stdout.trim()).not.toBe('');
   const dir = join(a.home, 'identity', `${fleet}-claude`, 'projects', 'zz');
   mkdirSync(dir, { recursive: true });
   appendFileSync(join(dir, `${id}.jsonl`), lines.map((l) => JSON.stringify(l) + '\n').join(''));
@@ -745,8 +750,8 @@ export function seedTurn(a: Admiral, ship: LaunchedShip) {
 
 /** The pane's size as tmux has it, `<cols>x<rows>`. */
 /** A ship's own `@admiral-<name>` session option, such as where Return to port has got to. */
-export const shipOption = (a: Admiral, ship: LaunchedShip, name: string) => tmux(a, 'show-options', '-v', '-t', ship.session, `@admiral-${name}`).stdout.trim();
-export const paneSize = (a: Admiral, ship: LaunchedShip) => tmux(a, 'display', '-p', '-t', ship.session, '#{window_width}x#{window_height}').stdout.trim();
+export const shipOption = (a: Admiral, ship: LaunchedShip, name: string) => tmux(a, ship.session, 'show-options', '-v', '-t', ship.session, `@admiral-${name}`).stdout.trim();
+export const paneSize = (a: Admiral, ship: LaunchedShip) => tmux(a, ship.session, 'display', '-p', '-t', ship.session, '#{window_width}x#{window_height}').stdout.trim();
 
 /** How long the inbox keeps an answered row before it leaves (`HOLD_MS` in web/src/app/inbox.ts); a test that installs the page clock fast-forwards it instead of waiting. */
 export const INBOX_HOLD_MS = 5_000;
@@ -1067,7 +1072,7 @@ function boatTranscript(a: Admiral, ship: LaunchedShip, name: string): string {
 }
 
 function boatPane(a: Admiral, ship: LaunchedShip, name: string): string {
-  const panes = tmux(a, 'list-panes', '-s', '-t', ship.session, '-F', '#{pane_id} #{@admiral-crew-name}').stdout.split('\n');
+  const panes = tmux(a, ship.session, 'list-panes', '-s', '-t', ship.session, '-F', '#{pane_id} #{@admiral-crew-name}').stdout.split('\n');
   const pane = panes.find((p) => p.endsWith(` ${name}`))?.split(' ')[0];
   expect(pane, `no pane for boat ${name} in ${panes.join(', ')}`).toBeTruthy();
   return pane!;
@@ -1080,7 +1085,7 @@ function boatPane(a: Admiral, ship: LaunchedShip, name: string): string {
 export async function seedBoatTranscript(a: Admiral, ship: LaunchedShip, name: string, lines: TranscriptLine[]) {
   const file = boatTranscript(a, ship, name);
   writeFileSync(file, lines.map((l) => JSON.stringify(l) + '\n').join(''));
-  const r = tmux(a, 'set', '-p', '-t', boatPane(a, ship, name), '@admiral-crew-transcript', file);
+  const r = tmux(a, ship.session, 'set', '-p', '-t', boatPane(a, ship, name), '@admiral-crew-transcript', file);
   expect(r.status, r.stderr).toBe(0);
   await expect.poll(async () => (await boatOf(a, ship, name))?.conversation).toBe(true);
 }
@@ -1091,7 +1096,7 @@ export const boatSays = (a: Admiral, ship: LaunchedShip, name: string, lines: Tr
 
 /** What a harness hook does to a boat: puts it `working` or `needs_you`. */
 export function setBoatState(a: Admiral, ship: LaunchedShip, name: string, state: 'needs_you' | 'working') {
-  const r = tmux(a, 'set', '-p', '-t', boatPane(a, ship, name), '@admiral-state', state);
+  const r = tmux(a, ship.session, 'set', '-p', '-t', boatPane(a, ship, name), '@admiral-state', state);
   expect(r.status, r.stderr).toBe(0);
 }
 

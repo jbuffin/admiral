@@ -225,7 +225,7 @@ func (r *tsRig) startOnce(mode bool, noBinary bool) *tsProc {
 	}
 	in := &instance{Home: r.home, listen: listen, Port: r.port, LocalURL: "http://127.0.0.1:" + r.port, cmd: cmd, done: make(chan struct{}), stderrBuf: out}
 	go func() { _ = cmd.Wait(); close(in.done) }()
-	t.Cleanup(func() { killTmux(filepath.Join(r.home, "tmux.sock")) })
+	t.Cleanup(func() { killHomeTmux(r.home) })
 	t.Cleanup(in.Stop)
 	return &tsProc{instance: in, out: out}
 }
