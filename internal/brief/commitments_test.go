@@ -238,7 +238,7 @@ func TestACampaignCommitmentLineFallsBackToItsTextWhenTheCampaignIsNotKnown(t *t
 }
 
 func TestACampaignCommitmentLineSaysWhyItsChildrenWait(t *testing.T) {
-	c := campaignPromise("Ship the harbour", 1, 2)
+	c := campaignPromise("Ship the harbor", 1, 2)
 	c.HeldReason = "Ships per campaign: 2 of 2 running"
 	out := Render(Input{Now: t0, Commitments: []Commitment{c}})
 	if line := lineWith(t, commitmentSection(t, out), "TEXT-work-the-campaign"); !strings.Contains(line, "2 waiting (Ships per campaign: 2 of 2 running)") {
