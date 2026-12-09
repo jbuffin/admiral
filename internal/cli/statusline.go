@@ -233,7 +233,7 @@ func runsAdmiralStatusline(command string) bool {
 	return len(f) >= 2 && filepath.Base(f[0]) == "admiral" && f[1] == "statusline"
 }
 
-// The line runs in its own process group so a timeout, or Claude cancelling the wrapper,
+// The line runs in its own process group so a timeout, or Claude canceling the wrapper,
 // kills the children that would otherwise keep stdout open or outlive it. After a normal exit
 // the group is left alone: a line may deliberately leave a background refresher running.
 func runEngineerStatusline(command string, stdin []byte, limit time.Duration, stderr io.Writer) ([]byte, bool) {

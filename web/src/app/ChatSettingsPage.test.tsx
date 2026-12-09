@@ -182,7 +182,7 @@ test('a new list for the open page updates the options and keeps the model chose
   expect(chosenModel()).toBe('Opus');
 });
 
-test('a harness not yet proven is listed greyed out with why and a way to check it again', async () => {
+test('a harness not yet proven is listed grayed out with why and a way to check it again', async () => {
   render(<ChatSettingsPage fleet={stored} />);
   await screen.findByRole('heading', { name: 'What AdmiralBot knows' });
   expect(greyed(pick('Harness', 'Codex'))).toBe(true);
@@ -190,7 +190,7 @@ test('a harness not yet proven is listed greyed out with why and a way to check 
   expect(screen.getByRole('button', { name: /Check again.*Codex/ })).toBeTruthy();
 });
 
-test('a fleet with no Claude Code dock lists the harnesses it has, greys the unproven one and says why its chat is off', () => {
+test('a fleet with no Claude Code dock lists the harnesses it has, grays the unproven one and says why its chat is off', () => {
   const off = { ...harbor, chat: chat({ on: false, off_reason: 'No Claude Code dock in this fleet.', harness: 'codex', harness_options: [{ ...codex, offered: true, reason: '' }, { ...claude, harness: 'copilot', offered: false, reason: 'Copilot is not proven', models: ['m'], efforts: [''] }] }) } as unknown as Fleet;
   render(<ChatSettingsPage fleet={off} />);
   expect(screen.getAllByText(/No Claude Code dock/i).length).toBeGreaterThan(0);

@@ -277,13 +277,13 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
         <div class="set">
           <div class="t">
             <label for="fleet-color">Color</label>
-            <span>{edited.color === '' ? 'Saving gives this fleet its default colour.' : 'Pick a colour for this fleet.'}</span>
+            <span>{edited.color === '' ? 'Saving gives this fleet its default color.' : 'Pick a color for this fleet.'}</span>
           </div>
           <div class="control color-control">
             <span
               class={edited.color === '' ? 'swatch swatch-default' : 'swatch'}
               role="img"
-              aria-label={edited.color === '' ? 'Default colour' : 'Fleet colour'}
+              aria-label={edited.color === '' ? 'Default color' : 'Fleet color'}
               style={edited.color === '' ? undefined : { background: edited.color === shown.color ? fleetPaint(fleet).fill : edited.color }}
             />
             <input id="fleet-color" type="color" value={edited.color || shown.color} disabled={busy} aria-describedby={colorError ? 'fleet-color-err' : undefined} onInput={(e) => set({ color: (e.target as HTMLInputElement).value })} />

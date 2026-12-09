@@ -198,9 +198,9 @@ describe('every preset reads in plain words', () => {
     ['is:open is:pr author:@me draft:false review:approved', 'Open PRs you wrote, not drafts, approved'],
     ['is:open is:issue assignee:@me', 'Open issues assigned to you'],
     ['is:open mentions:@me', 'Open issues and PRs that mention you'],
-    ['is:open involves:@me label:"bug"', 'Open issues and PRs you are involved in, labelled "bug"'],
-    ['is:open involves:@me label:"needs design"', 'Open issues and PRs you are involved in, labelled "needs design"'],
-    ['is:open author:@me -label:"wip"', 'Open issues and PRs you wrote, not labelled "wip"'],
+    ['is:open involves:@me label:"bug"', 'Open issues and PRs you are involved in, labeled "bug"'],
+    ['is:open involves:@me label:"needs design"', 'Open issues and PRs you are involved in, labeled "needs design"'],
+    ['is:open author:@me -label:"wip"', 'Open issues and PRs you wrote, not labeled "wip"'],
   ])('says %s as "%s"', (query, words) => {
     expect(plainWords(query)).toBe(words);
   });

@@ -10,7 +10,7 @@ test('on the phone, a stop opens in Peek, is answered there, and the list comes 
   seedFleets(admiral, { live: true });
   await admiral.start({ env: withFakeGh(admiral) });
   const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste'] });
-  await appendLines(admiral, ship, [line.user('Pick a colour for the banner'), line.ask('toolu_q1', [{ question: 'Which colour?', options: ['Red', 'Green', 'Blue'] }])]);
+  await appendLines(admiral, ship, [line.user('Pick a color for the banner'), line.ask('toolu_q1', [{ question: 'Which color?', options: ['Red', 'Green', 'Blue'] }])]);
   setReason(admiral, ship, 'question');
   setState(admiral, ship, 'needs_you');
   await page.clock.install();

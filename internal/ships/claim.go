@@ -171,7 +171,7 @@ func peerHeld(req launcher.Request, h Holder, what string) *launcher.Error {
 	return lerr
 }
 
-// CheckIssueURLs refuses a URL that is not an https GitHub issue on one of hosts, and returns the claim-normalised forms.
+// CheckIssueURLs refuses a URL that is not an https GitHub issue on one of hosts, and returns the claim-normalized forms.
 func CheckIssueURLs(urls, hosts []string) ([]string, *launcher.Error) {
 	out := make([]string, 0, len(urls))
 	for _, u := range urls {

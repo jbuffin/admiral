@@ -1385,7 +1385,7 @@ test.each([
   ['a station online without the fleet relay', { missing: ['fleet-relay'] }, [linked], {}, /Update Admiral to launch here/],
   ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /All fleets linked/],
   ['a station whose free fleets cannot launch and say nothing', {}, [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], { station: view([farFleet('lab'), farFleet('work', { can_launch: false })]) }, /Can't launch/],
-])('%s is greyed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
+])('%s is grayed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
   serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', over)], links)), remote: { [STUDIO]: studio(remote) } });
   open();
   await ready();
@@ -1413,7 +1413,7 @@ test('a station without the fleet relay shows its whole reason, wrapped under th
 test.each([
   ['an older station without the route', 404, 'not found'],
   ['a station that does not answer in time', 504, 'Studio did not answer in time'],
-])('a failed launch-view read from %s greys the card with a reason naming it, and the sheet stays on this station', async (_, status, error) => {
+])('a failed launch-view read from %s grays the card with a reason naming it, and the sheet stays on this station', async (_, status, error) => {
   const posts = across({ station: () => json({ error }, status) });
   open();
   await ready();
@@ -1465,7 +1465,7 @@ test('before the ships list says anything, an offline station’s card gives the
   expect(await card(/^Studio/)).toContain(`Offline · ${reason}`);
 });
 
-test('a station that went offline since the sheet opened is greyed as Offline, naming it only as the card title', async () => {
+test('a station that went offline since the sheet opened is grayed as Offline, naming it only as the card title', async () => {
   across({ station: () => json({ error: 'Studio is offline' }, 502) });
   open();
   await ready();

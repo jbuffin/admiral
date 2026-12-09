@@ -73,7 +73,7 @@ func TestAdmiralBot_CopilotChatStartsOnlyOnceBothProbesPassAndIsFenced(t *testin
 	w.writeCue("copilotready", "mcp ships", "copilotreply Two ships are at anchor.")
 	w.start()
 
-	// Greyed until the engineer checks: nothing is stored.
+	// Grayed until the engineer checks: nothing is stored.
 	if code, body := copilotChatStart(c); code == http.StatusOK {
 		t.Fatalf("a Copilot chat started with its probes unchecked: %s", body)
 	}
@@ -186,7 +186,7 @@ func TestAdmiralBot_CopilotChatStartsOnlyOnceBothProbesPassAndIsFenced(t *testin
 			t.Errorf("the chat's usage record = %v, want fleet chat and harness copilot", got)
 		}
 		// The reply to a message sent after /clear can only come from the new session's transcript.
-		code, body := postChatMessageOnceUp(t, w.in.LocalURL, "And the harbours?")
+		code, body := postChatMessageOnceUp(t, w.in.LocalURL, "And the harbors?")
 		if code != http.StatusOK {
 			t.Fatalf("POST /api/chat/chat/messages after /clear = %d, want 200: %s", code, body)
 		}
@@ -197,7 +197,7 @@ func TestAdmiralBot_CopilotChatStartsOnlyOnceBothProbesPassAndIsFenced(t *testin
 				return false
 			}
 			m := texts(s.Messages[i+1:])
-			return slices.Contains(m, "user: And the harbours?") && slices.Contains(m, "assistant: Two ships are at anchor.") &&
+			return slices.Contains(m, "user: And the harbors?") && slices.Contains(m, "assistant: Two ships are at anchor.") &&
 				!slices.Contains(m, "user: Which ships are at anchor?")
 		})
 	})

@@ -345,7 +345,7 @@ const MaxInstructionChars = 2000
 
 const instructionsFile = "instructions.md"
 
-// ErrNotFound is a note id that is unknown or already cancelled.
+// ErrNotFound is a note id that is unknown or already canceled.
 var ErrNotFound = errors.New("ledger: no such open note")
 
 // Instructions are the fleet's instructions, "" when it has none.

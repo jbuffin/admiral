@@ -153,7 +153,7 @@ func runClone(ctx context.Context, fleet config.Fleet, id, dir string) string {
 	}
 	switch {
 	case ctx.Err() != nil:
-		return "the clone of " + id + " was cancelled"
+		return "the clone of " + id + " was canceled"
 	case tctx.Err() != nil:
 		return "gh took longer than " + cloneTimeout.String() + " to clone " + id
 	}

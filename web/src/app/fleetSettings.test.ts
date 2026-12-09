@@ -14,7 +14,7 @@ describe('saveBody', () => {
     expect(saveBody(shown, { ...shown })).toEqual({});
   });
 
-  it('sends only the colour when only the colour changed, so the stored form of the others stays', () => {
+  it('sends only the color when only the color changed, so the stored form of the others stays', () => {
     const body = saveBody(shown, { ...shown, color: '#445566' });
     expect(body).toEqual({ color: '#445566' });
     for (const k of ['search_roots', 'owners', 'clone_root']) expect(body).not.toHaveProperty(k);
@@ -47,7 +47,7 @@ describe('saveBody', () => {
     expect(saveBody(shown, { ...shown, clone_root: '' })).toEqual({ clone_root: '' });
   });
 
-  it('sends an empty colour for "Use default"', () => {
+  it('sends an empty color for "Use default"', () => {
     expect(saveBody(shown, { ...shown, color: '' })).toEqual({ color: '' });
   });
 });

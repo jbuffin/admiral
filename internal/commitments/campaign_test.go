@@ -68,7 +68,7 @@ func ready(n int) *campaigns.Node { return child(issue(n), campaigns.WithoutYou,
 
 // readOf is an open, followed campaign whose ready children are the nodes given, each with an order.
 func readOf(nodes ...*campaigns.Node) campaigns.Read {
-	root := &campaigns.Node{URL: issue(20), Title: "Ship the harbour", Repo: "acme/widgets", Parent: true, Children: nodes}
+	root := &campaigns.Node{URL: issue(20), Title: "Ship the harbor", Repo: "acme/widgets", Parent: true, Children: nodes}
 	r := campaigns.Read{ID: campID, Found: true, Followed: true, Orders: map[string]campaigns.Order{}}
 	r.Campaign.Root = root
 	for _, n := range nodes {
@@ -453,7 +453,7 @@ func TestACancelThatLandsDuringTheLaunchStopsItThroughTheBeforeCheck(t *testing.
 			t.Error(err)
 		}
 		after = req.Before("/work/repo")
-		return commitments.ShipRef{}, refusal(409, "the commitment was cancelled", "")
+		return commitments.ShipRef{}, refusal(409, "the commitment was canceled", "")
 	}
 	g.camp.set(readOf(ready(21)))
 	g.tick()
@@ -464,7 +464,7 @@ func TestACancelThatLandsDuringTheLaunchStopsItThroughTheBeforeCheck(t *testing.
 		t.Errorf("Before gave %v then %v around the cancel; want nil then an error", before, after)
 	}
 	if n := len(g.cards.cards()); n != 0 {
-		t.Errorf("%d cards %+v for a cancelled launch, want none", n, g.cards.cards())
+		t.Errorf("%d cards %+v for a canceled launch, want none", n, g.cards.cards())
 	}
 }
 

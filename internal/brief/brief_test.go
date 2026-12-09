@@ -411,8 +411,8 @@ func TestBriefStaysUnderTheCapWithEverySectionFull(t *testing.T) {
 func idNote(id, text string) Note { return Note{ID: id, Text: text, Via: "admiralbot", TS: t0} }
 
 func TestPreCompactKeepsTheInstructionsAndEveryNoteIDAndText(t *testing.T) {
-	out := PreCompact("Ask before launching.", []Note{idNote("n-aaa111", "deploys go out on Tuesdays"), idNote("n-bbb222", "the harbour log rotates Mondays")}, nil)
-	for _, want := range []string{"Ask before launching.", "n-aaa111", "deploys go out on Tuesdays", "n-bbb222", "the harbour log rotates Mondays"} {
+	out := PreCompact("Ask before launching.", []Note{idNote("n-aaa111", "deploys go out on Tuesdays"), idNote("n-bbb222", "the harbor log rotates Mondays")}, nil)
+	for _, want := range []string{"Ask before launching.", "n-aaa111", "deploys go out on Tuesdays", "n-bbb222", "the harbor log rotates Mondays"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("PreCompact lacks %q:\n%s", want, out)
 		}

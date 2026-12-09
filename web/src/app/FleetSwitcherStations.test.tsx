@@ -1,4 +1,4 @@
-// The fleet switcher with other stations' fleets: order, colour, station chip, and what is disabled.
+// The fleet switcher with other stations' fleets: order, color, station chip, and what is disabled.
 import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ATTIC, AWAY, boot, listed, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
@@ -40,7 +40,7 @@ test("lists this station's fleets first, then each other station's together", as
   expect([all.slice(2, 4).join(), all.slice(4).join()].sort()).toEqual(['Far harbor,Far reef', 'Loft,Cellar']);
 });
 
-test("keeps each fleet's own colour, and gives one listed without a colour its place in its station's group", async () => {
+test("keeps each fleet's own color, and gives one listed without a color its place in its station's group", async () => {
   await open(undefined, (server) => {
     server.stations = [studio(), attic()];
   });

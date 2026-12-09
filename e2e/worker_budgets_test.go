@@ -45,7 +45,7 @@ func TestAnEventShipPastItsWallClockIsStoppedAndAnchoredAndItsFailedRecordFreesT
 	w.extra = append(w.extra, "ADMIRAL_WALL_CLOCK_MINUTE=3s")
 	// Both events are on the board before the server starts: the first launches and the cap holds the other as a proposal in one
 	// pass, so a slow machine cannot let the wall clock free the cap before the second event is judged.
-	g.search("review", "review-requested:@me", reviewRequest(7, "Fix the quarry lantern", time.Hour), reviewRequest(8, "Fix the harbour lantern", 2*time.Hour))
+	g.search("review", "review-requested:@me", reviewRequest(7, "Fix the quarry lantern", time.Hour), reviewRequest(8, "Fix the harbor lantern", 2*time.Hour))
 	w.start()
 	a := w.eventRoutine("Sweep A", "act")
 	b := w.eventRoutine("Sweep B", "act")
@@ -101,7 +101,7 @@ func TestAnEventShipPastItsWallClockIsStoppedAndAnchoredAndItsFailedRecordFreesT
 	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/fleets/work/routines/"+first+"/off", map[string]any{}); code != http.StatusOK {
 		t.Fatalf("switching %s off = %d %s, want 200", first, code, body)
 	}
-	g.search("review", "review-requested:@me", reviewRequest(9, "Fix the harbour lantern", 3*time.Hour))
+	g.search("review", "review-requested:@me", reviewRequest(9, "Fix the harbor lantern", 3*time.Hour))
 	waitCond(t, "the second routine to launch once the first ship's slot is free", func() bool {
 		w.srcReq(http.MethodPost, "/gh/refresh", map[string]any{})
 		_, ok := w.firstRun(second, "launched")

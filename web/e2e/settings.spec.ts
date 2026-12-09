@@ -150,7 +150,7 @@ const viewRows = (page: Page) => page.getByRole('list', { name: 'Views' }).getBy
 const viewRow = (page: Page, title: string) => viewRows(page).filter({ has: page.getByRole('button', { name: title, exact: true }) });
 const githubNavLink = (page: Page, fleet: string) => prefsNav(page).getByRole('group', { name: `${fleet} fleet` }).getByRole('link', { name: /^GitHub/ });
 
-test('a signed-out fleet says how to sign in with its views greyed, and turns Connected once gh is signed in', async ({ page, admiral }) => {
+test('a signed-out fleet says how to sign in with its views grayed, and turns Connected once gh is signed in', async ({ page, admiral }) => {
   const gh = admiral.fakeGh();
   gh.viewer('jbuffin-work');
   gh.count('a-broken', 'reviews:approved', { fail: 'GitHub does not know the qualifier reviews:approved' });
@@ -174,7 +174,7 @@ test('a signed-out fleet says how to sign in with its views greyed, and turns Co
   await expect(page.getByRole('main')).toContainText(`${WORK}'s issues and pull requests. They show in Orders, and routines can watch them.`);
   await expect(githubNavLink(page, WORK)).toHaveAttribute('aria-current', 'page');
 
-  // Signed out: what to run, with Copy, and the views greyed under the board's line.
+  // Signed out: what to run, with Copy, and the views grayed under the board's line.
   const connection = page.getByRole('region', { name: 'Connection', exact: true });
   await expect(connection).toContainText('Not signed in to github.com');
   await expect(connection).toContainText('Run this in a terminal on the Mac, then check again');

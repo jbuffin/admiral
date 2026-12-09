@@ -19,8 +19,8 @@ afterEach(() => {
 const asked = [
   {
     id: "q1",
-    text: "Which colour?",
-    header: "Colour",
+    text: "Which color?",
+    header: "Color",
     options: ["Red", "Green", "Blue"],
     multiSelect: false,
   },
@@ -176,10 +176,10 @@ const cardOf = (
 
 const four: Asked[] = [
   {
-    header: "Colour",
-    text: "Which colour?",
+    header: "Color",
+    text: "Which color?",
     options: ["Red", "Green", "Blue"],
-    descriptions: ["A **bold** colour", "A fresh colour", "A calm colour"],
+    descriptions: ["A **bold** color", "A fresh color", "A calm color"],
   },
   {
     header: "Toppings",
@@ -323,7 +323,7 @@ test("inline code in a card option's description picks the option without copyin
 test("one single-choice question answers on the tap of an option, with its number", async () => {
   const posts = stubPosts();
   const one: Asked[] = [
-    { header: "Q", text: "Which colour?", options: ["Red", "Green", "Blue"] },
+    { header: "Q", text: "Which color?", options: ["Red", "Green", "Blue"] },
   ];
   render(
     <QuestionCall
@@ -378,7 +378,7 @@ test("a refused answer leaves the questions in place with the reason and an Open
   );
 
   expect((await screen.findByRole("alert")).textContent).toContain("terminal");
-  expect(screen.getByText("Which colour?")).toBeTruthy();
+  expect(screen.getByText("Which color?")).toBeTruthy();
   expect(screen.getByText("Which size?")).toBeTruthy();
   expect(posts).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Open terminal" }));
@@ -402,7 +402,7 @@ test("an answered call is the read-only record: chips, rendered descriptions, ch
   expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   expect(
     Array.from(document.querySelectorAll(".q-chip")).map((e) => e.textContent),
-  ).toEqual(["Colour", "Toppings", "Size", "Delivery"]);
+  ).toEqual(["Color", "Toppings", "Size", "Delivery"]);
   expect(document.querySelector(".q-desc strong")?.textContent).toBe("bold");
   expect(document.querySelector(".q-desc code")?.textContent).toBe("melted");
   const chosen = screen

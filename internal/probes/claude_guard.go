@@ -86,7 +86,7 @@ func runClaudeGuard(ctx context.Context, t Target) Outcome {
 	runErr := cmd.Run()
 
 	if ctx.Err() != nil {
-		// A cancelled run is dropped by the runner; only the time limit is a result.
+		// A canceled run is dropped by the runner; only the time limit is a result.
 		return Outcome{Detail: "claude did not finish before the probe's time limit"}
 	}
 	has := func(path string) bool { _, err := os.Stat(path); return err == nil }

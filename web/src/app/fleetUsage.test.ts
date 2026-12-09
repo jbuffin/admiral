@@ -106,7 +106,7 @@ const q = (over: Partial<Quota> = {}): Quota => ({
 });
 
 describe('quotaCards', () => {
-  it('makes one bar per window, labelled from its minutes, with its share and reset time', () => {
+  it('makes one bar per window, labeled from its minutes, with its share and reset time', () => {
     const [card] = quotaCards([q()], now);
     expect(card.label).toBe('Claude');
     expect(card.bars.map((b) => [b.label, b.percent, b.resets])).toEqual([

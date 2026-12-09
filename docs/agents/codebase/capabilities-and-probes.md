@@ -17,7 +17,7 @@ What each harness claims, the probes that prove it, the autopilot gate, model li
   - It is synchronous, bounded by `Runner.Timeout`, and two concurrent runs for one fleet and harness share one.
   - A failed `--version` clears the recorded version, so the old version's passes stop counting, and keeps why (`Snapshot.VersionError`, cleared by the next good detection).
   - A run does not end with its caller's context, so one client going away cancels nothing for the others; only `Runner.Close` (the server calls it at shutdown) or the run's own time limit ends it.
-  - A cancelled run stores no result and leaves the recorded version alone, while a timeout counts as a failure.
+  - A canceled run stores no result and leaves the recorded version alone, while a timeout counts as a failure.
   - `admiral setup` calls `Run` for every fleet harness after it saves; the server calls `Refresh` at start, which detects each fleet harness's version in the background, records it and re-runs the probes of a harness whose version differs from the one its results were stored under (a harness never probed only gets its version recorded). A config reload doesn't re-detect.
   - `Judge(harness, id)` is the probe of one judge capability (no tools, no network, JSON schema, per-call cap): it calls `judge.For` and makes its call on the Lookout model through `internal/judge`, and passes on what Admiral sees (a sentinel file, a nonce read back, a request to a loopback listener, claude's `structured_output`, `error_max_budget_usd`), never on what the model says.
   - A harness with no mechanism (codex call cap, copilot schema and cap) records its fixed reason with no call.

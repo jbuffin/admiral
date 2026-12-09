@@ -145,7 +145,7 @@ export async function openPreferences(page: Page, opts: { fleet?: string; sectio
 /** The phone Preferences page's way back to the list. */
 export const preferencesBack = (page: Page) => page.getByRole('main').getByRole('button', { name: /^Back/ }).or(page.getByRole('main').getByRole('link', { name: /^Back/ })).first();
 
-/** Fully on screen, and the topmost thing at its centre is the control itself, so nothing (the tab bar) covers it. */
+/** Fully on screen, and the topmost thing at its center is the control itself, so nothing (the tab bar) covers it. */
 export async function expectReachable(page: Page, control: Locator) {
   await expect(control).toBeInViewport({ ratio: 1 });
   const box = (await control.boundingBox())!;
@@ -156,7 +156,7 @@ export async function expectReachable(page: Page, control: Locator) {
   expect(covered, 'nothing covers the control').toBe(false);
 }
 
-/** A finger's tap at the control's centre: unlike `locator.tap()` it does not scroll anything into view first. */
+/** A finger's tap at the control's center: unlike `locator.tap()` it does not scroll anything into view first. */
 export async function touchTap(page: Page, control: Locator) {
   const box = (await control.boundingBox())!;
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
@@ -291,7 +291,7 @@ export function watchPage(page: Page, server: string) {
     // Moor's refusal is a 409; any other status on an ending stays an error.
     if (r.request().method() === 'POST' && /^\/api\/v1\/ships\/[^/]+\/(stop|return)$/.test(path) && r.status() === 409) refusedLaunches++;
   });
-  // WebKit logs a same-origin fetch cancelled by navigation as an access-control error, sometimes as a page error.
+  // WebKit logs a same-origin fetch canceled by navigation as an access-control error, sometimes as a page error.
   const cancelledFetch = (text: string) => /due to access control checks\.?$/.test(text) && text.includes(host);
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
@@ -431,7 +431,7 @@ export async function launchShip(
 }
 
 /** Launches a ship the way AdmiralBot does: with the chat's own actor token, read from the MCP config Admiral wrote when it started the chat, so the ship carries `via: admiralbot`. The fleet's only dock is the chat's, so for the launch the dock's cue file holds the ship's own cue (a SessionStart on a transcript of its own) and the chat's cue, which its running Claude has already read, is put back after. With `sailOff` the ship's cue ends in a clean exit, so the ship sails off. */
-export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'Look at the harbour log', reason = 'to look at the harbour log', sailOff = false, scout = false): Promise<LaunchedShip> {
+export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'Look at the harbor log', reason = 'to look at the harbor log', sailOff = false, scout = false): Promise<LaunchedShip> {
   const dir = join(a.home, 'proj');
   mkdirSync(dir, { recursive: true });
   spawnSync('git', ['init', '-q'], { cwd: dir });
@@ -617,7 +617,7 @@ export async function readyOnTheServer(a: Admiral, ship: LaunchedShip, method?: 
     .toEqual({ ready: true, method });
 }
 
-/** The colour a design token paints, as the browser computes it, so a test names the token and not an RGB. */
+/** The color a design token paints, as the browser computes it, so a test names the token and not an RGB. */
 async function tokenColor(page: Page, token: '--color-ok' | '--color-err') {
   return page.evaluate((t) => {
     const probe = document.createElement('span');
@@ -629,7 +629,7 @@ async function tokenColor(page: Page, token: '--color-ok' | '--color-err') {
   }, token);
 }
 
-/** A PR chip paints its text in the ok (green) or err (red) colour, not the muted one a shared chip rule would give it. */
+/** A PR chip paints its text in the ok (green) or err (red) color, not the muted one a shared chip rule would give it. */
 export async function expectChipTone(page: Page, chip: Locator, tone: 'ok' | 'err') {
   await expect(chip).toHaveCSS('color', await tokenColor(page, tone === 'ok' ? '--color-ok' : '--color-err'));
 }
@@ -801,7 +801,7 @@ export function installSkill(a: Admiral, fleet: string, harness: 'claude' | 'cod
   writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n`);
 }
 
-/** The launch form's Skill picker as a person finds it: a combobox labelled Skill and the options of its open list. */
+/** The launch form's Skill picker as a person finds it: a combobox labeled Skill and the options of its open list. */
 export function skillPicker(page: Page, form: Locator, press: (l: Locator) => Promise<void>) {
   const box = form.getByRole('combobox', { name: 'Skill', exact: true });
   const list = page.getByRole('listbox');
@@ -842,7 +842,7 @@ export function skillPicker(page: Page, form: Locator, press: (l: Locator) => Pr
 /**
  * The launch journey on the Ships screen of the active fleet (Westwind): launching from an order and from the header with
  * freeform text, a skill, a model, an effort and a resource, and the layout of the form on a long order. The form's own
- * behaviour is in LaunchDialog.test.tsx and the server's refusals are in the Go tests. `press` is the click or tap of the device.
+ * behavior is in LaunchDialog.test.tsx and the server's refusals are in the Go tests. `press` is the click or tap of the device.
  */
 export async function launchFromTheShell(page: Page, a: Admiral, press: (l: Locator) => Promise<void>, opts: { phone: boolean }) {
   const main = page.getByRole('main');

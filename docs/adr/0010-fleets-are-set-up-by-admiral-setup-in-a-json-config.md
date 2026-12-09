@@ -30,7 +30,7 @@ Follow Commodore Launcher's configuration model, adapted to fleets ([How the eng
 ## Consequences
 
 - Fleets can be set up from an iPad, behind the LAN token, because the setup terminal is a shell-equivalent the token already allows.
-- The engineer who knows Commodore Launcher recognises the commands, flags and error codes; its profiles are not imported (ADR 0003).
+- The engineer who knows Commodore Launcher recognizes the commands, flags and error codes; its profiles are not imported (ADR 0003).
 - A configured skill list is gone: favorites replace it, and launch orders always offers Commodore first. A Commodore the skill index cannot find is shown disabled ("Commodore not found") and cannot launch.
 - Admiral's data dir is `~/.admiral/` too (ADR 0012).
 

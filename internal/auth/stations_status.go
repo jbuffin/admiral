@@ -32,7 +32,7 @@ type Summary struct {
 	Fleets  []FleetSummary `json:"fleets"`
 }
 
-// FleetSummary names one configured fleet and how its station colours it.
+// FleetSummary names one configured fleet and how its station colors it.
 type FleetSummary struct {
 	Key        string `json:"key"`
 	Name       string `json:"name"`
@@ -43,7 +43,7 @@ type FleetSummary struct {
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
-// UnmarshalJSON drops a bad colour field alone: another station chooses it, and it must not hide the fleet.
+// UnmarshalJSON drops a bad color field alone: another station chooses it, and it must not hide the fleet.
 func (f *FleetSummary) UnmarshalJSON(data []byte) error {
 	var got struct {
 		Key        string          `json:"key"`

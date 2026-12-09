@@ -15,7 +15,7 @@ export const openCount = (prs: MooredPR[] | undefined): number => open(prs).leng
 const by = (author: string | undefined) => (author ? ` by @${author}` : '');
 const plural = (n: number) => (n === 1 ? '1 PR' : `${n} PRs`);
 
-/** Each merge reason in lower-case words, naming the PR's base or "its base"; the summary reads them as they are and the reasons bar capitalises them. */
+/** Each merge reason in lower-case words, naming the PR's base or "its base"; the summary reads them as they are and the reasons bar capitalizes them. */
 function reasonWords(base?: string): Record<string, string> {
   const b = base || 'its base';
   return {

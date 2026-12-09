@@ -124,7 +124,7 @@ func runCLI(ctx context.Context, limit time.Duration, verbose bool, args ...stri
 	if err := cmd.Run(); err != nil {
 		switch {
 		case parent.Err() != nil:
-			return nil, fmt.Errorf("tailscale %s was cancelled", strings.Join(args, " "))
+			return nil, fmt.Errorf("tailscale %s was canceled", strings.Join(args, " "))
 		case ctx.Err() != nil:
 			msg := fmt.Sprintf("tailscale %s timed out after %s", strings.Join(args, " "), limit)
 			if verbose {

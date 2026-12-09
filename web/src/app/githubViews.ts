@@ -96,7 +96,7 @@ export function plainWords(query: string): string {
   for (const t of rest) {
     const label = LABEL.exec(t);
     if (SUFFIX[t]) suffixes.push(SUFFIX[t]);
-    else if (label) suffixes.push(`${label[1] ? 'not ' : ''}labelled "${label[2]}"`);
+    else if (label) suffixes.push(`${label[1] ? 'not ' : ''}labeled "${label[2]}"`);
     else return query;
   }
   const lead = roles[0] === 'review-requested:@me' ? 'PRs where you are a requested reviewer' : `${subject} ${ROLES[roles[0]]}`;

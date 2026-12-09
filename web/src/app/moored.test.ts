@@ -297,7 +297,7 @@ describe('orderRowAction', () => {
     expect(a).toMatchObject({ ship: s, word: 'Underway', needsYou: false, again: null });
   });
 
-  it('colours the pill of a needs_you ship', () => {
+  it('colors the pill of a needs_you ship', () => {
     const a = shipAction(act([on({ status: 'needs_you', url: issue })], order({ url: issue })));
     expect(a).toMatchObject({ word: 'Needs you', needsYou: true, again: null });
   });

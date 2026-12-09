@@ -268,7 +268,7 @@ describe.each([
     ]);
   });
 
-  it("takes only the other station's acknowledgement and pushes", async () => {
+  it("takes only the other station's acknowledgment and pushes", async () => {
     const { seen } = followAt(STUDIO);
     opened();
     opened(UNKNOWN);

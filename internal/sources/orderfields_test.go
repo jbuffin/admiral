@@ -416,7 +416,7 @@ func TestParseOrdersDropsAWrongTypedFieldAndKeepsTheOrderAndItsNeighbours(t *tes
 					absent(t, m, "the order", field)
 				}
 				if got[0].Author != "alice" {
-					t.Errorf("the neighbour = %+v, want its author kept", got[0])
+					t.Errorf("the neighbor = %+v, want its author kept", got[0])
 				}
 			})
 		}

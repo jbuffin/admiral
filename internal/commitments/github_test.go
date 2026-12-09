@@ -701,7 +701,7 @@ func TestACommitmentRecordedAfterAPollIsNotJudgedOnThatPollsAnswer(t *testing.T)
 	}
 }
 
-// One URL a call leaves out without saying why is not answered: its commitment waits while its neighbours get their verdicts.
+// One URL a call leaves out without saying why is not answered: its commitment waits while its neighbors get their verdicts.
 func TestAURLLeftOutOfABatchWithoutAReasonWaitsBesideAnsweredAndGoneOnes(t *testing.T) {
 	const (
 		answered = "https://github.com/acme/widgets/pull/21"

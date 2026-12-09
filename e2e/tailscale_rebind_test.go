@@ -231,7 +231,7 @@ func TestModeOffMovesTailnetBrowsersToTheLAN(t *testing.T) {
 
 func (p *tsProc) otherDevicesBound(t *testing.T) bool {
 	t.Helper()
-	until(t, "serve is recognised", func() bool { return len(p.remote(t, "/api/remote").failed()) == 0 })
+	until(t, "serve is recognized", func() bool { return len(p.remote(t, "/api/remote").failed()) == 0 })
 	return true
 }
 

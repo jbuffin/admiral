@@ -1,4 +1,4 @@
-// The colour each of another station's fleets is painted with, as listing the stations reports it.
+// The color each of another station's fleets is painted with, as listing the stations reports it.
 package auth_test
 
 import (
@@ -52,17 +52,17 @@ func listedPaint(t *testing.T, g *rig) paintView {
 
 func TestStationListPaintsAnotherStationsFleetsAsThatStationDoes(t *testing.T) {
 	for name, c := range map[string]struct{ sent, want string }{
-		"a palette colour":    {`,"color":"#1a2B3c","ink":"#FFFFFF","color_index":0`, "work color=#1a2B3c ink=#FFFFFF color_index=0"},
+		"a palette color":     {`,"color":"#1a2B3c","ink":"#FFFFFF","color_index":0`, "work color=#1a2B3c ink=#FFFFFF color_index=0"},
 		"a counter past five": {`,"color":"#101010","ink":"#ffffff","color_index":7`, "work color=#101010 ink=#ffffff color_index=7"},
-		"a custom colour":     {`,"color":"#101010","ink":"#ffffff"`, "work color=#101010 ink=#ffffff color_index=absent"},
-		"a colour that is no hex": {`,"color":"red;background:url(x)","ink":"#ffffff","color_index":1`,
+		"a custom color":      {`,"color":"#101010","ink":"#ffffff"`, "work color=#101010 ink=#ffffff color_index=absent"},
+		"a color that is no hex": {`,"color":"red;background:url(x)","ink":"#ffffff","color_index":1`,
 			"work color= ink=#ffffff color_index=1"},
 		"a short hex ink":    {`,"color":"#101010","ink":"#fff"`, "work color=#101010 ink= color_index=absent"},
 		"a negative counter": {`,"color":"#101010","color_index":-1`, "work color=#101010 ink= color_index=absent"},
 		"an absurd counter":  {`,"color":"#101010","color_index":1000000000000`, "work color=#101010 ink= color_index=absent"},
 		"a broken counter":   {`,"color":"#101010","color_index":1.5`, "work color=#101010 ink= color_index=absent"},
 		"a worded counter":   {`,"color":"#101010","color_index":"2"`, "work color=#101010 ink= color_index=absent"},
-		"a numbered colour":  {`,"color":7,"ink":"#ffffff"`, "work color= ink=#ffffff color_index=absent"},
+		"a numbered color":   {`,"color":7,"ink":"#ffffff"`, "work color= ink=#ffffff color_index=absent"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newStatusRig(t)

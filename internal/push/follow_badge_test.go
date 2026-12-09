@@ -241,7 +241,7 @@ func TestAViewDuringTheWatchersCountKeepsTheViewedBadge(t *testing.T) {
 	<-blocked
 	remote.Store(0)
 	go func() { r.f.BadgeMoved(); close(moved) }()
-	// Give an unserialised recount the chance to finish and be overwritten by the older count; serialised, it waits for the pass.
+	// Give an unserialized recount the chance to finish and be overwritten by the older count; serialized, it waits for the pass.
 	for i := 0; i < 2000; i++ {
 		runtime.Gosched()
 	}

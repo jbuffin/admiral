@@ -237,7 +237,7 @@ func TestABriefNamesACampaignCommitmentsCampaignAndCountsItsChildren(t *testing.
 	t.Parallel()
 	r := newBriefRig(t)
 	r.set(func() {
-		r.campaigns = []follow.Followed{{ID: "camp-1", URL: "https://github.com/acme/widgets/issues/20", Fleet: "home", Tree: &github.TreeNode{Number: 20, Title: "Ship the harbour", URL: "https://github.com/acme/widgets/issues/20", Repo: "acme/widgets"}}}
+		r.campaigns = []follow.Followed{{ID: "camp-1", URL: "https://github.com/acme/widgets/issues/20", Fleet: "home", Tree: &github.TreeNode{Number: 20, Title: "Ship the harbor", URL: "https://github.com/acme/widgets/issues/20", Repo: "acme/widgets"}}}
 	})
 	path := filepath.Join(r.home, "chat", "home", "ledger.jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -253,7 +253,7 @@ func TestABriefNamesACampaignCommitmentsCampaignAndCountsItsChildren(t *testing.
 	}
 	r.Tick()
 	got := r.brief("home")
-	for _, want := range []string{"c-camp01", "work on Ship the harbour", "1 launched", "1 waiting"} {
+	for _, want := range []string{"c-camp01", "work on Ship the harbor", "1 launched", "1 waiting"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("brief = %q, want it to hold %q", got, want)
 		}

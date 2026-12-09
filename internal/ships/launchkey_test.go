@@ -441,7 +441,7 @@ func TestASourcelessIssueURLMustBeHttpsOnAHostTheFleetUses(t *testing.T) {
 	}
 	got := r.mustLaunch(t, func(q *launcher.Request) { q.Issues = []string{"https://GitHub.com/Acme/Widgets/issues/41/"} })
 	if got.URL != keyIssueA {
-		t.Errorf("ship url = %q, want the normalised %q", got.URL, keyIssueA)
+		t.Errorf("ship url = %q, want the normalized %q", got.URL, keyIssueA)
 	}
 }
 
@@ -466,7 +466,7 @@ func (r *wakeRig) promptRig(key *string) {
 	r.s.ChatPrompt = func(string) string { return *key }
 }
 
-func freeform(q *launcher.Request) { q.Text = "look at the harbour log" }
+func freeform(q *launcher.Request) { q.Text = "look at the harbor log" }
 
 func TestAnActorsSecondFreeformLaunchInOnePromptIsRefusedNamingTheFirst(t *testing.T) {
 	t.Parallel()

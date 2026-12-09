@@ -670,7 +670,7 @@ test('a Copilot ship shows its conversation in the Conversation tab, shows a lin
   await admiral.start({ env: withFakeGh(admiral) });
   const hook = (event: string, extra: object) => `copilothook ${event} ${JSON.stringify({ sessionId: 'x', cwd: '.', hook_event_name: event, ...extra })}`;
   const hooks = [hook('preToolUse', { toolName: 'ask_user', toolCallId: 'fake-ask-call', toolArgs: {} }), hook('notification', { notification_type: 'elicitation_dialog', title: 'Input needed', message: 'Information requested' })].join('\n');
-  const pilot = await launchShip(admiral, { fleet: 'alpha', harness: 'copilot', cue: `record\nevents Copilot reads events.jsonl\nwait more\nevents Appended while the view was open\nask Which colour?|Red|Green|Blue\n${hooks}\nwait echo\nprompted Please rebase onto main\n` });
+  const pilot = await launchShip(admiral, { fleet: 'alpha', harness: 'copilot', cue: `record\nevents Copilot reads events.jsonl\nwait more\nevents Appended while the view was open\nask Which color?|Red|Green|Blue\n${hooks}\nwait echo\nprompted Please rebase onto main\n` });
   await page.goto(admiral.url + 'app/ships?fleet=alpha');
   await rowLink(page, pilot).tap();
   await expect(viewTab(page, 'Conversation')).toHaveAttribute('aria-selected', 'true');
@@ -1002,7 +1002,7 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   await expect(main.locator('.chat-card', { hasText: 'Which database should the login use?' })).toHaveCount(0);
 
   // A reply in words under an open card reaches AdmiralBot behind a header naming the card, and the thread shows only the engineer's words.
-  seedInboxItem(admiral, '_admiral', { id: 'camp-words', kind: 'campaign_draft', title: 'AdmiralBot drafted a campaign', campaign_draft: { fleet: 'harbor', repo: 'acme/widgets', title: 'Speed up the harbour map', body: 'Load the map in under a second.', via: 'admiralbot' } });
+  seedInboxItem(admiral, '_admiral', { id: 'camp-words', kind: 'campaign_draft', title: 'AdmiralBot drafted a campaign', campaign_draft: { fleet: 'harbor', repo: 'acme/widgets', title: 'Speed up the harbor map', body: 'Load the map in under a second.', via: 'admiralbot' } });
   const words = main.locator('.chat-card', { hasText: 'AdmiralBot drafted a campaign' });
   await expect(words).toBeVisible();
   await words.getByRole('textbox', { name: 'Reply to AdmiralBot' }).fill('Hold this one until the port is chosen');
@@ -1019,15 +1019,15 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
 
   // A ship AdmiralBot launched is a link in its reply, and tapping it opens the ship's screen in this page.
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
-  const launchText = 'Read the harbour log and report the three newest errors.';
-  const launched = await launchAsAdmiralBot(admiral, 'harbor', launchText, 'to look at the harbour log');
+  const launchText = 'Read the harbor log and report the three newest errors.';
+  const launched = await launchAsAdmiralBot(admiral, 'harbor', launchText, 'to look at the harbor log');
   // The launch line says what was sent and why; its launch text opens by touch.
-  await expect(main).toContainText('Sent a quick ship to look at the harbour log');
+  await expect(main).toContainText('Sent a quick ship to look at the harbor log');
   await expect(main.getByText(launchText, { exact: true })).toHaveCount(0);
   await main.getByRole('button', { name: /launch text/i }).tap();
   await expect(main.getByText(launchText, { exact: true })).toBeVisible();
-  chatSays(admiral, 'harbor', [line.assistant(`I launched **${launched.name}** to look at the harbour log.`)], true);
-  await expect(main).toContainText(`I launched ${launched.name} to look at the harbour log.`);
+  chatSays(admiral, 'harbor', [line.assistant(`I launched **${launched.name}** to look at the harbor log.`)], true);
+  await expect(main).toContainText(`I launched ${launched.name} to look at the harbor log.`);
   const shipLink = main.locator('.msg.assistant').getByRole('link', { name: launched.name, exact: true });
   await expect(shipLink).toHaveCount(1);
   await expect(shipLink).not.toHaveAttribute('target', /.+/);
@@ -1049,7 +1049,7 @@ test("a scout AdmiralBot sends for the engineer's request shows its launch line,
   const main = page.getByRole('main');
   const checked = await page.request.post(admiral.url + 'api/v1/harness-capabilities/check', { data: { fleet: 'harbor', harness: 'claude' } });
   expect(checked.ok()).toBe(true);
-  const request = 'Read the harbour log and tell me the newest error';
+  const request = 'Read the harbor log and tell me the newest error';
   const box = main.getByRole('textbox', { name: 'Message AdmiralBot' });
   await box.fill(request);
   await main.getByRole('button', { name: 'Send', exact: true }).tap();
@@ -1058,10 +1058,10 @@ test("a scout AdmiralBot sends for the engineer's request shows its launch line,
   await expect(main).toContainText(request);
   chatPrompts(admiral, 'harbor');
   // The fake AdmiralBot answers the request with launch_ship over MCP, as its model would.
-  chatLaunches(admiral, 'harbor', { harness: 'claude', scout: true, dir: join(admiral.home, 'proj'), text: 'Read the harbour log and report the newest error.', reason: 'to look at the harbour log' });
+  chatLaunches(admiral, 'harbor', { harness: 'claude', scout: true, dir: join(admiral.home, 'proj'), text: 'Read the harbor log and report the newest error.', reason: 'to look at the harbor log' });
   await expect.poll(() => chatLaunchReply(admiral, 'harbor'), { message: 'launch_ship answered' }).not.toBe('');
   expect(JSON.parse(chatLaunchReply(admiral, 'harbor')).isError).toBe(false);
-  await expect(main).toContainText('Sent a scout to look at the harbour log');
+  await expect(main).toContainText('Sent a scout to look at the harbor log');
   // The scout keeps findings while it waits, then sails off.
   const rec = join(admiral.home, 'rec');
   await expect.poll(() => readdirSync(rec).filter((d) => d !== chatSession('harbor') && existsSync(join(rec, d, 'recorded'))).length).toBe(1);
@@ -1094,18 +1094,18 @@ test("a scout AdmiralBot sends for the engineer's request shows its launch line,
 
 test("scouts launched together report in one turn naming each, while a quick ship from the same prompt reports in its own", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true, turnChat: 'harbor' });
-  chatSays(admiral, 'harbor', [line.user('Look into the harbour log with two scouts and a quick ship')]);
+  chatSays(admiral, 'harbor', [line.user('Look into the harbor log with two scouts and a quick ship')]);
   await admiral.start({ env: mooringEnv(admiral, '300ms') });
   const watch = watchPage(page, admiral.url);
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const main = page.getByRole('main');
-  await expect(main).toContainText('Look into the harbour log with two scouts and a quick ship');
+  await expect(main).toContainText('Look into the harbor log with two scouts and a quick ship');
   const checked = await page.request.post(admiral.url + 'api/v1/harness-capabilities/check', { data: { fleet: 'harbor', harness: 'claude' } });
   expect(checked.ok()).toBe(true);
   chatPrompts(admiral, 'harbor');
-  const first = await launchAsAdmiralBot(admiral, 'harbor', 'Read the harbour log and report the newest error.', 'to read the harbour log', true, true);
+  const first = await launchAsAdmiralBot(admiral, 'harbor', 'Read the harbor log and report the newest error.', 'to read the harbor log', true, true);
   const second = await launchAsAdmiralBot(admiral, 'harbor', 'Read the tide table and report the newest error.', 'to read the tide table', true, true);
-  const quick = await launchAsAdmiralBot(admiral, 'harbor', 'Fix the harbour log typo.', 'to fix the typo', true);
+  const quick = await launchAsAdmiralBot(admiral, 'harbor', 'Fix the harbor log typo.', 'to fix the typo', true);
   // Each scout and the quick ship get a card as they end; none of their report turns reaches the chat while the engineer's turn is open.
   await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(3);
   expect(chatReceived(admiral, 'harbor')).not.toContain('[Report: ');

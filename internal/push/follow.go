@@ -61,7 +61,7 @@ type follower struct {
 type Followers struct {
 	cfg FollowersConfig
 
-	// badgeMu serialises counting the badge, and is taken before f.mu and the getter's own locks, never under f.mu.
+	// badgeMu serializes counting the badge, and is taken before f.mu and the getter's own locks, never under f.mu.
 	badgeMu sync.Mutex
 
 	mu          sync.Mutex

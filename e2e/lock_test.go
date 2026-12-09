@@ -192,7 +192,7 @@ func TestLockBlocksALaunchNamingItUntilItEnds(t *testing.T) {
 	held := w.waitHeld(l)
 	if len(held.Holders) != 1 || held.Holders[0].Kind != "lock" ||
 		held.Holders[0].Label != fmt.Sprintf("admiral lock (pid %d): sh", l.cmd.Process.Pid) {
-		t.Errorf("phone holders = %+v, want one lock labelled `admiral lock (pid %d): sh`", held.Holders, l.cmd.Process.Pid)
+		t.Errorf("phone holders = %+v, want one lock labeled `admiral lock (pid %d): sh`", held.Holders, l.cmd.Process.Pid)
 	}
 
 	req := w.autopilotLaunch("claude", "lockedlaunch", map[string]any{"resources": []string{"phone"}})

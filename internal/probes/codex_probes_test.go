@@ -295,7 +295,7 @@ func TestCodexFenceProbeFailuresEachSayWhy(t *testing.T) {
 				t.Error("a failed run is stored as proven")
 			}
 			seen[mode] = l.Detail
-			c.read(t, "argv") // the stand-in ran, so the failure is the probe's judgement
+			c.read(t, "argv") // the stand-in ran, so the failure is the probe's judgment
 		})
 	}
 	for a, da := range seen {
@@ -341,7 +341,7 @@ func TestCodexConfigHomeProbeFailuresEachSayWhy(t *testing.T) {
 				t.Errorf("detail = %q, want one line saying %q", l.Detail, text)
 			}
 			seen[mode] = l.Detail
-			c.read(t, "argv") // the stand-in ran, so the failure is the probe's judgement
+			c.read(t, "argv") // the stand-in ran, so the failure is the probe's judgment
 		})
 	}
 	for a, da := range seen {

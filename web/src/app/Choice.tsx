@@ -9,7 +9,7 @@ export function Choice<T extends string | number>({ legend, help, values, value,
   value: T;
   label: (v: T) => string;
   disabled: boolean;
-  /** Values shown greyed out and not selectable. */
+  /** Values shown grayed out and not selectable. */
   unavailable?: T[];
   /** Why a value is unavailable, by value; shown inside the row under the chips and read with the chip. */
   notes?: (v: T) => ComponentChildren;

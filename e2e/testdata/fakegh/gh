@@ -125,7 +125,7 @@
 #     {"data":{"repository":{"viewerDefaultMergeMethod":"METHOD"}}} with METHOD
 #     from $FAKEGH_DIR/default_merge_method (MERGE, SQUASH or REBASE; none:
 #     MERGE). With $FAKEGH_DIR/default_merge_method.fail it exits 1 and prints
-#     that file on stderr. Every merge-flavoured call also records $GH_REPO and
+#     that file on stderr. Every merge-flavored call also records $GH_REPO and
 #     the working directory (see env and cwd above).
 #
 #   gh api graphql ...   (the PR tab's single-PR detail query)

@@ -141,7 +141,7 @@ func (s *Service) checkTrigger(cfg *config.Config, f config.Fleet, t ledger.Trig
 	return t, ""
 }
 
-// checkLaunch judges a launch spec by the rules the launch itself will apply, short of live capacity, and returns it normalised for the ledger.
+// checkLaunch judges a launch spec by the rules the launch itself will apply, short of live capacity, and returns it normalized for the ledger.
 func (s *Service) checkLaunch(cfg *config.Config, f config.Fleet, raw json.RawMessage) (json.RawMessage, *launcher.Error) {
 	bad := func(format string, a ...any) *launcher.Error {
 		return &launcher.Error{Status: http.StatusUnprocessableEntity, Msg: fmt.Sprintf(format, a...)}

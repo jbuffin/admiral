@@ -5,7 +5,7 @@
  * template with {{holes}}, <sc-if>, <sc-for> and a `class Component extends
  * DCLogic` whose renderVals() feeds the template. This file renders that same
  * template with React so the prototype runs in any browser, outside the design
- * canvas. It is a reference for behaviour and look, not production code.
+ * canvas. It is a reference for behavior and look, not production code.
  *
  * One extension beyond that format: <sc-def>/<sc-use> partials, so the chat
  * reuses the inbox's question card instead of copying it. The design canvas

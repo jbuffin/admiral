@@ -158,7 +158,7 @@ func TestUndoRemovesOnlyTheShipsCloneAndNotItsNeighboursOrTheHome(t *testing.T) 
 		t.Fatalf("undo = %d, want 200", code)
 	}
 	if !exists(filepath.Join(neighbour, "work.txt")) || !exists(filepath.Join(u.rig.home, "checkouts")) {
-		t.Error("a neighbouring clone or checkouts/ itself was removed")
+		t.Error("a neighboring clone or checkouts/ itself was removed")
 	}
 }
 

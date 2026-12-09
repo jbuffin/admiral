@@ -19,7 +19,7 @@ import (
 // draftState is what Admiral holds of one drafting ship, in memory only: the ship can rewrite its own pane options
 // and anything under $ADMIRAL_HOME, so what it filed is what Admiral followed, not what the ship says.
 type draftState struct {
-	run      sync.Mutex // serialises reads of the ref, follows and the end item
+	run      sync.Mutex // serializes reads of the ref, follows and the end item
 	mu       sync.Mutex // guards the fields below; never held across a follow
 	followed string     // the issue URL followed from this ship's ref
 	notice   string

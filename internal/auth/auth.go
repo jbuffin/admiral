@@ -325,7 +325,7 @@ func (a *Auth) serve(w http.ResponseWriter, r *http.Request, next http.Handler, 
 }
 
 // The bridge's sockets end too: their handlers read with the request's context,
-// which is cancelled when the device is revoked.
+// which is canceled when the device is revoked.
 func (a *Auth) track(w http.ResponseWriter, r *http.Request, next http.Handler, id string, rt route) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

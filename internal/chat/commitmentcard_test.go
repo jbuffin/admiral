@@ -10,7 +10,7 @@ import (
 )
 
 func commitmentCard() commitments.Card {
-	return commitments.Card{ID: "commitment-c1-launched", Commitment: "c1", Text: "ferry the harbour quartz", Outcome: commitments.OutcomeLaunched, Ship: "saltpaw-2"}
+	return commitments.Card{ID: "commitment-c1-launched", Commitment: "c1", Text: "ferry the harbor quartz", Outcome: commitments.OutcomeLaunched, Ship: "saltpaw-2"}
 }
 
 func TestACommitmentCardIsAppendedToTheFleetChatWithItsOutcome(t *testing.T) {
@@ -30,7 +30,7 @@ func TestACommitmentCardIsAppendedToTheFleetChatWithItsOutcome(t *testing.T) {
 	if e.ID != "commitment-c1-launched" || e.Kind != chatlog.KindCommitment {
 		t.Errorf("entry = %+v, want ID commitment-c1-launched and kind commitment", e)
 	}
-	if e.Text != "ferry the harbour quartz" {
+	if e.Text != "ferry the harbor quartz" {
 		t.Errorf("entry text = %q, want the commitment's text", e.Text)
 	}
 	var card struct {
@@ -73,7 +73,7 @@ func TestACommitmentCardStartsNoTurnAndStaysOutOfTheBrief(t *testing.T) {
 	if b := r.brief("work"); !strings.Contains(b, "where are the lanterns") {
 		t.Fatalf("the brief holds no recent message, so the card check below proves nothing:\n%s", b)
 	}
-	if b := r.brief("work"); strings.Contains(b, "ferry the harbour quartz") {
+	if b := r.brief("work"); strings.Contains(b, "ferry the harbor quartz") {
 		t.Errorf("the brief holds the card text, want its last messages to skip cards:\n%s", b)
 	}
 }

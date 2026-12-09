@@ -845,7 +845,7 @@ func TestLaunchASliceRefusesWhatIsNotASlice(t *testing.T) {
 		{"one issue", sliceBody(31), 400, ""},
 		{"no issue", map[string]any{"issues": []string{}, "harness": "claude", "dir": "/work/x"}, 400, ""},
 		{"a URL twice", sliceBody(31, 32, 31), 400, ""},
-		{"a URL twice once normalised", trailing, 400, ""},
+		{"a URL twice once normalized", trailing, 400, ""},
 		{"child_url and issues together", both, 400, ""},
 		{"not in the campaign", sliceBody(31, 99), 404, ""},
 		{"a parent", sliceBody(31, 40), 400, ""},

@@ -117,4 +117,4 @@ Before you open a pull request, run `make check` (build, lint and unit tests; wh
 - [Plugin guide](docs/plugins.md): write an order source plugin.
 - [Personal builds](docs/personal-builds.md): build with the official harness logos.
 
-Admiral is released under the MIT License ([`LICENSE`](LICENSE)); its bundled third-party code keeps its own licences, listed in `THIRD_PARTY_NOTICES`. Admiral is not affiliated with or endorsed by Anthropic, OpenAI or GitHub. Claude, Codex, Copilot and their logos are trademarks of their owners.
+Admiral is released under the MIT License ([`LICENSE`](LICENSE)); its bundled third-party code keeps its own licenses, listed in `THIRD_PARTY_NOTICES`. Admiral is not affiliated with or endorsed by Anthropic, OpenAI or GitHub. Claude, Codex, Copilot and their logos are trademarks of their owners.

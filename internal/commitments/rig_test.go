@@ -241,7 +241,7 @@ func launchAt(when time.Time) ledger.Commitment {
 }
 
 func remindNone() ledger.Commitment {
-	return ledger.Commitment{Text: "remember the harbour log", Trigger: ledger.Trigger{Kind: ledger.TriggerNone}, Action: ledger.ActionRemind}
+	return ledger.Commitment{Text: "remember the harbor log", Trigger: ledger.Trigger{Kind: ledger.TriggerNone}, Action: ledger.ActionRemind}
 }
 
 // shipTrigger watches ship saltpaw as launched an hour before t0, with a remind as its action.

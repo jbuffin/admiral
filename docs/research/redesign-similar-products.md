@@ -2,7 +2,7 @@
 
 > Research for the Admiral redesign map, 2026-11-09.
 
-Researched 2026-11-09. Every URL below loaded for me unless marked **(not verified)** or **(blocked to fetcher)**. Third-party reviews are labelled as such. Where I could not see a screenshot, the layout description comes from the vendor's text.
+Researched 2026-11-09. Every URL below loaded for me unless marked **(not verified)** or **(blocked to fetcher)**. Third-party reviews are labeled as such. Where I could not see a screenshot, the layout description comes from the vendor's text.
 
 ---
 
@@ -27,7 +27,7 @@ The owner confirmed Grok Bot is the model. OpenClaw's Control UI stays the close
   - Product page: <https://x.ai/bot> **(blocked to fetcher, 403)**
   - Changelog: <https://x.ai/changelog/bot> **(blocked to fetcher)**
   - Reviews: <https://latent.space/p/grok-bot>, <https://www.chatprd.ai/how-i-ai/how-i-ai-my-hands-on-review-of-grokbot-cursor-origin-and-the-grok-46-model>, <https://www.mindstudio.ai/blog/grok-bot-ai-agent-fleet/>
-- **Layout:** a list of Bots (left), each Bot is a chat thread (centre), and you can open the Bot's computer like a remote desktop and take over (for CAPTCHA or 2FA). There is a plugin panel, a "Teach a task" button (screen-record yourself and it becomes a skill), and a Routines section. Settings sit top right; permissions are under Settings > General > Agent.
+- **Layout:** a list of Bots (left), each Bot is a chat thread (center), and you can open the Bot's computer like a remote desktop and take over (for CAPTCHA or 2FA). There is a plugin panel, a "Teach a task" button (screen-record yourself and it becomes a skill), and a Routines section. Settings sit top right; permissions are under Settings > General > Agent.
 - **Features worth borrowing:**
   - **Agents as named teammates.** Each has a role description, and a Bot that gets an out-of-scope task forwards it to the Bot whose description matches. A "Chief of Staff" Bot manages the others, and several Bots can share a group chat.
   - **Routines:** cron-like schedules plus event triggers (Slack message, GitHub event, Teams). They run while your devices are off.
@@ -76,7 +76,7 @@ The owner confirmed Grok Bot is the model. OpenClaw's Control UI stays the close
 
 - **What it is:** a Mac app that runs Claude Code, Codex, Cursor and OpenCode agents in parallel, one isolated workspace (git worktree and branch) each. There is now also Conductor Cloud and an iOS app.
 - **Pages:** <https://www.conductor.build> · docs <https://www.conductor.build/docs> · workflow <https://www.conductor.build/docs/concepts/workflow> · changelog <https://www.conductor.build/changelog> (0.94.0 on Nov 9, 2026) · Dispatcher <https://www.conductor.build/changelog/0.63.0-cursor-support-dispatcher> · Sections and routines <https://www.conductor.build/changelog/0.85.0-sections-routines-and-a-new-model-picker> · iOS <https://www.conductor.build/changelog/0.90.0-conductor-for-ios>
-- **Layout:** a left sidebar of workspaces grouped by repo, with user-defined **Sections** since 0.85. The centre is the agent chat; the right side has a terminal, a Diff Viewer (⌘⇧D) and a **Checks** tab (git status, CI, deployments, PR comments, todos).
+- **Layout:** a left sidebar of workspaces grouped by repo, with user-defined **Sections** since 0.85. The center is the agent chat; the right side has a terminal, a Diff Viewer (⌘⇧D) and a **Checks** tab (git status, CI, deployments, PR comments, todos).
 - **Borrow:**
   - **Dispatcher** (⌘N): a quick-launch prompt box with a "create more" toggle, so you can fire off several tasks in a row.
   - Create a workspace from a branch, PR, GitHub issue or Linear issue.
@@ -138,7 +138,7 @@ The owner confirmed Grok Bot is the model. OpenClaw's Control UI stays the close
 
 ### Omnara, pivoted
 
-- **What it is:** it started as a mobile and web command centre for Claude Code and Codex (YC S25; iOS app still listed at <https://apps.apple.com/app/id6748426727>). It has **pivoted** to an open-source durable-agent runtime and API, with approvals (Allow/Deny with who approved), an event timeline, and Slack/Discord/GitHub integrations.
+- **What it is:** it started as a mobile and web command center for Claude Code and Codex (YC S25; iOS app still listed at <https://apps.apple.com/app/id6748426727>). It has **pivoted** to an open-source durable-agent runtime and API, with approvals (Allow/Deny with who approved), an event timeline, and Slack/Discord/GitHub integrations.
 - **Pages:** <https://omnara.com> · <https://github.com/omnara-ai/omnara>
 - **Borrow:** per-tool policy (run / require approval / block), an audit trail of who approved what, and a streaming event timeline.
 
@@ -148,7 +148,7 @@ The owner confirmed Grok Bot is the model. OpenClaw's Control UI stays the close
 - **Pages:** <https://paradev.com/> · <https://paradev.com/agent-orchestration> · docs <https://docs.paradev.com> **(not verified)** · code <https://github.com/paradevai/paradev> **(not verified)**
 - **Layout** (the clearest match for the user's "project list + pane + terminal" idea):
   - **Left sidebar:** Workspaces, Automations and Pages, with workspaces grouped by *host* (desktop, cloud, gpu-box, mobile, cli). Each row shows status and diff counts.
-  - **Centre:** the agent terminal.
+  - **Center:** the agent terminal.
   - **Right panel:** Files, Changes and Review tabs.
 - **Borrow:**
   - Host grouping maps onto Admiral fleets.
@@ -332,7 +332,7 @@ The owner confirmed Grok Bot is the model. OpenClaw's Control UI stays the close
 
 ### Recurring layout patterns
 
-1. **Three columns: sessions, agent, review** (Conductor, Paradev, Claude desktop, OpenClaw, Codex). A left sidebar lists sessions or workspaces grouped by project, host or user-defined section. The centre holds the agent chat or terminal. A right rail holds Changes/Diff, Checks/CI, Files and a terminal tab. This is the dominant professional pattern, and it matches the user's "project list + pane + fly-out terminal" idea.
+1. **Three columns: sessions, agent, review** (Conductor, Paradev, Claude desktop, OpenClaw, Codex). A left sidebar lists sessions or workspaces grouped by project, host or user-defined section. The center holds the agent chat or terminal. A right rail holds Changes/Diff, Checks/CI, Files and a terminal tab. This is the dominant professional pattern, and it matches the user's "project list + pane + fly-out terminal" idea.
 2. **Status-grouped lists instead of free-form canvases.** These products converge on roughly five buckets:
    - Devin: Working / Ready / Blocked / Inactive.
    - Claude Projects: Ready for review / Waiting on you / Working / Landing / Idle / Resolved.
@@ -371,7 +371,7 @@ The owner confirmed Grok Bot is the model. OpenClaw's Control UI stays the close
 1. <https://code.claude.com/docs/en/claude-projects>: the Overview pane's status groups, inline thread cards and next-step buttons. The best model for "orders → ships → inbox".
 2. <https://docs.openclaw.ai/releases/2026.8.1/the-new-web-ui>: a professional local web Control UI with a sidebar, child-session tree, in-thread approvals and a mobile drawer. Likely the "-bot" product.
 3. <https://x.ai/bot/guides/grok-bot-101>: Grok Bot's named-agent fleet, routines, prompt-based permissions and reviewer agent. The other "-bot" candidate.
-4. <https://paradev.com/>: Superset, now Paradev. The cleanest picture of a sidebar grouped by host, a centre terminal and a right-hand Changes/Review layout.
+4. <https://paradev.com/>: Superset, now Paradev. The cleanest picture of a sidebar grouped by host, a center terminal and a right-hand Changes/Review layout.
 5. <https://claude.com/blog/claude-code-desktop-redesign>: drag-and-drop panes, status filters, auto-archive on merge.
 6. <https://www.conductor.build/docs/concepts/workflow>: the workspace → diff comments → Checks → PR → archive loop.
 7. <https://docs.devin.ai/release-notes/overview.md>: dense, dated UI decisions (status groups, origin filter, hover cards, child-session reveal).

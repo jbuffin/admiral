@@ -862,7 +862,7 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	hex := regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 	fleets := listed.Stations[0].Fleets
 	if len(fleets) != 1 || fleets[0].Key != "w" || !hex.MatchString(fleets[0].Color) || !hex.MatchString(fleets[0].Ink) || fleets[0].ColorIndex == nil {
-		t.Errorf("station A lists B's fleet without its colour: %s", list)
+		t.Errorf("station A lists B's fleet without its color: %s", list)
 	}
 
 	ok(http.MethodPost, through+"/chat/w/start", nil)

@@ -116,7 +116,7 @@ func stationIDs(items []map[string]any) []string {
 		id, _ := it["id"].(string)
 		out = append(out, station+"/"+id)
 	}
-	// The order of a merged list is not part of the behaviour.
+	// The order of a merged list is not part of the behavior.
 	slices.Sort(out)
 	return out
 }
