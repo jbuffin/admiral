@@ -56,6 +56,19 @@ func ops(t *testing.T, factory Factory, bot string) {
 		if got, err := r.h.RestoreSize(r.ctx, s.pane, memo); err != nil || got != base {
 			t.Errorf("RestoreSize to the first memo = %+v, %v; want %+v", got, err, base)
 		}
+		for _, own := range []string{"largest", ""} {
+			r.setOwnWindowSize(r.t, s.pane, own)
+			_, memo, err := r.h.Grow(r.ctx, s.pane, base.Cols+20, base.Rows+10)
+			if err != nil || !memo.Grown {
+				t.Fatalf("own window-size %q: Grow = %+v, %v; want it grown", own, memo, err)
+			}
+			if _, err := r.h.RestoreSize(r.ctx, s.pane, memo); err != nil {
+				t.Fatalf("own window-size %q: RestoreSize: %v", own, err)
+			}
+			if got := r.ownWindowSize(r.t, s.pane); got != own {
+				t.Errorf("window-size after RestoreSize = %q, want %q", got, own)
+			}
+		}
 		if _, _, err := r.h.Grow(r.ctx, "%999", 10, 10); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("Grow of a missing pane = %v, want ErrPaneGone", err)
 		}

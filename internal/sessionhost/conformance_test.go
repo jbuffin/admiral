@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -41,6 +42,18 @@ func TestConformanceModelOnTmux(t *testing.T) {
 			_ = os.RemoveAll(home)
 		})
 		host := sessionhost.Start(home, list)
+		// A pane id names its own server, "%N@socket".
+		run := func(t *testing.T, pane sessionhost.PaneID, verb ...string) string {
+			t.Helper()
+			id, at, _ := strings.Cut(string(pane), "@")
+			args := append([]string{"-S", at}, verb[:len(verb)-1]...)
+			args = append(args, "-t", id, verb[len(verb)-1])
+			out, err := exec.Command("tmux", args...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("tmux %v: %v\n%s", args, err, out)
+			}
+			return strings.TrimSpace(string(out))
+		}
 		return conformance.Subject{Host: host, Crash: kill, Fleets: fleets,
 			Ops: func() sessionhost.Ops { return sessionhost.Open(home, list) },
 			Plant: func(fleet, name string) {
@@ -50,6 +63,21 @@ func TestConformanceModelOnTmux(t *testing.T) {
 				}
 			},
 			CrashFleet: func(fleet string) { end(fleetSock(fleet)) },
+			OwnWindowSize: func(t *testing.T, pane sessionhost.PaneID) string {
+				t.Helper()
+				return run(t, pane, "show-options", "-wqv", "window-size")
+			},
+			SetOwnWindowSize: func(t *testing.T, pane sessionhost.PaneID, value string) {
+				t.Helper()
+				if value == "" {
+					run(t, pane, "set-option", "-wu", "window-size")
+					return
+				}
+				id, at, _ := strings.Cut(string(pane), "@")
+				if out, err := exec.Command("tmux", "-S", at, "set-option", "-w", "-t", id, "window-size", value).CombinedOutput(); err != nil {
+					t.Fatalf("setting window-size: %v\n%s", err, out)
+				}
+			},
 			Hold: func() {
 				_, station, ok := sessionhost.TmuxServers(host)
 				if !ok {

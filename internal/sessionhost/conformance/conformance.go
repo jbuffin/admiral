@@ -29,6 +29,10 @@ type Subject struct {
 	CrashFleet func(fleet string)
 	// Hold, called before Run, keeps the host from reconnecting to a lost station.
 	Hold func()
+	// OwnWindowSize reads the window-size set on the pane's window itself, "" for none, and SetOwnWindowSize sets it;
+	// only the backend can, and RestoreSize must leave it as it found it.
+	OwnWindowSize    func(t *testing.T, pane sessionhost.PaneID) string
+	SetOwnWindowSize func(t *testing.T, pane sessionhost.PaneID, value string)
 }
 
 // Factory makes a Subject for one test and cleans it up with t.Cleanup.
