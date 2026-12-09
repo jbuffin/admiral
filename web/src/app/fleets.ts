@@ -51,15 +51,13 @@ const urlRef = () => new URLSearchParams(loc.value.search).get('fleet');
 
 const NO_CEILING = { level: 'A0' } as const;
 const NO_LIMITS: Limits = {
-  ceilings: { t1: NO_CEILING, t2: NO_CEILING, t3: NO_CEILING, t4: NO_CEILING, fleet: NO_CEILING },
+  ceilings: { t1: NO_CEILING, t2: NO_CEILING, t3: NO_CEILING, fleet: NO_CEILING },
   sender_allowlist: [],
   rates: { launches_per_hour: 0, launches_per_sender_per_day: 0, concurrent: 0 },
   quiet_hours: [],
   repo_allowlist: [],
   wall_clock_minutes: 0,
-  spend: { lookout_call_usd: 0, daily_worker_usd: 0, reviewer_call_usd: 0 },
   quota_hold_percent: 0,
-  write_deny: [],
   skip: { labels: [], senders: [], dedupe_keys: [] },
 };
 

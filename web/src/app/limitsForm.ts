@@ -1,18 +1,10 @@
 export type Level = 'A0' | 'A1' | 'A3' | 'A4' | 'A5';
 export type Restricted = 'investigate' | 'draft_fix';
 
-export interface Threshold {
-  events: number;
-  days: number;
-  level: Level;
-  restricted?: Restricted;
-}
-
 export interface Ceiling {
   level: Level;
   restricted?: Restricted;
   asks_first?: boolean;
-  threshold?: Threshold | null;
 }
 
 export interface Scoped {
@@ -27,15 +19,13 @@ export interface Window {
 }
 
 export interface Limits {
-  ceilings: { t1: Ceiling; t2: Ceiling; t3: Ceiling; t4: Ceiling; fleet: Ceiling };
+  ceilings: { t1: Ceiling; t2: Ceiling; t3: Ceiling; fleet: Ceiling };
   sender_allowlist: string[];
   rates: { launches_per_hour: number; launches_per_sender_per_day: number; concurrent: number };
   quiet_hours: Window[];
   repo_allowlist: string[];
   wall_clock_minutes: number;
-  spend: { lookout_call_usd: number; daily_worker_usd: number; reviewer_call_usd: number };
   quota_hold_percent: number;
-  write_deny: string[];
   skip: { labels: Scoped[]; senders: Scoped[]; dedupe_keys: Scoped[] };
 }
 
@@ -47,7 +37,6 @@ export const LIMIT_FIELDS = [
   'ceilings.t1',
   'ceilings.t2',
   'ceilings.t3',
-  'ceilings.t4',
   'ceilings.fleet',
   'sender_allowlist',
   'rates.launches_per_hour',
@@ -56,20 +45,13 @@ export const LIMIT_FIELDS = [
   'quiet_hours',
   'repo_allowlist',
   'wall_clock_minutes',
-  'spend.lookout_call_usd',
-  'spend.daily_worker_usd',
-  'spend.reviewer_call_usd',
   'quota_hold_percent',
-  'write_deny',
   'skip.labels',
   'skip.senders',
   'skip.dedupe_keys',
 ] as const;
 
 export const LEVELS: Level[] = ['A0', 'A1', 'A3', 'A4', 'A5'];
-
-// An A3 draft fix sits between A3 investigate and A4, as the server ranks it.
-const rank = (level: Level, restricted?: Restricted) => LEVELS.indexOf(level) * 2 + (level === 'A3' && restricted === 'draft_fix' ? 1 : 0);
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -90,14 +72,10 @@ function ceilingPatch(path: string, shown: Ceiling, edited: Ceiling): Record<str
   if (edited.level === 'A3' && shown.level !== 'A3' && edited.restricted !== undefined) patch.restricted = edited.restricted;
   // The server leaves asks_first out when it is off.
   if (path === 'ceilings.t1' && !!shown.asks_first !== !!edited.asks_first) patch.asks_first = !!edited.asks_first;
-  const threshold = edited.threshold;
-  if (path === 'ceilings.t4' && !same(shown.threshold ?? null, threshold ?? null)) patch.threshold = threshold ?? null;
-  // The server refuses a ceiling at or above its threshold, so a raise that reaches the threshold clears it unless the person set a new one.
-  else if (path === 'ceilings.t4' && threshold && ('level' in patch || 'restricted' in patch) && rank(edited.level, edited.restricted) >= rank(threshold.level, threshold.restricted)) patch.threshold = null;
   return Object.keys(patch).length ? patch : null;
 }
 
-/** What a Limits save sends: only the leaves that changed, `null` for each leaf in `resets`, and the T4 threshold the new ceiling would otherwise be refused over. */
+/** What a Limits save sends: only the leaves that changed, `null` for each leaf in `resets`. */
 export function limitsBody(shown: Limits, edited: Limits, resets: string[] = []): LimitsPatch {
   const patch: LimitsPatch = {};
   for (const field of LIMIT_FIELDS) {
@@ -124,17 +102,8 @@ export function normalizeLimits(l: Limits): Limits {
     sender_allowlist: list(l.sender_allowlist),
     quiet_hours: list(l.quiet_hours).map((w) => ({ ...w, weekdays: list(w.weekdays) })),
     repo_allowlist: list(l.repo_allowlist),
-    write_deny: list(l.write_deny),
     skip: { labels: list(l.skip?.labels), senders: list(l.skip?.senders), dedupe_keys: list(l.skip?.dedupe_keys) },
   };
-}
-
-/** The threshold a person gets on turning it on: the preset's, or the level above a ceiling that already reaches it. */
-export function defaultThreshold(ceiling: Ceiling): Threshold {
-  const preset: Threshold = { events: 10, days: 14, level: 'A3', restricted: 'draft_fix' };
-  if (rank(ceiling.level, ceiling.restricted) < rank(preset.level, preset.restricted)) return preset;
-  const next = LEVELS[Math.min(LEVELS.indexOf(ceiling.level) + 1, LEVELS.length - 1)]!;
-  return { events: 10, days: 14, level: next };
 }
 
 /** What to do when the fleet's Limits change under an open form. */

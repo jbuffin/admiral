@@ -164,9 +164,6 @@ func TestOrdersPromptBoundsComeFromTheLimitsConstants(t *testing.T) {
 		fmt.Sprintf("`launches_per_sender_per_day` (1-%d)", b.LaunchRate),
 		fmt.Sprintf("`concurrent` (1-%d)", b.Concurrent),
 		fmt.Sprintf("from 1 to %d", b.WallClockMinutes),
-		fmt.Sprintf("from 0 to %d", b.SpendUSD),
-		fmt.Sprintf("\"events\": 1-%d", b.ThresholdEvents),
-		fmt.Sprintf("\"days\": 1-%d", b.ThresholdDays),
 		fmt.Sprintf("from 1 to %d", b.QuotaHoldPercent),
 	} {
 		if !strings.Contains(prompt, want) {

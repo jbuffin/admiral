@@ -31,7 +31,7 @@ export function saveBody(shown: FleetFields, edited: FleetFields): FleetSave {
 export interface ErrorTarget {
   field: keyof FleetFields | 'limits';
   index?: number;
-  /** The sentence field a Limits error sits under, such as `ceilings.t4`. */
+  /** The sentence field a Limits error sits under, such as `ceilings.t2`. */
   limit?: string;
 }
 

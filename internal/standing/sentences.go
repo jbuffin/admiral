@@ -35,9 +35,6 @@ func tierSentence(who string, c Ceiling) string {
 	if c.AsksFirst && c.Level == A5 {
 		s += ", but Commodore asks first: a request for a team becomes a proposal"
 	}
-	if t := c.Threshold; t != nil {
-		s += fmt.Sprintf("; at %d or more events with the same key in %d days, %s", t.Events, t.Days, outcome(Ceiling{Level: t.Level, Restricted: t.Restricted}))
-	}
 	return s + "."
 }
 
@@ -118,22 +115,17 @@ func SentencesNamed(l Limits, name RoutineNamer) []Sentence {
 	}
 	return []Sentence{
 		{"ceilings.t1", tierSentence("You (T1)", c.T1)},
-		{"ceilings.t2", tierSentence("Allowed people and trackers (T2)", c.T2)},
-		{"ceilings.t3", tierSentence("Strangers (T3)", c.T3)},
-		{"ceilings.t4", tierSentence("Monitor alerts (T4)", c.T4)},
+		{"ceilings.t2", tierSentence("Allowed senders (T2)", c.T2)},
+		{"ceilings.t3", tierSentence("Everyone else (T3)", c.T3)},
 		{"ceilings.fleet", "Whoever the sender, this fleet allows " + outcome(c.Fleet) + "."},
 		{"sender_allowlist", list("Only these senders count as allowed (T2):", "No sender counts as allowed (T2).", l.SenderAllowlist)},
-		{"rates.launches_per_hour", fmt.Sprintf("The fleet starts at most %s an hour, scheduled runs included.", plural(l.Rates.LaunchesPerHour, "ship", "ships"))},
-		{"rates.launches_per_sender_per_day", fmt.Sprintf("One sender can start at most %s a day.", plural(l.Rates.LaunchesPerSenderPerDay, "ship", "ships"))},
+		{"rates.launches_per_hour", fmt.Sprintf("Routines start at most %s an hour, scheduled runs included; past that, events become proposals.", plural(l.Rates.LaunchesPerHour, "ship", "ships"))},
+		{"rates.launches_per_sender_per_day", fmt.Sprintf("One sender's events can start at most %s a day.", plural(l.Rates.LaunchesPerSenderPerDay, "ship", "ships"))},
 		{"rates.concurrent", fmt.Sprintf("At most %s started by an outside event can run at once.", plural(l.Rates.Concurrent, "ship", "ships"))},
 		{"quiet_hours", quietSentence(l.QuietHours)},
 		{"repo_allowlist", repo},
 		{"wall_clock_minutes", fmt.Sprintf("A ship started by an outside event is stopped after %s.", plural(l.WallClockMinutes, "minute", "minutes"))},
-		{"spend.lookout_call_usd", fmt.Sprintf("One Lookout call may cost at most $%.2f.", l.Spend.LookoutCallUSD)},
-		{"spend.daily_worker_usd", fmt.Sprintf("Ships started by outside events may spend at most $%.2f a day.", l.Spend.DailyWorkerUSD)},
-		{"spend.reviewer_call_usd", fmt.Sprintf("One reviewer call may cost at most $%.2f.", l.Spend.ReviewerCallUSD)},
-		{"quota_hold_percent", fmt.Sprintf("Commitments and review wakes wait, and routines ask first, while any plan window is at %d%% or more.", l.QuotaHoldPercent)},
-		{"write_deny", list("Ships may not write to", "Ships may write anywhere in their repo.", l.WriteDeny)},
+		{"quota_hold_percent", fmt.Sprintf("While any plan window is at %d%% or more, event and scheduled runs become proposals, and commitments and review wakes wait.", l.QuotaHoldPercent)},
 		{"skip.labels", list("Events with these labels are skipped:", "No label is skipped.", scopedNames(l.Skip.Labels, name))},
 		{"skip.senders", list("Events from these senders are skipped:", "No sender is skipped.", scopedNames(l.Skip.Senders, name))},
 		{"skip.dedupe_keys", list("Events with these keys are skipped:", "No key is skipped.", scopedNames(l.Skip.DedupeKeys, name))},

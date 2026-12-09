@@ -81,28 +81,18 @@ const (
 	T1 Tier = 1
 	T2 Tier = 2
 	T3 Tier = 3
-	T4 Tier = 4
 )
-
-type Threshold struct {
-	Events     int        `json:"events"`
-	Days       int        `json:"days"`
-	Level      Level      `json:"level"`
-	Restricted Restricted `json:"restricted,omitempty"`
-}
 
 type Ceiling struct {
 	Level      Level      `json:"level"`
 	Restricted Restricted `json:"restricted,omitempty"`
 	AsksFirst  bool       `json:"asks_first,omitempty"`
-	Threshold  *Threshold `json:"threshold,omitempty"`
 }
 
 type Ceilings struct {
 	T1    Ceiling `json:"t1"`
 	T2    Ceiling `json:"t2"`
 	T3    Ceiling `json:"t3"`
-	T4    Ceiling `json:"t4"`
 	Fleet Ceiling `json:"fleet"`
 }
 
@@ -110,12 +100,6 @@ type Rates struct {
 	LaunchesPerHour         int `json:"launches_per_hour"`
 	LaunchesPerSenderPerDay int `json:"launches_per_sender_per_day"`
 	Concurrent              int `json:"concurrent"`
-}
-
-type Spend struct {
-	LookoutCallUSD  float64 `json:"lookout_call_usd"`
-	DailyWorkerUSD  float64 `json:"daily_worker_usd"`
-	ReviewerCallUSD float64 `json:"reviewer_call_usd"`
 }
 
 // Window holds launches as proposals from Start to End (HH:MM, fleet-local) on the listed weekdays ("mon".."sun").
@@ -145,9 +129,7 @@ type Limits struct {
 	QuietHours       []Window `json:"quiet_hours"`
 	RepoAllowlist    []string `json:"repo_allowlist"`
 	WallClockMinutes int      `json:"wall_clock_minutes"`
-	Spend            Spend    `json:"spend"`
 	QuotaHoldPercent int      `json:"quota_hold_percent"`
-	WriteDeny        []string `json:"write_deny"`
 	Skip             Skip     `json:"skip"`
 }
 
@@ -155,7 +137,6 @@ type Limits struct {
 func (l Limits) Clone() Limits {
 	l.SenderAllowlist = slices.Clone(l.SenderAllowlist)
 	l.RepoAllowlist = slices.Clone(l.RepoAllowlist)
-	l.WriteDeny = slices.Clone(l.WriteDeny)
 	l.QuietHours = slices.Clone(l.QuietHours)
 	for i, w := range l.QuietHours {
 		l.QuietHours[i].Weekdays = slices.Clone(w.Weekdays)
@@ -163,11 +144,5 @@ func (l Limits) Clone() Limits {
 	l.Skip.Labels = slices.Clone(l.Skip.Labels)
 	l.Skip.Senders = slices.Clone(l.Skip.Senders)
 	l.Skip.DedupeKeys = slices.Clone(l.Skip.DedupeKeys)
-	for _, c := range []*Ceiling{&l.Ceilings.T1, &l.Ceilings.T2, &l.Ceilings.T3, &l.Ceilings.T4, &l.Ceilings.Fleet} {
-		if c.Threshold != nil {
-			t := *c.Threshold
-			c.Threshold = &t
-		}
-	}
 	return l
 }

@@ -27,7 +27,7 @@ func TestEffectiveAction(t *testing.T) {
 		want standing.Action
 	}{
 		{"the tier ceiling lowers an Act routine", work, capable(standing.Event{Tier: standing.T2, Routine: standing.A5}), lvl(standing.A1)},
-		{"the routine lowers below the tier ceiling", work, capable(standing.Event{Tier: standing.T4, Routine: standing.A1}), lvl(standing.A1)},
+		{"the routine lowers below the tier ceiling", work, capable(standing.Event{Tier: standing.T2, Routine: standing.A1}), lvl(standing.A1)},
 		{"report only stays a card", home, capable(standing.Event{Tier: standing.T1, Routine: standing.A0}), lvl(standing.A0)},
 		{"the fleet ceiling lowers T1", homeFleetA4, capable(standing.Event{Tier: standing.T1, Routine: standing.A5}), lvl(standing.A4)},
 		{"a restricted fleet ceiling gives its level to the result", fleetA3, capable(standing.Event{Tier: standing.T1, Routine: standing.A5}), a3(standing.Investigate)},
@@ -40,10 +40,7 @@ func TestEffectiveAction(t *testing.T) {
 		{"Work T3 stays a card", work, capable(standing.Event{Tier: standing.T3, Routine: standing.A5}), lvl(standing.A0)},
 		{"Work T1 asks first: an A5 request becomes a proposal", work, capable(standing.Event{Tier: standing.T1, Routine: standing.A5}), lvl(standing.A1)},
 		{"Work T1 runs an A4 request", work, capable(standing.Event{Tier: standing.T1, Routine: standing.A4}), lvl(standing.A4)},
-		{"Home T4 below the threshold investigates", home, capable(standing.Event{Tier: standing.T4, Routine: standing.A5, SameKeyEvents: 9}), a3(standing.Investigate)},
-		{"Home T4 at the threshold drafts a fix", home, capable(standing.Event{Tier: standing.T4, Routine: standing.A5, SameKeyEvents: 10}), a3(standing.DraftFix)},
-		{"Work T4 has no threshold", work, capable(standing.Event{Tier: standing.T4, Routine: standing.A5, SameKeyEvents: 50}), a3(standing.Investigate)},
-		{"no restricted-capable harness: an A3 result drops to A1", home, standing.Event{Tier: standing.T4, Routine: standing.A5, SameKeyEvents: 10}, lvl(standing.A1)},
+		{"no restricted-capable harness: an A3 result drops to A1", home, standing.Event{Tier: standing.T2, Routine: standing.A5}, lvl(standing.A1)},
 		{"no restricted-capable harness leaves A5 alone", home, standing.Event{Tier: standing.T1, Routine: standing.A5}, lvl(standing.A5)},
 		{"no restricted-capable harness leaves A4 alone", work, standing.Event{Tier: standing.T1, Routine: standing.A4}, lvl(standing.A4)},
 	} {

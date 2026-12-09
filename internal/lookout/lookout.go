@@ -16,7 +16,6 @@ import (
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/routines"
-	"github.com/jbuffin/admiral/internal/standing"
 )
 
 // Timeout bounds one Lookout call.
@@ -28,8 +27,6 @@ type Lookout struct {
 	Choose func(fleet string) (judge.Choice, error)
 	// Judge runs the call; judge.Run when nil.
 	Judge func(context.Context, judge.Choice, judge.Call) (judge.Reply, error)
-	// Limits is the fleet's Limits, for the per-call budget.
-	Limits func(fleet string) standing.Limits
 	// Repos are the repos of the fleet's search roots.
 	Repos func(fleet string) []string
 	// Item is the title and body of the event's item, fetched for a verified GitHub event.
@@ -148,10 +145,7 @@ func (l *Lookout) Enrich(ev routines.Event) routines.Enrichment {
 			text = strings.TrimSpace(t + "\n\n" + b)
 		}
 	}
-	callUSD := l.Limits(ev.Fleet).Spend.LookoutCallUSD
-	if callUSD <= 0 {
-		callUSD = defaultCallUSD
-	}
+	callUSD := defaultCallUSD
 	var repos []string
 	if l.Repos != nil {
 		repos = l.Repos(ev.Fleet)

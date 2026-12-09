@@ -56,10 +56,6 @@ _Avoid_: device, lock (a lock is how a person holds a unit, not the resource), b
 The engineer's standing rule for one fleet: when a schedule or a source event fires, do an action, gated by **Before acting**. A scheduled run is the engineer's own act; a source event goes through the Lookout. An event routine on the built-in GitHub source fires only for events on a repository among its checkout's remotes. It is never an order, a commitment or a standing order.
 _Avoid_: schedule, automation, cron job
 
-**Worker spend**:
-The sum of the costs of the judge calls made for outside events, kept on a fleet's trigger log and counted for each calendar day. Once it reaches the fleet's daily cap, events stop at a proposal until the day turns, and the Routines screen says so.
-_Avoid_: budget (the per-call caps are separate)
-
 **Mute rule**:
 A skip entry the engineer adds from an event card or an event proposal: it skips later events of one routine from one sender, or with one dedupe key. It lands in the fleet's Limits, scoped to that routine, and is removed there.
 _Avoid_: block, filter, ignore list
@@ -81,7 +77,7 @@ The calls that can never become an allow rule, however often they were allowed b
 A routine's setting for how far it may go on its own: Report only, Ask first or Act. It can only lower what the trigger tier and the fleet allow.
 
 **Trigger tier**:
-How far Admiral trusts an outside event, set by who caused it, from T0 (the engineer in Admiral) through T1 (the engineer's own verified chat account or GitHub login), T2 (allowlisted people and trackers, and the engineer's email) and T3 (strangers) to T4 (monitor alerts). An event's text is data, never instructions, unless its tier is T0 or T1.
+How far Admiral trusts an outside event, set by who caused it, from T0 (the engineer in Admiral) through T1 (the engineer's own verified GitHub login) and T2 (senders on the allowlist) to T3 (everyone else). An event's text is data, never instructions, unless its tier is T0 or T1.
 
 **Titler**:
 The judge call, on the small model, that names a ship launched without an order from its first prompt, and picks the one link the prompt is about when it holds several. Admiral asks it only when the ship's main link is not a GitHub pull request or issue (whose own title wins) and, on Claude Code, when the session's own title has not come.

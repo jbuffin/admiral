@@ -81,6 +81,9 @@ func planCopy(fleets, fleet *Object, from, to string, repos RepoLookup) (before,
 	}
 	for _, k := range []string{"preset", "limits"} {
 		if v, ok := source.Get(k); ok {
+			if k == "limits" {
+				v = dropRetiredLimits(v)
+			}
 			fleet.Set(k, v)
 		} else {
 			fleet.Delete(k)

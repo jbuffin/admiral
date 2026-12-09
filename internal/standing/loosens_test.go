@@ -14,17 +14,14 @@ func TestLoosens(t *testing.T) {
 				T1:    standing.Ceiling{Level: standing.A5, AsksFirst: true},
 				T2:    standing.Ceiling{Level: standing.A3, Restricted: standing.Investigate},
 				T3:    standing.Ceiling{Level: standing.A1},
-				T4:    standing.Ceiling{Level: standing.A3, Restricted: standing.Investigate, Threshold: &standing.Threshold{Events: 10, Days: 14, Level: standing.A3, Restricted: standing.DraftFix}},
 				Fleet: standing.Ceiling{Level: standing.A4},
 			},
 			Rates:            standing.Rates{LaunchesPerHour: 4, LaunchesPerSenderPerDay: 3, Concurrent: 3},
 			WallClockMinutes: 60,
-			Spend:            standing.Spend{LookoutCallUSD: 0.25, DailyWorkerUSD: 5, ReviewerCallUSD: 0.10},
 			QuotaHoldPercent: 90,
 		}
 		l.SenderAllowlist = []string{"alice@acme.test"}
 		l.RepoAllowlist = []string{"acme/widget"}
-		l.WriteDeny = []string{".github/**", "deploy/**"}
 		l.QuietHours = []standing.Window{{Start: "22:00", End: "06:00", Weekdays: []string{"fri"}}}
 		l.Skip.Labels = []standing.Scoped{{Value: "wontfix"}, {Value: "chore"}}
 		l.Skip.Senders = []standing.Scoped{{Value: "bot@ci.test"}}
@@ -44,25 +41,12 @@ func TestLoosens(t *testing.T) {
 		{"A5 asks first turned on", func(l *standing.Limits) { l.Ceilings.T1.AsksFirst = true }, nil},
 		{"a higher fleet ceiling", func(l *standing.Limits) { l.Ceilings.Fleet = standing.Ceiling{Level: standing.A5} }, []string{"ceilings.fleet"}},
 		{"a lower fleet ceiling", func(l *standing.Limits) { l.Ceilings.Fleet = standing.Ceiling{Level: standing.A1} }, nil},
-		{"a T4 threshold met sooner", func(l *standing.Limits) {
-			th := *l.Ceilings.T4.Threshold
-			th.Events = 5
-			l.Ceilings.T4.Threshold = &th
-		}, []string{"ceilings.t4"}},
-		{"a T4 threshold met later", func(l *standing.Limits) {
-			th := *l.Ceilings.T4.Threshold
-			th.Events = 20
-			l.Ceilings.T4.Threshold = &th
-		}, nil},
 		{"a higher hourly rate", func(l *standing.Limits) { l.Rates.LaunchesPerHour++ }, []string{"rates.launches_per_hour"}},
 		{"a lower hourly rate", func(l *standing.Limits) { l.Rates.LaunchesPerHour-- }, nil},
 		{"a higher per-sender rate", func(l *standing.Limits) { l.Rates.LaunchesPerSenderPerDay++ }, []string{"rates.launches_per_sender_per_day"}},
 		{"more concurrent ships", func(l *standing.Limits) { l.Rates.Concurrent++ }, []string{"rates.concurrent"}},
 		{"a longer wall clock", func(l *standing.Limits) { l.WallClockMinutes = 120 }, []string{"wall_clock_minutes"}},
 		{"a shorter wall clock", func(l *standing.Limits) { l.WallClockMinutes = 30 }, nil},
-		{"a higher Lookout budget", func(l *standing.Limits) { l.Spend.LookoutCallUSD = 1 }, []string{"spend.lookout_call_usd"}},
-		{"a higher daily spend", func(l *standing.Limits) { l.Spend.DailyWorkerUSD = 50 }, []string{"spend.daily_worker_usd"}},
-		{"a higher reviewer budget", func(l *standing.Limits) { l.Spend.ReviewerCallUSD = 1 }, []string{"spend.reviewer_call_usd"}},
 		{"a higher quota hold", func(l *standing.Limits) { l.QuotaHoldPercent = 100 }, []string{"quota_hold_percent"}},
 		{"a lower quota hold", func(l *standing.Limits) { l.QuotaHoldPercent = 50 }, nil},
 		{"a quiet window removed", func(l *standing.Limits) { l.QuietHours = nil }, []string{"quiet_hours"}},
@@ -74,8 +58,6 @@ func TestLoosens(t *testing.T) {
 		{"a quiet window added", func(l *standing.Limits) {
 			l.QuietHours = append(l.QuietHours, standing.Window{Start: "12:00", End: "13:00", Weekdays: []string{"sun"}})
 		}, nil},
-		{"a shorter write-deny list", func(l *standing.Limits) { l.WriteDeny = l.WriteDeny[:1] }, []string{"write_deny"}},
-		{"a longer write-deny list", func(l *standing.Limits) { l.WriteDeny = append(l.WriteDeny, "infra/**") }, nil},
 		{"a shorter label skip list", func(l *standing.Limits) { l.Skip.Labels = l.Skip.Labels[:1] }, []string{"skip.labels"}},
 		{"a shorter sender skip list", func(l *standing.Limits) { l.Skip.Senders = nil }, []string{"skip.senders"}},
 		{"a shorter dedupe_key skip list", func(l *standing.Limits) { l.Skip.DedupeKeys = nil }, []string{"skip.dedupe_keys"}},

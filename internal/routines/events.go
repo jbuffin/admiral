@@ -98,8 +98,7 @@ const (
 	ReasonSkipFilter = "skip_filter"
 	ReasonRepo       = "repo_not_allowed"
 	ReasonTop        = "top_action"
-	ReasonSpend      = "daily_spend_reached"
-	ReasonSpendRead  = "daily_spend_unknown"
+	ReasonCountsRead = "launch_counts_unknown"
 	ReasonQuiet      = "quiet_hours"
 	ReasonHold       = "hold_fire"
 	ReasonDedupe     = "dedupe_key_held"
@@ -121,8 +120,7 @@ type DecideInput struct {
 	Top               standing.Level
 	HoldOn            bool
 	Now               time.Time // already in the fleet's zone
-	SpentTodayUSD     float64
-	SpendUnknown      bool // the log could not be read, so spend and rates are unknown and count as reached
+	CountsUnknown     bool      // the log could not be read, so the launch counts are unknown and count as reached
 	Counts            standing.Counts
 	LiveDedupeKeys    map[string]string // dedupe_key to the session of the live ship holding it
 	RestrictedHarness bool
@@ -192,7 +190,7 @@ func routineLevel(m Mode) standing.Level {
 	return standing.A5
 }
 
-// Decide runs the skip filters, the repo allowlist, the dedupe_key hold, the effective action, Top, spend, quiet hours and rates, in that order.
+// Decide runs the skip filters, the repo allowlist, the dedupe_key hold, the effective action, Top, the launch counts, quiet hours and rates, in that order.
 // Every budget only lowers an action to A1, so a card (A0) and a proposal (A1) never name one.
 func Decide(in DecideInput) Decision {
 	if in.Limits.Skipped(standing.SkipInput{Routine: in.Routine.ID, Labels: in.Labels, Sender: in.Sender, DedupeKey: in.DedupeKey}) {
@@ -223,10 +221,8 @@ func Decide(in DecideInput) Decision {
 		if in.Top < computed {
 			d.Reasons = append(d.Reasons, ReasonTop)
 		}
-		if in.SpendUnknown {
-			d.Reasons = append(d.Reasons, ReasonSpendRead)
-		} else if in.Limits.DailySpendReached(in.SpentTodayUSD) {
-			d.Reasons = append(d.Reasons, ReasonSpend)
+		if in.CountsUnknown {
+			d.Reasons = append(d.Reasons, ReasonCountsRead)
 		}
 		if in.Limits.Held(in.Now) {
 			d.Reasons = append(d.Reasons, ReasonQuiet)
@@ -427,21 +423,9 @@ func (s *Scheduler) HandleEvent(ev Event) {
 		}
 		return
 	}
-	recs, readErr := s.Store.Records(ev.Fleet)
-	if readErr != nil {
-		log.Printf("routines: event on %s: the trigger log is unreadable (%v), so spend and rates count as reached", ev.Fleet, readErr)
-	}
-	spent, _ := spendAndCounts(recs, sender, now, zone)
-	spendReason := ""
-	switch {
-	case readErr != nil:
-		spendReason = ReasonSpendRead
-	case f.Limits.DailySpendReached(spent):
-		spendReason = ReasonSpend
-	}
-	// the Lookout is asked only when the cap is open and some routine's own filters still let the event through
+	// the Lookout is asked only when some routine's own filters still let the event through
 	var en Enrichment
-	if spendReason == "" && s.Enrich != nil {
+	if s.Enrich != nil {
 		for _, r := range matches {
 			if !f.Limits.Skipped(standing.SkipInput{Routine: r.ID, Sender: sender}) {
 				en = s.Enrich(ev)
@@ -461,7 +445,7 @@ func (s *Scheduler) HandleEvent(ev Event) {
 	}
 	restricted := autopilotgate.RestrictedCapable(s.Store.Home, f)
 	hasChecks := s.Store.HasChecks(ev.Fleet) // orders that can't be read or parsed count as having Checks
-	costs := en.Costs                        // one record carries them, or the spend would count once per routine
+	costs := en.Costs                        // one record carries them, or they would show once per routine
 	var madeShips int                        // ships this event has launched, which the Live view may not list yet
 	madeKeys := map[string]string{}
 	// gather reads what one pair's decision reads, with s.mu held: the counts and live keys are the ones a launch, and a
@@ -470,12 +454,9 @@ func (s *Scheduler) HandleEvent(ev Event) {
 		r = s.trip(ev.Fleet, r, now) // the tick's markEnded turns an event ship that ended failed into a failed record
 		recs, readErr := s.Store.Records(ev.Fleet)
 		if readErr != nil {
-			log.Printf("routines: event on %s: the trigger log is unreadable (%v), so spend and rates count as reached", ev.Fleet, readErr)
+			log.Printf("routines: event on %s: the trigger log is unreadable (%v), so the launch counts count as reached", ev.Fleet, readErr)
 		}
-		spent, counts := spendAndCounts(recs, sender, now, zone)
-		for _, c := range costs {
-			spent += c.USD
-		}
+		counts := launchCounts(recs, sender, now, zone)
 		var listed map[string]string
 		switch l := s.Live.(type) {
 		case nil:
@@ -493,7 +474,7 @@ func (s *Scheduler) HandleEvent(ev Event) {
 		return r, DecideInput{
 			Commodore: r.Do.Launch.Skill.Kind == "commodore",
 			Routine:   r, Tier: tier, Limits: f.Limits, Top: EventTop, HoldOn: holdOn, Now: now.In(zone),
-			SpentTodayUSD: spent, SpendUnknown: readErr != nil, Counts: counts, LiveDedupeKeys: live,
+			CountsUnknown: readErr != nil, Counts: counts, LiveDedupeKeys: live,
 			RestrictedHarness: restricted, Reviewer: standing.Allow,
 			Sender: sender, Repo: en.Repo, Labels: en.Labels, DedupeKey: en.DedupeKey, LookoutFailure: en.Failure,
 		}
@@ -507,17 +488,12 @@ func (s *Scheduler) HandleEvent(ev Event) {
 		s.mu.Lock()
 		r, in := gather(r)
 		s.mu.Unlock()
-		spent := in.SpentTodayUSD
-		in.SpentTodayUSD = 0 // the day's cap is the reviewer's own check below, so it answers ask
 		provisional := Decide(in)
 		if provisional.Outcome != Launched {
 			return r, nil, ""
 		}
 		ask := func(reason string) (Routine, *Review, string) {
 			return r, &Review{Verdict: standing.Ask, Reason: reason}, ""
-		}
-		if f.Limits.DailySpendReached(spent) {
-			return ask("daily spend reached")
 		}
 		orders, err := s.Store.StandingOrders(ev.Fleet)
 		if err != nil || len(orders.Checks) == 0 {
@@ -559,9 +535,6 @@ func (s *Scheduler) HandleEvent(ev Event) {
 		}
 		d := Decide(in)
 		d.Reviewed = reviewed
-		if spendReason != "" && d.Outcome != Skipped && !slices.Contains(d.Reasons, spendReason) {
-			d.Reasons = append(d.Reasons, spendReason) // the Lookout was not asked
-		}
 		base := Trigger{
 			Routine: r.ID, Outcome: d.Outcome, Tier: fmt.Sprintf("T%d", tier), At: now, Event: ev.Ref, Sender: sender, Rule: r.ID,
 			Reason: strings.Join(d.Reasons, ", "), Action: describe(r), DedupeKey: en.DedupeKey, Costs: recCosts,
@@ -620,18 +593,12 @@ func verdictName(v standing.Verdict) string {
 	return "allow"
 }
 
-// spendAndCounts reads today's spend and the rate counts a launch is checked against from a fleet's records.
+// launchCounts reads the rate counts a launch is checked against from a fleet's records.
 // WorkerShips is left for the caller: the log doesn't know which ships are still here.
-func spendAndCounts(recs []Trigger, sender string, now time.Time, zone *time.Location) (float64, standing.Counts) {
-	var spent float64
+func launchCounts(recs []Trigger, sender string, now time.Time, zone *time.Location) standing.Counts {
 	var c standing.Counts
 	for _, r := range recs {
 		today := sameDay(r.At.In(zone), now.In(zone))
-		if today {
-			for _, cost := range r.Costs {
-				spent += cost.USD
-			}
-		}
 		// a promote starts a normal ship, so it spends one launch of the hour from its own mark, whatever the record's outcome
 		if age := now.Sub(r.PromotedAt); !r.PromotedAt.IsZero() && age >= 0 && age < time.Hour {
 			c.LaunchesLastHour++
@@ -646,7 +613,7 @@ func spendAndCounts(recs []Trigger, sender string, now time.Time, zone *time.Loc
 			c.SenderLaunchesToday++
 		}
 	}
-	return spent, c
+	return c
 }
 
 // Records is every trigger-log record of the fleet, newest first, with undo, failure and promote marks applied.
@@ -700,16 +667,6 @@ func sameDay(a, b time.Time) bool {
 	return ay == by && am == bm && ad == bd
 }
 
-// SpendToday sums the costs recorded on now's calendar day in zone.
-func (s *Store) SpendToday(fleet string, now time.Time, zone *time.Location) (float64, error) {
-	recs, err := s.Records(fleet)
-	if err != nil {
-		return 0, err
-	}
-	spent, _ := spendAndCounts(recs, "", now, zone)
-	return spent, nil
-}
-
 // CountsFor reads the rate counts a launch would be checked against from the fleet's log.
 // WorkerShips is left for the caller: the log doesn't know which ships are still here.
 func (s *Store) CountsFor(fleet, sender string, now time.Time, zone *time.Location) (standing.Counts, error) {
@@ -717,6 +674,5 @@ func (s *Store) CountsFor(fleet, sender string, now time.Time, zone *time.Locati
 	if err != nil {
 		return standing.Counts{}, err
 	}
-	_, c := spendAndCounts(recs, sender, now, zone)
-	return c, nil
+	return launchCounts(recs, sender, now, zone), nil
 }
