@@ -103,3 +103,32 @@ func TestWindowsInsideAtADriveRootReturns(t *testing.T) {
 		t.Errorf(`Inside(C:\, C:\) = %v, %v; want true, nil`, got, err)
 	}
 }
+
+func TestWindowsResolveRefusesAnUnmappedDrive(t *testing.T) {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for l := 'Z'; l >= 'A'; l-- {
+		if mask&(1<<uint(l-'A')) != 0 {
+			continue
+		}
+		p := string(l) + `:\x\y`
+		if got, err := pathid.Resolve(p); err == nil {
+			t.Errorf("Resolve(%q) = %q, nil; want an error", p, got)
+		}
+		if got, err := pathid.Inside(p, p); got || err == nil {
+			t.Errorf("Inside(%q, %q) = %v, %v; want false and an error", p, p, got, err)
+		}
+		return
+	}
+	t.Skip("every drive letter is mapped")
+}
+
+func TestWindowsInsideNeverCallsAStreamNameOutside(t *testing.T) {
+	root := t.TempDir()
+	got, err := pathid.Inside(root+`\f.txt::$DATA`, root)
+	if err == nil && !got {
+		t.Errorf(`Inside(root\f.txt::$DATA, root) = false, nil; want an error or true`)
+	}
+}

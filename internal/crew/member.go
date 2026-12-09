@@ -152,7 +152,7 @@ func reviewFields(fm frontmatter, body, layer string, warn warner) (skills []str
 }
 
 // readMember returns the file's bytes beside the member, so a caller hashes what was parsed.
-func readMember(path, layerReal, layer, stem string) (Member, []Diagnostic, bool, []byte, *memberError) {
+func readMember(path, layerDir, layer, stem string) (Member, []Diagnostic, bool, []byte, *memberError) {
 	var none Member
 	info, err := os.Stat(path)
 	if err != nil {
@@ -161,7 +161,7 @@ func readMember(path, layerReal, layer, stem string) (Member, []Diagnostic, bool
 	if info.Size() > maxBytes {
 		return none, nil, false, nil, &memberError{code: "too-large", message: "file is over 65536 bytes"}
 	}
-	if !within(path, layerReal) {
+	if !within(path, layerDir) {
 		return none, nil, false, nil, &memberError{code: "outside-layer", message: "file resolves outside its layer directory"}
 	}
 	raw, err := readBounded(path)

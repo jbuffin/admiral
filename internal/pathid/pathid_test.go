@@ -101,6 +101,7 @@ func TestResolveRefusesADanglingLinkInsteadOfAddingItsName(t *testing.T) {
 func TestSameAnswersForTwoSpellingsOfOnePlace(t *testing.T) {
 	dir := realDir(t)
 	real := mkdir(t, dir, "real")
+	mkdir(t, real, "x")
 	link(t, real, filepath.Join(dir, "ln"))
 	for name, c := range map[string]struct {
 		a, b string
@@ -253,5 +254,31 @@ func TestInsideSeesThroughTheDataVolumeOnAMac(t *testing.T) {
 	}
 	if got, err := pathid.Same(viaData, root); err != nil || !got {
 		t.Errorf("Same(%q, %q) = %v, %v; want true, nil", viaData, root, got, err)
+	}
+}
+
+func TestInsideTakesABackslashForAFileNameOffWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a backslash separates names on Windows")
+	}
+	dir := realDir(t)
+	root := mkdir(t, dir, "co")
+	mkdir(t, dir, "other")
+	if got, err := pathid.Inside(root+`/x\..\..\other`, root); err != nil || !got {
+		t.Errorf(`Inside(root/x\..\..\other, root) = %v, %v; want true, nil: the backslashes are part of one file name`, got, err)
+	}
+}
+
+func TestInsideRefusesADotDotBelowAPartThatDoesNotExist(t *testing.T) {
+	dir := realDir(t)
+	root := mkdir(t, dir, "co")
+	if got, err := pathid.Inside(filepath.Join(root, "x"), root); err != nil || !got {
+		t.Errorf("control: Inside(root/x, root) = %v, %v; want true, nil", got, err)
+	}
+	sep := string(filepath.Separator)
+	for _, p := range []string{root + sep + "nope" + sep + ".." + sep + "x", root + sep + "nope" + sep + ".." + sep + ".." + sep + "other"} {
+		if got, err := pathid.Inside(p, root); got || err == nil {
+			t.Errorf("Inside(%q, root) = %v, %v; want false and an error, never an answer from spelling", p, got, err)
+		}
 	}
 }

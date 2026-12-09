@@ -145,20 +145,19 @@ func ignoredLayer(label string, admiral bool) bool {
 }
 
 func readLayer(label, dir string, standing map[string]*Member) (errs, warns []Diagnostic) {
-	layerReal := realPath(dir)
 	names, err := memberFiles(dir)
 	if err != nil {
 		return []Diagnostic{newDiag(label, "", "unreadable", "", "layer directory can't be listed: "+strerror(err))}, nil
 	}
 	for _, name := range names {
 		stem := strings.TrimSuffix(name, ".md")
-		m, found, refused, raw, err := readMember(filepath.Join(dir, name), layerReal, label, stem)
+		m, found, refused, raw, err := readMember(filepath.Join(dir, name), dir, label, stem)
 		if err != nil {
 			errs = append(errs, err.diagnostic(label, name))
 			continue
 		}
 		warns = append(warns, found...)
-		if shared, problem := ReadSidecar(dir, layerReal, stem, raw); problem != nil {
+		if shared, problem := ReadSidecar(dir, dir, stem, raw); problem != nil {
 			warns = append(warns, newDiag(label, stem+SidecarSuffix, "shared-unreadable", "", problem.Error()))
 		} else {
 			m.Shared = shared

@@ -26,8 +26,8 @@ func adHocProblem(dir string) string {
 }
 
 // A file that can't be read holds no ad-hoc-run line.
-func namesThisRun(path, layerReal, runID string) bool {
-	if !within(path, layerReal) {
+func namesThisRun(path, layerDir, runID string) bool {
+	if !within(path, layerDir) {
 		return false
 	}
 	f, err := os.Open(path)
@@ -73,16 +73,15 @@ func readAdHoc(dir, runID string, standing map[string]*Member) []Diagnostic {
 	if err != nil {
 		return []Diagnostic{adHocWarning("ad-hoc-unreadable", "", "", "ad hoc directory can't be listed: "+strerror(err))}
 	}
-	layerReal := realPath(dir)
 	var warns []Diagnostic
 	for _, name := range names {
 		path, stem, reason := filepath.Join(dir, name), strings.TrimSuffix(name, ".md"), "ad-hoc: true is missing"
-		m, found, refused, _, merr := readMember(path, layerReal, LayerAdHoc, stem)
+		m, found, refused, _, merr := readMember(path, dir, LayerAdHoc, stem)
 		if merr != nil {
 			reason = merr.message
 		}
 		if merr != nil || !m.AdHoc || m.AdHocRun == nil || *m.AdHocRun != runID {
-			if namesThisRun(path, layerReal, runID) {
+			if namesThisRun(path, dir, runID) {
 				warns = append(warns, adHocWarning("ad-hoc-unreadable", name, "", "member of this run is unusable: "+reason))
 			}
 			continue
