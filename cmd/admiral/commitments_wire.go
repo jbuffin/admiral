@@ -72,7 +72,7 @@ func crossedShips(station string, svc *ships.Service) func(fleet string) []commi
 			return nil
 		}
 		for _, sh := range ships.LaunchedFrom(svc.StationShips(), station, fleet) {
-			out = append(out, commitments.CrossedShip{Session: sh.Session, Launched: sh.Launched, Status: sh.Status})
+			out = append(out, commitments.CrossedShip{Session: sh.Session, Station: sh.Station, FirstLaunched: sh.FirstLaunched, Launched: sh.Launched, Status: sh.Status})
 		}
 		return out
 	}

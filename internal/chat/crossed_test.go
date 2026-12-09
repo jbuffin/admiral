@@ -86,8 +86,8 @@ func TestTheLaunchingFleetsAdmiralBotCanPromiseOnACrossedShipSailing(t *testing.
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST ship_anchored on a crossed ship = %d %s, want 201", rec.Code, rec.Body)
 	}
-	if got := r.list(t, "home"); len(got) != 1 || got[0].Trigger.Subject != "far-gull" {
-		t.Errorf("home lists %+v, want the one commitment on far-gull", got)
+	if got := r.list(t, "home"); len(got) != 1 || got[0].Trigger.Subject != "far-gull" || got[0].Trigger.Station != thereStation {
+		t.Errorf("home lists %+v, want the one commitment on far-gull, recording the station it runs on", got)
 	}
 }
 

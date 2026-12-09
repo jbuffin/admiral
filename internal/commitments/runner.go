@@ -33,9 +33,12 @@ type ShipRef struct {
 
 // CrossedShip is a ship the fleet launched on another station, as that station lists it.
 type CrossedShip struct {
-	Session  string
-	Launched string
-	Status   string
+	Session string
+	// Station is where the ship runs; a wake or a hand relaunch resets Launched, so FirstLaunched is the start of its span.
+	Station       string
+	FirstLaunched string
+	Launched      string
+	Status        string
 }
 
 // Proposal is a question that asks the engineer whether to start a With-you child with them.
@@ -240,8 +243,8 @@ func (r *Runner) tick(ctx context.Context) time.Time {
 					_ = r.Ledger.MarkShown(fleet, c.ID)
 				}
 			case c.Trigger.Kind == ledger.TriggerShipSailed || c.Trigger.Kind == ledger.TriggerShipAnchored:
-				if st, ok := r.crossedStatus(fleet, c); ok {
-					fire = c.Trigger.Kind == ledger.TriggerShipAnchored && st == "anchored"
+				if c.Trigger.Station != "" {
+					fire = c.Trigger.Kind == ledger.TriggerShipAnchored && r.crossedStatus(fleet, c) == "anchored"
 					earlier(now.Add(pollEvery))
 					break
 				}
@@ -267,17 +270,32 @@ func (r *Runner) tick(ctx context.Context) time.Time {
 	return next
 }
 
-// crossedStatus is the listed status of the ship a ship trigger names, when the fleet launched it on another station.
-func (r *Runner) crossedStatus(fleet string, c ledger.Commitment) (string, bool) {
+// crossedStatus is the listed status of the ship a crossed trigger names, or "" while no entry of its station holds the trigger's launch inside its span.
+func (r *Runner) crossedStatus(fleet string, c ledger.Commitment) string {
 	if r.Crossed == nil {
-		return "", false
+		return ""
+	}
+	at, err := time.Parse(time.RFC3339, c.Trigger.Launched)
+	if err != nil {
+		return ""
 	}
 	for _, sh := range r.Crossed(fleet) {
-		if sh.Session == c.Trigger.Subject && sh.Launched == c.Trigger.Launched {
-			return sh.Status, true
+		if sh.Session != c.Trigger.Subject || sh.Station != c.Trigger.Station {
+			continue
+		}
+		last, err := time.Parse(time.RFC3339, sh.Launched)
+		if err != nil {
+			continue
+		}
+		first, err := time.Parse(time.RFC3339, sh.FirstLaunched)
+		if err != nil {
+			first = last
+		}
+		if !at.Before(first) && !at.After(last) {
+			return sh.Status
 		}
 	}
-	return "", false
+	return ""
 }
 
 func (r *Runner) post(fleet string, c ledger.Commitment, outcome, ship, why string) error {

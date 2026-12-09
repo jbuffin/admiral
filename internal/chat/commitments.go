@@ -107,7 +107,7 @@ func (s *Service) checkTrigger(cfg *config.Config, f config.Fleet, t ledger.Trig
 					case sh.Launched == "":
 						return t, fmt.Sprintf("ship %q has no launch stamp, so a trigger on it could never fire", t.Subject)
 					}
-					t.Launched = sh.Launched
+					t.Launched, t.Station = sh.Launched, sh.Station
 					return t, ""
 				}
 			}
