@@ -116,6 +116,9 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	case handNotClaude(session, o["harness"]) != "":
 		writeError(w, http.StatusConflict, handNotClaude(session, o["harness"]))
 		return
+	case s.handNoCommodore(o["fleet"], o["harness"], o["dir"]) != "":
+		writeError(w, http.StatusConflict, s.handNoCommodore(o["fleet"], o["harness"], o["dir"]))
+		return
 	case o["scout"] != "":
 		writeError(w, http.StatusBadRequest, "a scout cannot be handed on: make it a fresh launch instead")
 		return
@@ -168,6 +171,25 @@ func handNotClaude(session, harness string) string {
 		return ""
 	}
 	return "ship " + session + " runs on " + harness + ": only a Claude ship can be handed to Commodore"
+}
+
+// handNoCommodore is why a ship cannot be handed because its dock has no Commodore a relaunch could use, or "".
+func (s *Service) handNoCommodore(fleetKey, harness, dir string) string {
+	if s.Launcher == nil || s.Launcher.Config == nil {
+		return ""
+	}
+	fleet, ok := s.Launcher.Config().Fleet(fleetKey)
+	if !ok {
+		return ""
+	}
+	dock, ok := fleet.Harness(harness)
+	if !ok {
+		return ""
+	}
+	if _, found := launcher.CommodoreInvocation(dock, dir); found {
+		return ""
+	}
+	return "Commodore is not installed for " + harness + " in fleet " + fleet.Name + ": install it first, then hand the ship"
 }
 
 // handBlocked says why a ship cannot be handed because of how it was launched, or "". It fails closed: a trigger log
@@ -363,6 +385,10 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	}
 	ref, why := s.readRef(name, e)
 	if why != "" {
+		s.failHand(sess, e, why)
+		return
+	}
+	if why := s.handNoCommodore(e.fleet, e.harness, e.dir); why != "" {
 		s.failHand(sess, e, why)
 		return
 	}

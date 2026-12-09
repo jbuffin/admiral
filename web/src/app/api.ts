@@ -801,6 +801,25 @@ export async function fetchUpdateStatus(): Promise<UpdateStatus | null> {
   }
 }
 
+export interface CommodoreDock {
+  fleet: string;
+  fleet_name: string;
+  harness: string;
+  state: 'missing' | 'ok' | 'outdated' | 'unknown-version';
+  installed?: string;
+  minimum?: string;
+}
+
+/** Commodore's state on every dock of this station, or null when the server cannot give it. */
+export async function fetchCommodoreStatus(): Promise<CommodoreDock[] | null> {
+  try {
+    const res = await fetch(`${API}/commodore/status`, { cache: 'no-store' });
+    return res.ok ? ((await res.json()) as { docks: CommodoreDock[] }).docks : null;
+  } catch {
+    return null;
+  }
+}
+
 export const shipsSocketUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/v1`;
 
 const PROXY_DOWN = new Set([502, 503, 504]);

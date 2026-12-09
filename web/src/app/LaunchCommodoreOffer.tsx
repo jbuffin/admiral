@@ -37,6 +37,15 @@ export function LaunchCommodoreOffer({ commodore, run, warning, station, onRun }
           {station ? <OnlyThere label={label} station={station} /> : <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} onClick={() => onRun(action)} />}
         </div>
       ) : null}
+      <CommodoreRunNotes run={run} warning={warning} />
+    </div>
+  );
+}
+
+/** What a good run warned about, and what a failed run said and how to do it by hand. */
+export function CommodoreRunNotes({ run, warning }: { run: CommodoreRun | null; warning: string | null }) {
+  return (
+    <>
       {warning ? <p class="note warn">{warning}</p> : null}
       {run?.status === 'failed' ? (
         <>
@@ -48,6 +57,6 @@ export function LaunchCommodoreOffer({ commodore, run, warning, station, onRun }
           ))}
         </>
       ) : null}
-    </div>
+    </>
   );
 }

@@ -393,8 +393,7 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 			skill = resolved
 		}
 		if req.Skill.Kind == "commodore" {
-			name, ok := skillindex.FindCommodore(req.Harness, dock.Environ(), req.Dir)
-			ok = ok && skillindex.SafeInvocation(name)
+			name, ok := CommodoreInvocation(dock, req.Dir)
 			if !ok {
 				return Checked{}, refuse(http.StatusBadRequest, "Commodore not found for %s in fleet %s", req.Harness, fleet.Name)
 			}
@@ -450,6 +449,12 @@ func asError(err error) *Error {
 		return e
 	}
 	return refuse(http.StatusBadRequest, "%v", err)
+}
+
+// CommodoreInvocation is the Commodore skill a launch of dock in dir would use, the check that refuses a Commodore launch.
+func CommodoreInvocation(dock config.Harness, dir string) (string, bool) {
+	name, ok := skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
+	return name, ok && skillindex.SafeInvocation(name)
 }
 
 // Nothing is created when Launch refuses.

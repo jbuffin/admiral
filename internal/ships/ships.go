@@ -366,6 +366,9 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if s.Launcher != nil {
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, sess.Name)
 	}
+	if sh.HandRefusal == "" {
+		sh.HandRefusal = s.handNoCommodore(sh.Fleet, sh.Harness, sh.Dir)
+	}
 	sh.OriginRepo = s.originRepo(checkoutOf(sh))
 	s.showDrafting(&sh)
 	if sh.Status == StatusNeedsYou {

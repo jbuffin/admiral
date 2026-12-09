@@ -38,6 +38,7 @@ import { watchPush } from './pushLink';
 import { parseBuildStamp } from './buildCheck';
 import { ShipView } from './ShipView';
 import { tabBarHidden } from './tabBar';
+import { CommodoreBadge } from './CommodoreBadge';
 import { UpdateBadge } from './UpdateBadge';
 import { emptyLine, moreItems, navItems, PHONE_TABS, SURFACES, surfaceById, type NavItem, type Surface } from './surfaces';
 import { shipAddressOf, shipPath } from './shipAddress';
@@ -323,6 +324,7 @@ function DesktopShell({ surface, mod }: { surface: Surface; mod: ModuleView | nu
         <div class="side-foot">
           {build ? <span class="side-version">{build.version}</span> : null}
           <UpdateBadge />
+          <CommodoreBadge />
           <ThemeToggle />
         </div>
       </nav>
