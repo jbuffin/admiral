@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { clockTime } from './chat';
 import type { Entry, InboxItem } from './inbox';
 import { InboxPanel, Row } from './InboxPanel';
+import { sharedInboxQueue } from './inbox';
 import { go } from './router';
 import { loadStation, thisStation } from './shipAddress';
 import { inboxItems, inboxLoaded, offline, ships, shipsLoaded } from './shipsLink';
@@ -46,6 +47,8 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  // A folded row is held by the shared queue until its hold runs out, and the pinned clock never runs it out.
+  sharedInboxQueue().tick(Infinity);
   go('/app/inbox', '');
   thisStation.value = '';
   ships.value = [];
@@ -89,7 +92,8 @@ test('a drop on an earlier day names that day before the clock, in both the coun
   expect(text()).toMatch(new RegExp(`times since ${day}.*${clock}`));
   unmount();
   row(entry('offline-s-5', { since: EARLIER, back: BACK }));
-  expect(text()).toMatch(new RegExp(`was offline ${day}.*${clock}–${clockTime(BACK.toISOString())}`));
+  const backDay = BACK.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  expect(text()).toMatch(new RegExp(`was offline ${day}.*${clock}–${backDay}.*${clockTime(BACK.toISOString())}`));
 });
 
 test('a drop today carries no date', () => {
@@ -168,4 +172,43 @@ test('while its station is offline the line is live, not dimmed, and a tap still
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Removed from the inbox'));
   expect(server.sent).toContain(`POST ${remove('offline-s-13')}`);
   expect(screen.getByRole('listitem').className).not.toMatch(/offline|dim|stale/);
+});
+
+test('a range that comes back on a later day names that day too', () => {
+  const back = at(10, 9, 5);
+  const now = at(10, 15, 0).getTime();
+  const e = entry('offline-s-14', { since: at(9, 18, 0), back });
+  render(<ul><Row e={e} now={now} phone={false} selected={false} fold={vi.fn()} /></ul>);
+  const day = (d: Date) => d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  expect(text()).toBe(`Studio was offline ${day(at(9, 18, 0))} ${clockTime(at(9, 18, 0).toISOString())}–${day(back)} ${clockTime(back.toISOString())}`);
+});
+
+test('an offline-shaped notice relayed from another station stays a plain notice', () => {
+  row(entry('offline-s-15', { since: SINCE }, { station: STUDIO }));
+  expect(screen.queryByRole('button', { name: /^Clear:/ })).toBeNull();
+  expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false');
+});
+
+test('a local notice with malformed offline facts stays a plain notice and does not throw', () => {
+  for (const bad of [{ station: 1 }, 'x', true, { station: STUDIO, since: 5, drops: 1 }, { station: STUDIO, since: SINCE.toISOString(), drops: 'many' }, { station: STUDIO, since: SINCE.toISOString(), drops: 1, back: 7 }]) {
+    const e = entry('offline-s-16', { since: SINCE });
+    (e.item!.notice as { offline?: unknown }).offline = bad;
+    const { unmount } = row(e);
+    expect(screen.queryByRole('button', { name: /^Clear:/ })).toBeNull();
+    unmount();
+  }
+});
+
+test('while the remove is in flight the row shows it is busy, and a second tap sends nothing more', async () => {
+  const sent: string[] = [];
+  let release: (r: Response) => void = () => {};
+  vi.stubGlobal('fetch', vi.fn((path: string, init: RequestInit = {}) => (sent.push(`${init.method ?? 'GET'} ${path}`), new Promise<Response>((r) => (release = r)))));
+  row(entry('offline-s-17', { since: SINCE }));
+  const b = screen.getByRole('button', { name: 'Clear: Studio went offline' });
+  fireEvent.click(b);
+  await waitFor(() => expect(b.getAttribute('aria-busy')).toBe('true'));
+  expect(b.querySelector('.spinner')).not.toBeNull();
+  fireEvent.click(b);
+  expect(sent).toEqual([`POST ${remove('offline-s-17')}`]);
+  await act(async () => release(new Response('{}', { status: 200 })));
 });

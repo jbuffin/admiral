@@ -6,7 +6,7 @@ import { sharedInboxQueue, type Entry, type InboxQueue } from './inbox';
 import { call } from './api';
 import { Button } from './Button';
 import { isPending, runPending } from './busy';
-import { offlineLine } from './offlineLine';
+import { offlineFactsOf, offlineLine } from './offlineLine';
 import { Icon } from './Icon';
 import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
@@ -83,7 +83,8 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
       {seen ? <span class="visually-hidden">, seen</span> : null}
     </>
   );
-  const offlineFacts = notice ? e.item?.notice?.offline : undefined;
+  // Only this station writes an offline line, so a relayed or malformed one stays a plain notice.
+  const offlineFacts = notice && isLocal(e) && e.session === '_admiral' ? offlineFactsOf(e.item?.notice?.offline) : undefined;
   if (e.folded === null && offlineFacts) {
     const text = offlineLine(offlineFacts, new Date(now));
     const key = ['item', shipKey(e), e.id!, 'remove'] as const;
@@ -94,6 +95,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
           <div class="ship-main">
             <span class="inbox-who">{text}</span>
           </div>
+          {busy ? <span class="spinner" aria-hidden="true" /> : null}
         </button>
         {error ? (
           <p class="inbox-error inbox-body" role="alert">
