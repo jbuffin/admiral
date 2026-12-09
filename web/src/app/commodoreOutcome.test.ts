@@ -69,8 +69,8 @@ describe('a run that answered 200', () => {
     const o = commodoreSucceeded(update, { state: 'unknown-version' });
     says(o);
     expect(o.what).toMatch(/loose skills/);
-    expect(o.next).toMatch(/skills\/commodore/);
-    expect(o.next).toMatch(/Install Commodore/);
+    expect(o.next).toMatch(/Switch to plugin/);
+    expect(o.next).not.toMatch(/delete/i);
   });
 });
 
@@ -83,7 +83,7 @@ describe('a run that did not answer 200', () => {
     ['another run holds the dock', fail({ status: 409, code: 'busy' }), { tone: 'fine', what: "Another install or update of Commodore is already running on this Claude Code dock, so this one didn't start." }, /Wait for it to finish/],
     ['Commodore is already current', fail({ status: 409, code: 'nothing-to-update', state: 'ok' }), { tone: 'fine', what: 'Commodore is already up to date on this dock, so there was nothing to update.' }, /^No action needed/],
     ['Commodore is gone', fail({ status: 409, code: 'nothing-to-update', state: 'missing' }), { tone: 'fine', what: 'Commodore is no longer installed on this dock, so there was nothing to update.' }, /press Install Commodore/],
-    ['Commodore is a loose copy', fail({ status: 409, code: 'nothing-to-update', state: 'unknown-version' }), { tone: 'fine', what: "Commodore is installed on this dock as loose skills, not as the plugin, so Update can't change it." }, /skills\/commodore/],
+    ['Commodore is a loose copy', fail({ status: 409, code: 'nothing-to-update', state: 'unknown-version' }), { tone: 'fine', what: "Commodore is installed on this dock as loose skills, not as the plugin, so Update can't change it." }, /Switch to plugin/],
     ['the fleet is gone', fail({ status: 404, code: 'fleet-not-found' }), { tone: 'fine', what: "Fleet work is no longer in Admiral's settings, so nothing was updated." }, /current fleets/],
     ['the dock is gone', fail({ status: 400, code: 'no-dock' }), { tone: 'fine', what: 'Fleet work no longer has a Claude Code dock, so nothing was updated.' }, /current docks/],
     ['the request was malformed', fail({ status: 400, code: 'bad-request', error: 'request is not valid JSON' }), { tone: 'problem', what: 'Admiral rejected the update request as malformed, so nothing was updated.', detail: 'request is not valid JSON' }, /report it/],

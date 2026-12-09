@@ -21,6 +21,7 @@ type botOpts struct {
 	// chatShipCue is the cue a ship launched in the chat's own fleet plays, as FAKE_SHIP_CUE; without it that ship replays the chat's cue.
 	chatShipCue []string
 	sources     func(w *world) string // builds the raw `sources` object once the world exists
+	chatCodex   bool                  // gives the chat fleet a codex dock whose CODEX_HOME is w.identity("codex", chatFleet)
 }
 
 // newBotWorld writes a config with two fleets: "chat" (the chat's dock, cue file
@@ -64,6 +65,10 @@ func newBotWorld(t *testing.T, o botOpts) *chatWorld {
 		}}
 	if o.sources != nil {
 		cfg["sources"] = json.RawMessage(o.sources(w))
+	}
+	if o.chatCodex {
+		cfg["fleets"].(map[string]any)["chat"].(map[string]any)["codex"] = map[string]any{"executable": w.fakeExe("codex"),
+			"env": map[string]string{"FAKE_RECORD_DIR": w.rec, "CODEX_HOME": w.identity("codex", chatFleet)}}
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {

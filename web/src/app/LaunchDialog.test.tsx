@@ -782,7 +782,8 @@ test('loose Commodore skills say the version is unknown and how to switch, offer
   await ready();
 
   expect(await screen.findByText('Commodore version unknown (installed as loose skills)')).toBeTruthy();
-  expect(dialogText()).toMatch(/remove the loose skills.*Install/i);
+  expect(dialogText()).toMatch(/Switch to plugin/);
+  expect(dialogText()).not.toMatch(/remove the loose/i);
   expect(updateButton()).toBeNull();
   expect(installButton()).toBeNull();
   expect(dialogText()).not.toMatch(/older than/);
@@ -2149,7 +2150,8 @@ test.each([
 test("in another station's fleet an unknown Commodore version keeps its note", async () => {
   serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: true, name: 'commodore', state: 'unknown-version' } }) }) } });
   open(undefined, studioFleet);
-  expect(await screen.findByText('To switch, remove the loose skills, then Install.')).toBeTruthy();
+  expect(await screen.findByText('Commodore version unknown (installed as loose skills)')).toBeTruthy();
+  expect(dialogText()).not.toMatch(/remove the loose/i);
 });
 
 test("an older station that names no resources never shows this station's in its fleet", async () => {
