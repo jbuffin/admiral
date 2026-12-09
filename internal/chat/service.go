@@ -454,8 +454,10 @@ func (s *fleetChat) session() (sessionhost.Session, bool) {
 	if s.view() == nil {
 		return sessionhost.Session{}, false
 	}
+	// The row of the server that server() reaches: a pane id means something only there.
+	sock := s.socketOf(s.key)
 	for _, sess := range s.view().Sessions() {
-		if sess.Name == s.name() && !sess.PaneDead {
+		if sess.Name == s.name() && !sess.PaneDead && sess.Socket == sock {
 			return sess, true
 		}
 	}

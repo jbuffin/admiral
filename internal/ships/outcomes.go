@@ -225,7 +225,7 @@ func (s *Service) observe(ctx context.Context) {
 		s.queueEnded(e)
 	}
 	for _, w := range writes {
-		if s.hostOn(w.sock).SetOptions(ctx, w.session, w.opts) == nil {
+		if h, err := s.hostOn(w.sock); err == nil && h.SetOptions(ctx, w.session, w.opts) == nil {
 			s.mu.Lock()
 			if tr, ok := s.tracks[w.session]; ok {
 				tr.saved = w.opts
@@ -274,7 +274,10 @@ func (s *Service) queueEnded(e ending) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		merr := s.hostOn(sess.Socket).SetOptions(ctx, name, map[string]string{sessionhost.OptEnded: "1"})
+		h, merr := s.hostOn(sess.Socket)
+		if merr == nil {
+			merr = h.SetOptions(ctx, name, map[string]string{sessionhost.OptEnded: "1"})
+		}
 		s.mu.Lock()
 		end.written = true
 		killed := end.clean
@@ -325,7 +328,13 @@ func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) err
 	s.mu.Unlock()
 	var kill func() error
 	if found {
-		kill = func() error { return s.hostOn(sess.Socket).KillSession(ctx, name) }
+		kill = func() error {
+			h, err := s.hostOn(sess.Socket)
+			if err != nil {
+				return err
+			}
+			return h.KillSession(ctx, name)
+		}
 	} else {
 		kill = func() error { return s.killSession(ctx, name) }
 	}

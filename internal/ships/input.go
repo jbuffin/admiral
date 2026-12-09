@@ -45,6 +45,11 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 		writeError(w, http.StatusNotFound, "ship "+session+" not found")
 		return target{}, false
 	}
+	// A name on two servers is refused: typing at either would be a guess.
+	if _, err := s.hostOfName(session); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return target{}, false
+	}
 	if name == "" {
 		pane := sess.PaneID
 		if pane == "" {
@@ -399,7 +404,11 @@ func (s *Service) finishPermission(ctx context.Context, t target, session, choic
 	}
 	if choice == "deny" {
 		// The pane sits at its prompt after a deny; Claude's hooks don't say so, and Codex's Interrupt hook says it only after a flush, so write it now.
-		if err := s.hostOn(t.sock).SetPaneNeedsYou(ctx, t.pane, "stop"); err != nil {
+		h, err := s.hostOn(t.sock)
+		if err != nil {
+			return err
+		}
+		if err := h.SetPaneNeedsYou(ctx, t.pane, "stop"); err != nil {
 			return err
 		}
 		_ = s.syncOn(ctx, t.sock)
@@ -449,10 +458,10 @@ func (s *Service) markStopAnswered(ctx context.Context, t target, stopID, via st
 	if via != "" {
 		id += " " + via
 	}
-	if s.hostOn(t.sock).MarkStopAnswered(ctx, t.pane, id) != nil {
+	if s.markAnswered(ctx, t.sock, t.pane, id) != nil {
 		return func() {}
 	}
-	return func() { _ = s.hostOn(t.sock).MarkStopAnswered(context.WithoutCancel(ctx), t.pane, "") }
+	return func() { _ = s.markAnswered(context.WithoutCancel(ctx), t.sock, t.pane, "") }
 }
 
 // answerKeys gives the keys or the plan that answers, or why the pane cannot take the answer now.

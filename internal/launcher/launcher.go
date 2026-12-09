@@ -286,6 +286,16 @@ type Launcher struct {
 	Worktrees Worktrees
 
 	mu sync.Mutex // one launch at a time, so two don't pick one name
+	// shared is the mu of the launcher this one was copied from by On; nil on an original.
+	shared *sync.Mutex
+}
+
+// lock is the one mutex of a launcher and every copy On made of it.
+func (l *Launcher) lock() *sync.Mutex {
+	if l.shared != nil {
+		return l.shared
+	}
+	return &l.mu
 }
 
 // Checkouts makes the checkout a restricted ship works in.
@@ -554,8 +564,9 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if err != nil {
 		return nil, err
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	mu := l.lock()
+	mu.Lock()
+	defer mu.Unlock()
 	branchDir := ""
 	if tracking != "" {
 		branchDir = req.Dir

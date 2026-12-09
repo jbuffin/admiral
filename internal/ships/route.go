@@ -20,12 +20,25 @@ func (s *Service) view() sessionhost.Servers {
 // stationKnown gates paths that need the station's list and no other: one lost fleet must not hold them.
 func (s *Service) stationKnown() bool { return s.view().MemberKnown(s.Host.Socket()) }
 
-// hostOn is the Host of the tmux server on sock, falling back to the station's for a row that carries none.
-func (s *Service) hostOn(sock string) *sessionhost.Host {
-	if h, ok := s.view().Host(sock); ok {
-		return h
+// hostOn is the Host of the tmux server on sock; a row that carries none is the station's. A socket that is no
+// member's is refused: its pane ids would name other panes on the station.
+func (s *Service) hostOn(sock string) (*sessionhost.Host, error) {
+	if sock == "" {
+		return s.Host, nil
 	}
-	return s.Host
+	if h, ok := s.view().Host(sock); ok {
+		return h, nil
+	}
+	return nil, fmt.Errorf("no tmux server of Admiral's on %s", sock)
+}
+
+// markAnswered writes the stop's answered mark on the pane's own server.
+func (s *Service) markAnswered(ctx context.Context, sock, pane, mark string) error {
+	h, err := s.hostOn(sock)
+	if err != nil {
+		return err
+	}
+	return h.MarkStopAnswered(ctx, pane, mark)
 }
 
 // tmuxOn is a Server on sock; a pane id means something only on the server that made it.
@@ -48,7 +61,7 @@ func (s *Service) hostOfName(name string) (*sessionhost.Host, error) {
 	case 0:
 		return s.Host, nil
 	case 1:
-		return s.hostOn(socks[0]), nil
+		return s.hostOn(socks[0])
 	}
 	slices.Sort(socks)
 	return nil, fmt.Errorf("ship %q is on more than one tmux server: %s", name, strings.Join(socks, ", "))
@@ -103,7 +116,13 @@ func (s *Service) syncShip(ctx context.Context, name string) error {
 	return h.Sync(ctx)
 }
 
-func (s *Service) syncOn(ctx context.Context, sock string) error { return s.hostOn(sock).Sync(ctx) }
+func (s *Service) syncOn(ctx context.Context, sock string) error {
+	h, err := s.hostOn(sock)
+	if err != nil {
+		return err
+	}
+	return h.Sync(ctx)
+}
 
 // sockOf is the socket of the server holding the ship, "" when none does.
 func (s *Service) sockOf(name string) string {

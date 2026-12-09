@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Servers is one view over every tmux server Admiral reads: the station and the Fleet tmux servers.
@@ -201,9 +202,13 @@ func NewResolver(view Servers, tmux string) Resolver {
 }
 
 // ReadHome reads the station socket and every <home>/tmux/*.sock that passes the directory and socket
-// checks, with plain list reads that start no server, and fills Session.Socket. One socket's error
-// drops only its rows; the errors are joined.
+// checks, with plain list reads that start no server, and fills Session.Socket. The sockets are read at
+// once, each to its own deadline; one socket's error drops only its rows, and the errors are joined.
 func ReadHome(tmux, home string) ([]Session, error) {
+	return readHome(tmux, home, defaultProbeTimeout, readOnce)
+}
+
+func readHome(tmux, home string, timeout time.Duration, read func(ctx context.Context, tmux, sock string) ([]Session, error)) ([]Session, error) {
 	socks := []string{filepath.Join(home, "tmux.sock")}
 	dir, present, err := checkTmuxDirOnly(home)
 	var errs []error
@@ -218,14 +223,26 @@ func ReadHome(tmux, home string) ([]Session, error) {
 			}
 		}
 	}
+	rows := make([][]Session, len(socks))
+	failed := make([]error, len(socks))
+	var wg sync.WaitGroup
+	for i, sock := range socks {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			rows[i], failed[i] = read(ctx, tmux, sock)
+		}()
+	}
+	wg.Wait()
 	var out []Session
-	for _, sock := range socks {
-		rows, err := ReadOnce(tmux, sock)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", sock, err))
+	for i, sock := range socks {
+		if failed[i] != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", sock, failed[i]))
 			continue
 		}
-		for _, r := range rows {
+		for _, r := range rows[i] {
 			r.Socket = sock
 			out = append(out, r)
 		}

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -55,5 +56,25 @@ func TestShipSessionsReadsEveryFleetServerBesideTheStation(t *testing.T) {
 	}
 	if seen["alpha"] != fleet {
 		t.Errorf("alpha = %q, want a row on the fleet socket %q; got %v", seen["alpha"], fleet, seen)
+	}
+}
+
+func TestAttachRefusesAShipNameOnTwoTmuxServers(t *testing.T) {
+	t.Parallel()
+	rows := []sessionhost.Session{
+		{Name: "twin", Socket: "/s/tmux.sock", Crew: []sessionhost.Crew{{Name: "scout"}}},
+		{Name: "twin", Socket: "/s/a.sock"},
+		{Name: "solo", Socket: "/s/a.sock"},
+	}
+	ok := func(string) error { return nil }
+
+	for _, args := range [][]string{{"twin"}, {"twin", "scout"}} {
+		_, _, err := attachShip(rows, args, ok)
+		if err == nil || !strings.Contains(err.Error(), "/s/tmux.sock") || !strings.Contains(err.Error(), "/s/a.sock") {
+			t.Errorf("attach %v error = %v, want a refusal naming both sockets", args, err)
+		}
+	}
+	if ship, _, err := attachShip(rows, []string{"solo"}, ok); err != nil || ship.Socket != "/s/a.sock" {
+		t.Errorf("attach solo = %v, %v; want the ship on /s/a.sock", ship, err)
 	}
 }

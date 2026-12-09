@@ -1,6 +1,9 @@
 package ships
 
 import (
+	"github.com/jbuffin/admiral/internal/sessionhost"
+	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -42,4 +45,52 @@ func TestAWriteByNameReachesTheShipsOwnServer(t *testing.T) {
 		v, _ := f.s.serverOn(a).ShipOption("alpha", "routed")
 		return v == "yes"
 	})
+}
+
+func TestAShipNameOnTwoServersGetsNoInput(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	a := f.fleetSock("a")
+	f.ship(t, a, "twin")
+	f.ship(t, f.stationSock, "twin")
+	waitUntil(t, "twin to be a ship on both servers", func() bool {
+		ships := 0
+		for _, row := range f.s.view().Sessions() {
+			if row.Name == "twin" && row.IsShip() {
+				ships++
+			}
+		}
+		return ships == 2
+	})
+
+	for path, body := range map[string]string{
+		"messages":  `{"text":"which one"}`,
+		"interrupt": `{}`,
+		"answer":    `{"card":"permission","reason":"permission","choice":"allow"}`,
+	} {
+		rec := f.postJSON("/api/ships/twin/"+path, body)
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), a) || !strings.Contains(rec.Body.String(), f.stationSock) {
+			t.Errorf("%s to a name on two servers = %d %s, want 409 naming both sockets", path, rec.Code, rec.Body)
+		}
+	}
+	for _, sock := range []string{a, f.stationSock} {
+		if f.screenHas(t, sock, "twin", "which one") {
+			t.Errorf("the message was pasted on %s", sock)
+		}
+	}
+}
+
+func TestASocketThatIsNoMembersHasNoHost(t *testing.T) {
+	t.Parallel()
+	station := sessionhost.New("tmux", "/h/tmux.sock")
+	s := &Service{Host: station}
+
+	if h, err := s.hostOn("/h/tmux/gone.sock"); err == nil {
+		t.Errorf("hostOn of no member = %s, want an error: a pane id from there would name a station pane", h.Socket())
+	}
+	for _, sock := range []string{"", "/h/tmux.sock"} {
+		if h, err := s.hostOn(sock); err != nil || h != station {
+			t.Errorf("hostOn(%q) = %v, %v; want the station's", sock, h, err)
+		}
+	}
 }

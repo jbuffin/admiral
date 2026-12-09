@@ -179,7 +179,10 @@ func (s *Service) CrewInputSeen(session, windowID string) (sessionhost.Crew, err
 		return c, ErrExited
 	case sessionhost.CrewNeedsYou:
 		// The stamp goes first: a boat that is working with no stamp would read as not started again.
-		h := s.hostOn(s.sockOf(session))
+		h, err := s.hostOn(s.sockOf(session))
+		if err != nil {
+			return sessionhost.Crew{}, err
+		}
 		if err := h.StampPaneActivity(ctx, c.PaneID, time.Now()); err != nil {
 			return sessionhost.Crew{}, err
 		}

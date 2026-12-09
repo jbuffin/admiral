@@ -82,12 +82,12 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 		case len(text) > sessionhost.MaxPaste:
 			return &StopRefused{fmt.Sprintf("the text is %d bytes; at most %d", len(text), sessionhost.MaxPaste)}
 		}
-		if err := s.hostOn(sess.Socket).MarkStopAnswered(ctx2, pane, mark); err != nil {
+		if err := s.markAnswered(ctx2, sess.Socket, pane, mark); err != nil {
 			return err
 		}
 		typed, err := s.typeAtPrompt(ctx2, sess.Socket, pane, sess.Options["harness"], text)
 		if !typed {
-			_ = s.hostOn(sess.Socket).MarkStopAnswered(ctx2, pane, "")
+			_ = s.markAnswered(ctx2, sess.Socket, pane, "")
 		} else {
 			s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(map[string]any{"live": true}, via)}, nil)
 		}
@@ -105,11 +105,11 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	if why != "" {
 		return &StopRefused{why}
 	}
-	if err := s.hostOn(sess.Socket).MarkStopAnswered(ctx2, pane, mark); err != nil {
+	if err := s.markAnswered(ctx2, sess.Socket, pane, mark); err != nil {
 		return err
 	}
 	if err := tm.SendLiteral(ctx2, pane, keys); err != nil {
-		_ = s.hostOn(sess.Socket).MarkStopAnswered(ctx2, pane, "")
+		_ = s.markAnswered(ctx2, sess.Socket, pane, "")
 		return fmt.Errorf("could not send the answer: %w", err)
 	}
 	return s.finishPermission(ctx2, t, session, a.Choice)

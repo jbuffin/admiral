@@ -60,3 +60,23 @@ func TestAChatNameOnTwoMembersGivesNoTokenAndNoPromptKey(t *testing.T) {
 		t.Errorf("a name on two servers has prompt key %q, %v; want none", key, ok)
 	}
 }
+
+// A pane id means something only on the server that made it, so the chat's row must come from the server it is written to.
+func TestTheChatsSessionRowIsFromTheServerItIsWrittenTo(t *testing.T) {
+	t.Parallel()
+	station := sessionhost.New("tmux", "/h/tmux.sock")
+	row := func(socks ...string) (sessionhost.Session, bool) {
+		svc := &Service{Socket: station.Socket(), Servers: memberView{Servers: sessionhost.StationOnly(station), socks: socks}}
+		return (&fleetChat{Service: svc, key: "work"}).session()
+	}
+
+	if got, ok := row("/h/tmux/a.sock", "/h/tmux/b.sock"); ok {
+		t.Errorf("the name on two members gave the row on %s, but writes go to the station", got.Socket)
+	}
+	if got, ok := row("/h/tmux/a.sock", "/h/tmux.sock"); !ok || got.Socket != "/h/tmux.sock" {
+		t.Errorf("the name on a member and the station = %q, %v; want the station's row", got.Socket, ok)
+	}
+	if got, ok := row("/h/tmux/a.sock"); !ok || got.Socket != "/h/tmux/a.sock" {
+		t.Errorf("the name on one member = %q, %v; want that member's row", got.Socket, ok)
+	}
+}

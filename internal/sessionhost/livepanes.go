@@ -3,6 +3,7 @@ package sessionhost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -29,6 +30,9 @@ func (s Server) ReadLivePanes(ctx context.Context) ([]LivePane, error) {
 		unprintable("#{" + TranscriptOption + "}"), "#{s/" + ctrl + "/ /:pane_start_command}", "#{=" + strconv.Itoa(MaxStatuslineRead+1) + ":" + unprintable("#{"+StatuslineOption+"}") + "}"}, sep)
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"list-panes", "-a", "-f", livePaneFilter, "-F", format}})
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("the tmux server did not answer: %w", ctx.Err())
+		}
 		if strings.Contains(out, "no server running") || strings.Contains(out, "error connecting") {
 			return nil, nil
 		}

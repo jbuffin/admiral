@@ -715,7 +715,10 @@ func (s *Service) bell(ctx context.Context, ev sessionhost.Event) {
 	if !found || sess.Options["harness"] != "codex" || sess.PaneDead || sess.State == "needs_you" {
 		return
 	}
-	h := s.hostOn(sess.Socket)
+	h, err := s.hostOn(sess.Socket)
+	if err != nil {
+		return
+	}
 	if err := h.SetNeedsYou(ctx, sess.Name, "bell"); err == nil {
 		_ = h.Sync(ctx)
 	}
@@ -780,6 +783,7 @@ func (s *Service) keep() {
 	s.mu.Unlock()
 	live := map[string]bool{}
 	rows, lost := s.view().Snapshot()
+	// By design one lost member pauses keep for every fleet.
 	if len(lost) > 0 {
 		return // a lost fleet's ships are only unlisted, not over
 	}
