@@ -324,10 +324,15 @@ function DesktopShell({ surface, mod }: { surface: Surface; mod: ModuleView | nu
           );
         })}
         <div class="side-foot">
-          {build ? <span class="side-version">{build.version}</span> : null}
-          <UpdateBadge />
-          <CommodoreBadge />
-          <ThemeToggle />
+          {/* Their own row, so a long badge never pushes the theme toggle off the version's line. */}
+          <div class="side-badges">
+            <UpdateBadge />
+            <CommodoreBadge />
+          </div>
+          <div class="side-foot-row">
+            {build ? <span class="side-version">{build.version}</span> : null}
+            <ThemeToggle />
+          </div>
         </div>
       </nav>
       <Stage surface={surface} mod={mod} title />
