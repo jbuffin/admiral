@@ -46,6 +46,7 @@ import { LaunchForm } from './LaunchDialog';
 import { campaignPath, go } from './router';
 import { bridgeSearch } from './peekLink';
 import { usePollUntil } from './hooks/poll';
+import { useWatch } from './hooks/watch';
 import { Sheet } from './Sheet';
 import { MessageSheet } from './ModuleActions';
 import { commitmentMarks } from './chatSettings';
@@ -521,12 +522,11 @@ function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: FleetAddress
 }
 
 // The button sends the chat message an engineer would type; AdmiralBot then records the commitment with its own tool call.
-function WorkOnThis({ campaign, workRef, onSent }: { campaign: Campaign; workRef: string; onSent: () => void }) {
+function WorkOnThis({ campaign, workRef, again, onSent }: { campaign: Campaign; workRef: string; again: boolean; onSent: () => void }) {
   const [autoMerge, setAutoMerge] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
-  const [again, setAgain] = useState(false);
   const [notReady, setNotReady] = useState(false);
   const [error, setError] = useState('');
   const sending = useRef(false);
@@ -537,17 +537,14 @@ function WorkOnThis({ campaign, workRef, onSent }: { campaign: Campaign; workRef
   const chatHref = `/app/chat?fleet=${encodeURIComponent(fleetRef(address))}`;
   const text = `work on ${workRef}${autoMerge ? ' with auto-merge on' : ''}`;
 
-  // The fast re-read gives AdmiralBot a minute to record the commitment before the page offers to send again.
-  const sentAt = useRef(0);
-  usePollUntil(
-    () => {
-      if (Date.now() - sentAt.current < SLOW_POLL_MS) return false;
-      setAgain(true);
-      return true;
-    },
-    [],
-    { everyMs: 1000, active: sent !== null && !again },
-  );
+  // An answer that lands after the page left this campaign, or this form unmounted, changes nothing.
+  const live = useRef(true);
+  useWatch(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  });
 
   const send = async (message: string) => {
     if (sending.current) return;
@@ -569,12 +566,11 @@ function WorkOnThis({ campaign, workRef, onSent }: { campaign: Campaign; workRef
       }
     }
     sending.current = false;
+    if (!live.current) return;
     setBusy(false);
     setAsking(false);
     if (!ok) return;
-    sentAt.current = Date.now();
     setSent(message);
-    setAgain(false);
     onSent();
   };
 
@@ -597,7 +593,12 @@ function WorkOnThis({ campaign, workRef, onSent }: { campaign: Campaign; workRef
         Sent to AdmiralBot. {chatLink}
         {again ? <Button variant="quiet" label="Send again" busy={busy} onClick={() => send(sent)} /> : null}
         {error ? <Failure message={error} /> : null}
-        {notReady ? ' AdmiralBot\'s chat isn\'t ready yet. Open the chat to set it up.' : null}
+        {notReady ? (
+          <span class="alert" role="alert">
+            {' '}
+            AdmiralBot's chat isn't ready yet. Open the chat to set it up.
+          </span>
+        ) : null}
       </p>
     );
   }
@@ -637,13 +638,25 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const [followChangeError, setFollowChangeError] = useState('');
   const [doneOpen, setDoneOpen] = useState(false);
   const fastSince = useRef<number | null>(null);
-  // Set when the engineer has just told AdmiralBot to work on this: reads stay fast until the commitment shows.
+  // Set when the engineer has just told AdmiralBot to work on this: reads stay fast until the commitment shows or a minute passes.
   const waitingSince = useRef<number | null>(null);
+  const [waitOver, setWaitOver] = useState(false);
+  usePollUntil(
+    () => {
+      if (waitingSince.current === null || Date.now() - waitingSince.current < SLOW_POLL_MS) return false;
+      setWaitOver(true);
+      return true;
+    },
+    [],
+    { everyMs: 1000, active: waitingSince.current !== null && !waitOver },
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Replaced when the page moves on, so an answer for the campaign it left is dropped.
   const run = useRef<object>({});
   // The id alone doesn't say whose campaign this is: '' is this station, null not known yet.
   const from = fleetPending.value ? null : (activeFleetAddress.value?.station ?? '');
+
+  const stillWaiting = () => waitingSince.current !== null && Date.now() - waitingSince.current < SLOW_POLL_MS;
 
   const load = async () => {
     if (from === null) return;
@@ -654,7 +667,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     if (!r.ok) {
       setMissing(r.error);
       setRefreshFailed(true);
-      timer.current = setTimeout(() => void load(), SLOW_POLL_MS);
+      timer.current = setTimeout(() => void load(), stillWaiting() ? FAST_POLL_MS : SLOW_POLL_MS);
     } else {
       setMissing('');
       setRefreshFailed(false);
@@ -662,18 +675,24 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
       noteCampaign(r.data, from);
       if (r.data.reading) fastSince.current ??= Date.now();
       else fastSince.current = null;
-      const waiting = waitingSince.current !== null && !r.data.commitment && Date.now() - waitingSince.current < SLOW_POLL_MS;
-      if (r.data.commitment) waitingSince.current = null;
+      const waiting = !r.data.commitment && stillWaiting();
+      if (r.data.commitment) {
+        waitingSince.current = null;
+        setWaitOver(false);
+      }
       timer.current = setTimeout(() => void load(), waiting ? FAST_POLL_MS : nextPoll({ reading: r.data.reading, fastForMs: fastSince.current ? Date.now() - fastSince.current : 0 }));
     }
   };
   const waitForCommitment = () => {
     waitingSince.current = Date.now();
+    setWaitOver(false);
     void load();
   };
 
   useEffect(() => {
     setCampaign(null);
+    waitingSince.current = null;
+    setWaitOver(false);
     void load();
     return () => {
       run.current = {};
@@ -802,7 +821,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
       {campaign.commitment ? (
         <p class="meta">{['AdmiralBot is working on this campaign', ...commitmentMarks(campaign.commitment)].join(' · ')}</p>
       ) : !campaign.ended ? (
-        <WorkOnThis campaign={campaign} workRef={workRef} onSent={waitForCommitment} />
+        <WorkOnThis campaign={campaign} workRef={workRef} again={waitOver} onSent={waitForCommitment} />
       ) : null}
       {campaign.commitment ? (
         <CampaignAutoMerge

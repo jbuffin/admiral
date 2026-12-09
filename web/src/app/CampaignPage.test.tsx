@@ -1170,3 +1170,23 @@ test("when fast polling ends with no commitment, Send again shows and sends the 
   await settle();
   expect(sends()).toHaveLength(2);
 });
+
+test("a send answered after the page was left starts no polling of the campaign it left", async () => {
+  vi.useFakeTimers();
+  stubChat();
+  let release = () => {};
+  sendReply = () => new Promise<Response>((resolve) => (release = () => resolve(json({}, 200)))) as unknown as Response;
+  const view = render(<CampaignPage id="camp-1" title />);
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: tellLabel }));
+  await settle();
+  fireEvent.click(within(screen.getByRole("dialog", { name: tellLabel })).getByRole("button", { name: tellLabel }));
+  await settle();
+  expect(sends()).toHaveLength(1);
+  await act(async () => view.unmount());
+  release();
+  await settle();
+  const after = reads().length;
+  await settle(120_000);
+  expect(reads()).toHaveLength(after);
+});
