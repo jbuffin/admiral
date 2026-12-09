@@ -77,6 +77,7 @@ type campaignCommitmentView struct {
 	Launched        int         `json:"launched,omitempty"`
 	WaitingChildren int         `json:"waiting_children,omitempty"`
 	AutoMerge       bool        `json:"auto_merge,omitempty"`
+	HeldReason      string      `json:"held_reason,omitempty"`
 	Children        []childView `json:"children,omitempty"`
 }
 
@@ -161,7 +162,7 @@ func (s *Service) jsonOf(f Followed, group map[string]ships.Holder) campaignView
 	}
 	if s.Commitment != nil {
 		if c, ok := s.Commitment(f.Fleet, f.ID); ok {
-			out.Commitment = &campaignCommitmentView{ID: c.ID, TS: c.TS.UTC().Format(time.RFC3339), Launched: c.Launched, WaitingChildren: c.WaitingChildren, AutoMerge: c.AutoMerge}
+			out.Commitment = &campaignCommitmentView{ID: c.ID, TS: c.TS.UTC().Format(time.RFC3339), Launched: c.Launched, WaitingChildren: c.WaitingChildren, AutoMerge: c.AutoMerge, HeldReason: c.HeldReason}
 			for _, ch := range c.Children {
 				out.Commitment.Children = append(out.Commitment.Children, childView(ch))
 			}

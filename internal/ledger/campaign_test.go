@@ -274,3 +274,48 @@ func TestTheChildEventBoundCountsEveryKindOfChildEvent(t *testing.T) {
 		t.Errorf("event past the bound = %v; want ErrChildLimit", err)
 	}
 }
+
+func TestAHoldReasonIsKeptOnTheCommitmentWrittenOnlyWhenItChangesAndSpendsNoChildEvent(t *testing.T) {
+	l, _ := newLedger(t)
+	c := mustWork(t, l, "camp-1")
+	for _, why := range []string{"Ships per campaign: 2 of 2 running", "Ships per campaign: 2 of 2 running", "cap", ""} {
+		if err := l.Held("home", c.ID, why); err != nil {
+			t.Fatalf("Held(%q): %v", why, err)
+		}
+	}
+	got, _ := find(t, l, "home", c.ID)
+	if got.HeldReason != "" || got.ChildEvents != 0 {
+		t.Errorf("commitment = %+v, want the reason cleared and no child event spent", got)
+	}
+	for i := 0; i < 2*MaxChildEvents; i++ {
+		if err := l.Held("home", c.ID, fmt.Sprintf("reason %d", i)); err != nil {
+			t.Fatalf("Held %d: %v", i, err)
+		}
+	}
+	if got, _ = find(t, l, "home", c.ID); got.HeldReason != fmt.Sprintf("reason %d", 2*MaxChildEvents-1) || got.ChildEvents != 0 {
+		t.Errorf("commitment = %+v, want the latest reason and no child event spent", got)
+	}
+}
+
+func TestAProposalHeldReasonStaysOnTheOpenProposalUntilTheChildLaunches(t *testing.T) {
+	l, _ := newLedger(t)
+	c := mustWork(t, l, "camp-1")
+	if err := l.ChildProposed("home", c.ID, campURL, "q-1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, why := range []string{"Ships per campaign: 1 of 1 running", "Ships per campaign: 1 of 1 running"} {
+		if err := l.ProposalHeld("home", c.ID, campURL, why); err != nil {
+			t.Fatalf("ProposalHeld: %v", err)
+		}
+	}
+	got, _ := find(t, l, "home", c.ID)
+	if got.Proposal == nil || got.Proposal.Held != "Ships per campaign: 1 of 1 running" || got.ChildEvents != 1 {
+		t.Fatalf("commitment = %+v, want the open proposal held and one child event", got)
+	}
+	if err := l.ChildLaunchedAs("home", c.ID, campURL, "ship", ModeWithYou); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = find(t, l, "home", c.ID); got.Proposal != nil {
+		t.Errorf("proposal = %+v after the launch, want it gone", got.Proposal)
+	}
+}

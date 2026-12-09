@@ -613,8 +613,9 @@ export interface ChatCommitment {
   harness?: string;
   launched?: number;
   waiting_children?: number;
+  held_reason?: string;
   children?: { url: string; state: string; reason?: string }[];
-  proposal?: { url: string; question: string };
+  proposal?: { url: string; question: string; held?: string };
   ts: string;
   via?: string;
   waiting?: boolean;

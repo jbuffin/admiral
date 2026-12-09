@@ -73,6 +73,8 @@ type Commitment struct {
 	Campaign        string
 	Launched        int
 	WaitingChildren int
+	// HeldReason is why a campaign commitment's waiting children have not started, in Admiral's words.
+	HeldReason string
 }
 
 type Entry struct {
@@ -415,6 +417,9 @@ func commitmentLine(c Commitment, now time.Time) string {
 		}
 		if c.WaitingChildren > 0 {
 			meta += fmt.Sprintf(", %d waiting", c.WaitingChildren)
+			if c.HeldReason != "" {
+				meta += " (" + Clean(c.HeldReason) + ")"
+			}
 		}
 	}
 	if c.Waiting {

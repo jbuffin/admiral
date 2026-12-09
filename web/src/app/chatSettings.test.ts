@@ -162,16 +162,19 @@ describe("a commitment row's marks", () => {
   it('shows why a waiting commitment waits when the server says', () => {
     expect(commitmentMarks({ waiting: true, wait_reason: 'Held for quota: Claude 5-hour window is at 93%' })).toEqual(['Held for quota: Claude 5-hour window is at 93%']);
   });
-  it('shows why a campaign child waits next to the count', () => {
+  it('shows why a campaign holds its launches next to the count, once', () => {
     const reason = 'Autopilot ships at once: 10 of 10 running across all fleets';
-    const marks = commitmentMarks({ launched: 1, waiting_children: 2, children: [{ url: 'u1', state: 'launched' }, { url: 'u2', state: 'waiting', reason }, { url: 'u3', state: 'waiting', reason }] } as never);
-    expect(marks.join(' ')).toContain('2 waiting');
+    const marks = commitmentMarks({ launched: 1, waiting_children: 2, held_reason: reason, children: [{ url: 'u1', state: 'launched' }, { url: 'u2', state: 'waiting' }, { url: 'u3', state: 'waiting' }] });
+    expect(marks.slice(0, 3)).toEqual(['1 launched', '2 waiting', reason]);
     expect(marks.filter((m) => m.includes(reason))).toHaveLength(1);
   });
-  it('shows each distinct reason when children wait for different caps', () => {
-    const marks = commitmentMarks({ waiting_children: 2, children: [{ url: 'u2', state: 'waiting', reason: 'Ships per campaign: 2 of 2 running' }, { url: 'u3', state: 'waiting', reason: 'Autopilot ships at once: 10 of 10 running across all fleets' }] } as never);
-    expect(marks.join(' ')).toContain('Ships per campaign: 2 of 2 running');
-    expect(marks.join(' ')).toContain('Autopilot ships at once: 10 of 10 running across all fleets');
+  it("shows the station that holds a child's issue beside the commitment's reason", () => {
+    const marks = commitmentMarks({ waiting_children: 2, held_reason: 'Ships per campaign: 2 of 2 running', children: [{ url: 'u2', state: 'waiting', reason: 'Another station holds this issue: Studio Mac' }, { url: 'u3', state: 'waiting' }] });
+    expect(marks).toEqual(['2 waiting', 'Ships per campaign: 2 of 2 running', 'Another station holds this issue: Studio Mac']);
+  });
+  it('shows an answered proposal as starting when there is room, with why', () => {
+    expect(commitmentMarks({ proposal: { url: 'u', question: 'q', held: 'Ships per campaign: 1 of 1 running' } })).toEqual(["Starting when there's room: Ships per campaign: 1 of 1 running"]);
+    expect(commitmentMarks({ proposal: { url: 'u', question: 'q' } })).toEqual(['Waiting for your answer']);
   });
   it("marks one the engineer was already asked about with the chat card's wording", () => {
     expect(commitmentMarks({ shown: true })).toContain('Still want this?');

@@ -16,6 +16,9 @@ const (
 	EventDropped   = "dropped"
 	EventShown     = "shown"
 	EventAutoMerge = "auto_merge"
+	// EventHeld records why a campaign commitment's launches are held, or that none is; EventProposalHeld does the same for an answered proposal.
+	EventHeld         = "held"
+	EventProposalHeld = "proposal_held"
 
 	MaxCommitments = 30
 	// MaxLaunchBytes bounds a stored launch spec, so the ledger stays under what PreCompact reads.
@@ -62,7 +65,9 @@ type Commitment struct {
 	Children        []Child `json:"children,omitempty"`
 	Launched        int     `json:"launched,omitempty"`
 	WaitingChildren int     `json:"waiting_children,omitempty"`
-	ChildEvents     int     `json:"-"`
+	// HeldReason is why the commitment's ready children wait for room, one reason for all of them; empty when nothing is held.
+	HeldReason  string `json:"held_reason,omitempty"`
+	ChildEvents int    `json:"-"`
 	// Proposal is the question open about a With-you child, if any.
 	Proposal *Proposal `json:"proposal,omitempty"`
 	// AutoMerge has Admiral merge the campaign children's pull requests once GitHub allows it.

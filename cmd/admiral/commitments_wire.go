@@ -5,9 +5,11 @@ import (
 
 	"slices"
 
+	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/commitments"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/ledger"
 	"github.com/jbuffin/admiral/internal/repofinder"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -76,4 +78,13 @@ func crossedShips(station string, svc *ships.Service) func(fleet string) []commi
 		}
 		return out
 	}
+}
+
+// campaignCommitmentOf is the campaign API's view of a campaign commitment: its counts, its hold reason and each child's state and reason.
+func campaignCommitmentOf(c ledger.Commitment) follow.CampaignCommitment {
+	out := follow.CampaignCommitment{ID: c.ID, TS: c.TS, Launched: c.Launched, WaitingChildren: c.WaitingChildren, AutoMerge: c.AutoMerge, HeldReason: c.HeldReason}
+	for _, ch := range c.Children {
+		out.Children = append(out.Children, follow.CampaignChild{URL: ch.URL, State: ch.State, Reason: ch.Reason})
+	}
+	return out
 }

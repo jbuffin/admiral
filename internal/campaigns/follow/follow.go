@@ -40,7 +40,9 @@ type CampaignCommitment struct {
 	Launched        int
 	WaitingChildren int
 	AutoMerge       bool
-	Children        []CampaignChild
+	// HeldReason is why the commitment's ready children wait for room; Children carry the reasons that belong to one child.
+	HeldReason string
+	Children   []CampaignChild
 }
 
 // CampaignChild is one child as the commitment's events left it, with the reason it waits or failed.
