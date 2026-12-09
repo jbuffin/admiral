@@ -11,6 +11,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/relay"
+	"github.com/jbuffin/admiral/internal/server"
 )
 
 type lineCall struct {
@@ -51,7 +52,7 @@ func (lr *lineRig) lineHooks() func(*relay.Relay) {
 
 func newLineRig(t *testing.T, prepare func(*mac), edit ...func(*relay.Relay)) *lineRig {
 	t.Helper()
-	lr := &lineRig{svc: &inbox.Service{Home: t.TempDir()}}
+	lr := &lineRig{svc: &inbox.Service{Home: t.TempDir(), Hub: server.NewHub()}}
 	lr.offlineRig = newOfflineRig(t, prepare, append([]func(*relay.Relay){lr.lineHooks()}, edit...)...)
 	return lr
 }
@@ -244,9 +245,10 @@ func TestARestartedStoredStationMakesNoLineWhenItReturnsOrStaysDown(t *testing.T
 					t.Errorf("the inbox was told %+v after a restart, want no offline call", c)
 				}
 			}
-			// A drop this Admiral sees after the restart is a real one.
+			// A drop this Admiral sees after the restart is a real one, once the station is back to drop from.
 			lr.mac.comeBack(shipsFrame(aID + "/saltpaw"))
 			lr.at(time.Hour + 10*time.Minute)
+			lr.eventually("the station back", func() bool { return !lr.isOffline() })
 			lr.mac.goDark()
 			lr.at(time.Hour + 20*time.Minute)
 			lr.eventually("a line for a drop this Admiral saw", func() bool { return len(lr.lines()) == 1 })

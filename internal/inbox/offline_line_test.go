@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/server"
 )
 
 const (
@@ -69,7 +71,7 @@ func back(t *testing.T, s *Service, station string, at time.Time) {
 }
 
 func TestTheFirstDropWritesOneLineThatReachesTheListWithoutAWatcher(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	drop(t, s, stationA, t0)
 
 	it := onlyLine(t, s)
@@ -88,7 +90,7 @@ func TestTheFirstDropWritesOneLineThatReachesTheListWithoutAWatcher(t *testing.T
 }
 
 func TestTheLineCarriesItsFactsAsDataForTheShell(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	drop(t, s, stationA, t0)
 	back(t, s, stationA, t0.Add(68*time.Minute))
 	b, err := json.Marshal(onlyLine(t, s))
@@ -123,7 +125,7 @@ func TestTheLineCarriesItsFactsAsDataForTheShell(t *testing.T) {
 }
 
 func TestADropWhileTheLineStandsUpdatesItInPlaceAndCountsTheDrops(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	drop(t, s, stationA, t0)
 	first := onlyLine(t, s)
 
@@ -153,7 +155,7 @@ func TestADropWhileTheLineStandsUpdatesItInPlaceAndCountsTheDrops(t *testing.T) 
 }
 
 func TestTheReturnMarksTheLineBackAndKeepsItsPlace(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	drop(t, s, stationA, t0)
 	first := onlyLine(t, s)
 	backAt := t0.Add(68 * time.Minute)
@@ -172,7 +174,7 @@ func TestTheReturnMarksTheLineBackAndKeepsItsPlace(t *testing.T) {
 }
 
 func TestDismissingTheLineClearsItAndTheNextDropStartsANewOne(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	drop(t, s, stationA, t0)
 	first := onlyLine(t, s)
 	if _, err := s.RemoveItem(AdmiralSession, first.ID); err != nil {
@@ -200,7 +202,7 @@ func TestDismissingTheLineClearsItAndTheNextDropStartsANewOne(t *testing.T) {
 }
 
 func TestTwoStationsMakeTwoLines(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	drop(t, s, stationA, t0)
 	if err := s.StationWentOffline(stationB, "Mac Mini", t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
@@ -218,7 +220,7 @@ func TestTwoStationsMakeTwoLines(t *testing.T) {
 }
 
 func TestAStationIDThatIsNot32HexCharactersIsRefusedAndWritesNothing(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	for _, id := range []string{"", "short", "../../etc/passwd", strings.ToUpper(stationA), stationA + "0", "gggggggggggggggggggggggggggggggg"} {
 		if err := s.StationWentOffline(id, "x", t0); err == nil {
 			t.Errorf("a drop of station %q was accepted", id)
@@ -238,7 +240,7 @@ func TestAStationIDThatIsNot32HexCharactersIsRefusedAndWritesNothing(t *testing.
 }
 
 func TestAReturnWithNoLineWritesNothing(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	back(t, s, stationA, t0)
 	if lines := offlineLines(s); len(lines) != 0 {
 		t.Errorf("lines = %+v, want none", lines)
@@ -251,7 +253,7 @@ func TestAReturnWithNoLineWritesNothing(t *testing.T) {
 }
 
 func TestAnEventOlderThanTheLastOneAppliedIsIgnored(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	drop(t, s, stationA, t0)
 	back(t, s, stationA, t0.Add(time.Hour))
 	// The drop's hook ran late: a second drop that happened before the return.
@@ -271,7 +273,7 @@ func TestAnEventOlderThanTheLastOneAppliedIsIgnored(t *testing.T) {
 }
 
 func TestADropThatLandsAfterItsOwnReturnLeavesNoLine(t *testing.T) {
-	s := &Service{Home: t.TempDir()}
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
 	back(t, s, stationA, t0.Add(time.Minute))
 	drop(t, s, stationA, t0)
 	if lines := offlineLines(s); len(lines) != 0 {

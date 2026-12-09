@@ -14,7 +14,7 @@ import (
 )
 
 func TestAnOfflineLineIsListedButNeverCounted(t *testing.T) {
-	s := &inbox.Service{Home: t.TempDir()}
+	s := &inbox.Service{Home: t.TempDir(), Hub: server.NewHub()}
 	const station = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	if err := s.StationWentOffline(station, "Mac Studio", time.Date(2026, 12, 9, 12, 2, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
