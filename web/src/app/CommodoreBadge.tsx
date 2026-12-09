@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useRef, useState } from 'preact/hooks';
 import { fetchCommodoreStatus, type CommodoreDock } from './api';
 import { Button } from './Button';
+import { usePollUntil } from './hooks/poll';
 import { CommodoreRunNotes } from './LaunchCommodoreOffer';
 import { Sheet } from './Sheet';
 import { useCommodoreRun } from './useCommodoreRun';
@@ -18,25 +19,21 @@ const STATE_WORDS: Record<CommodoreDock['state'], string> = {
 export function CommodoreBadge() {
   const [docks, setDocks] = useState<CommodoreDock[] | null>(null);
   const [open, setOpen] = useState(false);
-  const reload = () =>
-    fetchCommodoreStatus().then((d) => {
-      if (d) setDocks(d);
-    });
-  useEffect(() => {
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = () =>
-      void fetchCommodoreStatus().then((d) => {
-        if (!live) return;
+  const reload = useCallback(
+    () =>
+      fetchCommodoreStatus().then((d) => {
         if (d) setDocks(d);
-        timer = setTimeout(load, REFRESH_MS);
-      });
-    load();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, []);
+      }),
+    [],
+  );
+  usePollUntil(
+    async (isLive) => {
+      const d = await fetchCommodoreStatus();
+      if (d && isLive()) setDocks(d);
+    },
+    [],
+    { everyMs: REFRESH_MS },
+  );
   const label = docks?.some((d) => d.state === 'missing') ? 'Commodore not installed' : docks?.some((d) => d.state !== 'ok') ? 'Commodore update' : null;
   return (
     <>
@@ -69,11 +66,19 @@ function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDock[]; re
 }
 
 function CommodoreDockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<void> }) {
-  const { run, warning, refresh, start, read } = useCommodoreRun({ key: dock.fleet }, dock.harness);
+  const { run, warning, start, read } = useCommodoreRun({ key: dock.fleet }, dock.harness);
+  const readNow = useRef(read);
+  readNow.current = read;
   // Docks can share one identity, so every row reads again after any run.
-  useEffect(() => {
-    if (refresh) void reload().then(read);
-  }, [refresh]);
+  usePollUntil(
+    async () => {
+      await reload();
+      readNow.current();
+      return true;
+    },
+    [reload],
+    { everyMs: REFRESH_MS, active: run?.status === 'refreshing' },
+  );
   const action = dock.state === 'missing' ? 'install' : dock.state === 'outdated' ? 'update' : null;
   const busy = run?.status === 'running' || run?.status === 'refreshing';
   return (
