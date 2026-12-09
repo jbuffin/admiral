@@ -105,6 +105,7 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 	}
 	r.mu.Unlock()
 	if current && err != nil {
+		call(r.AttentionChanged)
 		r.changed()
 	}
 }
@@ -120,12 +121,16 @@ func (f *stationFeed) stopOutage() {
 func (r *Relay) refuseVersion(f *stationFeed, reason string) {
 	r.mu.Lock()
 	changed := r.feeds[f.station.ID] == f && f.reason != reason
+	wasOffline := changed && f.offline
 	if changed {
 		f.stopOutage()
 		f.offline, f.reason = true, reason
 		r.keep(f, true)
 	}
 	r.mu.Unlock()
+	if changed && !wasOffline {
+		call(r.AttentionChanged)
+	}
 	if changed {
 		r.changed()
 	}
