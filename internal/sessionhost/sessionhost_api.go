@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -222,6 +224,15 @@ func UnsetOptions(names ...string) []Option {
 	opts := make([]Option, len(names))
 	for i, n := range names {
 		opts[i] = Option{Name: n, Unset: true}
+	}
+	return opts
+}
+
+// MapOptions is the writes that make options match the map, in name order; an empty value unsets the option.
+func MapOptions(values map[string]string) []Option {
+	opts := make([]Option, 0, len(values))
+	for _, n := range slices.Sorted(maps.Keys(values)) {
+		opts = append(opts, Option{Name: n, Value: values[n], Unset: values[n] == ""})
 	}
 	return opts
 }

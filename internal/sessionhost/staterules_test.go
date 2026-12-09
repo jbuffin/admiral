@@ -55,3 +55,11 @@ func TestUnsetOptionsRemovesEachNameQuietly(t *testing.T) {
 		t.Errorf("the write is %q, want %q", argv, want)
 	}
 }
+
+func TestMapOptionsUnsetsAnEmptyValueAndWritesInNameOrder(t *testing.T) {
+	t.Parallel()
+	want := []Option{{Name: "prs", Value: "p"}, {Name: "reviewing", Unset: true}}
+	if got := MapOptions(map[string]string{"reviewing": "", "prs": "p"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("MapOptions = %+v, want %+v", got, want)
+	}
+}

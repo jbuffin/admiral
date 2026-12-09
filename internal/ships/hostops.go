@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -17,6 +16,8 @@ func (s *Service) sessions() []sessionhost.Session {
 }
 
 // HostSessions is the host's snapshot of the ships, for readers outside this package that held the host.
+//
+// Transitional: it goes when those readers take the SessionHost themselves.
 func (s *Service) HostSessions() []sessionhost.Session { return s.sessions() }
 
 // shipPane is the ship's own pane, never a crew boat's; a ship the snapshot has no pane for is read from the host, and one it cannot name is an error, never a skipped write.
@@ -73,21 +74,12 @@ func (s *Service) unsetShipPaneOption(ctx context.Context, session, name string)
 	return s.Host.SetOptions(ctx, sessionhost.PaneTarget(pane), sessionhost.UnsetOptions(name))
 }
 
-// setSessionOptions writes session options in name order; an empty value unsets the option.
+// setSessionOptions writes session options; an empty map writes nothing.
 func (s *Service) setSessionOptions(ctx context.Context, session string, opts map[string]string) error {
-	names := make([]string, 0, len(opts))
-	for n := range opts {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	list := make([]sessionhost.Option, 0, len(names))
-	for _, n := range names {
-		list = append(list, sessionhost.Option{Name: n, Value: opts[n], Unset: opts[n] == ""})
-	}
-	if len(list) == 0 {
+	if len(opts) == 0 {
 		return nil
 	}
-	return s.Host.SetOptions(ctx, sessionhost.SessionTarget(session), list)
+	return s.Host.SetOptions(ctx, sessionhost.SessionTarget(session), sessionhost.MapOptions(opts))
 }
 
 // readPaneOption is the pane's option; a pane that is gone reads as unset, since it holds nothing a caller can act on.
