@@ -110,10 +110,12 @@ export async function followReference(reference: string, fleet?: FleetAddress): 
 export function watchCampaigns() {
   // Only the shown station's campaigns are kept, so changing it drops the last one's and reads afresh.
   const station = computed(() => otherStation({ station: activeFleetAddress.value?.station }));
+  // A flag, not the map: the relay sends a new map with every ships message.
+  const away = computed(() => !!offlineStation(station.value ?? undefined));
   effect(() => {
     const shown = station.value;
-    // Read so the effect runs again when the shown station returns.
-    void offlineStation(shown ?? undefined);
+    // Read so the effect runs again when the shown station drops or returns.
+    void away.value;
     untracked(() => {
       campaignList.value = campaignList.value.filter((c) => !c.station || c.station === shown);
       campaignsReadFrom.value = campaignsReadFrom.value.filter((s) => s === shown);

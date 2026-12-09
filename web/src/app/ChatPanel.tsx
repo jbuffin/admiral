@@ -10,7 +10,7 @@ import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
 import { onlyOn } from './stations';
 import { ships, shipsLink } from './shipsLink';
-import { OfflineFleet } from './StationPill';
+import { OfflineLine } from './StationPill';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
 import { useBridgeTerminal } from '../useBridgeTerminal';
@@ -610,21 +610,15 @@ export function ChatPanel({ surface, title, phone }: { surface: Surface; title: 
       <div class="chat-actions">{phone && items ? <MoreMenu busy={busy}>{() => items}</MoreMenu> : buttons}</div>
     </div>
   );
-  const gone = fleetGone.value;
-  if (gone) {
-    return (
-      <main class="panel chat-panel" aria-label={surface.title}>
-        <div class="chat-main">
-          {head(null)}
-          <OfflineFleet station={gone.station} gone={gone.gone} class="chat-offline" />
-        </div>
-      </main>
-    );
-  }
   return (
     <main class="panel chat-panel" aria-label={surface.title}>
       <div class="chat-main">
-        {fleet.chat.on && ownTerminal ? (
+        {fleetGone.value ? (
+          <>
+            {head(null)}
+            <OfflineLine />
+          </>
+        ) : fleet.chat.on && ownTerminal ? (
           <ChatTerminal key={ref} fleet={address} head={head} />
         ) : fleet.chat.on ? (
           <Conversation key={ref} fleet={address} phone={phone} head={head} />

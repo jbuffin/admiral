@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/pre
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Campaign, CampaignNode } from './campaign';
 import { act } from 'preact/test-utils';
-import { askedStudio, AWAY, boot, dock, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, STUDIO, stopAll, stubServer } from './testRemoteFleets';
+import { askedStudio, AWAY, boot, dock, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, socket, STUDIO, stopAll, stubServer } from './testRemoteFleets';
 import { ship } from './testStations';
 
 const timers = vi.spyOn(globalThis, 'setInterval');
@@ -225,12 +225,17 @@ describe('the Campaigns list of an offline station', () => {
     await settled(page);
     await act(async () => void (await campaigns.refreshCampaigns()));
     expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Campaigns' })).toBeTruthy();
     expect(screen.queryByText(/Follow a campaign with Add campaign/)).toBeNull();
     expect(reachedStudio(server)).toEqual([]);
     expect(askedStudio()).toEqual([]);
   });
 
   test('lists the far campaigns once the station returns, with no reload', async () => {
+    // The debounce after a ships change never fires, so only the station returning can read.
+    const later = globalThis.setTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => (ms === 800 ? 0 : later(fn, ms, ...rest))) as typeof setTimeout);
+    onTestFinished(() => void vi.restoreAllMocks());
     const { server, ...page } = await list(GONE);
     await settled(page);
     await screen.findByText(OFFLINE_LINE);
@@ -240,6 +245,17 @@ describe('the Campaigns list of an offline station', () => {
     await vi.waitFor(() => expect(screen.getByRole('link', { name: /Far parser/ })).toBeTruthy());
     expect(screen.queryByText(OFFLINE_LINE)).toBeNull();
     expect(server.count(`GET /api/v1/stations/${STUDIO}/campaigns`)).toBeGreaterThan(0);
+  });
+
+  test('reads the far campaigns no more often when the ships change while the station is online', async () => {
+    const { server, ...page } = await list();
+    await settled(page);
+    await vi.waitFor(() => expect(server.count(`GET /api/v1/stations/${STUDIO}/campaigns`)).toBeGreaterThan(0));
+    const before = server.count(`GET /api/v1/stations/${STUDIO}/campaigns`);
+    await act(async () => {
+      for (let i = 0; i < 5; i++) socket().receive({ type: 'ships', ships: [] });
+    });
+    expect(server.count(`GET /api/v1/stations/${STUDIO}/campaigns`)).toBe(before);
   });
 
   test("keeps a fleet of this station reading as before while another station is offline", async () => {

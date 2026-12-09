@@ -1,3 +1,5 @@
+import type { ComponentChildren } from 'preact';
+import { fleetGone } from './fleets';
 import { thisStation } from './shipAddress';
 import { offlineStation } from './shipsLink';
 import { hasPairedStation, offlineDetail, offlineReason, stationName } from './stations';
@@ -23,11 +25,19 @@ export function StationChip({ station }: { station: string }) {
   );
 }
 
-/** The line a fleet's surface shows in place of loading while its station is offline. */
-export function OfflineFleet({ station, gone, class: cls = 'panel' }: { station: string; gone: { seen?: string; reason?: string }; class?: string }) {
+/** The line a fleet's surface shows in place of loading while its station is offline; nothing otherwise. */
+export function OfflineLine() {
+  const gone = fleetGone.value;
+  return gone ? <p class="offline-banner" role="status">{`${offlineReason(gone.station)} · ${offlineDetail(gone.gone)}`}</p> : null;
+}
+
+/** A fleet surface that reads that its station is offline, under its own heading, instead of loading its children. */
+export function OfflineFleet({ name, title, children }: { name: string; title: boolean; children: ComponentChildren }) {
+  if (!fleetGone.value) return <>{children}</>;
   return (
-    <main class={cls}>
-      <p class="offline-banner" role="status">{`${offlineReason(station)} · ${offlineDetail(gone)}`}</p>
+    <main class="panel">
+      {title ? <h1>{name}</h1> : null}
+      <OfflineLine />
     </main>
   );
 }

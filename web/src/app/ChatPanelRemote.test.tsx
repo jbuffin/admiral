@@ -185,6 +185,14 @@ describe('an offline station', () => {
     expect(askedStudio()).toEqual([]);
   });
 
+  test('keeps the Inbox rail beside the line', async () => {
+    const page = await show(remote, { offline: GONE });
+    await settled(page);
+    await screen.findByText(OFFLINE_LINE);
+    expect(screen.getByText('Inbox · All fleets')).toBeTruthy();
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+  });
+
   test('puts the line in place of a conversation that was open when the station dropped', async () => {
     const page = await show(remote);
     await screen.findByRole('textbox', { name: 'Message AdmiralBot' });

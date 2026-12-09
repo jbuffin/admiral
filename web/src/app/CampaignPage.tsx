@@ -35,7 +35,7 @@ import {
 import { campaignFrom, campaignList, campaignsReadFrom, endedOpen, noteCampaign, refreshCampaigns, reorderCampaigns } from './campaignsLink';
 import { useCardDrag } from './cardDrag';
 import { AddCampaign } from './AddCampaign';
-import { activeFleet, activeFleetAddress, activeFleetRef, fleetGone, fleetPaint, fleetPending, fleets, openableFleets } from './fleets';
+import { activeFleet, activeFleetAddress, activeFleetRef, fleetPaint, fleetPending, fleets, openableFleets } from './fleets';
 import { Choice } from './Choice';
 import { Icon } from './Icon';
 import { Link } from './NavLink';
@@ -203,8 +203,11 @@ export function CampaignsNav() {
 
 /** The Campaigns surface: the followed campaigns of the fleet, or the ended ones; the phone also gets the Add campaign button. */
 export function CampaignsList({ phone, title }: { phone: boolean; title: boolean }) {
-  const gone = fleetGone.value;
-  return gone ? <OfflineFleet station={gone.station} gone={gone.gone} /> : <CampaignsFollowed phone={phone} title={title} />;
+  return (
+    <OfflineFleet name="Campaigns" title={title}>
+      <CampaignsFollowed phone={phone} title={title} />
+    </OfflineFleet>
+  );
 }
 
 function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean }) {
