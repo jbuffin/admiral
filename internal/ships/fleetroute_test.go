@@ -85,7 +85,15 @@ func (f *fleetFixture) ship(t *testing.T, sock, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, name+" to be listed", func() bool { _, ok := f.listed(name); return ok })
+}
+
+// isListed is the first assertion of each routing test: until the list shows a fleet's ship, the steps after it have
+// not been proven red, because they never run.
+func (f *fleetFixture) isListed(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		waitUntil(t, name+" to be listed (a fleet ship is not yet listed, so the steps after this are unchecked)", func() bool { _, ok := f.listed(name); return ok })
+	}
 }
 
 func (f *fleetFixture) listed(session string) (Ship, bool) {
@@ -128,6 +136,7 @@ func TestAFleetShipIsListedAndGetsInputOnItsOwnServer(t *testing.T) {
 	f := newFleetFixture(t)
 	a := f.fleetSock("a")
 	f.ship(t, a, "alpha")
+	f.isListed(t, "alpha")
 
 	rec := f.postJSON("/api/ships/alpha/messages", `{"text":"hello fleet a"}`)
 
@@ -142,6 +151,7 @@ func TestAFleetShipsCrewWindowClosesOnItsOwnServer(t *testing.T) {
 	f := newFleetFixture(t)
 	a := f.fleetSock("a")
 	f.ship(t, a, "alpha")
+	f.isListed(t, "alpha")
 	err := sessionhost.NewServer(f.tmux, a).StartCrew(sessionhost.CrewSpec{Session: "alpha", Name: "scout", Harness: "claude", Dir: f.short, Command: []string{"cat"}})
 	if err != nil {
 		t.Fatal(err)
@@ -164,6 +174,7 @@ func TestAFleetShipIsEndedOnItsOwnServerAndAStationShipStaysOnTheStation(t *test
 	a := f.fleetSock("a")
 	f.ship(t, a, "alpha")
 	f.ship(t, f.stationSock, "legacy")
+	f.isListed(t, "alpha", "legacy")
 
 	if err := f.s.Stop("alpha"); err != nil {
 		t.Fatalf("Stop a fleet ship: %v", err)
@@ -182,6 +193,7 @@ func TestALegacyStationShipIsListedGetsInputAndIsEnded(t *testing.T) {
 	t.Parallel()
 	f := newFleetFixture(t)
 	f.ship(t, f.stationSock, "legacy")
+	f.isListed(t, "legacy")
 
 	if rec := f.postJSON("/api/ships/legacy/messages", `{"text":"hello station"}`); rec.Code != http.StatusOK {
 		t.Fatalf("input to a station ship = %d %s, want 200", rec.Code, rec.Body)
@@ -195,18 +207,46 @@ func TestALegacyStationShipIsListedGetsInputAndIsEnded(t *testing.T) {
 	}
 }
 
+// The station-only adapter path: a Service built with a Host and no Servers view lists and writes as it always did.
+func TestAStationShipOfAServiceWithNoServersViewIsStillListedAndGetsInput(t *testing.T) {
+	t.Parallel()
+	f := newFleetFixture(t)
+	f.s.Servers = nil
+	f.ship(t, f.stationSock, "legacy")
+	f.isListed(t, "legacy")
+
+	rec := f.postJSON("/api/ships/legacy/messages", `{"text":"hello alone"}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("input = %d %s, want 200", rec.Code, rec.Body)
+	}
+	waitUntil(t, "the message on the station's pane", func() bool { return f.screenHas(t, f.stationSock, "legacy", "hello alone") })
+}
+
 // A3 at the ships layer: one fleet's server dying leaves the other fleet's ship alone.
 func TestAKilledFleetServersShipLeavesTheListWithNoOutcomeAndTheOtherFleetCarriesOn(t *testing.T) {
 	t.Parallel()
+	killFleetAServer(t, nil)
+}
+
+// A ship whose `ended` is already recorded is pruned when its server goes Gone, and nothing is written for it again.
+func TestAGoneServersShipWithARecordedOutcomeIsPrunedWithNoNewOutcome(t *testing.T) {
+	t.Parallel()
+	killFleetAServer(t, &endState{written: true, clean: true})
+}
+
+func killFleetAServer(t *testing.T, endA *endState) {
+	t.Helper()
 	f := newFleetFixture(t)
 	a, b := f.fleetSock("a"), f.fleetSock("b")
 	f.ship(t, a, "alpha")
 	f.ship(t, b, "beta")
+	f.isListed(t, "alpha", "beta")
 	f.s.mu.Lock()
 	if f.s.tracks == nil {
 		f.s.tracks = map[string]*track{}
 	}
-	trA, trB := &track{seen: true}, &track{seen: true}
+	trA, trB := &track{seen: true, end: endA}, &track{seen: true}
 	f.s.tracks["alpha"], f.s.tracks["beta"] = trA, trB
 	f.s.mu.Unlock()
 	ctx, stop := context.WithCancel(f.ctx)

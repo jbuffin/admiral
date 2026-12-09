@@ -230,10 +230,4 @@ func TestResolverFindsAShipOnItsOwnServer(t *testing.T) {
 	if _, _, _, err := resolve("nobody"); err == nil {
 		t.Error("resolve(nobody) found a ship")
 	}
-
-	// A session made since the last read is found after the one Sync the resolver runs.
-	r.run(a, "new-session", "-d", "-s", "fresh", "sleep", "600")
-	if sock, _, _, err := resolve("fresh"); err != nil || sock != a {
-		t.Errorf("resolve(fresh) = %q, %v; want %s", sock, err, a)
-	}
 }

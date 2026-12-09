@@ -46,6 +46,8 @@ type Service struct {
 	Config func() *config.Config
 	Tmux   string
 	Socket string
+	// Servers is the view over the station and every Fleet tmux server; nil reads the ships' Host alone.
+	Servers sessionhost.Servers
 
 	// Tests replace these two lookups, which need a live tmux.
 	ship   func(session string) (ships.Ship, bool)

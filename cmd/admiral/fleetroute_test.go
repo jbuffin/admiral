@@ -1,9 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -49,5 +55,50 @@ func TestWallClockEnderAsksTheResolverForTheShipsServer(t *testing.T) {
 	}
 	if !slices.Equal(asked, []string{"alpha"}) {
 		t.Errorf("the resolver was asked for %v, want [alpha]", asked)
+	}
+}
+
+func TestTitleSetterWritesOnTheShipsOwnServer(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
+	tmux, err := sessionhost.FindTmux()
+	if err != nil {
+		t.Fatal("tmux is required:", err)
+	}
+	home, err := os.MkdirTemp("/tmp", "ti")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(home, "a.sock")
+	t.Cleanup(func() {
+		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
+		_ = os.RemoveAll(home)
+	})
+	spec := sessionhost.SessionSpec{Name: "alpha", Dir: home, Argv: []string{"cat"}, Anchor: true, Options: [][2]string{{"name", "alpha"}}}
+	if err := sessionhost.NewServer(tmux, sock).StartSession(spec); err != nil {
+		t.Fatal(err)
+	}
+	h := sessionhost.New(tmux, sock)
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	go h.Run(ctx)
+	select {
+	case <-h.Ready():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the host never became ready")
+	}
+	res := func(ship string) (string, sessionhost.Server, *sessionhost.Host, error) {
+		return sock, sessionhost.NewServer(tmux, sock), h, nil
+	}
+
+	if err := titleSetter(res)(ctx, "alpha", map[string]string{"title": "Fix the bell"}); err != nil {
+		t.Fatalf("titleSetter: %v", err)
+	}
+
+	out, _ := exec.Command(tmux, "-f", "/dev/null", "-S", sock, "show-options", "-t", "=alpha:", "@admiral-title").CombinedOutput()
+	if !strings.Contains(string(out), "Fix the bell") {
+		t.Errorf("the title was not written on the ship's server: %q", out)
 	}
 }

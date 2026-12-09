@@ -38,6 +38,9 @@ type Service struct {
 	Ships  Ships
 	Idle   time.Duration
 
+	// Resolve finds the server a ship runs on; nil attaches on Socket.
+	Resolve sessionhost.Resolver
+
 	// Host and Setup are optional and serve the setup terminal, watched like a ship but
 	// never listed as one.
 	Host    *sessionhost.Host
