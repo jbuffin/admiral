@@ -90,6 +90,7 @@ var (
 // Ops is what any process may call. Failures name a missing session with ErrNoSession and a missing pane with ErrPaneGone.
 // A session name is looked up across the whole host.
 type Ops interface {
+	u3Ops
 	// StartSession gives the pane the session's harness runs in. spec.Fleet picks where it starts; "" is the station.
 	StartSession(ctx context.Context, spec SessionSpec) (PaneID, error)
 	// StartPane adds a crew boat to a session, wherever that session runs.
