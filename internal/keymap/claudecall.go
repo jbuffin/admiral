@@ -269,9 +269,9 @@ func reviewShows(qs []CallQuestion) func(string) bool {
 	}
 }
 
-// drawnOther is the Other text as 2.1.340's review draws it: a multi-select answer holding a double quote is quote-wrapped with backslash and quote escaped, anything else is raw.
+// drawnOther is the Other text as 2.1.340's review draws it: a multi-select answer holding a double quote or a comma is quote-wrapped with backslash and quote escaped, anything else is raw.
 func drawnOther(q CallQuestion) string {
-	if !q.Multi || !strings.Contains(q.Other, `"`) {
+	if !q.Multi || !strings.ContainsAny(q.Other, `",`) {
 		return q.Other
 	}
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(q.Other) + `"`

@@ -555,6 +555,7 @@ func TestClaudeCallPlanReadsHowClaude2_1_340DrawsAnOtherAnswerOnTheReview(t *tes
 	}{
 		"a multi-select Other with quotes":              {"multi-quote", []keymap.CallQuestion{red, toppings(quoted)}},
 		"a multi-select Other with a quote and a slash": {"multi-quote-backslash", []keymap.CallQuestion{red, toppings(both)}},
+		"a multi-select Other with a comma":             {"multi-comma", []keymap.CallQuestion{red, toppings("onions, peppers")}},
 		"a raw backslash and a single-choice quote":     {"multi-backslash-single-quote", []keymap.CallQuestion{colour(`say "hi" now`), toppings(`back\slash here`)}},
 	} {
 		if !accepts(read(c.screen), c.qs...) {
@@ -567,6 +568,7 @@ func TestClaudeCallPlanReadsHowClaude2_1_340DrawsAnOtherAnswerOnTheReview(t *tes
 		qs     []keymap.CallQuestion
 	}{
 		"the raw text where Claude drew the escaped form": {rawScreen, []keymap.CallQuestion{red, toppings(quoted)}},
+		"the raw comma text where Claude drew it wrapped": {strings.Replace(read("multi-comma"), `"onions, peppers"`, "onions, peppers", 1), []keymap.CallQuestion{red, toppings("onions, peppers")}},
 		"a near-miss answer":                              {read("multi-quote"), []keymap.CallQuestion{red, toppings(`Honestly, "all of the above" - truly!`)}},
 		"a doubled backslash that Claude drew once":       {read("multi-quote-backslash"), []keymap.CallQuestion{red, toppings(`back\\slash and "quoted" text`)}},
 		"an escaped single-choice Other":                  {read("multi-backslash-single-quote"), []keymap.CallQuestion{colour(`say \"hi\" now`), toppings(`back\slash here`)}},
