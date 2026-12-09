@@ -272,9 +272,13 @@ var _ Fleets = (*sessionhost.Set)(nil)
 type Launcher struct {
 	Tmux   string // the tmux binary
 	Socket string
-	Home   string // $ADMIRAL_HOME
-	Port   string // the port Admiral listens on; the chat's ADMIRAL_PORT
-	Build  string // this Admiral's version and commit, recorded on a chat session
+	// Ops is the session host's calls; nil falls back to one built from Tmux and Socket.
+	Ops sessionhost.Ops
+	// Sessions lists the live ships for naming; nil reads tmux directly.
+	Sessions func() ([]sessionhost.Session, error)
+	Home     string // $ADMIRAL_HOME
+	Port     string // the port Admiral listens on; the chat's ADMIRAL_PORT
+	Build    string // this Admiral's version and commit, recorded on a chat session
 	// BeforeChat runs just before the chat's session is created, when the launcher's
 	// checks have passed: the chat service withdraws that fleet's old chat questions there.
 	BeforeChat func(fleet string)
@@ -1363,7 +1367,29 @@ func (l *Launcher) createSession(sock, session, dir string, opts, paneOpts [][2]
 	return nil
 }
 
-func (l *Launcher) server() sessionhost.Server { return sessionhost.NewServer(l.Tmux, l.Socket) }
+// HostOps is the launcher's Ops. Transitional fallback: the CLI builds a launcher without one.
+func (l *Launcher) HostOps() sessionhost.Ops {
+	if l.Ops != nil {
+		return l.Ops
+	}
+	return sessionhost.OpenAt(l.Tmux, l.Socket)
+}
+
+// sessionRows are (session name, @admiral-name) pairs of the live ships. A host that is not running has none.
+func (l *Launcher) sessionRows() ([][2]string, error) {
+	if l.Sessions == nil {
+		return sessionhost.SessionRowsAt(l.Tmux, l.Socket)
+	}
+	sessions, err := l.Sessions()
+	if err != nil {
+		return nil, err
+	}
+	rows := make([][2]string, len(sessions))
+	for i, s := range sessions {
+		rows[i] = [2]string{s.Name, s.Options["name"]}
+	}
+	return rows, nil
+}
 
 // ContextFile is the path ADMIRAL_CONTEXT names, beside the report: the ship-context document of a woken ship.
 // ok is false for a session name that would reach outside reports/.
