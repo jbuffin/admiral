@@ -196,12 +196,9 @@ func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) erro
 	}
 	target, pane := t.tmux()
 	var cmds [][]string
-	quiet := false
-	for _, opt := range opts {
-		if !optionName.MatchString(opt.Name) {
-			return fmt.Errorf("sessionhost: %q is not an option name", opt.Name)
-		}
-		quiet = quiet || opt.Unset || opt.IfUnset
+	quiet, err := checkOptions(opts)
+	if err != nil {
+		return err
 	}
 	if quiet {
 		// -q also hides a missing target, so a list of quiet writes checks it first.
@@ -210,13 +207,7 @@ func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) erro
 	for _, opt := range opts {
 		cmds = append(cmds, setOptionArgs("set-option", pane, target, opt))
 	}
-	// A list split across invocations could show half of it, so too big is an error and nothing is sent.
-	list := batches(cmds)
-	if len(list) > 1 || tooBig(cmds) {
-		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments a command", len(opts), maxCommand, maxArgs)}
-	}
-	_, err := o.srv.run(call{ctx: ctx, args: list[0]})
-	return classify(err, pane)
+	return o.writeUnit(ctx, cmds, len(opts), pane)
 }
 
 // tooBig is true when one command alone passes what tmux takes, which batches cannot split.
@@ -266,13 +257,7 @@ func (o serverOps) ReadSession(ctx context.Context, name string) (Session, error
 	if !o.srv.HasSession(ctx, name) {
 		return Session{}, fmt.Errorf("%w: %s", ErrNoSession, name)
 	}
-	sessions, err := readSessions(func(args ...string) ([]string, error) {
-		out, err := o.srv.run(call{ctx: ctx, args: args})
-		if err != nil {
-			return nil, err
-		}
-		return strings.Split(strings.TrimRight(out, "\n"), "\n"), nil
-	})
+	sessions, err := readSessions(o.lines(ctx, o.srv, false))
 	if err != nil {
 		return Session{}, classify(err, false)
 	}
