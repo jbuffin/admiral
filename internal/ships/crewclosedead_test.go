@@ -36,7 +36,7 @@ func TestClosingACrewBoatOnADeadServerIsAServerError(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "none.sock")
-	s := &Service{Host: lastSeen{}, Launcher: &launcher.Launcher{Home: t.TempDir(), Tmux: tmux, Socket: sock}}
+	s := &Service{Host: lastSeen{}, Launcher: &launcher.Launcher{Home: t.TempDir(), Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock)}}
 	mux := http.NewServeMux()
 	s.Routes(mux)
 	rec := httptest.NewRecorder()

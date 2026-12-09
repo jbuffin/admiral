@@ -144,7 +144,7 @@ func sameIDs(got []string, want ...string) bool {
 
 // restart is a second Admiral over the same home, host and tmux: nothing of the first one's memory carries over.
 func (r *turnRig) restart() *Service {
-	s := serviceFor(r.t, &launcher.Launcher{Build: testBuild, Tmux: r.svc.Tmux, Socket: r.svc.Socket, Home: r.svc.Home}, r.svc.Home)
+	s := serviceFor(r.t, &launcher.Launcher{Build: testBuild, Tmux: r.svc.Tmux, Socket: r.svc.Socket, Ops: sessionhost.OpenAt(r.svc.Tmux, r.svc.Socket), Home: r.svc.Home}, r.svc.Home)
 	s.Config, s.Host = r.svc.Config, r.svc.Host
 	return s
 }

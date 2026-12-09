@@ -77,6 +77,8 @@ const (
 var (
 	ErrNoSession = errors.New("no such session")
 	ErrPaneGone  = errors.New("no such pane")
+	// ErrTextNotLoaded is a paste that failed before anything reached the pane.
+	ErrTextNotLoaded = errors.New("the host could not take the text")
 	// ErrHostUnavailable is the host not being reachable: the tmux binary is missing, or the host is not connected.
 	ErrHostUnavailable = errors.New("the session host is unavailable")
 	// ErrHostOutdated is a host too old for what the caller asked; tmux never returns it.

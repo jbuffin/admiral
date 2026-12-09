@@ -50,7 +50,7 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(root)
 	})
-	return &launcher.Launcher{Build: testBuild, Tmux: tmux, Socket: sock, Home: home, Config: func() *config.Config { return cfg }}, home, sock
+	return &launcher.Launcher{Build: testBuild, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Home: home, Config: func() *config.Config { return cfg }}, home, sock
 }
 
 // A server that exits with its last session fails the next call while it shuts down; Admiral's own session prevents that.

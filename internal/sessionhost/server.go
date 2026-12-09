@@ -722,7 +722,7 @@ func (s Server) pasteText(ctx context.Context, prefix, pane, text string, keepLF
 	}
 	buf := prefix + hex.EncodeToString(b[:])
 	if err := s.LoadBuffer(ctx, buf, text); err != nil {
-		return err
+		return saidError{kind: ErrTextNotLoaded, said: err}
 	}
 	if err := s.PasteBuffer(ctx, pane, buf, keepLF); err != nil {
 		_ = s.DeleteBuffer(ctx, buf)

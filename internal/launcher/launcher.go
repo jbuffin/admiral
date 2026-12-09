@@ -1390,14 +1390,6 @@ func (l *Launcher) createSession(sock, fleet, session, dir string, opts, paneOpt
 	return nil
 }
 
-// HostOps is the launcher's Ops. Transitional fallback: the CLI builds a launcher without one.
-func (l *Launcher) HostOps() sessionhost.Ops {
-	if l.Ops != nil {
-		return l.Ops
-	}
-	return sessionhost.OpenAt(l.Tmux, l.Socket)
-}
-
 // sessionRows are (session name, @admiral-name) pairs taken by live sessions: tmux's own list, since the snapshot leaves out a session with only crew panes, and the snapshot's names. A server that is not running has none.
 func (l *Launcher) sessionRows() ([][2]string, error) {
 	var sessions []sessionhost.Session

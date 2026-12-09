@@ -61,7 +61,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		return err
 	}
 	ctx := context.Background()
-	ops := l.HostOps()
+	ops := l.Ops
 	shipOpt := func(name string) (string, error) {
 		v, err := ops.ReadSessionOption(ctx, req.Session, name)
 		if err != nil {
@@ -229,7 +229,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 // CloseCrew keeps the boat's transcript paths on its ship's session before the window goes, so the ship's
 // exit still counts what the boat used. Keeping them is best effort: a failure never keeps the boat open.
 func (l *Launcher) CloseCrew(ctx context.Context, boat sessionhost.Crew) error {
-	ops := l.HostOps()
+	ops := l.Ops
 	mu := l.crewLock()
 	mu.Lock()
 	defer mu.Unlock()
@@ -270,7 +270,7 @@ func (l *Launcher) autopilotGate(fleet config.Fleet, harness string) error {
 // On is a copy of the launcher that reaches the tmux server on socket, so a crew window opens and closes
 // on its ship's own server. It shares the original's locks and held names, and starts no server.
 func (l *Launcher) On(socket string) *Launcher {
-	return &Launcher{Tmux: l.Tmux, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build,
+	return &Launcher{Tmux: l.Tmux, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build, Ops: l.Ops,
 		BeforeChat: l.BeforeChat, Config: l.Config, Kept: l.Kept, Elsewhere: l.Elsewhere,
 		AutopilotGate: l.AutopilotGate, ScoutGate: l.ScoutGate, Warn: l.Warn, Guidance: l.Guidance,
 		Checkouts: l.Checkouts, Worktrees: l.Worktrees, Fleets: l.Fleets, EnsureTimeout: l.EnsureTimeout, shared: l.state()}
