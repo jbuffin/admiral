@@ -18,6 +18,7 @@ Tests that launch ships use the fake harnesses in `e2e/fakeharness/` (`claude`, 
   - `bell` rings the bell.
   - `sleep <n>` waits n seconds.
   - `exit <n>` exits with status n.
+  - `sh <command>` runs the command with `sh -c` in the pane's own environment, as a process in the pane would, with no stdin and `FAKE_CUE_DIR` set to the recording directory; its output goes to `sh-out`, its exit status to `sh-status`, then it creates `sh-done`. A test of what a pane process can reach waits on `sh-done`.
   - `lines <n>` prints n numbered lines (`line 0001`…) in cycling SGR colours.
   - `print <text>` prints the text and a newline, so a cue file can draw a dialog's lines.
   - `altscreen` switches to the alternate screen with application cursor keys and bracketed paste on and prints `ALT SCREEN`.
@@ -62,7 +63,7 @@ Tests that launch ships use the fake harnesses in `e2e/fakeharness/` (`claude`, 
 - The free-text campaign writer's first line is `You draft the parent issue of one Admiral campaign from the engineer's own words.`; the fake answers the title `Make the fleet map load faster` and the body `Speeds up the fleet map, as the engineer described.`.
 - A Go test of any drafter reads the prompt through `routines.Service.Judge`.
 - The fake records no judge prompts, so a Go test that needs the prompt reads it through `crewapi.Service.Judge`.
-- The fake has no cue that runs a command, so a test runs `bin/admiral advise` itself with the launched ship's `ADMIRAL_SHIP` and `ADMIRAL_REPORT`.
+- The `sh` cue runs no `admiral` command with the ship's contract, so a test runs `bin/admiral advise` itself with the launched ship's `ADMIRAL_SHIP` and `ADMIRAL_REPORT`.
 - The same protocol is in the header of `fake.sh`.
 - A test that needs a judge points the claude dock at the fake and proves it first (`proveJudge` in `web/e2e/crew.ts`).
 - Tests that run tmux set `TMUX_TMPDIR` to a temporary directory and talk to tmux only with `tmux -S <home>/tmux.sock`.

@@ -93,7 +93,7 @@ func fakeServer(dir string, args []string) int {
 		writeFile(dir, "server.child.pid", strconv.Itoa(sleeper.Process.Pid))
 	}
 	// A hook as the server would run it: a child that reads the pane's variables.
-	_ = exec.Command("/bin/sh", "-c", `printf '%s %s' "$TMUX_PANE" "$ADMIRAL_SHIP" > "$FAKE_DIR/hook.out"`).Run()
+	_ = exec.Command("/bin/sh", "-c", `printf '%s %s' "$ADMIRAL_PANE" "$ADMIRAL_SHIP" > "$FAKE_DIR/hook.out"`).Run()
 	go func() {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		writeFile(dir, "server.stdin-eof", "")
@@ -245,7 +245,7 @@ func start(t *testing.T, s setup) *rig {
 	if wait == 0 {
 		wait = 5 * time.Second
 	}
-	env = append(env, "PATH="+decoy+":"+os.Getenv("PATH"), "TMUX_PANE=%7", "ADMIRAL_SHIP=dory",
+	env = append(env, "PATH="+decoy+":"+os.Getenv("PATH"), "ADMIRAL_PANE=%7", "ADMIRAL_SHIP=dory",
 		"CODEXPANE_ROLE=wrapper", "CODEXPANE_SOCKET="+r.socket, "CODEXPANE_EXE="+shim,
 		"CODEXPANE_WAIT_MS="+strconv.Itoa(int(wait.Milliseconds())),
 		"FAKE_DIR="+r.dir, "FAKE_SERVER="+s.server, "FAKE_TUI="+s.tui)
@@ -579,7 +579,7 @@ func TestServerSeesThePanesEnvironmentForItsHooks(t *testing.T) {
 	r := start(t, setup{tui: "exit:0"})
 	r.exit()
 	if got, _ := r.read("hook.out"); got != "%7 dory" {
-		t.Errorf("a hook run by the server saw TMUX_PANE and ADMIRAL_SHIP as %q, want %q", got, "%7 dory")
+		t.Errorf("a hook run by the server saw ADMIRAL_PANE and ADMIRAL_SHIP as %q, want %q", got, "%7 dory")
 	}
 }
 

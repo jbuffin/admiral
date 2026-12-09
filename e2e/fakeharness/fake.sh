@@ -168,6 +168,8 @@
 #                  is created after each run.
 #   bell           ring the terminal bell
 #   sleep <n>      sleep n seconds
+#   sh <command>   run the command with `sh -c` in the pane's own environment and stdin from /dev/null, with `FAKE_CUE_DIR` the
+#                  recording directory; its output goes to `sh-out`, its exit status to `sh-status`, then it creates `sh-done`
 #   exit <n>       create `cues-done`, then exit with status n
 #   menu <json>    Claude only, needs python3, and the last cue: creates `cues-done`, then draws Claude's AskUserQuestion menu for the
 #                  call <json> holds (a list of {text, labels, multi}) through `fakemenu.py` and logs every key it reads to `stdin`
@@ -1420,6 +1422,12 @@ EOF4
 				fi
 				;;
 			esac
+			;;
+		sh)
+			# stdin is the cue file here, so the command gets none; it runs with the pane's own environment.
+			FAKE_CUE_DIR=$d sh -c "$arg" </dev/null >"$d/sh-out" 2>&1
+			echo $? >"$d/sh-status"
+			: >"$d/sh-done"
 			;;
 		exit)
 			: >"$d/cues-done"
