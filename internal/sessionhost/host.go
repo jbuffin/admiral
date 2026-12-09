@@ -195,6 +195,8 @@ type Session struct {
 	Subagents []Subagent
 	// PanePaths is every pane's current directory, by window then pane; a path is whatever the pane's process chose.
 	PanePaths []string
+	// Socket is the tmux server the session lives on; a Set fills it in.
+	Socket string
 }
 
 // The chat's Claude can set options on its own session and must not make itself a
@@ -213,6 +215,7 @@ const (
 	Bell
 	Resumed // the first read after a Reset
 	Reset   // the connection to tmux was lost: no sessions are known until it is back
+	Gone    // a Fleet tmux server is dead and stays dead until Ensure: Sessions holds the names it last held
 )
 
 type Event struct {
@@ -222,6 +225,10 @@ type Event struct {
 	Value   string
 	Status  int
 	Signal  string // PaneDied: set when a signal killed the pane (Status is then 0)
+	// Socket is the tmux server the event came from.
+	Socket string
+	// Sessions is the names a Gone server last held, without _admiral.
+	Sessions []string
 }
 
 type Host struct {
@@ -229,6 +236,8 @@ type Host struct {
 	tmux      string // the tmux binary
 	env       []string
 	pollEvery time.Duration // how often a quiet host reads again; tests shorten it
+	// retryEvery is the wait before Run reconnects; tests shorten it.
+	retryEvery time.Duration
 
 	mu       sync.Mutex
 	sessions map[string]Session
@@ -257,7 +266,7 @@ func New(tmux, sock string) *Host {
 			env = append(env, kv)
 		}
 	}
-	return &Host{sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, sessions: map[string]Session{},
+	return &Host{sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
 		subs: map[chan Event]struct{}{}, wake: make(chan struct{}, 1), ready: make(chan struct{})}
 }
 
@@ -344,7 +353,7 @@ func (h *Host) Run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Second):
+		case <-time.After(h.retryEvery):
 		}
 	}
 }
