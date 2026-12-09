@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/actor"
@@ -275,6 +276,25 @@ func (l *Launcher) StartChat(key string) error {
 	}
 
 	session := sessionhost.ChatSession(fleet.Key)
+	// A chat on any server, the station's from before included, is this fleet's chat.
+	if l.Fleets != nil {
+		// Unread servers would hide a chat, and a second one would be started.
+		if serr := l.viewReady(); serr != nil {
+			return serr
+		}
+		switch socks := l.Fleets.SocketsOf(session); {
+		case len(socks) > 1:
+			slices.Sort(socks)
+			return refuse(http.StatusConflict, "the chat is on more than one tmux server: %s", strings.Join(socks, ", "))
+		case len(socks) == 1:
+			return nil
+		}
+	}
+	// Before the token is written, so a server that cannot start leaves it alone.
+	sock, serr := l.startOn(fleet.Key)
+	if serr != nil {
+		return serr
+	}
 	nonce, nerr := actor.NewNonce()
 	if nerr != nil {
 		return refuse(http.StatusInternalServerError, "could not make the chat's identity: %v", nerr)
@@ -335,7 +355,7 @@ func (l *Launcher) StartChat(key string) error {
 	}
 	// The tmux server's global ADMIRAL_* names (and, for Copilot, the names its env filter drops): -r hides them from this session
 	// (-u would fall back to the server's). A server that isn't up yet has none.
-	if globals, err := l.server().GlobalEnvNames(); err == nil {
+	if globals, err := sessionhost.NewServer(l.Tmux, sock).GlobalEnvNames(); err == nil {
 		for _, name := range globals {
 			_, own := env[name]
 			switch {
@@ -356,9 +376,10 @@ func (l *Launcher) StartChat(key string) error {
 	if l.BeforeChat != nil {
 		l.BeforeChat(fleet.Key)
 	}
-	if err := l.createSession(session, dir, opts, nil, env, names, argv, false); err != nil {
+	if err := l.createSession(sock, session, dir, opts, nil, env, names, argv, false); err != nil {
 		return err
 	}
+	l.syncOn(sock)
 	return nil
 }
 

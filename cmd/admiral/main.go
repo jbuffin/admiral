@@ -610,6 +610,10 @@ func serve(args []string) error {
 	inboxService.OnChange = func() { pushFeed.InboxChanged(); attentionService.Changed(); chatService.InboxChanged() }
 	inboxService.OnSettled = chatService.InboxSettled
 	shipService.Launcher.BeforeChat = chatService.WithdrawQuestions
+	// Guarded: a nil Set stored in the interface would not read as nil.
+	if fleetSet != nil {
+		shipService.Launcher.Fleets = fleetSet
+	}
 	shipService.ChatPrompt = chatService.PromptKey
 	shipService.PromptKey = chatService.PromptKey
 	chatService.Findings = shipService.Findings()

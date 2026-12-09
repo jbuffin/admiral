@@ -151,6 +151,20 @@ func (s *Set) Sync(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// SyncSocket is Sync for one server, so the caller never waits on another's.
+func (s *Set) SyncSocket(ctx context.Context, socket string) error {
+	if socket == s.station.sock {
+		return s.station.Sync(ctx)
+	}
+	s.mu.Lock()
+	m := s.members[socket]
+	s.mu.Unlock()
+	if m == nil {
+		return fmt.Errorf("%s is not a server of the set", socket)
+	}
+	return m.host.Sync(ctx)
+}
+
 // Refresh asks every member for a fresh read.
 func (s *Set) Refresh() {
 	s.station.Refresh()

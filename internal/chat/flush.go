@@ -138,7 +138,11 @@ func (s *fleetChat) turnSinceReset(key string) bool {
 func (s *fleetChat) readPaneOption(name string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return s.server().ReadPaneOption(ctx, "="+s.name()+":", name)
+	srv, err := s.server()
+	if err != nil {
+		return "", err
+	}
+	return srv.ReadPaneOption(ctx, "="+s.name()+":", name)
 }
 
 // scheduledReset flushes, clears and marks one chat that a rule found due, unless the chat is no longer idle or
@@ -255,10 +259,14 @@ func (s *fleetChat) clearChat(pane, path, dir, raw, marker string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	// Typed, then Enter: the way an engineer runs a command.
-	if err := s.server().SendLiteral(ctx, pane, resetCommand(harness)); err != nil {
+	srv, err := s.server()
+	if err != nil {
 		return err
 	}
-	if err := s.server().SendEnter(ctx, pane); err != nil {
+	if err := srv.SendLiteral(ctx, pane, resetCommand(harness)); err != nil {
+		return err
+	}
+	if err := srv.SendEnter(ctx, pane); err != nil {
 		return err
 	}
 	s.recordReset(harness, path, dir, s.key, raw)
