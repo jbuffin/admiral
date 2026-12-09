@@ -247,11 +247,9 @@ test('storage that cannot be written still lets each icon flip its order', async
 const ORDER_LINE = /needs an answer (newest|oldest) first/i;
 
 test('the desktop page keeps its Inbox header and the first group follows it with no order line between', async () => {
-  const { view } = await page(false);
-  const main = view.container.querySelector('main')!;
-  const h1 = main.querySelector('h1')!;
-  expect(h1.textContent).toBe('Inbox');
-  expect(h1.nextElementSibling?.matches('section.ship-group')).toBe(true);
+  await page(false);
+  const header = screen.getByRole('heading', { level: 1, name: 'Inbox' });
+  expect(header.nextElementSibling).toBe(screen.getAllByRole('region')[0]);
   expect(screen.queryByText(ORDER_LINE)).toBeNull();
 });
 
@@ -259,8 +257,8 @@ test('the phone page opens on its first group with no order line before it', asy
   const g = await graph();
   g.loc.value = { path: '/app/inbox', search: '' };
   seed(g, queue((n) => `s-${n}`));
-  const { container } = render(<g.InboxPanel surface={surface} title={false} phone />);
-  expect(container.querySelector('main')!.firstElementChild?.matches('section.ship-group')).toBe(true);
+  render(<g.InboxPanel surface={surface} title={false} phone />);
+  expect(screen.getByRole('main').firstElementChild).toBe(screen.getAllByRole('region')[0]);
   expect(screen.queryByText(ORDER_LINE)).toBeNull();
 });
 
