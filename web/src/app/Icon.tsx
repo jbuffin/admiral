@@ -51,10 +51,12 @@ const P: Record<string, preact.ComponentChildren> = {
       <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" />
     </>
   ),
+  'sort-newest': <path d="M7 5v14M3.5 15.5 7 19l3.5-3.5M14 6h7M14 12h5M14 18h3" />,
+  'sort-oldest': <path d="M7 19V5M3.5 8.5 7 5l3.5 3.5M14 6h3M14 12h5M14 18h7" />,
   moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
 };
 
-export function Icon({ name, size = 15 }: { name: SurfaceId | 'more' | 'chevron' | 'plus' | 'send' | 'refresh' | 'arrow' | 'search' | 'sun' | 'moon' | 'copy' | 'check'; size?: number }) {
+export function Icon({ name, size = 15 }: { name: SurfaceId | 'more' | 'chevron' | 'plus' | 'send' | 'refresh' | 'arrow' | 'search' | 'sun' | 'moon' | 'copy' | 'check' | 'sort-newest' | 'sort-oldest'; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       {P[name]}

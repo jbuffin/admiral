@@ -71,6 +71,7 @@ export function Button({ pending, reason: own, local, onClick, children, ...prop
       class={m.class}
       type={m.type}
       {...(m.href !== undefined ? { href: m.href, target: m.target, rel: m.rel } : {})}
+      title={m.title}
       aria-label={m.ariaLabel}
       aria-busy={m.ariaBusy}
       aria-pressed={m.ariaPressed}

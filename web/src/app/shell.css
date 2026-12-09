@@ -254,6 +254,8 @@ a { color: inherit; text-decoration: none; }
   display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 0;
   font-family: var(--font-body); font-size: var(--font-size-meta); font-weight: 500; color: var(--color-text2);
 }
+.group-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.group-bar .btn.order-toggle { flex: none; margin: -4px 0; width: var(--shape-min-touch-target); height: var(--shape-min-touch-target); color: var(--color-muted); }
 .group-needs_you .glyph { color: var(--status-needs); }
 .group-underway .glyph { color: var(--status-run); }
 .group-moored .glyph { color: var(--status-moored); }

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, Ship } from './api';
+import { Icon } from './Icon';
 import type { InboxItem } from './inbox';
 import type { Surface } from './surfaces';
 
@@ -71,7 +72,7 @@ const order = (list: HTMLElement) => within(list).getAllByRole('listitem').map((
 const section = (name: RegExp) => screen.getByRole('heading', { name }).closest('section')!;
 const toReview = () => order(section(/^To review/));
 const needsAnswer = () => order(section(/^Needs an answer/));
-const toggle = () => screen.getByRole('button', { name: /newest|oldest/i });
+const toggle = () => screen.getByRole('button', { name: /^To review: (newest|oldest) first$/ });
 const NEWEST = [REVIEWS[2], REVIEWS[1], REVIEWS[0]];
 const OLDEST = [REVIEWS[0], REVIEWS[1], REVIEWS[2]];
 
@@ -99,6 +100,38 @@ test.each([false, true])('the toggle is a button on the page that flips To revie
   fireEvent.click(toggle());
   expect(toReview()).toEqual(NEWEST);
   expect(toggle().getAttribute('aria-label') ?? toggle().textContent).toBe(before);
+});
+
+test.each([false, true])('the one toggle is an icon on the Needs an answer heading line, with the order as its name and tooltip (phone: %s)', async (phone) => {
+  await page(phone);
+  expect(screen.getAllByRole('button', { name: /^To review: / })).toHaveLength(1);
+  const head = screen.getByRole('heading', { name: /^Needs an answer/ });
+  expect(head.parentElement!.contains(toggle())).toBe(true);
+  expect(head.contains(toggle())).toBe(false);
+  expect(toggle().textContent?.trim()).toBe('');
+  expect(toggle().getAttribute('aria-label')).toBe('To review: newest first');
+  expect(toggle().getAttribute('title')).toBe('To review: newest first');
+});
+
+test.each([false, true])('with nothing to answer the toggle sits on the To review heading line (phone: %s)', async (phone) => {
+  await page(phone, () => queue((n) => `s-${n}`).filter((i) => i.kind === 'review'));
+  expect(screen.queryByRole('heading', { name: /^Needs an answer/ })).toBeNull();
+  expect(screen.getAllByRole('button', { name: /^To review: / })).toHaveLength(1);
+  expect(screen.getByRole('heading', { name: /^To review/ }).parentElement!.contains(toggle())).toBe(true);
+});
+
+test('the icon changes with the order', async () => {
+  await page();
+  const glyph = () => toggle().querySelector('svg')!.innerHTML;
+  const drawn = (name: 'sort-newest' | 'sort-oldest') => render(<Icon name={name} size={16} />).container.querySelector('svg')!.innerHTML;
+  const newest = drawn('sort-newest');
+  const oldest = drawn('sort-oldest');
+  expect(newest).not.toBe(oldest);
+  expect(glyph()).toBe(newest);
+  fireEvent.click(toggle());
+  expect(toggle().getAttribute('aria-label')).toBe('To review: oldest first');
+  expect(toggle().getAttribute('title')).toBe('To review: oldest first');
+  expect(glyph()).toBe(oldest);
 });
 
 test('the choice is kept in localStorage as newest or oldest', async () => {

@@ -17,6 +17,8 @@ export interface ButtonModelProps {
   /** The visible text, when it is a string; a label that differs from it names the button. */
   text?: string;
   id?: string;
+  /** A hover tooltip, for a control with no visible text. */
+  title?: string;
   onBlur?: () => void;
 }
 
@@ -38,6 +40,7 @@ export function buttonModel(p: ButtonModelProps) {
     rel: link && p.external ? 'noopener noreferrer' : undefined,
     name,
     id: p.id,
+    title: p.title,
     onBlur: p.onBlur,
     // A busy button hides its label, so it is named by attribute; an icon button has no text; visible text that differs from the label would otherwise name it.
     ariaLabel: busy || p.icon || (p.text !== undefined && p.text !== p.label) ? name : undefined,
