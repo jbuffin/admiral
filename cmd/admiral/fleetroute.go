@@ -2,19 +2,43 @@ package main
 
 import (
 	"context"
+	"errors"
+	"time"
 
+	"github.com/jbuffin/admiral/internal/routines"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // hostState is what the ship cards need to know of the servers: whether any member is lost, and every unreadable name.
-func hostState(view sessionhost.Servers) (lost bool, unreadable []string) { return false, nil }
+func hostState(view sessionhost.Servers) (lost bool, unreadable []string) {
+	_, lostBy := view.Snapshot()
+	return len(lostBy) > 0, view.Unreadable()
+}
 
-// wallClockEnderVia ends a ship's harness on the server the resolver finds it on.
+// wallClockEnderVia ends a ship's harness on the server the resolver finds it on; its pane stays, so the ship shows anchored.
 func wallClockEnderVia(res sessionhost.Resolver) func(session string, minutes int) error {
-	return func(string, int) error { return nil }
+	return func(session string, minutes int) error {
+		_, _, h, err := res(session)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		err = h.EndHarness(ctx, session, routines.WallClockReason(minutes), 5*time.Second)
+		if errors.Is(err, sessionhost.ErrPaneDead) {
+			return routines.ErrAlreadyEnded
+		}
+		return err
+	}
 }
 
 // titleSetter writes a ship's title options on the server the resolver finds it on.
 func titleSetter(res sessionhost.Resolver) func(ctx context.Context, session string, opts map[string]string) error {
-	return func(context.Context, string, map[string]string) error { return nil }
+	return func(ctx context.Context, session string, opts map[string]string) error {
+		_, _, h, err := res(session)
+		if err != nil {
+			return err
+		}
+		return h.SetOptions(ctx, session, opts)
+	}
 }

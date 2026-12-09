@@ -18,7 +18,6 @@ import (
 	"github.com/jbuffin/admiral/internal/lookout"
 	"github.com/jbuffin/admiral/internal/reviewer"
 	"github.com/jbuffin/admiral/internal/routines"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/sources"
 )
@@ -124,19 +123,6 @@ func eventShip(store *routines.Store, listed func() []routines.ListedShip) func(
 			return false, true, "", nil
 		}
 		return false, false, "", nil
-	}
-}
-
-// wallClockEnder ends a ship's harness at the wall clock; its pane stays, so the ship shows anchored.
-func wallClockEnder(host *sessionhost.Host) func(session string, minutes int) error {
-	return func(session string, minutes int) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		err := host.EndHarness(ctx, session, routines.WallClockReason(minutes), 5*time.Second)
-		if errors.Is(err, sessionhost.ErrPaneDead) {
-			return routines.ErrAlreadyEnded
-		}
-		return err
 	}
 }
 
