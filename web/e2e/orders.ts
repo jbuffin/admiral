@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fakeGhTrees, issueNode } from './campaign';
-import { proveJudge } from './crew';
+import { expectClaudeJudge, seedProvenJudge } from './crew';
 import type { Admiral } from './fixtures';
 import { addGitHubSource, launchShip, orderPane, seedFleets, stackAnswer, stackLinkCalls } from './shell';
 
@@ -179,6 +179,8 @@ export function seedOrders(a: Admiral) {
   for (const i of [...OWN_CHAIN, ...THEIR_CHAIN]) chainDetail(a, i);
   canned('z-rest', 'is:open', []);
   seedCampaignCreate(a);
+  // Making a campaign from selected issues titles it with a judge call.
+  seedProvenJudge(a);
 }
 
 /** What `gh stack link` and the stack route read for one chained PR: its branches and author, in no stack yet. */
@@ -255,7 +257,7 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   const main = page.getByRole('main');
   const rowMin = phone ? 60 : 52;
 
-  await proveJudge(page, a.url);
+  await expectClaudeJudge(page, a.url);
   await page.goto(a.url + 'app/ships?fleet=zulu');
   // The sidebar and the tab bar carry For you's Needs you count.
   const nav = link(page, /^Orders\s*7$/);
