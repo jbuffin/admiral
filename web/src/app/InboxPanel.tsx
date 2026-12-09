@@ -5,6 +5,8 @@ import { syncSharedQueue, queueRev } from './attention';
 import { sharedInboxQueue, type Entry, type InboxQueue } from './inbox';
 import { call } from './api';
 import { Button } from './Button';
+import { isPending, runPending } from './busy';
+import { offlineLine } from './offlineLine';
 import { Icon } from './Icon';
 import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
@@ -81,6 +83,26 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
       {seen ? <span class="visually-hidden">, seen</span> : null}
     </>
   );
+  const offlineFacts = notice ? e.item?.notice?.offline : undefined;
+  if (e.folded === null && offlineFacts) {
+    const text = offlineLine(offlineFacts, new Date(now));
+    const key = ['item', shipKey(e), e.id!, 'remove'] as const;
+    const busy = isPending(key);
+    return (
+      <li class="ship-row inbox-row">
+        <button type="button" class="ship-link inbox-link" aria-label={`Clear: ${text}`} aria-busy={busy ? 'true' : undefined} onClick={() => (busy ? undefined : void runPending(key, dismiss))}>
+          <div class="ship-main">
+            <span class="inbox-who">{text}</span>
+          </div>
+        </button>
+        {error ? (
+          <p class="inbox-error inbox-body" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </li>
+    );
+  }
   if (e.folded !== null) {
     return (
       <li class={`ship-row inbox-row inbox-folded${dim}`}>
