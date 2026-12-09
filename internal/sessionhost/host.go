@@ -239,6 +239,9 @@ type Host struct {
 	pollEvery time.Duration // how often a quiet host reads again; tests shorten it
 	// retryEvery is the wait before Run reconnects; tests shorten it.
 	retryEvery time.Duration
+	// HoldReconnect, when set before Run, is called after a lost connection; Run reconnects only once it returns.
+	// Only the test build sets it.
+	HoldReconnect func(ctx context.Context)
 	// home holds harness/bell.sh, one script for every server; empty means the socket's directory.
 	home string
 	// noStart makes connect refuse to start a server (tmux -N), so a server that died is never revived by a reconnect.
@@ -363,6 +366,9 @@ func (h *Host) Run(ctx context.Context) {
 		h.set(nil, nil, false, false)
 		if err != nil && ctx.Err() == nil {
 			fmt.Fprintln(os.Stderr, "admiral: tmux:", err)
+		}
+		if h.HoldReconnect != nil && ctx.Err() == nil {
+			h.HoldReconnect(ctx)
 		}
 		select {
 		case <-ctx.Done():

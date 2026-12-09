@@ -380,6 +380,7 @@ func serve(args []string) error {
 	sock := filepath.Join(dir, "tmux.sock")
 	hub := server.NewHub()
 	host := sessionhost.New(tmuxPath, sock)
+	host.HoldReconnect = stationReconnectHold()
 	// The one list of ships over the station and every Fleet tmux server. Without tmux there is only the station's Host.
 	var servers sessionhost.Servers = sessionhost.StationOnly(host)
 	var fleetSet *sessionhost.Set
