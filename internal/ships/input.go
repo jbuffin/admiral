@@ -25,6 +25,7 @@ import (
 // target is one pane a message or an interrupt goes to: the ship's own, or a crew boat's.
 type target struct {
 	pane      string
+	sock      string // the tmux server the pane is on; a pane id means something only there
 	what      string // "ship <name>" or "crew boat <name>", for messages
 	exited    bool
 	harness   string
@@ -50,24 +51,20 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 			pane = sessionhost.ShipTarget(session)
 		}
 		st := status(sess, time.Now())
-		return target{pane: pane, what: "ship " + session, exited: st == StatusAnchored || st == StatusSailingOff,
+		return target{pane: pane, sock: sess.Socket, what: "ship " + session, exited: st == StatusAnchored || st == StatusSailingOff,
 			harness: sess.Options["harness"], needsYou: st == StatusNeedsYou, reason: reasonOf(sess),
 			clearSeen: func() error { _, err := s.InputSeen(session); return err }}, true
 	}
 	for _, c := range sess.Crew {
 		c.State, c.Reason = crewStatus(c, time.Now())
 		if c.Name == name {
-			return target{pane: c.PaneID, what: "crew boat " + name, exited: c.State == sessionhost.CrewAnchored,
+			return target{pane: c.PaneID, sock: sess.Socket, what: "crew boat " + name, exited: c.State == sessionhost.CrewAnchored,
 				harness: c.Harness, needsYou: c.State == sessionhost.CrewNeedsYou, reason: c.Reason, crew: name,
 				clearSeen: func() error { _, err := s.CrewInputSeen(session, c.WindowID); return err }}, true
 		}
 	}
 	writeError(w, http.StatusNotFound, "crew boat "+name+" not found")
 	return target{}, false
-}
-
-func (s *Service) tmux() sessionhost.Server {
-	return sessionhost.NewServer(s.Launcher.Tmux, s.Launcher.Socket).WithoutUTF8().StderrErrors()
 }
 
 func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +101,7 @@ func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	undo := s.markStopAnswered(ctx, t, "", viaOf(r))
-	if err := s.tmux().PasteMessage(ctx, t.pane, text); err != nil {
+	if err := s.tmuxOn(t.sock).PasteMessage(ctx, t.pane, text); err != nil {
 		undo()
 		writeError(w, http.StatusBadGateway, "could not send the message: "+err.Error())
 		return
@@ -133,7 +130,7 @@ func (s *Service) serveInterrupt(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	undo := s.markStopAnswered(ctx, t, "", viaOf(r))
-	if err := s.tmux().SendEscape(ctx, t.pane); err != nil {
+	if err := s.tmuxOn(t.sock).SendEscape(ctx, t.pane); err != nil {
 		undo()
 		writeError(w, http.StatusBadGateway, "could not interrupt: "+err.Error())
 		return
@@ -210,7 +207,11 @@ func (s *Service) endSession(ctx context.Context, session string, keepInbox bool
 	if err := s.killShip(ctx, session, keepInbox); err != nil {
 		return err
 	}
-	_ = s.Host.Sync(ctx)
+	if tr != nil && tr.sock != "" {
+		_ = s.syncOn(ctx, tr.sock)
+	} else {
+		_ = s.view().Sync(ctx)
+	}
 	// killShip ran while the host still listed the ship as live, so it left the files for now.
 	s.mu.Lock()
 	written := tr != nil && tr.end != nil && tr.end.written
@@ -328,7 +329,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusConflict, t.what+" has exited")
 			return
 		}
-		liveID, answered, err := s.readStopBinding(ctx, t.pane)
+		liveID, answered, err := s.readStopBinding(ctx, t.sock, t.pane)
 		switch {
 		case err != nil:
 			refuse(http.StatusConflict, t.what+" could not be read: "+err.Error())
@@ -345,7 +346,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	undo = s.markStopAnswered(ctx, t, req.StopID, viaOf(r))
 	if plan != nil {
-		tm := s.tmux()
+		tm := s.tmuxOn(t.sock)
 		// Claude clips its menu to the pane, and a phone's terminal leaves the pane too short for the plan to read the menu.
 		restore, err := tm.GrowWindow(ctx, t.pane, planCols, planRows)
 		if err != nil {
@@ -365,7 +366,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusConflict, why)
 			return
 		}
-	} else if err := s.tmux().SendLiteral(ctx, t.pane, keys); err != nil {
+	} else if err := s.tmuxOn(t.sock).SendLiteral(ctx, t.pane, keys); err != nil {
 		refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
 		return
 	}
@@ -394,10 +395,10 @@ func (s *Service) finishPermission(ctx context.Context, t target, session, choic
 	}
 	if choice == "deny" {
 		// The pane sits at its prompt after a deny; Claude's hooks don't say so, and Codex's Interrupt hook says it only after a flush, so write it now.
-		if err := s.Host.SetPaneNeedsYou(ctx, t.pane, "stop"); err != nil {
+		if err := s.hostOn(t.sock).SetPaneNeedsYou(ctx, t.pane, "stop"); err != nil {
 			return err
 		}
-		_ = s.Host.Sync(ctx)
+		_ = s.syncOn(ctx, t.sock)
 		s.broadcast()
 		return nil
 	}
@@ -414,8 +415,8 @@ func stopStillOpen(stopID, liveID, answered string) bool {
 }
 
 // readStopBinding reads the pane's live stop id and its answered mark.
-func (s *Service) readStopBinding(ctx context.Context, pane string) (liveID, answered string, err error) {
-	tm := s.tmux()
+func (s *Service) readStopBinding(ctx context.Context, sock, pane string) (liveID, answered string, err error) {
+	tm := s.tmuxOn(sock)
 	if liveID, err = tm.ReadPaneOption(ctx, pane, sessionhost.OptStopID); err != nil {
 		return "", "", err
 	}
@@ -433,7 +434,7 @@ func (s *Service) markStopAnswered(ctx context.Context, t target, stopID, via st
 	id := stopID
 	if id == "" {
 		var err error
-		id, err = s.tmux().ReadPaneOption(ctx, t.pane, sessionhost.OptStopID)
+		id, err = s.tmuxOn(t.sock).ReadPaneOption(ctx, t.pane, sessionhost.OptStopID)
 		if err != nil {
 			return func() {}
 		}
@@ -444,10 +445,10 @@ func (s *Service) markStopAnswered(ctx context.Context, t target, stopID, via st
 	if via != "" {
 		id += " " + via
 	}
-	if s.Host.MarkStopAnswered(ctx, t.pane, id) != nil {
+	if s.hostOn(t.sock).MarkStopAnswered(ctx, t.pane, id) != nil {
 		return func() {}
 	}
-	return func() { _ = s.Host.MarkStopAnswered(context.WithoutCancel(ctx), t.pane, "") }
+	return func() { _ = s.hostOn(t.sock).MarkStopAnswered(context.WithoutCancel(ctx), t.pane, "") }
 }
 
 // answerKeys gives the keys or the plan that answers, or why the pane cannot take the answer now.
@@ -460,11 +461,11 @@ func (s *Service) answerKeys(ctx context.Context, t target, session string, req 
 		return "", nil, t.what + " has no answer keys for its harness: answer in its terminal"
 	}
 	// The poll cache can trail a hook by half a second, so the pane's own options decide.
-	state, err := s.tmux().ReadPaneOption(ctx, t.pane, "state")
+	state, err := s.tmuxOn(t.sock).ReadPaneOption(ctx, t.pane, "state")
 	if err != nil {
 		return "", nil, t.what + " could not be read: " + err.Error()
 	}
-	reason, err := s.tmux().ReadPaneOption(ctx, t.pane, "reason")
+	reason, err := s.tmuxOn(t.sock).ReadPaneOption(ctx, t.pane, "reason")
 	if err != nil {
 		return "", nil, t.what + " could not be read: " + err.Error()
 	}

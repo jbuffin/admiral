@@ -53,7 +53,7 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	// Not the request's context: a client that hangs up must not leave a half-sent answer.
 	ctx2, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	tm := s.tmux()
+	tm := s.tmuxOn(sess.Socket)
 	live := map[string]string{}
 	for _, name := range []string{"state", "reason", sessionhost.OptStopID, sessionhost.OptStopAnswered} {
 		v, err := tm.ReadPaneOption(ctx2, pane, name)
@@ -82,12 +82,12 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 		case len(text) > sessionhost.MaxPaste:
 			return &StopRefused{fmt.Sprintf("the text is %d bytes; at most %d", len(text), sessionhost.MaxPaste)}
 		}
-		if err := s.Host.MarkStopAnswered(ctx2, pane, mark); err != nil {
+		if err := s.hostOn(sess.Socket).MarkStopAnswered(ctx2, pane, mark); err != nil {
 			return err
 		}
-		typed, err := s.typeAtPrompt(ctx2, pane, sess.Options["harness"], text)
+		typed, err := s.typeAtPrompt(ctx2, sess.Socket, pane, sess.Options["harness"], text)
 		if !typed {
-			_ = s.Host.MarkStopAnswered(ctx2, pane, "")
+			_ = s.hostOn(sess.Socket).MarkStopAnswered(ctx2, pane, "")
 		} else {
 			s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(map[string]any{"live": true}, via)}, nil)
 		}
@@ -99,17 +99,17 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	if a.Choice != "allow" && a.Choice != "deny" {
 		return &StopRefused{"the choice is allow or deny"}
 	}
-	t := target{pane: pane, what: "ship " + session, harness: sess.Options["harness"], needsYou: true, reason: a.Reason,
+	t := target{pane: pane, sock: sess.Socket, what: "ship " + session, harness: sess.Options["harness"], needsYou: true, reason: a.Reason,
 		clearSeen: func() error { _, err := s.InputSeen(session); return err }}
 	keys, _, why := s.answerKeys(ctx2, t, session, answerRequest{Card: "permission", Reason: a.Reason, Choice: a.Choice})
 	if why != "" {
 		return &StopRefused{why}
 	}
-	if err := s.Host.MarkStopAnswered(ctx2, pane, mark); err != nil {
+	if err := s.hostOn(sess.Socket).MarkStopAnswered(ctx2, pane, mark); err != nil {
 		return err
 	}
 	if err := tm.SendLiteral(ctx2, pane, keys); err != nil {
-		_ = s.Host.MarkStopAnswered(ctx2, pane, "")
+		_ = s.hostOn(sess.Socket).MarkStopAnswered(ctx2, pane, "")
 		return fmt.Errorf("could not send the answer: %w", err)
 	}
 	return s.finishPermission(ctx2, t, session, a.Choice)

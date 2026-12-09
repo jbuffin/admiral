@@ -56,12 +56,12 @@ func (s *Service) serveReturn(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := s.Host.SetOptions(ctx, session, map[string]string{sessionhost.OptReturning: "queued"}); err != nil {
+	if err := s.setOptions(ctx, session, map[string]string{sessionhost.OptReturning: "queued"}); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	s.record(outcomes.Record{Ship: session, Event: "returning", Fields: withVia(nil, viaOf(r))}, nil)
-	_ = s.Host.Sync(ctx)
+	_ = s.syncShip(ctx, session)
 	s.broadcast()
 	s.advanceReturns()
 	writeJSON(w, http.StatusOK, map[string]any{"returning": true})
@@ -70,7 +70,7 @@ func (s *Service) serveReturn(w http.ResponseWriter, r *http.Request) {
 // advanceReturns moves each returning ship whose own turn has ended one step: a queued ship gets the clean-up prompt,
 // and a ship that already had it is stopped.
 func (s *Service) advanceReturns() {
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		step := sess.Options[sessionhost.OptReturning]
 		if !sess.IsShip() || step == "" || status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" {
 			continue
@@ -102,7 +102,7 @@ func (s *Service) advanceReturns() {
 // advanceScouts stops each scout whose own turn has ended: it has said what it found, and nothing carries it on.
 // The stop reads as sailed, so a scout never anchors or moors by it.
 func (s *Service) advanceScouts() {
-	for _, sess := range s.Host.Sessions() {
+	for _, sess := range s.view().Sessions() {
 		if !sess.IsShip() || sess.Options["scout"] == "" || sess.PaneDead || status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" {
 			continue
 		}
@@ -127,9 +127,9 @@ func (s *Service) sendReturnPrompt(name string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = s.Host.SetWorking(ctx, name)
-	_ = s.Host.SetOptions(ctx, name, map[string]string{sessionhost.OptReturning: "sent"})
-	_ = s.Host.Sync(ctx)
+	_ = s.setWorking(ctx, name)
+	_ = s.setOptions(ctx, name, map[string]string{sessionhost.OptReturning: "sent"})
+	_ = s.syncShip(ctx, name)
 	s.broadcast()
 }
 
@@ -146,7 +146,7 @@ func (s *Service) returnMerged(r moor.Record, reason string, prs []moor.PR) bool
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := s.Host.SetOptions(ctx, got.Session, map[string]string{sessionhost.OptReturning: "sent"}); err != nil {
+	if err := s.setOptions(ctx, got.Session, map[string]string{sessionhost.OptReturning: "sent"}); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: woken to return to port but not marked returning: %v\n", r.Name, err)
 	}
 	final := make([]map[string]string, 0, len(prs))
@@ -155,7 +155,7 @@ func (s *Service) returnMerged(r moor.Record, reason string, prs []moor.PR) bool
 	}
 	s.record(outcomes.Record{Ship: got.Session, Event: "unmoored", Fields: map[string]any{"reason": reason, "prs": final}}, nil)
 	s.record(outcomes.Record{Ship: got.Session, Event: "returning"}, nil)
-	_ = s.Host.Sync(ctx)
+	_ = s.syncShip(ctx, got.Session)
 	s.broadcast()
 	return true
 }

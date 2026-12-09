@@ -577,7 +577,7 @@ func (s *Service) AwaitHost(ctx context.Context) *launcher.Error {
 		return nil
 	}
 	select {
-	case <-s.Host.Ready():
+	case <-s.view().Ready():
 		return nil
 	case <-ctx.Done():
 		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: ctx.Err().Error(), Wait: WaitHost, Cause: launcher.CauseHost}

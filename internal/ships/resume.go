@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // enterPause is how long Codex needs between a paste and the Enter that submits it.
@@ -21,7 +20,7 @@ func (s *Service) TypeResume(session, text string) (afloat, typed bool, err erro
 	if !ok {
 		// Before the host's first snapshot every ship is missing: wait, so a
 		// restart does not finish a text for a ship that is still afloat.
-		return !s.Host.Known(), false, nil
+		return !s.stationKnown(), false, nil
 	}
 	sh := s.ship(sess)
 	if sh.Status != StatusUnderway && sh.Status != StatusNeedsYou {
@@ -32,13 +31,13 @@ func (s *Service) TypeResume(session, text string) (afloat, typed bool, err erro
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	typed, err = s.typeAtPrompt(ctx, sess.PaneID, sh.Harness, text)
+	typed, err = s.typeAtPrompt(ctx, sess.Socket, sess.PaneID, sh.Harness, text)
 	return true, typed, err
 }
 
 // typeAtPrompt types text into the pane's prompt and submits it. typed is true once the text is in the prompt, even when Enter failed: typing it again would double it.
-func (s *Service) typeAtPrompt(ctx context.Context, pane, harness, text string) (typed bool, err error) {
-	srv := sessionhost.NewServer(s.Launcher.Tmux, s.Launcher.Socket)
+func (s *Service) typeAtPrompt(ctx context.Context, sock, pane, harness, text string) (typed bool, err error) {
+	srv := s.tmuxOn(sock)
 	if !strings.Contains(text, "\n") {
 		err = srv.SendLiteral(ctx, pane, text)
 	} else {
