@@ -50,6 +50,23 @@ describe('groupShips', () => {
   });
 });
 
+describe('groupShips with a crossed ship', () => {
+  const here = '1'.repeat(32);
+  const there = '2'.repeat(32);
+  // Run on `there` under its fleet "work", launched from `here` by fleet "alpha".
+  const crossed = { ...ship('far-gull', 'underway', 'work'), station: there, launching_station: here, launching_fleet: 'alpha' } as Ship;
+
+  it('lists it under the launching fleet and under the fleet it runs in, each matched by station and key', () => {
+    expect(names(groupShips([crossed], 'alpha', here))).toEqual([['far-gull']]);
+    expect(names(groupShips([crossed], 'work', there))).toEqual([['far-gull']]);
+  });
+
+  it('does not list it under a fleet of the same key on another station', () => {
+    expect(groupShips([crossed], 'work', here)).toEqual([]);
+    expect(groupShips([crossed], 'alpha', there)).toEqual([]);
+  });
+});
+
 describe('shipAge', () => {
   const now = Date.parse('2026-11-11T12:00:00Z');
   const ago = (ms: number) => new Date(now - ms).toISOString();

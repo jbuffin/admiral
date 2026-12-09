@@ -40,7 +40,7 @@ import { ShipView } from './ShipView';
 import { tabBarHidden } from './tabBar';
 import { UpdateBadge } from './UpdateBadge';
 import { emptyLine, moreItems, navItems, PHONE_TABS, SURFACES, surfaceById, type NavItem, type Surface } from './surfaces';
-import { shipAddressOf, shipPath } from './shipAddress';
+import { canTellLocal, shipAddressOf, shipPath, thisStation } from './shipAddress';
 import { stationName, watchStations } from './stations';
 import { useWatch } from './hooks/watch';
 
@@ -105,7 +105,7 @@ function EmptyState({ surface, title, children }: { surface: Surface; title: boo
 function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
   const now = useNow();
   const fleet = activeFleet.value;
-  const groups = fleet ? groupShips(ships.value, fleet.key) : [];
+  const groups = fleet ? groupShips(ships.value, fleet.key, fleet.station ?? thisStation.value) : [];
   const byRepo = !oneWorkRepo(groups.flatMap((g) => g.ships));
   const fleetKey = fleet?.key;
   // Fire and forget: the poller pushes the new chips over the ships socket.
@@ -132,7 +132,9 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
       {forYouText}
     </a>
   ) : null;
-  if (shipsLoaded.value && groups.length === 0) {
+  // Until this station's id is known a home fleet can't tell its own ships from another station's, so an empty list proves nothing.
+  const sure = fleet?.station !== undefined || canTellLocal(ships.value);
+  if (shipsLoaded.value && groups.length === 0 && sure) {
     return (
       <>
         <EmptyState surface={surface} title={title}>

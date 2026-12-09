@@ -468,7 +468,14 @@ func own(all []json.RawMessage, id string) []json.RawMessage {
 	return out
 }
 
-// A struct decode takes any case folding of "station" ("ſtation" too) for it, and the last one wins.
+// A struct decode takes any case folding of "station" ("ſtation" too) for it, and the last one wins; the launching keys too.
 func dropFoldedStation(m map[string]json.RawMessage) {
-	maps.DeleteFunc(m, func(k string, _ json.RawMessage) bool { return k != "station" && strings.EqualFold(k, "station") })
+	maps.DeleteFunc(m, func(k string, _ json.RawMessage) bool {
+		for _, exact := range []string{"station", "launching_station", "launching_fleet"} {
+			if k != exact && strings.EqualFold(k, exact) {
+				return true
+			}
+		}
+		return false
+	})
 }

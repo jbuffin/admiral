@@ -152,6 +152,9 @@ type Ship struct {
 	Station   string                 `json:"station,omitempty"`
 	// OrderStation is the station holding the order's source, when that is not the ship's own.
 	OrderStation string `json:"order_station,omitempty"`
+	// LaunchingStation and LaunchingFleet are the paired station and its fleet that launched this ship across a fleet link; empty for any other ship.
+	LaunchingStation string `json:"launching_station,omitempty"`
+	LaunchingFleet   string `json:"launching_fleet,omitempty"`
 }
 
 type Orders interface {
@@ -340,6 +343,8 @@ type Service struct {
 
 type unlisted struct {
 	orderStation string
+	// launchingStation and launchingFleet are set on a launch another station's fleet made.
+	launchingStation, launchingFleet string
 	// source and orderID name another station's order, whose entry is keyed by the session.
 	source, orderID string
 	session         string
@@ -429,7 +434,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 	sh := Ship{Session: session, Name: o["name"], Fleet: o["fleet"], FleetName: o["fleet-name"],
 		FleetColor: o["fleet-color"], Harness: o["harness"], Dir: o["dir"], Repo: filepath.Base(o["dir"]),
 		Source: o["source"], Panel: o["panel"], Title: o["title"], URL: o["url"], Link: o["link"], Titled: o["titled"] != "", OrderID: o["order"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Scout: o["scout"] != "", PromptKey: o["prompt-key"], Round: roundOf(o), Status: status(sess, now), Returning: o[sessionhost.OptReturning] != "",
-		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
+		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"], HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
 	if o["local-only"] != "" {
 		// The option only says the ship has a worktree: the name is Admiral's own, never text a ship could set.
 		sh.LocalOnly = true
@@ -797,6 +802,10 @@ func (s *Service) serveList(w http.ResponseWriter, r *http.Request) {
 	list := s.List()
 	if fleet, ok := actor.FleetOf(r.Context()); ok {
 		list = slices.DeleteFunc(list, func(sh Ship) bool { return sh.Fleet != fleet })
+		// The fleet's crossed ships run on another station, so only the relayed list shows them.
+		if s.StationShips != nil {
+			list = append(list, LaunchedFrom(s.StationShips(), s.StationID, fleet)...)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ships": list, "home": home.ID(s.Launcher.Home)})
 }
@@ -1107,6 +1116,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if theirs {
 			s.setUnlistedOrder(key, req.OrderStation, req.Source, req.OrderID)
 		}
+		s.setUnlistedLaunching(key, req.LaunchingStation, req.LaunchingFleet)
 		s.setUnlistedIssues(key, req.URL, req.Issues, chat, req.RoutineKey, req.CommitmentKey, req.Fleet)
 	}
 	s.broadcast()
@@ -1202,6 +1212,19 @@ func (s *Service) setUnlistedOrder(key OrderKey, station, source, orderID string
 	}
 }
 
+// setUnlistedLaunching names the station and fleet that launched an unlisted entry's ship.
+func (s *Service) setUnlistedLaunching(key OrderKey, station, fleet string) {
+	if station == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.listing[key]; ok {
+		u.launchingStation, u.launchingFleet = station, fleet
+		s.listing[key] = u
+	}
+}
+
 func (s *Service) holdUnlisted(key OrderKey, session, panel string, resources []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1228,7 +1251,7 @@ func (s *Service) Pending() []Ship {
 		if key.Source == "" {
 			source, orderID = u.source, u.orderID
 		}
-		out = append(out, Ship{Session: u.session, Source: source, OrderID: orderID, Chat: u.chat, Routine: u.routine, Commitment: u.commitment, Fleet: u.fleet, Panel: u.panel, Resources: u.resources, URL: u.url, Issues: u.issues, Status: StatusUnderway, OrderStation: u.orderStation,
+		out = append(out, Ship{Session: u.session, Source: source, OrderID: orderID, Chat: u.chat, Routine: u.routine, Commitment: u.commitment, Fleet: u.fleet, Panel: u.panel, Resources: u.resources, URL: u.url, Issues: u.issues, Status: StatusUnderway, OrderStation: u.orderStation, LaunchingStation: u.launchingStation, LaunchingFleet: u.launchingFleet,
 			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}})
 	}
 	return out

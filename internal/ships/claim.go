@@ -284,9 +284,13 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 }
 
 func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
-	var req launcher.Request
+	// The launching fleet is read from the body here, since Request keeps it out of every other decode.
+	var sent struct {
+		launcher.Request
+		LaunchingFleet string `json:"launching_fleet"`
+	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
-	if err := dec.Decode(&req); err != nil {
+	if err := dec.Decode(&sent); err != nil {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 		return
 	}
@@ -295,6 +299,7 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: data after the request")
 		return
 	}
+	req := sent.Request
 	// a campaign's skill, text and refusals are set by its own route, not the client's
 	if req.Source == config.ReservedSourceKey {
 		writeError(w, http.StatusBadRequest, "launch a campaign's child through its campaign")
@@ -317,6 +322,11 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		return
 	} else {
 		req.OrderStation = station
+	}
+	// A fleet launch is the station's own fleet's work, so only a launch across a link names the launching fleet.
+	// An older relay names no fleet, and half a record would stand the running fleet back with nobody to take over.
+	if station != "" && sent.LaunchingFleet != "" && !r.URL.Query().Has(launcher.FleetLaunchQuery) {
+		req.LaunchingStation, req.LaunchingFleet = station, sent.LaunchingFleet
 	}
 	if !req.AutoMerge {
 		s.launchRequest(w, r, req)

@@ -156,6 +156,9 @@ export interface Ship {
   station?: string;
   /** The station whose order the ship works, when that is not the one it runs on. */
   order_station?: string;
+  /** The station and fleet that launched the ship across a fleet link; unset on a ship that was not crossed. */
+  launching_station?: string;
+  launching_fleet?: string;
   session: string;
   name: string;
   fleet: string;

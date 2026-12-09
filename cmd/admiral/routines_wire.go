@@ -88,11 +88,11 @@ func wakeOn(ctx context.Context, changed func() <-chan struct{}, fns ...func()) 
 }
 
 // listedShips is what the routines read of every ship the host lists.
-func listedShips(list func() []ships.Ship) func() []routines.ListedShip {
+func listedShips(list func() []ships.Ship, station string) func() []routines.ListedShip {
 	return func() []routines.ListedShip {
 		var out []routines.ListedShip
 		for _, sh := range list() {
-			out = append(out, routines.ListedShip{Session: sh.Session, Fleet: sh.Fleet, Routine: sh.Routine, Launched: sh.Launched, Status: sh.Status})
+			out = append(out, routines.ListedShip{Session: sh.Session, Fleet: sh.OwnerFleet(station), Routine: sh.Routine, Launched: sh.Launched, Status: sh.Status})
 		}
 		return out
 	}
@@ -157,11 +157,11 @@ func peerHolder(group func() map[string]ships.Holder) func(fleet, ref string) (s
 
 // wireEvents routes each source event to the scheduler, and answers an event routine's catalog check from the sources.
 // A held ship's dedupe_key is read from the trigger record that launched it.
-func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.Scheduler, list func() []ships.Ship, group func() map[string]ships.Holder, lk *lookout.Lookout, rv *reviewer.Reviewer, acts *lookout.Acts, hostRuns bool) {
+func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.Scheduler, list func() []ships.Ship, group func() map[string]ships.Holder, lk *lookout.Lookout, rv *reviewer.Reviewer, acts *lookout.Acts, hostRuns bool, station string) {
 	sched.Enrich = lk.Enrich
 	sched.Review = rv.Review
 	sched.Acts = acts
-	listed := listedShips(list)
+	listed := listedShips(list, station)
 	sched.Listed = listed
 	sched.Live = routines.EventLive{Listed: listed, Ships: func(fleet string) []routines.LiveShip {
 		recs, err := store.Records(fleet)

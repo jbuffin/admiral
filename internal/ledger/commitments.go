@@ -39,6 +39,8 @@ type Trigger struct {
 	Subject string `json:"subject,omitempty"`
 	// Launched is the launch stamp of the ship a ship trigger names: its session name is reused by a later ship.
 	Launched string `json:"launched,omitempty"`
+	// Station is the station a crossed ship runs on, set only when the fleet launched the ship there; unset means the ship runs here.
+	Station string `json:"station,omitempty"`
 }
 
 // Commitment is a promise as it stands after folding the log.

@@ -103,7 +103,7 @@ func (r *promiseRig) ledger(fleet string) string {
 
 type promiseBody struct {
 	ID, Text, Action, Via string
-	Trigger               struct{ Kind, Subject string }
+	Trigger               struct{ Kind, Subject, Station string }
 	Waiting               bool
 }
 

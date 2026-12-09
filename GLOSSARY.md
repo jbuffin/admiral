@@ -202,6 +202,14 @@ _Avoid_: unreachable, down, disconnected
 Fleets on different stations that the engineer has allowed to launch ships onto each other's station, such as Work on one Mac and Wise Tech on another. A link holds at most one fleet from each station. Linked fleets stay separate fleets: each keeps its own setup, orders, campaigns, routines and chat on its own station. A ship launched across a link shows under both fleets and is driven by the fleet it was launched from.
 _Avoid_: fleet pairing, fleet mapping, alias, shared fleet
 
+**Crossed ship**:
+A ship launched from one station that runs on another, across a link between linked fleets. It runs under a fleet of the station it runs on and is also listed under its launching fleet. Only the launching fleet's automation treats it as its own; the fleet it runs under stands back.
+_Avoid_: remote ship, cross-station ship
+
+**Launching fleet**:
+The fleet a crossed ship was launched from, on the station that launched it. It sees the ship in its list and can promise on its anchoring; the ship's outcome log stays on the station it runs on.
+_Avoid_: origin fleet, source fleet
+
 **Usage**:
 What a harness reports a session used: tokens and plan quota. All three harnesses report it.
 _Avoid_: cost, budget

@@ -412,6 +412,9 @@ type shipOnStation struct {
 	Position *shipPos `json:"position"`
 	// OrderStation is the station whose source holds the ship's order.
 	OrderStation string `json:"order_station"`
+	// LaunchingStation and LaunchingFleet name the fleet that launched a crossed ship, when it is not the one it runs in.
+	LaunchingStation string `json:"launching_station"`
+	LaunchingFleet   string `json:"launching_fleet"`
 }
 
 // pairStations has b add a, and returns both station IDs.
