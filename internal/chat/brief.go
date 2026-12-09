@@ -106,7 +106,7 @@ func (s *fleetChat) renderBrief(ti tickInputs) {
 	}
 	in := brief.Input{Instructions: st.instr, Now: time.Now()}
 	for _, c := range st.commits {
-		bc := brief.Commitment{ID: c.ID, Text: c.Text, Trigger: c.Trigger.Kind, Subject: c.Trigger.Subject, Action: c.Action, TS: c.TS, Waiting: c.Waiting, Launched: c.Launched, WaitingChildren: c.WaitingChildren}
+		bc := brief.Commitment{ID: c.ID, Text: c.Text, Trigger: c.Trigger.Kind, Subject: c.Trigger.Subject, Action: c.Action, TS: c.TS, Waiting: c.Waiting, Launched: c.Launched, WaitingChildren: c.WaitingChildren, HeldReason: c.HeldReason}
 		if c.Trigger.Kind == ledger.TriggerCampaign {
 			for _, fc := range ti.campaigns {
 				if fc.ID != c.Trigger.Subject {

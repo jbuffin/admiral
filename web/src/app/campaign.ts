@@ -61,7 +61,7 @@ export interface Campaign {
   last_tried?: string;
   max_ships?: number | null;
   max_ships_default?: number;
-  commitment?: { id: string; ts: string; launched?: number; waiting_children?: number; auto_merge?: boolean };
+  commitment?: { id: string; ts: string; launched?: number; waiting_children?: number; held_reason?: string; children?: { url: string; state: string; reason?: string }[]; auto_merge?: boolean };
   root?: CampaignNode;
 }
 

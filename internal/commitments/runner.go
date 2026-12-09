@@ -359,8 +359,8 @@ func (r *Runner) fire(ctx context.Context, fleet string, c ledger.Commitment) {
 	switch {
 	case lerr != nil && cancelled:
 	case lerr != nil && lerr.Wait != "":
-		if !c.Waiting || !sameWait(c.WaitReason, lerr.Wait) {
-			_ = r.Ledger.MarkFired(fleet, c.ID, lerr.Wait)
+		if why := waitReason(lerr); !c.Waiting || !sameWait(c.WaitReason, why) {
+			_ = r.Ledger.MarkFired(fleet, c.ID, why)
 		}
 	case lerr != nil:
 		r.cantRun(fleet, c, lerr.Msg)

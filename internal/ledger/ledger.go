@@ -182,6 +182,12 @@ func (l *Ledger) fold(fleet string) ([]Entry, []Commitment, error) {
 			commits[i].AutoMerge = ev.AutoMerge != nil && *ev.AutoMerge
 		case EventShown:
 			commits[i].Shown = true
+		case EventHeld:
+			commits[i].HeldReason = ev.Reason
+		case EventProposalHeld:
+			if pr := commits[i].Proposal; pr != nil && pr.URL == ev.URL {
+				pr.Held = ev.Reason
+			}
 		case EventChildLaunched, EventChildWaiting, EventChildDeclined, EventChildFailed, EventChildProposed, EventChildWithdrawn:
 			commits[i].foldChild(ev)
 		case EventDone, EventDropped, EventCancelled:

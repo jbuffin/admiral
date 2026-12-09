@@ -721,7 +721,7 @@ func serve(args []string) error {
 			return follow.CampaignCommitment{}, false
 		}
 		c, ok := ledger.CampaignCommitment(open, campaignID)
-		return follow.CampaignCommitment{ID: c.ID, TS: c.TS, Launched: c.Launched, WaitingChildren: c.WaitingChildren, AutoMerge: c.AutoMerge}, ok
+		return campaignCommitmentOf(c), ok
 	}
 	inboxService.LaunchRoutine = func(ctx context.Context, p inbox.RoutineProposal) (any, int, string) {
 		t, err := routineScheduler.Accept(ctx, p.Fleet, p.Routine, p.Trigger)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/campaigns"
@@ -19,6 +20,8 @@ import (
 const (
 	reasonEnded      = "the campaign ended"
 	reasonUnfollowed = "stopped following"
+
+	campaignCapName = "Ships per campaign"
 )
 
 // workCampaign is one pass over a campaign commitment. It never calls fire or the close-on-outcome helpers:
@@ -35,7 +38,9 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 	}
 	var launched, declined []string
 	waiting := map[string]bool{}
+	reasons := map[string]string{}
 	for _, ch := range c.Children {
+		reasons[ch.URL] = ch.Reason
 		switch ch.State {
 		case ledger.ChildLaunched, ledger.ChildFailed:
 			launched = append(launched, ch.URL)
@@ -69,7 +74,7 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 			events++
 		}
 	} else if c.Proposal != nil && proposing {
-		events += r.answerProposal(ctx, fleet, c, rd, isFull(), now, earlier)
+		events += r.answerProposal(ctx, fleet, c, rd, isFull(), capText(running, rd.MaxShips), now, earlier)
 		// A Yes may have just taken a slot.
 		running = r.runningChildren(c)
 	}
@@ -78,12 +83,16 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 	if c.Proposal != nil {
 		reserved = 1
 	}
+	// held is the reason this pass's last cap or wait hold gave; the commitment records it once per change, never per child.
+	held := ""
 	for _, ch := range plan.Launch {
 		if ctx.Err() != nil {
 			return
 		}
 		full := isFull()
+		// A waiting child is not tried while the campaign is full, so it has learned nothing new to record.
 		if full && waiting[ch.URL] {
+			held = capText(running, rd.MaxShips)
 			continue
 		}
 		// A launch can record a wait and then the launch itself.
@@ -93,21 +102,33 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 		}
 		// A held child makes no launch and needs no re-poll: a ship's status change wakes the next pass.
 		if full {
-			if r.Ledger.ChildWaiting(fleet, c.ID, ch.URL) == nil {
+			held = capText(running, rd.MaxShips)
+			if r.Ledger.ChildWaiting(fleet, c.ID, ch.URL, "") == nil {
 				events++
 			}
 			continue
 		}
-		recorded, occupies := r.launchChild(ctx, fleet, c, rd, ch, waiting[ch.URL], false, now, earlier)
+		recorded, occupies, why := r.launchChild(ctx, fleet, c, rd, ch, waiting[ch.URL], reasons[ch.URL], false, now, earlier)
 		events += recorded
 		if occupies {
 			running++
 		}
+		if why != "" {
+			held = why
+		}
+	}
+	if !sameWait(c.HeldReason, held) {
+		_ = r.Ledger.Held(fleet, c.ID, held)
 	}
 	// This pass's launches may have filled the campaign since the plan was made.
 	if plan.Propose != nil && c.Proposal == nil && !isFull() {
 		r.propose(ctx, fleet, c, rd.Campaign.Root.Title, *plan.Propose, events)
 	}
+}
+
+// capText is the reason a full campaign gives; the commitment records it once per change of text, so a count that moves costs no per-child event.
+func capText(running, max int) string {
+	return fmt.Sprintf("%s: %d of %d running", campaignCapName, running, max)
 }
 
 // runningChildren counts this campaign's ships that hold one of its slots, With-you ones included.
@@ -210,7 +231,7 @@ func (r *Runner) withdraw(fleet string, c ledger.Commitment, reason string) bool
 }
 
 // answerProposal acts on the engineer's answer to the open proposal and returns how many child events it recorded.
-func (r *Runner) answerProposal(ctx context.Context, fleet string, c ledger.Commitment, rd campaigns.Read, full bool, now time.Time, earlier func(time.Time)) int {
+func (r *Runner) answerProposal(ctx context.Context, fleet string, c ledger.Commitment, rd campaigns.Read, full bool, capReason string, now time.Time, earlier func(time.Time)) int {
 	url := c.Proposal.URL
 	switch r.Proposals.Reply(fleet, c.Proposal.QuestionID) {
 	case ProposalNo:
@@ -232,28 +253,40 @@ func (r *Runner) answerProposal(ctx context.Context, fleet string, c ledger.Comm
 		n := rd.Campaign.Ready[i]
 		// A full campaign keeps the answer; a ship change wakes the next pass. A ship already holding the child takes no new slot.
 		if _, held := r.Ships.Holder("commitment:" + c.ID + ":" + url); full && !held {
+			r.holdProposal(fleet, c, capReason)
 			return 0
 		}
-		events, _ := r.launchChild(ctx, fleet, c, rd, campaigns.Child{Campaign: rd.ID, URL: n.URL, Title: n.Title, Skill: n.Skill}, false, true, now, earlier)
-		// A wait or a cancel records nothing and keeps the answer; anything recorded settles the proposal.
+		events, _, why := r.launchChild(ctx, fleet, c, rd, campaigns.Child{Campaign: rd.ID, URL: n.URL, Title: n.Title, Skill: n.Skill}, false, "", true, now, earlier)
+		// A wait or a cancel keeps the answer and says why; anything recorded settles the proposal.
 		if events > 0 {
 			r.Proposals.Withdraw(fleet, c.Proposal.QuestionID)
+		} else if why != "" {
+			r.holdProposal(fleet, c, why)
 		}
 		return events
 	}
 	return 0
 }
 
+// holdProposal records why the engineer's Yes has not started its child, unless the proposal already says so.
+func (r *Runner) holdProposal(fleet string, c ledger.Commitment, reason string) {
+	if sameWait(c.Proposal.Held, reason) {
+		return
+	}
+	_ = r.Ledger.ProposalHeld(fleet, c.ID, c.Proposal.URL, reason)
+}
+
 // launchChild launches one child, a Without-you child in autopilot or a With-you child the engineer said Yes to.
-// It returns how many child events it recorded and whether the child's ship now takes one of the campaign's slots.
-func (r *Runner) launchChild(ctx context.Context, fleet string, c ledger.Commitment, rd campaigns.Read, ch campaigns.Child, wasWaiting, withYou bool, now time.Time, earlier func(time.Time)) (int, bool) {
+// It returns how many child events it recorded, whether the child's ship now takes one of the campaign's slots,
+// and the reason a cap or wait holds the launch ("" when none does).
+func (r *Runner) launchChild(ctx context.Context, fleet string, c ledger.Commitment, rd campaigns.Read, ch campaigns.Child, wasWaiting bool, heldFor string, withYou bool, now time.Time, earlier func(time.Time)) (int, bool, string) {
 	key := "commitment:" + c.ID + ":" + ch.URL
 	mode := ledger.ModeWithoutYou
 	if withYou {
 		mode = ledger.ModeWithYou
 	}
 	if held, ok := r.Ships.Holder(key); ok {
-		return r.childLaunched(fleet, c, ch.URL, held, mode), isRunning(held.Status)
+		return r.childLaunched(fleet, c, ch.URL, held, mode), isRunning(held.Status), ""
 	}
 	o := rd.Orders[ch.URL]
 	skill := launcher.Skill{Kind: ch.Skill.Kind, Name: ch.Skill.Name}
@@ -280,32 +313,55 @@ func (r *Runner) launchChild(ctx context.Context, fleet string, c ledger.Commitm
 	ship, lerr := r.Ships.Launch(ctx, req)
 	switch {
 	case lerr != nil && cancelled:
-		return 0, false
+		return 0, false, ""
 	case lerr != nil && lerr.Wait != "":
 		earlier(now.Add(pollEvery))
-		// The answer stays on the open proposal, which a waiting event would clear.
-		if wasWaiting || withYou {
-			return 0, false
-		}
-		if r.Ledger.ChildWaiting(fleet, c.ID, ch.URL) != nil {
-			return 0, false
-		}
-		return 1, false
+		why := waitReason(lerr)
+		// The reason belongs to the commitment; the child records only that it waits, and drops a reason of its own it carried.
+		return r.holdChild(fleet, c, ch.URL, wasWaiting, heldFor, "", withYou), false, why
 	case lerr != nil && lerr.Cause == launcher.CauseIssueHeld && lerr.HeldStation != "":
-		// Another station's claim counts as claimed: nothing is recorded, so the child launches once the claim is gone.
+		// The child stays launchable: it goes out once the other station's claim is gone.
 		earlier(now.Add(pollEvery))
-		return 0, false
+		what := "issue"
+		if strings.HasPrefix(lerr.Msg, "this PR ") {
+			what = "PR"
+		}
+		why := "Another station holds this " + what + ": " + lerr.HeldStation
+		if withYou {
+			return 0, false, why
+		}
+		return r.holdChild(fleet, c, ch.URL, wasWaiting, heldFor, why, withYou), false, ""
 	case lerr != nil:
 		// The child is recorded as failed so it is never retried; the engineer can start it by hand.
 		if r.postChild(fleet, c, OutcomeCantRun, ch.URL, "", lerr.Msg) != nil {
-			return 0, false
+			return 0, false, ""
 		}
 		if r.Ledger.ChildFailed(fleet, c.ID, ch.URL, lerr.Msg) != nil {
-			return 0, false
+			return 0, false, ""
 		}
-		return 1, false
+		return 1, false, ""
 	}
-	return r.childLaunched(fleet, c, ch.URL, ship, mode), true
+	return r.childLaunched(fleet, c, ch.URL, ship, mode), true, ""
+}
+
+// holdChild records that a child waits, with a reason of its own only when the hold is about that child; it returns the events recorded.
+// A child already waiting for the same reason records nothing, and a With-you child keeps its answer on the open proposal, which a waiting event would clear.
+func (r *Runner) holdChild(fleet string, c ledger.Commitment, url string, wasWaiting bool, heldFor, reason string, withYou bool) int {
+	if withYou || (wasWaiting && sameWait(heldFor, reason)) {
+		return 0
+	}
+	if r.Ledger.ChildWaiting(fleet, c.ID, url, reason) != nil {
+		return 0
+	}
+	return 1
+}
+
+// waitReason is the text a held launch shows: the station cap's own message names the cap and its count, which the generic wait text does not.
+func waitReason(lerr *launcher.Error) string {
+	if lerr.Cause == launcher.CauseCap && lerr.Msg != "" {
+		return lerr.Msg
+	}
+	return lerr.Wait
 }
 
 func (r *Runner) childLaunched(fleet string, c ledger.Commitment, url string, ship ShipRef, mode string) int {

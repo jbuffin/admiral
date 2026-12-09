@@ -154,7 +154,7 @@ func TestProposalEventsAreRefusedAtTheChildEventBound(t *testing.T) {
 	l, _ := newLedger(t)
 	c := mustWork(t, l, "camp-1")
 	for i := 0; i < MaxChildEvents; i++ {
-		if err := l.ChildWaiting("home", c.ID, campURL2); err != nil {
+		if err := l.ChildWaiting("home", c.ID, campURL2, ""); err != nil {
 			t.Fatalf("ChildWaiting %d: %v", i, err)
 		}
 	}

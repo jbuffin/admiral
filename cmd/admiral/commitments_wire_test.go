@@ -3,9 +3,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/ledger"
 )
 
 func checkout(t *testing.T, root, name, url string) string {
@@ -46,5 +49,20 @@ func TestACloneLaunchWithNoNamedRepoStillFindsTheCheckoutItsTextNames(t *testing
 	req := launcher.Request{Clone: true, Text: "fix https://github.com/acme/web/issues/21"}
 	if got, ok := checkoutFor(req, []string{root}); !ok || got != dir {
 		t.Errorf("checkout = %q %v, want %q", got, ok, dir)
+	}
+}
+
+func TestTheCampaignViewOfACommitmentCarriesItsHoldReasonAndChildren(t *testing.T) {
+	c := ledger.Commitment{ID: "cm-1", Launched: 1, WaitingChildren: 2, AutoMerge: true, HeldReason: "Ships per campaign: 2 of 2 running", Children: []ledger.Child{
+		{URL: "u1", State: ledger.ChildLaunched},
+		{URL: "u2", State: ledger.ChildWaiting, Reason: "Another station holds this issue: Studio Mac"},
+	}}
+	got := campaignCommitmentOf(c)
+	want := follow.CampaignCommitment{ID: "cm-1", Launched: 1, WaitingChildren: 2, AutoMerge: true, HeldReason: "Ships per campaign: 2 of 2 running", Children: []follow.CampaignChild{
+		{URL: "u1", State: ledger.ChildLaunched},
+		{URL: "u2", State: ledger.ChildWaiting, Reason: "Another station holds this issue: Studio Mac"},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("campaignCommitmentOf = %+v, want %+v", got, want)
 	}
 }

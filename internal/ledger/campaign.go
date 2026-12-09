@@ -55,6 +55,8 @@ type Child struct {
 type Proposal struct {
 	URL        string `json:"url"`
 	QuestionID string `json:"question"`
+	// Held is why an answered Yes has not started yet; the answer stays open until the child launches.
+	Held string `json:"held,omitempty"`
 }
 
 func (c *Commitment) foldChild(ev event) {
@@ -199,8 +201,10 @@ func (l *Ledger) ChildProposed(fleet, id, url, questionID string) error {
 func (l *Ledger) ChildWithdrawn(fleet, id, url, reason string) error {
 	return l.childEvent(fleet, id, event{Event: EventChildWithdrawn, URL: url, Reason: reason})
 }
-func (l *Ledger) ChildWaiting(fleet, id, url string) error {
-	return l.childEvent(fleet, id, event{Event: EventChildWaiting, URL: url})
+
+// ChildWaiting records that the child is held, and what holds it.
+func (l *Ledger) ChildWaiting(fleet, id, url, reason string) error {
+	return l.childEvent(fleet, id, event{Event: EventChildWaiting, URL: url, Reason: reason})
 }
 func (l *Ledger) ChildDeclined(fleet, id, url string) error {
 	return l.childEvent(fleet, id, event{Event: EventChildDeclined, URL: url})
@@ -231,6 +235,43 @@ func (l *Ledger) childEvent(fleet, id string, ev event) error {
 	}
 	if ev.Event == EventChildProposed && open[i].Proposal != nil {
 		return &RefusedError{"a proposal is already open"}
+	}
+	ev.V, ev.TS, ev.ID = version, l.now().UTC().Truncate(time.Second), id
+	return l.append(fleet, ev)
+}
+
+// ProposalHeld records why the engineer's Yes has not started its child yet, or clears it with an empty reason. It writes nothing when the reason is unchanged and keeps the proposal open.
+func (l *Ledger) ProposalHeld(fleet, id, url, reason string) error {
+	return l.holdEvent(fleet, id, event{Event: EventProposalHeld, URL: url, Reason: reason}, func(c Commitment) bool {
+		return c.Proposal == nil || c.Proposal.URL != url || c.Proposal.Held == reason
+	})
+}
+
+// Held records why a campaign commitment holds its launches, or clears it with an empty reason. It writes nothing when the reason is unchanged.
+func (l *Ledger) Held(fleet, id, reason string) error {
+	return l.holdEvent(fleet, id, event{Event: EventHeld, Reason: reason}, func(c Commitment) bool { return c.HeldReason == reason })
+}
+
+// holdEvent records a reason change on a campaign commitment. It is not a child event, so it never spends MaxChildEvents.
+func (l *Ledger) holdEvent(fleet, id string, ev event, unchanged func(Commitment) bool) error {
+	if !chatlog.Valid(fleet) {
+		return fmt.Errorf("ledger: %q is not a fleet key", fleet)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, open, err := l.fold(fleet)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(open, func(c Commitment) bool { return c.ID == id })
+	if i < 0 {
+		return errNoCommitment
+	}
+	if open[i].Action != ActionWork {
+		return &RefusedError{"only a campaign commitment records a hold"}
+	}
+	if unchanged(open[i]) {
+		return nil
 	}
 	ev.V, ev.TS, ev.ID = version, l.now().UTC().Truncate(time.Second), id
 	return l.append(fleet, ev)
