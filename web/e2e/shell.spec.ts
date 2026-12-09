@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test, type Admiral } from './fixtures';
+import { expect, homeSocks, test, type Admiral } from './fixtures';
 import { HOME, WORK, holds, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, launchFromTheShell, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect } from './shell';
 import { STATION_B, test as twoStations } from './stations';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
@@ -1313,7 +1313,7 @@ async function withReleases(body: (url: string) => Promise<void>) {
   }
 }
 
-const tmuxHas = (a: Admiral, session: string) => spawnSync('tmux', ['-S', join(a.home, 'tmux.sock'), 'has-session', '-t', session]).status === 0;
+const tmuxHas = (a: Admiral, session: string) => homeSocks(a.home).some((s) => spawnSync('tmux', ['-S', s, 'has-session', '-t', session]).status === 0);
 const runningVersion = async (a: Admiral) => ((await (await fetch(`${a.url}api/v1/update`)).json()) as { current_version: string }).current_version;
 
 test('on a Homebrew install the update dialog upgrades Admiral and restarts it onto the new version while its ships keep running', async ({ page, admiral }) => {
