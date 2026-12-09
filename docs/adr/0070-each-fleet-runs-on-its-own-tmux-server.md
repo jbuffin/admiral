@@ -1,4 +1,4 @@
-# 68. Each fleet runs on its own tmux server
+# 70. Each fleet runs on its own tmux server
 
 Status: accepted
 

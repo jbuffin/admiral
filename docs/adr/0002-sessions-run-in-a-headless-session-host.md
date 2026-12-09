@@ -1,6 +1,6 @@
 # 2. Sessions run in tmux sessions Admiral owns
 
-Status: accepted, amended by [ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md) (on Windows ships run in Admiral's own ConPTY host, and both hosts meet one `SessionHost` interface) and [ADR 0068](0068-each-fleet-runs-on-its-own-tmux-server.md) (ships run on the Fleet tmux server of their fleet, not one socket)
+Status: accepted, amended by [ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md) (on Windows ships run in Admiral's own ConPTY host, and both hosts meet one `SessionHost` interface) and [ADR 0070](0070-each-fleet-runs-on-its-own-tmux-server.md) (ships run on the Fleet tmux server of their fleet, not one socket)
 
 ## Context
 
@@ -25,4 +25,4 @@ The socket is `$ADMIRAL_HOME/tmux.sock`, and each ship's settings are session op
 
 Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)): this holds on the Mac. On Windows each ship runs in Admiral's own ConPTY host, `admiral host`, which outlives the server as tmux does ([ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)). Both hosts meet one pane-level `SessionHost` interface, and the bridge joins a pane (a snapshot plus a live stream) instead of attaching to it. "Session host" names either one.
 
-Amended 2026-12-09 ([ADR 0068](0068-each-fleet-runs-on-its-own-tmux-server.md)): Admiral has more than one tmux socket. Each fleet's ships run on that fleet's Fleet tmux server, on the fleet's socket under `tmux/` (ADR 0068), and the Station tmux server on `tmux.sock` holds `_admiral`, `_setup` and ships launched before the change. All of them are Admiral's, apart from the engineer's own tmux, and `tmux -S <socket> attach` works on any of them.
+Amended 2026-12-09 ([ADR 0070](0070-each-fleet-runs-on-its-own-tmux-server.md)): Admiral has more than one tmux socket. Each fleet's ships run on that fleet's Fleet tmux server, on the fleet's socket under `tmux/` (ADR 0070), and the Station tmux server on `tmux.sock` holds `_admiral`, `_setup` and ships launched before the change. All of them are Admiral's, apart from the engineer's own tmux, and `tmux -S <socket> attach` works on any of them.

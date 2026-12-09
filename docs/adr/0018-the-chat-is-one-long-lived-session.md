@@ -1,6 +1,6 @@
 # 18. The chat is one long-lived session
 
-Status: accepted, amended by [ADR 0023](0023-admiralbot-is-a-coordinator-fenced-to-an-admiral-mcp-server.md) (one AdmiralBot per fleet, set on Preferences, with more writes than adding an order) and [ADR 0024](0024-admiralbot-memory-is-a-server-owned-ledger.md) (Admiral decides resets, and visible history outlives New chat) and [#272](https://github.com/jbuffin/admiral/issues/272) (a waiting chat question also shows in the Inbox and is answered from Peek) and [ADR 0068](0068-each-fleet-runs-on-its-own-tmux-server.md) (the chat runs on its fleet's Fleet tmux server)
+Status: accepted, amended by [ADR 0023](0023-admiralbot-is-a-coordinator-fenced-to-an-admiral-mcp-server.md) (one AdmiralBot per fleet, set on Preferences, with more writes than adding an order) and [ADR 0024](0024-admiralbot-memory-is-a-server-owned-ledger.md) (Admiral decides resets, and visible history outlives New chat) and [#272](https://github.com/jbuffin/admiral/issues/272) (a waiting chat question also shows in the Inbox and is answered from Peek) and [ADR 0070](0070-each-fleet-runs-on-its-own-tmux-server.md) (the chat runs on its fleet's Fleet tmux server)
 
 ## Context
 
@@ -27,4 +27,4 @@ The chat pane (rung 8 of autopilot, [#119](https://github.com/jbuffin/admiral/is
 - New chat clears the conversation for every device at once.
 - A dead tmux server ends the chat session as it ends the ships (ADR 0012), and the conversation is lost with it.
 
-Amended 2026-12-09 ([ADR 0068](0068-each-fleet-runs-on-its-own-tmux-server.md)): the chat for fleet F is started on F's Fleet tmux server, not on one shared socket, and a legacy chat on the Station tmux server stays the chat until it ends. A dead Fleet tmux server ends that fleet's chat session as it ends that fleet's ships, and no other fleet's.
+Amended 2026-12-09 ([ADR 0070](0070-each-fleet-runs-on-its-own-tmux-server.md)): the chat for fleet F is started on F's Fleet tmux server, not on one shared socket, and a legacy chat on the Station tmux server stays the chat until it ends. A dead Fleet tmux server ends that fleet's chat session as it ends that fleet's ships, and no other fleet's.

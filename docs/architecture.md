@@ -17,11 +17,11 @@ A starting point for the build, not a decision record. The decisions it rests on
      ├── task sources ───── plugins: GitHub (gh), later Jira, Linear …
      ├── repo finder ────── fleet search roots → checkouts
      ├── skill index ────── skill directories per harness and fleet
-     ├── session host ───── one tmux session per ship, on its fleet's tmux server (ADR 0002, ADR 0068)
+     ├── session host ───── one tmux session per ship, on its fleet's tmux server (ADR 0002, ADR 0070)
      └── terminal bridge ── tmux pane ⇄ WebSocket ⇄ xterm.js in the browser
 ```
 
-`~/.admiral/` holds the config (ADR 0010), `state.json`, each order source's `data/<source-key>/` the Station tmux server's socket `tmux.sock` and `tmux/`, one socket per Fleet tmux server (ADR 0012, ADR 0068). A fleet's ships, crew windows and chat run on its own Fleet tmux server, so one server dying takes down one fleet; the Station tmux server holds `_admiral`, `_setup` and ships launched before the change.
+`~/.admiral/` holds the config (ADR 0010), `state.json`, each order source's `data/<source-key>/` the Station tmux server's socket `tmux.sock` and `tmux/`, one socket per Fleet tmux server (ADR 0012, ADR 0070). A fleet's ships, crew windows and chat run on its own Fleet tmux server, so one server dying takes down one fleet; the Station tmux server holds `_admiral`, `_setup` and ships launched before the change.
 
 ## Pieces
 
