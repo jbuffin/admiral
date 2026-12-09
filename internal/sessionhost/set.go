@@ -2,7 +2,9 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -346,6 +348,10 @@ func (s *Set) Ensure(ctx context.Context, socket string) error {
 	}
 	if filepath.Dir(socket) != dir {
 		return fmt.Errorf("%s is outside %s", socket, dir)
+	}
+	// tmux would follow a link to whatever server it names; discovery takes no such path either.
+	if _, err := os.Lstat(socket); !errors.Is(err, fs.ErrNotExist) && !ownSocket(socket) {
+		return fmt.Errorf("%s is not a socket of yours, so no fleet server is started on it", socket)
 	}
 	s.mu.Lock()
 	if s.ctx == nil || s.closed || s.ctx.Err() != nil {

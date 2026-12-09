@@ -611,3 +611,29 @@ func TestAServerUnreadPastTheBoundHoldsOnlyWhoAsksAboutItAndIsNotEmpty(t *testin
 		t.Error("a session a late first read found must be late exactly once")
 	}
 }
+
+func TestEnsureTakesNoSocketPathThatIsALinkOrAPlainFile(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.mkTmuxDir()
+	r.serve(r.stationSock, "held")
+	r.start()
+	link, file := r.fleetSock("link"), r.fleetSock("file")
+	if err := os.Symlink(r.stationSock, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+	defer cancel()
+
+	for _, sock := range []string{link, file} {
+		if err := r.set.Ensure(ctx, sock); err == nil || !strings.Contains(err.Error(), sock+" is not a socket") {
+			t.Errorf("Ensure(%s) = %v, want it refused by name", sock, err)
+		}
+		if state := r.set.State(sock); state != MemberAbsent {
+			t.Errorf("%s became a member (state %v)", sock, state)
+		}
+	}
+}
