@@ -73,7 +73,7 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 			events++
 		}
 	} else if c.Proposal != nil && proposing {
-		events += r.answerProposal(ctx, fleet, c, rd, isFull(), capText(rd.MaxShips), now, earlier)
+		events += r.answerProposal(ctx, fleet, c, rd, isFull(), capText(running, rd.MaxShips), now, earlier)
 		// A Yes may have just taken a slot.
 		running = r.runningChildren(c)
 	}
@@ -89,9 +89,9 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 			return
 		}
 		full := isFull()
-		// A child waiting with no reason of its own has nothing left to record.
-		if full && waiting[ch.URL] && reasons[ch.URL] == "" {
-			held = capText(rd.MaxShips)
+		// A waiting child is not tried while the campaign is full, so it has learned nothing new to record.
+		if full && waiting[ch.URL] {
+			held = capText(running, rd.MaxShips)
 			continue
 		}
 		// A launch can record a wait and then the launch itself.
@@ -101,7 +101,7 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 		}
 		// A held child makes no launch and needs no re-poll: a ship's status change wakes the next pass.
 		if full {
-			held = capText(rd.MaxShips)
+			held = capText(running, rd.MaxShips)
 			if r.Ledger.ChildWaiting(fleet, c.ID, ch.URL, "") == nil {
 				events++
 			}
@@ -116,17 +116,18 @@ func (r *Runner) workCampaign(ctx context.Context, fleet string, c ledger.Commit
 			held = why
 		}
 	}
-	_ = r.Ledger.Held(fleet, c.ID, held)
+	if !sameWait(c.HeldReason, held) {
+		_ = r.Ledger.Held(fleet, c.ID, held)
+	}
 	// This pass's launches may have filled the campaign since the plan was made.
 	if plan.Propose != nil && c.Proposal == nil && !isFull() {
 		r.propose(ctx, fleet, c, rd.Campaign.Root.Title, *plan.Propose, events)
 	}
 }
 
-// capText is the reason a full campaign gives. It names the cap and not the running count, which can exceed the cap
-// and move without the hold changing, so the reason is written once per change of cap.
-func capText(max int) string {
-	return fmt.Sprintf("%s: %d of %d running", campaignCapName, max, max)
+// capText is the reason a full campaign gives; the commitment records it once per change of text, so a count that moves costs no per-child event.
+func capText(running, max int) string {
+	return fmt.Sprintf("%s: %d of %d running", campaignCapName, running, max)
 }
 
 // runningChildren counts this campaign's ships that hold one of its slots, With-you ones included.
@@ -251,7 +252,7 @@ func (r *Runner) answerProposal(ctx context.Context, fleet string, c ledger.Comm
 		n := rd.Campaign.Ready[i]
 		// A full campaign keeps the answer; a ship change wakes the next pass. A ship already holding the child takes no new slot.
 		if _, held := r.Ships.Holder("commitment:" + c.ID + ":" + url); full && !held {
-			_ = r.Ledger.ProposalHeld(fleet, c.ID, url, capReason)
+			r.holdProposal(fleet, c, capReason)
 			return 0
 		}
 		events, _, why := r.launchChild(ctx, fleet, c, rd, campaigns.Child{Campaign: rd.ID, URL: n.URL, Title: n.Title, Skill: n.Skill}, false, "", true, now, earlier)
@@ -259,11 +260,19 @@ func (r *Runner) answerProposal(ctx context.Context, fleet string, c ledger.Comm
 		if events > 0 {
 			r.Proposals.Withdraw(fleet, c.Proposal.QuestionID)
 		} else if why != "" {
-			_ = r.Ledger.ProposalHeld(fleet, c.ID, url, why)
+			r.holdProposal(fleet, c, why)
 		}
 		return events
 	}
 	return 0
+}
+
+// holdProposal records why the engineer's Yes has not started its child, unless the proposal already says so.
+func (r *Runner) holdProposal(fleet string, c ledger.Commitment, reason string) {
+	if sameWait(c.Proposal.Held, reason) {
+		return
+	}
+	_ = r.Ledger.ProposalHeld(fleet, c.ID, c.Proposal.URL, reason)
 }
 
 // launchChild launches one child, a Without-you child in autopilot or a With-you child the engineer said Yes to.

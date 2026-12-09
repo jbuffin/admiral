@@ -102,7 +102,7 @@ func TestTheCampaignCommitmentCarriesWhyEachChildWaits(t *testing.T) {
 	var got struct {
 		Commitment struct {
 			HeldReason string `json:"held_reason"`
-			Children []struct {
+			Children   []struct {
 				URL    string `json:"url"`
 				State  string `json:"state"`
 				Reason string `json:"reason"`

@@ -235,6 +235,79 @@ func TestHoldsThatAlternateOverManyPassesKeepChildEventsLinearAndPostNoTooLargeC
 	if got, _ := g.find(c.ID); got.ChildEvents > 2*n {
 		t.Errorf("%d child events for %d children, want at most %d", got.ChildEvents, n, 2*n)
 	}
+	// The commitment records the reason once per change, which does not grow with the number of children.
+	if got, most := g.count(ledger.EventHeld), 2*n+1; got > most {
+		t.Errorf("%d held events over %d children, want at most %d", got, n, most)
+	}
+}
+
+func TestChildrenAnotherStationHoldsCostOneWaitingEventEachWhileTheCampaignFlipsBetweenFullAndNot(t *testing.T) {
+	g, c := capped(t, 2)
+	read := readOf(ready(21), ready(22), ready(23), ready(24), ready(25))
+	read.MaxShips = 2
+	g.camp.set(read)
+	claimed := true
+	g.ships.launch = func(k int, req launcher.Request) (commitments.ShipRef, *launcher.Error) {
+		if strings.HasSuffix(req.CommitmentKey, "/23") || strings.HasSuffix(req.CommitmentKey, "/24") {
+			if claimed {
+				return commitments.ShipRef{}, &launcher.Error{Status: 409, Msg: "this issue already has a ship", Cause: launcher.CauseIssueHeld, HeldStation: "Studio Mac"}
+			}
+		}
+		ref := commitments.ShipRef{Session: "ship-" + strconv.Itoa(k), Status: "underway"}
+		g.ships.hold(req.CommitmentKey, ref)
+		return ref, nil
+	}
+	g.tick() // 21 and 22 launch; the campaign holds 23, 24 and 25
+	flip := func() {
+		g.setStatus(c, 21, "anchored")
+		g.tick() // room for one: 23 and 24 are tried again and the other station's claim refuses them
+		g.setStatus(c, 21, "underway")
+		g.tick() // full again
+	}
+	flip()
+	settled := g.count(ledger.EventChildWaiting)
+	for i := 0; i < 10; i++ {
+		flip()
+	}
+	if n := g.count(ledger.EventChildWaiting); n != settled {
+		t.Errorf("%d waiting events after 11 flips, want the %d the first flip left", n, settled)
+	}
+	for _, n := range []int{23, 24} {
+		if got := g.children(c.ID)[issue(n)].Reason; got != "Another station holds this issue: Studio Mac" {
+			t.Errorf("child %d reason = %q, want the station named", n, got)
+		}
+	}
+	if settled > 5 {
+		t.Errorf("%d waiting events after the first flip, want at most a hold and a claim reason for each of 23 and 24, and one for 25", settled)
+	}
+}
+
+func TestACountAboveTheCapMovesTheCommitmentsReasonOncePerCountAndSpendsNoChildEvent(t *testing.T) {
+	g, c := capped(t, 3)
+	g.tick() // 21, 22 and 23 launch; 24 waits for the campaign
+	read := readOf(ready(21), ready(22), ready(23), ready(24))
+	read.MaxShips = 1
+	g.camp.set(read)
+	g.tick()
+	before, _ := g.find(c.ID)
+	texts := []string{"Ships per campaign: 3 of 1 running", "Ships per campaign: 2 of 1 running", "Ships per campaign: 1 of 1 running"}
+	if before.HeldReason != texts[0] {
+		t.Fatalf("reason = %q, want %q", before.HeldReason, texts[0])
+	}
+	for i, n := range []int{23, 22} {
+		g.setStatus(c, n, "anchored")
+		g.tick()
+		g.tick()
+		if got := g.held(c.ID); got != texts[i+1] {
+			t.Fatalf("reason = %q, want %q", got, texts[i+1])
+		}
+	}
+	if got, _ := g.find(c.ID); got.ChildEvents != before.ChildEvents {
+		t.Errorf("child events moved from %d to %d while the count fell, want none", before.ChildEvents, got.ChildEvents)
+	}
+	if n := g.count(ledger.EventHeld); n != 4 {
+		t.Errorf("%d held events, want 4: 3 of 3, 3 of 1, 2 of 1, 1 of 1 (once per distinct text)", n)
+	}
 }
 
 func TestAChildThatLeavesTheLaunchPlanLeavesNoStaleReasonBehind(t *testing.T) {
