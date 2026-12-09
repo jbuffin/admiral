@@ -21,7 +21,8 @@ import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
 import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget, shipAt, isLocal } from './shipAddress';
 import { StationPill } from './StationPill';
-import { inboxOrder, orderWords, reviewOrder, toggleReviewOrder } from './inboxOrder';
+import { answerOrder, inboxOrder, orderWords, reviewOrder, toggleAnswerOrder, toggleReviewOrder } from './inboxOrder';
+import { OrderToggle } from './OrderToggle';
 
 // Below this width (a portrait iPad) the shell's sidebar, the list and a usable Peek no longer fit side by side.
 export const STACKED_QUERY = '(max-width: 1099px)';
@@ -167,15 +168,6 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   return { open: gone ? known : open, closing, gone, foldKey };
 }
 
-function OrderToggle() {
-  const label = reviewOrder.value === 'newest' ? 'To review: newest first' : 'To review: oldest first';
-  return (
-    <Button icon variant="quiet" class="order-toggle" label={label} title={label} onClick={toggleReviewOrder}>
-      <Icon name={reviewOrder.value === 'newest' ? 'sort-newest' : 'sort-oldest'} size={16} />
-    </Button>
-  );
-}
-
 export function InboxPanel({ surface, title, phone }: { surface: Surface; title: boolean; phone: boolean }) {
   const stacked = useStacked(phone);
   const { queue, groups: ordered, entries, now, rerender } = useInboxQueue();
@@ -231,14 +223,14 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
   const list = (
     <main class={phone ? 'panel' : 'panel inbox-list'}>
       {title ? <h1>{surface.title}</h1> : null}
-      <p class="line">Needs an answer oldest first, {orderWords()}.</p>
-      {groups.map((g, i) => (
+      <p class="line">{orderWords()}.</p>
+      {groups.map((g) => (
         <section key={g.id} class="ship-group" aria-labelledby={`inbox-${g.id}`}>
           <div class="group-bar">
             <h2 id={`inbox-${g.id}`} class="group-head">
               {g.title} <span class="count">{g.rows.length}</span>
             </h2>
-            {i === 0 ? <OrderToggle /> : null}
+            <OrderToggle label={g.title} order={g.id === 'answer' ? answerOrder.value : reviewOrder.value} onClick={g.id === 'answer' ? toggleAnswerOrder : toggleReviewOrder} />
           </div>
           <ul class="ship-list">
             {g.rows.map((e) => (

@@ -17,7 +17,8 @@ import { KEYS, touchKeyboard } from '../keys';
 import { commitmentCardView, launchLineView, needsTerminal, shipCardView, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
 import { MessageTime } from './MessageTime';
 import { useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
-import { orderWords } from './inboxOrder';
+import { chatOrder, inboxOrder, toggleChatOrder } from './inboxOrder';
+import { OrderToggle } from './OrderToggle';
 import { InboxRail } from './InboxRail';
 import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
@@ -540,7 +541,9 @@ function Conversation({ fleet, phone, head }: { fleet: FleetAddress; phone: bool
 
 /** The Inbox beside the chat; an item opened from it shows in Peek in its place, so the chat stays. */
 function ChatRail({ fleet }: { fleet: Fleet }) {
-  const { queue, entries, now, rerender } = useInboxQueue();
+  const { queue, now, rerender } = useInboxQueue();
+  const groups = inboxOrder(queue.entries(), { answer: chatOrder.value, review: chatOrder.value });
+  const entries = [...groups.answer, ...groups.review];
   const peek = chatPeekOf(loc.value.path);
   const search = fleetSearch.value;
   const chatHref = `/app/chat`;
@@ -548,7 +551,8 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
   const state = usePeekEntry(peek, entries, queue, rerender, leave);
   return (
     <InboxRail
-      title={`Inbox · All fleets · ${orderWords()}`}
+      title="Inbox · All fleets"
+      action={<OrderToggle label="Inbox" order={chatOrder.value} onClick={toggleChatOrder} />}
       entries={entries}
       now={now}
       peek={state}

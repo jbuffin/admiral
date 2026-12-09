@@ -1,7 +1,6 @@
 import { signal } from '@preact/signals';
 import type { Entry } from './inbox';
 
-const STORE = 'admiral.app.inbox.reviewOrder';
 const ANSWER = new Set(['question', 'stop']);
 
 export type ReviewOrder = 'newest' | 'oldest';
@@ -9,35 +8,52 @@ export type ReviewOrder = 'newest' | 'oldest';
 /** The stored value read defensively: anything but `oldest` means newest first. */
 export const parseReviewOrder = (raw: string | null): ReviewOrder => (raw === 'oldest' ? 'oldest' : 'newest');
 
-function load(): ReviewOrder {
+/** One list's order, kept on this device. */
+function stored(key: string) {
+  let first: ReviewOrder = 'newest';
   try {
-    return parseReviewOrder(localStorage.getItem(STORE));
+    first = parseReviewOrder(localStorage.getItem(key));
   } catch {
-    return 'newest';
+    /* blocked storage reads as newest first */
   }
+  const order = signal<ReviewOrder>(first);
+  const toggle = () => {
+    const next: ReviewOrder = order.value === 'newest' ? 'oldest' : 'newest';
+    order.value = next;
+    try {
+      localStorage.setItem(key, next);
+    } catch {
+      /* private window or blocked storage */
+    }
+  };
+  return { order, toggle };
 }
 
-// The order of the Inbox's To review group, kept on this device.
-export const reviewOrder = signal<ReviewOrder>(load());
+const answer = stored('admiral.app.inbox.answerOrder');
+const review = stored('admiral.app.inbox.reviewOrder');
+const chat = stored('admiral.app.chat.inboxOrder');
 
-export function toggleReviewOrder() {
-  const next: ReviewOrder = reviewOrder.value === 'newest' ? 'oldest' : 'newest';
-  reviewOrder.value = next;
-  try {
-    localStorage.setItem(STORE, next);
-  } catch {
-    /* private window or blocked storage */
-  }
-}
+export const answerOrder = answer.order;
+export const toggleAnswerOrder = answer.toggle;
+export const reviewOrder = review.order;
+export const toggleReviewOrder = review.toggle;
+export const chatOrder = chat.order;
+export const toggleChatOrder = chat.toggle;
 
 // What an entry asks of you: an answer to a stop, a question or a merge; the rest is a review.
 const needsAnswer = (e: Entry) => e.type !== 'item' || ANSWER.has(e.item!.kind);
 
-/** What the order says about itself, for the page's line and the rails' titles. */
-export const orderWords = () => `to review ${reviewOrder.value} first`;
+/** What the page's orders say about themselves, for its line and the ship rail's title. */
+export const orderWords = () => `Needs an answer ${answerOrder.value} first, to review ${reviewOrder.value} first`;
 
-/** The queue (oldest first) as the Inbox groups it: Needs an answer oldest first, To review in the chosen order. */
-export function inboxOrder(entries: Entry[]) {
-  const review = entries.filter((e) => !needsAnswer(e));
-  return { answer: entries.filter(needsAnswer), review: reviewOrder.value === 'newest' ? review.reverse() : review };
+/** The queue (oldest first) as the Inbox groups it, each group in its order; the page's orders unless given. */
+export function inboxOrder(entries: Entry[], orders = { answer: answerOrder.value, review: reviewOrder.value }) {
+  const arrange = (list: Entry[], o: ReviewOrder) => (o === 'newest' ? list.reverse() : list);
+  return {
+    answer: arrange(entries.filter(needsAnswer), orders.answer),
+    review: arrange(
+      entries.filter((e) => !needsAnswer(e)),
+      orders.review,
+    ),
+  };
 }
