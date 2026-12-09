@@ -45,3 +45,5 @@ _Scope note: crew boats also record their transcript path, in their own pane opt
 - The tail's offset lives in memory. A restarted Admiral reads a transcript from its start, and after a same-path `/clear` it shows lines from before the clear again. A new path after `/clear`, which is what Claude Code 2.1.310 does, is not affected.
 
 Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)): every pane gets `ADMIRAL_PANE` on both platforms, and `admiral hook` reads it first, falling back to `TMUX_PANE` for Mac ships launched before the change. On Windows the hook writes its pane options to the ConPTY host over its pipe ([ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)). No hook calls the server, and the session host is still one trust domain. The chat's message goes in as a bracketed paste, then Enter as its own write after a short pause on Windows.
+
+Amended 2026-12-09 ([ADR 0067](0067-a-ships-pane-cannot-reach-the-session-hosts-tmux-server-by-accident.md)): `ADMIRAL_PANE` is now set on the Mac too, with `ADMIRAL_TMUX_SOCKET`, and `admiral hook` reads it first.

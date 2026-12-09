@@ -55,3 +55,5 @@ Amended 2026-10-19 ([#69](https://github.com/jbuffin/admiral/issues/69)): `~/.ad
 Amended 2026-11-02 ([#189](https://github.com/jbuffin/admiral/issues/189)): a crew boat's plain `Stop` is `idle`, not needs-you. Permission prompts, questions, elicitation and a Codex boat's bell still flag the boat and its ship.
 
 Amended 2026-11-24: a live crew boat with no hook since its launch, past `NoHookWait`, is needs-you `not_started` and lifts its ship (reason `crew`); the rule runs at read time in `ships`, so `admiral crew list` and the bridge agree. See ADR 0007.
+
+Amended 2026-12-09 ([ADR 0067](0067-a-ships-pane-cannot-reach-the-session-hosts-tmux-server-by-accident.md)): hooks name the pane with `ADMIRAL_PANE` (falling back to `$TMUX_PANE` for a ship launched before) and reach the server with `-S "$ADMIRAL_TMUX_SOCKET"`.
