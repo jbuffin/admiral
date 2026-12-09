@@ -4,18 +4,13 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"strings"
-
-	"github.com/jbuffin/admiral/internal/update"
 )
 
-// findBrew in the test build is exactly the brew ADMIRAL_E2E_BREW names, so no test reaches the real one; an empty value is no brew.
+// findBrew in the test build is exactly the brew ADMIRAL_E2E_BREW names, and none when unset, so no test reaches the real one.
 func findBrew() (string, bool) {
-	if p, set := os.LookupEnv("ADMIRAL_E2E_BREW"); set {
-		return p, p != ""
-	}
-	return update.FindBrew(exec.LookPath, update.Exists)
+	p := os.Getenv("ADMIRAL_E2E_BREW")
+	return p, p != ""
 }
 
 // restartEnv keeps the LAN port the kernel drew, so the restarted Admiral listens where the test's LAN peer expects it.
