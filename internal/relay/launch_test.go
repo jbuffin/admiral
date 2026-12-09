@@ -474,3 +474,26 @@ func TestAShipRoutesBodyIsNotCheckedForAnOrder(t *testing.T) {
 		t.Errorf("the station got %q, want %q", got.body, body)
 	}
 }
+
+// The running station records the launching fleet from this one's word alone, so a browser's own value never goes on.
+func TestALaunchNamesTheLaunchingFleetAndDropsAnyBrowserSentOne(t *testing.T) {
+	t.Parallel()
+	b := launched(t)
+	rec := launchBoard(t, b, linkedToBarnacle()).launch(t, map[string]any{
+		"launching_fleet": "forged-fleet", "Launching_Station": "forged-station", "launching_station": "forged-station"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("answered %d %.200s, want 201", rec.Code, rec.Body)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(b.one(t).body), &body); err != nil {
+		t.Fatalf("the station got %q, want a JSON object", b.one(t).body)
+	}
+	if body["launching_fleet"] != "alpha" {
+		t.Errorf("the station got launching_fleet=%v, want the asked fleet alpha", body["launching_fleet"])
+	}
+	for k := range body {
+		if strings.EqualFold(k, "launching_station") {
+			t.Errorf("the station got %s=%v, want none: it learns the launching station from the token", k, body[k])
+		}
+	}
+}
