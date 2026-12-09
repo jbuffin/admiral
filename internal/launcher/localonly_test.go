@@ -208,9 +208,10 @@ func TestALaunchFromANonGitHubOriginStillFetchesAndCutsFromOriginsDefaultTip(t *
 	}
 }
 
-// ghClosingSteps is the closing steps a GitHub ship has always been given, copied here so a reworded constant shows.
+// ghClosingSteps is the closing steps a GitHub ship is given, copied here so a reworded constant shows.
 const ghClosingSteps = "## Closing steps\n\n" +
 	"When the work is done: commit it on your branch, push the branch, and open a pull request. " +
+	"When the work was reviewing or changing an existing pull request, open no new one, and list that pull request in prs. " +
 	"Then write your Admiral report to the file named by $ADMIRAL_REPORT as JSON with version 2, a result of done, partial or failed, " +
 	"and prs listing the pull request you opened as [{\"url\": ...}], each url the full URL (https://host/owner/repo/pull/N). " +
 	"If you found something worth reading later, write it in markdown to the file named by $ADMIRAL_FINDINGS."
@@ -222,7 +223,7 @@ func TestAQuickShipFromAGitHubOriginGetsTheClosingStepsByteForByte(t *testing.T)
 		t.Fatalf("Launch = %v", err)
 	}
 	if got := p.lastArg(t); !strings.HasSuffix(got, ghClosingSteps) || !strings.HasPrefix(got, "ship the fix") {
-		t.Errorf("prompt = %q, want the launch text then today's closing steps unchanged", got)
+		t.Errorf("launch text = %q, want the request's text then these closing steps byte for byte", got)
 	}
 }
 
