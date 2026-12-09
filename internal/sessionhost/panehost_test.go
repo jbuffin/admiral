@@ -262,17 +262,9 @@ func unsetEnv(t *testing.T, name string) {
 	}
 }
 
-// Every case sets TMUX or TMUX_TMPDIR, so none can reach the engineer's own tmux server.
+// Every case names a private server, so none can reach the engineer's own.
 func TestOpenFromEnvReachesTheServerTheEnvironmentNames(t *testing.T) {
 	tmux := needTmux(t)
-	// defaultSock is where tmux itself puts its socket under dir.
-	defaultSock := func(t *testing.T, dir string) string {
-		d := filepath.Join(dir, "tmux-"+strconv.Itoa(os.Getuid()))
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return filepath.Join(d, "default")
-	}
 	for name, setup := range map[string]func(t *testing.T) (sock string){
 		"TMUX names the socket": func(t *testing.T) string {
 			_, sock := tmuxRig(t, tmux)
@@ -281,20 +273,17 @@ func TestOpenFromEnvReachesTheServerTheEnvironmentNames(t *testing.T) {
 			t.Setenv("TMUX_TMPDIR", elsewhere)
 			return sock
 		},
-		"TMUX is empty": func(t *testing.T) string {
-			dir, _ := tmuxRig(t, tmux)
-			sock := defaultSock(t, dir)
-			t.Setenv("TMUX_TMPDIR", dir)
-			t.Setenv("TMUX", "")
-			t.Cleanup(func() { _ = exec.Command(tmux, "-S", sock, "kill-server").Run() })
+		"ADMIRAL_TMUX_SOCKET names it with no TMUX": func(t *testing.T) string {
+			_, sock := tmuxRig(t, tmux)
+			t.Setenv("ADMIRAL_TMUX_SOCKET", sock)
+			unsetEnv(t, "TMUX")
 			return sock
 		},
-		"TMUX is unset": func(t *testing.T) string {
-			dir, _ := tmuxRig(t, tmux)
-			sock := defaultSock(t, dir)
-			t.Setenv("TMUX_TMPDIR", dir)
-			unsetEnv(t, "TMUX")
-			t.Cleanup(func() { _ = exec.Command(tmux, "-S", sock, "kill-server").Run() })
+		"ADMIRAL_TMUX_SOCKET wins over TMUX": func(t *testing.T) string {
+			_, sock := tmuxRig(t, tmux)
+			_, other := tmuxRig(t, tmux)
+			t.Setenv("ADMIRAL_TMUX_SOCKET", sock)
+			t.Setenv("TMUX", other+",4242,0")
 			return sock
 		},
 	} {
@@ -306,9 +295,11 @@ func TestOpenFromEnvReachesTheServerTheEnvironmentNames(t *testing.T) {
 
 			ops, got, err := OpenFromEnv()
 
-			if err != nil || got != pane {
-				t.Fatalf("OpenFromEnv = pane %q, %v; want pane %q", got, err, pane)
+			want, aerr := PaneAt(sock, string(pane))
+			if err != nil || aerr != nil || got != want {
+				t.Fatalf("OpenFromEnv = pane %q, %v; want pane %q", got, err, want)
 			}
+			pane = got
 			ctx := context.Background()
 			if v, err := ops.ReadOwnOption(ctx, pane, "name"); err != nil || v != "set by tmux" {
 				t.Errorf("read %q, %v; want what the server at %s holds", v, err, sock)
@@ -316,26 +307,9 @@ func TestOpenFromEnvReachesTheServerTheEnvironmentNames(t *testing.T) {
 			if err := ops.SetPaneBatches(ctx, []PaneBatch{{Pane: pane, Options: []Option{{Name: "state", Value: "working"}}}}); err != nil {
 				t.Fatalf("SetPaneBatches: %v", err)
 			}
-			if v := tmuxRun(t, tmux, sock, "show-options", "-pqv", "-t", string(pane), "@admiral-state"); v != "working" {
+			if v := tmuxRun(t, tmux, sock, "show-options", "-pqv", "-t", string(TmuxPane(string(pane))), "@admiral-state"); v != "working" {
 				t.Errorf("the server holds state %q, want the write", v)
 			}
 		})
-	}
-}
-
-// A hook that finds no server must still open: it reports nothing and fails nothing.
-func TestOpenFromEnvOpensWithNoServerAndItsCallsFail(t *testing.T) {
-	dir, _ := tmuxRig(t, needTmux(t))
-	t.Setenv("TMUX_TMPDIR", dir)
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "%99")
-
-	ops, pane, err := OpenFromEnv()
-
-	if err != nil || pane != "%99" {
-		t.Fatalf("OpenFromEnv = pane %q, %v; want %%99 and no error", pane, err)
-	}
-	if err := ops.SetPaneBatches(context.Background(), []PaneBatch{{Pane: pane, Options: []Option{{Name: "state", Value: "working"}}}}); err == nil {
-		t.Error("a write with no server succeeded")
 	}
 }

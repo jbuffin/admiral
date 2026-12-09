@@ -117,7 +117,8 @@ type SessionPane struct {
 // Ops is what any process may call. Failures name a missing session with ErrNoSession and a missing pane with ErrPaneGone.
 // A session name is looked up across the whole host.
 type Ops interface {
-	// SetPaneBatches applies every batch in order in one unit, as SetOptions does for one target. All batches name panes of one server.
+	// SetPaneBatches applies every batch in order in one unit, as SetOptions does for one target, and may fill a whole tmux message (MaxMessage).
+	// All batches name panes of one server.
 	SetPaneBatches(ctx context.Context, batches []PaneBatch) error
 	// ReadOwnOption is the pane's own value, "" when unset, never the window's or the session's.
 	ReadOwnOption(ctx context.Context, pane PaneID, name string) (string, error)

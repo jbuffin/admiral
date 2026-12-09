@@ -14,7 +14,7 @@ import (
 // serverOps is Ops' work on one tmux server, by one-shot commands, with tmux's own pane ids; it needs no control connection.
 type serverOps struct {
 	srv     Server
-	missing bool // no tmux binary
+	missing bool // no tmux binary, or no server named
 }
 
 // typing is the server that input calls go through: no forced UTF-8, so the locale stays the caller's, and stderr in errors, so a failed keystroke says why.
@@ -207,13 +207,13 @@ func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) erro
 	for _, opt := range opts {
 		cmds = append(cmds, setOptionArgs("set-option", pane, target, opt))
 	}
-	return o.writeUnit(ctx, cmds, len(opts), pane)
+	return o.writeUnit(ctx, cmds, len(opts), pane, maxCommand)
 }
 
 // tooBig is true when one command alone passes what tmux takes, which batches cannot split.
-func tooBig(cmds [][]string) bool {
+func tooBig(cmds [][]string, limit int) bool {
 	for _, c := range cmds {
-		if CommandSize(c) > maxCommand || len(c) > maxArgs {
+		if CommandSize(c) > limit || len(c) > maxArgs {
 			return true
 		}
 	}
@@ -432,10 +432,10 @@ func (o serverOps) ReadSessionOption(ctx context.Context, session, name string) 
 		return "", err
 	}
 	// -q also hides a missing session, so the session is checked first.
-	if _, err := o.srv.run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + session}}); err != nil {
+	if _, err := o.reading().run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + session}}); err != nil {
 		return "", classify(err, false)
 	}
-	out, err := o.srv.run(call{ctx: ctx, args: []string{"show-options", "-qv", "-t", sessionTarget(session), Prefix + name}})
+	out, err := o.reading().run(call{ctx: ctx, args: []string{"show-options", "-qv", "-t", sessionTarget(session), Prefix + name}})
 	if err != nil {
 		return "", classify(err, false)
 	}

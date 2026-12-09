@@ -89,7 +89,7 @@ func panes(t *testing.T, factory Factory, bot string) {
 		if got := r.own(s.pane, "title"); got != "the pane's" {
 			t.Errorf("the pane's own title = %q", got)
 		}
-		for _, pane := range []sessionhost.PaneID{"%999", ""} {
+		for _, pane := range []sessionhost.PaneID{r.missing(s.pane), ""} {
 			if _, err := r.h.ReadOwnOption(r.ctx, pane, "title"); !errors.Is(err, sessionhost.ErrPaneGone) {
 				t.Errorf("ReadOwnOption of pane %q = %v, want ErrPaneGone", pane, err)
 			}
@@ -111,7 +111,7 @@ func panes(t *testing.T, factory Factory, bot string) {
 				t.Errorf("ReadOptions(%+v) = %q, %v; want %q", target, got, err, want)
 			}
 		}
-		if _, err := r.h.ReadOptions(r.ctx, sessionhost.PaneTarget("%999"), names); !errors.Is(err, sessionhost.ErrPaneGone) {
+		if _, err := r.h.ReadOptions(r.ctx, sessionhost.PaneTarget(r.missing(s.pane)), names); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("ReadOptions of a missing pane = %v, want ErrPaneGone", err)
 		}
 		if _, err := r.h.ReadOptions(r.ctx, sessionhost.SessionTarget("nobody"), names); !errors.Is(err, sessionhost.ErrNoSession) {
@@ -188,7 +188,7 @@ func panes(t *testing.T, factory Factory, bot string) {
 				t.Errorf("the finished boat's pane = %+v, want it dead", p)
 			}
 		}
-		if _, err := r.h.ReadPaneSession(r.ctx, "%999"); !errors.Is(err, sessionhost.ErrPaneGone) {
+		if _, err := r.h.ReadPaneSession(r.ctx, r.missing(lead.pane)); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("ReadPaneSession of a missing pane = %v, want ErrPaneGone", err)
 		}
 	})

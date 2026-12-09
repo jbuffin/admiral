@@ -164,13 +164,15 @@ func (s Server) runSpawn(c call) (string, error) {
 	}
 }
 
-func batches(cmds [][]string) [][]string {
+func batches(cmds [][]string) [][]string { return batchesWithin(cmds, maxCommand) }
+
+func batchesWithin(cmds [][]string, limit int) [][]string {
 	var out [][]string
 	var cur []string
 	size := 0
 	for _, c := range cmds {
 		n := CommandSize(c)
-		if len(cur) > 0 && (size+n > maxCommand || len(cur)+1+len(c) > maxArgs) {
+		if len(cur) > 0 && (size+n > limit || len(cur)+1+len(c) > maxArgs) {
 			out = append(out, cur)
 			cur, size = nil, 0
 		}

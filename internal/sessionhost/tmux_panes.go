@@ -47,7 +47,7 @@ func (o serverOps) SetPaneBatches(ctx context.Context, list []PaneBatch) error {
 	if len(cmds) == 0 {
 		return nil
 	}
-	return o.writeUnit(ctx, cmds, count, true)
+	return o.writeUnit(ctx, cmds, count, true, MaxMessage)
 }
 
 // commandLine is cmds as one string for tmux to parse, where single quotes take everything but a quote as it is.
@@ -133,11 +133,11 @@ func (o serverOps) ReadPaneSession(ctx context.Context, pane PaneID) (PaneSessio
 }
 
 // writeUnit runs the writes as one tmux invocation.
-func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pane bool) error {
+func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pane bool, limit int) error {
 	// A list split across invocations could show half of it, so too big is an error and nothing is sent.
-	list := batches(cmds)
-	if len(list) > 1 || tooBig(cmds) {
-		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments a command", count, maxCommand, maxArgs)}
+	list := batchesWithin(cmds, limit)
+	if len(list) > 1 || tooBig(cmds, limit) {
+		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments a command", count, limit, maxArgs)}
 	}
 	_, err := o.srv.run(call{ctx: ctx, args: list[0]})
 	return classify(err, pane)
