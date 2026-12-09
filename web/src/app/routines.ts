@@ -113,7 +113,7 @@ export function runLine(run: RoutineRun): { dot: RunDot; text: string; ship?: st
     case 'queued':
       return { dot: 'ok', text: `Digest queued for AdmiralBot${run.via === 'proposal' ? ' (from an accepted proposal)' : ''}` };
     case 'proposed':
-      return { dot: 'ok', text: `Proposed, waiting in the Inbox for your go-ahead${why}` };
+      return { dot: 'ok', text: `Proposed, waiting in the Inbox for your go-ahead${run.reason?.split(', ').includes('launch_counts_unknown') ? why : ''}` };
     case 'reported':
       return { dot: 'idle', text: `Report only, would have run: ${run.action ?? 'its action'}` };
     case 'skipped':

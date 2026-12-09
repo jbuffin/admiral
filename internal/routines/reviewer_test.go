@@ -244,7 +244,7 @@ func TestAFleetWithChecksAndNoReviewerWiredAsksInsteadOfLaunching(t *testing.T) 
 	}
 }
 
-func TestHeavyCostsOfThisEventNeverStopTheReviewerJudgingTheNextRoutine(t *testing.T) {
+func TestTheReviewerJudgesEachRoutineOnceWhateverTheEventsEarlierCostsAre(t *testing.T) {
 	v := newReviewed(t)
 	v.onRoutine(routines.Act, func(r *routines.Routine) { r.Name = "Second sweep" })
 	v.reply = answers(standing.Ask, idOne, "judged", routines.Cost{Call: "reviewer", USD: 1000})

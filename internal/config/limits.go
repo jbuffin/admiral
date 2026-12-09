@@ -54,6 +54,9 @@ func parseLimits(path string, raw json.RawMessage, preset standing.Preset) (stan
 	}
 	for _, m := range ms {
 		p := path + "." + m.key
+		if slices.Contains(retiredLimits, m.key) {
+			continue // an old file still holding one loads, and the value is dropped
+		}
 		switch m.key {
 		case "ceilings":
 			err = parseCeilings(p, m.raw, &l.Ceilings)
@@ -67,8 +70,6 @@ func parseLimits(path string, raw json.RawMessage, preset standing.Preset) (stan
 			l.RepoAllowlist, err = parseRepos(p, m.raw)
 		case "wall_clock_minutes":
 			l.WallClockMinutes, err = boundedInt(p, m.raw, 1, maxWallClockMins)
-		case "spend", "write_deny":
-			// Retired Limits: an old file still holding one loads, and the value is dropped.
 		case "quota_hold_percent":
 			l.QuotaHoldPercent, err = boundedInt(p, m.raw, 1, maxQuotaHold)
 		case "skip":
@@ -114,6 +115,9 @@ func parseCeilings(path string, raw json.RawMessage, c *standing.Ceilings) error
 	}
 	for _, m := range ms {
 		p := path + "." + m.key
+		if slices.Contains(retiredCeilings, m.key) {
+			continue
+		}
 		var dst *standing.Ceiling
 		switch m.key {
 		case "t1":
@@ -122,8 +126,6 @@ func parseCeilings(path string, raw json.RawMessage, c *standing.Ceilings) error
 			dst = &c.T2
 		case "t3":
 			dst = &c.T3
-		case "t4":
-			continue // retired ceiling: an old file still holding one loads, and the value is dropped
 		case "fleet":
 			dst = &c.Fleet
 		default:

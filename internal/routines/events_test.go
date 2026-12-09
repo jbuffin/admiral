@@ -801,7 +801,7 @@ func TestAnUnattributedActorFallsBackToTheAuthorAsSenderElseUnknown(t *testing.T
 	}
 }
 
-func TestHeavyCostsRecordedTodayNeverTurnAnEventIntoAProposal(t *testing.T) {
+func TestAnEventLaunchesWithNoReasonWhateverCostsAreRecordedToday(t *testing.T) {
 	h := newHarness(t)
 	h.withEvents(standing.PresetLimits(standing.Home))
 	r := h.onRoutine(routines.Act, nil)
@@ -811,12 +811,12 @@ func TestHeavyCostsRecordedTodayNeverTurnAnEventIntoAProposal(t *testing.T) {
 	}
 	h.sched.HandleEvent(evFrom("Eng"))
 	rec := h.latest(r)
-	if rec.Outcome != routines.Launched || strings.Contains(rec.Reason, "daily_spend") {
-		t.Errorf("record = %+v, want launched with no spend reason however much today's costs add up to", rec)
+	if rec.Outcome != routines.Launched || rec.Reason != "" {
+		t.Errorf("record = %+v, want launched with no reason held however much today's costs add up to", rec)
 	}
 }
 
-func TestHeavyCostsRecordedTodayDoNotStopTheLookoutBeingAsked(t *testing.T) {
+func TestTheLookoutIsAskedOnceWhateverCostsAreRecordedToday(t *testing.T) {
 	h := newHarness(t)
 	h.withEvents(standing.PresetLimits(standing.Home))
 	r := h.onRoutine(routines.ReportOnly, nil)

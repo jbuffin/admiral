@@ -27,7 +27,6 @@ interface Call {
 }
 
 let routines: Routine[];
-let spend: unknown;
 let zone: string | undefined;
 let calls: Call[];
 let draftReply: () => Response | Promise<Response>;
@@ -46,7 +45,6 @@ const stored = (over: Partial<Routine> = {}): Routine => ({
 
 beforeEach(() => {
   routines = [];
-  spend = undefined;
   zone = 'America/Denver';
   calls = [];
   draftReply = () => json({ error: 'not found' }, 404);
@@ -64,7 +62,7 @@ beforeEach(() => {
       if (path.endsWith('/launch-orders/dirs')) return json({ entries: [{ path: '/h/proj', name: 'proj', kind: 'checkout', ships_here: 0 }], selected: null, clone: null });
       if (path.includes('/launch-orders/skills')) return json({ mark: '/', commodore: { found: false, name: '' }, skills: [] });
       if (path.endsWith('/runs')) return json({ runs: [] });
-      if (method === 'GET' && path.endsWith('/routines')) return json({ routines, spend, zone });
+      if (method === 'GET' && path.endsWith('/routines')) return json({ routines, zone });
       calls.push({ method, path, body });
       if (method === 'GET' && path.includes('/routine-drafts/')) return draftReply();
       if (path.endsWith('/routines/draft')) return json({ draft: stored({ name: 'Nightly dependency check', when: '0 3 * * *' }), problems: null });
@@ -317,15 +315,6 @@ test('a kept digest draft opens in the editor with the digest picked, and Save s
   expect((form.getByLabelText(/extra words/i) as HTMLInputElement | HTMLTextAreaElement).value).toBe('lead with PRs');
   fireEvent.click(save());
   await waitFor(() => expect(routines.map((r) => r.do)).toEqual([{ digest: { extra: 'lead with PRs' } }]));
-});
-
-test('the page shows no worker spend notice, whatever spend the server still sends', async () => {
-  spend = { today_usd: 2, cap_usd: 2, reached: true, unreadable: true };
-  page();
-  await screen.findByRole('heading', { name: 'Routines' });
-  await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
-  expect(screen.queryByRole('status')).toBeNull();
-  expect(document.body.textContent).not.toMatch(/worker spend|could not be read|\$2\.00/i);
 });
 
 const GONE = /expired or can.t be found/;

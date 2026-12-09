@@ -108,15 +108,12 @@ for (const section of SECTIONS) {
   });
 }
 
-test('no spend, T4, threshold or write-deny control remains', async () => {
+test('the page holds exactly the settings the sections list, no more', async () => {
   render(<LimitsPage fleet={fleet} />);
   await screen.findByRole('heading', { name: 'Trust ceilings' });
-  const gone = /spend|dollar|\bT4\b|monitor alert|threshold|repeats|write|paths ships|lookout call|reviewer call/i;
-  const names = [...screen.queryAllByRole('group'), ...screen.queryAllByRole('textbox'), ...screen.queryAllByRole('combobox'), ...screen.queryAllByRole('switch')].map(
-    (el) => el.getAttribute('aria-label') ?? el.textContent ?? '',
-  );
-  expect(names.filter((n) => gone.test(n))).toEqual([]);
-  expect(document.body.textContent).not.toMatch(/Monitor alerts|Paths ships may not write|No threshold/);
+  const want = SECTIONS.flatMap((s) => s.rows.map(([label]) => label));
+  const got = [...document.querySelectorAll('.limit-row .label')].map((el) => el.textContent);
+  expect(got).toEqual(want);
 });
 
 test('editing one number and saving sends only that change', async () => {

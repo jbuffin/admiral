@@ -516,6 +516,9 @@ var limitGroups = []string{"ceilings", "rates", "skip"}
 // retiredLimits are Limit keys an old file may still hold; every write drops them.
 var retiredLimits = []string{"spend", "write_deny"}
 
+// retiredCeilings are ceiling tiers an old file may still hold, read and written the same way.
+var retiredCeilings = []string{"t4"}
+
 // dropRetiredLimits removes the retired Limits and the retired T4 ceiling from raw limits JSON; raw that does not parse is left for the parser.
 func dropRetiredLimits(raw json.RawMessage) json.RawMessage {
 	limits, err := ParseObject(raw)
@@ -538,7 +541,9 @@ func dropRetired(limits *Object) {
 	if err != nil {
 		return
 	}
-	ceilings.Delete("t4")
+	for _, k := range retiredCeilings {
+		ceilings.Delete(k)
+	}
 	if ceilings.Len() == 0 {
 		limits.Delete("ceilings")
 		return
@@ -660,7 +665,7 @@ func mergeCeilings(limits *Object, given json.RawMessage, preset standing.Preset
 	presetCeilings := standing.PresetLimits(preset).Ceilings
 	base := map[string]standing.Ceiling{"t1": presetCeilings.T1, "t2": presetCeilings.T2, "t3": presetCeilings.T3, "fleet": presetCeilings.Fleet}
 	for _, tier := range in.Keys() {
-		if tier == "t4" {
+		if slices.Contains(retiredCeilings, tier) {
 			continue
 		}
 		raw, _ := in.Get(tier)

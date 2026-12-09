@@ -64,6 +64,10 @@ describe('Recent runs for an event routine', () => {
     expect(runLine(run({ outcome: 'proposed', reason: 'launch_counts_unknown' })).text).toContain("launch counts couldn't be read");
   });
 
+  it('leaves the other reasons off a proposed row, as before', () => {
+    expect(runLine(run({ outcome: 'proposed', reason: 'quiet_hours' })).text).toBe('Proposed, waiting in the Inbox for your go-ahead');
+  });
+
   it('still words the retired spend reasons that old records hold', () => {
     expect(runLine(run({ outcome: 'skipped', reason: 'daily_spend_reached' })).text).toContain('daily worker spend is reached');
     expect(runLine(run({ outcome: 'skipped', reason: 'daily_spend_unknown' })).text).toContain('could not be read');

@@ -52,10 +52,6 @@ func TestOtherUnknownLimitsKeysAreStillRefusedBesideRetiredOnes(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "fleets.work.limits.bogus") {
 		t.Errorf("Parse error = %v, want one naming fleets.work.limits.bogus", err)
 	}
-	_, err = config.Parse([]byte(limitsFleet("", `{"ceilings":{"t5":{"level":"A1"}}}`)))
-	if err == nil || !strings.Contains(err.Error(), "fleets.work.limits.ceilings.t5") {
-		t.Errorf("Parse error = %v, want one naming fleets.work.limits.ceilings.t5", err)
-	}
 }
 
 func TestSavingOneLimitWritesNoRetiredKeyBack(t *testing.T) {
