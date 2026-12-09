@@ -2216,6 +2216,20 @@ test.each([
   expect(onLaunched.mock.calls).toEqual([launched]);
 });
 
+test.each([
+  ['a PR order', { ...order, pr: true }, 'dory on Cove already has this PR.'],
+  ['an order that is not a PR', order, 'dory on Cove already has this issue.'],
+])('%s refused for another station\'s claim says what the claim is on, and offers Launch anyway', async (_, given, text) => {
+  serve({ ships: answering(() => heldElsewhere()) });
+  open(given);
+  await ready();
+  await settled();
+
+  fireEvent.click(launch());
+  await screen.findByRole('button', { name: 'Launch anyway' });
+  expect(dialogText()).toContain(text);
+});
+
 test('an order launched on another station that a third station holds offers Launch anyway, which goes to the chosen station again', async () => {
   const posts = across({ ships: answering(() => heldElsewhere({ error: 'Studio: this issue already has a ship' })) });
   const { onClose, onLaunched } = open(order, acme);
