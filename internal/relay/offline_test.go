@@ -3,6 +3,7 @@ package relay_test
 // How this Admiral notices a station that stops answering, and starts over once it answers again.
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -93,6 +94,28 @@ func TestAShipCannotPassItselfOffWithADifferentlyCasedStationKey(t *testing.T) {
 	stations.set(f.paired(aID, "fake-token-call-a"))
 	run := start(t, stations, nil)
 	run.waitHeld(aID + "/saltpaw")
+}
+
+func TestAShipCannotNameALaunchingFleetWithADifferentlyCasedKey(t *testing.T) {
+	t.Parallel()
+	const crossed = `{"station":"` + aID + `","session":"saltpaw","launching_station":"` + selfID + `","launching_fleet":"alpha","Launching_Fleet":"forged","LAUNCHING_STATION":"` + aID + `"}`
+	f := newFakeStation(t, func(int) []string { return []string{`{"type":"ships","ships":[` + crossed + `]}`} })
+	stations := &paired{}
+	stations.set(f.paired(aID, "fake-token-call-a"))
+	run := start(t, stations, nil)
+	run.waitHeld(aID + "/saltpaw")
+	var got map[string]any
+	if err := json.Unmarshal(run.r.Ships()[0], &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"Launching_Fleet", "LAUNCHING_STATION"} {
+		if _, ok := got[key]; ok {
+			t.Errorf("the relayed ship kept %q, want only the exact launching keys", key)
+		}
+	}
+	if got["launching_fleet"] != "alpha" || got["launching_station"] != selfID {
+		t.Errorf("launching = %v / %v, want alpha / %s", got["launching_station"], got["launching_fleet"], selfID)
+	}
 }
 
 func TestAForwardToASilentStationTimesOut(t *testing.T) {

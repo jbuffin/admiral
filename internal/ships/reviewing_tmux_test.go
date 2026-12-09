@@ -34,6 +34,7 @@ func (o urlOrder) Order(source, id string) (text, title, repo, url, panel string
 	return text, "Review it", "", o.url, "p", nil
 }
 func (urlOrder) Stack(source, id string) (int, string, bool) { return 0, "", false }
+func (urlOrder) StackPRs(source, id string) []string         { return nil }
 
 func (urlOrder) Launched(source, id string) {}
 

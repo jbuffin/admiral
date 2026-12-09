@@ -575,6 +575,16 @@ twoStations('a ship launched from the header on another station is boarded and l
   await say(stations.b, { session, name: session }, 'Ahoy from the other station');
   await expect(viewPanel(page)).toContainText('Ahoy from the other station');
 
+  // The ship crossed: B lists it with the fleet and station that launched it.
+  const idA = (await (await fetch(`${admiral.url}api/version`)).json()).station.id as string;
+  await expect
+    .poll(async () => {
+      const listed = (await (await fetch(`${stations.b.url}api/ships`)).json()) as { ships?: { session: string; launching_fleet?: string; launching_station?: string }[] };
+      const ship = listed.ships?.find((sh) => sh.session === session);
+      return ship && { fleet: ship.launching_fleet, station: ship.launching_station };
+    })
+    .toEqual({ fleet: 'zulu', station: idA });
+
   await page.getByRole('navigation').getByRole('link', { name: 'Ships', exact: true }).tap();
   await expect(page.getByRole('main').getByRole('listitem').getByTitle(`Runs on ${STATION_B}`)).toBeVisible();
 

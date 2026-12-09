@@ -15,7 +15,6 @@ type Event struct {
 	Tier              Tier
 	Routine           Level // the routine's Before acting, mapped by the caller
 	Reviewer          Verdict
-	SameKeyEvents     int  // events with this dedupe_key within the T4 threshold's days, this one included
 	RestrictedHarness bool // some harness in the fleet can run a restricted ship
 }
 
@@ -61,7 +60,7 @@ func clampRoutine(l Level) Action {
 	return Action{Level: A5}
 }
 
-// Effective is min(routine, tier ceiling, fleet ceiling, reviewer verdict) with the T3, T1 and T4 rules and the A3 fallback.
+// Effective is min(routine, tier ceiling, fleet ceiling, reviewer verdict) with the T3 and T1 rules and the A3 fallback.
 func (l Limits) Effective(e Event) Action {
 	var tier Ceiling
 	switch e.Tier {
@@ -73,11 +72,6 @@ func (l Limits) Effective(e Event) Action {
 		tier = l.Ceilings.T3
 		if tier.Level > A1 { // no stored value raises T3
 			tier = Ceiling{Level: A1}
-		}
-	case T4:
-		tier = l.Ceilings.T4
-		if t := tier.Threshold; t != nil && e.SameKeyEvents >= t.Events {
-			tier = Ceiling{Level: t.Level, Restricted: t.Restricted}
 		}
 	}
 	routine := clampRoutine(e.Routine)

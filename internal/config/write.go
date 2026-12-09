@@ -511,7 +511,45 @@ func mergeChat(fleet *Object, key string, set map[string]json.RawMessage, cfg *C
 }
 
 // limitGroups are the Limit keys whose members save one by one, so sending one ceiling leaves the others as stored.
-var limitGroups = []string{"ceilings", "rates", "spend", "skip"}
+var limitGroups = []string{"ceilings", "rates", "skip"}
+
+// retiredLimits are Limit keys an old file may still hold; every write drops them.
+var retiredLimits = []string{"spend", "write_deny"}
+
+// retiredCeilings are ceiling tiers an old file may still hold, read and written the same way.
+var retiredCeilings = []string{"t4"}
+
+// dropRetiredLimits removes the retired Limits and the retired T4 ceiling from raw limits JSON; raw that does not parse is left for the parser.
+func dropRetiredLimits(raw json.RawMessage) json.RawMessage {
+	limits, err := ParseObject(raw)
+	if err != nil {
+		return raw
+	}
+	dropRetired(limits)
+	return limits.JSON()
+}
+
+func dropRetired(limits *Object) {
+	for _, k := range retiredLimits {
+		limits.Delete(k)
+	}
+	stored, ok := limits.Get("ceilings")
+	if !ok {
+		return
+	}
+	ceilings, err := ParseObject(stored)
+	if err != nil {
+		return
+	}
+	for _, k := range retiredCeilings {
+		ceilings.Delete(k)
+	}
+	if ceilings.Len() == 0 {
+		limits.Delete("ceilings")
+		return
+	}
+	limits.Set("ceilings", ceilings.JSON())
+}
 
 func isNull(raw json.RawMessage) bool { return string(bytes.TrimSpace(raw)) == "null" }
 
@@ -536,6 +574,7 @@ func mergeLimits(fleet *Object, f FleetFields) error {
 		if limits, err = ParseObject(raw); err != nil {
 			return fmt.Errorf("%w: %w", ErrConflict, err)
 		}
+		dropRetired(limits)
 	}
 	preset := storedPreset(fleet)
 	if f.Preset != nil {
@@ -554,6 +593,8 @@ func mergeLimits(fleet *Object, f FleetFields) error {
 	for _, k := range slices.Sorted(maps.Keys(f.Limits)) {
 		raw := f.Limits[k]
 		switch {
+		case slices.Contains(retiredLimits, k):
+			continue
 		case isNull(raw):
 			limits.Delete(k)
 			continue
@@ -622,8 +663,11 @@ func mergeCeilings(limits *Object, given json.RawMessage, preset standing.Preset
 		}
 	}
 	presetCeilings := standing.PresetLimits(preset).Ceilings
-	base := map[string]standing.Ceiling{"t1": presetCeilings.T1, "t2": presetCeilings.T2, "t3": presetCeilings.T3, "t4": presetCeilings.T4, "fleet": presetCeilings.Fleet}
+	base := map[string]standing.Ceiling{"t1": presetCeilings.T1, "t2": presetCeilings.T2, "t3": presetCeilings.T3, "fleet": presetCeilings.Fleet}
 	for _, tier := range in.Keys() {
+		if slices.Contains(retiredCeilings, tier) {
+			continue
+		}
 		raw, _ := in.Get(tier)
 		if isNull(raw) {
 			out.Delete(tier)
@@ -642,7 +686,7 @@ func mergeCeilings(limits *Object, given json.RawMessage, preset standing.Preset
 		}
 		for _, k := range next.Keys() {
 			v, _ := next.Get(k)
-			if isNull(v) && k != "threshold" { // a stored null threshold keeps the preset's from layering back
+			if isNull(v) {
 				cur.Delete(k)
 				continue
 			}

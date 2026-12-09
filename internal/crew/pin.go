@@ -18,10 +18,11 @@ func ReadFile(layerDir string, m Member) ([]byte, error) {
 	if file == "" || file != strings.TrimSuffix(file, "/") || strings.ContainsRune(file, os.PathSeparator) {
 		return nil, errors.New("not a member file name")
 	}
-	real := realPath(layerDir + string(os.PathSeparator) + file)
-	if !within(real, realPath(layerDir)) {
+	named := layerDir + string(os.PathSeparator) + file
+	if !within(named, layerDir) {
 		return nil, errors.New("file resolves outside its layer directory")
 	}
+	real := realPath(named)
 	f, err := os.Open(real)
 	if err != nil {
 		return nil, err

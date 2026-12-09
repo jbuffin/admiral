@@ -183,6 +183,8 @@ var pullNumber = regexp.MustCompile(`/pull/(\d+)`)
 func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Time) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// A snapshot is this station's own list, so a ship with another owner is a crossed one, and its running fleet stands back.
+	snap = slices.DeleteFunc(slices.Clone(snap), func(s ships.Ship) bool { return s.Crossed() })
 	seeding := !d.st.Seeded
 	d.at = now
 	var errs []error
@@ -381,7 +383,7 @@ func (v *voyage) apply(r ShipRecord) {
 		}
 	case "unmoored":
 		switch r.Reason {
-		case "merged", "closed", "prs_done":
+		case "merged", "closed", "prs_done", "taken_over":
 			if v.UnmooredAt.IsZero() {
 				v.UnmooredAt = r.At
 			}

@@ -16,6 +16,9 @@ const (
 	EventDropped   = "dropped"
 	EventShown     = "shown"
 	EventAutoMerge = "auto_merge"
+	// EventHeld records why a campaign commitment's launches are held, or that none is; EventProposalHeld does the same for an answered proposal.
+	EventHeld         = "held"
+	EventProposalHeld = "proposal_held"
 
 	MaxCommitments = 30
 	// MaxLaunchBytes bounds a stored launch spec, so the ledger stays under what PreCompact reads.
@@ -39,6 +42,8 @@ type Trigger struct {
 	Subject string `json:"subject,omitempty"`
 	// Launched is the launch stamp of the ship a ship trigger names: its session name is reused by a later ship.
 	Launched string `json:"launched,omitempty"`
+	// Station is the station a crossed ship runs on, set only when the fleet launched the ship there; unset means the ship runs here.
+	Station string `json:"station,omitempty"`
 }
 
 // Commitment is a promise as it stands after folding the log.
@@ -60,7 +65,9 @@ type Commitment struct {
 	Children        []Child `json:"children,omitempty"`
 	Launched        int     `json:"launched,omitempty"`
 	WaitingChildren int     `json:"waiting_children,omitempty"`
-	ChildEvents     int     `json:"-"`
+	// HeldReason is why the commitment's ready children wait for room, one reason for all of them; empty when nothing is held.
+	HeldReason  string `json:"held_reason,omitempty"`
+	ChildEvents int    `json:"-"`
 	// Proposal is the question open about a With-you child, if any.
 	Proposal *Proposal `json:"proposal,omitempty"`
 	// AutoMerge has Admiral merge the campaign children's pull requests once GitHub allows it.

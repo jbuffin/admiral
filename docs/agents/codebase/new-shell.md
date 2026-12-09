@@ -110,7 +110,7 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - With no judge it lists the features that need one and a `MissingCapability` row per dock.
   - The pure part is `standingOrders.ts` (counters, the changed-key body, where a 400 shows).
   - The Limits page, `LimitsPage.tsx` at `/app/preferences/<key>/limits` and last in each fleet's Preferences nav, edits the preset and every Limit with one control per sentence field (the control's `id` is the field, and `?field=` scrolls to it and focuses it).
-  - `limitsForm.ts` builds the changed-leaves `{limits}` body, with `null` for a reset and `threshold: null` when a raised T4 ceiling reaches the threshold in effect, stored or preset; `fleetSettings.ts` `errorTarget` maps a `limits.<path>` 400 to its field.
+  - `limitsForm.ts` builds the changed-leaves `{limits}` body, with `null` for a reset; `fleetSettings.ts` `errorTarget` maps a `limits.<path>` 400 to its field.
   - Filing (`FilingForms.tsx` over the pure `filing.ts`): `NewStandingOrder` sits under the Standing orders intro.
   - With a judge, Draft posts the prose to `…/standing-orders/draft` and the review shows the drafted Limit changes (each removable, values edited on the Limits page), Checks and Guidance (editable), the drafter's `problems` by part and a loosening warning; a loosening needs a second tap on Confirm.
   - Confirm saves the Limits first (`saveFleet`, then `fleets.value` is set from its answer), then the orders from the tab's stored values plus the kept draft, through the existing PUT routes; a 409 from the Limits PUT shows Reload, and a part-saved failure says which part was saved.

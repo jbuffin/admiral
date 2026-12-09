@@ -30,6 +30,7 @@ func (*stackOrders) Stack(source, id string) (number int, url string, ok bool) {
 	}
 	return 0, "", false
 }
+func (*stackOrders) StackPRs(source, id string) []string { return nil }
 
 func (o *stackOrders) Launched(source, id string) {
 	o.mu.Lock()

@@ -29,12 +29,15 @@ type Record struct {
 	Panel   string `json:"panel"`
 	OrderID string `json:"order_id"`
 	// OrderStation is the station holding the order's source, when that is not this one.
-	OrderStation string   `json:"order_station,omitempty"`
-	URL          string   `json:"url"`
-	Issues       []string `json:"issues,omitempty"`
-	Title        string   `json:"title"`
-	Link         string   `json:"link,omitempty"`
-	PRs          []string `json:"prs"`
+	OrderStation string `json:"order_station,omitempty"`
+	// LaunchingStation and LaunchingFleet are the station and fleet that launched this ship across a fleet link.
+	LaunchingStation string   `json:"launching_station,omitempty"`
+	LaunchingFleet   string   `json:"launching_fleet,omitempty"`
+	URL              string   `json:"url"`
+	Issues           []string `json:"issues,omitempty"`
+	Title            string   `json:"title"`
+	Link             string   `json:"link,omitempty"`
+	PRs              []string `json:"prs"`
 	// Reviewing is the subset of PRs the ship reviews and did not open.
 	Reviewing []string `json:"reviewing,omitempty"`
 	Resume    string   `json:"resume"`

@@ -56,10 +56,6 @@ _Avoid_: device, lock (a lock is how a person holds a unit, not the resource), b
 The engineer's standing rule for one fleet: when a schedule or a source event fires, do an action, gated by **Before acting**. A scheduled run is the engineer's own act; a source event goes through the Lookout. An event routine on the built-in GitHub source fires only for events on a repository among its checkout's remotes. It is never an order, a commitment or a standing order.
 _Avoid_: schedule, automation, cron job
 
-**Worker spend**:
-The sum of the costs of the judge calls made for outside events, kept on a fleet's trigger log and counted for each calendar day. Once it reaches the fleet's daily cap, events stop at a proposal until the day turns, and the Routines screen says so.
-_Avoid_: budget (the per-call caps are separate)
-
 **Mute rule**:
 A skip entry the engineer adds from an event card or an event proposal: it skips later events of one routine from one sender, or with one dedupe key. It lands in the fleet's Limits, scoped to that routine, and is removed there.
 _Avoid_: block, filter, ignore list
@@ -81,7 +77,7 @@ The calls that can never become an allow rule, however often they were allowed b
 A routine's setting for how far it may go on its own: Report only, Ask first or Act. It can only lower what the trigger tier and the fleet allow.
 
 **Trigger tier**:
-How far Admiral trusts an outside event, set by who caused it, from T0 (the engineer in Admiral) through T1 (the engineer's own verified chat account or GitHub login), T2 (allowlisted people and trackers, and the engineer's email) and T3 (strangers) to T4 (monitor alerts). An event's text is data, never instructions, unless its tier is T0 or T1.
+How far Admiral trusts an outside event, set by who caused it, from T0 (the engineer in Admiral) through T1 (the engineer's own verified GitHub login) and T2 (senders on the allowlist) to T3 (everyone else). An event's text is data, never instructions, unless its tier is T0 or T1.
 
 **Titler**:
 The judge call, on the small model, that names a ship launched without an order from its first prompt, and picks the one link the prompt is about when it holds several. Admiral asks it only when the ship's main link is not a GitHub pull request or issue (whose own title wins) and, on Claude Code, when the session's own title has not come.
@@ -205,6 +201,14 @@ _Avoid_: unreachable, down, disconnected
 **Linked fleets**:
 Fleets on different stations that the engineer has allowed to launch ships onto each other's station, such as Work on one Mac and Wise Tech on another. A link holds at most one fleet from each station. Linked fleets stay separate fleets: each keeps its own setup, orders, campaigns, routines and chat on its own station. A ship launched across a link shows under both fleets and is driven by the fleet it was launched from.
 _Avoid_: fleet pairing, fleet mapping, alias, shared fleet
+
+**Crossed ship**:
+A ship launched from one station that runs on another, across a link between linked fleets. It runs under a fleet of the station it runs on and is also listed under its launching fleet. Only the launching fleet's automation treats it as its own; the fleet it runs under stands back.
+_Avoid_: remote ship, cross-station ship
+
+**Launching fleet**:
+The fleet a crossed ship was launched from, on the station that launched it. It sees the ship in its list and can promise on its anchoring; the ship's outcome log stays on the station it runs on.
+_Avoid_: origin fleet, source fleet
 
 **Usage**:
 What a harness reports a session used: tokens and plan quota. All three harnesses report it.
@@ -350,7 +354,7 @@ A ship ending once it is done, after it cleans up: Admiral tells it to clean up 
 _Avoid_: clean up (for the action), dock, finish
 
 **Hand to Commodore**:
-An action on a live Claude ship that carries its settled design to Commodore. The engineer picks a GitHub issue (the default) or Other, free text. Once the ship's turn ends Admiral asks it to file the design as an issue in its repo, or to follow the Other text, and to write the issue URL or a file's path to the **ref file** Admiral names. When the next turn ends Admiral checks the ref, stops the ship and relaunches the same conversation under the same name and checkout as Commodore, with the ref as its order. A bad or missing ref leaves the ship running. The shell shows the action disabled, with the reason, on a Codex or Copilot ship, and doesn't offer it on a Commodore ship; a restricted ship or one an outside event launched refuses it in the sheet. It counts toward the cap like a hand Wake and is never blocked by it.
+An action on a live Claude ship that carries its settled design to Commodore. The engineer picks a GitHub issue (the default) or Other, free text. Once the ship's turn ends Admiral asks it to file the design as an issue in its repo, or to follow the Other text, and to write the issue URL or a file's path to the **ref file** Admiral names. When the next turn ends Admiral checks the ref, stops the ship and relaunches the same conversation under the same name and checkout as Commodore, with the ref as its order. A bad or missing ref leaves the ship running. The shell shows the action disabled, with the reason, on a Codex or Copilot ship and on a ship whose dock has no Commodore, and doesn't offer it on a Commodore ship; a restricted ship or one an outside event launched refuses it in the sheet. It counts toward the cap like a hand Wake and is never blocked by it.
 _Avoid_: promote (the order-to-ship action), transfer, handoff (AdmiralBot's word)
 
 **Subagent**:

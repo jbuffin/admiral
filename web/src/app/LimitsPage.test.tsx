@@ -1,0 +1,125 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Fleet } from './api';
+import { fleets } from './fleets';
+import { LimitsPage } from './LimitsPage';
+
+const limits = {
+  sender_allowlist: [],
+  quiet_hours: [],
+  repo_allowlist: [],
+  wall_clock_minutes: 60,
+  quota_hold_percent: 90,
+  skip: { labels: [], senders: [], dedupe_keys: [] },
+  rates: { launches_per_hour: 2, launches_per_sender_per_day: 1, concurrent: 2 },
+  ceilings: { t1: { level: 'A5', asks_first: true }, t2: { level: 'A1' }, t3: { level: 'A0' }, fleet: { level: 'A5' } },
+};
+
+const fleet = { key: 'zulu', name: 'Westwind', preset: 'work', limits, sentences: [], overridden: [] } as unknown as Fleet;
+
+let puts: Record<string, unknown>[];
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+beforeEach(() => {
+  puts = [];
+  fleets.value = [fleet];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return json({ fleets: [fleet] });
+      }
+      return json({ routines: [] });
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const INTRO =
+  'These Limits apply to ships that routines start from outside events, such as a new GitHub issue or comment. Ships you start by hand or from chat, campaign commitments and review wakes are not counted or held by them, except by the quota hold at the bottom.';
+
+const SECTIONS: { heading: string; note?: string; rows: [label: string, description: string][] }[] = [
+  {
+    heading: 'Trust ceilings',
+    note: 'Each event gets a tier from who sent it. Its ceiling is the most Admiral will do for it.',
+    rows: [
+      ['You (T1)', 'An event on the GitHub source from your own GitHub login.'],
+      ['Allowed senders (T2)', 'An event from someone on the Allowed senders list.'],
+      ['Everyone else (T3)', 'An event from anyone else. Never more than A1, a proposal.'],
+      ['Any sender', 'The most this fleet does for any event, whatever its tier.'],
+    ],
+  },
+  {
+    heading: 'Which events count',
+    rows: [
+      ['Allowed senders', 'Logins whose events count as T2. One per row.'],
+      ['Repos', 'Exact owner/name. An event in any other repo is skipped. Empty means any repo. A new entry must be a repo under the search roots.'],
+      ['Skipped labels', 'An event with one of these labels is skipped.'],
+      ['Skipped senders', 'An event from one of these senders is skipped. Mute rules add rows here.'],
+      ['Skipped keys', 'An event with one of these dedupe keys is skipped. Mute rules add rows here.'],
+    ],
+  },
+  {
+    heading: 'Event ships',
+    rows: [
+      ['Routine launches an hour', 'Every routine launch in the last hour counts, scheduled ones included. Past it, new events become proposals; scheduled runs still run. 1 to 1000.'],
+      ['Event ships per sender a day', 'Counted per sender since midnight. Past it, that sender’s events become proposals. 1 to 1000.'],
+      ['Event ships at once', 'Event ships still running, not counting accepted proposals. Past it, new events become proposals. The station’s Autopilot ships at once is a separate cap. 1 to 100.'],
+      ['Event ship time limit, minutes', 'An event ship still running after this long is stopped. Accepted proposals and other ships are not. 1 to 1440.'],
+    ],
+  },
+  {
+    heading: 'Quiet hours',
+    rows: [['Quiet hours', 'In this Mac’s time zone. An event inside a window becomes a proposal. Scheduled runs still run.']],
+  },
+  {
+    heading: 'Plan usage',
+    rows: [
+      [
+        'Quota hold, percent',
+        'While any plan window of the harness login is at this share or more, unattended work holds: event and scheduled runs become proposals, and commitments and review wakes wait. Hand and chat launches never wait. 1 to 100.',
+      ],
+    ],
+  },
+];
+
+const textOf = (s: string) => s.replace(/[’']/g, '’');
+const same = (want: string) => (_: string, el: Element | null) => !!el && el.children.length === 0 && textOf(el.textContent ?? '') === textOf(want);
+
+test('the intro says which ships the Limits count and hold', async () => {
+  render(<LimitsPage fleet={fleet} />);
+  expect(await screen.findByText(same(INTRO))).toBeTruthy();
+});
+
+for (const section of SECTIONS) {
+  test(`${section.heading} shows each setting's label and description under its heading`, async () => {
+    render(<LimitsPage fleet={fleet} />);
+    const heading = await screen.findByRole('heading', { name: section.heading });
+    const box = heading.nextElementSibling as HTMLElement;
+    if (section.note) expect(within(box.parentElement as HTMLElement).getByText(same(section.note))).toBeTruthy();
+    for (const [label, description] of section.rows) {
+      const row = within(box).getByRole('group', { name: label });
+      expect(within(row).getByText(same(description)), `${label} description`).toBeTruthy();
+    }
+  });
+}
+
+test('the page holds exactly the settings the sections list, no more', async () => {
+  render(<LimitsPage fleet={fleet} />);
+  await screen.findByRole('heading', { name: 'Trust ceilings' });
+  const want = SECTIONS.flatMap((s) => s.rows.map(([label]) => label));
+  const got = [...document.querySelectorAll('.limit-row > .t > .label')].map((el) => el.textContent);
+  expect(got).toEqual(want);
+});
+
+test('editing one number and saving sends only that change', async () => {
+  render(<LimitsPage fleet={fleet} />);
+  await screen.findByRole('heading', { name: 'Event ships' });
+  fireEvent.input(screen.getByRole('textbox', { name: 'Event ships at once' }), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(puts).toEqual([{ limits: { rates: { concurrent: 3 } } }]));
+});

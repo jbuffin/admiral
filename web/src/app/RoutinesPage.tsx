@@ -36,7 +36,6 @@ import {
   routineBody,
   runCost,
   runLine,
-  spendNotice,
   proposeOnlyNote,
   stopAllConfirm,
   stopAllLabel,
@@ -46,7 +45,6 @@ import {
   type RoutineField,
   type RoutineForm,
   type RoutineRun,
-  type RoutineSpend,
 } from './routines';
 import { inboxItems, ships } from './shipsLink';
 import { shipPath, peekPath, localShip } from './shipAddress';
@@ -494,7 +492,6 @@ function whenText(when: string, zone?: string): string {
 export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fleet; id: string | null; creating: boolean; title: boolean; phone: boolean }) {
   const [list, setList] = useState<Routine[] | null>(null);
   const [failed, setFailed] = useState('');
-  const [spend, setSpend] = useState<RoutineSpend | undefined>();
   const [zone, setZone] = useState<string | undefined>();
   const [drafted, setDrafted] = useState<{ form: RoutineForm; problem?: { field: RoutineField; message: string }; n: number } | null>(null);
   const caps: FleetCapabilities | undefined = capabilitiesOf(fleetAddress(fleet));
@@ -509,10 +506,9 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
   const visit = useLinkedDraft(fleet.key, linkId);
 
   const load = async () => {
-    const r = await fetchRoutines<{ routines: Routine[] | null; spend?: RoutineSpend; zone?: string }>(fleetAddress(fleet));
+    const r = await fetchRoutines<{ routines: Routine[] | null; zone?: string }>(fleetAddress(fleet));
     if (r.ok) {
       setList(r.data.routines ?? []);
-      setSpend(r.data.spend);
       setZone(r.data.zone || undefined);
       setFailed('');
     } else setFailed(r.error);
@@ -573,11 +569,6 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
         <HoldFireToggles fleet={fleet} />
       </div>
       <RoutineTabs current="routines" />
-      {spendNotice(spend) ? (
-        <p class="note warning" role="status">
-          {spendNotice(spend)}
-        </p>
-      ) : null}
       {proposeNote ? (
         <p class="note" role="status">
           {proposeNote}

@@ -176,21 +176,6 @@ func TestASkipFilterIsCheckedBeforeTheRepoAllowlist(t *testing.T) {
 	wantDecision(t, g, routines.Skipped, standing.A0, routines.ReasonSkipFilter)
 }
 
-func TestSpendReachedStopsAnActionAtA1AndLeavesAReportAlone(t *testing.T) {
-	cap := standing.PresetLimits(standing.Home).Spend.DailyWorkerUSD
-	wantDecision(t, routines.Decide(decideIn(func(in *routines.DecideInput) { in.SpentTodayUSD = cap })),
-		routines.Proposed, standing.A1, routines.ReasonSpend)
-	wantDecision(t, routines.Decide(decideIn(func(in *routines.DecideInput) { in.SpentTodayUSD = cap - 0.01 })), routines.Launched, standing.A5)
-	wantDecision(t, routines.Decide(decideIn(func(in *routines.DecideInput) { in.SpentTodayUSD, in.Routine.Before = cap, routines.ReportOnly })),
-		routines.Reported, standing.A0)
-}
-
-func TestWithTheTopAtA1SpendReachedStillSaysSo(t *testing.T) {
-	cap := standing.PresetLimits(standing.Home).Spend.DailyWorkerUSD
-	g := routines.Decide(decideIn(func(in *routines.DecideInput) { in.Top, in.SpentTodayUSD = standing.A1, cap }))
-	wantDecision(t, g, routines.Proposed, standing.A1, routines.ReasonTop, routines.ReasonSpend)
-}
-
 func TestQuietHoursHoldAnActionAtA1ByTheClockOnTheNowGiven(t *testing.T) {
 	quiet := func(in *routines.DecideInput) {
 		in.Limits.QuietHours = []standing.Window{{Weekdays: []string{"thu"}, Start: "09:00", End: "11:00"}}
@@ -273,11 +258,9 @@ func TestAHeldDedupeKeyIsSkippedWhateverTheRoutineAsksAndBeforeAnyLevelReason(t 
 		"a Commodore below A5": func(in *routines.DecideInput) { in.Top = standing.A4 },
 		"every level reason": func(in *routines.DecideInput) {
 			in.Limits.QuietHours = []standing.Window{{Weekdays: []string{"thu"}, Start: "09:00", End: "11:00"}}
-			in.SpentTodayUSD = limits.Spend.DailyWorkerUSD
 			in.Counts = standing.Counts{LaunchesLastHour: limits.Rates.LaunchesPerHour}
 			in.HoldOn, in.LookoutFailure = true, "timeout"
 		},
-		"spend unknown": func(in *routines.DecideInput) { in.SpendUnknown = true },
 	}
 	for name, mod := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -304,22 +287,19 @@ func TestAMutedOrOffListEventKeepsItsOwnReasonWhenItsKeyIsHeld(t *testing.T) {
 	})), routines.Skipped, standing.A0, routines.ReasonRepo)
 }
 
-func TestTheDecisionNamesCausesInTheOrderSpendQuietRates(t *testing.T) {
+func TestTheDecisionNamesCausesInTheOrderQuietRates(t *testing.T) {
 	limits := standing.PresetLimits(standing.Home)
 	g := routines.Decide(decideIn(func(in *routines.DecideInput) {
 		in.Limits.QuietHours = []standing.Window{{Weekdays: []string{"thu"}, Start: "09:00", End: "11:00"}}
-		in.SpentTodayUSD = limits.Spend.DailyWorkerUSD
 		in.Counts = standing.Counts{LaunchesLastHour: limits.Rates.LaunchesPerHour}
 	}))
 	wantDecision(t, g, routines.Proposed, standing.A1,
-		routines.ReasonSpend, routines.ReasonQuiet, standing.ReasonPerHour)
+		routines.ReasonQuiet, standing.ReasonPerHour)
 }
 
 func TestARoutineAlreadyAtA1NamesNoLimitThatCouldNotLowerIt(t *testing.T) {
-	limits := standing.PresetLimits(standing.Home)
 	g := routines.Decide(decideIn(func(in *routines.DecideInput) {
 		in.Routine.Before, in.Top = routines.AskFirst, standing.A1
-		in.SpentTodayUSD = limits.Spend.DailyWorkerUSD
 		in.Limits.QuietHours = []standing.Window{{Weekdays: []string{"thu"}, Start: "09:00", End: "11:00"}}
 	}))
 	wantDecision(t, g, routines.Proposed, standing.A1)
@@ -381,30 +361,6 @@ func TestRecordsReadsEveryRoutinesLogOfOneFleetNewestFirstWithUndoFolded(t *test
 	}
 	if got[0].Routine != "r2" || got[1].Routine != "r1" || !got[1].Undone {
 		t.Errorf("Records = %+v, want r2 then an undone r1", got)
-	}
-}
-
-func TestDailySpendSumsTodaysCostsInTheZoneAcrossMidnight(t *testing.T) {
-	r := newRig(t)
-	zone := time.FixedZone("plus9", 9*3600)
-	add := func(fleet string, at time.Time, costs ...routines.Cost) {
-		t.Helper()
-		if _, err := r.store.AppendTrigger(fleet, routines.Trigger{Routine: "r1", Outcome: routines.Proposed, Tier: "T2", At: at, Costs: costs}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	add("work", time.Date(2026, 11, 11, 14, 30, 0, 0, time.UTC), routines.Cost{Call: "lookout", USD: 1.00}) // 23:30 on the 11th at +9
-	add("work", time.Date(2026, 11, 11, 15, 30, 0, 0, time.UTC), routines.Cost{Call: "lookout", USD: 0.25}) // 00:30 on the 12th at +9
-	add("work", time.Date(2026, 11, 12, 5, 0, 0, 0, time.UTC), routines.Cost{Call: "lookout", USD: 0.10}, routines.Cost{Call: "reviewer", USD: 0.05})
-	add("work", time.Date(2026, 11, 12, 6, 0, 0, 0, time.UTC))
-	add("play", time.Date(2026, 11, 12, 6, 0, 0, 0, time.UTC), routines.Cost{Call: "lookout", USD: 9})
-	now := time.Date(2026, 11, 12, 8, 0, 0, 0, time.UTC)
-	got, err := r.store.SpendToday("work", now, zone)
-	if err != nil || got < 0.3999 || got > 0.4001 {
-		t.Fatalf("SpendToday = %v, %v, want 0.40 (today's three costs at +09:00, not yesterday's, not another fleet's)", got, err)
-	}
-	if got, err := r.store.SpendToday("work", now, time.UTC); err != nil || got < 0.1499 || got > 0.1501 {
-		t.Fatalf("SpendToday in UTC = %v, %v, want 0.15", got, err)
 	}
 }
 
@@ -737,27 +693,6 @@ func TestALookoutsDedupeKeyCanMatchASkipFilterForTheRoutinesID(t *testing.T) {
 	}
 }
 
-func TestSpendReachedTodayShowsInTheEventRecord(t *testing.T) {
-	h := newHarness(t)
-	limits := standing.PresetLimits(standing.Home)
-	h.withEvents(limits)
-	r := h.onRoutine(routines.Act, nil)
-	h.sched.HandleEvent(evFrom("Eng"))
-	if rec := h.latest(r); strings.Contains(rec.Reason, routines.ReasonSpend) {
-		t.Fatalf("a first event under the cap says %q", rec.Reason)
-	}
-	if _, err := h.store.AppendTrigger("work", routines.Trigger{Routine: r.ID, Outcome: routines.Proposed, Tier: "T1", At: day0,
-		Costs: []routines.Cost{{Call: "lookout", USD: limits.Spend.DailyWorkerUSD}}}); err != nil {
-		t.Fatal(err)
-	}
-	second := evFrom("Eng")
-	second.Ref = "https://github.com/acme/api/pull/8"
-	h.sched.HandleEvent(second)
-	if rec := h.latest(r); rec.Outcome != routines.Proposed || !strings.Contains(rec.Reason, routines.ReasonSpend) {
-		t.Errorf("record = %+v, want proposed with the spend reason", rec)
-	}
-}
-
 func TestQuietHoursAreReadOnTheSchedulersZoneClock(t *testing.T) {
 	h := newHarness(t)
 	limits := standing.PresetLimits(standing.Home)
@@ -866,23 +801,34 @@ func TestAnUnattributedActorFallsBackToTheAuthorAsSenderElseUnknown(t *testing.T
 	}
 }
 
-func TestWhenTheDailySpendIsReachedTheLookoutIsNotAskedAndTheRecordSaysWhy(t *testing.T) {
+func TestAnEventLaunchesWithNoReasonWhateverCostsAreRecordedToday(t *testing.T) {
 	h := newHarness(t)
-	limits := standing.PresetLimits(standing.Home)
-	h.withEvents(limits)
+	h.withEvents(standing.PresetLimits(standing.Home))
+	r := h.onRoutine(routines.Act, nil)
+	if _, err := h.store.AppendTrigger("work", routines.Trigger{Routine: r.ID, Outcome: routines.Launched, Tier: "T1", At: day0,
+		Costs: []routines.Cost{{Call: "lookout", USD: 1000}, {Call: "reviewer", USD: 1000}}}); err != nil {
+		t.Fatal(err)
+	}
+	h.sched.HandleEvent(evFrom("Eng"))
+	rec := h.latest(r)
+	if rec.Outcome != routines.Launched || rec.Reason != "" {
+		t.Errorf("record = %+v, want launched with no reason held however much today's costs add up to", rec)
+	}
+}
+
+func TestTheLookoutIsAskedOnceWhateverCostsAreRecordedToday(t *testing.T) {
+	h := newHarness(t)
+	h.withEvents(standing.PresetLimits(standing.Home))
 	r := h.onRoutine(routines.ReportOnly, nil)
 	if _, err := h.store.AppendTrigger("work", routines.Trigger{Routine: r.ID, Outcome: routines.Reported, Tier: "T1", At: day0,
-		Costs: []routines.Cost{{Call: "lookout", USD: limits.Spend.DailyWorkerUSD}}}); err != nil {
+		Costs: []routines.Cost{{Call: "lookout", USD: 1000}}}); err != nil {
 		t.Fatal(err)
 	}
 	asked := 0
 	h.sched.Enrich = func(routines.Event) routines.Enrichment { asked++; return routines.Enrichment{} }
 	h.sched.HandleEvent(evFrom("Eng"))
-	if asked != 0 {
-		t.Errorf("Enrich called %d times with the spend reached, want 0", asked)
-	}
-	if rec := h.latest(r); rec.Outcome != routines.Reported || !strings.Contains(rec.Reason, routines.ReasonSpend) {
-		t.Errorf("record = %+v, want reported with the spend reason", rec)
+	if asked != 1 {
+		t.Errorf("Enrich called %d times with heavy costs recorded today, want 1", asked)
 	}
 }
 
@@ -956,7 +902,7 @@ func TestAnEventRoutineWhoseDoIsAPromptNeverReachesTheActs(t *testing.T) {
 	}
 }
 
-func TestAnUnreadableTriggerLogCountsSpendAsUnknownAndHoldsAtA1(t *testing.T) {
+func TestAnUnreadableTriggerLogCountsLaunchesAsUnknownAndHoldsAtA1(t *testing.T) {
 	h := newHarness(t)
 	h.withEvents(standing.PresetLimits(standing.Home))
 	r := h.onRoutine(routines.Act, nil)
@@ -973,16 +919,11 @@ func TestAnUnreadableTriggerLogCountsSpendAsUnknownAndHoldsAtA1(t *testing.T) {
 		f.Close()
 		t.Skip("the log is readable despite its mode, so the read error can't be made")
 	}
-	asked := 0
-	h.sched.Enrich = func(routines.Event) routines.Enrichment { asked++; return routines.Enrichment{} }
 	h.sched.HandleEvent(evFrom("Eng"))
 	os.Chmod(matches[0], 0o600)
-	if asked != 0 {
-		t.Errorf("Enrich called %d times with the log unreadable, want 0", asked)
-	}
 	rec := h.latest(r)
-	if !strings.Contains(rec.Reason, routines.ReasonSpendRead) || rec.Outcome != routines.Proposed {
-		t.Errorf("record = %+v, want proposed and the unknown-spend reason", rec)
+	if !strings.Contains(rec.Reason, "launch_counts_unknown") || rec.Outcome != routines.Proposed {
+		t.Errorf("record = %+v, want proposed and the launch_counts_unknown reason", rec)
 	}
 }
 

@@ -71,7 +71,7 @@ describe('errorTarget', () => {
   it('maps a Limits path to the sentence field it sits under, by longest prefix', () => {
     const at = (path: string) => errorTarget(`fleets.home.limits.${path}: not valid`, 'home');
     expect(at('quiet_hours[0].start')).toEqual({ field: 'limits', limit: 'quiet_hours' });
-    expect(at('ceilings.t4.threshold.level')).toEqual({ field: 'limits', limit: 'ceilings.t4' });
+    expect(at('ceilings.t2.level')).toEqual({ field: 'limits', limit: 'ceilings.t2' });
     expect(at('ceilings.t1')).toEqual({ field: 'limits', limit: 'ceilings.t1' });
     expect(at('skip.labels[0].value')).toEqual({ field: 'limits', limit: 'skip.labels' });
     expect(at('repo_allowlist[3]')).toEqual({ field: 'limits', limit: 'repo_allowlist' });

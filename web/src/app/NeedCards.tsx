@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { AllowRulesBody } from './PeekAllowRules';
 import { blankReview, CampaignDraftBody, Failure, FindingsBody, ReviewBody, RoutineProposalBody, useFindings, type Acting } from './PeekItem';
+import { MarkdownView } from './MarkdownView';
 import { PeekQuestions } from './PeekQuestions';
 import { markHidden } from './crewItems';
 import { fleetSearch, openableFleets } from './fleets';
@@ -69,10 +70,12 @@ function FindingsCardBody({ entry, acting }: { entry: Entry; acting: Acting }) {
 
 type StopCard = Extract<NeedCard, { item_kind: 'permission' | 'stop' | 'not_started' }>;
 
-function StopCardBody({ id, card, chat }: { id: string; card: StopCard; chat: Chat }) {
+function StopCardBody({ id, card, chat, name }: { id: string; card: StopCard; chat: Chat; name: string }) {
   const [text, setText] = useState('');
   const error = chat.drafts[id]?.error;
   const busy = chat.drafts[id]?.sending === true;
+  const held = busy || text.trim() === '';
+  const send = () => chat.answerNeed(id, { text });
   if (card.item_kind === 'not_started') return <p class="line">It has not started: answer it in its Terminal tab.</p>;
   if (!card.answerable) return <p class="line">Answer this one in the terminal.</p>;
   return (
@@ -83,12 +86,21 @@ function StopCardBody({ id, card, chat }: { id: string; card: StopCard; chat: Ch
           <Button disabled={busy} onClick={() => void chat.answerNeed(id, { choice: 'deny' })} label="Deny" />
         </Actions>
       ) : (
-        <>
-          <textarea class="inbox-note" value={text} rows={2} placeholder="Next prompt for the ship" aria-label="Next prompt" onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)} />
-          <Actions class="inbox-send-row">
-            <Button disabled={busy || text.trim() === ''} onClick={() => void chat.answerNeed(id, { text })} label="Send to ship" variant="primary" />
-          </Actions>
-        </>
+        <div class="need-prompt">
+          <input
+            class="inbox-input"
+            type="text"
+            value={text}
+            placeholder={`Next prompt for ${name}`}
+            aria-label={`Next prompt for ${name}`}
+            onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
+            onKeyDown={(e) => {
+              if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+              if (e.key === 'Enter' && !held) void send();
+            }}
+          />
+          <Button disabled={held} onClick={() => void send()} label="Send" variant="primary" />
+        </div>
       )}
       {error ? <p class="line error" role="alert">{error}</p> : null}
     </>
@@ -133,26 +145,39 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
   if (card.item_kind === 'permission' || card.item_kind === 'stop' || card.item_kind === 'not_started') {
+    const stop = card.item_kind === 'stop';
+    const tail = stop ? listed?.tail?.trim() : '';
+    const open = listed ? (
+      <Button
+        label={`Open ship ${name}`}
+        href={shipPath({ session }) + fleetSearch.value}
+        onClick={(e) => {
+          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          go(shipPath({ session }), fleetSearch.value);
+        }}
+      >
+        Open ship
+      </Button>
+    ) : null;
+    const line = `${title}${card.tool && !title.includes(card.tool) ? ` (${card.tool})` : ''}`;
     return (
       <div class="convo-card chat-card">
-        <p class="chat-card-eyebrow">{eyebrow}</p>
-        <p class="line">{title}{card.tool && !title.includes(card.tool) ? ` (${card.tool})` : ''}</p>
-        {card.item_kind === 'stop' ? <p class="line">{"It's waiting for its next prompt."}</p> : null}
-        {listed ? (
-          <Button
-            label={`Open ship ${name}`}
-            href={shipPath({ session }) + fleetSearch.value}
-            onClick={(e) => {
-              if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault();
-              go(shipPath({ session }), fleetSearch.value);
-            }}
-          >
-            Open ship
-          </Button>
-        ) : null}
-        <StopCardBody id={item.id} card={card} chat={chat} />
-        {reply}
+        {stop ? (
+          <div class="need-head">
+            <p class="line">{line}</p>
+            {open}
+          </div>
+        ) : (
+          <>
+            <p class="chat-card-eyebrow">{eyebrow}</p>
+            <p class="line">{line}</p>
+            {open}
+          </>
+        )}
+        {tail ? <div class="need-tail"><MarkdownView variant="approval" tag="span" copy={false} src={tail} /></div> : null}
+        <StopCardBody id={item.id} card={card} chat={chat} name={name} />
+        {stop ? null : reply}
       </div>
     );
   }

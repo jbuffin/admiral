@@ -5,7 +5,7 @@ vi.hoisted(() => {
   vi.stubGlobal('addEventListener', () => {});
 });
 
-import { eventChoices, triggerRemoved, noEventsNote, blankForm, errorField, eventHref, formOfRoutine, routineBody, runCost, runLine, spendNotice, type Routine, type RoutineRun } from './routines';
+import { eventChoices, triggerRemoved, noEventsNote, blankForm, errorField, eventHref, formOfRoutine, routineBody, runCost, runLine, type Routine, type RoutineRun } from './routines';
 
 const on = { source: 'gh', kind: 'review_requested' };
 const eventRoutine: Routine = {
@@ -60,6 +60,19 @@ describe('Recent runs for an event routine', () => {
     }
   });
 
+  it("words the unreadable launch counts as the launch counts couldn't be read", () => {
+    expect(runLine(run({ outcome: 'proposed', reason: 'launch_counts_unknown' })).text).toContain("launch counts couldn't be read");
+  });
+
+  it('leaves the other reasons off a proposed row, as before', () => {
+    expect(runLine(run({ outcome: 'proposed', reason: 'quiet_hours' })).text).toBe('Proposed, waiting in the Inbox for your go-ahead');
+  });
+
+  it('still words the retired spend reasons that old records hold', () => {
+    expect(runLine(run({ outcome: 'skipped', reason: 'daily_spend_reached' })).text).toContain('daily worker spend is reached');
+    expect(runLine(run({ outcome: 'skipped', reason: 'daily_spend_unknown' })).text).toContain('could not be read');
+  });
+
   it('names the ship that already holds the item and links to it', () => {
     const line = runLine(run({ outcome: 'skipped', reason: 'ref_has_ship', held_by: 'dory' }));
     expect(line).toMatchObject({ dot: 'idle', text: 'Skipped: dory is already on it', ship: 'dory' });
@@ -99,25 +112,6 @@ describe('Recent runs for an event routine', () => {
     expect(eventHref('http://github.com/acme/api/pull/7')).toBeNull();
     expect(eventHref('javascript:alert(1)')).toBeNull();
     expect(eventHref(undefined)).toBeNull();
-  });
-});
-
-describe('the spend-reached notice', () => {
-  it('is silent until the cap is reached', () => {
-    expect(spendNotice(undefined)).toBeNull();
-    expect(spendNotice({ today_usd: 1.5, cap_usd: 2, reached: false })).toBeNull();
-  });
-
-  it('says events stop at a proposal, with today and the cap', () => {
-    const text = spendNotice({ today_usd: 2, cap_usd: 2, reached: true }) ?? '';
-    expect(text).toContain('$2.00');
-    expect(text).toMatch(/proposal|A1/);
-  });
-
-  it('says the spend could not be read, without figures', () => {
-    const text = spendNotice({ today_usd: 0, cap_usd: 2, reached: true, unreadable: true }) ?? '';
-    expect(text).toContain('could not be read');
-    expect(text).not.toContain('$');
   });
 });
 

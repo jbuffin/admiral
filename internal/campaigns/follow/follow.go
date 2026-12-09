@@ -40,6 +40,14 @@ type CampaignCommitment struct {
 	Launched        int
 	WaitingChildren int
 	AutoMerge       bool
+	// HeldReason is why the commitment's ready children wait for room; Children carry the reasons that belong to one child.
+	HeldReason string
+	Children   []CampaignChild
+}
+
+// CampaignChild is one child as the commitment's events left it, with the reason it waits or failed.
+type CampaignChild struct {
+	URL, State, Reason string
 }
 
 // Service follows campaigns and launches their children.
@@ -558,6 +566,14 @@ func (s *Service) Stack(source, id string) (number int, url string, ok bool) {
 		return 0, "", false
 	}
 	return s.Next.Stack(source, id)
+}
+
+// StackPRs hands every order to Next, for the same reason as Stack.
+func (s *Service) StackPRs(source, id string) []string {
+	if source == SourceKey || s.Next == nil {
+		return nil
+	}
+	return s.Next.StackPRs(source, id)
 }
 
 // Order answers for a campaign child (source SourceKey, id from OrderID) and hands the rest to Next.

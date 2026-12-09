@@ -88,3 +88,38 @@ func TestEveryCampaignResponseCarriesTheCommitment(t *testing.T) {
 		t.Error("the unfollow response has no commitment key")
 	}
 }
+
+func TestTheCampaignCommitmentCarriesWhyEachChildWaits(t *testing.T) {
+	r := newRig(t, fixtureTree())
+	c := r.follow(rootURL)
+	why := "autopilot is at its cap of 10 ship(s) (Autopilot ships at once, max_ships)"
+	r.svc.Commitment = func(fleet, id string) (CampaignCommitment, bool) {
+		return CampaignCommitment{ID: "cm-1", TS: r.clock.Now(), WaitingChildren: 1, HeldReason: why, Children: []CampaignChild{
+			{URL: "https://github.com/acme/widgets/issues/21", State: "launched"},
+			{URL: "https://github.com/acme/widgets/issues/22", State: "waiting", Reason: why},
+		}}, true
+	}
+	var got struct {
+		Commitment struct {
+			HeldReason string `json:"held_reason"`
+			Children   []struct {
+				URL    string `json:"url"`
+				State  string `json:"state"`
+				Reason string `json:"reason"`
+			} `json:"children"`
+		} `json:"commitment"`
+	}
+	code, body := r.do("GET", "/api/campaigns/"+c.ID, nil)
+	if code != http.StatusOK || json.Unmarshal(body, &got) != nil {
+		t.Fatalf("GET /api/campaigns/%s = %d %s", c.ID, code, body)
+	}
+	if got.Commitment.HeldReason != why {
+		t.Errorf("commitment held_reason = %q, want %q", got.Commitment.HeldReason, why)
+	}
+	for _, ch := range got.Commitment.Children {
+		if ch.URL == "https://github.com/acme/widgets/issues/22" && ch.State == "waiting" && ch.Reason == why {
+			return
+		}
+	}
+	t.Errorf("commitment children = %+v, want the waiting child 22 with its reason %q", got.Commitment.Children, why)
+}

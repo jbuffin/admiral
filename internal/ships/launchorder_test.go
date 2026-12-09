@@ -20,6 +20,7 @@ func (oneOrder) Order(source, id string) (text, title, repo, url, panel string, 
 	return "text", "title", "", "", "p", nil
 }
 func (oneOrder) Stack(source, id string) (int, string, bool) { return 0, "", false }
+func (oneOrder) StackPRs(source, id string) []string         { return nil }
 
 func (oneOrder) Launched(source, id string) {}
 
@@ -44,6 +45,7 @@ func (sliceOrders) Order(source, id string) (text, title, repo, url, panel strin
 	return "text", "title", "", sliceA, "p", nil
 }
 func (sliceOrders) Stack(source, id string) (int, string, bool) { return 0, "", false }
+func (sliceOrders) StackPRs(source, id string) []string         { return nil }
 
 func (sliceOrders) Launched(source, id string) {}
 

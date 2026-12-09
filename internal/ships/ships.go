@@ -152,12 +152,17 @@ type Ship struct {
 	Station   string                 `json:"station,omitempty"`
 	// OrderStation is the station holding the order's source, when that is not the ship's own.
 	OrderStation string `json:"order_station,omitempty"`
+	// LaunchingStation and LaunchingFleet are the paired station and its fleet that launched this ship across a fleet link; empty for any other ship.
+	LaunchingStation string `json:"launching_station,omitempty"`
+	LaunchingFleet   string `json:"launching_fleet,omitempty"`
 }
 
 type Orders interface {
 	Order(source, id string) (text, title, repo, url, panel string, err *launcher.Error)
 	// Stack is the GitHub stack the order sits in; ok is false when it sits in none.
 	Stack(source, id string) (number int, url string, ok bool)
+	// StackPRs is the pull request of each layer of the stack the order sits in; none when it sits in none.
+	StackPRs(source, id string) []string
 	Launched(source, id string)
 }
 
@@ -209,6 +214,10 @@ type Service struct {
 	StationOffline func() map[string]server.OfflineStation
 	// StationListing is one station's ships, and whether it has listed them on its current connection.
 	StationListing func(station string) (ships []json.RawMessage, listed bool)
+	// StationUnlisted is when a station last had no list (its pairing or last disconnect), and false while it is listed.
+	StationUnlisted func(station string) (since time.Time, ok bool)
+	// OfflineWindow is how long a station may stay unlisted before a feedback round stops waiting for it.
+	OfflineWindow func() time.Duration
 	// PairedStations is the paired stations' names by ID; nil keeps every sent order whatever is paired.
 	PairedStations func() map[string]string
 	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
@@ -324,6 +333,8 @@ type Service struct {
 	running      map[string]*running // live ships' PRs by session; under mooredMu
 	committed    map[string]bool     // by session: a wake is making the session, so no ending takes the record; under mooredMu
 	moorKick     chan struct{}
+	peerStateMu  sync.Mutex
+	peerSeen     string            // the last peers' state a kick was judged on; under peerStateMu
 	mergeMethods map[string]string // by fleet and repository: its default merge method; under mooredMu
 	merging      map[string]bool   // by session: a merge is under way; under mooredMu
 	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
@@ -340,6 +351,8 @@ type Service struct {
 
 type unlisted struct {
 	orderStation string
+	// launchingStation and launchingFleet are set on a launch another station's fleet made.
+	launchingStation, launchingFleet string
 	// source and orderID name another station's order, whose entry is keyed by the session.
 	source, orderID string
 	session         string
@@ -365,6 +378,10 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	sh.AutoMerge = s.State.AutoMerge(sess.Name)
 	if s.Launcher != nil {
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, sess.Name)
+	}
+	// The scan reads the disk, so a ship that cannot be handed anyway skips it.
+	if sh.HandRefusal == "" && sh.SkillKind != "commodore" && sh.Status != StatusAnchored && sh.Status != StatusSailingOff {
+		sh.HandRefusal = s.handNoCommodore(sh.Fleet, sh.Harness, sh.Dir)
 	}
 	sh.OriginRepo = s.originRepo(checkoutOf(sh))
 	s.showDrafting(&sh)
@@ -429,7 +446,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 	sh := Ship{Session: session, Name: o["name"], Fleet: o["fleet"], FleetName: o["fleet-name"],
 		FleetColor: o["fleet-color"], Harness: o["harness"], Dir: o["dir"], Repo: filepath.Base(o["dir"]),
 		Source: o["source"], Panel: o["panel"], Title: o["title"], URL: o["url"], Link: o["link"], Titled: o["titled"] != "", OrderID: o["order"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Scout: o["scout"] != "", PromptKey: o["prompt-key"], Round: roundOf(o), Status: status(sess, now), Returning: o[sessionhost.OptReturning] != "",
-		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
+		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"], HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
 	if o["local-only"] != "" {
 		// The option only says the ship has a worktree: the name is Admiral's own, never text a ship could set.
 		sh.LocalOnly = true
@@ -517,6 +534,7 @@ func (s *Service) messageFor(c *server.Client) any {
 func (s *Service) StationShipsChanged() {
 	s.sweepSentOrders()
 	s.Hub.BroadcastOnceEach("ships", s.messageFor)
+	s.kickOnPeerChange()
 }
 
 func (s *Service) broadcast() {
@@ -797,6 +815,10 @@ func (s *Service) serveList(w http.ResponseWriter, r *http.Request) {
 	list := s.List()
 	if fleet, ok := actor.FleetOf(r.Context()); ok {
 		list = slices.DeleteFunc(list, func(sh Ship) bool { return sh.Fleet != fleet })
+		// The fleet's crossed ships run on another station, so only the relayed list shows them.
+		if s.StationShips != nil {
+			list = append(list, LaunchedFrom(s.StationShips(), s.StationID, fleet)...)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ships": list, "home": home.ID(s.Launcher.Home)})
 }
@@ -925,6 +947,10 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if theirs && req.Order != nil {
 		req.Text, req.Title, req.URL, req.Panel = req.Order.Text, req.Order.Title, req.Order.URL, req.Order.View
 	}
+	var layerPRs []string
+	if theirs && req.Order != nil { // only the order's own station reads its stack, so the layers arrive with it
+		layerPRs = slices.Clone(req.Order.Layers[:min(len(req.Order.Layers), maxFreshPerPoll)])
+	}
 	own := req.Source != "" && req.Round == 0 && !theirs
 	stack := req.Stack && own
 	layer, stackTitle := req.OrderID, ""
@@ -934,6 +960,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 			return Ship{}, lerr
 		}
 		stackTitle, req.URL, req.OrderID = title, url, url
+		layerPRs = s.Orders.StackPRs(req.Source, layer)
 	}
 	key := OrderKey{req.Source, req.OrderID}
 	if req.Source == "" && req.Round == 0 { // only a source's order sets a title and URL, so a client's never stand
@@ -1004,14 +1031,25 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if sh, held := s.ownHolder(issues, self); held && !another {
 			return Ship{}, issueHeld(holderOf(req, sh), sh.Session)
 		}
-		// Only a launch by hand gets past another station's claim, and a ship's own round is not a new claim.
-		byHand := another && !req.Automated()
-		if req.Round == 0 && !byHand {
-			peers := s.peerClaims()
-			for _, u := range issues {
-				if h, held := peers[claimKeyOf(u)]; held {
-					return Ship{}, peerHeld(req, h)
+	}
+	// Only a launch by hand gets past another station's claim, and a ship's own round is not a new claim.
+	// A stack's layers and the pull requests a freeform launch names are held like an order's own.
+	if byHand := another && !req.Automated(); req.Round == 0 && !byHand {
+		var peers map[string]Holder
+		for _, u := range slices.Concat(claimed(req), layerPRs, req.LaunchPRs) {
+			k := groupKeyOf(u)
+			if k == "" {
+				continue
+			}
+			if peers == nil {
+				peers = s.peerClaims()
+			}
+			if h, held := peers[k]; held {
+				what := "issue"
+				if claimKeyOf(u) == "" {
+					what = "PR"
 				}
+				return Ship{}, peerHeld(req, h, what)
 			}
 		}
 	}
@@ -1107,13 +1145,15 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if theirs {
 			s.setUnlistedOrder(key, req.OrderStation, req.Source, req.OrderID)
 		}
+		s.setUnlistedLaunching(key, req.LaunchingStation, req.LaunchingFleet)
 		s.setUnlistedIssues(key, req.URL, req.Issues, chat, req.RoutineKey, req.CommitmentKey, req.Fleet)
 	}
 	s.broadcast()
 	return s.ship(sess), nil
 }
 
-// claimed is the issues a launch holds: its slice, else its one issue URL when it came from a source's order, else the issue of the event that started it.
+// claimed is the issues a launch holds: its slice, else its one URL when it came from a source's order, else the issue or pull request of the event that started it.
+// A pull request is checked against other stations' claims alone.
 func claimed(req launcher.Request) []string {
 	if len(req.Issues) > 0 {
 		return req.Issues
@@ -1121,7 +1161,7 @@ func claimed(req launcher.Request) []string {
 	if req.Source != "" && req.URL != "" {
 		return []string{req.URL}
 	}
-	if _, ok := ClaimKey(req.EventURL); ok {
+	if groupKeyOf(req.EventURL) != "" {
 		return []string{req.EventURL}
 	}
 	return nil
@@ -1202,6 +1242,19 @@ func (s *Service) setUnlistedOrder(key OrderKey, station, source, orderID string
 	}
 }
 
+// setUnlistedLaunching names the station and fleet that launched an unlisted entry's ship.
+func (s *Service) setUnlistedLaunching(key OrderKey, station, fleet string) {
+	if station == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.listing[key]; ok {
+		u.launchingStation, u.launchingFleet = station, fleet
+		s.listing[key] = u
+	}
+}
+
 func (s *Service) holdUnlisted(key OrderKey, session, panel string, resources []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1228,7 +1281,7 @@ func (s *Service) Pending() []Ship {
 		if key.Source == "" {
 			source, orderID = u.source, u.orderID
 		}
-		out = append(out, Ship{Session: u.session, Source: source, OrderID: orderID, Chat: u.chat, Routine: u.routine, Commitment: u.commitment, Fleet: u.fleet, Panel: u.panel, Resources: u.resources, URL: u.url, Issues: u.issues, Status: StatusUnderway, OrderStation: u.orderStation,
+		out = append(out, Ship{Session: u.session, Source: source, OrderID: orderID, Chat: u.chat, Routine: u.routine, Commitment: u.commitment, Fleet: u.fleet, Panel: u.panel, Resources: u.resources, URL: u.url, Issues: u.issues, Status: StatusUnderway, OrderStation: u.orderStation, LaunchingStation: u.launchingStation, LaunchingFleet: u.launchingFleet,
 			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}})
 	}
 	return out

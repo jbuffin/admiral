@@ -152,12 +152,14 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 	if !ok {
 		return nil, nil, nil, false
 	}
-	drop := []string{"fleet", "station_fleet", "link", "source", "order_id", "issues", "order", "order_station"}
+	drop := []string{"fleet", "station_fleet", "link", "source", "order_id", "issues", "order", "order_station", "launching_fleet", "launching_station"}
 	if ordered {
 		drop = append(drop, "text")
 	}
 	dropKeys(fields, drop...)
 	fields["fleet"], _ = json.Marshal(fleet)
+	// The running station can't know which fleet launched, so the relay names it; the station comes from the caller's token.
+	fields["launching_fleet"], _ = json.Marshal(asked.Fleet)
 	// Claimed last, so a refusal above leaves no order held.
 	if ordered {
 		got, lerr := r.Orders.ClaimOrder(launcher.OrderAsk{Source: asked.Source, OrderID: asked.OrderID,

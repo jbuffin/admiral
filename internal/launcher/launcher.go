@@ -38,6 +38,8 @@ type SentOrder struct {
 	URL   string `json:"url"`
 	Repo  string `json:"repo"`
 	View  string `json:"view"`
+	// Layers is the pull request of each layer of a stack order, which only its own station can read.
+	Layers []string `json:"layers,omitempty"`
 }
 
 // OrderAsk is a launch of one of this station's orders on another station.
@@ -89,6 +91,9 @@ type Request struct {
 	Order *SentOrder `json:"order"`
 	// OrderStation is the station holding the order's source, when that is not this one.
 	OrderStation string `json:"-"`
+	// LaunchingStation and LaunchingFleet name the paired station and its fleet that launched this ship across a fleet link; only a station caller's launch sets them.
+	LaunchingStation string `json:"-"`
+	LaunchingFleet   string `json:"-"`
 	// ChatMessage is the id of the chat message the launch answers; it keys the launch as chat:<id>.
 	ChatMessage string `json:"chat_message"`
 	// Anyway gives a chat launch a fresh key so the same message can launch twice; on the engineer's order or issue launch it also allows a second ship on one a ship holds.
@@ -354,7 +359,7 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 	}
 	opts := [][2]string{{"name", ""}, {"fleet", fleet.Key}, {"fleet-name", fleet.Name}, {"fleet-color", fleet.Color},
 		{"harness", req.Harness}, {"dir", req.Dir}, {"skill", skill}, {"source", req.Source},
-		{"order", req.OrderID}, {"order_station", req.OrderStation}, {"launched", launched}, {"first-launched", firstLaunched}, {"title", orderTitle(req)}, {"url", cmp.Or(req.URL, req.EventURL)}, {"link", req.Link}, {"titled", titledOption(req)}, {"issues", strings.Join(req.Issues, ",")}, {"panel", req.Panel}, {"resources", strings.Join(req.Resources, ",")}, {"prs", strings.Join(req.PRs, ",")}, {"launch-prs", strings.Join(req.LaunchPRs, ",")},
+		{"order", req.OrderID}, {"order_station", req.OrderStation}, {"launching-station", req.LaunchingStation}, {"launching-fleet", req.LaunchingFleet}, {"launched", launched}, {"first-launched", firstLaunched}, {"title", orderTitle(req)}, {"url", cmp.Or(req.URL, req.EventURL)}, {"link", req.Link}, {"titled", titledOption(req)}, {"issues", strings.Join(req.Issues, ",")}, {"panel", req.Panel}, {"resources", strings.Join(req.Resources, ",")}, {"prs", strings.Join(req.PRs, ",")}, {"launch-prs", strings.Join(req.LaunchPRs, ",")},
 		{"model", req.Model}, {"skill-kind", req.Skill.Kind}, {"round", roundOption(req.Round)}, {"via", req.Via}, {"chat", req.ChatOption()}, {"routine", req.RoutineKey}, {"commitment", req.CommitmentKey}, {"scout", scoutOption(req.Scout)}, {"drafting", scoutOption(req.Drafting)}, {"prompt-key", req.PromptKey}}
 	for _, o := range opts {
 		if hasControl(o[1]) {
@@ -393,8 +398,7 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 			skill = resolved
 		}
 		if req.Skill.Kind == "commodore" {
-			name, ok := skillindex.FindCommodore(req.Harness, dock.Environ(), req.Dir)
-			ok = ok && skillindex.SafeInvocation(name)
+			name, ok := CommodoreInvocation(dock, req.Dir)
 			if !ok {
 				return Checked{}, refuse(http.StatusBadRequest, "Commodore not found for %s in fleet %s", req.Harness, fleet.Name)
 			}
@@ -450,6 +454,12 @@ func asError(err error) *Error {
 		return e
 	}
 	return refuse(http.StatusBadRequest, "%v", err)
+}
+
+// CommodoreInvocation is the Commodore skill a launch of dock in dir would use, the check that refuses a Commodore launch.
+func CommodoreInvocation(dock config.Harness, dir string) (string, bool) {
+	name, ok := skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
+	return name, ok && skillindex.SafeInvocation(name)
 }
 
 // Nothing is created when Launch refuses.

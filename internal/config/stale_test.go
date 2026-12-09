@@ -13,7 +13,7 @@ import (
 func TestAPresetSaveReadsThePresetFromTheFileNotTheLoadedConfig(t *testing.T) {
 	dir := t.TempDir()
 	stale := `{"version":1,"fleets":{"work":{"name":"Work"}}}`
-	hand := `{"version":1,"fleets":{"work":{"name":"Work","preset":"home","limits":{"write_deny":[".env"]}}}}`
+	hand := `{"version":1,"fleets":{"work":{"name":"Work","preset":"home","limits":{"quiet_hours":[{"start":"22:00","end":"06:00","weekdays":["fri"]}]}}}}`
 	loaded, err := Parse([]byte(stale))
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestAPresetSaveReadsThePresetFromTheFileNotTheLoadedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := cfg.Fleets[0].Limits
-	if cfg.Fleets[0].Preset != standing.Home || len(l.WriteDeny) != 1 || l.WallClockMinutes != 30 {
-		t.Errorf("preset %q, write_deny %v, wall clock %d; want home with the hand-edited write_deny kept", cfg.Fleets[0].Preset, l.WriteDeny, l.WallClockMinutes)
+	if cfg.Fleets[0].Preset != standing.Home || len(l.QuietHours) != 1 || l.WallClockMinutes != 30 {
+		t.Errorf("preset %q, quiet windows %v, wall clock %d; want home with the hand-edited window kept", cfg.Fleets[0].Preset, l.QuietHours, l.WallClockMinutes)
 	}
 }

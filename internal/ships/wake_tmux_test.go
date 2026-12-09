@@ -139,6 +139,7 @@ func (stubOrder) Order(source, id string) (text, title, repo, url, panel string,
 	return "ORDER-TEXT-MARKER", "title", "", "", "p", nil
 }
 func (stubOrder) Stack(source, id string) (int, string, bool) { return 0, "", false }
+func (stubOrder) StackPRs(source, id string) []string         { return nil }
 
 func (stubOrder) Launched(source, id string) {}
 

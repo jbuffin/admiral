@@ -248,16 +248,22 @@ func (s Server) StartSession(spec SessionSpec) error {
 		// Last before the respawn, so the pane keeps remain-on-exit until the harness replaces the placeholder; only a batch split between the two reopens the window.
 		cmds = append(cmds, []string{"set-option", "-p", "-u", "-t", pane, "remain-on-exit"})
 	}
-	cmds = append(cmds, append([]string{"respawn-pane", "-k", "-t", pane, "-c", cdir, "--"}, spec.Argv...))
 
 	// The session is made on its own, so a failure here (the name taken, say)
 	// never kills a session that was not ours. remain-on-exit rides in the same invocation, so a placeholder
 	// that dies at once leaves a dead pane and not a closed session.
-	create := append([]string{"new-session", "-d", "-s", spec.Name, "-c", cdir, "--"}, placeholder...)
+	create := append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", spec.Name, "-c", cdir, "--"}, placeholder...)
 	create = append(create, ";", "set-option", "-p", "-t", pane, "remain-on-exit", "on")
-	if out, err := s.runSpawn(call{args: create}); err != nil {
-		return fmt.Errorf("tmux could not create the ship's session: %s", strings.TrimSpace(out))
+	created, err := s.runSpawn(call{args: create})
+	if err != nil {
+		return fmt.Errorf("tmux could not create the ship's session: %s", strings.TrimSpace(created))
 	}
+	paneEnv, err := s.paneEnvArgs(spec.Name, strings.TrimSpace(created))
+	if err != nil {
+		_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
+		return fmt.Errorf("could not make the ship's private tmux directory: %w", err)
+	}
+	cmds = append(cmds, respawnIsolated(pane, cdir, nil, paneEnv, spec.Argv))
 	// A pane's PATH is the one of the tmux client that spawns it, whatever the
 	// session environment says, so that client runs with the ship's PATH.
 	for _, batch := range batches(cmds) {
@@ -318,11 +324,11 @@ type CrewSpec struct {
 func (s Server) StartCrew(spec CrewSpec) error {
 	target := "=" + spec.Session + ":"
 	cdir := literalDir(spec.Dir)
-	win, err := s.runSpawn(call{args: append([]string{"new-window", "-d", "-P", "-F", "#{window_id}", "-t", target, "-n", spec.Name, "-c", cdir, "--"}, placeholder...)})
+	win, err := s.runSpawn(call{args: append([]string{"new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", target, "-n", spec.Name, "-c", cdir, "--"}, placeholder...)})
 	if err != nil {
 		return fmt.Errorf("tmux could not create the crew window: %s", strings.TrimSpace(win))
 	}
-	w := strings.TrimSpace(win)
+	w, pane, _ := strings.Cut(strings.TrimSpace(win), " ")
 	kill := func() { _, _ = s.run(call{args: []string{"kill-window", "-t", w}}) }
 	cmds := [][]string{
 		{"set-option", "-w", "-t", w, "remain-on-exit", "on"},
@@ -337,7 +343,12 @@ func (s Server) StartCrew(spec CrewSpec) error {
 	for _, o := range opts {
 		cmds = append(cmds, []string{"set-option", "-w", "-t", w, Prefix + o[0], o[1]})
 	}
-	respawn := []string{"respawn-pane", "-k", "-t", w, "-c", cdir}
+	paneEnv, err := s.paneEnvArgs(spec.Session, pane)
+	if err != nil {
+		kill()
+		return fmt.Errorf("could not make the ship's private tmux directory: %w", err)
+	}
+	var envKVs []string
 	keys := make([]string, 0, len(spec.Env))
 	for k := range spec.Env {
 		if k != "PATH" { // the window's PATH is the spawning client's
@@ -351,9 +362,9 @@ func (s Server) StartCrew(spec CrewSpec) error {
 			kill()
 			return &LimitError{fmt.Sprintf("environment variable %s is too long to launch", k)}
 		}
-		respawn = append(respawn, "-e", kv)
+		envKVs = append(envKVs, kv)
 	}
-	cmds = append(cmds, append(append(respawn, "--"), spec.Command...))
+	cmds = append(cmds, respawnIsolated(w, cdir, envKVs, paneEnv, spec.Command))
 	for _, batch := range batches(cmds) {
 		if out, err := s.runSpawn(call{args: batch, path: spec.ClientPath}); err != nil {
 			kill()
@@ -421,13 +432,25 @@ func noSocketAnswers(err error) bool {
 	return strings.Contains(m, "error connecting") && (strings.Contains(m, "(No such file or directory)") || strings.Contains(m, "(Connection refused)"))
 }
 
+// StartDetached starts a session no ship owns (the setup terminal's), on placeholder first to learn the pane id.
 func (s Server) StartDetached(name string, cols, rows int, env, argv []string) error {
-	args := []string{"new-session", "-d", "-s", name, "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}
-	for _, kv := range env {
-		args = append(args, "-e", kv)
+	target := "=" + name + ":"
+	size := []string{"-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}
+	created, err := s.runSpawn(call{args: append(append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}, size...), append([]string{"--"}, placeholder...)...)})
+	if err != nil {
+		return errors.Unwrap(err)
 	}
-	_, err := s.runSpawn(call{args: append(append(args, "--"), argv...)})
-	return errors.Unwrap(err)
+	kill := func() { _, _ = s.run(call{args: []string{"kill-session", "-t", target}}) }
+	paneEnv, err := s.paneEnvArgs(name, strings.TrimSpace(created))
+	if err != nil {
+		kill()
+		return fmt.Errorf("could not make the setup terminal's private tmux directory: %w", err)
+	}
+	if _, err := s.runSpawn(call{args: respawnIsolated(target, "", env, paneEnv, argv)}); err != nil {
+		kill()
+		return errors.Unwrap(err)
+	}
+	return nil
 }
 
 type ChatOptions struct {

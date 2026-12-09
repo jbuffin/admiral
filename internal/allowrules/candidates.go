@@ -105,7 +105,7 @@ func untrusted(p Prompt) string {
 	case p.Restricted:
 		return "it came from a restricted ship"
 	case p.Tier >= standing.T2:
-		return "its ship was launched by a T2–T4 event"
+		return "its ship was launched by a T2 or T3 event"
 	case p.Fleet == "":
 		return "the log names no fleet"
 	}

@@ -70,13 +70,18 @@ func (s *Service) RunMoored(ctx context.Context) {
 func (s *Service) PollMoored(ctx context.Context) {
 	s.pollMu.Lock()
 	defer s.pollMu.Unlock()
-	if s.GitHub == nil {
-		return
-	}
 	s.mooredMu.Lock()
 	s.loadMoored()
 	recs := s.notLive(s.moored)
 	s.mooredMu.Unlock()
+	view := s.groupView()                              // one read for the drop and for the rounds this poll decides
+	recs, dropped := s.dropTakenOver(recs, view.peers) // before any round or landing, and with no GitHub needed
+	if dropped {
+		s.broadcast()
+	}
+	if s.GitHub == nil {
+		return
+	}
 	byFleet := map[string][]moor.Record{}
 	var fleets []string
 	for _, r := range recs {
@@ -203,7 +208,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 				s.land(ctx, r.Session, targets) // landing comes before a feedback round
 				continue
 			}
-			s.decide(ctx, r, st)
+			s.decide(ctx, r, st, view)
 		}
 		s.fetchMergeMethods(ctx, fleet, gh, byFleet[fleet])
 	}
@@ -214,7 +219,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 
 // decide reads a ship's wake state and the answered PRs, and either wakes the ship for a feedback round or
 // saves what the poll first saw. A refusal that clears later leaves the state alone, so the next poll decides the same way.
-func (s *Service) decide(ctx context.Context, r moor.Record, answers map[string]moor.Status) {
+func (s *Service) decide(ctx context.Context, r moor.Record, answers map[string]moor.Status, view groupView) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -238,6 +243,10 @@ func (s *Service) decide(ctx context.Context, r moor.Record, answers map[string]
 		return
 	}
 	d := moor.DecideWake(moor.WakeInput{Record: wr, State: state, Answers: answers, Reviewers: reviewers, Now: now, Debounce: s.WakeDebounce})
+	if d.Wake && !view.settled() { // a station not yet heard from may carry one of these PRs
+		s.holdRound(r, view.unsettled)
+		return
+	}
 	next, batches, ok := s.propose(r, state, d, now)
 	if !ok {
 		return

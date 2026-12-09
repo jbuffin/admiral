@@ -291,8 +291,8 @@ func TestAChildAnotherStationHoldsIsNotFailedAndLaunchesOnceTheClaimIsGone(t *te
 	}
 	g.camp.set(readOf(ready(21)))
 	g.tick()
-	if ch, recorded := g.children(c.ID)[issue(21)]; recorded {
-		t.Errorf("child = %+v after the refusal; want nothing recorded", ch)
+	if ch := g.children(c.ID)[issue(21)]; ch.State == ledger.ChildFailed {
+		t.Errorf("child = %+v after the refusal; want it held, not failed", ch)
 	}
 	if n := len(g.cards.cards()); n != 0 {
 		t.Errorf("%d cards %+v, want none", n, g.cards.cards())

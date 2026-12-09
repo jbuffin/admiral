@@ -175,6 +175,7 @@ func (o *recordingOrders) Order(source, id string) (text, title, repo, url, pane
 	return "", "", "", "", "", nil
 }
 func (*recordingOrders) Stack(source, id string) (int, string, bool) { return 0, "", false }
+func (*recordingOrders) StackPRs(source, id string) []string         { return nil }
 
 func (o *recordingOrders) Launched(source, id string) {}
 

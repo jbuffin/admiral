@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // The layer labels an Input's Layers map is keyed by.
@@ -143,20 +145,19 @@ func ignoredLayer(label string, admiral bool) bool {
 }
 
 func readLayer(label, dir string, standing map[string]*Member) (errs, warns []Diagnostic) {
-	layerReal := realPath(dir)
 	names, err := memberFiles(dir)
 	if err != nil {
 		return []Diagnostic{newDiag(label, "", "unreadable", "", "layer directory can't be listed: "+strerror(err))}, nil
 	}
 	for _, name := range names {
 		stem := strings.TrimSuffix(name, ".md")
-		m, found, refused, raw, err := readMember(filepath.Join(dir, name), layerReal, label, stem)
+		m, found, refused, raw, err := readMember(filepath.Join(dir, name), dir, label, stem)
 		if err != nil {
 			errs = append(errs, err.diagnostic(label, name))
 			continue
 		}
 		warns = append(warns, found...)
-		if shared, problem := ReadSidecar(dir, layerReal, stem, raw); problem != nil {
+		if shared, problem := ReadSidecar(dir, dir, stem, raw); problem != nil {
 			warns = append(warns, newDiag(label, stem+SidecarSuffix, "shared-unreadable", "", problem.Error()))
 		} else {
 			m.Shared = shared
@@ -270,8 +271,10 @@ func realPath(p string) string {
 	return filepath.Clean(p)
 }
 
-func within(path, root string) bool {
-	return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/")
+// within reports whether path is the layer directory or below it; a path or directory that cannot be resolved is not within.
+func within(path, layerDir string) bool {
+	ok, err := pathid.Inside(path, layerDir)
+	return err == nil && ok
 }
 
 func strerror(err error) string {

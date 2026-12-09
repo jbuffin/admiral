@@ -137,6 +137,7 @@ Per fleet and global. It can be turned on from the UI, `admiral hold`, a T1 Slac
 
 - Amends [ADR 0015](0015-outcomes-are-an-append-only-history-beside-tmux.md): `launched` gains a `trigger` field that points at the trigger-log record. The trigger log is a second append-only file beside the outcome log, and Admiral reads it back for Recent runs and the circuit breaker.
 - Amends [ADR 0017](0017-autopilot-counts-retros-from-the-outcome-log.md): routine runs and the circuit breaker are counted from the trigger log, not the outcome log.
+- Amended 2026-12-09: the spend caps (`spend.lookout_call_usd`, `daily_worker_usd`, `reviewer_call_usd`), `write_deny` and the T4 ceiling were removed. Spend never measured ship spend, and the other two were never enforced. The Lookout and reviewer keep a fixed per-call budget, and an unreadable trigger log still holds events at a proposal, as `launch_counts_unknown`.
 - Touches [ADR 0001](0001-local-web-app-served-from-the-mac.md) (T1 is a second way to know the engineer), [ADR 0006](0006-order-sources-are-subprocess-plugins.md) (sources supply tier metadata) and [ADR 0010](0010-fleets-are-set-up-by-admiral-setup-in-a-json-config.md) (allowlists and Limits live in the fleet config).
 - AdmiralBot never sees an outside event's raw text: only cards built from the Lookout's fields.
 - How Teams proves a sender is still channel plumbing, open on the map.

@@ -92,8 +92,7 @@ func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
 	defer s.setupMu.Unlock()
 	srv := s.server()
 	if !srv.HasSession(context.Background(), sessionhost.SetupName) {
-		// The session environment is spelled out: a tmux server that outlived an
-		// earlier Admiral would otherwise hand setup that one's.
+		// Spelled out, so a tmux server that outlived an earlier Admiral hands setup none of its environment.
 		env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH")}
 		if err := srv.StartDetached(sessionhost.SetupName, 100, 30, env, []string{s.Setup.Exe, "setup"}); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start setup: " + err.Error()})

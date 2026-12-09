@@ -21,7 +21,6 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/sources"
-	"github.com/jbuffin/admiral/internal/standing"
 )
 
 // routineShips adapts the ship service to what the routines scheduler needs.
@@ -89,11 +88,11 @@ func wakeOn(ctx context.Context, changed func() <-chan struct{}, fns ...func()) 
 }
 
 // listedShips is what the routines read of every ship the host lists.
-func listedShips(list func() []ships.Ship) func() []routines.ListedShip {
+func listedShips(list func() []ships.Ship, station string) func() []routines.ListedShip {
 	return func() []routines.ListedShip {
 		var out []routines.ListedShip
 		for _, sh := range list() {
-			out = append(out, routines.ListedShip{Session: sh.Session, Fleet: sh.Fleet, Routine: sh.Routine, Launched: sh.Launched, Status: sh.Status})
+			out = append(out, routines.ListedShip{Session: sh.Session, Fleet: sh.OwnerFleet(station), Routine: sh.Routine, Launched: sh.Launched, Status: sh.Status})
 		}
 		return out
 	}
@@ -141,10 +140,14 @@ func wallClockEnder(host *sessionhost.Host) func(session string, minutes int) er
 	}
 }
 
-// peerHolder reads only issue claims: a PR is held by this station's ships alone.
+// peerHolder reads another station's claims: its issues, and the pull requests its moored ships carry.
+// A PR this station's ships carry is not a group claim, so it is held here by those ships alone.
 func peerHolder(group func() map[string]ships.Holder) func(fleet, ref string) (string, string, bool) {
 	return func(_, ref string) (string, string, bool) {
 		k, ok := ships.ClaimKey(ref)
+		if !ok {
+			k, ok = ships.PRKey(ref)
+		}
 		if !ok {
 			return "", "", false
 		}
@@ -158,11 +161,11 @@ func peerHolder(group func() map[string]ships.Holder) func(fleet, ref string) (s
 
 // wireEvents routes each source event to the scheduler, and answers an event routine's catalog check from the sources.
 // A held ship's dedupe_key is read from the trigger record that launched it.
-func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.Scheduler, list func() []ships.Ship, group func() map[string]ships.Holder, lk *lookout.Lookout, rv *reviewer.Reviewer, acts *lookout.Acts, hostRuns bool) {
+func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.Scheduler, list func() []ships.Ship, group func() map[string]ships.Holder, lk *lookout.Lookout, rv *reviewer.Reviewer, acts *lookout.Acts, hostRuns bool, station string) {
 	sched.Enrich = lk.Enrich
 	sched.Review = rv.Review
 	sched.Acts = acts
-	listed := listedShips(list)
+	listed := listedShips(list, station)
 	sched.Listed = listed
 	sched.Live = routines.EventLive{Listed: listed, Ships: func(fleet string) []routines.LiveShip {
 		recs, err := store.Records(fleet)
@@ -213,9 +216,9 @@ func wireEvents(sup *sources.Supervisor, store *routines.Store, sched *routines.
 	}
 }
 
-// newReviewer builds the step reviewer on the same fleet judge harness and Limits as the Lookout.
+// newReviewer builds the step reviewer on the same fleet judge harness as the Lookout.
 func newReviewer(lk *lookout.Lookout) *reviewer.Reviewer {
-	return &reviewer.Reviewer{Choose: lk.Choose, Limits: lk.Limits}
+	return &reviewer.Reviewer{Choose: lk.Choose}
 }
 
 // newLookout builds the Lookout for a fleet's judge harness; the item's text is read through the fleet's GitHub client.
@@ -227,10 +230,6 @@ func newLookout(home string, cfg *config.Manager, repos config.RepoLookup, sup *
 				return judge.Choice{}, errors.New("no such fleet")
 			}
 			return judge.Choose(f, capabilities.Open(home))
-		},
-		Limits: func(fleet string) standing.Limits {
-			f, _ := cfg.Current().Fleet(fleet)
-			return f.Limits
 		},
 		Repos: repos,
 		Item: func(ctx context.Context, ev routines.Event) (string, string, error) {

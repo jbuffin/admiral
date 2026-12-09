@@ -101,7 +101,9 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	}
 	socketShips(t, ships, "on station A", []string{idB + "/" + own.Session}, nil)
 
-	code, body = launch(map[string]any{"dir": wb.checkout("proj"), "station_fleet": "w", "link": true})
+	// Whatever launching fleet or station the browser names, the ship carries the asked fleet and A's own ID.
+	code, body = launch(map[string]any{"dir": wb.checkout("proj"), "station_fleet": "w", "link": true,
+		"launching_fleet": "forged", "launching_station": idB})
 	if code != http.StatusCreated {
 		t.Fatalf("launch on station B through A = %d, want 201: %s", code, body)
 	}
@@ -111,7 +113,21 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	if _, err := wa.tmux("has-session", "-t", "="+ship.Session); err == nil {
 		t.Errorf("station A runs a session %s too", ship.Session)
 	}
-	socketShips(t, ships, "on station A", []string{idB + "/" + own.Session, idB + "/" + ship.Session}, nil)
+	socketShips(t, ships, "on station A", []string{idB + "/" + own.Session, idB + "/" + ship.Session}, func(m shipsMessage) bool {
+		for _, sh := range m.Ships {
+			switch sh.Session {
+			case ship.Session:
+				if sh.LaunchingStation != idA || sh.LaunchingFleet != "w" {
+					return false
+				}
+			case own.Session:
+				if sh.LaunchingStation != "" || sh.LaunchingFleet != "" {
+					t.Errorf("the ship launched in B's own fleet lists launching %q/%q, want none: it crossed nothing", sh.LaunchingStation, sh.LaunchingFleet)
+				}
+			}
+		}
+		return true
+	})
 
 	want := []string{idA + "/w", idB + "/w"}
 	slices.Sort(want)

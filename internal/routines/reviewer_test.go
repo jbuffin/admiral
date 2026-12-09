@@ -99,7 +99,7 @@ func TestAnA3RoutineInAFleetWithChecksIsJudgedAndAllowKeepsItLaunchedAtA3WithThe
 		t.Errorf("record verdict, check and reason = %q, %q, %q, want allow, %s and the reviewer's reason", rec.Verdict, rec.CheckID, rec.ReviewerReason, idOne)
 	}
 	if len(rec.Costs) != 1 || rec.Costs[0] != (routines.Cost{Call: "reviewer", USD: 0.04}) {
-		t.Errorf("record costs = %+v, want the reviewer's 0.04 counted toward the day's spend", rec.Costs)
+		t.Errorf("record costs = %+v, want the reviewer's 0.04 kept on the record", rec.Costs)
 	}
 }
 
@@ -244,20 +244,16 @@ func TestAFleetWithChecksAndNoReviewerWiredAsksInsteadOfLaunching(t *testing.T) 
 	}
 }
 
-func TestDailySpendReachedByThisEventsEarlierCostsMeansAskWithNoCall(t *testing.T) {
+func TestTheReviewerJudgesEachRoutineOnceWhateverTheEventsEarlierCostsAre(t *testing.T) {
 	v := newReviewed(t)
-	limits := a3Limits()
-	limits.Spend.DailyWorkerUSD = 1.00
-	v.withEvents(limits)
+	v.onRoutine(routines.Act, func(r *routines.Routine) { r.Name = "Second sweep" })
+	v.reply = answers(standing.Ask, idOne, "judged", routines.Cost{Call: "reviewer", USD: 1000})
 	v.sched.Enrich = func(routines.Event) routines.Enrichment {
-		return routines.Enrichment{Costs: []routines.Cost{{Call: "lookout", USD: 1.00}}}
+		return routines.Enrichment{Costs: []routines.Cost{{Call: "lookout", USD: 1000}}}
 	}
-	_, rec := v.send()
-	if n := len(v.calls()); n != 0 {
-		t.Errorf("%d reviewer calls, want none once the Lookout's cost reached the day's cap", n)
-	}
-	if rec.Outcome != routines.Proposed || rec.Verdict != "ask" || !strings.Contains(rec.ReviewerReason, "daily spend") {
-		t.Errorf("record = %+v, want proposed, verdict ask and a reviewer reason naming the daily spend", rec)
+	v.sched.HandleEvent(evFrom("Eng"))
+	if n := len(v.calls()); n != 2 {
+		t.Errorf("%d reviewer calls, want one per routine however heavy the event's earlier costs are", n)
 	}
 }
 
@@ -294,28 +290,6 @@ func TestTwoA3RoutinesOnOneEventAreJudgedTwiceEachCostOnItsOwnRecordAndTheLookou
 	}
 	if lookouts != 1 || reviewers != 2 {
 		t.Errorf("%d Lookout and %d reviewer costs across the two records, want 1 and 2", lookouts, reviewers)
-	}
-}
-
-func TestAnEarlierReviewerCostOfThisEventCountsTowardTheDailySpendForTheNextRoutine(t *testing.T) {
-	v := newReviewed(t)
-	second := v.onRoutine(routines.Act, func(r *routines.Routine) { r.Name = "Second sweep" })
-	limits := a3Limits()
-	limits.Spend.DailyWorkerUSD = 0.15
-	v.withEvents(limits)
-	v.reply = answers(standing.Ask, idOne, "judged", routines.Cost{Call: "reviewer", USD: 0.15})
-	v.sched.HandleEvent(evFrom("Eng"))
-	if n := len(v.calls()); n != 1 {
-		t.Errorf("%d reviewer calls, want 1: the first call's 0.15 reached the cap before the second routine", n)
-	}
-	var spent int
-	for _, r := range []routines.Routine{v.r, second} {
-		if rec := v.latest(r); strings.Contains(rec.ReviewerReason, "daily spend") {
-			spent++
-		}
-	}
-	if spent != 1 {
-		t.Errorf("%d records name the daily spend as the reviewer reason, want exactly the second routine's", spent)
 	}
 }
 

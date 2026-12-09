@@ -17,6 +17,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/campaigns"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
 
@@ -32,6 +33,35 @@ func ClaimKey(url string) (key string, ok bool) {
 		return "", false
 	}
 	return strings.ToLower(fmt.Sprintf("https://%s/%s/%s/issues/%d", r.Host, r.Owner, r.Repo, r.Number)), true
+}
+
+// maxPRKeyURL is the longest URL PRKey reads: a peer's ship list is its own input, and a real PR URL is far shorter.
+const maxPRKeyURL = 512
+
+// PRKey normalizes a pull request URL, or the page of one, for the claim across the group; ok is false for any other URL.
+// It agrees with urlKey on an exact PR URL.
+func PRKey(url string) (key string, ok bool) {
+	u := strings.TrimSpace(url)
+	if len(u) > maxPRKeyURL {
+		return "", false
+	}
+	if i := strings.IndexByte(u, '#'); i >= 0 {
+		u = u[:i]
+	}
+	pr := conversation.FirstPRURL(u)
+	if pr == "" {
+		return "", false
+	}
+	return urlKey(pr), true
+}
+
+// groupKeyOf is the key a URL holds in the group's claims: an issue's ClaimKey, else a pull request's PRKey, else "".
+func groupKeyOf(url string) string {
+	if k, ok := ClaimKey(url); ok {
+		return k
+	}
+	k, _ := PRKey(url)
+	return k
 }
 
 // ClaimsOf maps each claimed issue (by ClaimKey) to the name of a listed ship holding it, of any status.
@@ -63,13 +93,14 @@ func holderOf(req launcher.Request, sh Ship) string {
 	return cmpName(sh.Name, sh.Session)
 }
 
-// Holder is a ship holding an issue in the group; Station and StationID are empty for this station's own.
+// Holder is a ship holding an issue, or a pull request its moored ship carries, in the group; Station and StationID are empty for this station's own.
 type Holder struct {
 	Ship               Ship
 	Station, StationID string
 }
 
-// GroupClaims maps each issue claimed on any station of the group (by ClaimKey) to its holder. This station's claim wins,
+// GroupClaims maps each issue claimed on any station of the group (by ClaimKey), and each pull request a paired station's
+// moored ship carries (by PRKey), to its holder. This station's claim wins, none of its own is on a pull request,
 // and a launch in flight here has only the holder's text as its ship's name.
 func (s *Service) GroupClaims() map[string]Holder {
 	out := s.peerClaims()
@@ -97,7 +128,7 @@ func (s *Service) ownHolder(issues []string, self string) (Ship, bool) {
 	return Ship{}, false
 }
 
-// peerClaims is the issues other stations' listed ships hold; their pending launches are not seen.
+// peerClaims is the issues other stations' listed ships hold and the pull requests their moored ships carry; their pending launches are not seen.
 func (s *Service) peerClaims() map[string]Holder {
 	out := map[string]Holder{}
 	if s.StationShips == nil {
@@ -112,20 +143,30 @@ func (s *Service) peerClaims() map[string]Holder {
 		if json.Unmarshal(raw, &sh) != nil {
 			continue
 		}
+		holder := Holder{Ship: sh, Station: cmp.Or(names[sh.Station], "another station"), StationID: sh.Station}
 		for k := range claimingShips([]Ship{sh}) {
-			out[k] = Holder{Ship: sh, Station: cmp.Or(names[sh.Station], "another station"), StationID: sh.Station}
+			out[k] = holder
+		}
+		if sh.Status != StatusMoored {
+			continue
+		}
+		for _, pr := range sh.PRs {
+			if k, ok := PRKey(pr.URL); ok {
+				out[k] = holder
+			}
 		}
 	}
 	return out
 }
 
 // peerHeld refuses for another station's claim. Fleet keys of two stations are unrelated, so AdmiralBot sees only the fleet's name.
-func peerHeld(req launcher.Request, h Holder) *launcher.Error {
+// A pull request's claim reads the same, but for what it is on.
+func peerHeld(req launcher.Request, h Holder, what string) *launcher.Error {
 	holder := h.Ship.Session
 	if req.ByFleet != "" {
 		holder = "a ship in fleet " + cmpName(h.Ship.FleetName, h.Ship.Fleet)
 	}
-	lerr := issueHeld(holder+" on "+h.Station, h.Ship.Session)
+	lerr := held(what, holder+" on "+h.Station, h.Ship.Session)
 	lerr.HeldStation, lerr.HeldStationID = h.Station, h.StationID
 	return lerr
 }
@@ -284,9 +325,13 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 }
 
 func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
-	var req launcher.Request
+	// The launching fleet is read from the body here, since Request keeps it out of every other decode.
+	var sent struct {
+		launcher.Request
+		LaunchingFleet string `json:"launching_fleet"`
+	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
-	if err := dec.Decode(&req); err != nil {
+	if err := dec.Decode(&sent); err != nil {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 		return
 	}
@@ -295,6 +340,7 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: data after the request")
 		return
 	}
+	req := sent.Request
 	// a campaign's skill, text and refusals are set by its own route, not the client's
 	if req.Source == config.ReservedSourceKey {
 		writeError(w, http.StatusBadRequest, "launch a campaign's child through its campaign")
@@ -317,6 +363,11 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		return
 	} else {
 		req.OrderStation = station
+	}
+	// A fleet launch is the station's own fleet's work, so only a launch across a link names the launching fleet.
+	// An older relay names no fleet, and half a record would stand the running fleet back with nobody to take over.
+	if station != "" && sent.LaunchingFleet != "" && !r.URL.Query().Has(launcher.FleetLaunchQuery) {
+		req.LaunchingStation, req.LaunchingFleet = station, sent.LaunchingFleet
 	}
 	if !req.AutoMerge {
 		s.launchRequest(w, r, req)
@@ -375,8 +426,11 @@ func launchKind(req launcher.Request) string {
 
 func claimKeyOf(url string) string { k, _ := ClaimKey(url); return k }
 
-func issueHeld(holder, session string) *launcher.Error {
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this issue already has a ship (" + holder + ")", Cause: launcher.CauseIssueHeld, HeldBy: session}
+func issueHeld(holder, session string) *launcher.Error { return held("issue", holder, session) }
+
+// held keeps the issue_held cause for a pull request too, so routines, campaigns and AdmiralBot hold it without change.
+func held(what, holder, session string) *launcher.Error {
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this " + what + " already has a ship (" + holder + ")", Cause: launcher.CauseIssueHeld, HeldBy: session}
 }
 
 func (s *Service) setUnlistedIssues(key OrderKey, url string, issues []string, chat, routine, commitment, fleet string) {

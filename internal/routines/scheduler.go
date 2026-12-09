@@ -91,7 +91,7 @@ type Scheduler struct {
 	GitHubHosts func(fleet string) []string
 	// Holder names the session of a listed ship that already has the ref (ships.RefHolder over the listing); an event on it is skipped. Nil holds nothing.
 	Holder func(fleet, ref string) (session string, ok bool)
-	// PeerHolder names another station's ship that claims the issue ref, and its station. Nil holds nothing.
+	// PeerHolder names another station's ship that claims the issue or pull request ref, and its station. Nil holds nothing.
 	PeerHolder func(fleet, ref string) (session, station string, ok bool)
 	// Enrich is where a Lookout adds the dedupe_key, repo, labels and costs before the decision. Nil adds nothing.
 	Enrich func(Event) Enrichment

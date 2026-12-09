@@ -19,7 +19,7 @@ A device, the AdmiralBot app included, pairs with one station ([ADR 0032](0032-d
 - **A device paired with two stations** gets every push twice. Admiral allows it and does not warn.
 - **A device's station offline.** The device gets no pushes from the group until its station is back; nothing delivers in its place.
 - **Usage.** A ship's usage stays with the ship. The usage page and its quota show only the station the engineer opened, as Preferences does, with no totals across the group. Logins are not matched by account across stations, so a shared login is never counted twice, and a fleet's quota hold reads its own station's quota.
-- **Worker spend** stays per fleet on its own station, with no total or cap across the group.
+- **Worker spend** stays per fleet on its own station, with no total or cap across the group. (Amended 2026-12-09: the daily worker spend cap was removed, see [ADR 0025](0025-outside-events-are-quarantined.md).)
 
 ## Considered options
 

@@ -116,6 +116,9 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	case handNotClaude(session, o["harness"]) != "":
 		writeError(w, http.StatusConflict, handNotClaude(session, o["harness"]))
 		return
+	case s.handNoCommodore(o["fleet"], o["harness"], o["dir"]) != "":
+		writeError(w, http.StatusConflict, s.handNoCommodore(o["fleet"], o["harness"], o["dir"]))
+		return
 	case o["scout"] != "":
 		writeError(w, http.StatusBadRequest, "a scout cannot be handed on: make it a fresh launch instead")
 		return
@@ -168,6 +171,25 @@ func handNotClaude(session, harness string) string {
 		return ""
 	}
 	return "ship " + session + " runs on " + harness + ": only a Claude ship can be handed to Commodore"
+}
+
+// handNoCommodore is why a ship cannot be handed because its dock has no Commodore a relaunch could use, or "".
+func (s *Service) handNoCommodore(fleetKey, harness, dir string) string {
+	if s.Launcher == nil || s.Launcher.Config == nil {
+		return ""
+	}
+	fleet, ok := s.Launcher.Config().Fleet(fleetKey)
+	if !ok {
+		return "fleet " + fleetKey + " is no longer in the config: a relaunch could not happen"
+	}
+	dock, ok := fleet.Harness(harness)
+	if !ok {
+		return "fleet " + fleet.Name + " has no " + harness + " dock any more: a relaunch could not happen"
+	}
+	if _, found := launcher.CommodoreInvocation(dock, dir); found {
+		return ""
+	}
+	return "Commodore is not installed for " + harness + " in fleet " + fleet.Name + ": install it first, then hand the ship"
 }
 
 // handBlocked says why a ship cannot be handed because of how it was launched, or "". It fails closed: a trigger log
@@ -366,6 +388,10 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 		s.failHand(sess, e, why)
 		return
 	}
+	if why := s.handNoCommodore(e.fleet, e.harness, e.dir); why != "" {
+		s.failHand(sess, e, why)
+		return
+	}
 	req := e.req
 	req.Text = ref
 	s.hands.Delete(name) // stopShip would read a hand still held as one the engineer cut short
@@ -418,7 +444,7 @@ func handLaunch(sess sessionhost.Session, id string) launcher.Request {
 	o := sess.Options
 	round := roundOf(o)
 	return launcher.Request{Fleet: o["fleet"], Harness: o["harness"], Dir: o["dir"], Model: o["model"],
-		Skill: launcher.Skill{Kind: "commodore"}, Source: o["source"], OrderID: o["order"], OrderStation: o["order_station"], Title: o["title"], URL: o["url"], Link: o["link"],
+		Skill: launcher.Skill{Kind: "commodore"}, Source: o["source"], OrderID: o["order"], OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"], Title: o["title"], URL: o["url"], Link: o["link"],
 		Issues: splitResources(o["issues"]), Panel: o["panel"], Resources: splitResources(o["resources"]), PRs: splitResources(o["prs"]),
 		Name: o["name"], Session: sess.Name, Round: round + 1, By: "hand", Via: o["via"], FirstLaunched: firstLaunched(o),
 		ChatKey: o["chat"], RoutineKey: o["routine"], CommitmentKey: o["commitment"], ResumeConversation: id}

@@ -29,7 +29,6 @@ const fullLimits = `{
     "t1": {"level": "A4", "asks_first": true},
     "t2": {"level": "A3", "restricted": "draft_fix"},
     "t3": {"level": "A1"},
-    "t4": {"level": "A3", "restricted": "investigate", "threshold": {"events": 8, "days": 7, "level": "A3", "restricted": "draft_fix"}},
     "fleet": {"level": "A4"}
   },
   "sender_allowlist": ["alice@acme.test"],
@@ -37,9 +36,7 @@ const fullLimits = `{
   "quiet_hours": [{"start": "22:00", "end": "06:00", "weekdays": ["fri", "sat"]}],
   "repo_allowlist": ["acme/widget"],
   "wall_clock_minutes": 45,
-  "spend": {"lookout_call_usd": 0.5, "daily_worker_usd": 12.25, "reviewer_call_usd": 0.15},
   "quota_hold_percent": 80,
-  "write_deny": [".github/workflows/**"],
   "skip": {
     "labels": [{"value": "wontfix"}, {"value": "chore", "routine": "triage"}],
     "senders": [{"value": "bot@ci.test", "routine": "triage"}],
@@ -61,7 +58,6 @@ func TestLimitsParseEveryCatalogField(t *testing.T) {
 			T1:    standing.Ceiling{Level: standing.A4, AsksFirst: true},
 			T2:    standing.Ceiling{Level: standing.A3, Restricted: standing.DraftFix},
 			T3:    standing.Ceiling{Level: standing.A1},
-			T4:    standing.Ceiling{Level: standing.A3, Restricted: standing.Investigate, Threshold: &standing.Threshold{Events: 8, Days: 7, Level: standing.A3, Restricted: standing.DraftFix}},
 			Fleet: standing.Ceiling{Level: standing.A4},
 		},
 		SenderAllowlist:  []string{"alice@acme.test"},
@@ -69,9 +65,7 @@ func TestLimitsParseEveryCatalogField(t *testing.T) {
 		QuietHours:       []standing.Window{{Start: "22:00", End: "06:00", Weekdays: []string{"fri", "sat"}}},
 		RepoAllowlist:    []string{"acme/widget"},
 		WallClockMinutes: 45,
-		Spend:            standing.Spend{LookoutCallUSD: 0.5, DailyWorkerUSD: 12.25, ReviewerCallUSD: 0.15},
 		QuotaHoldPercent: 80,
-		WriteDeny:        []string{".github/workflows/**"},
 		Skip: standing.Skip{
 			Labels:     []standing.Scoped{{Value: "wontfix"}, {Value: "chore", Routine: "triage"}},
 			Senders:    []standing.Scoped{{Value: "bot@ci.test", Routine: "triage"}},
@@ -89,12 +83,10 @@ func TestAFleetWithNoLimitsReadsAsItsPreset(t *testing.T) {
 		want         standing.Preset
 		t3           standing.Level
 		perHour      int
-		t4           standing.Level
-		hasThreshold bool
 	}{
-		{"no preset reads as Work", "", standing.Work, standing.A0, 2, standing.A3, false},
-		{"Work", "work", standing.Work, standing.A0, 2, standing.A3, false},
-		{"Home", "home", standing.Home, standing.A1, 4, standing.A3, true},
+		{"no preset reads as Work", "", standing.Work, standing.A0, 2},
+		{"Work", "work", standing.Work, standing.A0, 2},
+		{"Home", "home", standing.Home, standing.A1, 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg, err := config.Parse([]byte(limitsFleet(c.preset, "")))
@@ -102,11 +94,9 @@ func TestAFleetWithNoLimitsReadsAsItsPreset(t *testing.T) {
 				t.Fatalf("Parse: %v", err)
 			}
 			f := cfg.Fleets[0]
-			if f.Preset != c.want || f.Limits.Ceilings.T3.Level != c.t3 || f.Limits.Rates.LaunchesPerHour != c.perHour ||
-				f.Limits.Ceilings.T4.Level != c.t4 || (f.Limits.Ceilings.T4.Threshold != nil) != c.hasThreshold {
-				t.Errorf("preset %q, T3 %v, per hour %d, T4 %v, threshold %v; want %q, %v, %d, %v, %v",
-					f.Preset, f.Limits.Ceilings.T3.Level, f.Limits.Rates.LaunchesPerHour, f.Limits.Ceilings.T4.Level, f.Limits.Ceilings.T4.Threshold != nil,
-					c.want, c.t3, c.perHour, c.t4, c.hasThreshold)
+			if f.Preset != c.want || f.Limits.Ceilings.T3.Level != c.t3 || f.Limits.Rates.LaunchesPerHour != c.perHour {
+				t.Errorf("preset %q, T3 %v, per hour %d; want %q, %v, %d",
+					f.Preset, f.Limits.Ceilings.T3.Level, f.Limits.Rates.LaunchesPerHour, c.want, c.t3, c.perHour)
 			}
 		})
 	}
@@ -141,7 +131,6 @@ func TestLimitsRefuseWhatIsInvalid(t *testing.T) {
 		{"an unknown ceiling", `{"ceilings":{"t5":{"level":"A1"}}}`, "fleets.work.limits.ceilings.t5"},
 		{"an unknown key in a ceiling", `{"ceilings":{"t1":{"level":"A4","bogus":1}}}`, "fleets.work.limits.ceilings.t1.bogus"},
 		{"an unknown key in rates", `{"rates":{"per_week":1}}`, "fleets.work.limits.rates.per_week"},
-		{"an unknown key in spend", `{"spend":{"weekly_usd":1}}`, "fleets.work.limits.spend.weekly_usd"},
 		{"an unknown key in a window", `{"quiet_hours":[{"start":"22:00","end":"06:00","weekdays":["fri"],"tz":"UTC"}]}`, "fleets.work.limits.quiet_hours[0].tz"},
 		{"an unknown key in a skip filter", `{"skip":{"labels":[{"value":"x","scope":"y"}]}}`, "fleets.work.limits.skip.labels[0].scope"},
 		{"limits that is not an object", `"all"`, "fleets.work.limits"},
@@ -156,10 +145,6 @@ func TestLimitsRefuseWhatIsInvalid(t *testing.T) {
 		{"a restricted level that is not one", `{"ceilings":{"t2":{"level":"A3","restricted":"yolo"}}}`, "fleets.work.limits.ceilings.t2.restricted"},
 		{"A3 as the fleet ceiling with no restricted level", `{"ceilings":{"fleet":{"level":"A3"}}}`, "fleets.work.limits.ceilings.fleet.restricted"},
 		{"asks first outside T1", `{"ceilings":{"t2":{"level":"A4","asks_first":true}}}`, "fleets.work.limits.ceilings.t2.asks_first"},
-		{"a threshold outside T4", `{"ceilings":{"t2":{"level":"A1","threshold":{"events":1,"days":1,"level":"A1"}}}}`, "fleets.work.limits.ceilings.t2.threshold"},
-		{"a threshold of no events", `{"ceilings":{"t4":{"level":"A3","restricted":"investigate","threshold":{"events":0,"days":14,"level":"A3","restricted":"draft_fix"}}}}`, "fleets.work.limits.ceilings.t4.threshold.events"},
-		{"a threshold of no days", `{"ceilings":{"t4":{"level":"A3","restricted":"investigate","threshold":{"events":10,"days":0,"level":"A3","restricted":"draft_fix"}}}}`, "fleets.work.limits.ceilings.t4.threshold.days"},
-		{"a threshold at A3 with no restricted level", `{"ceilings":{"t4":{"level":"A3","restricted":"investigate","threshold":{"events":10,"days":14,"level":"A3"}}}}`, "fleets.work.limits.ceilings.t4.threshold.restricted"},
 
 		{"no launches an hour", `{"rates":{"launches_per_hour":0}}`, "fleets.work.limits.rates.launches_per_hour"},
 		{"a negative sender rate", `{"rates":{"launches_per_sender_per_day":-1}}`, "fleets.work.limits.rates.launches_per_sender_per_day"},
@@ -168,9 +153,6 @@ func TestLimitsRefuseWhatIsInvalid(t *testing.T) {
 		{"a rate that is a string", `{"rates":{"concurrent":"2"}}`, "fleets.work.limits.rates.concurrent"},
 		{"a zero wall clock", `{"wall_clock_minutes":0}`, "fleets.work.limits.wall_clock_minutes"},
 		{"a wall clock past a day", `{"wall_clock_minutes":1441}`, "fleets.work.limits.wall_clock_minutes"},
-		{"a negative spend cap", `{"spend":{"daily_worker_usd":-1}}`, "fleets.work.limits.spend.daily_worker_usd"},
-		{"a spend cap finer than a cent", `{"spend":{"lookout_call_usd":0.001}}`, "fleets.work.limits.spend.lookout_call_usd"},
-		{"a reviewer budget finer than a cent", `{"spend":{"reviewer_call_usd":0.105}}`, "fleets.work.limits.spend.reviewer_call_usd"},
 		{"a quota hold of 0", `{"quota_hold_percent":0}`, "fleets.work.limits.quota_hold_percent"},
 		{"a quota hold past 100", `{"quota_hold_percent":101}`, "fleets.work.limits.quota_hold_percent"},
 
@@ -188,10 +170,6 @@ func TestLimitsRefuseWhatIsInvalid(t *testing.T) {
 		{"a repo listed twice", `{"repo_allowlist":["acme/widget","acme/widget"]}`, "fleets.work.limits.repo_allowlist[1]"},
 		{"an empty sender", `{"sender_allowlist":[""]}`, "fleets.work.limits.sender_allowlist[0]"},
 		{"a sender listed twice", `{"sender_allowlist":["a@b.test","a@b.test"]}`, "fleets.work.limits.sender_allowlist[1]"},
-		{"an empty write-deny glob", `{"write_deny":[""]}`, "fleets.work.limits.write_deny[0]"},
-		{"an absolute write-deny glob", `{"write_deny":["/etc/passwd"]}`, "fleets.work.limits.write_deny[0]"},
-		{"a write-deny glob leaving the repo", `{"write_deny":["../secrets/**"]}`, "fleets.work.limits.write_deny[0]"},
-		{"a write-deny glob with a dot-dot inside", `{"write_deny":["a/../b"]}`, "fleets.work.limits.write_deny[0]"},
 		{"an empty skip value", `{"skip":{"labels":[{"value":""}]}}`, "fleets.work.limits.skip.labels[0].value"},
 		{"a skip entry listed twice", `{"skip":{"senders":[{"value":"a@b.test"},{"value":"a@b.test"}]}}`, "fleets.work.limits.skip.senders[1]"},
 		{"too many senders", `{"sender_allowlist":` + many(5001, "u%d@acme.test") + `}`, "fleets.work.limits.sender_allowlist"},
@@ -219,8 +197,6 @@ func TestLimitsAcceptTheEdgesOfEveryBound(t *testing.T) {
 		{"wall clock of a day", `{"wall_clock_minutes":1440}`},
 		{"quota hold of 1", `{"quota_hold_percent":1}`},
 		{"quota hold of 100", `{"quota_hold_percent":100}`},
-		{"a spend cap of nothing", `{"spend":{"daily_worker_usd":0}}`},
-		{"a spend cap in cents", `{"spend":{"reviewer_call_usd":0.07}}`},
 		{"a window ending at midnight", `{"quiet_hours":[{"start":"23:00","end":"00:00","weekdays":["sun"]}]}`},
 		{"two windows", `{"quiet_hours":[{"start":"22:00","end":"06:00","weekdays":["fri"]},{"start":"12:00","end":"13:00","weekdays":["sun"]}]}`},
 		{"a T3 ceiling of A1", `{"ceilings":{"t3":{"level":"A1"}}}`},
@@ -405,51 +381,12 @@ func TestAPartialCeilingLayersOverThePresetsCeiling(t *testing.T) {
 	if !cfg.Fleets[0].Limits.Ceilings.T1.AsksFirst {
 		t.Error("Work T1 with only a level lost asks_first")
 	}
-	cfg, err = config.Parse([]byte(limitsFleet("home", `{"ceilings":{"t4":{"level":"A3","restricted":"investigate"}}}`)))
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if th := cfg.Fleets[0].Limits.Ceilings.T4.Threshold; th == nil || th.Events != 10 {
-		t.Errorf("Home T4 with only level and restricted has threshold %+v, want the preset's", th)
-	}
 	cfg, err = config.Parse([]byte(limitsFleet("home", `{"ceilings":{"t2":{"level":"A4"}}}`)))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
 	if c := cfg.Fleets[0].Limits.Ceilings.T2; c.Level != standing.A4 || c.Restricted != "" {
 		t.Errorf("Home T2 moved off A3 reads %+v, want A4 with no restricted level", c)
-	}
-}
-
-func TestAThresholdOnlyRaisesItsCeiling(t *testing.T) {
-	for _, c := range []struct{ name, t4 string }{
-		{"a level below the base", `{"level":"A4","threshold":{"events":10,"days":14,"level":"A1"}}`},
-		{"investigate under a draft-fix base", `{"level":"A3","restricted":"draft_fix","threshold":{"events":10,"days":14,"level":"A3","restricted":"investigate"}}`},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := config.Parse([]byte(limitsFleet("work", `{"ceilings":{"t4":`+c.t4+`}}`)))
-			if err == nil || !strings.Contains(err.Error(), "limits.ceilings.t4.threshold.level") {
-				t.Fatalf("Parse error = %v, want one naming limits.ceilings.t4.threshold.level", err)
-			}
-		})
-	}
-	if _, err := config.Parse([]byte(limitsFleet("work", `{"ceilings":{"t4":{"level":"A3","restricted":"investigate","threshold":{"events":10,"days":14,"level":"A4"}}}}`))); err != nil {
-		t.Errorf("a threshold that rises: %v", err)
-	}
-}
-
-func TestWriteDenyRefusesWhatBreaksARule(t *testing.T) {
-	for name, glob := range map[string]string{
-		"leading space": " .env", "trailing space": ".env ", "a newline": "a\nb", "a tab": "a\tb",
-		"an open parenthesis": "a(b", "a close parenthesis": "a)b", "a comma": "a,b",
-	} {
-		t.Run(name, func(t *testing.T) {
-			list, _ := json.Marshal([]string{glob})
-			_, err := config.Parse([]byte(limitsFleet("work", `{"write_deny":`+string(list)+`}`)))
-			if err == nil || !strings.Contains(err.Error(), "limits.write_deny[0]") {
-				t.Fatalf("Parse error = %v, want one naming limits.write_deny[0]", err)
-			}
-		})
 	}
 }
 
@@ -469,18 +406,6 @@ func TestSavingOneCeilingKeyLeavesTheRestAsStored(t *testing.T) {
 	}
 	if !fleetOf(m.View(), "work").Limits.Ceilings.T1.AsksFirst {
 		t.Error("saving only the T1 level dropped asks_first")
-	}
-	if err := sendLimits(t, m, "home", map[string]string{"ceilings": `{"t4":{"level":"A3","restricted":"investigate"}}`}); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	if th := fleetOf(m.View(), "home").Limits.Ceilings.T4.Threshold; th == nil || th.Events != 10 {
-		t.Errorf("saving only T4 level and restricted left threshold %+v, want the preset's", th)
-	}
-	if err := sendLimits(t, m, "home", map[string]string{"ceilings": `{"t4":{"threshold":null}}`}); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	if th := fleetOf(m.View(), "home").Limits.Ceilings.T4.Threshold; th != nil {
-		t.Errorf("a null threshold left %+v", th)
 	}
 }
 

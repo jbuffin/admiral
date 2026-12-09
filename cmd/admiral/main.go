@@ -582,6 +582,13 @@ func serve(args []string) error {
 	shipService.PromptKey = chatService.PromptKey
 	chatService.Findings = shipService.Findings()
 	chatService.Ships, chatService.Campaigns = shipService.List, followStore.List
+	chatService.StationID = ident.ID
+	chatService.StationShips = func() []ships.Ship {
+		if shipService.StationShips == nil {
+			return nil
+		}
+		return ships.Decode(shipService.StationShips())
+	}
 	chatService.AnswerStop = shipService.AnswerStop
 	sourceService.IssueClaims = shipService.Claims
 	sourceService.SendChat = chatService.SendStatus
@@ -657,7 +664,7 @@ func serve(args []string) error {
 			return f.Name
 		}}}
 	commitmentRunner := &commitments.Runner{Home: absDir, Ledger: chatService.Notes(), Clock: commitments.Clock{Now: time.Now, After: time.After},
-		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: host.Ready(),
+		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Crossed: crossedShips(ident.ID, shipService), Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: host.Ready(),
 		GitHubFor: func(fleet, host string) commitments.GitHub {
 			if c, ok := supervisor.GitHubClient(fleet, host); ok {
 				return c
@@ -686,11 +693,11 @@ func serve(args []string) error {
 	zoneAbbr, _ := time.Now().In(time.Local).Zone()
 	routineService := &routines.Service{Store: routineStore, Zone: routines.ZoneName(time.Local.String(), zoneAbbr, os.Readlink), OnChange: routineScheduler.Changed, Stop: routineShips{shipService}.Stop, Launch: routineShips{shipService}.Launch}
 	lookoutActs := &lookout.Acts{Cards: chatService, Proposals: inboxService}
-	routineService.Listed = listedShips(allShips)
-	shipService.EventShip = eventShip(routineStore, listedShips(allShips))
+	routineService.Listed = listedShips(allShips, ident.ID)
+	shipService.EventShip = eventShip(routineStore, listedShips(allShips, ident.ID))
 	routineScheduler.EndHarness = wallClockEnder(host)
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
-	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "")
+	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "", ident.ID)
 	inboxService.LaunchEvent = launchEvent(routineScheduler)
 	wireStandingOrders(shipService.Launcher, routineStore, routineService, cfg)
 	chatService.OnReply = reportReplyPush(chatService, func(fleet string) string {
@@ -714,7 +721,7 @@ func serve(args []string) error {
 			return follow.CampaignCommitment{}, false
 		}
 		c, ok := ledger.CampaignCommitment(open, campaignID)
-		return follow.CampaignCommitment{ID: c.ID, TS: c.TS, Launched: c.Launched, WaitingChildren: c.WaitingChildren, AutoMerge: c.AutoMerge}, ok
+		return campaignCommitmentOf(c), ok
 	}
 	inboxService.LaunchRoutine = func(ctx context.Context, p inbox.RoutineProposal) (any, int, string) {
 		t, err := routineScheduler.Accept(ctx, p.Fleet, p.Routine, p.Trigger)
@@ -817,6 +824,7 @@ func serve(args []string) error {
 	}
 	guard.OnStationsChanged(shipService.StationShipsChanged)
 	shipService.StationOffline = stationRelay.Offline
+	shipService.StationUnlisted, shipService.OfflineWindow = stationRelay.Unlisted, stationRelay.OfflineWindow
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
 	s.Messages = withMessage(withMessage(s.Messages, "fleet_open", s.FleetOpen), "fleet_close", s.FleetClose)
 	s.Messages = stationRelay.Messages(s.Messages)

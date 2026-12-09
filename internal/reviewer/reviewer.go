@@ -31,8 +31,6 @@ type Reviewer struct {
 	Choose func(fleet string) (judge.Choice, error)
 	// Judge runs the call; judge.Run when nil.
 	Judge func(context.Context, judge.Choice, judge.Call) (judge.Reply, error)
-	// Limits is the fleet's Limits, for the per-call budget.
-	Limits func(fleet string) standing.Limits
 }
 
 // CheckID is the first 8 lowercase hex characters of the sha256 of a Check's text.
@@ -124,10 +122,7 @@ func (r *Reviewer) Review(in routines.ReviewInput) routines.Review {
 		}
 		return failed("error")
 	}
-	callUSD := r.Limits(in.Fleet).Spend.ReviewerCallUSD
-	if callUSD <= 0 {
-		callUSD = defaultCallUSD
-	}
+	callUSD := defaultCallUSD
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
 	defer cancel()
 	run := r.Judge

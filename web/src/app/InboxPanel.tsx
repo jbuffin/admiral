@@ -21,7 +21,7 @@ import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
 import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget, shipAt, isLocal } from './shipAddress';
 import { StationPill } from './StationPill';
-import { answerOrder, inboxOrder, orderWords, reviewOrder, toggleAnswerOrder, toggleReviewOrder } from './inboxOrder';
+import { answerOrder, inboxOrder, reviewOrder, toggleAnswerOrder, toggleReviewOrder } from './inboxOrder';
 import { OrderToggle } from './OrderToggle';
 
 // Below this width (a portrait iPad) the shell's sidebar, the list and a usable Peek no longer fit side by side.
@@ -223,7 +223,6 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
   const list = (
     <main class={phone ? 'panel' : 'panel inbox-list'}>
       {title ? <h1>{surface.title}</h1> : null}
-      <p class="line">{orderWords()}.</p>
       {groups.map((g) => (
         <section key={g.id} class="ship-group" aria-labelledby={`inbox-${g.id}`}>
           <div class="group-bar">

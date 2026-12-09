@@ -88,12 +88,14 @@ export const actionWords = (action: ChatCommitment['action']): string => (action
 /** A Cancel failure in words; a 404 means the commitment closed since the page loaded. */
 export const cancelErrorMessage = (status: number | undefined, error: string): string => (status === 404 ? 'That commitment already closed.' : error);
 
-/** The marks a commitment row carries: a campaign's counts and open proposal, waiting, with the reason when the server gave one, and already asked about. */
-export function commitmentMarks(c: Pick<ChatCommitment, 'waiting' | 'wait_reason' | 'shown' | 'launched' | 'waiting_children' | 'proposal'>): string[] {
+/** The marks a commitment row carries: a campaign's counts, why its launches are held, its open proposal (answered and held, or not), waiting with the reason when the server gave one, and already asked about. */
+export function commitmentMarks(c: Pick<ChatCommitment, 'waiting' | 'wait_reason' | 'shown' | 'launched' | 'waiting_children' | 'held_reason' | 'children' | 'proposal'>): string[] {
+  const why = [...new Set([c.held_reason, ...(c.children ?? []).filter((ch) => ch.state === 'waiting').map((ch) => ch.reason)].filter((r): r is string => !!r))];
   return [
     ...(c.launched ? [`${c.launched} launched`] : []),
     ...(c.waiting_children ? [`${c.waiting_children} waiting`] : []),
-    ...(c.proposal ? ['Waiting for your answer'] : []),
+    ...why,
+    ...(c.proposal ? [c.proposal.held ? `Starting when there's room: ${c.proposal.held}` : 'Waiting for your answer'] : []),
     ...(c.waiting ? [c.wait_reason || 'Waiting for room'] : []),
     ...(c.shown ? ['Still want this?'] : []),
   ];

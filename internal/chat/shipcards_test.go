@@ -150,7 +150,7 @@ func TestACleanEndThatMoorsAfterwardsPostsMooredAndNotSailedOff(t *testing.T) {
 
 func TestAMooredShipWhosePRsAllClosedPostsOneSailedOffCard(t *testing.T) {
 	t.Parallel()
-	for _, reason := range []string{"merged", "closed", "prs_done"} {
+	for _, reason := range []string{"merged", "closed", "prs_done", "taken_over"} {
 		t.Run(reason, func(t *testing.T) {
 			x := seeded(t)
 			x.observe(time.Minute, []ships.Ship{moored("calm-otter", "work", pr7)})

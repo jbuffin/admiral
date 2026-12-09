@@ -49,6 +49,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/launch-orders/dirs", s.serveDirs)
 	mux.HandleFunc("GET /api/launch-orders/skills", s.serveSkills)
 	mux.HandleFunc("GET /api/launch-orders/crew", s.serveCrew)
+	mux.HandleFunc("GET /api/commodore/status", s.serveCommodoreStatus)
 	mux.HandleFunc("POST /api/launch-orders/commodore", s.serveCommodore)
 	mux.HandleFunc("GET /api/ships/{session}/skills", s.serveShipSkills)
 	mux.HandleFunc("GET /api/ships/{session}/crew/{name}/skills", s.serveShipSkills)
@@ -320,6 +321,25 @@ func (s *Service) serveSkills(w http.ResponseWriter, r *http.Request) {
 	cmd.Name, cmd.Found = skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
 	// FindCommodore answers "" when it finds nothing, so Name needs no reset.
 	writeJSON(w, http.StatusOK, map[string]any{"mark": skillindex.Mark(dock.Name), "skills": list, "commodore": cmd})
+}
+
+// serveCommodoreStatus reads Commodore's state on every dock of every fleet; it installs nothing.
+func (s *Service) serveCommodoreStatus(w http.ResponseWriter, r *http.Request) {
+	type dockState struct {
+		Fleet     string `json:"fleet"`
+		FleetName string `json:"fleet_name"`
+		Harness   string `json:"harness"`
+		// Found is false when the dock's executable is not on this machine, so Commodore cannot be installed there.
+		Found bool `json:"executable_found"`
+		commodore.State
+	}
+	docks := []dockState{}
+	for _, f := range s.Config.Current().Fleets {
+		for _, d := range f.Harnesses {
+			docks = append(docks, dockState{f.Key, f.Name, d.Name, d.Found, commodore.Detect(d)})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"docks": docks})
 }
 
 // serveCommodore installs or updates Commodore as a plugin in a dock's own identity.

@@ -82,18 +82,6 @@ test('the link of a kept routine draft opens the filled-in form, and a Standing 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(async () => sentenceFor(await orders(admiral, 'zulu'), 'rates.concurrent')).not.toBe(before);
 
-  // A decimal typed key by key keeps its point.
-  const spendBefore = sentenceFor(await orders(admiral, 'zulu'), 'spend.lookout_call_usd');
-  const spend = page.locator('[id="spend.lookout_call_usd"]');
-  await spend.click();
-  await spend.press('ControlOrMeta+a');
-  await spend.pressSequentially('0.3');
-  await expect(spend).toHaveValue('0.3');
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).not.toHaveAttribute('aria-busy', 'true');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(async () => sentenceFor(await orders(admiral, 'zulu'), 'spend.lookout_call_usd')).not.toBe(spendBefore);
-  expect(sentenceFor(await orders(admiral, 'zulu'), 'spend.lookout_call_usd')).toContain('0.3');
-
   // Home is one switch away, after an in-place confirm; the Limits become Home's.
   const preset = page.getByRole('radiogroup', { name: 'Preset' });
   await preset.getByRole('radio', { name: 'Home' }).click();
