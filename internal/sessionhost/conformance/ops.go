@@ -59,6 +59,12 @@ func ops(t *testing.T, factory Factory, bot string) {
 		if _, _, err := r.h.Grow(r.ctx, "%999", 10, 10); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("Grow of a missing pane = %v, want ErrPaneGone", err)
 		}
+		if _, _, err := r.h.Grow(r.ctx, "", 10, 10); !errors.Is(err, sessionhost.ErrPaneGone) {
+			t.Errorf("Grow of no pane = %v, want ErrPaneGone", err)
+		}
+		if _, err := r.h.RestoreSize(r.ctx, "", memo); !errors.Is(err, sessionhost.ErrPaneGone) {
+			t.Errorf("RestoreSize of no pane = %v, want ErrPaneGone", err)
+		}
 	})
 
 	sub(t, "Paste types the text and presses no Enter, and PasteMessage ends the line", factory, bot, func(t *testing.T, r *rig) {
@@ -77,6 +83,15 @@ func ops(t *testing.T, factory Factory, bot string) {
 		}
 		if err := r.h.Paste(r.ctx, "%999", "x", false); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("Paste into a missing pane = %v, want ErrPaneGone", err)
+		}
+		_, captureErr := r.h.Capture(r.ctx, "")
+		for call, err := range map[string]error{
+			"Paste": r.h.Paste(r.ctx, "", "x", false), "PasteMessage": r.h.PasteMessage(r.ctx, "", "x"),
+			"SendText": r.h.SendText(r.ctx, "", "x"), "SendKey": r.h.SendKey(r.ctx, "", sessionhost.KeyEnter), "Capture": captureErr,
+		} {
+			if !errors.Is(err, sessionhost.ErrPaneGone) {
+				t.Errorf("%s with no pane = %v, want ErrPaneGone", call, err)
+			}
 		}
 	})
 

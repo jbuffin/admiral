@@ -30,6 +30,14 @@ func (o serverOps) ready(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// needPane refuses an empty pane id, which tmux would take to mean its current pane.
+func needPane(pane PaneID) error {
+	if pane == "" {
+		return fmt.Errorf("%w: no pane id", ErrPaneGone)
+	}
+	return nil
+}
+
 // Across the tmux versions the repo supports a missing target is "can't find ..." or "no such ...".
 // deadServer is a socket nothing listens on, which holds no session but cannot say a pane is gone.
 func deadServer(text string) bool {
@@ -300,6 +308,9 @@ func (o serverOps) ResetSize(ctx context.Context, pane PaneID) (Size, error) {
 
 // Grow resizes only a window smaller than asked, to the larger of each side, and keeps in the memo what RestoreSize puts back; the memo says Grown even when a later step fails.
 func (o serverOps) Grow(ctx context.Context, pane PaneID, cols, rows int) (Size, SizeMemo, error) {
+	if err := needPane(pane); err != nil {
+		return Size{}, SizeMemo{}, err
+	}
 	cur, err := o.windowSize(ctx, pane)
 	if err != nil {
 		return Size{}, SizeMemo{}, err
@@ -323,6 +334,9 @@ func (o serverOps) Grow(ctx context.Context, pane PaneID, cols, rows int) (Size,
 
 // RestoreSize undoes a Grow that grew; resize-window pins window-size to manual, so the window's own value goes back too.
 func (o serverOps) RestoreSize(ctx context.Context, pane PaneID, memo SizeMemo) (Size, error) {
+	if err := needPane(pane); err != nil {
+		return Size{}, err
+	}
 	if !memo.Grown {
 		return o.windowSize(ctx, pane)
 	}
@@ -353,6 +367,9 @@ func (o serverOps) windowSize(ctx context.Context, pane PaneID) (Size, error) {
 }
 
 func (o serverOps) PasteMessage(ctx context.Context, pane PaneID, text string) error {
+	if err := needPane(pane); err != nil {
+		return err
+	}
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
@@ -360,6 +377,9 @@ func (o serverOps) PasteMessage(ctx context.Context, pane PaneID, text string) e
 }
 
 func (o serverOps) Paste(ctx context.Context, pane PaneID, text string, keepLF bool) error {
+	if err := needPane(pane); err != nil {
+		return err
+	}
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
@@ -368,11 +388,17 @@ func (o serverOps) Paste(ctx context.Context, pane PaneID, text string, keepLF b
 }
 
 func (o serverOps) SendText(ctx context.Context, pane PaneID, text string) error {
+	if err := needPane(pane); err != nil {
+		return err
+	}
 	_, err := o.paneCallOn(ctx, o.typing(), call{args: []string{"send-keys", "-t", string(pane), "-l", "--", text}})
 	return err
 }
 
 func (o serverOps) SendKey(ctx context.Context, pane PaneID, key Key) error {
+	if err := needPane(pane); err != nil {
+		return err
+	}
 	_, err := o.paneCallOn(ctx, o.typing(), call{args: []string{"send-keys", "-t", string(pane), string(key)}})
 	return err
 }
@@ -396,6 +422,9 @@ func (o serverOps) ReadSessionOption(ctx context.Context, session, name string) 
 }
 
 func (o serverOps) Capture(ctx context.Context, pane PaneID) (string, error) {
+	if err := needPane(pane); err != nil {
+		return "", err
+	}
 	return o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: []string{"capture-pane", "-p", "-J", "-t", string(pane)}})
 }
 
