@@ -3,6 +3,7 @@ package commodore_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -341,7 +342,10 @@ func TestARunThatHangsTimesOut(t *testing.T) {
 	start := time.Now()
 	_, err := (&commodore.Runner{Home: r.admiral, Timeout: 300 * time.Millisecond}).Run(context.Background(), d, commodore.Install)
 	if err == nil || time.Since(start) > 15*time.Second {
-		t.Errorf("hanging CLI: err %v after %v, want a timeout failure", err, time.Since(start))
+		t.Fatalf("hanging CLI: err %v after %v, want a timeout failure", err, time.Since(start))
+	}
+	if re := runError(t, err); re.Code != commodore.FailTimedOut || re.Command != "claude plugin marketplace add jbuffin/skills" {
+		t.Errorf("got %q %q, want timed-out on the first command", re.Code, re.Command)
 	}
 }
 
@@ -546,4 +550,42 @@ func TestATimedOutRunKillsTheCLIsChildren(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Errorf("the CLI's child %s is still running after the timeout", pid)
+}
+
+func runError(t *testing.T, err error) *commodore.RunError {
+	t.Helper()
+	var re *commodore.RunError
+	if !errors.As(err, &re) {
+		t.Fatalf("err = %v (%T), want a *RunError", err, err)
+	}
+	return re
+}
+
+func TestEachFailedRunSaysHowItFailed(t *testing.T) {
+	t.Run("a command exits non-zero", func(t *testing.T) {
+		r := newRig(t, "claude", "FAKE_PLUGIN", "fail")
+		_, err := r.run(commodore.Install)
+		re := runError(t, err)
+		if re.Code != commodore.FailCommand || re.Command != "claude plugin marketplace add jbuffin/skills" {
+			t.Errorf("got %q %q, want command-failed on the marketplace add", re.Code, re.Command)
+		}
+	})
+	t.Run("no executable", func(t *testing.T) {
+		r := newRig(t, "claude")
+		d := r.dock()
+		d.Executable, d.Found = "claude", false
+		_, err := r.runner().Run(context.Background(), d, commodore.Update)
+		if re := runError(t, err); re.Code != commodore.FailNoExecutable || re.Command != "" {
+			t.Errorf("got %q %q, want no-executable with no command", re.Code, re.Command)
+		}
+	})
+	t.Run("a harness with no plugin commands", func(t *testing.T) {
+		r := newRig(t, "claude")
+		d := r.dock()
+		d.Name = "gemini"
+		_, err := r.runner().Run(context.Background(), d, commodore.Update)
+		if re := runError(t, err); re.Code != commodore.FailUnsupported {
+			t.Errorf("got %q, want unsupported-harness", re.Code)
+		}
+	})
 }

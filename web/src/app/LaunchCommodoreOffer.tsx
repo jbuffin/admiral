@@ -1,32 +1,32 @@
 import { Button } from './Button';
 import { OnlyThere } from './OnlyThere';
+import type { CommodoreOutcome } from './commodoreOutcome';
 import { commodoreAction, commodoreNote, LOOSE_COPY_STEP, type SkillsAnswer } from './launchForm';
 
 export interface CommodoreRun {
   action: 'install' | 'update';
   // `refreshing` is the skills read that follows a good run, so the stale offer stays busy until it lands.
   status: 'running' | 'refreshing' | 'failed';
-  error?: string;
-  output?: string;
-  commands?: string[];
+  /** Set when failed: what happened and what to do. */
+  outcome?: CommodoreOutcome;
 }
 
 interface Props {
   commodore: SkillsAnswer['commodore'];
   /** The run for the dock the dialog is on, if any. */
   run: CommodoreRun | null;
-  /** What a good run said beside its state. */
-  warning: string | null;
+  /** What the last good run came to. */
+  note: CommodoreOutcome | null;
   /** Set on another station's fleet, where only that station can install. */
   station?: string;
   onRun: (action: 'install' | 'update') => void;
 }
 
-export function LaunchCommodoreOffer({ commodore, run, warning, station, onRun }: Props) {
+export function LaunchCommodoreOffer({ commodore, run, note: done, station, onRun }: Props) {
   const busy = run?.status === 'running' || run?.status === 'refreshing';
   const note = commodoreNote(commodore);
   const action = commodoreAction(commodore.state);
-  if (!action && !note && !run && !warning) return null;
+  if (!action && !note && !run && !done) return null;
   const label = action === 'install' ? 'Install Commodore' : 'Update';
   return (
     <div class="commodore-offer">
@@ -37,26 +37,37 @@ export function LaunchCommodoreOffer({ commodore, run, warning, station, onRun }
           {station ? <OnlyThere label={label} station={station} /> : <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} onClick={() => onRun(action)} />}
         </div>
       ) : null}
-      <CommodoreRunNotes run={run} warning={warning} />
+      <CommodoreRunNotes run={run} note={done} />
     </div>
   );
 }
 
-/** What a good run warned about, and what a failed run said and how to do it by hand. */
-export function CommodoreRunNotes({ run, warning }: { run: CommodoreRun | null; warning: string | null }) {
+/** What the last run came to: a failed run's outcome, or a good run's note once its state is read again. */
+export function CommodoreRunNotes({ run, note }: { run: CommodoreRun | null; note: CommodoreOutcome | null }) {
+  const outcome = run?.status === 'failed' ? run.outcome : run ? null : note;
+  return outcome ? <CommodoreOutcomeNote outcome={outcome} /> : null;
+}
+
+function CommodoreOutcomeNote({ outcome: o }: { outcome: CommodoreOutcome }) {
   return (
-    <>
-      {warning ? <p class="note warn">{warning}</p> : null}
-      {run?.status === 'failed' ? (
-        <>
-          <p class="note warn">{run.error}</p>
-          {run.output ? <pre class="commodore-output">{run.output}</pre> : null}
-          {run.commands?.length ? <p class="note">To run it by hand:</p> : null}
-          {run.commands?.map((c) => (
-            <code key={c} class="commodore-command">{c}</code>
-          ))}
-        </>
+    <div class="commodore-outcome" data-tone={o.tone} role="status">
+      <p class={o.tone === 'problem' ? 'note warn' : 'note'}>
+        <strong>{o.what}</strong>
+      </p>
+      <p class="note">{o.worry}</p>
+      <p class="note">{o.next}</p>
+      {o.detail ? (
+        <p class="note">
+          Admiral said: <code class="commodore-detail">{o.detail}</code>
+        </p>
       ) : null}
-    </>
+      {o.output ? <pre class="commodore-output">{o.output}</pre> : null}
+      {o.commands?.length ? <p class="note">{o.commandsLabel}</p> : null}
+      {o.commands?.map((c) => (
+        <code key={c} class="commodore-command">
+          {c}
+        </code>
+      ))}
+    </div>
   );
 }

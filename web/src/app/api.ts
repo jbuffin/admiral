@@ -341,7 +341,7 @@ export async function fetchFleetsView(station?: string): Promise<FleetsView> {
 
 export const logoUrl = (harness: string) => `${API}/logos/${encodeURIComponent(harness)}`;
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; aborted?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
@@ -383,7 +383,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     }
     if (res.status === 401) signedOut.value = true;
     if (!res.ok) {
-      const body = data as { error?: string; field?: string; note?: unknown; kind?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
+      const body = data as { error?: string; field?: string; note?: unknown; kind?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
       return {
         ok: false,
         status: res.status,
@@ -403,11 +403,13 @@ export async function call<T>(method: string, path: string, body?: unknown, head
         ...(Array.isArray(body?.linked) && body.linked.every((x) => typeof x === 'string') && { linked: body.linked as string[] }),
         ...(typeof body?.output === 'string' && { output: body.output }),
         ...(Array.isArray(body?.commands) && body.commands.every((x) => typeof x === 'string') && { commands: body.commands as string[] }),
+        ...(typeof body?.command === 'string' && { command: body.command }),
+        ...(typeof (body?.state as { state?: unknown } | null | undefined)?.state === 'string' && { state: (body!.state as { state: string }).state }),
       };
     }
     return { ok: true, data: data as T };
   } catch (e) {
-    if (timedOut) return { ok: false, error: `Admiral didn't answer in ${limitText(limit)}. It may still finish, so check before trying again.` };
+    if (timedOut) return { ok: false, error: `Admiral didn't answer in ${limitText(limit)}. It may still finish, so check before trying again.`, timedOut: true };
     if (ctl.signal.aborted) return { ok: false, error: 'The request was stopped.', aborted: true };
     return { ok: false, error: e instanceof Error ? e.message : 'The request failed.' };
   } finally {

@@ -43,6 +43,30 @@ const (
 // ErrAutoUpdate wraps the failure to turn on auto-update after an install that otherwise worked.
 var ErrAutoUpdate = errors.New("could not turn on auto-update")
 
+// The values of RunError.Code: which way a run failed.
+const (
+	FailUnsupported  = "unsupported-harness" // the harness has no plugin commands Admiral knows
+	FailNoExecutable = "no-executable"       // the dock's executable is not on this machine
+	FailTimedOut     = "timed-out"           // a command ran past the Runner's Timeout and was killed
+	FailCommand      = "command-failed"      // a command could not start or exited non-zero
+)
+
+// RunError is a failed run: its Code, and the command that failed when one did.
+type RunError struct {
+	Code    string
+	Command string
+	Err     error
+}
+
+func (e *RunError) Error() string {
+	if e.Command == "" {
+		return e.Err.Error()
+	}
+	return e.Command + ": " + e.Err.Error()
+}
+
+func (e *RunError) Unwrap() error { return e.Err }
+
 // State is what the dock shows about Commodore: missing, ok, outdated or unknown-version.
 type State struct {
 	State     string `json:"state"`
@@ -66,6 +90,15 @@ func StateOf(c skillindex.Commodore, detected bool) State {
 // Detect reads the dock's identity with no checkout, so a project copy never counts.
 func Detect(dock config.Harness) State {
 	return StateOf(skillindex.LookupCommodore(dock.Name, dock.Environ(), ""))
+}
+
+// Version is the version of the Commodore plugin in the dock's identity, or "" when there is none or it names none.
+func Version(dock config.Harness) string {
+	c, ok := detectedPlugin(dock)
+	if !ok {
+		return ""
+	}
+	return c.Version
 }
 
 type Action string
@@ -129,10 +162,10 @@ type Runner struct {
 func (r *Runner) Run(ctx context.Context, dock config.Harness, a Action) (string, error) {
 	cmds := argv(dock.Name, a)
 	if cmds == nil {
-		return "", fmt.Errorf("cannot %s Commodore on %q", a, dock.Name)
+		return "", &RunError{Code: FailUnsupported, Err: fmt.Errorf("cannot %s Commodore on %q", a, dock.Name)}
 	}
 	if !dock.Found {
-		return "", fmt.Errorf("%s is not installed: no %s executable found", dock.Name, dock.Name)
+		return "", &RunError{Code: FailNoExecutable, Err: fmt.Errorf("%s is not installed: no %s executable found", dock.Name, dock.Name)}
 	}
 	environ := dock.Environ()
 	identity := Identity(dock)
@@ -154,10 +187,11 @@ func (r *Runner) Run(ctx context.Context, dock config.Harness, a Action) (string
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		cmd.WaitDelay = 2 * time.Second
 		if err := cmd.Run(); err != nil {
+			command := Commands(dock.Name, a)[i]
 			if ctx.Err() != nil {
-				err = fmt.Errorf("%s timed out after %s", Commands(dock.Name, a)[i], r.Timeout)
+				return out.String(), &RunError{Code: FailTimedOut, Command: command, Err: fmt.Errorf("timed out after %s", r.Timeout)}
 			}
-			return out.String(), err
+			return out.String(), &RunError{Code: FailCommand, Command: command, Err: err}
 		}
 	}
 	if a == Install && !registered && !hadPlugin && dock.Name != "codex" {
