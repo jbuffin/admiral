@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,7 +27,12 @@ type fleetLaunch struct {
 
 func newFleetLaunch(t *testing.T, wrap ...func(short string) string) *fleetLaunch {
 	t.Helper()
-	f := newFleetFixture(t, wrap...)
+	return launchOn(t, newFleetFixture(t, wrap...))
+}
+
+// launchOn puts a Launcher with a stand-in claude and two fleets on f.
+func launchOn(t *testing.T, f *fleetFixture) *fleetLaunch {
+	t.Helper()
 	exe := filepath.Join(f.short, "fake-claude")
 	script := "#!/bin/sh\ncase \"$1\" in --version) echo \"2.1.300 (Claude Code)\"; exit 0;; esac\nexec cat\n"
 	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
@@ -330,5 +336,73 @@ func TestACrewWindowClosingOnAHungServerHoldsNeitherAnotherCloseNorALaunch(t *te
 
 	if got := f.tmuxOn(t, home, "list-windows", "-a", "-F", "#{window_id}"); strings.Contains(got, window+"\n") {
 		t.Errorf("window %s is still open:\n%s", window, got)
+	}
+}
+
+func TestAnUnreadFleetsServerHoldsOnlyTheDedupeThatCouldNeedIt(t *testing.T) {
+	t.Parallel()
+	for what, c := range map[string]struct {
+		bound time.Duration
+		past  bool
+	}{
+		"before the bound": {time.Hour, false},
+		"past the bound":   {50 * time.Millisecond, true},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			var fake *tmuxtest.Fake
+			var home string
+			f := launchOn(t, newBoundFixture(t, c.bound, func(short string) string {
+				real, err := exec.LookPath("tmux")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(filepath.Join(short, "tmux"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				home = filepath.Join(short, "tmux", "home.sock")
+				if out, err := exec.Command(real, "-f", "/dev/null", "-S", home, "new-session", "-d", "-s", "old", "cat").CombinedOutput(); err != nil {
+					t.Fatalf("start home's server: %v: %s", err, out)
+				}
+				fake = tmuxtest.New(t, short)
+				fake.Mute(home)
+				return fake.Path
+			}))
+			waitUntil(t, "the set to reach home's server", func() bool { return fake.Blocked(home) })
+			issue := func(fleet string) launcher.Request {
+				req := f.request(fleet)
+				req.Issues = []string{"https://github.com/acme/widgets/issues/1"}
+				return req
+			}
+			ctx, cancel := context.WithTimeout(f.ctx, 10*time.Second)
+			defer cancel()
+			refused := func(lerr *launcher.Error) bool { return lerr != nil && lerr.Status == http.StatusServiceUnavailable }
+
+			if !c.past {
+				// The message tells the dedupe's refusal from the later wait for work's server, which decides nothing.
+				if _, lerr := f.s.LaunchOrder(issue("work")); !refused(lerr) || lerr.Msg != NotKnownMsg {
+					t.Errorf("a dedupe on a list missing home's ships = %v, want 503 %q", lerr, NotKnownMsg)
+				}
+				if _, lerr := f.s.ClaimOrder(launcher.OrderAsk{Source: "gh", OrderID: "o1"}); !refused(lerr) {
+					t.Errorf("an order claim on a list missing home's ships = %v, want 503", lerr)
+				}
+				return
+			}
+			if lerr := f.s.AwaitHost(ctx); lerr != nil {
+				t.Fatal("a request waited past the bound for home's server:", lerr)
+			}
+			if afloat, _, err := f.s.TypeResume("old", "x"); err != nil || !afloat {
+				t.Errorf("a ship that may be on home's server reads as gone: afloat %v, %v", afloat, err)
+			}
+			// It waits on home's server until the request ends.
+			short, end := context.WithTimeout(ctx, 200*time.Millisecond)
+			defer end()
+			if _, lerr := f.s.Launch(short, issue("home")); !refused(lerr) {
+				t.Errorf("a launch into the unread fleet = %v, want 503", lerr)
+			}
+			if _, lerr := f.s.Launch(ctx, issue("work")); lerr != nil {
+				t.Error("a launch into work waited on home's server:", lerr)
+			}
+		})
 	}
 }

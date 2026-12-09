@@ -98,6 +98,9 @@ type Service struct {
 	Paired func() []string
 	// Ready is whether the ships and the inbox are known; until then no count is sent, since an empty list would read as zero. Nil means ready.
 	Ready func() bool
+	// Complete is whether every tmux server's ships are known. While not, a ship missing from the list is unknown, so
+	// what was viewed of it stays. Nil means complete.
+	Complete func() bool
 	// Home is $ADMIRAL_HOME, where what was viewed is kept; empty keeps it in memory only.
 	Home string
 	// Moved is called after the viewed POST has marked what was viewed, with no lock held, so push followers can send the new badge.
@@ -143,6 +146,8 @@ func (s *Service) RemoteChanged() {
 }
 
 func (s *Service) ready() bool { return s.Ready == nil || s.Ready() }
+
+func (s *Service) complete() bool { return s.Complete == nil || s.Complete() }
 
 // load reads the viewed keys once; a missing or corrupt file means nothing was viewed. Callers hold mu.
 func (s *Service) load() {
@@ -254,6 +259,9 @@ func (s *Service) forget() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
+	if !s.complete() {
+		return nil
+	}
 	shipList := s.Ships()
 	kept := map[string]bool{}
 	for _, keys := range counted(shipList, s.Items()) {
@@ -322,7 +330,12 @@ func (s *Service) message(c *server.Client) any {
 		if entries == nil {
 			entries = [][]string{}
 		}
-		return map[string]any{"type": "attention", "count": len(entries), "entries": entries, "unread": unreadPrefixes(shipList)}
+		unread := unreadPrefixes(shipList)
+		if !s.complete() {
+			// Any ship key may belong to an unread server; "stack" with no colon matches as a prefix.
+			unread = []string{"stop:", "crew:", "rereview:", "stack"}
+		}
+		return map[string]any{"type": "attention", "count": len(entries), "entries": entries, "unread": unread}
 	}
 	count := len(entries)
 	if c.Versioned() {

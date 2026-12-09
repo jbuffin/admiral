@@ -20,9 +20,9 @@ func (s *Service) TypeResume(session, text string) (afloat, typed bool, err erro
 		return true, false, err // afloat: the text waits, it is not finished for a ship that is gone
 	}
 	if !ok {
-		// Before the host's first snapshot every ship is missing: wait, so a
+		// Before its server's first snapshot a ship is missing: wait, so a
 		// restart does not finish a text for a ship that is still afloat.
-		return !s.stationKnown(), false, nil
+		return !s.view().ReadAll(), false, nil
 	}
 	sh := s.ship(sess)
 	if sh.Status != StatusUnderway && sh.Status != StatusNeedsYou {

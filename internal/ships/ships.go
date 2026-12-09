@@ -1026,7 +1026,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if req.Round > 0 {
 		self = cmpName(req.Name, req.Session)
 	}
-	if needsHost(req) && !s.stationKnown() {
+	if needsHost(req) && !s.view().ReadFor(s.fleetSock(req.Fleet)) {
 		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: NotKnownMsg, Wait: WaitHost, Cause: launcher.CauseHost}
 	}
 	// A hand launch's anyway opens a second ship on a held order or issue; AdmiralBot's never does.

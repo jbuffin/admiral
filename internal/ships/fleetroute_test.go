@@ -30,6 +30,12 @@ type fleetFixture struct {
 // newFleetFixture runs the Set on the tmux binary wrap answers for the short home, so a test can put a fake in its way.
 func newFleetFixture(t *testing.T, wrap ...func(short string) string) *fleetFixture {
 	t.Helper()
+	return newBoundFixture(t, 0, wrap...)
+}
+
+// newBoundFixture with a bound waits for the station alone, since a test that sets one holds a server unread.
+func newBoundFixture(t *testing.T, bound time.Duration, wrap ...func(short string) string) *fleetFixture {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("needs tmux: skipped under -short")
 	}
@@ -62,9 +68,13 @@ func newFleetFixture(t *testing.T, wrap ...func(short string) string) *fleetFixt
 	f.set = sessionhost.NewSet(path, short, f.station)
 	f.s.Host, f.s.Servers = f.station, f.set
 	f.s.Launcher.Tmux, f.s.Launcher.Socket = tmux, f.stationSock
+	waits := []<-chan struct{}{f.station.Ready(), f.set.Ready()}
+	if bound > 0 {
+		f.set.ReadBound, waits = bound, waits[:1]
+	}
 	go f.station.Run(ctx)
 	go f.set.Run(ctx, nil)
-	for _, ch := range []<-chan struct{}{f.station.Ready(), f.set.Ready()} {
+	for _, ch := range waits {
 		select {
 		case <-ch:
 		case <-time.After(10 * time.Second):

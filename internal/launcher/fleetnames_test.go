@@ -2,6 +2,8 @@ package launcher
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +21,8 @@ type viewFleets struct {
 	lost map[string]bool
 }
 
-func (viewFleets) Ensure(context.Context, string) error { return nil }
+func (viewFleets) Ensure(context.Context, string) error    { return nil }
+func (viewFleets) AwaitRead(context.Context, string) error { return nil }
 func (v viewFleets) Snapshot() ([]sessionhost.Session, map[string]bool) {
 	return v.rows, v.lost
 }
@@ -173,5 +176,84 @@ func TestTwoLaunchesRacingForOneNameIntoTwoFleetsGetDifferentNames(t *testing.T)
 		}
 	case err := <-firstFailed:
 		t.Fatal("the launch into work:", err)
+	}
+}
+
+func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
+	real, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal("tmux is required:", err)
+	}
+	home, err := os.MkdirTemp("/tmp", "fn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		socks, _ := filepath.Glob(filepath.Join(home, "tmux", "*.sock"))
+		for _, sock := range append(socks, filepath.Join(home, "tmux.sock")) {
+			_ = exec.Command(real, "-S", sock, "kill-server").Run()
+		}
+		_ = os.RemoveAll(home)
+	})
+	fake := tmuxtest.New(t, home)
+	exe := filepath.Join(home, "fake-claude")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "src")
+	for _, d := range []string{dir, filepath.Join(home, "tmux")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dock := config.Harness{Name: "claude", Executable: exe, Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": dir}}
+	fleet := func(key string) config.Fleet {
+		return config.Fleet{Key: key, Name: key, SearchRoots: []string{dir}, Harnesses: []config.Harness{dock}, Chat: config.ChatSettings{Harness: "claude", Model: "opus"}}
+	}
+	cfg := &config.Config{Fleets: []config.Fleet{fleet("work"), fleet("home")}}
+	work := filepath.Join(home, "tmux", "work.sock")
+	if out, err := exec.Command(real, "-f", "/dev/null", "-S", work, "new-session", "-d", "-s", "old", "cat").CombinedOutput(); err != nil {
+		t.Fatalf("start work's server: %v: %s", err, out)
+	}
+	fake.Mute(work)
+	station := filepath.Join(home, "tmux.sock")
+	host := sessionhost.New(fake.Path, station)
+	set := sessionhost.NewSet(fake.Path, home, host)
+	set.ReadBound = 50 * time.Millisecond
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	go host.Run(ctx)
+	go set.Run(ctx, nil)
+	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: set, Config: func() *config.Config { return cfg }}
+	request := Request{Fleet: "home", Harness: "claude", Dir: dir, Skill: Skill{Kind: "none"}}
+
+	if _, lerr := l.Launch(request); lerr != nil {
+		t.Fatal("the launch into home waited on work's server:", lerr)
+	}
+	if err := l.StartChat("home"); err != nil {
+		t.Fatal("home's chat waited on work's server:", err)
+	}
+
+	// work's own starts get as long as any launch gives a server it asks about, cut short here.
+	own := *l
+	own.EnsureTimeout = 300 * time.Millisecond
+	request.Fleet = "work"
+	for what, start := range map[string]func() error{
+		"launch": func() error {
+			if _, lerr := own.Launch(request); lerr != nil {
+				return lerr
+			}
+			return nil
+		},
+		"chat": func() error { return own.StartChat("work") },
+	} {
+		var lerr *Error
+		if err := start(); !errors.As(err, &lerr) || lerr.Status != http.StatusServiceUnavailable {
+			t.Errorf("a %s into the unread fleet = %v, want 503", what, err)
+		}
 	}
 }

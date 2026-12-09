@@ -249,6 +249,8 @@ type Host struct {
 	forward func(Event)
 	// onRead runs after each successful read.
 	onRead func()
+	// onFirst gets the first read's session names before anything can list them.
+	onFirst func(names []string)
 
 	mu       sync.Mutex
 	sessions map[string]Session
@@ -496,6 +498,9 @@ func (h *Host) poll(ctx context.Context) error {
 	}
 	next, unreadable, partial := parseRead(rows, cut, known)
 	h.noteClashes(crewClashes(rows, known))
+	if h.onFirst != nil && !closed(h.ready) {
+		h.onFirst(slices.Collect(maps.Keys(next)))
+	}
 	h.set(next, unreadable, partial, true)
 	h.once.Do(func() { close(h.ready) })
 	if h.onRead != nil {

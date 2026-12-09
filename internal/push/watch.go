@@ -71,6 +71,9 @@ type Watcher struct {
 	// pushedShips and pushedInbox hold the event behind each key whose last decided outcome was Push, per snapshot
 	// that detects it; events from Emit are in neither, so they never clear.
 	pushedShips, pushedInbox map[string]Event
+	// Late says, once, that a session was already there when its server was first read late, so it is not news. Nil
+	// means none is. Set before the first Ships.
+	Late func(session string) bool
 	// lastShips and lastItems are the lists last processed, for the sinks that follow the count.
 	lastShips []ships.Ship
 	lastItems []inbox.Item
@@ -240,14 +243,16 @@ func (w *Watcher) Ships(list []ships.Ship) {
 			}
 		}
 	}
+	late := false
 	note := func(seen map[string]bool, now map[string]bool, key string, ev Event) {
 		now[key] = true
-		if !first && !seen[key] {
+		if !first && !late && !seen[key] {
 			events = append(events, ev)
 		}
 	}
 	for _, sh := range list {
 		fleetOf[sh.Session] = sh
+		late = w.Late != nil && w.Late(sh.Session)
 		base := Event{Fleet: sh.Fleet, FleetName: sh.FleetName, Name: sh.Name, Target: TargetPeek, Session: sh.Session}
 		switch {
 		case sh.Status == ships.StatusNeedsYou && asks(sh.Reason) && w.early(sh.Reason, sh.Launched):

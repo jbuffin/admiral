@@ -261,6 +261,8 @@ type Launched struct {
 // Fleets is what a launch needs from the set of Fleet tmux servers.
 type Fleets interface {
 	Ensure(ctx context.Context, socket string) error
+	// AwaitRead waits for the server on socket, and only up to a bound for the others.
+	AwaitRead(ctx context.Context, socket string) error
 	Snapshot() (sessions []sessionhost.Session, lost map[string]bool)
 	SocketsOf(name string) []string
 }
@@ -601,7 +603,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if serr != nil {
 		return nil, serr
 	}
-	if serr := l.viewReady(); serr != nil {
+	if serr := l.viewReady(sock); serr != nil {
 		return nil, serr
 	}
 	name, session, err := l.holdName(req, branchDir)
@@ -786,6 +788,20 @@ func roundOption(round int) string {
 
 // startOn is the socket a launch into the fleet starts on, with that server up when it is the fleet's own.
 func (l *Launcher) startOn(fleet string) (string, *Error) {
+	sock, serr := l.FleetServer(fleet)
+	if serr != nil || l.Fleets == nil {
+		return sock, serr
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	if err := l.Fleets.Ensure(ctx, sock); err != nil {
+		return "", refuse(http.StatusServiceUnavailable, "the fleet's tmux server cannot be started: %s", err)
+	}
+	return sock, nil
+}
+
+// FleetServer is the socket of the server a fleet's ships and chat start on.
+func (l *Launcher) FleetServer(fleet string) (string, *Error) {
 	if l.Fleets == nil {
 		return l.Socket, nil
 	}
@@ -797,26 +813,21 @@ func (l *Launcher) startOn(fleet string) (string, *Error) {
 	if err != nil {
 		return "", refuse(http.StatusInternalServerError, "%s", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-	defer cancel()
-	if err := l.Fleets.Ensure(ctx, sock); err != nil {
-		return "", refuse(http.StatusServiceUnavailable, "the fleet's tmux server cannot be started: %s", err)
-	}
 	return sock, nil
 }
 
-// viewReady waits until the view has read its tmux servers once: before that, a live name can be unlisted.
-func (l *Launcher) viewReady() *Error {
-	v, ok := l.Fleets.(interface{ Ready() <-chan struct{} })
-	if !ok {
+// viewReady waits until the station and the server on sock have been read: before that, a live name there can be
+// unlisted. Another fleet's server holds it only up to the view's bound.
+func (l *Launcher) viewReady(sock string) *Error {
+	if l.Fleets == nil {
 		return nil
 	}
-	select {
-	case <-v.Ready():
-		return nil
-	case <-time.After(cmp.Or(l.EnsureTimeout, 10*time.Second)):
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	if err := l.Fleets.AwaitRead(ctx, sock); err != nil {
 		return refuse(http.StatusServiceUnavailable, "Admiral has not finished reading its tmux servers")
 	}
+	return nil
 }
 
 // holdName picks the launch's name and holds it until releaseName, so the rest of the launch runs unlocked.
@@ -858,7 +869,7 @@ func (l *Launcher) syncOn(sock string) {
 	if s, ok := l.Fleets.(interface {
 		SyncSocket(context.Context, string) error
 	}); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 		defer cancel()
 		_ = s.SyncSocket(ctx, sock)
 	}

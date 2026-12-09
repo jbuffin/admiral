@@ -279,7 +279,11 @@ func (l *Launcher) StartChat(key string) error {
 	// A chat on any server, the station's from before included, is this fleet's chat.
 	if l.Fleets != nil {
 		// Unread servers would hide a chat, and a second one would be started.
-		if serr := l.viewReady(); serr != nil {
+		own, serr := l.FleetServer(fleet.Key)
+		if serr != nil {
+			return serr
+		}
+		if serr := l.viewReady(own); serr != nil {
 			return serr
 		}
 		switch socks := l.Fleets.SocketsOf(session); {

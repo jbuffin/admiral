@@ -41,6 +41,12 @@ if [ -e "$sock.hang" ]; then
 	: >"$sock.blocked"
 	while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
 fi
+if [ -e "$sock.mute" ]; then
+	case " $* " in *" -C "*)
+		: >"$sock.blocked"
+		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done ;;
+	esac
+fi
 exec @TMUX@ "$@"
 `
 
@@ -85,6 +91,9 @@ func (f *Fake) Fail(sock, stderr string) { f.t.Helper(); f.arm(sock, ".fail", st
 
 // Linger makes a call on sock succeed while a child holds its pipes until Release.
 func (f *Fake) Linger(sock string) { f.t.Helper(); f.arm(sock, ".linger", "") }
+
+// Mute holds only control mode on sock until Release: the server answers a probe, and its first read never lands.
+func (f *Fake) Mute(sock string) { f.t.Helper(); f.arm(sock, ".mute", "") }
 
 // Hang holds every call on sock until Release.
 func (f *Fake) Hang(sock string) { f.t.Helper(); f.arm(sock, ".hang", "") }

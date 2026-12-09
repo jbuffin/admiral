@@ -524,3 +524,21 @@ func TestTheFeedLooksAgainAtANotStartedShipWithNoFurtherEvent(t *testing.T) {
 	mu.Unlock()
 	until("a push with no further event", func() bool { return len(rec.Events()) == 1 })
 }
+
+func TestAShipALateReadFindsIsNotNews(t *testing.T) {
+	r := newRig(t)
+	late := map[string]bool{"s-Dory": true}
+	r.w.Late = func(session string) bool { was := late[session]; delete(late, session); return was }
+	r.started([]ships.Ship{working("Gill")}, nil)
+
+	r.w.Ships([]ships.Ship{working("Gill"), needsYou("Dory", "question")})
+	if got := r.rec.Events(); len(got) != 0 {
+		t.Fatalf("a question already waiting when its server was read produced %+v, want nothing", got)
+	}
+
+	r.w.Ships([]ships.Ship{working("Gill"), working("Dory")})
+	r.w.Ships([]ships.Ship{working("Gill"), needsYou("Dory", "question")})
+	if r.count() != 1 {
+		t.Errorf("its next question pushed %d times, want 1", r.count())
+	}
+}
