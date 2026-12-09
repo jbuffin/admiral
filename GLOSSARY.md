@@ -336,6 +336,18 @@ _Avoid_: child, worker, sub-ship
 A named, reusable teammate definition in a fleet or repo: its role, skills, instructions, model, optional harness lock, and when to pick it. A fleet's own crew members live in its crew directory, `$ADMIRAL_HOME/fleets/<fleet key>/crew/`, which every ship of the fleet sees as `ADMIRAL_CREW_DIR`. A crew boat is a crew member at work, and a ship can also be launched as one. The engineer adds a crew member to a ship with **Add crew**, which asks the ship's lead to bring the member on.
 _Avoid_: agent, persona, crew type
 
+**Crew note**:
+A fact a crew member keeps for a fleet or one repo, at most 30 per scope. A ship proposes crew notes when its run ends, and they are saved once the engineer answers the crew notes item. A proposal is checked against the saved crew notes and the ones still waiting, and labeled **covered** (a saved one says it), **duplicate** (a waiting one says it), **extends** (it should replace a saved one) or **new**.
+_Avoid_: note (that is AdmiralBot's ledger entry), memory, lesson
+
+**Crew notes item**:
+A fleet's one open Inbox item of proposed crew notes, which each ship's run merges its proposals into, naming the runs each came from. Proposals show as processing until they are checked. Answering it closes it, and the next run's proposals open a new one.
+_Avoid_: crew item, notes inbox
+
+**Consolidation item**:
+An Inbox item that proposes merging, removing or rewording a fleet's saved crew notes, made when the engineer asks to consolidate them from the Crew page. It is answered all or none, and it is not a crew notes item.
+_Avoid_: cleanup item, prune item
+
 **Share repo**:
 A GitHub repo on github.com, public or private, that a publisher owns, with one crew member file per member in `crew/<name>.md` and a README. Share on the Crew page commits one member's file to it through the fleet's `gh`, after the engineer reads the exact bytes and the engineer's `gitleaks` scans them. A fleet remembers its share repo, and can publish only once the engineer turns crew sharing on for it. A member is **published** when its file is in the share repo's `crew/` listing; **Unpublish** deletes that file from the repo.
 _Avoid_: registry, marketplace, crew pack
