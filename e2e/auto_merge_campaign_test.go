@@ -10,8 +10,9 @@ import (
 	"testing"
 )
 
-// mooredCampaignChild has AdmiralBot work on a campaign, with extra work_on_campaign arguments, until its child moors on a pending PR.
-func mooredCampaignChild(t *testing.T, extra map[string]any) (*world, *fakeGH, shipJSON) {
+// mooredCampaignChild has the campaign page's button message reach AdmiralBot's pane, then AdmiralBot work on the campaign with extra
+// work_on_campaign arguments the way that message asks, until its child moors on a pending PR.
+func mooredCampaignChild(t *testing.T, message string, extra map[string]any) (*world, *fakeGH, shipJSON) {
 	t.Helper()
 	var g *fakeGH
 	c := newBotWorld(t, botOpts{chatShipCue: []string{"wait go", "exit 0"}, sources: func(w *world) string {
@@ -50,9 +51,13 @@ func mooredCampaignChild(t *testing.T, extra map[string]any) (*world, *fakeGH, s
 	g.search("partof", "Part of")
 	g.write("search/partof.json", `{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
 	pendingPR(g)
-	w.writeCue("mcp work", "wait go", "exit 0")
+	w.writeCue("record", "bracketedpaste", sessionStartCue(filepath.Join(c.cfgDir, "projects", "p", "campaign.jsonl"), "startup"), "mcp work", "wait go", "exit 0")
 	w.start()
 	c.start()
+	if code, body := postChatMessageOnceUp(t, w.in.LocalURL, message); code != http.StatusOK {
+		t.Fatalf("POST /api/chat/chat/messages = %d, want 200: %s", code, body)
+	}
+	c.waitStdin("\x1b[200~" + message + "\x1b[201~\r")
 	args := map[string]any{"reference": "acme/widgets#20", "harness": "claude"}
 	maps.Copy(args, extra)
 	if r := c.mcpCall("work", "work_on_campaign", args); r.IsError {
@@ -78,7 +83,7 @@ func TestAutoMergeSwitchedOnForAWorkedCampaignLandsItsMooredChild(t *testing.T) 
 		t.Skip("needs tmux")
 	}
 	t.Parallel()
-	w, g, ship := mooredCampaignChild(t, nil)
+	w, g, ship := mooredCampaignChild(t, "work on acme/widgets#20", nil)
 	g.prReady(mooredPR)
 	w.kickMoored()
 	w.in.waitShipsList(t, "the poll read the ready PR", func(l []shipJSON) bool {
@@ -129,6 +134,6 @@ func TestWorkOnACampaignWithAutoMergeLandsItsChildOnceReady(t *testing.T) {
 		t.Skip("needs tmux")
 	}
 	t.Parallel()
-	w, g, ship := mooredCampaignChild(t, map[string]any{"auto_merge": true})
+	w, g, ship := mooredCampaignChild(t, "work on acme/widgets#20 with auto-merge on", map[string]any{"auto_merge": true})
 	landsOnlyOnceReady(t, w, g, ship)
 }

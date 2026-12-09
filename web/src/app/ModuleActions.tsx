@@ -265,7 +265,7 @@ export function useModuleActions(
   ) : message ? (
     <MessageSheet
       key={message.ask}
-      action={message.action}
+      label={message.action.label}
       text={message.text}
       busy={message.busy}
       changed={message.changed}
@@ -406,15 +406,15 @@ function ConfirmSheet({
 }
 
 /** The whole composed message as text, asked yes or no; the text shown is the text sent. */
-function MessageSheet({
-  action,
+export function MessageSheet({
+  label,
   text,
   busy,
   changed,
   onClose,
   onConfirm,
 }: {
-  action: PageAction;
+  label: string;
   text: string;
   busy: boolean;
   changed: boolean;
@@ -424,7 +424,7 @@ function MessageSheet({
   useCancelFocus(true);
   return (
     <Sheet
-      label={action.label}
+      label={label}
       kind="launch-backdrop stop-backdrop"
       onClose={onClose}
     >
@@ -437,7 +437,7 @@ function MessageSheet({
       <Actions class="launch-foot">
         <Button label="Cancel" onClick={onClose} />
         <Button
-          label={action.label}
+          label={label}
           variant="primary"
           busy={busy}
           onClick={onConfirm}

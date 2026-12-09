@@ -174,7 +174,7 @@ A named list of orders from one source, such as GitHub's Assigned to me, Review 
 _Avoid_: panel, column, list
 
 **Campaign**:
-A parent GitHub issue Admiral follows as one effort through its tree of children. Admiral reads the tree and launches from it and never edits it. It may create the parent issue from issues the engineer selects, on their confirm. AdmiralBot never files one itself: on the engineer's instruction it launches a drafting ship or leaves a draft for the engineer to confirm in Admiral.
+A parent GitHub issue Admiral follows as one effort through its tree of children. Admiral reads the tree and launches from it and never edits it. It may create the parent issue from issues the engineer selects, on their confirm. AdmiralBot never files one itself: on the engineer's instruction it launches a drafting ship or leaves a draft for the engineer to confirm in Admiral. The campaign page's "Tell AdmiralBot to work on this" button sends the chat message "work on …" for the engineer, with an Auto-merge switch that adds "with auto-merge on"; AdmiralBot still records the commitment itself.
 
 **Ready**:
 A campaign child that can start now: open, with every blocker closed, nobody assigned and no live ship holding Admiral's claim on it.

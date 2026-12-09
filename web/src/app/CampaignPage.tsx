@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
-import { refIn, refOf } from './fleetAddress';
+import { fleetRef, refIn, refOf } from './fleetAddress';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import { setCampaignAutoMerge, fetchCampaign, followCampaign, setCampaignMaxShips, setCampaignOverride, setCampaignWorkRepo, unfollowCampaign, type Result } from './api';
+import { fetchChatSession, sendChatMessage, setCampaignAutoMerge, fetchCampaign, followCampaign, setCampaignMaxShips, setCampaignOverride, setCampaignWorkRepo, unfollowCampaign, type Result } from './api';
 import { Actions, Button } from './Button';
 import { runPending } from './busy';
 import { isRunning, runningFor } from './shipList';
@@ -20,6 +20,7 @@ import {
   kindLabel,
   leaves,
   modeLabel,
+  FAST_POLL_MS,
   nextPoll,
   SLOW_POLL_MS,
   shipOfChild,
@@ -44,7 +45,10 @@ import { IssueLabels } from './IssueLabels';
 import { LaunchForm } from './LaunchDialog';
 import { campaignPath, go } from './router';
 import { bridgeSearch } from './peekLink';
+import { usePollUntil } from './hooks/poll';
+import { useWatch } from './hooks/watch';
 import { Sheet } from './Sheet';
+import { MessageSheet } from './ModuleActions';
 import { commitmentMarks } from './chatSettings';
 import { ships } from './shipsLink';
 import { when } from './when';
@@ -517,6 +521,113 @@ function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: FleetAddress
   );
 }
 
+// The button sends the chat message an engineer would type; AdmiralBot then records the commitment with its own tool call.
+function WorkOnThis({ campaign, workRef, again, onSent }: { campaign: Campaign; workRef: string; again: boolean; onSent: () => void }) {
+  const [autoMerge, setAutoMerge] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
+  const [notReady, setNotReady] = useState(false);
+  const [error, setError] = useState('');
+  const sending = useRef(false);
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
+  const address = { station: campaign.station, key: campaign.fleet };
+  const chatHref = `/app/chat?fleet=${encodeURIComponent(fleetRef(address))}`;
+  const text = `work on ${workRef}${autoMerge ? ' with auto-merge on' : ''}`;
+
+  // An answer that lands after the page left this campaign, or this form unmounted, changes nothing.
+  const live = useRef(true);
+  useWatch(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  });
+
+  const send = async (message: string) => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setError('');
+    setNotReady(false);
+    // Never starts the chat: a chat that is not up yet is set up on its own screen.
+    const state = await fetchChatSession<{ running?: boolean; error?: string }>(address);
+    let ok = false;
+    if (!state.ok) setError(state.error);
+    else if (!state.data.running || state.data.error) setNotReady(true);
+    else {
+      const r = await sendChatMessage(address, { text: message });
+      ok = r.ok;
+      if (!r.ok) {
+        if (r.status === 409) setNotReady(true);
+        else setError(r.error);
+      }
+    }
+    sending.current = false;
+    if (!live.current) return;
+    setBusy(false);
+    setAsking(false);
+    if (!ok) return;
+    setSent(message);
+    onSent();
+  };
+
+  const chatLink = (
+    <a
+      href={chatHref}
+      onClick={(e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        go('/app/chat', `?fleet=${encodeURIComponent(fleetRef(address))}`);
+      }}
+    >
+      Open the chat
+    </a>
+  );
+
+  if (sent !== null) {
+    return (
+      <p class="meta">
+        Sent to AdmiralBot. {chatLink}
+        {again ? <Button variant="quiet" label="Send again" busy={busy} onClick={() => send(sent)} /> : null}
+        {error ? <Failure message={error} /> : null}
+        {notReady ? (
+          <span class="alert" role="alert">
+            {' '}
+            AdmiralBot's chat isn't ready yet. Open the chat to set it up.
+          </span>
+        ) : null}
+      </p>
+    );
+  }
+  return (
+    <div class="pr-auto">
+      <p class="meta">Admiral is only following this campaign; AdmiralBot isn't working on it. Tell AdmiralBot "work on {workRef}" to start.</p>
+      <div class="set">
+        <div class="t">
+          <span id={labelId} class="label">
+            Auto-merge
+          </span>
+          <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it.</span>
+        </div>
+        <button type="button" class="switch" role="switch" aria-checked={autoMerge} aria-labelledby={labelId} aria-describedby={hintId} onClick={() => setAutoMerge(!autoMerge)}>
+          <span class="track" aria-hidden="true" />
+        </button>
+      </div>
+      <Button label="Tell AdmiralBot to work on this" variant="primary" onClick={() => setAsking(true)} />
+      {notReady ? (
+        <p class="alert" role="alert">
+          AdmiralBot's chat isn't ready yet. Open the chat to set it up. {chatLink}
+        </p>
+      ) : null}
+      {error ? <Failure message={error} /> : null}
+      {asking ? <MessageSheet label="Tell AdmiralBot to work on this" text={text} busy={busy} changed={false} onClose={() => setAsking(false)} onConfirm={() => void send(text)} /> : null}
+    </div>
+  );
+}
+
 export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [missing, setMissing] = useState('');
@@ -527,11 +638,25 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
   const [followChangeError, setFollowChangeError] = useState('');
   const [doneOpen, setDoneOpen] = useState(false);
   const fastSince = useRef<number | null>(null);
+  // Set when the engineer has just told AdmiralBot to work on this: reads stay fast until the commitment shows or a minute passes.
+  const waitingSince = useRef<number | null>(null);
+  const [waitOver, setWaitOver] = useState(false);
+  usePollUntil(
+    () => {
+      if (waitingSince.current === null || Date.now() - waitingSince.current < SLOW_POLL_MS) return false;
+      setWaitOver(true);
+      return true;
+    },
+    [],
+    { everyMs: 1000, active: waitingSince.current !== null && !waitOver },
+  );
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Replaced when the page moves on, so an answer for the campaign it left is dropped.
   const run = useRef<object>({});
   // The id alone doesn't say whose campaign this is: '' is this station, null not known yet.
   const from = fleetPending.value ? null : (activeFleetAddress.value?.station ?? '');
+
+  const stillWaiting = () => waitingSince.current !== null && Date.now() - waitingSince.current < SLOW_POLL_MS;
 
   const load = async () => {
     if (from === null) return;
@@ -542,7 +667,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
     if (!r.ok) {
       setMissing(r.error);
       setRefreshFailed(true);
-      timer.current = setTimeout(() => void load(), SLOW_POLL_MS);
+      timer.current = setTimeout(() => void load(), stillWaiting() ? FAST_POLL_MS : SLOW_POLL_MS);
     } else {
       setMissing('');
       setRefreshFailed(false);
@@ -550,12 +675,24 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
       noteCampaign(r.data, from);
       if (r.data.reading) fastSince.current ??= Date.now();
       else fastSince.current = null;
-      timer.current = setTimeout(() => void load(), nextPoll({ reading: r.data.reading, fastForMs: fastSince.current ? Date.now() - fastSince.current : 0 }));
+      const waiting = !r.data.commitment && stillWaiting();
+      if (r.data.commitment) {
+        waitingSince.current = null;
+        setWaitOver(false);
+      }
+      timer.current = setTimeout(() => void load(), waiting ? FAST_POLL_MS : nextPoll({ reading: r.data.reading, fastForMs: fastSince.current ? Date.now() - fastSince.current : 0 }));
     }
+  };
+  const waitForCommitment = () => {
+    waitingSince.current = Date.now();
+    setWaitOver(false);
+    void load();
   };
 
   useEffect(() => {
     setCampaign(null);
+    waitingSince.current = null;
+    setWaitOver(false);
     void load();
     return () => {
       run.current = {};
@@ -684,7 +821,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
       {campaign.commitment ? (
         <p class="meta">{['AdmiralBot is working on this campaign', ...commitmentMarks(campaign.commitment)].join(' · ')}</p>
       ) : !campaign.ended ? (
-        <p class="meta">Admiral is only following this campaign; AdmiralBot isn't working on it. Tell AdmiralBot "work on {workRef}" to start.</p>
+        <WorkOnThis campaign={campaign} workRef={workRef} again={waitOver} onSent={waitForCommitment} />
       ) : null}
       {campaign.commitment ? (
         <CampaignAutoMerge
