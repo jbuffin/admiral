@@ -215,6 +215,29 @@ describe('followConversation', () => {
     expect(opens()).toBe(settled);
   });
 
+  it('does not ask again about a ship with nothing recorded once a push has brought its items', async () => {
+    pages[PAGE] = { state: 'none', items: [], more: false };
+    const { last } = follow();
+    sock().receive({ type: 'conversation_opened', ship: 's-a' });
+    await flush();
+    sock().receive({ type: 'conversation', ship: 's-a', items: [item('a1', 'one')] });
+    const reads = fetches.length;
+    const sent = sock().sent.length;
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetches).toHaveLength(reads);
+    expect(sock().sent).toHaveLength(sent);
+    expect(last().state).toBe('ok');
+  });
+
+  it('still reads the page when a push lands and the server has not confirmed the subscription', async () => {
+    pages[PAGE] = { state: 'ok', items: [item('a1', 'one')], more: false };
+    follow();
+    sock().receive({ type: 'conversation', ship: 's-a', items: [item('a2', 'two')] });
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(fetches).toContain(PAGE);
+  });
+
   it('closes the subscription when stopped', async () => {
     const { f } = follow();
     f.stop();
