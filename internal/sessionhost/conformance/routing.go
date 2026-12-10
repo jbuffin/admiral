@@ -344,6 +344,28 @@ func routing(t *testing.T, factory Factory, bot string) {
 		}
 	})
 
+	multi(t, "sizes, a paste and the session's own option reach a fleet's session", factory, bot, func(t *testing.T, r *rig) {
+		a := r.startOn(r.fleets[0], "a")
+		base, memo, err := r.h.Grow(r.ctx, a.pane, 1, 1)
+		if err != nil || memo.Grown {
+			t.Fatalf("Grow(1, 1) = %+v, %+v, %v; want the window's own size", base, memo, err)
+		}
+		bigger, memo, err := r.h.Grow(r.ctx, a.pane, base.Cols+20, base.Rows+10)
+		if want := (sessionhost.Size{Cols: base.Cols + 20, Rows: base.Rows + 10}); err != nil || bigger != want {
+			t.Fatalf("Grow on a fleet's pane = %+v, %v; want %+v", bigger, err, want)
+		}
+		if got, err := r.h.RestoreSize(r.ctx, a.pane, memo); err != nil || got != base {
+			t.Errorf("RestoreSize on a fleet's pane = %+v, %v; want %+v", got, err, base)
+		}
+		if err := r.h.Paste(r.ctx, a.pane, "ab", true); err != nil {
+			t.Errorf("Paste on a fleet's pane: %v", err)
+		}
+		r.set(sessionhost.SessionTarget("a"), set("title", "A"))
+		if got, err := r.h.ReadSessionOption(r.ctx, "a", "title"); err != nil || got != "A" {
+			t.Errorf("ReadSessionOption of a fleet's session = %q, %v; want A", got, err)
+		}
+	})
+
 	multi(t, "a subscriber that overflowed on two servers gets Lagged", factory, bot, func(t *testing.T, r *rig) {
 		r.startOn(r.fleets[0], "a")
 		r.startOn(r.fleets[1], "b")
