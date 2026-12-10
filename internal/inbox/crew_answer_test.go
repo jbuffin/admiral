@@ -1,6 +1,7 @@
 package inbox_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -626,6 +627,7 @@ func TestAnsweringClosesTheFleetsItemAndALaterRunOpensANewOne(t *testing.T) {
 // wantCarried checks the fleet's next item holds exactly these rows, by text, each checked and with its sources.
 func (r *crewRig) wantCarried(old string, want map[string][]string) map[string]any {
 	r.t.Helper()
+	r.s.CheckCrewQueue(context.Background())
 	next, id := openItem(r.t, r.home)
 	if id == old {
 		r.t.Fatalf("the open item is still %s", old)

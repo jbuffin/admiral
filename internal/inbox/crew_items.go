@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/crew"
 )
 
@@ -31,6 +32,12 @@ const (
 	maxNotesPerMem = 3
 	maxRoleChars   = 64
 	reportVersion  = 2
+)
+
+// A processing proposal takes no decision; one with no status counts as checked.
+const (
+	statusProcessing = "processing"
+	statusChecked    = "checked"
 )
 
 // FleetInfo is what the inbox knows of a configured fleet; Key is the configured one.
@@ -49,6 +56,16 @@ type CrewNote struct {
 	Check     string `json:"check,omitempty"`
 	CheckRef  string `json:"check_ref,omitempty"`
 	CheckItem string `json:"check_item,omitempty"`
+	Status    string `json:"status,omitempty"`
+	// Sources are the runs that proposed the note, in the order they were added.
+	Sources []NoteSource `json:"sources,omitempty"`
+}
+
+// NoteSource is a run that proposed a note of a fleet's crew notes item.
+type NoteSource struct {
+	Run     string `json:"run"`
+	Ship    string `json:"ship"`
+	RunDate string `json:"run_date"`
 }
 
 // CrewObject is the crew_notes or crew_member object of an item. Fleet is the key the run's ship was launched in.
@@ -61,6 +78,8 @@ type CrewObject struct {
 	AdHocRun   string     `json:"ad_hoc_run,omitempty"`
 	Definition string     `json:"definition,omitempty"`
 	Notes      []CrewNote `json:"notes"`
+	// Opened is set on a fleet's crew notes item, which runs merge into; an item without it belongs to one run.
+	Opened string `json:"opened,omitempty"`
 	// OverCap lists the scopes that keeping every note of a crew_notes item would take past the cap.
 	OverCap []NoteScope `json:"over_cap,omitempty"`
 }
@@ -216,23 +235,15 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 	var errs []error
 	title := func(format string, args ...any) string { return fmt.Sprintf(format, args...) }
 	if len(shared) > 0 {
+		source := NoteSource{Run: itemHash(run.Session, run.Launched), Ship: run.Ship, RunDate: run.RunDate}
 		for i := range shared {
-			shared[i].ID = "n" + strconv.Itoa(i+1)
+			shared[i].Sources = []NoteSource{source}
 		}
-		for i := range shared {
-			shared[i].Check = checkProcessing
+		now := run.Now
+		if now == nil {
+			now = time.Now
 		}
-		created := time.Now()
-		if run.Now != nil {
-			created = run.Now()
-		}
-		err := publishCrewNotes(run.Home, fleet.Key, "crew-notes-"+itemHash(run.Session, run.Launched), created, map[string]any{
-			"kind": KindCrewNotes, "title": title("Crew notes from %s", run.Ship),
-			KindCrewNotes: CrewObject{Fleet: fleet.Key, Ship: run.Ship, RunDate: run.RunDate, Notes: shared},
-		})
-		if err != nil {
-			errs = append(errs, err)
-		}
+		errs = append(errs, mergeCrewNotes(run.Home, fleet, source.Run, now, shared))
 	}
 	var builtIns []string
 	if run.BuiltIns != nil {
@@ -262,6 +273,108 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 	}
 	errs = append(errs, writeMissionItems(run, fleet, report, skip))
 	return errors.Join(errs...)
+}
+
+// beforeCrewNotesWrite is a test seam: it runs once the writer has chosen its item and not yet checked for an answer.
+var beforeCrewNotesWrite func(dir, id string)
+
+// mergeCrewNotes puts proposals on the fleet's open crew notes item, or opens one. A run already named there adds
+// nothing; run is empty for proposals carried over from an answered item. An item it opens is dated by now.
+func mergeCrewNotes(home string, fleet FleetInfo, run string, now func() time.Time, notes []CrewNote) error {
+	if len(notes) == 0 {
+		return nil
+	}
+	// Two runs ending together must not each find no open item, and an answer must not land on a half-merged one.
+	proposalMu.Lock()
+	defer proposalMu.Unlock()
+	dir := filepath.Join(home, "inbox", AdmiralSession)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	id, created, obj := openCrewNotesItem(dir, fleet.Key)
+	if run != "" && slices.ContainsFunc(obj.Notes, func(n CrewNote) bool { return hasRun(n, run) }) {
+		return nil
+	}
+	for attempt := 0; ; attempt++ {
+		if id == "" {
+			at := now().UTC()
+			opened, first := at.Format(time.RFC3339Nano), originOf(CrewObject{}, notes[0])
+			id, created = "crew-notes-"+itemHash(fleet.Key, opened), at.Format(time.RFC3339)
+			obj = CrewObject{Fleet: fleet.Key, Ship: first.Ship, RunDate: first.RunDate, Opened: opened}
+		}
+		addNotes(&obj, notes)
+		b, err := json.Marshal(map[string]any{"version": 1, "id": id, "kind": KindCrewNotes, "created": created,
+			"title": "Crew notes for " + fleet.Name, KindCrewNotes: obj})
+		if err != nil {
+			return err
+		}
+		if beforeCrewNotesWrite != nil {
+			beforeCrewNotesWrite(dir, id)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, answerName(id))); err == nil && attempt == 0 {
+			id, obj = "", CrewObject{} // answered meanwhile: these proposals go on a new item
+			continue
+		} else if err == nil {
+			return nil
+		}
+		return writeQueuedCrewNotes(home, fleet.Key, id, b)
+	}
+}
+
+// writeQueuedCrewNotes queues the item's check before writing it, so no item is left processing with nothing to check it.
+func writeQueuedCrewNotes(home, fleetKey, id string, b []byte) error {
+	crewQueueMu.Lock()
+	defer crewQueueMu.Unlock()
+	if err := enqueueCrewRun(home, fleetKey, id); err != nil {
+		return err
+	}
+	return allowrules.WriteFile(filepath.Join(home, "inbox", AdmiralSession, id+".json"), b)
+}
+
+// openCrewNotesItem finds the fleet's newest crew notes item that runs merge into and has no answer file.
+func openCrewNotesItem(dir, fleetKey string) (id, created string, obj CrewObject) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	var newest time.Time
+	for _, it := range scanShip(root, AdmiralSession) {
+		if o, ok := it.CrewObject(); ok && it.Kind == KindCrewNotes && o.Fleet == fleetKey && o.Opened != "" && !it.Created.Before(newest) {
+			id, created, obj, newest = it.ID, it.Created.UTC().Format(time.RFC3339), o, it.Created
+		}
+	}
+	return
+}
+
+// addNotes adds each proposal's runs to the row that already says it, or gives it a row of its own.
+func addNotes(obj *CrewObject, notes []CrewNote) {
+	for _, n := range notes {
+		at := slices.IndexFunc(obj.Notes, func(row CrewNote) bool { return keyOf(row) == keyOf(n) })
+		if at < 0 {
+			n.ID, n.Sources = "n"+strconv.Itoa(len(obj.Notes)+1), slices.Clone(n.Sources)
+			n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
+			obj.Notes = append(obj.Notes, n)
+			continue
+		}
+		for _, source := range n.Sources {
+			if !hasRun(obj.Notes[at], source.Run) {
+				obj.Notes[at].Sources = append(obj.Notes[at].Sources, source)
+			}
+		}
+	}
+}
+
+func hasRun(n CrewNote, run string) bool {
+	return slices.ContainsFunc(n.Sources, func(s NoteSource) bool { return s.Run == run })
+}
+
+// originOf is the earliest run that proposed the note, the first added on a tie; a note with no sources is the item's.
+func originOf(o CrewObject, n CrewNote) NoteSource {
+	if len(n.Sources) == 0 {
+		return NoteSource{Ship: o.Ship, RunDate: o.RunDate}
+	}
+	return slices.MinFunc(n.Sources, func(a, b NoteSource) int { return strings.Compare(a.RunDate, b.RunDate) })
 }
 
 func fleetMemberExists(home, fleetKey, member string) bool {
@@ -314,22 +427,8 @@ func readAdHocDefinition(home, fleetKey, member string) (text, runID string, ok 
 	return string(b), runID, true
 }
 
-// publishCrewNotes queues the item's check before publishing it, so no item is left processing with nothing to check it.
-func publishCrewNotes(home, fleetKey, id string, created time.Time, fields map[string]any) error {
-	crewQueueMu.Lock()
-	defer crewQueueMu.Unlock()
-	if err := enqueueCrewRun(home, fleetKey, id); err != nil {
-		return err
-	}
-	return publishAdmiralItemAt(home, id, created, fields)
-}
-
 // publishAdmiralItem writes the item once: an item or answer already there for id is left as it is.
 func publishAdmiralItem(home, id string, fields map[string]any) error {
-	return publishAdmiralItemAt(home, id, time.Now(), fields)
-}
-
-func publishAdmiralItemAt(home, id string, created time.Time, fields map[string]any) error {
 	if !idPattern.MatchString(id) {
 		return fmt.Errorf("inbox: %q is not an item id", id)
 	}
@@ -340,7 +439,7 @@ func publishAdmiralItemAt(home, id string, created time.Time, fields map[string]
 	if _, err := os.Lstat(filepath.Join(dir, answerName(id))); err == nil {
 		return nil
 	}
-	item := map[string]any{"version": 1, "id": id, "created": created.UTC().Format(time.RFC3339)}
+	item := map[string]any{"version": 1, "id": id, "created": time.Now().UTC().Format(time.RFC3339)}
 	for k, v := range fields {
 		item[k] = v
 	}

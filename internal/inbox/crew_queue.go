@@ -10,9 +10,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/jbuffin/admiral/internal/allowrules"
 )
 
-// crewQueueMu is held while a run is queued and its item published, so the job never takes the entry of an item not yet written for a leftover.
+// crewQueueMu is held while an item is queued and written, so the job never takes the entry of an item not yet written for a leftover.
 var crewQueueMu sync.Mutex
 
 func queueDir(home, fleetKey string) string { return filepath.Join(home, "crew-check", fleetKey) }
@@ -118,17 +120,14 @@ func openCrewNotes(home, id string) (Item, bool) {
 	return it, err == nil && it.Kind == KindCrewNotes && !Answered(dir, id)
 }
 
-// checkCrewRun labels the item's processing notes and takes the run off the queue. An item with none was already rewritten.
+// checkCrewRun labels the item's processing notes and takes it off the queue. An item with none was already rewritten.
 func (s *Service) checkCrewRun(ctx context.Context, run queuedCrewRun) error {
 	it, entry := run.item, run.entry
 	o, _ := it.CrewObject()
-	if !slices.ContainsFunc(o.Notes, func(n CrewNote) bool { return n.Check == checkProcessing }) {
-		return os.Remove(entry)
+	if !slices.ContainsFunc(o.Notes, isProcessing) {
+		return s.dequeueCrewNotes(it.ID, entry)
 	}
-	for i := range o.Notes {
-		o.Notes[i].Check, o.Notes[i].CheckRef, o.Notes[i].CheckItem = "", "", ""
-	}
-	o.OverCap = checkNotes(s.Home, o.Fleet, it, o.Notes)
+	recheck(s.Home, o.Fleet, it, o.Notes)
 	// Outside answerMu, so an answer never waits on the check.
 	judged := s.judgeNotes(ctx, o.Fleet, it, o.Notes)
 	if err := ctx.Err(); err != nil {
@@ -142,24 +141,49 @@ func (s *Service) checkCrewRun(ctx context.Context, run queuedCrewRun) error {
 			o.Notes[i].Check = checkNotChecked
 		}
 	}
-	if err := s.rewriteCrewNotes(it.ID, o); err != nil {
+	if err := s.rewriteCrewNotes(it.ID, o.Notes); err != nil {
 		return err
 	}
-	if err := os.Remove(entry); err != nil {
+	if err := s.dequeueCrewNotes(it.ID, entry); err != nil {
 		return err
 	}
 	s.Refresh()
 	return nil
 }
 
-// rewriteCrewNotes replaces the item's crew object, unless the item was answered or is gone.
-func (s *Service) rewriteCrewNotes(id string, o CrewObject) error {
+// dequeueCrewNotes takes the item off the queue, unless a run merged proposals into it since its check began.
+func (s *Service) dequeueCrewNotes(id, entry string) error {
+	crewQueueMu.Lock()
+	defer crewQueueMu.Unlock()
+	if it, ok := openCrewNotes(s.Home, id); ok {
+		if o, _ := it.CrewObject(); slices.ContainsFunc(o.Notes, isProcessing) {
+			s.KickCrewCheck()
+			return nil
+		}
+	}
+	return os.Remove(entry)
+}
+
+// rewriteCrewNotes puts the labels of checked on the item's notes, unless the item was answered or is gone.
+func (s *Service) rewriteCrewNotes(id string, checked []CrewNote) error {
 	s.answerMu.Lock()
 	defer s.answerMu.Unlock()
+	// A run may have merged into the item during the check, so the labels go on the item as it is now.
+	proposalMu.Lock()
+	defer proposalMu.Unlock()
 	it, ok := openCrewNotes(s.Home, id)
 	if !ok {
 		return nil
 	}
+	o, _ := it.CrewObject()
+	for i := range o.Notes {
+		n := &o.Notes[i]
+		if at := slices.IndexFunc(checked, func(c CrewNote) bool { return c.ID == n.ID }); at >= 0 {
+			c := checked[at]
+			n.Check, n.CheckRef, n.CheckItem, n.Status = c.Check, c.CheckRef, c.CheckItem, statusChecked
+		}
+	}
+	o.OverCap = checkNotes(s.Home, o.Fleet, it, slices.Clone(o.Notes))
 	object, err := json.Marshal(o)
 	if err != nil {
 		return err
@@ -169,13 +193,11 @@ func (s *Service) rewriteCrewNotes(id string, o CrewObject) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(s.Home, "inbox", AdmiralSession)
-	tmp, err := writeTemp(dir, ".item-*", b)
-	if err != nil {
-		return err
+	// An item past the read cap leaves the inbox, with every run's proposals.
+	if len(b) > maxItem {
+		return fmt.Errorf("inbox: its labels would take the item past %d bytes", maxItem)
 	}
-	defer os.Remove(tmp) // no-op after the rename
-	return os.Rename(tmp, filepath.Join(dir, id+".json"))
+	return allowrules.WriteFile(filepath.Join(s.Home, "inbox", AdmiralSession, id+".json"), b)
 }
 
 // writeTemp writes b to a new dot file in dir, which no scan takes for an item or a queue entry, and returns its path.

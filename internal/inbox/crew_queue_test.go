@@ -25,6 +25,14 @@ func queueEntry(home, fleet, id string) string {
 	return filepath.Join(home, "crew-check", fleet, id+".json")
 }
 
+// asPerRunItem makes the fleet's item one written before a fleet had a single open item, so the next run opens another.
+func asPerRunItem(t *testing.T, home, id string) {
+	t.Helper()
+	it := readItem(t, home, id)
+	delete(it["crew_notes"].(map[string]any), "opened")
+	writeItem(t, filepath.Dir(itemFile(home, id)), id+".json", it)
+}
+
 func queued(t *testing.T, home string) []string {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(home, "crew-check", "*", "*.json"))
@@ -125,6 +133,7 @@ func TestOfTwoQueuedRunsOnlyTheLaterIsADuplicateWhicheverWasQueuedFirst(t *testi
 			r := newCrewRig(t)
 			var ids [2]string
 			_, ids[0] = queueRun(t, r, "Saltpaw", "saltpaw", runTime(c.days[0]), proposed("bosun", "", "the build needs make"))
+			asPerRunItem(t, r.home, ids[0])
 			_, ids[1] = queueRun(t, r, "Brine", "brine", runTime(c.days[1]), proposed("bosun", "", "the build needs make"))
 
 			r.s.CheckCrewQueue(context.Background())
@@ -176,6 +185,8 @@ func TestEachFleetsQueueIsWorkedOldestRunFirstAndComparedOnlyWithItself(t *testi
 		return id
 	}
 	work1, play1 := queue("work", "saltpaw", 20), queue("play", "brine", 21)
+	asPerRunItem(t, r.home, work1)
+	asPerRunItem(t, r.home, play1)
 	work2, play2 := queue("work", "kelp", 22), queue("play", "reef", 23)
 
 	r.s.CheckCrewQueue(context.Background())
@@ -205,6 +216,7 @@ func withoutLabels(t *testing.T, it map[string]any) map[string]any {
 		delete(n, "check")
 		delete(n, "check_ref")
 		delete(n, "check_item")
+		delete(n, "status")
 	}
 	delete(it["crew_notes"].(map[string]any), "over_cap")
 	return it
@@ -242,7 +254,7 @@ var answers = []struct {
 	answer func(r *crewRig, id string) (int, map[string]any)
 }{
 	{"answered", func(r *crewRig, id string) (int, map[string]any) {
-		return r.answerNotes(id, map[string]any{"notes": map[string]any{"n1": map[string]any{"decision": "keep"}}})
+		return r.answerNotes(id, map[string]any{"notes": map[string]any{}})
 	}},
 	{"removed", func(r *crewRig, id string) (int, map[string]any) {
 		return r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{})
@@ -294,8 +306,9 @@ func TestAnItemClosedWhileTheJobIsCheckingItIsAcceptedAtOnceAndStands(t *testing
 			}
 			assertUntouched(t, itemFile(r.home, id), item)
 			assertUntouched(t, answerFile(r.home, id), answer)
-			if got := queued(t, r.home); len(got) != 0 {
-				t.Errorf("queue = %v, want the closed run dropped", got)
+			// What was still processing moved to a new item, which is queued for the next pass.
+			if got := queued(t, r.home); slices.Contains(got, queueEntry(r.home, "work", id)) {
+				t.Errorf("queue = %v, want the closed item dropped", got)
 			}
 		})
 	}
@@ -425,6 +438,7 @@ func untilChecked(t *testing.T, home, id string, changes <-chan struct{}) map[st
 func TestRunsStillQueuedAtStartAreCheckedAndEachItemRewrittenOnce(t *testing.T) {
 	r := newCrewRig(t)
 	_, first := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "the build needs make"))
+	asPerRunItem(t, r.home, first)
 	_, second := queueRun(t, r, "Brine", "brine", runTime(21), proposed("bosun", "", "the build needs make"))
 
 	s, changes := runInbox(t, r.home)
@@ -454,9 +468,12 @@ func TestAKickedJobChecksARunQueuedWhileAdmiralRuns(t *testing.T) {
 	if err := inbox.WriteCrewItems(run, reportOf(map[string]any{"notes": []any{proposed("bosun", "", "the late fact")}})); err != nil {
 		t.Fatal(err)
 	}
-	late := "crew-notes-" + idHash(run.Session, run.Launched)
+	_, late := openItemOf(t, r.home, "work")
 
 	s.KickCrewCheck()
 
-	wantChecks(t, untilChecked(t, r.home, late, changes), map[string]map[string]any{"bosun||the late fact": unlabeled})
+	wantChecks(t, untilChecked(t, r.home, late, changes), map[string]map[string]any{
+		"bosun||the early fact": unlabeled,
+		"bosun||the late fact":  unlabeled,
+	})
 }
