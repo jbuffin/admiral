@@ -125,6 +125,8 @@ type WakeInput struct {
 	Now       time.Time
 	// Debounce is how long the newest waking event must have waited before the ship wakes; zero waits ADMIRAL_WAKE_DEBOUNCE, or 10 minutes.
 	Debounce time.Duration
+	// NoResume is a record with no resume text: it wakes only for a conflict, and its strangers' feedback is not proposed.
+	NoResume bool
 }
 
 // Decision is what a poll of one moored ship concludes. Next is the state to save: when Wake is true, at the round's start; otherwise right away, for the condition events first seen.
@@ -485,7 +487,7 @@ func problemRound(in WakeInput, found map[string]prEvents) (FixRound, []Event, b
 		if slices.Contains(in.Record.Reviewing, pr) {
 			continue
 		}
-		newProblem = newProblem || len(found[pr].cond) > 0
+		newProblem = newProblem || slices.ContainsFunc(found[pr].cond, func(e Event) bool { return !in.NoResume || e.Kind == EventConflict })
 		events = append(events, found[pr].waking...)
 	}
 	if !newProblem {
@@ -496,6 +498,24 @@ func problemRound(in WakeInput, found map[string]prEvents) (FixRound, []Event, b
 	return round, events, ok
 }
 
+// conflictsOnly is scan's chosen PR and debounce clock read from conflicts alone, so other events neither wake nor delay.
+func conflictsOnly(prs []string, found map[string]prEvents) (chosen string, newest time.Time) {
+	for _, pr := range prs {
+		for _, e := range found[pr].cond {
+			if e.Kind != EventConflict {
+				continue
+			}
+			if chosen == "" {
+				chosen = pr
+			}
+			if e.At.After(newest) {
+				newest = e.At
+			}
+		}
+	}
+	return chosen, newest
+}
+
 // DecideWake is pure: the same input gives the same Decision.
 func DecideWake(in WakeInput) Decision {
 	d := Decision{Next: cloneState(in.State)}
@@ -503,12 +523,19 @@ func DecideWake(in WakeInput) Decision {
 		return d
 	}
 	found, next, t3, chosen, newest := scan(in)
+	if in.NoResume {
+		t3 = nil
+		chosen, newest = conflictsOnly(in.Record.PRs, found)
+	}
 	d.Next, d.T3 = next, t3
 	if chosen == "" || in.Now.Sub(newest) < debounceOr(in.Debounce) {
 		return d
 	}
 	if round, events, ok := problemRound(in, found); ok {
 		d.Wake, d.PR, d.Events, d.Feedback, d.Next = true, round.PR, events, round.Feedback, round.Next
+		return d
+	}
+	if in.NoResume { // a review-only round answers feedback, which needs the resume text
 		return d
 	}
 	events, next := openRound(in, found, next, chosen)
