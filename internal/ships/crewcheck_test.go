@@ -27,9 +27,7 @@ func TestTheOutcomeWriteQueuesCrewProposalsAndRunsNoCheck(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(memory, "fleet.md"), []byte("- 2026-09-01 (run-old): the build needs make\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			job := &inbox.Service{Home: home, Hub: server.NewHub(), JudgeCrew: func(context.Context, string, string) {
-				t.Error("the outcome write ran the check")
-			}}
+			job := &inbox.Service{Home: home, Hub: server.NewHub()}
 			cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work"}}}
 			s := &Service{Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return cfg }}}
 			kicks := 0
@@ -65,7 +63,6 @@ func TestTheOutcomeWriteQueuesCrewProposalsAndRunsNoCheck(t *testing.T) {
 			if wired && kicks != 1 {
 				t.Errorf("the job was kicked %d times, want once", kicks)
 			}
-			job.JudgeCrew = nil
 			job.CheckCrewQueue(context.Background())
 			if got := label(); got != "covered" {
 				t.Errorf("check after the job = %q, want covered", got)

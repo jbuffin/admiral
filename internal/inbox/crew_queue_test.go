@@ -436,7 +436,13 @@ func TestAKickedJobChecksARunQueuedWhileAdmiralRuns(t *testing.T) {
 	s, changes := runInbox(t, r.home)
 	untilChecked(t, r.home, early, changes)
 	s.CheckCrewQueue(context.Background()) // returns once the start-up pass is over, so only the kick can find the next run
-	_, late := queueRun(t, r, "Brine", "brine", runTime(21), proposed("bosun", "", "the late fact"))
+	// Written without a look at the item, so nothing here depends on how soon a pass could find it.
+	run := crewRun(r.home)
+	run.Ship, run.Session, run.Now = "Brine", "brine", func() time.Time { return runTime(21) }
+	if err := inbox.WriteCrewItems(run, reportOf(map[string]any{"notes": []any{proposed("bosun", "", "the late fact")}})); err != nil {
+		t.Fatal(err)
+	}
+	late := "crew-notes-" + idHash(run.Session, run.Launched)
 
 	s.KickCrewCheck()
 
