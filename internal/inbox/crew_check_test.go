@@ -5,6 +5,8 @@ package inbox_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -13,17 +15,18 @@ import (
 	"github.com/jbuffin/admiral/internal/inbox"
 )
 
-// writeRun writes one ended run of ship, has the job check it, and returns its crew notes item with its id.
+// writeRun ends one run of ship, has the job check it, and returns the fleet's open crew notes item with its id.
 func writeRun(t *testing.T, r *crewRig, ship, session string, notes ...any) (map[string]any, string) {
 	t.Helper()
 	// Each run is later than the last, so which of two waits on the other never hangs on an id.
-	at := time.Date(2026, 11, 20, 9, len(crewItems(t, r.home)["crew_notes"]), 0, 0, time.UTC)
+	r.runs++
+	at := time.Date(2026, 11, 20, 9, r.runs, 0, 0, time.UTC)
 	_, id := queueRun(t, r, ship, session, at, notes...)
 	r.s.CheckCrewQueue(context.Background())
 	return readItem(t, r.home, id), id
 }
 
-// queueRun writes the item of a run of ship that ended at at, and asserts its proposals wait unchecked.
+// queueRun ends a run of ship at at, and asserts its new proposals wait unchecked.
 func queueRun(t *testing.T, r *crewRig, ship, session string, at time.Time, notes ...any) (map[string]any, string) {
 	t.Helper()
 	run := crewRun(r.home)
@@ -34,18 +37,13 @@ func queueRun(t *testing.T, r *crewRig, ship, session string, at time.Time, note
 
 func queueCrewRun(t *testing.T, run inbox.CrewRun, notes ...any) (map[string]any, string) {
 	t.Helper()
-	if err := inbox.WriteCrewItems(run, reportOf(map[string]any{"notes": notes})); err != nil {
-		t.Fatal(err)
-	}
-	id := "crew-notes-" + idHash(run.Session, run.Launched)
-	it := readItem(t, run.Home, id)
-	for key, got := range checks(t, it) {
-		if !reflect.DeepEqual(got, processing) {
-			t.Fatalf("note %s before the job: check = %v, want %v", key, got, processing)
+	endRun(t, run, notes...)
+	it, id := openItemOf(t, run.Home, run.FleetKey)
+	only := []string{src(run.Session, run.Launched, run.Ship, run.RunDate)}
+	for _, n := range notesIn(t, it, "crew_notes") {
+		if reflect.DeepEqual(sourcesOf(n), only) && (n["check"] != "processing" || n["status"] != "processing") {
+			t.Fatalf("note %v before the job: check = %v, status = %v, want processing", n["note"], n["check"], n["status"])
 		}
-	}
-	if got := overCap(it); len(got) != 0 {
-		t.Fatalf("over_cap before the job = %v, want none", got)
 	}
 	return it, id
 }
@@ -148,14 +146,20 @@ func TestAProposalASavedCrewNoteAlreadySaysIsLabeledCovered(t *testing.T) {
 	})
 }
 
-func TestAProposalAnEarlierRunIsStillWaitingOnIsLabeledDuplicate(t *testing.T) {
+func TestAProposalAPerRunItemIsStillWaitingOnIsLabeledDuplicate(t *testing.T) {
 	r := newCrewRig(t)
-	_, firstID := writeRun(t, r, "Saltpaw", "saltpaw",
-		proposed("bosun", "", "The build needs make."),
-		proposed("lookout", "acme/widgets", "the map lives in docs"),
-	)
+	const legacy = "crew-notes-aaaaaaaaaaaaaaaa"
+	r.seed(crewNotesItem(legacy, "work", "Saltpaw", []map[string]any{
+		crewNote("n1", "bosun", "fleet", "", "The build needs make.", nil),
+		crewNote("n2", "lookout", "repo", "acme/widgets", "the map lives in docs", nil),
+	}))
+	path := filepath.Join(r.home, "inbox", inbox.AdmiralSession, legacy+".json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	second, _ := writeRun(t, r, "Brine", "brine",
+	it, _ := writeRun(t, r, "Brine", "brine",
 		proposed("bosun", "", "the build  needs MAKE"),
 		proposed("lookout", "acme/widgets", "The map lives in docs"),
 		proposed("lookout", "", "the map lives in docs"),
@@ -163,13 +167,16 @@ func TestAProposalAnEarlierRunIsStillWaitingOnIsLabeledDuplicate(t *testing.T) {
 		proposed("purser", "", "the build needs make"),
 	)
 
-	wantChecks(t, second, map[string]map[string]any{
-		"bosun||the build  needs MAKE":               duplicate(firstID, "The build needs make."),
-		"lookout|acme/widgets|The map lives in docs": duplicate(firstID, "the map lives in docs"),
+	wantChecks(t, it, map[string]map[string]any{
+		"bosun||the build  needs MAKE":               duplicate(legacy, "The build needs make."),
+		"lookout|acme/widgets|The map lives in docs": duplicate(legacy, "the map lives in docs"),
 		"lookout||the map lives in docs":             unlabeled,
 		"lookout|acme/gadgets|the map lives in docs": unlabeled,
 		"purser||the build needs make":               unlabeled,
 	})
+	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
+		t.Errorf("the per-run item changed: %s %v", after, err)
+	}
 }
 
 func TestOnlyAWaitingCrewNotesItemMakesAProposalADuplicate(t *testing.T) {
@@ -312,5 +319,36 @@ func TestOnlyProposalsThatWouldAddALineCountTowardTheCap(t *testing.T) {
 
 	if got, want := overCap(it), []string{"lookout|fleet|", "purser|fleet|"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("over_cap = %v, want %v: a replacement and an exact saved fact add no line, a differently written or waiting one does", got, want)
+	}
+}
+
+func TestEveryMergeChecksTheWholeItemAgain(t *testing.T) {
+	r := newCrewRig(t)
+	saved := r.fillScope("cooper", "", []string{"- 2026-09-01 (run-old): the logs are in /var/log"})
+	r.fillScope("bosun", "", fullScope(29))
+
+	first, _ := writeRun(t, r, "Saltpaw", "saltpaw",
+		proposed("bosun", "", "the thirtieth"),
+		proposed("lookout", "", "the map lives in docs"),
+		proposed("cooper", "", "The logs are in /var/log"),
+	)
+	if got := overCap(first); len(got) != 0 {
+		t.Errorf("over_cap after one run = %v, want none", got)
+	}
+
+	r.fillScope("lookout", "", []string{"- 2026-09-02 (run-old): The map lives in docs."})
+	if err := os.Remove(saved); err != nil {
+		t.Fatal(err)
+	}
+	second, _ := writeRun(t, r, "Brine", "brine", proposed("bosun", "", "the thirty-first"))
+
+	wantChecks(t, second, map[string]map[string]any{
+		"bosun||the thirtieth":             unlabeled,
+		"bosun||the thirty-first":          unlabeled,
+		"lookout||the map lives in docs":   covered("2026-09-02 (run-old): The map lives in docs."),
+		"cooper||The logs are in /var/log": unlabeled,
+	})
+	if got, want := overCap(second), []string{"bosun|fleet|"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("over_cap = %v, want %v", got, want)
 	}
 }

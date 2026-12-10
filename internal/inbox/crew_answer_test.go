@@ -42,13 +42,14 @@ type crewRig struct {
 	home string
 	srv  *httptest.Server
 	recs func() []map[string]any
+	runs int // ended through writeRun
 }
 
 func newCrewRig(t *testing.T) *crewRig {
 	t.Helper()
 	s, home, srv := newInbox(t)
 	s.Fleet = workFleet
-	return &crewRig{t, s, home, srv, logOutcomes(t, s)}
+	return &crewRig{t: t, s: s, home: home, srv: srv, recs: logOutcomes(t, s)}
 }
 
 func (r *crewRig) seed(item map[string]any) {
@@ -551,5 +552,248 @@ func TestRemovingAMemberItemSaysWhetherTheFileWentAndTheRecordsNameTheShip(t *te
 	r.seed(crewMemberItem("crew-member-fedcba9876543210", "scout", adHocDefinition, nil))
 	if code, body := r.postJSON("/api/inbox/_admiral/crew-member-fedcba9876543210/remove", map[string]any{}); code != 200 || body["file_removed"] != false {
 		t.Errorf("remove with no fleet = %d %v, want file_removed false", code, body)
+	}
+}
+
+func source(run, ship, date string) map[string]any {
+	return map[string]any{"run": run, "ship": ship, "run_date": date}
+}
+
+// fleetNote is a proposal of a fleet's crew notes item.
+func fleetNote(id, text, status string, sources ...map[string]any) map[string]any {
+	n := crewNote(id, "bosun", "fleet", "", text, nil)
+	n["status"], n["sources"] = status, sources
+	return n
+}
+
+// seedFleetItem seeds the open item of fleet work, opened by the ship Opener on 2026-11-10.
+func (r *crewRig) seedFleetItem(notes ...map[string]any) string {
+	r.t.Helper()
+	const opened = "2026-11-10T10:00:00.000000001Z"
+	id := "crew-notes-" + idHash("work", opened)
+	item := crewNotesItem(id, "work", "Opener", notes)
+	item["crew_notes"].(map[string]any)["opened"] = opened
+	r.seed(item)
+	return id
+}
+
+func keep() map[string]any { return map[string]any{"decision": "keep"} }
+
+// keepAll answers every proposal of the item with keep.
+func (r *crewRig) keepAll(item map[string]any) {
+	r.t.Helper()
+	decisions := map[string]any{}
+	for _, n := range notesIn(r.t, item, "crew_notes") {
+		decisions[n["id"].(string)] = keep()
+	}
+	if code, body := r.answerNotes(item["id"].(string), map[string]any{"notes": decisions}); code != 200 {
+		r.t.Fatalf("answer = %d %v", code, body)
+	}
+}
+
+func (r *crewRig) itemBytes(id string) string {
+	r.t.Helper()
+	b, err := os.ReadFile(filepath.Join(r.home, "inbox", inbox.AdmiralSession, id+".json"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestAnsweringClosesTheFleetsItemAndALaterRunOpensANewOne(t *testing.T) {
+	r := newCrewRig(t)
+	writeRun(t, r, "Saltpaw", "saltpaw", proposed("bosun", "", "the build needs make"))
+	item, id := writeRun(t, r, "Brine", "brine", proposed("bosun", "", "tests need tmux"))
+	r.keepAll(item)
+	if open := openItems(t, r.home, "work"); len(open) != 0 {
+		t.Fatalf("open items after the answer = %v, want none", open)
+	}
+	answered := r.itemBytes(id)
+
+	next, nextID := writeRun(t, r, "Gale", "gale", proposed("bosun", "", "the logs are in /var/log"))
+
+	if nextID == id || next["crew_notes"].(map[string]any)["ship"] != "Gale" {
+		t.Errorf("next item = %s %v, want a new id opened by Gale, not %s", nextID, next["crew_notes"], id)
+	}
+	if got := texts(notesIn(t, next, "crew_notes")); len(got) != 1 || got[0] != "the logs are in /var/log" {
+		t.Errorf("next item's notes = %q, want only the later run's", got)
+	}
+	if r.itemBytes(id) != answered {
+		t.Error("the answered item was rewritten")
+	}
+}
+
+// wantCarried checks the fleet's next item holds exactly these rows, by text, each checked and with its sources.
+func (r *crewRig) wantCarried(old string, want map[string][]string) map[string]any {
+	r.t.Helper()
+	next, id := openItem(r.t, r.home)
+	if id == old {
+		r.t.Fatalf("the open item is still %s", old)
+	}
+	rows := rowsByNote(r.t, next)
+	if len(rows) != len(want) {
+		r.t.Fatalf("carried rows = %v, want %v", rows, want)
+	}
+	for text, sources := range want {
+		if rows[text] == nil {
+			r.t.Fatalf("carried rows = %v, want %q among them", rows, text)
+		}
+		wantSources(r.t, rows[text], sources...)
+		if rows[text]["status"] != "checked" {
+			r.t.Errorf("%s: status = %v, want checked", text, rows[text]["status"])
+		}
+	}
+	return next
+}
+
+// processingItem is an item with one checked proposal, n1, and two still processing, n2 and n3.
+func (r *crewRig) processingItem() string {
+	r.t.Helper()
+	second := fleetNote("n2", "tests need tmux", "processing", source("run-b", "Gale", "2026-11-09"), source("run-c", "Fathom", "2026-11-07"))
+	second["role"], second["replaces"], second["check"] = "reviewer", "2026-10-01 (old): tests need nothing", "extends"
+	return r.seedFleetItem(
+		fleetNote("n1", "the build needs make", "checked", source("run-a", "Saltpaw", "2026-11-08")),
+		second,
+		fleetNote("n3", "the logs are in /var/log", "processing", source("run-d", "Brine", "2026-11-11")),
+	)
+}
+
+var carried = map[string][]string{
+	"tests need tmux":          {"run-b|Gale|2026-11-09", "run-c|Fathom|2026-11-07"},
+	"the logs are in /var/log": {"run-d|Brine|2026-11-11"},
+}
+
+func TestProposalsStillProcessingAtTheAnswerMoveToTheNextItem(t *testing.T) {
+	r := newCrewRig(t)
+	id := r.processingItem()
+
+	code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{"n1": keep()}})
+	if code != 200 {
+		t.Fatalf("answer = %d %v, want 200 with a decision for the checked proposal only", code, body)
+	}
+
+	if got := r.fileLines(r.notesFile("bosun", "")); len(got) != 1 || got[0] != "- 2026-11-08 (Saltpaw): the build needs make" {
+		t.Errorf("saved notes = %q, want only the checked proposal", got)
+	}
+	if ns, _ := answerOf(t, r.home, id)["notes"].(map[string]any); len(ns) != 1 || ns["n1"] == nil {
+		t.Errorf("answered notes = %v, want n1 only", ns)
+	}
+	for _, rec := range r.recs() {
+		if rec["item"] == id && rec["note"] != "n1" {
+			t.Errorf("record for a proposal that was not answered: %v", rec)
+		}
+	}
+	next := r.wantCarried(id, carried)
+	obj := next["crew_notes"].(map[string]any)
+	if obj["ship"] != "Fathom" || obj["run_date"] != "2026-11-07" {
+		t.Errorf("ship and run_date = %v %v, want the first carried proposal's earliest source", obj["ship"], obj["run_date"])
+	}
+	if n := rowsByNote(t, next)["tests need tmux"]; n["role"] != "reviewer" || n["replaces"] != "2026-10-01 (old): tests need nothing" {
+		t.Errorf("carried row = %v, want its role and replaces kept", n)
+	}
+
+	later, laterID := writeRun(t, r, "Kite", "kite", proposed("bosun", "", "a later fact"))
+	if laterID != next["id"] || len(notesIn(t, later, "crew_notes")) != 3 {
+		t.Errorf("a later run's item = %s %v, want it to join %v", laterID, later["crew_notes"], next["id"])
+	}
+}
+
+func TestADecisionOnAProcessingProposalIs400AndChangesNothing(t *testing.T) {
+	r := newCrewRig(t)
+	id := r.seedFleetItem(
+		fleetNote("n1", "the build needs make", "checked", source("run-a", "Saltpaw", "2026-11-08")),
+		fleetNote("n2", "tests need tmux", "processing", source("run-b", "Gale", "2026-11-09")),
+		fleetNote("n3", "the logs are in /var/log", "processing", source("run-d", "Brine", "2026-11-11")),
+	)
+	before := r.itemBytes(id)
+
+	code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{"n1": keep(), "n2": keep(), "n3": keep()}})
+
+	if code != 400 {
+		t.Errorf("answer = %d %v, want 400", code, body)
+	}
+	r.assertNoCrewWritten()
+	r.assertUnanswered(id)
+	if open := openItems(t, r.home, "work"); len(open) != 1 || r.itemBytes(id) != before {
+		t.Errorf("open items = %v, want the seeded one untouched", open)
+	}
+}
+
+func TestAnItemStillAllProcessingClosesWithNoDecisionsAndCarriesEverything(t *testing.T) {
+	r := newCrewRig(t)
+	id := r.seedFleetItem(fleetNote("n1", "tests need tmux", "processing", source("run-b", "Gale", "2026-11-09")))
+
+	if code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{}}); code != 200 {
+		t.Fatalf("answer = %d %v, want 200", code, body)
+	}
+	r.assertNoCrewWritten()
+	r.wantCarried(id, map[string][]string{"tests need tmux": {"run-b|Gale|2026-11-09"}})
+}
+
+func TestRemovingAFleetsItemDropsTheCheckedProposalsAndCarriesTheRest(t *testing.T) {
+	r := newCrewRig(t)
+	id := r.processingItem()
+
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{}); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
+	}
+	r.assertNoCrewWritten()
+	r.wantCarried(id, carried)
+	if ns, _ := answerOf(t, r.home, id)["notes"].(map[string]any); len(ns) != 1 || ns["n1"] == nil {
+		t.Errorf("answered notes = %v, want n1 dropped and nothing else", ns)
+	}
+	var dropped []any
+	for _, rec := range r.recs() {
+		if rec["event"] == "crew_note_dropped" {
+			dropped = append(dropped, rec["note"])
+		}
+	}
+	if len(dropped) != 1 || dropped[0] != "n1" {
+		t.Errorf("dropped records = %v, want n1 only", dropped)
+	}
+}
+
+func TestARefusedAnswerCarriesNothing(t *testing.T) {
+	r := newCrewRig(t)
+	r.fillScope("bosun", "", fullScope(30))
+	id := r.processingItem()
+	before := r.itemBytes(id)
+
+	code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{"n1": keep()}})
+
+	if code != 409 || body["note"] != "n1" {
+		t.Errorf("answer = %d %v, want 409 naming n1", code, body)
+	}
+	r.assertUnanswered(id)
+	if open := openItems(t, r.home, "work"); len(open) != 1 || r.itemBytes(id) != before {
+		t.Errorf("open items = %v, want the seeded one untouched", open)
+	}
+}
+
+func TestASavedLineNamesTheEarliestSourceRun(t *testing.T) {
+	r := newCrewRig(t)
+	id := r.seedFleetItem(
+		fleetNote("n1", "the build needs make", "checked",
+			source("run-a", "Later", "2026-11-12"), source("run-b", "Earliest", "2026-11-07"), source("run-c", "Middle", "2026-11-09")),
+		fleetNote("n2", "tests need tmux", "checked",
+			source("run-a", "Later", "2026-11-12"), source("run-d", "First", "2026-11-08"), source("run-e", "Second", "2026-11-08")),
+		fleetNote("n3", "the logs are in /var/log", "checked",
+			source("run-a", "Later", "2026-11-12"), source("run-b", "Earliest", "2026-11-07")),
+	)
+
+	code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{
+		"n1": keep(), "n2": keep(),
+		"n3": map[string]any{"decision": "edit", "note": "the logs are in /tmp"},
+	}})
+	if code != 200 {
+		t.Fatalf("answer = %d %v", code, body)
+	}
+	want := []string{
+		"- 2026-11-07 (Earliest): the build needs make",
+		"- 2026-11-08 (First): tests need tmux",
+		"- 2026-11-07 (Earliest): the logs are in /tmp",
+	}
+	if got := r.fileLines(r.notesFile("bosun", "")); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("saved notes = %q, want %q", got, want)
 	}
 }
