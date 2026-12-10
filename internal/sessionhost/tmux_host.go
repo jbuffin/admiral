@@ -31,6 +31,7 @@ func newTmuxHost(home string, fleets func() []string) *tmuxHost {
 		h.view = h.set
 	}
 	h.listed, h.lost = h.holding, h.fleetLost
+	h.stationLost = func() bool { return !h.host.Known() }
 	return h
 }
 

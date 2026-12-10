@@ -53,9 +53,10 @@ type tmuxOps struct {
 	home    string // "" for a hook
 	only    string // the one server a hook's Ops knows
 	fleets  func() []string
-	// listed and lost are a watching host's: the servers its view says hold a name, and whether a server cannot be read now.
-	listed func(name string) []string
-	lost   func(socket string) bool
+	// listed, lost and stationLost are a watching host's: the servers its view says hold a name, and whether a server cannot be read now.
+	listed      func(name string) []string
+	lost        func(socket string) bool
+	stationLost func() bool
 }
 
 func newTmuxOps(home string, fleets func() []string) tmuxOps {
@@ -180,19 +181,24 @@ func (o tmuxOps) holder(ctx context.Context, name string) (string, error) {
 	if err := o.ready(ctx); err != nil {
 		return "", err
 	}
-	var hits, silent []string
+	var yes, quiet, silent []string // quiet are listed holders that did not answer, silent any other
 	if o.listed != nil {
 		if listed := o.listed(name); len(listed) > 0 {
-			yes, quiet := o.ask(ctx, listed, name)
-			hits = append(yes, quiet...) // the view says it is there, and nothing says it is not
+			yes, quiet = o.ask(ctx, listed, name)
 		}
 	}
-	if len(hits) == 0 {
-		hits, silent = o.ask(ctx, o.sockets(), name)
+	if len(yes)+len(quiet) == 0 {
+		yes, silent = o.ask(ctx, o.sockets(), name)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	// A lone hit is no answer beside a quiet listed server, or beside a lost or unread station, which may hold any name.
+	if station := socketIn(o.home); len(yes) == 1 && (len(quiet) > 0 ||
+		yes[0] != station && (slices.Contains(silent, station) || o.stationLost != nil && o.stationLost())) {
+		return "", fmt.Errorf("%w: %s is on %s, and a server that may hold it too has not answered", ErrHostUnavailable, name, yes[0])
+	}
+	hits := append(yes, quiet...) // a quiet listed server alone: the view says it is there, and nothing says it is not
 	switch {
 	case len(hits) == 1:
 		return hits[0], nil
