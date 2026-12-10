@@ -37,7 +37,10 @@ export async function loadStations(): Promise<void> {
 
 export const hasPairedStation = (): boolean => known.value.others.length > 0;
 
-export const stationName = (id: string): string => known.value.names.get(id) ?? lastNames.get(id) ?? id.slice(0, 6);
+/** The name this station has listed for a station, or undefined for one it has never listed. */
+export const listedStationName = (id: string): string | undefined => known.value.names.get(id) ?? lastNames.get(id);
+
+export const stationName = (id: string): string => listedStationName(id) ?? id.slice(0, 6);
 
 export const stationOnline = (id: string): boolean => known.value.others.find((s) => s.id === id)?.online ?? true;
 

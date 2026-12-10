@@ -5,6 +5,8 @@ import { syncSharedQueue, queueRev } from './attention';
 import { sharedInboxQueue, type Entry, type InboxQueue } from './inbox';
 import { call } from './api';
 import { Button } from './Button';
+import { isPending, runPending } from './busy';
+import { offlineFactsOf, offlineLine } from './offlineLine';
 import { Icon } from './Icon';
 import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
@@ -81,6 +83,28 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
       {seen ? <span class="visually-hidden">, seen</span> : null}
     </>
   );
+  // Only this station writes an offline line, so a relayed or malformed one stays a plain notice.
+  const offlineFacts = notice && isLocal(e) && e.session === '_admiral' ? offlineFactsOf(e.item?.notice?.offline) : undefined;
+  if (e.folded === null && offlineFacts) {
+    const text = offlineLine(offlineFacts, new Date(now));
+    const key = ['item', shipKey(e), e.id!, 'remove'] as const;
+    const busy = isPending(key);
+    return (
+      <li class="ship-row inbox-row">
+        <button type="button" class="ship-link inbox-link" aria-label={`Clear: ${text}`} aria-busy={busy ? 'true' : undefined} onClick={() => (busy ? undefined : void runPending(key, dismiss))}>
+          <div class="ship-main">
+            <span class="inbox-who">{text}</span>
+          </div>
+          {busy ? <span class="spinner" aria-hidden="true" /> : null}
+        </button>
+        {error ? (
+          <p class="inbox-error inbox-body" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </li>
+    );
+  }
   if (e.folded !== null) {
     return (
       <li class={`ship-row inbox-row inbox-folded${dim}`}>
@@ -162,8 +186,8 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   useEffect(() => {
     if (closing) leave();
   }, [closing]);
-  const foldKey = (k: string, text: string) => {
-    queue.fold(k, text, Date.now(), known?.key === k ? known : undefined);
+  const foldKey = (k: string, text: string, own?: Entry) => {
+    queue.fold(k, text, Date.now(), own?.key === k ? own : known?.key === k ? known : undefined);
     rerender();
   };
   return { open: gone ? known : open, closing, gone, foldKey };
@@ -234,7 +258,7 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
           </div>
           <ul class="ship-list">
             {g.rows.map((e) => (
-              <Row key={e.key} e={e} now={now} phone={phone} selected={open?.key === e.key && !closing} fold={(text) => foldKey(e.key, text)} />
+              <Row key={e.key} e={e} now={now} phone={phone} selected={open?.key === e.key && !closing} fold={(text) => foldKey(e.key, text, e)} />
             ))}
           </ul>
         </section>

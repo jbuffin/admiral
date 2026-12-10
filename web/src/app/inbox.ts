@@ -24,7 +24,7 @@ export interface InboxItem {
   question?: { questions: InboxQuestion[] };
   review?: { pr_url?: string; review_id?: number | string; summary?: string };
   findings?: { pr_url?: string; cards?: unknown };
-  notice?: { body?: string; entries?: { key: string; name: string; panel: string; fleet?: string }[] };
+  notice?: { body?: string; offline?: { station: string; since: string; drops: number; back?: string; name?: string }; entries?: { key: string; name: string; panel: string; fleet?: string }[] };
   routine_proposal?: { fleet?: string; routine?: string; routine_name?: string; trigger?: string; action?: string; reason?: string; expires_at?: string };
   event_proposal?: { fleet?: string; routine?: string; routine_name?: string; trigger?: string; tier?: string; expires_at?: string };
   campaign_draft?: { fleet?: string; repo?: string; title?: string; body?: string; via?: string };
