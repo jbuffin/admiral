@@ -778,9 +778,9 @@ func (h *Host) set(next map[string]Session, unreadable []string, partial, ok boo
 	}
 }
 
-// ReadOnce uses no control connection, so it starts no tmux server. It passes -u because
+// readOnceUnbounded uses no control connection, so it starts no tmux server. It passes -u because
 // without a UTF-8 locale tmux prints the separator as "_" and every row is unreadable.
-func ReadOnce(tmux, sock string) ([]Session, error) {
+func readOnceUnbounded(tmux, sock string) ([]Session, error) {
 	return readOnce(context.Background(), tmux, sock)
 }
 

@@ -432,7 +432,7 @@ func serve(args []string) error {
 	bridgeService.Resolve = sessionhost.NewResolver(servers, tmuxPath)
 	bridgeService.Sockets = servers.SocketsOf
 	if exe, err := os.Executable(); err == nil && tmuxPath != "" {
-		bridgeService.Host, bridgeService.Setup = host, &bridge.SetupCommand{Exe: exe, Home: dir}
+		bridgeService.Host, bridgeService.Setup = sessionHost, &bridge.SetupCommand{Exe: exe, Home: dir}
 	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {

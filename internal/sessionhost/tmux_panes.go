@@ -121,7 +121,7 @@ func (o serverOps) ReadPaneSession(ctx context.Context, pane PaneID) (PaneSessio
 	if !ok {
 		return PaneSession{}, fmt.Errorf("unexpected options %q", asked)
 	}
-	out, err := o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: SessionPanesCall(string(pane))})
+	out, err := o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: sessionPanesCall(string(pane))})
 	if err != nil {
 		return PaneSession{}, err
 	}
@@ -151,7 +151,7 @@ func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pa
 		// A hung server holds a killed client's pipes, so the wait for them comes out of the caller's deadline.
 		early, cancel := context.WithDeadline(ctx, end.Add(-writePipeWait))
 		defer cancel()
-		ctx, srv = early, srv.WithWaitDelay(writePipeWait)
+		ctx, srv = early, srv.withWaitDelay(writePipeWait)
 	}
 	_, err := srv.run(call{ctx: ctx, args: list[0]})
 	// ErrWaitDelay means the client succeeded and only its output was left unread; a write needs none.

@@ -45,7 +45,12 @@ func (s *Service) standIn(session string) (ships.Ship, bool) {
 		}
 		return underway, true
 	}
-	for _, sess := range s.Host.Sessions() {
+	sessions, _ := s.Host.Snapshot()
+	for _, sess := range sessions {
+		// Station rows only: the setup terminal runs there.
+		if sess.Socket != s.Socket {
+			continue
+		}
 		if sess.Name == session {
 			return underway, true
 		}
@@ -73,8 +78,8 @@ func (s *Service) inputSeen(session string) (ships.Ship, error) {
 	return s.Ships.InputSeen(session)
 }
 
-func (s *Service) server() sessionhost.Server {
-	return sessionhost.NewServer(s.Tmux, s.Socket).WithoutUTF8().KeepingTMUXEnv()
+func (s *Service) control() sessionhost.TmuxControl {
+	return sessionhost.NewTmuxControl(s.Tmux, s.Socket)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -98,11 +103,11 @@ func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
-	srv := s.server()
-	if !srv.HasSession(context.Background(), sessionhost.SetupName) {
+	tmux := s.control()
+	if !tmux.HasSession(context.Background(), sessionhost.SetupName) {
 		// Spelled out, so a tmux server that outlived an earlier Admiral hands setup none of its environment.
 		env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH")}
-		if err := srv.StartDetached(sessionhost.SetupName, 100, 30, env, []string{s.Setup.Exe, "setup"}); err != nil {
+		if err := tmux.StartDetached(sessionhost.SetupName, 100, 30, env, []string{s.Setup.Exe, "setup"}); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start setup: " + err.Error()})
 			return
 		}
@@ -111,7 +116,7 @@ func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
 		// Not the request's context: the session must be known before anyone joins it.
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = s.Host.Sync(ctx)
+		_ = sessionhost.SyncStation(ctx, s.Host)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"running": true})
 }

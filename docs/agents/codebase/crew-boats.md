@@ -40,7 +40,7 @@ Crew boats (teammates): the CLI, tmux options, the lead rule, subagent marks, op
     - `conn.start` reads each window's size before attaching and pins them all with `refresh-client -C @id:WxH` (attaching sets unpinned windows to 80x24); every later size is per window.
     - The ship's watch resolves `=<session>:^`, never `=<session>:`, which is the current window.
     - A boat's watch ends in `shipChanged` (reached by `ShipsChanged`) when its window id is no longer in `Ships.Crew`; the client detaches `ADMIRAL_BRIDGE_IDLE` after the last watch is gone.
-    - **Option text is untrusted.** A crew boat writes its own window's `@admiral-crew-name`, and tmux prints option values raw, so the `list-panes` reader (`Host.poll`, `ReadOnce`, `ReadCrew`) does three things.
+    - **Option text is untrusted.** A crew boat writes its own window's `@admiral-crew-name`, and tmux prints option values raw, so the `list-panes` reader (`Host.poll`, `readOnceUnbounded`, `ReadCrew`) does three things.
     - (1) Every row starts with a per-read random nonce (`rowFormat`, built for each command, 16 hex characters from `crypto/rand`), and `ownRows` drops any row that doesn't start with it before fields are counted: option text is written before the read and can't know it, so the lines a raw newline leaves, or a row an agent forged in its option, are dropped.
     - (2) As a second layer `format` wraps `#{session_name}` and every `#{@admiral-*}` in `#{s/[\x01-\x1f\x7f]/ /:...}` (`unprintable`), so a control character reads as a space. tmux copies a value that is not valid UTF-8 through raw, whatever the substitution says, so this alone doesn't hold.
     - (The class is a range of literal bytes: the colon in `[[:cntrl:]]` ends a format modifier.) (3) `parseCrew` reads a name only if it matches `launcher.CrewName`, and when two windows of one session claim a name it reads neither and `Host.poll` logs `admiral: crew boat <session>/<name>: two windows claim this name, so neither is listed` once.
@@ -48,7 +48,7 @@ Crew boats (teammates): the CLI, tmux options, the lead rule, subagent marks, op
     - `hook.go`'s crew read and the launcher's name checks read raw options of their own.
     - A boat dropped by (3) leaves `crew[]`: its bridge closes, its needs-you leaves the ship's wire status, and no inbox item or closed push is made for it.
     - A crew bridge also ends on tmux's `%window-close` / `%unlinked-window-close` for its window.
-    - `admiral attach` reads `sessionhost.ReadOnce` and targets `=<session>:^` or `=<session>:<window id>`.
+    - `admiral attach` reads the sessions through `sessionhost.Open` and targets `=<session>:^` or `=<session>:<window id>`.
 - Crew boats and subagents on the wire.
   - Words: `crew` is the crew boats that are teammates (crew windows), `subagents` the subagent marks; GLOSSARY.md's "crew boat" covers both.
   - Every ship in `GET /api/ships` and the `ships` WebSocket message carries three fields, always present (`[]`, never `null`): `crew`, sorted by name, each `{"name","harness","dir","status","reason","role","launched","last_activity","conversation"}` (`role` is left out when none; `conversation` is always present and true for a Claude boat with a recorded transcript, whose path never leaves the server); `subagents`, each `{"id","type","start"}`, from the ship's own pane (a crew boat's own subagents stay off the wire); and `crew_live`.

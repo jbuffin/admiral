@@ -18,10 +18,10 @@ type serverOps struct {
 }
 
 // typing is the server that input calls go through: no forced UTF-8, so the locale stays the caller's, and stderr in errors, so a failed keystroke says why.
-func (o serverOps) typing() Server { return o.srv.WithoutUTF8().StderrErrors() }
+func (o serverOps) typing() Server { return o.srv.withoutUTF8().stderrErrors() }
 
 // A warning tmux prints on stderr must not become part of what a pane read answers.
-func (o serverOps) reading() Server { return o.srv.StderrErrors() }
+func (o serverOps) reading() Server { return o.srv.stderrErrors() }
 
 func (o serverOps) ready(ctx context.Context) error {
 	if o.missing {

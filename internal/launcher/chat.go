@@ -367,7 +367,7 @@ func (l *Launcher) StartChat(key string) error {
 	// (-u would fall back to the server's). Unread, they would ride into the chat, so it is not started.
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
-	globals, err := sessionhost.NewServer(l.Tmux, sock).GlobalEnvNames(ctx)
+	globals, err := sessionhost.GlobalEnvNamesAt(ctx, l.Tmux, sock)
 	if err != nil {
 		return refuse(http.StatusServiceUnavailable, "could not read the tmux server's environment, so the chat was not started: %v", err)
 	}

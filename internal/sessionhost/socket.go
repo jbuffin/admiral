@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 )
 
 // maxSocketPath is what a unix socket path holds on macOS (104 with the NUL).
@@ -72,7 +71,7 @@ func checkTmuxDir(dir string, fi os.FileInfo) error {
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return fmt.Errorf("%s is not a plain directory", dir)
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != os.Getuid() {
+	if !ownedByUser(fi) {
 		return fmt.Errorf("%s is not owned by this user", dir)
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
@@ -100,6 +99,5 @@ func ownSocket(path string) bool {
 	if err != nil || fi.Mode()&os.ModeSocket == 0 {
 		return false
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && int(st.Uid) == os.Getuid()
+	return ownedByUser(fi)
 }
