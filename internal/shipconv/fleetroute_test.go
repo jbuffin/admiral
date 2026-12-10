@@ -140,3 +140,18 @@ func TestAFleetShipsCrewTranscriptIsReadFromItsOwnServer(t *testing.T) {
 		t.Errorf("crewOf = %q, ok %v; want the boat found in the merged view with its transcript read on the fleet server", boat.Transcript, ok)
 	}
 }
+
+func TestACrewTranscriptIsReadOnTheServerItsPaneIDNames(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	// The first row of the name is on another server than the boat's pane.
+	view := r.svc.Servers.(fleetView)
+	view.rows = []sessionhost.Session{{Name: "alpha", Socket: r.svc.Socket}}
+	r.svc.Servers = view
+
+	boat, _, ok := r.svc.crewOf(ships.Ship{Session: "alpha", Fleet: "work", Harness: "codex"}, "scout")
+
+	if !ok || boat.Transcript != "/x/scout.jsonl" {
+		t.Errorf("crewOf = %q, ok %v; want the transcript read on the pane's own server", boat.Transcript, ok)
+	}
+}
