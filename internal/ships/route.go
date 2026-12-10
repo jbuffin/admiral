@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -62,6 +63,11 @@ func (s *Service) setRowOptions(ctx context.Context, sock, name string, opts map
 		return nil
 	}
 	return s.Host.SetOptions(ctx, sessionhost.Target{Session: name, Socket: sock}, sessionhost.MapOptions(opts))
+}
+
+// EndHarness ends a ship's harness for a caller outside this package.
+func (s *Service) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
+	return s.Host.EndHarness(ctx, session, reason, grace)
 }
 
 // SetShipOptions writes a session option for a caller outside this package that never tries again, so it names the ship's server.
