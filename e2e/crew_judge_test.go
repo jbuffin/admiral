@@ -87,7 +87,8 @@ func TestAShipsCrewNoteProposalsGoFromProcessingToTheJudgesLabels(t *testing.T) 
 	var notes []checkedNote
 	eventually(t, "the judge call, or a check that ended without one", func() (bool, string) {
 		notes = w.crewNotesOf(t)
-		return exists(started) || allChecked(notes), fmt.Sprintf("%+v", notes)
+		// The call can start before the Inbox lists the item.
+		return exists(started) && len(notes) > 0 || allChecked(notes), fmt.Sprintf("%+v", notes)
 	})
 	if !exists(started) {
 		t.Fatalf("the crew check made no judge call: %+v", notes)
@@ -96,8 +97,8 @@ func TestAShipsCrewNoteProposalsGoFromProcessingToTheJudgesLabels(t *testing.T) 
 		{Note: "tests need tmux 3.4 or later", Check: "processing"},
 		{Note: "the build needs make", Check: "processing"},
 	}
-	if got := w.crewNotesOf(t); !reflect.DeepEqual(got, processing) {
-		t.Errorf("notes while the judge reads them = %+v, want %+v", got, processing)
+	if !reflect.DeepEqual(notes, processing) {
+		t.Errorf("notes while the judge reads them = %+v, want %+v", notes, processing)
 	}
 
 	if err := os.Remove(hold); err != nil {

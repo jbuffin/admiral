@@ -233,15 +233,27 @@ func TestALabelThatPointsAtNothingRealIsDroppedAndTheOthersStand(t *testing.T) {
 		{"extends an unknown saved line", func(_ *testing.T, _ shown, id string) map[string]any { return label(id, "extends", "s999") }},
 		{"extends nothing", func(_ *testing.T, _ shown, id string) map[string]any { return label(id, "extends", "") }},
 		{"duplicate of an unknown waiting proposal", func(_ *testing.T, _ shown, id string) map[string]any { return label(id, "duplicate", "w999") }},
-		{"covered by a waiting proposal", func(t *testing.T, s shown, id string) map[string]any { return label(id, "covered", s.id(t, 'w', slowE2E)) }},
+		{"covered by a waiting proposal", func(t *testing.T, s shown, id string) map[string]any {
+			return label(id, "covered", s.id(t, 'w', slowE2E))
+		}},
 		{"duplicate of a saved line", func(t *testing.T, s shown, id string) map[string]any {
 			return label(id, "duplicate", s.id(t, 's', buildLine))
 		}},
-		{"duplicate of a proposal of its own run", func(t *testing.T, s shown, id string) map[string]any { return label(id, "duplicate", s.id(t, 'p', other)) }},
-		{"extends a waiting proposal", func(t *testing.T, s shown, id string) map[string]any { return label(id, "extends", s.id(t, 'w', slowE2E)) }},
-		{"covered by another member's line", func(t *testing.T, s shown, id string) map[string]any { return label(id, "covered", s.id(t, 's', ghLine)) }},
-		{"extends another member's line", func(t *testing.T, s shown, id string) map[string]any { return label(id, "extends", s.id(t, 's', ghLine)) }},
-		{"extends a line of another scope", func(t *testing.T, s shown, id string) map[string]any { return label(id, "extends", s.id(t, 's', repoLine)) }},
+		{"duplicate of a proposal of its own run", func(t *testing.T, s shown, id string) map[string]any {
+			return label(id, "duplicate", s.id(t, 'p', other))
+		}},
+		{"extends a waiting proposal", func(t *testing.T, s shown, id string) map[string]any {
+			return label(id, "extends", s.id(t, 'w', slowE2E))
+		}},
+		{"covered by another member's line", func(t *testing.T, s shown, id string) map[string]any {
+			return label(id, "covered", s.id(t, 's', ghLine))
+		}},
+		{"extends another member's line", func(t *testing.T, s shown, id string) map[string]any {
+			return label(id, "extends", s.id(t, 's', ghLine))
+		}},
+		{"extends a line of another scope", func(t *testing.T, s shown, id string) map[string]any {
+			return label(id, "extends", s.id(t, 's', repoLine))
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newCrewRig(t)
