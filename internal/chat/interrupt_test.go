@@ -39,6 +39,9 @@ func (r *turnRig) recordTmux() *keyLog {
 		r.t.Fatal(err)
 	}
 	r.svc.Tmux = wrapper
+	r.svc.Host = runHost(r.t, wrapper, r.svc.Socket)
+	// Only what the service does from here on counts.
+	_ = os.Remove(k.log)
 	return k
 }
 
@@ -83,8 +86,8 @@ func (r *turnRig) escapes(k *keyLog, want int) {
 	}
 	for _, c := range calls {
 		fields := strings.Fields(c)
-		if !sliceHas(fields, "send-keys") || fields[len(fields)-1] != "Escape" || !strings.Contains(c, sess.PaneID) {
-			r.t.Errorf("pane change %q, want one Escape sent to the chat pane %s", c, sess.PaneID)
+		if !sliceHas(fields, "send-keys") || fields[len(fields)-1] != "Escape" || !strings.Contains(c, sessionhost.TmuxPane(sess.PaneID)) {
+			r.t.Errorf("pane change %q, want one Escape sent to the chat pane %s", c, sessionhost.TmuxPane(sess.PaneID))
 		}
 	}
 }

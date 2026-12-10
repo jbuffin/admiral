@@ -673,7 +673,7 @@ func crewTranscriptCall(pane, event string, p hookPayload) []sessionhost.Option 
 	if event == "agentStop" && p.lead() && p.TranscriptCopilot != "" {
 		path = p.TranscriptCopilot
 	}
-	if !paneID.MatchString(sessionhost.TmuxPane(pane)) ||!sessionhost.ValidCrewTranscriptPath(path) {
+	if !paneID.MatchString(sessionhost.TmuxPane(pane)) || !sessionhost.ValidCrewTranscriptPath(path) {
 		return nil
 	}
 	return set(sessionhost.CrewTranscriptOption, path)

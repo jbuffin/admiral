@@ -25,6 +25,7 @@ func TestNewChatStartsAFreshSessionWhenTheOldOneIsAlreadyGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.svc.Tmux = wrapper
+	r.svc.Host = runHost(t, wrapper, r.svc.Socket)
 	r.svc.Launcher.Build = "9.9.9 def5678" // a new build makes New chat start a new session
 
 	mux := http.NewServeMux()

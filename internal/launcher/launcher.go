@@ -271,7 +271,7 @@ var _ Fleets = sessionhost.SessionHost(nil)
 type Launcher struct {
 	Tmux   string // the tmux binary
 	Socket string
-	// Ops is the session host's calls; nil falls back to one built from Tmux and Socket.
+	// Ops is the session host's calls. Crew windows need it; a start without one reaches the server it picked.
 	Ops sessionhost.Ops
 	// Sessions lists the host's ships, whose names count as taken beside tmux's own list.
 	// Transitional: nil leaves only tmux's list, and goes once every caller sets it.

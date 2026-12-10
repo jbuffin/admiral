@@ -11,14 +11,6 @@ import (
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
-// fleetView is a view whose one ship runs on a Fleet tmux server; the service's own station socket holds nothing.
-type fleetView struct {
-	sessionhost.Servers
-	rows []sessionhost.Session
-}
-
-func (v fleetView) Sessions() []sessionhost.Session { return v.rows }
-
 // rowsHost lists fixed rows to the ships service, their pane ids spelled as the host's.
 type rowsHost struct {
 	sessionhost.SessionHost
@@ -64,7 +56,11 @@ func newFleetRig(t *testing.T) *fleetRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &fleetRig{tmux: tmux, sock: filepath.Join(home, "a.sock")}
+	// The host reaches only its own servers: the station and the sockets under tmux/.
+	if err := os.Mkdir(filepath.Join(home, "tmux"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := &fleetRig{tmux: tmux, sock: filepath.Join(home, "tmux", "a.sock")}
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", r.sock, "kill-server").Run()
 		_ = os.RemoveAll(home)
@@ -91,19 +87,14 @@ func newFleetRig(t *testing.T) *fleetRig {
 
 	row := sessionhost.Session{Name: "alpha", Socket: r.sock, PaneID: r.shipPane, Options: map[string]string{"name": "alpha", "fleet": "work", "harness": "codex"},
 		Crew: []sessionhost.Crew{{Session: "alpha", Name: "scout", Harness: "claude", PaneID: r.crewPane}}}
-	station := sessionhost.New(tmux, filepath.Join(home, "station.sock"))
-	view := fleetView{Servers: sessionhost.StationOnly(station), rows: []sessionhost.Session{row}}
-	host, _ := sessionhost.StartAt(tmux, filepath.Join(home, "station.sock"))
+	host, _ := sessionhost.StartAt(tmux, filepath.Join(home, "tmux.sock"))
 	listed := row
 	listed.PaneID = r.paneID(t, r.shipPane)
 	listed.Crew = []sessionhost.Crew{row.Crew[0]}
 	listed.Crew[0].PaneID = r.paneID(t, r.crewPane)
 	r.svc = &Service{
-		Ships:   &ships.Service{Host: rowsHost{SessionHost: host, rows: []sessionhost.Session{listed}}},
-		Tmux:    tmux,
-		Socket:  filepath.Join(home, "station.sock"),
-		Servers: view,
-		home:    func(_, _ string) (string, bool) { return "/cfg", true },
+		Ships: &ships.Service{Host: rowsHost{SessionHost: host, rows: []sessionhost.Session{listed}}},
+		home:  func(_, _ string) (string, bool) { return "/cfg", true },
 	}
 	return r
 }
@@ -144,10 +135,10 @@ func TestAFleetShipsCrewTranscriptIsReadFromItsOwnServer(t *testing.T) {
 func TestACrewTranscriptIsReadOnTheServerItsPaneIDNames(t *testing.T) {
 	t.Parallel()
 	r := newFleetRig(t)
-	// The first row of the name is on another server than the boat's pane.
-	view := r.svc.Servers.(fleetView)
-	view.rows = []sessionhost.Session{{Name: "alpha", Socket: r.svc.Socket}}
-	r.svc.Servers = view
+	// The ship row of the name is on another server than the boat's pane.
+	host := r.svc.Ships.Host.(rowsHost)
+	host.rows[0].Socket = filepath.Join(filepath.Dir(filepath.Dir(r.sock)), "tmux.sock")
+	r.svc.Ships.Host = host
 
 	boat, _, ok := r.svc.crewOf(ships.Ship{Session: "alpha", Fleet: "work", Harness: "codex"}, "scout")
 

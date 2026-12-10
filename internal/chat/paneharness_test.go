@@ -182,7 +182,7 @@ func TestNewChatClearsOnlyASessionStartedByTheRunningBuild(t *testing.T) {
 func pasted(t *testing.T, svc *Service, fc *fleetChat) bool {
 	t.Helper()
 	sess, _ := fc.session()
-	out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "capture-pane", "-p", "-J", "-t", sess.PaneID).CombinedOutput()
+	out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "capture-pane", "-p", "-J", "-t", sessionhost.TmuxPane(sess.PaneID)).CombinedOutput()
 	if err != nil {
 		t.Fatalf("capture-pane: %v: %s", err, out)
 	}
@@ -344,7 +344,7 @@ func TestASwitchSavedDuringTheFlushWaitSendsThePaneNoResetCommand(t *testing.T) 
 	go endFlushTurn(t, svc, fc, path, func() { switchTo("codex") })
 	fc.scheduledReset(ResetDaily, svc.PromptKey("work"), time.Time{})
 	sess, _ := fc.session()
-	out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "capture-pane", "-p", "-J", "-t", sess.PaneID).CombinedOutput()
+	out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "capture-pane", "-p", "-J", "-t", sessionhost.TmuxPane(sess.PaneID)).CombinedOutput()
 	if err != nil {
 		t.Fatal(err)
 	}

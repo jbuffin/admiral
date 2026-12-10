@@ -1,11 +1,13 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
@@ -50,7 +52,7 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(root)
 	})
-	return &launcher.Launcher{Build: testBuild, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Home: home, Config: func() *config.Config { return cfg }}, home, sock
+	return &launcher.Launcher{Build: testBuild, Tmux: tmux, Socket: sock, Home: home, Config: func() *config.Config { return cfg }}, home, sock
 }
 
 // A server that exits with its last session fails the next call while it shuts down; Admiral's own session prevents that.
@@ -67,7 +69,22 @@ func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Service{Launcher: l, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home}
+	return &Service{Launcher: l, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home, Host: runHost(t, l.Tmux, l.Socket)}
+}
+
+// runHost is a running host whose tmux calls go through the named binary.
+func runHost(t *testing.T, tmux, sock string) sessionhost.SessionHost {
+	t.Helper()
+	host, _ := sessionhost.StartAt(tmux, sock)
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	go host.Run(ctx)
+	select {
+	case <-host.Ready():
+	case <-time.After(10 * time.Second): // a failure cap
+		t.Fatal("the host never read the sessions")
+	}
+	return host
 }
 
 func TestTheChatsActorTokenSurvivesARestartAndChangesWithANewChatSession(t *testing.T) {

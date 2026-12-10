@@ -2,6 +2,7 @@ package chat
 
 import (
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,18 +11,16 @@ import (
 
 // stampView is the station's host seen as a Fleet member: its rows carry the member's socket.
 type stampView struct {
-	sessionhost.Servers
-	host *sessionhost.Host
+	sessionhost.SessionHost
 	sock string
 }
 
-func (v stampView) SocketsOf(string) []string { return []string{v.sock} }
-func (v stampView) Sessions() []sessionhost.Session {
-	rows := v.host.Sessions()
+func (v stampView) Snapshot() ([]sessionhost.Session, map[string]bool) {
+	rows, lost := v.SessionHost.Snapshot()
 	for i := range rows {
 		rows[i].Socket = v.sock
 	}
-	return rows
+	return rows, lost
 }
 
 // onMember makes the rig's chat server a member: the service's own station socket holds nothing, so only a write
@@ -29,15 +28,16 @@ func (v stampView) Sessions() []sessionhost.Session {
 func (r *turnRig) onMember() (memberSock string) {
 	r.t.Helper()
 	memberSock = r.svc.Socket
-	r.svc.Socket = memberSock + ".station"
-	r.svc.Servers = stampView{Servers: sessionhost.StationOnly(r.svc.Host), host: r.svc.Host, sock: memberSock}
+	// A server of the host that was never started, so a read of it finds no session.
+	r.svc.Socket = filepath.Join(filepath.Dir(memberSock), "tmux", "station.sock")
+	r.svc.Host = stampView{SessionHost: r.svc.Host, sock: memberSock}
 	return memberSock
 }
 
 func (r *turnRig) memberScreen(sock string) string {
 	r.t.Helper()
 	sess, _ := r.fc.session()
-	out, err := exec.Command(r.svc.Tmux, "-S", sock, "capture-pane", "-p", "-J", "-t", sess.PaneID).CombinedOutput()
+	out, err := exec.Command(r.svc.Tmux, "-S", sock, "capture-pane", "-p", "-J", "-t", sessionhost.TmuxPane(sess.PaneID)).CombinedOutput()
 	if err != nil {
 		r.t.Fatalf("capture-pane: %v: %s", err, out)
 	}

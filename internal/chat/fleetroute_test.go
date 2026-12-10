@@ -8,17 +8,16 @@ import (
 
 // memberView is a view that says the chat session sits on the named sockets, whatever the station's socket is.
 type memberView struct {
-	sessionhost.Servers
+	sessionhost.SessionHost
 	socks []string
 }
 
-func (v memberView) SocketsOf(string) []string { return v.socks }
-func (v memberView) Sessions() []sessionhost.Session {
+func (v memberView) Snapshot() ([]sessionhost.Session, map[string]bool) {
 	var rows []sessionhost.Session
 	for _, s := range v.socks {
 		rows = append(rows, sessionhost.Session{Name: sessionhost.ChatSession("work"), Socket: s})
 	}
-	return rows
+	return rows, nil
 }
 
 // The rig's server stands for a member: the service's own station socket holds nothing.
@@ -32,7 +31,7 @@ func memberService(t *testing.T, onStation bool, socks func(own string) []string
 	if !onStation {
 		svc.Socket = sock + ".station"
 	}
-	svc.Servers = memberView{Servers: sessionhost.StationOnly(sessionhost.New(l.Tmux, svc.Socket)), socks: socks(sock)}
+	svc.Host = memberView{SessionHost: svc.Host, socks: socks(sock)}
 	return svc, sock
 }
 
@@ -66,7 +65,7 @@ func TestTheChatsSessionRowIsFromTheServerItIsWrittenTo(t *testing.T) {
 	t.Parallel()
 	station := sessionhost.New("tmux", "/h/tmux.sock")
 	row := func(socks ...string) (sessionhost.Session, bool) {
-		svc := &Service{Socket: station.Socket(), Servers: memberView{Servers: sessionhost.StationOnly(station), socks: socks}}
+		svc := &Service{Socket: station.Socket(), Host: memberView{socks: socks}}
 		return (&fleetChat{Service: svc, key: "work"}).session()
 	}
 

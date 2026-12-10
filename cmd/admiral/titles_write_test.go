@@ -15,7 +15,7 @@ type deadlineOps struct {
 	bounded  bool
 }
 
-func (o *deadlineOps) Snapshot() ([]sessionhost.Session, uint64) { return nil, 0 }
+func (o *deadlineOps) Snapshot() ([]sessionhost.Session, map[string]bool) { return nil, nil }
 
 func (o *deadlineOps) SetOptions(ctx context.Context, _ sessionhost.Target, _ []sessionhost.Option) error {
 	o.deadline, o.bounded = ctx.Deadline()
