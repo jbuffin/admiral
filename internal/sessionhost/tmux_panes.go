@@ -2,7 +2,9 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -152,6 +154,10 @@ func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pa
 		ctx, srv = early, srv.WithWaitDelay(writePipeWait)
 	}
 	_, err := srv.run(call{ctx: ctx, args: list[0]})
+	// ErrWaitDelay means the client succeeded and only its output was left unread; a write needs none.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return nil
+	}
 	return classify(err, pane)
 }
 
