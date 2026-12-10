@@ -45,6 +45,10 @@ type CrewNote struct {
 	Repo     string  `json:"repo,omitempty"`
 	Note     string  `json:"note"`
 	Replaces *string `json:"replaces"`
+	// Check is covered when CheckRef is a saved line that says the same, duplicate when it is the proposal of the waiting item CheckItem.
+	Check     string `json:"check,omitempty"`
+	CheckRef  string `json:"check_ref,omitempty"`
+	CheckItem string `json:"check_item,omitempty"`
 }
 
 // CrewObject is the crew_notes or crew_member object of an item. Fleet is the key the run's ship was launched in.
@@ -57,6 +61,8 @@ type CrewObject struct {
 	AdHocRun   string     `json:"ad_hoc_run,omitempty"`
 	Definition string     `json:"definition,omitempty"`
 	Notes      []CrewNote `json:"notes"`
+	// OverCap lists the scopes that keeping every note of a crew_notes item would take past the cap.
+	OverCap []NoteScope `json:"over_cap,omitempty"`
 }
 
 // CrewRun is a ship that ended: where it was launched and what it was called.
@@ -211,9 +217,11 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 		for i := range shared {
 			shared[i].ID = "n" + strconv.Itoa(i+1)
 		}
-		err := publishAdmiralItem(run.Home, "crew-notes-"+itemHash(run.Session, run.Launched), map[string]any{
+		id := "crew-notes-" + itemHash(run.Session, run.Launched)
+		overCap := checkNotes(run.Home, fleet.Key, id, shared)
+		err := publishAdmiralItem(run.Home, id, map[string]any{
 			"kind": KindCrewNotes, "title": title("Crew notes from %s", run.Ship),
-			KindCrewNotes: CrewObject{Fleet: fleet.Key, Ship: run.Ship, RunDate: run.RunDate, Notes: shared},
+			KindCrewNotes: CrewObject{Fleet: fleet.Key, Ship: run.Ship, RunDate: run.RunDate, Notes: shared, OverCap: overCap},
 		})
 		if err != nil {
 			errs = append(errs, err)

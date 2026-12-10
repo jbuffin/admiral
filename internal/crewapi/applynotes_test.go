@@ -80,6 +80,22 @@ func TestApplyNotesDoesNotWriteAFactThatIsAlreadyInTheScope(t *testing.T) {
 	}
 }
 
+func TestApplyNotesWritesAFactThatDiffersFromASavedOneOnlyInCase(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	path := f.fleetNotes("bosun", "- 2026-09-01 (run-old): the build needs make")
+	err := crewapi.ApplyNotes(f.home, "work", []crewapi.NoteWrite{
+		{Member: "bosun", Line: "- 2026-11-11 (run-b): The build needs make"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "- 2026-09-01 (run-old): the build needs make\n- 2026-11-11 (run-b): The build needs make\n"
+	if got := readFile(t, path); got != want {
+		t.Errorf("file = %q, want both lines", got)
+	}
+}
+
 func TestApplyNotesPutsBackTheScopesAlreadyWrittenWhenALaterWriteFails(t *testing.T) {
 	t.Parallel()
 	if os.Geteuid() == 0 {

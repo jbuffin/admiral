@@ -37,12 +37,6 @@ func safeKey(key string) bool {
 	return key != "" && filepath.IsLocal(key) && !strings.ContainsRune(key, filepath.Separator)
 }
 
-// factOf is the text after a note line's "(<run>): ".
-func factOf(line string) string {
-	_, fact, _ := strings.Cut(line, "): ")
-	return fact
-}
-
 type scopePlan struct {
 	scope scopeFile
 	lines []string
@@ -71,8 +65,8 @@ func planNotes(crewDir string, writes []NoteWrite) ([]*scopePlan, error) {
 			at = len(plans) - 1
 		}
 		p := plans[at]
-		fact := factOf(w.Line)
-		if slices.ContainsFunc(crew.ParseNotes(p.lines), func(n string) bool { return factOf(n) == fact }) {
+		fact := crew.NoteFact(w.Line)
+		if slices.ContainsFunc(crew.ParseNotes(p.lines), func(n string) bool { return crew.NoteFact(n) == fact }) {
 			continue
 		}
 		switch {
