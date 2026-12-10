@@ -13,7 +13,7 @@ import (
 )
 
 var privateNames = []string{
-	"Server", "NewServer", "Client", "Attach", "Host", "New",
+	"Client", "Attach",
 	"ReadOnce", "ReadCurrent", "WriteCurrent", "WriteCurrentWithin",
 	"Join", "Output", "IsNoSession", "ErrWindowGone", "WindowSize",
 }
