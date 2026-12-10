@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
-// memberServer starts a tmux server on sock with one ship pane that has a statusline.
+// memberServer starts a tmux server on sock with one ship pane that has a statusline. The test's tmuxtest.Dir holds
+// sock, so its cleanup kills the server.
 func memberServer(t *testing.T, tmux, sock, ship string) {
 	t.Helper()
-	t.Cleanup(func() { _ = exec.Command(tmux, "-S", sock, "kill-server").Run() })
 	err := sessionhost.NewServer(tmux, sock).StartSession(sessionhost.SessionSpec{Name: ship, Dir: filepath.Dir(sock),
 		Argv: []string{"sleep", "600"}, Anchor: true,
 		PaneOptions: [][2]string{{"statusline", `{"session_id":"` + ship + `"}`}, {"harness", "claude"}}})
@@ -43,11 +45,7 @@ func TestEveryMembersPanesAreMergedAndOneMembersErrorDropsOnlyItsOwn(t *testing.
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "ul")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	home := tmuxtest.Dir(t, "ul")
 	if err := os.Mkdir(filepath.Join(home, "tmux"), 0o700); err != nil {
 		t.Fatal(err)
 	}

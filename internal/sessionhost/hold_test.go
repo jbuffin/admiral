@@ -35,8 +35,8 @@ func TestALostHostReconnectsOnlyOnceItsHoldReturns(t *testing.T) {
 			events, cancel := h.Subscribe()
 			defer cancel()
 			ctx, stop := context.WithCancel(context.Background())
-			t.Cleanup(stop)
 			ran := make(chan struct{})
+			t.Cleanup(func() { stop(); <-ran }) // a Run still going could start the server again after tmuxRig kills it
 			go func() { defer close(ran); h.Run(ctx) }()
 			wait := func(what string, ch <-chan struct{}) {
 				t.Helper()

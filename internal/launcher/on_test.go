@@ -2,7 +2,6 @@ package launcher
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -10,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 func TestOnIsACopyOnAnotherSocketAndLeavesTheOriginal(t *testing.T) {
@@ -58,15 +59,8 @@ func TestTwoCrewClosesOnOneShipBothKeepTheirTranscripts(t *testing.T) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	dir, err := os.MkdirTemp("/tmp", "cc")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tmuxtest.Dir(t, "cc")
 	sock := filepath.Join(dir, "m.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
 	run := func(args ...string) string {
 		out, err := exec.Command(tmux, append([]string{"-f", "/dev/null", "-S", sock}, args...)...).Output()
 		if err != nil {

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -75,10 +75,7 @@ func TestTitleSetterWritesOnTheShipsOwnServer(t *testing.T) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "ti")
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := tmuxtest.Dir(t, "ti")
 	sock, err := sessionhost.FleetSocket(home, "work", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -86,18 +83,12 @@ func TestTitleSetterWritesOnTheShipsOwnServer(t *testing.T) {
 	if _, err := sessionhost.EnsureTmuxDir(home); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(home)
-	})
 	spec := sessionhost.SessionSpec{Name: "alpha", Dir: home, Argv: []string{"cat"}, Anchor: true, Options: [][2]string{{"name", "alpha"}}}
 	if err := sessionhost.NewServer(tmux, sock).StartSession(spec); err != nil {
 		t.Fatal(err)
 	}
 	h, _ := sessionhost.StartAt(tmux, filepath.Join(home, "tmux.sock"))
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go h.Run(ctx)
+	ctx := tmuxtest.Go(t, h.Run)
 	select {
 	case <-h.Ready():
 	case <-time.After(10 * time.Second):

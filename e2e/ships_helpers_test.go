@@ -79,6 +79,7 @@ func newWorld(t *testing.T) *world {
 		}
 	}
 	w.installCommodore()
+	leash(t, root)
 	t.Cleanup(func() {
 		// Registered before any Admiral this world starts, so it runs after they stop.
 		killHomeTmux(w.home)
@@ -257,6 +258,7 @@ func launchAdmiralOnce(t *testing.T, home, listen string, env []string) (*fleetI
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start admiral: %v", err)
 	}
+	holdAdmiral(t, home, cmd)
 	in := &instance{Home: home, listen: listen, cmd: cmd, done: make(chan struct{}), stderrBuf: stderr}
 	go func() { _ = cmd.Wait(); close(in.done) }()
 	t.Cleanup(in.Stop)

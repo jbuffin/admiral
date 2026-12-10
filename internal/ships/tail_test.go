@@ -1,9 +1,7 @@
 package ships
 
 import (
-	"context"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,6 +12,8 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/state"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // tailService runs a real tmux with one ship, "alpha", and a tail source the test changes.
@@ -26,19 +26,10 @@ func tailService(t *testing.T) (*Service, func(string)) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	dir, err := os.MkdirTemp("/tmp", "st")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tmuxtest.Dir(t, "st")
 	sock := filepath.Join(dir, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
 	h := newTestHost(tmux, sock)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go h.Run(ctx)
+	ctx := tmuxtest.Go(t, h.Run)
 	select {
 	case <-h.Ready():
 	case <-time.After(10 * time.Second):

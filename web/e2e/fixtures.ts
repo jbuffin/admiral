@@ -11,6 +11,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  appendFileSync,
   readlinkSync,
   renameSync,
   rmSync,
@@ -32,6 +33,21 @@ const fakeBrew = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e
 const fakeGitleaksDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testdata', 'fakegitleaks');
 
 const testPlugin = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'testplugin', 'plugin.py');
+
+// The Go tests' leash script (internal/sessionhost/tmuxtest/leash.sh), shared so the two never drift.
+const leashScript = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'internal', 'sessionhost', 'tmuxtest', 'leash.sh');
+
+/**
+ * Starts a leash over home: a shell in a session of its own (detached) that waits on a pipe this worker holds. If the
+ * worker dies before stop() runs (a ^C, a killed run), the pipe closes and the leash kills the Admiral it was told
+ * about and every tmux server under home, which would otherwise run for good.
+ */
+function startLeash(home: string): ChildProcess {
+  const leash = spawn('/bin/sh', [leashScript, home, 'tmux'], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  leash.unref();
+  (leash.stdin as unknown as { unref?: () => void }).unref?.();
+  return leash;
+}
 
 // The test writes what the plugin should list or do here, and reads what it logged.
 export interface Flags {
@@ -110,6 +126,7 @@ export interface Admiral {
 
 export class Instance implements Admiral {
   home = mkdtempSync(join(tmpdir(), 'admiral-ui-'));
+  private leash = startLeash(this.home);
   url = '';
   private proc?: ChildProcess;
   log = '';
@@ -295,6 +312,8 @@ export class Instance implements Admiral {
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       this.proc = proc;
+      // The leash kills this Admiral too if the worker dies, or it would start its tmux server again.
+      if (proc.pid) appendFileSync(join(this.home, '.leash-pids'), `${proc.pid}\t${this.binary}\n`);
       let out = '';
       let running = false;
       proc.once('error', fail);
@@ -368,6 +387,12 @@ export class Instance implements Admiral {
       for (let i = 0; i < 20 && spawnSync('tmux', ['-S', sock, 'list-sessions']).status === 0; i++) {
         await new Promise((r) => setTimeout(r, 100));
       }
+    }
+    // The leash ends what kill-server could not reach, such as a server whose socket is gone, and removes the home.
+    if (this.leash.exitCode === null && this.leash.signalCode === null) {
+      const reaped = new Promise((r) => this.leash.once('exit', r));
+      this.leash.stdin!.end('reap\n');
+      await reaped;
     }
     rmSync(this.home, { recursive: true, force: true });
   }

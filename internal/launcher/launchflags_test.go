@@ -12,6 +12,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // recordingLauncher launches into a real tmux whose harness writes its argv, one argument per
@@ -26,15 +27,8 @@ func recordingLauncher(t *testing.T, harness string) (*Launcher, string, func() 
 		t.Fatal("tmux is required:", err)
 	}
 	// A unix socket path is limited to about 100 bytes.
-	tmp, err := os.MkdirTemp("", "ad")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := tmuxtest.Dir(t, "lf")
 	sock := filepath.Join(tmp, "t.sock")
-	t.Cleanup(func() {
-		exec.Command(tmux, "-S", sock, "kill-server").Run()
-		os.RemoveAll(tmp)
-	})
 	out := filepath.Join(tmp, "argv")
 	exe := filepath.Join(tmp, "harness")
 	// It refuses Copilot's --ui-server gate at once, as a build without the flag does, instead of sleeping through it.

@@ -1,9 +1,7 @@
 package ships
 
 import (
-	"context"
 	"net/http"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -11,6 +9,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 type oneOrder struct{}
@@ -59,20 +58,11 @@ func sliceService(t *testing.T) *mooredFixture {
 		t.Fatal("tmux is required:", err)
 	}
 	f := mooredService(t, nil)
-	dir, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tmuxtest.Dir(t, "sh")
 	sock := dir + "/tmux.sock"
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
 	f.s.Host = newTestHost(tmux, sock)
 	f.s.Orders = sliceOrders{}
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go f.s.Host.Run(ctx)
+	tmuxtest.Go(t, f.s.Host.Run)
 	select {
 	case <-f.s.Host.Ready():
 	case <-time.After(10 * time.Second):

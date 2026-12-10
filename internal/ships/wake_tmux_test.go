@@ -20,6 +20,8 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 const wakePR = "https://github.com/acme/widgets/pull/7"
@@ -49,10 +51,7 @@ func newWakeRig(t *testing.T, maxShips int) *wakeRig {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	tmp, err := os.MkdirTemp("/tmp", "wk")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := tmuxtest.Dir(t, "wk")
 	sock := filepath.Join(tmp, "tmux.sock")
 	rec := filepath.Join(tmp, "rec")
 	if err := os.MkdirAll(rec, 0o755); err != nil {
@@ -70,10 +69,6 @@ exit "$(cat "` + rec + `/exit")"
 	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
 	root := t.TempDir()
 	checkout := filepath.Join(root, "widgets")
 	if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o755); err != nil {
@@ -88,7 +83,6 @@ exit "$(cat "` + rec + `/exit")"
 			r.s.settleWG.Wait()
 		}
 	})
-	t.Cleanup(func() { _ = exec.Command(tmux, "-S", sock, "kill-server").Run() })
 	claude := func() config.Harness {
 		return config.Harness{Name: "claude", Executable: exe, Found: true, Env: claudeEnv(t)}
 	}
@@ -97,9 +91,7 @@ exit "$(cat "` + rec + `/exit")"
 			Harnesses: []config.Harness{claude()}},
 			{Key: "home", Name: "Home", SearchRoots: []string{root}, Harnesses: []config.Harness{claude()}}}}
 	h := newTestHost(tmux, sock)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go h.Run(ctx)
+	ctx := tmuxtest.Go(t, h.Run)
 	select {
 	case <-h.Ready():
 	case <-time.After(10 * time.Second):

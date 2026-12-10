@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 type rig struct {
@@ -40,17 +42,10 @@ func newRig(t *testing.T) *rig {
 			t.Fatal(err)
 		}
 	}
-	dir, err := os.MkdirTemp("/tmp", "shbr")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tmuxtest.Dir(t, "shbr")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
 	r := &rig{t: t, ctx: ctx, tmux: tmux, sock: filepath.Join(dir, "s"), dir: dir}
-	t.Cleanup(func() {
-		cancel()
-		_ = exec.Command(tmux, "-S", r.sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
 	return r
 }
 

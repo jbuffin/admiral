@@ -48,7 +48,7 @@ An E2E test is reliable when:
 
 - It waits on a condition (a locator, an API state, a file), never a fixed sleep, and a negative check holds for its whole window (see above).
 - It owns everything it touches: its own Admiral, `$ADMIRAL_HOME`, tmux socket and port, with no state shared with another test and no order it depends on.
-- It ends what it starts, in order: Admiral first, then `tmux -S <home>/tmux.sock kill-server`, and the same on each `<home>/tmux/*.sock` it started (`stop` in `web/e2e/fixtures.ts` does both).
+- It ends what it starts, in order: Admiral first, then `tmux -S <home>/tmux.sock kill-server`, and the same on each `<home>/tmux/*.sock` it started (`stop` in `web/e2e/fixtures.ts` does both). A leash over the home (`internal/sessionhost/tmuxtest/leash.sh`) does the same when the test process dies before its cleanup runs.
 - Its data is deterministic: fixed names and seeds, no random value a check depends on, and no real clock where a fake one will do.
 - It uses no real network and no real home (see `testing/fakes.md` for the network part), and waits after seeding state as AGENTS.md's "Running the tests on a Mac" says.
 - It reads nothing about the Mac it runs on: no installed app, no tool on `PATH` beyond tmux, git and node, nothing under `~/.config`. The release runs on a clean runner, so a test that leans on your Mac passes for you and fails every release. A test-build seam (`cmd/admiral/*_e2e.go`) answers from its variable alone and, unset, gives the clean runner's answer, never the machine's.

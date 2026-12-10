@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,18 +23,9 @@ func unreadFleet(t *testing.T) (fleet string) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "cw")
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := tmuxtest.Dir(t, "cw")
 	station := filepath.Join(home, "tmux.sock")
 	fleet = filepath.Join(home, "tmux", "a.sock")
-	t.Cleanup(func() {
-		for _, sock := range []string{station, fleet} {
-			_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		}
-		_ = os.RemoveAll(home)
-	})
 	if err := os.MkdirAll(filepath.Dir(fleet), 0o700); err != nil {
 		t.Fatal(err)
 	}

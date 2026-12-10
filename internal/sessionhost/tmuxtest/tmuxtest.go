@@ -1,4 +1,5 @@
-// Package tmuxtest is a tmux that a test can break on one socket.
+// Package tmuxtest is a tmux that a test can break on one socket, and a short directory for a test's tmux servers that
+// no server under it outlives.
 package tmuxtest
 
 import (

@@ -3,12 +3,13 @@ package sessionhost_test
 import (
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // A pane nobody can ask about may still be there, so only a tmux that answers can say it is gone.
@@ -20,13 +21,8 @@ func TestAPaneCallOnADeadServerIsErrHostUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	dir, err := os.MkdirTemp("/tmp", "adm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := tmuxtest.Dir(t, "ds")
 	killed := filepath.Join(dir, "killed.sock")
-	t.Cleanup(func() { _ = exec.Command(tmux, "-S", killed, "kill-server").Run() })
 	for _, args := range [][]string{{"new-session", "-d", "sleep 300"}, {"kill-server"}} {
 		if out, err := exec.Command(tmux, append([]string{"-f", "/dev/null", "-S", killed}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("tmux %v: %v: %s", args, err, out)

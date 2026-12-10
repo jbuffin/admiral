@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // The flush, the scheduled reset and New chat's clear are typed into the pane that is running, so they follow the
@@ -34,9 +34,7 @@ func hostedChat(t *testing.T, harness string) (*Service, *fleetChat) {
 	cfg.ChatProbe = fakeProbes{"work/codex/bot.mcp_fence": {"passed", ""}, "work/codex/bot.config_home": {"passed", ""}}.probe
 	svc.Config = func() *config.Config { return cfg }
 	svc.Host, _ = sessionhost.StartAt(l.Tmux, l.Socket)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go svc.Host.Run(ctx)
+	tmuxtest.Go(t, svc.Host.Run)
 	select {
 	case <-svc.Host.Ready():
 	case <-time.After(10 * time.Second):

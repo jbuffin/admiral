@@ -12,17 +12,13 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
-// runSet runs a host over the rig's home and gives its Set, and kills the fleet servers before the rig goes.
+// runSet runs a host over the rig's home until the test ends and gives its Set. The rig's tmuxtest.Dir holds the
+// home, so its cleanup kills the fleet servers once the host has stopped.
 func runSet(t *testing.T, l *launcher.Launcher, home string) (sessionhost.SessionHost, *sessionhost.Set) {
 	t.Helper()
-	t.Cleanup(func() {
-		socks, _ := filepath.Glob(filepath.Join(home, "tmux", "*.sock"))
-		for _, sock := range socks {
-			_ = exec.Command(l.Tmux, "-S", sock, "kill-server").Run()
-		}
-	})
 	host, station := sessionhost.StartAt(l.Tmux, l.Socket, func() []string {
 		var keys []string
 		for _, f := range l.Config().Fleets {
@@ -35,9 +31,7 @@ func runSet(t *testing.T, l *launcher.Launcher, home string) (sessionhost.Sessio
 		t.Fatal("StartAt's host has no tmux servers")
 	}
 	set := view.(*sessionhost.Set)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go host.Run(ctx)
+	tmuxtest.Go(t, host.Run)
 	for _, ch := range []<-chan struct{}{station.Ready(), set.Ready()} {
 		select {
 		case <-ch:

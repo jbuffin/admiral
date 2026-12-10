@@ -3,11 +3,9 @@ package ships
 // A ship launched for another station's order takes the order a paired station sends, and holds nothing of this station's own.
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +13,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 const orderIssue = "https://github.com/acme/widgets/issues/7"
@@ -184,17 +184,10 @@ func TestAPendingShipOfAnotherStationsOrderLeavesThisStationsOwnPending(t *testi
 // otherHost reads an empty tmux server of its own, so a ship the launcher starts stays unlisted.
 func otherHost(t *testing.T, tmux string) sessionhost.SessionHost {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "adm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tmuxtest.Dir(t, "ro")
 	sock := filepath.Join(dir, "s")
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	h := newTestHost(tmux, sock)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(func() { _ = exec.Command(tmux, "-S", sock, "kill-server").Run() })
-	t.Cleanup(stop)
-	go h.Run(ctx)
+	tmuxtest.Go(t, h.Run)
 	select {
 	case <-h.Ready():
 	case <-time.After(10 * time.Second):

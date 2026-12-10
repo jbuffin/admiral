@@ -4,9 +4,10 @@ import (
 	"context"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 func TestAHungMemberDropsOnlyItsOwnPanes(t *testing.T) {
@@ -18,19 +19,12 @@ func TestAHungMemberDropsOnlyItsOwnPanes(t *testing.T) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "pm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := tmuxtest.Dir(t, "pm")
 	dir := filepath.Join(home, "tmux")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	live := filepath.Join(dir, "fleet.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", live, "kill-server").Run()
-		_ = os.RemoveAll(home)
-	})
 	spec := SessionSpec{Name: "fleet-ship", Dir: home, Argv: []string{"sleep", "600"}, Anchor: true,
 		PaneOptions: [][2]string{{"statusline", "{}"}}}
 	if err := NewServer(tmux, live).StartSession(spec); err != nil {

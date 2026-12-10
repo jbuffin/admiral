@@ -42,6 +42,7 @@ func (r *tsRig) startDerivedOnce(mode bool) *tsProc {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	holdAdmiral(t, r.home, cmd)
 	in := &instance{Home: r.home, Port: r.port, LocalURL: "http://127.0.0.1:" + r.port, LANIP: fakeLAN, LANPort: lanPort, cmd: cmd, done: make(chan struct{}), stderrBuf: out}
 	go func() { _ = cmd.Wait(); close(in.done) }()
 	t.Cleanup(func() { killHomeTmux(r.home) })

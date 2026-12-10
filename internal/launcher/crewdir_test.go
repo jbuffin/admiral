@@ -11,6 +11,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // crewDirRig is a launcher on its own tmux server whose harnesses record their environment.
@@ -43,15 +44,8 @@ func newCrewDirRig(t *testing.T, fleetEnv map[string]string) *crewDirRig {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	tmp, err := os.MkdirTemp("/tmp", "cd")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := tmuxtest.Dir(t, "cd")
 	sock := filepath.Join(tmp, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
 	r := &crewDirRig{home: filepath.Join(tmp, "home"), work: filepath.Join(tmp, "work"), rec: filepath.Join(tmp, "rec")}
 	for _, d := range []string{r.home, r.work, r.rec} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
