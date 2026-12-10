@@ -47,18 +47,9 @@ func (h *tmuxHost) holding(name string) []string {
 	if h.set == nil {
 		return out
 	}
-	socks, members, _, gone := h.set.memberList()
-	for i, m := range members {
-		if gone[i] {
-			continue
-		}
-		unread := m.host.Unreadable()
-		if h.set.State(socks[i]) == MemberLost {
-			h.set.mu.Lock()
-			unread = m.heldUnread
-			h.set.mu.Unlock()
-		}
-		add(socks[i], unread)
+	socks, unread := h.set.unreadByMember()
+	for i, socket := range socks {
+		add(socket, unread[i])
 	}
 	return out
 }
