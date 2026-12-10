@@ -681,6 +681,12 @@ func (s Server) PasteMessage(ctx context.Context, pane, text string) error {
 	return s.SendEnter(ctx, pane)
 }
 
+// SendCtrlV presses Ctrl-V, which Claude Code on macOS reads as "attach the image on the clipboard".
+func (s Server) SendCtrlV(ctx context.Context, pane string) error {
+	_, err := s.run(call{ctx: ctx, args: []string{"send-keys", "-t", pane, "C-v"}})
+	return err
+}
+
 func (s Server) SendEscape(ctx context.Context, pane string) error {
 	_, err := s.run(call{ctx: ctx, args: []string{"send-keys", "-t", pane, "Escape"}})
 	return err
