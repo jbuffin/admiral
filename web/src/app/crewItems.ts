@@ -11,7 +11,7 @@ export interface CrewNote {
   repo?: string;
   note: string;
   replaces: string | null;
-  check?: 'covered' | 'duplicate';
+  check?: 'processing' | 'not_checked' | 'covered' | 'duplicate';
   check_ref?: string;
   check_item?: string;
 }
@@ -58,6 +58,7 @@ function readNotes(raw: unknown): CrewNote[] {
       ...(scope === 'repo' && { repo: str(o.repo) }),
       note: str(o.note),
       replaces: typeof o.replaces === 'string' ? o.replaces : null,
+      ...((o.check === 'processing' || o.check === 'not_checked') && { check: o.check }),
       ...((o.check === 'covered' || o.check === 'duplicate') && { check: o.check, check_ref: str(o.check_ref) }),
       ...(o.check === 'duplicate' && { check_item: str(o.check_item) }),
     });

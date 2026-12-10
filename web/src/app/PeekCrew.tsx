@@ -39,7 +39,7 @@ function Replaced({ line }: { line: string }) {
 }
 
 function Check({ n }: { n: CrewNote }) {
-  if (!n.check) return null;
+  if (n.check !== 'covered' && n.check !== 'duplicate') return null; // the other states say nothing yet
   const covered = n.check === 'covered';
   const { stamp, fact } = covered ? splitNote(shown(n.check_ref ?? '')) : { stamp: '', fact: shown(n.check_ref ?? '') };
   return (
