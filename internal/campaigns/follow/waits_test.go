@@ -208,6 +208,10 @@ func TestRigGateDiesWithTheGhThatCloseKills(t *testing.T) {
 	r.clock.Advance(10 * time.Minute)
 	r.svc.Tick()
 	await(t, "a read to reach the gate", g.reached())
+	// a pipe no process ever opened also reads as end of file
+	if gone() {
+		t.Fatal("the held gh does not hold the pipe, so gone() after Close would prove nothing")
+	}
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)

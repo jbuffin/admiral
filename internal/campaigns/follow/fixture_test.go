@@ -21,9 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
-// dash starts faster than macOS's sh, and the package runs the fake over a thousand times
-const ghScript = `#!/bin/dash
-[ -z "$FAKEGH_ALIVE" ] || exec 3>"$FAKEGH_ALIVE"
+const ghScript = `[ -z "$FAKEGH_ALIVE" ] || exec 3>"$FAKEGH_ALIVE"
 d="$FAKEGH_DIR"
 printf '%s\0' "$@" > "$d/calls/$$.argv"
 if [ "$1" = api ] && [ "$2" = --method ]; then
@@ -80,7 +78,12 @@ func TestMain(m *testing.M) {
 		log.Fatal(err)
 	}
 	ghPath = filepath.Join(dir, "gh")
-	if err := os.WriteFile(ghPath, []byte(ghScript), 0o755); err != nil {
+	// dash starts faster than macOS's sh, and the package runs the fake over a thousand times
+	shell := "/bin/dash"
+	if _, err := os.Stat(shell); err != nil {
+		shell = "/bin/sh"
+	}
+	if err := os.WriteFile(ghPath, []byte("#!"+shell+"\n"+ghScript), 0o755); err != nil {
 		log.Fatal(err)
 	}
 	code := m.Run()
