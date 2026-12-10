@@ -321,6 +321,10 @@ func (o tmuxOps) KillSession(ctx context.Context, name string) error {
 	return o.whileLost(socket, o.server(socket).KillSession(ctx, name))
 }
 
+func (o tmuxOps) KillTarget(ctx context.Context, t Target) error {
+	return o.KillSession(ctx, t.Session)
+}
+
 func (o tmuxOps) KillPane(ctx context.Context, id PaneID) error {
 	server, socket, pane, err := o.at(ctx, id)
 	if err != nil {

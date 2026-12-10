@@ -63,6 +63,30 @@ func TestConformanceModelOnTmux(t *testing.T) {
 				}
 			},
 			CrashFleet: func(fleet string) { end(fleetSock(fleet)) },
+			Stranger: func(t *testing.T, name string) (string, func(string) string) {
+				t.Helper()
+				dir, err := os.MkdirTemp("/tmp", "shx")
+				if err != nil {
+					t.Fatal(err)
+				}
+				other := filepath.Join(dir, "other.sock")
+				t.Cleanup(func() {
+					end(other)
+					_ = os.RemoveAll(dir)
+				})
+				tmux := func(args ...string) string {
+					t.Helper()
+					out, err := exec.Command("tmux", append([]string{"-f", "/dev/null", "-S", other}, args...)...).CombinedOutput()
+					if err != nil {
+						t.Fatalf("tmux %v: %v: %s", args, err, out)
+					}
+					return strings.TrimSpace(string(out))
+				}
+				tmux("new-session", "-d", "-s", name, "/bin/cat")
+				return other, func(option string) string {
+					return tmux("show-options", "-qv", "-t", "="+name+":", sessionhost.Prefix+option)
+				}
+			},
 			OwnWindowSize: func(t *testing.T, pane sessionhost.PaneID) string {
 				t.Helper()
 				return run(t, pane, "show-options", "-wqv", "window-size")

@@ -136,6 +136,10 @@ func (o serverOps) KillSession(ctx context.Context, name string) error {
 	return classify(err, false)
 }
 
+func (o serverOps) KillTarget(ctx context.Context, t Target) error {
+	return o.KillSession(ctx, t.Session)
+}
+
 func (o serverOps) KillPane(ctx context.Context, pane PaneID) error {
 	_, err := o.paneCall(ctx, call{args: []string{"kill-pane", "-t", string(pane)}})
 	return err

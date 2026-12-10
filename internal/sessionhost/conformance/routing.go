@@ -220,6 +220,94 @@ func routing(t *testing.T, factory Factory, bot string) {
 		}
 	})
 
+	multi(t, "a Target that names a socket reaches that server alone, of two that hold the name", factory, bot, func(t *testing.T, r *rig) {
+		if r.plant == nil || r.ops == nil {
+			t.Skip("needs the host's own Ops, and a session started behind its back")
+		}
+		dup := r.startOn(r.fleets[0], "dup")
+		r.startOn(r.fleets[1], "other")
+		r.sync()
+		first, second := r.row("dup").Socket, r.row("other").Socket
+		r.apart(r.row("dup"), r.row("other"))
+		r.plant(r.fleets[1], "dup")
+		r.sync()
+		at := func(socket string) sessionhost.Target { return sessionhost.Target{Session: "dup", Socket: socket} }
+		read := func(ops sessionhost.Ops, socket, want string) {
+			t.Helper()
+			if got, err := ops.ReadOption(r.ctx, at(socket), "title"); err != nil || got != want {
+				t.Errorf("title of dup on %s = %q, %v; want %q", socket, got, err, want)
+			}
+		}
+		for who, ops := range map[string]sessionhost.Ops{"SessionHost": r.h, "Ops": r.ops()} {
+			if err := ops.SetOptions(r.ctx, at(second), []sessionhost.Option{set("title", who)}); err != nil {
+				t.Fatalf("%s SetOptions with the socket named: %v", who, err)
+			}
+			read(ops, second, who)
+			read(ops, first, "")
+		}
+		if err := r.h.SetOptions(r.ctx, sessionhost.SessionTarget("dup"), []sessionhost.Option{set("title", "x")}); !errors.Is(err, sessionhost.ErrAmbiguousSession) {
+			t.Errorf("SetOptions with no socket = %v, want ErrAmbiguousSession", err)
+		}
+		both := sessionhost.Target{Pane: dup.pane, Socket: second}
+		if err := r.h.SetOptions(r.ctx, both, []sessionhost.Option{set("title", "x")}); err == nil {
+			t.Error("SetOptions of a Target with a pane and a socket succeeded")
+		}
+		if err := r.h.KillTarget(r.ctx, at(second)); err != nil {
+			t.Fatalf("KillTarget with the socket named: %v", err)
+		}
+		if ok, err := r.h.HasSession(r.ctx, "dup"); err != nil || !ok {
+			t.Errorf("after KillTarget on %s, HasSession = %v, %v; want the one on %s left", second, ok, err, first)
+		}
+		read(r.h, first, "")
+		if err := r.h.KillTarget(r.ctx, at(second)); !errors.Is(err, sessionhost.ErrNoSession) {
+			t.Errorf("KillTarget of a name that server does not have = %v, want ErrNoSession", err)
+		}
+	})
+
+	multi(t, "a Target's socket that is not one of the host's is refused", factory, bot, func(t *testing.T, r *rig) {
+		if r.stranger == nil {
+			t.Skip("the host has no stranger beside it")
+		}
+		r.startOn(r.fleets[0], "a")
+		r.sync()
+		other, option := r.stranger(t, "a")
+		target := sessionhost.Target{Session: "a", Socket: other}
+		_, readErr := r.h.ReadOption(r.ctx, target, "title")
+		for call, err := range map[string]error{
+			"SetOptions": r.h.SetOptions(r.ctx, target, []sessionhost.Option{set("title", "x")}),
+			"ReadOption": readErr,
+			"KillTarget": r.h.KillTarget(r.ctx, target),
+		} {
+			if !errors.Is(err, sessionhost.ErrHostUnavailable) {
+				t.Errorf("%s on a stranger's socket = %v, want ErrHostUnavailable", call, err)
+			}
+		}
+		if got := option("title"); got != "" {
+			t.Errorf("the stranger's title = %q, want it unwritten", got)
+		}
+		gone := sessionhost.Target{Session: "a", Socket: filepath.Join(filepath.Dir(r.row("a").Socket), "gone.sock")}
+		if err := r.h.SetOptions(r.ctx, gone, []sessionhost.Option{set("title", "x")}); !errors.Is(err, sessionhost.ErrNoSession) {
+			t.Errorf("SetOptions on a server that is not there = %v, want ErrNoSession", err)
+		}
+		if got, err := r.h.ReadOption(r.ctx, sessionhost.SessionTarget("a"), "title"); err != nil || got != "" {
+			t.Errorf("a's title after the refused writes = %q, %v", got, err)
+		}
+	})
+
+	multi(t, "with the station lost, a Target that names a fleet's socket goes ahead", factory, bot, func(t *testing.T, r *rig) {
+		r.loseStation()
+		at := sessionhost.Target{Session: "a", Socket: r.row("a").Socket}
+		if err := r.h.SetOptions(r.ctx, at, []sessionhost.Option{set("title", "named")}); err != nil {
+			t.Fatalf("SetOptions with a fleet's socket named: %v", err)
+		}
+		if got, err := r.h.ReadOption(r.ctx, at, "title"); err != nil || got != "named" {
+			t.Errorf("ReadOption with a fleet's socket named = %q, %v", got, err)
+		}
+		if err := r.h.KillTarget(r.ctx, at); err != nil {
+			t.Errorf("KillTarget with a fleet's socket named: %v", err)
+		}
+	})
+
 	multi(t, "a fleet server that is gone leaves the others and restarts on the next start", factory, bot, func(t *testing.T, r *rig) {
 		if r.crashFleet == nil {
 			t.Skip("one server cannot be ended alone")

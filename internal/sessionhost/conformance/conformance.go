@@ -27,6 +27,8 @@ type Subject struct {
 	Plant func(fleet, name string)
 	// CrashFleet ends the fleet's server.
 	CrashFleet func(fleet string)
+	// Stranger runs a server that is not one of the host's, holding a session of that name; option reads the session's @admiral- option off it.
+	Stranger func(t *testing.T, name string) (socket string, option func(string) string)
 	// Hold, called before Run, keeps the host from reconnecting to a lost station.
 	Hold func()
 	// OwnWindowSize reads the window-size set on the pane's window itself, "" for none, and SetOwnWindowSize sets it;

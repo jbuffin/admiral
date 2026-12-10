@@ -33,10 +33,12 @@ type Option struct {
 	Unset   bool // remove the option
 }
 
-// Target is where SetOptions writes and ReadOption reads: a session by name, or one pane.
+// Target is where SetOptions writes, ReadOption reads and KillTarget ends: a session by name, or one pane.
 type Target struct {
 	Session string
 	Pane    PaneID
+	// Socket is the Session.Socket of a row: that server alone is asked for the name. "" looks across the host. It goes with no Pane, which names its own.
+	Socket string
 }
 
 func SessionTarget(name string) Target { return Target{Session: name} }
@@ -93,6 +95,8 @@ type Ops interface {
 	// StartPane adds a crew boat to a session, wherever that session runs.
 	StartPane(ctx context.Context, session string, spec PaneSpec) (PaneID, error)
 	KillSession(ctx context.Context, name string) error
+	// KillTarget is KillSession or KillPane of a Target, so a name can be ended on the one server named.
+	KillTarget(ctx context.Context, target Target) error
 	KillPane(ctx context.Context, pane PaneID) error
 	// HasSession is false with a nil error for a missing session; an unavailable host is an error.
 	HasSession(ctx context.Context, name string) (bool, error)
