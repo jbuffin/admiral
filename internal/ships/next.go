@@ -91,7 +91,7 @@ func isHarnessCommand(r *http.Request, text string) bool {
 	return strings.HasPrefix(t, "/") || strings.HasPrefix(t, "!")
 }
 
-// serveOutcomes reads the log. An actor sees only its fleet's records, each one's fleet coming from the latest `launched`
+// serveOutcomes reads the log. A paired station sees only the ships it launched here across a link. An actor sees only its fleet's records, each one's fleet coming from the latest `launched`
 // record of its ship before it (the others name only the ship), else from the listed or moored ship; an unknown fleet is hidden.
 func (s *Service) serveOutcomes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -110,7 +110,14 @@ func (s *Service) serveOutcomes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "the outcomes could not be read: "+err.Error())
 		return
 	}
-	if acting {
+	var station string
+	if s.StationOf != nil {
+		station = s.StationOf(r)
+	}
+	switch {
+	case station != "":
+		recs = slices.DeleteFunc(recs, keepLaunchedFrom(station))
+	case acting:
 		recs = slices.DeleteFunc(recs, keepFleet(recs, fleet, s.FleetOf))
 	}
 	if len(recs) > limit {
@@ -149,9 +156,21 @@ func keepFleet(recs []outcomeRec, fleet string, now func(string) (string, bool))
 	}
 }
 
+// keepLaunchedFrom returns the DeleteFunc test, in file order, that keeps the records of ships station launched across a
+// link: those after a `launched` record naming it, up to the next `launched` of the name.
+func keepLaunchedFrom(station string) func(outcomeRec) bool {
+	theirs := map[string]bool{}
+	return func(rec outcomeRec) bool {
+		if rec.event == "launched" {
+			theirs[rec.ship] = rec.launchingStation == station
+		}
+		return !theirs[rec.ship]
+	}
+}
+
 type outcomeRec struct {
-	ship, event, fleet string
-	line               json.RawMessage
+	ship, event, fleet, launchingStation string
+	line                                 json.RawMessage
 }
 
 // readOutcomes returns the log's records oldest first, those of one ship when ship is set.
@@ -171,12 +190,13 @@ func readOutcomes(home, ship string) ([]outcomeRec, error) {
 			line, err := outcomes.ReadLine(br)
 			if len(line) > 0 && line[0] == '{' {
 				var rec struct {
-					Ship  string `json:"ship"`
-					Event string `json:"event"`
-					Fleet string `json:"fleet"`
+					Ship             string `json:"ship"`
+					Event            string `json:"event"`
+					Fleet            string `json:"fleet"`
+					LaunchingStation string `json:"launching_station"`
 				}
 				if json.Unmarshal(line, &rec) == nil && (ship == "" || rec.Ship == ship) {
-					out = append(out, outcomeRec{rec.Ship, rec.Event, rec.Fleet, append(json.RawMessage(nil), line...)})
+					out = append(out, outcomeRec{rec.Ship, rec.Event, rec.Fleet, rec.LaunchingStation, append(json.RawMessage(nil), line...)})
 				}
 			}
 			if err != nil {

@@ -111,3 +111,45 @@ func TestAReusedShipNameKeepsEachFleetsRecordsApart(t *testing.T) {
 		}
 	}
 }
+
+func TestAStationReadsOnlyTheOutcomesOfShipsItLaunchedHere(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	f.s.StationOf = testStationOf
+	lines := []string{
+		`{"v":1,"ts":"2026-11-01T10:00:00Z","ship":"far","event":"launched","fleet":"work","launching_station":"` + thereID + `","launching_fleet":"alpha"}`,
+		`{"v":1,"ts":"2026-11-01T10:01:00Z","ship":"home","event":"launched","fleet":"work"}`,
+		`{"v":1,"ts":"2026-11-01T10:02:00Z","ship":"far","event":"ended","exit_code":0}`,
+		`{"v":1,"ts":"2026-11-01T10:03:00Z","ship":"home","event":"ended","exit_code":0}`,
+		`{"v":1,"ts":"2026-11-01T10:04:00Z","ship":"ghost","event":"stopped"}`,
+		`{"v":1,"ts":"2026-11-01T10:05:00Z","ship":"far","event":"launched","fleet":"work"}`,
+		`{"v":1,"ts":"2026-11-01T10:06:00Z","ship":"far","event":"stopped"}`,
+	}
+	dir := filepath.Join(f.home, "outcomes")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2026-11.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	read := func(station string) []string {
+		req := httptest.NewRequest("GET", "/api/outcomes", nil)
+		req.Header.Set("X-Test-Station", station)
+		rec := httptest.NewRecorder()
+		f.mux.ServeHTTP(rec, req)
+		var body struct {
+			Outcomes []struct{ Ship, Event string }
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+			t.Fatalf("GET /api/outcomes as station %q = %d %s, want 200", station, rec.Code, rec.Body)
+		}
+		var got []string
+		for _, o := range body.Outcomes {
+			got = append(got, o.Ship+" "+o.Event)
+		}
+		return got
+	}
+	// A later ship that reuses the name, launched here, is not the station's.
+	wantOutcomes(t, "the launching station", read(thereID), "far launched", "far ended")
+	wantOutcomes(t, "another station", read("33333333333333333333333333333333"))
+}

@@ -121,30 +121,37 @@ func (l *shipLog) readFile(read func(string) ([]byte, error), path string) {
 	br := bufio.NewReaderSize(bytes.NewReader(data), 64<<10)
 	for {
 		line, err := outcomes.ReadLine(br)
-		if len(line) > 0 && line[0] == '{' {
-			var raw struct {
-				TS       time.Time `json:"ts"`
-				Ship     string    `json:"ship"`
-				Event    string    `json:"event"`
-				Launched string    `json:"launched"`
-				Reason   string    `json:"reason"`
-				ExitCode *int      `json:"exit_code"`
-				Signal   *string   `json:"signal"`
-				Scout    bool      `json:"scout"`
-			}
-			if json.Unmarshal(line, &raw) == nil && raw.Ship != "" {
-				e := rec{at: raw.TS, event: raw.Event, launched: raw.Launched, reason: raw.Reason, scout: raw.Scout}
-				if raw.Event == "ended" {
-					e.clean = raw.Signal == nil && raw.ExitCode != nil && *raw.ExitCode == 0
-					e.killed = raw.Signal != nil && *raw.Signal == "KILL"
-				}
-				l.byShip[raw.Ship] = append(l.byShip[raw.Ship], e)
-			}
-		}
+		l.add(line)
 		if err != nil {
 			return
 		}
 	}
+}
+
+// add keeps one outcome-log line, if it is a ship's record.
+func (l *shipLog) add(line []byte) {
+	if len(line) == 0 || line[0] != '{' {
+		return
+	}
+	var raw struct {
+		TS       time.Time `json:"ts"`
+		Ship     string    `json:"ship"`
+		Event    string    `json:"event"`
+		Launched string    `json:"launched"`
+		Reason   string    `json:"reason"`
+		ExitCode *int      `json:"exit_code"`
+		Signal   *string   `json:"signal"`
+		Scout    bool      `json:"scout"`
+	}
+	if json.Unmarshal(line, &raw) != nil || raw.Ship == "" {
+		return
+	}
+	e := rec{at: raw.TS, event: raw.Event, launched: raw.Launched, reason: raw.Reason, scout: raw.Scout}
+	if raw.Event == "ended" {
+		e.clean = raw.Signal == nil && raw.ExitCode != nil && *raw.ExitCode == 0
+		e.killed = raw.Signal != nil && *raw.Signal == "KILL"
+	}
+	l.byShip[raw.Ship] = append(l.byShip[raw.Ship], e)
 }
 
 // segment is the records of the ship at stamp: after the `launched` or `woken` record that carries it, and before the next `launched` of the name.

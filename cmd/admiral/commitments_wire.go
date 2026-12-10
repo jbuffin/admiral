@@ -66,20 +66,6 @@ func checkoutFor(req launcher.Request, roots []string) (string, bool) {
 	return "", false
 }
 
-// crossedShips is the ships a fleet launched from this station and that run on another, as the relayed list shows them.
-func crossedShips(station string, svc *ships.Service) func(fleet string) []commitments.CrossedShip {
-	return func(fleet string) []commitments.CrossedShip {
-		var out []commitments.CrossedShip
-		if svc.StationShips == nil {
-			return nil
-		}
-		for _, sh := range ships.LaunchedFrom(svc.StationShips(), station, fleet) {
-			out = append(out, commitments.CrossedShip{Session: sh.Session, Station: sh.Station, FirstLaunched: sh.FirstLaunched, Launched: sh.Launched, Status: sh.Status})
-		}
-		return out
-	}
-}
-
 // campaignCommitmentOf is the campaign API's view of a campaign commitment: its counts, its hold reason and each child's state and reason.
 func campaignCommitmentOf(c ledger.Commitment) follow.CampaignCommitment {
 	out := follow.CampaignCommitment{ID: c.ID, TS: c.TS, Launched: c.Launched, WaitingChildren: c.WaitingChildren, AutoMerge: c.AutoMerge, HeldReason: c.HeldReason}

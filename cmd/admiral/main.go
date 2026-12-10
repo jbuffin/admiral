@@ -704,7 +704,7 @@ func serve(args []string) error {
 			return f.Name
 		}}}
 	commitmentRunner := &commitments.Runner{Home: absDir, Ledger: chatService.Notes(), Clock: commitments.Clock{Now: time.Now, After: time.After},
-		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Crossed: crossedShips(ident.ID, shipService), Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: servers.Ready(),
+		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: servers.Ready(),
 		GitHubFor: func(fleet, host string) commitments.GitHub {
 			if c, ok := supervisor.GitHubClient(fleet, host); ok {
 				return c
@@ -871,6 +871,7 @@ func serve(args []string) error {
 	shipService.StationOffline = stationRelay.Offline
 	shipService.StationUnlisted, shipService.OfflineWindow = stationRelay.Unlisted, stationRelay.OfflineWindow
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
+	commitmentRunner.CrossedLog = stationRelay.Outcomes
 	s.Messages = withMessage(withMessage(s.Messages, "fleet_open", s.FleetOpen), "fleet_close", s.FleetClose)
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items

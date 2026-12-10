@@ -1535,6 +1535,9 @@ func (s *Service) launched(req launcher.Request, got *launcher.Launched, panel s
 	if req.OrderStation != "" {
 		fields["order_station"] = req.OrderStation
 	}
+	if req.LaunchingStation != "" {
+		fields["launching_station"], fields["launching_fleet"] = req.LaunchingStation, req.LaunchingFleet
+	}
 	if req.TriggerID != "" {
 		fields["trigger"] = map[string]string{"fleet": o["fleet"], "id": req.TriggerID}
 	}

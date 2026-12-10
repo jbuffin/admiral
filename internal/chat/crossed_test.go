@@ -79,27 +79,21 @@ func farShip(session, launchingStation, launchingFleet string) ships.Ship {
 	return crossed(ships.Ship{Session: session, Name: session, Fleet: "work", Station: thereStation, Launched: "2026-11-12T06:00:00Z"}, launchingStation, launchingFleet)
 }
 
-func TestTheLaunchingFleetsAdmiralBotCanPromiseOnACrossedShipSailing(t *testing.T) {
+func TestTheLaunchingFleetsAdmiralBotCanPromiseOnACrossedShipSailingOrAnchoring(t *testing.T) {
 	t.Parallel()
-	r := crossedRig(t, farShip("far-gull", hereStation, "home"))
-	rec := r.do("POST", "/api/chat/commitments", r.body(`{"kind":"ship_anchored","subject":"far-gull"}`, "remind", ""), "home")
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST ship_anchored on a crossed ship = %d %s, want 201", rec.Code, rec.Body)
-	}
-	if got := r.list(t, "home"); len(got) != 1 || got[0].Trigger.Subject != "far-gull" || got[0].Trigger.Station != thereStation {
-		t.Errorf("home lists %+v, want the one commitment on far-gull, recording the station it runs on", got)
-	}
-}
-
-func TestAShipSailedPromiseOnACrossedShipIsRefusedAndSaysWhy(t *testing.T) {
-	t.Parallel()
-	r := crossedRig(t, farShip("far-gull", hereStation, "home"))
-	rec := r.do("POST", "/api/chat/commitments", r.body(`{"kind":"ship_sailed","subject":"far-gull"}`, "remind", ""), "home")
-	if rec.Code < 400 || rec.Code >= 500 || !strings.Contains(rec.Body.String(), "another station") || !strings.Contains(rec.Body.String(), "sailed") {
-		t.Errorf("POST ship_sailed on a crossed ship = %d %s, want a 4xx saying sailed isn't supported yet for a ship on another station", rec.Code, rec.Body)
-	}
-	if got := r.list(t, "home"); len(got) != 0 {
-		t.Errorf("home lists %+v, want nothing stored", got)
+	for _, kind := range []string{"ship_sailed", "ship_anchored"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			r := crossedRig(t, farShip("far-gull", hereStation, "home"))
+			rec := r.do("POST", "/api/chat/commitments", r.body(`{"kind":"`+kind+`","subject":"far-gull"}`, "remind", ""), "home")
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("POST %s on a crossed ship = %d %s, want 201", kind, rec.Code, rec.Body)
+			}
+			got := r.list(t, "home")
+			if len(got) != 1 || got[0].Trigger.Kind != kind || got[0].Trigger.Subject != "far-gull" || got[0].Trigger.Station != thereStation {
+				t.Errorf("home lists %+v, want the one commitment on far-gull, recording the station it runs on", got)
+			}
+		})
 	}
 }
 
