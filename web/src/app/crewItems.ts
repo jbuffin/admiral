@@ -11,6 +11,15 @@ export interface CrewNote {
   repo?: string;
   note: string;
   replaces: string | null;
+  check?: 'covered' | 'duplicate';
+  check_ref?: string;
+  check_item?: string;
+}
+
+export interface NoteScope {
+  member: string;
+  scope: 'fleet' | 'repo';
+  repo?: string;
 }
 
 export interface CrewNotesItem {
@@ -18,6 +27,7 @@ export interface CrewNotesItem {
   ship: string;
   run_date: string;
   notes: CrewNote[];
+  over_cap?: NoteScope[];
 }
 
 export interface CrewMemberItem extends CrewNotesItem {
@@ -48,14 +58,24 @@ function readNotes(raw: unknown): CrewNote[] {
       ...(scope === 'repo' && { repo: str(o.repo) }),
       note: str(o.note),
       replaces: typeof o.replaces === 'string' ? o.replaces : null,
+      ...((o.check === 'covered' || o.check === 'duplicate') && { check: o.check, check_ref: str(o.check_ref) }),
+      ...(o.check === 'duplicate' && { check_item: str(o.check_item) }),
     });
   }
   return out;
 }
 
+const readScopes = (raw: unknown): NoteScope[] =>
+  (Array.isArray(raw) ? raw : []).map((r) => {
+    const o = obj(r);
+    const scope = o.scope === 'repo' ? 'repo' : 'fleet';
+    return { member: str(o.member), scope, ...(scope === 'repo' && { repo: str(o.repo) }) };
+  });
+
 export function readCrewNotes(raw: unknown): CrewNotesItem {
   const o = obj(raw);
-  return { fleet: str(o.fleet), ship: str(o.ship), run_date: str(o.run_date), notes: readNotes(o.notes) };
+  const over_cap = readScopes(o.over_cap);
+  return { fleet: str(o.fleet), ship: str(o.ship), run_date: str(o.run_date), notes: readNotes(o.notes), ...(over_cap.length > 0 && { over_cap }) };
 }
 
 export function readCrewMember(raw: unknown): CrewMemberItem {

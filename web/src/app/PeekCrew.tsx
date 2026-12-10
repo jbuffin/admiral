@@ -38,6 +38,17 @@ function Replaced({ line }: { line: string }) {
   );
 }
 
+function Check({ n }: { n: CrewNote }) {
+  if (!n.check) return null;
+  const covered = n.check === 'covered';
+  const { stamp, fact } = covered ? splitNote(shown(n.check_ref ?? '')) : { stamp: '', fact: shown(n.check_ref ?? '') };
+  return (
+    <div class="inbox-why">
+      <b>{covered ? 'Covered' : 'Duplicate'}:</b> {covered ? 'a saved note says this.' : 'another waiting item proposes this.'} {stamp ? <span class="crew-note-stamp">{stamp}</span> : null} {fact}
+    </div>
+  );
+}
+
 function NoteText({ n, edited }: { n: CrewNote; edited?: NoteEdit }) {
   const cur = edited ?? n;
   return (
@@ -50,6 +61,7 @@ function NoteText({ n, edited }: { n: CrewNote; edited?: NoteEdit }) {
       <span class="inbox-eyebrow">{scopeLine(cur)}</span>
       <MarkdownView src={cur.note} variant="approval" class="inbox-why" />
       {n.replaces !== null && <Replaced line={n.replaces} />}
+      <Check n={n} />
     </>
   );
 }
@@ -101,6 +113,11 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
   };
   return (
     <>
+      {item.over_cap?.map((s) => (
+        <p key={`${s.member}|${scopeLine(s)}`} class="inbox-error">
+          {shown(`${s.member} · ${scopeLine(s)}: over 30 notes if every proposal is kept.`)}
+        </p>
+      ))}
       {item.notes.map((n, idx) => {
         const i = idx + 1;
         const dec = d.decision(n.id);
