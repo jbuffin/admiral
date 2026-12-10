@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/ships"
 )
 
 type stubView struct {
@@ -102,7 +103,7 @@ func TestTitleSetterWritesOnTheShipsOwnServer(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the host never became ready")
 	}
-	if err := titleSetter(h)(ctx, "alpha", map[string]string{"title": "Fix the bell"}); err != nil {
+	if err := (&ships.Service{Host: h}).SetShipOptions(ctx, "alpha", map[string]string{"title": "Fix the bell"}); err != nil {
 		t.Fatalf("titleSetter: %v", err)
 	}
 

@@ -818,7 +818,7 @@ func serve(args []string) error {
 	shipService.Tail = tails.Tail
 	shipService.Candidates = convService.PRCandidates
 	shipService.KeepCandidates = convService.KeepCandidates
-	titler := newTitler(dir, cfg, sessionHost, shipService, tails, supervisor)
+	titler := newTitler(dir, cfg, shipService, tails, supervisor)
 	shipService.Titling = titler.Titling
 	shipService.Questions = convService.PendingQuestions
 	shipService.Approving = convService.ApprovalPending

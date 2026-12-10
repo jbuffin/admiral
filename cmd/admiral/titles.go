@@ -9,18 +9,17 @@ import (
 	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/shipconv"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/shiptitle"
 	"github.com/jbuffin/admiral/internal/sources"
 )
 
-func newTitler(home string, cfg *config.Manager, host sessionhost.Ops, shipService *ships.Service, tails *shipconv.Tails, supervisor *sources.Supervisor) *shiptitle.Service {
+func newTitler(home string, cfg *config.Manager, shipService *ships.Service, tails *shipconv.Tails, supervisor *sources.Supervisor) *shiptitle.Service {
 	return &shiptitle.Service{
 		List: shipService.List,
 		Seed: tails.Seed,
-		Set:  titleSetter(host),
+		Set:  shipService.SetShipOptions,
 		ItemTitle: func(ctx context.Context, fleetKey, link string) (string, bool) {
 			fleet, ok := cfg.Current().Fleet(fleetKey)
 			if !ok {

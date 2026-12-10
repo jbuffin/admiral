@@ -2,6 +2,7 @@ package ships
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -349,6 +350,44 @@ func TestAStationGatedPathIsNotBlockedWhileAFleetIsLost(t *testing.T) {
 
 	if afloat || typed || err != nil {
 		t.Errorf("TypeResume of an unlisted ship = %v, %v, %v; want false, false, nil: the station is known, so the ship is not afloat", afloat, typed, err)
+	}
+}
+
+// The host refuses a fleet session by name while the station is lost, and the titler never tries again.
+func TestSetShipOptionsWritesAFleetShipWhileTheStationIsLost(t *testing.T) {
+	t.Parallel()
+	var deaf string
+	f := newFleetFixture(t, func(short string) string {
+		deaf = filepath.Join(short, "deaf")
+		tmux, err := exec.LookPath("tmux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fake := filepath.Join(short, "faketmux")
+		script := "#!/bin/sh\ncase \"$*\" in *\"" + filepath.Join(short, "tmux.sock") + "\"*) if [ -e \"" + deaf + "\" ]; then echo deaf >&2; exit 1; fi;; esac\nexec \"" + tmux + "\" \"$@\"\n"
+		if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return fake
+	})
+	f.ship(t, f.fleetSock("a"), "alpha")
+	f.isListed(t, "alpha")
+	if err := os.WriteFile(deaf, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.tmuxOn(t, f.stationSock, "kill-server")
+	waitUntil(t, "the station to be lost", func() bool { return !f.s.Host.StationKnown() })
+	opts := map[string]string{"title": "Fix the bell"}
+	if err := f.s.Host.SetOptions(f.ctx, sessionhost.SessionTarget("alpha"), sessionhost.MapOptions(opts)); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+		t.Fatalf("by name = %v, want it refused, or this test shows nothing", err)
+	}
+
+	if err := f.s.SetShipOptions(f.ctx, "alpha", opts); err != nil {
+		t.Fatalf("SetShipOptions: %v", err)
+	}
+
+	if got := f.tmuxOn(t, f.fleetSock("a"), "show-options", "-t", "=alpha:", "@admiral-title"); !strings.Contains(got, "Fix the bell") {
+		t.Errorf("the title was not written on the ship's server: %q", got)
 	}
 }
 

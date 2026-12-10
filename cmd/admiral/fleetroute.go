@@ -34,13 +34,6 @@ func wallClockEnderVia(h sessionhost.Ops) func(session string, minutes int) erro
 	}
 }
 
-// titleSetter writes a ship's title options on the server that holds it.
-func titleSetter(h sessionhost.Ops) func(ctx context.Context, session string, opts map[string]string) error {
-	return func(ctx context.Context, session string, opts map[string]string) error {
-		return h.SetOptions(ctx, sessionhost.SessionTarget(session), sessionhost.MapOptions(opts))
-	}
-}
-
 // memberServers is the station's server and the server of each socket the view lists a ship on.
 func memberServers(view serverReads, tmux, station string) func() []sessionhost.Server {
 	return func() []sessionhost.Server {

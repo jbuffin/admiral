@@ -75,6 +75,15 @@ func (s *Service) setRowOptions(ctx context.Context, sock, name string, opts map
 	return err
 }
 
+// SetShipOptions writes a session option for a caller outside this package that never tries again, so a refused name must not lose it.
+func (s *Service) SetShipOptions(ctx context.Context, session string, opts map[string]string) error {
+	row, _, err := s.findOne(session)
+	if err != nil {
+		return err
+	}
+	return s.setRowOptions(ctx, row.Socket, session, opts)
+}
+
 func (s *Service) killRow(ctx context.Context, sock, name string) error {
 	err := s.Host.KillSession(ctx, name)
 	if h, ok := s.rowServer(sock, err); ok {
