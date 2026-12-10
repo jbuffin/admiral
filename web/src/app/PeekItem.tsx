@@ -448,6 +448,7 @@ export function RemoveRow({ entry, confirm, setConfirm, acting, fold = () => REM
         <Button
           label={kind === 'crew_notes' || kind === 'crew_member' || kind === 'mission' || kind === 'allow_rules' ? 'Cancel' : 'Keep it'}
           disabled={acting.locked}
+          local
           onClick={() => {
             acting.clear();
             setConfirm(false);

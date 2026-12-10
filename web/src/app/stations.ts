@@ -2,7 +2,7 @@ import { computed, effect, signal } from '@preact/signals';
 import { call, type StationStatus } from './api';
 import { relativeTime } from './prSections';
 import { loadStation, thisStation } from './shipAddress';
-import { inboxItems, onShipsOpen, ships } from './shipsLink';
+import { inboxItems, offlineStation, onShipsOpen, ships } from './shipsLink';
 
 interface Station {
   id: string;
@@ -73,9 +73,12 @@ export const needsUpdate = (id: string, feature: StationFeature = 'relayedAction
 /** Whether a missing list holds what `feature` needs. */
 export const lacks = (missing: string[], feature: StationFeature): boolean => missing.includes(stationCapabilityFor[feature]);
 
-/** Why a relayed action on this station's ship or Inbox item is off: undefined unless the station is online and lacks what relaying needs. */
+/** The line that says a station is offline, wherever its ships or items are shown. */
+export const offlineReason = (station: string): string => `${stationName(station)} is offline`;
+
+/** Why a relayed action on this station's ship or Inbox item is off: the station is offline, or online and lacks what relaying needs. */
 export const relayReason = (station: string | undefined): string | undefined =>
-  station && needsUpdate(station, 'relayedAction') ? needsUpdateReason(stationName(station)) : undefined;
+  station && offlineStation(station) ? offlineReason(station) : station && needsUpdate(station, 'relayedAction') ? needsUpdateReason(stationName(station)) : undefined;
 
 export const LAUNCH_NEEDS_UPDATE = 'Update Admiral to launch here';
 

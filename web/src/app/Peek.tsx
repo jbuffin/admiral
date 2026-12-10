@@ -25,11 +25,11 @@ import { go, surfacePath } from './router';
 import { targetFor, useShipConversation } from './ShipView';
 import { lastTurn } from './turns';
 import { useReadySeenOnLeave, useSeenOnLeave } from './seen';
-import { chats, ships, shipsLoaded } from './shipsLink';
+import { chats, offlineStation, ships, shipsLoaded } from './shipsLink';
 import { SURFACES } from './surfaces';
 import { type AnswerBody, answeredQuestion, blankDraft, choose, foldText, pickOf, type Draft } from '../questions';
 import { shipPath, itemApi, shipKey, shipAt, canTellLocal } from './shipAddress';
-import { relayReason } from './stations';
+import { offlineReason, relayReason } from './stations';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const WITHDRAWN = 'AdmiralBot withdrew this question.';
@@ -118,7 +118,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   // Withdrawing one chat question is not specified, so only a ship's item can leave unanswered.
   const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && !chat;
   const mine = (a: KeyAct) => {
-    if (a.kind === 'remove' && removable && !acting.busy) {
+    if (a.kind === 'remove' && removable && !acting.busy && !relayReason(entry.station)) {
       acting.clear();
       setRemoving(true);
     } else if (a.kind === 'pick' && question) {
@@ -249,6 +249,11 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         ) : onBridge ? (
           // The bridge beside it already shows the conversation and its message box.
           form
+        ) : ship && offlineStation(entry.station) ? (
+          <>
+            <p class="line">{offlineReason(entry.station!)}</p>
+            {form}
+          </>
         ) : ship ? (
           <ShipTurn key={entry.key} ship={ship} boat={boat} fleetKey={fleetKey} item={item} primary={primary}>
             {form}
