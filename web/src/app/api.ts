@@ -341,13 +341,20 @@ export async function fetchFleetsView(station?: string): Promise<FleetsView> {
 
 export const logoUrl = (harness: string) => `${API}/logos/${encodeURIComponent(harness)}`;
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
 /** Above the server's 45 s budget for a re-request, so its timeout message reaches the page. */
 const REREQUEST_TIMEOUT_MS = 60_000;
 export const LAUNCH_TIMEOUT_MS = 10 * 60_000;
+
+/** What a Commodore refusal says it found on the dock. */
+function dockState(v: unknown): { state?: string; loose?: boolean; path?: string } {
+  const s = v as { state?: unknown; loose?: unknown; path?: unknown } | null | undefined;
+  if (typeof s?.state !== 'string') return {};
+  return { state: s.state, ...(s.loose === true && { loose: true }), ...(typeof s.path === 'string' && { path: s.path }) };
+}
 
 const limitText = (ms: number) => (ms % 60_000 === 0 ? `${ms / 60_000} min` : `${ms / 1000} s`);
 
@@ -404,7 +411,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
         ...(typeof body?.output === 'string' && { output: body.output }),
         ...(Array.isArray(body?.commands) && body.commands.every((x) => typeof x === 'string') && { commands: body.commands as string[] }),
         ...(typeof body?.command === 'string' && { command: body.command }),
-        ...(typeof (body?.state as { state?: unknown } | null | undefined)?.state === 'string' && { state: (body!.state as { state: string }).state }),
+        ...dockState(body?.state),
       };
     }
     return { ok: true, data: data as T };
@@ -818,7 +825,27 @@ export interface CommodoreDock {
   state: CommodoreState;
   installed?: string;
   minimum?: string;
+  /** Commodore loads from skill folders, not from the harness plugin. */
+  loose?: boolean;
+  path?: string;
+  fix?: CommodoreFix;
 }
+
+/** A dock's last fix, which stays until the next one or until Admiral restarts. */
+export interface CommodoreFix {
+  state: 'running' | 'done' | 'failed';
+  action: 'install' | 'update' | 'switch' | 'none';
+  by: 'engineer' | 'AdmiralBot';
+  started: string;
+  finished?: string;
+  code?: string;
+  message?: string;
+  backup?: string;
+  steps?: string[];
+}
+
+export const fetchFleetCommodore = (fleet: LocalFleet) => call<{ docks: CommodoreDock[] }>('GET', `/fleets/${encodeURIComponent(fleet.key)}/commodore`);
+export const startCommodoreFix = (fleet: LocalFleet, harness: string) => call<unknown>('POST', `/fleets/${encodeURIComponent(fleet.key)}/commodore/fix`, { harness });
 
 /** Commodore's state on every dock of this station, or null when the server cannot give it. */
 export async function fetchCommodoreStatus(): Promise<CommodoreDock[] | null> {

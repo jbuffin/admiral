@@ -18,7 +18,7 @@ function useByDock<T>() {
 }
 
 /** An install or update per dock (fleet and harness), so a result shows whenever the dialog is on the dock it was for and on no other. Never starts without a fleet of this station. */
-export function useCommodoreRun(local: LocalFleet | null, harness: string) {
+export function useCommodoreRun(local: LocalFleet | null, harness: string, button?: string) {
   const fleet = local?.key;
   const dock = `${fleet}\n${harness}`;
   const dockNow = useRef(dock);
@@ -50,7 +50,7 @@ export function useCommodoreRun(local: LocalFleet | null, harness: string) {
     runs.put(d, { action, status: 'running' });
     notes.put(d, undefined);
     delete noteNext.current[d];
-    const ask = { action, harness, fleet: fleet ?? '' };
+    const ask = { action, harness, fleet: fleet ?? '', button };
     const r = await call<CommodoreDone>('POST', '/launch-orders/commodore', { fleet, harness, action }, undefined, { timeoutMs: LAUNCH_TIMEOUT_MS });
     if (!r.ok) return runs.put(d, { action, status: 'failed', outcome: commodoreFailed(ask, r) });
     noteNext.current[d] = commodoreSucceeded(ask, r.data ?? { state: '' });

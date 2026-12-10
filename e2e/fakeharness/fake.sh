@@ -21,7 +21,8 @@
 #                  Codex gets [marketplaces.jbuffinskills] in config.toml), and `plugin install|add|update` and
 #                  `plugin marketplace upgrade` write the jasonbuffin plugin at version $FAKE_PLUGIN_VERSION (default
 #                  3.5.0) with the real CLI's layout and registry entry for that harness, each with
-#                  .claude-plugin/plugin.json and skills/engineering/commodore/SKILL.md; fail prints a few lines
+#                  .claude-plugin/plugin.json, skills/engineering/commodore/SKILL.md and
+#                  skills/engineering/agent-teammates/SKILL.md; fail prints a few lines
 #                  ending boom to stderr, exits 1 and writes nothing; not-logged-in prints "not logged in" to
 #                  stderr and exits 1; hang starts a sleeping child (its pid in $FAKE_RECORD_DIR/plugin-child) and
 #                  waits for it, for a timeout test. Needs jq.
@@ -402,9 +403,10 @@ if [ "$1" = plugin ]; then
     codex) root=$idir/plugins/cache/jbuffinskills/jasonbuffin/$ver ;;
     copilot) root=$idir/installed-plugins/jbuffinskills/jasonbuffin ;;
     esac
-    mkdir -p "$root/.claude-plugin" "$root/skills/engineering/commodore"
+    mkdir -p "$root/.claude-plugin" "$root/skills/engineering/commodore" "$root/skills/engineering/agent-teammates"
     printf '{"name":"jasonbuffin","version":"%s","skills":["./skills/engineering/"]}\n' "$ver" >"$root/.claude-plugin/plugin.json"
     printf -- '---\nname: commodore\ndescription: Runs the crew.\n---\n' >"$root/skills/engineering/commodore/SKILL.md"
+    printf -- '---\nname: agent-teammates\ndescription: Runs teammates.\n---\n' >"$root/skills/engineering/agent-teammates/SKILL.md"
     case "$me" in
     claude)
       mkdir -p "$idir/plugins"

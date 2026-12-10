@@ -1598,7 +1598,11 @@ a.mlink:hover { text-decoration: underline; }
 @keyframes message-flash { from { background: var(--color-sel); } to { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .flash { animation: none; background: var(--color-sel); } }
 
-.commodore-dock { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 0; border-top: 1px solid var(--color-border); }
-.commodore-dock-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.commodore-fleet { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 0; border-top: 1px solid var(--color-border); }
+.commodore-fleet h3, .commodore-fleet p { margin: 0; }
+.commodore-dock { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 100%; }
+.commodore-dock-head, .commodore-running { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.commodore-message { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.commodore-steps { max-width: 100%; margin: 0; padding-left: 22px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .update-error { color: var(--color-err); }
 .update-output { margin: 0 0 10px; padding: 8px 10px; max-height: 12em; overflow: auto; border-radius: var(--shape-radius-md); background: var(--color-term); color: var(--color-terminal-text); font-size: var(--font-size-meta); white-space: pre-wrap; overflow-wrap: anywhere; }

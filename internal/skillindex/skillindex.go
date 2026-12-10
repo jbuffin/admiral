@@ -4,6 +4,7 @@ package skillindex
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -119,6 +120,44 @@ func userPlugins(harness string, environ []string, dir string) []skill {
 	return nil
 }
 
+// PluginSkills is the skill folder names in the user-level install of the plugin key, turned off or not.
+func PluginSkills(harness string, environ []string, key string) ([]string, error) {
+	var out []string
+	for _, sk := range userPlugins(harness, environ, "") {
+		if sk.plugin == key && !slices.Contains(out, bareName(sk.name)) {
+			out = append(out, bareName(sk.name))
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("found no skills for the plugin %s in the %s configuration directory", key, harness)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// LooseDir is a user folder a harness reads loose skills from; Label names it inside a backup.
+type LooseDir struct{ Label, Dir string }
+
+// LooseDirs lists a harness's loose skill folders in the order it reads them.
+func LooseDirs(harness string, environ []string) []LooseDir {
+	env := envMap(environ)
+	home := env["HOME"]
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	identity := LooseDir{"identity-skills", filepath.Join(config.IdentityDir(harness, env), "skills")}
+	agents := LooseDir{"agents-skills", filepath.Join(home, ".agents", "skills")}
+	switch harness {
+	case "claude":
+		return []LooseDir{identity}
+	case "codex":
+		return []LooseDir{agents, identity}
+	case "copilot":
+		return []LooseDir{identity, agents}
+	}
+	return nil
+}
+
 func pickCommodore(skills []skill) (skill, bool) {
 	var best skill
 	for _, sk := range skills {
@@ -135,21 +174,19 @@ func pickCommodore(skills []skill) (skill, bool) {
 
 func locations(harness string, environ []string, dir string) (user, project []skill) {
 	env := envMap(environ)
-	home := env["HOME"]
-	if home == "" {
-		home, _ = os.UserHomeDir()
-	}
 	identity := config.IdentityDir(harness, env)
+	for _, d := range LooseDirs(harness, environ) {
+		// Claude Code alone loads a skills-directory plugin from its skill folder.
+		user = append(user, scanDir(d.Dir, harness == "claude")...)
+	}
 	switch harness {
 	case "claude":
-		user = append(scanDir(filepath.Join(identity, "skills"), true), claudePlugins(env, identity, dir, true, false)...)
+		user = append(user, claudePlugins(env, identity, dir, true, false)...)
 		project = projectSkills(dir, ".claude", true)
 	case "codex":
-		user = append(scanDir(filepath.Join(home, ".agents", "skills"), false), scanDir(filepath.Join(identity, "skills"), false)...)
 		user = append(user, codexPlugins(identity, false)...)
 		project = projectSkills(dir, ".agents", false)
 	case "copilot":
-		user = append(scanDir(filepath.Join(identity, "skills"), false), scanDir(filepath.Join(home, ".agents", "skills"), false)...)
 		user = append(user, copilotPlugins(identity, false)...)
 		for _, d := range []string{".github", ".agents", ".claude"} {
 			project = append(project, projectSkills(dir, d, false)...)

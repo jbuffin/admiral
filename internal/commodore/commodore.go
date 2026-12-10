@@ -139,6 +139,24 @@ func Commands(harness string, a Action) []string {
 	return out
 }
 
+// ByHand is Commands as typed in a plain terminal, which doesn't have the dock's configuration directory.
+func ByHand(dock config.Harness, a Action) []string {
+	var out []string
+	for _, c := range Commands(dock.Name, a) {
+		out = append(out, inDock(dock, c))
+	}
+	return out
+}
+
+// inDock points a harness command at the configuration directory the dock's env names, if it names one.
+func inDock(dock config.Harness, command string) string {
+	variable, _, ok := config.IdentityVar(dock.Name)
+	if !ok || dock.Env[variable] == "" {
+		return command
+	}
+	return variable + "=" + singleQuote(config.IdentityDir(dock.Name, dock.Env)) + " " + command
+}
+
 // LastLines keeps the last n lines of an installer's output.
 func LastLines(s string, n int) string {
 	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")

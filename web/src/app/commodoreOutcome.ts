@@ -23,11 +23,16 @@ export interface CommodoreAsk {
   harness: string;
   /** The fleet's key, for a command that names it. */
   fleet: string;
+  /** The label of the button the words send the engineer back to, where it is not the launch dialog's. */
+  button?: string;
 }
 
 /** The answer to a run that worked. */
 export interface CommodoreDone {
   state: string;
+  /** Set when the version can't be read: whether a plain skill folder is why, and the folder that wins. */
+  loose?: boolean;
+  path?: string;
   installed?: string;
   minimum?: string;
   version?: string;
@@ -36,12 +41,16 @@ export interface CommodoreDone {
 }
 
 const HARNESS_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', copilot: 'Copilot CLI' };
-const harnessName = (h: string) => HARNESS_NAMES[h] ?? h;
+export const harnessName = (h: string) => HARNESS_NAMES[h] ?? h;
 const button = (a: CommodoreAsk['action']) => (a === 'install' ? 'Install Commodore' : 'Update');
 const pastTense = (a: CommodoreAsk['action']) => (a === 'install' ? 'installed' : 'updated');
 const BY_HAND = 'To run it by hand in a terminal:';
 const REOPEN = 'Close this and open it again';
-const LOOSE_FIX = `Delete the loose Commodore skill folders from this dock's configuration directory (for Claude Code, skills/commodore in ~/.claude or its CLAUDE_CONFIG_DIR), then ${REOPEN.toLowerCase()} and press Install Commodore.`;
+const LOOSE_FIX = 'Press Switch to plugin in the Commodore sheet, which the badge beside the version opens. It installs the harness plugin and moves the loose skills into a backup.';
+export const unreadableVersion = (path?: string) =>
+  `${path ? `Commodore loads from ${path}, but its` : "This dock's Commodore"} version can't be read, so Admiral can't tell what to fix.`;
+export const unreadableSteps = (path?: string) =>
+  `${path ? `Check that ${path} is the copy you mean to use. ` : ''}To use the harness plugin instead, move ${path ? 'that folder' : 'that copy'} out of the way and press Install.`;
 const SIGN_IN = /not (logged|signed) in|log ?in|sign ?in|unauthori[sz]ed|authenticat/i;
 
 /** Words for a run the server answered with 200. */
@@ -78,6 +87,14 @@ export function commodoreSucceeded(ask: CommodoreAsk, done: CommodoreDone): Comm
       ...byHand,
     };
   }
+  if (done.state === 'unknown-version' && !done.loose) {
+    return {
+      tone: 'problem',
+      what: `The ${action} finished, but the version of the Commodore this dock loads can't be read.`,
+      worry: unreadableVersion(done.path),
+      next: unreadableSteps(done.path),
+    };
+  }
   if (done.state === 'unknown-version') {
     return {
       tone: 'problem',
@@ -99,7 +116,7 @@ export function commodoreSucceeded(ask: CommodoreAsk, done: CommodoreDone): Comm
 export function commodoreFailed(ask: CommodoreAsk, r: Extract<Result<unknown>, { ok: false }>): CommodoreOutcome {
   const { action, harness, fleet } = ask;
   const name = harnessName(harness);
-  const again = `press ${button(action)} again`;
+  const again = `press ${ask.button ?? button(action)} again`;
   const byHand = r.commands?.length ? { commandsLabel: BY_HAND, commands: r.commands } : {};
   const output = r.output ? { output: r.output } : {};
 
@@ -145,6 +162,13 @@ export function commodoreFailed(ask: CommodoreAsk, r: Extract<Result<unknown>, {
         worry: 'Nothing to worry about: it was started from another window, or from a fleet that shares this configuration directory.',
         next: `Wait for it to finish (up to 5 minutes), then ${REOPEN.toLowerCase()} to see the result.`,
       };
+    case 'nothing-to-fix':
+      return {
+        tone: 'fine',
+        what: `Commodore has nothing left to fix on this ${name} dock, so nothing was changed.`,
+        worry: 'Nothing to worry about: it was fixed after this page last checked.',
+        next: `${REOPEN} to see Commodore's state now.`,
+      };
     case 'nothing-to-update':
       if (r.state === 'ok') {
         return {
@@ -160,6 +184,14 @@ export function commodoreFailed(ask: CommodoreAsk, r: Extract<Result<unknown>, {
           what: 'Commodore is no longer installed on this dock, so there was nothing to update.',
           worry: 'Not a fault: Admiral works without Commodore, but task-force launches, the built-in crew, the autopilot judge and Hand to Commodore need it.',
           next: `${REOPEN}, then press Install Commodore.`,
+        };
+      }
+      if (r.state === 'unknown-version' && !r.loose) {
+        return {
+          tone: 'fine',
+          what: "Admiral can't read the version of Commodore on this dock, so Update can't change it.",
+          worry: unreadableVersion(r.path),
+          next: unreadableSteps(r.path),
         };
       }
       if (r.state === 'unknown-version') {

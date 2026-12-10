@@ -39,9 +39,13 @@ type Service struct {
 	Resources func() []resources.State
 	// Installer runs Commodore's install and update; nil means the dock's own CLI.
 	Installer commodore.Installer
+	// FixDone is told each time a dock's fix has ended and the dock is free again.
+	FixDone func(fleet, harness string)
 
 	installing sync.Mutex
-	running    map[string]bool // fleet/harness docks with an install or update in flight
+	running    map[string]bool       // harness and identity pairs with an install, update or fix in flight
+	fixes      map[string]*fixRecord // by fleet and harness: the last fix since Admiral started
+	switching  sync.Mutex            // docks share loose skill folders, so one switch moves at a time
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
@@ -50,6 +54,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/launch-orders/skills", s.serveSkills)
 	mux.HandleFunc("GET /api/launch-orders/crew", s.serveCrew)
 	mux.HandleFunc("GET /api/commodore/status", s.serveCommodoreStatus)
+	mux.HandleFunc("GET /api/fleets/{fleet}/commodore", s.serveFleetCommodore)
+	mux.HandleFunc("POST /api/fleets/{fleet}/commodore/fix", s.serveFix)
 	mux.HandleFunc("POST /api/launch-orders/commodore", s.serveCommodore)
 	mux.HandleFunc("GET /api/ships/{session}/skills", s.serveShipSkills)
 	mux.HandleFunc("GET /api/ships/{session}/crew/{name}/skills", s.serveShipSkills)
@@ -316,30 +322,113 @@ func (s *Service) serveSkills(w http.ResponseWriter, r *http.Request) {
 	cmd := struct {
 		Found bool   `json:"found"`
 		Name  string `json:"name"`
-		commodore.State
-	}{State: commodore.Detect(dock)}
+		answerState
+	}{answerState: detectAnswer(dock)}
 	cmd.Name, cmd.Found = skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
 	// FindCommodore answers "" when it finds nothing, so Name needs no reset.
 	writeJSON(w, http.StatusOK, map[string]any{"mark": skillindex.Mark(dock.Name), "skills": list, "commodore": cmd})
 }
 
-// serveCommodoreStatus reads Commodore's state on every dock of every fleet; it installs nothing.
-func (s *Service) serveCommodoreStatus(w http.ResponseWriter, r *http.Request) {
-	type dockState struct {
-		Fleet     string `json:"fleet"`
-		FleetName string `json:"fleet_name"`
-		Harness   string `json:"harness"`
-		// Found is false when the dock's executable is not on this machine, so Commodore cannot be installed there.
-		Found bool `json:"executable_found"`
-		commodore.State
+// answerState is looseState as a skills read or an install answers it: the extra fields only when the version can't be read.
+type answerState struct {
+	commodore.State
+	Loose bool   `json:"loose,omitempty"`
+	Path  string `json:"path,omitempty"`
+}
+
+func detectAnswer(d config.Harness) answerState {
+	l := detectLoose(d)
+	if l.State.State != commodore.StateUnknownVersion {
+		l.Path = ""
 	}
+	return answerState(l)
+}
+
+// serveCommodoreStatus reads Commodore's state on every dock of every fleet; it installs nothing.
+type dockState struct {
+	Fleet     string `json:"fleet"`
+	FleetName string `json:"fleet_name"`
+	Harness   string `json:"harness"`
+	// Found is false when the dock's executable is not on this machine, so Commodore cannot be installed there.
+	Found bool `json:"executable_found"`
+	looseState
+	Fix *fixRecord `json:"fix,omitempty"`
+}
+
+// looseState is a dock's Commodore state, and whether it loads from a plain skill folder rather than the harness plugin.
+type looseState struct {
+	commodore.State
+	// Loose is true when Commodore loads from a plain commodore skill folder.
+	Loose bool   `json:"loose"`
+	Path  string `json:"path,omitempty"`
+}
+
+func detectLoose(d config.Harness) looseState {
+	c, detected := skillindex.LookupCommodore(d.Name, d.Environ(), "")
+	return looseState{State: commodore.StateOf(c, detected), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
+}
+
+func (s *Service) dockState(f config.Fleet, d config.Harness) dockState {
+	// The record is read first, so a fix reported done never carries the state from before it.
+	fix := s.fix(f.Key, d.Name)
+	return dockState{
+		Fleet: f.Key, FleetName: f.Name, Harness: d.Name, Found: d.Found,
+		looseState: detectLoose(d),
+		Fix:        fix,
+	}
+}
+
+func (s *Service) serveCommodoreStatus(w http.ResponseWriter, r *http.Request) {
 	docks := []dockState{}
 	for _, f := range s.Config.Current().Fleets {
 		for _, d := range f.Harnesses {
-			docks = append(docks, dockState{f.Key, f.Name, d.Name, d.Found, commodore.Detect(d)})
+			docks = append(docks, s.dockState(f, d))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"docks": docks})
+}
+
+func (s *Service) serveFleetCommodore(w http.ResponseWriter, r *http.Request) {
+	f, ok := s.Config.Current().Fleet(r.PathValue("fleet"))
+	if !ok {
+		writeCoded(w, http.StatusNotFound, codeFleetNotFound, "fleet "+r.PathValue("fleet")+" not found")
+		return
+	}
+	docks := []dockState{}
+	for _, d := range f.Harnesses {
+		docks = append(docks, s.dockState(f, d))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"docks": docks})
+}
+
+// lock takes the dock for one run. Fleets can share one identity, and its settings and plugin cache take one writer at a time.
+func (s *Service) lock(dock config.Harness) (unlock func(), ok bool) {
+	key := dock.Name + " " + commodore.Identity(dock)
+	s.installing.Lock()
+	defer s.installing.Unlock()
+	if s.running[key] {
+		return nil, false
+	}
+	if s.running == nil {
+		s.running = map[string]bool{}
+	}
+	s.running[key] = true
+	return func() {
+		s.installing.Lock()
+		defer s.installing.Unlock()
+		delete(s.running, key)
+	}, true
+}
+
+func (s *Service) installer() (commodore.Installer, error) {
+	if s.Installer != nil {
+		return s.Installer, nil
+	}
+	home, err := filepath.Abs(s.Home)
+	if err != nil {
+		return nil, err
+	}
+	return &commodore.Runner{Home: home, Timeout: commodore.InstallTimeout}, nil
 }
 
 // The codes of the commodore route's refusals, beside commodore's Fail* codes for a run that failed.
@@ -359,7 +448,7 @@ func writeCoded(w http.ResponseWriter, status int, code, msg string) {
 // commodoreDone is the answer to a run that worked: the dock's new state, the plugin version it now has, and the
 // commands to run by hand when the state is still not ok.
 type commodoreDone struct {
-	commodore.State
+	answerState
 	Version  string   `json:"version,omitempty"`
 	Warning  string   `json:"warning,omitempty"`
 	Commands []string `json:"commands,omitempty"`
@@ -392,46 +481,30 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 		writeCoded(w, http.StatusBadRequest, codeBadRequest, `action must be "install" or "update"`)
 		return
 	}
-	// Fleets can share one identity, and its settings and plugin cache take one writer at a time.
-	key := dock.Name + " " + commodore.Identity(dock)
-	s.installing.Lock()
-	if s.running[key] {
-		s.installing.Unlock()
+	unlock, ok := s.lock(dock)
+	if !ok {
 		writeCoded(w, http.StatusConflict, codeBusy, "Commodore is already being installed or updated on this dock")
 		return
 	}
-	if s.running == nil {
-		s.running = map[string]bool{}
-	}
-	s.running[key] = true
-	s.installing.Unlock()
-	defer func() {
-		s.installing.Lock()
-		delete(s.running, key)
-		s.installing.Unlock()
-	}()
+	defer unlock()
 
 	before := commodore.Detect(dock)
 	if action == commodore.Update && before.State != commodore.StateOutdated {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": "Commodore is " + before.State + " here, so there is nothing to update",
 			"code":  codeNothingToUpdate,
-			"state": before,
+			"state": detectAnswer(dock),
 		})
 		return
 	}
-	installer := s.Installer
-	if installer == nil {
-		home, err := filepath.Abs(s.Home)
-		if err != nil {
-			writeCoded(w, http.StatusInternalServerError, codeInternal, err.Error())
-			return
-		}
-		installer = &commodore.Runner{Home: home, Timeout: commodore.InstallTimeout}
+	installer, err := s.installer()
+	if err != nil {
+		writeCoded(w, http.StatusInternalServerError, codeInternal, err.Error())
+		return
 	}
 	// The run finishes even if the client goes away, so a half-done install is not left behind.
 	out, err := installer.Run(context.WithoutCancel(r.Context()), dock, action)
-	done := commodoreDone{State: commodore.Detect(dock), Version: commodore.Version(dock)}
+	done := commodoreDone{answerState: detectAnswer(dock), Version: commodore.Version(dock)}
 	if errors.Is(err, commodore.ErrAutoUpdate) {
 		log.Printf("admiral: Commodore installed on %s/%s: %v", fleet.Key, dock.Name, err)
 		done.Warning = err.Error()
@@ -447,7 +520,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 			"error":    err.Error(),
 			"code":     code,
 			"output":   commodore.LastLines(out, 20),
-			"commands": commodore.Commands(dock.Name, action),
+			"commands": commodore.ByHand(dock, action),
 			"state":    done.State,
 		}
 		if command != "" {
@@ -457,7 +530,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if done.State.State != commodore.StateOK {
-		done.Commands = commodore.Commands(dock.Name, action)
+		done.Commands = commodore.ByHand(dock, action)
 	}
 	writeJSON(w, http.StatusOK, done)
 }

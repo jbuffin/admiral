@@ -221,7 +221,7 @@ func TestAMalformedLineDoesNotKillTheServer(t *testing.T) {
 // The tools by name, with the route each calls. Anything not in this list is a tool the Never list forbids or one
 // nobody specified: approvals, typing mid-turn, config, sources, settings and Preferences have none.
 var wantTools = []string{
-	"add_order", "answer_item", "answer_stop", "ask_question", "dismiss_ship", "draft_campaign", "draft_routine", "get_drafting_skill", "get_standing_orders", "hold_fire_on", "launch_ship", "list_campaigns", "list_cloneable_repos",
+	"add_order", "answer_item", "answer_stop", "ask_question", "commodore_status", "dismiss_ship", "draft_campaign", "draft_routine", "fix_commodore", "get_drafting_skill", "get_standing_orders", "hold_fire_on", "launch_ship", "list_campaigns", "list_cloneable_repos",
 	"list_crew", "list_docks", "list_inbox", "list_repos", "list_routines", "list_ships", "list_skills", "list_sources", "make_commitment", "next_prompt", "read_campaign", "read_conversation", "read_findings", "read_hold_fire", "read_outcomes",
 	"save_note", "stop_ship", "turn_routine_off", "wake_ship", "work_on_campaign",
 }
@@ -337,6 +337,9 @@ func TestEachToolSendsItsRouteBodyAndTheActorHeader(t *testing.T) {
 		body                            map[string]any
 	}{
 		{"list_ships", `{}`, "GET", "/api/ships", "", nil},
+		{"commodore_status", `{}`, "GET", "/api/fleets/work/commodore", "", nil},
+		{"fix_commodore", `{}`, "POST", "/api/fleets/work/commodore/fix", "", nil},
+		{"fix_commodore", `{"harness":"codex"}`, "POST", "/api/fleets/work/commodore/fix", "", map[string]any{"harness": "codex"}},
 		{"read_conversation", `{"session":"saltpaw"}`, "GET", "/api/ships/saltpaw/conversation", "", nil},
 		{"read_outcomes", `{"ship":"saltpaw","limit":5}`, "GET", "/api/outcomes", "limit=5&ship=saltpaw", nil},
 		{"list_inbox", `{}`, "GET", "/api/inbox", "", nil},

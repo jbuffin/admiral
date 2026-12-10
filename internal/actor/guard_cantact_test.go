@@ -33,6 +33,7 @@ var writes = []struct{ method, path, body string }{
 	{"POST", "/api/chat/notes", `{}`},
 	{"POST", "/api/chat/commitments", `{}`},
 	{"POST", "/api/chat/campaign-commitments", `{}`},
+	{"POST", "/api/fleets/work/commodore/fix", `{}`},
 }
 
 func TestEveryWriteIsRefusedForTheFleetWhoseTurnCantAct(t *testing.T) {
@@ -57,7 +58,7 @@ func TestEveryWriteIsRefusedForTheFleetWhoseTurnCantAct(t *testing.T) {
 func TestReadsStillPassWhileATurnCantAct(t *testing.T) {
 	r, running := cantActRig(t)
 	(*running)["work"] = true
-	for _, path := range []string{"/api/ships", "/api/inbox", "/api/chat/questions/q1/answer", "/api/fleets/work/routines"} {
+	for _, path := range []string{"/api/ships", "/api/inbox", "/api/chat/questions/q1/answer", "/api/fleets/work/routines", "/api/fleets/work/commodore"} {
 		if rec := r.do("GET", path, "", "tok-work", local); rec.Code != http.StatusOK || r.reached != 1 {
 			t.Errorf("GET %s: code %d, reached %d; want 200 and reached", path, rec.Code, r.reached)
 		}
