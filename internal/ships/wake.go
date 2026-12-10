@@ -65,13 +65,17 @@ func (s *Service) feedbackRound(session, pr, feedback string, was *moor.WakeStat
 	prompt := func(rec moor.Record) string {
 		return answerPrompt(rec, pr)
 	}
-	write := s.roundHook(func(rec moor.Record, cur moor.WakeState) (moor.WakeState, string, *launcher.Error) {
+	return s.wake(session, prompt, "feedback", pr, "", s.decidedHook(feedback, was, next))
+}
+
+// decidedHook is the launch hook of a round decided ahead of the launch.
+func (s *Service) decidedHook(feedback string, was *moor.WakeState, next moor.WakeState) func(moor.Record, string) (undoFunc, error) {
+	return s.roundHook(func(rec moor.Record, cur moor.WakeState) (moor.WakeState, string, *launcher.Error) {
 		if was != nil && !sameWake(cur, *was) {
 			return moor.WakeState{}, "", &launcher.Error{Status: http.StatusConflict, Msg: "the ship's wake state changed since the round was decided", Wait: WaitInFlight}
 		}
 		return next, feedback, nil
 	})
-	return s.wake(session, prompt, "feedback", pr, "", write)
 }
 
 // roundHook is the launch hook of a feedback round: it saves the state change gives with the round's feedback text, then writes the
@@ -178,14 +182,14 @@ func (s *Service) wake(session string, prompt func(moor.Record) string, by, pr, 
 	return s.wakeWith(wakeOpts{}, session, prompt, by, pr, wokenVia, beforeLaunch)
 }
 
-// wakeOpts changes wake for a hand wake or a Re-review: it checks the record wake read before any side effect, and needs no resume text.
+// wakeOpts changes wake for a hand wake, a Re-review or a round with no resume text: it checks the record wake read before any side effect, and needs no resume text.
 type wakeOpts struct {
 	check    func(moor.Record) *launcher.Error
 	noResume bool
 	bare     bool   // a record with no resume text launches with the prompt as given, even an empty one
 	text     string // the launch text: the launcher builds the prompt from it and the resolved skill
-	// handPrompt, for the hand Wake only, builds the prompt from the record and the ship-context document. Every other
-	// wake's prompt is parsed by a skill, so it never carries the document: the context file reaches those through the hook.
+	// handPrompt builds a prompt no skill parses from the record and the ship-context document. Every other wake's prompt
+	// is parsed by a skill, so it never carries the document: the context file reaches those through the hook.
 	handPrompt func(rec moor.Record, doc string) string
 }
 

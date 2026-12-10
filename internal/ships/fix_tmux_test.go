@@ -146,14 +146,14 @@ func TestAShipWithNoMergeProblemServesNoFixOffer(t *testing.T) {
 			t.Errorf("fix = %v, want none until a poll has answered", fix)
 		}
 	})
-	t.Run("a ship with no valid resume text", func(t *testing.T) {
+	t.Run("a ship with no valid resume text and no conflict", func(t *testing.T) {
 		a := newAnswerRig(t, 3)
-		a.gh.set(wakePR, conflictingPR())
+		a.gh.set(wakePR, moor.Status{State: "OPEN", Head: "h1", Mergeable: "MERGEABLE", MergeState: "BEHIND", StrictBase: true})
 		a.mooredResume(t, 0, "not a resume invocation", 30*time.Minute)
 		a.s.PollMoored(context.Background())
 
 		if fix, has := a.listedFix(t); has {
-			t.Errorf("fix = %v, want none: the ship cannot be woken", fix)
+			t.Errorf("fix = %v, want none: only a conflict can be fixed without resume text", fix)
 		}
 	})
 	t.Run("a live ship", func(t *testing.T) {
@@ -221,14 +221,14 @@ func TestFixRefusesWhatIsNotAMooredShipWithAMergeProblem(t *testing.T) {
 			t.Errorf("woken events = %v, want only the hand wake", got)
 		}
 	})
-	t.Run("a ship with no valid resume text is 409", func(t *testing.T) {
+	t.Run("a ship with no valid resume text and no conflict is 409", func(t *testing.T) {
 		a := newAnswerRig(t, 3)
-		a.gh.set(wakePR, conflictingPR())
+		a.gh.set(wakePR, moor.Status{State: "OPEN", Head: "h1", Mergeable: "MERGEABLE", MergeState: "BEHIND", StrictBase: true})
 		a.mooredResume(t, 0, "not a resume invocation", 30*time.Minute)
 		a.s.PollMoored(context.Background())
 		rec := a.fixRoute("saltpaw")
-		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "resume") {
-			t.Errorf("fix = %d %s, want 409 about the resume text", rec.Code, rec.Body)
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no merge conflict") {
+			t.Errorf("fix = %d %s, want 409 saying there is no merge conflict", rec.Code, rec.Body)
 		}
 		a.nothingStarted(t)
 	})

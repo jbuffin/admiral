@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -19,8 +20,28 @@ type FixOffer struct {
 }
 
 // fixRound decides the whole-ship fix round for rec from the wake state and answers given. The caller holds no lock.
+// A ship with no resume text has one only for a conflict, since Admiral's own prompt asks for nothing else.
 func (s *Service) fixRound(rec moor.Record, state moor.WakeState, answers map[string]moor.Status) (moor.FixRound, bool) {
-	return moor.DecideFixRound(moor.WakeInput{Record: rec, State: state, Answers: answers, Reviewers: s.wakeReviewers(rec), Now: time.Now().UTC()})
+	round, ok := moor.DecideFixRound(moor.WakeInput{Record: rec, State: state, Answers: answers, Reviewers: s.wakeReviewers(rec), Now: time.Now().UTC()})
+	conflicting := func(p moor.PRProblems) bool { return p.Conflicts || p.ConflictsWithBase != "" }
+	if !moor.ValidResume(rec.Resume) && !slices.ContainsFunc(round.Problems, conflicting) {
+		return moor.FixRound{}, false
+	}
+	return round, ok
+}
+
+// resolvePrompt is Admiral's prompt for the next round of a ship with no resume text, on the PRs it opened that are still open.
+func resolvePrompt(rec moor.Record, answers map[string]moor.Status) string {
+	open := slices.DeleteFunc(slices.Clone(rec.PRs), func(u string) bool { return answers[u].State != "OPEN" || slices.Contains(rec.Reviewing, u) })
+	return moor.MooredResolvePrompt(open, moor.Conflicts(open, answers), rec.Round+1)
+}
+
+// resolveRound wakes a ship with no resume text with resolvePrompt and the ship context, which no skill is there to read.
+func (s *Service) resolveRound(session string, answers map[string]moor.Status, by, pr, wokenVia string, beforeLaunch func(moor.Record, string) (undoFunc, error)) (Ship, *launcher.Error) {
+	opts := wakeOpts{noResume: true, bare: true, handPrompt: func(rec moor.Record, doc string) string {
+		return resolvePrompt(rec, answers) + "\n\n" + doc
+	}}
+	return s.wakeWith(opts, session, nil, by, pr, wokenVia, beforeLaunch)
 }
 
 func (s *Service) setFix(r moor.Record, fix *FixOffer) {
@@ -56,7 +77,7 @@ func (s *Service) fixWake(ctx context.Context, session string) (Ship, *launcher.
 	if _, live := s.find(session); live {
 		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " is live, and only a moored ship can be fixed"}
 	}
-	rec, lerr := s.wakeable(session, true)
+	rec, lerr := s.wakeable(session, false)
 	if lerr != nil {
 		return Ship{}, lerr
 	}
@@ -69,9 +90,16 @@ func (s *Service) fixWake(ctx context.Context, session string) (Ship, *launcher.
 	s.mooredMu.Unlock()
 	round, ok := s.fixRound(rec, state, answers)
 	if !ok {
-		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " has no merge problem on its open PRs"}
+		problem := "problem"
+		if !moor.ValidResume(rec.Resume) {
+			problem = "conflict"
+		}
+		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " has no merge " + problem + " on its open PRs"}
 	}
 	pr := round.PR
+	if !moor.ValidResume(rec.Resume) {
+		return s.resolveRound(session, answers, "hand", pr, viaOfCtx(ctx), s.fixHook(pr))
+	}
 	return s.wake(session, func(rec moor.Record) string { return answerPrompt(rec, pr) }, "hand", pr, viaOfCtx(ctx), s.fixHook(pr))
 }
 
