@@ -41,8 +41,6 @@ export function followConversation(
   const wantsNone = () => (typeof retryNone === 'function' ? retryNone() : retryNone);
   let acked = false;
   let wait: ReturnType<typeof setTimeout> | undefined;
-  // Whether `wait` holds the re-read of a page with nothing recorded, which a push of items makes stale.
-  let waitingOnNone = false;
   // A reply to an older read must not overwrite a newer one.
   let reads = 0;
   const named = () => {
@@ -70,21 +68,19 @@ export function followConversation(
     if (page.state !== 'ok') set({ state: page.state, items: [], more: false });
     // The page is the base; what a push already delivered replaces it by id, and the rest follows in order.
     else set({ state: 'ok', items: olderLoaded ? merge(c.items, items) : merge(items, c.items, true), more: olderLoaded ? c.more : page.more });
-    if (page.state === 'none' && wantsNone()) retry(true);
-    else if (page.state === 'ok' && !acked) retry();
+    // A confirmed subscription pushes what is recorded later; asking again could reach a ship stopped meanwhile, and get a 404.
+    if (!acked && (page.state === 'ok' || (page.state === 'none' && wantsNone()))) retry();
   };
 
-  const retry = (onNone = false) => {
+  const retry = () => {
     clearTimeout(wait);
     wait = setTimeout(open, RETRY_MS);
-    waitingOnNone = onNone;
   };
 
   const open = () => {
     if (stopped) return;
     acked = false;
     clearTimeout(wait);
-    waitingOnNone = false;
     if (sendShips({ type: 'conversation_open', ...named() })) wait = setTimeout(() => void read(), ACK_WAIT_MS);
     else retry();
   };
@@ -97,8 +93,6 @@ export function followConversation(
       clearTimeout(wait);
       void read();
     } else if (m.type === 'conversation' && c.state !== 'gone') {
-      // Left armed, it would read a ship stopped in the meantime, and get a 404.
-      if (waitingOnNone) clearTimeout(wait);
       if (m.reset) {
         // The ship's harness started a new transcript: what was held belongs to the old one.
         olderLoaded = false;

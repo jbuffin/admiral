@@ -238,6 +238,21 @@ describe('followConversation', () => {
     expect(fetches).toContain(PAGE);
   });
 
+  it('does not ask again about a ship that leaves the list before any push, once its subscription is confirmed', async () => {
+    pages[PAGE] = { state: 'none', items: [], more: false };
+    follow();
+    sock().receive({ type: 'ships', ships: [{ session: 's-a' }] });
+    sock().receive({ type: 'conversation_opened', ship: 's-a' });
+    await flush();
+    const reads = fetches.length;
+    const sent = sock().sent.length;
+
+    sock().receive({ type: 'ships', ships: [] });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetches).toHaveLength(reads);
+    expect(sock().sent).toHaveLength(sent);
+  });
+
   it('closes the subscription when stopped', async () => {
     const { f } = follow();
     f.stop();
