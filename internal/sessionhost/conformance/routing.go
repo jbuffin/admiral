@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -483,6 +484,105 @@ func routing(t *testing.T, factory Factory, bot string) {
 		r.set(sessionhost.SessionTarget("a"), set("title", "A"))
 		if got, err := r.h.ReadSessionOption(r.ctx, "a", "title"); err != nil || got != "A" {
 			t.Errorf("ReadSessionOption of a fleet's session = %q, %v; want A", got, err)
+		}
+	})
+
+	multi(t, "the state rules write and unset a fleet session's options", factory, bot, func(t *testing.T, r *rig) {
+		a := r.startOn(r.fleets[0], "a")
+		r.startOn("", "s")
+		at := sessionhost.PaneTarget(a.pane)
+		write := func(opts []sessionhost.Option) {
+			t.Helper()
+			if err := r.h.SetOptions(r.ctx, at, opts); err != nil {
+				t.Fatalf("SetOptions(%+v): %v", opts, err)
+			}
+		}
+		read := func(name, want string) {
+			t.Helper()
+			if got, err := r.h.ReadOption(r.ctx, at, name); err != nil || got != want {
+				t.Errorf("%s on a fleet's pane = %q, %v; want %q", name, got, err, want)
+			}
+		}
+		write(sessionhost.StopAnsweredOptions("k3 via_station"))
+		read("stop-answered", "k3 via_station")
+		write(sessionhost.StopAnsweredOptions(""))
+		read("stop-answered", "")
+		write(sessionhost.MapOptions(map[string]string{"reviewing": "r", "prs": "p"}))
+		write(sessionhost.MapOptions(map[string]string{"reviewing": ""}))
+		read("reviewing", "")
+		read("prs", "p")
+		write(sessionhost.UnsetOptions("prs", "never-set"))
+		read("prs", "")
+		stamp := time.Date(2026, 12, 9, 10, 30, 5, 0, time.FixedZone("plus two", 2*60*60))
+		write(sessionhost.ActivityOptions(stamp))
+		r.sync()
+		if got := r.row("a").Activity; !got.Equal(stamp) {
+			t.Errorf("a's activity = %v, want %v", got, stamp)
+		}
+		if got := r.row("s").Activity; !got.IsZero() {
+			t.Errorf("the station's ship has activity %v after a write to a fleet's", got)
+		}
+	})
+
+	multi(t, "a crew name two windows claim is taken on that fleet's ship alone", factory, bot, func(t *testing.T, r *rig) {
+		r.startOn(r.fleets[0], "a")
+		r.startOn(r.fleets[1], "b")
+		boat := func(session string) {
+			t.Helper()
+			if _, err := r.h.StartPane(r.ctx, session, sessionhost.PaneSpec{Name: "scribe", Harness: "claude", Dir: t.TempDir(), Env: clientEnv(), Command: []string{r.bot, filepath.Join(t.TempDir(), "gate")}}); err != nil {
+				t.Fatalf("StartPane on %s: %v", session, err)
+			}
+		}
+		claims := func(who string, s sessionhost.Session, crew int, clashed ...string) {
+			t.Helper()
+			if len(s.Crew) != crew || !slices.Equal(s.ClashedCrew, clashed) {
+				t.Errorf("%s of %s has crew %+v and clashed %v, want %d crew and %v", who, s.Name, s.Crew, s.ClashedCrew, crew, clashed)
+			}
+		}
+		boat("a")
+		boat("b")
+		r.sync()
+		r.apart(r.row("a"), r.row("b"))
+		claims("Snapshot", r.row("a"), 1)
+		claims("Snapshot", r.row("b"), 1)
+		boat("a")
+		r.sync()
+		claims("Snapshot", r.row("a"), 0, "scribe")
+		claims("Snapshot", r.row("b"), 1)
+		if r.ops != nil {
+			got, err := r.ops().ReadSession(r.ctx, "a")
+			if err != nil {
+				t.Fatalf("Ops.ReadSession: %v", err)
+			}
+			claims("Ops.ReadSession", got, 0, "scribe")
+		}
+	})
+
+	multi(t, "Sync and SyncSession read a fleet's server again while its rows are cut", factory, bot, func(t *testing.T, r *rig) {
+		if r.cutRows == nil {
+			t.Skip("the host's rows cannot be cut")
+		}
+		cut := r.cutRows()
+		a := r.startOn(r.fleets[0], "a")
+		r.startOn("", "s")
+		r.sync()
+		for call, read := range map[string]func() error{
+			"Sync":        func() error { return r.h.Sync(r.ctx) },
+			"SyncSession": func() error { return r.h.SyncSession(r.ctx, "a") },
+		} {
+			r.set(sessionhost.PaneTarget(a.pane), set("title", call))
+			// More than one read retries by itself.
+			left := cut(r.fleets[0], "a", 4)
+			if err := read(); err != nil {
+				t.Fatalf("%s over cut rows: %v", call, err)
+			}
+			if got := r.row("a").Options["title"]; got != call || left() != 0 {
+				t.Errorf("after %s, title = %q with %d rows still to cut, want %q and none", call, got, left(), call)
+			}
+		}
+		cut(r.fleets[0], "a", 1000)
+		if err := r.h.SyncSession(r.ctx, "a"); err == nil || errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("SyncSession when every row is cut = %v, want an error that is not ErrHostUnavailable", err)
 		}
 	})
 

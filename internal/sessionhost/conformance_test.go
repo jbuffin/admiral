@@ -87,6 +87,17 @@ func TestConformanceModelOnTmux(t *testing.T) {
 					return tmux("show-options", "-qv", "-t", "="+name+":", sessionhost.Prefix+option)
 				}
 			},
+			CutRows: func() func(string, string, int) func() int {
+				sessionhost.StopTimedPolls(host)
+				return func(fleet, session string, n int) func() int {
+					view, _, _ := sessionhost.TmuxServers(host)
+					server, ok := view.Host(fleetSock(fleet))
+					if !ok {
+						t.Fatalf("the host has not joined the server of fleet %q", fleet)
+					}
+					return sessionhost.CutRows(server, session, n)
+				}
+			},
 			OwnWindowSize: func(t *testing.T, pane sessionhost.PaneID) string {
 				t.Helper()
 				return run(t, pane, "show-options", "-wqv", "window-size")

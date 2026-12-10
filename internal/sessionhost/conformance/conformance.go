@@ -31,6 +31,9 @@ type Subject struct {
 	Stranger func(t *testing.T, name string) (socket string, option func(string) string)
 	// Hold, called before Run, keeps the host from reconnecting to a lost station.
 	Hold func()
+	// CutRows, called before Run, stops the host's timed reads; cut then cuts the next n rows of a session that
+	// the fleet's server answers with, and left counts those still to cut.
+	CutRows func() (cut func(fleet, session string, n int) (left func() int))
 	// OwnWindowSize reads the window-size set on the pane's window itself, "" for none, and SetOwnWindowSize sets it;
 	// only the backend can, and RestoreSize must leave it as it found it.
 	OwnWindowSize    func(t *testing.T, pane sessionhost.PaneID) string
