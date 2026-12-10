@@ -119,6 +119,10 @@ func (h *tmuxHost) StartSession(ctx context.Context, spec SessionSpec) (PaneID, 
 	return pane, err
 }
 
+func (h *tmuxHost) EnsureFleet(context.Context, string) error {
+	return errors.New("not implemented")
+}
+
 func (h *tmuxHost) Snapshot() ([]Session, map[string]bool) {
 	sessions, lost := h.view.Snapshot()
 	return encodeRows(sessions), lost

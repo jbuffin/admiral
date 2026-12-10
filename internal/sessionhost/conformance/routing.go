@@ -275,6 +275,38 @@ func routing(t *testing.T, factory Factory, bot string) {
 		}
 	})
 
+	multi(t, "EnsureFleet brings a fleet's server up, new or gone, and a session starts into it", factory, bot, func(t *testing.T, r *rig) {
+		if r.ops == nil || r.crashFleet == nil {
+			t.Skip("needs the host's own Ops, and a server ended alone")
+		}
+		r.run()
+		ev := r.subscribe()
+		fleet := r.fleets[0]
+		// Ops starts into a fleet only when its server already runs, so its start shows what EnsureFleet did.
+		start := func(name string) error {
+			_, err := r.ops().StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Fleet: fleet, Dir: t.TempDir(), Argv: []string{r.bot, filepath.Join(t.TempDir(), "gate")}, Anchor: true})
+			return err
+		}
+		if err := r.h.EnsureFleet(r.ctx, fleet); err != nil {
+			t.Fatalf("EnsureFleet of a new fleet: %v", err)
+		}
+		if err := start("first"); err != nil {
+			t.Fatalf("a start after EnsureFleet of a new fleet: %v", err)
+		}
+		r.startOn(fleet, "through the host")
+		r.crashFleet(fleet)
+		r.expect(ev, "Gone", func(e sessionhost.Event) bool { return e.Kind == sessionhost.Gone })
+		if err := start("early"); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Fatalf("a start into the gone server = %v, want ErrHostUnavailable", err)
+		}
+		if err := r.h.EnsureFleet(r.ctx, fleet); err != nil {
+			t.Fatalf("EnsureFleet of a gone server: %v", err)
+		}
+		if err := start("again"); err != nil {
+			t.Fatalf("a start after EnsureFleet of a gone server: %v", err)
+		}
+	})
+
 	// Not parallel: it sets the variables a hook runs under.
 	t.Run("a pane's hook variables name that pane", func(t *testing.T) {
 		r := newRig(t, factory, bot)

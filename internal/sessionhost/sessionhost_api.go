@@ -142,6 +142,8 @@ type SessionHost interface {
 	Known() bool
 	// StationKnown is Known for the station alone.
 	StationKnown() bool
+	// EnsureFleet brings the fleet's server up, before a launch that reads it first; ErrHostUnavailable before Run.
+	EnsureFleet(ctx context.Context, fleet string) error
 	// AwaitRead waits until the station and the fleet's server have been read; another server holds it only up to a bound. "" names no fleet.
 	AwaitRead(ctx context.Context, fleet string) error
 	// ReadFor is AwaitRead's question without the wait.
