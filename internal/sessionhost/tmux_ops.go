@@ -137,7 +137,21 @@ func (o serverOps) KillSession(ctx context.Context, name string) error {
 }
 
 func (o serverOps) KillTarget(ctx context.Context, t Target) error {
+	if err := o.onThisServer(t); err != nil {
+		return err
+	}
+	if t.Pane != "" {
+		return o.KillPane(ctx, t.Pane)
+	}
 	return o.KillSession(ctx, t.Session)
+}
+
+// onThisServer refuses a Target naming another server: its name here is another session's.
+func (o serverOps) onThisServer(t Target) error {
+	if t.Socket == "" || t.Pane == "" && sameFile(t.Socket, o.srv.socket) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s is not the server of this Ops", ErrHostUnavailable, t.Socket)
 }
 
 func (o serverOps) KillPane(ctx context.Context, pane PaneID) error {
@@ -172,6 +186,9 @@ var optionName = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
 func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) error {
 	if err := o.ready(ctx); err != nil {
+		return err
+	}
+	if err := o.onThisServer(t); err != nil {
 		return err
 	}
 	if len(opts) == 0 {
@@ -235,6 +252,9 @@ func (o serverOps) display(ctx context.Context, t Target, format string) (string
 func (o serverOps) ReadOption(ctx context.Context, t Target, name string) (string, error) {
 	if !optionName.MatchString(name) {
 		return "", fmt.Errorf("sessionhost: %q is not an option name", name)
+	}
+	if err := o.onThisServer(t); err != nil {
+		return "", err
 	}
 	return o.display(ctx, t, "#{"+Prefix+name+"}")
 }

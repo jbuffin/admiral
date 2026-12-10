@@ -314,15 +314,18 @@ func (o tmuxOps) StartPane(ctx context.Context, session string, spec PaneSpec) (
 }
 
 func (o tmuxOps) KillSession(ctx context.Context, name string) error {
-	socket, err := o.holder(ctx, name)
-	if err != nil {
-		return err
-	}
-	return o.whileLost(socket, o.server(socket).KillSession(ctx, name))
+	return o.KillTarget(ctx, SessionTarget(name))
 }
 
 func (o tmuxOps) KillTarget(ctx context.Context, t Target) error {
-	return o.KillSession(ctx, t.Session)
+	server, socket, target, err := o.where(ctx, t)
+	if err != nil {
+		return err
+	}
+	if target.Pane != "" {
+		return o.whileLost(socket, server.KillPane(ctx, target.Pane))
+	}
+	return o.failed(socket, t, server.KillSession(ctx, target.Session))
 }
 
 func (o tmuxOps) KillPane(ctx context.Context, id PaneID) error {
@@ -345,8 +348,21 @@ func (o tmuxOps) HasSession(ctx context.Context, name string) (bool, error) {
 	return false, err
 }
 
-// where gives the server of t and t as that server takes it.
+// where gives the server of t and t as that server takes it. A named socket is not searched for, only checked.
 func (o tmuxOps) where(ctx context.Context, t Target) (serverOps, string, Target, error) {
+	if t.Socket != "" {
+		if t.Pane != "" {
+			return serverOps{}, "", t, fmt.Errorf("sessionhost: pane %q names its own server, so its Target takes no Socket", t.Pane)
+		}
+		if err := o.ready(ctx); err != nil {
+			return serverOps{}, "", t, err
+		}
+		socket, ok := o.own(t.Socket)
+		if !ok {
+			return serverOps{}, "", t, fmt.Errorf("%w: %s is not a socket of yours", ErrHostUnavailable, t.Socket)
+		}
+		return o.server(socket), socket, SessionTarget(t.Session), nil
+	}
 	if t.Pane != "" {
 		server, socket, pane, err := o.at(ctx, t.Pane)
 		return server, socket, PaneTarget(pane), err
@@ -358,6 +374,15 @@ func (o tmuxOps) where(ctx context.Context, t Target) (serverOps, string, Target
 	return o.server(socket), socket, t, nil
 }
 
+// failed is whileLost for a Target. A named server that is gone holds no session, which is what a search for the name would say.
+func (o tmuxOps) failed(socket string, t Target, err error) error {
+	err = o.whileLost(socket, err)
+	if said := (saidError{}); t.Socket != "" && errors.Is(err, ErrPaneGone) && errors.As(err, &said) {
+		return saidError{kind: ErrNoSession, said: said.said}
+	}
+	return err
+}
+
 func (o tmuxOps) SetOptions(ctx context.Context, t Target, opts []Option) error {
 	if len(opts) == 0 {
 		return o.ready(ctx)
@@ -366,7 +391,7 @@ func (o tmuxOps) SetOptions(ctx context.Context, t Target, opts []Option) error 
 	if err != nil {
 		return err
 	}
-	return o.whileLost(socket, server.SetOptions(ctx, target, opts))
+	return o.failed(socket, t, server.SetOptions(ctx, target, opts))
 }
 
 func (o tmuxOps) ReadOption(ctx context.Context, t Target, name string) (string, error) {
@@ -375,7 +400,7 @@ func (o tmuxOps) ReadOption(ctx context.Context, t Target, name string) (string,
 		return "", err
 	}
 	value, err := server.ReadOption(ctx, target, name)
-	return value, o.whileLost(socket, err)
+	return value, o.failed(socket, t, err)
 }
 
 func (o tmuxOps) ReadSession(ctx context.Context, name string) (Session, error) {

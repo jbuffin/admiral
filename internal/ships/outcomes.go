@@ -324,13 +324,11 @@ func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) err
 	s.mu.Lock()
 	tr := s.tracks[name] // before the kill, so a pass can't prune it from under us
 	s.mu.Unlock()
-	var kill func() error
+	target := sessionhost.SessionTarget(name)
 	if found {
-		kill = func() error { return s.killRow(ctx, sess.Socket, name) }
-	} else {
-		kill = func() error { return s.Host.KillSession(ctx, name) }
+		target.Socket = sess.Socket
 	}
-	if err := kill(); err != nil {
+	if err := s.Host.KillTarget(ctx, target); err != nil {
 		if kept {
 			_ = s.State.DropInbox(name)
 		}

@@ -42,7 +42,7 @@ func (s *Service) syncShip(ctx context.Context, name string) error {
 }
 
 // hostOn is the *Host of the tmux server on sock; "" is the station's. A socket that is no server's is refused: its pane
-// ids would name other panes on the station.
+// ids would name other panes on the station. Only its test calls it: ships reaches a server through Target.Socket.
 func (s *Service) hostOn(sock string) (*sessionhost.Host, error) {
 	if view, station, ok := sessionhost.TmuxServers(s.Host); ok {
 		if sock == "" {
@@ -55,39 +55,20 @@ func (s *Service) hostOn(sock string) (*sessionhost.Host, error) {
 	return nil, fmt.Errorf("no tmux server of Admiral's on %s", sock)
 }
 
-// rowServer is the tmux server a row was listed on, for the writes a name alone cannot place: the host refuses a name two
-// servers hold, and a fleet's name while the station is lost.
-//
-// Transitional: it goes when SessionHost can name a session's server.
-func (s *Service) rowServer(sock string, err error) (*sessionhost.Host, bool) {
-	if !errors.Is(err, sessionhost.ErrAmbiguousSession) && !errors.Is(err, sessionhost.ErrHostUnavailable) {
-		return nil, false
-	}
-	h, err := s.hostOn(sock)
-	return h, err == nil
-}
-
+// setRowOptions writes on the server the row was listed on: by name alone the host refuses one two servers hold, and a fleet's
+// while the station is lost. An empty sock looks across the host.
 func (s *Service) setRowOptions(ctx context.Context, sock, name string, opts map[string]string) error {
-	err := s.setSessionOptions(ctx, name, opts)
-	if h, ok := s.rowServer(sock, err); ok {
-		return h.SetOptions(ctx, name, opts)
+	if len(opts) == 0 {
+		return nil
 	}
-	return err
+	return s.Host.SetOptions(ctx, sessionhost.Target{Session: name, Socket: sock}, sessionhost.MapOptions(opts))
 }
 
-// SetShipOptions writes a session option for a caller outside this package that never tries again, so a refused name must not lose it.
+// SetShipOptions writes a session option for a caller outside this package that never tries again, so it names the ship's server.
 func (s *Service) SetShipOptions(ctx context.Context, session string, opts map[string]string) error {
 	row, _, err := s.findOne(session)
 	if err != nil {
 		return err
 	}
 	return s.setRowOptions(ctx, row.Socket, session, opts)
-}
-
-func (s *Service) killRow(ctx context.Context, sock, name string) error {
-	err := s.Host.KillSession(ctx, name)
-	if h, ok := s.rowServer(sock, err); ok {
-		return h.KillSession(ctx, name)
-	}
-	return err
 }
