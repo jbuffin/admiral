@@ -131,7 +131,7 @@ type SessionHost interface {
 	ReadAll() bool
 	// TakeLate reports, once, that a session was already there when its server was first read past the bound.
 	TakeLate(name string) bool
-	// Sync returns once Snapshot shows every write made through this host before the call; ErrHostUnavailable before Run has connected or while the station is lost.
+	// Sync returns once Snapshot shows every write made through this host before the call; ErrHostUnavailable before Run has connected, while the station is lost, or when any up server fails its read, so a caller that wrote to one session uses SyncSession.
 	Sync(ctx context.Context) error
 	// SyncSession is Sync for the server holding the session, so a hung server holds no other session's writes.
 	SyncSession(ctx context.Context, name string) error
