@@ -3,6 +3,7 @@ package sessionhost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"time"
 )
@@ -13,7 +14,12 @@ type PaneID string
 
 // PaneAt builds the id of the pane a hook runs in from $ADMIRAL_TMUX_SOCKET and $ADMIRAL_PANE
 // (CurrentSocket and CurrentPane); an empty socket or a pane that is not "%N" is an error.
-func PaneAt(socket, pane string) (PaneID, error) { return "", errNotBuilt }
+func PaneAt(socket, pane string) (PaneID, error) {
+	if socket == "" || !ValidPaneID(pane) {
+		return "", fmt.Errorf("sessionhost: no pane at socket %q, pane %q", socket, pane)
+	}
+	return encodePane(pane, socket), nil
+}
 
 // Option is one write of an @admiral- option; Name has no prefix.
 type Option struct {
@@ -106,7 +112,7 @@ type Ops interface {
 // SessionHost is Ops plus the watcher only the server runs.
 type SessionHost interface {
 	Ops
-	// Snapshot is every session's rows, each with its Socket; lost is true for each Socket value that cannot be read now, and its rows are those last held.
+	// Snapshot is every session's rows, each with its Socket; lost is true for each Socket value that cannot be read now. A lost fleet server's rows are those last read from it; a lost station has none.
 	// Pane ids in the rows are PaneID spellings.
 	Snapshot() (sessions []Session, lost map[string]bool)
 	// Subscribe merges every server's events, Gone included. The channel gets Lagged (with no Socket) before any event that follows a drop.
@@ -134,17 +140,32 @@ type SessionHost interface {
 }
 
 // Open gives the Ops of the host under home. fleets is read at each StartSession with a Fleet; nil refuses one.
-func Open(home string, fleets func() []string) Ops { return newTmuxOps(home) }
+func Open(home string, fleets func() []string) Ops { return newTmuxOps(home, fleets) }
 
 // OpenFromEnv gives a hook the Ops of the one server its pane runs on, and its own pane; it needs no home.
-// Its calls by name see only that server, so they cannot report a name also held on another.
-func OpenFromEnv() (Ops, PaneID, error) { return nil, "", errNotBuilt }
+// Its calls by name see only that server, so they cannot report a name also held on another. It starts no session.
+func OpenFromEnv() (Ops, PaneID, error) {
+	socket := CurrentSocket()
+	pane, err := PaneAt(socket, CurrentPane())
+	if err != nil {
+		return nil, "", err
+	}
+	o := newTmuxOps("", nil)
+	o.only = socket
+	return o, pane, nil
+}
 
 // Start gives the server's SessionHost, not yet connected: Run connects it. fleets is read live.
-func Start(home string, fleets func() []string) SessionHost { return newTmuxHost(home) }
+func Start(home string, fleets func() []string) SessionHost { return newTmuxHost(home, fleets) }
 
 // TmuxServers is the tmux view and station Host inside a SessionHost made by Start, for the callers that have not moved yet; ok is false for another implementation.
-func TmuxServers(h SessionHost) (view Servers, station *Host, ok bool) { return nil, nil, false }
+func TmuxServers(h SessionHost) (view Servers, station *Host, ok bool) {
+	t, ok := h.(*tmuxHost)
+	if !ok {
+		return nil, nil, false
+	}
+	return t.view, t.host, true
+}
 
 func socketIn(home string) string { return filepath.Join(home, "tmux.sock") }
 

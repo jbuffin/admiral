@@ -1,0 +1,453 @@
+package sessionhost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// errEncodedPaneID is a Server's refusal of a PaneID: "%N@<socket>" names a pane to the host, not to one tmux server.
+var errEncodedPaneID = errors.New("sessionhost: an encoded pane id is not a tmux target")
+
+var encodedPaneID = regexp.MustCompile(`^%[0-9]+@`)
+
+func refuseEncoded(pane string) error {
+	if encodedPaneID.MatchString(pane) {
+		return fmt.Errorf("%w: %q", errEncodedPaneID, pane)
+	}
+	return nil
+}
+
+func encodePane(pane, socket string) PaneID {
+	if pane == "" {
+		return ""
+	}
+	return PaneID(pane + "@" + socket)
+}
+
+// encodeRows spells the rows' pane ids as PaneIDs, on copies: the rows a Host holds keep tmux's own.
+func encodeRows(rows []Session) []Session {
+	out := slices.Clone(rows)
+	for i := range out {
+		out[i].PaneID = string(encodePane(out[i].PaneID, out[i].Socket))
+		out[i].Crew = slices.Clone(out[i].Crew)
+		for j := range out[i].Crew {
+			out[i].Crew[j].PaneID = string(encodePane(out[i].Crew[j].PaneID, out[i].Socket))
+		}
+	}
+	return out
+}
+
+// tmuxOps is Ops over every tmux server of a home: it finds the server a name or a pane id means and runs serverOps there.
+type tmuxOps struct {
+	tmux    string
+	missing bool   // no tmux binary
+	home    string // "" for a hook
+	only    string // the one server a hook's Ops knows
+	fleets  func() []string
+	// listed and lost are a watching host's: the servers its view says hold a name, and whether a server cannot be read now.
+	listed func(name string) []string
+	lost   func(socket string) bool
+}
+
+func newTmuxOps(home string, fleets func() []string) tmuxOps {
+	tmux, err := FindTmux()
+	return tmuxOps{tmux: tmux, missing: err != nil, home: home, fleets: fleets}
+}
+
+func (o tmuxOps) ready(ctx context.Context) error {
+	if o.missing {
+		return ErrHostUnavailable
+	}
+	return ctx.Err()
+}
+
+func (o tmuxOps) server(socket string) serverOps {
+	return serverOps{srv: NewServer(o.tmux, socket), missing: o.missing}
+}
+
+func sameFile(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ai, errA := os.Stat(a)
+	bi, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ai, bi)
+}
+
+// own gives the host's spelling of socket, and false for a socket that is not one of its servers'.
+func (o tmuxOps) own(socket string) (string, bool) {
+	if o.only != "" {
+		return o.only, sameFile(socket, o.only)
+	}
+	base := filepath.Base(socket)
+	station := socketIn(o.home)
+	if base == filepath.Base(station) && sameFile(filepath.Dir(socket), o.home) {
+		return station, true
+	}
+	dir, present, err := checkTmuxDirOnly(o.home)
+	if err != nil || !strings.HasSuffix(base, ".sock") {
+		return "", false
+	}
+	// A directory not made yet holds no server, so only its exact spelling can name one that is gone.
+	if present && !sameFile(filepath.Dir(socket), dir) || !present && filepath.Dir(socket) != dir {
+		return "", false
+	}
+	socket = filepath.Join(dir, base)
+	// tmux would follow a link to whatever server it names.
+	if _, err := os.Lstat(socket); !errors.Is(err, fs.ErrNotExist) && !ownSocket(socket) {
+		return "", false
+	}
+	return socket, true
+}
+
+// at gives the server a pane id names and the pane's id there.
+func (o tmuxOps) at(ctx context.Context, id PaneID) (server serverOps, socket string, pane PaneID, err error) {
+	if err := o.ready(ctx); err != nil {
+		return serverOps{}, "", "", err
+	}
+	raw, named, _ := strings.Cut(string(id), "@")
+	socket, ok := o.own(named)
+	if !ValidPaneID(raw) || named == "" || !ok {
+		return serverOps{}, "", "", fmt.Errorf("sessionhost: %q is not a pane id of this host", id)
+	}
+	return o.server(socket), socket, PaneID(raw), nil
+}
+
+// whileLost turns "no such pane or session" from a server that cannot be read into ErrHostUnavailable: it may still be there.
+func (o tmuxOps) whileLost(socket string, err error) error {
+	if o.lost != nil && (errors.Is(err, ErrPaneGone) || errors.Is(err, ErrNoSession)) && o.lost(socket) {
+		return fmt.Errorf("%w: %v", ErrHostUnavailable, err)
+	}
+	return err
+}
+
+// sockets is the station and every fleet server socket of the home.
+func (o tmuxOps) sockets() []string {
+	if o.only != "" {
+		return []string{o.only}
+	}
+	out := []string{socketIn(o.home)}
+	dir, present, err := checkTmuxDirOnly(o.home)
+	if err != nil || !present {
+		return out
+	}
+	listed, _ := filepath.Glob(filepath.Join(dir, "*.sock"))
+	for _, socket := range listed {
+		if ownSocket(socket) {
+			out = append(out, socket)
+		}
+	}
+	return out
+}
+
+// ask has every server at once whether it holds the session; silent is those that did not answer within DefaultReadBound.
+func (o tmuxOps) ask(ctx context.Context, sockets []string, name string) (yes, silent []string) {
+	errs := make([]error, len(sockets))
+	var wg sync.WaitGroup
+	for i, socket := range sockets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(ctx, DefaultReadBound)
+			defer cancel()
+			_, errs[i] = NewServer(o.tmux, socket).run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + name}})
+		}()
+	}
+	wg.Wait()
+	for i, socket := range sockets {
+		switch {
+		case errs[i] == nil:
+			yes = append(yes, socket)
+		case !errors.Is(classify(errs[i], false), ErrNoSession):
+			silent = append(silent, socket)
+		}
+	}
+	return yes, silent
+}
+
+// holder is the one server that has the session. A watching host asks the servers its view lists first,
+// so a hung server holds only its own sessions.
+func (o tmuxOps) holder(ctx context.Context, name string) (string, error) {
+	if err := o.ready(ctx); err != nil {
+		return "", err
+	}
+	var hits, silent []string
+	if o.listed != nil {
+		if listed := o.listed(name); len(listed) > 0 {
+			yes, quiet := o.ask(ctx, listed, name)
+			hits = append(yes, quiet...) // the view says it is there, and nothing says it is not
+		}
+	}
+	if len(hits) == 0 {
+		hits, silent = o.ask(ctx, o.sockets(), name)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	switch {
+	case len(hits) == 1:
+		return hits[0], nil
+	case len(hits) > 1:
+		slices.Sort(hits)
+		return "", fmt.Errorf("%w: %s is on %s", ErrAmbiguousSession, name, strings.Join(hits, ", "))
+	case len(silent) > 0:
+		return "", fmt.Errorf("%w: no server that answered has %s, and %s did not answer", ErrHostUnavailable, name, strings.Join(silent, ", "))
+	}
+	return "", fmt.Errorf("%w: %s", ErrNoSession, name)
+}
+
+// fleetSocket is where spec.Fleet's sessions run; "" is the station.
+func (o tmuxOps) fleetSocket(fleet string) (string, error) {
+	switch {
+	case o.only != "":
+		return "", errors.New("sessionhost: a hook's Ops starts no session")
+	case fleet == "":
+		return socketIn(o.home), nil
+	case o.fleets == nil:
+		return "", fmt.Errorf("sessionhost: opened without fleets, so no session starts on fleet %q", fleet)
+	}
+	return FleetSocket(o.home, fleet, o.fleets())
+}
+
+// startOn starts the session on the server at socket. A fleet server is never started here (tmux -N):
+// it must have its bell hook and options before its first session, which only the Set gives it (ADR 0070).
+func (o tmuxOps) startOn(ctx context.Context, socket string, spec SessionSpec) (PaneID, error) {
+	server := o.server(socket)
+	server.srv.noStart = spec.Fleet != ""
+	pane, err := server.StartSession(ctx, spec)
+	if err != nil {
+		text := err.Error()
+		switch {
+		case strings.Contains(text, "duplicate session"):
+			return "", fmt.Errorf("%w: %s", ErrSessionExists, spec.Name)
+		case server.srv.noStart && (strings.Contains(text, "no server running") || strings.Contains(text, "error connecting")):
+			return "", fmt.Errorf("%w: %v", ErrHostUnavailable, err)
+		}
+		return "", err
+	}
+	return encodePane(string(pane), socket), nil
+}
+
+func (o tmuxOps) StartSession(ctx context.Context, spec SessionSpec) (PaneID, error) {
+	if err := o.ready(ctx); err != nil {
+		return "", err
+	}
+	socket, err := o.fleetSocket(spec.Fleet)
+	if err != nil {
+		return "", err
+	}
+	switch _, err := o.holder(ctx, spec.Name); {
+	case err == nil || errors.Is(err, ErrAmbiguousSession):
+		return "", fmt.Errorf("%w: %s", ErrSessionExists, spec.Name)
+	case !errors.Is(err, ErrNoSession):
+		return "", err
+	}
+	if spec.Fleet != "" {
+		probe, cancel := context.WithTimeout(ctx, DefaultReadBound)
+		defer cancel()
+		server := NewServer(o.tmux, socket)
+		server.noStart = true
+		if _, ok := o.own(socket); !ok {
+			return "", fmt.Errorf("%w: %s is not a socket of yours", ErrHostUnavailable, socket)
+		}
+		if _, err := server.run(call{ctx: probe, args: []string{"list-sessions"}}); err != nil {
+			return "", fmt.Errorf("%w: fleet %s has no tmux server running: %v", ErrHostUnavailable, spec.Fleet, err)
+		}
+	}
+	return o.startOn(ctx, socket, spec)
+}
+
+func (o tmuxOps) StartPane(ctx context.Context, session string, spec PaneSpec) (PaneID, error) {
+	socket, err := o.holder(ctx, session)
+	if err != nil {
+		return "", err
+	}
+	pane, err := o.server(socket).StartPane(ctx, session, spec)
+	if err != nil {
+		return "", o.whileLost(socket, err)
+	}
+	return encodePane(string(pane), socket), nil
+}
+
+func (o tmuxOps) KillSession(ctx context.Context, name string) error {
+	socket, err := o.holder(ctx, name)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, o.server(socket).KillSession(ctx, name))
+}
+
+func (o tmuxOps) KillPane(ctx context.Context, id PaneID) error {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, server.KillPane(ctx, pane))
+}
+
+// HasSession is true for a name on two servers: it is there, though nothing is done by it.
+func (o tmuxOps) HasSession(ctx context.Context, name string) (bool, error) {
+	_, err := o.holder(ctx, name)
+	switch {
+	case err == nil || errors.Is(err, ErrAmbiguousSession):
+		return true, nil
+	case errors.Is(err, ErrNoSession):
+		return false, nil
+	}
+	return false, err
+}
+
+// where gives the server of t and t as that server takes it.
+func (o tmuxOps) where(ctx context.Context, t Target) (serverOps, string, Target, error) {
+	if t.Pane != "" {
+		server, socket, pane, err := o.at(ctx, t.Pane)
+		return server, socket, PaneTarget(pane), err
+	}
+	socket, err := o.holder(ctx, t.Session)
+	if err != nil {
+		return serverOps{}, "", t, err
+	}
+	return o.server(socket), socket, t, nil
+}
+
+func (o tmuxOps) SetOptions(ctx context.Context, t Target, opts []Option) error {
+	if len(opts) == 0 {
+		return o.ready(ctx)
+	}
+	server, socket, target, err := o.where(ctx, t)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, server.SetOptions(ctx, target, opts))
+}
+
+func (o tmuxOps) ReadOption(ctx context.Context, t Target, name string) (string, error) {
+	server, socket, target, err := o.where(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	value, err := server.ReadOption(ctx, target, name)
+	return value, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) ReadSession(ctx context.Context, name string) (Session, error) {
+	socket, err := o.holder(ctx, name)
+	if err != nil {
+		return Session{}, err
+	}
+	s, err := o.server(socket).ReadSession(ctx, name)
+	if err != nil {
+		return Session{}, o.whileLost(socket, err)
+	}
+	s.Socket = socket
+	return encodeRows([]Session{s})[0], nil
+}
+
+func (o tmuxOps) ReadSessions(ctx context.Context) ([]Session, error) {
+	if err := o.ready(ctx); err != nil {
+		return nil, err
+	}
+	read := func(deadline context.Context, tmux, socket string) ([]Session, error) {
+		both, cancel := context.WithCancel(deadline)
+		defer cancel()
+		defer context.AfterFunc(ctx, cancel)()
+		return readOnce(both, tmux, socket)
+	}
+	if o.only != "" {
+		deadline, cancel := context.WithTimeout(ctx, DefaultReadBound)
+		defer cancel()
+		rows, err := read(deadline, o.tmux, o.only)
+		for i := range rows {
+			rows[i].Socket = o.only
+		}
+		return encodeRows(rows), err
+	}
+	rows, err := readHome(o.tmux, o.home, DefaultReadBound, read)
+	return encodeRows(rows), err
+}
+
+func (o tmuxOps) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
+	socket, err := o.holder(ctx, session)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, o.server(socket).EndHarness(ctx, session, reason, grace))
+}
+
+func (o tmuxOps) Resize(ctx context.Context, id PaneID, cols, rows int) (Size, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return Size{}, err
+	}
+	size, err := server.Resize(ctx, pane, cols, rows)
+	return size, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) ResetSize(ctx context.Context, id PaneID) (Size, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return Size{}, err
+	}
+	size, err := server.ResetSize(ctx, pane)
+	return size, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) PasteMessage(ctx context.Context, id PaneID, text string) error {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, server.PasteMessage(ctx, pane, text))
+}
+
+func (o tmuxOps) SendText(ctx context.Context, id PaneID, text string) error {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, server.SendText(ctx, pane, text))
+}
+
+func (o tmuxOps) SendKey(ctx context.Context, id PaneID, key Key) error {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, server.SendKey(ctx, pane, key))
+}
+
+func (o tmuxOps) Capture(ctx context.Context, id PaneID) (string, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	out, err := server.Capture(ctx, pane)
+	return out, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) ReadPaneStartCommand(ctx context.Context, id PaneID) (string, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	out, err := server.ReadPaneStartCommand(ctx, pane)
+	return out, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) ReadPanePID(ctx context.Context, id PaneID) (int, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	pid, err := server.ReadPanePID(ctx, pane)
+	return pid, o.whileLost(socket, err)
+}
