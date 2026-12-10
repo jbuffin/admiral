@@ -57,6 +57,8 @@ type tmuxOps struct {
 	listed      func(name string) []string
 	lost        func(socket string) bool
 	stationLost func() bool
+	// readPanes stands in for one server's pane read in a test; nil in use.
+	readPanes func(context.Context, serverOps) ([]LivePane, error)
 }
 
 func newTmuxOps(home string, fleets func() []string) tmuxOps {

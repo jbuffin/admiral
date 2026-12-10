@@ -239,7 +239,11 @@ func (o tmuxOps) ReadLivePanes(ctx context.Context) ([]LivePane, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got[i], errs[i] = o.server(socket).ReadLivePanes(ctx)
+			read := o.readPanes
+			if read == nil {
+				read = func(ctx context.Context, srv serverOps) ([]LivePane, error) { return srv.ReadLivePanes(ctx) }
+			}
+			got[i], errs[i] = read(ctx, o.server(socket))
 		}()
 	}
 	wg.Wait()
