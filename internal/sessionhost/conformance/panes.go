@@ -122,13 +122,13 @@ func panes(t *testing.T, factory Factory, bot string) {
 		}
 	})
 
-	sub(t, "ListSessions is every session as the snapshot holds it", factory, bot, func(t *testing.T, r *rig) {
+	sub(t, "ReadSessions is every session as the snapshot holds it", factory, bot, func(t *testing.T, r *rig) {
 		lead := r.startShip("b-ship", false, [2]string{"fleet", "work"})
 		r.startShip("a-ship", false)
 		r.crewBoat(lead, "scout", "claude")
-		got, err := r.h.ListSessions(r.ctx)
+		got, err := r.h.ReadSessions(r.ctx)
 		if err != nil {
-			t.Fatalf("ListSessions: %v", err)
+			t.Fatalf("ReadSessions: %v", err)
 		}
 		var names []string
 		for _, s := range got {
@@ -137,7 +137,7 @@ func panes(t *testing.T, factory Factory, bot string) {
 			}
 		}
 		if !slices.Equal(names, []string{"a-ship", "b-ship"}) {
-			t.Fatalf("ListSessions names = %q, want both ships sorted by name", names)
+			t.Fatalf("ReadSessions names = %q, want both ships sorted by name", names)
 		}
 		i := slices.IndexFunc(got, func(s sessionhost.Session) bool { return s.Name == "b-ship" })
 		cached := r.mustSession("b-ship")

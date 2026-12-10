@@ -4,10 +4,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"unicode"
 )
 
-func (o tmuxOps) SetPaneBatches(ctx context.Context, list []PaneBatch) error {
+func (o serverOps) SetPaneBatches(ctx context.Context, list []PaneBatch) error {
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
@@ -65,7 +66,7 @@ func commandLine(cmds [][]string) (string, error) {
 	return strings.Join(lines, " ; "), nil
 }
 
-func (o tmuxOps) ReadOwnOption(ctx context.Context, pane PaneID, name string) (string, error) {
+func (o serverOps) ReadOwnOption(ctx context.Context, pane PaneID, name string) (string, error) {
 	if !optionName.MatchString(name) {
 		return "", fmt.Errorf("sessionhost: %q is not an option name", name)
 	}
@@ -80,7 +81,7 @@ func (o tmuxOps) ReadOwnOption(ctx context.Context, pane PaneID, name string) (s
 	return strings.TrimRight(out, "\n"), nil
 }
 
-func (o tmuxOps) ReadOptions(ctx context.Context, t Target, names []string) (map[string]string, error) {
+func (o serverOps) ReadOptions(ctx context.Context, t Target, names []string) (map[string]string, error) {
 	formats := make([]string, len(names))
 	for i, n := range names {
 		if !optionName.MatchString(n) {
@@ -104,14 +105,7 @@ func (o tmuxOps) ReadOptions(ctx context.Context, t Target, names []string) (map
 	return found, nil
 }
 
-func (o tmuxOps) ListSessions(ctx context.Context) ([]Session, error) {
-	if err := o.ready(ctx); err != nil {
-		return nil, err
-	}
-	return readSessions(o.lines(ctx, o.reading(), true))
-}
-
-func (o tmuxOps) ReadPaneSession(ctx context.Context, pane PaneID) (PaneSession, error) {
+func (o serverOps) ReadPaneSession(ctx context.Context, pane PaneID) (PaneSession, error) {
 	if err := needPane(pane); err != nil {
 		return PaneSession{}, err
 	}
@@ -138,15 +132,8 @@ func (o tmuxOps) ReadPaneSession(ctx context.Context, pane PaneID) (PaneSession,
 	return found, nil
 }
 
-func (o tmuxOps) ReadLivePanes(ctx context.Context) ([]LivePane, error) {
-	if err := o.ready(ctx); err != nil {
-		return nil, err
-	}
-	return o.srv.ReadLivePanes(ctx)
-}
-
 // writeUnit runs the writes as one tmux invocation.
-func (o tmuxOps) writeUnit(ctx context.Context, cmds [][]string, count int, pane bool) error {
+func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pane bool) error {
 	// A list split across invocations could show half of it, so too big is an error and nothing is sent.
 	list := batches(cmds)
 	if len(list) > 1 || tooBig(cmds) {
@@ -168,7 +155,7 @@ func checkOptions(opts []Option) (quiet bool, err error) {
 }
 
 // lines runs a read on srv and gives the lines it printed.
-func (o tmuxOps) lines(ctx context.Context, srv Server, utf8After bool) func(args ...string) ([]string, error) {
+func (o serverOps) lines(ctx context.Context, srv Server, utf8After bool) func(args ...string) ([]string, error) {
 	return func(args ...string) ([]string, error) {
 		out, err := srv.run(call{ctx: ctx, utf8After: utf8After, args: args})
 		if err != nil {
@@ -176,4 +163,106 @@ func (o tmuxOps) lines(ctx context.Context, srv Server, utf8After bool) func(arg
 		}
 		return strings.Split(strings.TrimRight(out, "\n"), "\n"), nil
 	}
+}
+
+// One call reaches one server, so every batch has to name a pane of the same one.
+func (o tmuxOps) SetPaneBatches(ctx context.Context, list []PaneBatch) error {
+	if err := o.ready(ctx); err != nil {
+		return err
+	}
+	var server serverOps
+	var socket string
+	var raw []PaneBatch
+	for _, b := range list {
+		if len(b.Options) == 0 {
+			continue
+		}
+		on, at, pane, err := o.at(ctx, b.Pane)
+		if err != nil {
+			return err
+		}
+		if socket != "" && at != socket {
+			return fmt.Errorf("sessionhost: one write takes the panes of one server, not of %s and %s", socket, at)
+		}
+		server, socket, b.Pane = on, at, pane
+		raw = append(raw, b)
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	return o.whileLost(socket, server.SetPaneBatches(ctx, raw))
+}
+
+func (o tmuxOps) ReadOwnOption(ctx context.Context, id PaneID, name string) (string, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	value, err := server.ReadOwnOption(ctx, pane, name)
+	return value, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) ReadOptions(ctx context.Context, t Target, names []string) (map[string]string, error) {
+	server, socket, target, err := o.where(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	found, err := server.ReadOptions(ctx, target, names)
+	return found, o.failed(socket, t, err)
+}
+
+func (o tmuxOps) ReadPaneSession(ctx context.Context, id PaneID) (PaneSession, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return PaneSession{}, err
+	}
+	found, err := server.ReadPaneSession(ctx, pane)
+	if err != nil {
+		return PaneSession{}, o.whileLost(socket, err)
+	}
+	for i := range found.Panes {
+		found.Panes[i].ID = encodePane(string(found.Panes[i].ID), socket)
+	}
+	return found, nil
+}
+
+// ReadLivePanes asks every server at once; one that does not answer drops only its own panes.
+func (o tmuxOps) ReadLivePanes(ctx context.Context) ([]LivePane, error) {
+	if err := o.ready(ctx); err != nil {
+		return nil, err
+	}
+	sockets := o.sockets()
+	got := make([][]LivePane, len(sockets))
+	errs := make([]error, len(sockets))
+	var wg sync.WaitGroup
+	for i, socket := range sockets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got[i], errs[i] = o.server(socket).ReadLivePanes(ctx)
+		}()
+	}
+	wg.Wait()
+	var panes []LivePane
+	var err error
+	failed := 0
+	for i, e := range errs {
+		if e != nil {
+			failed++
+			err = e
+			continue
+		}
+		panes = append(panes, got[i]...)
+	}
+	if failed < len(sockets) {
+		err = nil
+	}
+	return panes, err
+}
+
+func (o serverOps) ReadLivePanes(ctx context.Context) ([]LivePane, error) {
+	if err := o.ready(ctx); err != nil {
+		return nil, err
+	}
+	return o.srv.ReadLivePanes(ctx)
 }

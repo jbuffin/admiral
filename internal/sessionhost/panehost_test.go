@@ -94,9 +94,9 @@ func TestPaneReadsKeepNonASCIIValuesWithNoUTF8Locale(t *testing.T) {
 				t.Errorf("ReadOptions = %q, %v; want %q", got["name"], err, value)
 			}
 			tmuxRun(t, tmux, sock, "-u", "set-option", "-t", "ship", "@admiral-name", value)
-			sessions, err := ops.ListSessions(ctx)
+			sessions, err := ops.ReadSessions(ctx)
 			if err != nil || len(sessions) != 1 || sessions[0].Options["name"] != value {
-				t.Errorf("ListSessions = %+v, %v; want the one session named %q", sessions, err, value)
+				t.Errorf("ReadSessions = %+v, %v; want the one session named %q", sessions, err, value)
 			}
 		})
 	}
@@ -195,15 +195,15 @@ func TestSetPaneBatchesWithStateOptionsLeavesThePaneAsTodaysCallDoes(t *testing.
 	}
 }
 
-func TestListSessionsMatchesReadOnce(t *testing.T) {
+func TestReadSessionsMatchesReadOnce(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
 	_, sock := tmuxRig(t, tmux)
 	ops, ctx := OpenAt(tmux, sock), context.Background()
 
-	none, err := ops.ListSessions(ctx)
+	none, err := ops.ReadSessions(ctx)
 	if err != nil || len(none) != 0 {
-		t.Fatalf("ListSessions with no server = %+v, %v; want none and no error", none, err)
+		t.Fatalf("ReadSessions with no server = %+v, %v; want none and no error", none, err)
 	}
 	newPane(t, tmux, sock, "zulu")
 	newPane(t, tmux, sock, "alpha")
@@ -215,9 +215,12 @@ func TestListSessionsMatchesReadOnce(t *testing.T) {
 	if err != nil || len(want) != 2 {
 		t.Fatalf("ReadOnce = %+v, %v; want two sessions", want, err)
 	}
-	got, err := ops.ListSessions(ctx)
+	for i := range want {
+		want[i].Socket = sock // Ops says which server a row is from
+	}
+	got, err := ops.ReadSessions(ctx)
 	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("ListSessions = %+v, %v; want %+v as ReadOnce reads it", got, err, want)
+		t.Errorf("ReadSessions = %+v, %v; want %+v as ReadOnce reads it", got, err, want)
 	}
 }
 
