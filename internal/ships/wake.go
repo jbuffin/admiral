@@ -188,8 +188,7 @@ type wakeOpts struct {
 	noResume bool
 	bare     bool   // a record with no resume text launches with the prompt as given, even an empty one
 	text     string // the launch text: the launcher builds the prompt from it and the resolved skill
-	// handPrompt builds a prompt no skill parses from the record and the ship-context document. Every other wake's prompt
-	// is parsed by a skill, so it never carries the document: the context file reaches those through the hook.
+	// handPrompt carries the ship-context document in a prompt no skill parses; a parsed one gets it through the hook instead.
 	handPrompt func(rec moor.Record, doc string) string
 }
 

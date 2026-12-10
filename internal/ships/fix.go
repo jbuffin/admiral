@@ -19,8 +19,7 @@ type FixOffer struct {
 	Problems []moor.PRProblems `json:"problems"`
 }
 
-// fixRound decides the whole-ship fix round for rec from the wake state and answers given. The caller holds no lock.
-// A ship with no resume text has one only for a conflict, since Admiral's own prompt asks for nothing else.
+// fixRound decides rec's fix round, for the caller holding no lock; a no-resume ship has one only for a conflict, all its prompt asks.
 func (s *Service) fixRound(rec moor.Record, state moor.WakeState, answers map[string]moor.Status) (moor.FixRound, bool) {
 	round, ok := moor.DecideFixRound(moor.WakeInput{Record: rec, State: state, Answers: answers, Reviewers: s.wakeReviewers(rec), Now: time.Now().UTC()})
 	conflicting := func(p moor.PRProblems) bool { return p.Conflicts || p.ConflictsWithBase != "" }

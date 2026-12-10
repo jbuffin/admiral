@@ -238,7 +238,7 @@ func wokenOnceFor(t *testing.T, w *world, ship shipJSON, report string, wantProm
 	}
 	r := w.record(ship.Session)
 	wantPrompt(r.argv[len(r.argv)-1])
-	feedback = w.readFile(filepath.Join(w.work, "widgets", ".admiral", "untrusted", "feedback-1.md"))
+	feedback = w.readFile(filepath.Join(r.cwd, ".admiral", "untrusted", "feedback-1.md"))
 	w.exitWith(byName(w.in.ships(t))[ship.Name], report)
 	w.in.waitShipsList(t, "the ship moored again", func(l []shipJSON) bool { return byName(l)[ship.Name].Status == "moored" })
 	w.kickMoored()

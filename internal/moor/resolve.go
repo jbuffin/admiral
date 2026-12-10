@@ -41,8 +41,7 @@ func ResolvePrompt(prs []string, conflicts []PRProblems) string {
 	return b.String()
 }
 
-// MooredResolvePrompt starts a round of a moored ship with no resume text, which no skill parses; it holds the same
-// GitHub text as ResolvePrompt, and the rest stays in the round's feedback file.
+// MooredResolvePrompt starts a no-resume round: it holds no more GitHub text than ResolvePrompt, since a prompt is obeyed.
 func MooredResolvePrompt(prs []string, conflicts []PRProblems, round int) string {
 	var b strings.Builder
 	b.WriteString("Admiral: this ship is moored, and its own work has merge conflicts.\n")
