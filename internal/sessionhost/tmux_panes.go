@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 )
 
@@ -132,6 +133,9 @@ func (o serverOps) ReadPaneSession(ctx context.Context, pane PaneID) (PaneSessio
 	return found, nil
 }
 
+// writePipeWait is how long a write waits for its output once its client is gone.
+const writePipeWait = 100 * time.Millisecond
+
 // writeUnit runs the writes as one tmux invocation.
 func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pane bool, limit int) error {
 	// A list split across invocations could show half of it, so too big is an error and nothing is sent.
@@ -139,7 +143,14 @@ func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pa
 	if len(list) > 1 || tooBig(cmds, limit) {
 		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments a command", count, limit, maxArgs)}
 	}
-	_, err := o.srv.run(call{ctx: ctx, args: list[0]})
+	srv := o.srv
+	if end, ok := ctx.Deadline(); ok {
+		// A hung server holds a killed client's pipes, so the wait for them comes out of the caller's deadline.
+		early, cancel := context.WithDeadline(ctx, end.Add(-writePipeWait))
+		defer cancel()
+		ctx, srv = early, srv.WithWaitDelay(writePipeWait)
+	}
+	_, err := srv.run(call{ctx: ctx, args: list[0]})
 	return classify(err, pane)
 }
 
