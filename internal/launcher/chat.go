@@ -285,14 +285,14 @@ func (l *Launcher) StartChat(key string) error {
 	// A chat on any server, the station's from before included, is this fleet's chat.
 	if l.Fleets != nil {
 		// Unread servers would hide a chat, and a second one would be started.
-		own, serr := l.FleetServer(fleet.Key)
-		if serr != nil {
+		// A fleet with no socket is refused as that, not as servers still unread.
+		if _, serr := l.FleetServer(fleet.Key); serr != nil {
 			return serr
 		}
-		if serr := l.viewReady(own); serr != nil {
+		if serr := l.viewReady(fleet.Key); serr != nil {
 			return serr
 		}
-		switch socks := l.Fleets.SocketsOf(session); {
+		switch socks := l.socketsOf(session); {
 		case len(socks) > 1:
 			slices.Sort(socks)
 			return refuse(http.StatusConflict, "the chat is on more than one tmux server: %s", strings.Join(socks, ", "))

@@ -188,9 +188,13 @@ func TmuxServers(h SessionHost) (view Servers, station *Host, ok bool) {
 	return t.view, t.host, true
 }
 
-// StartAt is Start for a caller that holds the tmux path and the station socket, home/tmux.sock, and has no fleet list; it also gives the *Host under it: Run it once. Transitional: it goes with the last such caller.
-func StartAt(tmux, sock string) (SessionHost, *Host) {
-	h := hostOver(tmuxOps{tmux: tmux, missing: noBinary(tmux), home: filepath.Dir(sock)})
+// StartAt is Start for a caller that holds the tmux path and the station socket, home/tmux.sock; it also gives the *Host under it: Run it once. With no fleet list it starts nothing on a fleet. Transitional: it goes with the last such caller.
+func StartAt(tmux, sock string, fleets ...func() []string) (SessionHost, *Host) {
+	ops := tmuxOps{tmux: tmux, missing: noBinary(tmux), home: filepath.Dir(sock)}
+	if len(fleets) > 0 {
+		ops.fleets = fleets[0]
+	}
+	h := hostOver(ops)
 	return h, h.host
 }
 

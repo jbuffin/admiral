@@ -21,19 +21,10 @@ type viewFleets struct {
 	lost map[string]bool
 }
 
-func (viewFleets) Ensure(context.Context, string) error    { return nil }
-func (viewFleets) AwaitRead(context.Context, string) error { return nil }
+func (viewFleets) EnsureFleet(context.Context, string) error { return nil }
+func (viewFleets) AwaitRead(context.Context, string) error   { return nil }
 func (v viewFleets) Snapshot() ([]sessionhost.Session, map[string]bool) {
 	return v.rows, v.lost
-}
-func (v viewFleets) SocketsOf(name string) []string {
-	var out []string
-	for _, r := range v.rows {
-		if r.Name == name {
-			out = append(out, r.Socket)
-		}
-	}
-	return out
 }
 
 // allBut holds every session name but those of the free names, as another station's ships do.
@@ -112,13 +103,16 @@ func TestTwoLaunchesRacingForOneNameIntoTwoFleetsGetDifferentNames(t *testing.T)
 		{Key: "work", Name: "Work", SearchRoots: []string{dir}, Harnesses: []config.Harness{dock}},
 		{Key: "home", Name: "Home", SearchRoots: []string{dir}, Harnesses: []config.Harness{dock}}}}
 	station := filepath.Join(home, "tmux.sock")
-	host := sessionhost.New(fake.Path, station)
-	set := sessionhost.NewSet(fake.Path, home, host)
+	host, _ := sessionhost.StartAt(fake.Path, station, func() []string { return []string{"work", "home"} })
+	view, _, ok := sessionhost.TmuxServers(host)
+	if !ok {
+		t.Fatal("StartAt's host has no tmux servers")
+	}
+	set := view.(*sessionhost.Set)
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	// The set is ready only once the station is.
 	go host.Run(ctx)
-	go set.Run(ctx, nil)
 	select {
 	case <-set.Ready():
 	case <-time.After(10 * time.Second):
@@ -128,7 +122,7 @@ func TestTwoLaunchesRacingForOneNameIntoTwoFleetsGetDifferentNames(t *testing.T)
 	if err := set.Ensure(ctx, work); err != nil {
 		t.Fatal(err)
 	}
-	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: set, EnsureTimeout: time.Hour,
+	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: host, EnsureTimeout: time.Hour,
 		Elsewhere: allBut(names[7]), Config: func() *config.Config { return cfg }}
 	launch := func(fleet string) (<-chan string, <-chan error) {
 		session, failed := make(chan string, 1), make(chan error, 1)
@@ -221,14 +215,17 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 	}
 	fake.Mute(work)
 	station := filepath.Join(home, "tmux.sock")
-	host := sessionhost.New(fake.Path, station)
-	set := sessionhost.NewSet(fake.Path, home, host)
+	host, _ := sessionhost.StartAt(fake.Path, station, func() []string { return []string{"work", "home"} })
+	view, _, ok := sessionhost.TmuxServers(host)
+	if !ok {
+		t.Fatal("StartAt's host has no tmux servers")
+	}
+	set := view.(*sessionhost.Set)
 	set.ReadBound = 50 * time.Millisecond
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go host.Run(ctx)
-	go set.Run(ctx, nil)
-	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: set, Config: func() *config.Config { return cfg }}
+	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: host, Config: func() *config.Config { return cfg }}
 	request := Request{Fleet: "home", Harness: "claude", Dir: dir, Skill: Skill{Kind: "none"}}
 
 	if _, lerr := l.Launch(request); lerr != nil {

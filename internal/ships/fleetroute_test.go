@@ -67,7 +67,7 @@ func newBoundFixture(t *testing.T, bound time.Duration, wrap ...func(short strin
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	f.ctx = ctx
-	host, station := sessionhost.StartAt(path, f.stationSock)
+	host, station := sessionhost.StartAt(path, f.stationSock, func() []string { return []string{"work", "home"} })
 	view, _, ok := sessionhost.TmuxServers(host)
 	if !ok {
 		t.Fatal("StartAt's host has no tmux servers")

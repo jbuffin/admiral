@@ -102,11 +102,8 @@ func (h *tmuxHost) StartSession(ctx context.Context, spec SessionSpec) (PaneID, 
 		return "", err
 	}
 	if spec.Fleet != "" {
-		if err := h.set.Ensure(ctx, socket); err != nil {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "", fmt.Errorf("%w: %v", ErrHostUnavailable, err)
+		if err := h.ensure(ctx, socket); err != nil {
+			return "", err
 		}
 	}
 	pane, err := h.startOn(ctx, socket, spec)
@@ -119,8 +116,33 @@ func (h *tmuxHost) StartSession(ctx context.Context, spec SessionSpec) (PaneID, 
 	return pane, err
 }
 
-func (h *tmuxHost) EnsureFleet(context.Context, string) error {
-	return errors.New("not implemented")
+func (h *tmuxHost) EnsureFleet(ctx context.Context, fleet string) error {
+	if h.missing {
+		return ErrHostUnavailable
+	}
+	socket, err := h.fleetSocket(fleet)
+	if err != nil {
+		return err
+	}
+	return h.ensure(ctx, socket)
+}
+
+func (h *tmuxHost) ensure(ctx context.Context, socket string) error {
+	if err := h.set.Ensure(ctx, socket); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w: %v", ErrHostUnavailable, err)
+	}
+	return nil
+}
+
+// SyncSocket reads one server alone, for a caller that knows where it just wrote; it never waits on another.
+func (h *tmuxHost) SyncSocket(ctx context.Context, socket string) error {
+	if h.set == nil {
+		return ErrHostUnavailable
+	}
+	return h.set.SyncSocket(ctx, socket)
 }
 
 func (h *tmuxHost) Snapshot() ([]Session, map[string]bool) {

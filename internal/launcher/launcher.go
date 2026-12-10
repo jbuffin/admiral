@@ -258,16 +258,15 @@ type Launched struct {
 	Options map[string]string // without the @admiral- prefix
 }
 
-// Fleets is what a launch needs from the set of Fleet tmux servers.
+// Fleets is what a launch needs from the session host over the Fleet servers.
 type Fleets interface {
-	Ensure(ctx context.Context, socket string) error
-	// AwaitRead waits for the server on socket, and only up to a bound for the others.
-	AwaitRead(ctx context.Context, socket string) error
+	EnsureFleet(ctx context.Context, fleet string) error
+	// AwaitRead waits for the fleet's server, and only up to a bound for the others.
+	AwaitRead(ctx context.Context, fleet string) error
 	Snapshot() (sessions []sessionhost.Session, lost map[string]bool)
-	SocketsOf(name string) []string
 }
 
-var _ Fleets = (*sessionhost.Set)(nil)
+var _ Fleets = sessionhost.SessionHost(nil)
 
 type Launcher struct {
 	Tmux   string // the tmux binary
@@ -608,7 +607,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if serr != nil {
 		return nil, serr
 	}
-	if serr := l.viewReady(sock); serr != nil {
+	if serr := l.viewReady(fleet.Key); serr != nil {
 		return nil, serr
 	}
 	name, session, err := l.holdName(req, branchDir)
@@ -799,7 +798,7 @@ func (l *Launcher) startOn(fleet string) (string, *Error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
-	if err := l.Fleets.Ensure(ctx, sock); err != nil {
+	if err := l.Fleets.EnsureFleet(ctx, fleet); err != nil {
 		return "", refuse(http.StatusServiceUnavailable, "the fleet's tmux server cannot be started: %s", err)
 	}
 	return sock, nil
@@ -821,15 +820,15 @@ func (l *Launcher) FleetServer(fleet string) (string, *Error) {
 	return sock, nil
 }
 
-// viewReady waits until the station and the server on sock have been read: before that, a live name there can be
+// viewReady waits until the station and the fleet's server have been read: before that, a live name there can be
 // unlisted. Another fleet's server holds it only up to the view's bound.
-func (l *Launcher) viewReady(sock string) *Error {
+func (l *Launcher) viewReady(fleet string) *Error {
 	if l.Fleets == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
-	if err := l.Fleets.AwaitRead(ctx, sock); err != nil {
+	if err := l.Fleets.AwaitRead(ctx, fleet); err != nil {
 		return refuse(http.StatusServiceUnavailable, "Admiral has not finished reading its tmux servers")
 	}
 	return nil
@@ -880,6 +879,18 @@ func (l *Launcher) holdName(req Request, branchDir string) (name, session string
 	}
 	st.picked[session] = &nameHold{}
 	return name, session, nil
+}
+
+// socketsOf is the servers whose rows include the session, a lost one's held rows among them.
+func (l *Launcher) socketsOf(session string) []string {
+	var out []string
+	rows, _ := l.Fleets.Snapshot()
+	for _, r := range rows {
+		if r.Name == session && !slices.Contains(out, r.Socket) {
+			out = append(out, r.Socket)
+		}
+	}
+	return out
 }
 
 // releaseName gives the name back once the live names show its session, or the launch made none. A view that does not

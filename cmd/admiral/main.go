@@ -617,8 +617,8 @@ func serve(args []string) error {
 	inboxService.OnSettled = chatService.InboxSettled
 	shipService.Launcher.BeforeChat = chatService.WithdrawQuestions
 	// Guarded: a nil Set stored in the interface would not read as nil.
-	if fleetSet, ok := servers.(*sessionhost.Set); ok {
-		shipService.Launcher.Fleets = fleetSet
+	if _, ok := servers.(*sessionhost.Set); ok {
+		shipService.Launcher.Fleets = sessionHost
 	}
 	shipService.ChatPrompt = chatService.PromptKey
 	shipService.PromptKey = chatService.PromptKey
