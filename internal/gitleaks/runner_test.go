@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/gitleaks"
 )
 
@@ -204,13 +204,13 @@ func TestAnEndedScanKillsTheProcessesAWrapperForked(t *testing.T) {
 			}
 		}
 	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	t.Cleanup(func() { _ = childproc.KillPID(pid) })
 	cancel()
 	if got := <-result; got.State != gitleaks.Failed {
 		t.Fatalf("result = %+v, want failed", got)
 	}
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if syscall.Kill(pid, 0) != nil {
+		if !childproc.Alive(pid) {
 			return
 		}
 	}

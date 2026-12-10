@@ -11,8 +11,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 const (
@@ -136,14 +137,11 @@ func (r Runner) run(ctx context.Context, bin, dir string, env []string, stdin []
 	cmd.Stdin = bytes.NewReader(stdin)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	// A wrapper script may fork the real scanner, so a timeout kills the whole group, not just the child.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if cmd.Cancel != nil {
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	}
+	// A wrapper script may fork the real scanner, so a timeout kills the whole tree, not just the child.
+	tree := childproc.New(cmd)
 	// A killed gitleaks may leave a child holding the pipes; don't wait on them forever.
 	cmd.WaitDelay = 2 * time.Second
-	err = cmd.Run()
+	err = tree.Run()
 	return out.Bytes(), errOut.Bytes(), err
 }
 

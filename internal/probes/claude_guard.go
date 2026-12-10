@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
 
@@ -79,11 +80,10 @@ func runClaudeGuard(ctx context.Context, t Target) Outcome {
 		"--model", "haiku", "--allowedTools", "Bash", "-p", prompt)
 	cmd.Dir = runDir
 	cmd.Env = probeEnv(h.Environ(), filepath.Join(bundle, "bin"), runDir, nonce)
-	capabilities.InOwnGroup(cmd)
 	cmd.WaitDelay = time.Second // a descendant holding the pipe open must not outlive the timeout
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	runErr := childproc.New(cmd).Run()
 
 	if ctx.Err() != nil {
 		// A canceled run is dropped by the runner; only the time limit is a result.

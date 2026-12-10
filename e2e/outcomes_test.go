@@ -11,9 +11,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 type outRec = map[string]any
@@ -190,7 +191,7 @@ func (w *world) killPane(session string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	if err := childproc.KillPID(pid); err != nil {
 		w.t.Fatalf("kill pane process %d: %v", pid, err)
 	}
 }

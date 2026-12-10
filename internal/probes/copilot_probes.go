@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
@@ -113,11 +114,10 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 		}
 	}
 	cmd.Env = append(fenceEnv(env), "COPILOT_HOME="+home, "COPILOT_PLUGIN_DIR_ONLY=true")
-	capabilities.InOwnGroup(cmd)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	runErr := childproc.New(cmd).Run()
 	if ctx.Err() != nil {
 		return Outcome{Detail: "copilot did not finish before the probe's time limit"}
 	}

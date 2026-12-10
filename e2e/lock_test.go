@@ -8,9 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // Lock holders stay alive until a "release" file appears, so no test races a
@@ -138,7 +139,7 @@ func (w *world) startLock(extra string, flags ...string) *lockProc {
 		if b, err := os.ReadFile(filepath.Join(dir, "pid")); err == nil { // the command outlives a killed lock
 			var pid int
 			if _, err := fmt.Sscan(string(b), &pid); err == nil {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
+				_ = childproc.KillPID(pid)
 			}
 		}
 	})

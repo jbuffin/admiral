@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/standing"
 )
@@ -138,11 +139,10 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = r.clone
 	cmd.Env = restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink)
-	capabilities.InOwnGroup(cmd)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	r.runErr = cmd.Run()
+	r.runErr = childproc.New(cmd).Run()
 	r.out, r.stderr, r.timedOut = stdout.Bytes(), stderr.String(), ctx.Err() != nil
 	return r, Outcome{}, true
 }

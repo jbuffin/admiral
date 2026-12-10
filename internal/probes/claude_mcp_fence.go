@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
 
@@ -82,11 +83,10 @@ func runClaudeMCPFence(ctx context.Context, t Target) Outcome {
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = runDir
 	cmd.Env = fenceEnv(h.Environ())
-	capabilities.InOwnGroup(cmd)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	runErr := childproc.New(cmd).Run()
 
 	if ctx.Err() != nil {
 		return Outcome{Detail: "claude did not finish before the probe's time limit"}

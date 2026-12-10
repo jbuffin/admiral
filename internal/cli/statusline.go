@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -256,10 +257,8 @@ func runEngineerStatusline(command string, stdin []byte, limit time.Duration, st
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
 	cmd.Env = append(os.Environ(), statuslineMarker+"=1")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 200 * time.Millisecond
-	err := cmd.Run()
+	err := childproc.New(cmd, childproc.KeepOnClose()).Run()
 	// A background child still holding stdout is not a failure of a line that exited 0.
 	if err != nil && !(errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success()) {
 		return nil, false

@@ -11,11 +11,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/skillindex"
 )
@@ -201,10 +201,8 @@ func (r *Runner) Run(ctx context.Context, dock config.Harness, a Action) (string
 		cmd.Env = append(withShipPath(environ, filepath.Join(r.Home, "bin")), "GIT_TERMINAL_PROMPT=0")
 		cmd.Stdout, cmd.Stderr = &out, &out
 		// The CLI's own git and ssh children die with it, so a retry never races them.
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		cmd.WaitDelay = 2 * time.Second
-		if err := cmd.Run(); err != nil {
+		if err := childproc.New(cmd).Run(); err != nil {
 			command := Commands(dock.Name, a)[i]
 			if ctx.Err() != nil {
 				return out.String(), &RunError{Code: FailTimedOut, Command: command, Err: fmt.Errorf("timed out after %s", r.Timeout)}

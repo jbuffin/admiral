@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 type Options struct {
@@ -141,29 +143,30 @@ func Run(o Options) int {
 }
 
 type server struct {
-	cmd    *exec.Cmd
+	tree   *childproc.Tree
 	exited chan struct{}
 }
 
 // stop ends the server and everything it started, and leaves no socket behind. A server that
 // has already exited was reaped, so its pid may be anyone's now: no group is signaled then.
 func (s *server) stop(o Options) {
-	if s != nil && s.cmd.Process != nil {
-		pgid := s.cmd.Process.Pid
+	if s != nil {
 		if !closed(s.exited) {
-			_ = syscall.Kill(-pgid, syscall.SIGTERM)
-			select {
-			case <-s.exited:
-			case <-time.After(time.Second):
+			if !errors.Is(s.tree.Stop(), errors.ErrUnsupported) {
+				select {
+				case <-s.exited:
+				case <-time.After(time.Second):
+				}
 			}
 			if !closed(s.exited) {
-				_ = syscall.Kill(-pgid, syscall.SIGKILL)
+				_ = s.tree.Kill()
 				select {
 				case <-s.exited:
 				case <-time.After(time.Second):
 				}
 			}
 		}
+		_ = s.tree.Close()
 	}
 	removeSocket(o)
 }
@@ -249,11 +252,11 @@ func startServer(o Options, wait time.Duration, sigs <-chan os.Signal) (srv *ser
 	args := append([]string{"app-server", "--listen", "unix://" + o.Socket}, serverFlags(o.Args)...)
 	cmd := exec.Command(o.Exe, args...)
 	// stdin and stdout are /dev/null (nil): the server must not draw on or read the TUI's terminal.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	tree := childproc.New(cmd)
+	if err := tree.Start(); err != nil {
 		return nil, err.Error(), 0
 	}
-	s := &server{cmd: cmd, exited: make(chan struct{})}
+	s := &server{tree: tree, exited: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(s.exited) }()
 
 	deadline := time.After(wait)

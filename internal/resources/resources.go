@@ -9,9 +9,9 @@ import (
 	"slices"
 	"sort"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -151,13 +151,14 @@ func (s *Set) checkAll(wait bool) {
 	wg.Wait()
 }
 
-// run puts the check in its own process group so a timeout kills the children too.
+// run starts the check as a process tree so a timeout kills the children too.
 func (s *Set) run(argv []string) bool {
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	tree := childproc.New(cmd)
+	if err := tree.Start(); err != nil {
 		return false
 	}
+	defer tree.Close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	timer := time.NewTimer(s.opt.CheckTimeout)
@@ -166,7 +167,7 @@ func (s *Set) run(argv []string) bool {
 	case err := <-done:
 		return err == nil
 	case <-timer.C:
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = tree.Kill()
 		<-done
 		return false
 	}
