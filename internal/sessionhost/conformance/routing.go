@@ -198,6 +198,28 @@ func routing(t *testing.T, factory Factory, bot string) {
 		}
 	})
 
+	multi(t, "a lost station holds a launch into a fleet", factory, bot, func(t *testing.T, r *rig) {
+		r.loseStation()
+		_, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: "late", Fleet: r.fleets[1], Dir: t.TempDir(), Argv: []string{r.bot, filepath.Join(t.TempDir(), "gate")}})
+		if !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("StartSession into a fleet with a lost station = %v, want ErrHostUnavailable", err)
+		}
+	})
+
+	multi(t, "a lost station may hold any name, so a write by name is refused", factory, bot, func(t *testing.T, r *rig) {
+		a := r.loseStation()
+		title := []sessionhost.Option{set("title", "x")}
+		if err := r.h.SetOptions(r.ctx, sessionhost.SessionTarget("a"), title); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("SetOptions by name with a lost station = %v, want ErrHostUnavailable", err)
+		}
+		if err := r.h.KillSession(r.ctx, "a"); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("KillSession with a lost station = %v, want ErrHostUnavailable", err)
+		}
+		if got, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(a.pane), "title"); err != nil || got != "" {
+			t.Errorf("a after the refused writes: title %q, %v; want it there and unwritten", got, err)
+		}
+	})
+
 	multi(t, "a fleet server that is gone leaves the others and restarts on the next start", factory, bot, func(t *testing.T, r *rig) {
 		if r.crashFleet == nil {
 			t.Skip("one server cannot be ended alone")
@@ -359,6 +381,24 @@ func multi(t *testing.T, name string, factory Factory, bot string, body func(*te
 		})
 		body(t, r)
 	})
+}
+
+// loseStation starts a ship on the first fleet and one on the station, then ends the station's server for good.
+func (r *rig) loseStation() ship {
+	r.t.Helper()
+	if r.hold == nil {
+		r.t.Skip("the host's connection cannot be held")
+	}
+	r.hold()
+	r.run()
+	ev := r.subscribe()
+	a := r.startOn(r.fleets[0], "a")
+	r.startOn("", "s")
+	r.sync()
+	station := r.row("s").Socket
+	r.crash()
+	r.expect(ev, "Reset from the station", func(e sessionhost.Event) bool { return e.Kind == sessionhost.Reset && e.Socket == station })
+	return a
 }
 
 func (r *rig) needFleets() {
