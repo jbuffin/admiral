@@ -47,6 +47,30 @@ func TestAShipWithNoResumeTextWakesForAStackThatConflictsWithItsBase(t *testing.
 	}
 }
 
+func TestTheRoundOfAShipWithNoResumeTextIsForItsLowestConflictingPR(t *testing.T) {
+	in := fixInput(failing("CI / test"), conflicting())
+	in.NoResume = true
+
+	round, ok := DecideFixRound(in)
+	d := settled(t, in)
+
+	if !ok || round.PR != wpr2 {
+		t.Errorf("Fix round = %v on %q, want one on %s", ok, round.PR, wpr2)
+	}
+	if !d.Wake || d.PR != wpr2 {
+		t.Errorf("Wake = %v on %q, want a wake on %s", d.Wake, d.PR, wpr2)
+	}
+}
+
+func TestAShipWithNoResumeTextHasNoFixRoundWithoutAConflict(t *testing.T) {
+	in := fixInput(failing("CI / test"), behindStrict())
+	in.NoResume = true
+
+	if round, ok := DecideFixRound(in); ok {
+		t.Errorf("Fix round on %q, want none with no conflict", round.PR)
+	}
+}
+
 func TestAShipWithNoResumeTextDoesNotWakeWithoutAConflict(t *testing.T) {
 	review := wOpen()
 	review.Reviews = []Review{wRev("R1", wUser("jbuffin"), "CHANGES_REQUESTED", "rename it", wEv)}

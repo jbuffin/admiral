@@ -16,6 +16,8 @@ type PRProblems struct {
 	ConflictsWithBase string   `json:"conflicts_with_base,omitempty"`
 }
 
+func (p PRProblems) conflicted() bool { return p.Conflicts || p.ConflictsWithBase != "" }
+
 // ProblemsOf reports the merge problems of an open PR from its last answer: by state now, whether or not a wake event was seen.
 func ProblemsOf(url string, st Status) (PRProblems, bool) {
 	if st.State != "OPEN" {
@@ -33,7 +35,7 @@ func ProblemsOf(url string, st Status) (PRProblems, bool) {
 
 // FixRound is the whole-ship feedback round Fix PR and Fix stack start.
 type FixRound struct {
-	PR       string // the lowest covered PR with a merge problem
+	PR       string // the lowest covered PR with a merge problem the round is for
 	Problems []PRProblems
 	Stack    bool // the round covers more than one PR
 	Feedback string
@@ -41,7 +43,7 @@ type FixRound struct {
 }
 
 // DecideFixRound is one hand round for every answered OPEN PR the ship authored, carrying their merge problems and all waiting feedback.
-// It reports false when none of them has a merge problem.
+// It reports false when none of them has a merge problem, or a conflict where there is no resume text.
 func DecideFixRound(in WakeInput) (FixRound, bool) {
 	in.Record.PRs = slices.DeleteFunc(slices.Clone(in.Record.PRs), func(u string) bool { return slices.Contains(in.Record.Reviewing, u) })
 	found, next, _, _, _ := scan(in)
@@ -57,7 +59,7 @@ func DecideFixRound(in WakeInput) (FixRound, bool) {
 		p, bad := ProblemsOf(pr, in.Answers[pr])
 		if bad {
 			out.Problems = append(out.Problems, p)
-			if out.PR == "" {
+			if out.PR == "" && (!in.NoResume || p.conflicted()) {
 				out.PR = pr
 			}
 		}

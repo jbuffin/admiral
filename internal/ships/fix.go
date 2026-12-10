@@ -19,14 +19,9 @@ type FixOffer struct {
 	Problems []moor.PRProblems `json:"problems"`
 }
 
-// fixRound decides rec's fix round, for the caller holding no lock; a no-resume ship has one only for a conflict, all its prompt asks.
+// fixRound decides rec's fix round, for the caller holding no lock.
 func (s *Service) fixRound(rec moor.Record, state moor.WakeState, answers map[string]moor.Status) (moor.FixRound, bool) {
-	round, ok := moor.DecideFixRound(moor.WakeInput{Record: rec, State: state, Answers: answers, Reviewers: s.wakeReviewers(rec), Now: time.Now().UTC()})
-	conflicting := func(p moor.PRProblems) bool { return p.Conflicts || p.ConflictsWithBase != "" }
-	if !moor.ValidResume(rec.Resume) && !slices.ContainsFunc(round.Problems, conflicting) {
-		return moor.FixRound{}, false
-	}
-	return round, ok
+	return moor.DecideFixRound(moor.WakeInput{Record: rec, State: state, Answers: answers, Reviewers: s.wakeReviewers(rec), Now: time.Now().UTC(), NoResume: !moor.ValidResume(rec.Resume)})
 }
 
 // resolvePrompt is Admiral's prompt for the next round of a ship with no resume text, on the PRs it opened that are still open.
