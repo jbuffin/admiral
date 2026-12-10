@@ -53,67 +53,7 @@ func events(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "a subscriber that overflowed gets Lagged before any later event", factory, bot, func(t *testing.T, r *rig) {
-		s := r.startShip("lag", false)
-		slow := r.subscribe() // not read until the burst is over
-		fast := r.subscribe()
-		var mu sync.Mutex
-		var fastLagged bool
-		var fastMarker = make(chan struct{})
-		go func() {
-			for e := range fast {
-				mu.Lock()
-				fastLagged = fastLagged || e.Kind == sessionhost.Lagged
-				mu.Unlock()
-				if changed(s.name, "title", "marker")(e) {
-					close(fastMarker)
-					return
-				}
-			}
-		}()
-		// Each read changes 20 options, so 25 reads are 500 events, past any buffer a subscriber can reasonably have.
-		names := []string{"title", "url", "link", "issues", "panel", "resources", "prs", "reviewing", "skill", "source",
-			"order", "branch", "model", "round", "via", "scout", "commitment", "routine", "drafting", "dir"}
-		for round := range 25 {
-			opts := make([]sessionhost.Option, len(names))
-			for i, n := range names {
-				opts[i] = set(n, strconv.Itoa(round))
-			}
-			r.set(sessionhost.SessionTarget(s.name), opts...)
-			r.sync()
-		}
-		sawLagged := false
-		for len(slow) > 0 {
-			e := <-slow
-			if changed(s.name, "title", "marker")(e) {
-				t.Fatal("the marker arrived before the burst was read")
-			}
-			sawLagged = sawLagged || e.Kind == sessionhost.Lagged
-		}
-		r.set(sessionhost.SessionTarget(s.name), set("title", "marker"))
-		r.sync()
-		// Everything the subscriber still held is read, so the first event it gets now follows the drop.
-		first := true
-		r.expect(slow, "the marker, after the subscriber read again", func(e sessionhost.Event) bool {
-			if first && !sawLagged && e.Kind != sessionhost.Lagged {
-				t.Errorf("the first event after the drop is %v, want Lagged before any event published since", e.Kind)
-			}
-			first = false
-			sawLagged = sawLagged || e.Kind == sessionhost.Lagged
-			return changed(s.name, "title", "marker")(e)
-		})
-		if !sawLagged {
-			t.Error("the subscriber lost events, then read an event after them, and never saw Lagged first")
-		}
-		select {
-		case <-fastMarker:
-		case <-r.ctx.Done():
-			t.Fatal("the subscriber that kept up never saw the marker")
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if fastLagged {
-			t.Error("a subscriber that kept up got Lagged")
-		}
+		overflow(t, r, r.startShip("lag", false).name)
 	})
 
 	sub(t, "losing the host sends Reset, and the connection back sends Resumed", factory, bot, func(t *testing.T, r *rig) {
@@ -133,4 +73,70 @@ func events(t *testing.T, factory Factory, bot string) {
 			t.Errorf("StartSession after the host came back: %v", err)
 		}
 	})
+}
+
+// overflow writes to the named sessions in turn until a subscriber that reads nothing must have dropped events.
+func overflow(t *testing.T, r *rig, names ...string) {
+	t.Helper()
+	marked := names[0]
+	slow := r.subscribe() // not read until the burst is over
+	fast := r.subscribe()
+	var mu sync.Mutex
+	var fastLagged bool
+	var fastMarker = make(chan struct{})
+	go func() {
+		for e := range fast {
+			mu.Lock()
+			fastLagged = fastLagged || e.Kind == sessionhost.Lagged
+			mu.Unlock()
+			if changed(marked, "title", "marker")(e) {
+				close(fastMarker)
+				return
+			}
+		}
+	}()
+	// Each read changes 20 options, so 25 reads are 500 events, past any buffer a subscriber can reasonably have.
+	options := []string{"title", "url", "link", "issues", "panel", "resources", "prs", "reviewing", "skill", "source",
+		"order", "branch", "model", "round", "via", "scout", "commitment", "routine", "drafting", "dir"}
+	for round := range 25 * len(names) {
+		opts := make([]sessionhost.Option, len(options))
+		for i, n := range options {
+			opts[i] = set(n, strconv.Itoa(round))
+		}
+		r.set(sessionhost.SessionTarget(names[round%len(names)]), opts...)
+		r.sync()
+	}
+	sawLagged := false
+	for len(slow) > 0 {
+		e := <-slow
+		if changed(marked, "title", "marker")(e) {
+			t.Fatal("the marker arrived before the burst was read")
+		}
+		sawLagged = sawLagged || e.Kind == sessionhost.Lagged
+	}
+	r.set(sessionhost.SessionTarget(marked), set("title", "marker"))
+	r.sync()
+	// Everything the subscriber still held is read, so the first event it gets now follows the drop.
+	first := true
+	r.expect(slow, "the marker, after the subscriber read again", func(e sessionhost.Event) bool {
+		if first && !sawLagged && e.Kind != sessionhost.Lagged {
+			t.Errorf("the first event after the drop is %v, want Lagged before any event published since", e.Kind)
+		}
+		first = false
+		sawLagged = sawLagged || e.Kind == sessionhost.Lagged
+		return changed(marked, "title", "marker")(e)
+	})
+	if !sawLagged {
+		t.Error("the subscriber lost events, then read an event after them, and never saw Lagged first")
+	}
+	select {
+	case <-fastMarker:
+	case <-r.ctx.Done():
+		t.Fatal("the subscriber that kept up never saw the marker")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if fastLagged {
+		t.Error("a subscriber that kept up got Lagged")
+	}
 }

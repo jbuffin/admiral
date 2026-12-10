@@ -20,7 +20,13 @@ func newTmuxHost(home string) *tmuxHost {
 	return &tmuxHost{tmuxOps: ops, host: New(ops.srv.tmux, ops.srv.socket)}
 }
 
-func (h *tmuxHost) Snapshot() ([]Session, bool)       { return h.host.Snapshot() }
+func (h *tmuxHost) Snapshot() ([]Session, map[string]bool) {
+	sessions, lost := h.host.Snapshot()
+	if lost {
+		return sessions, map[string]bool{h.host.sock: true}
+	}
+	return sessions, nil
+}
 func (h *tmuxHost) Subscribe() (<-chan Event, func()) { return h.host.Subscribe() }
 func (h *tmuxHost) Ready() <-chan struct{}            { return h.host.Ready() }
 func (h *tmuxHost) Known() bool                       { return h.host.Known() }
@@ -53,3 +59,11 @@ func (h *tmuxHost) Sync(ctx context.Context) error {
 	}
 	return errors.New("sessionhost: tmux kept answering with cut rows, so the snapshot may miss a write")
 }
+
+// Not built yet.
+func (h *tmuxHost) StationKnown() bool                        { return false }
+func (h *tmuxHost) AwaitRead(context.Context, string) error   { return errNotBuilt }
+func (h *tmuxHost) ReadFor(string) bool                       { return false }
+func (h *tmuxHost) ReadAll() bool                             { return false }
+func (h *tmuxHost) TakeLate(string) bool                      { return false }
+func (h *tmuxHost) SyncSession(context.Context, string) error { return errNotBuilt }

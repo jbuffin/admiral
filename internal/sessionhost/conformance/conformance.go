@@ -16,6 +16,19 @@ type Subject struct {
 	Host sessionhost.SessionHost
 	// Crash ends the process behind the host (tmux: kill-server), so the host loses its connection.
 	Crash func()
+
+	// The rest is for a host with more than one server: a case skips when what it needs is nil.
+
+	// Fleets are the fleets the host starts sessions in, at least two, none running yet.
+	Fleets []string
+	// Ops is the host's Ops on its own, with no Run.
+	Ops func() sessionhost.Ops
+	// Plant starts a session on the fleet's running server behind the host's back.
+	Plant func(fleet, name string)
+	// CrashFleet ends the fleet's server.
+	CrashFleet func(fleet string)
+	// Hold, called before Run, keeps the host from reconnecting to a lost station.
+	Hold func()
 }
 
 // Factory makes a Subject for one test and cleans it up with t.Cleanup.
@@ -42,7 +55,7 @@ func Run(t *testing.T, factory Factory) {
 	for _, tier := range []struct {
 		name string
 		run  func(*testing.T, Factory, string)
-	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}} {
+	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}} {
 		t.Run(tier.name, func(t *testing.T) { tier.run(t, factory, bot) })
 	}
 }

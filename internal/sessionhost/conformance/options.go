@@ -187,7 +187,7 @@ func options(t *testing.T, factory Factory, bot string) {
 		if _, err := r.h.ReadOption(r.ctx, sessionhost.SessionTarget("nobody"), "title"); !errors.Is(err, sessionhost.ErrNoSession) {
 			t.Errorf("ReadOption on a missing session = %v, want ErrNoSession", err)
 		}
-		if _, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget("%999"), "title"); !errors.Is(err, sessionhost.ErrPaneGone) {
+		if _, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(r.missing(s.pane)), "title"); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("ReadOption on a missing pane = %v, want ErrPaneGone", err)
 		}
 	})

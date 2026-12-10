@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func errorCases(t *testing.T, factory Factory, bot string) {
 		err := r.h.Sync(r.ctx)
 		_, lost := r.h.Snapshot()
 		switch {
-		case err == nil && lost:
+		case err == nil && len(lost) > 0:
 			t.Error("Sync succeeded while the snapshot says the connection is lost")
 		case err != nil && !errors.Is(err, sessionhost.ErrHostUnavailable):
 			t.Errorf("Sync after the host was lost = %v, want ErrHostUnavailable", err)
@@ -88,10 +89,11 @@ func errorCases(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "reads of a missing pane are ErrPaneGone, and the harness of a missing session is ErrNoSession", factory, bot, func(t *testing.T, r *rig) {
-		if _, err := r.h.ReadPanePID(r.ctx, "%999"); !errors.Is(err, sessionhost.ErrPaneGone) {
+		gone := r.missing(r.startShip("reads", false).pane)
+		if _, err := r.h.ReadPanePID(r.ctx, gone); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("ReadPanePID of a missing pane = %v, want ErrPaneGone", err)
 		}
-		if _, err := r.h.ReadPaneStartCommand(r.ctx, "%999"); !errors.Is(err, sessionhost.ErrPaneGone) {
+		if _, err := r.h.ReadPaneStartCommand(r.ctx, gone); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("ReadPaneStartCommand of a missing pane = %v, want ErrPaneGone", err)
 		}
 		if err := r.h.EndHarness(r.ctx, "nobody", "why", time.Second); !errors.Is(err, sessionhost.ErrNoSession) {
@@ -130,8 +132,19 @@ func errorCases(t *testing.T, factory Factory, bot string) {
 		if _, err := r.h.ResetSize(r.ctx, s.pane); err != nil {
 			t.Errorf("ResetSize: %v", err)
 		}
-		if _, err := r.h.ResetSize(r.ctx, "%999"); !errors.Is(err, sessionhost.ErrPaneGone) {
+		if _, err := r.h.ResetSize(r.ctx, r.missing(s.pane)); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("ResetSize of a missing pane = %v, want ErrPaneGone", err)
 		}
 	})
+}
+
+// missing spells a pane that does not exist on the server of one that does.
+func (r *rig) missing(live sessionhost.PaneID) sessionhost.PaneID {
+	r.t.Helper()
+	_, socket, _ := strings.Cut(string(live), "@")
+	id, err := sessionhost.PaneAt(socket, "%999")
+	if err != nil {
+		r.t.Fatalf("PaneAt: %v", err)
+	}
+	return id
 }

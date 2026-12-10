@@ -219,6 +219,8 @@ type SessionSpec struct {
 	Unset       []string
 	Argv        []string
 	Anchor      bool
+	// Fleet picks the tmux server a host starts the session on; "" is the station. Server ignores it.
+	Fleet string
 }
 
 // An environment variable too long for tmux is a *LimitError, and nothing is created.

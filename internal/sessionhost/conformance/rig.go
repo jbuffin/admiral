@@ -16,6 +16,14 @@ type rig struct {
 	h     sessionhost.SessionHost
 	crash func()
 	bot   string
+	// run connects the host of an idle rig; nil once newRig has run it.
+	run func()
+
+	fleets     []string
+	ops        func() sessionhost.Ops
+	plant      func(fleet, name string)
+	crashFleet func(fleet string)
+	hold       func()
 }
 
 // idleRig is a host that has not been run.
@@ -24,7 +32,8 @@ func idleRig(t *testing.T, factory Factory, bot string) (*rig, context.CancelFun
 	s := factory(t)
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	t.Cleanup(cancel)
-	return &rig{t: t, ctx: ctx, h: s.Host, crash: s.Crash, bot: bot}, cancel
+	return &rig{t: t, ctx: ctx, h: s.Host, crash: s.Crash, bot: bot,
+		fleets: s.Fleets, ops: s.Ops, plant: s.Plant, crashFleet: s.CrashFleet, hold: s.Hold}, cancel
 }
 
 // newRig runs the host and waits until it has read once.
@@ -152,7 +161,7 @@ func (r *rig) expect(ch <-chan sessionhost.Event, what string, match func(sessio
 func describe(ev sessionhost.Event) string {
 	kind := map[sessionhost.EventKind]string{sessionhost.SessionAdded: "SessionAdded", sessionhost.SessionRemoved: "SessionRemoved",
 		sessionhost.OptionChanged: "OptionChanged", sessionhost.PaneDied: "PaneDied", sessionhost.Bell: "Bell",
-		sessionhost.Resumed: "Resumed", sessionhost.Reset: "Reset", sessionhost.Lagged: "Lagged"}[ev.Kind]
+		sessionhost.Resumed: "Resumed", sessionhost.Reset: "Reset", sessionhost.Gone: "Gone", sessionhost.Lagged: "Lagged"}[ev.Kind]
 	return fmt.Sprintf("%s{%s %s=%q status=%d signal=%q}", kind, ev.Session, ev.Option, ev.Value, ev.Status, ev.Signal)
 }
 

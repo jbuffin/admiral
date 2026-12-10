@@ -11,6 +11,13 @@ import (
 	"time"
 )
 
+var errNotBuilt = errors.New("sessionhost: not built yet")
+
+// errEncodedPaneID is a Server's refusal of a PaneID: "%N@<socket>" names a pane to the host, not to one tmux server.
+var errEncodedPaneID = errors.New("sessionhost: an encoded pane id is not a tmux target")
+
+func (o tmuxOps) ReadSessions(context.Context) ([]Session, error) { return nil, errNotBuilt }
+
 // tmuxOps is Ops over one-shot tmux commands on the host's socket; it needs no control connection.
 type tmuxOps struct {
 	srv     Server
