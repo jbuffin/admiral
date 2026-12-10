@@ -184,6 +184,17 @@ func TestAnotherFleetsWaitingProposalsAreNeverCompared(t *testing.T) {
 	})
 }
 
+func TestAProposalBothSavedAndWaitingIsLabeledCovered(t *testing.T) {
+	r := newCrewRig(t)
+	r.fillScope("bosun", "", []string{"- 2026-09-01 (run-old): the build needs make"})
+	r.seed(crewNotesItem("crew-notes-aaaaaaaaaaaaaaaa", "work", "Brine",
+		[]map[string]any{crewNote("n1", "bosun", "fleet", "", "the build needs make", nil)}))
+
+	it, _ := writeRun(t, r, "Saltpaw", "saltpaw", proposed("bosun", "", "The build needs make."))
+
+	wantChecks(t, it, map[string]map[string]any{"bosun||The build needs make.": covered("2026-09-01 (run-old): the build needs make")})
+}
+
 func TestAnAdHocMembersNotesAreNotLabeled(t *testing.T) {
 	r := newCrewRig(t)
 	putAdHoc(t, r.home, "scout", adHocDefinition)
