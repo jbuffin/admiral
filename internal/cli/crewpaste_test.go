@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 func TestSubmitSendsACrewBoatTheTextThenEnter(t *testing.T) {
@@ -27,15 +29,8 @@ func TestSubmitSendsACrewBoatTheTextThenEnter(t *testing.T) {
 		"non-ASCII":  {"café — ü 日本", "café — ü 日本\r"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir, err := os.MkdirTemp("/tmp", "cp")
-			if err != nil {
-				t.Fatal(err)
-			}
+			dir := tmuxtest.Dir(t, "cp")
 			sock, out := filepath.Join(dir, "s"), filepath.Join(dir, "got")
-			t.Cleanup(func() {
-				_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-				_ = os.RemoveAll(dir)
-			})
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			run := func(args ...string) string {

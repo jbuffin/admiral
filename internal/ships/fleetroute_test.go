@@ -15,6 +15,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // fleetFixture is a Service over a Set: the station and Fleet tmux servers on private sockets under one short home.
@@ -45,28 +47,14 @@ func newBoundFixture(t *testing.T, bound time.Duration, wrap ...func(short strin
 		t.Fatal("tmux is required:", err)
 	}
 	// Short, because a socket path past 103 bytes can't be bound on macOS; mooredService's home is too long.
-	short, err := os.MkdirTemp("/tmp", "fs")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Made before wrap makes a fake, so a failed test releases the fake's gates before its servers are killed.
+	short := tmuxtest.Dir(t, "fs")
 	stationSock := filepath.Join(short, "tmux.sock")
-	// Registered before wrap makes a fake, so a failed test releases the fake's gates before its servers are killed.
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", stationSock, "kill-server").Run()
-		fleets, _ := filepath.Glob(filepath.Join(short, "tmux", "*.sock"))
-		for _, sock := range fleets {
-			_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		}
-		_ = os.RemoveAll(short)
-	})
 	path := tmux
 	for _, w := range wrap {
 		path = w(short)
 	}
 	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: stationSock, path: path}
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	f.ctx = ctx
 	host, station := sessionhost.StartAt(path, f.stationSock, func() []string { return []string{"work", "home"} })
 	view, _, ok := sessionhost.TmuxServers(host)
 	if !ok {
@@ -78,7 +66,7 @@ func newBoundFixture(t *testing.T, bound time.Duration, wrap ...func(short strin
 	if bound > 0 {
 		f.set.ReadBound, waits = bound, waits[:1]
 	}
-	go host.Run(ctx)
+	f.ctx = tmuxtest.Go(t, host.Run)
 	for _, ch := range waits {
 		select {
 		case <-ch:

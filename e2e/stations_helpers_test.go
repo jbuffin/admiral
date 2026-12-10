@@ -79,6 +79,7 @@ func startMesh(t *testing.T, specs ...stationSpec) mesh {
 		if err != nil {
 			t.Fatal(err)
 		}
+		leash(t, home)
 		// Registered before start, so it runs after Admiral stops and its tmux is killed.
 		t.Cleanup(func() { _ = os.RemoveAll(home) })
 		r.home, r.logins = home, logins

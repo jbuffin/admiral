@@ -36,15 +36,8 @@ func newChatRun(t *testing.T) *chatRun {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	tmp, err := os.MkdirTemp("", "ad")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := tmuxtest.Dir(t, "lf")
 	sock := filepath.Join(tmp, "t.sock")
-	t.Cleanup(func() {
-		exec.Command(tmux, "-S", sock, "kill-server").Run()
-		os.RemoveAll(tmp)
-	})
 	// Admiral's Host holds its own session, so ending a chat never empties and exits the server.
 	hold := exec.Command(tmux, "-f", "/dev/null", "-S", sock, "new-session", "-d", "-s", sessionhost.Internal, "tail", "-f", "/dev/null")
 	hold.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {

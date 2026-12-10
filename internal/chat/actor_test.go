@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -12,6 +11,8 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // testBuild is the Admiral build the rig's launcher and service both run as.
@@ -26,10 +27,7 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	root, err := os.MkdirTemp("/tmp", "adm-chat")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := tmuxtest.Dir(t, "chat")
 	home := filepath.Join(root, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -47,10 +45,6 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 		t.Fatal(err)
 	}
 	sock := filepath.Join(home, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(root)
-	})
 	return &launcher.Launcher{Build: testBuild, Tmux: tmux, Socket: sock, Home: home, Config: func() *config.Config { return cfg }}, home, sock
 }
 
@@ -75,9 +69,7 @@ func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
 func runHost(t *testing.T, tmux, sock string) sessionhost.SessionHost {
 	t.Helper()
 	host, _ := sessionhost.StartAt(tmux, sock)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go host.Run(ctx)
+	tmuxtest.Go(t, host.Run)
 	<-host.Ready()
 	return host
 }

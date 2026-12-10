@@ -9,6 +9,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // rowsHost lists fixed rows to the ships service, their pane ids spelled as the host's.
@@ -52,19 +54,12 @@ func newFleetRig(t *testing.T) *fleetRig {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "sc")
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := tmuxtest.Dir(t, "sc")
 	// The host reaches only its own servers: the station and the sockets under tmux/.
 	if err := os.Mkdir(filepath.Join(home, "tmux"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r := &fleetRig{tmux: tmux, sock: filepath.Join(home, "tmux", "a.sock")}
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", r.sock, "kill-server").Run()
-		_ = os.RemoveAll(home)
-	})
 	srv := sessionhost.NewServer(tmux, r.sock)
 	spec := sessionhost.SessionSpec{Name: "alpha", Dir: home, Argv: []string{"cat"}, Anchor: true,
 		Options: [][2]string{{"name", "alpha"}, {"fleet", "work"}, {"harness", "codex"}}}

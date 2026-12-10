@@ -1,7 +1,6 @@
 package ships
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // stuckRig is a real tmux with one ship and one crew boat that were launched long ago and never ran a hook.
@@ -33,15 +34,8 @@ func newStuckRig(t *testing.T) *stuckRig {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	tmp, err := os.MkdirTemp("/tmp", "ns")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := tmuxtest.Dir(t, "ns")
 	sock := filepath.Join(tmp, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
 	run := func(args ...string) {
 		t.Helper()
 		if out, err := exec.Command(tmux, append([]string{"-S", sock}, args...)...).CombinedOutput(); err != nil {
@@ -59,9 +53,7 @@ func newStuckRig(t *testing.T) *stuckRig {
 	run("set-option", "-w", "-t", "=stuck:mate", "@admiral-launched", launched)
 
 	h := newTestHost(tmux, sock)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go h.Run(ctx)
+	ctx := tmuxtest.Go(t, h.Run)
 	select {
 	case <-h.Ready():
 	case <-time.After(10 * time.Second):

@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // takenRig is a launcher whose host snapshot leaves out a session tmux still lists, as it does one with only crew panes left.
@@ -20,15 +21,7 @@ func takenRig(t *testing.T, session string, snapshot func() ([]sessionhost.Sessi
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	dir, err := os.MkdirTemp("/tmp", "adm") // a socket path under the test's own temp dir is too long
-	if err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(dir, "t.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
+	sock := filepath.Join(tmuxtest.Dir(t, "tn"), "t.sock")
 	l := &Launcher{Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Home: t.TempDir(), Sessions: snapshot}
 	if _, err := l.Ops.StartSession(context.Background(), sessionhost.SessionSpec{Name: session, Dir: t.TempDir(), Argv: []string{"sleep", "300"}}); err != nil {
 		t.Fatal(err)
