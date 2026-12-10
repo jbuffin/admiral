@@ -609,7 +609,7 @@ if [ -n "$judge" ]; then
   [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You check crew note proposals against saved and waiting crew notes." ] && crewcheck=1
   if [ -n "$crewcheck" ] && [ -n "$FAKE_RECORD_DIR" ] && [ -f "$FAKE_RECORD_DIR/crew-check.hold" ]; then
     : >"$FAKE_RECORD_DIR/crew-check.started"
-    while [ -f "$FAKE_RECORD_DIR/crew-check.hold" ]; do sleep 0.05; done
+    while [ -f "$FAKE_RECORD_DIR/crew-check.hold" ] && kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done
   fi
   if [ "$FAKE_JUDGE" = fail ] || { [ -n "$reviewcall" ] && [ "$FAKE_REVIEWER" = fail ]; }; then
     echo boom >&2
