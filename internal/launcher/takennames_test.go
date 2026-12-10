@@ -29,8 +29,8 @@ func takenRig(t *testing.T, session string, snapshot func() ([]sessionhost.Sessi
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(dir)
 	})
-	l := &Launcher{Tmux: tmux, Socket: sock, Home: t.TempDir(), Sessions: snapshot}
-	if _, err := l.HostOps().StartSession(context.Background(), sessionhost.SessionSpec{Name: session, Dir: t.TempDir(), Argv: []string{"sleep", "300"}}); err != nil {
+	l := &Launcher{Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Home: t.TempDir(), Sessions: snapshot}
+	if _, err := l.Ops.StartSession(context.Background(), sessionhost.SessionSpec{Name: session, Dir: t.TempDir(), Argv: []string{"sleep", "300"}}); err != nil {
 		t.Fatal(err)
 	}
 	return l

@@ -34,10 +34,10 @@ func newSLRig(t *testing.T) *slRig {
 	r.env = statuslineEnv{
 		Pane: "%7", ConfigDir: r.cfg, Home: r.home, ManagedPath: r.managed, Timeout: 2 * time.Second,
 		Now: func() time.Time { return time.Date(2026, 11, 11, 20, 0, 0, 0, time.UTC) },
-		Write: func(call []string) error {
+		Write: argvWrite(func(call []string) error {
 			r.writes = append(r.writes, call)
 			return os.WriteFile(r.kept, []byte(call[len(call)-1]), 0o600)
-		},
+		}),
 	}
 	return r
 }
@@ -297,7 +297,7 @@ func TestStatuslineOutsideTmuxKeepsNothingAndPassesThrough(t *testing.T) {
 
 func TestStatuslineSurvivesAFailedWrite(t *testing.T) {
 	r := newSLRig(t)
-	r.env.Write = func([]string) error { return os.ErrPermission }
+	r.env.Write = argvWrite(func([]string) error { return os.ErrPermission })
 	r.userStatusLine("echo mine")
 	if got := r.run(sample(t)); got != "mine\n" {
 		t.Errorf("stdout = %q, want the engineer's output even when tmux refuses the write", got)

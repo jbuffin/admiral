@@ -164,13 +164,15 @@ func (s Server) runSpawn(c call) (string, error) {
 	}
 }
 
-func batches(cmds [][]string) [][]string {
+func batches(cmds [][]string) [][]string { return batchesWithin(cmds, maxCommand) }
+
+func batchesWithin(cmds [][]string, limit int) [][]string {
 	var out [][]string
 	var cur []string
 	size := 0
 	for _, c := range cmds {
 		n := CommandSize(c)
-		if len(cur) > 0 && (size+n > maxCommand || len(cur)+1+len(c) > maxArgs) {
+		if len(cur) > 0 && (size+n > limit || len(cur)+1+len(c) > maxArgs) {
 			out = append(out, cur)
 			cur, size = nil, 0
 		}
@@ -722,7 +724,7 @@ func (s Server) pasteText(ctx context.Context, prefix, pane, text string, keepLF
 	}
 	buf := prefix + hex.EncodeToString(b[:])
 	if err := s.LoadBuffer(ctx, buf, text); err != nil {
-		return err
+		return saidError{kind: ErrTextNotLoaded, said: err}
 	}
 	if err := s.PasteBuffer(ctx, pane, buf, keepLF); err != nil {
 		_ = s.DeleteBuffer(ctx, buf)

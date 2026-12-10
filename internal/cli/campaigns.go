@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -200,8 +201,8 @@ const shipNote = `Admiral campaigns, from inside a ship:
 func ShipNote(args []string, std IO) error {
 	// SessionStart is the session's first sign of life; Admiral reads this stamp, never the screen, to tell started from not started.
 	// A crew boat has no ADMIRAL_SHIP, so the stamp goes first and keys on the pane alone.
-	if pane := sessionhost.CurrentPane(); pane != "" {
-		_ = sessionhost.WriteCurrent(sessionhost.SetPaneCall(pane, sessionhost.ActivityOption, time.Now().UTC().Format(time.RFC3339)))
+	if ops, pane, err := sessionhost.OpenFromEnv(); err == nil {
+		_ = ops.SetPaneBatches(context.Background(), []sessionhost.PaneBatch{{Pane: pane, Options: sessionhost.ActivityOptions(time.Now())}})
 	}
 	if os.Getenv("ADMIRAL_SHIP") == "" || os.Getenv("ADMIRAL_SCOUT") != "" {
 		return nil

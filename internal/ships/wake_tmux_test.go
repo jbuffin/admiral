@@ -114,7 +114,7 @@ exit "$(cat "` + rec + `/exit")"
 	t.Cleanup(w.Close)
 	r = &wakeRig{home: home, checkout: checkout, rec: rec, entered: make(chan struct{}), ctx: ctx, resources: []string{"phone"}}
 	r.s = &Service{Host: h, State: st, Hub: server.NewHub(), Outcomes: w,
-		Launcher: &launcher.Launcher{Home: home, Tmux: tmux, Socket: sock, Config: func() *config.Config { return cfg }},
+		Launcher: &launcher.Launcher{Home: home, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Config: func() *config.Config { return cfg }},
 		Orders:   stubOrder{},
 		Reserve: func(names []string) (func(), string, string) {
 			r.once.Do(func() { close(r.entered) })

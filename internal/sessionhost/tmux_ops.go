@@ -14,7 +14,7 @@ import (
 // serverOps is Ops' work on one tmux server, by one-shot commands, with tmux's own pane ids; it needs no control connection.
 type serverOps struct {
 	srv     Server
-	missing bool // no tmux binary
+	missing bool // no tmux binary, or no server named
 }
 
 // typing is the server that input calls go through: no forced UTF-8, so the locale stays the caller's, and stderr in errors, so a failed keystroke says why.
@@ -196,12 +196,9 @@ func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) erro
 	}
 	target, pane := t.tmux()
 	var cmds [][]string
-	quiet := false
-	for _, opt := range opts {
-		if !optionName.MatchString(opt.Name) {
-			return fmt.Errorf("sessionhost: %q is not an option name", opt.Name)
-		}
-		quiet = quiet || opt.Unset || opt.IfUnset
+	quiet, err := checkOptions(opts)
+	if err != nil {
+		return err
 	}
 	if quiet {
 		// -q also hides a missing target, so a list of quiet writes checks it first.
@@ -210,19 +207,13 @@ func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) erro
 	for _, opt := range opts {
 		cmds = append(cmds, setOptionArgs("set-option", pane, target, opt))
 	}
-	// A list split across invocations could show half of it, so too big is an error and nothing is sent.
-	list := batches(cmds)
-	if len(list) > 1 || tooBig(cmds) {
-		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments a command", len(opts), maxCommand, maxArgs)}
-	}
-	_, err := o.srv.run(call{ctx: ctx, args: list[0]})
-	return classify(err, pane)
+	return o.writeUnit(ctx, cmds, len(opts), pane, maxCommand)
 }
 
 // tooBig is true when one command alone passes what tmux takes, which batches cannot split.
-func tooBig(cmds [][]string) bool {
+func tooBig(cmds [][]string, limit int) bool {
 	for _, c := range cmds {
-		if CommandSize(c) > maxCommand || len(c) > maxArgs {
+		if CommandSize(c) > limit || len(c) > maxArgs {
 			return true
 		}
 	}
@@ -266,13 +257,7 @@ func (o serverOps) ReadSession(ctx context.Context, name string) (Session, error
 	if !o.srv.HasSession(ctx, name) {
 		return Session{}, fmt.Errorf("%w: %s", ErrNoSession, name)
 	}
-	sessions, err := readSessions(func(args ...string) ([]string, error) {
-		out, err := o.srv.run(call{ctx: ctx, args: args})
-		if err != nil {
-			return nil, err
-		}
-		return strings.Split(strings.TrimRight(out, "\n"), "\n"), nil
-	})
+	sessions, err := readSessions(o.lines(ctx, o.srv, false))
 	if err != nil {
 		return Session{}, classify(err, false)
 	}
@@ -298,10 +283,12 @@ func (o serverOps) EndHarness(ctx context.Context, session, reason string, grace
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	id, err := o.display(ctx, SessionTarget(session), "#{pane_id}")
+	// The ship's own pane, which is not the active one while a viewer is on a crew boat's.
+	ship, err := o.ReadSession(ctx, session)
 	if err != nil {
 		return err
 	}
+	id := ship.PaneID
 	pane := PaneTarget(PaneID(id))
 	lookup := func() (int, bool, error) {
 		out, err := o.display(ctx, pane, "#{pane_dead}|#{pane_pid}")
@@ -417,7 +404,7 @@ func (o serverOps) Paste(ctx context.Context, pane PaneID, text string, keepLF b
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	// A resumed conversation's prompt is what pastes without Enter, and its buffer says so.
+	// What pastes without Enter is a resumed conversation's prompt or a crew send; both use the buffer named for the first.
 	return paneError(o.srv.pasteText(ctx, "admiral-resume-", string(pane), text, keepLF))
 }
 
@@ -445,10 +432,10 @@ func (o serverOps) ReadSessionOption(ctx context.Context, session, name string) 
 		return "", err
 	}
 	// -q also hides a missing session, so the session is checked first.
-	if _, err := o.srv.run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + session}}); err != nil {
+	if _, err := o.reading().run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + session}}); err != nil {
 		return "", classify(err, false)
 	}
-	out, err := o.srv.run(call{ctx: ctx, args: []string{"show-options", "-qv", "-t", sessionTarget(session), Prefix + name}})
+	out, err := o.reading().run(call{ctx: ctx, args: []string{"show-options", "-qv", "-t", sessionTarget(session), Prefix + name}})
 	if err != nil {
 		return "", classify(err, false)
 	}

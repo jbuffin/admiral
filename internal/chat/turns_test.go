@@ -45,7 +45,7 @@ func newTurnRig(t *testing.T, harness string) *turnRig {
 func (r *turnRig) screen() string {
 	r.t.Helper()
 	sess, _ := r.fc.session()
-	out, err := exec.Command(r.svc.Tmux, "-S", r.svc.Socket, "capture-pane", "-p", "-J", "-t", sess.PaneID).CombinedOutput()
+	out, err := exec.Command(r.svc.Tmux, "-S", r.svc.Socket, "capture-pane", "-p", "-J", "-t", sessionhost.TmuxPane(sess.PaneID)).CombinedOutput()
 	if err != nil {
 		r.t.Fatalf("capture-pane: %v: %s", err, out)
 	}
@@ -408,7 +408,7 @@ func TestAnItemWaitsWhenTheChatCantTakeItAndIsTypedOnceItCan(t *testing.T) {
 		record(t, svc, fc, "codex")
 		r := &turnRig{t: t, svc: svc, fc: fc}
 		sess, _ := fc.session()
-		if out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "send-keys", "-t", sess.PaneID, "-l", "› Ask Codex to do anything  ? for shortcuts").CombinedOutput(); err != nil {
+		if out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "send-keys", "-t", sessionhost.TmuxPane(sess.PaneID), "-l", "› Ask Codex to do anything  ? for shortcuts").CombinedOutput(); err != nil {
 			t.Fatalf("send-keys: %v: %s", err, out)
 		}
 		cfg := filepath.Join(launcher.ChatCodexHome(svc.Home, "work"), "config.toml")

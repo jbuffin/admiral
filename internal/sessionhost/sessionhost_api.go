@@ -77,6 +77,8 @@ const (
 var (
 	ErrNoSession = errors.New("no such session")
 	ErrPaneGone  = errors.New("no such pane")
+	// ErrTextNotLoaded is a paste that failed before anything reached the pane.
+	ErrTextNotLoaded = errors.New("the host could not take the text")
 	// ErrHostUnavailable is the host not being reachable: the tmux binary is missing, or the host is not connected.
 	ErrHostUnavailable = errors.New("the session host is unavailable")
 	// ErrHostOutdated is a host too old for what the caller asked; tmux never returns it.
@@ -87,9 +89,44 @@ var (
 	ErrSessionExists = errors.New("a session with that name exists")
 )
 
+// PaneBatch is one pane's writes within SetPaneBatches.
+type PaneBatch struct {
+	Pane    PaneID
+	Options []Option
+	// CrewOnly skips the batch unless the pane is a crew boat's.
+	CrewOnly bool
+}
+
+// PaneSession is a pane's session as seen from that pane.
+type PaneSession struct {
+	Session string
+	Harness string // of the pane asked about
+	Panes   []SessionPane
+}
+
+// SessionPane is one pane of a PaneSession, the asked one included.
+type SessionPane struct {
+	ID       PaneID
+	Dead     bool
+	CrewName string // "" for a pane that is no crew boat
+	Launched string
+	Activity string
+	CrewHeld string
+}
+
 // Ops is what any process may call. Failures name a missing session with ErrNoSession and a missing pane with ErrPaneGone.
 // A session name is looked up across the whole host.
 type Ops interface {
+	// SetPaneBatches applies every batch in order in one unit, as SetOptions does for one target, and may fill a whole tmux message (MaxMessage).
+	// All batches name panes of one server.
+	SetPaneBatches(ctx context.Context, batches []PaneBatch) error
+	// ReadOwnOption is the pane's own value, "" when unset, never the window's or the session's.
+	ReadOwnOption(ctx context.Context, pane PaneID, name string) (string, error)
+	// ReadOptions reads the names in one read, each as ReadOption would; every name has an entry.
+	ReadOptions(ctx context.Context, target Target, names []string) (map[string]string, error)
+	ReadPaneSession(ctx context.Context, pane PaneID) (PaneSession, error)
+	// ReadLivePanes is every pane holding a status line or a transcript that is not a crew boat's. A server that cannot be read drops only its own panes; the error is for when none could be read.
+	ReadLivePanes(ctx context.Context) ([]LivePane, error)
 	// StartSession gives the pane the session's harness runs in. spec.Fleet picks where it starts; "" is the station.
 	StartSession(ctx context.Context, spec SessionSpec) (PaneID, error)
 	// StartPane adds a crew boat to a session, wherever that session runs.

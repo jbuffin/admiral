@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -67,7 +68,18 @@ func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Service{Launcher: l, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home}
+	return &Service{Launcher: l, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home, Host: runHost(t, l.Tmux, l.Socket)}
+}
+
+// runHost is a running host whose tmux calls go through the named binary.
+func runHost(t *testing.T, tmux, sock string) sessionhost.SessionHost {
+	t.Helper()
+	host, _ := sessionhost.StartAt(tmux, sock)
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	go host.Run(ctx)
+	<-host.Ready()
+	return host
 }
 
 func TestTheChatsActorTokenSurvivesARestartAndChangesWithANewChatSession(t *testing.T) {

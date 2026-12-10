@@ -64,7 +64,7 @@ func newChatRun(t *testing.T) *chatRun {
 		Chat: config.ChatSettings{Harness: "claude", Model: "opus"},
 		Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true,
 			Args: []string{"--allowedTools", "Bash(git *)", "--mcp-config", "/elsewhere/mcp.json"}}}}}}
-	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: tmux, Socket: sock, Port: "4242"}
+	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Port: "4242"}
 	installPassThroughWrapper(t, l.Home)
 	if err := WriteBundle(l.Home); err != nil {
 		t.Fatal(err)

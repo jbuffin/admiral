@@ -24,7 +24,8 @@ func newShipNoteRig(t *testing.T, ship string) *shipNoteRig {
 	r := &shipNoteRig{home: t.TempDir(), user: t.TempDir()}
 	bin := t.TempDir()
 	r.tmuxLog = filepath.Join(t.TempDir(), "tmux.log")
-	script := "#!/bin/sh\n[ \"$1\" = -S ] && shift 2\necho \"$@\" >> '" + r.tmuxLog + "'\n"
+	// The log spells a call without the server flags and with the short command name, which is what the checks name.
+	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -u) shift;; -f|-S) shift 2;; *) break;; esac; done\n[ \"$1\" = set-option ] && { shift; set -- set \"$@\"; }\necho \"$@\" >> '" + r.tmuxLog + "'\n"
 	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

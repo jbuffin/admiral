@@ -80,9 +80,7 @@ type wire struct {
 
 // Service runs one chat per fleet whose chat is on.
 type Service struct {
-	Host *sessionhost.Host
-	// Servers is the view over the station and every Fleet tmux server; nil reads Host alone.
-	Servers  sessionhost.Servers
+	Host     sessionhost.SessionHost
 	Hub      *server.Hub
 	Launcher *launcher.Launcher
 	Config   func() *config.Config
@@ -324,10 +322,10 @@ func (s *fleetChat) sendTo(c *server.Client) {
 // follows every running chat whether or not a browser is connected, since the log is Admiral's
 // and must not miss what is said while nobody watches.
 func (s *Service) Run(ctx context.Context) {
-	if s.view() == nil {
+	if s.Host == nil {
 		return
 	}
-	events, cancel := s.view().Subscribe()
+	events, cancel := s.Host.Subscribe()
 	defer cancel()
 	// Its own goroutine, one tick at a time: the brief never holds up a broadcast.
 	var done sync.WaitGroup
@@ -351,7 +349,7 @@ func (s *Service) Run(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-s.view().Ready():
+			case <-s.Host.Ready():
 			}
 			for {
 				for _, fc := range s.onFleets() {
@@ -452,15 +450,16 @@ func (s *fleetChat) current() Snapshot {
 }
 
 func (s *fleetChat) session() (sessionhost.Session, bool) {
-	if s.view() == nil {
+	if s.Host == nil {
 		return sessionhost.Session{}, false
 	}
-	// The row of the server that server() reaches: a pane id means something only there.
+	// The row of the one server the writes by name reach.
 	sock, err := s.socketOf(s.key)
 	if err != nil {
 		return sessionhost.Session{}, false
 	}
-	for _, sess := range s.view().Sessions() {
+	rows, _ := s.Host.Snapshot()
+	for _, sess := range rows {
 		if sess.Name == s.name() && !sess.PaneDead && sess.Socket == sock {
 			return sess, true
 		}
@@ -698,29 +697,35 @@ func (st *state) served() []Message {
 func (s *fleetChat) readOptions(pane string) (chatOptions, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	srv, err := s.server()
+	if err := s.oneServer(); err != nil {
+		return chatOptions{}, err
+	}
+	// The chat can write any of these options; the transcript is read last, so a separator in it can't shift the others.
+	transcript := sessionhost.TranscriptOption[len(sessionhost.Prefix):]
+	o, err := s.Host.ReadOptions(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), []string{sessionhost.ChatModelOpt,
+		sessionhost.ChatEffortOpt, sessionhost.ChatFleetOpt, sessionhost.ChatHarnessOpt, sessionhost.ChatBuildOpt, transcript})
+	// A failed read keeps what was read before; a gone server's pane fails as ErrPaneGone.
 	if err != nil {
 		return chatOptions{}, err
 	}
-	o, err := srv.ReadChatOptions(ctx, pane)
-	if err != nil {
-		return chatOptions{}, err
-	}
-	opts := chatOptions{model: o.Model, effort: o.Effort, fleet: o.Fleet, harness: o.Harness, build: o.Build, transcript: o.Transcript}
-	if o.Transcript == "" && (s.harness() == "codex" || s.harness() == "copilot") {
+	opts := chatOptions{model: o[sessionhost.ChatModelOpt], effort: o[sessionhost.ChatEffortOpt], fleet: o[sessionhost.ChatFleetOpt],
+		harness: o[sessionhost.ChatHarnessOpt], build: o[sessionhost.ChatBuildOpt], transcript: o[transcript]}
+	if opts.transcript == "" && (s.harness() == "codex" || s.harness() == "copilot") {
 		opts.screen = s.readScreen(pane)
 	}
 	return opts, nil
 }
 
-// server is the tmux server holding the chat's session: a member's when the view lists it there, else the station's.
-// server is the chat's own tmux server; a name on two has none, so nothing is read or written.
-func (s *fleetChat) server() (sessionhost.Server, error) {
+// oneServer refuses while the chat is on two servers, so neither is read or written.
+func (s *fleetChat) oneServer() error {
+	_, err := s.socketOf(s.key)
+	return err
+}
+
+// target names the chat's session on its own server, so no other server is asked about it.
+func (s *fleetChat) target() (sessionhost.Target, error) {
 	sock, err := s.socketOf(s.key)
-	if err != nil {
-		return sessionhost.Server{}, err
-	}
-	return sessionhost.NewServer(s.Tmux, sock).WithoutUTF8().StderrErrors(), nil
+	return sessionhost.Target{Session: s.name(), Socket: sock}, err
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -740,28 +745,33 @@ func (s *fleetChat) serveSession(w http.ResponseWriter, r *http.Request) {
 
 // sync makes what a start or restart did known before the answer.
 func (s *fleetChat) sync() {
-	if s.view() == nil {
+	if s.Host == nil || s.oneServer() != nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	sock, err := s.socketOf(s.key)
-	if err != nil {
-		return
-	}
-	if h, ok := s.view().Host(sock); ok {
-		_ = h.Sync(ctx)
-	}
+	_ = s.Host.SyncSession(ctx, s.name())
 }
 
 func (s *fleetChat) exists() (bool, *launcher.Error) {
-	srv, err := s.server()
+	target, err := s.target()
 	if err != nil {
 		return false, s.clash()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return srv.HasSession(ctx, s.name()), nil
+	_, err = s.Host.ReadOption(ctx, target, sessionhost.ChatFleetOpt)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, sessionhost.ErrNoSession):
+		return false, nil
+	}
+	// A lost server holds nothing that can be reached; the launch is what brings it back.
+	if _, lost := s.Host.Snapshot(); lost[target.Socket] {
+		return false, nil
+	}
+	return false, &launcher.Error{Status: http.StatusBadGateway, Msg: "could not look for the chat: " + err.Error()}
 }
 
 // ActorToken is the token of the fleet's running chat session, or "" when it has none. The nonce stays on the
@@ -772,11 +782,10 @@ func (s *Service) ActorToken(fleet string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	sock, err := s.socketOf(fleet)
-	if err != nil {
+	if _, err := s.socketOf(fleet); err != nil {
 		return ""
 	}
-	nonce, err := sessionhost.NewServer(s.Tmux, sock).WithoutUTF8().StderrErrors().ReadSessionOption(ctx, sessionhost.ChatSession(fleet), sessionhost.ChatNonceOpt)
+	nonce, err := s.Host.ReadSessionOption(ctx, sessionhost.ChatSession(fleet), sessionhost.ChatNonceOpt)
 	if err != nil || nonce == "" {
 		return ""
 	}
@@ -806,13 +815,12 @@ func (s *Service) promptKey(fleet string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	srv := sessionhost.NewServer(s.Tmux, sock).WithoutUTF8().StderrErrors()
 	session := sessionhost.ChatSession(fleet)
-	nonce, err := srv.ReadSessionOption(ctx, session, sessionhost.ChatNonceOpt)
+	nonce, err := s.Host.ReadSessionOption(ctx, session, sessionhost.ChatNonceOpt)
 	if err != nil || nonce == "" {
 		return "", false
 	}
-	stamp, err := srv.ReadPaneOption(ctx, "="+session+":", sessionhost.ChatPromptOpt)
+	stamp, err := s.Host.ReadOption(ctx, sessionhost.Target{Session: session, Socket: sock}, sessionhost.ChatPromptOpt)
 	if err != nil {
 		return "", false
 	}
@@ -939,9 +947,9 @@ func (s *fleetChat) serveInterrupt(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	srv, err := s.server()
+	err := s.oneServer()
 	if err == nil {
-		err = srv.SendEscape(ctx, pane)
+		err = s.Host.SendKey(ctx, sessionhost.PaneID(pane), sessionhost.KeyEscape)
 	}
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "could not interrupt: "+err.Error())
@@ -1054,22 +1062,20 @@ func codexHooksTrusted(home string) bool {
 func (s *fleetChat) readScreen(pane string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	srv, err := s.server()
-	if err != nil {
+	if s.oneServer() != nil {
 		return ""
 	}
-	out, _ := srv.CapturePane(ctx, pane)
+	out, _ := s.Host.Capture(ctx, sessionhost.PaneID(pane))
 	return out
 }
 
 func (s *fleetChat) pasteMessage(pane, text string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	srv, err := s.server()
-	if err != nil {
+	if err := s.oneServer(); err != nil {
 		return err
 	}
-	return srv.PasteMessage(ctx, pane, text)
+	return s.Host.PasteMessage(ctx, sessionhost.PaneID(pane), text)
 }
 
 // resetCommand is the slash command that starts a fresh conversation in the harness's TUI.
@@ -1233,11 +1239,11 @@ func (s *fleetChat) newChatLocked(deferrable, restart bool) (deferred bool, lerr
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	srv, err := s.server()
+	target, err := s.target()
 	if err == nil {
-		err = srv.KillSession(ctx, s.name())
+		err = s.Host.KillTarget(ctx, target)
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, sessionhost.ErrNoSession) {
 		return false, &launcher.Error{Status: http.StatusBadGateway, Msg: "could not end the chat: " + err.Error()}
 	}
 	if opts.harness != "" {
@@ -1287,25 +1293,20 @@ func (s *fleetChat) clearAtLocked(at int64) {
 	st.cleared = false
 }
 
-// view is the list of ships and chats over the station and every Fleet tmux server; Host alone when no view is set, nil with neither.
-func (s *Service) view() sessionhost.Servers {
-	switch {
-	case s.Servers != nil:
-		return s.Servers
-	case s.Host != nil:
-		return sessionhost.StationOnly(s.Host)
-	}
-	return nil
-}
-
 // socketOf is the socket of the one server holding the fleet's chat session, the station's when none does. A name on
 // two servers is an error naming both, never one of them.
 func (s *Service) socketOf(fleet string) (string, error) {
-	v := s.view()
-	if v == nil {
+	if s.Host == nil {
 		return s.Socket, nil
 	}
-	switch socks := v.SocketsOf(sessionhost.ChatSession(fleet)); len(socks) {
+	var socks []string
+	rows, _ := s.Host.Snapshot()
+	for _, row := range rows {
+		if row.Name == sessionhost.ChatSession(fleet) && !slices.Contains(socks, row.Socket) {
+			socks = append(socks, row.Socket)
+		}
+	}
+	switch len(socks) {
 	case 0:
 		return s.Socket, nil
 	case 1:

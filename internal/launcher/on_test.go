@@ -82,7 +82,7 @@ func TestTwoCrewClosesOnOneShipBothKeepTheirTranscripts(t *testing.T) {
 		pane := run("display-message", "-p", "-t", window, "#{pane_id}")
 		crew = append(crew, sessionhost.Crew{Session: "alpha", Name: name, Harness: "claude", WindowID: window, PaneID: pane, Transcript: "/t/" + name + ".jsonl"})
 	}
-	base := &Launcher{Tmux: tmux}
+	base := &Launcher{Tmux: tmux, Ops: sessionhost.OpenAt(tmux, sock)}
 
 	var wg sync.WaitGroup
 	for _, boat := range crew {

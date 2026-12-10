@@ -271,7 +271,7 @@ var _ Fleets = sessionhost.SessionHost(nil)
 type Launcher struct {
 	Tmux   string // the tmux binary
 	Socket string
-	// Ops is the session host's calls; nil falls back to one built from Tmux and Socket.
+	// Ops is the session host's calls. Crew windows need it; a start without one reaches the server it picked.
 	Ops sessionhost.Ops
 	// Sessions lists the host's ships, whose names count as taken beside tmux's own list.
 	// Transitional: nil leaves only tmux's list, and goes once every caller sets it.
@@ -1388,14 +1388,6 @@ func (l *Launcher) createSession(sock, fleet, session, dir string, opts, paneOpt
 		return refuse(http.StatusInternalServerError, "%s", err)
 	}
 	return nil
-}
-
-// HostOps is the launcher's Ops. Transitional fallback: the CLI builds a launcher without one.
-func (l *Launcher) HostOps() sessionhost.Ops {
-	if l.Ops != nil {
-		return l.Ops
-	}
-	return sessionhost.OpenAt(l.Tmux, l.Socket)
 }
 
 // sessionRows are (session name, @admiral-name) pairs taken by live sessions: tmux's own list, since the snapshot leaves out a session with only crew panes, and the snapshot's names. A server that is not running has none.
