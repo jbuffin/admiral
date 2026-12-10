@@ -147,6 +147,7 @@ export async function fixAShipWithNoResumeText(page: Page, a: Admiral) {
   const dialog = page.getByRole('dialog', { name: 'Fix PR' });
   await expect(dialog).toContainText(`${PR_BASE}/8`);
   const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/ships/${ship.session}/fix`));
+  readyToWake(a, ship);
   await dialog.getByRole('button', { name: 'Fix PR', exact: true }).tap();
   expect((await posted).status()).toBe(201);
   await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status).not.toBe('moored');
