@@ -1,6 +1,9 @@
 package sessionhost
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
 // Transitional: the launcher's session list still reads tmux directly; it goes when its callers take a Sessions func.
 
@@ -33,4 +36,14 @@ func PaneSocket(id string) string {
 func PaneOn(id, socket string) bool {
 	named := PaneSocket(id)
 	return named == "" || sameFile(named, socket)
+}
+
+// SyncStation is Sync for the station alone, so a hung fleet server holds no setup start.
+//
+// Transitional: it goes with the bridge's tmux-only surface.
+func SyncStation(ctx context.Context, h SessionHost) error {
+	if t, ok := h.(*tmuxHost); ok {
+		return t.host.Sync(ctx)
+	}
+	return h.Sync(ctx)
 }

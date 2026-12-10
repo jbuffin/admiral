@@ -45,7 +45,7 @@ type Service struct {
 
 	// Host and Setup are optional and serve the setup terminal, watched like a ship but
 	// never listed as one.
-	Host    *sessionhost.Host
+	Host    sessionhost.SessionHost
 	Setup   *SetupCommand
 	setupMu sync.Mutex
 
@@ -114,7 +114,7 @@ type conn struct {
 
 	ready  chan struct{} // closed once the client has attached
 	sock   string        // the server the client attached to
-	client *sessionhost.Client
+	client *sessionhost.TmuxClient
 	err    error
 
 	mu      sync.Mutex
@@ -231,8 +231,9 @@ func (c *conn) start() {
 		return
 	}
 	c.sock = sock
-	sizes := c.windowSizes(sock)
-	cl, err := sessionhost.Attach(c.s.Tmux, sock, "="+c.session+":", c.notify)
+	tmux := sessionhost.NewTmuxControl(c.s.Tmux, sock)
+	sizes := tmux.PinnedSizes(c.session) // read before the client attaches
+	cl, err := tmux.Attach(c.session, c.notify)
 	if err != nil {
 		c.fail(err)
 		return
@@ -246,22 +247,13 @@ func (c *conn) start() {
 		c.fail(errGone)
 		return
 	}
-	if len(sizes) > 0 {
+	if sizes.Len() > 0 {
 		cl.Do(sizes, nil)
 	}
 	go func() {
 		<-cl.Done()
 		c.shutdown()
 	}()
-}
-
-// windowSizes is read before the client attaches: afterwards the windows may already be resized.
-func (c *conn) windowSizes(sock string) []string {
-	var cmds []string
-	for _, w := range sessionhost.NewServer(c.s.Tmux, sock).KeepingTMUXEnv().StderrErrors().WindowSizes(c.session) {
-		cmds = append(cmds, sessionhost.ResizeWindowCmd(w.ID, w.Cols, w.Rows))
-	}
-	return cmds
 }
 
 func (c *conn) fail(err error) {
@@ -281,7 +273,9 @@ func (c *conn) fail(err error) {
 func (w *watch) resolve() {
 	defer close(w.ready)
 	got := make(chan error, 1)
-	w.c.client.Do([]string{sessionhost.FirstPaneCmd(w.c.session)}, func(out [][]string, errs []error) {
+	var first sessionhost.TmuxBatch
+	first.FirstPane(w.c.session)
+	w.c.client.Do(first, func(out [][]string, errs []error) {
 		var f []string
 		if errs[0] == nil && len(out[0]) == 1 {
 			f = strings.Fields(out[0][0])
@@ -336,7 +330,7 @@ func (c *conn) shutdown() {
 	}
 }
 
-func (c *conn) attached() *sessionhost.Client {
+func (c *conn) attached() *sessionhost.TmuxClient {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.client
@@ -462,7 +456,7 @@ func (c *conn) notify(line string) {
 			mine := win == w.win
 			w.mu.Unlock()
 			if mine {
-				w.refreshSize(nil)
+				w.refreshSize(sessionhost.TmuxBatch{})
 			}
 		}
 	}
@@ -598,17 +592,16 @@ func (w *watch) setSize(cols, rows int) {
 }
 
 // A whole-client size would be followed by every window of the session.
-func (w *watch) resizeCmd(cols, rows int) string {
-	return sessionhost.ResizeWindowCmd(w.win, cols, rows)
+func (w *watch) resize(batch *sessionhost.TmuxBatch, cols, rows int) {
+	batch.ResizeWindow(w.win, cols, rows)
 }
 
-func (w *watch) refreshSize(before []string) {
+func (w *watch) refreshSize(batch sessionhost.TmuxBatch) {
 	w.mu.Lock()
 	pane := w.pane
 	w.mu.Unlock()
-	cmds := append(before, sessionhost.PaneSizeCmd(pane))
-	w.c.client.Do(cmds, func(out [][]string, errs []error) {
-		last := len(cmds) - 1
+	last := batch.PaneSize(pane)
+	w.c.client.Do(batch, func(out [][]string, errs []error) {
 		if errs[last] != nil || len(out[last]) != 1 {
 			return
 		}
@@ -624,7 +617,9 @@ func (w *watch) makeActive(b *browser) {
 	if hidden || cols == 0 || !ok || !lv {
 		return
 	}
-	w.refreshSize([]string{w.resizeCmd(cols, rows)})
+	var batch sessionhost.TmuxBatch
+	w.resize(&batch, cols, rows)
+	w.refreshSize(batch)
 }
 
 type joinMsg struct {
@@ -660,19 +655,17 @@ func (w *watch) join(b *browser, resize bool) {
 		w.gone()
 		return
 	}
-	var cmds []string
+	var batch sessionhost.TmuxBatch
 	if resize && cols > 0 && lv {
-		cmds = append(cmds, w.resizeCmd(cols, rows))
+		w.resize(&batch, cols, rows)
 	}
-	cmds = append(cmds,
-		sessionhost.ModeCmd(pane),
-		sessionhost.ScreenCmd(pane),
-		sessionhost.ScrollbackCmd(pane, scrollbackLines))
-	skip := len(cmds) - 3
-	w.c.client.Do(cmds, func(out [][]string, errs []error) {
+	mode := batch.Mode(pane)
+	screen := batch.Screen(pane)
+	scrollback := batch.Scrollback(pane, scrollbackLines)
+	w.c.client.Do(batch, func(out [][]string, errs []error) {
 		var j joinMsg
-		f := strings.Split(strings.Join(out[skip], ""), "|")
-		if errs[skip] != nil || errs[skip+1] != nil || len(f) != 10 {
+		f := strings.Split(strings.Join(out[mode], ""), "|")
+		if errs[mode] != nil || errs[screen] != nil || len(f) != 10 {
 			b.kill()
 			return
 		}
@@ -682,11 +675,11 @@ func (w *watch) join(b *browser, resize bool) {
 		j.Modes.ApplicationCursor, j.Modes.Alternate, j.Modes.BracketedPaste, j.Modes.Mouse = f[3] == "1", f[4] == "1", f[5] == "1", f[6] == "1"
 		j.Size.Cols, j.Size.Rows = n(7), n(8)
 		history := n(9)
-		j.Screen = strings.Join(out[skip+1], "\n")
+		j.Screen = strings.Join(out[screen], "\n")
 		// A pane in the alternate screen has no scrollback of its own: tmux would return the
 		// normal screen's history. With no history tmux clamps to the screen's first line.
-		if !j.Modes.Alternate && history > 0 && errs[skip+2] == nil {
-			j.Scrollback = strings.Join(out[skip+2], "\n")
+		if !j.Modes.Alternate && history > 0 && errs[scrollback] == nil {
+			j.Scrollback = strings.Join(out[scrollback], "\n")
 		}
 		j.Ship = st
 		w.mu.Lock()
@@ -726,8 +719,9 @@ func (w *watch) input(b *browser, data string) {
 	w.mu.Lock()
 	pane := w.pane
 	w.mu.Unlock()
-	cmds := sessionhost.SendBytesCmds(pane, []byte(data), 256)
-	w.c.client.Do(cmds, nil)
+	var batch sessionhost.TmuxBatch
+	batch.SendBytes(pane, []byte(data), 256)
+	w.c.client.Do(batch, nil)
 }
 
 // socket is the server the session runs on: the ship's own, found by the resolver. The setup terminal is the station's.

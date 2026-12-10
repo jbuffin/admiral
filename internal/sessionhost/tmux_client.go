@@ -11,9 +11,9 @@ import (
 
 var errClosed = fmt.Errorf("control connection closed")
 
-// Client's callbacks and notifications run on one goroutine in the order tmux sent them, so a
+// TmuxClient is a tmux control client. Its callbacks and notifications run on one goroutine in the order tmux sent them, so a
 // callback that ends a join snapshot and the %output after it are told apart. Neither may block.
-type Client struct {
+type TmuxClient struct {
 	cmd *exec.Cmd
 
 	mu      sync.Mutex
@@ -25,7 +25,7 @@ type Client struct {
 }
 
 // target must be exact ("=name:"): tmux resolves a bare name to any session it prefixes.
-func Attach(tmux, sock, target string, notify func(line string)) (*Client, error) {
+func attachControl(tmux, sock, target string, notify func(line string)) (*TmuxClient, error) {
 	cmd := exec.Command(tmux, "-f", "/dev/null", "-S", sock, "-u", "-C", "attach-session", "-t", target)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "TMUX=") && !strings.HasPrefix(kv, "TMUX_PANE=") {
@@ -43,7 +43,7 @@ func Attach(tmux, sock, target string, notify func(line string)) (*Client, error
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := &Client{cmd: cmd, stdin: stdin, done: make(chan struct{})}
+	c := &TmuxClient{cmd: cmd, stdin: stdin, done: make(chan struct{})}
 	p := &parser{notify: notify, onReply: c.reply}
 	go func() {
 		_ = p.run(stdout)
@@ -54,7 +54,7 @@ func Attach(tmux, sock, target string, notify func(line string)) (*Client, error
 	return c, nil
 }
 
-func (c *Client) reply(r reply) {
+func (c *TmuxClient) reply(r reply) {
 	c.mu.Lock()
 	var f func(reply)
 	if len(c.pending) > 0 {
@@ -66,7 +66,7 @@ func (c *Client) reply(r reply) {
 	}
 }
 
-func (c *Client) fail() {
+func (c *TmuxClient) fail() {
 	c.mu.Lock()
 	c.closed = true
 	pending := c.pending
@@ -79,7 +79,8 @@ func (c *Client) fail() {
 
 // Do sends the commands in one write, so no other command comes between them. done runs
 // on the reader goroutine, or at once with every error set if the client is closed.
-func (c *Client) Do(lines []string, done func(out [][]string, errs []error)) {
+func (c *TmuxClient) Do(batch TmuxBatch, done func(out [][]string, errs []error)) {
+	lines := batch.lines
 	out := make([][]string, len(lines))
 	errs := make([]error, len(lines))
 	entries := make([]func(reply), len(lines))
@@ -111,10 +112,10 @@ func (c *Client) Do(lines []string, done func(out [][]string, errs []error)) {
 }
 
 // Close detaches: tmux ends the client when its input ends.
-func (c *Client) Close() {
+func (c *TmuxClient) Close() {
 	c.mu.Lock()
 	_ = c.stdin.Close()
 	c.mu.Unlock()
 }
 
-func (c *Client) Done() <-chan struct{} { return c.done }
+func (c *TmuxClient) Done() <-chan struct{} { return c.done }
