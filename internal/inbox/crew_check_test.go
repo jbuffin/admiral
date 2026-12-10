@@ -259,7 +259,7 @@ func TestAScopeWhoseSavedAndProposedNotesWouldPassThirtyIsFlagged(t *testing.T) 
 
 func TestOnlyProposalsThatWouldAddALineCountTowardTheCap(t *testing.T) {
 	r := newCrewRig(t)
-	for _, member := range []string{"bosun", "lookout", "purser"} {
+	for _, member := range []string{"bosun", "cooper", "lookout", "purser"} {
 		r.fillScope(member, "", fullScope(30))
 	}
 	r.seed(crewNotesItem("crew-notes-aaaaaaaaaaaaaaaa", "work", "Brine",
@@ -267,11 +267,12 @@ func TestOnlyProposalsThatWouldAddALineCountTowardTheCap(t *testing.T) {
 
 	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
 		noteOf("bosun", "implementer", "fleet", "", "a newer old fact", "2026-10-01 (run-0): old fact 0", false),
+		proposed("cooper", "", "old fact 2"),
 		proposed("lookout", "", "Old fact 1."),
 		proposed("purser", "", "a fact that still waits"),
 	)
 
-	if got, want := overCap(it), []string{"purser|fleet|"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("over_cap = %v, want %v: a replacement and a covered note add nothing, a duplicate isn't saved yet", got, want)
+	if got, want := overCap(it), []string{"lookout|fleet|", "purser|fleet|"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("over_cap = %v, want %v: a replacement and an exact saved fact add no line, a differently written or waiting one does", got, want)
 	}
 }

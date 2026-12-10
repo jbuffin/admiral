@@ -50,8 +50,8 @@ func checkNotes(home, fleetKey, itemID string, notes []CrewNote) (overCap []Note
 		} else if w, ok := waiting[key]; ok {
 			n.Check, n.CheckRef, n.CheckItem = checkDuplicate, w.text, w.item
 		}
-		// A replacement takes a line's place and a covered note is already there.
-		if n.Replaces != nil || n.Check == checkCovered {
+		// A replacement takes a line's place, and the apply step skips only a fact saved exactly as written.
+		if n.Replaces != nil || slices.ContainsFunc(saved, func(line string) bool { return crew.NoteFact(line) == n.Note }) {
 			continue
 		}
 		if _, ok := count[scope]; !ok {
