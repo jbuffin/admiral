@@ -6,7 +6,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -49,6 +48,7 @@ func runWait(t *testing.T, f *fakeTB, what string, done <-chan struct{}) string 
 }
 
 func TestRigWaitFailsAtTheDeadlineNamingWhatNeverHappened(t *testing.T) {
+	t.Parallel()
 	past := &fakeTB{TB: t, deadline: time.Now(), has: true}
 	if got := runWait(t, past, "the lighthouse to blink", make(chan struct{})); !strings.Contains(got, "the lighthouse to blink") {
 		t.Errorf("a wait past its deadline failed with %q, want a failure naming what it waited for", got)
@@ -56,6 +56,7 @@ func TestRigWaitFailsAtTheDeadlineNamingWhatNeverHappened(t *testing.T) {
 }
 
 func TestRigWaitPassesOnWhatAlreadyHappened(t *testing.T) {
+	t.Parallel()
 	done := make(chan struct{})
 	close(done)
 	for name, f := range map[string]*fakeTB{
@@ -72,6 +73,7 @@ func TestRigWaitPassesOnWhatAlreadyHappened(t *testing.T) {
 }
 
 func TestRigWaitGivesUpJustBeforeTheTestDeadline(t *testing.T) {
+	t.Parallel()
 	deadline := time.Now().Add(time.Hour)
 	got := giveUpAt(deadline)
 	if !got.Before(deadline) || got.Before(deadline.Add(-time.Minute)) {
@@ -89,6 +91,7 @@ func isClosed(ch <-chan struct{}) bool {
 }
 
 func TestRigGateHoldsAReadUntilReleased(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	reads := r.gh.rootReads()
@@ -120,6 +123,7 @@ func TestRigGateHoldsAReadUntilReleased(t *testing.T) {
 }
 
 func TestRigReadsDoneCoversARequestsReadAndItsFollowUp(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	await(t, "an idle service to say its reads are done", r.readsDone())
@@ -146,6 +150,7 @@ func TestRigReadsDoneCoversARequestsReadAndItsFollowUp(t *testing.T) {
 }
 
 func TestRigSignalsTheNextShipsList(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.follow(rootURL)
 	listed := r.nextList()
@@ -157,6 +162,7 @@ func TestRigSignalsTheNextShipsList(t *testing.T) {
 }
 
 func TestRigShipsChangedReturnsOnceTheDiffStartedItsReread(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.follow(rootURL)
 	r.setShips(ships.Ship{Name: "calm-otter", Status: ships.StatusUnderway, URL: issURL(21)})
@@ -172,8 +178,8 @@ func TestRigShipsChangedReturnsOnceTheDiffStartedItsReread(t *testing.T) {
 	await(t, "the reread to finish", r.readsDone())
 }
 
-// ghAlive wraps the fake gh so that it, and every child it starts, holds a pipe open; the answer says whether
-// all of them are gone.
+// ghAlive makes the fake gh, and every child it starts, hold a pipe open; the answer says whether all of them
+// are gone.
 func ghAlive(t *testing.T, g *fakeGH) (gone func() bool) {
 	t.Helper()
 	dir := t.TempDir()
@@ -186,11 +192,7 @@ func ghAlive(t *testing.T, g *fakeGH) (gone func() bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = syscall.Close(fd) })
-	wrapper := filepath.Join(dir, "gh")
-	if err := os.WriteFile(wrapper, []byte(fmt.Sprintf("#!/bin/sh\nexec 3>'%s'\nexec '%s' \"$@\"\n", pipe, g.gh)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	g.gh = wrapper
+	g.env = append(g.env, "FAKEGH_ALIVE="+pipe)
 	return func() bool {
 		n, err := syscall.Read(fd, make([]byte, 1))
 		return n == 0 && err == nil // end of file: no writer left; EAGAIN while one lives
@@ -198,6 +200,7 @@ func ghAlive(t *testing.T, g *fakeGH) (gone func() bool) {
 }
 
 func TestRigGateDiesWithTheGhThatCloseKills(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	gone := ghAlive(t, r.gh)
@@ -224,6 +227,7 @@ func TestRigGateDiesWithTheGhThatCloseKills(t *testing.T) {
 var shellSleep = regexp.MustCompile(`(?m)(^|;|&&|\|\||\bthen|\bdo|\$\()\s*sleep\b`)
 
 func TestRigAndTestsNeverSleep(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*_test.go")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("test files: %v %v", files, err)

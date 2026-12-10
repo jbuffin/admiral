@@ -25,6 +25,7 @@ func (r *rig) rawGet(id string) map[string]json.RawMessage {
 }
 
 func TestTheCampaignCarriesItsOpenWorkCommitment(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	ts := time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)
@@ -52,6 +53,7 @@ func TestTheCampaignCarriesItsOpenWorkCommitment(t *testing.T) {
 }
 
 func TestTheCampaignHasNoCommitmentKeyWhenOnlyFollowed(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if _, ok := r.rawGet(c.ID)["commitment"]; ok {
@@ -64,6 +66,7 @@ func TestTheCampaignHasNoCommitmentKeyWhenOnlyFollowed(t *testing.T) {
 }
 
 func TestEveryCampaignResponseCarriesTheCommitment(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.svc.Commitment = func(fleet, id string) (CampaignCommitment, bool) {
@@ -90,6 +93,7 @@ func TestEveryCampaignResponseCarriesTheCommitment(t *testing.T) {
 }
 
 func TestTheCampaignCommitmentCarriesWhyEachChildWaits(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	why := "autopilot is at its cap of 10 ship(s) (Autopilot ships at once, max_ships)"

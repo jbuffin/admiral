@@ -7,6 +7,7 @@ import (
 )
 
 func TestTheCampaignsCommitmentSaysWhetherAutoMergeIsOn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	for _, on := range []bool{true, false} {

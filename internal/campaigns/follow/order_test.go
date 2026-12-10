@@ -65,6 +65,7 @@ func served(t *testing.T, r *rig, ids map[string]string) string {
 }
 
 func TestReorderRefillsOnlyTheSentCampaignsSlotsAndAnswersTheWholeList(t *testing.T) {
+	t.Parallel()
 	r, ids := listed(t)
 	// The ?ended filter is not read: the answer always holds every campaign.
 	code, body := r.do("PUT", "/api/campaigns/order?ended=false", map[string]any{"ids": []string{ids["E"], ids["A"], ids["D"]}})
@@ -91,6 +92,7 @@ func TestReorderRefillsOnlyTheSentCampaignsSlotsAndAnswersTheWholeList(t *testin
 }
 
 func TestReorderRefusesABadListWithA400AndKeepsTheListOrder(t *testing.T) {
+	t.Parallel()
 	r, ids := listed(t)
 	body := func(v any) string {
 		b, _ := json.Marshal(v)
@@ -117,6 +119,7 @@ func TestReorderRefusesABadListWithA400AndKeepsTheListOrder(t *testing.T) {
 }
 
 func TestReorderThatCannotBeSavedAnswers500AndKeepsTheListOrder(t *testing.T) {
+	t.Parallel()
 	r, ids := listed(t)
 	dir := filepath.Dir(r.svc.Store.path)
 	if err := os.Chmod(dir, 0o500); err != nil {

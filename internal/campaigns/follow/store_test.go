@@ -32,6 +32,7 @@ func followed(t *testing.T, s *Store) Followed {
 }
 
 func TestStoreKeepsFollowedCampaignsAcrossRestarts(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	s := openStore(t, home)
 	f := followed(t, s)
@@ -62,6 +63,7 @@ func TestStoreKeepsFollowedCampaignsAcrossRestarts(t *testing.T) {
 }
 
 func TestStoreKeepsTheReorderedListAcrossRestartsAndFollowsNewCampaignsAtTheEnd(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	s := openStore(t, home)
 	follow := func(s *Store, n string) string {
@@ -88,6 +90,7 @@ func TestStoreKeepsTheReorderedListAcrossRestartsAndFollowsNewCampaignsAtTheEnd(
 }
 
 func TestStoreWritesAtomically(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	followed(t, openStore(t, home))
 	entries, err := os.ReadDir(home)
@@ -105,6 +108,7 @@ func TestStoreWritesAtomically(t *testing.T) {
 }
 
 func TestFollowingTheSameIssueTwiceReturnsTheFirst(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	first := followed(t, s)
 	again, created, err := s.Follow(Followed{URL: "https://GitHub.com/Acme/Widgets/issues/20/", Fleet: "work"})
@@ -117,6 +121,7 @@ func TestFollowingTheSameIssueTwiceReturnsTheFirst(t *testing.T) {
 }
 
 func TestEndedCampaignStaysListedWithItsEndTime(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	f := followed(t, s)
 	at := time.Unix(3000, 0).UTC()
@@ -137,6 +142,7 @@ func TestEndedCampaignStaysListedWithItsEndTime(t *testing.T) {
 }
 
 func TestStoreRefusesWhatIsNotFollowed(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	if err := s.End("nope", time.Now()); err == nil {
 		t.Error("End of an unknown campaign succeeded")
@@ -147,6 +153,7 @@ func TestStoreRefusesWhatIsNotFollowed(t *testing.T) {
 }
 
 func TestStoreMovesAnUnreadableFileAsideAndStartsEmpty(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "campaigns.json"), []byte(`{"Campaigns": [`), 0o644); err != nil {
 		t.Fatal(err)
@@ -165,6 +172,7 @@ func TestStoreMovesAnUnreadableFileAsideAndStartsEmpty(t *testing.T) {
 }
 
 func TestResumeLeavesACampaignThatIsNotUnfollowedAsItIs(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	f := followed(t, s)
 	tree := &github.TreeNode{}

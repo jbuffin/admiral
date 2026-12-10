@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,9 +21,10 @@ import (
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
-const ghScript = `#!/bin/sh
+// dash starts faster than macOS's sh, and the package runs the fake over a thousand times
+const ghScript = `#!/bin/dash
+[ -z "$FAKEGH_ALIVE" ] || exec 3>"$FAKEGH_ALIVE"
 d="$FAKEGH_DIR"
-mkdir -p "$d/calls"
 printf '%s\0' "$@" > "$d/calls/$$.argv"
 if [ "$1" = api ] && [ "$2" = --method ]; then
 	method=$3 host= endpoint= input= prev=
@@ -38,7 +40,7 @@ if [ "$1" = api ] && [ "$2" = --method ]; then
 	digits=$(printf %s "$stdin" | tr -cd 0-9)
 	for k in "${key}_${digits}" "$key"; do
 		if [ -e "$d/resp/$k.fail" ]; then cat "$d/resp/$k.fail" >&2; exit 1; fi
-		if [ -e "$d/resp/$k.json" ]; then cat "$d/resp/$k.json"; exit 0; fi
+		if [ -e "$d/resp/$k.json" ]; then exec cat "$d/resp/$k.json"; fi
 	done
 	echo "no canned answer for $key" >&2
 	exit 1
@@ -64,10 +66,27 @@ if [ -p "$g.open" ] && [ ! -e "$g.released" ]; then
 	read -r _ < "$g.open"
 fi
 if [ -e "$d/resp/$key.fail" ]; then cat "$d/resp/$key.fail" >&2; exit 1; fi
-if [ -e "$d/resp/$key.json" ]; then cat "$d/resp/$key.json"; exit 0; fi
+if [ -e "$d/resp/$key.json" ]; then exec cat "$d/resp/$key.json"; fi
 echo "no canned answer for $key" >&2
 exit 1
 `
+
+// one fake gh for every rig, written before any fork: macOS scans each new executable, and Linux refuses a busy one
+var ghPath string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "fakegh")
+	if err != nil {
+		log.Fatal(err)
+	}
+	ghPath = filepath.Join(dir, "gh")
+	if err := os.WriteFile(ghPath, []byte(ghScript), 0o755); err != nil {
+		log.Fatal(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 // iss is one issue of the fixture tree.
 type iss struct {
@@ -138,20 +157,18 @@ func fixtureTree() iss {
 type fakeGH struct {
 	t   *testing.T
 	dir string
-	gh  string
 	env []string
 }
 
 func newFakeGH(t *testing.T, root iss) *fakeGH {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "resp"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, sub := range []string{"resp", "calls"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	g := &fakeGH{t: t, dir: dir, gh: filepath.Join(dir, "gh"), env: append(os.Environ(), "FAKEGH_DIR="+dir)}
-	if err := os.WriteFile(g.gh, []byte(ghScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	g := &fakeGH{t: t, dir: dir, env: append(os.Environ(), "FAKEGH_DIR="+dir)}
 	g.set(root)
 	g.respond("__", "fake-token-work-1")
 	g.respond("search", `{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
@@ -341,7 +358,7 @@ func (g *fakeGH) hold(key string) *gate {
 
 func (g *fakeGH) client(host string) *github.Client {
 	c := github.NewClient(host, "", nil, g.env)
-	c.Gh = g.gh
+	c.Gh = ghPath
 	return c
 }
 

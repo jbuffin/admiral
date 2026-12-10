@@ -17,6 +17,7 @@ import (
 )
 
 func TestFollowRoutesToAFleetReadsTheTreeAndLaunchesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if c.ID == "" || c.URL != rootURL || c.Fleet != "work" || c.Ended {
@@ -48,6 +49,7 @@ func TestFollowRoutesToAFleetReadsTheTreeAndLaunchesNothing(t *testing.T) {
 }
 
 func TestFollowingTheSameCampaignTwiceReturnsTheFirst(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	first := r.follow(rootURL)
 	code, body := r.do("POST", "/api/campaigns", map[string]string{"reference": "acme/widgets#20"})
@@ -63,6 +65,7 @@ func TestFollowingTheSameCampaignTwiceReturnsTheFirst(t *testing.T) {
 }
 
 func TestFollowRefusesAReferenceWhoseHostTheFleetDoesNotHave(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.hasHost = func(h string) bool { return h == "github.com" }
 	for _, ref := range []string{"https://ghe.example.com/acme/widgets/issues/20"} {
@@ -80,6 +83,7 @@ func TestFollowRefusesAReferenceWhoseHostTheFleetDoesNotHave(t *testing.T) {
 }
 
 func TestFollowComparesTheHostIgnoringCase(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow("https://GitHub.com/acme/widgets/issues/20")
 	if c.Root == nil || c.Root.Number != 20 {
@@ -88,6 +92,7 @@ func TestFollowComparesTheHostIgnoringCase(t *testing.T) {
 }
 
 func TestShortReferenceMeansGitHubDotCom(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.hasHost = func(h string) bool { return false }
 	code, body := r.do("POST", "/api/campaigns", map[string]string{"reference": "acme/widgets#20"})
@@ -102,6 +107,7 @@ func TestShortReferenceMeansGitHubDotCom(t *testing.T) {
 }
 
 func TestUnfollowEndsTheCampaignAndKeepsItReadable(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if code, body := r.do("POST", "/api/campaigns/"+c.ID+"/unfollow", nil); code != http.StatusOK {
@@ -122,6 +128,7 @@ func TestUnfollowEndsTheCampaignAndKeepsItReadable(t *testing.T) {
 }
 
 func TestOverrideAndWorkRepoRoutesChangeWhatTheCampaignShows(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	body := map[string]any{"child_url": issURL(21), "mode": "with-you"}
@@ -141,6 +148,7 @@ func TestOverrideAndWorkRepoRoutesChangeWhatTheCampaignShows(t *testing.T) {
 }
 
 func TestOrderAnswersACampaignChildAndPassesOthersOn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	next := &recordingOrders{}
 	r.svc.Next = next
@@ -180,6 +188,7 @@ func (*recordingOrders) StackPRs(source, id string) []string         { return ni
 func (o *recordingOrders) Launched(source, id string) {}
 
 func TestOrderPrefersTheWorkRepoThenTheChildsOwn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.do("PUT", "/api/campaigns/"+c.ID+"/work-repo", map[string]string{"repo": "https://github.com/acme/work"})
@@ -190,6 +199,7 @@ func TestOrderPrefersTheWorkRepoThenTheChildsOwn(t *testing.T) {
 }
 
 func TestLaunchedAnOrderRereadsTheCampaign(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	before := r.gh.rootReads()
@@ -198,6 +208,7 @@ func TestLaunchedAnOrderRereadsTheCampaign(t *testing.T) {
 }
 
 func TestLaunchHandsTheLauncherAClaimedSourceOrderWithAutopilotOff(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	code, body := r.launch(c.ID, map[string]any{"child_url": issURL(21), "harness": "claude", "dir": "/work/widgets", "autopilot": true})
@@ -218,6 +229,7 @@ func TestLaunchHandsTheLauncherAClaimedSourceOrderWithAutopilotOff(t *testing.T)
 }
 
 func TestLaunchUsesTheModeRowsSkill(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	for _, tc := range []struct {
@@ -241,6 +253,7 @@ func TestLaunchUsesTheModeRowsSkill(t *testing.T) {
 }
 
 func TestLaunchRefusesWhatIsNotLaunchable(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.mu.Lock()
@@ -276,6 +289,7 @@ func TestLaunchRefusesWhatIsNotLaunchable(t *testing.T) {
 }
 
 func TestLaunchAnywayOnAChildWithAShipPassesAnywayOn(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.mu.Lock()
@@ -299,6 +313,7 @@ func TestLaunchAnywayOnAChildWithAShipPassesAnywayOn(t *testing.T) {
 }
 
 func TestOrdinaryLaunchOfAReadyChildRecordsAnywayFalse(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if code, msg := r.launch(c.ID, map[string]any{"child_url": issURL(21), "harness": "claude", "dir": "/work/x"}); code != http.StatusCreated {
@@ -311,6 +326,7 @@ func TestOrdinaryLaunchOfAReadyChildRecordsAnywayFalse(t *testing.T) {
 }
 
 func TestLaunchRereadsWhenTheLastReadIsOverAMinuteOld(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	closed := fixtureTree()
@@ -328,6 +344,7 @@ func TestLaunchRereadsWhenTheLastReadIsOverAMinuteOld(t *testing.T) {
 }
 
 func TestOpeningTheCampaignRereadsNoMoreOftenThanEvery30Seconds(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	reads := r.gh.rootReads()
@@ -340,6 +357,7 @@ func TestOpeningTheCampaignRereadsNoMoreOftenThanEvery30Seconds(t *testing.T) {
 }
 
 func TestOnlyOneRereadRunsAtATime(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	g := r.gh.hold(rootKey)
@@ -356,6 +374,7 @@ func TestOnlyOneRereadRunsAtATime(t *testing.T) {
 }
 
 func TestAChildShipAnchoringOrLeavingRereadsTheCampaign(t *testing.T) {
+	t.Parallel()
 	child := func(status string) ships.Ship {
 		return ships.Ship{Name: "calm-otter", Status: status, URL: issURL(21), Source: SourceKey}
 	}
@@ -378,6 +397,7 @@ func TestAChildShipAnchoringOrLeavingRereadsTheCampaign(t *testing.T) {
 		{"unrelated ship anchors", []ships.Ship{{Name: "x", Status: "underway", URL: "https://github.com/other/repo/issues/1"}}, []ships.Ship{{Name: "x", Status: "anchored", URL: "https://github.com/other/repo/issues/1"}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newRig(t, fixtureTree())
 			r.follow(rootURL)
 			r.setShips(tc.before...)
@@ -396,6 +416,7 @@ func TestAChildShipAnchoringOrLeavingRereadsTheCampaign(t *testing.T) {
 }
 
 func TestShipsChangedDoesNotBlockOnTheReread(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	var holding atomic.Bool
 	release, entered := make(chan struct{}), make(chan struct{})
@@ -428,6 +449,7 @@ func TestShipsChangedDoesNotBlockOnTheReread(t *testing.T) {
 }
 
 func TestTickRereadsEveryFiveMinutesByTheInjectedClock(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.follow(rootURL)
 	reads := r.gh.rootReads()
@@ -440,6 +462,7 @@ func TestTickRereadsEveryFiveMinutesByTheInjectedClock(t *testing.T) {
 }
 
 func TestAFailedRereadKeepsTheLastTreeAndShowsTheError(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if err := writeFail(r.gh, "acme_widgets_20", "gh: HTTP 502"); err != nil {
@@ -454,6 +477,7 @@ func TestAFailedRereadKeepsTheLastTreeAndShowsTheError(t *testing.T) {
 }
 
 func TestACampaignEndsWhenEveryNodeIsClosed(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		tree func() iss
@@ -469,6 +493,7 @@ func TestACampaignEndsWhenEveryNodeIsClosed(t *testing.T) {
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := newRig(t, fixtureTree())
 			c := r.follow(rootURL)
 			r.gh.set(tc.tree())
@@ -502,6 +527,7 @@ func writeFail(g *fakeGH, key, msg string) error {
 }
 
 func TestCloneLaunchCarriesTheRepoInTheLaunchersIdentityForm(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.do("PUT", "/api/campaigns/"+c.ID+"/work-repo", map[string]string{"repo": "https://github.com/Acme/Work"})
@@ -518,6 +544,7 @@ func TestCloneLaunchCarriesTheRepoInTheLaunchersIdentityForm(t *testing.T) {
 }
 
 func TestTheWorkRepoIsKeptAsItsIdentityWithoutUserinfo(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	code, body := r.do("PUT", "/api/campaigns/"+c.ID+"/work-repo", map[string]string{"repo": "https://user:fake-secret-1@github.com/acme/work?x=1"})
@@ -530,6 +557,7 @@ func TestTheWorkRepoIsKeptAsItsIdentityWithoutUserinfo(t *testing.T) {
 }
 
 func TestTheSameChildInTwoCampaignsLaunchesWithEachCampaignsOwnChoices(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	a := r.follow(rootURL)
 	other := iss{num: 30, labels: []string{"wayfinder:map"}, kids: []iss{{num: 21, labels: []string{"ready-for-agent"}}}}
@@ -567,6 +595,7 @@ func TestTheSameChildInTwoCampaignsLaunchesWithEachCampaignsOwnChoices(t *testin
 }
 
 func TestShutdownIsNotRecordedAsAReadError(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	g := r.gh.hold(rootKey)
@@ -592,6 +621,7 @@ func (r *rig) list(query string) (raw string, got []campaignJSON) {
 }
 
 func TestTheListNamesEachCampaignWithoutItsTree(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.do("POST", "/api/campaigns/"+c.ID+"/unfollow", nil)
@@ -611,6 +641,7 @@ func TestTheListNamesEachCampaignWithoutItsTree(t *testing.T) {
 }
 
 func TestReadyChildrenAreCountedByResolvedMode(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	check := func(when string, with, without int) {
@@ -628,6 +659,7 @@ func TestReadyChildrenAreCountedByResolvedMode(t *testing.T) {
 }
 
 func TestNodesCarryLabelsAndTheirOverrideAgainstTheDefault(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.do("PUT", "/api/campaigns/"+c.ID+"/override", map[string]any{"child_url": issURL(21), "mode": "with-you"})
@@ -648,6 +680,7 @@ func TestNodesCarryLabelsAndTheirOverrideAgainstTheDefault(t *testing.T) {
 }
 
 func TestTheCappedBlockerStandInIsMarked(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	tree := &github.TreeNode{Number: 20, Repo: "acme/widgets", URL: rootURL, Parent: true, Children: []*github.TreeNode{
 		{Number: 21, Repo: "acme/widgets", URL: issURL(21), BlockedBy: []github.Blocker{
@@ -665,6 +698,7 @@ func TestTheCappedBlockerStandInIsMarked(t *testing.T) {
 }
 
 func TestTheViewSaysWhileAReadIsInFlightAndWhenItLastTried(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	g := r.gh.hold(rootKey)
@@ -696,6 +730,7 @@ func TestTheViewSaysWhileAReadIsInFlightAndWhenItLastTried(t *testing.T) {
 }
 
 func TestTheGetThatStartsARereadAnswersReading(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.gh.hold(rootKey) // released at cleanup
@@ -706,6 +741,7 @@ func TestTheGetThatStartsARereadAnswersReading(t *testing.T) {
 }
 
 func TestLastTriedSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	s := openStore(t, home)
 	f := followed(t, s)
@@ -720,6 +756,7 @@ func TestLastTriedSurvivesARestart(t *testing.T) {
 }
 
 func TestASliceShipShowsOnEveryChildItHoldsUntilItIsGone(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, iss{num: 20, labels: []string{"wayfinder:map"}, kids: []iss{
 		{num: 21, labels: []string{"ready-for-agent"}},
 		{num: 29, labels: []string{"ready-for-agent"}},
@@ -751,6 +788,7 @@ func sliceBody(issues ...int) map[string]any {
 }
 
 func TestASliceLaunchIgnoresAnyway(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, sliceTree())
 	c := r.follow(rootURL)
 	body := sliceBody(31, 32)
@@ -764,6 +802,7 @@ func TestASliceLaunchIgnoresAnyway(t *testing.T) {
 }
 
 func TestLaunchASliceStartsOneCommodoreShipHoldingEveryChildAndNamingThemInItsText(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, sliceTree())
 	c := r.follow(rootURL)
 	body := sliceBody(32, 31)
@@ -809,6 +848,7 @@ func TestLaunchASliceStartsOneCommodoreShipHoldingEveryChildAndNamingThemInItsTe
 }
 
 func TestLaunchASliceClonesTheRepoOfItsChildren(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, sliceTree())
 	c := r.follow(rootURL)
 	body := sliceBody(31, 32)
@@ -823,6 +863,7 @@ func TestLaunchASliceClonesTheRepoOfItsChildren(t *testing.T) {
 }
 
 func TestLaunchASliceKeepsItsForcedCommodoreWhateverTheModeOverrides(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, sliceTree())
 	c := r.follow(rootURL)
 	r.do("PUT", "/api/campaigns/"+c.ID+"/override", map[string]any{"child_url": issURL(37), "mode": "without-you"})
@@ -835,6 +876,7 @@ func TestLaunchASliceKeepsItsForcedCommodoreWhateverTheModeOverrides(t *testing.
 }
 
 func TestLaunchASliceRefusesWhatIsNotASlice(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, sliceTree())
 	c := r.follow(rootURL)
 	r.mu.Lock()
@@ -881,6 +923,7 @@ func TestLaunchASliceRefusesWhatIsNotASlice(t *testing.T) {
 }
 
 func TestLaunchASliceAlreadyHeldByAShipIsRefusedNamingTheShip(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, sliceTree())
 	c := r.follow(rootURL)
 	if code, msg := r.launch(c.ID, sliceBody(31, 32)); code != http.StatusCreated {
@@ -911,6 +954,7 @@ func launchWith(child int, skill any) map[string]any {
 }
 
 func TestLaunchWithAPickedSkillRunsItForThatLaunchOnly(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if code, body := r.launch(c.ID, launchWith(21, map[string]string{"kind": "skill", "name": "tdd"})); code != http.StatusCreated {
@@ -927,6 +971,7 @@ func TestLaunchWithAPickedSkillRunsItForThatLaunchOnly(t *testing.T) {
 }
 
 func TestLaunchWithTheChildsOwnSkillKeepsItsSavedArgs(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	saved := r.get(c.ID).Root.find(24).Skill.Args
@@ -953,6 +998,7 @@ func TestLaunchWithTheChildsOwnSkillKeepsItsSavedArgs(t *testing.T) {
 }
 
 func TestLaunchWithThePluginQualifiedNameOfTheChildsSkillKeepsItsSavedArgs(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	saved := r.get(c.ID).Root.find(24).Skill.Args
@@ -969,6 +1015,7 @@ func TestLaunchWithThePluginQualifiedNameOfTheChildsSkillKeepsItsSavedArgs(t *te
 }
 
 func TestLaunchWithAnotherSkillDropsTheSavedArgs(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"tdd", "/$wayfinder"} {
 		r := newRig(t, fixtureTree())
 		c := r.follow(rootURL)
@@ -983,6 +1030,7 @@ func TestLaunchWithAnotherSkillDropsTheSavedArgs(t *testing.T) {
 }
 
 func TestLaunchWithNoSkillIsJustLaunch(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if code, body := r.launch(c.ID, launchWith(21, map[string]string{"kind": "none"})); code != http.StatusCreated {
@@ -995,6 +1043,7 @@ func TestLaunchWithNoSkillIsJustLaunch(t *testing.T) {
 }
 
 func TestLaunchRefusesABadSkillBeforeLaunching(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, sliceTree())
 	c := r.follow(rootURL)
 	slice := sliceBody(31, 32)
@@ -1024,6 +1073,7 @@ func TestLaunchRefusesABadSkillBeforeLaunching(t *testing.T) {
 }
 
 func TestOverrideRefusesASkillWhateverItHoldsAndStoresNothing(t *testing.T) {
+	t.Parallel()
 	for name, skill := range map[string]any{"a skill": map[string]string{"kind": "none"}, "an empty skill": map[string]string{}, "a null skill": nil} {
 		r := newRig(t, fixtureTree())
 		c := r.follow(rootURL)
@@ -1038,6 +1088,7 @@ func TestOverrideRefusesASkillWhateverItHoldsAndStoresNothing(t *testing.T) {
 }
 
 func TestOverrideWithAModeSetsItAndAnEmptyModeClearsIt(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	path := "/api/campaigns/" + c.ID + "/override"
@@ -1080,6 +1131,7 @@ func storeWithOldOverrides(t *testing.T, r *rig, id string, old map[string]any) 
 }
 
 func TestAStoredOverrideThatStillCarriesASkillStartsTheChildOnItsLabelSkill(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	storeWithOldOverrides(t, r, c.ID, map[string]any{
@@ -1102,6 +1154,7 @@ func TestAStoredOverrideThatStillCarriesASkillStartsTheChildOnItsLabelSkill(t *t
 }
 
 func TestTheNextWriteDropsAStoredSkill(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	storeWithOldOverrides(t, r, c.ID, map[string]any{issURL(21): map[string]any{"Mode": "with-you", "Skill": map[string]string{"Kind": "none"}}})
@@ -1118,6 +1171,7 @@ func rootBody() map[string]any {
 }
 
 func TestTheRootShowsAStatusModeAndSkillAndStaysOutOfTheTotals(t *testing.T) {
+	t.Parallel()
 	tree := fixtureTree()
 	tree.labels = []string{"ready-for-agent"}
 	r := newRig(t, tree)
@@ -1135,6 +1189,7 @@ func TestTheRootShowsAStatusModeAndSkillAndStaysOutOfTheTotals(t *testing.T) {
 }
 
 func TestLaunchOnTheRootStartsItsShipUnderTheRootsOrderID(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if code, body := r.launch(c.ID, rootBody()); code != http.StatusCreated {
@@ -1154,6 +1209,7 @@ func TestLaunchOnTheRootStartsItsShipUnderTheRootsOrderID(t *testing.T) {
 }
 
 func TestLaunchOnAWayfinderLabelledRootHandsOverTheRootAlone(t *testing.T) {
+	t.Parallel()
 	tree := fixtureTree()
 	tree.labels = []string{"wayfinder:research"}
 	r := newRig(t, tree)
@@ -1168,6 +1224,7 @@ func TestLaunchOnAWayfinderLabelledRootHandsOverTheRootAlone(t *testing.T) {
 }
 
 func TestLaunchRefusesARootThatIsNotLaunchableAsItDoesAChild(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		mod   func(*iss)
@@ -1183,6 +1240,7 @@ func TestLaunchRefusesARootThatIsNotLaunchableAsItDoesAChild(t *testing.T) {
 		{"claimed with no ship and start_anyway", func(i *iss) { i.assignees = []string{"sam"} }, false, map[string]any{"start_anyway": true}, http.StatusCreated, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			tree := fixtureTree()
 			tc.mod(&tree)
 			r := newRig(t, tree)
@@ -1208,6 +1266,7 @@ func TestLaunchRefusesARootThatIsNotLaunchableAsItDoesAChild(t *testing.T) {
 }
 
 func TestTheRootShowsUnderwayWithItsShip(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.mu.Lock()
@@ -1219,6 +1278,7 @@ func TestTheRootShowsUnderwayWithItsShip(t *testing.T) {
 }
 
 func TestTheRootIsNeverPartOfASliceOrAnOverride(t *testing.T) {
+	t.Parallel()
 	tree := sliceTree()
 	tree.labels = []string{"ready-for-agent"} // a root that would pass every other slice check
 	r := newRig(t, tree)

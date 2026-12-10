@@ -12,6 +12,7 @@ func closedTree() iss {
 }
 
 func TestFollowFollowsAReferenceOnceAndReturnsTheSameCampaignTheSecondTime(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	first, created, lerr := r.svc.Follow(context.Background(), "acme/widgets#20")
 	if lerr != nil || !created || first.ID == "" || first.URL != rootURL || first.Fleet != "work" {
@@ -24,6 +25,7 @@ func TestFollowFollowsAReferenceOnceAndReturnsTheSameCampaignTheSecondTime(t *te
 }
 
 func TestFollowRefusesWhatTheRouteRefuses(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	if _, _, lerr := r.svc.Follow(context.Background(), "not a reference"); lerr == nil || lerr.Status != http.StatusBadRequest {
 		t.Errorf("Follow of a bad reference = %v; want a 400", lerr)
@@ -35,6 +37,7 @@ func TestFollowRefusesWhatTheRouteRefuses(t *testing.T) {
 }
 
 func TestSnapshotIsTheLatestTreeBuiltWithEachChildsLaunchOrder(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.do("PUT", "/api/campaigns/"+c.ID+"/work-repo", map[string]string{"repo": "https://github.com/acme/work"})
@@ -58,6 +61,7 @@ func TestSnapshotIsTheLatestTreeBuiltWithEachChildsLaunchOrder(t *testing.T) {
 }
 
 func TestSnapshotOfAnUnknownCampaignIsNotFoundAndOfAnUnfollowedOneIsNotFollowed(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	if got := r.svc.Snapshot("nope"); got.Found {
 		t.Errorf("Snapshot of an unknown id = %+v; want Found false", got)
@@ -72,6 +76,7 @@ func TestSnapshotOfAnUnknownCampaignIsNotFoundAndOfAnUnfollowedOneIsNotFollowed(
 }
 
 func TestSnapshotKeepsTheLastTreeWhenARereadFails(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	if err := writeFail(r.gh, "acme_widgets_20", "boom"); err != nil {
@@ -84,6 +89,7 @@ func TestSnapshotKeepsTheLastTreeWhenARereadFails(t *testing.T) {
 }
 
 func TestSnapshotOfACampaignWhoseTreeClosedIsNotFollowedAndShowsItAllClosed(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.gh.set(closedTree())
@@ -97,6 +103,7 @@ func TestSnapshotOfACampaignWhoseTreeClosedIsNotFollowedAndShowsItAllClosed(t *t
 }
 
 func TestOnReadRunsAfterAReadStoresATreeAfterItEndsTheCampaignAndAfterAnUnfollow(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	var n atomic.Int32
 	r.svc.OnRead = func() { n.Add(1) }
