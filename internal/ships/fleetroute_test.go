@@ -371,12 +371,24 @@ func TestSetShipOptionsWritesAFleetShipWhileTheStationIsLost(t *testing.T) {
 		return fake
 	})
 	f.ship(t, f.fleetSock("a"), "alpha")
-	f.isListed(t, "alpha")
+	// A station with no session sends no Reset, which is what the test waits on below.
+	f.ship(t, f.stationSock, "keel")
+	f.isListed(t, "alpha", "keel")
 	if err := os.WriteFile(deaf, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	events, unsubscribe := f.s.Host.Subscribe()
+	defer unsubscribe()
 	f.tmuxOn(t, f.stationSock, "kill-server")
-	waitUntil(t, "the station to be lost", func() bool { return !f.s.Host.StationKnown() })
+	// The host marks the station lost before it sends the Reset.
+	for ev := range events {
+		if ev.Kind == sessionhost.Reset && ev.Socket == f.stationSock {
+			break
+		}
+	}
+	if f.s.Host.StationKnown() {
+		t.Fatal("the station is known after its Reset")
+	}
 	opts := map[string]string{"title": "Fix the bell"}
 	if err := f.s.Host.SetOptions(f.ctx, sessionhost.SessionTarget("alpha"), sessionhost.MapOptions(opts)); !errors.Is(err, sessionhost.ErrHostUnavailable) {
 		t.Fatalf("by name = %v, want it refused, or this test shows nothing", err)
