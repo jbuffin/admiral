@@ -16,7 +16,7 @@ import { forYouLinkText } from './orderDetail';
 import { watchPresence } from './presence';
 import { ToastRegion } from './ToastRegion';
 import { fleetRef } from './fleetAddress';
-import { ships, shipsLoaded } from './shipsLink';
+import { offlineStation, ships, shipsLoaded } from './shipsLink';
 import { ShellOverlays } from './ShellOverlays';
 import { call, iconSrc, type Ship } from './api';
 import { CrewPage } from './CrewPage';
@@ -31,6 +31,7 @@ import { WaitingBadge } from './WaitingBadge';
 import { CampaignPage, CampaignsList, CampaignsNav } from './CampaignPage';
 import { Link } from './NavLink';
 import { ChatPanel } from './ChatPanel';
+import { OfflineFleet } from './StationPill';
 import { NeedsYouBadge, OrdersPanel, needsYouCount } from './OrdersScreen';
 import { InboxPanel } from './InboxPanel';
 import { watchAttention } from './attention';
@@ -67,6 +68,8 @@ function ModuleLink({ item, class: cls, size, onNavigate }: { item: ModuleItem; 
   const current = !surfaceOf(loc.value.path) && moduleOf(loc.value.path)?.key === item.key;
   const search = fleetSearch.value;
   const href = modulePath(item.key);
+  // An offline station is asked for nothing, and an icon is a request too.
+  const icon = offlineStation(item.station) ? '' : iconSrc(item.icon_url, item.station);
   return (
     <a
       class={cls}
@@ -79,7 +82,7 @@ function ModuleLink({ item, class: cls, size, onNavigate }: { item: ModuleItem; 
         onNavigate?.();
       }}
     >
-      {iconSrc(item.icon_url, item.station) ? <img src={iconSrc(item.icon_url, item.station)} alt="" width={size} height={size} /> : <Icon name="orders" size={size} />}
+      {icon ? <img src={icon} alt="" width={size} height={size} /> : <Icon name="orders" size={size} />}
       {item.name}
       <WaitingBadge count={item.waiting} />
     </a>
@@ -177,16 +180,32 @@ function Panel({ surface, title, phone }: { surface: Surface; title: boolean; ph
   if (surface.id === 'inbox') return <InboxPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'chat') return <ChatPanel surface={surface} title={title} phone={!!phone} />;
   if (surface.id === 'ships') return <ShipsPanel surface={surface} title={title} />;
-  if (surface.id === 'orders' && activeFleet.value) return <OrdersPanel key={activeFleetRef.value} phone={!!phone} title={title} />;
+  if (surface.id === 'orders' && activeFleet.value) {
+    return (
+      <OfflineFleet name="Orders" title={title}>
+        <OrdersPanel key={activeFleetRef.value} phone={!!phone} title={title} />
+      </OfflineFleet>
+    );
+  }
   if (surface.id === 'campaigns') {
     const id = campaignOf(loc.value.path);
-    return id ? <CampaignPage key={id} id={id} title={title} /> : <CampaignsList phone={!!phone} title={title} />;
+    return id ? (
+      <OfflineFleet name="Campaigns" title={title}>
+        <CampaignPage key={id} id={id} title={title} />
+      </OfflineFleet>
+    ) : (
+      <CampaignsList phone={!!phone} title={title} />
+    );
   }
   if (surface.id === 'routines') {
     const fleet = activeFleet.value;
     if (fleet && standingOrdersTab(loc.value.path)) return <StandingOrdersPage key={activeFleetRef.value} fleet={fleet} title={title} />;
     if (fleet) {
-      return <RoutinesPage key={activeFleetRef.value} fleet={fleet} id={routineOf(loc.value.path)} creating={routineCreating(loc.value.path)} title={title} phone={!!phone} />;
+      return (
+        <OfflineFleet name="Routines" title={title}>
+          <RoutinesPage key={activeFleetRef.value} fleet={fleet} id={routineOf(loc.value.path)} creating={routineCreating(loc.value.path)} title={title} phone={!!phone} />
+        </OfflineFleet>
+      );
     }
   }
   if (surface.id === 'crew') {
@@ -220,7 +239,11 @@ function Stage({ surface, mod, title, phone }: { surface: Surface; mod: ModuleVi
   return (
     <div class="stage">
       <HoldFireBanner />
-      {mod ? mod.pending ? <ModuleSkeleton name={mod.name} title={title} phone={phone} /> : <ModulePage key={fleetRef({ station: mod.station, key: mod.key })} sourceKey={mod.key} station={mod.station} title={title} phone={phone} /> : surface.id === 'preferences' ? <Preferences phone={!!phone} /> : <Panel surface={surface} title={title} phone={phone} />}
+      {mod ? (
+        <OfflineFleet name={mod.name} title={title}>
+          {mod.pending ? <ModuleSkeleton name={mod.name} title={title} phone={phone} /> : <ModulePage key={fleetRef({ station: mod.station, key: mod.key })} sourceKey={mod.key} station={mod.station} title={title} phone={phone} />}
+        </OfflineFleet>
+      ) : surface.id === 'preferences' ? <Preferences phone={!!phone} /> : <Panel surface={surface} title={title} phone={phone} />}
     </div>
   );
 }

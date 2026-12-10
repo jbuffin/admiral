@@ -1,6 +1,7 @@
 // This station with fleets of its own and others listed beside it, behind a stubbed server, for the remote fleet tests.
 import { effect } from '@preact/signals';
-import { vi } from 'vitest';
+import { act } from 'preact/test-utils';
+import { expect, vi } from 'vitest';
 import type { Dock } from './api';
 import { FakeSocket, SELF, STUDIO } from './testStations';
 
@@ -99,7 +100,7 @@ export const stopAll = () => {
 };
 
 /** A page loaded fresh at `url`, started as main.tsx and the shell start it, with its own module state. */
-export async function boot(url: string) {
+export async function boot(url: string, { offline }: { offline?: Record<string, { seen?: string; reason?: string }> } = {}) {
   vi.resetModules();
   history.replaceState(null, '', url);
   const router = await import('./router');
@@ -107,6 +108,7 @@ export async function boot(url: string) {
   const link = await import('./shipsLink');
   const stations = await import('./stations');
   const address = await import('./shipAddress');
+  if (offline) link.offline.value = offline;
   router.startRouter();
   stops.push(effect(router.settleRoute));
   fleets.watchFleets();
@@ -117,3 +119,23 @@ export async function boot(url: string) {
 export const socket = () => FakeSocket.ships()[FakeSocket.ships().length - 1];
 export const opens = () => FakeSocket.ships().flatMap((s) => s.sent).filter((m) => m.type === 'fleet_open' || m.type === 'fleet_close');
 export const urlRef = () => new URLSearchParams(location.search).get('fleet');
+
+/** The relay's offline map while Studio is down, and the line every surface of its fleet then reads. */
+export const GONE = { [STUDIO]: { reason: 'no answer for 2 minutes' } };
+export const OFFLINE_LINE = 'Studio is offline · no answer for 2 minutes';
+
+/** Every request that went to Studio's relay routes, and every fleet the page asked its socket to open there. */
+export const reachedStudio = (server: ReturnType<typeof stubServer>) => server.sent.filter((r) => r.includes(STUDIO));
+export const askedStudio = () => opens().filter((m) => m.station === STUDIO);
+
+/** Lets the page finish loading and each socket open run, which re-asks every station, before a test looks for what was not sent. */
+export async function settled(page: { fleets: { loaded: { value: boolean }; activeFleetAddress: { value: { station?: string } | null } } }) {
+  await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+  // The fleet must already resolve to Studio, or a socket open has nothing to ask for with or without the gate.
+  await vi.waitFor(() => expect(page.fleets.activeFleetAddress.value?.station).toBe(STUDIO));
+  for (const s of FakeSocket.ships()) s.onopen?.();
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}

@@ -1,6 +1,8 @@
+import type { ComponentChildren } from 'preact';
+import { fleetGone } from './fleets';
 import { thisStation } from './shipAddress';
 import { offlineStation } from './shipsLink';
-import { hasPairedStation, offlineDetail, stationName, stationOnline } from './stations';
+import { hasPairedStation, offlineDetail, offlineReason, stationName } from './stations';
 
 function Mac() {
   return (
@@ -14,12 +16,29 @@ function Mac() {
 /** Marks another station's fleet with that station, dashed while it is offline. */
 export function StationChip({ station }: { station: string }) {
   const name = stationName(station);
-  const online = stationOnline(station);
+  const online = !offlineStation(station);
   return (
     <span class={online ? 'station-pill station-chip' : 'station-pill station-chip offline'} title={online ? `On ${name}` : `${name} is offline`}>
       <Mac />
       <span>{online ? name : `${name} · offline`}</span>
     </span>
+  );
+}
+
+/** The line a fleet's surface shows in place of loading while its station is offline; nothing otherwise. */
+export function OfflineLine() {
+  const gone = fleetGone.value;
+  return gone ? <p class="offline-banner" role="status">{`${offlineReason(gone.station)} · ${offlineDetail(gone.gone)}`}</p> : null;
+}
+
+/** A fleet surface that reads that its station is offline, under its own heading, instead of loading its children. */
+export function OfflineFleet({ name, title, children }: { name: string; title: boolean; children: ComponentChildren }) {
+  if (!fleetGone.value) return <>{children}</>;
+  return (
+    <main class="panel">
+      {title ? <h1>{name}</h1> : null}
+      <OfflineLine />
+    </main>
   );
 }
 

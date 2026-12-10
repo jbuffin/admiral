@@ -42,8 +42,6 @@ export const listedStationName = (id: string): string | undefined => known.value
 
 export const stationName = (id: string): string => listedStationName(id) ?? id.slice(0, 6);
 
-export const stationOnline = (id: string): boolean => known.value.others.find((s) => s.id === id)?.online ?? true;
-
 /** Why a control that only a station itself can use is off elsewhere. */
 export const onlyOn = (station: string): string => `Only on ${stationName(station)} itself`;
 

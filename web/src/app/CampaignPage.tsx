@@ -55,7 +55,7 @@ import { when } from './when';
 import { shipPath, shipKey, otherStation } from './shipAddress';
 import type { FleetAddress } from './fleetAddress';
 import { onlyOn } from './stations';
-import { StationPill } from './StationPill';
+import { OfflineFleet, StationPill } from './StationPill';
 
 function Ring({ done, total }: { done: number; total: number }) {
   const r = 5.5;
@@ -203,6 +203,14 @@ export function CampaignsNav() {
 
 /** The Campaigns surface: the followed campaigns of the fleet, or the ended ones; the phone also gets the Add campaign button. */
 export function CampaignsList({ phone, title }: { phone: boolean; title: boolean }) {
+  return (
+    <OfflineFleet name="Campaigns" title={title}>
+      <CampaignsFollowed phone={phone} title={title} />
+    </OfflineFleet>
+  );
+}
+
+function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean }) {
   const fleet = activeFleetRef.value;
   const mine = campaignList.value.filter((c) => refIn(c) === fleet);
   const ended = mine.filter((c) => c.ended);

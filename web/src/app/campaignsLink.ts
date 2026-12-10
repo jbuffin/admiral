@@ -5,7 +5,7 @@ import { activeFleetAddress, rememberFleet } from './fleets';
 import { refIn, type FleetAddress } from './fleetAddress';
 import { campaignPath, go } from './router';
 import { otherStation } from './shipAddress';
-import { ships } from './shipsLink';
+import { offlineStation, ships } from './shipsLink';
 
 export const campaignList = signal<Campaign[]>([]);
 // Other stations whose campaigns have been read, so an unread list isn't called empty.
@@ -27,11 +27,15 @@ export function campaignFrom(c: Campaign, station?: string): Campaign {
   return other ? { ...rest, station: other } : rest;
 }
 
+// Each other station's list as last read, for its nav once it is offline and can't be read again.
+const lastRead = new Map<string, Campaign[]>();
+
 /** Replaces one station's campaigns and leaves the others'. */
 function keep(station: string | undefined, list: Campaign[]) {
   const others = campaignList.value.filter((c) => c.station !== station);
   const mine = list.map((c) => campaignFrom(c, station));
   campaignList.value = station ? [...others, ...mine] : [...mine, ...others];
+  if (station) lastRead.set(station, mine);
 }
 
 const shownStation = () => otherStation({ station: activeFleetAddress.peek()?.station });
@@ -57,7 +61,7 @@ async function readThere(station: string) {
 
 export async function refreshCampaigns() {
   const station = shownStation();
-  await Promise.all([readHere(), station ? readThere(station) : undefined]);
+  await Promise.all([readHere(), station && !offlineStation(station) ? readThere(station) : undefined]);
 }
 
 /** Shows the campaigns with these ids in this order at once and saves it, as the server does: in the slots they already hold. Answers the refusal, or null. */
@@ -106,23 +110,34 @@ export async function followReference(reference: string, fleet?: FleetAddress): 
   return null;
 }
 
-/** Keeps the list fresh: now, every minute, and shortly after the ships change. */
+/** Keeps the list fresh until the returned function is called: now, every minute, and shortly after the ships change. */
 export function watchCampaigns() {
   // Only the shown station's campaigns are kept, so changing it drops the last one's and reads afresh.
   const station = computed(() => otherStation({ station: activeFleetAddress.value?.station }));
-  effect(() => {
+  // A flag, not the map: the relay sends a new map with every ships message.
+  const away = computed(() => !!offlineStation(station.value ?? undefined));
+  const stopShown = effect(() => {
     const shown = station.value;
+    const gone = away.value;
     untracked(() => {
       campaignList.value = campaignList.value.filter((c) => !c.station || c.station === shown);
+      const kept = gone && shown ? lastRead.get(shown) : undefined;
+      if (kept && !campaignList.value.some((c) => c.station === shown)) campaignList.value = [...campaignList.value, ...kept];
       campaignsReadFrom.value = campaignsReadFrom.value.filter((s) => s === shown);
       void refreshCampaigns();
     });
   });
-  setInterval(() => void refreshCampaigns(), 60_000);
+  const timer = setInterval(() => void refreshCampaigns(), 60_000);
   let later: ReturnType<typeof setTimeout> | undefined;
-  effect(() => {
+  const stopShips = effect(() => {
     void ships.value;
     clearTimeout(later);
     later = setTimeout(() => void refreshCampaigns(), 800);
   });
+  return () => {
+    stopShown();
+    stopShips();
+    clearInterval(timer);
+    clearTimeout(later);
+  };
 }

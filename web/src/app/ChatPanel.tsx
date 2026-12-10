@@ -4,12 +4,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
 import { Icon } from './Icon';
-import { activeFleet, fleetPaint, fleetSearch } from './fleets';
+import { activeFleet, fleetGone, fleetPaint, fleetSearch } from './fleets';
 import { fleetAddress, fleetRef, type FleetAddress, isLocalFleet, refOf } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
 import { onlyOn } from './stations';
 import { ships, shipsLink } from './shipsLink';
+import { OfflineLine } from './StationPill';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
 import { useBridgeTerminal } from '../useBridgeTerminal';
@@ -612,7 +613,12 @@ export function ChatPanel({ surface, title, phone }: { surface: Surface; title: 
   return (
     <main class="panel chat-panel" aria-label={surface.title}>
       <div class="chat-main">
-        {fleet.chat.on && ownTerminal ? (
+        {fleetGone.value ? (
+          <>
+            {head(null)}
+            <OfflineLine />
+          </>
+        ) : fleet.chat.on && ownTerminal ? (
           <ChatTerminal key={ref} fleet={address} head={head} />
         ) : fleet.chat.on ? (
           <Conversation key={ref} fleet={address} phone={phone} head={head} />

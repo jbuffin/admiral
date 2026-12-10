@@ -27,6 +27,8 @@ export const sources = signal<Source[]>([]);
 export const sourcesLoaded = signal(false);
 /** Other stations' sources by station id, of the one fleet open on each, once that fleet's have arrived. */
 export const remoteSources = signal<Record<string, Source[]>>({});
+/** What each of their fleets last sent, by fleet ref; only an offline station's nav still lists from it. */
+export const lastSources = signal<Record<string, Source[]>>({});
 export const resources = signal<Resource[]>([]);
 // Each fleet's latest chat message, keyed by fleet; a message replaces only its own fleet's.
 export const chats = signal<Record<string, ChatSnapshot>>({});
@@ -68,7 +70,9 @@ export function onShipsOpen(fn: () => void): () => void {
 const openThere = new Map<string, { fleet: string; ready: boolean; held?: Source[] }>();
 
 function showThere(station: string, list: Source[], fleet: string) {
-  remoteSources.value = { ...remoteSources.value, [station]: list.filter((s) => s.fleet === fleet).map((s) => ({ ...s, station })) };
+  const mine = list.filter((s) => s.fleet === fleet).map((s) => ({ ...s, station }));
+  remoteSources.value = { ...remoteSources.value, [station]: mine };
+  lastSources.value = { ...lastSources.value, [refIn({ station, fleet })]: mine };
 }
 
 function hearThere(station: string, list: Source[]) {

@@ -1,7 +1,9 @@
 // Each surface of another station's fleet draws before, and without, that station's config.
 import { fireEvent, render, screen, within } from '@testing-library/preact';
+import { act } from 'preact/test-utils';
 import { afterEach, expect, test, vi } from 'vitest';
-import { AWAY, boot, dock, fleet, opens, socket, studio, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
+import { AWAY, boot, dock, fleet, GONE, opens, socket, studio, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
+import { ship } from './testStations';
 
 afterEach(stopAll);
 
@@ -159,4 +161,37 @@ test("opens a ship launched in another station's fleet on that station", async (
   fireEvent.click(send());
 
   await vi.waitFor(() => expect(page.router.loc.value.path).toBe(`/app/stations/${STUDIO}/ships/zulu-1`));
+});
+
+test("shows an offline station's last-known ships dimmed on its fleet's ships page", async () => {
+  const page = await show('/app/ships');
+  await vi.waitFor(() => expect(socket()).toBeTruthy());
+  socket().onopen?.();
+  socket().receive({ type: 'ships', ships: [ship(STUDIO, 'r-1', 'Faraway'), ship(STUDIO, 'r-2', 'Farther', { fleet: 'yankee' })], offline: GONE });
+  const away = await screen.findByRole('link', { name: 'Faraway' });
+  expect(away.closest('li')!.classList.contains('offline')).toBe(true);
+  expect(within(away.closest('li')!).getByText('offline')).toBeTruthy();
+  expect(page.router.loc.value.path).toBe('/app/ships');
+  expect(urlRef()).toBe(AWAY);
+});
+
+test("sends no fleet_open to a station that is offline when the socket reopens, and sends it again once it returns", async () => {
+  const page = await show('/app/chat', (server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+  });
+  await opened(page.server);
+  await vi.waitFor(() => expect(opens()).toContainEqual({ type: 'fleet_open', station: STUDIO, fleet: 'zulu' }));
+  const asked = () => opens().filter((m) => m.type === 'fleet_open' && m.station === STUDIO).length;
+  await act(async () => {
+    page.link.offline.value = GONE;
+  });
+  const before = asked();
+  await act(async () => {
+    socket().onopen?.();
+  });
+  expect(asked()).toBe(before);
+  await act(async () => {
+    page.link.offline.value = {};
+  });
+  await vi.waitFor(() => expect(asked()).toBe(before + 1));
 });

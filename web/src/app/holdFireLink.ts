@@ -1,7 +1,8 @@
-import { effect, signal } from '@preact/signals';
+import { computed, effect, signal, untracked } from '@preact/signals';
 import { call, fetchFleetHoldFire, setFleetHoldFire } from './api';
 import { activeFleetAddress } from './fleets';
 import type { HoldFireState } from './routines';
+import { offlineStation } from './shipsLink';
 import { fleetRef, type FleetAddress, type LocalFleet } from './fleetAddress';
 
 export const holdFire = signal<{ fleet: string; state: HoldFireState } | null>(null);
@@ -23,8 +24,17 @@ export async function setHoldFire(address: FleetAddress, scope: 'fleet' | 'all',
 
 /** Keeps the active fleet's Hold fire state fresh: on a fleet change, every 15 s and when the window regains focus. AdmiralBot can turn it on, and no socket message says so. */
 export function watchHoldFire() {
-  const stop = effect(() => void refreshHoldFire(activeFleetAddress.value ?? undefined));
-  const again = () => void refreshHoldFire(activeFleetAddress.peek() ?? undefined);
+  // An offline station is not asked, and its return asks at once; a flag, as the relay sends a new map with every ships message.
+  const away = computed(() => !!offlineStation(activeFleetAddress.value?.station));
+  const read = (address: FleetAddress | null) => {
+    if (!away.peek()) void refreshHoldFire(address ?? undefined);
+  };
+  const stop = effect(() => {
+    const address = activeFleetAddress.value;
+    void away.value;
+    untracked(() => read(address));
+  });
+  const again = () => read(activeFleetAddress.peek());
   const timer = setInterval(again, 15_000);
   addEventListener('focus', again);
   return () => {
