@@ -1,0 +1,448 @@
+package conformance
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/sessionhost"
+)
+
+// routing is the cases of a host with more than one server; each skips when the Subject lacks the hook it needs.
+func routing(t *testing.T, factory Factory, bot string) {
+	multi(t, "sessions on two fleets and the station are one host", factory, bot, func(t *testing.T, r *rig) {
+		a, b, s := r.startOn(r.fleets[0], "a"), r.startOn(r.fleets[1], "b"), r.startOn("", "s")
+		r.sync()
+		ra, rb, rs := r.row("a"), r.row("b"), r.row("s")
+		r.apart(ra, rb, rs)
+		for _, c := range []struct {
+			ship ship
+			row  sessionhost.Session
+		}{{a, ra}, {b, rb}, {s, rs}} {
+			if c.row.PaneID != string(c.ship.pane) {
+				t.Errorf("the row of %q has pane %q, StartSession gave %q", c.ship.name, c.row.PaneID, c.ship.pane)
+			}
+			if !strings.HasSuffix(string(c.ship.pane), "@"+c.row.Socket) {
+				t.Errorf("pane %q does not name its socket %q", c.ship.pane, c.row.Socket)
+			}
+		}
+
+		boat, err := r.h.StartPane(r.ctx, "b", sessionhost.PaneSpec{Name: "boat", Harness: "claude", Dir: t.TempDir(), Env: clientEnv(), Command: []string{r.bot, b.gate}})
+		if err != nil {
+			t.Fatalf("StartPane on a fleet's session: %v", err)
+		}
+		r.sync()
+		if crew := r.row("b").Crew; len(crew) != 1 || crew[0].PaneID != string(boat) {
+			t.Errorf("the crew of b = %+v, want the one pane %q", crew, boat)
+		}
+
+		r.set(sessionhost.PaneTarget(a.pane), set("title", "A"))
+		if err := r.h.SyncSession(r.ctx, "a"); err != nil {
+			t.Fatalf("SyncSession: %v", err)
+		}
+		if got := r.row("a").Options["title"]; got != "A" {
+			t.Errorf("a's title after SyncSession = %q, want A", got)
+		}
+		for _, other := range []ship{b, s} {
+			if got, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(other.pane), "title"); err != nil || got != "" {
+				t.Errorf("%s's title after a write to a's pane = %q, %v", other.name, got, err)
+			}
+		}
+
+		if !r.h.StationKnown() || !r.h.ReadAll() || !r.h.ReadFor(r.fleets[0]) || !r.h.ReadFor("") {
+			t.Errorf("StationKnown %v, ReadAll %v, ReadFor(%s) %v, ReadFor() %v; want all true",
+				r.h.StationKnown(), r.h.ReadAll(), r.fleets[0], r.h.ReadFor(r.fleets[0]), r.h.ReadFor(""))
+		}
+		if err := r.h.AwaitRead(r.ctx, r.fleets[0]); err != nil {
+			t.Errorf("AwaitRead: %v", err)
+		}
+		if r.h.TakeLate("a") {
+			t.Error("TakeLate = true for a session this host started")
+		}
+
+		if r.ops != nil {
+			ops := r.ops()
+			for _, row := range []sessionhost.Session{ra, rb, rs} {
+				got, err := ops.ReadSession(r.ctx, row.Name)
+				if err != nil || got.Socket != row.Socket || got.PaneID != row.PaneID {
+					t.Errorf("Ops.ReadSession(%q) = socket %q pane %q, %v; want %q %q", row.Name, got.Socket, got.PaneID, err, row.Socket, row.PaneID)
+				}
+			}
+			all, err := ops.ReadSessions(r.ctx)
+			if err != nil {
+				t.Fatalf("Ops.ReadSessions: %v", err)
+			}
+			var names []string
+			for _, row := range all {
+				names = append(names, row.Name)
+			}
+			slices.Sort(names)
+			if !slices.Equal(names, []string{"a", "b", "s"}) {
+				t.Errorf("Ops.ReadSessions has %v, want a, b and s", names)
+			}
+		}
+
+		if err := r.h.KillPane(r.ctx, a.pane); err != nil {
+			t.Fatalf("KillPane: %v", err)
+		}
+		r.sync()
+		if _, ok := r.cached("a"); ok {
+			t.Error("a is still there after its only pane was killed")
+		}
+		r.row("b")
+		r.row("s")
+	})
+
+	multi(t, "a name held on two servers is refused by every write by name", factory, bot, func(t *testing.T, r *rig) {
+		if r.plant == nil {
+			t.Skip("the host cannot be given a session behind its back")
+		}
+		dup := r.startOn(r.fleets[0], "dup")
+		r.startOn(r.fleets[1], "other")
+		for _, fleet := range []string{"", r.fleets[0], r.fleets[1]} {
+			_, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: "dup", Fleet: fleet, Dir: t.TempDir(), Argv: []string{r.bot, dup.gate}})
+			if !errors.Is(err, sessionhost.ErrSessionExists) {
+				t.Errorf("StartSession of a name in use, fleet %q = %v, want ErrSessionExists", fleet, err)
+			}
+		}
+		r.plant(r.fleets[1], "dup")
+		r.sync()
+
+		refused := func(who string, ops sessionhost.Ops) {
+			t.Helper()
+			if ok, err := ops.HasSession(r.ctx, "dup"); err != nil || !ok {
+				t.Errorf("%s HasSession of a name on two servers = %v, %v; want true", who, ok, err)
+			}
+			title := []sessionhost.Option{set("title", "x")}
+			_, readSession := ops.ReadSession(r.ctx, "dup")
+			_, readOption := ops.ReadOption(r.ctx, sessionhost.SessionTarget("dup"), "title")
+			_, startPane := ops.StartPane(r.ctx, "dup", sessionhost.PaneSpec{Name: "boat", Harness: "claude", Dir: t.TempDir(), Env: clientEnv(), Command: []string{r.bot, dup.gate}})
+			for call, err := range map[string]error{
+				"SetOptions":  ops.SetOptions(r.ctx, sessionhost.SessionTarget("dup"), title),
+				"KillSession": ops.KillSession(r.ctx, "dup"),
+				"EndHarness":  ops.EndHarness(r.ctx, "dup", "why", 0),
+				"ReadSession": readSession,
+				"ReadOption":  readOption,
+				"StartPane":   startPane,
+			} {
+				if !errors.Is(err, sessionhost.ErrAmbiguousSession) {
+					t.Errorf("%s %s of a name on two servers = %v, want ErrAmbiguousSession", who, call, err)
+				}
+			}
+		}
+		refused("SessionHost", r.h)
+		if r.ops != nil {
+			refused("Ops", r.ops())
+		}
+		if err := r.h.SyncSession(r.ctx, "dup"); !errors.Is(err, sessionhost.ErrAmbiguousSession) {
+			t.Errorf("SyncSession of a name on two servers = %v, want ErrAmbiguousSession", err)
+		}
+		r.sync()
+		all, _ := r.h.Snapshot()
+		held := 0
+		for _, row := range all {
+			if row.Name == "dup" {
+				held++
+				if row.Options["title"] != "" || row.PaneDead || len(row.Crew) != 0 {
+					t.Errorf("a refused write changed dup on %s: %+v", row.Socket, row)
+				}
+			}
+		}
+		if held != 2 {
+			t.Errorf("Snapshot has %d sessions named dup, want both", held)
+		}
+
+		r.set(sessionhost.PaneTarget(dup.pane), set("title", "by pane"))
+		if got, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(dup.pane), "title"); err != nil || got != "by pane" {
+			t.Errorf("a write by pane id under a name clash = %q, %v", got, err)
+		}
+	})
+
+	multi(t, "a lost station leaves the fleet servers working", factory, bot, func(t *testing.T, r *rig) {
+		if r.hold == nil {
+			t.Skip("the host's connection cannot be held")
+		}
+		r.hold()
+		r.run()
+		ev := r.subscribe()
+		a := r.startOn(r.fleets[0], "a")
+		r.startOn("", "s")
+		r.sync()
+		station, fleet := r.row("s").Socket, r.row("a").Socket
+		r.apart(r.row("s"), r.row("a"))
+		r.crash()
+		r.expect(ev, "Reset from the station", func(e sessionhost.Event) bool { return e.Kind == sessionhost.Reset && e.Socket == station })
+		all, lost := r.h.Snapshot()
+		if len(lost) != 1 || !lost[station] {
+			t.Errorf("lost = %v, want only %s", lost, station)
+		}
+		if len(all) != 1 || all[0].Name != "a" || all[0].Socket != fleet {
+			t.Errorf("Snapshot with a lost station = %+v, want a on %s", all, fleet)
+		}
+		if r.h.Known() || r.h.StationKnown() {
+			t.Errorf("Known %v, StationKnown %v with a lost station", r.h.Known(), r.h.StationKnown())
+		}
+		r.set(sessionhost.PaneTarget(a.pane), set("title", "still"))
+		if err := r.h.SyncSession(r.ctx, "a"); err != nil {
+			t.Fatalf("SyncSession on a fleet with a lost station: %v", err)
+		}
+		if got := r.row("a").Options["title"]; got != "still" {
+			t.Errorf("a's title = %q, want still", got)
+		}
+		if err := r.h.Sync(r.ctx); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("Sync with a lost station = %v, want ErrHostUnavailable", err)
+		}
+	})
+
+	multi(t, "a lost station holds a launch into a fleet", factory, bot, func(t *testing.T, r *rig) {
+		r.loseStation()
+		_, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: "late", Fleet: r.fleets[1], Dir: t.TempDir(), Argv: []string{r.bot, filepath.Join(t.TempDir(), "gate")}})
+		if !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("StartSession into a fleet with a lost station = %v, want ErrHostUnavailable", err)
+		}
+	})
+
+	multi(t, "a lost station may hold any name, so a write by name is refused", factory, bot, func(t *testing.T, r *rig) {
+		a := r.loseStation()
+		title := []sessionhost.Option{set("title", "x")}
+		if err := r.h.SetOptions(r.ctx, sessionhost.SessionTarget("a"), title); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("SetOptions by name with a lost station = %v, want ErrHostUnavailable", err)
+		}
+		if err := r.h.KillSession(r.ctx, "a"); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("KillSession with a lost station = %v, want ErrHostUnavailable", err)
+		}
+		if got, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(a.pane), "title"); err != nil || got != "" {
+			t.Errorf("a after the refused writes: title %q, %v; want it there and unwritten", got, err)
+		}
+	})
+
+	multi(t, "a fleet server that is gone leaves the others and restarts on the next start", factory, bot, func(t *testing.T, r *rig) {
+		if r.crashFleet == nil {
+			t.Skip("one server cannot be ended alone")
+		}
+		ev := r.subscribe()
+		a := r.startOn(r.fleets[0], "a")
+		r.startOn(r.fleets[1], "b")
+		r.sync()
+		sock := r.row("a").Socket
+		r.apart(r.row("a"), r.row("b"))
+		r.crashFleet(r.fleets[0])
+		gone := r.expect(ev, "Gone", func(e sessionhost.Event) bool { return e.Kind == sessionhost.Gone })
+		if gone.Socket != sock || !slices.Equal(gone.Sessions, []string{"a"}) {
+			t.Errorf("Gone = socket %q sessions %v, want %q and a", gone.Socket, gone.Sessions, sock)
+		}
+		all, lost := r.h.Snapshot()
+		if len(lost) != 0 || len(all) != 1 || all[0].Name != "b" {
+			t.Errorf("after Gone, Snapshot = %+v lost %v, want only b and nothing lost", all, lost)
+		}
+		if err := r.h.SendKey(r.ctx, a.pane, sessionhost.KeyEnter); !errors.Is(err, sessionhost.ErrPaneGone) {
+			t.Errorf("SendKey to a pane of a gone server = %v, want ErrPaneGone", err)
+		}
+		r.startOn(r.fleets[0], "again")
+		r.sync()
+		if got := r.row("again").Socket; got != sock {
+			t.Errorf("the next start into the fleet is on %q, want %q", got, sock)
+		}
+	})
+
+	multi(t, "Ops starts into a fleet only once its server runs", factory, bot, func(t *testing.T, r *rig) {
+		if r.ops == nil {
+			t.Skip("the host has no Ops of its own")
+		}
+		ops := r.ops()
+		spec := func(name, gate string) sessionhost.SessionSpec {
+			return sessionhost.SessionSpec{Name: name, Fleet: r.fleets[0], Dir: t.TempDir(), Argv: []string{r.bot, gate}}
+		}
+		gate := filepath.Join(t.TempDir(), "gate")
+		if _, err := ops.StartSession(r.ctx, spec("early", gate)); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Fatalf("Ops.StartSession into a fleet with no server = %v, want ErrHostUnavailable", err)
+		}
+		a := r.startOn(r.fleets[0], "a")
+		pane, err := ops.StartSession(r.ctx, spec("later", gate))
+		if err != nil {
+			t.Fatalf("Ops.StartSession into a running fleet: %v", err)
+		}
+		r.sync()
+		if got := r.row("later"); got.Socket != r.row("a").Socket || got.PaneID != string(pane) || pane == a.pane {
+			t.Errorf("later is pane %q on %q, Ops gave %q; a's server is %q", got.PaneID, got.Socket, pane, r.row("a").Socket)
+		}
+		if _, err := ops.StartSession(r.ctx, spec("a", gate)); !errors.Is(err, sessionhost.ErrSessionExists) {
+			t.Errorf("Ops.StartSession of a name in use = %v, want ErrSessionExists", err)
+		}
+	})
+
+	// Not parallel: it sets the variables a hook runs under.
+	t.Run("a pane's hook variables name that pane", func(t *testing.T) {
+		r := newRig(t, factory, bot)
+		r.needFleets()
+		dir := t.TempDir()
+		record, gate := filepath.Join(dir, "env"), filepath.Join(dir, "gate")
+		pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: "hook", Fleet: r.fleets[0], Dir: dir, Argv: []string{r.bot, gate, record}, Anchor: true})
+		if err != nil {
+			t.Fatalf("StartSession: %v", err)
+		}
+		var body []byte
+		r.until("the pane recorded its variables", func() bool {
+			body, err = os.ReadFile(record)
+			return err == nil
+		})
+		vars := strings.Split(string(body), "\n")
+		socket, paneVar := vars[0], vars[1]
+		at, err := sessionhost.PaneAt(socket, paneVar)
+		if err != nil || at != pane {
+			t.Fatalf("PaneAt(%q, %q) = %q, %v; StartSession gave %q", socket, paneVar, at, err, pane)
+		}
+		r.set(sessionhost.PaneTarget(at), set("title", "from the hook"))
+		r.sync()
+		if got := r.row("hook").Options["title"]; got != "from the hook" {
+			t.Errorf("title after a write by PaneAt = %q", got)
+		}
+
+		t.Setenv(sessionhost.SocketEnv, socket)
+		t.Setenv(sessionhost.PaneEnv, paneVar)
+		t.Setenv("TMUX", "")
+		t.Setenv("TMUX_PANE", "")
+		ops, id, err := sessionhost.OpenFromEnv()
+		if err != nil || id != pane {
+			t.Fatalf("OpenFromEnv = %q, %v; want %q", id, err, pane)
+		}
+		if err := ops.SetOptions(r.ctx, sessionhost.PaneTarget(id), []sessionhost.Option{set("url", "u")}); err != nil {
+			t.Fatalf("SetOptions through OpenFromEnv: %v", err)
+		}
+		got, err := ops.ReadSession(r.ctx, "hook")
+		if err != nil || got.Options["url"] != "u" || got.PaneID != string(pane) {
+			t.Errorf("ReadSession through OpenFromEnv = url %q pane %q, %v", got.Options["url"], got.PaneID, err)
+		}
+	})
+
+	multi(t, "a bare pane id or a socket outside the home is refused", factory, bot, func(t *testing.T, r *rig) {
+		a := r.startOn(r.fleets[0], "a")
+		raw, sock, ok := strings.Cut(string(a.pane), "@")
+		if !ok {
+			t.Fatalf("StartSession gave %q, want %%N@<socket>", a.pane)
+		}
+		if err := r.h.SendText(r.ctx, a.pane, ""); err != nil {
+			t.Fatalf("SendText to the pane's own id: %v", err)
+		}
+		ids := map[string]sessionhost.PaneID{
+			"a bare pane id":          sessionhost.PaneID(raw),
+			"a socket outside home":   sessionhost.PaneID(raw + "@" + filepath.Join(t.TempDir(), filepath.Base(sock))),
+			"a file that is no .sock": sessionhost.PaneID(raw + "@" + filepath.Join(filepath.Dir(sock), "harness")),
+		}
+		for what, id := range ids {
+			err := r.h.SetOptions(r.ctx, sessionhost.PaneTarget(id), []sessionhost.Option{set("title", what)})
+			if err == nil {
+				t.Errorf("SetOptions on %s (%q) succeeded", what, id)
+			}
+		}
+		if got, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(a.pane), "title"); err != nil || got != "" {
+			t.Errorf("title after the refused writes = %q, %v", got, err)
+		}
+	})
+
+	multi(t, "a subscriber that overflowed on two servers gets Lagged", factory, bot, func(t *testing.T, r *rig) {
+		r.startOn(r.fleets[0], "a")
+		r.startOn(r.fleets[1], "b")
+		r.sync()
+		r.apart(r.row("a"), r.row("b"))
+		overflow(t, r, "a", "b")
+	})
+}
+
+// multi is sub for a case that needs fleets; the host is idle until run.
+func multi(t *testing.T, name string, factory Factory, bot string, body func(*testing.T, *rig)) {
+	t.Run(name, func(t *testing.T) {
+		t.Parallel()
+		r, cancel := idleRig(t, factory, bot)
+		r.needFleets()
+		done := make(chan struct{})
+		var started bool
+		r.run = func() {
+			if started {
+				return
+			}
+			started = true
+			go func() { r.h.Run(r.ctx); close(done) }()
+			select {
+			case <-r.h.Ready():
+			case <-r.ctx.Done():
+				t.Fatal("the host was not ready by the deadline")
+			}
+		}
+		t.Cleanup(func() {
+			cancel()
+			if started {
+				<-done
+			}
+		})
+		body(t, r)
+	})
+}
+
+// loseStation starts a ship on the first fleet and one on the station, then ends the station's server for good.
+func (r *rig) loseStation() ship {
+	r.t.Helper()
+	if r.hold == nil {
+		r.t.Skip("the host's connection cannot be held")
+	}
+	r.hold()
+	r.run()
+	ev := r.subscribe()
+	a := r.startOn(r.fleets[0], "a")
+	r.startOn("", "s")
+	r.sync()
+	station := r.row("s").Socket
+	r.crash()
+	r.expect(ev, "Reset from the station", func(e sessionhost.Event) bool { return e.Kind == sessionhost.Reset && e.Socket == station })
+	return a
+}
+
+func (r *rig) needFleets() {
+	r.t.Helper()
+	if len(r.fleets) < 2 {
+		r.t.Skip("the host has one server")
+	}
+}
+
+// startOn starts a session on the fleet's server, "" for the station.
+func (r *rig) startOn(fleet, name string) ship {
+	r.t.Helper()
+	if r.run != nil {
+		r.run()
+	}
+	gate := filepath.Join(r.t.TempDir(), "gate")
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	pane, err := r.h.StartSession(ctx, sessionhost.SessionSpec{Name: name, Fleet: fleet, Dir: r.t.TempDir(),
+		Options: [][2]string{{"name", name}}, Argv: []string{r.bot, gate}, Anchor: true})
+	if err != nil {
+		r.t.Fatalf("StartSession(%q) on fleet %q: %v", name, fleet, err)
+	}
+	return ship{name, pane, gate}
+}
+
+// row is the snapshot's session as last read.
+func (r *rig) row(name string) sessionhost.Session {
+	r.t.Helper()
+	s, ok := r.cached(name)
+	if !ok {
+		r.t.Fatalf("Snapshot has no session %q", name)
+	}
+	return s
+}
+
+// apart fails the case unless each row is on a server of its own.
+func (r *rig) apart(rows ...sessionhost.Session) {
+	r.t.Helper()
+	seen := map[string]string{}
+	for _, row := range rows {
+		if other, ok := seen[row.Socket]; ok || row.Socket == "" {
+			r.t.Fatalf("%q and %q are both on socket %q, want a server each", other, row.Name, row.Socket)
+		}
+		seen[row.Socket] = row.Name
+	}
+}

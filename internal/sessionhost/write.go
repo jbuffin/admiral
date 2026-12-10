@@ -49,20 +49,20 @@ func (h *Host) SetPaneNeedsYou(ctx context.Context, paneID, reason string) error
 }
 
 func (h *Host) setPaneAt(ctx context.Context, pane, state, reason string) error {
-	target := tmuxQuote(pane)
-	setReason := "set-option -p -u -t " + target + " " + ReasonOption
-	if reason != "" {
-		setReason = "set-option -p -t " + target + " " + ReasonOption + " " + tmuxQuote(reason)
+	var cmds []string
+	for _, o := range StateOptions(reason, false, state) {
+		cmds = append(cmds, quotedLine(setOptionArgs("set-option", true, pane, o)))
 	}
-	cmds := []string{setReason}
-	switch state {
-	case "needs_you":
-		cmds = append(cmds, "set-option -p -t "+target+" "+Prefix+OptStopID+" "+NewStopID())
-	case "working":
-		cmds = append(cmds, "set-option -p -u -q -t "+target+" "+Prefix+OptStopID)
-	}
-	_, err := h.commandList(ctx, append(cmds, "set-option -p -t "+target+" "+StateOption+" "+state)...)
+	_, err := h.commandList(ctx, cmds...)
 	return err
+}
+
+func quotedLine(args []string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = tmuxQuote(a)
+	}
+	return strings.Join(q, " ")
 }
 
 // MarkStopAnswered records on the pane which route answered the stop with this id; value is "<id>" or "<id> <via>", and empty clears the mark.
@@ -131,7 +131,13 @@ var ErrPaneDead = errors.New("the pane's process had already ended")
 // as the leader is gone) and keeps the pane. remain-on-exit leaves the dead pane, so the ship reads anchored with the signal.
 func (h *Host) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
 	pane := h.shipPane(session)
-	pid, dead, err := h.panePID(ctx, pane)
+	return endHarness(ctx, grace, func() (int, bool, error) { return h.panePID(ctx, pane) },
+		func() error { return h.SetOptions(ctx, session, map[string]string{OptStoppedBy: reason}) }, pane)
+}
+
+// endHarness is EndHarness over how to read the pane's process and how to note why; pane only names it in an error.
+func endHarness(ctx context.Context, grace time.Duration, panePID func() (pid int, dead bool, err error), note func() error, pane string) error {
+	pid, dead, err := panePID()
 	if err != nil {
 		return err
 	}
@@ -141,7 +147,7 @@ func (h *Host) EndHarness(ctx context.Context, session, reason string, grace tim
 	if pid <= 1 {
 		return fmt.Errorf("pane %s has pid %d", pane, pid)
 	}
-	if err := h.SetOptions(ctx, session, map[string]string{OptStoppedBy: reason}); err != nil {
+	if err := note(); err != nil {
 		return err
 	}
 	// a child in its own group still has the leader as an ancestor, so the tree is read before TERM
@@ -164,7 +170,7 @@ func (h *Host) EndHarness(ctx context.Context, session, reason string, grace tim
 			return ctx.Err()
 		case <-time.After(50 * time.Millisecond):
 		}
-		if _, dead, err := h.panePID(ctx, pane); err != nil || dead {
+		if _, dead, err := panePID(); err != nil || dead {
 			if err != nil {
 				return err
 			}

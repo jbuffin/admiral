@@ -101,6 +101,24 @@ func (s *Set) memberList() (socks []string, ms []*member, held [][]Session, gone
 	return
 }
 
+// unreadByMember is the unreadable names of each member that is not gone, in socket order; a lost one holds those it had.
+func (s *Set) unreadByMember() (socks []string, unread [][]string) {
+	all, ms, _, gone := s.memberList()
+	for i, m := range ms {
+		if gone[i] {
+			continue
+		}
+		names := m.host.Unreadable()
+		if s.State(all[i]) == MemberLost {
+			s.mu.Lock()
+			names = m.heldUnread
+			s.mu.Unlock()
+		}
+		socks, unread = append(socks, all[i]), append(unread, names)
+	}
+	return
+}
+
 // Snapshot is every member's rows; a gone member is neither listed nor lost, though its own Host says lost.
 func (s *Set) Snapshot() (sessions []Session, lost map[string]bool) {
 	lost = map[string]bool{}

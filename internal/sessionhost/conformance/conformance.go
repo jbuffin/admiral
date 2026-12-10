@@ -1,0 +1,89 @@
+// Package conformance is the suite every SessionHost implementation must pass; this file holds Run and its Model tier's rig.
+package conformance
+
+import (
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost"
+)
+
+// Subject is one fresh host on its own home, not yet running: the suite connects it with Run.
+type Subject struct {
+	Host sessionhost.SessionHost
+	// Crash ends the process behind the host (tmux: kill-server), so the host loses its connection.
+	Crash func()
+
+	// The rest is for a host with more than one server: a case skips when what it needs is nil.
+
+	// Fleets are the fleets the host starts sessions in, at least two, none running yet.
+	Fleets []string
+	// Ops is the host's Ops on its own, with no Run.
+	Ops func() sessionhost.Ops
+	// Plant starts a session on the fleet's running server behind the host's back.
+	Plant func(fleet, name string)
+	// CrashFleet ends the fleet's server.
+	CrashFleet func(fleet string)
+	// Hold, called before Run, keeps the host from reconnecting to a lost station.
+	Hold func()
+}
+
+// Factory makes a Subject for one test and cleans it up with t.Cleanup.
+type Factory func(t *testing.T) Subject
+
+// deadline is the one clock of a test: every wait ends by it.
+const deadline = 30 * time.Second
+
+// needTmux skips under -short and without tmux, like the copy in the sessionhost tests; PR CI runs -short and has no tmux.
+func needTmux(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Fatal("tmux is required:", err)
+	}
+}
+
+// Run is the Model tier: options, events, lifecycle and errors.
+func Run(t *testing.T, factory Factory) {
+	needTmux(t)
+	bot := buildPaneBot(t)
+	for _, tier := range []struct {
+		name string
+		run  func(*testing.T, Factory, string)
+	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}} {
+		t.Run(tier.name, func(t *testing.T) { tier.run(t, factory, bot) })
+	}
+}
+
+// buildPaneBot builds the pane program once for the run.
+func buildPaneBot(t *testing.T) string {
+	t.Helper()
+	_, file, _, _ := runtime.Caller(0)
+	out := filepath.Join(t.TempDir(), "panebot")
+	if runtime.GOOS == "windows" {
+		out += ".exe"
+	}
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		goBin = filepath.Join(runtime.GOROOT(), "bin", "go")
+	}
+	cmd := exec.Command(goBin, "build", "-o", out, "./internal/panebot")
+	cmd.Dir = filepath.Dir(file)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building the pane program: %v\n%s", err, b)
+	}
+	return out
+}
+
+// sub runs one case in parallel with its own rig.
+func sub(t *testing.T, name string, factory Factory, bot string, body func(*testing.T, *rig)) {
+	t.Run(name, func(t *testing.T) {
+		t.Parallel()
+		body(t, newRig(t, factory, bot))
+	})
+}

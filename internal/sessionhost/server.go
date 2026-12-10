@@ -26,6 +26,7 @@ type Server struct {
 	keepEnv      bool // TMUX and TMUX_PANE stay in the environment
 	split        bool // a failure carries stderr alone
 	waitDelay    time.Duration
+	noStart      bool // tmux -N: the call fails rather than start a server
 }
 
 // WithWaitDelay bounds how long a canceled call waits for a child holding tmux's pipes; zero keeps one second.
@@ -104,6 +105,9 @@ func (s Server) run(c call) (string, error) {
 		argv = append(argv, "-u")
 	case !s.noUTF8:
 		argv = append([]string{"-u"}, argv...)
+	}
+	if s.noStart {
+		argv = append([]string{"-N"}, argv...)
 	}
 	cmd := exec.CommandContext(c.ctx, s.tmux, append(argv, c.args...)...)
 	if c.ctx.Done() != nil {
@@ -219,6 +223,8 @@ type SessionSpec struct {
 	Unset       []string
 	Argv        []string
 	Anchor      bool
+	// Fleet picks the tmux server a host starts the session on; "" is the station. Server ignores it.
+	Fleet string
 }
 
 // An environment variable too long for tmux is a *LimitError, and nothing is created.
@@ -331,11 +337,17 @@ type CrewSpec struct {
 
 // StartCrew kills the window when it cannot be started.
 func (s Server) StartCrew(spec CrewSpec) error {
+	_, err := s.startCrew(spec)
+	return err
+}
+
+// startCrew is StartCrew and gives the new boat's pane id.
+func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 	target := "=" + spec.Session + ":"
 	cdir := literalDir(spec.Dir)
 	win, err := s.runSpawn(call{args: append([]string{"new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", target, "-n", spec.Name, "-c", cdir, "--"}, placeholder...)})
 	if err != nil {
-		return fmt.Errorf("tmux could not create the crew window: %s", strings.TrimSpace(win))
+		return "", fmt.Errorf("tmux could not create the crew window: %s", strings.TrimSpace(win))
 	}
 	w, pane, _ := strings.Cut(strings.TrimSpace(win), " ")
 	kill := func() { _, _ = s.run(call{args: []string{"kill-window", "-t", w}}) }
@@ -355,7 +367,7 @@ func (s Server) StartCrew(spec CrewSpec) error {
 	paneEnv, err := s.paneEnvArgs(spec.Session, pane)
 	if err != nil {
 		kill()
-		return fmt.Errorf("could not make the ship's private tmux directory: %w", err)
+		return "", fmt.Errorf("could not make the ship's private tmux directory: %w", err)
 	}
 	var envKVs []string
 	keys := make([]string, 0, len(spec.Env))
@@ -369,7 +381,7 @@ func (s Server) StartCrew(spec CrewSpec) error {
 		kv := k + "=" + spec.Env[k]
 		if len(kv) > MaxMessage {
 			kill()
-			return &LimitError{fmt.Sprintf("environment variable %s is too long to launch", k)}
+			return "", &LimitError{fmt.Sprintf("environment variable %s is too long to launch", k)}
 		}
 		envKVs = append(envKVs, kv)
 	}
@@ -377,10 +389,10 @@ func (s Server) StartCrew(spec CrewSpec) error {
 	for _, batch := range batches(cmds) {
 		if out, err := s.runSpawn(call{args: batch, path: spec.ClientPath}); err != nil {
 			kill()
-			return fmt.Errorf("tmux could not start the crew boat: %s", strings.TrimSpace(out))
+			return "", fmt.Errorf("tmux could not start the crew boat: %s", strings.TrimSpace(out))
 		}
 	}
-	return nil
+	return pane, nil
 }
 
 var ErrWindowGone = errors.New("crew window is gone")
@@ -485,6 +497,9 @@ type ChatOptions struct {
 // The chat can write any of these options. The transcript is read last, so a separator
 // in it can't shift the others.
 func (s Server) ReadChatOptions(ctx context.Context, pane string) (ChatOptions, error) {
+	if err := refuseEncoded(pane); err != nil {
+		return ChatOptions{}, err
+	}
 	format := strings.Join([]string{"#{" + ChatModelOption + "}", "#{" + ChatEffortOption + "}",
 		"#{" + ChatFleetOption + "}", "#{" + ChatHarnessOption + "}",
 		"#{" + ChatBuildOption + "}", "#{" + TranscriptOption + "}"}, sep)
@@ -501,6 +516,9 @@ func (s Server) ReadChatOptions(ctx context.Context, pane string) (ChatOptions, 
 
 // The value is untrusted: anything running in the pane can write it.
 func (s Server) ReadPaneOption(ctx context.Context, pane, name string) (string, error) {
+	if err := refuseEncoded(pane); err != nil {
+		return "", err
+	}
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane, "#{" + Prefix + name + "}"}})
 	if err != nil {
 		return "", err
@@ -510,6 +528,9 @@ func (s Server) ReadPaneOption(ctx context.Context, pane, name string) (string, 
 
 // ReadPaneStartCommand is the command the pane was started with; unlike a pane option, `set-option` cannot change it.
 func (s Server) ReadPaneStartCommand(ctx context.Context, pane string) (string, error) {
+	if err := refuseEncoded(pane); err != nil {
+		return "", err
+	}
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane, "#{pane_start_command}"}})
 	if err != nil {
 		return "", err
@@ -519,6 +540,9 @@ func (s Server) ReadPaneStartCommand(ctx context.Context, pane string) (string, 
 
 // ReadPanePID is the process id of the pane's first process.
 func (s Server) ReadPanePID(ctx context.Context, pane string) (int, error) {
+	if err := refuseEncoded(pane); err != nil {
+		return 0, err
+	}
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane, "#{pane_pid}"}})
 	if err != nil {
 		return 0, err
@@ -558,6 +582,9 @@ func (s Server) WindowSizes(session string) []WindowSize {
 // resize-window pins window-size to manual, so restore unsets it again and an attached browser sizes the window as before.
 func (s Server) GrowWindow(ctx context.Context, pane string, cols, rows int) (restore func(context.Context) error, err error) {
 	none := func(context.Context) error { return nil }
+	if err := refuseEncoded(pane); err != nil {
+		return none, err
+	}
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane, "#{window_width}x#{window_height}"}})
 	if err != nil {
 		return none, err
@@ -599,6 +626,9 @@ func (s Server) LoadBuffer(ctx context.Context, buf, text string) error {
 // PasteBuffer pastes the buffer into the pane as one bracketed paste and deletes
 // it. keepLF keeps LF as LF.
 func (s Server) PasteBuffer(ctx context.Context, pane, buf string, keepLF bool) error {
+	if err := refuseEncoded(pane); err != nil {
+		return err
+	}
 	args := []string{"paste-buffer", "-p"}
 	if keepLF {
 		args = append(args, "-r")
@@ -614,17 +644,26 @@ func (s Server) DeleteBuffer(ctx context.Context, buf string) error {
 
 // CapturePane is the text the pane shows now, with wrapped lines joined.
 func (s Server) CapturePane(ctx context.Context, pane string) (string, error) {
+	if err := refuseEncoded(pane); err != nil {
+		return "", err
+	}
 	return s.run(call{ctx: ctx, utf8After: true, args: []string{"capture-pane", "-p", "-J", "-t", pane}})
 }
 
 // SendLiteral types text into the pane as it is, so a slash command runs.
 // SendLiteral types text as is; the -- keeps text that starts with a dash from reading as a flag.
 func (s Server) SendLiteral(ctx context.Context, pane, text string) error {
+	if err := refuseEncoded(pane); err != nil {
+		return err
+	}
 	_, err := s.run(call{ctx: ctx, args: []string{"send-keys", "-t", pane, "-l", "--", text}})
 	return err
 }
 
 func (s Server) SendEnter(ctx context.Context, pane string) error {
+	if err := refuseEncoded(pane); err != nil {
+		return err
+	}
 	_, err := s.run(call{ctx: ctx, args: []string{"send-keys", "-t", pane, "Enter"}})
 	return err
 }
@@ -666,6 +705,9 @@ func CleanMessage(text string) string {
 // PasteMessage pastes text into the pane as one bracketed paste, then presses Enter.
 // The text goes to tmux on stdin, never on a command line or through a shell.
 func (s Server) PasteMessage(ctx context.Context, pane, text string) error {
+	if err := refuseEncoded(pane); err != nil { // before the buffer is loaded
+		return err
+	}
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return err
@@ -682,6 +724,9 @@ func (s Server) PasteMessage(ctx context.Context, pane, text string) error {
 }
 
 func (s Server) SendEscape(ctx context.Context, pane string) error {
+	if err := refuseEncoded(pane); err != nil {
+		return err
+	}
 	_, err := s.run(call{ctx: ctx, args: []string{"send-keys", "-t", pane, "Escape"}})
 	return err
 }
