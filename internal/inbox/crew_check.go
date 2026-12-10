@@ -13,6 +13,8 @@ const (
 	checkNotChecked = "not_checked"
 	checkCovered    = "covered"
 	checkDuplicate  = "duplicate"
+	checkExtends    = "extends"
+	checkNew        = "new"
 )
 
 // NoteScope is one scope of a member's memory; Repo is empty for the fleet scope.

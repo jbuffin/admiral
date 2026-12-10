@@ -45,7 +45,7 @@ type CrewNote struct {
 	Repo     string  `json:"repo,omitempty"`
 	Note     string  `json:"note"`
 	Replaces *string `json:"replaces"`
-	// Check is processing until the check job runs, then covered when CheckRef is a saved line that says the same, duplicate when it is the proposal of the older waiting item CheckItem, else not_checked.
+	// Check is processing until the job runs, then covered or extends (CheckRef is a saved line), duplicate (CheckRef is CheckItem's proposal), new or not_checked.
 	Check     string `json:"check,omitempty"`
 	CheckRef  string `json:"check_ref,omitempty"`
 	CheckItem string `json:"check_item,omitempty"`

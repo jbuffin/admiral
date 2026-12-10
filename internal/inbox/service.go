@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/fsnotify"
+	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -102,8 +103,10 @@ type Service struct {
 	OnChange func()
 	// OnSettled runs synchronously after an item's answer file is written, before a kept inbox's files are released; via is the Guard's, empty for the Inbox's own.
 	OnSettled func(session, id string, removed bool, via string)
-	// JudgeCrew runs once for each queued crew notes item, after its text checks and with no lock an answer takes; nil judges nothing.
-	JudgeCrew func(ctx context.Context, fleet, itemID string)
+	// Choose is the fleet's judge harness for the crew note check; an error means none is proven, and nil judges nothing.
+	Choose func(fleet string) (judge.Choice, error)
+	// Judge runs the check's call; judge.Run when nil.
+	Judge func(context.Context, judge.Choice, judge.Call) (judge.Reply, error)
 
 	scanned   atomic.Bool
 	truncated atomic.Bool // the last message to a station left items out, which is logged once

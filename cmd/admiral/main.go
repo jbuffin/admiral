@@ -739,6 +739,7 @@ func serve(args []string) error {
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
 	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "", ident.ID)
 	inboxService.LaunchEvent = launchEvent(routineScheduler)
+	inboxService.Choose = lk.Choose
 	wireStandingOrders(shipService.Launcher, routineStore, routineService, cfg)
 	chatService.OnReply = reportReplyPush(chatService, func(fleet string) string {
 		if f, _, found := cfg.Current().ChatFleet(fleet); found {
