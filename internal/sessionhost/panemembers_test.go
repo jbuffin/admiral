@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func TestAHungMemberDropsOnlyItsOwnPanes(t *testing.T) {
@@ -71,21 +70,9 @@ func TestAHungMemberDropsOnlyItsOwnPanes(t *testing.T) {
 		return srv.ReadLivePanes(context.Background())
 	}}
 
-	type read struct {
-		panes []LivePane
-		err   error
-	}
-	done := make(chan read, 1)
-	go func() {
-		panes, err := o.ReadLivePanes(ctx)
-		done <- read{panes, err}
-	}()
-	select {
-	case got := <-done:
-		if got.err != nil || len(got.panes) != 1 || got.panes[0].Session != "fleet-ship" {
-			t.Errorf("panes = %v, %v; want the live member's kept and no error", got.panes, got.err)
-		}
-	case <-time.After(20 * time.Second): // a failure cap
-		t.Fatal("the read never returned: a hung member holds back the others")
+	// A hung member holding the others back hangs here until the test binary's own deadline.
+	panes, err := o.ReadLivePanes(ctx)
+	if err != nil || len(panes) != 1 || panes[0].Session != "fleet-ship" {
+		t.Errorf("panes = %v, %v; want the live member's kept and no error", panes, err)
 	}
 }

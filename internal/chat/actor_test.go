@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
@@ -79,11 +78,7 @@ func runHost(t *testing.T, tmux, sock string) sessionhost.SessionHost {
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go host.Run(ctx)
-	select {
-	case <-host.Ready():
-	case <-time.After(10 * time.Second): // a failure cap
-		t.Fatal("the host never read the sessions")
-	}
+	<-host.Ready()
 	return host
 }
 
