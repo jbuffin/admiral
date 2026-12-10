@@ -1,4 +1,5 @@
 // Command panebot is the pane program of the conformance suite: it stays alive until a gate file appears, then exits as the file says.
+// With -tty it is a terminal program instead, doing what a command file says and reporting what reaches it.
 package main
 
 import (
@@ -11,8 +12,12 @@ import (
 
 // The gate file holds an exit status, or "kill" to die by SIGKILL; panebot polls for it, so the test, not a delay, ends the pane.
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "-tty" {
+		terminal(os.Args[2], os.Args[3])
+		return
+	}
 	if len(os.Args) != 2 && len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: panebot <gate file> [<record file>]")
+		fmt.Fprintln(os.Stderr, "usage: panebot <gate file> [<record file>] | -tty <command file> <report file>")
 		os.Exit(2)
 	}
 	gate := os.Args[1]

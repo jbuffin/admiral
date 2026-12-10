@@ -57,14 +57,14 @@ func needTmux(t *testing.T) {
 	}
 }
 
-// Run is the Model tier: options, events, lifecycle and errors.
+// Run is every tier: the Model's, then the Terminal's.
 func Run(t *testing.T, factory Factory) {
 	needTmux(t)
 	bot := buildPaneBot(t)
 	for _, tier := range []struct {
 		name string
 		run  func(*testing.T, Factory, string)
-	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}, {"panes", panes}} {
+	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}, {"panes", panes}, {"terminal", terminal}} {
 		t.Run(tier.name, func(t *testing.T) { tier.run(t, factory, bot) })
 	}
 }

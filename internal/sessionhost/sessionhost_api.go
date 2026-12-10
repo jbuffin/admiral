@@ -174,6 +174,8 @@ type Ops interface {
 // SessionHost is Ops plus the watcher only the server runs.
 type SessionHost interface {
 	Ops
+	// Join opens a View on the pane. It is here, not on Ops, because one process must count a pane's Views.
+	Join(ctx context.Context, pane PaneID) (View, error)
 	// Snapshot is every session's rows, each with its Socket; lost is true for each Socket value that cannot be read now. A lost fleet server's rows are those last read from it; a lost station has none.
 	// Pane ids in the rows are PaneID spellings.
 	Snapshot() (sessions []Session, lost map[string]bool)
