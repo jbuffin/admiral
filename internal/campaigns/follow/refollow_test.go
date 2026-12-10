@@ -31,6 +31,7 @@ func (r *rig) unfollow(id string) {
 }
 
 func TestFollowingAnUnfollowedCampaignAgainClearsItsEndAndResumesRereads(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.unfollow(c.ID)
@@ -55,10 +56,11 @@ func TestFollowingAnUnfollowedCampaignAgainClearsItsEndAndResumesRereads(t *test
 	r.clock.Advance(10 * time.Minute)
 	reads = r.gh.rootReads()
 	r.svc.Tick()
-	eventually(t, "a followed-again campaign was reread", func() bool { return r.gh.rootReads() > reads })
+	r.reaches("a reread of the followed-again campaign", func() bool { return r.gh.rootReads() > reads })
 }
 
 func TestFollowingAnUnfollowedCampaignAgainEndsItAsEndedWhenItsTreeClosedMeanwhile(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.unfollow(c.ID)
@@ -71,6 +73,7 @@ func TestFollowingAnUnfollowedCampaignAgainEndsItAsEndedWhenItsTreeClosedMeanwhi
 }
 
 func TestFollowingACampaignWhoseTreeClosedLeavesItEnded(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, closedTree())
 	c := r.follow(rootURL)
 	if !c.Ended || c.EndReason != "ended" {
@@ -90,6 +93,7 @@ func TestFollowingACampaignWhoseTreeClosedLeavesItEnded(t *testing.T) {
 }
 
 func TestTheCampaignViewCarriesWhyItEnded(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	open := r.follow(rootURL)
 	if open.EndReason != "" {
@@ -127,6 +131,7 @@ func TestTheCampaignViewCarriesWhyItEnded(t *testing.T) {
 }
 
 func TestALegacyEndedRecordWithOpenTreeReadsAsUnfollowedAndCanBeFollowedAgain(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	now := r.clock.Now()
 	legacy, _, err := r.svc.Store.Follow(Followed{URL: rootURL, Fleet: "work", FollowedAt: now, EndedAt: now,
@@ -144,6 +149,7 @@ func TestALegacyEndedRecordWithOpenTreeReadsAsUnfollowedAndCanBeFollowedAgain(t 
 }
 
 func TestFollowingAgainWhenTheTreeReadFailsAnswers422AndStaysEnded(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.unfollow(c.ID)
@@ -159,6 +165,7 @@ func TestFollowingAgainWhenTheTreeReadFailsAnswers422AndStaysEnded(t *testing.T)
 }
 
 func TestServiceFollowOfAnUnfollowedCampaignLeavesItEnded(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.unfollow(c.ID)

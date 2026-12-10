@@ -67,6 +67,7 @@ func posts(cs []restCall) []restCall {
 }
 
 func TestCreateMakesTheParentOnceLinksEachChildInTheRequestsOrderAndFollowsIt(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.child("acme/widgets", 33, "")
 	r.gh.child("acme/widgets", 31, "")
@@ -133,6 +134,7 @@ func TestCreateMakesTheParentOnceLinksEachChildInTheRequestsOrderAndFollowsIt(t 
 }
 
 func TestCreateRefusesAChildThatAlreadyHasAParentAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.child("acme/widgets", 31, "")
 	r.gh.child("acme/widgets", 32, "https://api.github.com/repos/acme/widgets/issues/5")
@@ -149,6 +151,7 @@ func TestCreateRefusesAChildThatAlreadyHasAParentAndWritesNothing(t *testing.T) 
 }
 
 func TestCreateRefusesAPullRequestPassedAsAnIssueRefAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.child("acme/widgets", 31, "")
 	r.gh.respondREST("GET", issueEndpoint("acme/widgets", 32), "", fmt.Sprintf(`{"id":%d,"number":32,"parent_issue_url":null,"pull_request":{"url":"x"}}`, restID(32)))
@@ -164,6 +167,7 @@ func TestCreateRefusesAPullRequestPassedAsAnIssueRefAndWritesNothing(t *testing.
 }
 
 func TestCreateAnswers502AndWritesNothingWhenAChildCannotBeRead(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.child("acme/widgets", 31, "")
 	r.gh.failREST("GET", issueEndpoint("acme/widgets", 32), "", "HTTP 500: server error")
@@ -179,6 +183,7 @@ func TestCreateAnswers502AndWritesNothingWhenAChildCannotBeRead(t *testing.T) {
 }
 
 func TestCreateRefusesABadRequestBeforeAnyGhCall(t *testing.T) {
+	t.Parallel()
 	fifty1 := make([]string, 51)
 	for i := range fifty1 {
 		fifty1[i] = fmt.Sprintf("acme/widgets#%d", 100+i)
@@ -206,6 +211,7 @@ func TestCreateRefusesABadRequestBeforeAnyGhCall(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			r := newRig(t, fixtureTree())
 			r.svc.Route = func(host, nwo string) string {
 				if strings.HasPrefix(nwo, "nobody/") {
@@ -231,6 +237,7 @@ func TestCreateRefusesABadRequestBeforeAnyGhCall(t *testing.T) {
 		})
 	}
 	t.Run("50 issues is the most", func(t *testing.T) {
+		t.Parallel()
 		r := newRig(t, fixtureTree())
 		for i := 100; i < 150; i++ {
 			r.gh.child("acme/widgets", i, "")
@@ -247,6 +254,7 @@ func TestCreateRefusesABadRequestBeforeAnyGhCall(t *testing.T) {
 }
 
 func TestCreateRefusesAChildThatRoutesToAnotherFleetBeforeAnyGhCall(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.svc.Route = func(host, nwo string) string {
 		if nwo == "acme/other" {
@@ -264,6 +272,7 @@ func TestCreateRefusesAChildThatRoutesToAnotherFleetBeforeAnyGhCall(t *testing.T
 }
 
 func TestCreateRefusesAClientThatReadsAnotherHostBeforeAnyGhCall(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.svc.Clients = func(fleet, host string) (*github.Client, bool) { return r.gh.client("ghe.example.com"), true }
 	code, body := r.create(createBody("acme/widgets#31"))
@@ -282,6 +291,7 @@ type createFailure struct {
 }
 
 func TestCreateStopsAtAFailedLinkAndAnswersWhatWasMade(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	for _, n := range []int{31, 32, 33} {
 		r.gh.child("acme/widgets", n, "")
@@ -310,6 +320,7 @@ func TestCreateStopsAtAFailedLinkAndAnswersWhatWasMade(t *testing.T) {
 }
 
 func TestCreateAnswersAnEmptyLinkedListWhenTheFirstLinkFails(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.child("acme/widgets", 31, "")
 	r.gh.parentReady(31)
@@ -323,6 +334,7 @@ func TestCreateAnswersAnEmptyLinkedListWhenTheFirstLinkFails(t *testing.T) {
 }
 
 func TestCreateAnswers502WithTheParentWhenTheFollowFailsAfterEveryLink(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.child("acme/widgets", 31, "")
 	r.gh.child("acme/widgets", 32, "")
@@ -341,6 +353,7 @@ func TestCreateAnswers502WithTheParentWhenTheFollowFailsAfterEveryLink(t *testin
 }
 
 func TestCreateAnswers502AndLinksNothingWhenTheParentCannotBeCreated(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.child("acme/widgets", 31, "")
 	r.gh.failREST("POST", parentEndpoint, "", "HTTP 403: Resource not accessible")
@@ -357,6 +370,7 @@ func TestCreateAnswers502AndLinksNothingWhenTheParentCannotBeCreated(t *testing.
 }
 
 func TestCreateWithNoIssuesFilesTheParentAloneOnTheRepoHostAndFollowsIt(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.parentReady()
 
@@ -381,6 +395,7 @@ func TestCreateWithNoIssuesFilesTheParentAloneOnTheRepoHostAndFollowsIt(t *testi
 }
 
 func TestCreateWithNoIssuesAndAHostFilesTheParentOnThatHost(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	// the fake files its parent under a github.com URL, which the follow then reads
 	r.hasHost = func(h string) bool { return h == "ghe.example.com" || h == "github.com" }
@@ -397,6 +412,7 @@ func TestCreateWithNoIssuesAndAHostFilesTheParentOnThatHost(t *testing.T) {
 }
 
 func TestCreateWithNoIssuesRefusesARepoNoFleetOwnsAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.svc.Route = func(host, nwo string) string { return "" }
 	r.gh.parentReady()
@@ -411,6 +427,7 @@ func TestCreateWithNoIssuesRefusesARepoNoFleetOwnsAndWritesNothing(t *testing.T)
 }
 
 func TestCreateWithNoIssuesRefusesAHostTheFleetHasNoSourceForAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.parentReady()
 
@@ -427,6 +444,7 @@ func TestCreateWithNoIssuesRefusesAHostTheFleetHasNoSourceForAndWritesNothing(t 
 }
 
 func TestCreateRefusesAHostThatIsNotTheIssuesHostBeforeAnyGhCall(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.gh.child("acme/widgets", 31, "")
 	r.gh.parentReady(31)
@@ -442,8 +460,10 @@ func TestCreateRefusesAHostThatIsNotTheIssuesHostBeforeAnyGhCall(t *testing.T) {
 }
 
 func TestCreateRefusesAFleetThatIsNotTheReposRoutedFleetAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	for name, issues := range map[string][]string{"with an issue": {"acme/widgets#31"}, "with no issues": {}} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := newRig(t, fixtureTree())
 			r.gh.child("acme/widgets", 31, "")
 			r.gh.parentReady(31)
@@ -461,8 +481,10 @@ func TestCreateRefusesAFleetThatIsNotTheReposRoutedFleetAndWritesNothing(t *test
 }
 
 func TestCreateWithTheReposOwnHostAndFleetFilesAsWithoutThem(t *testing.T) {
+	t.Parallel()
 	for name, issues := range map[string][]string{"with an issue": {"acme/widgets#31"}, "with no issues": {}} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := newRig(t, fixtureTree())
 			r.gh.child("acme/widgets", 31, "")
 			if len(issues) > 0 {

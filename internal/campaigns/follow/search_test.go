@@ -64,6 +64,7 @@ func refs(rows []searchRow) []string {
 func sameList(a, b []string) bool { return strings.Join(a, " ") == strings.Join(b, " ") }
 
 func TestSearchPutsParentsFirstAndShowsAParentBothQueriesFoundOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.scope([]string{"acme/widgets"}, nil)
 	r.gh.respondSearch(
@@ -97,6 +98,7 @@ func TestSearchPutsParentsFirstAndShowsAParentBothQueriesFoundOnce(t *testing.T)
 }
 
 func TestSearchWithNoTextListsOnlyTheFleetsOpenParents(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.scope([]string{"acme/other", "acme/widgets"}, []string{"octo"})
 	r.gh.respondSearch([]hit{{repo: "acme/widgets", num: 5}}, []hit{{repo: "acme/widgets", num: 7, total: 2}})
@@ -116,6 +118,7 @@ func TestSearchWithNoTextListsOnlyTheFleetsOpenParents(t *testing.T) {
 }
 
 func TestSearchOfAFleetWithNoReposOrOwnersAnswersEmptyWithoutCallingGitHub(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.scope(nil, nil)
 	if rows := r.mustSearch("work", "widget"); len(rows) != 0 {
@@ -127,6 +130,7 @@ func TestSearchOfAFleetWithNoReposOrOwnersAnswersEmptyWithoutCallingGitHub(t *te
 }
 
 func TestSearchOfABareNumberListsEveryMatchInTheFleetsReposAndDropsOtherNumbers(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.scope([]string{"acme/other", "acme/widgets"}, nil)
 	r.gh.respondSearch(
@@ -140,6 +144,7 @@ func TestSearchOfABareNumberListsEveryMatchInTheFleetsReposAndDropsOtherNumbers(
 }
 
 func TestTheDefaultFleetSearchesOnlyItsOwnReposAndOwnersAndDropsAnOwnersRepoAnotherFleetHolds(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.svc.FleetScope = func(fleet string) (string, github.FleetClaims, bool) {
 		return "github.com", github.FleetClaims{Repos: []string{"acme/widgets"}, Owners: []string{"octo"}, Default: true}, true
@@ -164,6 +169,7 @@ func TestTheDefaultFleetSearchesOnlyItsOwnReposAndOwnersAndDropsAnOwnersRepoAnot
 }
 
 func TestSearchRowsMarkFollowedUnfollowedAndEndedCampaigns(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.scope([]string{"acme/widgets"}, nil)
 	open := func(n int) iss { return iss{num: n, kids: []iss{{num: n + 100}}} }
@@ -208,6 +214,7 @@ func TestSearchRowsMarkFollowedUnfollowedAndEndedCampaigns(t *testing.T) {
 }
 
 func TestAReferenceWithNoSearchHitComesBackAsItsOwnResolvedRow(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.scope([]string{"acme/widgets"}, nil)
 	r.gh.respondIssue(hit{repo: "acme/widgets", num: 77, total: 4, closedKids: 1})
@@ -223,6 +230,7 @@ func TestAReferenceWithNoSearchHitComesBackAsItsOwnResolvedRow(t *testing.T) {
 }
 
 func TestAReferenceThatIsNotAnIssueOfThisFleetGetsNoRow(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.scope([]string{"acme/widgets"}, nil)
 	r.gh.respondPullRequest("acme/widgets", 78)
@@ -242,6 +250,7 @@ func TestAReferenceThatIsNotAnIssueOfThisFleetGetsNoRow(t *testing.T) {
 }
 
 func TestSearchAnswersTheReasonWhenGitHubFails(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.scope([]string{"acme/widgets"}, nil)
 	r.gh.failFile("search", "gh: HTTP 502 bad gateway")
@@ -253,6 +262,7 @@ func TestSearchAnswersTheReasonWhenGitHubFails(t *testing.T) {
 }
 
 func TestFollowWithAFleetThatDoesNotOwnTheReferenceIsRefusedWithItsReason(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	code, body := r.do("POST", "/api/campaigns", map[string]string{"reference": "acme/widgets#20", "fleet": "home"})
 	var out struct{ Error string }

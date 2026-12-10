@@ -11,6 +11,7 @@ import (
 )
 
 func TestAnActorsCampaignListHoldsOnlyItsFleetsCampaigns(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	for fleet, url := range map[string]string{"work": rootURL, "home": issURL(21)} {
 		if _, _, err := r.svc.Store.Follow(Followed{URL: url, Fleet: fleet, FollowedAt: time.Unix(1000, 0).UTC()}); err != nil {

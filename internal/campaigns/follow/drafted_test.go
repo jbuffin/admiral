@@ -5,6 +5,7 @@ import "testing"
 // FollowDrafted is the func main hands the ships service: it follows the campaign a drafting ship filed, in the ship's own fleet only.
 
 func TestFollowDraftedFollowsAFreshCampaignInTheShipsFleet(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	id, title, err := r.svc.FollowDrafted("work", rootURL)
 	if err != nil {
@@ -20,6 +21,7 @@ func TestFollowDraftedFollowsAFreshCampaignInTheShipsFleet(t *testing.T) {
 }
 
 func TestFollowDraftedRefusesACampaignOfAnotherFleetAndFollowsNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	_, _, err := r.svc.FollowDrafted("home", rootURL)
 	if err == nil || err.Error() != "That campaign belongs to fleet work, not home" {
@@ -31,6 +33,7 @@ func TestFollowDraftedRefusesACampaignOfAnotherFleetAndFollowsNothing(t *testing
 }
 
 func TestFollowDraftedRefusesACampaignNoFleetOwns(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.svc.Route = func(string, string) string { return "" }
 	_, _, err := r.svc.FollowDrafted("work", rootURL)
@@ -43,6 +46,7 @@ func TestFollowDraftedRefusesACampaignNoFleetOwns(t *testing.T) {
 }
 
 func TestFollowDraftedFollowsAnUnfollowedCampaignAgain(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	r.unfollow(c.ID)

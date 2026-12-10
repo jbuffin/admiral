@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,9 +21,8 @@ import (
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
-const ghScript = `#!/bin/sh
+const ghScript = `[ -z "$FAKEGH_ALIVE" ] || exec 3>"$FAKEGH_ALIVE"
 d="$FAKEGH_DIR"
-mkdir -p "$d/calls"
 printf '%s\0' "$@" > "$d/calls/$$.argv"
 if [ "$1" = api ] && [ "$2" = --method ]; then
 	method=$3 host= endpoint= input= prev=
@@ -38,7 +38,7 @@ if [ "$1" = api ] && [ "$2" = --method ]; then
 	digits=$(printf %s "$stdin" | tr -cd 0-9)
 	for k in "${key}_${digits}" "$key"; do
 		if [ -e "$d/resp/$k.fail" ]; then cat "$d/resp/$k.fail" >&2; exit 1; fi
-		if [ -e "$d/resp/$k.json" ]; then cat "$d/resp/$k.json"; exit 0; fi
+		if [ -e "$d/resp/$k.json" ]; then exec cat "$d/resp/$k.json"; fi
 	done
 	echo "no canned answer for $key" >&2
 	exit 1
@@ -58,12 +58,38 @@ if [ -n "$q" ]; then
 	case "$q" in *has:sub-issue*) key=search_parents ;; esac
 else key=${owner}_${repo}_${number}; fi
 [ -n "$after" ] && key=${key}_${after}
-if [ -e "$d/delay" ]; then sleep "$(cat "$d/delay")"; fi
+g=$d/gate_$key
+if [ -p "$g.open" ] && [ ! -e "$g.released" ]; then
+	echo 1<> "$g.reached"
+	read -r _ < "$g.open"
+fi
 if [ -e "$d/resp/$key.fail" ]; then cat "$d/resp/$key.fail" >&2; exit 1; fi
-if [ -e "$d/resp/$key.json" ]; then cat "$d/resp/$key.json"; exit 0; fi
+if [ -e "$d/resp/$key.json" ]; then exec cat "$d/resp/$key.json"; fi
 echo "no canned answer for $key" >&2
 exit 1
 `
+
+// one fake gh for every rig, written before any fork: macOS scans each new executable, and Linux refuses a busy one
+var ghPath string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "fakegh")
+	if err != nil {
+		log.Fatal(err)
+	}
+	ghPath = filepath.Join(dir, "gh")
+	// dash starts faster than macOS's sh, and the package runs the fake over a thousand times
+	shell := "/bin/dash"
+	if _, err := os.Stat(shell); err != nil {
+		shell = "/bin/sh"
+	}
+	if err := os.WriteFile(ghPath, []byte("#!"+shell+"\n"+ghScript), 0o755); err != nil {
+		log.Fatal(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 // iss is one issue of the fixture tree.
 type iss struct {
@@ -132,21 +158,20 @@ func fixtureTree() iss {
 }
 
 type fakeGH struct {
+	t   *testing.T
 	dir string
-	gh  string
 	env []string
 }
 
 func newFakeGH(t *testing.T, root iss) *fakeGH {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "resp"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, sub := range []string{"resp", "calls"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	g := &fakeGH{dir: dir, gh: filepath.Join(dir, "gh"), env: append(os.Environ(), "FAKEGH_DIR="+dir)}
-	if err := os.WriteFile(g.gh, []byte(ghScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	g := &fakeGH{t: t, dir: dir, env: append(os.Environ(), "FAKEGH_DIR="+dir)}
 	g.set(root)
 	g.respond("__", "fake-token-work-1")
 	g.respond("search", `{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
@@ -281,15 +306,62 @@ func (g *fakeGH) ghCalls() int {
 	return len(files)
 }
 
-func (g *fakeGH) delay(d time.Duration) {
-	if err := os.WriteFile(filepath.Join(g.dir, "delay"), []byte(fmt.Sprintf("%.3f", d.Seconds())), 0o644); err != nil {
-		panic(err)
+// gate holds every gh run that asks for one answer key until it is released.
+type gate struct {
+	arrived chan struct{}
+	release func()
+}
+
+// reached is closed once a gh run is waiting at the gate.
+func (g *gate) reached() <-chan struct{} { return g.arrived }
+
+// hold puts a gate in front of the answer for key. The script blocks in its own read builtin, so killing it
+// leaves nothing behind.
+func (g *fakeGH) hold(key string) *gate {
+	t := g.t
+	t.Helper()
+	base := filepath.Join(g.dir, "gate_"+key)
+	// read and write, so that neither this open nor the script's waits for another end
+	fifo := func(suffix string) *os.File {
+		t.Helper()
+		if err := syscall.Mkfifo(base+suffix, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(base+suffix, os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
 	}
+	reached := fifo(".reached")
+	h := &gate{arrived: make(chan struct{})}
+	go func() {
+		_, _ = reached.Read(make([]byte, 1))
+		close(h.arrived)
+	}()
+	open := fifo(".open") // last: the script takes the gate as there once this exists
+	h.release = sync.OnceFunc(func() {
+		if err := os.WriteFile(base+".released", nil, 0o644); err != nil {
+			t.Error(err)
+		}
+		// a line for each run already past the marker check
+		if _, err := open.WriteString(strings.Repeat("\n", 64)); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(func() {
+		h.release()
+		_, _ = reached.WriteString("\n") // ends the reader if no run ever came
+		<-h.arrived
+		_ = reached.Close()
+		_ = open.Close()
+	})
+	return h
 }
 
 func (g *fakeGH) client(host string) *github.Client {
 	c := github.NewClient(host, "", nil, g.env)
-	c.Gh = g.gh
+	c.Gh = ghPath
 	return c
 }
 
@@ -333,7 +405,9 @@ type rig struct {
 	mux       *http.ServeMux
 	mu        sync.Mutex
 	shipList  []ships.Ship
-	polls     atomic.Int32 // lists of the ships the service has taken
+	listed    []chan struct{} // closed at the next list of the ships; guarded by waitMu
+	idlers    []chan struct{} // closed once no read is under way; guarded by waitMu
+	waitMu    sync.Mutex
 	claims    map[string]string
 	launched  []launcher.Request
 	routed    []string // "host nwo" of each Route call
@@ -365,7 +439,13 @@ func newRig(t *testing.T, root iss) *rig {
 			return r.gh.client(host), true
 		},
 		Ships: func() []ships.Ship {
-			r.polls.Add(1)
+			r.waitMu.Lock()
+			closeAll := r.listed
+			r.listed = nil
+			r.waitMu.Unlock()
+			for _, ch := range closeAll {
+				close(ch)
+			}
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return append([]ships.Ship(nil), r.shipList...)
@@ -387,6 +467,7 @@ func newRig(t *testing.T, root iss) *rig {
 		},
 		Now: r.clock.Now,
 	}
+	r.svc.readsEnded = r.wakeIdlers
 	r.mux = http.NewServeMux()
 	r.svc.Routes(r.mux)
 	t.Cleanup(r.svc.Close) // a read on its own goroutine must end before the TempDirs go
@@ -525,22 +606,71 @@ func (r *rig) launch(id string, body map[string]any) (int, string) {
 	return code, string(b)
 }
 
-// eventually polls for a condition the service reaches on its own goroutine.
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for i := 0; i < 100; i++ {
-		if ok() {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+// await blocks until done is closed. The test's own deadline only catches a hang, so that it names what never
+// happened.
+func await(tb testing.TB, what string, done <-chan struct{}) {
+	tb.Helper()
+	select {
+	case <-done:
+		return
+	default:
 	}
-	t.Fatalf("timed out waiting for %s", what)
+	ctx := context.Background()
+	if d, ok := tb.(interface{ Deadline() (time.Time, bool) }); ok {
+		if at, ok := d.Deadline(); ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, giveUpAt(at))
+			defer cancel()
+		}
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		tb.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+// giveUpAt leaves the cleanups time to run before the binary's timeout panic.
+func giveUpAt(deadline time.Time) time.Time { return deadline.Add(-10 * time.Second) }
+
+// readsDone is closed once no campaign has a read under way.
+func (r *rig) readsDone() <-chan struct{} {
+	r.waitMu.Lock()
+	defer r.waitMu.Unlock()
+	ch := make(chan struct{})
+	if r.reading() {
+		r.idlers = append(r.idlers, ch)
+	} else {
+		close(ch)
+	}
+	return ch
+}
+
+func (r *rig) wakeIdlers() {
+	r.waitMu.Lock()
+	defer r.waitMu.Unlock()
+	if r.reading() {
+		return
+	}
+	for _, ch := range r.idlers {
+		close(ch)
+	}
+	r.idlers = nil
+}
+
+// nextList is closed the next time the service lists the ships.
+func (r *rig) nextList() <-chan struct{} {
+	r.waitMu.Lock()
+	defer r.waitMu.Unlock()
+	ch := make(chan struct{})
+	r.listed = append(r.listed, ch)
+	return ch
 }
 
 // idle waits until no campaign has a read under way, on the service's own goroutine or a request's.
 func (r *rig) idle() {
 	r.t.Helper()
-	eventually(r.t, "the reads to finish", func() bool { return !r.reading() })
+	await(r.t, "the reads to finish", r.readsDone())
 }
 
 // reading says whether any campaign has a read under way.
@@ -559,11 +689,12 @@ func (r *rig) reading() bool {
 // taken only after the first one's diff. The rereads it asked for have only started; holds waits for them.
 func (r *rig) shipsChanged() {
 	r.t.Helper()
-	n := r.polls.Load()
+	listed := r.nextList()
 	r.svc.ShipsChanged()
-	eventually(r.t, "the service to list the ships", func() bool { return r.polls.Load() > n })
+	await(r.t, "the service to list the ships", listed)
+	listed = r.nextList()
 	r.svc.ShipsChanged()
-	eventually(r.t, "the service to take the next poke", func() bool { return r.polls.Load() > n+1 })
+	await(r.t, "the service to take the next poke", listed)
 }
 
 // holds fails if bad is true once every read the service started has finished.
@@ -573,6 +704,12 @@ func (r *rig) holds(what string, bad func() bool) {
 	if bad() {
 		r.t.Fatalf("%s", what)
 	}
+}
+
+// reaches fails unless ok is true once every read the service started has finished.
+func (r *rig) reaches(what string, ok func() bool) {
+	r.t.Helper()
+	r.holds("missing "+what, func() bool { return !ok() })
 }
 
 func writeFile(path, body string) error { return os.WriteFile(path, []byte(body), 0o644) }

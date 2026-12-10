@@ -76,6 +76,8 @@ type Service struct {
 	Now  func() time.Time
 	// OnRead runs after a read stored a tree or ended the campaign, and after an unfollow.
 	OnRead func()
+	// readsEnded runs when a goroutine or request is through reading, so tests can wait instead of polling.
+	readsEnded func()
 
 	once   sync.Once
 	ctx    context.Context
@@ -166,6 +168,7 @@ func (s *Service) startReread(id string, again bool) {
 	r.active.Add(1) // before the goroutine runs, so the answer to the request that started it says reading
 	go func() {
 		defer s.wg.Done()
+		defer s.signalReadsEnded() // runs after active has dropped
 		defer r.active.Add(-1)
 		for {
 			for ctx.Err() == nil {
@@ -208,7 +211,14 @@ func (s *Service) rereadIfOlder(ctx context.Context, id string, age time.Duratio
 	if s.isDirty(r) { // asked for after the check, while this read held the lock
 		s.startReread(id, false)
 	}
+	s.signalReadsEnded() // only now, so a follow-up already counts as under way
 	return err
+}
+
+func (s *Service) signalReadsEnded() {
+	if s.readsEnded != nil {
+		s.readsEnded()
+	}
 }
 
 func (s *Service) rereadLocked(ctx context.Context, id string, age time.Duration, r *reader) error {

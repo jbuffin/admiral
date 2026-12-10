@@ -24,6 +24,7 @@ func maxShipsOf(t *testing.T, r *rig, method, path string, body any) maxShipsJSO
 }
 
 func TestACampaignsMaximumOverridesTheStationDefaultUntilCleared(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	path := "/api/campaigns/" + c.ID
@@ -52,6 +53,7 @@ func TestACampaignsMaximumOverridesTheStationDefaultUntilCleared(t *testing.T) {
 }
 
 func TestAStoredMaximumOutsideOneToAHundredFollowsTheDefault(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	for _, bad := range []int{0, -1, 101} {
@@ -65,6 +67,7 @@ func TestAStoredMaximumOutsideOneToAHundredFollowsTheDefault(t *testing.T) {
 }
 
 func TestACampaignsMaximumSurvivesAReopenedStore(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	maxShipsOf(t, r, "PUT", "/api/campaigns/"+c.ID+"/max-ships", map[string]any{"max_ships": 5})
@@ -80,6 +83,7 @@ func TestACampaignsMaximumSurvivesAReopenedStore(t *testing.T) {
 }
 
 func TestACampaignsMaximumRefusesWhatIsOutsideOneToAHundred(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	for _, bad := range []any{0, 101, -1, "5", 2.5} {
@@ -91,6 +95,7 @@ func TestACampaignsMaximumRefusesWhatIsOutsideOneToAHundred(t *testing.T) {
 }
 
 func TestACampaignsMaximumOnAnUnknownCampaignIsNotFound(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, fixtureTree())
 	code, b := r.do("PUT", "/api/campaigns/nope/max-ships", map[string]any{"max_ships": 5})
 	if code != http.StatusNotFound || !strings.Contains(string(b), "no such campaign") {
