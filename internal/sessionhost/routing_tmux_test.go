@@ -5,6 +5,7 @@ package sessionhost
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,7 +81,27 @@ func TestSyncSessionIsNotHeldByAHungServer(t *testing.T) {
 	t.Errorf("Snapshot after SyncSession does not show the write: %+v", sessions)
 }
 
+// dropOn serves sock by closing each connection: a server that gives no answer, at once.
+func dropOn(t *testing.T, sock string) {
+	t.Helper()
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+}
+
 // A silent server may hold the name, so a miss elsewhere is no answer, while a hit elsewhere still is.
+// It holds no launch elsewhere (ADR 0070, amended).
 func TestOpsNameLookupWithASilentServer(t *testing.T) {
 	tmux := needTmux(t)
 	home, _ := tmuxRig(t, tmux)
@@ -97,7 +118,7 @@ func TestOpsNameLookupWithASilentServer(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	hangOn(t, filepath.Join(dir, "silent.sock"))
+	dropOn(t, filepath.Join(dir, "silent.sock"))
 
 	if ok, err := ops.HasSession(ctx, "here"); err != nil || !ok {
 		t.Errorf("HasSession of a session on an answering server = %v, %v", ok, err)
@@ -107,5 +128,11 @@ func TestOpsNameLookupWithASilentServer(t *testing.T) {
 	}
 	if err := ops.KillSession(ctx, "nobody"); !errors.Is(err, ErrHostUnavailable) {
 		t.Errorf("KillSession of it = %v, want ErrHostUnavailable", err)
+	}
+	if _, err := ops.StartSession(ctx, SessionSpec{Name: "later", Dir: t.TempDir(), Argv: []string{"/bin/cat"}, Anchor: true}); err != nil {
+		t.Errorf("StartSession with an unrelated server silent: %v", err)
+	}
+	if _, err := ops.StartSession(ctx, SessionSpec{Name: "here", Dir: t.TempDir(), Argv: []string{"/bin/cat"}}); !errors.Is(err, ErrSessionExists) {
+		t.Errorf("StartSession of a held name = %v, want ErrSessionExists", err)
 	}
 }
