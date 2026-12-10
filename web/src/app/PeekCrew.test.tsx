@@ -300,3 +300,43 @@ test('an edited crew note shows its edited text rendered', () => {
   expect(within(card(1)).getByText('make check').tagName).toBe('STRONG');
   expect(card(1).textContent).not.toContain('**');
 });
+
+const SAVED = '2026-09-01 (run-old): the build needs make';
+
+test('a covered or duplicate crew note names what it matches before any answer, and an unlabeled one does not', () => {
+  render(
+    <Notes
+      e={notes('cn-check', [
+        note('n1', 'scout', { note: 'The build needs make.', check: 'covered', check_ref: SAVED }),
+        note('n2', 'ada', { note: 'tests need tmux', check: 'duplicate', check_ref: 'Tests need tmux <img src=x onerror=alert(1)>', check_item: 'crew-notes-0123456789abcdef' }),
+        note('n3', 'bo', { note: 'Bo reads the log' }),
+      ])}
+      fold={vi.fn()}
+    />,
+  );
+  expect(card(1).textContent).toMatch(/Covered/);
+  expect(card(1).textContent).toContain('2026-09-01 (run-old):');
+  expect(card(1).textContent).toContain('the build needs make');
+  expect(card(1).textContent).not.toMatch(/Duplicate/);
+  expect(card(2).textContent).toMatch(/Duplicate/);
+  expect(card(2).textContent).toContain('Tests need tmux <img src=x onerror=alert(1)>');
+  expect(card(2).querySelector('img')).toBeNull();
+  expect(card(2).textContent).not.toMatch(/Covered/);
+  expect(card(3).textContent).not.toMatch(/Covered|Duplicate/);
+  expect(screen.queryByText(/over 30/)).toBeNull();
+  expect(screen.getByText('0 of 3 decided')).toBeTruthy();
+});
+
+test('each scope that would pass the cap is warned about, with its member, before any answer', () => {
+  const list = [note('n1', 'scout'), note('n2', 'ada', { scope: 'repo', repo: 'acme/api' }), note('n3', 'bo')];
+  const over_cap = [
+    { member: 'scout', scope: 'fleet' },
+    { member: 'ada', scope: 'repo', repo: 'acme/api' },
+  ];
+  render(<Notes e={entry('cn-cap', { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: list, over_cap } })} fold={vi.fn()} />);
+  const warned = screen.getAllByText(/over 30/).map((el) => el.textContent ?? '');
+  expect(warned.some((t) => /scout/.test(t) && /fleet/i.test(t))).toBe(true);
+  expect(warned.some((t) => /ada/.test(t) && t.includes('acme/api'))).toBe(true);
+  expect(warned.join(' ')).not.toMatch(/\bbo\b/);
+  expect(screen.getByText('0 of 3 decided')).toBeTruthy();
+});

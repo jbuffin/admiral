@@ -1,0 +1,269 @@
+// Crew note proposals are checked by text against saved and waiting crew notes, and full scopes are flagged.
+package inbox_test
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/inbox"
+)
+
+// writeRun writes the crew notes item of one ended run of ship and returns it with its id.
+func writeRun(t *testing.T, r *crewRig, ship, session string, notes ...any) (map[string]any, string) {
+	t.Helper()
+	run := crewRun(r.home)
+	run.Ship, run.Session = ship, session
+	if err := inbox.WriteCrewItems(run, reportOf(map[string]any{"notes": notes})); err != nil {
+		t.Fatal(err)
+	}
+	id := "crew-notes-" + idHash(session, run.Launched)
+	for _, it := range crewItems(t, r.home)["crew_notes"] {
+		if it["id"] == id {
+			return it, id
+		}
+	}
+	t.Fatalf("no item %s was written", id)
+	return nil, ""
+}
+
+func proposed(member, repo, text string) map[string]any {
+	scope := "fleet"
+	if repo != "" {
+		scope = "repo"
+	}
+	return noteOf(member, "implementer", scope, repo, text, nil, false)
+}
+
+// checks is each note's label and reference by "member|repo|text"; an unlabeled note has none of the three fields.
+func checks(t *testing.T, it map[string]any) map[string]map[string]any {
+	t.Helper()
+	out := map[string]map[string]any{}
+	for _, n := range notesIn(t, it, "crew_notes") {
+		repo, _ := n["repo"].(string)
+		got := map[string]any{}
+		for _, k := range []string{"check", "check_ref", "check_item"} {
+			if v, ok := n[k]; ok {
+				got[k] = v
+			}
+		}
+		out[fmt.Sprintf("%s|%s|%s", n["member"], repo, n["note"])] = got
+	}
+	return out
+}
+
+func wantChecks(t *testing.T, it map[string]any, want map[string]map[string]any) {
+	t.Helper()
+	got := checks(t, it)
+	if len(got) != len(want) {
+		t.Errorf("notes = %v, want %d of them", got, len(want))
+	}
+	for key, w := range want {
+		if !reflect.DeepEqual(got[key], w) {
+			t.Errorf("note %s: check = %v, want %v", key, got[key], w)
+		}
+	}
+}
+
+func covered(line string) map[string]any {
+	return map[string]any{"check": "covered", "check_ref": line}
+}
+
+func duplicate(item, text string) map[string]any {
+	return map[string]any{"check": "duplicate", "check_ref": text, "check_item": item}
+}
+
+var unlabeled = map[string]any{}
+
+func TestAProposalASavedCrewNoteAlreadySaysIsLabeledCovered(t *testing.T) {
+	r := newCrewRig(t)
+	r.fillScope("bosun", "", []string{
+		"# notes",
+		"- 2026-09-01 (run-old): The build needs make",
+		"- 2026-09-02 (run-old): Tests   need tmux.",
+		"- 2026-09-03 (run-old): the logs are in /var/log",
+		"- a line with no stamp is not a note",
+	})
+	r.fillScope("lookout", "acme/widgets", []string{"- 2026-09-04 (run-old): The map lives in docs!"})
+
+	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
+		proposed("bosun", "", "the BUILD needs make"),
+		proposed("bosun", "", "tests need  tmux"),
+		proposed("bosun", "", "The logs are in /var/log..."),
+		proposed("lookout", "acme/widgets", "the map lives in docs"),
+		proposed("lookout", "", "the map lives in docs"),
+		proposed("lookout", "acme/gadgets", "the map lives in docs"),
+		proposed("purser", "", "the build needs make"),
+		proposed("cooper", "", "a line with no stamp is not a note"),
+		proposed("gunner", "", "nothing like it is saved"),
+	)
+
+	wantChecks(t, it, map[string]map[string]any{
+		"bosun||the BUILD needs make":                covered("2026-09-01 (run-old): The build needs make"),
+		"bosun||tests need  tmux":                    covered("2026-09-02 (run-old): Tests   need tmux."),
+		"bosun||The logs are in /var/log...":         covered("2026-09-03 (run-old): the logs are in /var/log"),
+		"lookout|acme/widgets|the map lives in docs": covered("2026-09-04 (run-old): The map lives in docs!"),
+		"lookout||the map lives in docs":             unlabeled,
+		"lookout|acme/gadgets|the map lives in docs": unlabeled,
+		"purser||the build needs make":               unlabeled,
+		"cooper||a line with no stamp is not a note": unlabeled,
+		"gunner||nothing like it is saved":           unlabeled,
+	})
+}
+
+func TestAProposalAnEarlierRunIsStillWaitingOnIsLabeledDuplicate(t *testing.T) {
+	r := newCrewRig(t)
+	first, firstID := writeRun(t, r, "Saltpaw", "saltpaw",
+		proposed("bosun", "", "The build needs make."),
+		proposed("lookout", "acme/widgets", "the map lives in docs"),
+	)
+
+	second, _ := writeRun(t, r, "Brine", "brine",
+		proposed("bosun", "", "the build  needs MAKE"),
+		proposed("lookout", "acme/widgets", "The map lives in docs"),
+		proposed("lookout", "", "the map lives in docs"),
+		proposed("lookout", "acme/gadgets", "the map lives in docs"),
+		proposed("purser", "", "the build needs make"),
+	)
+
+	wantChecks(t, second, map[string]map[string]any{
+		"bosun||the build  needs MAKE":               duplicate(firstID, "The build needs make."),
+		"lookout|acme/widgets|The map lives in docs": duplicate(firstID, "the map lives in docs"),
+		"lookout||the map lives in docs":             unlabeled,
+		"lookout|acme/gadgets|the map lives in docs": unlabeled,
+		"purser||the build needs make":               unlabeled,
+	})
+	wantChecks(t, first, map[string]map[string]any{
+		"bosun||The build needs make.":               unlabeled,
+		"lookout|acme/widgets|the map lives in docs": unlabeled,
+	})
+}
+
+func TestOnlyAWaitingCrewNotesItemMakesAProposalADuplicate(t *testing.T) {
+	r := newCrewRig(t)
+	const answered, removed, waiting = "crew-notes-aaaaaaaaaaaaaaaa", "crew-notes-bbbbbbbbbbbbbbbb", "crew-notes-cccccccccccccccc"
+	r.seed(crewNotesItem(answered, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the answered fact", nil)}))
+	r.seed(crewNotesItem(removed, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the removed fact", nil)}))
+	r.seed(crewNotesItem(waiting, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the waiting fact", nil)}))
+	r.seed(crewMemberItem("crew-member-dddddddddddddddd", "scout", adHocDefinition,
+		[]map[string]any{crewNote("n1", "lookout", "fleet", "", "the ad hoc fact", nil)}))
+	if code, body := r.answerNotes(answered, map[string]any{"notes": map[string]any{"n1": map[string]any{"decision": "drop"}}}); code != 200 {
+		t.Fatalf("answer = %d %v", code, body)
+	}
+	if code, body := r.postJSON("/api/inbox/_admiral/"+removed+"/remove", map[string]any{}); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
+	}
+
+	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
+		proposed("bosun", "", "the answered fact"),
+		proposed("bosun", "", "the removed fact"),
+		proposed("bosun", "", "the waiting fact"),
+		proposed("lookout", "", "the ad hoc fact"),
+	)
+
+	wantChecks(t, it, map[string]map[string]any{
+		"bosun||the answered fact": unlabeled,
+		"bosun||the removed fact":  unlabeled,
+		"bosun||the waiting fact":  duplicate(waiting, "the waiting fact"),
+		"lookout||the ad hoc fact": unlabeled,
+	})
+}
+
+func TestAnotherFleetsWaitingProposalsAreNeverCompared(t *testing.T) {
+	r := newCrewRig(t)
+	const theirs, ours = "crew-notes-eeeeeeeeeeeeeeee", "crew-notes-ffffffffffffffff"
+	r.seed(crewNotesItem(theirs, "play", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the other fleet's fact", nil)}))
+	r.seed(crewNotesItem(ours, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "our fleet's fact", nil)}))
+
+	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
+		proposed("bosun", "", "the other fleet's fact"),
+		proposed("bosun", "", "our fleet's fact"),
+	)
+
+	wantChecks(t, it, map[string]map[string]any{
+		"bosun||the other fleet's fact": unlabeled,
+		"bosun||our fleet's fact":       duplicate(ours, "our fleet's fact"),
+	})
+}
+
+func TestAnAdHocMembersNotesAreNotLabeled(t *testing.T) {
+	r := newCrewRig(t)
+	putAdHoc(t, r.home, "scout", adHocDefinition)
+	r.fillScope("scout", "", []string{"- 2026-09-01 (run-old): the map lives in docs"})
+	r.fillScope("bosun", "", []string{"- 2026-09-01 (run-old): the build needs make"})
+
+	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
+		proposed("bosun", "", "the build needs make"),
+		noteOf("scout", "scout", "fleet", "", "the map lives in docs", nil, true),
+	)
+
+	wantChecks(t, it, map[string]map[string]any{"bosun||the build needs make": covered("2026-09-01 (run-old): the build needs make")})
+	members := crewItems(t, r.home)["crew_member"]
+	if len(members) != 1 {
+		t.Fatalf("crew_member items = %v, want one", members)
+	}
+	for _, n := range notesIn(t, members[0], "crew_member") {
+		if n["check"] != nil || n["check_ref"] != nil {
+			t.Errorf("ad hoc note = %v, want no label", n)
+		}
+	}
+}
+
+// overCap is the item's flagged scopes as "member|scope|repo", sorted.
+func overCap(it map[string]any) []string {
+	obj, _ := it["crew_notes"].(map[string]any)
+	list, _ := obj["over_cap"].([]any)
+	out := []string{}
+	for _, e := range list {
+		s, _ := e.(map[string]any)
+		repo, _ := s["repo"].(string)
+		out = append(out, fmt.Sprintf("%s|%s|%s", s["member"], s["scope"], repo))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestAScopeWhoseSavedAndProposedNotesWouldPassThirtyIsFlagged(t *testing.T) {
+	r := newCrewRig(t)
+	r.fillScope("bosun", "", fullScope(30))
+	r.fillScope("bosun", "acme/widgets", fullScope(28))
+	r.fillScope("lookout", "", append([]string{"# a heading is not a note", ""}, fullScope(29)...))
+	r.fillScope("purser", "acme/widgets", fullScope(28))
+	r.seed(crewNotesItem("crew-notes-aaaaaaaaaaaaaaaa", "work", "Brine",
+		[]map[string]any{crewNote("n1", "lookout", "fleet", "", "a fact another item waits on", nil)}))
+
+	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
+		proposed("bosun", "", "one more than thirty"),
+		proposed("bosun", "acme/widgets", "the twenty-ninth"),
+		proposed("bosun", "acme/widgets", "the thirtieth"),
+		proposed("lookout", "", "exactly thirty"),
+		proposed("purser", "acme/widgets", "the twenty-ninth"),
+		proposed("purser", "acme/widgets", "the thirtieth"),
+		proposed("purser", "acme/widgets", "the thirty-first"),
+	)
+
+	want := []string{"bosun|fleet|", "purser|repo|acme/widgets"}
+	if got := overCap(it); !reflect.DeepEqual(got, want) {
+		t.Errorf("over_cap = %v, want %v", got, want)
+	}
+}
+
+func TestOnlyProposalsThatWouldAddALineCountTowardTheCap(t *testing.T) {
+	r := newCrewRig(t)
+	for _, member := range []string{"bosun", "lookout", "purser"} {
+		r.fillScope(member, "", fullScope(30))
+	}
+	r.seed(crewNotesItem("crew-notes-aaaaaaaaaaaaaaaa", "work", "Brine",
+		[]map[string]any{crewNote("n1", "purser", "fleet", "", "a fact that still waits", nil)}))
+
+	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
+		noteOf("bosun", "implementer", "fleet", "", "a newer old fact", "2026-10-01 (run-0): old fact 0", false),
+		proposed("lookout", "", "Old fact 1."),
+		proposed("purser", "", "a fact that still waits"),
+	)
+
+	if got, want := overCap(it), []string{"purser|fleet|"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("over_cap = %v, want %v: a replacement and a covered note add nothing, a duplicate isn't saved yet", got, want)
+	}
+}
