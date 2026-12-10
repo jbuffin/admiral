@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
@@ -153,8 +155,17 @@ func TestAWaitingItemNewerThanTheRunNeverMakesItsProposalADuplicate(t *testing.T
 
 func TestEachFleetsQueueIsWorkedOldestRunFirstAndComparedOnlyWithItself(t *testing.T) {
 	r := newCrewRig(t)
-	judged := map[string][]string{}
-	r.s.JudgeCrew = func(_ context.Context, fleet, item string) { judged[fleet] = append(judged[fleet], item) }
+	judged, fleet := map[string][]string{}, ""
+	r.s.ChooseJudge = func(key string) (judge.Choice, error) { fleet = key; return judge.Choice{Name: "claude"}, nil }
+	r.s.Judge = func(_ context.Context, _ judge.Choice, c judge.Call) (judge.Reply, error) {
+		// The proposal only one run makes says which run the call is for.
+		for text := range candidates(t, c.Prompt)['p'] {
+			if session, ok := strings.CutSuffix(text, " alone saw this"); ok {
+				judged[fleet] = append(judged[fleet], session)
+			}
+		}
+		return judge.Reply{}, &judge.Failure{Kind: judge.KindError, Detail: "no labels"}
+	}
 	queue := func(fleet, session string, day int) string {
 		run := crewRun(r.home)
 		run.FleetKey, run.Session = fleet, session
@@ -173,7 +184,7 @@ func TestEachFleetsQueueIsWorkedOldestRunFirstAndComparedOnlyWithItself(t *testi
 		fleet, first, second string
 		sessions             [2]string
 	}{{"work", work1, work2, [2]string{"saltpaw", "kelp"}}, {"play", play1, play2, [2]string{"brine", "reef"}}} {
-		if want := []string{c.first, c.second}; !slices.Equal(judged[c.fleet], want) {
+		if want := c.sessions[:]; !slices.Equal(judged[c.fleet], want) {
 			t.Errorf("%s was worked as %v, want %v", c.fleet, judged[c.fleet], want)
 		}
 		wantChecks(t, readItem(t, r.home, c.first), map[string]map[string]any{
@@ -266,14 +277,15 @@ func TestAnItemClosedWhileTheJobIsCheckingItIsAcceptedAtOnceAndStands(t *testing
 			_, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "the build needs make"))
 			var item, answer snapshot
 			closes := 0
-			r.s.JudgeCrew = func(context.Context, string, string) {
+			withJudge(r, func(context.Context, judge.Call) (judge.Reply, error) {
 				closes++
 				if code, body := c.answer(r, id); code != 200 {
 					t.Errorf("closing an item mid-check = %d %v", code, body)
-					return
+				} else {
+					item, answer = snap(t, itemFile(r.home, id)), snap(t, answerFile(r.home, id))
 				}
-				item, answer = snap(t, itemFile(r.home, id)), snap(t, answerFile(r.home, id))
-			}
+				return judge.Reply{Fields: labels()}, nil
+			})
 
 			r.s.CheckCrewQueue(context.Background())
 

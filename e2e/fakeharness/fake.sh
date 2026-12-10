@@ -108,6 +108,11 @@
 #                  "Ask before changing CI." and the Guidance "Keep commits small and focused.". The routine drafter's first line is "You turn
 #                  an engineer's plain-English description into one AdmiralBot routine for a fleet."; it
 #                  answers a nightly report-only routine whose do.prompt checks dependencies.
+#                  The crew note check's first line is "You check crew note proposals against saved and waiting
+#                  crew notes." and lists candidates as "- <id>: <text>" (p proposals, s saved lines, w waiting
+#                  proposals). It answers {"labels":[{"id","label","ref"}]}: the first proposal extends the first saved
+#                  line when there is one, and every other proposal is new. While <FAKE_RECORD_DIR>/crew-check.hold
+#                  exists, the call creates crew-check.started beside it and waits for the hold to be removed.
 #
 # Otherwise it runs inside a ship's tmux pane (a pane has no TMUX or TMUX_PANE: Admiral sets
 # ADMIRAL_TMUX_SOCKET and ADMIRAL_PANE, and the fake falls back to the two for an older pane). It needs two variables from the
@@ -600,6 +605,12 @@ if [ -n "$judge" ]; then
   [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You draft the parent issue of one Admiral campaign from the engineer's own words." ] && campaigntextdraft=1
   reviewcall=""
   case "$(printf '%s\n' "$jprompt" | head -n 1)" in "You review one proposed action of an automation routine"*) reviewcall=1 ;; esac
+  crewcheck=""
+  [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You check crew note proposals against saved and waiting crew notes." ] && crewcheck=1
+  if [ -n "$crewcheck" ] && [ -n "$FAKE_RECORD_DIR" ] && [ -f "$FAKE_RECORD_DIR/crew-check.hold" ]; then
+    : >"$FAKE_RECORD_DIR/crew-check.started"
+    while [ -f "$FAKE_RECORD_DIR/crew-check.hold" ]; do sleep 0.05; done
+  fi
   if [ "$FAKE_JUDGE" = fail ] || { [ -n "$reviewcall" ] && [ "$FAKE_REVIEWER" = fail ]; }; then
     echo boom >&2
     exit 1
@@ -658,6 +669,16 @@ if [ -n "$judge" ]; then
   fi
   if [ -z "$body" ] && [ -n "$lookoutcall" ] && [ "$FAKE_JUDGE" = lookout ]; then
     body='{"kind":"review request","repo":"acme/api","severity":"low","dedupe_key":"gh:acme/api#7","suggested_action":"ignore","summary":"Mallory asks for a review of a lantern fix."}'
+  fi
+  if [ -z "$body" ] && [ -n "$crewcheck" ]; then
+    saved=$(printf '%s\n' "$jprompt" | sed -n 's/^- \(s[0-9]*\): .*/\1/p' | head -n 1)
+    entries=""
+    for p in $(printf '%s\n' "$jprompt" | sed -n 's/^- \(p[0-9]*\): .*/\1/p'); do
+      label=new ref=""
+      if [ -z "$entries" ] && [ -n "$saved" ]; then label=extends ref=$saved; fi
+      entries="$entries${entries:+,}{\"id\":\"$p\",\"label\":\"$label\",\"ref\":\"$ref\"}"
+    done
+    body="{\"labels\":[$entries]}"
   fi
   [ -z "$body" ] && body="{\"reply\":\"$text\"}"
   if [ "$(basename "$0")" = claude ]; then
