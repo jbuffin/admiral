@@ -96,6 +96,7 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 	}
 	_, err := r.probe(ctx, f.station)
 	r.mu.Lock()
+	at := r.clock()
 	current := ctx.Err() == nil && r.feeds[f.station.ID] == f && f.outage == o
 	if current && err == nil {
 		r.waitOutage(ctx, f)
@@ -105,8 +106,16 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 	}
 	r.mu.Unlock()
 	if current && err != nil {
+		r.wentOffline(f, at)
 		call(r.AttentionChanged)
 		r.changed()
+	}
+}
+
+// wentOffline tells the offline hook once per outage; the caller holds no lock.
+func (r *Relay) wentOffline(f *stationFeed, at time.Time) {
+	if r.WentOffline != nil {
+		r.WentOffline(f.station.ID, f.station.Name, at)
 	}
 }
 
@@ -122,6 +131,7 @@ func (r *Relay) refuseVersion(f *stationFeed, reason string) {
 	r.mu.Lock()
 	changed := r.feeds[f.station.ID] == f && f.reason != reason
 	wasOffline := changed && f.offline
+	at := r.clock()
 	if changed {
 		f.stopOutage()
 		f.offline, f.reason = true, reason
@@ -129,6 +139,7 @@ func (r *Relay) refuseVersion(f *stationFeed, reason string) {
 	}
 	r.mu.Unlock()
 	if changed && !wasOffline {
+		r.wentOffline(f, at)
 		call(r.AttentionChanged)
 	}
 	if changed {
@@ -156,11 +167,7 @@ func (r *Relay) sameVersion(f *stationFeed) {
 }
 
 func (r *Relay) saw(f *stationFeed) {
-	now := time.Now
-	if r.Now != nil {
-		now = r.Now
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	f.seen = now()
+	f.seen = r.clock()
 }

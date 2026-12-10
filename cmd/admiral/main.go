@@ -875,6 +875,16 @@ func serve(args []string) error {
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
 	stationRelay.ItemsChanged = inboxService.StationItemsChanged
+	stationRelay.WentOffline = func(id, name string, at time.Time) {
+		if err := inboxService.StationWentOffline(id, name, at); err != nil {
+			log.Printf("admiral: offline line for station %s: %v", id, err)
+		}
+	}
+	stationRelay.CameBack = func(id string, at time.Time) {
+		if err := inboxService.StationCameBack(id, at); err != nil {
+			log.Printf("admiral: offline line for station %s: %v", id, err)
+		}
+	}
 	attentionService.Remote = stationRelay.Attention
 	stationRelay.AttentionChanged = attentionService.RemoteChanged
 	attentionService.Paired = func() []string {

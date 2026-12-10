@@ -108,6 +108,7 @@ type Service struct {
 	unencoded atomic.Bool // the same, for an item that could not be encoded
 
 	answerMu  sync.Mutex               // one answer at a time
+	offlineAt map[string]time.Time     // the last offline or return event applied per station; under answerMu
 	launchMu  sync.Mutex               // guards launching
 	launching map[string]int           // routine proposals with a launch in flight, by item id
 	actMu     sync.Mutex               // guards acting

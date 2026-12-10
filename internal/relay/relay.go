@@ -83,6 +83,9 @@ type Relay struct {
 	// ItemsChanged and AttentionChanged are Changed for the items and the attention entries.
 	ItemsChanged     func()
 	AttentionChanged func()
+	// WentOffline and CameBack are told, with no lock held, once per outage: the station turned offline at that time, or returned.
+	WentOffline func(id, name string, at time.Time)
+	CameBack    func(id string, at time.Time)
 	// MaxItems caps the items one station can list; zero means the default.
 	MaxItems int
 	// MaxMessage and MaxShips cap what one station can make this Admiral hold; zero means the default.

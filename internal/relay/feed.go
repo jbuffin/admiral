@@ -255,6 +255,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 	r.mu.Lock()
 	changed, returned := false, false
+	at := r.clock()
 	if r.feeds[f.station.ID] == f {
 		f.stopOutage()
 		returned = f.offline
@@ -265,6 +266,9 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 	}
 	r.mu.Unlock()
 	if returned {
+		if r.CameBack != nil {
+			r.CameBack(f.station.ID, at)
+		}
 		call(r.AttentionChanged)
 	}
 	if changed {
