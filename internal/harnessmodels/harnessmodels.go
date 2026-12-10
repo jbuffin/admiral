@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -57,7 +58,7 @@ func List(ctx context.Context, h config.Harness, timeout time.Duration) ([]strin
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = dir
 	cmd.Env = scrubbed(h.Environ())
-	capabilities.InOwnGroup(cmd)
+	tree := childproc.New(cmd)
 	cmd.WaitDelay = time.Second // a descendant holding the pipes open must not outlive the timeout
 	stderr := &head{max: 2048}
 	cmd.Stderr = stderr
@@ -69,9 +70,10 @@ func List(ctx context.Context, h config.Harness, timeout time.Duration) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := tree.Start(); err != nil {
 		return nil, fmt.Errorf("%s: %w", h.Name, err)
 	}
+	defer tree.Close()
 	sc := bufio.NewScanner(io.LimitReader(out, maxBytes))
 	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
 	models, err := talk(&conv{in: in, sc: sc}, dir)

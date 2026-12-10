@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // The test binary plays three parts, chosen by CODEXPANE_ROLE: the wrapper under test, a fake
@@ -195,6 +197,7 @@ type rig struct {
 	dir       string // what the fakes record into
 	socket    string
 	cmd       *exec.Cmd
+	tree      *childproc.Tree
 	stdin     io.WriteCloser
 	out, errb *syncBuf
 	done      chan int
@@ -255,7 +258,7 @@ func start(t *testing.T, s setup) *rig {
 	r.cmd = exec.Command(os.Args[0], shipArgs...)
 	r.cmd.Env = env
 	r.cmd.Stdout, r.cmd.Stderr = r.out, r.errb
-	r.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	tree := childproc.New(r.cmd)
 	r.cmd.WaitDelay = 3 * time.Second
 	if s.stdin {
 		var err error
@@ -263,14 +266,16 @@ func start(t *testing.T, s setup) *rig {
 			t.Fatal(err)
 		}
 	}
-	if err := r.cmd.Start(); err != nil {
+	if err := tree.Start(); err != nil {
 		t.Fatal(err)
 	}
+	r.tree = tree
 	t.Cleanup(func() {
-		_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
+		_ = tree.Kill()
+		_ = tree.Close()
 		for _, f := range []string{"server.pid", "server.child.pid", "tui.pid"} {
 			if pid := r.pid(f); pid > 0 {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
+				_ = childproc.KillPID(pid)
 			}
 		}
 	})
@@ -474,7 +479,7 @@ func TestPaneKilledOrTerminatedStopsTheServer(t *testing.T) {
 		t.Run(sig.String(), func(t *testing.T) {
 			r := start(t, setup{tui: "hold"})
 			r.waitFile("tui.started")
-			if err := syscall.Kill(r.cmd.Process.Pid, sig); err != nil {
+			if err := r.cmd.Process.Signal(sig); err != nil {
 				t.Fatal(err)
 			}
 			r.expectNothingLeft()
@@ -487,7 +492,7 @@ func TestCtrlCAndQuitDoNotEndTheShip(t *testing.T) {
 	r.waitFile("tui.started")
 	// A real Ctrl-C goes to the pane's foreground group; the server, in its own, is out of reach.
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGQUIT} {
-		if err := syscall.Kill(-r.cmd.Process.Pid, sig); err != nil {
+		if err := r.tree.Signal(sig); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -520,7 +525,7 @@ func TestSignalWhileWaitingForTheServerCleansUpAndExits(t *testing.T) {
 		t.Run(sig.String(), func(t *testing.T) {
 			r := start(t, setup{server: "never", tui: "exit:0", wait: 20 * time.Second})
 			r.waitFile("server.child.pid")
-			if err := syscall.Kill(r.cmd.Process.Pid, sig); err != nil {
+			if err := r.cmd.Process.Signal(sig); err != nil {
 				t.Fatal(err)
 			}
 			if code := r.exit(); code != 128+int(sig) {
@@ -537,14 +542,14 @@ func TestSignalWhileWaitingForTheServerCleansUpAndExits(t *testing.T) {
 // A server reaped before stop began may have left its pid to someone else's group.
 func TestStopSignalsNoGroupOfAServerAlreadyReaped(t *testing.T) {
 	bystander := exec.Command("sleep", "30")
-	bystander.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := bystander.Start(); err != nil {
+	tree := childproc.New(bystander)
+	if err := tree.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = bystander.Process.Kill(); _ = bystander.Wait() })
+	t.Cleanup(func() { _ = bystander.Process.Kill(); _ = bystander.Wait(); _ = tree.Close() })
 	exited := make(chan struct{})
 	close(exited)
-	s := &server{cmd: &exec.Cmd{Process: bystander.Process}, exited: exited}
+	s := &server{tree: tree, exited: exited}
 	s.stop(Options{Socket: filepath.Join(shortTemp(t), "s.sock"), Owner: os.Getuid()})
 	time.Sleep(100 * time.Millisecond)
 	if !alive(bystander.Process.Pid) {

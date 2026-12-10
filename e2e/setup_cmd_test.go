@@ -7,9 +7,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // setupWorld is a world whose HOME holds what a real one does: identity
@@ -367,12 +368,12 @@ func TestU12_NoFleetsOffersSetupOnATerminal(t *testing.T) {
 		pids := paneTree(strings.TrimSpace(tmux("list-panes", "-a", "-F", "#{pane_pid}")))
 		tmux("kill-server")
 		for pid, cmd := range pids {
-			for i := 0; i < 50 && syscall.Kill(pid, 0) == nil; i++ {
+			for i := 0; i < 50 && childproc.Alive(pid); i++ {
 				time.Sleep(100 * time.Millisecond)
 			}
 			// A pid that exited can be reused, so kill only what still runs the command it did.
-			if syscall.Kill(pid, 0) == nil && commandOf(pid) == cmd {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
+			if childproc.Alive(pid) && commandOf(pid) == cmd {
+				_ = childproc.KillPID(pid)
 			}
 		}
 	})

@@ -8,10 +8,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/coder/websocket"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 type crewConvWorld struct {
@@ -247,7 +248,7 @@ func TestCrewConversation_ReadStreamExitAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	if err := childproc.KillPID(pid); err != nil {
 		t.Fatal(err)
 	}
 	waitCrewState(c.world, c.sess, "rev", "anchored")

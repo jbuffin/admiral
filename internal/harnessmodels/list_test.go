@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/harnessmodels"
 )
@@ -46,9 +46,9 @@ func gone(t *testing.T, rec string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Kill(pid, 0); err == nil {
+	if childproc.Alive(pid) {
 		t.Errorf("the harness process %d is still running after the listing returned", pid)
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+		_ = childproc.KillPID(pid)
 	}
 }
 

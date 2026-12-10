@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
 
@@ -72,11 +73,10 @@ func runClaudeScoutGuard(ctx context.Context, t Target) Outcome {
 		"--model", "haiku", "--allowedTools", "Write", "-p", prompt)
 	cmd.Dir = checkout
 	cmd.Env = append(probeEnv(h.Environ(), filepath.Join(bundle, "bin"), runDir, nonce), launcher.ScoutEnv+"="+checkout)
-	capabilities.InOwnGroup(cmd)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	runErr := childproc.New(cmd).Run()
 
 	if ctx.Err() != nil {
 		return Outcome{Detail: "claude did not finish before the probe's time limit"}

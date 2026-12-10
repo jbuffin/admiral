@@ -1,0 +1,85 @@
+// Package childproc starts a command so that everything it starts can be ended with it:
+// a process group on Unix, a job object on Windows.
+package childproc
+
+import (
+	"os/exec"
+	"sync"
+)
+
+// Tree is a command and the processes it starts.
+type Tree struct {
+	cmd  *exec.Cmd
+	keep bool
+
+	mu     sync.Mutex
+	closed bool
+	handle handle
+}
+
+type Option func(*Tree)
+
+// KeepOnClose leaves what the command left behind running after Close; Kill and a canceled context still end it.
+func KeepOnClose() Option { return func(t *Tree) { t.keep = true } }
+
+// New prepares cmd, which must then be started with the Tree's Start or Run. It replaces
+// cmd's SysProcAttr, and its Cancel only when there is one (exec.CommandContext).
+func New(cmd *exec.Cmd, opts ...Option) *Tree {
+	t := &Tree{cmd: cmd}
+	for _, o := range opts {
+		o(t)
+	}
+	cmd.SysProcAttr = sysProcAttr()
+	if cmd.Cancel != nil {
+		cmd.Cancel = t.Kill
+	}
+	return t
+}
+
+// Start starts the command. The caller still calls cmd.Wait, and Close when done.
+func (t *Tree) Start() error {
+	// Held across the start, so a Cancel that fires at once waits until there is a tree to kill.
+	t.mu.Lock()
+	if err := t.cmd.Start(); err != nil {
+		t.mu.Unlock()
+		return err
+	}
+	err := t.adopt()
+	t.mu.Unlock()
+	if err != nil {
+		// Unlocked first: Wait waits for a pending Cancel, which takes the lock.
+		_ = t.cmd.Process.Kill()
+		_ = t.cmd.Wait()
+	}
+	return err
+}
+
+// Run starts the command, waits for it and closes the tree.
+func (t *Tree) Run() error {
+	if err := t.Start(); err != nil {
+		return err
+	}
+	defer t.Close()
+	return t.cmd.Wait()
+}
+
+// Kill ends the whole tree, including what outlived the command. After Close it does nothing.
+func (t *Tree) Kill() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return nil
+	}
+	return t.kill()
+}
+
+// Close releases the tree once the caller is done with it.
+func (t *Tree) Close() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed {
+		return nil
+	}
+	t.closed = true
+	return t.release()
+}

@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/resources"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -305,7 +305,7 @@ func TestCheckTimeoutKillsTheProcessGroup(t *testing.T) {
 	for _, f := range fields {
 		pid, _ := strconv.Atoi(f)
 		deadline := time.Now().Add(2 * time.Second)
-		for syscall.Kill(pid, 0) == nil {
+		for childproc.Alive(pid) {
 			if time.Now().After(deadline) {
 				t.Fatalf("process %d is still running after the timeout", pid)
 			}

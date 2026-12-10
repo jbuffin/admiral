@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
@@ -100,11 +101,10 @@ func runCodexExec(ctx context.Context, t Target, prompt func(runDir string) stri
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = runDir
 	cmd.Env = append(fenceEnv(h.Environ()), "CODEX_HOME="+home)
-	capabilities.InOwnGroup(cmd)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	runErr := childproc.New(cmd).Run()
 	if ctx.Err() != nil {
 		return Outcome{Detail: "codex did not finish before the probe's time limit"}
 	}

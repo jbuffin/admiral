@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 type slRig struct {
@@ -248,7 +250,7 @@ func TestStatuslineBoundsAnEngineerLineThatHangs(t *testing.T) {
 	if err != nil || pid <= 0 {
 		t.Fatalf("the line never wrote its child's pid: %v", err)
 	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	t.Cleanup(func() { _ = childproc.KillPID(pid) })
 	// A killed child is a zombie until something reaps it, and kill -0 still answers for a zombie.
 	deadline := time.Now().Add(3 * time.Second)
 	for !processGone(pid) {
@@ -261,7 +263,7 @@ func TestStatuslineBoundsAnEngineerLineThatHangs(t *testing.T) {
 }
 
 func processGone(pid int) bool {
-	if syscall.Kill(pid, 0) != nil {
+	if !childproc.Alive(pid) {
 		return true
 	}
 	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
@@ -426,11 +428,11 @@ func TestStatuslineCancelKillsTheEngineersLine(t *testing.T) {
 		_ = cmd.Process.Kill()
 		t.Fatal("the engineer's line never started")
 	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	t.Cleanup(func() { _ = childproc.KillPID(pid) })
 	_ = cmd.Process.Signal(syscall.SIGTERM)
 	_ = cmd.Wait()
 	for time.Now().Before(deadline) {
-		if syscall.Kill(pid, 0) != nil {
+		if !childproc.Alive(pid) {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -489,9 +491,9 @@ func TestStatuslineLeavesABackgroundChildOfALineThatExitedZero(t *testing.T) {
 	if pid == 0 {
 		t.Fatalf("no pid in %q", b)
 	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	if err := syscall.Kill(pid, 0); err != nil {
-		t.Errorf("the background child %d of a line that exited 0 was killed: %v", pid, err)
+	t.Cleanup(func() { _ = childproc.KillPID(pid) })
+	if !childproc.Alive(pid) {
+		t.Errorf("the background child %d of a line that exited 0 was killed", pid)
 	}
 }
 
