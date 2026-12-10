@@ -92,7 +92,7 @@ type Service struct {
 	Hub   *server.Hub
 	Ships func() []ships.Ship
 	Items func() []inbox.Item
-	// Remote is the connected stations that have sent their entries.
+	// Remote is the stations that are not offline and have sent their entries.
 	Remote func() []Remote
 	// Paired is the ID of every paired station.
 	Paired func() []string

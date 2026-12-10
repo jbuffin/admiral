@@ -1068,3 +1068,72 @@ func TestStationsShareOneInboxAndAttentionCount(t *testing.T) {
 		})
 	}
 }
+
+func TestAnOfflineStationsInboxItemsStayListedAndLeaveTheCount(t *testing.T) {
+	t.Parallel()
+	wa, wb := newWorld(t), newWorld(t)
+	for _, w := range []*world{wa, wb} {
+		if err := os.WriteFile(w.cue, []byte("hook working\nwait go\nexit 0\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	offlineSoon := func(*station, tailnetNode) []string { return []string{"ADMIRAL_STATION_OFFLINE_AFTER=2s"} }
+	a, b := startStations(t, stationSpec{world: wa, env: offlineSoon}, stationSpec{world: wb, env: offlineSoon})
+	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
+	_, idB := pairStations(t, a, b)
+
+	raise := func(w *world, id string) {
+		sh := w.launch(map[string]any{"fleet": "w", "harness": "claude", "dir": w.checkout("proj"), "skill": noSkill})
+		_, dir := shipPaths(w.record(sh.Session))
+		seedItem(t, dir, id, questionItem(id, "2026-10-22T10:00:00Z"))
+		w.in.waitInbox(t, id)
+	}
+	dial := func() *websocket.Conn {
+		c, _, err := wsDialAt(t, a.instance.LocalURL, "/ws/v1", "", nil, "")
+		if err != nil {
+			t.Fatalf("websocket dial: %v", err)
+		}
+		c.SetReadLimit(-1)
+		return c
+	}
+	raise(wb, "from-b")
+	raise(wa, "from-a")
+	socketA := dial()
+	socketUntil(t, socketA, "on station A with both items", "attention", func(data []byte) bool {
+		var m struct{ Count int }
+		return json.Unmarshal(data, &m) == nil && m.Count == 2
+	})
+
+	b.Stop()
+	socketUntil(t, socketA, "on station A with B stopped", "ships", func(data []byte) bool {
+		var m shipsMessage
+		if json.Unmarshal(data, &m) != nil {
+			return false
+		}
+		_, offline := m.Offline[idB]
+		return offline
+	})
+
+	// A message is not sent again under the same key, so each check reads a new socket; the first inbox it gets is the
+	// current one.
+	fresh := dial()
+	var data []byte
+	for ctx := testCtx(t); !strings.Contains(string(data), `"type":"inbox"`); {
+		var err error
+		if _, data, err = fresh.Read(ctx); err != nil {
+			failRequest(t, "the inbox on station A with B offline", err)
+		}
+	}
+	var inboxMsg struct {
+		Items []struct{ ID, Station string }
+	}
+	if json.Unmarshal(data, &inboxMsg) != nil || !slices.ContainsFunc(inboxMsg.Items, func(it struct{ ID, Station string }) bool {
+		return it.ID == "from-b" && it.Station == idB
+	}) {
+		t.Errorf("station A lists %s with B offline, want B's from-b still there", data)
+	}
+	socketUntil(t, dial(), "on station A with B offline", "attention", func(data []byte) bool {
+		var m struct{ Count int }
+		return json.Unmarshal(data, &m) == nil && m.Count == 1
+	})
+}
