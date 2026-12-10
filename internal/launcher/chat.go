@@ -390,7 +390,7 @@ func (l *Launcher) StartChat(key string) error {
 	if l.BeforeChat != nil {
 		l.BeforeChat(fleet.Key)
 	}
-	if err := l.createSession(sock, session, dir, opts, nil, env, names, argv, false); err != nil {
+	if err := l.createSession(sock, fleet.Key, session, dir, opts, nil, env, names, argv, false); err != nil {
 		return err
 	}
 	l.syncOn(sock)

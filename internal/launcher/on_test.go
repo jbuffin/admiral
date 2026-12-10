@@ -79,7 +79,8 @@ func TestTwoCrewClosesOnOneShipBothKeepTheirTranscripts(t *testing.T) {
 	var crew []sessionhost.Crew
 	for _, name := range boats {
 		window := run("new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=alpha:", "-n", name, "sleep", "600")
-		crew = append(crew, sessionhost.Crew{Session: "alpha", Name: name, Harness: "claude", WindowID: window, Transcript: "/t/" + name + ".jsonl"})
+		pane := run("display-message", "-p", "-t", window, "#{pane_id}")
+		crew = append(crew, sessionhost.Crew{Session: "alpha", Name: name, Harness: "claude", WindowID: window, PaneID: pane, Transcript: "/t/" + name + ".jsonl"})
 	}
 	base := &Launcher{Tmux: tmux}
 

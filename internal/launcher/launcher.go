@@ -761,7 +761,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			log.Printf("admiral: could not start the permission log of %s: %v", session, err)
 		}
 	}
-	if err := l.createSession(sock, session, req.Dir, opts, paneOpts, env, unset, argv, true); err != nil {
+	if err := l.createSession(sock, fleet.Key, session, req.Dir, opts, paneOpts, env, unset, argv, true); err != nil {
 		if runCrew != "" {
 			home, _ := filepath.Abs(l.Home)
 			_ = removeRunCrew(home, session)
@@ -853,9 +853,9 @@ func (l *Launcher) dropDead(session string) {
 	st.mu.Unlock()
 	for s, h := range made {
 		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		gone := sessionhost.NewServer(l.Tmux, h.sock).SessionGone(ctx, s)
+		has, err := sessionhost.OpenAt(l.Tmux, h.sock).HasSession(ctx, s)
 		cancel()
-		if !gone {
+		if has || err != nil { // no answer in time is not gone
 			continue
 		}
 		st.mu.Lock()
@@ -919,7 +919,7 @@ func (l *Launcher) syncOn(sock string) {
 func (l *Launcher) liveNames() (sessions, shipNames map[string]bool, err error) {
 	sessions, shipNames = map[string]bool{}, map[string]bool{}
 	if l.Fleets == nil {
-		rows, err := l.server().SessionRows()
+		rows, err := l.sessionRows()
 		if err != nil {
 			return nil, nil, refuse(http.StatusInternalServerError, "tmux could not list its sessions: %s", err)
 		}
@@ -1356,8 +1356,16 @@ func taken(shipNames, sessions map[string]bool, kept func(session string) bool) 
 	}
 }
 
-func (l *Launcher) createSession(sock, session, dir string, opts, paneOpts [][2]string, env map[string]string, unset, argv []string, anchor bool) error {
-	err := sessionhost.NewServer(l.Tmux, sock).StartSession(sessionhost.SessionSpec{Name: session, Dir: dir, Options: opts, PaneOptions: paneOpts, Env: env, Unset: unset, Argv: argv, Anchor: anchor})
+func (l *Launcher) createSession(sock, fleet, session, dir string, opts, paneOpts [][2]string, env map[string]string, unset, argv []string, anchor bool) error {
+	spec := sessionhost.SessionSpec{Name: session, Dir: dir, Options: opts, PaneOptions: paneOpts, Env: env, Unset: unset, Argv: argv, Anchor: anchor}
+	// The host routes a start by its fleet; without one, as in the CLI, the server on sock is reached directly.
+	ops := l.Ops
+	if ops == nil {
+		ops = sessionhost.OpenAt(l.Tmux, sock)
+	} else if l.Fleets != nil {
+		spec.Fleet = fleet
+	}
+	_, err := ops.StartSession(context.Background(), spec)
 	var limit *sessionhost.LimitError
 	if errors.As(err, &limit) {
 		return refuse(http.StatusBadRequest, "%s", limit.Msg)
