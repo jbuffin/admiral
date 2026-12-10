@@ -32,6 +32,8 @@ const (
 	maxNotesPerMem = 3
 	maxRoleChars   = 64
 	reportVersion  = 2
+	// The longest saved line a proposal can name: the date and a 64-character session name ahead of a full note.
+	maxReplacesChars = len("YYYY-MM-DD (") + 64 + len("): ") + maxNoteChars
 )
 
 // A processing proposal takes no decision; one with no status counts as checked.
@@ -174,6 +176,8 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 			skip("a note of %s has no valid repo", n.Member)
 		case note == "" || utf8.RuneCountInString(note) > maxNoteChars || !crew.ValidNote("- "+run.RunDate+" ("+run.Ship+"): "+note):
 			skip("a note of %s is empty, over %d characters or has characters that can't be shown", n.Member, maxNoteChars)
+		case n.Replaces != nil && utf8.RuneCountInString(*n.Replaces) > maxReplacesChars:
+			skip("a note of %s replaces a line over %d characters", n.Member, maxReplacesChars)
 		case n.Replaces != nil && !crew.ValidNote("- "+*n.Replaces):
 			skip("a note of %s replaces something that is not a note line", n.Member)
 		default:
@@ -317,6 +321,14 @@ func mergeCrewNotes(home string, fleet FleetInfo, run string, now func() time.Ti
 		} else if err == nil {
 			return nil
 		}
+		// An item past the read cap leaves the inbox, with every earlier run's proposals.
+		if len(b) > maxItem {
+			from := "carried over from an answered item"
+			if run != "" {
+				from = "of run " + run + " (" + originOf(obj, notes[0]).Ship + ")"
+			}
+			return fmt.Errorf("inbox: the proposals %s would take the crew notes item past %d bytes, so none were added", from, maxItem)
+		}
 		return writeQueuedCrewNotes(home, fleet.Key, id, b)
 	}
 }
@@ -349,10 +361,17 @@ func openCrewNotesItem(dir, fleetKey string) (id, created string, obj CrewObject
 
 // addNotes adds each proposal's runs to the row that already says it, or gives it a row of its own.
 func addNotes(obj *CrewObject, notes []CrewNote) {
+	last := 0
+	for _, row := range obj.Notes {
+		if k, err := strconv.Atoi(strings.TrimPrefix(row.ID, "n")); err == nil {
+			last = max(last, k)
+		}
+	}
 	for _, n := range notes {
 		at := slices.IndexFunc(obj.Notes, func(row CrewNote) bool { return keyOf(row) == keyOf(n) })
 		if at < 0 {
-			n.ID, n.Sources = "n"+strconv.Itoa(len(obj.Notes)+1), slices.Clone(n.Sources)
+			last++
+			n.ID, n.Sources = "n"+strconv.Itoa(last), slices.Clone(n.Sources)
 			n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
 			obj.Notes = append(obj.Notes, n)
 			continue
