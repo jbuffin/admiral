@@ -16,11 +16,11 @@ import (
 	"github.com/jbuffin/admiral/internal/sources"
 )
 
-func newTitler(home string, cfg *config.Manager, res sessionhost.Resolver, shipService *ships.Service, tails *shipconv.Tails, supervisor *sources.Supervisor) *shiptitle.Service {
+func newTitler(home string, cfg *config.Manager, host sessionhost.Ops, shipService *ships.Service, tails *shipconv.Tails, supervisor *sources.Supervisor) *shiptitle.Service {
 	return &shiptitle.Service{
 		List: shipService.List,
 		Seed: tails.Seed,
-		Set:  titleSetter(res),
+		Set:  titleSetter(host),
 		ItemTitle: func(ctx context.Context, fleetKey, link string) (string, bool) {
 			fleet, ok := cfg.Current().Fleet(fleetKey)
 			if !ok {

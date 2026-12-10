@@ -19,6 +19,14 @@ type fleetView struct {
 
 func (v fleetView) Sessions() []sessionhost.Session { return v.rows }
 
+// rowsHost lists fixed rows to the ships service, their pane ids spelled as the host's.
+type rowsHost struct {
+	sessionhost.SessionHost
+	rows []sessionhost.Session
+}
+
+func (h rowsHost) Snapshot() ([]sessionhost.Session, map[string]bool) { return h.rows, nil }
+
 type fleetRig struct {
 	svc                *Service
 	tmux, sock         string
@@ -32,6 +40,15 @@ func (r *fleetRig) tmuxRun(t *testing.T, args ...string) string {
 		t.Fatalf("tmux %v: %v\n%s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func (r *fleetRig) paneID(t *testing.T, pane string) string {
+	t.Helper()
+	id, err := sessionhost.PaneAt(r.sock, pane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(id)
 }
 
 func newFleetRig(t *testing.T) *fleetRig {
@@ -76,8 +93,13 @@ func newFleetRig(t *testing.T) *fleetRig {
 		Crew: []sessionhost.Crew{{Session: "alpha", Name: "scout", Harness: "claude", PaneID: r.crewPane}}}
 	station := sessionhost.New(tmux, filepath.Join(home, "station.sock"))
 	view := fleetView{Servers: sessionhost.StationOnly(station), rows: []sessionhost.Session{row}}
+	host, _ := sessionhost.StartAt(tmux, filepath.Join(home, "station.sock"))
+	listed := row
+	listed.PaneID = r.paneID(t, r.shipPane)
+	listed.Crew = []sessionhost.Crew{row.Crew[0]}
+	listed.Crew[0].PaneID = r.paneID(t, r.crewPane)
 	r.svc = &Service{
-		Ships:   &ships.Service{Host: station, Servers: view},
+		Ships:   &ships.Service{Host: rowsHost{SessionHost: host, rows: []sessionhost.Session{listed}}},
 		Tmux:    tmux,
 		Socket:  filepath.Join(home, "station.sock"),
 		Servers: view,

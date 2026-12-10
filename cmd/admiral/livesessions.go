@@ -15,8 +15,9 @@ func liveSessions(h sessionhost.SessionHost) func() ([]sessionhost.Session, erro
 		if err := h.Sync(ctx); err != nil {
 			return nil, err
 		}
-		sessions, lost := h.Snapshot()
-		if lost {
+		// A lost fleet server's rows are held, so they still count; a lost station has none.
+		sessions, _ := h.Snapshot()
+		if !h.StationKnown() {
 			return nil, sessionhost.ErrHostUnavailable
 		}
 		for _, name := range h.Unreadable() {

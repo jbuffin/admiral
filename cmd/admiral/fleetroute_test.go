@@ -23,6 +23,18 @@ type stubView struct {
 func (v stubView) Snapshot() ([]sessionhost.Session, map[string]bool) { return nil, v.lost }
 func (v stubView) Unreadable() []string                               { return v.unreadable }
 
+// endingHost is a host whose EndHarness records the ship it was asked about and fails with err.
+type endingHost struct {
+	sessionhost.Ops
+	asked *[]string
+	err   error
+}
+
+func (h endingHost) EndHarness(_ context.Context, session, _ string, _ time.Duration) error {
+	*h.asked = append(*h.asked, session)
+	return h.err
+}
+
 func TestHostStateIsLostWhileAnyMemberIsLostAndNotOnceItIsGone(t *testing.T) {
 	t.Parallel()
 	one := stubView{lost: map[string]bool{"/h/tmux/a.sock": true}, unreadable: []string{"u1", "u2"}}
@@ -43,12 +55,7 @@ func TestWallClockEnderAsksTheResolverForTheShipsServer(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("no such ship")
 	var asked []string
-	res := func(ship string) (string, sessionhost.Server, *sessionhost.Host, error) {
-		asked = append(asked, ship)
-		return "", sessionhost.Server{}, nil, boom
-	}
-
-	err := wallClockEnderVia(res)("alpha", 30)
+	err := wallClockEnderVia(endingHost{asked: &asked, err: boom})("alpha", 30)
 
 	if !errors.Is(err, boom) {
 		t.Errorf("ender = %v, want the resolver's error", err)
@@ -71,7 +78,13 @@ func TestTitleSetterWritesOnTheShipsOwnServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(home, "a.sock")
+	sock, err := sessionhost.FleetSocket(home, "work", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sessionhost.EnsureTmuxDir(home); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(home)
@@ -80,7 +93,7 @@ func TestTitleSetterWritesOnTheShipsOwnServer(t *testing.T) {
 	if err := sessionhost.NewServer(tmux, sock).StartSession(spec); err != nil {
 		t.Fatal(err)
 	}
-	h := sessionhost.New(tmux, sock)
+	h, _ := sessionhost.StartAt(tmux, filepath.Join(home, "tmux.sock"))
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go h.Run(ctx)
@@ -89,11 +102,7 @@ func TestTitleSetterWritesOnTheShipsOwnServer(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the host never became ready")
 	}
-	res := func(ship string) (string, sessionhost.Server, *sessionhost.Host, error) {
-		return sock, sessionhost.NewServer(tmux, sock), h, nil
-	}
-
-	if err := titleSetter(res)(ctx, "alpha", map[string]string{"title": "Fix the bell"}); err != nil {
+	if err := titleSetter(h)(ctx, "alpha", map[string]string{"title": "Fix the bell"}); err != nil {
 		t.Fatalf("titleSetter: %v", err)
 	}
 

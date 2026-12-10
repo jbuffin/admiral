@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // A browser that falls this far behind is dropped; it reconnects and joins again.
@@ -236,7 +237,7 @@ func (s *Service) serveCrew(rw http.ResponseWriter, r *http.Request) {
 		notFound(rw, "crew boat")
 		return
 	}
-	s.serveBridge(rw, r, session, target{crew: true, pane: c.PaneID, win: c.WindowID})
+	s.serveBridge(rw, r, session, target{crew: true, pane: sessionhost.TmuxPane(c.PaneID), win: c.WindowID})
 }
 
 func (s *Service) serveBridge(rw http.ResponseWriter, r *http.Request, session string, t target) {

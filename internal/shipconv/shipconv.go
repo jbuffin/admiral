@@ -216,7 +216,7 @@ func (s *Service) crewOf(sh ships.Ship, name string) (sessionhost.Crew, string, 
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		row, _ := s.rowOf(sh.Session)
-		if raw, err := s.serverOn(row.Socket).ReadPaneOption(ctx, b.PaneID, "crew-transcript"); err == nil {
+		if raw, err := s.serverOn(row.Socket).ReadPaneOption(ctx, sessionhost.TmuxPane(b.PaneID), "crew-transcript"); err == nil {
 			b.Transcript = ""
 			if sessionhost.ValidCrewTranscriptPath(raw) {
 				b.Transcript = raw
