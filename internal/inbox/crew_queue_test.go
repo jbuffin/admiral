@@ -156,7 +156,7 @@ func TestAWaitingItemNewerThanTheRunNeverMakesItsProposalADuplicate(t *testing.T
 func TestEachFleetsQueueIsWorkedOldestRunFirstAndComparedOnlyWithItself(t *testing.T) {
 	r := newCrewRig(t)
 	judged, fleet := map[string][]string{}, ""
-	r.s.ChooseJudge = func(key string) (judge.Choice, error) { fleet = key; return judge.Choice{Name: "claude"}, nil }
+	r.s.Choose = func(key string) (judge.Choice, error) { fleet = key; return judge.Choice{Name: "claude"}, nil }
 	r.s.Judge = func(_ context.Context, _ judge.Choice, c judge.Call) (judge.Reply, error) {
 		// The proposal only one run makes says which run the call is for.
 		for text := range candidates(t, c.Prompt)['p'] {

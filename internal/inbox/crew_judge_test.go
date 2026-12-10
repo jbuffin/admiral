@@ -81,7 +81,7 @@ type judgeLog struct {
 // withJudge gives r a proven judge harness whose calls reply answers.
 func withJudge(r *crewRig, reply func(context.Context, judge.Call) (judge.Reply, error)) *judgeLog {
 	log := &judgeLog{}
-	r.s.ChooseJudge = func(fleet string) (judge.Choice, error) {
+	r.s.Choose = func(fleet string) (judge.Choice, error) {
 		log.fleets = append(log.fleets, fleet)
 		return judge.Choice{Name: "claude"}, nil
 	}
@@ -331,7 +331,7 @@ func TestTheRealJudgeRunTakesAReplyOfTheSchemaAndRefusesAnyOther(t *testing.T) {
 			r.fillScope("bosun", "", []string{"- " + buildLine})
 			_, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "tests run under tmux"), proposed("bosun", "", "Make builds it."))
 			exe, ran := claudeScript(t, c.reply, c.code)
-			r.s.ChooseJudge = func(string) (judge.Choice, error) {
+			r.s.Choose = func(string) (judge.Choice, error) {
 				return judge.Choice{Name: "claude", Exe: exe, JSONSchema: true}, nil
 			}
 
@@ -367,7 +367,7 @@ func TestWithNoJudgeOrAFailedCallTheRestAreNotCheckedAndTheItemCanBeAnswered(t *
 			_, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "tests run under tmux"), proposed("bosun", "", "Make builds it."))
 			log := withJudge(r, func(context.Context, judge.Call) (judge.Reply, error) { return judge.Reply{}, c.err })
 			if c.chooseErr != nil {
-				r.s.ChooseJudge = func(fleet string) (judge.Choice, error) {
+				r.s.Choose = func(fleet string) (judge.Choice, error) {
 					log.fleets = append(log.fleets, fleet)
 					return judge.Choice{}, c.chooseErr
 				}
