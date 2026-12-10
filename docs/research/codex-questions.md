@@ -1,0 +1,98 @@
+# How a Codex question reaches Admiral, if at all
+
+Research for [#1374](https://github.com/jbuffin/admiral/issues/1374), part of [Map #1372](https://github.com/jbuffin/admiral/issues/1372). This note lists facts and leads. It does not pick a design.
+
+Codex version: `codex-cli 0.175.0` on this Mac (2026-12-10). Source read at tag [`rust-v0.175.0`](https://github.com/openai/codex/tree/rust-v0.175.0) (commit `e238de1`). Links below point at that tag. "From source" means read in the code, not run. Nothing here was probed against a live model.
+
+## Summary
+
+- **Codex has a native question tool: `request_user_input`.** It takes one to three questions, each with 2 or 3 options, and the client adds a free-text "Other". It first shipped in **0.88.0** (PR [#9472](https://github.com/openai/codex/pull/9472)).
+- **By default it works only in Plan mode.** In Default mode the call is refused with "request_user_input is unavailable in Default mode", unless the feature `default_mode_request_user_input` is on. That feature is "under development" and off (added in 0.106.0). Admiral launches ships in Default mode and sets neither, so **a Codex ship can't ask with the blocking tool. That's the most likely reason no Codex ship has ever registered a question in Admiral.**
+- **A second, non-blocking tool, `request_user_input_async`, is offered in Default mode** to models whose catalog entry lists it. The bundled catalog lists it (or its old name, `send_user_message_async`) for the gpt-6.x models, including `gpt-6-sol`, the default in this Mac's `~/.codex/config.toml`. It doesn't wait. It posts an assistant message carrying `questions`, and the engineer answers with an ordinary next message. Admiral reads it as plain assistant text today.
+- **On the app-server, a blocking question is the server request `item/tool/requestUserInput`.** It goes to every client on the thread. The first client to reply wins, and the server then sends `serverRequest/resolved`, which closes the TUI's overlay. So Admiral could answer over the protocol, not only with keys. Today it answers with keys, by its own rule ([ADR 0030](../adr/0030-ship-conversations-come-from-a-first-party-adapter-per-harness.md)).
+- **No dedicated hook marks a pending question.** The generic `PreToolUse` hook fires for `request_user_input` with `tool_name: "request_user_input"` (from source). It fires before the mode check, so it also fires for a call that is then refused.
+- **`codex exec` refuses the request** ("request_user_input is not supported in exec mode"), and the model gets an empty answer. The approval policy does not gate the tool at all.
+
+## 1. The native question tools
+
+### `request_user_input` (blocking)
+
+- **Name and arguments.** [`request_user_input_spec.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/tools/handlers/request_user_input_spec.rs) defines the tool `request_user_input` with one argument, `questions` ("Prefer 1 and do not exceed 3"). Each question takes these fields, all required:
+  - `id`: snake_case, the key the answers come back under.
+  - `header`: "12 or fewer chars".
+  - `question`: a single sentence.
+  - `options`: "Provide 2-3 mutually exclusive choices… Do not include an 'Other' option… the client will add a free-form 'Other' option automatically". Each option has a `label` (1 to 5 words) and a `description`.
+- The handler refuses a question with no options ("requires non-empty options for every question") and sets `isOther = true` on every question ([`normalize_request_user_input_tool_args`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/tools/handlers/request_user_input_spec.rs)). The wire type also has `isSecret` ([`protocol/src/request_user_input.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/protocol/src/request_user_input.rs)), but the model-facing schema doesn't offer it.
+- **The answer** is `{"answers": {"<question id>": {"answers": ["<label>", "<notes>…"]}}}` ([`RequestUserInputResponse`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/protocol/src/request_user_input.rs)), returned to the model as the tool's output.
+- **Only the root thread can ask.** A subagent's call is refused: "request_user_input can only be used by the root thread" ([`request_user_input.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/tools/handlers/request_user_input.rs)).
+- **First version: 0.88.0.** The tool came in with commit `57ec3a8` "Feat: request user input tool ([#9472](https://github.com/openai/codex/pull/9472))", 2026-01-19. `rust-v0.87.0` doesn't contain that commit and `rust-v0.88.0` does (GitHub compare), and the [0.88.0 release notes](https://github.com/openai/codex/releases/tag/rust-v0.88.0) list #9472 next to "Introduce collaboration modes" (#9340). PR [#9560](https://github.com/openai/codex/pull/9560), "Reject ask user question tool in Execute and Custom", added the mode gate two days later.
+
+### Flags and modes that gate it
+
+- **Registered by default.** `[tools] experimental_request_user_input.enabled` defaults to true when absent ([`resolve_experimental_request_user_input_enabled`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/config/mod.rs), [`ExperimentalRequestUserInput`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/config/src/config_toml.rs)). The tool is then added to every turn ([`spec_plan.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/tools/spec_plan.rs)).
+- **Usable only in Plan mode unless a feature is on.** The collaboration modes are `Plan` and `Default` (aliases `code`, `pair_programming`, `execute`, `custom`). `ModeKind::allows_request_user_input()` is true only for `Plan` ([`config_types.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/protocol/src/config_types.rs)). `request_user_input_available_modes` adds `Default` only when the feature `DefaultModeRequestUserInput` is on ([`tools/src/tool_config.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/tools/src/tool_config.rs)). A call in any other mode gets `"request_user_input is unavailable in Default mode"` back as its output. The tool's description tells the model as much: "This tool is only available in Plan mode."
+- **The feature.** Key `default_mode_request_user_input`, `Stage::UnderDevelopment`, `default_enabled: false` ([`features/src/lib.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/features/src/lib.rs)). `codex features list` on this Mac shows `default_mode_request_user_input  under development  false`. Its key first appears in `rust-v0.106.0` (absent in 0.105.0, read via the GitHub contents API).
+- **Blocking follows the mode.** The handler sets `is_blocking = (mode == Plan)`.
+- **Entering Plan mode.** In the TUI that's the `/plan` slash command ("switch to Plan mode", [`slash_command.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/tui/src/slash_command.rs)). Over the app-server it's `turn/start` with `collaborationMode`, which is marked `#[experimental("turn/start.collaborationMode")]` ([`v2/turn.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server-protocol/src/protocol/v2/turn.rs)). No `config.toml` key that starts the TUI in Plan mode was found. Unconfirmed either way.
+- **Admiral sets none of these.** There are no hits for `default_mode_request_user_input`, `collaboration` or `request_user_input` in `internal/` outside the decoder below.
+
+### `request_user_input_async` (non-blocking)
+
+- It's registered when `experimental_request_user_input` is enabled, the thread is the root, and the model's catalog entry lists `request_user_input_async` or the older `send_user_message_async` in `experimental_supported_tools` ([`spec_plan.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/tools/spec_plan.rs)). No mode gate.
+- **Arguments:** `questions`, one or more of `{ title, options?: [string] }`. "The first option is preselected… Omit options for a free-text-only question" ([`request_user_input_async.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/tools/handlers/request_user_input_async.rs)).
+- **What it does:** it emits an `AgentMessage` turn item with `phase: FinalAnswer`, `delivery: "async"`, `questions: [...]`, and text made of each title followed by `- option` lines. It returns `{"accepted":true}` at once. Nothing waits.
+- **Answering:** the TUI shows the questions in an inline editor ([`bottom_pane/async_questions`](https://github.com/openai/codex/tree/rust-v0.175.0/codex-rs/tui/src/bottom_pane/async_questions)) and sends the answer through "ordinary input delivery" as a user message with source `QuestionAnswer` ([`chatwidget/questions.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/tui/src/chatwidget/questions.rs)). From outside, that's a new user turn, not a reply to a request.
+- **Which models get it:** in the bundled [`models-manager/models.json`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/models-manager/models.json), `gpt-6.2-sol` and `gpt-6.2-astra` list `request_user_input_async`. `gpt-6-sol`, `gpt-6-astra`, `gpt-6-luna`, `gpt-6.1-sol` and `gpt-6.1-terra` list `send_user_message_async`, which the matcher also accepts. The gpt-5.x models list neither. **Unconfirmed:** whether the catalog Codex fetches at run time says the same, and how often a model uses this tool rather than asking in plain text.
+
+## 2. How a pending question shows, and how it is answered
+
+### On the app-server
+
+- **Request:** `item/tool/requestUserInput`, marked "EXPERIMENTAL" ([`common.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server-protocol/src/protocol/common.rs)). Params ([`v2/item.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server-protocol/src/protocol/v2/item.rs)): `threadId`, `turnId`, `itemId` (the tool call id), `questions[]` (`id`, `header`, `question`, `isOther`, `isSecret`, `options[] {label, description}`), and `isBlocking`. The deprecated `autoResolutionMs` is still on the wire.
+- **Answer:** a JSON-RPC response to that request id with `{"answers": {"<id>": {"answers": ["..."]}}}` (`ToolRequestUserInputResponse`). An error response, or one that doesn't parse, gives the model an empty `answers` map ([`bespoke_event_handling.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server/src/bespoke_event_handling.rs), `on_request_user_input_response`).
+- **Several clients:** `send_request_to_connections` sends the request to every connection subscribed to the thread. `take_connection_callback` removes the pending entry on the first reply, so later replies are dropped ([`outgoing_message.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server/src/outgoing_message.rs)). Only `item/commandExecution/requestApproval` of kind `HumanCommand` is limited to "human approval" connections, and user-verification elicitations go to one owner. A question has neither limit. **So Admiral's observing client could answer a question over the protocol** (from source, not tested).
+- **Closing:** the server then sends `serverRequest/resolved` (`threadId`, `requestId`). The TUI's `resolve_notification` maps it to `ResolvedAppServerRequest::UserInput` and dismisses its overlay ([`app_server_requests.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/tui/src/app/app_server_requests.rs), [`bottom_pane/request_user_input/mod.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/tui/src/bottom_pane/request_user_input/mod.rs)). **Unconfirmed live:** that the overlay of a `--remote` TUI closes cleanly when another client answers first.
+- **The `experimentalApi` capability.** Admiral's client sends it with the comment "without it the server never sends requestUserInput" (`internal/codexlive/codexlive.go`). In 0.175.0's [`transport.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/app-server/src/transport.rs) only experimental *notifications* are dropped without it, and server requests aren't filtered. **Unconfirmed** whether the comment still holds. Keeping the capability is harmless.
+- **An async question** comes as an ordinary `item/started` and `item/completed` for an `agentMessage` whose item carries `delivery: "async"` and `questions` (`ThreadItem::AgentMessage` in `v2/item.rs`). No request and no `serverRequest/resolved`.
+
+### Hooks
+
+- Codex's hook events are `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `SubagentStart`, `SubagentStop`, `Stop` and `Interrupt` ([`hooks/src/schema.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/hooks/src/schema.rs), [`protocol.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/protocol/src/protocol.rs)). None is for questions.
+- **`PreToolUse` fires for both question tools** (from source): neither handler overrides the default `pre_tool_use_payload`, which gives every function tool a payload with `tool_name` = the tool's name and `tool_input` = its arguments ([`registry.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/tools/registry.rs)). `apply_pre_tool_use` runs before the handler, so the hook also fires for a `request_user_input` call that the mode gate then refuses. A `PreToolUse` with matcher `request_user_input` alone is therefore not proof that a question is pending. `PostToolUse` follows when the call ends.
+- `PermissionRequest` is for approvals only.
+- The TUI's terminal notifications `plan-mode-prompt` and `async-question` (BEL or OSC 9, [`notifications.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/tui/src/chatwidget/notifications.rs)) are sent only under `tui.notification_condition` (unfocused by default). They're already covered in [harness-waiting-signals.md](harness-waiting-signals.md).
+
+### Keys in the TUI
+
+- The `request_user_input` overlay accepts a digit 1 to 9: it selects that option, commits it, and moves to the next question, or submits on the last one (`option_index_for_digit`, then `go_next_or_submit`). Typing while the options have focus jumps to notes, Tab or Enter accepts, and Esc closes notes or interrupts (`bottom_pane/request_user_input/mod.rs`).
+
+## 3. Non-interactive and approval-policy modes
+
+- **`codex exec`:** exec's app-server client rejects `ToolRequestUserInput` with "request_user_input is not supported in exec mode for thread …" ([`exec/src/lib.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/exec/src/lib.rs), `handle_server_request`). The model then gets an empty answer map. Exec also starts turns with `collaboration_mode: None`, which is Default mode, so in practice the mode gate refuses the call before any request is sent. `request_user_input_async` would just post its message and return `accepted`. Exec rejects command and file-change approvals the same way and cancels MCP elicitations.
+- **Approval policy:** neither `RequestUserInputHandler` nor `Session::prompt_user` ([`session/mod.rs`](https://github.com/openai/codex/blob/rust-v0.175.0/codex-rs/core/src/session/mod.rs)) reads the approval policy. `--ask-for-approval never` or `--yolo` doesn't suppress or auto-answer a question. The only gates are mode, feature, root thread, and the catalog (for the async tool). With `guardian_approval` on, the `verify` flag only decides whether the answer is kept as review evidence. It doesn't answer the question.
+- **When the turn ends,** pending questions are cleared: Admiral's decoder settles them on `turn/completed`. An app-server turn change aborts pending server requests with "client request resolved because the turn state was changed" (`abort_pending_server_requests`).
+
+## 4. What Admiral does today
+
+- **It already detects blocking questions.** `internal/codexlive/codexlive.go` keeps an observing client on each Codex ship's app-server. `internal/conversation/codexlive.go` turns `item/tool/requestUserInput` into pending question items: up to `maxQuestions`, ids `<itemId>#<n>`, with a secret question's options dropped. It settles them on `serverRequest/resolved` or `turn/completed`. `internal/shipconv/live.go` (`signal`) marks the ship as asking while any question is pending. Its comment notes that no hook fires for one and that the TUI rings no bell in a focused pane.
+- **It answers with keys.** `internal/ships/input.go` sends the digit from `internal/keymap/keymap.go` (`codex.question = strconv.Itoa`). This matches the TUI's digit-select-and-advance. It refuses when an approval is also waiting, for multi-select questions, and when a call holds several questions (the Codex key map has no `call` plan). Those go to the terminal, as does "Other" with free text.
+- **It doesn't answer over the protocol.** [ADR 0030](../adr/0030-ship-conversations-come-from-a-first-party-adapter-per-harness.md) and the package comment say the client "never answers a server request… because the TUI is the human's". The ADR listed "an approval or `requestUserInput` reaching Codex's observing client while the TUI still answers it" as unverified.
+- **The hook path doesn't look at questions.** `internal/cli/hook.go` treats Codex's `Stop` and `Interrupt` as idle and has no `PreToolUse` case for `request_user_input`.
+- **Async questions are invisible as questions.** The live decoder reads only the `text` of an `agentMessage`, so a `request_user_input_async` question shows as assistant text, then `Stop` makes the ship look idle.
+
+## How Admiral could detect and answer a Codex question (leads, not a design)
+
+1. **Make the blocking tool reachable on ships.** Launch with `-c features.default_mode_request_user_input=true`, or `--enable default_mode_request_user_input` (the launcher already maps `--enable`/`--disable` to `-c features.<name>`, per `internal/launcher/chat_codex.go`). The feature is "under development", so this is a capability to probe per Codex version ([ADR 0035](../adr/0035-harness-features-follow-probed-capabilities.md)). The other route is Plan mode, which changes how the ship works.
+2. **Detect** through the app-server request Admiral already decodes. Use `PreToolUse` with matcher `request_user_input` only as a backup signal, since it also fires for refused calls.
+3. **Answer** either with keys (today: one option, one question) or with a JSON-RPC reply to `item/tool/requestUserInput`. A reply handles several questions, "Other" text and notes in one message, and closes the TUI's overlay through `serverRequest/resolved`. It needs an ADR change, since ADR 0030 rules out replies, and a live check that the `--remote` TUI dismisses cleanly.
+4. **Async questions:** read `delivery == "async"` and `questions` on `agentMessage` items and show them as questions. The answer is a new user message (keys into the composer, or `turn/start`).
+5. **Commodore's Codex reference** tells Codex to ask in plain text (map #1372). Until 1 is done, telling it to use `request_user_input` would only produce refused calls in Default mode.
+
+## Unconfirmed
+
+- Whether a live `--remote` TUI dismisses its overlay cleanly when Admiral answers first, and whether the answer reaches the model unchanged.
+- Whether the run-time model catalog offers `request_user_input_async` to the model ships use, and how often a model calls it.
+- Whether `experimentalApi` is still needed to receive `item/tool/requestUserInput` (the 0.175.0 transport source suggests not).
+- That `PreToolUse` actually fires for `request_user_input` in a hooked ship (read in source, not probed).
+- A config key that starts the TUI in Plan mode (none found).
+- Windows behavior of any of the above.
