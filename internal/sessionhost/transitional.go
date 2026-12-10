@@ -18,3 +18,19 @@ func TmuxPane(id string) string {
 	pane, _, _ := strings.Cut(id, "@")
 	return pane
 }
+
+// PaneSocket is the socket of the server an encoded pane id means, "" for an id tmux spelled itself.
+//
+// Transitional: a caller reads that server itself until the bridge and the conversation reader move.
+func PaneSocket(id string) string {
+	_, socket, _ := strings.Cut(id, "@")
+	return socket
+}
+
+// PaneOn is whether id may be used on the server at socket: one tmux spelled itself names no server.
+//
+// Transitional: the same callers send tmux the raw number, which another server gives to another pane.
+func PaneOn(id, socket string) bool {
+	named := PaneSocket(id)
+	return named == "" || sameFile(named, socket)
+}

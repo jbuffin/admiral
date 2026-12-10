@@ -237,7 +237,27 @@ func (s *Service) serveCrew(rw http.ResponseWriter, r *http.Request) {
 		notFound(rw, "crew boat")
 		return
 	}
-	s.serveBridge(rw, r, session, target{crew: true, pane: sessionhost.TmuxPane(c.PaneID), win: c.WindowID})
+	// The boat's numbers would reach another boat on a server it is not on.
+	if sock, err := s.socketFor(session); err == nil && !sessionhost.PaneOn(c.PaneID, sock) {
+		notFound(rw, "crew boat")
+		return
+	}
+	s.serveBridge(rw, r, session, target{crew: true, id: c.PaneID, pane: sessionhost.TmuxPane(c.PaneID), win: c.WindowID})
+}
+
+// socketFor is the server session's client is on, or the one a new client would attach to.
+func (s *Service) socketFor(session string) (string, error) {
+	s.mu.Lock()
+	c := s.conns[session]
+	s.mu.Unlock()
+	if c != nil {
+		select {
+		case <-c.ready:
+			return c.sock, nil
+		default:
+		}
+	}
+	return (&conn{s: s, session: session}).socket()
 }
 
 func (s *Service) serveBridge(rw http.ResponseWriter, r *http.Request, session string, t target) {
