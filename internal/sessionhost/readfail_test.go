@@ -85,7 +85,7 @@ func TestAHungCallReturnsWithinTheInjectedWaitDelay(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := NewServer(tmux, "/s").WithWaitDelay(time.Millisecond).run(call{ctx: ctx, args: []string{"ls"}})
+		_, err := NewServer(tmux, "/s").withWaitDelay(time.Millisecond).run(call{ctx: ctx, args: []string{"ls"}})
 		done <- err
 	}()
 	reached, deadline := time.NewTicker(time.Millisecond), time.After(10*time.Second)

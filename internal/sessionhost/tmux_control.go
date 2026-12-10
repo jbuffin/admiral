@@ -12,7 +12,7 @@ func NewTmuxControl(tmux, sock string) TmuxControl { return TmuxControl{tmux: tm
 // before Attach: afterwards the windows may already be resized.
 func (t TmuxControl) PinnedSizes(session string) TmuxBatch {
 	var b TmuxBatch
-	for _, w := range NewServer(t.tmux, t.sock).KeepingTMUXEnv().StderrErrors().WindowSizes(session) {
+	for _, w := range NewServer(t.tmux, t.sock).keepingTMUXEnv().stderrErrors().WindowSizes(session) {
 		b.ResizeWindow(w.ID, w.Cols, w.Rows)
 	}
 	return b
@@ -24,7 +24,7 @@ func (t TmuxControl) Attach(session string, notify func(line string)) (*TmuxClie
 }
 
 func (t TmuxControl) setup() Server {
-	return NewServer(t.tmux, t.sock).WithoutUTF8().KeepingTMUXEnv()
+	return NewServer(t.tmux, t.sock).withoutUTF8().keepingTMUXEnv()
 }
 
 func (t TmuxControl) HasSession(ctx context.Context, name string) bool {

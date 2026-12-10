@@ -115,7 +115,7 @@ func (h *Host) SetOptions(ctx context.Context, session string, opts map[string]s
 	return err
 }
 
-func IsNoSession(err error) bool {
+func isNoSession(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "can't find session")
 }
 

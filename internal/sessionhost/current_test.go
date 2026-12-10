@@ -31,7 +31,7 @@ func TestInPaneCallsPickTheirServer(t *testing.T) {
 	tmux := needTmux(t)
 	t.Setenv("PATH", filepath.Dir(tmux)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	read := func() string {
-		out, err := ReadCurrent("display-message", "-p", "#{session_name}")
+		out, err := readCurrent("display-message", "-p", "#{session_name}")
 		if err != nil {
 			return "error: " + err.Error()
 		}
@@ -47,7 +47,7 @@ func TestInPaneCallsPickTheirServer(t *testing.T) {
 		if got := read(); got != "named" {
 			t.Errorf("ReadCurrent with ADMIRAL_TMUX_SOCKET = %s answered %q, want the session of that server", sock, got)
 		}
-		if err := WriteCurrent([]string{"set-option", "-g", "@probe", "yes"}); err != nil {
+		if err := writeCurrent([]string{"set-option", "-g", "@probe", "yes"}); err != nil {
 			t.Errorf("WriteCurrent with ADMIRAL_TMUX_SOCKET: %v", err)
 		}
 		if out, _ := exec.Command(tmux, "-S", sock, "show-options", "-gv", "@probe").Output(); strings.TrimSpace(string(out)) != "yes" {
@@ -93,7 +93,7 @@ func TestInPaneCallsPickTheirServer(t *testing.T) {
 		if got := read(); !strings.HasPrefix(got, "error:") {
 			t.Errorf("ReadCurrent with no server named answered %q, want an error and no tmux call", got)
 		}
-		if err := WriteCurrent([]string{"set-option", "-g", "@probe", "yes"}); err == nil {
+		if err := writeCurrent([]string{"set-option", "-g", "@probe", "yes"}); err == nil {
 			t.Errorf("WriteCurrent with no server named succeeded, want an error")
 		}
 		if out, _ := exec.Command(tmux, "-S", decoy, "show-options", "-gv", "@probe").Output(); strings.TrimSpace(string(out)) == "yes" {

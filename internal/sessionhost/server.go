@@ -29,18 +29,18 @@ type Server struct {
 	noStart      bool // tmux -N: the call fails rather than start a server
 }
 
-// WithWaitDelay bounds how long a canceled call waits for a child holding tmux's pipes; zero keeps one second.
-func (s Server) WithWaitDelay(d time.Duration) Server { s.waitDelay = d; return s }
+// withWaitDelay bounds how long a canceled call waits for a child holding tmux's pipes; zero keeps one second.
+func (s Server) withWaitDelay(d time.Duration) Server { s.waitDelay = d; return s }
 
 func NewServer(tmux, socket string) Server { return Server{tmux: tmux, socket: socket} }
 
-func (s Server) WithoutUTF8() Server { s.noUTF8 = true; return s }
+func (s Server) withoutUTF8() Server { s.noUTF8 = true; return s }
 
-func (s Server) KeepingTMUXEnv() Server { s.keepEnv = true; return s }
+func (s Server) keepingTMUXEnv() Server { s.keepEnv = true; return s }
 
-// StderrErrors reads a failure's text from stderr only, and the answer of a
+// stderrErrors reads a failure's text from stderr only, and the answer of a
 // success from stdout only.
-func (s Server) StderrErrors() Server { s.split = true; return s }
+func (s Server) stderrErrors() Server { s.split = true; return s }
 
 func FindTmux() (string, error) { return exec.LookPath("tmux") }
 
@@ -75,7 +75,7 @@ func (e *CallError) Error() string {
 
 func (e *CallError) Unwrap() error { return e.Err }
 
-func Output(err error) string {
+func tmuxOutput(err error) string {
 	var ce *CallError
 	if errors.As(err, &ce) {
 		return strings.TrimSpace(ce.Output)
@@ -156,7 +156,7 @@ const spawnTries = 4
 func (s Server) runSpawn(c call) (string, error) {
 	for try := 1; ; try++ {
 		out, err := s.run(c)
-		if err == nil || !strings.Contains(out+Output(err), noPty) || try == spawnTries {
+		if err == nil || !strings.Contains(out+tmuxOutput(err), noPty) || try == spawnTries {
 			return out, err
 		}
 		log.Printf("admiral: tmux could not open a terminal for a pane (try %d of %d): %s", try, spawnTries, strings.TrimSpace(out))
@@ -397,12 +397,12 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 	return pane, nil
 }
 
-var ErrWindowGone = errors.New("crew window is gone")
+var errWindowGone = errors.New("crew window is gone")
 
 type windowGone struct{ msg string }
 
 func (e windowGone) Error() string        { return e.msg }
-func (e windowGone) Is(target error) bool { return target == ErrWindowGone }
+func (e windowGone) Is(target error) bool { return target == errWindowGone }
 
 // tmux never reuses a window id within one server, so an id from a stale read can't
 // close another boat's window.
@@ -459,7 +459,7 @@ func (s Server) SessionGone(ctx context.Context, name string) bool {
 }
 
 func sessionGone(err error) bool {
-	return err != nil && (IsNoSession(err) || strings.Contains(err.Error(), "no server running") || noSocketAnswers(err))
+	return err != nil && (isNoSession(err) || strings.Contains(err.Error(), "no server running") || noSocketAnswers(err))
 }
 
 // noSocketAnswers reports a socket nothing listens on; a permission or path-length error may hide a live session.
@@ -552,7 +552,7 @@ func (s Server) ReadPanePID(ctx context.Context, pane string) (int, error) {
 	return strconv.Atoi(strings.TrimSpace(out))
 }
 
-type WindowSize struct {
+type windowSize struct {
 	ID         string // @N
 	Cols, Rows int
 }
@@ -565,16 +565,16 @@ func ParseSize(s string) (cols, rows int, ok bool) {
 	return cols, rows, found && e1 == nil && e2 == nil && cols > 0 && rows > 0
 }
 
-func (s Server) WindowSizes(session string) []WindowSize {
+func (s Server) WindowSizes(session string) []windowSize {
 	out, err := s.run(call{utf8After: true, args: []string{"list-windows", "-t", "=" + session + ":", "-F", "#{window_id} #{window_width}x#{window_height}"}})
 	if err != nil {
 		return nil
 	}
-	var sizes []WindowSize
+	var sizes []windowSize
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
 		id, size, ok := strings.Cut(l, " ")
 		if cols, rows, sized := ParseSize(size); ok && strings.HasPrefix(id, "@") && sized {
-			sizes = append(sizes, WindowSize{id, cols, rows})
+			sizes = append(sizes, windowSize{id, cols, rows})
 		}
 	}
 	return sizes

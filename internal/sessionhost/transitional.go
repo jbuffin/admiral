@@ -14,6 +14,13 @@ func SessionRowsAt(tmux, sock string) ([][2]string, error) {
 	return NewServer(tmux, sock).SessionRows()
 }
 
+// GlobalEnvNamesAt names the server's global environment; a server that is not up yet is an error.
+//
+// Transitional: it goes when the launcher reads the global environment through the host.
+func GlobalEnvNamesAt(ctx context.Context, tmux, sock string) ([]string, error) {
+	return NewServer(tmux, sock).GlobalEnvNames(ctx)
+}
+
 // TmuxPane is the id tmux itself knows a pane by, for code that still talks to the pane's server; a raw id is returned as is.
 //
 // Transitional: it goes when the terminal bridge and the conversation reader reach panes through the host.

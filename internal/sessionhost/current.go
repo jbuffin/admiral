@@ -30,8 +30,8 @@ const (
 	StatuslineOption = Prefix + "statusline"
 )
 
-// Join skips an empty call.
-func Join(calls ...[]string) []string {
+// joinCalls skips an empty call.
+func joinCalls(calls ...[]string) []string {
 	var out []string
 	for _, c := range calls {
 		if len(c) == 0 {
@@ -45,11 +45,7 @@ func Join(calls ...[]string) []string {
 	return out
 }
 
-func SetPaneCall(pane, option, value string) []string {
-	return []string{"set", "-p", "-t", pane, option, value}
-}
-
-func UnsetPaneCall(pane, option string) []string {
+func unsetPaneCall(pane, option string) []string {
 	return []string{"set", "-p", "-u", "-q", "-t", pane, option}
 }
 
@@ -73,37 +69,16 @@ func ValidStopID(s string) bool {
 	return true
 }
 
-func StateCall(pane, reason string, ifUnset bool, state string) []string {
+func stateCall(pane, reason string, ifUnset bool, state string) []string {
 	calls := make([][]string, 0, 3)
 	for _, o := range StateOptions(reason, ifUnset, state) {
 		calls = append(calls, setOptionArgs("set", true, pane, o))
 	}
-	return Join(calls...)
+	return joinCalls(calls...)
 }
 
-// CrewTranscriptCall sets the option only where the pane's window has a crew name, so a
-// ship's pane and the chat never get it. ValidCrewTranscriptPath leaves nothing to escape.
-func CrewTranscriptCall(pane, path string) []string {
-	return []string{"if", "-F", "-t", pane, CrewGateFormat,
-		"set -p -t " + pane + " " + CrewTranscriptOption + " '" + path + "'"}
-}
-
-func CurrentHarnessCall(pane string) []string {
-	return []string{"display", "-p", "-t", pane, "#{" + HarnessOption + "}"}
-}
-
-// BoatCall reads the pane's harness, crew name and session name, separated by RowSeparator.
-func BoatCall(pane string) []string {
-	return []string{"display", "-p", "-t", pane, "#{" + HarnessOption + "}" + sep + CrewNameFormat + sep + "#{session_name}"}
-}
-
-// PaneOptionCall does not fall back to the window's and the session's option.
-func PaneOptionCall(pane, option string) []string {
-	return []string{"show-options", "-pqv", "-t", pane, option}
-}
-
-// SessionPanesCall rows: pane id, pane_dead, crew name, launched, activity, crew-held.
-func SessionPanesCall(pane string) []string {
+// sessionPanesCall rows: pane id, pane_dead, crew name, launched, activity, crew-held.
+func sessionPanesCall(pane string) []string {
 	return []string{"list-panes", "-s", "-t", pane, "-F", strings.Join([]string{"#{pane_id}", "#{pane_dead}", CrewNameFormat,
 		"#{" + LaunchedOption + "}", "#{" + ActivityOption + "}", "#{" + CrewHeldOption + "}"}, RowSeparator)}
 }
@@ -122,7 +97,7 @@ func withServer(args []string) ([]string, error) {
 var errNoServer = errors.New("no tmux server named: ADMIRAL_TMUX_SOCKET and TMUX are unset")
 
 // -u keeps the unit separator in a format intact.
-func ReadCurrent(args ...string) (string, error) {
+func readCurrent(args ...string) (string, error) {
 	full, err := withServer(append([]string{"-u"}, args...))
 	if err != nil {
 		return "", err
@@ -133,18 +108,7 @@ func ReadCurrent(args ...string) (string, error) {
 	return strings.TrimRight(string(out), "\n"), err
 }
 
-// WriteCurrentWithin is WriteCurrent with a deadline, for a caller that must not wait on a hung server.
-func WriteCurrentWithin(args []string, d time.Duration) error {
-	full, err := withServer(args)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), d)
-	defer cancel()
-	return exec.CommandContext(ctx, "tmux", full...).Run()
-}
-
-func WriteCurrent(args []string) error {
+func writeCurrent(args []string) error {
 	full, err := withServer(args)
 	if err != nil {
 		return err

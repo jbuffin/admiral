@@ -172,7 +172,7 @@ func TestSetPaneBatchesWithStateOptionsLeavesThePaneAsStateCallDoes(t *testing.T
 					tmuxRun(t, tmux, sock, "set-option", "-p", "-t", string(p), "@admiral-reason", tc.had)
 				}
 			}
-			tmuxRun(t, tmux, sock, Join(StateCall(string(today), tc.reason, tc.ifUnset, tc.state), UnsetPaneCall(string(today), CrewHeldOption))...)
+			tmuxRun(t, tmux, sock, joinCalls(stateCall(string(today), tc.reason, tc.ifUnset, tc.state), unsetPaneCall(string(today), CrewHeldOption))...)
 
 			err := OpenAt(tmux, sock).SetPaneBatches(context.Background(), []PaneBatch{
 				{Pane: moved, Options: append(StateOptions(tc.reason, tc.ifUnset, tc.state), UnsetOptions("crew-held")...)}})
@@ -211,7 +211,7 @@ func TestReadSessionsMatchesReadOnce(t *testing.T) {
 	tmuxRun(t, tmux, sock, "new-window", "-d", "-t", "alpha:", "cat")
 	tmuxRun(t, tmux, sock, "set-option", "-w", "-t", "alpha:1", "@admiral-crew-name", "scout")
 
-	want, err := ReadOnce(tmux, sock)
+	want, err := readOnceUnbounded(tmux, sock)
 	if err != nil || len(want) != 2 {
 		t.Fatalf("ReadOnce = %+v, %v; want two sessions", want, err)
 	}
