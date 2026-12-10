@@ -24,6 +24,17 @@ async function openPRTab(page: Page, a: Admiral, ship: LaunchedShip, opts: { pho
   return viewPanel(page);
 }
 
+/** Waits until the server lists the moored ship's PR as polled. */
+async function polled(a: Admiral, ship: LaunchedShip, number: number) {
+  await expect
+    .poll(async () => {
+      await fetch(`${a.url}api/v1/moored/refresh`, { method: 'POST' });
+      const pr = (await listShips(a)).find((s) => s.session === ship.session)?.prs?.find((p) => p.url === `${PR_BASE}/${number}`);
+      return pr?.review ?? '';
+    })
+    .not.toBe('');
+}
+
 /** Waits until the server lists the moored ship's PR as polled with the poll's answer. */
 async function polledWithAnswer(a: Admiral, ship: LaunchedShip, number: number) {
   await expect
@@ -109,13 +120,7 @@ export async function mergeFromThePRTab(page: Page, a: Admiral, opts: { phone: b
 export async function fixSheetFitsThePhone(page: Page, a: Admiral) {
   prAnswer(a, 8, { state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'CONFLICTING' });
   const ship = await launchMooredShip(a, 8);
-  await expect
-    .poll(async () => {
-      await fetch(`${a.url}api/v1/moored/refresh`, { method: 'POST' });
-      const pr = (await listShips(a)).find((s) => s.session === ship.session)?.prs?.find((p) => p.url === `${PR_BASE}/8`);
-      return pr?.review ?? '';
-    })
-    .not.toBe('');
+  await polled(a, ship, 8);
   const command = `${RESUME} feedback round 1 on ${PR_BASE}/8`;
 
   const panel = await openPRTab(page, a, ship, { phone: true });
@@ -129,6 +134,26 @@ export async function fixSheetFitsThePhone(page: Page, a: Admiral) {
   const frame = (await dialog.boundingBox())!;
   expect(box.x + box.width, 'the command stays inside the sheet').toBeLessThanOrEqual(frame.x + frame.width + 1);
   expect(await noHorizontalScroll(page)).toBe(true);
+}
+
+/** A moored ship with no resume text whose PR conflicts offers Fix PR in the PR tab, and the confirm wakes it with a prompt that names the conflict. */
+export async function fixAShipWithNoResumeText(page: Page, a: Admiral) {
+  prAnswer(a, 8, { state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'CONFLICTING' });
+  const ship = await launchMooredShip(a, 8, { resume: '' });
+  await polled(a, ship, 8);
+
+  const panel = await openPRTab(page, a, ship, { phone: false });
+  await panel.locator('.fix-bar').getByRole('button', { name: 'Fix PR', exact: true }).tap();
+  const dialog = page.getByRole('dialog', { name: 'Fix PR' });
+  await expect(dialog).toContainText(`${PR_BASE}/8`);
+  const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/ships/${ship.session}/fix`));
+  await dialog.getByRole('button', { name: 'Fix PR', exact: true }).tap();
+  expect((await posted).status()).toBe(201);
+  await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status).not.toBe('moored');
+  const prompt = await wokenPrompt(a, ship);
+  expect(prompt).toContain('merge conflict');
+  expect(prompt).toContain(`${PR_BASE}/8`);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 }
 
 /**

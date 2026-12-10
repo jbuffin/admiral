@@ -214,12 +214,12 @@ func TestWakingAMooredShipByHandRelaunchesItUnderTheSameName(t *testing.T) {
 }
 
 // mooredForUpkeep launches a ship under a short poll and debounce and waits for it to moor on the report's PRs.
-func mooredForUpkeep(t *testing.T, w *world, report string) shipJSON {
+func mooredForUpkeep(t *testing.T, w *world, skill map[string]any, report string) shipJSON {
 	t.Helper()
 	w.proveGuard("f")
 	w.extra = append(w.extra, "ADMIRAL_WAKE_DEBOUNCE=1s", "ADMIRAL_MOOR_POLL=1s")
 	w.start()
-	ship := w.launch(w.order("f", "claude", "widgets", commodore, "do it"))
+	ship := w.launch(w.order("f", "claude", "widgets", skill, "do it"))
 	w.exitWith(ship, report)
 	w.in.waitShipsList(t, "the ship moored", func(l []shipJSON) bool { return byName(l)[ship.Name].Status == "moored" })
 	// The fake harness reuses its recording directory for a session name, so the last start's files would be read as the relaunch's.
@@ -230,16 +230,14 @@ func mooredForUpkeep(t *testing.T, w *world, report string) shipJSON {
 }
 
 // wokenOnceFor checks the ship is relaunched for round 1 on pr and, moored again with the problem standing, not a second time.
-func wokenOnceFor(t *testing.T, w *world, ship shipJSON, pr, report string) (feedback string) {
+func wokenOnceFor(t *testing.T, w *world, ship shipJSON, report string, wantPrompt func(got string)) (feedback string) {
 	t.Helper()
 	log := w.waitEvent(ship.Session, "woken", 1)
 	if e := lastOf(log, "woken"); e["by"] != "feedback" || e["round"] != float64(1) {
 		t.Errorf("woken event = %v, want by feedback, round 1", e)
 	}
 	r := w.record(ship.Session)
-	if got, want := r.argv[len(r.argv)-1], "/commodore resume run-7 feedback round 1 on "+pr; got != want {
-		t.Errorf("prompt = %q, want %q", got, want)
-	}
+	wantPrompt(r.argv[len(r.argv)-1])
 	feedback = w.readFile(filepath.Join(w.work, "widgets", ".admiral", "untrusted", "feedback-1.md"))
 	w.exitWith(byName(w.in.ships(t))[ship.Name], report)
 	w.in.waitShipsList(t, "the ship moored again", func(l []shipJSON) bool { return byName(l)[ship.Name].Status == "moored" })
@@ -270,12 +268,48 @@ func TestAConflictWakesAMooredShipOnItsOwnOnceAndOnlyOnce(t *testing.T) {
 	t.Parallel()
 	w, g := mooring(t, "exit 0")
 	g.prState(mooredPR, "OPEN")
-	ship := mooredForUpkeep(t, w, wakeReport())
+	ship := mooredForUpkeep(t, w, commodore, wakeReport())
 
 	g.prChips(mooredPR, "", "", "CONFLICTING")
 
-	feedback := wokenOnceFor(t, w, ship, mooredPR, wakeReport())
+	feedback := wokenOnceFor(t, w, ship, wakeReport(), resumedFor(t, mooredPR))
 	if !strings.Contains(feedback, "## conflict") || !strings.Contains(feedback, "merge conflicts with its base") {
+		t.Errorf("feedback does not name the conflict:\n%s", feedback)
+	}
+}
+
+// resumedFor checks a woken ship's prompt is its resume text for round 1 on pr.
+func resumedFor(t *testing.T, pr string) func(string) {
+	return func(got string) {
+		t.Helper()
+		if want := "/commodore resume run-7 feedback round 1 on " + pr; got != want {
+			t.Errorf("prompt = %q, want %q", got, want)
+		}
+	}
+}
+
+func TestAConflictWakesAMooredQuickShipWithNoResumeTextOnceAndOnlyOnce(t *testing.T) {
+	t.Parallel()
+	w, g := mooring(t, "exit 0")
+	g.prState(mooredPR, "OPEN")
+	b, _ := json.Marshal(map[string]any{"version": 2, "result": "done", "why": "PR opened",
+		"prs": []map[string]any{{"url": mooredPR, "closes": []string{}}}})
+	report := string(b)
+	ship := mooredForUpkeep(t, w, noSkill, report)
+
+	g.prChips(mooredPR, "", "", "CONFLICTING")
+
+	feedback := wokenOnceFor(t, w, ship, report, func(got string) {
+		for _, want := range []string{mooredPR, "merge conflict", "baseRefName", ".admiral/untrusted/feedback-1.md"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("prompt = %q, want it to contain %q", got, want)
+			}
+		}
+		if strings.Contains(got, "feedback round") {
+			t.Errorf("prompt = %q, want Admiral's own text and no resume invocation", got)
+		}
+	})
+	if !strings.Contains(feedback, "## conflict") {
 		t.Errorf("feedback does not name the conflict:\n%s", feedback)
 	}
 }
@@ -285,11 +319,11 @@ func TestABranchBehindAStrictBaseWakesAMooredShipOnItsOwnOnceAndOnlyOnce(t *test
 	w, g := mooring(t, "exit 0")
 	g.prState(mooredPR, "OPEN")
 	g.prChips(mooredPR, "", "", "MERGEABLE")
-	ship := mooredForUpkeep(t, w, wakeReport())
+	ship := mooredForUpkeep(t, w, commodore, wakeReport())
 
 	g.behindStrict(mooredPR)
 
-	feedback := wokenOnceFor(t, w, ship, mooredPR, wakeReport())
+	feedback := wokenOnceFor(t, w, ship, wakeReport(), resumedFor(t, mooredPR))
 	if !strings.Contains(feedback, "## behind_base") {
 		t.Errorf("feedback does not name the branch as behind:\n%s", feedback)
 	}
@@ -303,11 +337,11 @@ func TestAConflictOnALowerLayerWakesAMooredStackOnceForTheWholeStack(t *testing.
 		g.prStack(u, mooredPR, mooredPR2)
 	}
 	report := mooredReport(mooredPR, mooredPR2)
-	ship := mooredForUpkeep(t, w, report)
+	ship := mooredForUpkeep(t, w, commodore, report)
 
 	g.prChips(mooredPR, "", "", "CONFLICTING")
 
-	feedback := wokenOnceFor(t, w, ship, mooredPR, report)
+	feedback := wokenOnceFor(t, w, ship, report, resumedFor(t, mooredPR))
 	if header := "Feedback on the ship's PRs: " + mooredPR + ", " + mooredPR2 + "\n"; !strings.HasPrefix(feedback, header) {
 		t.Errorf("feedback does not start %q:\n%s", header, feedback)
 	}
