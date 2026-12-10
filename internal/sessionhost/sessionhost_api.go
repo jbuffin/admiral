@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -185,14 +186,34 @@ func TmuxServers(h SessionHost) (view Servers, station *Host, ok bool) {
 	return t.view, t.host, true
 }
 
-// StartAt is Start for a caller that holds the tmux path and socket itself, and also gives the *Host under it for code that still takes one: Run it once. Transitional: the *Host goes with the last such caller.
+// StartAt is Start for a caller that holds the tmux path and the station socket, home/tmux.sock, and has no fleet list; it also gives the *Host under it: Run it once. Transitional: it goes with the last such caller.
 func StartAt(tmux, sock string) (SessionHost, *Host) {
-	h := &tmuxHost{tmuxOps: opsAt(tmux, sock), host: New(tmux, sock)}
+	h := hostOver(tmuxOps{tmux: tmux, missing: noBinary(tmux), home: filepath.Dir(sock)})
 	return h, h.host
 }
 
-// OpenAt is Open for a caller that holds the tmux path and socket itself. Transitional, like StartAt.
-func OpenAt(tmux, sock string) Ops { return opsAt(tmux, sock) }
+// OpenAt is the Ops of one server, whose pane ids are tmux's own, for a caller that holds the tmux path and socket itself. Transitional, like StartAt.
+func OpenAt(tmux, sock string) Ops {
+	return serverOps{srv: NewServer(tmux, sock), missing: noBinary(tmux)}
+}
+
+func (o serverOps) ReadSessions(ctx context.Context) ([]Session, error) {
+	if err := o.ready(ctx); err != nil {
+		return nil, err
+	}
+	bounded, cancel := context.WithTimeout(ctx, DefaultReadBound)
+	defer cancel()
+	rows, err := readOnce(bounded, o.srv.tmux, o.srv.socket)
+	for i := range rows {
+		rows[i].Socket = o.srv.socket
+	}
+	return rows, err
+}
+
+func noBinary(tmux string) bool {
+	_, err := exec.LookPath(tmux)
+	return err != nil
+}
 
 func socketIn(home string) string { return filepath.Join(home, "tmux.sock") }
 

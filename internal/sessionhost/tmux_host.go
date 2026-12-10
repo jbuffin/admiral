@@ -22,7 +22,12 @@ type tmuxHost struct {
 }
 
 func newTmuxHost(home string, fleets func() []string) *tmuxHost {
-	h := &tmuxHost{tmuxOps: newTmuxOps(home, fleets)}
+	return hostOver(newTmuxOps(home, fleets))
+}
+
+func hostOver(ops tmuxOps) *tmuxHost {
+	h := &tmuxHost{tmuxOps: ops}
+	home := ops.home
 	h.host = New(h.tmux, socketIn(home))
 	if h.missing {
 		h.view = StationOnly(h.host)
@@ -189,10 +194,12 @@ func (h *tmuxHost) Sync(ctx context.Context) error {
 		return ErrHostUnavailable
 	}
 	servers := []*Host{h.host}
-	socks, members, _, gone := h.set.memberList()
-	for i, m := range members {
-		if !gone[i] && h.set.State(socks[i]) == MemberUp {
-			servers = append(servers, m.host)
+	if h.set != nil {
+		socks, members, _, gone := h.set.memberList()
+		for i, m := range members {
+			if !gone[i] && h.set.State(socks[i]) == MemberUp {
+				servers = append(servers, m.host)
+			}
 		}
 	}
 	errs := make([]error, len(servers))

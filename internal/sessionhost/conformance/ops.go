@@ -69,7 +69,7 @@ func ops(t *testing.T, factory Factory, bot string) {
 				t.Errorf("window-size after RestoreSize = %q, want %q", got, own)
 			}
 		}
-		if _, _, err := r.h.Grow(r.ctx, "%999", 10, 10); !errors.Is(err, sessionhost.ErrPaneGone) {
+		if _, _, err := r.h.Grow(r.ctx, r.missing(s.pane), 10, 10); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("Grow of a missing pane = %v, want ErrPaneGone", err)
 		}
 		if _, _, err := r.h.Grow(r.ctx, "", 10, 10); !errors.Is(err, sessionhost.ErrPaneGone) {
@@ -94,7 +94,7 @@ func ops(t *testing.T, factory Factory, bot string) {
 		if got := r.lines(s.pane, "ab") + r.lines(s.pane, "cd"); got != 0 {
 			t.Errorf("%d lines read ab or cd alone: the first paste pressed Enter", got)
 		}
-		if err := r.h.Paste(r.ctx, "%999", "x", false); !errors.Is(err, sessionhost.ErrPaneGone) {
+		if err := r.h.Paste(r.ctx, r.missing(s.pane), "x", false); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("Paste into a missing pane = %v, want ErrPaneGone", err)
 		}
 		_, captureErr := r.h.Capture(r.ctx, "")
