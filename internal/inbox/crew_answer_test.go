@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
 )
@@ -819,5 +821,245 @@ func TestASavedLineNamesTheEarliestSourceRun(t *testing.T) {
 	}
 	if got := r.fileLines(r.notesFile("bosun", "")); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("saved notes = %q, want %q", got, want)
+	}
+}
+
+const makeRoomID = "crew-notes-0123456789abcdef"
+
+func savedRemoval(member, repo, line string) map[string]any {
+	e := map[string]any{"member": member, "scope": "fleet", "line": strings.TrimPrefix(line, "- "), "decision": "remove"}
+	if repo != "" {
+		e["scope"], e["repo"] = "repo", repo
+	}
+	return e
+}
+
+func savedReplacement(member, repo, line, note string) map[string]any {
+	e := savedRemoval(member, repo, line)
+	e["decision"], e["note"] = "replace", note
+	return e
+}
+
+func (r *crewRig) setNow() {
+	// 23:30 five hours west of UTC is already the next day in UTC.
+	at := time.Date(2027, 3, 4, 23, 30, 0, 0, time.FixedZone("west", -5*3600))
+	r.s.Now = func() time.Time { return at }
+}
+
+func (r *crewRig) crewNoteRecords() []map[string]any {
+	var out []map[string]any
+	for _, rec := range r.recs() {
+		if strings.HasPrefix(fmt.Sprint(rec["event"]), "crew_note_") {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// wantUntouched checks a refused answer left the scope file as it was seeded and wrote no answer.
+func (r *crewRig) wantUntouched(path string, lines []string) {
+	r.t.Helper()
+	if got := r.fileLines(path); strings.Join(got, "\n") != strings.Join(lines, "\n") {
+		r.t.Errorf("%s = %q, want it unchanged", path, got)
+	}
+	r.assertUnanswered(makeRoomID)
+}
+
+func TestASavedLineRemovalMakesRoomForAKeptNoteInTheSameAnswer(t *testing.T) {
+	r := newCrewRig(t)
+	lines := fullScope(30)
+	path := r.fillScope("bosun", "acme/widgets", lines)
+	r.seed(crewNotesItem(makeRoomID, "work", "Saltpaw", []map[string]any{
+		crewNote("n1", "bosun", "repo", "acme/widgets", "tests need tmux", nil),
+	}))
+
+	code, body := r.answerNotes(makeRoomID, map[string]any{
+		"notes": map[string]any{"n1": keep()},
+		"saved": []any{savedRemoval("bosun", "acme/widgets", lines[7])},
+	})
+
+	if code != 200 {
+		t.Fatalf("answer = %d %v, want 200", code, body)
+	}
+	want := append(append(append([]string{}, lines[:7]...), lines[8:]...), "- 2026-11-10 (Saltpaw): tests need tmux")
+	if got := r.fileLines(path); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("notes = %q, want line 8 gone and the kept note last", got)
+	}
+}
+
+func TestAnAnswerThatStillDoesNotFitSaysWhichScopeIsOverAndByHowMany(t *testing.T) {
+	repoScope := func(over float64) []any {
+		return []any{map[string]any{"member": "bosun", "scope": "repo", "repo": "acme/widgets", "over": over}}
+	}
+	lines := fullScope(30)
+	two := []map[string]any{
+		crewNote("n1", "bosun", "repo", "acme/widgets", "tests need tmux", nil),
+		crewNote("n2", "bosun", "repo", "acme/widgets", "the build needs make", nil),
+	}
+	for name, c := range map[string]struct {
+		saved []any
+		note  string
+		over  []any
+	}{
+		"no saved changes":                  {nil, "n1", repoScope(2)},
+		"one removal leaves one too many":   {[]any{savedRemoval("bosun", "acme/widgets", lines[0])}, "n2", repoScope(1)},
+		"a replacement keeps its line slot": {[]any{savedReplacement("bosun", "acme/widgets", lines[0], "a newer fact")}, "n1", repoScope(2)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCrewRig(t)
+			path := r.fillScope("bosun", "acme/widgets", lines)
+			r.seed(crewNotesItem(makeRoomID, "work", "Saltpaw", two))
+
+			code, body := r.answerNotes(makeRoomID, map[string]any{
+				"notes": map[string]any{"n1": keep(), "n2": keep()}, "saved": c.saved,
+			})
+
+			if code != 409 || body["note"] != c.note || body["error"] == nil {
+				t.Errorf("answer = %d %v, want 409 naming note %s", code, body, c.note)
+			}
+			if !reflect.DeepEqual(body["over_cap"], any(c.over)) {
+				t.Errorf("over_cap = %v, want %v", body["over_cap"], c.over)
+			}
+			r.wantUntouched(path, lines)
+		})
+	}
+}
+
+func TestAFullFleetScopeIsNamedInTheRefusalWithoutARepo(t *testing.T) {
+	r := newCrewRig(t)
+	lines := fullScope(30)
+	path := r.fillScope("bosun", "", lines)
+	r.seed(crewNotesItem(makeRoomID, "work", "Saltpaw", threeNotes()[:1]))
+
+	code, body := r.answerNotes(makeRoomID, map[string]any{"notes": map[string]any{"n1": keep()}})
+
+	want := []any{map[string]any{"member": "bosun", "scope": "fleet", "over": float64(1)}}
+	if code != 409 || !reflect.DeepEqual(body["over_cap"], any(want)) {
+		t.Errorf("answer = %d %v, want 409 with over_cap %v", code, body, want)
+	}
+	r.wantUntouched(path, lines)
+}
+
+func TestASavedLineReplacementIsDatedTheAnswersUTCDateAndNamesTheEngineer(t *testing.T) {
+	r := newCrewRig(t)
+	r.setNow()
+	lines := fullScope(3)
+	path := r.fillScope("bosun", "", lines)
+	r.seed(crewNotesItem(makeRoomID, "work", "Saltpaw", threeNotes()[2:])) // a lookout proposal, so bosun's scope changes only by saved
+	code, body := r.answerNotes(makeRoomID, map[string]any{
+		"notes": map[string]any{"n3": map[string]any{"decision": "drop"}},
+		"saved": []any{savedReplacement("bosun", "", lines[1], "the build needs make 4")},
+	})
+
+	if code != 200 {
+		t.Fatalf("answer = %d %v, want 200", code, body)
+	}
+	want := []string{lines[0], "- 2027-03-05 (engineer): the build needs make 4", lines[2]}
+	if got := r.fileLines(path); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+}
+
+func TestASavedLineThatIsGoneRefusesTheAnswerAndNamesTheEntry(t *testing.T) {
+	lines := fullScope(3)
+	gone := "- 2026-10-01 (old): a line that is not there"
+	for name, bad := range map[string]map[string]any{
+		"a removal":            savedRemoval("bosun", "", gone),
+		"a replacement":        savedReplacement("bosun", "", gone, "a newer fact"),
+		"an unknown member":    savedRemoval("ghost", "", lines[0]),
+		"the wrong repo scope": savedRemoval("bosun", "acme/gadgets", lines[0]),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCrewRig(t)
+			path := r.fillScope("bosun", "", lines)
+			r.seed(crewNotesItem(makeRoomID, "work", "Saltpaw", threeNotes()[:1]))
+
+			code, body := r.answerNotes(makeRoomID, map[string]any{
+				"notes": map[string]any{"n1": keep()},
+				"saved": []any{savedRemoval("bosun", "", lines[2]), bad},
+			})
+
+			if _, named := body["note"]; code != 409 || body["saved"] != float64(1) || named || body["error"] == nil {
+				t.Errorf("answer = %d %v, want 409 naming saved entry 1 and no note", code, body)
+			}
+			r.wantUntouched(path, lines)
+			if recs := r.crewNoteRecords(); len(recs) != 0 {
+				t.Errorf("records of a refused answer = %v", recs)
+			}
+		})
+	}
+}
+
+func TestAMalformedSavedEntryIs400AndWritesNothing(t *testing.T) {
+	lines := fullScope(3)
+	removal := func(change func(e map[string]any)) []any {
+		e := savedRemoval("bosun", "", lines[0])
+		change(e)
+		return []any{e}
+	}
+	replacement := func(note string) []any { return []any{savedReplacement("bosun", "", lines[0], note)} }
+	for name, saved := range map[string][]any{
+		"an unknown decision":            removal(func(e map[string]any) { e["decision"] = "keep" }),
+		"an unknown scope":               removal(func(e map[string]any) { e["scope"] = "global" }),
+		"a repo entry with no repo":      removal(func(e map[string]any) { e["scope"] = "repo" }),
+		"a fleet entry with a repo":      removal(func(e map[string]any) { e["repo"] = "acme/widgets" }),
+		"a removal with a note":          removal(func(e map[string]any) { e["note"] = "a newer fact" }),
+		"a replacement with no note":     removal(func(e map[string]any) { e["decision"] = "replace" }),
+		"a note over 300 characters":     replacement(strings.Repeat("x", 301)),
+		"a note with a newline":          replacement("a\nb"),
+		"two entries naming one line":    {savedRemoval("bosun", "", lines[0]), savedReplacement("bosun", "", lines[0], "a newer fact")},
+		"the line a kept note replaces":  {savedRemoval("bosun", "", lines[1])},
+		"a valid entry before a bad one": {savedRemoval("bosun", "", lines[0]), map[string]any{"member": "bosun", "scope": "fleet", "line": "x", "decision": "keep"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCrewRig(t)
+			path := r.fillScope("bosun", "", lines)
+			r.seed(crewNotesItem(makeRoomID, "work", "Saltpaw", []map[string]any{
+				crewNote("n1", "bosun", "fleet", "", "the build needs make", strings.TrimPrefix(lines[1], "- ")),
+			}))
+
+			code, body := r.answerNotes(makeRoomID, map[string]any{"notes": map[string]any{"n1": keep()}, "saved": saved})
+
+			if code != 400 {
+				t.Errorf("answer = %d %v, want 400", code, body)
+				return
+			}
+			r.wantUntouched(path, lines)
+		})
+	}
+}
+
+func TestTheAnswerFileAndOutcomesRecordTheSavedLineChanges(t *testing.T) {
+	r := newCrewRig(t)
+	lines := fullScope(2)
+	// The same line text in two scopes is two different saved lines.
+	r.fillScope("bosun", "", lines)
+	r.fillScope("bosun", "acme/widgets", lines)
+	r.seed(crewNotesItem(makeRoomID, "work", "Saltpaw", threeNotes()[2:]))
+	saved := []any{savedRemoval("bosun", "", lines[0]), savedReplacement("bosun", "acme/widgets", lines[0], "a newer fact")}
+
+	code, body := r.answerNotes(makeRoomID, map[string]any{
+		"notes": map[string]any{"n3": map[string]any{"decision": "drop"}}, "saved": saved,
+	})
+
+	if code != 200 {
+		t.Fatalf("answer = %d %v, want 200", code, body)
+	}
+	if got := answerOf(t, r.home, makeRoomID)["saved"]; !reflect.DeepEqual(got, any(saved)) {
+		t.Errorf("answer file saved = %v, want it as sent, %v", got, saved)
+	}
+	got := map[string]string{}
+	for _, rec := range r.crewNoteRecords() {
+		if rec["event"] == "crew_note_dropped" {
+			continue
+		}
+		if rec["item"] != makeRoomID || rec["kind"] != "crew_notes" || rec["member"] != "bosun" || rec["ship"] != "Saltpaw" {
+			t.Errorf("record = %v, want item, kind, member and ship", rec)
+		}
+		got[fmt.Sprint(rec["event"])] = fmt.Sprint(rec["scope"])
+	}
+	want := map[string]string{"crew_note_removed": "fleet", "crew_note_replaced": "repo"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("saved change records (event: scope) = %v, want %v", got, want)
 	}
 }
