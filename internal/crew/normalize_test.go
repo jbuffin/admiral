@@ -1,5 +1,6 @@
-// Two facts that differ only in case, spacing or trailing punctuation normalize to the same text.
 package crew_test
+
+// Two facts that differ only in case, spacing or trailing punctuation normalize to the same text.
 
 import (
 	"testing"

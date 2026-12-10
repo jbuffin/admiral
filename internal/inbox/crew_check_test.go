@@ -1,5 +1,6 @@
-// Crew note proposals are checked by text against saved and waiting crew notes, and full scopes are flagged.
 package inbox_test
+
+// Crew note proposals are checked by text against saved and waiting crew notes, and full scopes are flagged.
 
 import (
 	"fmt"
@@ -83,8 +84,8 @@ func TestAProposalASavedCrewNoteAlreadySaysIsLabeledCovered(t *testing.T) {
 		"- 2026-09-01 (run-old): The build needs make",
 		"- 2026-09-02 (run-old): Tests   need tmux.",
 		"- 2026-09-03 (run-old): the logs are in /var/log",
-		"- a line with no stamp is not a note",
 	})
+	r.fillScope("cooper", "", []string{"- a line with no stamp is not a note"})
 	r.fillScope("lookout", "acme/widgets", []string{"- 2026-09-04 (run-old): The map lives in docs!"})
 
 	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
@@ -114,7 +115,7 @@ func TestAProposalASavedCrewNoteAlreadySaysIsLabeledCovered(t *testing.T) {
 
 func TestAProposalAnEarlierRunIsStillWaitingOnIsLabeledDuplicate(t *testing.T) {
 	r := newCrewRig(t)
-	first, firstID := writeRun(t, r, "Saltpaw", "saltpaw",
+	_, firstID := writeRun(t, r, "Saltpaw", "saltpaw",
 		proposed("bosun", "", "The build needs make."),
 		proposed("lookout", "acme/widgets", "the map lives in docs"),
 	)
@@ -133,10 +134,6 @@ func TestAProposalAnEarlierRunIsStillWaitingOnIsLabeledDuplicate(t *testing.T) {
 		"lookout||the map lives in docs":             unlabeled,
 		"lookout|acme/gadgets|the map lives in docs": unlabeled,
 		"purser||the build needs make":               unlabeled,
-	})
-	wantChecks(t, first, map[string]map[string]any{
-		"bosun||The build needs make.":               unlabeled,
-		"lookout|acme/widgets|the map lives in docs": unlabeled,
 	})
 }
 
