@@ -115,6 +115,9 @@ func (o tmuxOps) at(ctx context.Context, id PaneID) (server serverOps, socket st
 	if err := o.ready(ctx); err != nil {
 		return serverOps{}, "", "", err
 	}
+	if err := needPane(id); err != nil {
+		return serverOps{}, "", "", err
+	}
 	raw, named, _ := strings.Cut(string(id), "@")
 	socket, ok := o.own(named)
 	if !ValidPaneID(raw) || named == "" || !ok {
@@ -123,9 +126,18 @@ func (o tmuxOps) at(ctx context.Context, id PaneID) (server serverOps, socket st
 	return o.server(socket), socket, PaneID(raw), nil
 }
 
-// whileLost turns "no such pane or session" from a server that cannot be read into ErrHostUnavailable: it may still be there.
+// whileLost says what a failure means for the server it came from. One that cannot be read may still hold what it did not find.
+// A fleet server nothing listens on took its panes with it; the station and a hook's one server cannot say that.
 func (o tmuxOps) whileLost(socket string, err error) error {
-	if o.lost != nil && (errors.Is(err, ErrPaneGone) || errors.Is(err, ErrNoSession)) && o.lost(socket) {
+	lost := o.lost != nil && o.lost(socket)
+	if !lost && o.only == "" && socket != socketIn(o.home) && errors.Is(err, ErrHostUnavailable) && deadServer(err.Error()) {
+		said := err
+		if s := (saidError{}); errors.As(err, &s) {
+			said = s.said
+		}
+		return saidError{kind: ErrPaneGone, said: said}
+	}
+	if lost && (errors.Is(err, ErrPaneGone) || errors.Is(err, ErrNoSession)) {
 		return fmt.Errorf("%w: %v", ErrHostUnavailable, err)
 	}
 	return err
@@ -302,11 +314,18 @@ func (o tmuxOps) StartPane(ctx context.Context, session string, spec PaneSpec) (
 }
 
 func (o tmuxOps) KillSession(ctx context.Context, name string) error {
-	socket, err := o.holder(ctx, name)
+	return o.KillTarget(ctx, SessionTarget(name))
+}
+
+func (o tmuxOps) KillTarget(ctx context.Context, t Target) error {
+	server, socket, target, err := o.where(ctx, t)
 	if err != nil {
 		return err
 	}
-	return o.whileLost(socket, o.server(socket).KillSession(ctx, name))
+	if target.Pane != "" {
+		return o.whileLost(socket, server.KillPane(ctx, target.Pane))
+	}
+	return o.failed(socket, t, server.KillSession(ctx, target.Session))
 }
 
 func (o tmuxOps) KillPane(ctx context.Context, id PaneID) error {
@@ -329,8 +348,21 @@ func (o tmuxOps) HasSession(ctx context.Context, name string) (bool, error) {
 	return false, err
 }
 
-// where gives the server of t and t as that server takes it.
+// where gives the server of t and t as that server takes it. A named socket is not searched for, only checked.
 func (o tmuxOps) where(ctx context.Context, t Target) (serverOps, string, Target, error) {
+	if t.Socket != "" {
+		if t.Pane != "" {
+			return serverOps{}, "", t, fmt.Errorf("sessionhost: pane %q names its own server, so its Target takes no Socket", t.Pane)
+		}
+		if err := o.ready(ctx); err != nil {
+			return serverOps{}, "", t, err
+		}
+		socket, ok := o.own(t.Socket)
+		if !ok {
+			return serverOps{}, "", t, fmt.Errorf("%w: %s is not a socket of yours", ErrHostUnavailable, t.Socket)
+		}
+		return o.server(socket), socket, SessionTarget(t.Session), nil
+	}
 	if t.Pane != "" {
 		server, socket, pane, err := o.at(ctx, t.Pane)
 		return server, socket, PaneTarget(pane), err
@@ -342,6 +374,15 @@ func (o tmuxOps) where(ctx context.Context, t Target) (serverOps, string, Target
 	return o.server(socket), socket, t, nil
 }
 
+// failed is whileLost for a Target. A named server that is gone holds no session, which is what a search for the name would say.
+func (o tmuxOps) failed(socket string, t Target, err error) error {
+	err = o.whileLost(socket, err)
+	if said := (saidError{}); t.Socket != "" && errors.Is(err, ErrPaneGone) && errors.As(err, &said) {
+		return saidError{kind: ErrNoSession, said: said.said}
+	}
+	return err
+}
+
 func (o tmuxOps) SetOptions(ctx context.Context, t Target, opts []Option) error {
 	if len(opts) == 0 {
 		return o.ready(ctx)
@@ -350,7 +391,7 @@ func (o tmuxOps) SetOptions(ctx context.Context, t Target, opts []Option) error 
 	if err != nil {
 		return err
 	}
-	return o.whileLost(socket, server.SetOptions(ctx, target, opts))
+	return o.failed(socket, t, server.SetOptions(ctx, target, opts))
 }
 
 func (o tmuxOps) ReadOption(ctx context.Context, t Target, name string) (string, error) {
@@ -359,7 +400,7 @@ func (o tmuxOps) ReadOption(ctx context.Context, t Target, name string) (string,
 		return "", err
 	}
 	value, err := server.ReadOption(ctx, target, name)
-	return value, o.whileLost(socket, err)
+	return value, o.failed(socket, t, err)
 }
 
 func (o tmuxOps) ReadSession(ctx context.Context, name string) (Session, error) {
@@ -399,11 +440,18 @@ func (o tmuxOps) ReadSessions(ctx context.Context) ([]Session, error) {
 }
 
 func (o tmuxOps) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
-	socket, err := o.holder(ctx, session)
+	return o.EndHarnessOf(ctx, SessionTarget(session), reason, grace)
+}
+
+func (o tmuxOps) EndHarnessOf(ctx context.Context, t Target, reason string, grace time.Duration) error {
+	if t.Pane != "" {
+		return fmt.Errorf("sessionhost: a harness is ended by its session, not by pane %q", t.Pane)
+	}
+	server, socket, target, err := o.where(ctx, t)
 	if err != nil {
 		return err
 	}
-	return o.whileLost(socket, o.server(socket).EndHarness(ctx, session, reason, grace))
+	return o.failed(socket, t, server.EndHarness(ctx, target.Session, reason, grace))
 }
 
 func (o tmuxOps) Resize(ctx context.Context, id PaneID, cols, rows int) (Size, error) {
@@ -422,6 +470,42 @@ func (o tmuxOps) ResetSize(ctx context.Context, id PaneID) (Size, error) {
 	}
 	size, err := server.ResetSize(ctx, pane)
 	return size, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) Grow(ctx context.Context, id PaneID, cols, rows int) (Size, SizeMemo, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return Size{}, SizeMemo{}, err
+	}
+	// The memo is passed on with an error too: it says whether the window was grown.
+	size, memo, err := server.Grow(ctx, pane, cols, rows)
+	return size, memo, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) RestoreSize(ctx context.Context, id PaneID, memo SizeMemo) (Size, error) {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return Size{}, err
+	}
+	size, err := server.RestoreSize(ctx, pane, memo)
+	return size, o.whileLost(socket, err)
+}
+
+func (o tmuxOps) Paste(ctx context.Context, id PaneID, text string, keepLF bool) error {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, server.Paste(ctx, pane, text, keepLF))
+}
+
+func (o tmuxOps) ReadSessionOption(ctx context.Context, session, name string) (string, error) {
+	socket, err := o.holder(ctx, session)
+	if err != nil {
+		return "", err
+	}
+	value, err := o.server(socket).ReadSessionOption(ctx, session, name)
+	return value, o.whileLost(socket, err)
 }
 
 func (o tmuxOps) PasteMessage(ctx context.Context, id PaneID, text string) error {

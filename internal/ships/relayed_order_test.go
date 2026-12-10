@@ -182,7 +182,7 @@ func TestAPendingShipOfAnotherStationsOrderLeavesThisStationsOwnPending(t *testi
 }
 
 // otherHost reads an empty tmux server of its own, so a ship the launcher starts stays unlisted.
-func otherHost(t *testing.T, tmux string) *sessionhost.Host {
+func otherHost(t *testing.T, tmux string) sessionhost.SessionHost {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "adm")
 	if err != nil {
@@ -190,7 +190,7 @@ func otherHost(t *testing.T, tmux string) *sessionhost.Host {
 	}
 	sock := filepath.Join(dir, "s")
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	h := sessionhost.New(tmux, sock)
+	h := newTestHost(tmux, sock)
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(func() { _ = exec.Command(tmux, "-S", sock, "kill-server").Run() })
 	t.Cleanup(stop)

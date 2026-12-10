@@ -18,7 +18,7 @@ import (
 // carry writes the ship's carried PR the way Admiral does, at session scope, and waits for tmux to show it.
 func (r *liveRig) carry(t *testing.T, url string) {
 	t.Helper()
-	if err := r.s.Host.SetOptions(context.Background(), "saltpaw", map[string]string{"prs": url}); err != nil {
+	if err := r.s.setSessionOptions(context.Background(), "saltpaw", map[string]string{"prs": url}); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the carried PR to be on the session", func() bool {
@@ -122,7 +122,7 @@ func TestACleanExitMoorsAShipWithNoReportForTheOpenPRItCarriesBeforeAnyPoll(t *t
 	r.gh.exitCheck = true
 	r.gh.mu.Unlock()
 	r.mine(prSeven, "OPEN", time.Minute)
-	if err := r.s.Host.SetOptions(context.Background(), "saltpaw", map[string]string{"prs": prSeven}); err != nil {
+	if err := r.s.setSessionOptions(context.Background(), "saltpaw", map[string]string{"prs": prSeven}); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the carried PR to be on the session", func() bool {

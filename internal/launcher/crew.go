@@ -60,9 +60,10 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if err != nil {
 		return err
 	}
-	srv := l.server()
+	ctx := context.Background()
+	ops := l.HostOps()
 	shipOpt := func(name string) (string, error) {
-		v, err := srv.ShipOption(req.Session, name)
+		v, err := ops.ReadSessionOption(ctx, req.Session, name)
 		if err != nil {
 			return "", fmt.Errorf("no ship session %s: %w", req.Session, err)
 		}
@@ -183,12 +184,12 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	delete(env, "ADMIRAL_RUN_CREW")
 	delete(env, SearchRootsEnv)
 	delete(env, CloneRootEnv)
-	delete(env, "PATH")
 	if sessionScout != "" {
 		// Passed with -e so a `tmux set-environment -u` on the session cannot strip them.
 		env[ScoutEnv], env["ADMIRAL_AUTOPILOT"], env["ADMIRAL_LOW_STAKES"] = scoutDir, "1", "advisor"
 	}
-	clientPath := l.shipEnv(dock)["PATH"]
+	// StartPane takes the spawning client's PATH from the env, so the boat's hooks find what a ship's do first.
+	env["PATH"] = l.shipEnv(dock)["PATH"]
 	// What the session holds that this boat must not have: the ship's own
 	// variables, and the keys the ship's dock sets that this dock doesn't. env -u
 	// clears them for this process without touching the ship's session.
@@ -213,29 +214,28 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	mu := l.crewLock()
 	mu.Lock()
 	defer mu.Unlock()
-	names, err := srv.CrewNames(req.Session)
+	ship, err := ops.ReadSession(ctx, req.Session)
 	if err != nil {
 		return fmt.Errorf("tmux could not list the windows of %s: %w", req.Session, err)
 	}
-	for _, n := range names {
-		if n == req.Name {
-			return fmt.Errorf("%w: %q is already a crew boat of this ship", ErrCrewNameTaken, req.Name)
-		}
+	if slices.Contains(ship.ClashedCrew, req.Name) || slices.ContainsFunc(ship.Crew, func(c sessionhost.Crew) bool { return c.Name == req.Name }) {
+		return fmt.Errorf("%w: %q is already a crew boat of this ship", ErrCrewNameTaken, req.Name)
 	}
-	return srv.StartCrew(sessionhost.CrewSpec{Session: req.Session, Name: req.Name, Harness: req.Harness, Dir: dir,
-		Role: req.Role, Env: env, Command: command, ClientPath: clientPath})
+	_, err = ops.StartPane(ctx, req.Session, sessionhost.PaneSpec{Name: req.Name, Harness: req.Harness, Dir: dir,
+		Role: req.Role, Env: env, Command: command})
+	return err
 }
 
 // CloseCrew keeps the boat's transcript paths on its ship's session before the window goes, so the ship's
 // exit still counts what the boat used. Keeping them is best effort: a failure never keeps the boat open.
 func (l *Launcher) CloseCrew(ctx context.Context, boat sessionhost.Crew) error {
-	srv := l.server()
+	ops := l.HostOps()
 	mu := l.crewLock()
 	mu.Lock()
 	defer mu.Unlock()
 	var paths []string
 	if boat.Harness == "codex" && boat.PaneID != "" {
-		if raw, err := srv.ReadPaneOption(ctx, boat.PaneID, "rollouts"); err == nil {
+		if raw, err := ops.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(boat.PaneID)), "rollouts"); err == nil {
 			paths = sessionhost.ParseRollouts(raw)
 		}
 	}
@@ -247,11 +247,16 @@ func (l *Launcher) CloseCrew(ctx context.Context, boat sessionhost.Crew) error {
 		add = append(add, sessionhost.ClosedBoat{Name: boat.Name, Harness: boat.Harness, Path: p})
 	}
 	if len(add) > 0 && boat.Session != "" {
-		if cur, err := srv.ReadSessionOption(ctx, boat.Session, sessionhost.OptClosedCrew); err == nil {
-			_ = srv.SetSessionOption(ctx, boat.Session, sessionhost.OptClosedCrew, sessionhost.AppendClosed(cur, add))
+		// The boat's pane id names its ship's server, so a lost server elsewhere does not refuse the write.
+		ship := sessionhost.Target{Session: boat.Session, Socket: sessionhost.PaneSocket(boat.PaneID)}
+		if cur, err := ops.ReadOption(ctx, ship, sessionhost.OptClosedCrew); err == nil {
+			_ = ops.SetOptions(ctx, ship, []sessionhost.Option{{Name: sessionhost.OptClosedCrew, Value: sessionhost.AppendClosed(cur, add)}})
 		}
 	}
-	return srv.KillWindow(ctx, boat.WindowID)
+	if boat.PaneID == "" {
+		return fmt.Errorf("%w: the boat has no pane id", sessionhost.ErrPaneGone)
+	}
+	return ops.KillPane(ctx, sessionhost.PaneID(boat.PaneID))
 }
 
 // autopilotGate refuses when no gate is set: autopilot is never allowed unchecked.

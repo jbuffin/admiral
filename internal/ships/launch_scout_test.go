@@ -11,7 +11,6 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // scoutHome is guardedHome plus a passed scout guard probe for claude in work.
@@ -28,7 +27,7 @@ func scoutService(t *testing.T, home string, maxShips int) *Service {
 	t.Helper()
 	fl := fleets(t)
 	return &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that gets through is a 503
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that gets through is a 503
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: maxShips} }},
 	}
 }

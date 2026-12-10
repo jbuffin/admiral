@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
 )
 
@@ -26,7 +25,7 @@ func (f *mooredFixture) restarted(t *testing.T, g *pollGitHub) *mooredFixture {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	next.home, next.s.State, next.s.Launcher.Home = f.home, st, f.home
-	next.s.Host = sessionhost.New("no-such-tmux", filepath.Join(f.home, "tmux.sock"))
+	next.s.Host = newTestHost("no-such-tmux", filepath.Join(f.home, "tmux.sock"))
 	return next
 }
 

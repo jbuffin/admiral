@@ -49,7 +49,7 @@ func launchOn(t *testing.T, f *fleetFixture) *fleetLaunch {
 		{Key: "home", Name: "Home", SearchRoots: []string{root}, Harnesses: []config.Harness{dock}}}}
 	// The records and the fleet sockets share the Set's home.
 	f.home = f.short
-	l := &launcher.Launcher{Home: f.short, Tmux: f.path, Socket: f.stationSock, Fleets: f.set,
+	l := &launcher.Launcher{Home: f.short, Tmux: f.path, Socket: f.stationSock, Fleets: f.s.Host,
 		Config: func() *config.Config { return cfg }}
 	f.s.Launcher, f.s.Orders = l, stubOrder{}
 	t.Cleanup(f.s.settleWG.Wait)
@@ -213,7 +213,7 @@ func TestALaunchStartsAFleetsServerAndRestartsADeadOne(t *testing.T) {
 func TestALaunchBeforeTheSetRunsIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newFleetLaunch(t)
-	f.l.Fleets = sessionhost.NewSet(f.tmux, f.short, f.station)
+	f.l.Fleets, _ = sessionhost.StartAt(f.tmux, f.stationSock, func() []string { return []string{"work", "home"} })
 
 	got, err := f.l.Launch(f.request("work"))
 
@@ -223,13 +223,13 @@ func TestALaunchBeforeTheSetRunsIsRefused(t *testing.T) {
 	}
 }
 
-// deadlineFleets records the deadline each Ensure was given and refuses it.
+// deadlineFleets records the deadline each EnsureFleet was given and refuses it.
 type deadlineFleets struct {
-	*sessionhost.Set
+	sessionhost.SessionHost
 	got chan time.Duration
 }
 
-func (d deadlineFleets) Ensure(ctx context.Context, _ string) error {
+func (d deadlineFleets) EnsureFleet(ctx context.Context, _ string) error {
 	left := time.Duration(0)
 	if end, ok := ctx.Deadline(); ok {
 		left = time.Until(end)
@@ -248,7 +248,7 @@ func TestALaunchBoundsItsWaitForTheFleetsServer(t *testing.T) {
 		{0, 5 * time.Second, 10 * time.Second},
 		{time.Hour, 59 * time.Minute, time.Hour},
 	} {
-		d := deadlineFleets{Set: f.set, got: make(chan time.Duration, 1)}
+		d := deadlineFleets{SessionHost: f.s.Host, got: make(chan time.Duration, 1)}
 		f.l.Fleets, f.l.EnsureTimeout = d, c.set
 
 		_, lerr := f.l.Launch(f.request("work"))
@@ -333,13 +333,14 @@ func TestACrewWindowClosingOnAHungServerHoldsNeitherAnotherCloseNorALaunch(t *te
 	home, hungSock := f.fleetSock("home"), filepath.Join(f.short, "hung.sock")
 	f.ship(t, home, "beta")
 	window := strings.TrimSpace(f.tmuxOn(t, home, "new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=beta:", "cat"))
+	pane := strings.TrimSpace(f.tmuxOn(t, home, "display-message", "-p", "-t", window, "#{pane_id}"))
 	// hung.sock is no member's, so only the close below can be what blocks on it.
 	fake.Hang(hungSock)
 	ctx, cancel := context.WithCancel(context.Background())
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
-		_ = f.l.On(hungSock).CloseCrew(ctx, sessionhost.Crew{WindowID: "@1"})
+		_ = f.l.On(hungSock).CloseCrew(ctx, sessionhost.Crew{WindowID: "@1", PaneID: "%1"})
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -349,7 +350,7 @@ func TestACrewWindowClosingOnAHungServerHoldsNeitherAnotherCloseNorALaunch(t *te
 	waitUntil(t, "the hung close to reach its server", func() bool { return fake.Blocked(hungSock) })
 
 	completes(t, "closing a crew window on home", func() error {
-		return f.l.On(home).CloseCrew(context.Background(), sessionhost.Crew{WindowID: window})
+		return f.l.On(home).CloseCrew(context.Background(), sessionhost.Crew{WindowID: window, PaneID: pane})
 	})
 	completes(t, "a launch into home", func() error {
 		if _, lerr := f.l.Launch(f.request("home")); lerr != nil {

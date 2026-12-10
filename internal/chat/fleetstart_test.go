@@ -14,8 +14,8 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// runSet runs the station and a Set over the rig's home, and kills the fleet servers before the rig goes.
-func runSet(t *testing.T, l *launcher.Launcher, home string) *sessionhost.Set {
+// runSet runs a host over the rig's home and gives its Set, and kills the fleet servers before the rig goes.
+func runSet(t *testing.T, l *launcher.Launcher, home string) (sessionhost.SessionHost, *sessionhost.Set) {
 	t.Helper()
 	t.Cleanup(func() {
 		socks, _ := filepath.Glob(filepath.Join(home, "tmux", "*.sock"))
@@ -23,12 +23,21 @@ func runSet(t *testing.T, l *launcher.Launcher, home string) *sessionhost.Set {
 			_ = exec.Command(l.Tmux, "-S", sock, "kill-server").Run()
 		}
 	})
-	station := sessionhost.New(l.Tmux, l.Socket)
-	set := sessionhost.NewSet(l.Tmux, home, station)
+	host, station := sessionhost.StartAt(l.Tmux, l.Socket, func() []string {
+		var keys []string
+		for _, f := range l.Config().Fleets {
+			keys = append(keys, f.Key)
+		}
+		return keys
+	})
+	view, _, ok := sessionhost.TmuxServers(host)
+	if !ok {
+		t.Fatal("StartAt's host has no tmux servers")
+	}
+	set := view.(*sessionhost.Set)
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
-	go station.Run(ctx)
-	go set.Run(ctx, nil)
+	go host.Run(ctx)
 	for _, ch := range []<-chan struct{}{station.Ready(), set.Ready()} {
 		select {
 		case <-ch:
@@ -36,7 +45,7 @@ func runSet(t *testing.T, l *launcher.Launcher, home string) *sessionhost.Set {
 			t.Fatal("the station or the set never became ready")
 		}
 	}
-	return set
+	return host, set
 }
 
 func hasChat(l *launcher.Launcher, sock string) bool {
@@ -46,8 +55,8 @@ func hasChat(l *launcher.Launcher, sock string) bool {
 func TestAFirstChatStartsOnItsFleetsServerWithTheLeakedGlobalsUnset(t *testing.T) {
 	t.Parallel()
 	l, home, station := chatRig(t)
-	set := runSet(t, l, home)
-	l.Fleets = set
+	host, set := runSet(t, l, home)
+	l.Fleets = host
 	work := filepath.Join(home, "tmux", "work.sock")
 	if err := set.Ensure(context.Background(), work); err != nil {
 		t.Fatal(err)
@@ -76,7 +85,7 @@ func TestAChatAlreadyOnTheStationIsReusedNotDoubled(t *testing.T) {
 	if err := l.StartChat("work"); err != nil {
 		t.Fatal(err)
 	}
-	l.Fleets = runSet(t, l, home)
+	l.Fleets, _ = runSet(t, l, home)
 	work := filepath.Join(home, "tmux", "work.sock")
 
 	if err := l.StartChat("work"); err != nil {

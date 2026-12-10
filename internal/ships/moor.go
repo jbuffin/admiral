@@ -54,7 +54,7 @@ func (s *Service) settle(ctx context.Context, sess sessionhost.Session) {
 			s.endMooring(sess)
 		}
 		if err := s.killShip(ctx, sess.Name, true); err == nil {
-			_ = s.syncOn(ctx, sess.Socket)
+			_ = s.syncShip(ctx, sess.Name)
 			s.broadcast()
 		}
 	}()
@@ -148,9 +148,9 @@ func (s *Service) recordRound(ctx context.Context, sess sessionhost.Session, rec
 	if sess.PaneID != "" && o["harness"] == "claude" {
 		c, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		host := s.serverOn(sess.Socket)
-		raw, rerr := host.ReadPaneOption(c, sess.PaneID, "transcript")
-		cmd, cerr := host.ReadPaneStartCommand(c, sess.PaneID)
+		pane := sessionhost.PaneID(sess.PaneID)
+		raw, rerr := s.readPaneOption(c, pane, "transcript")
+		cmd, cerr := s.Host.ReadPaneStartCommand(c, pane)
 		if rerr == nil && cerr == nil {
 			if path, id, ok := transcriptfs.Bind(raw, cmd); ok {
 				r.Transcript, r.SessionID = path, id
@@ -315,7 +315,7 @@ func (s *Service) Moored(session string) (Ship, bool) {
 
 // Round is the feedback round a live ship is in; 0 is its first.
 func (s *Service) Round(session string) int {
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if sess.Name == session {
 			n, _ := strconv.Atoi(sess.Options["round"])
 			return n

@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -29,10 +33,12 @@ type Option struct {
 	Unset   bool // remove the option
 }
 
-// Target is where SetOptions writes and ReadOption reads: a session by name, or one pane.
+// Target is where SetOptions writes, ReadOption reads and KillTarget ends: a session by name, or one pane.
 type Target struct {
 	Session string
 	Pane    PaneID
+	// Socket is the Session.Socket of a row: that server alone is asked for the name. "" looks across the host. It goes with no Pane, which names its own.
+	Socket string
 }
 
 func SessionTarget(name string) Target { return Target{Session: name} }
@@ -52,6 +58,13 @@ type PaneSpec struct {
 
 // Size is a pane's window in character cells.
 type Size struct{ Cols, Rows int }
+
+// SizeMemo is what Grow saw before it resized: RestoreSize puts it back.
+type SizeMemo struct {
+	Before Size
+	Own    string // the window's own window-size option, "" when unset
+	Grown  bool
+}
 
 // Key is a key SendKey presses.
 type Key string
@@ -82,6 +95,8 @@ type Ops interface {
 	// StartPane adds a crew boat to a session, wherever that session runs.
 	StartPane(ctx context.Context, session string, spec PaneSpec) (PaneID, error)
 	KillSession(ctx context.Context, name string) error
+	// KillTarget is KillSession or KillPane of a Target, so a name can be ended on the one server named.
+	KillTarget(ctx context.Context, target Target) error
 	KillPane(ctx context.Context, pane PaneID) error
 	// HasSession is false with a nil error for a missing session; an unavailable host is an error.
 	HasSession(ctx context.Context, name string) (bool, error)
@@ -95,10 +110,20 @@ type Ops interface {
 	ReadSessions(ctx context.Context) ([]Session, error)
 	// EndHarness notes why, then ends the pane's process tree and keeps the pane; ErrPaneDead when it had already ended.
 	EndHarness(ctx context.Context, session, reason string, grace time.Duration) error
+	// EndHarnessOf is EndHarness of a session Target, so the harness is ended on the one server named.
+	EndHarnessOf(ctx context.Context, target Target, reason string, grace time.Duration) error
 	// Resize gives the pane's window that size and returns the size it took.
 	Resize(ctx context.Context, pane PaneID, cols, rows int) (Size, error)
 	// ResetSize gives the pane's window back to automatic sizing and returns the size it took.
 	ResetSize(ctx context.Context, pane PaneID) (Size, error)
+	// Grow gives the pane's window at least cols by rows, never smaller, and returns the size it took and what RestoreSize needs.
+	Grow(ctx context.Context, pane PaneID, cols, rows int) (Size, SizeMemo, error)
+	// RestoreSize puts back the window's size and its own window-size option from the memo of Grow, and returns the size it took.
+	RestoreSize(ctx context.Context, pane PaneID, memo SizeMemo) (Size, error)
+	// Paste pastes text as one bracketed paste and presses no key; keepLF keeps LF as LF.
+	Paste(ctx context.Context, pane PaneID, text string, keepLF bool) error
+	// ReadSessionOption is the session's own value, "" when unset, whatever a pane of it holds.
+	ReadSessionOption(ctx context.Context, session, name string) (string, error)
 	// PasteMessage pastes text as one bracketed paste, then presses Enter.
 	PasteMessage(ctx context.Context, pane PaneID, text string) error
 	// SendText types text as it is.
@@ -123,6 +148,8 @@ type SessionHost interface {
 	Known() bool
 	// StationKnown is Known for the station alone.
 	StationKnown() bool
+	// EnsureFleet brings the fleet's server up, before a launch that reads it first; ErrHostUnavailable before Run.
+	EnsureFleet(ctx context.Context, fleet string) error
 	// AwaitRead waits until the station and the fleet's server have been read; another server holds it only up to a bound. "" names no fleet.
 	AwaitRead(ctx context.Context, fleet string) error
 	// ReadFor is AwaitRead's question without the wait.
@@ -167,6 +194,39 @@ func TmuxServers(h SessionHost) (view Servers, station *Host, ok bool) {
 	return t.view, t.host, true
 }
 
+// StartAt is Start for a caller that holds the tmux path and the station socket, home/tmux.sock; it also gives the *Host under it: Run it once. With no fleet list it starts nothing on a fleet. Transitional: it goes with the last such caller.
+func StartAt(tmux, sock string, fleets ...func() []string) (SessionHost, *Host) {
+	ops := tmuxOps{tmux: tmux, missing: noBinary(tmux), home: filepath.Dir(sock)}
+	if len(fleets) > 0 {
+		ops.fleets = fleets[0]
+	}
+	h := hostOver(ops)
+	return h, h.host
+}
+
+// OpenAt is the Ops of one server, whose pane ids are tmux's own, for a caller that holds the tmux path and socket itself. Transitional, like StartAt.
+func OpenAt(tmux, sock string) Ops {
+	return serverOps{srv: NewServer(tmux, sock), missing: noBinary(tmux)}
+}
+
+func (o serverOps) ReadSessions(ctx context.Context) ([]Session, error) {
+	if err := o.ready(ctx); err != nil {
+		return nil, err
+	}
+	bounded, cancel := context.WithTimeout(ctx, DefaultReadBound)
+	defer cancel()
+	rows, err := readOnce(bounded, o.srv.tmux, o.srv.socket)
+	for i := range rows {
+		rows[i].Socket = o.srv.socket
+	}
+	return rows, err
+}
+
+func noBinary(tmux string) bool {
+	_, err := exec.LookPath(tmux)
+	return err != nil
+}
+
 func socketIn(home string) string { return filepath.Join(home, "tmux.sock") }
 
 // StateOptions are one state change's writes: ifUnset keeps permission:Bash whichever order Claude's two hooks come in, and a stop id is minted on needs_you only when none stands.
@@ -180,6 +240,34 @@ func StateOptions(reason string, ifUnset bool, state string) []Option {
 		opts = append(opts, Option{Name: OptStopID, Unset: true})
 	}
 	return append(opts, Option{Name: "state", Value: state})
+}
+
+// StopAnsweredOptions marks which route answered the stop; value is "<id>" or "<id> <via>", and empty clears the mark.
+func StopAnsweredOptions(value string) []Option {
+	return []Option{{Name: OptStopAnswered, Value: value, Unset: value == ""}}
+}
+
+// ActivityOptions stamps the pane's activity as a hook does, in UTC, so a key counts as the boat's first sign of life.
+func ActivityOptions(at time.Time) []Option {
+	return []Option{{Name: strings.TrimPrefix(ActivityOption, Prefix), Value: at.UTC().Format(time.RFC3339)}}
+}
+
+// UnsetOptions removes each option quietly: one never set is no error.
+func UnsetOptions(names ...string) []Option {
+	opts := make([]Option, len(names))
+	for i, n := range names {
+		opts[i] = Option{Name: n, Unset: true}
+	}
+	return opts
+}
+
+// MapOptions is the writes that make options match the map, in name order; an empty value unsets the option.
+func MapOptions(values map[string]string) []Option {
+	opts := make([]Option, 0, len(values))
+	for _, n := range slices.Sorted(maps.Keys(values)) {
+		opts = append(opts, Option{Name: n, Value: values[n], Unset: values[n] == ""})
+	}
+	return opts
 }
 
 // setOptionArgs adds -q to -o and -u so a value already set (or never set) does not stop the later writes of the list.

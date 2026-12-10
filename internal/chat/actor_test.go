@@ -45,7 +45,7 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(root, "t.sock")
+	sock := filepath.Join(home, "tmux.sock")
 	t.Cleanup(func() {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 		_ = os.RemoveAll(root)

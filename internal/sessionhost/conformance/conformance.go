@@ -27,8 +27,17 @@ type Subject struct {
 	Plant func(fleet, name string)
 	// CrashFleet ends the fleet's server.
 	CrashFleet func(fleet string)
+	// Stranger runs a server that is not one of the host's, holding a session of that name; option reads the session's @admiral- option off it.
+	Stranger func(t *testing.T, name string) (socket string, option func(string) string)
 	// Hold, called before Run, keeps the host from reconnecting to a lost station.
 	Hold func()
+	// CutRows, called before Run, stops the host's timed reads; cut then cuts the next n rows of a session that
+	// the fleet's server answers with, and left counts those still to cut.
+	CutRows func() (cut func(fleet, session string, n int) (left func() int))
+	// OwnWindowSize reads the window-size set on the pane's window itself, "" for none, and SetOwnWindowSize sets it;
+	// only the backend can, and RestoreSize must leave it as it found it.
+	OwnWindowSize    func(t *testing.T, pane sessionhost.PaneID) string
+	SetOwnWindowSize func(t *testing.T, pane sessionhost.PaneID, value string)
 }
 
 // Factory makes a Subject for one test and cleans it up with t.Cleanup.
@@ -55,7 +64,7 @@ func Run(t *testing.T, factory Factory) {
 	for _, tier := range []struct {
 		name string
 		run  func(*testing.T, Factory, string)
-	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}} {
+	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}} {
 		t.Run(tier.name, func(t *testing.T) { tier.run(t, factory, bot) })
 	}
 }

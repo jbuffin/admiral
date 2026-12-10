@@ -705,6 +705,14 @@ func CleanMessage(text string) string {
 // PasteMessage pastes text into the pane as one bracketed paste, then presses Enter.
 // The text goes to tmux on stdin, never on a command line or through a shell.
 func (s Server) PasteMessage(ctx context.Context, pane, text string) error {
+	if err := s.pasteText(ctx, "admiral-msg-", pane, text, true); err != nil {
+		return err
+	}
+	return s.SendEnter(ctx, pane)
+}
+
+// pasteText pastes text as one bracketed paste and presses no key.
+func (s Server) pasteText(ctx context.Context, prefix, pane, text string, keepLF bool) error {
 	if err := refuseEncoded(pane); err != nil { // before the buffer is loaded
 		return err
 	}
@@ -712,15 +720,15 @@ func (s Server) PasteMessage(ctx context.Context, pane, text string) error {
 	if _, err := rand.Read(b[:]); err != nil {
 		return err
 	}
-	buf := "admiral-msg-" + hex.EncodeToString(b[:])
+	buf := prefix + hex.EncodeToString(b[:])
 	if err := s.LoadBuffer(ctx, buf, text); err != nil {
 		return err
 	}
-	if err := s.PasteBuffer(ctx, pane, buf, true); err != nil {
+	if err := s.PasteBuffer(ctx, pane, buf, keepLF); err != nil {
 		_ = s.DeleteBuffer(ctx, buf)
 		return err
 	}
-	return s.SendEnter(ctx, pane)
+	return nil
 }
 
 func (s Server) SendEscape(ctx context.Context, pane string) error {

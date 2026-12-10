@@ -7,7 +7,6 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 func routineKey(id string) func(*launcher.Request) {
@@ -53,7 +52,7 @@ func TestTheLaunchedOutcomePointsAtItsTriggerRecord(t *testing.T) {
 func TestARoutineLaunchBeforeShipsAreKnownIsAWaitNotARefusal(t *testing.T) {
 	t.Parallel()
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
 		Launcher: &launcher.Launcher{Config: func() *config.Config { return &config.Config{} }},
 	}
 	_, lerr := s.LaunchOrder(launcher.Request{Fleet: "work", Harness: "claude", Dir: t.TempDir(),

@@ -14,7 +14,6 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 func launchPost(t *testing.T, s *Service, body string) *httptest.ResponseRecorder {
@@ -87,7 +86,7 @@ func TestLaunchAPIRefusesWhatAutopilotModeMayNotClaim(t *testing.T) {
 	fl := fleets(t)
 	held := 0
 	s := &Service{
-		Host: sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
+		Host: newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
 		Launcher: &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config {
 			return &config.Config{Fleets: fl, Resources: map[string]config.Resource{"phone": {Capacity: 1}}}
 		}},
@@ -130,7 +129,7 @@ func TestAutopilotLaunchOverTheCapIsRefusedButAHandLaunchIsNot(t *testing.T) {
 	t.Parallel()
 	fl := fleets(t)
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
 		Launcher: &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: 1} }},
 	}
 	s.holdUnlisted(OrderKey{"s", "o1"}, "ship-1", "p", nil)
@@ -151,7 +150,7 @@ func TestAutopilotLaunchWithoutAProvenGuardIsRefusedAndNoticed(t *testing.T) {
 	fl := fleets(t)
 	home := guardedHome(t) // proven in work only
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got through would be a 503
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got through would be a 503
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
 	}
 	dir := t.TempDir()
@@ -204,7 +203,7 @@ func TestAutopilotLaunchOnAnUnknownFleetOrDockIs404AndPostsNoNotice(t *testing.T
 	fl := fleets(t)
 	home := guardedHome(t)
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"),
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"),
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
 	}
 	dir := t.TempDir()
@@ -224,7 +223,7 @@ func TestAnAdmiralBotInstructionLaunchIsNeverBlockedByTheCapButStillCounts(t *te
 	t.Parallel()
 	fl := fleets(t)
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got past the cap is a 503
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got past the cap is a 503
 		Launcher: &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: 2} }},
 	}
 	s.holdUnlisted(OrderKey{"s", "o1"}, "ship-1", "p", nil)

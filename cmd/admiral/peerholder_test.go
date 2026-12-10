@@ -7,7 +7,6 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -26,7 +25,7 @@ func TestARoutinesPeerHolderIsAnotherStationsShipOnAnIssueOrAMooredShipsPR(t *te
 	home := t.TempDir()
 	svc := &ships.Service{
 		// never run, and an empty home, so this station lists no ships
-		Host:           sessionhost.New("tmux", filepath.Join(home, "tmux.sock")),
+		Host:           newTestHost("tmux", filepath.Join(home, "tmux.sock")),
 		Launcher:       &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{} }},
 		StationShips:   func() []json.RawMessage { return []json.RawMessage{peer} },
 		PairedStations: func() map[string]string { return map[string]string{"there": "Studio Mac"} },

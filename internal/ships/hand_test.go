@@ -192,7 +192,7 @@ func TestHandToCommodoreRefusesWhatCannotBeHanded(t *testing.T) {
 		}
 		waitUntil(t, "the pane to die", func() bool {
 			_ = r.s.Host.Sync(context.Background())
-			for _, sess := range r.s.Host.Sessions() {
+			for _, sess := range r.s.sessions() {
 				if sess.Name == "saltpaw" && sess.PaneDead {
 					return true
 				}

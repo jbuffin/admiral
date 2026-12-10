@@ -215,8 +215,13 @@ func (s *Service) crewOf(sh ships.Ship, name string) (sessionhost.Crew, string, 
 	if b.PaneID != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		row, _ := s.rowOf(sh.Session)
-		if raw, err := s.serverOn(row.Socket).ReadPaneOption(ctx, b.PaneID, "crew-transcript"); err == nil {
+		// The pane's number means another pane on another server that holds the ship's name.
+		sock := sessionhost.PaneSocket(b.PaneID)
+		if sock == "" {
+			row, _ := s.rowOf(sh.Session)
+			sock = row.Socket
+		}
+		if raw, err := s.serverOn(sock).ReadPaneOption(ctx, sessionhost.TmuxPane(b.PaneID), "crew-transcript"); err == nil {
 			b.Transcript = ""
 			if sessionhost.ValidCrewTranscriptPath(raw) {
 				b.Transcript = raw
@@ -920,7 +925,9 @@ func (s *Service) view() sessionhost.Servers {
 	case s.Servers != nil:
 		return s.Servers
 	case s.Ships != nil && s.Ships.Host != nil:
-		return sessionhost.StationOnly(s.Ships.Host)
+		if view, _, ok := sessionhost.TmuxServers(s.Ships.Host); ok {
+			return view
+		}
 	}
 	return nil
 }

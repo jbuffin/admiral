@@ -55,3 +55,33 @@ func TestAttachingToAFleetShipUsesItsServersSocket(t *testing.T) {
 		t.Errorf("tmux was called with %q, want only the fleet socket %s", calls, fleetSock)
 	}
 }
+
+// boatShip is oneShip with one crew boat whose pane is listed as pane.
+type boatShip struct {
+	oneShip
+	pane string
+}
+
+func (b boatShip) Crew(string) ([]sessionhost.Crew, bool) {
+	return []sessionhost.Crew{{Session: "ship", Name: "scout", PaneID: b.pane, WindowID: "@1"}}, true
+}
+
+// A name two servers hold must not send a boat's pane number to the other server's pane of that number.
+func TestACrewBoatOfAnotherServerThanItsShipIsRefused(t *testing.T) {
+	t.Parallel()
+	const fleetSock = "/fleet/tmux/a.sock"
+	s := New("/nonexistent/tmux", "/station/tmux.sock", boatShip{pane: "%1@/fleet/tmux/b.sock"})
+	s.Resolve = func(string) (string, sessionhost.Server, *sessionhost.Host, error) {
+		return fleetSock, sessionhost.NewServer("/nonexistent/tmux", fleetSock), nil, nil
+	}
+	mux := http.NewServeMux()
+	s.Routes(mux)
+	req := httptest.NewRequest(http.MethodGet, "/ws/bridge/ship/crew/scout", nil)
+	rw := httptest.NewRecorder()
+
+	mux.ServeHTTP(rw, req)
+
+	if rw.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d for a boat on another server", rw.Code, http.StatusNotFound)
+	}
+}

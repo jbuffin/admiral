@@ -113,6 +113,7 @@ type conn struct {
 	session string
 
 	ready  chan struct{} // closed once the client has attached
+	sock   string        // the server the client attached to
 	client *sessionhost.Client
 	err    error
 
@@ -138,11 +139,15 @@ type watch struct {
 	lastShip shipMsg
 }
 
-var errGone = errors.New("the ship's bridge has closed")
+var (
+	errGone        = errors.New("the ship's bridge has closed")
+	errOtherServer = errors.New("the crew boat is on another tmux server")
+)
 
 // The ship's own pane is looked up in tmux; a crew boat's ids come from the handshake.
 type target struct {
 	crew      bool
+	id        string // the boat's pane id as listed, which names its server
 	pane, win string
 }
 
@@ -197,6 +202,10 @@ func (s *Service) enter(session string, t target, b *browser) (*watch, error) {
 	if err == nil && gone { // the session ended while the client attached
 		err = errGone
 	}
+	// The client may have attached to another server than the one serveCrew saw.
+	if err == nil && t.crew && !sessionhost.PaneOn(t.id, c.sock) {
+		err = errOtherServer
+	}
 	if err != nil {
 		w.leave(b)
 		return nil, err
@@ -221,6 +230,7 @@ func (c *conn) start() {
 		c.fail(err)
 		return
 	}
+	c.sock = sock
 	sizes := c.windowSizes(sock)
 	cl, err := sessionhost.Attach(c.s.Tmux, sock, "="+c.session+":", c.notify)
 	if err != nil {

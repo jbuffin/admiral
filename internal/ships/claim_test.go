@@ -70,7 +70,7 @@ func TestClaimsOfCountsListedShipsOfEveryStatus(t *testing.T) {
 func TestClaimsHoldAnIssueWhileItsLaunchIsPendingOrInFlight(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	s := &Service{Host: sessionhost.New("tmux", home+"/tmux.sock"), Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{} }}}
+	s := &Service{Host: newTestHost("tmux", home+"/tmux.sock"), Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{} }}}
 	const pending, flying = "https://github.com/acme/widgets/issues/31", "https://github.com/acme/widgets/issues/32"
 	s.holdUnlisted(OrderKey{"campaign", pending}, "ship-9", "c1", nil)
 	s.listing[OrderKey{"campaign", pending}] = unlisted{session: "ship-9", panel: "c1", at: s.listing[OrderKey{"campaign", pending}].at, url: pending}
@@ -98,7 +98,7 @@ func TestClaimsHoldAnIssueWhileItsLaunchIsPendingOrInFlight(t *testing.T) {
 func TestLaunchKeepsTheCloneAndSourceRefusalsOfThePostRoute(t *testing.T) {
 	t.Parallel()
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
 		Orders:   oneOrder{},
 		Launcher: &launcher.Launcher{Config: func() *config.Config { return &config.Config{} }},
 	}
@@ -137,7 +137,7 @@ func TestClaimsOfHoldsEveryIssueOfASliceShip(t *testing.T) {
 func TestClaimsHoldEveryIssueOfAPendingSliceLaunch(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	s := &Service{Host: sessionhost.New("tmux", home+"/tmux.sock"), Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{} }}}
+	s := &Service{Host: newTestHost("tmux", home+"/tmux.sock"), Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{} }}}
 	key := OrderKey{"campaign", "c1/" + sliceA}
 	s.holdUnlisted(key, "ship-9", "c1", nil)
 	s.listing[key] = unlisted{session: "ship-9", panel: "c1", at: s.listing[key].at, url: sliceA, issues: []string{sliceA, sliceB}}

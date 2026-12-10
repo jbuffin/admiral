@@ -7,14 +7,13 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 func TestADraftingLaunchThatAsksForACloneIsRefusedBeforeAnyCloneIsMade(t *testing.T) {
 	t.Parallel()
 	fl := fleets(t)
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"),
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"),
 		Launcher: &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return &config.Config{Fleets: fl} }},
 	}
 	rec := launchPost(t, s, `{"fleet":"work","harness":"claude","clone":true,"text":"https://github.com/o/r","drafting":true,"skill":{"kind":"skill","name":"wayfinder"}}`)
@@ -27,7 +26,7 @@ func TestADraftingLaunchIgnoresAutopilotSoTheCapAndTheGuardNeverRefuseIt(t *test
 	t.Parallel()
 	fl := fleets(t)
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
 		Launcher: &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: 1} }},
 	}
 	s.holdUnlisted(OrderKey{"s", "o1"}, "ship-1", "p", nil)

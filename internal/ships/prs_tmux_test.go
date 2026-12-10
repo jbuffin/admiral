@@ -290,7 +290,7 @@ func TestACleanExitMoorsTheShipWithItsCarriedPRsMergedWithTheReports(t *testing.
 			r.exit(t, "0")
 			waitUntil(t, "the ship to leave its pane", func() bool {
 				_ = r.s.Host.Sync(context.Background())
-				for _, sess := range r.s.Host.Sessions() {
+				for _, sess := range r.s.sessions() {
 					if sess.Name == "saltpaw" {
 						return false
 					}

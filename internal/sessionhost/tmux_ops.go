@@ -17,6 +17,12 @@ type serverOps struct {
 	missing bool // no tmux binary
 }
 
+// typing is the server that input calls go through: no forced UTF-8, so the locale stays the caller's, and stderr in errors, so a failed keystroke says why.
+func (o serverOps) typing() Server { return o.srv.WithoutUTF8().StderrErrors() }
+
+// A warning tmux prints on stderr must not become part of what a pane read answers.
+func (o serverOps) reading() Server { return o.srv.StderrErrors() }
+
 func (o serverOps) ready(ctx context.Context) error {
 	if o.missing {
 		return ErrHostUnavailable
@@ -24,15 +30,26 @@ func (o serverOps) ready(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// Across the tmux versions the repo supports a missing target is "can't find ..." or "no such ...", and a socket nothing listens on means no session.
+// needPane refuses an empty pane id, which tmux would take to mean its current pane.
+func needPane(pane PaneID) error {
+	if pane == "" {
+		return fmt.Errorf("%w: no pane id", ErrPaneGone)
+	}
+	return nil
+}
+
+// Across the tmux versions the repo supports a missing target is "can't find ..." or "no such ...".
+// deadServer is a socket nothing listens on, which holds no session but cannot say a pane is gone.
+func deadServer(text string) bool {
+	return strings.Contains(text, "no server running") || noSocketAnswers(errors.New(text))
+}
+
 func missingSession(text string) bool {
-	return strings.Contains(text, "can't find session") || strings.Contains(text, "no such session") ||
-		strings.Contains(text, "no server running") || noSocketAnswers(errors.New(text))
+	return strings.Contains(text, "can't find session") || strings.Contains(text, "no such session") || deadServer(text)
 }
 
 func missingPane(text string) bool {
-	return strings.Contains(text, "can't find pane") || strings.Contains(text, "no such pane") || strings.Contains(text, "no such window") ||
-		strings.Contains(text, "no server running") || noSocketAnswers(errors.New(text))
+	return strings.Contains(text, "can't find pane") || strings.Contains(text, "no such pane") || strings.Contains(text, "no such window")
 }
 
 // classify names a missing session or pane in err with the package's errors; any other failure is err itself.
@@ -46,6 +63,8 @@ func classify(err error, pane bool) error {
 	}
 	text := err.Error()
 	switch {
+	case pane && deadServer(text):
+		return fmt.Errorf("%w: %s", ErrHostUnavailable, strings.TrimSpace(text))
 	case pane && missingPane(text):
 		return fmt.Errorf("%w: %s", ErrPaneGone, strings.TrimSpace(text))
 	case !pane && missingSession(text):
@@ -54,14 +73,31 @@ func classify(err error, pane bool) error {
 	return err
 }
 
+// paneError is classify for input and reads on a pane, saying only what tmux said: HTTP replies quote it.
+func paneError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return saidError{kind: classify(err, true), said: err}
+}
+
+type saidError struct{ kind, said error }
+
+func (e saidError) Error() string   { return e.said.Error() }
+func (e saidError) Unwrap() []error { return []error{e.kind, e.said} }
+
 // paneCall runs a tmux call on a pane.
 func (o serverOps) paneCall(ctx context.Context, c call) (string, error) {
+	return o.paneCallOn(ctx, o.srv, c)
+}
+
+func (o serverOps) paneCallOn(ctx context.Context, srv Server, c call) (string, error) {
 	if err := o.ready(ctx); err != nil {
 		return "", err
 	}
 	c.ctx = ctx
-	out, err := o.srv.run(c)
-	return out, classify(err, true)
+	out, err := srv.run(c)
+	return out, paneError(err)
 }
 
 func sessionTarget(name string) string { return "=" + name + ":" }
@@ -100,6 +136,24 @@ func (o serverOps) KillSession(ctx context.Context, name string) error {
 	return classify(err, false)
 }
 
+func (o serverOps) KillTarget(ctx context.Context, t Target) error {
+	if err := o.onThisServer(t); err != nil {
+		return err
+	}
+	if t.Pane != "" {
+		return o.KillPane(ctx, t.Pane)
+	}
+	return o.KillSession(ctx, t.Session)
+}
+
+// onThisServer refuses a Target naming another server: its name here is another session's.
+func (o serverOps) onThisServer(t Target) error {
+	if t.Socket == "" || t.Pane == "" && sameFile(t.Socket, o.srv.socket) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s is not the server of this Ops", ErrHostUnavailable, t.Socket)
+}
+
 func (o serverOps) KillPane(ctx context.Context, pane PaneID) error {
 	_, err := o.paneCall(ctx, call{args: []string{"kill-pane", "-t", string(pane)}})
 	return err
@@ -132,6 +186,9 @@ var optionName = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
 func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) error {
 	if err := o.ready(ctx); err != nil {
+		return err
+	}
+	if err := o.onThisServer(t); err != nil {
 		return err
 	}
 	if len(opts) == 0 {
@@ -175,7 +232,7 @@ func tooBig(cmds [][]string) bool {
 // display reads format on the target; tmux answers an empty line for a missing target, so the pane id leads the answer to prove it exists.
 func (o serverOps) display(ctx context.Context, t Target, format string) (string, error) {
 	target, pane := t.tmux()
-	out, err := o.paneCall(ctx, call{utf8After: true, args: []string{"display-message", "-p", "-t", target, "#{pane_id}|" + format}})
+	out, err := o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: []string{"display-message", "-p", "-t", target, "#{pane_id}|" + format}})
 	if err != nil {
 		if !pane {
 			err = classify(err, false)
@@ -195,6 +252,9 @@ func (o serverOps) display(ctx context.Context, t Target, format string) (string
 func (o serverOps) ReadOption(ctx context.Context, t Target, name string) (string, error) {
 	if !optionName.MatchString(name) {
 		return "", fmt.Errorf("sessionhost: %q is not an option name", name)
+	}
+	if err := o.onThisServer(t); err != nil {
+		return "", err
 	}
 	return o.display(ctx, t, "#{"+Prefix+name+"}")
 }
@@ -222,6 +282,16 @@ func (o serverOps) ReadSession(ctx context.Context, name string) (Session, error
 		}
 	}
 	return Session{}, fmt.Errorf("%w: %s, or its options could not be read", ErrNoSession, name)
+}
+
+func (o serverOps) EndHarnessOf(ctx context.Context, t Target, reason string, grace time.Duration) error {
+	if t.Pane != "" {
+		return fmt.Errorf("sessionhost: a harness is ended by its session, not by pane %q", t.Pane)
+	}
+	if err := o.onThisServer(t); err != nil {
+		return err
+	}
+	return o.EndHarness(ctx, t.Session, reason, grace)
 }
 
 func (o serverOps) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
@@ -252,14 +322,67 @@ func (o serverOps) EndHarness(ctx context.Context, session, reason string, grace
 }
 
 func (o serverOps) Resize(ctx context.Context, pane PaneID, cols, rows int) (Size, error) {
-	if _, err := o.paneCall(ctx, call{args: []string{"resize-window", "-t", string(pane), "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}}); err != nil {
+	if err := o.resizeWindow(ctx, pane, cols, rows); err != nil {
 		return Size{}, err
 	}
 	return o.windowSize(ctx, pane)
 }
 
+func (o serverOps) resizeWindow(ctx context.Context, pane PaneID, cols, rows int) error {
+	_, err := o.paneCall(ctx, call{args: []string{"resize-window", "-t", string(pane), "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}})
+	return err
+}
+
 func (o serverOps) ResetSize(ctx context.Context, pane PaneID) (Size, error) {
 	if _, err := o.paneCall(ctx, call{args: []string{"set-option", "-wu", "-t", string(pane), "window-size"}}); err != nil {
+		return Size{}, err
+	}
+	return o.windowSize(ctx, pane)
+}
+
+// Grow resizes only a window smaller than asked, to the larger of each side, and keeps in the memo what RestoreSize puts back; the memo says Grown even when a later step fails.
+func (o serverOps) Grow(ctx context.Context, pane PaneID, cols, rows int) (Size, SizeMemo, error) {
+	if err := needPane(pane); err != nil {
+		return Size{}, SizeMemo{}, err
+	}
+	cur, err := o.windowSize(ctx, pane)
+	if err != nil {
+		return Size{}, SizeMemo{}, err
+	}
+	memo := SizeMemo{Before: cur}
+	if cur.Cols >= cols && cur.Rows >= rows {
+		return cur, memo, nil
+	}
+	own, err := o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: []string{"show-options", "-wqv", "-t", string(pane), "window-size"}})
+	if err != nil {
+		return Size{}, SizeMemo{}, err
+	}
+	memo.Own = strings.TrimSpace(own)
+	if err := o.resizeWindow(ctx, pane, max(cur.Cols, cols), max(cur.Rows, rows)); err != nil {
+		return Size{}, SizeMemo{}, err
+	}
+	memo.Grown = true
+	took, err := o.windowSize(ctx, pane)
+	return took, memo, err
+}
+
+// RestoreSize undoes a Grow that grew; resize-window pins window-size to manual, so the window's own value goes back too.
+func (o serverOps) RestoreSize(ctx context.Context, pane PaneID, memo SizeMemo) (Size, error) {
+	if err := needPane(pane); err != nil {
+		return Size{}, err
+	}
+	if !memo.Grown {
+		return o.windowSize(ctx, pane)
+	}
+	// No size is read until window-size is back, so a failed read cannot leave it manual.
+	if err := o.resizeWindow(ctx, pane, memo.Before.Cols, memo.Before.Rows); err != nil {
+		return Size{}, err
+	}
+	args := []string{"set-option", "-wu", "-t", string(pane), "window-size"}
+	if memo.Own != "" {
+		args = []string{"set-option", "-w", "-t", string(pane), "window-size", memo.Own}
+	}
+	if _, err := o.paneCall(ctx, call{args: args}); err != nil {
 		return Size{}, err
 	}
 	return o.windowSize(ctx, pane)
@@ -278,24 +401,65 @@ func (o serverOps) windowSize(ctx context.Context, pane PaneID) (Size, error) {
 }
 
 func (o serverOps) PasteMessage(ctx context.Context, pane PaneID, text string) error {
+	if err := needPane(pane); err != nil {
+		return err
+	}
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	return classify(o.srv.PasteMessage(ctx, string(pane), text), true)
+	return paneError(o.typing().PasteMessage(ctx, string(pane), text))
+}
+
+func (o serverOps) Paste(ctx context.Context, pane PaneID, text string, keepLF bool) error {
+	if err := needPane(pane); err != nil {
+		return err
+	}
+	if err := o.ready(ctx); err != nil {
+		return err
+	}
+	// A resumed conversation's prompt is what pastes without Enter, and its buffer says so.
+	return paneError(o.srv.pasteText(ctx, "admiral-resume-", string(pane), text, keepLF))
 }
 
 func (o serverOps) SendText(ctx context.Context, pane PaneID, text string) error {
-	_, err := o.paneCall(ctx, call{args: []string{"send-keys", "-t", string(pane), "-l", "--", text}})
+	if err := needPane(pane); err != nil {
+		return err
+	}
+	_, err := o.paneCallOn(ctx, o.typing(), call{args: []string{"send-keys", "-t", string(pane), "-l", "--", text}})
 	return err
 }
 
 func (o serverOps) SendKey(ctx context.Context, pane PaneID, key Key) error {
-	_, err := o.paneCall(ctx, call{args: []string{"send-keys", "-t", string(pane), string(key)}})
+	if err := needPane(pane); err != nil {
+		return err
+	}
+	_, err := o.paneCallOn(ctx, o.typing(), call{args: []string{"send-keys", "-t", string(pane), string(key)}})
 	return err
 }
 
+func (o serverOps) ReadSessionOption(ctx context.Context, session, name string) (string, error) {
+	if !optionName.MatchString(name) {
+		return "", fmt.Errorf("sessionhost: %q is not an option name", name)
+	}
+	if err := o.ready(ctx); err != nil {
+		return "", err
+	}
+	// -q also hides a missing session, so the session is checked first.
+	if _, err := o.srv.run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + session}}); err != nil {
+		return "", classify(err, false)
+	}
+	out, err := o.srv.run(call{ctx: ctx, args: []string{"show-options", "-qv", "-t", sessionTarget(session), Prefix + name}})
+	if err != nil {
+		return "", classify(err, false)
+	}
+	return strings.TrimSpace(out), nil
+}
+
 func (o serverOps) Capture(ctx context.Context, pane PaneID) (string, error) {
-	return o.paneCall(ctx, call{utf8After: true, args: []string{"capture-pane", "-p", "-J", "-t", string(pane)}})
+	if err := needPane(pane); err != nil {
+		return "", err
+	}
+	return o.paneCallOn(ctx, o.reading(), call{utf8After: true, args: []string{"capture-pane", "-p", "-J", "-t", string(pane)}})
 }
 
 func (o serverOps) ReadPaneStartCommand(ctx context.Context, pane PaneID) (string, error) {

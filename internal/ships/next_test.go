@@ -45,7 +45,7 @@ func (r *nextRig) turn(t *testing.T, state, reason string) {
 	}
 	waitUntil(t, "the host to see the turn", func() bool {
 		_ = r.s.Host.Sync(context.Background())
-		for _, sess := range r.s.Host.Sessions() {
+		for _, sess := range r.s.sessions() {
 			if sess.Name == "saltpaw" {
 				return sess.State == state && sess.Reason == reason
 			}

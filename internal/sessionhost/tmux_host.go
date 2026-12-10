@@ -22,7 +22,12 @@ type tmuxHost struct {
 }
 
 func newTmuxHost(home string, fleets func() []string) *tmuxHost {
-	h := &tmuxHost{tmuxOps: newTmuxOps(home, fleets)}
+	return hostOver(newTmuxOps(home, fleets))
+}
+
+func hostOver(ops tmuxOps) *tmuxHost {
+	h := &tmuxHost{tmuxOps: ops}
+	home := ops.home
 	h.host = New(h.tmux, socketIn(home))
 	if h.missing {
 		h.view = StationOnly(h.host)
@@ -97,11 +102,8 @@ func (h *tmuxHost) StartSession(ctx context.Context, spec SessionSpec) (PaneID, 
 		return "", err
 	}
 	if spec.Fleet != "" {
-		if err := h.set.Ensure(ctx, socket); err != nil {
-			if ctx.Err() != nil {
-				return "", ctx.Err()
-			}
-			return "", fmt.Errorf("%w: %v", ErrHostUnavailable, err)
+		if err := h.ensure(ctx, socket); err != nil {
+			return "", err
 		}
 	}
 	pane, err := h.startOn(ctx, socket, spec)
@@ -112,6 +114,35 @@ func (h *tmuxHost) StartSession(ctx context.Context, spec SessionSpec) (PaneID, 
 		}
 	}
 	return pane, err
+}
+
+func (h *tmuxHost) EnsureFleet(ctx context.Context, fleet string) error {
+	if h.missing {
+		return ErrHostUnavailable
+	}
+	socket, err := h.fleetSocket(fleet)
+	if err != nil {
+		return err
+	}
+	return h.ensure(ctx, socket)
+}
+
+func (h *tmuxHost) ensure(ctx context.Context, socket string) error {
+	if err := h.set.Ensure(ctx, socket); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w: %v", ErrHostUnavailable, err)
+	}
+	return nil
+}
+
+// SyncSocket reads one server alone, for a caller that knows where it just wrote; it never waits on another.
+func (h *tmuxHost) SyncSocket(ctx context.Context, socket string) error {
+	if h.set == nil {
+		return ErrHostUnavailable
+	}
+	return h.set.SyncSocket(ctx, socket)
 }
 
 func (h *tmuxHost) Snapshot() ([]Session, map[string]bool) {
@@ -142,6 +173,10 @@ func (h *tmuxHost) Unreadable() []string { return h.view.Unreadable() }
 func (h *tmuxHost) gate(fleet string) (string, error) {
 	if fleet == "" {
 		return "", nil
+	}
+	// With no fleet list a read can still wait on the fleet's plain socket; only a start refuses.
+	if h.fleets == nil {
+		return FleetSocket(h.home, fleet, nil)
 	}
 	return h.fleetSocket(fleet)
 }
@@ -189,10 +224,12 @@ func (h *tmuxHost) Sync(ctx context.Context) error {
 		return ErrHostUnavailable
 	}
 	servers := []*Host{h.host}
-	socks, members, _, gone := h.set.memberList()
-	for i, m := range members {
-		if !gone[i] && h.set.State(socks[i]) == MemberUp {
-			servers = append(servers, m.host)
+	if h.set != nil {
+		socks, members, _, gone := h.set.memberList()
+		for i, m := range members {
+			if !gone[i] && h.set.State(socks[i]) == MemberUp {
+				servers = append(servers, m.host)
+			}
 		}
 	}
 	errs := make([]error, len(servers))

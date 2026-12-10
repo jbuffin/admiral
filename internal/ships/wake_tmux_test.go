@@ -96,7 +96,7 @@ exit "$(cat "` + rec + `/exit")"
 		Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{root}, WakeReviewers: []string{"alice"},
 			Harnesses: []config.Harness{claude()}},
 			{Key: "home", Name: "Home", SearchRoots: []string{root}, Harnesses: []config.Harness{claude()}}}}
-	h := sessionhost.New(tmux, sock)
+	h := newTestHost(tmux, sock)
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go h.Run(ctx)
@@ -184,7 +184,7 @@ func (r *wakeRig) options(t *testing.T, session string) map[string]string {
 	if err := r.s.Host.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, sess := range r.s.Host.Sessions() {
+	for _, sess := range r.s.sessions() {
 		if sess.Name == session {
 			return sess.Options
 		}
@@ -407,7 +407,7 @@ func TestAWokenShipThatEndsWithNoPRLeavesNoRecordAndLogsHowTheRoundEnded(t *test
 			// an anchor the `ended` marker, which the log writes after the round's record.
 			waitUntil(t, "the ship's end", func() bool {
 				_ = r.s.Host.Sync(context.Background())
-				for _, sess := range r.s.Host.Sessions() {
+				for _, sess := range r.s.sessions() {
 					if sess.Name == "saltpaw" {
 						return c.status != "0" && sess.Options[sessionhost.OptEnded] != ""
 					}
@@ -505,7 +505,7 @@ func TestDismissingAMooredShipWhileItsWakeIsParkedLeavesNoShipAndNoWokenEvent(t 
 	if err := r.s.Host.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, sess := range r.s.Host.Sessions() {
+	for _, sess := range r.s.sessions() {
 		if sess.Name == "saltpaw" {
 			t.Errorf("session %s is live after the dismiss won", sess.Name)
 		}

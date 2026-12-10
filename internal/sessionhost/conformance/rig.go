@@ -23,7 +23,12 @@ type rig struct {
 	ops        func() sessionhost.Ops
 	plant      func(fleet, name string)
 	crashFleet func(fleet string)
+	stranger   func(*testing.T, string) (string, func(string) string)
 	hold       func()
+
+	ownWindowSize    func(*testing.T, sessionhost.PaneID) string
+	setOwnWindowSize func(*testing.T, sessionhost.PaneID, string)
+	cutRows          func() func(string, string, int) func() int
 }
 
 // idleRig is a host that has not been run.
@@ -33,7 +38,8 @@ func idleRig(t *testing.T, factory Factory, bot string) (*rig, context.CancelFun
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	t.Cleanup(cancel)
 	return &rig{t: t, ctx: ctx, h: s.Host, crash: s.Crash, bot: bot,
-		fleets: s.Fleets, ops: s.Ops, plant: s.Plant, crashFleet: s.CrashFleet, hold: s.Hold}, cancel
+		fleets: s.Fleets, ops: s.Ops, plant: s.Plant, crashFleet: s.CrashFleet, stranger: s.Stranger, hold: s.Hold,
+		ownWindowSize: s.OwnWindowSize, setOwnWindowSize: s.SetOwnWindowSize, cutRows: s.CutRows}, cancel
 }
 
 // newRig runs the host and waits until it has read once.

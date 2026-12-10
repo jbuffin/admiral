@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 const (
@@ -249,7 +248,7 @@ func TestAnswerAllRefusesInTheOrderTheCodeReachesTheErrors(t *testing.T) {
 	t.Run("ships that are not known yet is 503 once the request ends", func(t *testing.T) {
 		a := newAnswerRig(t, 3)
 		a.stacked(t, "/commodore resume run-7")
-		a.s.Host = sessionhost.New("tmux", t.TempDir()+"/tmux.sock") // never run: not ready
+		a.s.Host = newTestHost("tmux", t.TempDir()+"/tmux.sock") // never run: not ready
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel() // the wake waits for the host's first read until the request ends
 		req := httptest.NewRequest("POST", "/api/ships/saltpaw/answer-review", strings.NewReader(stackBody)).WithContext(ctx)

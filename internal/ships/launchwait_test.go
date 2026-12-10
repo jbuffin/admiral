@@ -12,7 +12,6 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // hostRig is a service whose host runs real tmux through a symlink the test can remove.
@@ -60,7 +59,7 @@ func newHostRig(t *testing.T) *hostRig {
 		t.Fatal(err)
 	}
 	r.mooredFixture = mooredService(t, nil)
-	r.s.Host = sessionhost.New(r.link, r.sock)
+	r.s.Host = newTestHost(r.link, r.sock)
 	r.s.Orders = sliceOrders{}
 	r.s.Launcher.Tmux = r.link
 	ctx, stop := context.WithCancel(context.Background())
@@ -154,7 +153,7 @@ func TestAnAutopilotLaunchBeforeTheHostsFirstReadIsRefusedByTheCapOnceItLands(t 
 	r := newWakeRig(t, 1)
 	r.mustLaunch(t, nil) // the one ship the cap allows
 	s2 := r.restarted()
-	s2.Host = sessionhost.New(r.s.Launcher.Tmux, r.s.Launcher.Socket)
+	s2.Host = newTestHost(r.s.Launcher.Tmux, r.s.Launcher.Socket)
 	hostCtx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	pc := newParkedCtx(context.Background())
