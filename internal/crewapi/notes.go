@@ -9,7 +9,8 @@ import (
 	"github.com/jbuffin/admiral/internal/crew"
 )
 
-const maxNoteText = 500
+// MaxNoteText is the longest fact, in bytes, an edit can save.
+const MaxNoteText = 500
 
 type noteTarget struct {
 	Scope string `json:"scope"`
@@ -67,7 +68,7 @@ func (s *Service) serveNotes(w http.ResponseWriter, r *http.Request) {
 	case req.Note == "":
 		writeError(w, http.StatusBadRequest, "note is required")
 		return
-	case req.Op == "edit" && len(req.Text) > maxNoteText:
+	case req.Op == "edit" && len(req.Text) > MaxNoteText:
 		writeError(w, http.StatusBadRequest, "text is over 500 bytes")
 		return
 	case req.Op == "move":

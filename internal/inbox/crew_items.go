@@ -19,6 +19,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/crew"
+	"github.com/jbuffin/admiral/internal/crewapi"
 )
 
 // The crew kinds live only in the AdmiralSession directory: Admiral writes them from a run's report, and only an answer writes to the fleet's crew.
@@ -32,8 +33,8 @@ const (
 	maxNotesPerMem = 3
 	maxRoleChars   = 64
 	reportVersion  = 2
-	// The longest saved line a proposal can name: the date and a 64-character session name ahead of a full note.
-	maxReplacesChars = len("YYYY-MM-DD (") + 64 + len("): ") + maxNoteChars
+	// The longest saved line a proposal can name: the date and a 64-character session name ahead of the longest edited fact.
+	maxReplacesChars = len("YYYY-MM-DD (") + 64 + len("): ") + crewapi.MaxNoteText
 )
 
 // A processing proposal takes no decision; one with no status counts as checked.

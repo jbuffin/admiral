@@ -484,8 +484,8 @@ func TestBadNotesAreSkippedOneByOneAndTheRestAreKept(t *testing.T) {
 		good("3"),
 		good("4 is over the cap of three per member"),
 		noteOf("lookout", "reviewer", "fleet", "", "lookout fact", nil, false),
-		noteOf("gunner", "reviewer", "fleet", "", "replaces a line too long to be a saved one", savedLine(380), false),
-		noteOf("gunner", "reviewer", "fleet", "", "replaces the longest saved line", savedLine(379), false),
+		noteOf("gunner", "reviewer", "fleet", "", "replaces a line too long to be a saved one", savedLine(580), false),
+		noteOf("gunner", "reviewer", "fleet", "", "replaces the longest saved line", savedLine(579), false),
 	}
 	if err := inbox.WriteCrewItems(crewRun(home), reportOf(map[string]any{"notes": notes})); err != nil {
 		t.Fatal(err)
