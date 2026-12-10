@@ -1376,7 +1376,10 @@ func (l *Launcher) createSession(sock, fleet, session, dir string, opts, paneOpt
 	} else if l.Fleets != nil {
 		spec.Fleet = fleet
 	}
-	_, err := ops.StartSession(context.Background(), spec)
+	// A server that never answers must not hold the launch.
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	_, err := ops.StartSession(ctx, spec)
 	var limit *sessionhost.LimitError
 	if errors.As(err, &limit) {
 		return refuse(http.StatusBadRequest, "%s", limit.Msg)

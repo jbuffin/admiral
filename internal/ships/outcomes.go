@@ -315,20 +315,20 @@ func (s *Service) retryEnded(sess sessionhost.Session) {
 // killShip kills whether or not the log works, but removes the files only once
 // `ended` is in the log. Dismiss must run observe first, so that tr.end exists to be set.
 func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) error {
-	marked := false
-	sess, found := s.find(name)
-	if found {
-		marked = sess.Options[sessionhost.OptEnded] != ""
+	// With no one row there is no server to name, and a kill by name alone could end another session.
+	sess, found, err := s.findOne(name)
+	if err != nil {
+		return err
 	}
-	kept := keepInbox && found && s.keepInbox(sess)
+	if !found {
+		return ErrNotFound
+	}
+	marked := sess.Options[sessionhost.OptEnded] != ""
+	kept := keepInbox && s.keepInbox(sess)
 	s.mu.Lock()
 	tr := s.tracks[name] // before the kill, so a pass can't prune it from under us
 	s.mu.Unlock()
-	target := sessionhost.SessionTarget(name)
-	if found {
-		target.Socket = sess.Socket
-	}
-	if err := s.Host.KillTarget(ctx, target); err != nil {
+	if err := s.Host.KillTarget(ctx, sessionhost.Target{Session: name, Socket: sess.Socket}); err != nil {
 		if kept {
 			_ = s.State.DropInbox(name)
 		}
