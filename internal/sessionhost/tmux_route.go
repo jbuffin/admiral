@@ -224,8 +224,7 @@ func (o tmuxOps) fleetSocket(fleet string) (string, error) {
 	return FleetSocket(o.home, fleet, o.fleets())
 }
 
-// mayLaunch is every launch's name check, on the answers of the servers asked; listed already hold the name by the view.
-// It waits for the station and the target only: another that is silent holds nothing (ADR 0070).
+// mayLaunch is both launch paths' name check; a silent server holds no launch unless it is the station, the target or listed.
 func (o tmuxOps) mayLaunch(name, target string, yes, silent, listed []string) error {
 	if len(yes) > 0 {
 		return fmt.Errorf("%w: %s", ErrSessionExists, name)

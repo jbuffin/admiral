@@ -204,3 +204,30 @@ func TestOpsNameLookupWithASilentStation(t *testing.T) {
 		t.Errorf("the refused kill ended p: %v", err)
 	}
 }
+
+// An unrelated hung server holds no name (ADR 0070), a fleet session's included.
+func TestOpsWritesToAFleetSessionBesideAnUnrelatedSilentServer(t *testing.T) {
+	tmux := needTmux(t)
+	home, _ := tmuxRig(t, tmux)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ops := Open(home, nil)
+	if _, err := ops.StartSession(ctx, SessionSpec{Name: "here", Dir: t.TempDir(), Argv: []string{"/bin/cat"}, Anchor: true}); err != nil {
+		t.Fatalf("StartSession: %v", err)
+	}
+	dir, err := EnsureTmuxDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fleet := filepath.Join(dir, "alpha.sock")
+	if out, err := exec.Command(tmux, "-f", "/dev/null", "-S", fleet, "new-session", "-d", "-s", "p", "/bin/cat").CombinedOutput(); err != nil {
+		t.Fatalf("planting: %v: %s", err, out)
+	}
+	dropOn(t, filepath.Join(dir, "silent.sock"))
+	if err := ops.SetOptions(ctx, SessionTarget("p"), []Option{{Name: "title", Value: "written"}}); err != nil {
+		t.Fatalf("SetOptions on a fleet session with an unrelated server silent: %v", err)
+	}
+	if got, err := ops.ReadOption(ctx, SessionTarget("p"), "title"); err != nil || got != "written" {
+		t.Errorf("title = %q, %v; want written", got, err)
+	}
+}
