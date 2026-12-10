@@ -404,7 +404,7 @@ func (o serverOps) Paste(ctx context.Context, pane PaneID, text string, keepLF b
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	// A resumed conversation's prompt is what pastes without Enter, and its buffer says so.
+	// What pastes without Enter is a resumed conversation's prompt or a crew send; both use the buffer named for the first.
 	return paneError(o.srv.pasteText(ctx, "admiral-resume-", string(pane), text, keepLF))
 }
 

@@ -145,8 +145,8 @@ func TestSetPaneBatchesWritesEveryPaneInOneTmuxInvocation(t *testing.T) {
 	}
 }
 
-// The hook's state write moves from StateCall to the state-rule options; a pane must read the same after either.
-func TestSetPaneBatchesWithStateOptionsLeavesThePaneAsTodaysCallDoes(t *testing.T) {
+// A pane must read the same after the state-rule options as after StateCall.
+func TestSetPaneBatchesWithStateOptionsLeavesThePaneAsStateCallDoes(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
 	for name, tc := range map[string]struct {
@@ -188,7 +188,7 @@ func TestSetPaneBatchesWithStateOptionsLeavesThePaneAsTodaysCallDoes(t *testing.
 					want, got = strconv.FormatBool(want != ""), strconv.FormatBool(got != "")
 				}
 				if got != want {
-					t.Errorf("%s = %q, want %q as today's call leaves it", option, got, want)
+					t.Errorf("%s = %q, want %q as StateCall leaves it", option, got, want)
 				}
 			}
 		})

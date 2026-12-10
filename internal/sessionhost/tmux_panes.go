@@ -52,6 +52,7 @@ func (o serverOps) SetPaneBatches(ctx context.Context, list []PaneBatch) error {
 }
 
 // commandLine is cmds as one string for tmux to parse, where single quotes take everything but a quote as it is.
+// It relies on `if -F` not expanding formats in its command; the one caller's path passed ValidCrewTranscriptPath.
 func commandLine(cmds [][]string) (string, error) {
 	var lines []string
 	for _, c := range cmds {
