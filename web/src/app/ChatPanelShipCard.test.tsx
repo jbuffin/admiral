@@ -214,3 +214,21 @@ test('a scout without findings shows Failed and no Findings button', async () =>
   expect(el.textContent).not.toContain('Result unknown');
   expect(screen.queryByRole('button', { name: 'Findings' })).toBeNull();
 });
+
+test('a ship link AdmiralBot writes in a reply opens the ship in the same window, and its external link still opens a new tab', async () => {
+  vi.stubGlobal('fetch', async (url: string) =>
+    url.endsWith('/session')
+      ? new Response(JSON.stringify({ fleet: 'alpha', running: true, state: 'idle', questions: [], messages: [{ id: 'm1', kind: 'message', role: 'assistant', text: 'See [calm-otter](/app/ships/calm-otter?fleet=alpha) and [PR #7](https://github.com/acme/api/pull/7).', at: '2026-01-02T03:04:05Z' }] }))
+      : new Response('{}'),
+  );
+  render(<ChatPanel surface={surface} title phone />);
+  const ship = await screen.findByRole('link', { name: 'calm-otter' });
+  expect(ship.getAttribute('target')).toBeNull();
+  fireEvent.click(ship);
+  expect(nav.go.mock.calls).toEqual([['/app/ships/calm-otter', '?fleet=alpha']]);
+  const pr = screen.getByRole('link', { name: 'PR #7' });
+  expect(pr.getAttribute('target')).toBe('_blank');
+  expect(pr.getAttribute('rel')).toBe('noopener noreferrer');
+  fireEvent.click(pr);
+  expect(nav.go).toHaveBeenCalledTimes(1);
+});
