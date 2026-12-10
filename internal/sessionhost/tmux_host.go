@@ -71,6 +71,10 @@ func (h *tmuxHost) fleetLost(socket string) bool {
 // StartSession on a fleet brings its server up first, and refuses a name the view or the two servers
 // the launch touches hold; another server that is silent holds no launch. The check is not atomic.
 func (h *tmuxHost) StartSession(ctx context.Context, spec SessionSpec) (PaneID, error) {
+	// Only Run discovers the fleet servers, so a fleet start before it would wait out ctx.
+	if spec.Fleet != "" && !h.started.Load() {
+		return "", fmt.Errorf("%w: Run has not started", ErrHostUnavailable)
+	}
 	if err := h.ready(ctx); err != nil {
 		return "", err
 	}
@@ -78,7 +82,7 @@ func (h *tmuxHost) StartSession(ctx context.Context, spec SessionSpec) (PaneID, 
 	if err != nil {
 		return "", err
 	}
-	if spec.Fleet != "" || h.started.Load() {
+	if h.started.Load() {
 		if err := h.AwaitRead(ctx, spec.Fleet); err != nil {
 			return "", err
 		}
