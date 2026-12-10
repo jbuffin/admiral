@@ -373,7 +373,15 @@ func TestSetShipOptionsWritesAFleetShipWhileTheStationIsLost(t *testing.T) {
 	f.ship(t, f.fleetSock("a"), "alpha")
 	// A station with no session sends no Reset, which is what the test waits on below.
 	f.ship(t, f.stationSock, "keel")
-	f.isListed(t, "alpha", "keel")
+	// Sync reads every server before it returns, so the list is complete without a wait.
+	if err := f.s.Host.Sync(f.ctx); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	for _, name := range []string{"alpha", "keel"} {
+		if _, ok := f.listed(name); !ok {
+			t.Fatalf("%s is not listed after Sync", name)
+		}
+	}
 	if err := os.WriteFile(deaf, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
