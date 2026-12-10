@@ -140,10 +140,24 @@ func TestEndHarnessThroughOpsEndsTheShipNotTheActiveCrewPane(t *testing.T) {
 	if out, err := exec.Command(tmux, "-S", h.Socket(), "set-option", "-p", "-t", crew, "@admiral-crew-name", "scout").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	events, unsubscribe := h.Subscribe()
+	defer unsubscribe()
+	// The host reports a death only of a pane it has seen alive.
+	if err := h.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := OpenAt(tmux, h.Socket()).EndHarness(ctx, "flagship", "wall_clock:60", 2*time.Second); err != nil {
 		t.Fatalf("EndHarness: %v", err)
 	}
-	waitDead(t, h, "flagship")
+	// A death never reported hangs here until the test binary's own deadline.
+	for e := range events {
+		if e.Kind == PaneDied && e.Session == "flagship" {
+			break
+		}
+		if s, _ := sessionNamed(h, "flagship"); e.Kind == Lagged && s.PaneDead {
+			break
+		}
+	}
 	if dead, err := exec.Command(tmux, "-S", h.Socket(), "display-message", "-p", "-t", crew, "#{pane_dead}").Output(); err != nil || strings.TrimSpace(string(dead)) != "0" {
 		t.Errorf("the crew pane's dead flag = %q (%v), want 0: only the ship's harness ends", dead, err)
 	}
