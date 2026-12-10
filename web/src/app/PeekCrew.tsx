@@ -44,7 +44,8 @@ function Check({ n }: { n: CrewNote }) {
   const { stamp, fact } = covered ? splitNote(shown(n.check_ref ?? '')) : { stamp: '', fact: shown(n.check_ref ?? '') };
   return (
     <div class="inbox-why">
-      <b>{covered ? 'Covered' : 'Duplicate'}:</b> {covered ? 'a saved note says this.' : 'another waiting item proposes this.'} {stamp ? <span class="crew-note-stamp">{stamp}</span> : null} {fact}
+      <b>{covered ? 'Covered' : 'Duplicate'}:</b> {covered ? 'a saved note says this.' : 'another waiting item proposes this.'} {stamp ? <span class="crew-note-stamp">{stamp}</span> : null}
+      <MarkdownView src={fact} variant="approval" />
     </div>
   );
 }

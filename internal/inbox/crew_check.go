@@ -37,6 +37,7 @@ func checkNotes(home, fleetKey, itemID string, notes []CrewNote) (overCap []Note
 	memory := filepath.Join(home, "fleets", fleetKey, "crew", "memory")
 	waiting := waitingNotes(home, fleetKey, itemID)
 	count := map[NoteScope]int{}
+	planned := map[noteKey]bool{}
 	for i := range notes {
 		n := &notes[i]
 		scope, key := scopeOf(*n), keyOf(*n)
@@ -50,8 +51,13 @@ func checkNotes(home, fleetKey, itemID string, notes []CrewNote) (overCap []Note
 		} else if w, ok := waiting[key]; ok {
 			n.Check, n.CheckRef, n.CheckItem = checkDuplicate, w.text, w.item
 		}
-		// A replacement takes a line's place, and the apply step skips only a fact saved exactly as written.
-		if n.Replaces != nil || slices.ContainsFunc(saved, func(line string) bool { return crew.NoteFact(line) == n.Note }) {
+		// The apply step skips only a fact saved or planned exactly as written, and a replacement takes a line's place.
+		exact := noteKey{scope, n.Note}
+		if planned[exact] || slices.ContainsFunc(saved, func(line string) bool { return crew.NoteFact(line) == n.Note }) {
+			continue
+		}
+		planned[exact] = true
+		if n.Replaces != nil {
 			continue
 		}
 		if _, ok := count[scope]; !ok {

@@ -327,6 +327,20 @@ test('a covered or duplicate crew note names what it matches before any answer, 
   expect(screen.getByText('0 of 3 decided')).toBeTruthy();
 });
 
+test('what a covered or duplicate crew note matches renders as markdown', () => {
+  render(
+    <Notes
+      e={notes('cn-check-md', [
+        note('n1', 'scout', { check: 'covered', check_ref: '2026-09-01 (run-old): run `make build` first' }),
+        note('n2', 'ada', { check: 'duplicate', check_ref: 'run **any** test', check_item: 'crew-notes-0123456789abcdef' }),
+      ])}
+      fold={vi.fn()}
+    />,
+  );
+  expect(within(card(1)).getByText('make build').tagName).toBe('CODE');
+  expect(within(card(2)).getByText('any').tagName).toBe('STRONG');
+});
+
 test('each scope that would pass the cap is warned about, with its member, before any answer', () => {
   const list = [note('n1', 'scout'), note('n2', 'ada', { scope: 'repo', repo: 'acme/api' }), note('n3', 'bo')];
   const over_cap = [
@@ -337,6 +351,6 @@ test('each scope that would pass the cap is warned about, with its member, befor
   const warned = screen.getAllByText(/over 30/).map((el) => el.textContent ?? '');
   expect(warned.some((t) => /scout/.test(t) && /fleet/i.test(t))).toBe(true);
   expect(warned.some((t) => /ada/.test(t) && t.includes('acme/api'))).toBe(true);
-  expect(warned.join(' ')).not.toMatch(/\bbo\b/);
+  expect(warned).toHaveLength(over_cap.length);
   expect(screen.getByText('0 of 3 decided')).toBeTruthy();
 });

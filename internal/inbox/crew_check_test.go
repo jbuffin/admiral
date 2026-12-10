@@ -262,6 +262,7 @@ func TestOnlyProposalsThatWouldAddALineCountTowardTheCap(t *testing.T) {
 	for _, member := range []string{"bosun", "cooper", "lookout", "purser"} {
 		r.fillScope(member, "", fullScope(30))
 	}
+	r.fillScope("gunner", "", fullScope(29))
 	r.seed(crewNotesItem("crew-notes-aaaaaaaaaaaaaaaa", "work", "Brine",
 		[]map[string]any{crewNote("n1", "purser", "fleet", "", "a fact that still waits", nil)}))
 
@@ -270,6 +271,8 @@ func TestOnlyProposalsThatWouldAddALineCountTowardTheCap(t *testing.T) {
 		proposed("cooper", "", "old fact 2"),
 		proposed("lookout", "", "Old fact 1."),
 		proposed("purser", "", "a fact that still waits"),
+		proposed("gunner", "", "use make"),
+		proposed("gunner", "", "use make"),
 	)
 
 	if got, want := overCap(it), []string{"lookout|fleet|", "purser|fleet|"}; !reflect.DeepEqual(got, want) {
