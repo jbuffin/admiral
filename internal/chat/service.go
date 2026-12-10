@@ -704,8 +704,8 @@ func (s *fleetChat) readOptions(pane string) (chatOptions, error) {
 	transcript := sessionhost.TranscriptOption[len(sessionhost.Prefix):]
 	o, err := s.Host.ReadOptions(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), []string{sessionhost.ChatModelOpt,
 		sessionhost.ChatEffortOpt, sessionhost.ChatFleetOpt, sessionhost.ChatHarnessOpt, sessionhost.ChatBuildOpt, transcript})
-	// A pane that just went reads as one with no options.
-	if err != nil && !errors.Is(err, sessionhost.ErrPaneGone) {
+	// A failed read keeps what was read before; a gone server's pane fails as ErrPaneGone.
+	if err != nil {
 		return chatOptions{}, err
 	}
 	opts := chatOptions{model: o[sessionhost.ChatModelOpt], effort: o[sessionhost.ChatEffortOpt], fleet: o[sessionhost.ChatFleetOpt],
