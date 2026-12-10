@@ -245,11 +245,18 @@ func (o tmuxOps) StartSession(ctx context.Context, spec SessionSpec) (PaneID, er
 	if err != nil {
 		return "", err
 	}
-	switch _, err := o.holder(ctx, spec.Name); {
-	case err == nil || errors.Is(err, ErrAmbiguousSession):
-		return "", fmt.Errorf("%w: %s", ErrSessionExists, spec.Name)
-	case !errors.Is(err, ErrNoSession):
+	// A launch waits for the station and its own server only: another that is silent holds nothing (ADR 0070).
+	yes, silent := o.ask(ctx, o.sockets(), spec.Name)
+	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if len(yes) > 0 {
+		return "", fmt.Errorf("%w: %s", ErrSessionExists, spec.Name)
+	}
+	for _, s := range silent {
+		if sameFile(s, socketIn(o.home)) || sameFile(s, socket) {
+			return "", fmt.Errorf("%w: %s did not answer", ErrHostUnavailable, s)
+		}
 	}
 	if spec.Fleet != "" {
 		probe, cancel := context.WithTimeout(ctx, DefaultReadBound)
