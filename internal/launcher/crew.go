@@ -247,8 +247,10 @@ func (l *Launcher) CloseCrew(ctx context.Context, boat sessionhost.Crew) error {
 		add = append(add, sessionhost.ClosedBoat{Name: boat.Name, Harness: boat.Harness, Path: p})
 	}
 	if len(add) > 0 && boat.Session != "" {
-		if cur, err := ops.ReadSessionOption(ctx, boat.Session, sessionhost.OptClosedCrew); err == nil {
-			_ = ops.SetOptions(ctx, sessionhost.SessionTarget(boat.Session), []sessionhost.Option{{Name: sessionhost.OptClosedCrew, Value: sessionhost.AppendClosed(cur, add)}})
+		// The boat's pane id names its ship's server, so a lost server elsewhere does not refuse the write.
+		ship := sessionhost.Target{Session: boat.Session, Socket: sessionhost.PaneSocket(boat.PaneID)}
+		if cur, err := ops.ReadOption(ctx, ship, sessionhost.OptClosedCrew); err == nil {
+			_ = ops.SetOptions(ctx, ship, []sessionhost.Option{{Name: sessionhost.OptClosedCrew, Value: sessionhost.AppendClosed(cur, add)}})
 		}
 	}
 	if boat.PaneID == "" {
