@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -267,7 +268,18 @@ func terminal(t *testing.T, factory Factory, bot string) {
 
 	sub(t, "joining does not resize the pane", factory, bot, func(t *testing.T, r *rig) {
 		s := r.startTerm("unmoved")
+		// A size no new client has by default, then handed back to automatic sizing so that one could move it.
+		if _, err := r.h.Resize(r.ctx, s.pane, 120, 40); err != nil {
+			t.Fatalf("Resize: %v", err)
+		}
+		s.await("the pane program to see 120x40", func() bool { return slices.Contains(s.lines("winch "), "120x40") })
+		if _, err := r.h.ResetSize(r.ctx, s.pane); err != nil {
+			t.Fatalf("ResetSize: %v", err)
+		}
 		before := s.size()
+		if before == "80x24" {
+			t.Fatal("the pane went back to the default size, so a Join that resized it would not show")
+		}
 		v := r.join(s.pane, "a viewer that leaves the size alone")
 		snap := v.Snapshot().Size
 		if after := s.size(); after != before || fmt.Sprintf("%dx%d", snap.Cols, snap.Rows) != before {
@@ -347,6 +359,8 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		s.stillFocus("O", "a Join on the crew boat")
 		own := r.join(s.pane, "a View on the lead")
 		s.awaitFocus("OI", "the lead's own Join focuses it")
+		r.crewBoat(ship{name: s.name, pane: s.pane}, "late", "codex")
+		s.stillFocus("OI", "a crew boat started while the lead is viewed")
 		own.Leave()
 		s.awaitFocus("OIO", "the lead's last Leave unfocuses it while the boat is still viewed")
 	})
