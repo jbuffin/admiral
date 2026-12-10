@@ -603,12 +603,12 @@ func (s *Service) stationOrGuarded(h http.Handler) http.Handler {
 var tick = 500 * time.Millisecond
 
 func (s *Service) Run(ctx context.Context) {
-	events, cancel := s.view().Subscribe()
+	events, cancel := s.Host.Subscribe()
 	defer cancel()
 	defer s.settleWG.Wait()
 	var seen string
 	select {
-	case <-s.view().Ready():
+	case <-s.Host.Ready():
 		// A ship that died while Admiral was stopped gets its `ended` first.
 		s.baselineAll()
 		s.observe(ctx)
@@ -618,7 +618,7 @@ func (s *Service) Run(ctx context.Context) {
 				s.settle(ctx, sess)
 			}
 		}
-		_ = s.view().Sync(ctx)
+		_ = s.Host.Sync(ctx)
 		s.keep()
 		seen = s.broadcastSeen()
 	case <-ctx.Done():
@@ -1020,7 +1020,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if req.Round > 0 {
 		self = cmpName(req.Name, req.Session)
 	}
-	if needsHost(req) && !s.view().ReadFor(s.fleetSock(req.Fleet)) {
+	if needsHost(req) && !s.Host.ReadFor(s.fleetKey(req.Fleet)) {
 		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: NotKnownMsg, Wait: WaitHost, Cause: launcher.CauseHost}
 	}
 	// A hand launch's anyway opens a second ship on a held order or issue; AdmiralBot's never does.
@@ -1147,7 +1147,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	// Not the request's context: a client that hangs up must not abandon the read.
 	syncCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	_ = s.view().Sync(syncCtx)
+	_ = s.Host.Sync(syncCtx)
 	cancel()
 	if _, _, _, ok := moor.ParsePR(req.URL); ok || len(req.LaunchPRs) > 0 {
 		s.RefreshMoored() // a review ship is found by the next poll, not after the poll interval
@@ -1500,7 +1500,7 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 	if name := sess.Options["name"]; name != "" { // an anchored woken ship's mooring will not come back
 		s.removeWake(name)
 	}
-	_ = s.view().Sync(ctx)
+	_ = s.Host.Sync(ctx)
 	s.keep()
 	s.broadcast()
 	writeJSON(w, http.StatusOK, map[string]any{"dismissed": session})

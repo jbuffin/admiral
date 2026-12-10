@@ -39,7 +39,7 @@ func (p *answerPane) stopID() string {
 // working is what a hook writes when the ship takes its turn again.
 func (p *answerPane) working() {
 	p.t.Helper()
-	if err := p.s.setPaneState(context.Background(), p.pane, "working", ""); err != nil {
+	if err := p.s.setPaneState(context.Background(), p.hostPane(), "working", ""); err != nil {
 		p.t.Fatal(err)
 	}
 	if err := p.s.Host.Sync(context.Background()); err != nil {

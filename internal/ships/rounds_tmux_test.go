@@ -123,7 +123,7 @@ func TestAForgedTranscriptOptionIsRecordedAsNoTranscript(t *testing.T) {
 	var pane string
 	for _, sess := range r.s.sessions() {
 		if sess.Name == "saltpaw" {
-			pane = sess.PaneID
+			pane, _, _ = strings.Cut(sess.PaneID, "@") // tmux takes its own id
 		}
 	}
 	if pane == "" {

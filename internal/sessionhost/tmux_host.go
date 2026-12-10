@@ -148,6 +148,10 @@ func (h *tmuxHost) gate(fleet string) (string, error) {
 	if fleet == "" {
 		return "", nil
 	}
+	// With no fleet list a read can still wait on the fleet's plain socket; only a start refuses.
+	if h.fleets == nil {
+		return FleetSocket(h.home, fleet, nil)
+	}
 	return h.fleetSocket(fleet)
 }
 

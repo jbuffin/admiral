@@ -223,7 +223,7 @@ func (s *Service) serveCrewClose(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_ = s.syncOn(ctx, sess.Socket)
+	_ = s.syncShip(ctx, sess.Name)
 	s.broadcast()
 	writeJSON(w, http.StatusOK, map[string]any{"closed": name})
 }

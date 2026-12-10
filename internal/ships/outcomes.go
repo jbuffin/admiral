@@ -184,7 +184,7 @@ func (s *Service) observe(ctx context.Context) {
 	var writes []write
 	var endings []ending
 	live := map[string]bool{}
-	sessions, lost := s.view().Snapshot()
+	sessions, lost := s.Host.Snapshot()
 	s.mu.Lock()
 	for _, sess := range sessions {
 		live[sess.Name] = true
@@ -212,7 +212,7 @@ func (s *Service) observe(ctx context.Context) {
 			writes = append(writes, write{sess.Name, sess.Socket, o})
 		}
 	}
-	for _, name := range s.view().Unreadable() {
+	for _, name := range s.Host.Unreadable() {
 		live[name] = true
 	}
 	for name, tr := range s.tracks {
@@ -226,7 +226,7 @@ func (s *Service) observe(ctx context.Context) {
 		s.queueEnded(e)
 	}
 	for _, w := range writes {
-		if s.setSessionOptions(ctx, w.session, w.opts) == nil {
+		if s.setRowOptions(ctx, w.sock, w.session, w.opts) == nil {
 			s.mu.Lock()
 			if tr, ok := s.tracks[w.session]; ok {
 				tr.saved = w.opts
@@ -275,7 +275,7 @@ func (s *Service) queueEnded(e ending) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		merr := s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptEnded: "1"})
+		merr := s.setRowOptions(ctx, sess.Socket, name, map[string]string{sessionhost.OptEnded: "1"})
 		s.mu.Lock()
 		end.written = true
 		killed := end.clean
@@ -326,15 +326,9 @@ func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) err
 	s.mu.Unlock()
 	var kill func() error
 	if found {
-		kill = func() error {
-			h, err := s.hostOn(sess.Socket)
-			if err != nil {
-				return err
-			}
-			return h.KillSession(ctx, name)
-		}
+		kill = func() error { return s.killRow(ctx, sess.Socket, name) }
 	} else {
-		kill = func() error { return s.killSession(ctx, name) }
+		kill = func() error { return s.Host.KillSession(ctx, name) }
 	}
 	if err := kill(); err != nil {
 		if kept {

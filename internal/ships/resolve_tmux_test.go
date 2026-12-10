@@ -322,7 +322,8 @@ func (r *liveRig) failTmux(t *testing.T, subcommand string) {
 		t.Fatal(err)
 	}
 	r.s.Launcher.Tmux = script
-	r.s.Host = typingVia{SessionHost: r.s.Host, ops: sessionhost.OpenAt(script, r.s.Launcher.Socket)}
+	ops, _ := sessionhost.StartAt(script, r.s.Launcher.Socket) // never run: its calls by pane id need no read
+	r.s.Host = typingVia{SessionHost: r.s.Host, ops: ops}
 }
 
 func TestAShipThatCannotBeTypedIntoIsMooredWithItsConflict(t *testing.T) {

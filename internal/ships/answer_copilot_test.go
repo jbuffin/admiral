@@ -17,6 +17,7 @@ import (
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
 )
 
@@ -95,9 +96,19 @@ func newPaneRunning(t *testing.T, harness string, questions []conversation.Item,
 	return &answerPane{t: t, s: s, mux: mux, tmux: tmux, sock: sock, stdin: stdin, pane: strings.TrimSpace(string(pane))}
 }
 
+// hostPane is the pane as the host names it; p.pane is tmux's own id, for the calls that go to tmux directly.
+func (p *answerPane) hostPane() string {
+	p.t.Helper()
+	id, err := sessionhost.PaneAt(p.sock, p.pane)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return string(id)
+}
+
 func (p *answerPane) needsYou(reason string) {
 	p.t.Helper()
-	if err := p.s.setPaneState(context.Background(), p.pane, "needs_you", reason); err != nil {
+	if err := p.s.setPaneState(context.Background(), p.hostPane(), "needs_you", reason); err != nil {
 		p.t.Fatal(err)
 	}
 	if err := p.s.Host.Sync(context.Background()); err != nil {

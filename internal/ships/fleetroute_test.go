@@ -66,16 +66,18 @@ func newBoundFixture(t *testing.T, bound time.Duration, wrap ...func(short strin
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	f.ctx = ctx
-	f.station = sessionhost.New(path, f.stationSock)
-	f.set = sessionhost.NewSet(path, short, f.station)
-	f.s.Host, f.s.Servers = f.station, f.set
+	host, station := sessionhost.StartAt(path, f.stationSock)
+	view, _, ok := sessionhost.TmuxServers(host)
+	if !ok {
+		t.Fatal("StartAt's host has no tmux servers")
+	}
+	f.station, f.set, f.s.Host = station, view.(*sessionhost.Set), host
 	f.s.Launcher.Tmux, f.s.Launcher.Socket = tmux, f.stationSock
 	waits := []<-chan struct{}{f.station.Ready(), f.set.Ready()}
 	if bound > 0 {
 		f.set.ReadBound, waits = bound, waits[:1]
 	}
-	go f.station.Run(ctx)
-	go f.set.Run(ctx, nil)
+	go host.Run(ctx)
 	for _, ch := range waits {
 		select {
 		case <-ch:
@@ -168,6 +170,7 @@ func TestAFleetShipsCrewWindowClosesOnItsOwnServer(t *testing.T) {
 	t.Parallel()
 	f := newFleetFixture(t)
 	a := f.fleetSock("a")
+	f.s.Launcher.Ops = f.s.Host
 	f.ship(t, a, "alpha")
 	f.isListed(t, "alpha")
 	err := sessionhost.NewServer(f.tmux, a).StartCrew(sessionhost.CrewSpec{Session: "alpha", Name: "scout", Harness: "claude", Dir: f.short, Command: []string{"cat"}})
@@ -225,11 +228,10 @@ func TestALegacyStationShipIsListedGetsInputAndIsEnded(t *testing.T) {
 	}
 }
 
-// The station-only adapter path: a Service built with a Host and no Servers view lists and writes as it always did.
+// A station ship of a Service whose Host has no fleet servers up is listed and written as it always was.
 func TestAStationShipOfAServiceWithNoServersViewIsStillListedAndGetsInput(t *testing.T) {
 	t.Parallel()
 	f := newFleetFixture(t)
-	f.s.Servers = nil
 	f.ship(t, f.stationSock, "legacy")
 	f.isListed(t, "legacy")
 
@@ -304,26 +306,25 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	}
 }
 
-// lostView is a view whose fleet A is lost and holds no rows, as a member whose first connect failed does.
-type lostView struct {
-	sessionhost.Servers
+// lostHost is a host whose fleet A is lost and holds no rows, as a server whose first connect failed does.
+type lostHost struct {
+	sessionhost.SessionHost
 	lostSock string
 	ready    chan struct{}
 }
 
-func (v lostView) Sessions() []sessionhost.Session { return nil }
-func (v lostView) Snapshot() ([]sessionhost.Session, map[string]bool) {
+func (v lostHost) Snapshot() ([]sessionhost.Session, map[string]bool) {
 	return nil, map[string]bool{v.lostSock: true}
 }
-func (v lostView) Unreadable() []string    { return nil }
-func (v lostView) Known() bool             { return false }
-func (v lostView) Ready() <-chan struct{}  { return v.ready }
-func (v lostView) MemberKnown(string) bool { return true }
+func (v lostHost) Unreadable() []string   { return nil }
+func (v lostHost) Known() bool            { return false }
+func (v lostHost) Ready() <-chan struct{} { return v.ready }
+func (v lostHost) StationKnown() bool     { return true }
 
 func TestKeepPrunesNoShipStateWhileAMemberIsLost(t *testing.T) {
 	t.Parallel()
 	f := mooredService(t, nil)
-	f.s.Servers = lostView{Servers: sessionhost.StationOnly(f.s.Host), lostSock: "/home/tmux/a.sock"}
+	f.s.Host = lostHost{SessionHost: f.s.Host, lostSock: "/home/tmux/a.sock"}
 	at := time.Now()
 	if err := f.s.State.SetFirstLaunch("alpha", at); err != nil {
 		t.Fatal(err)
@@ -342,9 +343,7 @@ func TestAStationGatedPathIsNotBlockedWhileAFleetIsLost(t *testing.T) {
 	f := newFleetFixture(t)
 	closed := make(chan struct{})
 	close(closed)
-	// The service's own Host never read; only the view's station did.
-	f.s.Host = sessionhost.New(f.tmux, f.stationSock)
-	f.s.Servers = lostView{Servers: f.set, lostSock: f.fleetSock("a"), ready: closed}
+	f.s.Host = lostHost{SessionHost: f.s.Host, lostSock: f.fleetSock("a"), ready: closed}
 
 	afloat, typed, err := f.s.TypeResume("nobody", "go")
 

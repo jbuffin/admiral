@@ -39,12 +39,12 @@ func TestAWriteByNameReachesTheShipsOwnServer(t *testing.T) {
 	f.ship(t, a, "alpha")
 	f.isListed(t, "alpha")
 
-	if err := f.s.setOptions(f.ctx, "alpha", map[string]string{"routed": "yes"}); err != nil {
+	if err := f.s.setSessionOptions(f.ctx, "alpha", map[string]string{"routed": "yes"}); err != nil {
 		t.Fatal(err)
 	}
 
 	waitUntil(t, "the option to land on the fleet's server", func() bool {
-		v, _ := f.s.serverOn(a).ShipOption("alpha", "routed")
+		v, _ := sessionhost.NewServer(f.tmux, a).ShipOption("alpha", "routed")
 		return v == "yes"
 	})
 }
@@ -57,7 +57,7 @@ func TestAShipNameOnTwoServersGetsNoInput(t *testing.T) {
 	f.ship(t, f.stationSock, "twin")
 	waitUntil(t, "twin to be a ship on both servers", func() bool {
 		ships := 0
-		for _, row := range f.s.view().Sessions() {
+		for _, row := range f.s.sessions() {
 			if row.Name == "twin" && row.IsShip() {
 				ships++
 			}
@@ -90,8 +90,8 @@ func TestAShipNameOnTwoServersGetsNoInput(t *testing.T) {
 
 func TestASocketThatIsNoMembersHasNoHost(t *testing.T) {
 	t.Parallel()
-	station := sessionhost.New("tmux", "/h/tmux.sock")
-	s := &Service{Host: station}
+	host, station := sessionhost.StartAt("tmux", "/h/tmux.sock")
+	s := &Service{Host: host}
 
 	if h, err := s.hostOn("/h/tmux/gone.sock"); err == nil {
 		t.Errorf("hostOn of no member = %s, want an error: a pane id from there would name a station pane", h.Socket())

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // codexAsking makes tailService's ship a Codex ship whose pane echoes what is typed into it and shows the bell.
@@ -32,7 +33,11 @@ func codexAsking(t *testing.T, s *Service, harness, reason string) (typed func()
 	run("respawn-pane", "-k", "-t", "alpha", "cat")
 	pane := run("list-panes", "-t", "alpha", "-F", "#{pane_id}")
 	ctx := context.Background()
-	if err := s.setPaneState(ctx, pane, "needs_you", reason); err != nil {
+	id, err := sessionhost.PaneAt(sock, pane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setPaneState(ctx, string(id), "needs_you", reason); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Host.Sync(ctx); err != nil {

@@ -333,13 +333,14 @@ func TestACrewWindowClosingOnAHungServerHoldsNeitherAnotherCloseNorALaunch(t *te
 	home, hungSock := f.fleetSock("home"), filepath.Join(f.short, "hung.sock")
 	f.ship(t, home, "beta")
 	window := strings.TrimSpace(f.tmuxOn(t, home, "new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=beta:", "cat"))
+	pane := strings.TrimSpace(f.tmuxOn(t, home, "display-message", "-p", "-t", window, "#{pane_id}"))
 	// hung.sock is no member's, so only the close below can be what blocks on it.
 	fake.Hang(hungSock)
 	ctx, cancel := context.WithCancel(context.Background())
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
-		_ = f.l.On(hungSock).CloseCrew(ctx, sessionhost.Crew{WindowID: "@1"})
+		_ = f.l.On(hungSock).CloseCrew(ctx, sessionhost.Crew{WindowID: "@1", PaneID: "%1"})
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -349,7 +350,7 @@ func TestACrewWindowClosingOnAHungServerHoldsNeitherAnotherCloseNorALaunch(t *te
 	waitUntil(t, "the hung close to reach its server", func() bool { return fake.Blocked(hungSock) })
 
 	completes(t, "closing a crew window on home", func() error {
-		return f.l.On(home).CloseCrew(context.Background(), sessionhost.Crew{WindowID: window})
+		return f.l.On(home).CloseCrew(context.Background(), sessionhost.Crew{WindowID: window, PaneID: pane})
 	})
 	completes(t, "a launch into home", func() error {
 		if _, lerr := f.l.Launch(f.request("home")); lerr != nil {

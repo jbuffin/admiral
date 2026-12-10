@@ -15,11 +15,14 @@ import (
 )
 
 // lastSeen is a host still showing the ship and its crew boat as they were before the server died.
-type lastSeen struct{ sessionhost.SessionHost }
+type lastSeen struct {
+	sessionhost.SessionHost
+	at string // "@socket" for a host of every server, "" for one server's tmux ids
+}
 
-func (lastSeen) Snapshot() ([]sessionhost.Session, bool) {
-	return []sessionhost.Session{{Name: "dory", Options: map[string]string{"name": "Dory"}, PaneID: "%0",
-		Crew: []sessionhost.Crew{{Name: "scribe", Session: "dory", PaneID: "%1"}}}}, false
+func (h lastSeen) Snapshot() ([]sessionhost.Session, map[string]bool) {
+	return []sessionhost.Session{{Name: "dory", Options: map[string]string{"name": "Dory"}, PaneID: "%0" + h.at,
+		Crew: []sessionhost.Crew{{Name: "scribe", Session: "dory", PaneID: "%1" + h.at}}}}, nil
 }
 
 func TestClosingACrewBoatOnADeadServerIsAServerError(t *testing.T) {
@@ -51,7 +54,7 @@ func TestAnsweringAShipOnADeadServerSaysItCouldNotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	s := &Service{Host: lastSeen{SessionHost: sessionhost.Start(dir)}}
+	s := &Service{Host: lastSeen{SessionHost: sessionhost.Start(dir, nil), at: "@" + filepath.Join(dir, "tmux.sock")}}
 
 	err = s.AnswerStop(context.Background(), "dory", StopAnswer{Reason: "permission", Choice: "yes"})
 

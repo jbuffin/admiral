@@ -45,7 +45,7 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 		return target{}, false
 	}
 	// A name on two servers is refused: typing at either would be a guess.
-	if _, _, err := s.hostOfName(session); err != nil {
+	if _, _, err := s.findOne(session); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return target{}, false
 	}
@@ -210,18 +210,12 @@ func (s *Service) stopShip(session string, fields map[string]any) error {
 func (s *Service) endSession(ctx context.Context, session string, keepInbox bool) error {
 	s.mu.Lock()
 	tr := s.tracks[session]
-	sock := ""
-	if tr != nil {
-		sock = tr.sock
-	}
 	s.mu.Unlock()
 	if err := s.killShip(ctx, session, keepInbox); err != nil {
 		return err
 	}
-	if sock != "" {
-		_ = s.syncOn(ctx, sock)
-	} else {
-		_ = s.view().Sync(ctx)
+	if s.syncShip(ctx, session) != nil {
+		_ = s.Host.Sync(ctx)
 	}
 	// killShip ran while the host still listed the ship as live, so it left the files for now.
 	s.mu.Lock()

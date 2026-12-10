@@ -460,7 +460,7 @@ func (s *Service) waitGone(name string) bool {
 			return true
 		}
 		time.Sleep(100 * time.Millisecond)
-		_ = s.view().Sync(context.Background())
+		_ = s.Host.Sync(context.Background())
 	}
 	return false
 }

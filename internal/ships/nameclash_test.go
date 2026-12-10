@@ -21,7 +21,7 @@ func twinShips(t *testing.T) (f *fleetFixture, a string) {
 	}
 	waitUntil(t, "twin to need you on both servers", func() bool {
 		n := 0
-		for _, row := range f.s.view().Sessions() {
+		for _, row := range f.s.sessions() {
 			if row.Name == "twin" && row.IsShip() && row.State == "needs_you" && reasonOf(row) == "stop" {
 				n++
 			}
@@ -95,7 +95,7 @@ func TestALostHandOnANameOnTwoServersIsLeftAlone(t *testing.T) {
 	}
 	waitUntil(t, "both twins to carry the hand mark", func() bool {
 		n := 0
-		for _, row := range f.s.view().Sessions() {
+		for _, row := range f.s.sessions() {
 			if row.Name == "twin" && row.Options["handing"] == "sent" {
 				n++
 			}

@@ -54,7 +54,7 @@ func (s *Service) settle(ctx context.Context, sess sessionhost.Session) {
 			s.endMooring(sess)
 		}
 		if err := s.killShip(ctx, sess.Name, true); err == nil {
-			_ = s.syncOn(ctx, sess.Socket)
+			_ = s.syncShip(ctx, sess.Name)
 			s.broadcast()
 		}
 	}()

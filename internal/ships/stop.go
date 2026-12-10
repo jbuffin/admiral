@@ -42,6 +42,10 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	if !ok {
 		return ErrNotFound
 	}
+	// A name on two servers is refused: answering either would be a guess.
+	if _, _, err := s.findOne(session); err != nil {
+		return &StopRefused{err.Error()}
+	}
 	pane, err := s.shipPane(ctx, session)
 	if err != nil {
 		return fmt.Errorf("ship %s could not be read: %w", session, err)
