@@ -20,13 +20,14 @@ func (s *Service) sessions() []sessionhost.Session {
 // Transitional: it goes when those readers take the SessionHost themselves.
 func (s *Service) HostSessions() []sessionhost.Session { return s.sessions() }
 
-// shipPane is the ship's own pane, never a crew boat's; a ship the snapshot has no pane for is read from the host, and one it cannot name is an error, never a skipped write.
+// shipPane is the ship's own pane, never a crew boat's; a ship the snapshot has no pane for is read from the host, and one it cannot name, or that two servers hold, is an error, never a skipped write.
 func (s *Service) shipPane(ctx context.Context, session string) (sessionhost.PaneID, error) {
-	sessions, _ := s.Host.Snapshot()
-	for _, sess := range sessions {
-		if sess.Name == session && sess.PaneID != "" {
-			return sessionhost.PaneID(sess.PaneID), nil
-		}
+	row, _, err := s.findOne(session)
+	if err != nil {
+		return "", err
+	}
+	if row.PaneID != "" {
+		return sessionhost.PaneID(row.PaneID), nil
 	}
 	sess, err := s.Host.ReadSession(ctx, session)
 	if err != nil {
