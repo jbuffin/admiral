@@ -616,8 +616,8 @@ func serve(args []string) error {
 	inboxService.OnChange = func() { pushFeed.InboxChanged(); attentionService.Changed(); chatService.InboxChanged() }
 	inboxService.OnSettled = chatService.InboxSettled
 	shipService.Launcher.BeforeChat = chatService.WithdrawQuestions
-	// Guarded: a nil Set stored in the interface would not read as nil.
-	if _, ok := servers.(*sessionhost.Set); ok {
+	// Without tmux there are no fleet servers, so no fleet chat is looked for on one.
+	if tmuxPath != "" {
 		shipService.Launcher.Fleets = sessionHost
 	}
 	shipService.ChatPrompt = chatService.PromptKey
