@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -81,5 +82,22 @@ func TestEndHarnessEndsAFleetShipWhileTheStationIsLost(t *testing.T) {
 
 	if got := f.tmuxOn(t, f.fleetSock("a"), "display-message", "-p", "-t", "=alpha:", "#{pane_dead}"); strings.TrimSpace(got) != "1" {
 		t.Errorf("pane_dead = %q, want 1", got)
+	}
+}
+
+func TestClosingAFleetShipsCrewKeepsItsTranscriptWhileTheStationIsLost(t *testing.T) {
+	t.Parallel()
+	f := lostStation(t)
+	sock := f.fleetSock("a")
+	pane := strings.TrimSpace(f.tmuxOn(t, sock, "new-window", "-d", "-t", "=alpha:", "-P", "-F", "#{pane_id}", "cat"))
+	boat := sessionhost.Crew{Session: "alpha", Name: "scout", Harness: "claude", PaneID: pane + "@" + sock, Transcript: "/x/scout.jsonl"}
+	l := &launcher.Launcher{Ops: f.s.Host}
+
+	if err := l.CloseCrew(f.ctx, boat); err != nil {
+		t.Fatalf("CloseCrew: %v", err)
+	}
+
+	if got := f.tmuxOn(t, sock, "show-options", "-qv", "-t", "=alpha:", sessionhost.Prefix+sessionhost.OptClosedCrew); !strings.Contains(got, boat.Transcript) {
+		t.Errorf("closed crew = %q, want the boat's transcript kept on its ship's session", got)
 	}
 }
