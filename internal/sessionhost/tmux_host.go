@@ -93,8 +93,12 @@ func (h *tmuxHost) StartSession(ctx context.Context, spec SessionSpec) (PaneID, 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if len(yes) > 0 || slices.ContainsFunc(silent, func(s string) bool { return slices.Contains(listed, s) }) {
-		return "", fmt.Errorf("%w: %s", ErrSessionExists, spec.Name)
+	// A lost station answers "no" with its server gone, yet it has not been read.
+	if spec.Fleet != "" && !h.host.Known() {
+		silent = append(silent, h.host.sock)
+	}
+	if err := h.mayLaunch(spec.Name, socket, yes, silent, listed); err != nil {
+		return "", err
 	}
 	if spec.Fleet != "" {
 		if err := h.set.Ensure(ctx, socket); err != nil {

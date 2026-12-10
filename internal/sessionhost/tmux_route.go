@@ -218,6 +218,23 @@ func (o tmuxOps) fleetSocket(fleet string) (string, error) {
 	return FleetSocket(o.home, fleet, o.fleets())
 }
 
+// mayLaunch is every launch's name check, on the answers of the servers asked; listed already hold the name by the view.
+// It waits for the station and the target only: another that is silent holds nothing (ADR 0070).
+func (o tmuxOps) mayLaunch(name, target string, yes, silent, listed []string) error {
+	if len(yes) > 0 {
+		return fmt.Errorf("%w: %s", ErrSessionExists, name)
+	}
+	for _, s := range silent {
+		if sameFile(s, socketIn(o.home)) || sameFile(s, target) {
+			return fmt.Errorf("%w: %s did not answer", ErrHostUnavailable, s)
+		}
+	}
+	if slices.ContainsFunc(silent, func(s string) bool { return slices.Contains(listed, s) }) {
+		return fmt.Errorf("%w: %s", ErrSessionExists, name)
+	}
+	return nil
+}
+
 // startOn starts the session on the server at socket. A fleet server is never started here (tmux -N):
 // it must have its bell hook and options before its first session, which only the Set gives it (ADR 0070).
 func (o tmuxOps) startOn(ctx context.Context, socket string, spec SessionSpec) (PaneID, error) {
@@ -245,18 +262,12 @@ func (o tmuxOps) StartSession(ctx context.Context, spec SessionSpec) (PaneID, er
 	if err != nil {
 		return "", err
 	}
-	// A launch waits for the station and its own server only: another that is silent holds nothing (ADR 0070).
 	yes, silent := o.ask(ctx, o.sockets(), spec.Name)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if len(yes) > 0 {
-		return "", fmt.Errorf("%w: %s", ErrSessionExists, spec.Name)
-	}
-	for _, s := range silent {
-		if sameFile(s, socketIn(o.home)) || sameFile(s, socket) {
-			return "", fmt.Errorf("%w: %s did not answer", ErrHostUnavailable, s)
-		}
+	if err := o.mayLaunch(spec.Name, socket, yes, silent, nil); err != nil {
+		return "", err
 	}
 	if spec.Fleet != "" {
 		probe, cancel := context.WithTimeout(ctx, DefaultReadBound)
