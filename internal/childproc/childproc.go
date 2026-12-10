@@ -1,5 +1,4 @@
-// Package childproc starts a command so that everything it starts can be ended with it:
-// a process group on Unix, a job object on Windows.
+// Package childproc exists so that ending a command also ends everything it started.
 package childproc
 
 import (
@@ -22,8 +21,7 @@ type Option func(*Tree)
 // KeepOnClose leaves what the command left behind running after Close; Kill and a canceled context still end it.
 func KeepOnClose() Option { return func(t *Tree) { t.keep = true } }
 
-// New prepares cmd, which must then be started with the Tree's Start or Run. It replaces
-// cmd's SysProcAttr, and its Cancel only when there is one (exec.CommandContext).
+// New prepares cmd, which must then start through the Tree: on Windows it is born suspended.
 func New(cmd *exec.Cmd, opts ...Option) *Tree {
 	t := &Tree{cmd: cmd}
 	for _, o := range opts {
@@ -73,7 +71,7 @@ func (t *Tree) Kill() error {
 	return t.kill()
 }
 
-// Close releases the tree once the caller is done with it.
+// Close ends leftovers on Windows (kill-on-close job object, unless KeepOnClose) and kills nothing on Unix.
 func (t *Tree) Close() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()

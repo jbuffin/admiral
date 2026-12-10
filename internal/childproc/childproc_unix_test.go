@@ -198,7 +198,7 @@ func TestRunLeavesABackgroundChildAndClosesTheTree(t *testing.T) {
 	p.expectAlive()
 }
 
-// The status line tells a held-open stdout apart from a failed command by this error.
+// A caller tells a held-open stdout apart from a failed command by this error.
 func TestRunPassesOnWaitDelayWithoutKillingWhatHoldsStdout(t *testing.T) {
 	t.Parallel()
 	cmd := exec.Command("sh", "-c", parentLeaves)

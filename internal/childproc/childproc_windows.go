@@ -57,7 +57,7 @@ func (t *Tree) adopt() (err error) {
 	return nil
 }
 
-// resume starts the main thread, which exec leaves no handle to.
+// Every thread of pid is resumed: exec keeps no handle to the main one, and an injected thread may be listed first.
 func resume(pid uint32) error {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPTHREAD, 0)
 	if err != nil {
@@ -66,19 +66,33 @@ func resume(pid uint32) error {
 	defer windows.CloseHandle(snap)
 	entry := windows.ThreadEntry32{}
 	entry.Size = uint32(unsafe.Sizeof(entry))
+	found := false
 	for err = windows.Thread32First(snap, &entry); err == nil; err = windows.Thread32Next(snap, &entry) {
 		if entry.OwnerProcessID != pid {
 			continue
 		}
-		thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, entry.ThreadID)
-		if err != nil {
+		if err := resumeThread(entry.ThreadID); err != nil {
 			return err
 		}
-		defer windows.CloseHandle(thread)
-		_, err = windows.ResumeThread(thread)
+		found = true
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
 		return err
 	}
-	return fmt.Errorf("no thread of process %d: %w", pid, err)
+	if !found {
+		return fmt.Errorf("no thread of process %d", pid)
+	}
+	return nil
+}
+
+func resumeThread(id uint32) error {
+	thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, id)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(thread)
+	_, err = windows.ResumeThread(thread)
+	return err
 }
 
 func (t *Tree) kill() error {

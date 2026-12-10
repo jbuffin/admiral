@@ -1,6 +1,6 @@
 //go:build windows
 
-// Job objects: what ends a tree, and what the status line's option lets survive.
+// Job objects: what ends a tree, and what KeepOnClose lets survive Close.
 package childproc_test
 
 import (
