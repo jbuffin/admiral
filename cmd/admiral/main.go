@@ -734,7 +734,7 @@ func serve(args []string) error {
 	lookoutActs := &lookout.Acts{Cards: chatService, Proposals: inboxService}
 	routineService.Listed = listedShips(allShips, ident.ID)
 	shipService.EventShip = eventShip(routineStore, listedShips(allShips, ident.ID))
-	routineScheduler.EndHarness = wallClockEnderVia(sessionHost)
+	routineScheduler.EndHarness = wallClockEnderVia(shipService)
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
 	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "", ident.ID)
 	inboxService.LaunchEvent = launchEvent(routineScheduler)

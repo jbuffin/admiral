@@ -284,6 +284,16 @@ func (o serverOps) ReadSession(ctx context.Context, name string) (Session, error
 	return Session{}, fmt.Errorf("%w: %s, or its options could not be read", ErrNoSession, name)
 }
 
+func (o serverOps) EndHarnessOf(ctx context.Context, t Target, reason string, grace time.Duration) error {
+	if t.Pane != "" {
+		return fmt.Errorf("sessionhost: a harness is ended by its session, not by pane %q", t.Pane)
+	}
+	if err := o.onThisServer(t); err != nil {
+		return err
+	}
+	return o.EndHarness(ctx, t.Session, reason, grace)
+}
+
 func (o serverOps) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
 	if err := o.ready(ctx); err != nil {
 		return err

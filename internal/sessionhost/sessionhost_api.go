@@ -110,6 +110,8 @@ type Ops interface {
 	ReadSessions(ctx context.Context) ([]Session, error)
 	// EndHarness notes why, then ends the pane's process tree and keeps the pane; ErrPaneDead when it had already ended.
 	EndHarness(ctx context.Context, session, reason string, grace time.Duration) error
+	// EndHarnessOf is EndHarness of a session Target, so the harness is ended on the one server named.
+	EndHarnessOf(ctx context.Context, target Target, reason string, grace time.Duration) error
 	// Resize gives the pane's window that size and returns the size it took.
 	Resize(ctx context.Context, pane PaneID, cols, rows int) (Size, error)
 	// ResetSize gives the pane's window back to automatic sizing and returns the size it took.

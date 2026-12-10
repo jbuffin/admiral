@@ -440,11 +440,18 @@ func (o tmuxOps) ReadSessions(ctx context.Context) ([]Session, error) {
 }
 
 func (o tmuxOps) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
-	socket, err := o.holder(ctx, session)
+	return o.EndHarnessOf(ctx, SessionTarget(session), reason, grace)
+}
+
+func (o tmuxOps) EndHarnessOf(ctx context.Context, t Target, reason string, grace time.Duration) error {
+	if t.Pane != "" {
+		return fmt.Errorf("sessionhost: a harness is ended by its session, not by pane %q", t.Pane)
+	}
+	server, socket, target, err := o.where(ctx, t)
 	if err != nil {
 		return err
 	}
-	return o.whileLost(socket, o.server(socket).EndHarness(ctx, session, reason, grace))
+	return o.failed(socket, t, server.EndHarness(ctx, target.Session, reason, grace))
 }
 
 func (o tmuxOps) Resize(ctx context.Context, id PaneID, cols, rows int) (Size, error) {

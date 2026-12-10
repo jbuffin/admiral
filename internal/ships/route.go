@@ -65,16 +65,16 @@ func (s *Service) setRowOptions(ctx context.Context, sock, name string, opts map
 	return s.Host.SetOptions(ctx, sessionhost.Target{Session: name, Socket: sock}, sessionhost.MapOptions(opts))
 }
 
-// EndHarness ends a ship's harness for a caller outside this package.
+// EndHarness ends a ship's harness on the server the list shows it on, so a lost station does not refuse it.
 func (s *Service) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
-	return s.Host.EndHarness(ctx, session, reason, grace)
-}
-
-// SetShipOptions writes a session option for a caller outside this package that never tries again, so it names the ship's server.
-func (s *Service) SetShipOptions(ctx context.Context, session string, opts map[string]string) error {
 	row, _, err := s.findOne(session)
 	if err != nil {
 		return err
 	}
-	return s.setRowOptions(ctx, row.Socket, session, opts)
+	return s.Host.EndHarnessOf(ctx, sessionhost.Target{Session: session, Socket: row.Socket}, reason, grace)
+}
+
+// SetShipOptions writes a session option for a caller outside this package.
+func (s *Service) SetShipOptions(ctx context.Context, session string, opts map[string]string) error {
+	return s.setSessionOptions(ctx, session, opts)
 }

@@ -76,7 +76,11 @@ func (s *Service) unsetShipPaneOption(ctx context.Context, session, name string)
 
 // setSessionOptions writes session options; an empty map writes nothing.
 func (s *Service) setSessionOptions(ctx context.Context, session string, opts map[string]string) error {
-	return s.setRowOptions(ctx, "", session, opts)
+	row, _, err := s.findOne(session)
+	if err != nil {
+		return err
+	}
+	return s.setRowOptions(ctx, row.Socket, session, opts)
 }
 
 // readPaneOption is the pane's option; a pane that is gone reads as unset, since it holds nothing a caller can act on.

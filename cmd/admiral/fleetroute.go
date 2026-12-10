@@ -21,8 +21,13 @@ func hostState(view serverReads) (lost bool, unreadable []string) {
 	return len(lostBy) > 0, view.Unreadable()
 }
 
+// harnessEnder ends a ship's harness by the ship's name.
+type harnessEnder interface {
+	EndHarness(ctx context.Context, session, reason string, grace time.Duration) error
+}
+
 // wallClockEnderVia ends a ship's harness on the server that holds it; its pane stays, so the ship shows anchored.
-func wallClockEnderVia(h sessionhost.Ops) func(session string, minutes int) error {
+func wallClockEnderVia(h harnessEnder) func(session string, minutes int) error {
 	return func(session string, minutes int) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
