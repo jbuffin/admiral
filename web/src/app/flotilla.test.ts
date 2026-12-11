@@ -74,6 +74,7 @@ describe('boatRoutes', () => {
       bridge: `/ws/v1/stations/${station}/bridge/s-a/crew/rev`,
       messages: `${at}/messages`,
       interrupt: `${at}/interrupt`,
+      pasteImage: `${at}/paste-image`,
       skills: `${at}/skills`,
     });
     expect(boatRoutes({ station, session: 's-a' }).messages).toBe(`/api/v1/stations/${station}/ships/s-a/messages`);
@@ -85,6 +86,7 @@ describe('boatRoutes', () => {
       bridge: '/ws/v1/bridge/Salt%20paw/crew/rev',
       messages: '/api/v1/ships/Salt%20paw/crew/rev/messages',
       interrupt: '/api/v1/ships/Salt%20paw/crew/rev/interrupt',
+      pasteImage: '/api/v1/ships/Salt%20paw/crew/rev/paste-image',
       skills: '/api/v1/ships/Salt%20paw/crew/rev/skills',
     });
     expect(boatRoutes({ session: 'Salt paw' })).toEqual({
@@ -92,6 +94,7 @@ describe('boatRoutes', () => {
       bridge: '/ws/v1/bridge/Salt%20paw',
       messages: '/api/v1/ships/Salt%20paw/messages',
       interrupt: '/api/v1/ships/Salt%20paw/interrupt',
+      pasteImage: '/api/v1/ships/Salt%20paw/paste-image',
       skills: '/api/v1/ships/Salt%20paw/skills',
     });
   });
