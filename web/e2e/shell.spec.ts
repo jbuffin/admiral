@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, homeSocks, test, type Admiral } from './fixtures';
 import { HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
 import { STATION_B, test as twoStations } from './stations';
+import { seedProvenScout } from './crew';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
 import { spawnSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
@@ -548,7 +549,8 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.route(copyLoad, (route) => route.fulfill({ json: { cpuPercent: 12, ramPercent: 40, ssdPercent: 55, load: [1, 1, 1], cores: 8 } }));
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   await expect(cards).toHaveCount(6);
-  await expect(cards.filter({ hasText: /CPU\s*\d+%/ })).toHaveCount(5);
+  // RAM, not CPU: a real station has no CPU figure until its second read, a poll later.
+  await expect(cards.filter({ hasText: /RAM\s*\d+%/ })).toHaveCount(5);
   await expect(cards.filter({ hasText: 'update to show load' })).toHaveCount(1);
   const grid = form.locator('.station-grid');
   // Which cards lie wholly inside the list's box, by position in the list.
@@ -1074,7 +1076,7 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
 
 test("a scout AdmiralBot sends for the engineer's request shows its launch line, sails off with findings, and gets AdmiralBot's reply to its report turn threaded under its ship card, the turn behind a closed disclosure", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true, mcpChat: 'harbor' });
-  await admiral.start({ env: mooringEnv(admiral, '300ms') });
+  await admiral.start({ env: mooringEnv(admiral, '1ms') });
   const watch = watchPage(page, admiral.url);
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const main = page.getByRole('main');
@@ -1126,13 +1128,13 @@ test("a scout AdmiralBot sends for the engineer's request shows its launch line,
 test("scouts launched together report in one turn naming each, while a quick ship from the same prompt reports in its own", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true, turnChat: 'harbor' });
   chatSays(admiral, 'harbor', [line.user('Look into the harbor log with two scouts and a quick ship')]);
-  await admiral.start({ env: mooringEnv(admiral, '300ms') });
+  seedProvenScout(admiral, 'harbor');
+  // No moor follows these exits. A longer grace outlasts the sail-off's own event and leaves the card to the 5 s tick.
+  await admiral.start({ env: mooringEnv(admiral, '1ms') });
   const watch = watchPage(page, admiral.url);
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const main = page.getByRole('main');
   await expect(main).toContainText('Look into the harbor log with two scouts and a quick ship');
-  const checked = await page.request.post(admiral.url + 'api/v1/harness-capabilities/check', { data: { fleet: 'harbor', harness: 'claude' } });
-  expect(checked.ok()).toBe(true);
   chatPrompts(admiral, 'harbor');
   const first = await launchAsAdmiralBot(admiral, 'harbor', 'Read the harbor log and report the newest error.', 'to read the harbor log', true, true);
   const second = await launchAsAdmiralBot(admiral, 'harbor', 'Read the tide table and report the newest error.', 'to read the tide table', true, true);
