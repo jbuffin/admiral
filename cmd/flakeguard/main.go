@@ -1,15 +1,11 @@
-// Command flakeguard runs the tests a change adds or edits many times over and fails if any run fails.
-// It never retries.
+// Command flakeguard runs the tests a change adds or edits many times over and fails if any run fails
+// or a test never passed. It never retries.
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,24 +108,16 @@ func output(name, value string) error {
 	return errors.Join(err, f.Close())
 }
 
-type tally struct{ passed, failed, skipped int }
-
-func (t tally) String() string {
-	if t == (tally{}) {
-		return "ran 0 times (constrained to another platform?)"
-	}
-	return fmt.Sprintf("%d passed, %d failed, %d skipped", t.passed, t.failed, t.skipped)
-}
-
 func goTest(g flakeguard.GoGroup, o options) ([]string, error) {
 	count, timeout := o.count, unitTimeout
+	race := g.Pkg != "./e2e"
 	args := []string{"test", "-json"}
-	if g.Pkg == "./e2e" {
+	if race {
+		args = append(args, "-race")
+	} else {
 		// -race would instrument only the test process, not the bin/admiral it starts.
 		count, timeout = o.e2eCount, e2eTimeout
 		args = append(args, "-parallel", strconv.Itoa(max(1, runtime.NumCPU()*3/4)))
-	} else {
-		args = append(args, "-race")
 	}
 	args = append(args, "-count", strconv.Itoa(count), "-timeout", (time.Duration(count) * timeout).String())
 	if o.short {
@@ -148,81 +136,18 @@ func goTest(g flakeguard.GoGroup, o options) ([]string, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	tallies := map[string]tally{}
-	for _, name := range g.Tests {
-		tallies[name] = tally{}
-	}
-	events := bufio.NewReader(stdout)
-	for {
-		line, readErr := events.ReadBytes('\n')
-		var ev struct{ Action, Test, Output string }
-		if json.Unmarshal(line, &ev) != nil {
-			os.Stdout.Write(line)
-		} else {
-			fmt.Print(ev.Output)
-			if t, ok := tallies[ev.Test]; ok {
-				switch ev.Action {
-				case "pass":
-					t.passed++
-				case "fail":
-					t.failed++
-				case "skip":
-					t.skipped++
-				}
-				tallies[ev.Test] = t
-			}
-		}
-		if readErr != nil {
-			if readErr != io.EOF {
-				return nil, errors.Join(readErr, cmd.Wait())
-			}
-			break
-		}
-	}
-	err = cmd.Wait()
-	var lines []string
-	for _, name := range g.Tests {
-		lines = append(lines, fmt.Sprintf("%s %s, %d runs: %s", g.Pkg, name, count, tallies[name]))
+	verdict, err := flakeguard.GoVerdict(stdout, os.Stdout, flakeguard.GoRun{
+		Dir: ".", Group: g, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, Short: o.short, Race: race,
+	})
+	// The exit status catches what no test event carries, such as a timeout or a broken package.
+	runErr := cmd.Wait()
+	if runErr != nil {
+		runErr = fmt.Errorf("go test %s: %w", g.Pkg, runErr)
 	}
 	if err != nil {
-		err = fmt.Errorf("go test %s: %w", g.Pkg, err)
+		return nil, errors.Join(runErr, err)
 	}
-	return lines, err
-}
-
-type suite struct {
-	Title  string
-	Suites []suite
-	Specs  []struct {
-		Title, File string
-		Tests       []struct {
-			ProjectName string
-			Results     []struct{ Status string }
-		}
-	}
-}
-
-func (s suite) tally(prefix string, into map[string]tally) {
-	for _, spec := range s.Specs {
-		for _, test := range spec.Tests {
-			key := fmt.Sprintf("%s [%s] %s%s", spec.File, test.ProjectName, prefix, spec.Title)
-			t := into[key]
-			for _, r := range test.Results {
-				switch r.Status {
-				case "passed":
-					t.passed++
-				case "skipped":
-					t.skipped++
-				default:
-					t.failed++
-				}
-			}
-			into[key] = t
-		}
-	}
-	for _, child := range s.Suites {
-		child.tally(prefix+child.Title+" > ", into)
-	}
+	return verdict.Lines(), errors.Join(runErr, verdict.Err())
 }
 
 func playwright(specs []string, count int) ([]string, error) {
@@ -249,20 +174,11 @@ func playwright(specs []string, count int) ([]string, error) {
 	if err != nil {
 		return nil, errors.Join(runErr, err)
 	}
-	var parsed struct{ Suites []suite }
-	if err := json.Unmarshal(b, &parsed); err != nil {
+	verdict, err := flakeguard.PlaywrightVerdict(b, specs)
+	if err != nil {
 		return nil, errors.Join(runErr, err)
 	}
-	tallies := map[string]tally{}
-	// The outermost suite is the spec file, which each key already names.
-	for _, file := range parsed.Suites {
-		file.tally("", tallies)
-	}
-	var lines []string
-	for _, key := range slices.Sorted(maps.Keys(tallies)) {
-		lines = append(lines, fmt.Sprintf("%s, %d runs: %s", key, count, tallies[key]))
-	}
-	return lines, runErr
+	return verdict.Lines(), errors.Join(runErr, verdict.Err())
 }
 
 func command(name string, args ...string) *exec.Cmd {

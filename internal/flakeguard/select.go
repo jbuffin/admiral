@@ -1,4 +1,5 @@
-// Package flakeguard picks the tests a change adds or edits, so CI can run each of them many times.
+// Package flakeguard picks the tests a change adds or edits, so CI can run each of them many times,
+// and judges those runs.
 package flakeguard
 
 import (
@@ -227,6 +228,21 @@ func parse(dir, rev, name string) (testSource, error) {
 		out.decls = append(out.decls, one)
 	}
 	return out, nil
+}
+
+// testNames lists the Test functions a file on disk declares.
+func testNames(file string) ([]string, error) {
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, d := range parsed.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && isTest(fn) {
+			names = append(names, fn.Name.Name)
+		}
+	}
+	return names, nil
 }
 
 // isTest follows go test: Test, not followed by a lower-case letter, taking one *testing.T.
