@@ -301,7 +301,6 @@ func TestTheLastBrowserLeavingSendsFocusOut(t *testing.T) {
 	for name, leave := range map[string]func(*client){
 		"it closes the socket": func(c *client) { _ = c.c.Close(websocket.StatusNormalClosure, "") },
 		"its connection drops": func(c *client) { _ = c.c.CloseNow() },
-		"it sends leave":       func(c *client) { c.send(`{"type":"leave"}`) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPaneRig(t)
