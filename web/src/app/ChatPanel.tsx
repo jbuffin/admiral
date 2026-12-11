@@ -15,7 +15,7 @@ import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { KEYS, touchKeyboard } from '../keys';
-import { commitmentCardView, launchLineView, needsTerminal, shipCardView, shipMessageView, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
+import { commitmentCardView, launchLineView, needsTerminal, shipCardView, shipMessageView, messageStatus, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
 import { MessageTime } from './MessageTime';
 import { useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
 import { chatOrder, inboxOrder, toggleChatOrder } from './inboxOrder';
@@ -187,6 +187,20 @@ function ShipMessageView({ item, station }: { item: Extract<ThreadItem, { kind: 
       <div class="ship-message-head">
         <span class="chat-card-eyebrow">Ship message</span>
         <ShipName name={v.name} shipHref={v.shipHref} />
+      </div>
+      <MarkdownView src={item.text} variant="restricted" />
+    </div>
+  );
+}
+
+function AdmiralBotMessageView({ item, station }: { item: Extract<ThreadItem, { kind: 'admiralbot_message' }>; station?: string }) {
+  const v = shipMessageView(item, ships.value, station);
+  return (
+    <div class="convo-card chat-card ship-message" data-message-id={item.id}>
+      <div class="ship-message-head">
+        <span class="chat-card-eyebrow">Sent to</span>
+        <ShipName name={v.name} shipHref={v.shipHref} />
+        <span class="chat-card-eyebrow">{messageStatus(item.card)}</span>
       </div>
       <MarkdownView src={item.text} variant="restricted" />
     </div>
@@ -439,6 +453,8 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
               <MessageView key={m.id} item={m} linkShips={linkShips} fleet={ref} flash={flashId === m.id} timed={timed} />
             ))}
           </div>
+        ) : i.kind === 'admiralbot_message' ? (
+          <AdmiralBotMessageView key={i.id} item={i} station={fleet.station} />
         ) : i.kind === 'ship_message' ? (
           <ShipMessageView key={i.id} item={i} station={fleet.station} />
         ) : i.kind === 'ship' ? (

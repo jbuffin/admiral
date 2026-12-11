@@ -115,6 +115,9 @@ func strip(s string, keepLines bool) string {
 	}, s)
 }
 
+// CleanLines is Clean for text that keeps its lines and spacing, such as a message typed at a prompt.
+func CleanLines(s string) string { return strings.TrimSpace(strip(s, true)) }
+
 // Clean is untrusted text as one safe line: control characters, ANSI escapes and invisible format characters gone, every run of
 // whitespace one space, so it can't open a heading or close a fence. Anything of AdmiralBot's or a ship's that a
 // brief replays goes through it.

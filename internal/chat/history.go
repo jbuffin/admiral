@@ -74,6 +74,9 @@ func (s *fleetChat) recent() []Message {
 		if e.Kind == chatlog.KindNeedCard {
 			card = s.withNeedState(e.ID, card, openNow)
 		}
+		if e.Kind == chatlog.KindAdmiralBotMessage {
+			card = s.withMessageStatus(e.ID, card)
+		}
 		out = append(out, Message{ID: e.ID, Kind: e.Kind, Role: e.Role, Text: e.Text, At: at.UTC().Format(time.RFC3339Nano), Card: card, Thread: e.Thread})
 	}
 	return out

@@ -151,6 +151,14 @@ func TestTheServersGuardRefusesAShipItCannotFindAsNotFound(t *testing.T) {
 	}
 }
 
+func TestTheServersGuardRefusesAMessageToAShipItCannotFindAsNotFound(t *testing.T) {
+	f := newTwoFleets(t)
+	rec := f.as("work", "POST", "/api/ships/sailed-off/admiralbot-messages", `{"text":"go"}`)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "not found") || !strings.Contains(rec.Body.String(), "list_ships") {
+		t.Errorf("%d %s; want 403 saying the ship was not found and to use list_ships", rec.Code, rec.Body)
+	}
+}
+
 func TestTheServersGuardRefusesAnotherFleetsInboxItemAndAnswersItsOwn(t *testing.T) {
 	f := newTwoFleets(t)
 	body := `{"answers":{"1":{"choice":"Alpha"}}}`

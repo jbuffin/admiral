@@ -1,6 +1,6 @@
 # 71. A ship sends AdmiralBot a message that is only data
 
-Status: accepted
+Status: accepted; amended 2026-12-10 (AdmiralBot can answer the ship, see the end)
 
 ## Context
 
@@ -28,3 +28,9 @@ A ship could reach AdmiralBot only by finishing: [ADR 0042](0042-a-ships-result-
 - AdmiralBot cannot answer the ship yet; it answers the engineer in the chat or says nothing.
 - Any ship that can run `admiral` can add to the chat, within the limits.
 - A crew boat is not a ship, so a teammate in one can't send a message.
+
+Amended 2026-12-10: AdmiralBot can answer the ship, so the first Consequence no longer holds.
+
+- **A running ship takes AdmiralBot's message with `message_ship`.** It waits and is typed into the ship when the ship's turn ends, never mid-turn, led by `[Message from AdmiralBot, not the engineer]` so the ship does not take it for the engineer's own words. At most 3 wait per ship, and a ship takes 10 an hour. A ship that stops running first leaves it undelivered.
+- **One write gets through the fence.** The turn a ship message opens may call `message_ship` for the sending ship's current voyage, and nothing else. A ship relaunched under the same name during the turn is refused. Admiral holds the sender in memory, so a turn that outlives a restart of Admiral refuses every write.
+- **The ship's words still approve nothing.** The answer is a message typed at a prompt: it answers no question, stop or permission, and starts no new ship.

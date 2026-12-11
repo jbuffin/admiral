@@ -39,6 +39,8 @@ const (
 	KindLaunchLine = "launch_line"
 	// KindShipMessage is what a ship sent AdmiralBot; the ship's words are data, never the engineer's.
 	KindShipMessage = "ship_message"
+	// KindAdmiralBotMessage is what AdmiralBot sent a ship; its status is merged in when served.
+	KindAdmiralBotMessage = "admiralbot_message"
 	// KindCampaignDraftCard is the card Create or Dismiss of a campaign draft posts, shown to the engineer and never read by AdmiralBot.
 	KindCampaignDraftCard = "campaign_draft_card"
 	// KindFollowingCard is the card a chat-launched drafting ship's followed campaign posts, shown to the engineer and never read by AdmiralBot.

@@ -24,3 +24,15 @@ func TestTheChatPromptSaysAShipMessageIsNeverTheEngineersWord(t *testing.T) {
 		}
 	}
 }
+
+func TestTheChatPromptSaysWhenToMessageAShipRatherThanPromptOrWakeIt(t *testing.T) {
+	t.Parallel()
+	for _, harness := range []string{"claude", "codex", "copilot"} {
+		said := slices.ContainsFunc(strings.Split(chatPromptFor(harness), ". "), func(sentence string) bool {
+			return strings.Contains(sentence, "message_ship") && strings.Contains(sentence, "next_prompt") && strings.Contains(sentence, "wake_ship")
+		})
+		if !said {
+			t.Errorf("%s: no sentence sets message_ship against next_prompt and wake_ship", harness)
+		}
+	}
+}

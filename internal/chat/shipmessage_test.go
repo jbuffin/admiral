@@ -475,7 +475,7 @@ func TestAShipMessageTurnCannotAct(t *testing.T) {
 	rig.wire(turns.svc)
 	mux := http.NewServeMux()
 	turns.svc.Routes(mux)
-	if turns.svc.TurnCantAct("work") {
+	if cannotAct(turns.svc, "work") {
 		t.Fatal("the gate is closed before any turn")
 	}
 	if code, msg := postShipMessage(mux, "work", "calm-otter", "%7", "SHIP-WORDS"); code/100 != 2 {
@@ -484,11 +484,11 @@ func TestAShipMessageTurnCannotAct(t *testing.T) {
 	turns.tickUntil("the ship message typed", turns.typedOnce("SHIP-WORDS"))
 	turns.promptStarts()
 	turns.ticks(1)
-	if !turns.svc.TurnCantAct("work") {
+	if !cannotAct(turns.svc, "work") {
 		t.Error("AdmiralBot can act during a ship message turn")
 	}
 	turns.turnEnds()
-	turns.tickUntil("the gate opening after the turn", func() bool { return !turns.svc.TurnCantAct("work") })
+	turns.tickUntil("the gate opening after the turn", func() bool { return !cannotAct(turns.svc, "work") })
 }
 
 func TestShipTextCarriesNothingTheEngineerCannotSee(t *testing.T) {

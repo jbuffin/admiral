@@ -133,6 +133,8 @@ type Service struct {
 	EventShip func(fleet, session string) (restricted, fromEvent bool, tier string, err error)
 	// Now is the ship message clock; nil is time.Now.
 	Now func() time.Time
+	// AdmiralBotMessageStatus is where a message AdmiralBot sent a ship stands; nil or unknown serves none.
+	AdmiralBotMessageStatus func(session, id string) (string, bool)
 
 	msgMu   sync.Mutex
 	msgSent map[string][]time.Time // fleet/ship to its accepted messages inside the limit window

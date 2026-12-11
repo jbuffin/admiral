@@ -222,7 +222,7 @@ func TestAMalformedLineDoesNotKillTheServer(t *testing.T) {
 // nobody specified: approvals, typing mid-turn, config, sources, settings and Preferences have none.
 var wantTools = []string{
 	"add_order", "answer_item", "answer_stop", "ask_question", "commodore_status", "dismiss_ship", "draft_campaign", "draft_routine", "fix_commodore", "get_drafting_skill", "get_standing_orders", "hold_fire_on", "launch_ship", "list_campaigns", "list_cloneable_repos",
-	"list_crew", "list_docks", "list_inbox", "list_repos", "list_routines", "list_ships", "list_skills", "list_sources", "make_commitment", "next_prompt", "read_campaign", "read_conversation", "read_findings", "read_hold_fire", "read_outcomes",
+	"list_crew", "list_docks", "list_inbox", "list_repos", "list_routines", "list_ships", "list_skills", "list_sources", "make_commitment", "message_ship", "next_prompt", "read_campaign", "read_conversation", "read_findings", "read_hold_fire", "read_outcomes",
 	"save_note", "stop_ship", "turn_routine_off", "wake_ship", "work_on_campaign",
 }
 
@@ -352,6 +352,7 @@ func TestEachToolSendsItsRouteBodyAndTheActorHeader(t *testing.T) {
 		{"stop_ship", `{"session":"saltpaw"}`, "POST", "/api/ships/saltpaw/stop", "", nil},
 		{"dismiss_ship", `{"session":"saltpaw"}`, "POST", "/api/ships/saltpaw/dismiss", "", nil},
 		{"next_prompt", `{"session":"saltpaw","text":"now the docs"}`, "POST", "/api/ships/saltpaw/next", "", map[string]any{"text": "now the docs"}},
+		{"message_ship", `{"ship":"saltpaw","text":"rebase on main first"}`, "POST", "/api/ships/saltpaw/admiralbot-messages", "", map[string]any{"text": "rebase on main first"}},
 		{"wake_ship", `{"session":"saltpaw","text":"also the docs"}`, "POST", "/api/ships/saltpaw/wake", "", map[string]any{"text": "also the docs"}},
 		{"list_routines", `{}`, "GET", "/api/fleets/work/routines", "", nil},
 		{"turn_routine_off", `{"routine":"r-1"}`, "POST", "/api/fleets/work/routines/r-1/off", "", nil},
@@ -1616,5 +1617,85 @@ func TestTheDraftingToolsDescriptionsSayWhenToUseThemAndWhatToPass(t *testing.T)
 		if !strings.Contains(skill, want) {
 			t.Errorf("get_drafting_skill description lacks %q:\n%s", want, skill)
 		}
+	}
+}
+
+func TestARefusedMessageToAShipIsReturnedAsTheToolsErrorAndPostedOnce(t *testing.T) {
+	const msg = "3 messages are already waiting for saltpaw; try again when one is delivered"
+	a := newStandIn(t, func(mcpReq) (int, string) { return 429, `{"error":"` + msg + `"}` })
+	a.env(t, mcpToken)
+	replies, _, err := serve(t, call(1, "message_ship", `{"ship":"saltpaw","text":"hello"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := a.requests(); len(got) != 1 {
+		t.Fatalf("requests = %+v, want one: a refusal is not retried", got)
+	}
+	if tr := result(t, replies, "1"); !tr.IsError || !strings.Contains(tr.text(), msg) {
+		t.Errorf("result = %+v, want isError with the server's message", tr)
+	}
+}
+
+func TestMessageShipsDescriptionSaysWhenTheTextArrivesAndWhichToolsAreForOtherShips(t *testing.T) {
+	a := newStandIn(t, nil)
+	a.env(t, mcpToken)
+	replies, _, err := serve(t, rpc(1, "tools/list", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Tools []struct{ Name, Description string }
+	}
+	if err := json.Unmarshal(replies["1"].Result, &list); err != nil {
+		t.Fatalf("tools/list result = %s", replies["1"].Result)
+	}
+	for _, tl := range list.Tools {
+		if tl.Name != "message_ship" {
+			continue
+		}
+		d := strings.ToLower(tl.Description)
+		for _, want := range []string{"turn ends", "mid-turn", "next_prompt", "wake_ship", "moored"} {
+			if !strings.Contains(d, want) {
+				t.Errorf("description lacks %q: %s", want, tl.Description)
+			}
+		}
+		return
+	}
+	t.Error("no message_ship tool")
+}
+
+func TestMessageShipWithoutAShipOrTextIsRefusedWithoutARequest(t *testing.T) {
+	for _, c := range []struct{ name, args, missing string }{
+		{"no ship", `{"text":"hello"}`, "ship"},
+		{"no text", `{"ship":"saltpaw"}`, "text"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newStandIn(t, func(mcpReq) (int, string) { return 200, `{"ok":true}` })
+			a.env(t, mcpToken)
+			replies, _, err := serve(t, call(1, "message_ship", c.args), rpc(2, "tools/list", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := a.requests(); len(got) != 0 {
+				t.Errorf("requests = %+v, want none", got)
+			}
+			if tr := result(t, replies, "1"); !tr.IsError || !strings.Contains(tr.text(), c.missing) {
+				t.Errorf("result = %+v, want isError naming %q", tr, c.missing)
+			}
+			var list struct {
+				Tools []struct {
+					Name        string
+					InputSchema struct{ Required []string }
+				}
+			}
+			if err := json.Unmarshal(replies["2"].Result, &list); err != nil {
+				t.Fatalf("tools/list result = %s", replies["2"].Result)
+			}
+			for _, tl := range list.Tools {
+				if tl.Name == "message_ship" && !slices.Contains(tl.InputSchema.Required, c.missing) {
+					t.Errorf("required = %v, want it to name %q", tl.InputSchema.Required, c.missing)
+				}
+			}
+		})
 	}
 }

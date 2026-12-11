@@ -58,12 +58,13 @@ func newWakeRig(t *testing.T, maxShips int) *wakeRig {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(rec, "fake-claude")
+	// It waits for content in "exit": a writer creates the file empty first, and an empty status is not a clean exit.
 	script := `#!/bin/sh
 case "$1" in --version) echo "2.1.300 (Claude Code)"; exit 0;; esac
 n=1; while [ -e "` + rec + `/argv-$n" ]; do n=$((n+1)); done
 env > "` + rec + `/env-$n.tmp" && mv "` + rec + `/env-$n.tmp" "` + rec + `/env-$n"
 printf '%s\0' "$@" > "` + rec + `/argv-$n.tmp" && mv "` + rec + `/argv-$n.tmp" "` + rec + `/argv-$n"
-while [ ! -e "` + rec + `/exit" ]; do sleep 0.1; done
+while [ ! -s "` + rec + `/exit" ]; do sleep 0.1; done
 exit "$(cat "` + rec + `/exit")"
 `
 	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
