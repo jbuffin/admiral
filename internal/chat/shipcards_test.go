@@ -165,6 +165,15 @@ func TestAMooredShipWhosePRsAllClosedPostsOneSailedOffCard(t *testing.T) {
 	}
 }
 
+// Only a return to port holds a sail-off back, and its record says so; waiting for a later one would be a race.
+func TestAnUnmooringThatIsNoReturnPostsSailedOffOnThePassThatReadsIt(t *testing.T) {
+	t.Parallel()
+	x := seeded(t)
+	x.observe(time.Minute, []ships.Ship{moored("calm-otter", "work", pr7)})
+	x.observe(2*time.Minute, nil, ShipRecord{At: t0.Add(2 * time.Minute), Ship: "calm-otter", Event: "unmoored", Reason: "closed"})
+	x.wantResults("work", "moored", "sailed_off")
+}
+
 func TestAMooredShipUnmooredByTheEngineerPostsNoSailedOffCard(t *testing.T) {
 	t.Parallel()
 	for _, reason := range []string{"dismissed", "unfollowed", "stopped"} {

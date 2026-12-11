@@ -52,6 +52,31 @@ func TestTheShipCardRunnerReadsTheOutcomeLogsRealRecordShapes(t *testing.T) {
 	}
 }
 
+// A pass is asked for as soon as a record is queued, so it must wait for the writer or it reads a log without it.
+func TestAShipCardPassReadsTheRecordsQueuedBeforeIt(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
+	snap := []ships.Ship{{Session: "calm-otter", Fleet: "work", FirstLaunched: at.Format(time.RFC3339), Status: ships.StatusMoored}}
+	var got []string
+	r := newShipCardRunner(dir, func(_ string, c chat.ShipCard) error {
+		got = append(got, c.Result)
+		return nil
+	}, func() []ships.Ship { return snap }, nil)
+	r.now = func() time.Time { return at.Add(time.Minute) }
+	r.pass() // seeds
+	snap = nil
+	r.flush = func() {
+		w := outcomes.New(filepath.Join(dir, "outcomes"), func(string, ...any) {})
+		w.Now = func() time.Time { return at.Add(time.Minute) }
+		w.Enqueue(outcomes.Record{Ship: "calm-otter", Event: "unmoored", Fields: map[string]any{"reason": "closed"}}, nil)
+		w.Close()
+	}
+	r.pass()
+	if !slices.Equal(got, []string{"sailed_off"}) {
+		t.Errorf("cards = %v, want [sailed_off]", got)
+	}
+}
+
 // A clean-exited ship's report file is gone by the time it is moored, so the result must come from its ended record.
 func TestAMooredShipsReportTurnCarriesTheResultFromItsEndedRecord(t *testing.T) {
 	dir := t.TempDir()

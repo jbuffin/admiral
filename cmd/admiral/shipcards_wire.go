@@ -29,6 +29,7 @@ type shipCardRunner struct {
 	dir     string
 	ready   <-chan struct{}
 	now     func() time.Time
+	flush   func() // returns once the log holds every record queued before the call
 	changed chan struct{}
 	cached  map[string]cachedRecords
 	logf    func(format string, args ...any)
