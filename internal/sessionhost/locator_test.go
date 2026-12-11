@@ -176,20 +176,27 @@ func TestOpenHomeFromEnvChoosesTheTmuxAsOpenFromEnvDoes(t *testing.T) {
 	root := t.TempDir()
 	named, _ := shimTmux(t, filepath.Join(root, "host"))
 	onPath, _ := shimTmux(t, filepath.Join(root, "path"))
-	t.Setenv("PATH", filepath.Join(root, "path"))
-	for name, tc := range map[string]struct{ locator, want string }{
-		"the locator's":              {spelled(named, "/s"), named},
-		"PATH's when it is gone":     {spelled(filepath.Join(root, "gone", "tmux"), "/s"), onPath},
-		"PATH's without a locator":   {"", onPath},
-		"none when it can't be read": {"screen:/bin/screen:/s", ""},
+	gone := spelled(filepath.Join(root, "gone", "tmux"), "/s")
+	withTmux, empty := filepath.Join(root, "path"), t.TempDir()
+	for name, tc := range map[string]struct{ locator, path, want, err string }{
+		"the locator's":                          {spelled(named, "/s"), withTmux, named, ""},
+		"PATH's when it is gone":                 {gone, withTmux, onPath, ""},
+		"PATH's without a locator":               {"", withTmux, onPath, ""},
+		"none when it can't be read":             {"screen:/bin/screen:/s", withTmux, "", "ADMIRAL_SESSION_HOST refused: not a tmux locator"},
+		"none when it is gone and PATH has none": {gone, empty, "", "tmux not found on PATH"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			paneVars(t, map[string]string{"ADMIRAL_SESSION_HOST": tc.locator})
+			t.Setenv("PATH", tc.path)
 
 			ops, tmux, err := OpenHomeFromEnv(root)
 
-			if tmux != tc.want || (err == nil) != (tc.want != "") || (ops == nil) != (tc.want == "") {
-				t.Errorf("OpenHomeFromEnv = ops %v, tmux %q, %v; want tmux %q", ops, tmux, err, tc.want)
+			said := ""
+			if err != nil {
+				said = err.Error()
+			}
+			if tmux != tc.want || said != tc.err || (ops == nil) != (tc.want == "") {
+				t.Errorf("OpenHomeFromEnv = ops %v, tmux %q, %q; want tmux %q, error %q", ops, tmux, said, tc.want, tc.err)
 			}
 		})
 	}
