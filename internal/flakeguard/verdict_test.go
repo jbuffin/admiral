@@ -2,9 +2,11 @@ package flakeguard_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,7 +87,7 @@ func TestGoVerdict_TalliesRecordedRuns(t *testing.T) {
 		flakeguard.Result{Name: "./internal/a TestFailsOnce", Passed: 1, Failed: 1, Failure: "failed 1 of its runs"},
 		flakeguard.Result{Name: "./internal/a TestMissing", Failure: "ran 0 times"},
 		flakeguard.Result{Name: "./internal/a TestPass", Passed: 2},
-		flakeguard.Result{Name: "./internal/a TestSkips", Skipped: 2, Failure: "never passed: every run skipped"},
+		flakeguard.Result{Name: "./internal/a TestSkips", Skipped: 2},
 		// A skipped subtest is not the test's own result.
 		flakeguard.Result{Name: "./internal/a TestSub", Passed: 2},
 	)
@@ -139,7 +141,7 @@ func TestGoVerdict_ShortSkipOnLinuxIsLeftToMacOS(t *testing.T) {
 	events := fixture(t, "gotest.jsonl")
 	everywhere := sources(t, map[string][]string{"a_test.go": {"TestSkips", "TestMissing"}})
 	linuxOnly := sources(t, map[string][]string{"a_linux_test.go": {"TestSkips"}})
-	skipped := flakeguard.Result{Name: "./internal/a TestSkips", Skipped: 2, Failure: "never passed: every run skipped"}
+	skipped := flakeguard.Result{Name: "./internal/a TestSkips", Skipped: 2}
 	short := func(dir, goos string, tests ...string) flakeguard.GoRun {
 		run := goRun(dir, goos, tests...)
 		run.Short = true
@@ -155,12 +157,40 @@ func TestGoVerdict_ShortSkipOnLinuxIsLeftToMacOS(t *testing.T) {
 	expectVerdict(t, goVerdict(t, events, goRun(everywhere, "linux", "TestSkips")), skipped)
 }
 
+// runs is a go test -json stream giving one test these results.
+func runs(test string, actions ...string) []byte {
+	var b bytes.Buffer
+	for _, action := range actions {
+		fmt.Fprintf(&b, "{\"Action\":%q,\"Test\":%q}\n", action, test)
+	}
+	return b.Bytes()
+}
+
+func TestGoVerdict_ASkipOnEveryRunPasses(t *testing.T) {
+	t.Parallel()
+	dir := sources(t, map[string][]string{"a_test.go": {"TestName"}})
+	got := goVerdict(t, runs("TestName", slices.Repeat([]string{"skip"}, 10)...), goRun(dir, "darwin", "TestName"))
+	expectVerdict(t, got, flakeguard.Result{Name: "./internal/a TestName", Skipped: 10})
+	want := []string{"./internal/a TestName: 0 passed, 0 failed, 10 skipped: skipped on this runner, every run (not judged here)"}
+	if !slices.Equal(got.Lines(), want) {
+		t.Errorf("Lines() = %q, want %q", got.Lines(), want)
+	}
+}
+
+func TestGoVerdict_PassingSomeRunsAndSkippingOthersFails(t *testing.T) {
+	t.Parallel()
+	dir := sources(t, map[string][]string{"a_test.go": {"TestName"}})
+	got := goVerdict(t, runs("TestName", "pass", "skip", "pass"), goRun(dir, "darwin", "TestName"))
+	expectVerdict(t, got, flakeguard.Result{Name: "./internal/a TestName", Passed: 2, Skipped: 1,
+		Failure: "passed 2 and skipped 1 of its runs"})
+}
+
 func TestPlaywrightVerdict(t *testing.T) {
 	t.Parallel()
 	report := fixture(t, "playwright.json")
 	specs := []string{"web/e2e/missing.spec.ts", "web/e2e/mixed.spec.ts", "web/e2e/skipped.spec.ts"}
 	missing := flakeguard.Result{Name: "web/e2e/missing.spec.ts", Failure: "missing from the Playwright report"}
-	skipped := flakeguard.Result{Name: "web/e2e/skipped.spec.ts", Skipped: 2, Failure: "never passed: every run skipped"}
+	skipped := flakeguard.Result{Name: "web/e2e/skipped.spec.ts", Skipped: 2}
 
 	got, err := flakeguard.PlaywrightVerdict(report, specs)
 	if err != nil {
@@ -183,6 +213,15 @@ func TestPlaywrightVerdict(t *testing.T) {
 		}
 		expectVerdict(t, got, want)
 	}
+
+	// One test that passes on one repeat and skips on another fails its file.
+	passing := bytes.ReplaceAll(report, []byte(`"status": "failed"`), []byte(`"status": "passed"`))
+	got, err = flakeguard.PlaywrightVerdict(bytes.Replace(passing, []byte(`"status": "passed"`), []byte(`"status": "skipped"`), 1), specs[1:2])
+	if err != nil {
+		t.Fatalf("PlaywrightVerdict: %v", err)
+	}
+	expectVerdict(t, got, flakeguard.Result{Name: "web/e2e/mixed.spec.ts", Passed: 3, Skipped: 3,
+		Failure: "web/e2e/mixed.spec.ts › group › passes [ipad-landscape] passed some runs and skipped others"})
 
 	if _, err := flakeguard.PlaywrightVerdict([]byte("not a report"), specs); err == nil {
 		t.Error("an unreadable report passed")
