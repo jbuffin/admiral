@@ -153,6 +153,62 @@ func fixedTimeoutBad() map[string]string {
 	return files
 }
 
+// executableWriteShapes is one call per shape test-executable-write must flag. The modes are split so the rule passes this file.
+var executableWriteShapes = []string{
+	"os.WriteFile(p, b, 0o7" + "55)",
+	"os.WriteFile(p, b, 07" + "55)",
+	"os.WriteFile(p, []byte(s), 0o7" + "00)",
+	"os.WriteFile(p, b, 0o5" + "00)",
+	"os.WriteFile(p, b, 0o6" + "10)",
+	"os.WriteFile(p, b, 0o6" + "01)",
+	"os.WriteFile(p, b, os.FileMode(0o7" + "55))",
+	"os.WriteFile(p, b, os.Mode" + "Perm)",
+	"os.WriteFile(p, b, fs.Mode" + "Perm)",
+	"os.OpenFile(p, os.O_CREATE, 0o7" + "00)",
+	"os.OpenFile(p, os.O_CREATE, 07" + "55)",
+	"os.Chmod(filepath.Join(dir, \"gh\"), 0o7" + "55)",
+	"os.Chmod(p, 07" + "77)",
+}
+
+// executableWriteBad puts each shape in its own file, in packages across the repo.
+func executableWriteBad() map[string]string {
+	files := map[string]string{}
+	for i, call := range executableWriteShapes {
+		dir := []string{"cmd", "e2e", "internal/ships", "internal/probes"}[i%4]
+		files[fmt.Sprintf("%s/s%02d_test.go", dir, i+1)] = "package a\n\nvar _ = " + call + "\n"
+	}
+	return files
+}
+
+// executableWriteClean holds what test-executable-write must leave alone.
+var executableWriteClean = map[string]string{
+	"internal/a/a_test.go": strings.Join([]string{
+		"package a",
+		"var _ = os.WriteFile(p, b, 0o644)",
+		"var _ = os.WriteFile(p, b, 0600)",
+		"var _, _ = os.OpenFile(p, os.O_WRONLY, 0)",
+		"var _ = os.Chmod(p, 0)",
+		"var _ = os.Chmod(p, 0o200)",
+		"var _ = os.MkdirAll(d, 0o755)",
+		"var _ = testexe.ChmodDir(d, 0o755)",
+		"",
+	}, "\n"),
+	"internal/a/a.go": "package a\n\nvar _ = os.WriteFile(p, b, 0o7" + "55)\n",
+}
+
+func TestExecutableWriteNamesEveryShape(t *testing.T) {
+	bad := executableWriteBad()
+	res := run(t, fixtureRepo(t, bad), "scripts/checks/test-executable-write.sh")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr: %s", res.code, res.stderr)
+	}
+	for path := range bad {
+		if !strings.Contains(res.stderr, path+":3:") {
+			t.Errorf("stderr lacks %s:3:\n%s", path, res.stderr)
+		}
+	}
+}
+
 var checkCases = []check{
 	{
 		name: "issue-number-in-comment",
@@ -219,22 +275,11 @@ var checkCases = []check{
 		clean: map[string]string{"e2e/a_test.go": "package e2e\n\nfunc f() { time.Sleep(50 * time.Millisecond) }\n", "internal/x.go": "package x\n\nfunc f() { time.Sleep(time.Second) }\n"},
 	},
 	{
-		name: "probes-executable-write",
-		hint: "write an executable fake with writeExe (exe_test.go); an in-process write fd makes the exec fail with text file busy on Linux",
-		bad: map[string]string{
-			"internal/probes/a_test.go": "package probes_test\n\nvar _ = os.WriteFile(p, b, 0o755)\n",
-			"internal/probes/b_test.go": "package probes_test\n\nvar _ = os.WriteFile(p, b, 0755)\n",
-			"internal/probes/c_test.go": "package probes_test\n\nvar _, _ = os.OpenFile(p, os.O_CREATE, 0o700)\n",
-			"internal/probes/d_test.go": "package probes_test\n\nvar _, _ = os.OpenFile(p, os.O_CREATE, 0755)\n",
-			"internal/probes/e_test.go": "package probes_test\n\nvar _ = os.Chmod(p, 0o755)\n",
-			"internal/probes/f_test.go": "package probes_test\n\nvar _ = os.Chmod(p, 0755)\n",
-		},
-		want: "internal/probes/a_test.go:3:",
-		clean: map[string]string{
-			"internal/probes/a_test.go": "package probes_test\n\nvar _ = os.WriteFile(p, b, 0o644)\n",
-			"internal/probes/b_test.go": "package probes_test\n\nvar _ = os.WriteFile(p, b, 0644)\n",
-			"internal/ships/a_test.go":  "package ships\n\nvar _ = os.WriteFile(p, b, 0o755)\n",
-		},
+		name:  "test-executable-write",
+		hint:  "write an executable fake with testexe.Write (internal/testexe) and chmod a directory with testexe.ChmodDir; an in-process write fd makes the exec fail with text file busy on Linux",
+		bad:   executableWriteBad(),
+		want:  "cmd/s01_test.go:3:",
+		clean: executableWriteClean,
 	},
 	{
 		name: "e2e-own-clock",
