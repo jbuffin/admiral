@@ -99,7 +99,7 @@ func TestAShipLaunchedAsALockedMemberRunsOnItsHarnessWithItsPrompt(t *testing.T)
 }
 
 // messageSection is what ends a Codex ship's built prompt.
-const messageSection = "\n\n## AdmiralBot\n\n- " + sendLine + "\n- " + replyLine
+const messageSection = "\n\n## AdmiralBot\n\n- " + sendLine + "\n- " + replyLine + "\n- " + trustLine
 
 func TestAShipLaunchedAsAnUnlockedMemberRunsOnTheLaunchHarness(t *testing.T) {
 	t.Parallel()
