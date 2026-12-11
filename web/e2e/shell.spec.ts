@@ -941,7 +941,7 @@ async function launchAsking(admiral: Admiral) {
   return login;
 }
 
-test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rail, sends to it, answers its question in place, starts a new chat that keeps the history, and shows only the shown fleet's chat", { tag: '@critical' }, async ({ page, admiral }) => {
+test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rail, sends to it, and answers its question in place", { tag: '@critical' }, async ({ page, admiral }) => {
   chatSays(admiral, 'harbor', [line.user('Where are the ships'), line.assistant('Two are **afloat**.'), line.assistant(HOSTILE), line.assistant(`AdmiralBot status\n\n${TABLE}`)]);
   chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
   const { watch, main } = await startChats(page, admiral);
@@ -983,6 +983,16 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   await main.getByRole('button', { name: 'Send answers' }).tap();
   await expect(main).toContainText('You answered: Freeform');
   await expect.poll(() => chatAnswerFile(admiral, 'harbor', 'q1')?.answers['1']?.choice).toBe('Freeform');
+
+  expectCleanTraffic(watch);
+});
+
+test("a New chat keeps the history on the Chat surface and withdraws the open question, and each fleet's chat shows only its own", { tag: '@critical' }, async ({ page, admiral }) => {
+  chatSays(admiral, 'harbor', [line.user('Where are the ships')]);
+  chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
+  const { watch, main } = await startChats(page, admiral);
+  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await expect(main).toContainText('Where are the ships');
 
   // A question still open when the chat starts anew is withdrawn: shown, quiet, with no controls.
   chatAsks(admiral, 'harbor', 'q2', 'Which branch?', ['main', 'next']);
