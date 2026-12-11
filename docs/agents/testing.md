@@ -72,7 +72,7 @@ The Go e2e suite has one clock, `go test -timeout` (`E2E_TIMEOUT`, 20m). A reque
 The e2e harness shortens Admiral's production delays through environment variables that take a Go duration (`internal/delay`):
 
 - `ADMIRAL_WAKE_DEBOUNCE` (10 min): how long the newest waking event must have waited before a moored ship wakes. The e2e sets it small and writes the review's `submittedAt` just after the ship moors (`fakeGH.prEvents`).
-- `ADMIRAL_STALL_WAIT` (10 min): how long a ship waits at one stop with a stall sign before it is nudged. The pass-loop tests move an injected clock instead.
+- `ADMIRAL_STALL_WAIT` (10 min): how long a ship waits at one stop with a stall sign before it is nudged. Set only by the test of the variable; the other stall tests move an injected clock.
 - `ADMIRAL_SAIL_OFF_DELAY` (3 s): every Admiral in the suite runs with `sailOff` (1 s).
 - `ADMIRAL_SHIP_SETTLE_GRACE` (15 s): how long a clean end waits for a moor before its ship card says sailed off. The Playwright `mooringEnv` defaults to `3s`, and scout journeys whose ships never moor pass `300ms`.
 - `ADMIRAL_NO_HOOK_WAIT` (10 s): set only by the tests of the no-hook rule.
