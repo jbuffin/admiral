@@ -24,6 +24,8 @@ type AdmiralBotMessage struct {
 	Seq    uint64    `json:"seq"`
 	Status string    `json:"status"`
 	Nudge  bool      `json:"nudge,omitempty"` // Admiral's own, for a stalled ship: typed with no reply line
+	Stop   string    `json:"stop,omitempty"`  // the one stop a nudge may be typed at
+	Sign   string    `json:"sign,omitempty"`  // the stall sign a nudge is for
 }
 
 // AddAdmiralBotMessage records a waiting message and writes the file now: the sender is told it will reach the ship.
@@ -32,8 +34,8 @@ func (s *Store) AddAdmiralBotMessage(session, fleet, id, text string, at time.Ti
 }
 
 // AddNudge is AddAdmiralBotMessage for Admiral's own message to a stalled ship.
-func (s *Store) AddNudge(session, fleet, id, text string, at time.Time) error {
-	return s.addMessage(session, AdmiralBotMessage{ID: id, Fleet: fleet, Text: text, At: at, Nudge: true})
+func (s *Store) AddNudge(session, fleet, id, text, stop, sign string, at time.Time) error {
+	return s.addMessage(session, AdmiralBotMessage{ID: id, Fleet: fleet, Text: text, At: at, Nudge: true, Stop: stop, Sign: sign})
 }
 
 func (s *Store) addMessage(session string, msg AdmiralBotMessage) error {

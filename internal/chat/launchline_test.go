@@ -78,8 +78,7 @@ func TestAStallLineIsOneLineOfItsFleetsChat(t *testing.T) {
 		t.Fatalf("PostStallLine = %v", err)
 	}
 	got, err := r.history().Recent("work", 500)
-	// An interrupted entry is a kind the web chat already renders as a line of its text.
-	if err != nil || len(got) != 1 || got[0].Kind != chatlog.KindInterrupted || got[0].Text != line.Text {
+	if err != nil || len(got) != 1 || got[0].Kind != chatlog.KindStall || got[0].Text != line.Text {
 		t.Errorf("work chat = %+v, %v, want the stall line", got, err)
 	}
 	if other, err := r.history().Recent("home", 500); err != nil || len(other) != 0 {

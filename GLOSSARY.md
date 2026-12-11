@@ -466,15 +466,15 @@ Text a **ship** sends to its fleet's AdmiralBot with `admiral message admiralbot
 _Avoid_: notification, callback, chat message, queued, message queue
 
 **AdmiralBot message to a ship**:
-Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next needs-you stop that a finished turn raised, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
+Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. A **Nudge** is such a message that Admiral writes itself. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next needs-you stop that a finished turn raised, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
 _Avoid_: notification, callback, chat message, queued, message queue
 
 **Stall**:
-A **ship** that waits at an ended turn for longer than the stall wait (10 min) with a sign that it will not carry on by itself: it is in autopilot with no **Admiral report** filed, its last crew boat went idle, or a background shell is still open. Such a ship is **stalled**. A ship waiting on a question, a permission or a notification is not stalled: it waits on the engineer.
+A **ship** that waits at an ended turn for longer than the stall wait (10 min) with a sign that it will not carry on by itself: it is in autopilot with no **Admiral report** filed, its last crew boat went idle, or it has an open task (a background shell not reported ended). Such a ship is **stalled**. `ADMIRAL_STALL_WAIT` sets the wait. A ship waiting on a question, a permission or a notification is not stalled: it waits on the engineer.
 _Avoid_: wake, hang, stuck
 
 **Nudge**:
-The message Admiral types into a **stalled** ship, naming the sign and telling it to carry on. A stall gets at most two; then the fleet's chat says the ship needs the engineer.
+The message Admiral types into a **stalled** ship, naming the sign and telling it to carry on. The ship sees it as an AdmiralBot message to a ship. It is typed only at the stop it was written for. A stall gets at most two; after that, or when one is refused, the fleet's chat says the ship needs the engineer.
 _Avoid_: wake (a moored ship's), notification, reminder, ping
 
 **Need card**:

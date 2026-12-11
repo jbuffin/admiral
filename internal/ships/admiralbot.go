@@ -111,12 +111,12 @@ func (s *Service) addMessage(r *http.Request, session, text string) (msg state.A
 		return refuse(http.StatusForbidden, "ship "+session+" is in no fleet, so a message to it can't be shown in a chat")
 	}
 
-	msg, code, why = s.storeMessage(session, fleet, text, false)
+	msg, code, why = s.storeMessage(session, state.AdmiralBotMessage{Fleet: fleet, Text: text})
 	return msg, fleet, code, why
 }
 
 // storeMessage records a waiting message within the ship's limits, held back from typing until the caller drops it from unposted.
-func (s *Service) storeMessage(session, fleet, text string, nudge bool) (msg state.AdmiralBotMessage, code int, why string) {
+func (s *Service) storeMessage(session string, draft state.AdmiralBotMessage) (msg state.AdmiralBotMessage, code int, why string) {
 	refuse := func(code int, why string) (state.AdmiralBotMessage, int, string) {
 		return state.AdmiralBotMessage{}, code, why
 	}
@@ -132,7 +132,7 @@ func (s *Service) storeMessage(session, fleet, text string, nudge bool) (msg sta
 	if waiting >= messagesWaiting {
 		return refuse(http.StatusTooManyRequests, fmt.Sprintf("%d messages are already waiting for ship %s; try again once one is delivered, when its turn ends", waiting, session))
 	}
-	key := fleet + "/" + session
+	key := draft.Fleet + "/" + session
 	sent := slices.DeleteFunc(s.msgSent[key], func(t time.Time) bool { return now.Sub(t) >= messageWindow })
 	if s.msgSent == nil {
 		s.msgSent = map[string][]time.Time{}
@@ -142,13 +142,16 @@ func (s *Service) storeMessage(session, fleet, text string, nudge bool) (msg sta
 		wait := (sent[0].Add(messageWindow).Sub(now) + time.Second - 1).Truncate(time.Second)
 		return refuse(http.StatusTooManyRequests, fmt.Sprintf("a ship takes at most %d messages an hour; try again in %s", messageLimit, wait))
 	}
-	msg = state.AdmiralBotMessage{ID: "botmsg:" + rand.Text(), Text: text, At: now, Status: state.MessageWaiting, Nudge: nudge}
+	msg = draft
+	msg.ID, msg.At, msg.Status = "botmsg:"+rand.Text(), now, state.MessageWaiting
 	s.unposted.Store(msg.ID, true)
-	add := s.State.AddAdmiralBotMessage
-	if nudge {
-		add = s.State.AddNudge
+	var err error
+	if msg.Nudge {
+		err = s.State.AddNudge(session, msg.Fleet, msg.ID, msg.Text, msg.Stop, msg.Sign, now)
+	} else {
+		err = s.State.AddAdmiralBotMessage(session, msg.Fleet, msg.ID, msg.Text, now)
 	}
-	if err := add(session, fleet, msg.ID, text, now); err != nil {
+	if err != nil {
 		s.unposted.Delete(msg.ID)
 		_ = s.State.RemoveAdmiralBotMessage(session, msg.ID)
 		return refuse(http.StatusInternalServerError, "the message could not be saved: "+err.Error())
@@ -212,9 +215,7 @@ func (s *Service) advanceMessages() {
 
 // takesMessage is whether the ship waits at an ended turn that nothing else is about to act on.
 func (s *Service) takesMessage(sess sessionhost.Session) bool {
-	o := sess.Options
-	if sess.PaneDead || status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" ||
-		o["scout"] != "" || o[sessionhost.OptReturning] != "" || s.beingHanded(sess) {
+	if !waitsAtEndedTurn(sess) || s.beingHanded(sess) {
 		return false
 	}
 	if _, busy := s.returning.Load(sess.Name); busy {
@@ -226,6 +227,13 @@ func (s *Service) takesMessage(sess sessionhost.Session) bool {
 		}
 	}
 	return !s.aboutToEnd(sess)
+}
+
+// waitsAtEndedTurn is the part of takesMessage that the session's own values settle.
+func waitsAtEndedTurn(sess sessionhost.Session) bool {
+	o := sess.Options
+	return !sess.PaneDead && status(sess, time.Now()) == StatusNeedsYou && reasonOf(sess) == "stop" &&
+		o["scout"] == "" && o[sessionhost.OptReturning] == "" && o[sessionhost.OptHanding] == ""
 }
 
 // aboutToEnd counts an unread report too, and a moor already started: a moor wins over a message.
@@ -265,7 +273,20 @@ func (s *Service) deliverMessage(name string) {
 	pane := sessionhost.PaneID(sess.PaneID)
 	// The pane's own options, not the cache: one message per ended turn.
 	live, answered, err := s.readStopBinding(ctx, pane)
-	if err != nil || !stopStillOpen(live, live, answered) {
+	if err != nil {
+		return
+	}
+	if msg.Nudge {
+		// A failed read keeps it waiting; anything else that rules it out drops it, so it is never typed later.
+		due, err := s.nudgeStillDue(ctx, name, pane, msg.Stop, live, answered)
+		if err != nil {
+			return
+		}
+		if !due {
+			s.dropNudge(name, msg)
+			return
+		}
+	} else if !stopStillOpen(live, live, answered) {
 		return
 	}
 	undo := s.markStopAnswered(ctx, target{pane: pane, needsYou: true}, live, actor.Via)
@@ -298,6 +319,9 @@ func (s *Service) deliverMessage(name string) {
 		return
 	}
 	s.statusChanged(msg.Fleet)
+	if msg.Nudge {
+		s.record(outcomes.Record{Ship: name, Event: "stall_nudged", Fields: map[string]any{"sign": msg.Sign}}, nil)
+	}
 	s.record(outcomes.Record{Ship: name, Event: "resumed", Fields: withVia(map[string]any{"live": true}, actor.Via)}, nil)
 	s.broadcast()
 }

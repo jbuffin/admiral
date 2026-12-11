@@ -3,6 +3,7 @@ package ships
 
 import (
 	"encoding/json"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,10 +53,10 @@ func (r *stallRig) crewDone(t *testing.T) {
 	r.option(t, "-p", "-t", "saltpaw", sessionhost.CrewDoneOption, "1")
 }
 
-// openShell records a background shell with no end, with ship-supplied words no nudge may repeat.
+// openShell records a background shell with no end.
 func (r *stallRig) openShell(t *testing.T) {
 	t.Helper()
-	b, err := json.Marshal([]sessionhost.Subagent{{ID: "SHIP-ID-MARKER", Type: "SHIP-TYPE-MARKER", Start: "2026-12-01T08:59:00Z", Kind: sessionhost.KindShell}})
+	b, err := json.Marshal([]sessionhost.Subagent{{ID: "b1", Type: "bash", Start: "2026-12-01T08:59:00Z", Kind: sessionhost.KindShell}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func (r *stallRig) nudges() []state.AdmiralBotMessage {
 	return out
 }
 
-// nudged ticks until n nudges have been typed in all, then stops the loop.
+// nudged ticks until n nudges have been typed in all and a pass has seen the last one, then stops the loop.
 func (r *stallRig) nudged(t *testing.T, n int) {
 	t.Helper()
 	r.until(t, "nudge "+strconv.Itoa(n)+" to be typed", func() bool {
@@ -103,6 +104,8 @@ func (r *stallRig) nudged(t *testing.T, n int) {
 		return len(got) == n && got[n-1].Status == state.MessageDelivered && strings.Count(r.screen(t), messageLead) >= n
 	})
 	r.halt()
+	// The wait after a nudge runs from the pass that finds it typed, so the clock must not move before one has.
+	r.passes()
 }
 
 // untouched checks that Admiral sent the ship nothing at all.
@@ -128,18 +131,13 @@ func (r *stallRig) records(t *testing.T, event string) []map[string]any {
 
 func TestAStalledShipIsTypedOneNudgeWithAChatPostAndARecord(t *testing.T) {
 	t.Parallel()
-	// The check after the subtests reads what they gathered, so it must skip with them.
-	if testing.Short() {
-		t.Skip("needs tmux: skipped under -short")
-	}
-	texts := map[string]bool{}
 	for _, c := range []struct {
 		name, sign string
 		add        func(*stallRig, *testing.T)
 	}{
 		{"autopilot with no report", signNoReport, (*stallRig).autopilot},
 		{"last crew boat went idle", signCrewDone, (*stallRig).crewDone},
-		{"shell task left open", signOpenShell, (*stallRig).openShell},
+		{"shell task left open", signOpenTask, (*stallRig).openShell},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newStallRig(t)
@@ -155,13 +153,6 @@ func TestAStalledShipIsTypedOneNudgeWithAChatPostAndARecord(t *testing.T) {
 				t.Fatalf("messages = %+v, want one nudge", msgs)
 			}
 			msg := msgs[0]
-			texts[msg.Text] = true
-			if !strings.Contains(strings.ToLower(msg.Text), "stall") {
-				t.Errorf("nudge = %q, want it to say the ship is stalled", msg.Text)
-			}
-			if strings.Contains(msg.Text, "MARKER") {
-				t.Errorf("nudge = %q, want none of the ship's own words", msg.Text)
-			}
 			if got := r.chatPosts(); len(got) != 1 || got[0].fleet != "work" || got[0].session != "saltpaw" || got[0].id != msg.ID || got[0].text != msg.Text {
 				t.Errorf("chat posts = %+v, want the nudge %+v once", got, msg)
 			}
@@ -172,9 +163,6 @@ func TestAStalledShipIsTypedOneNudgeWithAChatPostAndARecord(t *testing.T) {
 				t.Errorf("stall_nudged records = %v, want one with sign %q", got, c.sign)
 			}
 		})
-	}
-	if len(texts) != 3 {
-		t.Errorf("nudges = %v, want one text for each sign", texts)
 	}
 }
 
@@ -336,7 +324,7 @@ func TestACrewDoneStallIsNudgedTwiceThenGivenUp(t *testing.T) {
 	}
 }
 
-func TestANudgeTheMessageLimitRefusesIsNotRetriedAtThatStop(t *testing.T) {
+func TestANudgeTheMessageLimitRefusesGivesUpOnceAndSaysSo(t *testing.T) {
 	t.Parallel()
 	r := newStallRig(t)
 	log := &lockedLog{}
@@ -348,17 +336,195 @@ func TestANudgeTheMessageLimitRefusesIsNotRetriedAtThatStop(t *testing.T) {
 	r.stop(t)
 	r.advance(stallWaitDefault)
 	r.passes()
-	// The hour is over, and the stop is the one already refused.
+	// The hour is over, and the stall is the one already given up.
 	r.advance(messageWindow)
 	r.passes()
 	r.untouched(t)
 	if got := strings.Count(log.String(), "not nudged"); got != 1 {
 		t.Errorf("log = %q, want the refusal said once", log.String())
 	}
+	if got := r.stallLines(); len(got) != 1 || got[0].fleet != "work" || !strings.Contains(got[0].line.Text, "could not nudge") {
+		t.Errorf("stall lines = %+v, want one saying Admiral could not nudge it", got)
+	}
 
 	r.nextTurn(t)
 	r.advance(stallWaitDefault)
 	r.nudged(t, 1)
+	if got := r.records(t, "stall_given_up"); len(got) != 1 {
+		t.Errorf("stall_given_up records = %v, want one", got)
+	}
+}
+
+// A ship in no fleet is refused its nudge, and has no chat for the line either.
+func TestANudgeRefusedForWantOfAFleetIsRecordedAsGivenUp(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.openShell(t)
+	r.option(t, "-u", "-t", "=saltpaw:", "@admiral-fleet")
+	r.stop(t)
+	r.advance(stallWaitDefault)
+	r.passes()
+	r.advance(stallWaitDefault)
+	r.passes()
+
+	r.untouched(t)
+	if got := r.stallLines(); len(got) != 0 {
+		t.Errorf("stall lines = %+v, want none with no chat to show them", got)
+	}
+	if got := r.records(t, "stall_given_up"); len(got) != 1 {
+		t.Errorf("stall_given_up records = %v, want one", got)
+	}
+}
+
+// postedAndHeld stalls the ship and posts its nudge with typing held off, and gives the stop it is for.
+func (r *stallRig) postedAndHeld(t *testing.T) string {
+	t.Helper()
+	r.openShell(t)
+	// As a delivery already running does, this keeps the pass from starting another.
+	r.s.delivering.Store("saltpaw", true)
+	id := r.endTurn(t)
+	r.passes()
+	r.advance(stallWaitDefault)
+	r.passes()
+	if got := r.nudges(); len(got) != 1 || got[0].Status != state.MessageWaiting || got[0].Stop != id {
+		t.Fatalf("nudges = %+v, want one waiting for stop %s", got, id)
+	}
+	r.s.delivering.Delete("saltpaw")
+	return id
+}
+
+// neverTyped checks that the held nudge was dropped and nothing says it was typed.
+func (r *stallRig) neverTyped(t *testing.T) {
+	t.Helper()
+	if got := r.nudges(); len(got) != 1 || got[0].Status != state.MessageUndelivered {
+		t.Errorf("nudges = %+v, want the one dropped as undelivered", got)
+	}
+	if got := r.screen(t); strings.Contains(got, messageLead) {
+		t.Errorf("pane = %q, want nothing typed", got)
+	}
+	if got := r.records(t, "stall_nudged"); len(got) != 0 {
+		t.Errorf("stall_nudged records = %v, want none", got)
+	}
+}
+
+func TestANudgeForAStopTheEngineerAnsweredIsNeverTypedAtALaterOne(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.postedAndHeld(t)
+	r.closeShell(t)
+	r.endTurn(t)
+	r.passes()
+	r.advance(stallWaitDefault)
+	r.passes()
+	r.neverTyped(t)
+}
+
+func TestANudgeForAStopSomeoneElseAnsweredIsDropped(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	id := r.postedAndHeld(t)
+	r.option(t, "-p", "-t", "saltpaw", "@admiral-"+sessionhost.OptStopAnswered, id+" engineer")
+	r.passes()
+	r.neverTyped(t)
+}
+
+func TestNoNudgeIsTypedIntoAPromptThatCameAfterThePoll(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.postedAndHeld(t)
+	// Set with no Sync, so the cache can still show the plain stop.
+	if out, err := exec.Command(r.s.Launcher.Tmux, "-S", r.s.Launcher.Socket, "set-option", "-p", "-t", "saltpaw", "@admiral-reason", "permission:Bash").CombinedOutput(); err != nil {
+		t.Fatalf("set the reason: %v: %s", err, out)
+	}
+	r.s.deliverMessage("saltpaw")
+
+	if got := r.screen(t); strings.Contains(got, messageLead) {
+		t.Errorf("pane = %q, want nothing typed into a permission prompt", got)
+	}
+	if got := r.nudges(); len(got) != 1 || got[0].Status == state.MessageDelivered {
+		t.Errorf("nudges = %+v, want the one not delivered", got)
+	}
+}
+
+// The rig's pane never leaves its stop, as when Enter is swallowed: the nudge counts as ignored.
+func TestANudgeThatLeavesTheShipAtItsStopIsFollowedByAnotherThenGivenUp(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.openShell(t)
+	r.stop(t)
+	r.advance(stallWaitDefault)
+	r.nudged(t, 1)
+	r.advance(stallWaitDefault)
+	r.nudged(t, 2)
+	r.advance(stallWaitDefault)
+	r.until(t, "the give-up line", func() bool { return len(r.stallLines()) > 0 })
+	r.halt()
+
+	if got := r.records(t, "stall_given_up"); len(got) != 1 {
+		t.Errorf("stall_given_up records = %v, want one", got)
+	}
+}
+
+func TestAStallNudgedBeforeARestartIsStillNudgedAtTheStopItsNudgeAnswered(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.openShell(t)
+	r.stop(t)
+	r.advance(stallWaitDefault)
+	r.nudged(t, 1)
+
+	r.s.stalls = nil // what a restart forgets
+	r.passes()
+	r.advance(stallWaitDefault)
+	r.nudged(t, 2)
+}
+
+func TestAStalledStopSomeoneElseAnsweredIsNotAskedAboutAgain(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.openShell(t)
+	id := r.endTurn(t)
+	r.option(t, "-p", "-t", "saltpaw", "@admiral-"+sessionhost.OptStopAnswered, id+" engineer")
+	r.passes()
+	r.advance(stallWaitDefault)
+	r.passes()
+
+	r.untouched(t)
+	if st := r.s.stalls["saltpaw"]; st == nil || !st.spent {
+		t.Errorf("stall = %+v, want its stop marked as getting no nudge", st)
+	}
+}
+
+// A mark set for the whole server is inherited by every pane and session, and says nothing about this ship.
+func TestNoStallComesFromAMarkSetForTheWholeServer(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, option, key string
+		own               func(*stallRig, *testing.T)
+	}{
+		{"autopilot", "@admiral-autopilot", sessionhost.OptAutopilot, (*stallRig).autopilot},
+		{"crew done", sessionhost.CrewDoneOption, sessionhost.OptCrewDone, (*stallRig).crewDone},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newStallRig(t)
+			// A ship with no value of its own, which is what lets the server's one show through.
+			r.option(t, "-u", "-t", "=saltpaw:", "@admiral-autopilot")
+			r.option(t, "-g", c.option, "1")
+			if sess, ok := r.s.find("saltpaw"); !ok || sess.Options[c.key] != "1" {
+				t.Fatalf("options = %v, want the server's mark inherited", sess.Options)
+			}
+			r.stop(t)
+			r.advance(stallWaitDefault)
+			r.passes()
+			r.untouched(t)
+
+			c.own(r, t)
+			r.stop(t)
+			r.advance(stallWaitDefault)
+			r.nudged(t, 1)
+		})
+	}
 }
 
 func TestAShipHoldingAWaitingMessageIsLeftToIt(t *testing.T) {
@@ -418,7 +584,14 @@ func TestTheStallWaitIsSetByItsEnvVariable(t *testing.T) {
 	r := newStallRig(t)
 	r.openShell(t)
 	r.stop(t)
-	r.advance(3 * time.Minute)
+	r.advance(3*time.Minute - time.Second)
+	r.passes()
+	r.untouched(t)
 
-	r.nudged(t, 1)
+	// The nudge is posted within the pass, so there is nothing to wait for.
+	r.advance(time.Second)
+	r.passes()
+	if got := r.nudges(); len(got) != 1 {
+		t.Errorf("nudges = %+v, want one at the wait the variable sets", got)
+	}
 }

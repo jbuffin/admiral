@@ -15,14 +15,12 @@ const stallWaitDefault = 10 * time.Minute
 var crewDoneKey = strings.TrimPrefix(sessionhost.CrewDoneOption, sessionhost.Prefix)
 
 type stallInput struct {
-	sess     sessionhost.Session
-	reported bool
-	held     time.Duration // since Admiral first saw the stop id
+	sess               sessionhost.Session
+	reported, crewDone bool
 }
 
 func TestStallSign(t *testing.T) {
 	t.Parallel()
-	seen := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	shell := sessionhost.Subagent{ID: "b1", Start: "2026-12-01T08:59:00Z", Kind: sessionhost.KindShell}
 	autopilot := func(in *stallInput) { in.sess.Options["autopilot"] = "1" }
 	crewDone := func(in *stallInput) { in.sess.Options[crewDoneKey] = "1" }
@@ -33,28 +31,23 @@ func TestStallSign(t *testing.T) {
 	}{
 		{"autopilot with no report", signNoReport, autopilot},
 		{"last crew boat went idle", signCrewDone, crewDone},
-		{"shell task left open", signOpenShell, openShell},
+		{"shell task left open", signOpenTask, openShell},
+		{"a crew-done mark the stall already saw", signCrewDone, func(in *stallInput) { in.crewDone = true }},
 	}
 	sign := func(add func(*stallInput), change func(*stallInput)) string {
-		in := stallInput{held: stallWaitDefault, sess: sessionhost.Session{Name: "saltpaw", State: "needs_you", Reason: "stop",
+		in := stallInput{sess: sessionhost.Session{Name: "saltpaw", State: "needs_you", Reason: "stop",
 			Options: map[string]string{}}}
 		add(&in)
 		if change != nil {
 			change(&in)
 		}
-		return stallSign(in.sess, in.reported, seen, seen.Add(in.held), stallWaitDefault)
+		return signOf(in.sess, in.reported, in.crewDone)
 	}
 
 	for _, s := range signs {
 		t.Run(s.name, func(t *testing.T) {
 			if got := sign(s.add, nil); got != s.want {
-				t.Errorf("held for the wait: sign = %q, want %q", got, s.want)
-			}
-			if got := sign(s.add, func(in *stallInput) { in.held = stallWaitDefault - time.Nanosecond }); got != "" {
-				t.Errorf("just short of the wait: sign = %q, want none", got)
-			}
-			if got := sign(s.add, func(in *stallInput) { in.held = 24 * time.Hour }); got != s.want {
-				t.Errorf("long past the wait: sign = %q, want %q", got, s.want)
+				t.Errorf("sign = %q, want %q", got, s.want)
 			}
 		})
 	}
@@ -65,18 +58,18 @@ func TestStallSign(t *testing.T) {
 		add        func(*stallInput)
 		change     func(*stallInput)
 	}{
-		{"a dead pane", signOpenShell, openShell, func(in *stallInput) { in.sess.PaneDead = true }},
-		{"a working ship", signOpenShell, openShell, func(in *stallInput) { in.sess.State, in.sess.Reason = "working", "" }},
-		{"a question", signOpenShell, openShell, func(in *stallInput) { in.sess.Reason = "question" }},
+		{"a dead pane", signOpenTask, openShell, func(in *stallInput) { in.sess.PaneDead = true }},
+		{"a working ship", signOpenTask, openShell, func(in *stallInput) { in.sess.State, in.sess.Reason = "working", "" }},
+		{"a question", signOpenTask, openShell, func(in *stallInput) { in.sess.Reason = "question" }},
 		{"a permission prompt", signCrewDone, crewDone, func(in *stallInput) { in.sess.Reason = "permission:Bash" }},
 		{"a notification", signNoReport, autopilot, func(in *stallInput) { in.sess.Reason = "notification" }},
 		{"a scout", signNoReport, autopilot, func(in *stallInput) { in.sess.Options["scout"] = "1" }},
-		{"a ship returning to port", signOpenShell, openShell, func(in *stallInput) { in.sess.Options[sessionhost.OptReturning] = "sent" }},
-		{"a ship being handed", signOpenShell, openShell, func(in *stallInput) { in.sess.Options[sessionhost.OptHanding] = "1" }},
+		{"a ship returning to port", signOpenTask, openShell, func(in *stallInput) { in.sess.Options[sessionhost.OptReturning] = "sent" }},
+		{"a ship being handed", signOpenTask, openShell, func(in *stallInput) { in.sess.Options[sessionhost.OptHanding] = "1" }},
 		{"autopilot that filed its report", signNoReport, autopilot, func(in *stallInput) { in.reported = true }},
 		{"an engineer's ship at a plain stop", signNoReport, autopilot, func(in *stallInput) { delete(in.sess.Options, "autopilot") }},
-		{"a shell task that ended", signOpenShell, openShell, func(in *stallInput) { in.sess.Subagents[0].End = "2026-12-01T08:59:30Z" }},
-		{"an open subagent, not a shell", signOpenShell, openShell, func(in *stallInput) { in.sess.Subagents[0].Kind = sessionhost.KindSubagent }},
+		{"a shell task that ended", signOpenTask, openShell, func(in *stallInput) { in.sess.Subagents[0].End = "2026-12-01T08:59:30Z" }},
+		{"an open subagent, not a shell", signOpenTask, openShell, func(in *stallInput) { in.sess.Subagents[0].Kind = sessionhost.KindSubagent }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// openShell shares one entry between rows, so each call gets its own copy.

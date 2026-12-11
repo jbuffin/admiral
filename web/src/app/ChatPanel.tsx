@@ -436,6 +436,11 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
           <div key={i.id} class="compaction" role="separator">
             <span>{resetLabel(i.text, i.at)}</span>
           </div>
+        ) : i.kind === 'stall' ? (
+          <div key={i.id} class="convo-card chat-card" role="note">
+            <span class="chat-card-eyebrow">Ship stalled</span>
+            <p class="line">{i.text}</p>
+          </div>
         ) : i.kind === 'question' ? (
           <QuestionCard key={i.id} item={i} chat={chat} />
         ) : i.kind === 'event' ? (
