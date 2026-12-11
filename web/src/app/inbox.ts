@@ -11,7 +11,7 @@ export interface InboxItem {
   id: string;
   session: string;
   station?: string;
-  kind: 'question' | 'review' | 'findings' | 'notice' | 'wake_proposal' | 'routine_proposal' | 'event_proposal' | 'crew_notes' | 'crew_member' | 'mission' | 'campaign_draft' | 'drafting_ended' | 'allow_rules';
+  kind: 'question' | 'review' | 'findings' | 'notice' | 'wake_proposal' | 'routine_proposal' | 'event_proposal' | 'crew_notes' | 'crew_member' | 'mission' | 'campaign_draft' | 'drafting_ended' | 'allow_rules' | 'consolidation';
   created: string;
   title: string;
   name?: string;
@@ -33,6 +33,7 @@ export interface InboxItem {
   allow_rules?: { fleet?: string; cards?: unknown };
   crew_notes?: unknown;
   crew_member?: unknown;
+  consolidation?: unknown;
   mission?: unknown;
 }
 

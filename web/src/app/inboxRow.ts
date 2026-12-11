@@ -73,6 +73,8 @@ export function rowVerb(e: Entry): string {
       const n = Array.isArray(e.item.allow_rules?.cards) ? e.item.allow_rules.cards.length : 0;
       return `proposes ${n} allow rule${n === 1 ? '' : 's'} for ${e.fleet?.name || e.fleet?.key || ''}`;
     }
+    case 'consolidation':
+      return `proposes crew note changes for ${e.fleet?.name || e.fleet?.key || ''}`;
     case 'crew_notes':
       return 'proposes crew notes';
     case 'crew_member': {
