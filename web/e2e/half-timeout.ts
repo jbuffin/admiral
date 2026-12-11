@@ -17,11 +17,13 @@ function breakdown(steps: TestStep[], testStart: Date, indent = '    '): string[
 }
 
 /**
- * Names every test that took more than half its deadline, with where its time went, and on CI fails the run for it. Such a
- * test is one slow runner away from timing out. Off CI it only warns, because a developer machine's load is not the runner's.
+ * Names every test that took more than a third of its deadline, with where its time went. Past half, a test is one slow
+ * runner away from timing out, and on CI the run fails for it. Off CI it only warns, because a developer machine's load is
+ * not the runner's. Between a third and half it is a near miss: named, so a spike under the gate still leaves its steps.
  */
 export default class HalfTimeout implements Reporter {
   private slow: string[] = [];
+  private near: string[] = [];
   private outputDir = '';
 
   onBegin(config: FullConfig) {
@@ -31,21 +33,29 @@ export default class HalfTimeout implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     // The override only lets a person watch the gate fail; a timeout of 0 means the test has no deadline.
     const limit = Number(process.env.ADMIRAL_E2E_HALF_TIMEOUT_MS) || test.timeout / 2;
-    if (limit <= 0 || result.duration <= limit) return;
+    const over = limit > 0 && result.duration > limit;
+    const nearMiss = !over && test.timeout > 0 && result.duration > test.timeout / 3;
+    if (!over && !nearMiss) return;
     const name = `  ${result.duration} ms, limit ${limit} ms: ${test.titlePath().filter(Boolean).join(' › ')}`;
-    this.slow.push([name, ...breakdown(result.steps, result.startTime)].join('\n'));
+    (over ? this.slow : this.near).push([name, ...breakdown(result.steps, result.startTime)].join('\n'));
   }
 
   onEnd(): Promise<{ status?: FullResult['status'] } | undefined> {
-    if (this.slow.length === 0) return Promise.resolve(undefined);
-    const report = `Tests over half their timeout (give each journey its own test, see docs/agents/testing.md):\n${this.slow.join('\n')}\n`;
+    const report = [
+      ['Tests over half their timeout (give each journey its own test, see docs/agents/testing.md):', ...this.slow],
+      ['Near misses, over a third of their timeout and under the gate:', ...this.near],
+    ]
+      .filter((section) => section.length > 1)
+      .map((section) => `${section.join('\n')}\n`)
+      .join('\n');
+    if (!report) return Promise.resolve(undefined);
     console.log(`\n${report}`);
-    // Written at the end, after Playwright has cleared the folder, so the failure artifact CI uploads holds it.
+    // Written at the end, after Playwright has cleared the folder, so the artifact CI uploads holds it.
     if (this.outputDir) {
       mkdirSync(this.outputDir, { recursive: true });
       writeFileSync(join(this.outputDir, 'slow-tests.txt'), report);
     }
-    return Promise.resolve(process.env.CI ? { status: 'failed' } : undefined);
+    return Promise.resolve(process.env.CI && this.slow.length > 0 ? { status: 'failed' } : undefined);
   }
 
   printsToStdio() {

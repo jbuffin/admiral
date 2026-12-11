@@ -58,7 +58,9 @@ A flaky test is a bug. Find the race and fix it. Never add a retry, a longer tim
 
 A Playwright test has one clock, its own deadline (30 s). `web/playwright.config.ts` sets `expect.timeout` to 0, so an assertion or poll waits on its condition until the test ends, and a spec sets no timeout of its own (`make check` fails a `timeout` option, `setTimeout` or `slow` on a test, `setDefaultTimeout`, `setDefaultNavigationTimeout`, and `actionTimeout` or `navigationTimeout`). A wait that runs long means the page or server shows progress late: fix that, or make the production delay injectable (list below). A test's own seeding runs inside that deadline: build a git history with one `git fast-import` (`auditRemote` in `web/e2e/orders.ts`), not a git process per commit, which costs seconds on a runner. Journeys chained into one test share that deadline: give each its own test and only the seeding it reads (`web/e2e/orders.spec.ts`).
 
-On CI a Playwright run fails when a test takes more than half its timeout (`web/e2e/half-timeout.ts`), which prints the steps that took the time and leaves them in `web/test-results/slow-tests.txt`; fix or split it, never raise the timeout.
+On CI a Playwright run fails when a test takes more than half its timeout (`web/e2e/half-timeout.ts`); fix or split it, never raise the timeout.
+
+The same reporter prints the steps that took the time for every test over a third of its timeout, near misses included, and writes them to `web/test-results/slow-tests.txt`. A passing CI run uploads that file as a `slow-tests-*` artifact; a failed one has it among its traces.
 
 Playwright drives the new shell at `/app/` only; the old UI is frozen and has no browser tests.
 

@@ -73,3 +73,10 @@ jobs:
           name: playwright-traces-ubuntu-${{ matrix.shard }}
           path: web/test-results/
           if-no-files-found: ignore
+      # A passing run keeps only the slow-test list, for the near misses.
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: slow-tests-ubuntu-${{ matrix.shard }}
+          path: web/test-results/slow-tests.txt
+          if-no-files-found: ignore

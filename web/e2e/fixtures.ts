@@ -261,7 +261,8 @@ export class Instance implements Admiral {
         ADMIRAL_E2E_BREW: brew,
         FAKEBREW_DIR: state,
         PATH: [fakeGhDir, tools, '/usr/bin', '/bin'].join(':'),
-        ADMIRAL_UPDATE_TEST_VERSION: 'cellar',      },
+        ADMIRAL_UPDATE_TEST_VERSION: 'cellar',
+      },
       failWith: (output) => writeFileSync(join(state, 'fail'), output),
       release: () => writeFilePromise(gate, 'go'),
     };
