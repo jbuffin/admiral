@@ -36,6 +36,12 @@ describe('reading a crew item a ship wrote', () => {
     expect(item.notes[1]).toMatchObject({ scope: 'repo', repo: 'acme/api' });
   });
 
+  it('keeps a proposal still processing or never checked, with no reference, and drops a label it does not know', () => {
+    const item = readCrewNotes({ notes: [note('n1', { check: 'processing' }), note('n2', { check: 'not_checked' }), note('n3', { check: 'guessed' })] });
+    expect(item.notes.map((n) => n.check)).toEqual(['processing', 'not_checked', undefined]);
+    expect(item.notes.some((n) => 'check_ref' in n || 'check_item' in n)).toBe(false);
+  });
+
   it('reads a member item with its definition and notes, and degrades its missing fields', () => {
     const m = readCrewMember({ fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', member: 'deckhand', role: 'implementer', ad_hoc_run: 'run-c', definition: '---\nname: deckhand\n---\n', notes: [note('n1', { member: 'deckhand' })] });
     expect(m).toMatchObject({ member: 'deckhand', role: 'implementer', ad_hoc_run: 'run-c', definition: '---\nname: deckhand\n---\n' });

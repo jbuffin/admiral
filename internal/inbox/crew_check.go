@@ -9,8 +9,10 @@ import (
 )
 
 const (
-	checkCovered   = "covered"
-	checkDuplicate = "duplicate"
+	checkProcessing = "processing"
+	checkNotChecked = "not_checked"
+	checkCovered    = "covered"
+	checkDuplicate  = "duplicate"
 )
 
 // NoteScope is one scope of a member's memory; Repo is empty for the fleet scope.
@@ -31,11 +33,11 @@ func scopeOf(n CrewNote) NoteScope { return NoteScope{n.Member, n.Scope, n.Repo}
 
 func keyOf(n CrewNote) noteKey { return noteKey{scopeOf(n), crew.NormalizeFact(n.Note)} }
 
-// checkNotes labels each note that a saved note or another waiting item of the fleet already says, and returns the
-// scopes that keeping every note would take past the cap.
-func checkNotes(home, fleetKey, itemID string, notes []CrewNote) (overCap []NoteScope) {
+// checkNotes labels each note of item that a saved note or an older waiting item of the fleet already says, and returns
+// the scopes that keeping every note would take past the cap.
+func checkNotes(home, fleetKey string, item Item, notes []CrewNote) (overCap []NoteScope) {
 	memory := filepath.Join(home, "fleets", fleetKey, "crew", "memory")
-	waiting := waitingNotes(home, fleetKey, itemID)
+	waiting := waitingNotes(home, fleetKey, item)
 	count := map[NoteScope]int{}
 	planned := map[noteKey]bool{}
 	for i := range notes {
@@ -70,8 +72,8 @@ func checkNotes(home, fleetKey, itemID string, notes []CrewNote) (overCap []Note
 	return overCap
 }
 
-// waitingNotes is what the fleet's unanswered crew notes items other than itemID propose; the oldest item wins.
-func waitingNotes(home, fleetKey, itemID string) map[noteKey]waitingNote {
+// waitingNotes is what the fleet's unanswered crew notes items older than item propose; the oldest wins.
+func waitingNotes(home, fleetKey string, item Item) map[noteKey]waitingNote {
 	out := map[noteKey]waitingNote{}
 	dir, err := openShipDir(home, AdmiralSession)
 	if err != nil {
@@ -82,7 +84,7 @@ func waitingNotes(home, fleetKey, itemID string) map[noteKey]waitingNote {
 	sort.Slice(items, func(i, j int) bool { return before(items[i], items[j]) })
 	for _, it := range items {
 		o, ok := it.CrewObject()
-		if !ok || it.Kind != KindCrewNotes || it.ID == itemID || o.Fleet != fleetKey {
+		if !ok || it.Kind != KindCrewNotes || !before(it, item) || o.Fleet != fleetKey {
 			continue
 		}
 		for _, n := range o.Notes {

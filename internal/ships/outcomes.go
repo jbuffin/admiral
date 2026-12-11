@@ -465,6 +465,9 @@ func (s *Service) writeCrewItems(sess sessionhost.Session, report []byte) {
 	if err := inbox.WriteCrewItems(run, report); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: crew items were not written: %v\n", sess.Name, err)
 	}
+	if s.KickCrewCheck != nil {
+		s.KickCrewCheck()
+	}
 }
 
 // viaOf is the stamp for what a request writes: "admiralbot" when AdmiralBot made it, else none.

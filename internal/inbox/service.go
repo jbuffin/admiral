@@ -102,6 +102,8 @@ type Service struct {
 	OnChange func()
 	// OnSettled runs synchronously after an item's answer file is written, before a kept inbox's files are released; via is the Guard's, empty for the Inbox's own.
 	OnSettled func(session, id string, removed bool, via string)
+	// JudgeCrew runs once for each queued crew notes item, after its text checks and with no lock an answer takes; nil judges nothing.
+	JudgeCrew func(ctx context.Context, fleet, itemID string)
 
 	scanned   atomic.Bool
 	truncated atomic.Bool // the last message to a station left items out, which is logged once
@@ -117,12 +119,15 @@ type Service struct {
 	resumeMu  sync.Mutex               // one pass over the resume texts at a time
 	lastErr   map[string]string        // the last failure logged for a resume text; under resumeMu
 	resume    chan struct{}            // resume texts may be ready; buffered; under mu
-	scanMu    sync.Mutex               // one refresh at a time
-	mu        sync.Mutex               // guards items
-	items     []Item
-	notify    chan struct{} // a ship changed; buffered, so Notify never blocks
-	watched   map[string]os.FileInfo
-	watcher   *fsnotify.Watcher
+	crewMu    sync.Mutex               // one pass over the crew check queue at a time
+	// crewQueued is the kick for the crew check job; buffered; under mu.
+	crewQueued chan struct{}
+	scanMu     sync.Mutex // one refresh at a time
+	mu         sync.Mutex // guards items
+	items      []Item
+	notify     chan struct{} // a ship changed; buffered, so Notify never blocks
+	watched    map[string]os.FileInfo
+	watcher    *fsnotify.Watcher
 }
 
 func (s *Service) now() time.Time {
@@ -526,6 +531,16 @@ func (s *Service) Run(ctx context.Context) {
 	s.captureAll() // before the sweep deletes the report of an inbox answered while Admiral was down
 	s.sweepKept()
 	s.Refresh()
+	crewCtx, stopCrew := context.WithCancel(ctx)
+	crewDone := make(chan struct{})
+	go func() {
+		defer close(crewDone)
+		s.crewLoop(crewCtx)
+	}()
+	defer func() {
+		stopCrew()
+		<-crewDone // so nothing is written after Run returns
+	}()
 	changed := s.notifyChan()
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()

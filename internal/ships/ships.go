@@ -295,6 +295,8 @@ type Service struct {
 	stackBase    stackBaseState
 	// CaptureResume keeps the answered items' resume text before a report is deleted.
 	CaptureResume func(session string)
+	// KickCrewCheck tells the check job a run's crew proposals were queued; it must not block, and nil leaves them to the next start.
+	KickCrewCheck func()
 
 	// admitMu is held from an autopilot launch's cap check until its ship is launched,
 	// so two cannot both see the last free slot. Interactive launches never take it.

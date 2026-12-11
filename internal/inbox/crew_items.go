@@ -45,7 +45,7 @@ type CrewNote struct {
 	Repo     string  `json:"repo,omitempty"`
 	Note     string  `json:"note"`
 	Replaces *string `json:"replaces"`
-	// Check is covered when CheckRef is a saved line that says the same, duplicate when it is the proposal of the waiting item CheckItem.
+	// Check is processing until the check job runs, then covered when CheckRef is a saved line that says the same, duplicate when it is the proposal of the older waiting item CheckItem, else not_checked.
 	Check     string `json:"check,omitempty"`
 	CheckRef  string `json:"check_ref,omitempty"`
 	CheckItem string `json:"check_item,omitempty"`
@@ -76,6 +76,8 @@ type CrewRun struct {
 	Session  string
 	Launched string
 	RunDate  string // the UTC date the ship ended
+	// Now stamps the crew notes item, which orders it among waiting ones; nil is the wall clock.
+	Now func() time.Time
 }
 
 // CrewObject is the object of a crew_notes or crew_member item.
@@ -217,11 +219,16 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 		for i := range shared {
 			shared[i].ID = "n" + strconv.Itoa(i+1)
 		}
-		id := "crew-notes-" + itemHash(run.Session, run.Launched)
-		overCap := checkNotes(run.Home, fleet.Key, id, shared)
-		err := publishAdmiralItem(run.Home, id, map[string]any{
+		for i := range shared {
+			shared[i].Check = checkProcessing
+		}
+		created := time.Now()
+		if run.Now != nil {
+			created = run.Now()
+		}
+		err := publishCrewNotes(run.Home, fleet.Key, "crew-notes-"+itemHash(run.Session, run.Launched), created, map[string]any{
 			"kind": KindCrewNotes, "title": title("Crew notes from %s", run.Ship),
-			KindCrewNotes: CrewObject{Fleet: fleet.Key, Ship: run.Ship, RunDate: run.RunDate, Notes: shared, OverCap: overCap},
+			KindCrewNotes: CrewObject{Fleet: fleet.Key, Ship: run.Ship, RunDate: run.RunDate, Notes: shared},
 		})
 		if err != nil {
 			errs = append(errs, err)
@@ -307,8 +314,22 @@ func readAdHocDefinition(home, fleetKey, member string) (text, runID string, ok 
 	return string(b), runID, true
 }
 
+// publishCrewNotes queues the item's check before publishing it, so no item is left processing with nothing to check it.
+func publishCrewNotes(home, fleetKey, id string, created time.Time, fields map[string]any) error {
+	crewQueueMu.Lock()
+	defer crewQueueMu.Unlock()
+	if err := enqueueCrewRun(home, fleetKey, id); err != nil {
+		return err
+	}
+	return publishAdmiralItemAt(home, id, created, fields)
+}
+
 // publishAdmiralItem writes the item once: an item or answer already there for id is left as it is.
 func publishAdmiralItem(home, id string, fields map[string]any) error {
+	return publishAdmiralItemAt(home, id, time.Now(), fields)
+}
+
+func publishAdmiralItemAt(home, id string, created time.Time, fields map[string]any) error {
 	if !idPattern.MatchString(id) {
 		return fmt.Errorf("inbox: %q is not an item id", id)
 	}
@@ -319,7 +340,7 @@ func publishAdmiralItem(home, id string, fields map[string]any) error {
 	if _, err := os.Lstat(filepath.Join(dir, answerName(id))); err == nil {
 		return nil
 	}
-	item := map[string]any{"version": 1, "id": id, "created": time.Now().UTC().Format(time.RFC3339)}
+	item := map[string]any{"version": 1, "id": id, "created": created.UTC().Format(time.RFC3339)}
 	for k, v := range fields {
 		item[k] = v
 	}
@@ -327,20 +348,13 @@ func publishAdmiralItem(home, id string, fields map[string]any) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".item-*")
+	tmp, err := writeTemp(dir, ".item-*", b)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(b)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
+	defer os.Remove(tmp)
 	// A link fails when the item exists, so an item is never replaced.
-	if err := os.Link(tmp.Name(), filepath.Join(dir, id+".json")); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := os.Link(tmp, filepath.Join(dir, id+".json")); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
 	return nil

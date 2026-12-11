@@ -1,32 +1,64 @@
 package inbox_test
 
-// Crew note proposals are checked by text against saved and waiting crew notes, and full scopes are flagged.
+// A background job checks crew note proposals by text against saved and waiting crew notes, and flags full scopes.
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
 )
 
-// writeRun writes the crew notes item of one ended run of ship and returns it with its id.
+// writeRun writes one ended run of ship, has the job check it, and returns its crew notes item with its id.
 func writeRun(t *testing.T, r *crewRig, ship, session string, notes ...any) (map[string]any, string) {
+	t.Helper()
+	// Each run is later than the last, so which of two waits on the other never hangs on an id.
+	at := time.Date(2026, 11, 20, 9, len(crewItems(t, r.home)["crew_notes"]), 0, 0, time.UTC)
+	_, id := queueRun(t, r, ship, session, at, notes...)
+	r.s.CheckCrewQueue(context.Background())
+	return readItem(t, r.home, id), id
+}
+
+// queueRun writes the item of a run of ship that ended at at, and asserts its proposals wait unchecked.
+func queueRun(t *testing.T, r *crewRig, ship, session string, at time.Time, notes ...any) (map[string]any, string) {
 	t.Helper()
 	run := crewRun(r.home)
 	run.Ship, run.Session = ship, session
+	run.Now = func() time.Time { return at }
+	return queueCrewRun(t, run, notes...)
+}
+
+func queueCrewRun(t *testing.T, run inbox.CrewRun, notes ...any) (map[string]any, string) {
+	t.Helper()
 	if err := inbox.WriteCrewItems(run, reportOf(map[string]any{"notes": notes})); err != nil {
 		t.Fatal(err)
 	}
-	id := "crew-notes-" + idHash(session, run.Launched)
-	for _, it := range crewItems(t, r.home)["crew_notes"] {
+	id := "crew-notes-" + idHash(run.Session, run.Launched)
+	it := readItem(t, run.Home, id)
+	for key, got := range checks(t, it) {
+		if !reflect.DeepEqual(got, processing) {
+			t.Fatalf("note %s before the job: check = %v, want %v", key, got, processing)
+		}
+	}
+	if got := overCap(it); len(got) != 0 {
+		t.Fatalf("over_cap before the job = %v, want none", got)
+	}
+	return it, id
+}
+
+func readItem(t *testing.T, home, id string) map[string]any {
+	t.Helper()
+	for _, it := range crewItems(t, home)["crew_notes"] {
 		if it["id"] == id {
-			return it, id
+			return it
 		}
 	}
 	t.Fatalf("no item %s was written", id)
-	return nil, ""
+	return nil
 }
 
 func proposed(member, repo, text string) map[string]any {
@@ -37,7 +69,7 @@ func proposed(member, repo, text string) map[string]any {
 	return noteOf(member, "implementer", scope, repo, text, nil, false)
 }
 
-// checks is each note's label and reference by "member|repo|text"; an unlabeled note has none of the three fields.
+// checks is each note's label and reference by "member|repo|text".
 func checks(t *testing.T, it map[string]any) map[string]map[string]any {
 	t.Helper()
 	out := map[string]map[string]any{}
@@ -75,7 +107,10 @@ func duplicate(item, text string) map[string]any {
 	return map[string]any{"check": "duplicate", "check_ref": text, "check_item": item}
 }
 
-var unlabeled = map[string]any{}
+var (
+	processing = map[string]any{"check": "processing"}
+	unlabeled  = map[string]any{"check": "not_checked"}
+)
 
 func TestAProposalASavedCrewNoteAlreadySaysIsLabeledCovered(t *testing.T) {
 	r := newCrewRig(t)

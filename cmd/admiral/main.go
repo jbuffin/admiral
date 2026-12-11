@@ -496,6 +496,7 @@ func serve(args []string) error {
 		return got, 0, ""
 	}
 	shipService.CaptureResume = inboxService.CaptureResume
+	shipService.KickCrewCheck = inboxService.KickCrewCheck
 	shipService.GitHub = func(fleet string) moor.GitHub {
 		if c := sources.FleetGitHub(cfg.Current(), fleet); c != nil {
 			return c
