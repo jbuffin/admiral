@@ -161,6 +161,8 @@ type Request struct {
 	TriggerID string `json:"-"`
 	// WorkerLaunched marks a ship started by an outside event, which gets the fleet's Guidance in its prompt.
 	WorkerLaunched bool `json:"-"`
+	// FromEvent marks a ship whose launch record carries an outside event, an accepted proposal's included; only the scheduler sets it.
+	FromEvent bool `json:"-"`
 	// Restricted launches the ship on the restricted profile at this level; empty is a normal launch.
 	Restricted standing.Restricted `json:"-"`
 	// EventText is the raw event; an event ship reads it from a file, never from its prompt.
@@ -188,6 +190,9 @@ func (r Request) Automated() bool {
 func (r Request) eventShip() bool {
 	return r.Restricted == "" && r.WorkerLaunched && (r.EventText != "" || r.Template != "")
 }
+
+// startedByEvent is every ship the server refuses a message from as an outside event's, so none is told how to send one.
+func (r Request) startedByEvent() bool { return r.FromEvent || r.eventShip() }
 
 // ChatOption is the chat:<fleet>:<id> key the ship stores, so a fleet's message ids never meet another's;
 // an anyway launch stores none, so it never holds its message.
@@ -1227,7 +1232,7 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 		}
 		ours[ScoutEnv] = resolved
 	}
-	if req.eventShip() {
+	if req.startedByEvent() {
 		ours[EventShipEnv] = "1"
 	}
 	if req.Context != "" {

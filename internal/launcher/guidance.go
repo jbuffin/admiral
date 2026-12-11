@@ -86,7 +86,7 @@ const MessageLines = `- To send a message to AdmiralBot, run: admiral message ad
 // withMessageLines tells Codex and Copilot in the prompt, as their hook output never reaches the model; it must not start an idle turn or reshape a skill's prompt.
 func withMessageLines(req Request, prompt string) string {
 	if req.Harness == "claude" || prompt == "" || req.Skill.Kind != "none" || req.Prompt != "" || req.Bare ||
-		req.Scout || req.Restricted != "" || req.eventShip() {
+		req.Scout || req.Restricted != "" || req.startedByEvent() {
 		return prompt
 	}
 	return prompt + "\n\n## AdmiralBot\n\n" + MessageLines

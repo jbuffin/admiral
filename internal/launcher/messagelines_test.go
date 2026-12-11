@@ -136,6 +136,7 @@ func TestALaunchWhosePromptAdmiralDoesNotBuildOrThatMaySendNothingGetsNoMessageL
 				{"a Commodore launch", with(func(r *Request) { r.Skill, r.Text = Skill{Kind: "commodore"}, "plan it" }), mark + "commodore plan it"},
 				{"a skill launch", with(func(r *Request) { r.Skill, r.Text = Skill{Kind: "skill", Name: "wayfinder"}, "plan it" }), mark + "wayfinder plan it"},
 				{"a scout", with(func(r *Request) { r.Scout, r.Autopilot = true, true }), ""},
+				{"a ship from an accepted event proposal", with(func(r *Request) { r.FromEvent = true }), ""},
 				{"an event ship", func() Request {
 					r, fc := p.eventShip()
 					fc.t, r.Harness = t, harness
@@ -166,6 +167,17 @@ func TestOnlyAnEventShipIsMarkedAsOne(t *testing.T) {
 	t.Parallel()
 	// a stale value in the fleet's env must not mark a ship that is not an event ship
 	stale := map[string]string{eventMarker: "1"}
+	t.Run("a ship from an accepted event proposal is marked", func(t *testing.T) {
+		p := newPinRig(t, nil)
+		r := p.justRequest()
+		r.FromEvent = true
+		if _, err := p.l.Launch(r); err != nil {
+			t.Fatalf("Launch: %v", err)
+		}
+		if got := p.recorded(t, "claude")[eventMarker]; got != "1" {
+			t.Errorf("%s = %q, want 1", eventMarker, got)
+		}
+	})
 	for _, c := range []struct {
 		name  string
 		build func(p *pinRig) Request
