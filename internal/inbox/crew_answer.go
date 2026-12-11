@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -51,8 +53,9 @@ func (s *Service) crewFleet(o CrewObject) (FleetInfo, error) {
 	return FleetInfo{}, &crewRefusedError{Msg: "fleet " + o.Fleet + " is no longer configured; nothing was changed"}
 }
 
-func noteLine(o CrewObject, note string) string {
-	return "- " + o.RunDate + " (" + o.Ship + "): " + note
+func noteLine(o CrewObject, n CrewNote) string {
+	from := originOf(o, n)
+	return "- " + from.RunDate + " (" + from.Ship + "): " + n.Note
 }
 
 // edited is the note the engineer's edit leaves, held to the rules a report's note is.
@@ -82,7 +85,7 @@ func edited(o CrewObject, n CrewNote, d CrewNoteDecision) (CrewNote, error) {
 		return n, invalid("note %s: scope is fleet or repo", n.ID)
 	case n.Scope == "repo" && !repoOK(n.Repo):
 		return n, invalid("note %s: repo is <owner>/<repo>", n.ID)
-	case n.Note == "" || utf8.RuneCountInString(n.Note) > maxNoteChars || !crew.ValidNote(noteLine(o, n.Note)):
+	case n.Note == "" || utf8.RuneCountInString(n.Note) > maxNoteChars || !crew.ValidNote(noteLine(o, n)):
 		return n, invalid("note %s: the note is one line of visible text, at most %d characters", n.ID, maxNoteChars)
 	case n.Replaces != nil && !crew.ValidNote("- "+*n.Replaces):
 		return n, invalid("note %s: replaces is not a note line", n.ID)
@@ -94,7 +97,7 @@ func edited(o CrewObject, n CrewNote, d CrewNoteDecision) (CrewNote, error) {
 }
 
 func writeOf(o CrewObject, n CrewNote) crewapi.NoteWrite {
-	w := crewapi.NoteWrite{Member: n.Member, Line: noteLine(o, n.Note)}
+	w := crewapi.NoteWrite{Member: n.Member, Line: noteLine(o, n)}
 	if n.Scope == "repo" {
 		w.Repo = n.Repo
 	}
@@ -117,18 +120,40 @@ func writeRefusal(err error, ids []string) error {
 	return err
 }
 
+// carryOver moves an answered item's processing proposals to the fleet's open item. The answer is already written, so a
+// failure is only logged.
+func (s *Service) carryOver(fleet FleetInfo, from Item, notes []CrewNote) {
+	defer s.KickCrewCheck()
+	o, _ := from.CrewObject()
+	for i := range notes {
+		// A row of a per-run item names no run, and a new item takes its ship and date from its first row.
+		if len(notes[i].Sources) == 0 {
+			notes[i].Sources = []NoteSource{{Run: strings.TrimPrefix(from.ID, "crew-notes-"), Ship: o.Ship, RunDate: o.RunDate}}
+		}
+	}
+	if err := mergeCrewNotes(s.Home, fleet, "", time.Now, notes); err != nil {
+		fmt.Fprintf(os.Stderr, "admiral: fleet %s: %d processing crew notes were not carried over: %v\n", fleet.Key, len(notes), err)
+	}
+}
+
 // AnswerCrewNotes writes the kept and edited notes to the fleet's crew, all or none, then publishes the answer. The
-// fleet's note files change only here.
+// fleet's note files change only here. Only checked proposals are decided; processing ones move to the next item.
 func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
+	var fleet FleetInfo
+	var from Item
+	var carried []CrewNote
 	err := s.writeAnswered(AdmiralSession, id, KindCrewNotes, func(it Item) (any, []outcomes.Record, error) {
+		from = it
 		o, _ := it.CrewObject()
-		have := map[string]bool{}
+		processing := map[string]bool{}
 		for _, n := range o.Notes {
-			have[n.ID] = true
+			processing[n.ID] = isProcessing(n)
 		}
 		for nid := range req.Notes {
-			if !have[nid] {
+			if busy, ok := processing[nid]; !ok {
 				return nil, nil, invalid("the item has no note %q", nid)
+			} else if busy {
+				return nil, nil, invalid("note %s is still processing, so it takes no decision", nid)
 			}
 		}
 		answers := map[string]crewNoteAnswer{}
@@ -136,6 +161,10 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 		var ids []string
 		var recs []outcomes.Record
 		for _, n := range o.Notes {
+			if isProcessing(n) {
+				carried = append(carried, n)
+				continue
+			}
 			d, ok := req.Notes[n.ID]
 			if !ok {
 				return nil, nil, invalid("note %s has no decision", n.ID)
@@ -161,10 +190,11 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 			}
 			recs = append(recs, notesRecord(it, o, n, d.Decision))
 		}
-		fleet, err := s.crewFleet(o)
+		f, err := s.crewFleet(o)
 		if err != nil {
 			return nil, nil, err
 		}
+		fleet = f
 		if len(writes) > 0 {
 			if err := crewapi.ApplyNotes(s.Home, fleet.Key, writes); err != nil {
 				return nil, nil, writeRefusal(err, ids)
@@ -180,6 +210,7 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 		return file, recs, nil
 	})
 	if err == nil {
+		s.carryOver(fleet, from, carried)
 		s.Refresh()
 	}
 	return err
@@ -243,13 +274,26 @@ func (s *Service) answerCrewMember(id, decision string, needFleet bool) (fileRem
 	return fileRemoved, err
 }
 
-// dropCrewNotes is Remove on a crew_notes item: every note dropped, which writes nothing and needs no configured fleet.
+// dropCrewNotes is Remove on a crew_notes item: every checked note dropped, which writes nothing and needs no configured
+// fleet. Processing ones move to the next item.
 func (s *Service) dropCrewNotes(id string) error {
+	var fleet FleetInfo
+	var from Item
+	var carried []CrewNote
 	err := s.writeAnswered(AdmiralSession, id, KindCrewNotes, func(it Item) (any, []outcomes.Record, error) {
+		from = it
 		o, _ := it.CrewObject()
 		answers := map[string]crewNoteAnswer{}
 		var recs []outcomes.Record
+		var ferr error
+		if fleet, ferr = s.crewFleet(o); ferr != nil {
+			fleet = FleetInfo{Key: o.Fleet, Name: o.Fleet}
+		}
 		for _, n := range o.Notes {
+			if isProcessing(n) {
+				carried = append(carried, n)
+				continue
+			}
 			answers[n.ID] = crewNoteAnswer{Decision: "drop"}
 			recs = append(recs, notesRecord(it, o, n, "drop"))
 		}
@@ -263,6 +307,7 @@ func (s *Service) dropCrewNotes(id string) error {
 		return file, recs, nil
 	})
 	if err == nil {
+		s.carryOver(fleet, from, carried)
 		s.Refresh()
 	}
 	return err

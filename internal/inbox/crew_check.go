@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -72,6 +73,39 @@ func checkNotes(home, fleetKey string, item Item, notes []CrewNote) (overCap []N
 		}
 	}
 	return overCap
+}
+
+func isProcessing(n CrewNote) bool { return n.Status == statusProcessing || n.Check == checkProcessing }
+
+// recheck labels the notes against what is saved and waiting now. An earlier label stays while what it names is still
+// there, so only new proposals and stale labels are left unlabeled for the judge.
+func recheck(home, fleetKey string, item Item, notes []CrewNote) {
+	fresh := slices.Clone(notes)
+	for i := range fresh {
+		fresh[i].Check, fresh[i].CheckRef, fresh[i].CheckItem = "", "", ""
+	}
+	checkNotes(home, fleetKey, item, fresh)
+	waiting := slices.Collect(maps.Values(waitingNotes(home, fleetKey, item)))
+	memory := filepath.Join(home, "fleets", fleetKey, "crew", "memory")
+	for i, n := range notes {
+		var stands bool
+		switch n.Check {
+		case checkNew, checkNotChecked:
+			stands = true
+		case checkCovered, checkExtends:
+			var ignored []crew.Diagnostic
+			saved, repos := crew.MemberNotes(memory, n.Member, &ignored)
+			if n.Scope == "repo" {
+				saved = repos[n.Repo]
+			}
+			stands = slices.Contains(saved, n.CheckRef)
+		case checkDuplicate:
+			stands = slices.Contains(waiting, waitingNote{n.CheckItem, n.CheckRef})
+		}
+		if fresh[i].Check != "" || !stands {
+			notes[i] = fresh[i]
+		}
+	}
 }
 
 // waitingNotes is what the fleet's unanswered crew notes items older than item propose; the oldest wins.

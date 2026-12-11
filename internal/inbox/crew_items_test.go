@@ -4,12 +4,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
 )
@@ -127,11 +130,15 @@ func TestAReportWithNotesAndAnAdHocMemberWritesOneItemOfEachKindAndNothingToTheC
 	}
 
 	cn := items["crew_notes"][0]
-	h := idHash("saltpaw", "2026-11-10T09:00:00Z")
-	if cn["id"] != "crew-notes-"+h || cn["version"] != float64(1) || cn["title"] == "" || cn["created"] == nil {
-		t.Errorf("crew_notes header = %v, want id crew-notes-%s, version 1, a title and created", cn, h)
-	}
 	obj := cn["crew_notes"].(map[string]any)
+	opened, _ := obj["opened"].(string)
+	if _, err := time.Parse(time.RFC3339Nano, opened); err != nil || !strings.HasSuffix(opened, "Z") {
+		t.Errorf("opened = %q, want an RFC 3339 UTC time", opened)
+	}
+	h := idHash("work", opened)
+	if cn["id"] != "crew-notes-"+h || cn["version"] != float64(1) || cn["title"] != "Crew notes for Work" || cn["created"] == nil {
+		t.Errorf("crew_notes header = %v, want id crew-notes-%s, version 1, the fleet's title and created", cn, h)
+	}
 	if obj["fleet"] != "work" || obj["ship"] != "Saltpaw" || obj["run_date"] != "2026-11-10" {
 		t.Errorf("crew_notes object = %v", obj)
 	}
@@ -144,6 +151,12 @@ func TestAReportWithNotesAndAnAdHocMemberWritesOneItemOfEachKindAndNothingToTheC
 	}
 	if ns[1]["scope"] != "repo" || ns[1]["repo"] != "acme/widgets" || ns[1]["replaces"] != "2026-10-01 (old): tests need nothing" || ns[1]["id"] == ns[0]["id"] {
 		t.Errorf("second note = %v", ns[1])
+	}
+	for _, n := range ns {
+		wantSources(t, n, src("saltpaw", "2026-11-10T09:00:00Z", "Saltpaw", "2026-11-10"))
+		if n["status"] != "processing" {
+			t.Errorf("note %v: status = %v, want processing", n["note"], n["status"])
+		}
 	}
 
 	cm := items["crew_member"][0]
@@ -181,6 +194,251 @@ func TestWritingTheSameRunAgainWritesNoDuplicates(t *testing.T) {
 	if len(files) != 2 {
 		t.Errorf("files = %v, want the two items once", files)
 	}
+	ns := notesIn(t, crewItems(t, home)["crew_notes"][0], "crew_notes")
+	if len(ns) != 1 {
+		t.Fatalf("notes = %v, want the one proposal once", ns)
+	}
+	wantSources(t, ns[0], src("saltpaw", "2026-11-10T09:00:00Z", "Saltpaw", "2026-11-10"))
+}
+
+// openItems is the fleet work's unanswered crew notes items that have an opening time.
+func openItems(t *testing.T, home, fleet string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, it := range crewItems(t, home)["crew_notes"] {
+		obj, _ := it["crew_notes"].(map[string]any)
+		_, err := os.Stat(filepath.Join(home, "inbox", inbox.AdmiralSession, it["id"].(string)+".answer.json"))
+		if os.IsNotExist(err) && obj["fleet"] == fleet && obj["opened"] != nil {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func openItem(t *testing.T, home string) (map[string]any, string) {
+	t.Helper()
+	return openItemOf(t, home, "work")
+}
+
+func openItemOf(t *testing.T, home, fleet string) (map[string]any, string) {
+	t.Helper()
+	open := openItems(t, home, fleet)
+	if len(open) != 1 {
+		t.Fatalf("open crew notes items of the fleet = %d, want 1; crew_notes items on disk: %v", len(open), crewItems(t, home)["crew_notes"])
+	}
+	return open[0], open[0]["id"].(string)
+}
+
+// endRun ends one run with these proposals.
+func endRun(t *testing.T, run inbox.CrewRun, notes ...any) {
+	t.Helper()
+	if err := inbox.WriteCrewItems(run, reportOf(map[string]any{"notes": notes})); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runOf(home, ship, session, launched, date string) inbox.CrewRun {
+	run := crewRun(home)
+	run.Ship, run.Session, run.Launched, run.RunDate = ship, session, launched, date
+	return run
+}
+
+// src is a source as sourcesOf prints it.
+func src(session, launched, ship, date string) string {
+	return idHash(session, launched) + "|" + ship + "|" + date
+}
+
+func sourcesOf(n map[string]any) []string {
+	list, _ := n["sources"].([]any)
+	out := []string{}
+	for _, e := range list {
+		s, _ := e.(map[string]any)
+		out = append(out, fmt.Sprintf("%v|%v|%v", s["run"], s["ship"], s["run_date"]))
+	}
+	return out
+}
+
+func wantSources(t *testing.T, n map[string]any, want ...string) {
+	t.Helper()
+	if got := sourcesOf(n); !reflect.DeepEqual(got, want) {
+		t.Errorf("note %v: sources = %v, want %v", n["note"], got, want)
+	}
+}
+
+// rowsByNote is the item's proposals by their text, and fails on a repeated text or id.
+func rowsByNote(t *testing.T, it map[string]any) map[string]map[string]any {
+	t.Helper()
+	out, ids := map[string]map[string]any{}, map[string]bool{}
+	for _, n := range notesIn(t, it, "crew_notes") {
+		text, id := n["note"].(string), n["id"].(string)
+		if out[text] != nil || ids[id] || id == "" {
+			t.Errorf("repeated or empty row: %v", n)
+		}
+		out[text], ids[id] = n, true
+	}
+	return out
+}
+
+func TestTwoRunsOfAFleetShareOneItemThatListsEachProposalsRuns(t *testing.T) {
+	home := t.TempDir()
+	first := runOf(home, "Saltpaw", "saltpaw", "2026-11-10T09:00:00Z", "2026-11-10")
+	second := runOf(home, "Brine", "brine", "2026-11-11T09:00:00Z", "2026-11-11")
+	endRun(t, first,
+		noteOf("bosun", "implementer", "fleet", "", "the build needs make", nil, false),
+		noteOf("lookout", "reviewer", "repo", "acme/widgets", "the map lives in docs", nil, false))
+	before, firstID := openItem(t, home)
+	rows := rowsByNote(t, before)
+	makeID, mapID := rows["the build needs make"]["id"], rows["the map lives in docs"]["id"]
+
+	endRun(t, second, noteOf("gunner", "implementer", "fleet", "", "tests need tmux", nil, false))
+
+	it, id := openItem(t, home)
+	obj := it["crew_notes"].(map[string]any)
+	if id != firstID || obj["opened"] != before["crew_notes"].(map[string]any)["opened"] {
+		t.Errorf("open item = %s %v, want the one the first run opened, %s", id, obj["opened"], firstID)
+	}
+	if obj["ship"] != "Saltpaw" || obj["run_date"] != "2026-11-10" {
+		t.Errorf("ship and run_date = %v %v, want those of the run that opened the item", obj["ship"], obj["run_date"])
+	}
+	rows = rowsByNote(t, it)
+	if len(rows) != 3 {
+		t.Fatalf("rows = %v, want both runs' proposals", rows)
+	}
+	if rows["the build needs make"]["id"] != makeID || rows["the map lives in docs"]["id"] != mapID {
+		t.Errorf("the first run's note ids changed: %v", rows)
+	}
+	mine := src("saltpaw", "2026-11-10T09:00:00Z", "Saltpaw", "2026-11-10")
+	wantSources(t, rows["the build needs make"], mine)
+	wantSources(t, rows["the map lives in docs"], mine)
+	wantSources(t, rows["tests need tmux"], src("brine", "2026-11-11T09:00:00Z", "Brine", "2026-11-11"))
+	for text, n := range rows {
+		if n["status"] != "processing" {
+			t.Errorf("%s: status = %v, want processing", text, n["status"])
+		}
+	}
+}
+
+func TestARepeatedProposalAddsItsRunToTheRowItRepeats(t *testing.T) {
+	home := t.TempDir()
+	first := runOf(home, "Saltpaw", "saltpaw", "2026-11-10T09:00:00Z", "2026-11-10")
+	second := runOf(home, "Brine", "brine", "2026-11-11T09:00:00Z", "2026-11-11")
+	old := "2026-10-01 (old): the build needs nothing"
+	endRun(t, first,
+		noteOf("bosun", "implementer", "fleet", "", "The build needs make.", old, false),
+		noteOf("bosun", "implementer", "repo", "acme/widgets", "tests need tmux", nil, false))
+	endRun(t, second,
+		noteOf("bosun", "reviewer", "fleet", "", "the build  needs MAKE", nil, false),
+		noteOf("bosun", "implementer", "repo", "acme/gadgets", "tests need tmux", nil, false),
+		noteOf("lookout", "reviewer", "fleet", "", "the build needs make", nil, false))
+	endRun(t, first, noteOf("bosun", "implementer", "fleet", "", "The build needs make.", old, false))
+
+	it, _ := openItem(t, home)
+	var got []string
+	for _, n := range notesIn(t, it, "crew_notes") {
+		repo, _ := n["repo"].(string)
+		got = append(got, fmt.Sprintf("%v|%s|%v %v", n["member"], repo, n["note"], sourcesOf(n)))
+	}
+	a := src("saltpaw", "2026-11-10T09:00:00Z", "Saltpaw", "2026-11-10")
+	b := src("brine", "2026-11-11T09:00:00Z", "Brine", "2026-11-11")
+	want := []string{
+		"bosun||The build needs make. [" + a + " " + b + "]",
+		"bosun|acme/widgets|tests need tmux [" + a + "]",
+		"bosun|acme/gadgets|tests need tmux [" + b + "]",
+		"lookout||the build needs make [" + b + "]",
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+	rowsIDs := map[any]bool{}
+	for _, n := range notesIn(t, it, "crew_notes") {
+		rowsIDs[n["id"]] = true
+		if n["note"] == "The build needs make." && (n["role"] != "implementer" || n["replaces"] != old) {
+			t.Errorf("merged row = %v, want the first proposal's role and replaces", n)
+		}
+	}
+	if len(rowsIDs) != 4 {
+		t.Errorf("note ids = %v, want four different ones", rowsIDs)
+	}
+}
+
+func TestTwoRunsEndingAtOnceMakeOneItemHoldingBoth(t *testing.T) {
+	home := t.TempDir()
+	runs := []inbox.CrewRun{
+		runOf(home, "Saltpaw", "saltpaw", "2026-11-10T09:00:00Z", "2026-11-10"),
+		runOf(home, "Brine", "brine", "2026-11-10T09:00:00Z", "2026-11-10"),
+	}
+	start, done := make(chan struct{}), make(chan error, len(runs))
+	for i, run := range runs {
+		report := reportOf(map[string]any{"notes": []any{noteOf("bosun", "implementer", "fleet", "", fmt.Sprintf("fact %d", i), nil, false)}})
+		go func() {
+			<-start
+			done <- inbox.WriteCrewItems(run, report)
+		}()
+	}
+	close(start)
+	for range runs {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	it, _ := openItem(t, home)
+	if rows := rowsByNote(t, it); len(rows) != 2 || rows["fact 0"] == nil || rows["fact 1"] == nil {
+		t.Errorf("rows = %v, want both runs' proposals", rows)
+	}
+}
+
+func TestARunThatWouldPutTheItemPastTheReadCapAddsNothingToIt(t *testing.T) {
+	home := t.TempDir()
+	endRun(t, runOf(home, "Saltpaw", "saltpaw", "2026-11-10T09:00:00Z", "2026-11-10"),
+		noteOf("bosun", "implementer", "fleet", "", "the build needs make", nil, false))
+	_, id := openItem(t, home)
+	path := filepath.Join(home, "inbox", inbox.AdmiralSession, id+".json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each "<" is six bytes once encoded, so 300 rows pass the cap.
+	wide := strings.Repeat("<", 290)
+	var notes []any
+	for i := range 300 {
+		notes = append(notes, noteOf(fmt.Sprintf("m%d", i/3), "implementer", "fleet", "", fmt.Sprintf("%d %s", i, wide), "2026-10-01 (old): "+wide, false))
+	}
+	err = inbox.WriteCrewItems(runOf(home, "Brine", "brine", "2026-11-10T09:00:00Z", "2026-11-10"), reportOf(map[string]any{"notes": notes}))
+
+	if err == nil || !strings.Contains(err.Error(), idHash("brine", "2026-11-10T09:00:00Z")) || !strings.Contains(err.Error(), "Brine") {
+		t.Errorf("error = %.300v, want one naming Brine's run", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("the item was rewritten: %d bytes, was %d", len(after), len(before))
+	}
+	if all := crewItems(t, home)["crew_notes"]; len(all) != 1 {
+		t.Errorf("crew_notes items = %d, want only the earlier one", len(all))
+	}
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err := inbox.ReadItem(root, inbox.AdmiralSession, id); err != nil {
+		t.Errorf("the earlier run's item can no longer be read: %v", err)
+	}
+}
+
+func TestANewProposalIsNumberedAfterTheHighestIdInTheItem(t *testing.T) {
+	r := newCrewRig(t)
+	r.seedFleetItem(
+		fleetNote("n2", "the build needs make", "checked", source("run-a", "Saltpaw", "2026-11-08")),
+		fleetNote("n3", "tests need tmux", "checked", source("run-b", "Gale", "2026-11-09")),
+	)
+
+	item, _ := writeRun(t, r, "Brine", "brine", proposed("bosun", "", "the logs are in /var/log"))
+
+	if got := rowsByNote(t, item)["the logs are in /var/log"]["id"]; got != "n4" {
+		t.Errorf("new row's id = %v, want n4", got)
+	}
 }
 
 func TestAnAdHocMemberOfTheCastWithNoNotesStillGetsAnItem(t *testing.T) {
@@ -197,6 +455,12 @@ func TestAnAdHocMemberOfTheCastWithNoNotesStillGetsAnItem(t *testing.T) {
 	if got := notesIn(t, items["crew_member"][0], "crew_member"); len(got) != 0 {
 		t.Errorf("notes = %v, want none", got)
 	}
+}
+
+// savedLine is a note line, without its dash, of n characters.
+func savedLine(n int) string {
+	const head = "2026-10-01 (old): "
+	return head + strings.Repeat("x", n-len(head))
 }
 
 func TestBadNotesAreSkippedOneByOneAndTheRestAreKept(t *testing.T) {
@@ -220,6 +484,8 @@ func TestBadNotesAreSkippedOneByOneAndTheRestAreKept(t *testing.T) {
 		good("3"),
 		good("4 is over the cap of three per member"),
 		noteOf("lookout", "reviewer", "fleet", "", "lookout fact", nil, false),
+		noteOf("gunner", "reviewer", "fleet", "", "replaces a line too long to be a saved one", savedLine(580), false),
+		noteOf("gunner", "reviewer", "fleet", "", "replaces the longest saved line", savedLine(579), false),
 	}
 	if err := inbox.WriteCrewItems(crewRun(home), reportOf(map[string]any{"notes": notes})); err != nil {
 		t.Fatal(err)
@@ -228,7 +494,7 @@ func TestBadNotesAreSkippedOneByOneAndTheRestAreKept(t *testing.T) {
 	if len(items["crew_notes"]) != 1 {
 		t.Fatalf("items = %v", items)
 	}
-	want := []string{"good fact 1", "good fact 2", "good fact 3", "lookout fact"}
+	want := []string{"good fact 1", "good fact 2", "good fact 3", "lookout fact", "replaces the longest saved line"}
 	if got := texts(notesIn(t, items["crew_notes"][0], "crew_notes")); !reflect.DeepEqual(got, want) {
 		t.Errorf("notes = %v, want %v", got, want)
 	}

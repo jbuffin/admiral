@@ -68,7 +68,9 @@ func TestCrewItemsFromAReportAreWrittenToTheFleetOnlyWhenAnswered(t *testing.T) 
 				mapperID = it.ID
 			}
 		}
-		return notesID != "" && scoutID != "" && mapperID != "", fmt.Sprintf("notes %q scout %q mapper %q", notesID, scoutID, mapperID)
+		// A proposal still processing takes no decision.
+		notes := w.crewNotesOf(t)
+		return notesID != "" && scoutID != "" && mapperID != "" && allChecked(notes), fmt.Sprintf("notes %q %+v scout %q mapper %q", notesID, notes, scoutID, mapperID)
 	})
 	holdThat(t, "the fleet's crew memory was written before any answer", func() bool {
 		_, err := os.Stat(filepath.Join(crewDir, "memory"))
