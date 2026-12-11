@@ -1,0 +1,6 @@
+{"ImportPath":"example.test/broken [example.test/broken.test]","Action":"build-output","Output":"# example.test/broken [example.test/broken.test]\n"}
+{"ImportPath":"example.test/broken [example.test/broken.test]","Action":"build-output","Output":"./a_test.go:5:33: undefined: undefined\n"}
+{"ImportPath":"example.test/broken [example.test/broken.test]","Action":"build-fail"}
+{"Time":"2026-12-10T20:15:19.131701-05:00","Action":"start","Package":"example.test/broken"}
+{"Time":"2026-12-10T20:15:19.131759-05:00","Action":"output","Package":"example.test/broken","Output":"FAIL\texample.test/broken [build failed]\n"}
+{"Time":"2026-12-10T20:15:19.131775-05:00","Action":"fail","Package":"example.test/broken","Elapsed":0,"FailedBuild":"example.test/broken [example.test/broken.test]"}
