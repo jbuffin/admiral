@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, homeSocks, test, type Admiral } from './fixtures';
-import { HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect } from './shell';
+import { HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
 import { STATION_B, test as twoStations } from './stations';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
 import { spawnSync } from 'node:child_process';
@@ -251,8 +251,10 @@ test('talking to a ship: the box sends, the message shows dimmed until the conve
   seedFleets(admiral, { live: true });
   await admiral.start({ env: withFakeGh(admiral) });
   const watch = watchPage(page, admiral.url);
+  await page.clock.install();
 
-  const chat = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste', 'replydelay 2', 'reply Aye, rebasing now'] });
+  const chat = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste', 'reply Aye, rebasing now'] });
+  const releaseRecord = holdReply(admiral, chat);
   setState(admiral, chat, 'needs_you');
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await rowLink(page, chat).tap();
@@ -289,10 +291,13 @@ test('talking to a ship: the box sends, the message shows dimmed until the conve
   await accepted;
   await expect(messageBox(page)).toHaveValue('');
   await expect(messageBox(page)).toBeEditable();
+  await page.clock.fastForward(SPINNER_MIN_MS);
   await expect(sendButton(page)).not.toHaveAttribute('aria-busy', 'true');
   await expect(interruptButton(page)).toBeEnabled();
-  // The bubble waits for the harness's record, which the fake writes two seconds after the server accepted the message, not for the 200.
+  // The bubble waits for the harness's record, which the fake holds back past the server's 200.
   await expect(sentBubble(page, 'Please rebase onto main')).toBeVisible();
+  expect(recordedInTranscript(admiral, chat, 'Please rebase onto main')).toBe(false);
+  releaseRecord();
   await expect.poll(() => recordedInTranscript(admiral, chat, 'Please rebase onto main')).toBe(true);
   await expect(sentBubble(page, 'Please rebase onto main')).toHaveCount(0);
   await expect(viewPanel(page).getByText('Please rebase onto main', { exact: true })).toHaveCount(1);

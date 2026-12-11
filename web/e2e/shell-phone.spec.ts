@@ -3,7 +3,7 @@ import { expect, test, type Admiral } from './fixtures';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { seedOrders } from './orders';
 import { join } from 'node:path';
-import { AGENT_CUES, HOME, WORK, boatReceived, chip, expectSeededTurn, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, messageBox, outcomeEvents, paneSize, received, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setState, shipViewUrl, stopDialog, viewPanel, viewTab, watchPage, withFakeGh, chatReceived, chatSays, chatSession, chatStarts, expectReachable, openPreferences, preferencesBack, touchTap } from './shell';
+import { AGENT_CUES, HOME, WORK, boatReceived, chip, expectSeededTurn, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, messageBox, outcomeEvents, paneSize, received, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setState, shipViewUrl, stopDialog, viewPanel, viewTab, watchPage, withFakeGh, chatReceived, chatSays, chatSession, chatStarts, expectReachable, openPreferences, preferencesBack, touchTap, SPINNER_MIN_MS } from './shell';
 
 const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name, exact: true });
 
@@ -33,6 +33,7 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   // A tail near the 200-character cap, to guard the no-scroll check below.
   await say(admiral, billing, 'Reading billing/export.go '.repeat(7).trim());
 
+  await page.clock.install();
   await page.goto(admiral.url + 'app/');
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
   await expect(page.getByRole('navigation').getByRole('link')).toHaveText(['Inbox', 'Chat', 'Ships', 'Orders']);
@@ -144,6 +145,7 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   const code = page.locator('.pair-code');
   const first = await code.textContent();
   expect(first).toBeTruthy();
+  await page.clock.fastForward(SPINNER_MIN_MS);
   await expect(newCode).not.toHaveAttribute('aria-busy', 'true');
   await touchTap(page, newCode);
   await expect.poll(() => code.textContent()).not.toBe(first);

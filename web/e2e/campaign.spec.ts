@@ -5,7 +5,7 @@ import { expect, test, type Admiral } from './fixtures';
 import { ANNEX, DEPOT, DEPOT_TITLE, OLD_DUST, T, campaignIdOf, closeAnnexChild, followBehindThePage, githubReady, issueUrl, launchBehindThePage, launchSliceBehindThePage, MAP, proposalJourney, seedChatCampaignFleet, seedCampaignFleet } from './campaign';
 import { proveJudge } from './crew';
 import { ghWrites, NEW_PARENT, seedCampaignCreate } from './orders';
-import { seedInboxItem, skillPicker, watchPage, withFakeGh } from './shell';
+import { seedInboxItem, skillPicker, watchPage, withFakeGh, SPINNER_MIN_MS } from './shell';
 
 const centre = async (l: Locator) => {
   const b = (await l.boundingBox())!;
@@ -225,6 +225,7 @@ test('on the iPad, a person sees each child\'s status, launches a ready child wi
 
 test('on the iPad, a person changes a child\'s mode and the work repo, unfollows the campaign, finds it under Ended and follows it again', async ({ page, admiral }) => {
   seedCampaignFleet(admiral);
+  await page.clock.install();
   const watch = await start(page, admiral);
   const id = await openFollowed(page, admiral, MAP);
   const { nav, main, group, row } = screen(page);
@@ -266,6 +267,7 @@ test('on the iPad, a person changes a child\'s mode and the work repo, unfollows
   const message = ((await (await refused).json()) as { error: string }).error;
   await expect(main.getByRole('alert')).toContainText(message);
   // The refused save's spinner holds Save work repo for its minimum time, and an Enter inside it is dropped.
+  await page.clock.fastForward(SPINNER_MIN_MS);
   await expect(main.getByRole('button', { name: 'Save work repo', exact: true })).not.toHaveAttribute('aria-busy', 'true');
   await repo.fill('github.com/acme/widgets');
   await repo.press('Enter');

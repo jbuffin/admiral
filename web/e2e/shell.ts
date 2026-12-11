@@ -763,6 +763,9 @@ export const paneSize = (a: Admiral, ship: LaunchedShip) => tmux(a, ship.session
 /** How long the inbox keeps an answered row before it leaves (`HOLD_MS` in web/src/app/inbox.ts); a test that installs the page clock fast-forwards it instead of waiting. */
 export const INBOX_HOLD_MS = 5_000;
 
+/** A button that spun stays busy at least this long (web/src/app/busy.ts); a test fast-forwards the page clock past it. */
+export const SPINNER_MIN_MS = 300;
+
 /** Returns once the effects of the last render have run: the app's UI library runs them after the next frame, so what one of them would have done is done. */
 export async function effectsRan(page: Page) {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
@@ -1046,6 +1049,13 @@ export const stopShipButton = (page: Page) => page.getByRole('button', { name: '
 /** The dimmed bubble that shows a message from the moment it is sent until the conversation shows it. */
 export const sentBubble = (page: Page, text: string) => viewPanel(page).getByRole('status').filter({ hasText: text });
 export const stopDialog = (page: Page) => page.getByRole('dialog', { name: 'Stop ship' });
+
+/** The fake harness records no message until the returned call releases it. */
+export function holdReply(a: Admiral, ship: LaunchedShip) {
+  const gate = join(a.home, 'rec', ship.session, 'reply.hold');
+  writeFileSync(gate, '');
+  return () => rmSync(gate);
+}
 
 /** What the fake harness's pane received, without the bracketed-paste markers a paste wraps around the text. */
 export const received = (a: Admiral, ship: LaunchedShip) => readFileSync(join(a.home, 'rec', ship.session, 'stdin'), 'utf8').replaceAll('\x1b[200~', '').replaceAll('\x1b[201~', '');

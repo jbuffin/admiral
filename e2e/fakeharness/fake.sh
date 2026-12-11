@@ -273,8 +273,6 @@
 #                  Claude's `[Request interrupted by user]` user line to the transcript in the pane's
 #                  @admiral-transcript, as Claude Code does on an Escape. With no transcript bound it writes why to
 #                  `interrupted-error` and exits 1.
-#   replydelay <n> sleep n seconds before each message's lines are appended, so a test sees the
-#                  message sent and not yet recorded. Put it before `reply`.
 #
 # With no cue file, or once the cues run out, it puts the terminal in raw mode
 # (stty raw -echo: no echo, no line editing, ^C and CR arrive as bytes, and no
@@ -1169,7 +1167,7 @@ if [ -n "$FAKE_CUE" ] && [ -f "$FAKE_CUE" ]; then
 			# Like the real CLI: the first prompt of a session binds its transcript (sessionStart, source new), and /clear
 			# ends the session at once and starts a new one that binds again only at the next prompt.
 			cat >"$d/.append" <<'EOF5'
-sleep "${FAKE_REPLY_DELAY:-0}"
+while [ -e "${0%/*}/reply.hold" ]; do sleep 0.05; done
 st="$FAKE_STATE"
 sid=$(cat "$st/sid")
 path="$COPILOT_HOME/session-state/$sid/events.jsonl"
@@ -1197,7 +1195,7 @@ EOF5
 			printf '%s\n' '❯' ' ← open sidebar · Interactive · Manual Approval · / commands · ? help · tab next tab    GPT-5.6 Luna'
 			stty raw -echo <&3 2>/dev/null
 			: >"$d/cues-done"
-			export FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_PLUGIN="$plugin" FAKE_STATE="$d/.copilot-state" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
+			export FAKE_REPLY=$arg FAKE_PLUGIN="$plugin" FAKE_STATE="$d/.copilot-state" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
 			cat -u <&3 | tee -a "$d/stdin" | awk 'BEGIN { RS = "\r" }
 				{
 					gsub("\033\\[[0-9;?]*[ -/]*[@-~]", ""); gsub(/\033/, "")
@@ -1216,7 +1214,6 @@ EOF5
 			printf '%s\n' '› Ask Codex to do anything' '  ← for agents · ? for shortcuts'
 			stty raw -echo <&3 2>/dev/null
 			;;
-		replydelay) FAKE_REPLY_DELAY=$arg ;;
 		events)
 			sid=""
 			prev=""
@@ -1373,14 +1370,14 @@ EOF5
 			fi
 			mkdir -p "$CLAUDE_CONFIG_DIR/projects/zz"
 			cat >"$d/.append" <<'EOF3'
-sleep "${FAKE_REPLY_DELAY:-0}"
+while [ -e "${0%/*}/reply.hold" ]; do sleep 0.05; done
 jq -cn --rawfile t "$FAKE_MSG" --arg r "$FAKE_REPLY" --arg n "$1" '
   {uuid: ("fake-user-" + $n), type: "user", timestamp: (now | todate), message: {role: "user", content: $t}},
   {uuid: ("fake-reply-" + $n), type: "assistant", timestamp: (now | todate), message: {role: "assistant", content: [{type: "text", text: $r}]}}' >>"$FAKE_TRANSCRIPT"
 EOF3
 			stty raw -echo <&3 2>/dev/null
 			: >"$d/cues-done"
-			export FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_TRANSCRIPT="$CLAUDE_CONFIG_DIR/projects/zz/$sid.jsonl" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
+			export FAKE_REPLY=$arg FAKE_TRANSCRIPT="$CLAUDE_CONFIG_DIR/projects/zz/$sid.jsonl" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
 			# awk splits at CR, the byte Enter sends in raw mode; the message goes to a file so jq reads it verbatim.
 			cat -u <&3 | tee -a "$d/stdin" | awk 'BEGIN { RS = "\r" }
 				{
@@ -1404,7 +1401,7 @@ EOF3
 			mkdir -p "$CODEX_HOME"
 			grep -qs ':session_start:' "$CODEX_HOME/config.toml" || printf '%s\n' "[hooks.state.\"$CODEX_HOME/config.toml:session_start:0:0\"]" 'trusted_hash = "sha256:fake"' >>"$CODEX_HOME/config.toml"
 			cat >"$d/.append" <<'EOF4'
-sleep "${FAKE_REPLY_DELAY:-0}"
+while [ -e "${0%/*}/reply.hold" ]; do sleep 0.05; done
 if [ "$1" = 1 ]; then
   mkdir -p "$(dirname "$FAKE_TRANSCRIPT")"
   printf '%s\n' '{"timestamp":"2026-11-12T10:00:00.000Z","ordinal":0,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":200,"cache_write_input_tokens":0,"output_tokens":60,"reasoning_output_tokens":20,"total_tokens":560}}}}' >>"$FAKE_TRANSCRIPT"
@@ -1417,7 +1414,7 @@ EOF4
 			printf '%s\n' '› Ask Codex to do anything' '  ← for agents · ? for shortcuts'
 			stty raw -echo <&3 2>/dev/null
 			: >"$d/cues-done"
-			export FAKE_SOCK="$sock" FAKE_PANE="$pane" FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_TRANSCRIPT="$path" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
+			export FAKE_SOCK="$sock" FAKE_PANE="$pane" FAKE_REPLY=$arg FAKE_TRANSCRIPT="$path" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
 			cat -u <&3 | tee -a "$d/stdin" | awk 'BEGIN { RS = "\r" }
 				{
 					gsub("\033\\[[0-9;?]*[ -/]*[@-~]", ""); gsub(/\033/, "")
