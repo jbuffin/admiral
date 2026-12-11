@@ -539,6 +539,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 	prompt = l.withGuidance(req, prompt)
 	prompt = withScoutContract(req, prompt)
+	prompt = withMessageLines(req, prompt)
 	localOnly := LocalOnly(req.Dir)
 	if req.Drafting && localOnly {
 		return nil, refuse(http.StatusBadRequest, "campaigns need a GitHub repo, and %s has no GitHub origin", req.Dir)
@@ -1206,7 +1207,7 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 }
 
 // ownedEnv is every name a launch owns: it sets the ones it needs and unsets the rest.
-var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, SearchRootsEnv, CloneRootEnv}
+var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, EventShipEnv, SearchRootsEnv, CloneRootEnv}
 
 // ownedEnvFor is the owned names this launch sets, with their values.
 func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string]string, error) {
@@ -1225,6 +1226,9 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 			return nil, refuse(http.StatusBadRequest, "a scout's directory cannot be resolved: %v", err)
 		}
 		ours[ScoutEnv] = resolved
+	}
+	if req.eventShip() {
+		ours[EventShipEnv] = "1"
 	}
 	if req.Context != "" {
 		ours["ADMIRAL_CONTEXT"] = env["ADMIRAL_CONTEXT"]

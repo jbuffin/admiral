@@ -30,6 +30,9 @@ const MergeToolMatcher = "^mcp__.*([Mm][Ee][Rr][Gg][Ee]|[Ee][Nn][Qq][Uu][Ee][Uu]
 // ship cannot switch it off.
 const ScoutEnv = "ADMIRAL_SCOUT"
 
+// EventShipEnv marks a ship an outside event started, so its ship note leaves out how to message AdmiralBot; the server, not this, refuses its message.
+const EventShipEnv = "ADMIRAL_EVENT_SHIP"
+
 // ScoutEditMatcher is the harness's edit tools: a scout's guard refuses them inside its checkout.
 const ScoutEditMatcher = "^(Edit|Write|MultiEdit|NotebookEdit)$"
 

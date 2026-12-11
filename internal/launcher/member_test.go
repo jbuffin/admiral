@@ -93,10 +93,13 @@ func TestAShipLaunchedAsALockedMemberRunsOnItsHarnessWithItsPrompt(t *testing.T)
 	prompt := argv[len(argv)-1]
 	block := notesHeading + "\n### Every repo\n\n- 2026-01-02 (run-1): fleet fact\n\n### This repo (o/r)\n\n- 2026-01-03 (run-2): repo fact\n"
 	head := "Work as coder.\n\n" + block
-	if !strings.HasPrefix(prompt, head) || strings.TrimSpace(strings.TrimPrefix(prompt, head)) != "ship the fix" {
-		t.Errorf("prompt = %q, want the instructions, a blank line, the notes block and then the caller's text", prompt)
+	if !strings.HasPrefix(prompt, head) || strings.TrimSpace(strings.TrimPrefix(prompt, head)) != "ship the fix"+messageSection {
+		t.Errorf("prompt = %q, want the instructions, a blank line, the notes block, the caller's text and then the AdmiralBot lines", prompt)
 	}
 }
+
+// messageSection is what ends a Codex ship's built prompt.
+const messageSection = "\n\n## AdmiralBot\n\n- " + sendLine + "\n- " + replyLine
 
 func TestAShipLaunchedAsAnUnlockedMemberRunsOnTheLaunchHarness(t *testing.T) {
 	t.Parallel()
@@ -138,7 +141,7 @@ func TestAMembersEffortIsCheckedOnItsHarness(t *testing.T) {
 	}
 	argv := p.argv(t, "codex")
 	wantFlag(t, argv, "-c", "model_reasoning_effort=high")
-	if got := argv[len(argv)-1]; got != "Work as coder.\n\nship the fix" {
+	if got := argv[len(argv)-1]; got != "Work as coder.\n\nship the fix"+messageSection {
 		t.Errorf("prompt = %q, want the member's instructions with the effort", got)
 	}
 
@@ -207,7 +210,7 @@ func TestAMemberModelThatBreaksTheLaunchRuleIsDropped(t *testing.T) {
 	}
 	argv := p.argv(t, "codex")
 	wantNoModelFlag(t, argv)
-	if got := argv[len(argv)-1]; got != "Work as coder.\n\nship the fix" {
+	if got := argv[len(argv)-1]; got != "Work as coder.\n\nship the fix"+messageSection {
 		t.Errorf("prompt = %q, want the member still launched with its instructions", got)
 	}
 }

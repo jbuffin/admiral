@@ -18,6 +18,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/campaigns"
 	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -192,7 +193,7 @@ func titleLine(s string) string {
 	}, s)), " ")
 }
 
-const shipNote = `Admiral campaigns, from inside a ship:
+const shipNote = `Admiral commands, from inside a ship:
 - To track an existing issue as a campaign (for example a tracking issue you just filed), run: admiral campaigns follow <issue URL>
 - To make a new parent issue from several issues, run: admiral campaigns link <issue URL>... and give the engineer the link it prints; only the engineer confirms a new parent in Admiral.
 - Never call Admiral's campaign API by hand.`
@@ -210,6 +211,9 @@ func ShipNote(args []string, std IO) error {
 		return nil
 	}
 	note := shipNote
+	if os.Getenv(launcher.EventShipEnv) == "" {
+		note += "\n" + launcher.MessageLines
+	}
 	if c := shipContext(); c != "" {
 		note += "\n\n" + c
 	}
