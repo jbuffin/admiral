@@ -3,6 +3,7 @@ package ships
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -302,6 +303,87 @@ func TestAStallIsNudgedTwiceThenGivenUpOnceUntilItClears(t *testing.T) {
 	}
 	if got := outcomeLines(t, r.home, "saltpaw", "stall_nudged"); len(got) != 3 {
 		t.Errorf("stall_nudged records = %v, want three", got)
+	}
+}
+
+// The lead's own turn clears the mark, and the stall goes on without it.
+func TestACrewDoneStallIsNudgedTwiceThenGivenUp(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.crewDone(t)
+	r.stop(t)
+	r.advance(stallWaitDefault)
+	r.nudged(t, 1)
+	r.option(t, "-p", "-u", "-t", "saltpaw", sessionhost.CrewDoneOption)
+	r.nextTurn(t)
+	r.advance(stallWaitDefault)
+	r.nudged(t, 2)
+	r.nextTurn(t)
+	r.advance(stallWaitDefault)
+	r.until(t, "the give-up line", func() bool { return len(r.stallLines()) > 0 })
+	r.halt()
+
+	if got := r.records(t, "stall_given_up"); len(got) != 1 {
+		t.Errorf("stall_given_up records = %v, want one", got)
+	}
+	got := outcomeLines(t, r.home, "saltpaw", "stall_nudged")
+	if len(got) != 2 || got[0]["sign"] != signCrewDone || got[1]["sign"] != signCrewDone {
+		t.Errorf("stall_nudged records = %v, want two for crew_done", got)
+	}
+}
+
+func TestANudgeTheMessageLimitRefusesIsNotRetriedAtThatStop(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	log := &lockedLog{}
+	r.s.Log = log
+	r.openShell(t)
+	r.s.msgMu.Lock()
+	r.s.msgSent = map[string][]time.Time{"work/saltpaw": slices.Repeat([]time.Time{r.now}, messageLimit)}
+	r.s.msgMu.Unlock()
+	r.stop(t)
+	r.advance(stallWaitDefault)
+	r.passes()
+	// The hour is over, and the stop is the one already refused.
+	r.advance(messageWindow)
+	r.passes()
+	r.untouched(t)
+	if got := strings.Count(log.String(), "not nudged"); got != 1 {
+		t.Errorf("log = %q, want the refusal said once", log.String())
+	}
+
+	r.nextTurn(t)
+	r.advance(stallWaitDefault)
+	r.nudged(t, 1)
+}
+
+func TestAShipHoldingAWaitingMessageIsLeftToIt(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.openShell(t)
+	// Held back as one still being put in the chat is, so it waits through the stall wait.
+	r.s.unposted.Store("botmsg:one", true)
+	if err := r.s.State.AddAdmiralBotMessage("saltpaw", "work", "botmsg:one", "alpha", r.now); err != nil {
+		t.Fatal(err)
+	}
+	r.stop(t)
+	r.advance(stallWaitDefault)
+	r.passes()
+	if got, want := r.statuses(), "alpha="+state.MessageWaiting; got != want {
+		t.Fatalf("messages = %q, want %q", got, want)
+	}
+
+	r.s.unposted.Delete("botmsg:one")
+	r.delivered(t, "alpha")
+	r.halt()
+	r.advance(stallWaitDefault)
+	r.passes()
+
+	if got := r.nudges(); len(got) != 0 {
+		t.Errorf("nudges = %+v, want none at the stop the message answered", got)
+	}
+	if got := r.records(t, "stall_nudged"); len(got) != 0 {
+		t.Errorf("stall_nudged records = %v, want none", got)
 	}
 }
 

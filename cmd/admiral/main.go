@@ -728,6 +728,7 @@ func serve(args []string) error {
 		}}
 	chatService.Notes().OnChange = commitmentRunner.Changed
 	shipService.PostLaunchLine = chatService.PostLaunchLine
+	shipService.PostStallLine = chatService.PostStallLine
 	shipService.PostFollowingCard = chatService.PostFollowingCard
 	shipService.PostAdmiralBotMessage = chatService.PostAdmiralBotMessage
 	shipService.OnMessageStatus = chatService.MessageStatusChanged

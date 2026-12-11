@@ -64,13 +64,14 @@ func Hook(args []string, std IO) error {
 		if w.state != "" {
 			own = append(own, sessionhost.StateOptions(w.reason, w.ifUnset, w.state)...)
 			own = append(own, unset(crewHeldOption)...)
+			own = append(own, unset(sessionhost.CrewDoneOption)...)
 		}
 		if w.crewHeld {
 			own = append(own, set(crewHeldOption, "1")...)
 		}
 		if w.flagLead != "" {
 			later = append(later, sessionhost.PaneBatch{Pane: sessionhost.PaneID(w.flagLead),
-				Options: append(sessionhost.StateOptions(stopWrite.reason, stopWrite.ifUnset, stopWrite.state), unset(crewHeldOption)...)})
+				Options: slices.Concat(sessionhost.StateOptions(stopWrite.reason, stopWrite.ifUnset, stopWrite.state), unset(crewHeldOption), set(sessionhost.CrewDoneOption, "1"))})
 		}
 		later = append(later, sessionhost.PaneBatch{Pane: id, Options: slices.Concat(mon,
 			subagentCall(pane, args[0], p, now),

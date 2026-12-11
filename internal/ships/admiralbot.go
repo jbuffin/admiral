@@ -73,13 +73,9 @@ func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request)
 	}
 	// Typed only once the chat has it, so a send refused below was never typed.
 	defer s.unposted.Delete(msg.ID)
-	// Posted with no lock held: the chat's broadcast reads the ships.
-	if s.PostAdmiralBotMessage != nil {
-		if err := s.PostAdmiralBotMessage(fleet, r.PathValue("session"), msg.ID, msg.Text, msg.At); err != nil {
-			s.unsend(fleet, r.PathValue("session"), msg)
-			writeError(w, http.StatusInternalServerError, "the message could not be put in the chat, so it is not sent: "+err.Error())
-			return
-		}
+	if err := s.postMessage(fleet, r.PathValue("session"), msg); err != nil {
+		writeError(w, http.StatusInternalServerError, "the message could not be put in the chat, so it is not sent: "+err.Error())
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": msg.ID})
 }
@@ -115,6 +111,15 @@ func (s *Service) addMessage(r *http.Request, session, text string) (msg state.A
 		return refuse(http.StatusForbidden, "ship "+session+" is in no fleet, so a message to it can't be shown in a chat")
 	}
 
+	msg, code, why = s.storeMessage(session, fleet, text, false)
+	return msg, fleet, code, why
+}
+
+// storeMessage records a waiting message within the ship's limits, held back from typing until the caller drops it from unposted.
+func (s *Service) storeMessage(session, fleet, text string, nudge bool) (msg state.AdmiralBotMessage, code int, why string) {
+	refuse := func(code int, why string) (state.AdmiralBotMessage, int, string) {
+		return state.AdmiralBotMessage{}, code, why
+	}
 	s.msgMu.Lock()
 	defer s.msgMu.Unlock()
 	now := s.messageTime()
@@ -137,15 +142,31 @@ func (s *Service) addMessage(r *http.Request, session, text string) (msg state.A
 		wait := (sent[0].Add(messageWindow).Sub(now) + time.Second - 1).Truncate(time.Second)
 		return refuse(http.StatusTooManyRequests, fmt.Sprintf("a ship takes at most %d messages an hour; try again in %s", messageLimit, wait))
 	}
-	msg = state.AdmiralBotMessage{ID: "botmsg:" + rand.Text(), Text: text, At: now, Status: state.MessageWaiting}
+	msg = state.AdmiralBotMessage{ID: "botmsg:" + rand.Text(), Text: text, At: now, Status: state.MessageWaiting, Nudge: nudge}
 	s.unposted.Store(msg.ID, true)
-	if err := s.State.AddAdmiralBotMessage(session, fleet, msg.ID, text, now); err != nil {
+	add := s.State.AddAdmiralBotMessage
+	if nudge {
+		add = s.State.AddNudge
+	}
+	if err := add(session, fleet, msg.ID, text, now); err != nil {
 		s.unposted.Delete(msg.ID)
 		_ = s.State.RemoveAdmiralBotMessage(session, msg.ID)
 		return refuse(http.StatusInternalServerError, "the message could not be saved: "+err.Error())
 	}
 	s.msgSent[key] = append(sent, now)
-	return msg, fleet, http.StatusOK, ""
+	return msg, http.StatusOK, ""
+}
+
+// postMessage puts a stored message in the fleet's chat, taking it back if the chat can't have it. Call it with no lock held: the chat's broadcast reads the ships.
+func (s *Service) postMessage(fleet, session string, msg state.AdmiralBotMessage) error {
+	if s.PostAdmiralBotMessage == nil {
+		return nil
+	}
+	err := s.PostAdmiralBotMessage(fleet, session, msg.ID, msg.Text, msg.At)
+	if err != nil {
+		s.unsend(fleet, session, msg)
+	}
+	return err
 }
 
 // unsend takes back a message that could not be sent: nothing is kept, and it doesn't count toward the hour.
@@ -255,7 +276,12 @@ func (s *Service) deliverMessage(name string) {
 		undo()
 		return
 	}
-	_, typed, err := s.TypeResume(name, botMessageLead+msg.Text+botMessageReply)
+	typing := botMessageLead + msg.Text
+	// A nudge asks for work, not an answer.
+	if !msg.Nudge {
+		typing += botMessageReply
+	}
+	_, typed, err := s.TypeResume(name, typing)
 	// A chat read while it was being typed saw it as delivered, so a new failure tells the chat too.
 	said := false
 	if err != nil {

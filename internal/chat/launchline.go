@@ -22,3 +22,13 @@ func (s *Service) PostLaunchLine(fleet string, l ships.LaunchLine) error {
 	_, err = s.history().Append(fleet, chatlog.Entry{ID: "launch-line-" + l.Ship + "-" + strconv.FormatInt(time.Now().UnixNano(), 36), Kind: chatlog.KindLaunchLine, Text: l.Ship, Card: card})
 	return err
 }
+
+// PostStallLine appends the line saying a stalled ship needs the engineer. It starts no turn, and AdmiralBot does not read it.
+func (s *Service) PostStallLine(fleet string, l ships.StallLine) error {
+	// The chat renders a reset or interrupted entry as one line of its text; a kind of its own would show nothing without a web change.
+	_, err := s.history().Append(fleet, chatlog.Entry{ID: "stall-line-" + l.Ship + "-" + strconv.FormatInt(time.Now().UnixNano(), 36), Kind: chatlog.KindInterrupted, Text: l.Text})
+	if err == nil && s.Hub != nil {
+		s.chat(fleet).broadcast()
+	}
+	return err
+}

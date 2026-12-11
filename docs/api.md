@@ -648,6 +648,12 @@ A ship message is a chat entry with `kind: "ship_message"` that a ship posts to 
 
 Each message also queues a turn for AdmiralBot that cannot act, as a report turn cannot, with one exception: it may answer the ship that sent the message with `message_ship`. It opens with `[Ship message: <ship name>]` and carries the text fenced as quoted data. The turn and AdmiralBot's reply have the entry's id as their `thread`. Admiral holds who sent the message in memory, so a turn that outlives an Admiral restart can write nothing.
 
+### Stalls and nudges
+
+A ship is stalled when it has waited at one ended turn (`needs_you`, reason `stop`) for 10 minutes (`ADMIRAL_STALL_WAIT`) with a sign that it will not carry on: it is in autopilot with no report filed, its last crew boat went idle, or a background shell is still marked running. Scouts, ships returning or being handed over and ships about to moor are never stalled, and neither is a ship waiting on a question, a permission or a notification.
+
+Admiral types a stalled ship a nudge: its own words naming the sign, stored, limited and posted as an `admiralbot_message` is, and typed with no reply line. A ship with a message already waiting gets that instead. The outcome log records `stall_nudged` with `sign` `no_report`, `crew_done` or `open_task`. The stall goes on while each new stop follows a stop a nudge answered. After two nudges Admiral records `stall_given_up` and appends one entry of `kind: "interrupted"` to the fleet's chat saying the ship needs the engineer; AdmiralBot does not read it. What Admiral remembers of a stall is lost when it restarts.
+
 ### AdmiralBot's messages to a ship
 
 An `admiralbot_message` is the chat entry for each message AdmiralBot sends a ship with `message_ship`, posted when the route accepts it. It starts no turn, sends no push and reaches clients through the `chat` WebSocket message. `id` is `botmsg:<random>`, `text` is the message and `card` is:

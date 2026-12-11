@@ -469,6 +469,14 @@ _Avoid_: notification, callback, chat message, queued, message queue
 Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next needs-you stop that a finished turn raised, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
 _Avoid_: notification, callback, chat message, queued, message queue
 
+**Stall**:
+A **ship** that waits at an ended turn for longer than the stall wait (10 min) with a sign that it will not carry on by itself: it is in autopilot with no **Admiral report** filed, its last crew boat went idle, or a background shell is still open. Such a ship is **stalled**. A ship waiting on a question, a permission or a notification is not stalled: it waits on the engineer.
+_Avoid_: wake, hang, stuck
+
+**Nudge**:
+The message Admiral types into a **stalled** ship, naming the sign and telling it to carry on. A stall gets at most two; then the fleet's chat says the ship needs the engineer.
+_Avoid_: wake (a moored ship's), notification, reminder, ping
+
 **Need card**:
 A card the server posts in a fleet's chat when one of its ships needs the engineer: an Inbox item or a needs-you stop, or Ready to merge. It is that item itself, so a tap answers it, and a reply under it goes to AdmiralBot, which answers only with the engineer's choice. Once the need is answered anywhere, moves on or is removed, the card says so and collapses. A Ready to merge card stays when its Inbox entry is seen.
 _Avoid_: notification, relay, inbox card
