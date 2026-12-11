@@ -1,0 +1,65 @@
+name: Flake guard
+
+# Runs the tests a pull request adds or edits many times and fails if any run
+# fails (cmd/flakeguard). Nothing here retries.
+on:
+  pull_request:
+
+concurrency:
+  group: flake-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: flake-guard-${{ matrix.name }}
+    runs-on: ${{ matrix.name }}-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each side takes its main job's -short. The Go e2e suite runs on macOS only.
+          - name: ubuntu
+            flags: -short -e2e=false
+          - name: macos
+            flags: ""
+    env:
+      RANGE: -base ${{ github.event.pull_request.base.sha }} -head ${{ github.event.pull_request.head.sha }}
+    steps:
+      # The selector needs the merge base, which a shallow clone does not have.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - id: select
+        run: go run ./cmd/flakeguard -list $RANGE ${{ matrix.flags }}
+      - uses: actions/setup-node@v4
+        if: steps.select.outputs.selected == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - if: steps.select.outputs.selected == 'true' && matrix.name == 'ubuntu'
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - if: steps.select.outputs.selected == 'true' && matrix.name == 'macos'
+        run: brew install tmux
+      - if: steps.select.outputs.selected == 'true'
+        run: npm ci
+        working-directory: web
+      - if: steps.select.outputs.selected == 'true'
+        run: make build
+      - if: steps.select.outputs.selected == 'true'
+        run: npx playwright install --with-deps webkit
+        working-directory: web
+      - if: steps.select.outputs.selected == 'true'
+        run: go run ./cmd/flakeguard $RANGE ${{ matrix.flags }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: flake-guard-traces-${{ matrix.name }}
+          path: web/test-results/
+          if-no-files-found: ignore

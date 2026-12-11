@@ -13,13 +13,13 @@ test:
 	npm --prefix web test
 
 # The unit tests minus the ones that need tmux or macOS (they skip under
-# -short). PR CI runs this on Ubuntu.
+# -short). CI's ubuntu job runs this.
 test-short:
 	go test -short -count=1 $$(go list ./... | grep -v /e2e)
 	npm --prefix web test
 
-# What PR CI runs, on Ubuntu: no tmux, no browser, nothing macOS-only. The full
-# suite runs on the Mac before a push and in the release (see AGENTS.md).
+# CI's ubuntu job: no tmux, no browser, nothing macOS-only. A pull request's
+# other jobs run the rest (see AGENTS.md).
 check: build lint test-short
 
 lint: lint-docs lint-comments lint-web
@@ -63,10 +63,10 @@ e2e: build
 	go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) ./e2e/...
 	npm --prefix web run e2e
 
-# What the macOS workflow and the release run: the Go e2e tests, the packaging
-# checks (build tag packaging, which make e2e leaves out) and the @critical
-# browser journeys. The macOS runner's virtual GPU resets under WebKit about 40
-# times a minute, so the full suite flakes there; it runs locally before a push.
+# What macos-e2e runs, on pull requests and in the release: the Go e2e tests, the
+# packaging checks (build tag packaging, which make e2e leaves out) and the
+# @critical browser journeys. The macOS runner's virtual GPU resets under WebKit
+# about 40 times a minute, so the full browser suite runs on CI's ubuntu runners.
 e2e-critical: build
 	go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) -tags packaging ./e2e/...
 	npm --prefix web run e2e -- --grep @critical

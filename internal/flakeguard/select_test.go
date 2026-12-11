@@ -185,6 +185,45 @@ func TestSelect_ChangedHelperSelectsItsFile(t *testing.T) {
 	}
 }
 
+// A helpers file has no tests of its own, and its package's tests are the ones that use it.
+func TestSelect_ChangedHelperInAFileWithNoTests(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.write("internal/a/helpers_test.go", testFile("func helper() int { return 1 }"))
+	r.write("internal/a/a_test.go", testFile(testFunc("TestA", "t.Log(1)")))
+	r.write("internal/a/b_test.go", "//go:build packaging\n\n"+testFile(testFunc("TestB", "t.Log(1)")))
+	base := r.commit()
+	r.write("internal/a/helpers_test.go", testFile("func helper() int { return 2 }"))
+	head := r.commit()
+
+	r.expect(base, head, goTests(
+		group("./internal/a", "TestA"),
+		flakeguard.GoGroup{Pkg: "./internal/a", Tags: []string{"packaging"}, Tests: []string{"TestB"}},
+	))
+}
+
+// The whole e2e suite already runs once on the pull request, so repeating all of it is left out and logged.
+func TestSelect_ChangedE2EHelperIsOnlyLogged(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.write("e2e/harness_test.go", testFile("func helper() int { return 1 }"))
+	r.write("e2e/a_test.go", testFile(testFunc("TestA", "t.Log(1)")))
+	base := r.commit()
+	r.write("e2e/harness_test.go", testFile("func helper() int { return 2 }"))
+	head := r.commit()
+
+	got, err := flakeguard.Select(r.dir, base, head)
+	if err != nil {
+		t.Fatalf("Select: %v", err)
+	}
+	if len(got.Go) != 0 || len(got.Playwright) != 0 {
+		t.Errorf("selection = %+v, want no tests", got)
+	}
+	if len(got.Notes) != 1 || !strings.Contains(got.Notes[0], "e2e/harness_test.go") {
+		t.Errorf("notes = %q, want one naming e2e/harness_test.go", got.Notes)
+	}
+}
+
 // Only go test's Test functions are ever selected.
 func TestSelect_OnlyTestFunctions(t *testing.T) {
 	t.Parallel()
