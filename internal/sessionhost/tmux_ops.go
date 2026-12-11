@@ -194,11 +194,20 @@ func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) erro
 	if len(opts) == 0 {
 		return nil
 	}
-	target, pane := t.tmux()
-	var cmds [][]string
-	quiet, err := checkOptions(opts)
+	cmds, err := optionWrites(t, opts)
 	if err != nil {
 		return err
+	}
+	_, pane := t.tmux()
+	return o.writeUnit(ctx, cmds, len(opts), pane, maxCommand)
+}
+
+// optionWrites are the commands SetOptions runs.
+func optionWrites(t Target, opts []Option) (cmds [][]string, err error) {
+	target, pane := t.tmux()
+	quiet, err := checkOptions(opts)
+	if err != nil {
+		return nil, err
 	}
 	if quiet {
 		// -q also hides a missing target, so a list of quiet writes checks it first.
@@ -207,7 +216,7 @@ func (o serverOps) SetOptions(ctx context.Context, t Target, opts []Option) erro
 	for _, opt := range opts {
 		cmds = append(cmds, setOptionArgs("set-option", pane, target, opt))
 	}
-	return o.writeUnit(ctx, cmds, len(opts), pane, maxCommand)
+	return cmds, nil
 }
 
 // tooBig is true when one command alone passes what tmux takes, which batches cannot split.

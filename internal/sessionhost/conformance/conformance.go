@@ -20,7 +20,7 @@ type Subject struct {
 
 	// End ends the pane's program, how being the exit status or "kill"; nil when the pane runs the pane program and its gate does it.
 	End func(pane sessionhost.PaneID, how string)
-	// Missing spells a pane that does not exist beside one that does, for a host whose ids are not tmux's.
+	// Missing spells a pane that does not exist beside one that does, in the host's own ids; every Subject gives it.
 	Missing func(live sessionhost.PaneID) sessionhost.PaneID
 	// NoProgram says why a pane runs no program that reads and prints, "" if it does.
 	NoProgram string

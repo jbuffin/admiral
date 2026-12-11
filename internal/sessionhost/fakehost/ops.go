@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -14,71 +13,22 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// The tmux host's unexported limits and name rule, so a write it refuses is refused here.
-const (
-	maxCommand = 12000
-	maxArgs    = 900
-)
-
-var optionName = regexp.MustCompile(`^[a-z0-9_-]+$`)
-
 // unprefixed is an option's name as the store keys it.
 func unprefixed(option string) string { return strings.TrimPrefix(option, sessionhost.Prefix) }
 
 func checkNames(names ...string) error {
 	for _, n := range names {
-		if !optionName.MatchString(n) {
-			return fmt.Errorf("sessionhost: %q is not an option name", n)
-		}
-	}
-	return nil
-}
-
-func checkOptions(opts []sessionhost.Option) error {
-	for _, o := range opts {
-		if err := checkNames(o.Name); err != nil {
+		if err := sessionhost.CheckOptionName(n); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// commands are the writes as the tmux host would send them, which is what its limits measure.
-func commands(target string, pane bool, opts []sessionhost.Option) [][]string {
-	var cmds [][]string
-	if slices.ContainsFunc(opts, func(o sessionhost.Option) bool { return o.Unset || o.IfUnset }) {
-		cmds = append(cmds, []string{"has-session", "-t", target})
-	}
-	for _, o := range opts {
-		c := []string{"set-option"}
-		if pane {
-			c = append(c, "-p")
-		}
-		switch {
-		case o.Unset:
-			c = append(c, "-u", "-q")
-		case o.IfUnset:
-			c = append(c, "-o", "-q")
-		}
-		c = append(c, "-t", target, sessionhost.Prefix+o.Name)
-		if !o.Unset {
-			c = append(c, o.Value)
-		}
-		cmds = append(cmds, c)
-	}
-	return cmds
-}
-
-// fits is a *LimitError for writes that one call cannot carry whole.
-func fits(cmds [][]string, count, limit int) error {
-	size, args := 0, len(cmds)-1
-	for _, c := range cmds {
-		size, args = size+sessionhost.CommandSize(c), args+len(c)
-	}
-	if size > limit || args > maxArgs {
-		return &sessionhost.LimitError{Msg: fmt.Sprintf("%d options are too many to write in one call: it carries at most %d bytes and %d arguments", count, limit, maxArgs)}
-	}
-	return nil
+// bare is the pane id as tmux takes it, which is what its limits measure.
+func bare(id sessionhost.PaneID) sessionhost.PaneID {
+	num, _, _ := strings.Cut(string(id), "@")
+	return sessionhost.PaneID(num)
 }
 
 func apply(scope map[string]string, opts []sessionhost.Option) {
@@ -95,7 +45,10 @@ func apply(scope map[string]string, opts []sessionhost.Option) {
 
 // onThisServer refuses a Target naming another server.
 func onThisServer(t sessionhost.Target) error {
-	if t.Socket == "" || t.Pane == "" && t.Socket == socket {
+	if t.Socket != "" && t.Pane != "" {
+		return fmt.Errorf("sessionhost: pane %q names its own server, so its Target takes no Socket", t.Pane)
+	}
+	if t.Socket == "" || t.Socket == socket {
 		return nil
 	}
 	return fmt.Errorf("%w: %s is not the server of this host", sessionhost.ErrHostUnavailable, t.Socket)
@@ -120,20 +73,21 @@ func (h *Host) SetOptions(ctx context.Context, t sessionhost.Target, opts []sess
 	if err := h.usable(ctx); err != nil {
 		return err
 	}
-	if err := onThisServer(t); err != nil {
-		return err
-	}
 	if len(opts) == 0 {
 		return nil
 	}
-	if err := checkOptions(opts); err != nil {
+	if err := onThisServer(t); err != nil {
 		return err
 	}
-	target := "=" + t.Session + ":"
-	if t.Pane != "" {
-		target = string(t.Pane)
+	// tmux looks up only a session named without its server before it checks the writes.
+	if t.Pane == "" && t.Socket == "" {
+		if _, err := h.named(t.Session); err != nil {
+			return err
+		}
 	}
-	if err := fits(commands(target, t.Pane != "", opts), len(opts), maxCommand); err != nil {
+	measured := t
+	measured.Pane = bare(t.Pane)
+	if err := sessionhost.CheckOptions(measured, opts); err != nil {
 		return err
 	}
 	s, p, err := h.seen(t)
@@ -156,33 +110,15 @@ func (h *Host) SetPaneBatches(ctx context.Context, batches []sessionhost.PaneBat
 		return err
 	}
 	// Every batch is checked before any is written.
-	var cmds [][]string
-	count := 0
+	var measured []sessionhost.PaneBatch
 	for _, b := range batches {
-		if len(b.Options) == 0 {
-			continue
-		}
-		if b.Pane == "" {
+		if len(b.Options) > 0 && b.Pane == "" {
 			return fmt.Errorf("%w: no pane id", sessionhost.ErrPaneGone)
 		}
-		if err := checkOptions(b.Options); err != nil {
-			return err
-		}
-		writes := commands(string(b.Pane), true, b.Options)
-		if b.CrewOnly {
-			for _, word := range slices.Concat(writes...) {
-				if strings.ContainsRune(word, '\'') || strings.ContainsFunc(word, unicode.IsControl) {
-					return fmt.Errorf("sessionhost: %q cannot be written to a crew boat's pane only", word)
-				}
-			}
-		}
-		count += len(b.Options)
-		cmds = append(cmds, writes...)
+		b.Pane = bare(b.Pane)
+		measured = append(measured, b)
 	}
-	if len(cmds) == 0 {
-		return nil
-	}
-	if err := fits(cmds, count, sessionhost.MaxMessage); err != nil {
+	if err := sessionhost.CheckPaneBatches(measured); err != nil {
 		return err
 	}
 	// A missing pane keeps the earlier batches' writes.
@@ -238,6 +174,9 @@ func (h *Host) ReadOption(ctx context.Context, t sessionhost.Target, name string
 
 func (h *Host) ReadOptions(ctx context.Context, t sessionhost.Target, names []string) (map[string]string, error) {
 	if err := checkNames(names...); err != nil {
+		return nil, err
+	}
+	if err := onThisServer(t); err != nil {
 		return nil, err
 	}
 	found := make(map[string]string, len(names))
@@ -352,12 +291,15 @@ func (h *Host) ReadSessions(ctx context.Context) ([]sessionhost.Session, error) 
 	return sorted(h.rows()), nil
 }
 
-// StartSession ignores spec.Fleet: the fake is one server.
+// StartSession starts on the one server: the fake is opened without fleets.
 func (h *Host) StartSession(ctx context.Context, spec sessionhost.SessionSpec) (sessionhost.PaneID, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err := h.usable(ctx); err != nil {
 		return "", err
+	}
+	if spec.Fleet != "" {
+		return "", fmt.Errorf("sessionhost: opened without fleets, so no session starts on fleet %q", spec.Fleet)
 	}
 	if h.sessions[spec.Name] != nil {
 		return "", fmt.Errorf("%w: %s", sessionhost.ErrSessionExists, spec.Name)
@@ -387,12 +329,12 @@ func (h *Host) StartPane(ctx context.Context, name string, spec sessionhost.Pane
 	if err := h.usable(ctx); err != nil {
 		return "", err
 	}
-	if spec.Env["PATH"] == "" {
-		return "", errors.New("sessionhost: StartPane needs Env[\"PATH\"], the spawning client's PATH")
-	}
 	s, err := h.named(name)
 	if err != nil {
 		return "", err
+	}
+	if spec.Env["PATH"] == "" {
+		return "", errors.New("sessionhost: StartPane needs Env[\"PATH\"], the spawning client's PATH")
 	}
 	for k, v := range spec.Env {
 		if k != "PATH" && len(k)+1+len(v) > sessionhost.MaxMessage {

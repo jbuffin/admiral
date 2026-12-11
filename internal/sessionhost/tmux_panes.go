@@ -15,18 +15,25 @@ func (o serverOps) SetPaneBatches(ctx context.Context, list []PaneBatch) error {
 	if err := o.ready(ctx); err != nil {
 		return err
 	}
-	var cmds [][]string
-	count := 0
+	cmds, count, err := paneBatchWrites(list)
+	if err != nil || len(cmds) == 0 {
+		return err
+	}
+	return o.writeUnit(ctx, cmds, count, true, MaxMessage)
+}
+
+// paneBatchWrites are the commands SetPaneBatches runs, and how many options they write.
+func paneBatchWrites(list []PaneBatch) (cmds [][]string, count int, err error) {
 	for _, b := range list {
 		if len(b.Options) == 0 {
 			continue
 		}
 		if err := needPane(b.Pane); err != nil {
-			return err
+			return nil, 0, err
 		}
 		quiet, err := checkOptions(b.Options)
 		if err != nil {
-			return err
+			return nil, 0, err
 		}
 		count += len(b.Options)
 		pane := string(b.Pane)
@@ -41,16 +48,13 @@ func (o serverOps) SetPaneBatches(ctx context.Context, list []PaneBatch) error {
 		if b.CrewOnly {
 			line, err := commandLine(writes)
 			if err != nil {
-				return err
+				return nil, 0, err
 			}
 			writes = [][]string{{"if", "-F", "-t", pane, CrewGateFormat, line}}
 		}
 		cmds = append(cmds, writes...)
 	}
-	if len(cmds) == 0 {
-		return nil
-	}
-	return o.writeUnit(ctx, cmds, count, true, MaxMessage)
+	return cmds, count, nil
 }
 
 // commandLine is cmds as one string for tmux to parse, where single quotes take everything but a quote as it is.
@@ -141,11 +145,10 @@ const writePipeWait = 100 * time.Millisecond
 
 // writeUnit runs the writes as one tmux invocation.
 func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pane bool, limit int) error {
-	// A list split across invocations could show half of it, so too big is an error and nothing is sent.
-	list := batchesWithin(cmds, limit)
-	if len(list) > 1 || tooBig(cmds, limit) {
-		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments a command", count, limit, maxArgs)}
+	if err := checkUnit(cmds, count, limit); err != nil {
+		return err
 	}
+	list := batchesWithin(cmds, limit)
 	srv := o.srv
 	if end, ok := ctx.Deadline(); ok {
 		// A hung server holds a killed client's pipes, so the wait for them comes out of the caller's deadline.
@@ -159,6 +162,14 @@ func (o serverOps) writeUnit(ctx context.Context, cmds [][]string, count int, pa
 		return nil
 	}
 	return classify(err, pane)
+}
+
+// checkUnit refuses writes one invocation cannot carry: split across two, half of them could show.
+func checkUnit(cmds [][]string, count, limit int) error {
+	if len(batchesWithin(cmds, limit)) > 1 || tooBig(cmds, limit) {
+		return &LimitError{fmt.Sprintf("%d options are too many to write in one tmux call: it carries at most %d bytes and %d arguments a command", count, limit, maxArgs)}
+	}
+	return nil
 }
 
 // checkOptions refuses a bad name and says whether any write is quiet, which hides a missing target.

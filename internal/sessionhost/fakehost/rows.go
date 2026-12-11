@@ -10,18 +10,9 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// optionNames copies the host's unexported list, so a row holds the options a tmux row would and no others.
-var optionNames = []string{"name", "fleet", "fleet-name", "fleet-color", "harness", "dir",
-	"skill", "source", "order", "order_station", "launching-station", "launching-fleet", "launched", "first-launched",
-	"title", "url", "link", "titled", "issues", "panel", "resources", "prs", "reviewing", "launch-prs",
-	"origin-source", "origin-panel", "model", "skill-kind", "round", "via", "chat", "routine", "commitment", "scout",
-	"drafting", "local-only", "branch", "prompt-key", sessionhost.OptEnded, sessionhost.OptNeedsCount,
-	sessionhost.OptNeedsSecs, sessionhost.OptStopSince, sessionhost.OptClosedCrew, sessionhost.OptReturning,
-	sessionhost.OptStoppedBy, sessionhost.OptHanding, sessionhost.OptHandFailed, sessionhost.OptStopID,
-	sessionhost.OptStopAnswered}
+var optionNames = sessionhost.OptionNames()
 
-// subscriberBuffer is the tmux host's, so a slow reader lags after as many events.
-const subscriberBuffer = 256
+const subscriberBuffer = sessionhost.SubscriberBuffer
 
 type subscriber struct{ lagged bool }
 
