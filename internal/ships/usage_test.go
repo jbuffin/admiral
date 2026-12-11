@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/usage"
 )
@@ -25,8 +25,7 @@ func newUsageRig(t *testing.T) *usageRig {
 	t.Helper()
 	home := t.TempDir()
 	r := &usageRig{dir: filepath.Join(home, "outcomes")}
-	w := outcomes.New(r.dir, t.Logf)
-	t.Cleanup(w.Close)
+	w := newOutcomes(t, home)
 	r.s = &Service{
 		Host:     newTestHost("tmux", filepath.Join(home, "tmux.sock")),
 		Outcomes: w,
@@ -37,6 +36,7 @@ func newUsageRig(t *testing.T) *usageRig {
 
 func (r *usageRig) lines(t *testing.T) []map[string]any {
 	t.Helper()
+	r.s.Outcomes.Flush()
 	files, _ := filepath.Glob(filepath.Join(r.dir, "*.jsonl"))
 	var out []map[string]any
 	for _, f := range files {
@@ -65,19 +65,14 @@ func count(recs []map[string]any, event string) int {
 	return n
 }
 
-func (r *usageRig) waitCount(t *testing.T, event string, n int) []map[string]any {
+func (r *usageRig) settledCount(t *testing.T, event string, n int) []map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		recs := r.lines(t)
-		if count(recs, event) >= n {
-			return recs
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("within 5 s the log has %d %s records, want %d: %v", count(recs, event), event, n, recs)
-		}
-		time.Sleep(20 * time.Millisecond)
+	r.s.settleWG.Wait()
+	recs := r.lines(t)
+	if count(recs, event) < n {
+		t.Fatalf("the settled log has %d %s records, want %d: %v", count(recs, event), event, n, recs)
 	}
+	return recs
 }
 
 func (r *usageRig) usageRecord(t *testing.T, recs []map[string]any) map[string]any {
@@ -113,8 +108,8 @@ func TestExitWritesOneUsageRecordBesideEnded(t *testing.T) {
 	r := newUsageRig(t)
 	r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { return ExitUsage{Own: figs()} }
 	r.s.queueEnded(ending1(exitedShip("a-1", nil)))
-	recs := r.waitCount(t, "usage", 1)
-	r.waitCount(t, "ended", 1)
+	recs := r.settledCount(t, "usage", 1)
+	r.settledCount(t, "ended", 1)
 
 	u := r.usageRecord(t, recs)
 	if u["ship"] != "a-1" || u["fleet"] != "work" || u["harness"] != "claude" {
@@ -138,7 +133,7 @@ func TestMooredRoundCarriesItsRoundNumber(t *testing.T) {
 	r := newUsageRig(t)
 	r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { return ExitUsage{Own: figs()} }
 	r.s.queueEnded(ending1(exitedShip("a-1", map[string]string{"round": "2"})))
-	if got := r.usageRecord(t, r.waitCount(t, "usage", 1))["round"]; got != 2.0 {
+	if got := r.usageRecord(t, r.settledCount(t, "usage", 1))["round"]; got != 2.0 {
 		t.Errorf("round = %v, want 2", got)
 	}
 }
@@ -155,10 +150,8 @@ func TestRetryOfEndedWritesNoSecondUsage(t *testing.T) {
 	e := ending1(exitedShip("a-1", nil))
 	r.s.queueEnded(e)
 	r.s.queueEnded(e)
-	r.waitCount(t, "ended", 2)
-	r.waitCount(t, "usage", 1)
-	time.Sleep(300 * time.Millisecond)
-	if n := count(r.lines(t), "usage"); n != 1 {
+	r.settledCount(t, "ended", 2)
+	if n := count(r.settledCount(t, "usage", 1), "usage"); n != 1 {
 		t.Errorf("%d usage records after a retried ended, want 1", n)
 	}
 }
@@ -170,28 +163,63 @@ func TestNextExitOfTheSameNameWritesItsOwnUsage(t *testing.T) {
 	r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { return ExitUsage{Own: figs()} }
 	r.s.queueEnded(ending1(exitedShip("a-1", map[string]string{"round": "1"})))
 	r.s.queueEnded(ending1(exitedShip("a-1", map[string]string{"round": "2", "launched": "2026-11-11T11:00:00Z"})))
-	r.waitCount(t, "usage", 2)
+	r.settledCount(t, "usage", 2)
 }
 
 // A transcript read that hangs must not hold `ended` back, and ended is not lost when it ends.
 func TestSlowTranscriptReadDoesNotDelayEnded(t *testing.T) {
 	t.Parallel()
-	r := newUsageRig(t)
-	release := make(chan struct{})
-	r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { <-release; return ExitUsage{Own: figs()} }
-	done := make(chan struct{})
-	go func() { r.s.queueEnded(ending1(exitedShip("a-1", nil))); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("queueEnded waited on the transcript read")
-	}
-	r.waitCount(t, "ended", 1)
-	if n := count(r.lines(t), "usage"); n != 0 {
-		t.Errorf("usage written before its read returned: %d", n)
-	}
-	close(release)
-	r.waitCount(t, "usage", 1)
+	synctest.Test(t, func(t *testing.T) {
+		r := newUsageRig(t)
+		release := make(chan struct{})
+		r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { <-release; return ExitUsage{Own: figs()} }
+		queued := make(chan struct{})
+		go func() { r.s.queueEnded(ending1(exitedShip("a-1", nil))); close(queued) }()
+		synctest.Wait()
+		select {
+		case <-queued:
+		default:
+			close(release)
+			<-queued
+			t.Fatal("queueEnded waited on the transcript read")
+		}
+		recs := r.lines(t)
+		if n := count(recs, "ended"); n != 1 {
+			t.Errorf("%d ended records while the transcript read is held, want 1", n)
+		}
+		if n := count(recs, "usage"); n != 0 {
+			t.Errorf("usage written before its read returned: %d", n)
+		}
+		close(release)
+		synctest.Wait() // the usage read has returned and its record is queued
+		r.settledCount(t, "usage", 1)
+	})
+}
+
+// settleWG is what Run and a test wait on for the work an exit started.
+func TestSettlingWaitsForTheUsageRecordOfAnExit(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := newUsageRig(t)
+		release := make(chan struct{})
+		r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { <-release; return ExitUsage{Own: figs()} }
+		r.s.queueEnded(ending1(exitedShip("a-1", nil)))
+		settled := make(chan struct{})
+		go func() { r.s.settleWG.Wait(); close(settled) }()
+		synctest.Wait()
+		select {
+		case <-settled:
+			close(release)
+			synctest.Wait()
+			t.Fatal("the service settled while the exit's usage read was still held")
+		default:
+		}
+		close(release)
+		<-settled
+		if n := count(r.lines(t), "usage"); n != 1 {
+			t.Errorf("%d usage records once settled, want 1", n)
+		}
+	})
 }
 
 func TestNoFiguresWritesNullsSoTheExitIsCounted(t *testing.T) {
@@ -199,7 +227,7 @@ func TestNoFiguresWritesNullsSoTheExitIsCounted(t *testing.T) {
 	r := newUsageRig(t)
 	r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { return ExitUsage{} }
 	r.s.queueEnded(ending1(exitedShip("a-1", nil)))
-	u := r.usageRecord(t, r.waitCount(t, "usage", 1))
+	u := r.usageRecord(t, r.settledCount(t, "usage", 1))
 	if v, has := u["tokens"]; !has || v != nil {
 		t.Errorf("tokens = %v, want null", v)
 	}
@@ -221,7 +249,7 @@ func TestNoFiguresAsksTheLastLiveFigures(t *testing.T) {
 		return usage.Figures{Tokens: usage.Tokens{Input: 7}, Money: &usage.Money{Amount: 0.5, Basis: usage.BasisEstimate}}, true
 	}
 	r.s.queueEnded(ending1(exitedShip("a-1", nil)))
-	u := r.usageRecord(t, r.waitCount(t, "usage", 1))
+	u := r.usageRecord(t, r.settledCount(t, "usage", 1))
 	if asked != "a-1" {
 		t.Errorf("LastLive asked for %q, want a-1", asked)
 	}
@@ -242,7 +270,7 @@ func TestLastLiveIsNotAskedWhenTheTranscriptHasFigures(t *testing.T) {
 		return usage.Figures{}, false
 	}
 	r.s.queueEnded(ending1(exitedShip("a-1", nil)))
-	r.waitCount(t, "usage", 1)
+	r.settledCount(t, "usage", 1)
 }
 
 func TestLastLiveWithNothingStillWritesNulls(t *testing.T) {
@@ -251,7 +279,7 @@ func TestLastLiveWithNothingStillWritesNulls(t *testing.T) {
 	r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { return ExitUsage{} }
 	r.s.LastLive = func(string) (usage.Figures, bool) { return usage.Figures{}, false }
 	r.s.queueEnded(ending1(exitedShip("a-1", nil)))
-	if u := r.usageRecord(t, r.waitCount(t, "usage", 1)); u["tokens"] != nil || u["money"] != nil {
+	if u := r.usageRecord(t, r.settledCount(t, "usage", 1)); u["tokens"] != nil || u["money"] != nil {
 		t.Errorf("usage = %v, want null tokens and money", u)
 	}
 }
@@ -264,7 +292,7 @@ func TestCrewBoatsAreAddedAndListed(t *testing.T) {
 		return ExitUsage{Own: figs(), Crew: []usage.Boat{{Name: "scout", Harness: "claude", Figures: &boat}, {Name: "late", Harness: "claude"}}}
 	}
 	r.s.queueEnded(ending1(exitedShip("a-1", nil)))
-	u := r.usageRecord(t, r.waitCount(t, "usage", 1))
+	u := r.usageRecord(t, r.settledCount(t, "usage", 1))
 	if tk, _ := u["tokens"].(map[string]any); tk["input"] != 120.0 {
 		t.Errorf("tokens = %v, want the crew's input added (120)", u["tokens"])
 	}
@@ -292,7 +320,7 @@ func TestKilledShipWithNoTranscriptRecordsTheLiveStoresFigures(t *testing.T) {
 	store.SetFigures("a-2", "other-session", usage.Figures{Tokens: usage.Tokens{Input: 99}, Money: &usage.Money{Amount: 9, Basis: usage.BasisEstimate}}, now)
 	r.s.LastLive = store.LastLive
 	r.s.queueEnded(ending1(exitedShip("a-1", nil)))
-	u := r.usageRecord(t, r.waitCount(t, "usage", 1))
+	u := r.usageRecord(t, r.settledCount(t, "usage", 1))
 	if tk, _ := u["tokens"].(map[string]any); tk["input"] != 7.0 {
 		t.Errorf("tokens = %v, want this ship's live figures", u["tokens"])
 	}
@@ -312,9 +340,9 @@ func TestSecondRoundKilledWithNoFiguresRecordsNothingFromRoundOne(t *testing.T) 
 	store.SetFigures("a-1", "round-1", usage.Figures{Tokens: usage.Tokens{Input: 7}, Money: &usage.Money{Amount: 0.5, Basis: usage.BasisEstimate}}, now)
 
 	r.s.queueEnded(ending1(exitedShip("a-1", map[string]string{"round": "1"})))
-	r.waitCount(t, "usage", 1)
+	r.settledCount(t, "usage", 1)
 	r.s.queueEnded(ending1(exitedShip("a-1", map[string]string{"round": "2"})))
-	recs := r.waitCount(t, "usage", 2)
+	recs := r.settledCount(t, "usage", 2)
 
 	var got []map[string]any
 	for _, m := range recs {
@@ -339,7 +367,7 @@ func TestEndedShipsLiveFiguresAreForgottenEvenWhenTheTranscriptHadFigures(t *tes
 	r.s.LastLive, r.s.ForgetLive = store.LastLive, store.Forget
 	store.SetFigures("a-1", "s1", usage.Figures{Money: &usage.Money{Amount: 4, Basis: usage.BasisEstimate}}, now)
 	r.s.queueEnded(ending1(exitedShip("a-1", nil)))
-	r.waitCount(t, "usage", 1)
+	r.settledCount(t, "usage", 1)
 	if _, ok := store.LastLive("a-1"); ok {
 		t.Error("the ended ship's live figures stayed for the next ship of the name")
 	}

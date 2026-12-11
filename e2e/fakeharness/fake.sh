@@ -1015,6 +1015,8 @@ first=$(tm show-options -t "$pane" 2>&1)
 firstw=$(tm show-options -w -t "$pane" 2>&1)
 me=$(basename "$0")
 sess=$(tm display-message -p -t "$pane" '#{session_name}')
+# A checkout under the name stops a later ship taking it and finding this one's markers.
+[ -n "$ADMIRAL_HOME" ] && (umask 077; mkdir -p "$ADMIRAL_HOME/checkouts/$sess")
 d="$FAKE_RECORD_DIR/$sess"
 crew=$(tm show-options -wqv -t "$pane" @admiral-crew-name)
 [ -n "$crew" ] && d="$d/crew/$crew"

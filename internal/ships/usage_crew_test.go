@@ -1,6 +1,7 @@
 package ships
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -55,7 +56,7 @@ func TestTranscriptUsageReadsEachCrewBoatsTranscript(t *testing.T) {
 		{Name: "new", Harness: "claude"},
 		{Name: "rogue", Harness: "claude", Transcript: outside},
 	}}
-	got := s.transcriptUsage(sess, nil)
+	got := s.transcriptUsage(t.Context(), sess, nil)
 
 	if got.Own != nil {
 		t.Errorf("own = %+v, want none: the pane has no transcript option here", got.Own)
@@ -105,7 +106,7 @@ func TestTranscriptUsageSumsEveryRolloutAPaneRecorded(t *testing.T) {
 
 	sess := sessionhost.Session{Name: "a-1", PaneID: "%1", Options: map[string]string{"fleet": "work", "harness": "codex"},
 		Crew: []sessionhost.Crew{{Name: "codey", Harness: "codex", PaneID: "%2", Transcript: b2}}}
-	got := s.transcriptUsage(sess, &paneFacts{
+	got := s.transcriptUsage(t.Context(), sess, &paneFacts{
 		transcript:   "1 startup " + r2,
 		rollouts:     r1 + " " + r2,
 		crewRollouts: map[string]string{"%2": b1 + " " + b2},
@@ -118,6 +119,21 @@ func TestTranscriptUsageSumsEveryRolloutAPaneRecorded(t *testing.T) {
 	}
 }
 
+// Shutdown waits for the read, so a read past its limit has to stop and give no figures.
+func TestTranscriptUsageStopsReadingOnceItsContextIsDone(t *testing.T) {
+	t.Parallel()
+	s, dir := codexService(t)
+	r := writeTranscript(t, filepath.Join(dir, "rollout-1.jsonl"), codexLine(100))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex"},
+		Crew: []sessionhost.Crew{{Name: "codey", Harness: "codex", Transcript: r}}}
+	got := s.transcriptUsage(ctx, sess, &paneFacts{rollouts: r})
+	if got.Own != nil || len(got.Crew) != 1 || got.Crew[0].Figures != nil {
+		t.Errorf("own = %+v, crew = %+v, want the boat listed and no figures read", got.Own, got.Crew)
+	}
+}
+
 // A boat closed before its ship exits is still counted, from the paths the close kept on the session.
 func TestTranscriptUsageCountsClosedBoats(t *testing.T) {
 	t.Parallel()
@@ -126,7 +142,7 @@ func TestTranscriptUsageCountsClosedBoats(t *testing.T) {
 	b := writeTranscript(t, filepath.Join(dir, "rollout-b.jsonl"), codexLine(2))
 	closed := sessionhost.AppendClosed("", []sessionhost.ClosedBoat{{Name: "gone", Harness: "codex", Path: a}, {Name: "gone", Harness: "codex", Path: b}})
 	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex", sessionhost.OptClosedCrew: closed + " junk:codex:/etc/passwd"}}
-	got := s.transcriptUsage(sess, nil)
+	got := s.transcriptUsage(t.Context(), sess, nil)
 	if len(got.Crew) != 1 || got.Crew[0].Name != "gone" || got.Crew[0].Figures == nil || got.Crew[0].Figures.Tokens.Input != 42 {
 		t.Errorf("crew = %+v, want one closed boat with 42 input; a token with an invalid path is ignored", got.Crew)
 	}
