@@ -246,23 +246,39 @@ func (s *Service) deliverMessage(name string) {
 		return
 	}
 	undo := s.markStopAnswered(ctx, target{pane: pane, needsYou: true}, live, actor.Via)
+	// Saved as delivered before it is typed: a crash or a failed save from here on can't type it twice.
+	if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageDelivered); err != nil {
+		s.deliveryFailed(name, err)
+		s.keepWaiting(name, msg.ID)
+		undo()
+		return
+	}
 	_, typed, err := s.TypeResume(name, botMessageLead+msg.Text+botMessageReply)
 	if err != nil {
-		if said, _ := s.deliverErrs.Swap(name, err.Error()); said != err.Error() {
-			fmt.Fprintf(s.log(), "admiral: ship %s: AdmiralBot's message: %v\n", name, err)
-		}
+		s.deliveryFailed(name, err)
 	} else {
 		s.deliverErrs.Delete(name)
 	}
 	if !typed {
+		s.keepWaiting(name, msg.ID)
 		undo()
 		return
 	}
-	if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageDelivered); err != nil {
-		fmt.Fprintf(s.log(), "admiral: ship %s: could not save that AdmiralBot's message was delivered: %v\n", name, err)
-	}
 	s.record(outcomes.Record{Ship: name, Event: "resumed", Fields: withVia(map[string]any{"live": true}, actor.Via)}, nil)
 	s.broadcast()
+}
+
+// keepWaiting puts back a message that was not typed.
+func (s *Service) keepWaiting(name, id string) {
+	// The store holds it as waiting at once, so a failed save is the same failure already logged.
+	_ = s.State.SettleAdmiralBotMessage(name, id, state.MessageWaiting)
+}
+
+// deliveryFailed logs why a message was not typed, once for as long as the reason stays the same.
+func (s *Service) deliveryFailed(name string, err error) {
+	if said, _ := s.deliverErrs.Swap(name, err.Error()); said != err.Error() {
+		fmt.Fprintf(s.log(), "admiral: ship %s: AdmiralBot's message: %v\n", name, err)
+	}
 }
 
 // surelyGone is whether an unlisted session is over, not merely unread or being relaunched.

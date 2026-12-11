@@ -740,3 +740,77 @@ func TestAMessageTheChatCannotTakeIsNeverTypedKeptOrCounted(t *testing.T) {
 		t.Errorf("@admiral-stop-answered = %q, want the stop left unanswered", got)
 	}
 }
+
+func TestAMessageWhoseDeliveryCannotBeSavedIsNotTyped(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+	r.mustSend(t, "alpha")
+	stop := r.endTurn(t)
+	if err := os.Chmod(r.home, 0o500); err != nil { // state.json can't be replaced
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(r.home, 0o700) })
+
+	r.passes()
+
+	r.wantWaitingAndUntyped(t, "alpha")
+	if got := r.answered(t); strings.Contains(got, stop) {
+		t.Errorf("@admiral-stop-answered = %q after nothing was typed, want the stop left unanswered", got)
+	}
+	if err := os.Chmod(r.home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.delivered(t, "alpha")
+}
+
+// A crash from the paste on must not type the message again.
+func TestAMessageIsSavedAsDeliveredBeforeItIsTyped(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+	r.mustSend(t, "alpha")
+
+	real, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	atPaste, wrapper := filepath.Join(dir, "state-at-paste"), filepath.Join(dir, "tmux")
+	script := "#!/bin/sh\nfor a; do case \"$a\" in paste-buffer) cp '" + filepath.Join(r.home, state.FileName) +
+		"' '" + atPaste + "';; esac; done\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := newTestHost(wrapper, r.s.Launcher.Socket)
+	tmuxtest.Go(t, h.Run)
+	<-h.Ready()
+	r.s.Host = h
+
+	r.endTurn(t)
+	r.delivered(t, "alpha")
+	r.halt()
+
+	saved, err := os.ReadFile(atPaste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.Open(filepath.Dir(writeFile(t, state.FileName, saved)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if got := st.AdmiralBotMessages("saltpaw"); len(got) != 1 || got[0].Status != state.MessageDelivered {
+		t.Errorf("saved as the paste began: %+v, want the message already delivered", got)
+	}
+}
+
+// writeFile puts data in a file of that name in a fresh temp directory.
+func writeFile(t *testing.T, name string, data []byte) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
