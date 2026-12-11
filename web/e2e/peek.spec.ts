@@ -341,7 +341,7 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
     await page.request.post(admiral.url + 'api/sources/gh/refresh', { data: {} });
     const runs = (await (await page.request.get(admiral.url + `api/fleets/zulu/routines/${routine}/runs`)).json()) as { runs: { outcome: string }[] | null };
     return (runs.runs ?? []).map((r) => r.outcome);
-  }, { intervals: [500, 1000, 2000] }).toContain('proposed');
+  }).toContain('proposed');
   await page.goto(admiral.url + `app/routines/${routine}?fleet=zulu`);
   const recent = page.getByRole('region', { name: 'Recent runs' });
   await expect(recent).toContainText('T3');

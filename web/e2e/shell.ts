@@ -761,13 +761,9 @@ export const paneSize = (a: Admiral, ship: LaunchedShip) => tmux(a, ship.session
 /** How long the inbox keeps an answered row before it leaves (`HOLD_MS` in web/src/app/inbox.ts); a test that installs the page clock fast-forwards it instead of waiting. */
 export const INBOX_HOLD_MS = 5_000;
 
-/** Asserts that `ok` stays true for `ms`: the way to show that something does not happen. */
-export async function holds(ok: () => boolean | Promise<boolean>, what: string, ms = 1500) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    expect(await ok(), what).toBe(true);
-    await new Promise((r) => setTimeout(r, 100));
-  }
+/** Returns once the effects of the last render have run: the app's UI library runs them after the next frame, so what one of them would have done is done. */
+export async function effectsRan(page: Page) {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
 }
 
 /** The ship view's tabs, and the link that opens the view from the ship's row. */
@@ -894,7 +890,9 @@ function launchForm(page: Page, a: Admiral, press: Press) {
     if (opts.waitsOnMessage) {
       // A new ship with no conversation yet waits on the engineer's first message, and no card stands over the box. These are touch devices, so boarding leaves the keyboard down.
       await expect(messageBox(page)).toBeEnabled();
-      await holds(() => messageBox(page).evaluate((el) => el !== document.activeElement), 'the message box stays unfocused');
+      // An effect takes focus after the box enables.
+      await effectsRan(page);
+      await expect(messageBox(page), 'the message box stays unfocused').not.toBeFocused();
       await expect(viewPanel(page).locator('.convo-card')).toHaveCount(0);
     }
     await press(page.getByRole('link', { name: 'Back', exact: true }));
