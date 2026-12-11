@@ -109,7 +109,7 @@ func TestEndReasonSaysWhyEveryPRIsDone(t *testing.T) {
 	}
 }
 
-func TestViewReadsAPRReadyExactlyWhenGitHubWouldLetItMerge(t *testing.T) {
+func TestViewReadsAPRReadyExactlyWhenItMeetsAdmiralsMergeBar(t *testing.T) {
 	const url = "https://github.com/acme/widgets/pull/7"
 	for name, st := range map[string]Status{
 		"clean and approved":             {State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeState: "CLEAN"},

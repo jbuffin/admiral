@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestViewServesWhyGitHubWontMergeAnOpenPR(t *testing.T) {
+func TestViewServesAnOpenPRsMergeProblems(t *testing.T) {
 	const url = "https://github.com/acme/widgets/pull/7"
 	open := func(mod func(*Status)) Status {
 		st := Status{State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeState: "CLEAN"}

@@ -702,8 +702,8 @@ func TestAMixedShipsOwnStackThatConflictsWithItsBaseIsNotMerged(t *testing.T) {
 
 	rec := serveWithToken(guardedMux(f.s), "POST", "/api/ships/"+session+"/merge", `{}`, "fake-token-merge")
 
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not ready") {
-		t.Errorf("merge = %d %s, want 409 not ready", rec.Code, rec.Body)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "short of Admiral's merge bar") {
+		t.Errorf("merge = %d %s, want 409 short of the merge bar", rec.Code, rec.Body)
 	}
 	if len(ck.requests()) != 1 {
 		t.Errorf("base checks = %+v, want one of the own stack", ck.requests())

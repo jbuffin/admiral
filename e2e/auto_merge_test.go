@@ -1,4 +1,4 @@
-// Auto-merge end to end: the engineer turns it on, and Admiral lands the pull request once GitHub allows it.
+// Auto-merge end to end: the engineer turns it on, and Admiral lands the pull request once GitHub allows it and no check is failing or running.
 package e2e
 
 import (

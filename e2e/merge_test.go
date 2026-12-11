@@ -94,7 +94,7 @@ func (g *fakeGH) defaultMethodQueries() int {
 	return n
 }
 
-// checkPRMergeArgv is the one place the single-PR argv is pinned: gh pr merge URL, exactly the method's flag, and no bypass.
+// checkPRMergeArgv is the one place the single-PR argv is pinned: gh pr merge URL, exactly the method's flag, the checked head, and no bypass.
 func checkPRMergeArgv(t *testing.T, c mergeCall, url, method string) {
 	t.Helper()
 	if len(c.Argv) < 3 || c.Argv[0] != "pr" || c.Argv[1] != "merge" || c.Argv[2] != url {
@@ -104,6 +104,9 @@ func checkPRMergeArgv(t *testing.T, c mergeCall, url, method string) {
 		if c.has("--"+m) != (m == method) {
 			t.Errorf("argv = %q, want --%s and no other method flag", c.Argv, method)
 		}
+	}
+	if i := slices.Index(c.Argv, "--match-head-commit"); i < 0 || i+1 >= len(c.Argv) || c.Argv[i+1] == "" {
+		t.Errorf("argv = %q, want --match-head-commit with the checked head", c.Argv)
 	}
 	if c.has("--admin") || c.has("--auto") {
 		t.Errorf("argv = %q: Admiral merges only what is ready, with no bypass and no queueing", c.Argv)
@@ -504,7 +507,7 @@ func TestMergeOfIndependentPRsMergesOneAtATimeAndTheShipStaysMooredUntilTheLast(
 
 	code, body := w.postMerge(t, ship, map[string]any{})
 	wantCode(t, "POST merge on independent PRs naming none", http.StatusConflict, code, body)
-	if strings.Contains(body, "not ready") || strings.Contains(strings.ToLower(body), "checkout") {
+	if strings.Contains(body, "merge bar") ||strings.Contains(strings.ToLower(body), "checkout") {
 		t.Errorf("refusal = %s, want it to ask which PR to merge, not blame readiness or a checkout", body)
 	}
 	code, body = w.postMerge(t, ship, map[string]any{"pr": "https://github.com/acme/widgets/pull/99"})

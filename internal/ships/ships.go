@@ -125,7 +125,7 @@ type Ship struct {
 	Round int `json:"-"`
 	// Scout is set on a scout: an autopilot ship that changes nothing and ends by itself.
 	Scout bool `json:"scout,omitempty"`
-	// AutoMerge says Admiral merges the ship's pull request once GitHub allows it.
+	// AutoMerge says Admiral merges the ship's pull request once GitHub allows it and no check is failing or running.
 	AutoMerge bool `json:"auto_merge"`
 	// SkillKind is `commodore` on a Commodore ship, `skill` on one running a named skill and `none` on one with no skill; a moored ship carries its record's. It is omitted when the ship has none.
 	SkillKind string `json:"skill_kind,omitempty"`

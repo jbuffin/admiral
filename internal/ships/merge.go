@@ -171,7 +171,7 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 			return refuseMerge(http.StatusConflict, "the pull request is not one the ship opened, so auto-merge leaves it")
 		}
 		if !landable(st, found) {
-			return refuseMerge(http.StatusConflict, "the pull request is not ready to merge: it must be open, approved, green and mergeable")
+			return refuseMerge(http.StatusConflict, "the pull request is short of Admiral's merge bar: GitHub would refuse it, or a check is failing or running")
 		}
 	}
 	if open == 0 {
@@ -183,11 +183,23 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 		return refuseMerge(http.StatusBadGateway, err.Error())
 	}
 
+	if stacked { // gh stack merge cannot pin heads, so they are read once more right before it
+		again, err := gh.PullRequests(ctx, merging)
+		if err != nil {
+			return refuseMerge(http.StatusBadGateway, "cannot check the pull request before merging: "+err.Error())
+		}
+		for _, url := range merging {
+			if now, found := again[url]; !found || now.Head != fresh[url].Head {
+				return refuseMerge(http.StatusConflict, "a pull request of the stack got a new commit while Admiral was checking it, so nothing is merged")
+			}
+		}
+	}
+
 	// The merge outlives a client that hangs up: stopping gh midway would leave its result unknown.
 	if stacked {
 		err = gh.MergeStack(context.WithoutCancel(ctx), repo, stackNumber, method)
 	} else {
-		err = gh.MergePR(context.WithoutCancel(ctx), "https://"+gh.Host()+"/"+repo+"/pull/"+number, method)
+		err = gh.MergePR(context.WithoutCancel(ctx), "https://"+gh.Host()+"/"+repo+"/pull/"+number, method, fresh[merging[0]].Head)
 	}
 	if err != nil && t.auto { // noted before the slots are released, so no poll slips in between
 		s.noteAutoFailed(session, merging, t.seen)

@@ -74,6 +74,9 @@ type pollGitHub struct {
 	reRequested   []string // each ReRequestReview as "PR URL login"
 	reRequestErr  error    // what ReRequestReview answers
 	reRequestWait bool     // ReRequestReview blocks until its context ends
+
+	pushAfterRead map[string]string // a head pushed to the URL right after the next PullRequests answer
+	pinned        []string          // the head each MergePR was pinned to
 }
 
 func (g *pollGitHub) Host() string { return "github.com" }
@@ -140,6 +143,12 @@ func (g *pollGitHub) PullRequests(_ context.Context, urls []string) (map[string]
 		if st, ok := g.status[u]; ok {
 			out[u] = st
 		}
+		if head, ok := g.pushAfterRead[u]; ok {
+			st := g.status[u]
+			st.Head = head
+			g.status[u] = st
+			delete(g.pushAfterRead, u)
+		}
 	}
 	if len(g.un) > 0 {
 		return out, &moor.Unanswered{URLs: g.un}
@@ -154,8 +163,14 @@ func (g *pollGitHub) DefaultMergeMethod(context.Context, string) (string, error)
 	return "merge", nil
 }
 
-func (g *pollGitHub) MergePR(_ context.Context, url, method string) error {
+// MergePR merges only the head it is pinned to, as GitHub does for --match-head-commit.
+func (g *pollGitHub) MergePR(_ context.Context, url, method, head string) error {
 	g.mu.Lock()
+	g.pinned = append(g.pinned, head)
+	if head != g.status[url].Head {
+		g.mu.Unlock()
+		return errors.New("Head branch was modified. Review and try the merge again.")
+	}
 	g.merged = append(g.merged, "pr "+url+" "+method)
 	block, err := g.mergeBlock, g.mergeErr
 	g.mu.Unlock()

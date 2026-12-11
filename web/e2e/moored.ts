@@ -108,7 +108,7 @@ export async function mergeFromThePRTab(page: Page, a: Admiral, opts: { phone: b
   await merge.tap();
   await expect(merge).toHaveAttribute('aria-busy', 'true');
   await expect(unfollow).toBeDisabled();
-  await expect.poll(() => mergeCalls(a)).toEqual([['pr', 'merge', `${PR_BASE}/7`, '--squash']]);
+  await expect.poll(() => mergeCalls(a)).toEqual([['pr', 'merge', `${PR_BASE}/7`, '--squash', '--match-head-commit', '7'.padStart(40, '0')]]);
   await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status ?? 'gone').not.toBe('moored');
   expect(mergeCalls(a), 'one merge, not one per render or poll').toHaveLength(1);
 }

@@ -27,7 +27,7 @@ function reasonWords(base?: string): Record<string, string> {
     changes_requested: 'changes requested',
     review_required: 'waiting on a required review',
     unknown: 'GitHub is still checking whether it can merge',
-    held: `held by a rule on ${b}`,
+    held: `held by GitHub on ${b}`,
   };
 }
 

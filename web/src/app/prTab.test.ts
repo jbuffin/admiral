@@ -30,8 +30,8 @@ describe('openCount', () => {
 describe('mergeReasonLines', () => {
   it('names the base, or "its base" when it is unknown, with a capital at the start of each sentence', () => {
     const behind = pr(7, { behind: true, merge_reasons: ['behind', 'conflicts', 'held'] });
-    expect(mergeReasonLines(behind, 'develop')).toEqual(['Behind develop. develop requires branches to be up to date before they merge.', 'Has conflicts with develop', 'Held by a rule on develop']);
-    expect(mergeReasonLines(behind)).toEqual(['Behind its base. Its base requires branches to be up to date before they merge.', 'Has conflicts with its base', 'Held by a rule on its base']);
+    expect(mergeReasonLines(behind, 'develop')).toEqual(['Behind develop. develop requires branches to be up to date before they merge.', 'Has conflicts with develop', 'Held by GitHub on develop']);
+    expect(mergeReasonLines(behind)).toEqual(['Behind its base. Its base requires branches to be up to date before they merge.', 'Has conflicts with its base', 'Held by GitHub on its base']);
   });
 });
 

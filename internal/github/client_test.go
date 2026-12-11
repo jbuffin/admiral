@@ -615,9 +615,25 @@ func TestMergePRThatRunsPastItsLimitIsAnUnknownResult(t *testing.T) {
 	MergeTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { MergeTimeout = old })
 	cl := NewClient("github.com", "", nil, os.Environ())
-	err := cl.MergePR(context.Background(), "https://github.com/acme/widgets/pull/7", "squash")
+	err := cl.MergePR(context.Background(), "https://github.com/acme/widgets/pull/7", "squash", "abc123")
 	if !errors.Is(err, moor.ErrMergeTimeout) {
 		t.Fatalf("MergePR = %v, want moor.ErrMergeTimeout", err)
+	}
+}
+
+func TestMergePRPinsTheHeadAndRunsNothingWithoutOne(t *testing.T) {
+	f := newFake(t)
+	f.write(t, "token", "fake-token-work-2\n")
+	cl := NewClient("github.com", "", nil, f.env)
+	url := "https://github.com/acme/widgets/pull/7"
+	if err := cl.MergePR(context.Background(), url, "squash", ""); err == nil {
+		t.Error("MergePR with no head = nil, want an error")
+	}
+	if err := cl.MergePR(context.Background(), url, "squash", "abc123"); err != nil {
+		t.Fatal(err)
+	}
+	if want, got := []string{"pr", "merge", url, "--squash", "--match-head-commit", "abc123"}, f.only(t, "pr").argv; !slices.Equal(got, want) {
+		t.Errorf("argv = %q, want %q", got, want)
 	}
 }
 
