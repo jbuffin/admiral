@@ -531,6 +531,42 @@ func TestSendingTextThatCannotBeTypedAtAPromptIsRefused(t *testing.T) {
 	r.mustSend(t, "edit a/b.go")
 }
 
+func TestHiddenCharactersAreDroppedFromAMessageBeforeItIsStoredShownOrTyped(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+	// Zero-width, bidi, C1, a byte order mark, a line separator and a tag character.
+	r.mustSend(t, "re\U0000200bbase\U0000202e on\U0000009b ma\U0000feffin\U00002028\U000e0041 now\nthen push")
+
+	want := "rebase on main  now\nthen push"
+	if got := r.chatPosts(); len(got) != 1 || got[0].text != want {
+		t.Errorf("chat posts = %+v, want the text %+q", got, want)
+	}
+	r.endTurn(t)
+	r.until(t, "the message to be delivered", func() bool {
+		return strings.Contains(r.statuses(), "="+state.MessageDelivered) && strings.Contains(r.screen(t), messageLead+"rebase on main  now")
+	})
+}
+
+func TestAMessageIsJudgedAsItWillBeTyped(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+	for name, text := range map[string]string{
+		"only hidden characters":    "\U0000200b\U00002066\U0000feff",
+		"a hidden slash command":    "\U0000200b/compact",
+		"a hidden shell command":    "\U000e0041!rm -rf x",
+		"a hidden leading new line": "\U00002060\n!ls",
+	} {
+		wantError(t, r.send(text), http.StatusBadRequest, name)
+	}
+	if got := r.statuses(); got != "" || len(r.chatPosts()) != 0 {
+		t.Errorf("messages = %q, chat posts = %v, want none for refused text", got, r.chatPosts())
+	}
+	// Hidden characters don't count toward the paste cap.
+	r.mustSend(t, strings.Repeat("x", sessionhost.MaxPaste)+"\U0000200b")
+}
+
 // settle takes the waiting messages out of the waiting cap, as delivering them does.
 func (r *msgRig) settle(t *testing.T) {
 	t.Helper()

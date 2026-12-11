@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/brief"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -45,18 +46,20 @@ func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 		return
 	}
+	// Judged, stored, shown and typed without hidden characters, which a model still reads.
+	text := brief.CleanLines(body.Text)
 	switch {
-	case !inbox.Typable(body.Text):
+	case !inbox.Typable(body.Text) || text == "":
 		writeError(w, http.StatusBadRequest, "the text is empty or holds a control character, so it can't be typed at a prompt")
 		return
-	case isHarnessCommand(r, body.Text):
+	case isHarnessCommand(r, text):
 		writeError(w, http.StatusBadRequest, "AdmiralBot may send a ship a message, never a harness command: the text can't start with / or !")
 		return
-	case len(body.Text) > sessionhost.MaxPaste:
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("the text is %d bytes; at most %d", len(body.Text), sessionhost.MaxPaste))
+	case len(text) > sessionhost.MaxPaste:
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("the text is %d bytes; at most %d", len(text), sessionhost.MaxPaste))
 		return
 	}
-	msg, fleet, status, why := s.addMessage(r, r.PathValue("session"), body.Text)
+	msg, fleet, status, why := s.addMessage(r, r.PathValue("session"), text)
 	if status != http.StatusOK {
 		writeError(w, status, why)
 		return

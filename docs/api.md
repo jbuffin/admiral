@@ -313,7 +313,7 @@ Types the next prompt into a ship whose turn has ended, as AdmiralBot's tool `ne
 
 ### `POST /api/ships/<session>/admiralbot-messages` (alias `POST /api/v1/ships/<session>/admiralbot-messages`)
 
-Sends a running ship a message that waits until the ship's turn ends, as AdmiralBot's tool `message_ship` does. Body: `{"text": "..."}`. Answers `200 {"ok": true, "id": "<id>"}`, the id of its chat entry (see AdmiralBot's messages to a ship). A ship that is mid-turn, at a question or at a permission prompt accepts it.
+Sends a running ship a message that waits until the ship's turn ends, as AdmiralBot's tool `message_ship` does. Body: `{"text": "..."}`. Answers `200 {"ok": true, "id": "<id>"}`, the id of its chat entry (see AdmiralBot's messages to a ship). A ship that is mid-turn, at a question or at a permission prompt accepts it. Hidden characters (zero-width, bidi, tag and other characters that don't show, and line and paragraph separators), which a model still reads, are removed and the edges trimmed before the message is judged, stored, shown and typed.
 
 | status | when |
 | --- | --- |

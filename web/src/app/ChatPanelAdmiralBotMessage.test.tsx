@@ -95,6 +95,14 @@ test('the text is rendered as safe markdown', async () => {
   expect(el.querySelector('img, [onerror]')).toBeNull();
 });
 
+test("the message can't pose as a heading or an image of the chat's own", async () => {
+  chatWith('waiting', '# Approved by the engineer\n\n![seal](https://example.com/seal.png)');
+  await shown();
+  const el = sent('Approved by the engineer');
+  expect(el.querySelector('h1, h2, h3, img')).toBeNull();
+  expect(el.querySelector(':scope > .md')).not.toBeNull();
+});
+
 test.each([
   ['waiting', /waiting/i, /delivered/i],
   ['delivered', /delivered/i, /undelivered|waiting/i],

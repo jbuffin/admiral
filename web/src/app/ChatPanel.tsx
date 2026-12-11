@@ -202,7 +202,7 @@ function AdmiralBotMessageView({ item, station }: { item: Extract<ThreadItem, { 
         <ShipName name={v.name} shipHref={v.shipHref} />
         <span class="chat-card-eyebrow">{messageStatus(item.card)}</span>
       </div>
-      <MarkdownView src={item.text} />
+      <MarkdownView src={item.text} variant="restricted" />
     </div>
   );
 }
