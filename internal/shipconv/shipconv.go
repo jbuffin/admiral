@@ -88,7 +88,14 @@ type Service struct {
 	clients map[*server.Client][]string
 	outbox  map[*server.Client]chan map[string]any // one sender per client, so a stalled one holds up no other
 	watches map[string]*watch
+	opens   map[*opening]struct{} // the opens in flight, so End can refuse one that looked before it
 	running bool
+}
+
+// opening is a conversation_open that has not stored its watch yet.
+type opening struct {
+	session, crew string
+	ended         bool
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
@@ -525,7 +532,17 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 			return
 		}
 	}
+	o := &opening{session: m.Ship, crew: m.Crew}
+	if s.opens == nil {
+		s.opens = map[*opening]struct{}{}
+	}
+	s.opens[o] = struct{}{}
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.opens, o)
+	}()
 
 	loc, ok, none := s.locateBoat(m.Ship, m.Crew)
 	if !ok && m.Crew == "" {
@@ -553,6 +570,9 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if o.ended {
+		return // the ship or boat ended after it was looked up
+	}
 	if s.clients == nil {
 		s.clients, s.watches, s.outbox = map[*server.Client][]string{}, map[string]*watch{}, map[*server.Client]chan map[string]any{}
 	}
@@ -824,12 +844,16 @@ func mergeLive(live, file []conversation.Item) []conversation.Item {
 	return out
 }
 
-// End unsubscribes a dismissed ship's views, or one closed boat's, under mu: a poll in flight then has no one to push to, so End need not wait for it.
+// End unsubscribes a dismissed ship's views, or one closed boat's, under mu: a poll or open in flight then reaches no one, so End waits for neither.
 func (s *Service) End(session, crew string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ends := func(of, boat string) bool { return of == session && (crew == "" || boat == crew) }
+	for o := range s.opens {
+		o.ended = o.ended || ends(o.session, o.crew)
+	}
 	for _, w := range s.watches {
-		if w.session == session && (crew == "" || w.crew == crew) {
+		if ends(w.session, w.crew) {
 			s.endLocked(w)
 		}
 	}
