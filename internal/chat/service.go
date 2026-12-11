@@ -127,6 +127,15 @@ type Service struct {
 	OnReply func(fleet string, r ReportReply)
 	// OnDigestReply runs once for a fleet digest turn that ended with a reply in the log; Admiral pushes it.
 	OnDigestReply func(fleet string, r DigestReply)
+	// ShipPane is the fleet and pane of a live ship; nil refuses every ship message.
+	ShipPane func(session string) (fleet, pane string, ok bool)
+	// EventShip is ships.Service.EventShip; nil refuses every ship message.
+	EventShip func(fleet, session string) (restricted, fromEvent bool, tier string, err error)
+	// Now is the ship message clock; nil is time.Now.
+	Now func() time.Time
+
+	msgMu   sync.Mutex
+	msgSent map[string][]time.Time // fleet/ship to its accepted messages inside the limit window
 	// readPromptKey replaces the tmux read of the prompt key; a test seam.
 	readPromptKey func(fleet string) (string, bool)
 	// Inbox is the Needs You inbox whose questions post need cards and which a need card's answer goes through; nil posts none.
@@ -290,6 +299,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/chat/{fleet}/session", s.route((*fleetChat).serveSession))
 	mux.HandleFunc("POST /api/chat/{fleet}/start", s.route((*fleetChat).serveStart))
 	mux.HandleFunc("POST /api/chat/{fleet}/messages", s.route((*fleetChat).serveSend))
+	mux.HandleFunc("POST /api/chat/{fleet}/ship-messages", s.route((*fleetChat).serveShipMessage))
 	mux.HandleFunc("POST /api/chat/{fleet}/new", s.route((*fleetChat).serveNew))
 	mux.HandleFunc("POST /api/chat/{fleet}/restart", s.route((*fleetChat).serveRestart))
 	mux.HandleFunc("POST /api/chat/{fleet}/interrupt", s.route((*fleetChat).serveInterrupt))

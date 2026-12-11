@@ -984,6 +984,14 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .launch-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .chat-card-eyebrow { margin: 0 0 6px; font-size: 12px; color: var(--color-muted); }
 .chat-card.launch-line { padding: 6px 4px 6px 12px; gap: 0; }
+.chat-card.ship-message { min-width: 0; overflow-wrap: anywhere; }
+.ship-message-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ship-message-head .chat-card-eyebrow { margin: 0; }
+/* The name link's hit area spills past the head instead of growing it; the message starts below it. */
+@media (pointer: coarse) {
+  .ship-message-head .btn.link.launch-name { min-height: var(--shape-min-touch-target); margin-block: -13px; }
+  .ship-message > .md { margin-top: 4px; }
+}
 .launch-row { display: flex; align-items: center; align-self: stretch; gap: 8px; min-width: 0; white-space: nowrap; }
 /* The row itself must not clip, or the focus ring on its link and toggle is cut. */
 .launch-row .launch-sentence, .launch-row .launch-title, .launch-row span.launch-name, .launch-row .launch-name .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

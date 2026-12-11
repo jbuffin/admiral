@@ -1383,6 +1383,17 @@ func (s *Service) FleetOf(session string) (string, bool) {
 	return "", false
 }
 
+// ShipPane is the fleet and the tmux pane id of a live ship; a moored ship has no pane.
+func (s *Service) ShipPane(session string) (fleet, pane string, ok bool) {
+	sess, ok := s.find(session)
+	if !ok {
+		return "", "", false
+	}
+	// PaneID is "%N@<socket>", and only the part before the @ is what the ship's own environment names.
+	pane, _, _ = strings.Cut(sess.PaneID, "@")
+	return sess.Options["fleet"], pane, sess.Options["fleet"] != "" && sessionhost.ValidPaneID(pane)
+}
+
 // Exists is whether a live or moored ship goes by this session name.
 func (s *Service) Exists(session string) bool {
 	if _, ok := s.find(session); ok {

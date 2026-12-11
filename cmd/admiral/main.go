@@ -161,6 +161,8 @@ func run(args []string) error {
 		return cli.Statusline(args[1:], std)
 	case "guard":
 		return cli.Guard(args[1:], std)
+	case "message":
+		return cli.Message(args[1:], std)
 	case "advise":
 		return cli.Advise(args[1:], std)
 	case "outcomes":
@@ -738,6 +740,7 @@ func serve(args []string) error {
 	lookoutActs := &lookout.Acts{Cards: chatService, Proposals: inboxService}
 	routineService.Listed = listedShips(allShips, ident.ID)
 	shipService.EventShip = eventShip(routineStore, listedShips(allShips, ident.ID))
+	chatService.ShipPane, chatService.EventShip = shipService.ShipPane, shipService.EventShip
 	routineScheduler.EndHarness = wallClockEnderVia(shipService)
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
 	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "", ident.ID)
