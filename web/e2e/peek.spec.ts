@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { proveJudge } from './crew';
+import { seedProvenScout } from './crew';
 import { INBOX_HOLD_MS, probeableClaude, addGitHubSource, appendLines, launchShip, line, received, rowLink, seedFleets, seedInboxItem, seedReviewTarget, setReason, setState, withFakeGh, seedReviewRequest, gitCheckout, chatAnswerFile, chatAsks, chatSays, launchMooredShip, mooringEnv, prAnswer, readyOnTheServer, seedMergeMethod, shipAnswerFile } from './shell';
 
 const peekOf = (page: Page) => page.getByRole('region', { name: 'Peek' });
@@ -306,8 +306,8 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
     summary: 'Mallory asks for a release edit.', title: 'Release edit', sender: 'mallory-the-stranger', link: 'https://github.com/acme/api/pull/8', metadata: false, mute_by: ['sender'],
     verdict: 'ask', check_id: '0bbdf84d', check: 'Never launch on release workflow edits', reviewer_reason: 'touches the release path',
   }));
+  seedProvenScout(admiral, 'zulu');
   await admiral.start({ env: withFakeGh(admiral) });
-  await proveJudge(page, admiral.url);
   // The routine is made through the When picker, which lists the source's event kinds once it has reported them.
   await page.goto(admiral.url + 'app/routines/new?fleet=zulu');
   const form = page.getByRole('main').getByRole('form', { name: 'Routine' });
@@ -399,9 +399,24 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
   await expect(asked).toContainText('Asked about Check 0bbdf84d');
   await expect(asked).toContainText('Never launch on release workflow edits');
   await expect(asked).toContainText('touches the release path');
+});
+
+test('an event launch\'s card in chat: Undo asks first and removes the clone, and Promote starts a normal ship from a restricted ship\'s work, both still so after a reload', async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true });
+  seedProvenScout(admiral, 'zulu');
+  await admiral.start();
+  // The launch records need a routine to belong to; its schedule does not come round during a run.
+  const made = await page.request.post(admiral.url + 'api/v1/fleets/zulu/routines', {
+    data: { name: 'Review watch', when: '0 8 1 1 *', before_acting: 'ask_first', do: { launch: { harness: 'claude', dir: join(admiral.home, 'proj'), text: 'sweep the board' } } },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { routines } = (await (await page.request.get(admiral.url + 'api/v1/fleets/zulu/routines')).json()) as { routines: { id: string }[] };
+  const routine = routines[0].id;
+  const chatDir = join(admiral.home, 'chat', 'zulu');
+  mkdirSync(chatDir, { recursive: true });
 
   // An event launch posts a launch card: Stop, Undo and Mute rule; Undo asks first, removes the clone, and stays undone after a reload.
-  const sail = await launchShip(admiral, { fleet: 'zulu', harness: 'claude' });
+  const sail =await launchShip(admiral, { fleet: 'zulu', harness: 'claude' });
   const clone = join(admiral.home, 'checkouts', sail.session);
   mkdirSync(clone, { recursive: true });
   writeFileSync(join(clone, 'work.txt'), 'local work');

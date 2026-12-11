@@ -104,7 +104,7 @@ export function seedProvenJudge(a: Admiral) {
   seedClaudePasses(a, 'zulu', ['judge.no_tools', 'judge.no_network', 'judge.json_schema', 'judge.call_cap']);
 }
 
-/** Stores the passes a scout launch needs on the fleet's live claude dock: both guards, and a judge for its advisor. Call before `start`. */
+/** Stores the passes a scout or autopilot launch needs on the fleet's live claude dock: both guards, and a judge for its advisor. Call before `start`. */
 export function seedProvenScout(a: Admiral, fleet: string) {
   seedClaudePasses(a, fleet, ['scout.guard_hook', 'autopilot.guard_hook', 'judge.no_tools', 'judge.no_network', 'judge.json_schema', 'judge.call_cap']);
 }
