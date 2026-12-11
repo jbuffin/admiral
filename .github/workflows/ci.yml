@@ -1,25 +1,26 @@
 name: CI
 
-# The light check every PR gets, on Ubuntu: build, lint (code and docs) and the
-# unit tests that need neither tmux nor macOS. The e2e suites run on the Mac
-# before a push (with evidence in the PR), and macos.yml runs them on a clean
-# runner on every push to main and in the release.
+# The Ubuntu half of a pull request's gate: make check (build, lint, and the
+# unit tests that need neither tmux nor macOS) and every Playwright journey.
+# macos.yml runs everything that needs macOS. See AGENTS.md.
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
-# A newer push to a PR cancels its run. Each push to main runs on its own.
+# A newer push to a PR cancels its run. Pushes to main and dispatches each run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  ubuntu:
+    # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -33,3 +34,37 @@ jobs:
       - run: npm ci
         working-directory: web
       - run: make check
+
+  # The whole browser matrix runs here: the macOS runner's virtual GPU resets
+  # under WebKit, so macOS keeps only the @critical journeys.
+  playwright:
+    name: playwright-${{ matrix.shard }}
+    # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install -y tmux
+      - run: npm ci
+        working-directory: web
+      - run: make build
+      - run: npx playwright install --with-deps webkit
+        working-directory: web
+      - run: npm --prefix web run e2e -- --shard=${{ matrix.shard }}/3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces-ubuntu-${{ matrix.shard }}
+          path: web/test-results/
+          if-no-files-found: ignore

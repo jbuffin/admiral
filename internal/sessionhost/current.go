@@ -78,8 +78,8 @@ func stateCall(pane, reason string, ifUnset bool, state string) []string {
 
 // sessionPanesCall rows: pane id, pane_dead, crew name, launched, activity, crew-held.
 func sessionPanesCall(pane string) []string {
-	return []string{"list-panes", "-s", "-t", pane, "-F", strings.Join([]string{"#{pane_id}", "#{pane_dead}", CrewNameFormat,
-		"#{" + LaunchedOption + "}", "#{" + ActivityOption + "}", "#{" + CrewHeldOption + "}"}, RowSeparator)}
+	return []string{"list-panes", "-s", "-t", pane, "-F", strings.Join([]string{"#{pane_id}", "#{pane_dead}", unprintable(CrewNameFormat),
+		unprintable("#{" + LaunchedOption + "}"), unprintable("#{" + ActivityOption + "}"), "#{" + CrewHeldOption + "}"}, RowSeparator)}
 }
 
 const RowSeparator = sep

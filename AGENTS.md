@@ -52,20 +52,24 @@ Read these when the task touches the area:
 - [`docs/agents/releasing.md`](docs/agents/releasing.md): the Release workflow, its one-time setup and the manual fallback. Read it before cutting a release or changing `release.yml`.
 - [`docs/personal-builds.md`](docs/personal-builds.md): building with the official harness logos. Read it before touching `web/logos/` or `web/src/Logos.tsx`.
 
-### Before you push
+### The merge gate
 
-PR CI is light: `make check` on Ubuntu (build, lint, and the unit tests that need neither tmux nor macOS). The e2e suites run on CI through `macos.yml` on a clean macOS runner, on every push to main (beside CI) and in the release, and you can start it by hand from the Actions tab, and before you merge a change to waits, parallelism or a race fix, start it on your branch 2–3 times (see `docs/agents/testing.md`). So your Mac is the gate before merge: before you push a branch that changes code or tests, run `make e2e` on its head commit, and push once it passes.
+A pull request's checks are the gate: every one is green on its head commit before it merges.
 
-A PR that changes code or tests carries **e2e evidence** in its body, under `## E2E evidence` (the PR template has the slot):
+| Check | What it runs |
+| --- | --- |
+| `ubuntu` | `make check`: build, lint, and the unit tests that need neither tmux nor macOS |
+| `playwright-1`, `playwright-2`, `playwright-3` | every Playwright journey, in three shards |
+| `macos-test` | build, lint and every unit test |
+| `macos-e2e` | `make e2e-critical`: the Go e2e, the packaging checks and the `@critical` journeys |
 
-- The commit `make e2e` ran on (`git rev-parse --short HEAD`). It matches the PR's head, or the later commits are listed with why they need no rerun (docs only, for example).
-- The Go e2e result line (`ok  github.com/jbuffin/admiral/e2e …`) and Playwright's summary (`N passed`, and any `skipped` or `flaky` lines), pasted from the output as they printed.
+A red check is a bug. Fix it at its cause, in this PR or in one that merges first. A rerun is never the fix, and "pre-existing" or "unrelated" doesn't make it mergeable.
 
-A docs-only PR says `Docs only` there instead.
+The runners do the heavy testing. Locally, run only the single test you are changing (`go test -run '^TestName$' ./internal/<pkg>/`; for e2e, `make build` first), plus `make lint`. Don't run full suites, repeats or CPU load on a Mac to stand in for a runner.
 
 A unit test that needs tmux or macOS skips under `go test -short`, the way `needTmux` in `internal/sessionhost/host_test.go` does, so `make check` stays green on Ubuntu.
 
-Keep the `@critical` set to the flows Admiral cannot ship broken. The release runs them on a macOS runner whose virtual GPU resets under WebKit, so the full browser matrix flakes there (#94).
+Keep the `@critical` set to the flows Admiral cannot ship broken: they are what runs on macOS, whose runner's virtual GPU resets under WebKit, so the full browser matrix flakes there (#94).
 
 ### Running the tests on a Mac
 

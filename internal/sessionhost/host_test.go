@@ -187,7 +187,7 @@ func TestAShortRowIsReadAgainAndKeepsItsSession(t *testing.T) {
 		}
 		return []string{nonce + sep + strings.Join(f, sep) + sep + nonce}, nil
 	}
-	got, err := readSessions(run)
+	got, err := readSessions(run, reapServer)
 	if err != nil || len(got) != 1 || got[0].Name != "zinc" {
 		t.Errorf("sessions = %+v, %v; want zinc", got, err)
 	}
@@ -198,6 +198,9 @@ func TestParseRowsFoldsCrewWithoutLeaking(t *testing.T) {
 	row := func(name, crew, state, dead string, opts string) string {
 		f := make([]string, fixedFields+len(optionNames)+tailFields)
 		f[0], f[1], f[6] = name, dead, state
+		if dead == "1" {
+			f[2] = "0"
+		}
 		for i, n := range optionNames {
 			f[fixedFields+i] = opts
 			if n == "name" {

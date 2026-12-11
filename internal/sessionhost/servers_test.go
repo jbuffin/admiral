@@ -70,7 +70,7 @@ func TestALostMemberKeepsItsRowsAndItsUnreadableNames(t *testing.T) {
 	a := r.fleetSock("a")
 	r.serve(a, "a1", "u1")
 	// Invalid UTF-8 slips past the control-character filter, so its separator forges a field: alive but unreadable.
-	r.run(a, "set-option", "-t", "=u1:", "@admiral-name", "\xff\x1fx")
+	r.run(a, "set-option", "-t", "=u1:", "@admiral-name", "\xff\tx")
 	var hung atomic.Bool
 	real := r.set.probe
 	r.set.probe = func(ctx context.Context, sock string) (probeResult, error) {

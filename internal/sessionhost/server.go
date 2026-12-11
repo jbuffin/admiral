@@ -200,13 +200,13 @@ var placeholder = []string{"tail", "-f", "/dev/null"}
 
 // SessionRows are (name, @admiral-name) pairs. A server that is not running has none.
 func (s Server) SessionRows() ([][2]string, error) {
-	out, err := s.run(call{args: []string{"list-sessions", "-F", "#{session_name}\x1f#{" + Prefix + "name}"}})
+	out, err := s.run(call{args: []string{"list-sessions", "-F", "#{session_name}" + sep + "#{" + Prefix + "name}"}})
 	if err != nil && !strings.Contains(out, "no server running") && !strings.Contains(out, "error connecting") {
 		return nil, errors.New(strings.TrimSpace(out))
 	}
 	var rows [][2]string
 	for _, row := range strings.Split(out, "\n") {
-		if a, b, ok := strings.Cut(row, "\x1f"); ok {
+		if a, b, ok := strings.Cut(row, sep); ok {
 			rows = append(rows, [2]string{a, b})
 		}
 	}
@@ -512,9 +512,9 @@ func (s Server) ReadChatOptions(ctx context.Context, pane string) (ChatOptions, 
 	if err := refuseEncoded(pane); err != nil {
 		return ChatOptions{}, err
 	}
-	format := strings.Join([]string{"#{" + ChatModelOption + "}", "#{" + ChatEffortOption + "}",
-		"#{" + ChatFleetOption + "}", "#{" + ChatHarnessOption + "}",
-		"#{" + ChatBuildOption + "}", "#{" + TranscriptOption + "}"}, sep)
+	format := strings.Join([]string{unprintable("#{" + ChatModelOption + "}"), unprintable("#{" + ChatEffortOption + "}"),
+		unprintable("#{" + ChatFleetOption + "}"), unprintable("#{" + ChatHarnessOption + "}"),
+		unprintable("#{" + ChatBuildOption + "}"), "#{" + TranscriptOption + "}"}, sep)
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane, format}})
 	if err != nil {
 		return ChatOptions{}, err

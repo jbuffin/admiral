@@ -36,8 +36,7 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
 jobs:
-  # The full check, e2e suites included (macos.yml). PR CI runs only the light
-  # one, so this is where the e2e suites gate what ships.
+  # The macOS checks every pull request runs (macos.yml), run again on the commit that ships.
   check:
     uses: ./.github/workflows/macos.yml
 

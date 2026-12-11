@@ -55,7 +55,8 @@ const Prefix = "@admiral-"
 
 const PollInterval = 500 * time.Millisecond
 
-const sep = "\x1f"
+// With -u every tmux prints a tab as it is; before 3.6 it prints \x1f in a command's output as the text \037.
+const sep = "\t"
 
 // tmux prints option values raw, so an agent's newline could forge a row; unprintable is a
 // second layer, since tmux copies invalid UTF-8 through raw and only the nonce holds then.
@@ -91,8 +92,42 @@ func ownRows(rows []string, nonce string) (whole, cut []string) {
 // tmux 3.8 stops a format after 100ms, so a stalled server returns rows cut short; read again.
 const rowReads = 3
 
-// readRows calls read with a fresh nonce until no row is cut, rowReads times at most.
-func readRows(read func(nonce string) ([]string, error)) (whole, cut []string, err error) {
+// paneEnded says tmux knows how a row's process ended; pane_dead alone only says the pty closed.
+func paneEnded(f []string) bool { return f[1] == "1" && (f[2] != "" || f[3] != "") }
+
+// unreapedServer is the tmux server's pid in a row for a closed pty with no exit, which tmux before 3.6
+// stays in when utempter drops the SIGCHLD; 0 for any other row. kill reads 1 and below as many processes.
+func unreapedServer(row string) int {
+	f := strings.Split(row, sep)
+	if len(f) != fixedFields+len(optionNames)+tailFields || f[1] != "1" || paneEnded(f) {
+		return 0
+	}
+	if pid, err := strconv.Atoi(f[len(f)-1]); err == nil && pid > 1 {
+		return pid
+	}
+	return 0
+}
+
+// readRows is readUncut, read once more if a pane's exit was not yet collected and reap signaled tmux to
+// collect it. The signal waits on nothing, so tmux may not have acted yet: that pane then reads as running.
+func readRows(read func(nonce string) ([]string, error), reap func(pid int) error) (whole, cut []string, err error) {
+	whole, cut, err = readUncut(read)
+	if err != nil {
+		return whole, cut, err
+	}
+	for _, row := range whole {
+		if pid := unreapedServer(row); pid != 0 {
+			if reap(pid) != nil {
+				break
+			}
+			return readUncut(read)
+		}
+	}
+	return whole, cut, nil
+}
+
+// readUncut calls read with a fresh nonce until no row is cut, rowReads times at most.
+func readUncut(read func(nonce string) ([]string, error)) (whole, cut []string, err error) {
 	for range rowReads {
 		nonce := newNonce()
 		rows, err := read(nonce)
@@ -139,7 +174,7 @@ func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]
 // A range of literal bytes: the colon in [[:cntrl:]] would end a tmux format modifier.
 const ctrl = "[\x01-\x1f\x7f]"
 
-var freeText = regexp.MustCompile(`#\{(session_name|pane_current_path|@[a-z-]+)\}`)
+var freeText = regexp.MustCompile(`#\{(session_name|pane_current_path|@[a-z_-]+)\}`)
 
 func unprintable(f string) string {
 	return freeText.ReplaceAllString(f, "#{s/"+ctrl+"/ /:$1}")
@@ -155,7 +190,7 @@ const rawFormat = "#{session_name}" + sep + "#{pane_dead}" + sep + "#{pane_dead_
 	"#{@admiral-" + OptEnded + "}" + sep + "#{@admiral-" + OptNeedsCount + "}" + sep +
 	"#{@admiral-" + OptNeedsSecs + "}" + sep + "#{@admiral-" + OptStopSince + "}" + sep + "#{@admiral-" + OptClosedCrew + "}" + sep + "#{@admiral-" + OptReturning + "}" + sep + "#{@admiral-" + OptStoppedBy + "}" + sep + "#{@admiral-" + OptHanding + "}" + sep + "#{@admiral-" + OptHandFailed + "}" + sep + "#{@admiral-" + OptStopID + "}" + sep + "#{@admiral-" + OptStopAnswered + "}" + sep + "#{@admiral-" + OptAutopilot + "}" + sep + "#{" + CrewDoneOption + "}" + sep +
 	CrewNameFormat + sep + "#{pane_id}" + sep + "#{window_id}" + sep + "#{" + ActivityOption + "}" + sep +
-	"#{@admiral-role}" + sep + "#{" + CrewTranscriptOption + "}" + sep + "#{" + SubagentsOption + "}" + sep + "#{pane_current_path}"
+	"#{@admiral-role}" + sep + "#{" + CrewTranscriptOption + "}" + sep + "#{" + SubagentsOption + "}" + sep + "#{pane_current_path}" + sep + "#{pid}"
 
 // Outcome-log bookkeeping: the marker of a ship whose `ended` was written, and the needs-you tally.
 const (
@@ -182,8 +217,8 @@ const (
 
 const fixedFields = 8
 
-// The subagents field and the pane's path come after the fields parseCrew reads by position.
-const tailFields = 8
+// The subagents field, the pane's path and the server's pid come after the fields parseCrew reads by position.
+const tailFields = 9
 
 // optionNames are in the order format lists them.
 var optionNames = []string{"name", "fleet", "fleet-name", "fleet-color", "harness", "dir",
@@ -267,6 +302,8 @@ type Host struct {
 	focus      *focusDesk
 	moves      focusMoves
 	noFocusLog sync.Once
+	// reap signals the tmux server to collect its children; tests record it.
+	reap func(pid int) error
 	// onRead runs after each successful read.
 	onRead func()
 	// onFirst gets the first read's session names before anything can list them.
@@ -301,7 +338,7 @@ func New(tmux, sock string) *Host {
 			env = append(env, kv)
 		}
 	}
-	return &Host{sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
+	return &Host{reap: reapServer, sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
 		subs: map[chan Event]*subscriber{}, wake: make(chan struct{}, 1), ready: make(chan struct{})}
 }
 
@@ -537,7 +574,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 			known[n] = true
 		}
 		return h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
-	})
+	}, h.reap) // a pane left unreaped reads as running, and the next poll asks again
 	if err != nil {
 		return false, err
 	}
@@ -583,6 +620,9 @@ var (
 	errConnClosed   = errors.New("control connection closed")
 )
 
+// answerWithin is how long a tmux command may take before the server counts as stuck.
+const answerWithin = 10 * time.Second
+
 func (h *Host) command(ctx context.Context, line string) ([]string, error) {
 	return h.commandList(ctx, line)
 }
@@ -616,7 +656,7 @@ func (h *Host) commandList(ctx context.Context, cmds ...string) ([]string, error
 			}
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(10 * time.Second):
+		case <-time.After(answerWithin):
 			return nil, fmt.Errorf("tmux did not answer %q", line)
 		}
 	}
@@ -643,7 +683,7 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 		if f[fixedFields+len(optionNames)] != "" {
 			continue // a crew boat's pane: its window options shadow the ship's
 		}
-		s := Session{Name: name, PaneDead: f[1] == "1", Signal: f[3], BellStamp: f[5], State: f[6], Reason: f[7],
+		s := Session{Name: name, PaneDead: paneEnded(f), Signal: f[3], BellStamp: f[5], State: f[6], Reason: f[7],
 			Options: map[string]string{}, PaneID: f[fixedFields+len(optionNames)+1]}
 		if !s.PaneDead {
 			s.Subagents = DecodeSubagents(f[fixedFields+len(optionNames)+6])
@@ -828,7 +868,7 @@ func readOnceWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 			}
 			return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
 		}
-		rows, err := readSessions(run)
+		rows, err := readSessions(run, reapServer)
 		// A killed call reads like any other failure, so the deadline is reported here.
 		if cerr := ctx.Err(); cerr != nil {
 			return nil, fmt.Errorf("the tmux server did not answer: %w", cerr)
@@ -841,7 +881,7 @@ func readOnce(ctx context.Context, tmux, sock string) ([]Session, error) {
 	return readOnceWithin(time.Second)(ctx, tmux, sock)
 }
 
-func readSessions(run func(args ...string) ([]string, error)) ([]Session, error) {
+func readSessions(run func(args ...string) ([]string, error), reap func(pid int) error) ([]Session, error) {
 	names, err := run("list-sessions", "-F", "#{session_name}")
 	if err != nil {
 		if noSocketAnswers(err) || strings.Contains(err.Error(), "no server running") {
@@ -855,7 +895,7 @@ func readSessions(run func(args ...string) ([]string, error)) ([]Session, error)
 	}
 	rows, cut, err := readRows(func(nonce string) ([]string, error) {
 		return run("list-panes", "-a", "-F", rowFormat(nonce))
-	})
+	}, reap)
 	if err != nil {
 		return nil, err
 	}

@@ -29,7 +29,7 @@ type paneFocus struct {
 	stale bool // tmux may have written its own idea of focus since
 }
 
-const paneStateFormat = "#{pane_id}|#{pane_dead}|#{pane_pid}|#{session_id}|#{window_id}|#{pane_private_modes}"
+const paneStateFormat = "#{pane_id}" + sep + "#{pane_dead}" + sep + "#{pane_pid}" + sep + "#{session_id}" + sep + "#{window_id}" + sep + "#{pane_private_modes}"
 
 type paneState struct {
 	pane, pid       string
@@ -39,7 +39,7 @@ type paneState struct {
 
 // pane_private_modes needs tmux 3.8; older ones expand it empty, so no pane there is sent anything.
 func parsePaneState(line string) (paneState, bool) {
-	f := strings.Split(line, "|")
+	f := strings.Split(line, sep)
 	if len(f) != 6 || !ValidPaneID(f[0]) {
 		return paneState{}, false
 	}

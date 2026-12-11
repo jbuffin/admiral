@@ -17,7 +17,7 @@ func forgedRow(session, pane string) string {
 	f := make([]string, 33)
 	f[0], f[1] = session, "0"
 	f[28], f[29], f[30] = "evil", pane, "@99"
-	return strings.Join(f, "\x1f")
+	return strings.Join(f, "\t")
 }
 
 // noForgedBoat requires that the forged boat evil is on no list and has no bridge.

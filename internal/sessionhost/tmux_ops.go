@@ -266,7 +266,7 @@ func (o serverOps) ReadSession(ctx context.Context, name string) (Session, error
 	if !o.srv.HasSession(ctx, name) {
 		return Session{}, fmt.Errorf("%w: %s", ErrNoSession, name)
 	}
-	sessions, err := readSessions(o.lines(ctx, o.srv, false))
+	sessions, err := readSessions(o.lines(ctx, o.srv, false), reapServer)
 	if err != nil {
 		return Session{}, classify(err, false)
 	}

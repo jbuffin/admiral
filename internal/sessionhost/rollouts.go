@@ -111,12 +111,11 @@ func (s Server) SetSessionOption(ctx context.Context, session, name, value strin
 // ReadPaneFacts reads the options usage needs from one pane in one call: its transcript option, its start
 // command and its rollout list. Any of them may be empty.
 func (s Server) ReadPaneFacts(ctx context.Context, pane string) (transcript, startCmd, rollouts string, err error) {
-	const sep = "\x1f"
 	if err := refuseEncoded(pane); err != nil {
 		return "", "", "", err
 	}
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane,
-		"#{" + TranscriptOption + "}" + sep + "#{pane_start_command}" + sep + "#{" + RolloutsOption + "}"}})
+		unprintable("#{"+TranscriptOption+"}") + sep + "#{s/" + ctrl + "/ /:pane_start_command}" + sep + "#{" + RolloutsOption + "}"}})
 	if err != nil {
 		return "", "", "", err
 	}
