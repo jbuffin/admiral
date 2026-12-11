@@ -211,6 +211,22 @@ func TestExecutableWriteNamesEveryShape(t *testing.T) {
 
 var checkCases = []check{
 	{
+		name: "unit-test-sleep",
+		hint: "wait on a channel, a gate or an injected clock, not time.Sleep (docs/agents/testing.md); lower scripts/checks/unit-test-sleep.baseline when a count drops",
+		bad: map[string]string{
+			"scripts/checks/unit-test-sleep.baseline": "internal/a/a_test.go 1\n",
+			"internal/a/a_test.go":                    "time.Sleep(1)\ntime.Sleep(2)\n",
+		},
+		want: "internal/a/a_test.go: 2 time.Sleep, 1 allowed",
+		clean: map[string]string{
+			"scripts/checks/unit-test-sleep.baseline": "internal/a/a_test.go 1\n",
+			"internal/a/a_test.go":                    "time.Sleep(1)\n",
+			"internal/a/a.go":                         "time.Sleep(1)\n", // not a test
+			"e2e/b_test.go":                           "time.Sleep(1)\n", // e2e has its own checks
+			"internal/c/c_test.go":                    "clock.Sleep(1)\n",
+		},
+	},
+	{
 		name: "issue-number-in-comment",
 		hint: "issue numbers belong in the commit or PR, not a comment",
 		bad:  map[string]string{"web/src/a.ts": "// ok\n// fixes #" + "12\n"},
