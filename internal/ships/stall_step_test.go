@@ -2,6 +2,8 @@
 package ships
 
 import (
+	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +122,41 @@ func TestStallStep(t *testing.T) {
 			d.post()
 			d.sight.nudge = state.MessageUndelivered
 			d.see("dropped", time.Second, stallNone)
+			d.see("later", time.Hour, stallNone)
+			d.stop("two")
+			d.see("the next stop", time.Second, stallNone)
+			d.see("due there", stallWaitDefault, stallNudge)
+		}},
+		{"a nudge refused for good gives the stall up once", func(d *stallDrive) {
+			for _, code := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+				d.see("due", stallWaitDefault, stallNudge)
+				if got := d.st.answer(code); got != stallGiveUp {
+					d.t.Fatalf("%d: act = %d, want the give-up", code, got)
+				}
+				d.see("told once", time.Hour, stallNone)
+				// No nudge was typed, so the next stop is a stall of its own.
+				d.stop(strconv.Itoa(code))
+				d.see("the next stop", time.Second, stallNone)
+			}
+		}},
+		{"a stop that moved on gets no nudge and no give-up", func(d *stallDrive) {
+			d.see("due", stallWaitDefault, stallNudge)
+			if got := d.st.answer(http.StatusConflict); got != stallNone || d.st.gaveUp {
+				d.t.Fatalf("act = %d, gaveUp = %t, want neither", got, d.st.gaveUp)
+			}
+			d.see("later", time.Hour, stallNone)
+			d.stop("two")
+			d.see("the next stop", time.Second, stallNone)
+			d.see("due there", stallWaitDefault, stallNudge)
+		}},
+		{"a nudge that could not be stored yet is asked for again", func(d *stallDrive) {
+			d.see("due", stallWaitDefault, stallNudge)
+			d.st.answer(0)
+			d.see("the next pass", time.Second, stallNudge)
+		}},
+		{"a sign that was not the ship's own leaves its stop alone", func(d *stallDrive) {
+			d.see("due", stallWaitDefault, stallNudge)
+			d.st.disown()
 			d.see("later", time.Hour, stallNone)
 			d.stop("two")
 			d.see("the next stop", time.Second, stallNone)

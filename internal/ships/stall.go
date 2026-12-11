@@ -107,6 +107,26 @@ func (st *stall) observe(in stallSight, now time.Time, wait time.Duration) (stal
 	return stallNudge, sign
 }
 
+// answer moves the stall on by how storing the due nudge went: 200 stored it, 0 says to ask again, 409 that the stop has moved on.
+// A refusal that will not pass gives the stall up.
+func (st *stall) answer(code int) stallAct {
+	if code == 0 || code == http.StatusOK {
+		return stallNone
+	}
+	st.spent = true
+	if code != http.StatusForbidden && code != http.StatusTooManyRequests {
+		return stallNone
+	}
+	st.gaveUp = true
+	return stallGiveUp
+}
+
+// disown ends a stall whose sign was not the ship's own, and leaves its stop alone from then on.
+func (st *stall) disown() {
+	st.end()
+	st.spent = true
+}
+
 // signOf is the sign that sess is stalled, "" when it is not. crewDone says the stall already saw its last crew boat go idle.
 func signOf(sess sessionhost.Session, reported, crewDone bool) string {
 	if !waitsAtEndedTurn(sess) {
@@ -181,9 +201,8 @@ func (s *Service) checkStall(sess sessionhost.Session, now time.Time, wait time.
 	case err != nil:
 		return
 	case sign == "":
-		// Only an inherited mark said so: this stop is not asked about again.
-		st.end()
-		st.spent = true
+		// Only an inherited mark said so.
+		st.disown()
 	case act == stallGiveUp:
 		s.giveUp(sess, st, "")
 	default:
@@ -267,17 +286,12 @@ func (s *Service) dropNudge(name string, msg state.AdmiralBotMessage) {
 func (s *Service) nudge(sess sessionhost.Session, st *stall, sign string) {
 	name := sess.Name
 	msg, code, why := s.addNudge(name, st.stop, sign)
-	switch code {
-	case 0:
-		return
-	case http.StatusOK:
-	case http.StatusConflict:
-		st.spent = true
-		return
-	default:
-		st.spent = true
-		fmt.Fprintf(s.log(), "admiral: ship %s: stalled, and not nudged: %s\n", name, why)
-		if code == http.StatusForbidden || code == http.StatusTooManyRequests {
+	act := st.answer(code)
+	if code != http.StatusOK {
+		if code != 0 && code != http.StatusConflict {
+			fmt.Fprintf(s.log(), "admiral: ship %s: stalled, and not nudged: %s\n", name, why)
+		}
+		if act == stallGiveUp {
 			s.giveUp(sess, st, why)
 		}
 		return
