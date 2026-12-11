@@ -55,8 +55,8 @@
 #     --admin and --auto above all: Admiral never bypasses a rule. On success it
 #     writes MERGED into pr_state/KEY of the URL (the poll then sees the merge)
 #     and exits 0. With $FAKEGH_DIR/pr_merge.fail it exits 1 and prints that file
-#     on stderr, merging nothing. With $FAKEGH_DIR/pr_merge.sleep it sleeps that
-#     many seconds first, so a second merge can arrive while this one runs.
+#     on stderr, merging nothing. While $FAKEGH_DIR/pr_merge.hold exists it waits
+#     first, so a test can look at the merge while it runs.
 #
 #   gh pr update-branch URL
 #     the Update branch act's merge of a PR's base into its head. The URL must
@@ -293,7 +293,7 @@ pr)
 		[ -n "$prurl" ] || { echo "fakegh: gh pr merge needs the pull request's URL" >&2; exit 2; }
 		[ "$nmethod" = 1 ] || { echo "fakegh: gh pr merge needs exactly one of --merge, --squash, --rebase" >&2; exit 2; }
 		echo "$method" > "$call_dir/method"
-		[ -s "$FAKEGH_DIR/pr_merge.sleep" ] && sleep "$(cat "$FAKEGH_DIR/pr_merge.sleep")"
+		while [ -e "$FAKEGH_DIR/pr_merge.hold" ]; do sleep 0.05; done
 		if [ -e "$FAKEGH_DIR/pr_merge.fail" ]; then
 			cat "$FAKEGH_DIR/pr_merge.fail" >&2
 			exit 1

@@ -550,9 +550,11 @@ export function seedMergeMethod(a: Admiral, method: 'merge' | 'squash' | 'rebase
   writeFileSync(join(a.home, 'fakegh', 'default_merge_method'), method.toUpperCase() + '\n');
 }
 
-/** The fake gh sleeps this many seconds inside `gh pr merge`, so the button stays busy while a test looks. */
-export function ghMergeSlow(a: Admiral, seconds: number) {
-  writeFileSync(join(a.home, 'fakegh', 'pr_merge.sleep'), `${seconds}\n`);
+/** The fake gh holds every `gh pr merge` until the returned call releases it. */
+export function ghMergeHold(a: Admiral) {
+  const gate = join(a.home, 'fakegh', 'pr_merge.hold');
+  writeFileSync(gate, '');
+  return () => rmSync(gate);
 }
 
 /** The argv (after `gh`) of every merge call the fake gh recorded: `pr merge` and `stack merge`. */
