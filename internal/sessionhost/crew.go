@@ -151,6 +151,10 @@ func ReadCrew(tmux, sock, session string) ([]Crew, error) {
 		}
 		return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
 	}
+	return crewFrom(run, session)
+}
+
+func crewFrom(run func(args ...string) ([]string, error), session string) ([]Crew, error) {
 	rows, _, err := readRows(func(nonce string) ([]string, error) { // a boat still cut is left out
 		return run("list-panes", "-s", "-t", "="+session+":", "-F", rowFormat(nonce))
 	}, func() { _, _ = run(reapArgs...) })
