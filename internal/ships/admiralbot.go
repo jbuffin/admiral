@@ -218,7 +218,7 @@ func (s *Service) aboutToEnd(sess sessionhost.Session) bool {
 	if st == nil || st.stamp != stamp {
 		return true
 	}
-	return st.result == "done" && (len(st.pending) > 0 && s.GitHub != nil || moorsOn(st, carried) || finishesWithoutPR(sess.Options) && finishesOn(st))
+	return st.result == "done" && (len(st.pending) > 0 && s.GitHub != nil || moorsOn(st, carried) && !(st.tried && st.over) || finishesWithoutPR(sess.Options) && finishesOn(st))
 }
 
 // deliverMessage types the ship's oldest waiting message, under the ship's lock so no ending runs beside it.

@@ -25,6 +25,7 @@ type openState struct {
 	prs    []string          // the report's PRs that GitHub confirms open, in report order
 	heads  map[string]string // head branch by PR URL, as GitHub answered
 	tried  bool              // a moor was attempted for this report
+	over   bool              // that attempt has returned, so while tried nothing more will moor the ship on it
 
 	pending  []string // the report's PRs until GitHub answers
 	inflight bool
@@ -170,7 +171,7 @@ func (s *Service) autoMoor(ctx context.Context) {
 		due := st != nil && !st.tried && moorsOn(st, carried)
 		var prs []string
 		if due {
-			st.tried = true
+			st.tried, st.over = true, false
 			prs = withCarried(carried, st.prs)
 		}
 		s.openMu.Unlock()
@@ -181,6 +182,9 @@ func (s *Service) autoMoor(ctx context.Context) {
 		go func() {
 			defer s.settleWG.Done()
 			s.moorOrResolve(ctx, sess, st, prs)
+			s.openMu.Lock()
+			st.over = true
+			s.openMu.Unlock()
 		}()
 	}
 }

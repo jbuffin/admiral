@@ -814,3 +814,26 @@ func writeFile(t *testing.T, name string, data []byte) string {
 	}
 	return p
 }
+
+// Nothing tries to moor on that report again, so the message would otherwise wait for ever.
+func TestAMessageIsTypedIntoAShipWhoseMoorRecordCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	l := newLiveRig(t, false)
+	r := newMsgRig(t, l.nextRig)
+	moored := filepath.Dir(l.mooredFile())
+	if err := os.MkdirAll(moored, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(moored, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(moored, 0o700) })
+	r.run()
+	r.turn(t, "working", "")
+	r.mustSend(t, "alpha")
+	l.writeReport(t, "done", livePR7)
+	r.until(t, "GitHub to confirm the PR", func() bool { s, _, _ := l.wire(t); return len(s.OpenPRs) == 1 })
+
+	r.endTurn(t)
+	r.delivered(t, "alpha")
+}
