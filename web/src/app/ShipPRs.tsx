@@ -319,7 +319,7 @@ function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; o
           <span id={labelId} class="label">
             Auto-merge
           </span>
-          <span id={hintId}>Merges PRs this ship opened, once GitHub allows it.</span>
+          <span id={hintId}>Merges PRs this ship opened, once GitHub allows it and checks pass.</span>
         </div>
         <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} disabled={locked} onClick={() => void toggle()}>
           <span class="track" aria-hidden="true" />

@@ -166,7 +166,8 @@
 #     With no mergeStateStatus in pr_events, it is what GitHub gives on a base
 #     that requires an approval and green checks: DIRTY when CONFLICTING,
 #     UNKNOWN when mergeable is, CLEAN when approved, green and MERGEABLE, and
-#     BLOCKED otherwise.
+#     BLOCKED otherwise. With no headRefOid in pr_events, the head is the PR's
+#     number padded to 40 digits, since GitHub always names one.
 #     $FAKEGH_DIR/viewer holds the login of data.viewer (none: fake-viewer).
 #       pr_notfound/KEY   any content: NOT_FOUND for this PR even with a state
 #       repo_notfound/OWNER_NAME  any content: the repository itself is NOT_FOUND
@@ -682,6 +683,10 @@ EOF3
 					esac
 					extra="$extra,\"mergeStateStatus\":\"$ms\""
 					;;
+				esac
+				case "$extra" in
+				*'"headRefOid"'*) ;;
+				*) extra="$extra,\"headRefOid\":\"$(printf '%040d' "$num")\"" ;;
 				esac
 				node="{\"state\":\"$st\",\"reviewDecision\":$rv,\"mergeable\":$mg,\"statusCheckRollup\":$ck$extra}"
 			fi

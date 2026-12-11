@@ -105,7 +105,7 @@ func TestMergeOfAStackWithALayerThatStoppedBeingReadyIsRefusedAndRunsNoMerge(t *
 	st := readyStatus()
 	st.MergeState = "BLOCKED"
 	r.g.set(layerURL(9), st)
-	r.refused(t, r.merge("{}"), http.StatusConflict, "not ready")
+	r.refused(t, r.merge("{}"), http.StatusConflict, "short of Admiral's merge bar")
 	r.noMergedOutcome(t)
 }
 
@@ -121,7 +121,7 @@ func TestMergeOfASinglePRThatGitHubNowBlocksAfterTheLastPollIsRefused(t *testing
 	st.Review = "CHANGES_REQUESTED"
 	st.MergeState = "BLOCKED"
 	r.g.set(layerURL(7), st)
-	r.refused(t, r.merge("{}"), http.StatusConflict, "not ready")
+	r.refused(t, r.merge("{}"), http.StatusConflict, "short of Admiral's merge bar")
 	r.noMergedOutcome(t)
 }
 

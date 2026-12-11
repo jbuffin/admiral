@@ -117,12 +117,13 @@ func TestAutoMergePollLandsOnlyWhatIsReady(t *testing.T) {
 		layers  []moor.Status
 		want    []string
 	}{
-		"a ready stack lands whole":               {stackedDetails(2), []moor.Status{ownStatus(), ownStatus()}, []string{"stack 4 squash"}},
-		"a stack with an unready layer waits":     {stackedDetails(2), []moor.Status{ownStatus(), pendingStatus()}, nil},
-		"a stack conflicting with its base waits": {stackedDetails(2), []moor.Status{ownStatus(), conflicting}, nil},
-		"independent PRs land only the ready one": {independentDetails(2), []moor.Status{pendingStatus(), ownStatus()}, []string{"pr " + nine + " squash"}},
-		"chained PRs wait":                        {chainedDetails(2), []moor.Status{ownStatus(), ownStatus()}, nil},
-		"an unreadable shape waits":               {nil, []moor.Status{ownStatus(), ownStatus()}, nil},
+		"a ready stack lands whole":                   {stackedDetails(2), []moor.Status{ownStatus(), ownStatus()}, []string{"stack 4 squash"}},
+		"a stack with an unready layer waits":         {stackedDetails(2), []moor.Status{ownStatus(), pendingStatus()}, nil},
+		"a stack with a failing optional check waits": {stackedDetails(2), []moor.Status{ownStatus(), withChecks("FAILURE", "UNSTABLE")}, nil},
+		"a stack conflicting with its base waits":     {stackedDetails(2), []moor.Status{ownStatus(), conflicting}, nil},
+		"independent PRs land only the ready one":     {independentDetails(2), []moor.Status{pendingStatus(), ownStatus()}, []string{"pr " + nine + " squash"}},
+		"chained PRs wait":                            {chainedDetails(2), []moor.Status{ownStatus(), ownStatus()}, nil},
+		"an unreadable shape waits":                   {nil, []moor.Status{ownStatus(), ownStatus()}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, g, control := autoRig(t, c.details)
@@ -208,7 +209,7 @@ func TestAutoMergePollDoesNotRetryAFailedMergeUntilTheStatusChanges(t *testing.T
 	}
 
 	changed := ownStatus()
-	changed.MergeState = "UNSTABLE"
+	changed.MergeState = "HAS_HOOKS"
 	g.set(prSeven, changed)
 	f.s.PollMoored(context.Background())
 	waitUntil(t, "a second attempt once the status changed", func() bool { return len(g.mergeLog()) == 2 })
@@ -701,8 +702,8 @@ func TestAMixedShipsOwnStackThatConflictsWithItsBaseIsNotMerged(t *testing.T) {
 
 	rec := serveWithToken(guardedMux(f.s), "POST", "/api/ships/"+session+"/merge", `{}`, "fake-token-merge")
 
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not ready") {
-		t.Errorf("merge = %d %s, want 409 not ready", rec.Code, rec.Body)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "short of Admiral's merge bar") {
+		t.Errorf("merge = %d %s, want 409 short of the merge bar", rec.Code, rec.Body)
 	}
 	if len(ck.requests()) != 1 {
 		t.Errorf("base checks = %+v, want one of the own stack", ck.requests())

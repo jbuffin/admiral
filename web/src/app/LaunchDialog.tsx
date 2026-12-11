@@ -502,7 +502,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
             <label class="check">
               <input type="checkbox" checked={autoMerge} disabled={!autopilot} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
               <span>
-                Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it</span>
+                Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it and checks pass</span>
               </span>
             </label>
           )}

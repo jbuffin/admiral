@@ -27,7 +27,7 @@ function reasonWords(base?: string): Record<string, string> {
     changes_requested: 'changes requested',
     review_required: 'waiting on a required review',
     unknown: 'GitHub is still checking whether it can merge',
-    held: `held by a rule on ${b}`,
+    held: `held by GitHub on ${b}`,
   };
 }
 
@@ -213,7 +213,7 @@ export function fixLine(fix: FixOffer | undefined): string {
 /** Whether a PR's feedback bar offers Answer review: the ship's Fix round takes the feedback with it, so Fix replaces it. */
 export const showAnswerReview = (pr: MooredPR, fix: FixOffer | undefined): boolean => !fix && feedbackBarText(pr) !== '';
 
-/** What GitHub won't merge a PR for, in plain words and in the server's order; `base` is its base branch when the detail is read. Only a behind PR the server read a strict base for says the base requires it. */
+/** What Admiral won't merge a PR for, in plain words and in the server's order; `base` is its base branch when the detail is read. Only a behind PR the server read a strict base for says the base requires it. */
 export function mergeReasonLines(pr: MooredPR, base?: string): string[] {
   const words = reasonWords(base);
   const needsBase = `${base || 'Its base'} requires branches to be up to date before they merge.`;

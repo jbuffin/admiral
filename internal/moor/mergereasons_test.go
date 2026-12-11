@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestViewServesWhyGitHubWontMergeAnOpenPR(t *testing.T) {
+func TestViewServesAnOpenPRsMergeProblems(t *testing.T) {
 	const url = "https://github.com/acme/widgets/pull/7"
 	open := func(mod func(*Status)) Status {
 		st := Status{State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeState: "CLEAN"}
@@ -26,6 +26,14 @@ func TestViewServesWhyGitHubWontMergeAnOpenPR(t *testing.T) {
 		"an errored check":                       {open(func(s *Status) { s.Checks, s.MergeState = "ERROR", "BLOCKED" }), []string{"checks_failing"}},
 		"a check still running":                  {open(func(s *Status) { s.Checks, s.MergeState = "PENDING", "BLOCKED" }), []string{"checks_pending"}},
 		"a check still expected":                 {open(func(s *Status) { s.Checks, s.MergeState = "EXPECTED", "BLOCKED" }), []string{"checks_pending"}},
+		"an optional check failing":              {open(func(s *Status) { s.Checks, s.MergeState = "FAILURE", "UNSTABLE" }), []string{"checks_failing"}},
+		"an optional check errored":              {open(func(s *Status) { s.Checks, s.MergeState = "ERROR", "UNSTABLE" }), []string{"checks_failing"}},
+		"an optional check still running":        {open(func(s *Status) { s.Checks, s.MergeState = "PENDING", "UNSTABLE" }), []string{"checks_pending"}},
+		"an optional check still expected":       {open(func(s *Status) { s.Checks, s.MergeState = "EXPECTED", "UNSTABLE" }), []string{"checks_pending"}},
+		"a check running on a clean PR":          {open(func(s *Status) { s.Checks = "PENDING" }), []string{"checks_pending"}},
+		"a check failing on a PR with hooks":     {open(func(s *Status) { s.Checks, s.MergeState = "FAILURE", "HAS_HOOKS" }), []string{"checks_failing"}},
+		"unstable with a green rollup":           {open(func(s *Status) { s.MergeState = "UNSTABLE" }), []string{"held"}},
+		"unstable with no checks":                {open(func(s *Status) { s.Checks, s.MergeState = "", "UNSTABLE" }), []string{"held"}},
 		"changes requested":                      {open(func(s *Status) { s.Review, s.MergeState = "CHANGES_REQUESTED", "BLOCKED" }), []string{"changes_requested"}},
 		"a review still required":                {open(func(s *Status) { s.Review, s.MergeState = "REVIEW_REQUIRED", "BLOCKED" }), []string{"review_required"}},
 		"GitHub still computing mergeable":       {open(func(s *Status) { s.Mergeable, s.MergeState = "UNKNOWN", "UNKNOWN" }), []string{"unknown"}},
