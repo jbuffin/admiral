@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const fakeBrew = "/fake/bin/brew"
@@ -496,9 +498,7 @@ func TestAnUpgradeStartedDuringTheRestartsVersionCheckStopsTheRestart(t *testing
 func TestProbeVersionReadsWhatVersionPrints(t *testing.T) {
 	script := func(body string) string {
 		path := filepath.Join(t.TempDir(), "admiral")
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testexe.Write(t, path, "#!/bin/sh\n"+body+"\n")
 		return path
 	}
 	// The line `admiral --version` prints, with a release's version stamp.
@@ -661,9 +661,7 @@ func keg(t *testing.T, versions ...string) string {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "admiral"), []byte(v), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testexe.Write(t, filepath.Join(dir, "admiral"), v)
 	}
 	return root
 }
@@ -747,9 +745,7 @@ func TestStablePathIsNotFoundOutsideACellar(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(exe, nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "")
 	if got, ok := StablePath(exe, prefixIs(dir), ""); ok {
 		t.Fatalf("StablePath = %q, want none for a binary that is not a Homebrew keg's", got)
 	}

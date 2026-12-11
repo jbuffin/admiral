@@ -13,6 +13,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // restarted is a second service on f's home, as Admiral is after a restart.
@@ -202,17 +203,17 @@ func TestReadySeenHoldsWhileGitHubHasNotSaidWhetherTheStackMerges(t *testing.T) 
 func TestReadySeenStaysAsStoredWhenItCannotBeCleared(t *testing.T) {
 	t.Parallel()
 	f, g, _ := seenReadyShip(t)
-	if err := os.Chmod(f.home, 0o500); err != nil {
+	if err := testexe.ChmodDir(f.home, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(f.home, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(f.home, 0o700) })
 	blocked := readyStatus()
 	blocked.Checks, blocked.MergeState = "PENDING", "BLOCKED"
 	g.set(prSeven, blocked)
 	f.s.PollMoored(context.Background())
 	f.wantReadySeen(t, "Saltpaw", true, "the store could not be written")
 
-	if err := os.Chmod(f.home, 0o700); err != nil {
+	if err := testexe.ChmodDir(f.home, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	f.restarted(t, g).wantReadySeen(t, "Saltpaw", true, "after a restart, as stored")

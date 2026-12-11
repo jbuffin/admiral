@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // shipNoteRig is a ship's environment with a tmux on PATH that logs any call, so a test sees whether the note touched tmux.
@@ -26,9 +27,7 @@ func newShipNoteRig(t *testing.T, ship string) *shipNoteRig {
 	r.tmuxLog = filepath.Join(t.TempDir(), "tmux.log")
 	// The log spells a call without the server flags and with the short command name, which is what the checks name.
 	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -u) shift;; -f|-S) shift 2;; *) break;; esac; done\n[ \"$1\" = set-option ] && { shift; set -- set \"$@\"; }\necho \"$@\" >> '" + r.tmuxLog + "'\n"
-	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "tmux"), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", r.user)
 	t.Setenv("ADMIRAL_HOME", "")

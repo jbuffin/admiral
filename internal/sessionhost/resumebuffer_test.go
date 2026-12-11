@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Paste is how a resume prompt of more than one line goes in, so its buffer keeps the name that says so.
@@ -16,9 +17,7 @@ func TestPasteLoadsAResumeBuffer(t *testing.T) {
 	dir := t.TempDir()
 	tmux, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "log")
 	script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncat > /dev/null\n"
-	if err := os.WriteFile(tmux, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, script)
 	if err := sessionhost.OpenAt(tmux, "unused").Paste(context.Background(), "%1", "one\ntwo", true); err != nil {
 		t.Fatalf("Paste: %v", err)
 	}

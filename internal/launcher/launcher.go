@@ -269,6 +269,10 @@ type Fleets interface {
 	// AwaitRead waits for the fleet's server, and only up to a bound for the others.
 	AwaitRead(ctx context.Context, fleet string) error
 	Snapshot() (sessions []sessionhost.Session, lost map[string]bool)
+	// Unreadable is the sessions a server holds whose rows it could not read.
+	Unreadable() []string
+	// SyncSocket reads one server's view again.
+	SyncSocket(ctx context.Context, socket string) error
 }
 
 var _ Fleets = sessionhost.SessionHost(nil)
@@ -899,6 +903,36 @@ func (l *Launcher) socketsOf(session string) []string {
 	return out
 }
 
+// serversRunning is the sockets whose tmux has the session now: the view lags tmux and can cut a row, so each server
+// that lists it, or could be the one with the unread row, is asked. No yes and a server unanswered is an error.
+func (l *Launcher) serversRunning(session, own string) ([]string, error) {
+	asked := l.socketsOf(session)
+	if slices.Contains(l.Fleets.Unreadable(), session) {
+		for _, sock := range []string{own, l.Socket} {
+			if sock != "" && !slices.Contains(asked, sock) {
+				asked = append(asked, sock)
+			}
+		}
+	}
+	var running []string
+	var unanswered error
+	for _, sock := range asked {
+		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+		has, err := sessionhost.OpenAt(l.Tmux, sock).HasSession(ctx, session)
+		cancel()
+		switch {
+		case err != nil:
+			unanswered = err
+		case has:
+			running = append(running, sock)
+		}
+	}
+	if len(running) > 0 {
+		return running, nil
+	}
+	return nil, unanswered
+}
+
 // releaseName gives the name back once the live names show its session, or the launch made none. A view that does not
 // show it yet keeps the name until a later pick sees it there, or finds the session ended on its server.
 func (l *Launcher) releaseName(session, sock string, created bool) {
@@ -922,13 +956,12 @@ func (l *Launcher) listedOn(sock, session string) bool {
 
 // syncOn reads one server's view again, so what was just started there is listed; it never waits on another server.
 func (l *Launcher) syncOn(sock string) {
-	if s, ok := l.Fleets.(interface {
-		SyncSocket(context.Context, string) error
-	}); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		defer cancel()
-		_ = s.SyncSocket(ctx, sock)
+	if l.Fleets == nil {
+		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	_ = l.Fleets.SyncSocket(ctx, sock)
 }
 
 // liveNames is the live sessions and ship names: of every server when Fleets is set, a lost one's held rows
@@ -949,10 +982,8 @@ func (l *Launcher) liveNames() (sessions, shipNames map[string]bool, err error) 
 	for _, r := range rows {
 		sessions[r.Name], shipNames[r.Options["name"]] = true, true
 	}
-	if u, ok := l.Fleets.(interface{ Unreadable() []string }); ok {
-		for _, n := range u.Unreadable() {
-			sessions[n] = true
-		}
+	for _, n := range l.Fleets.Unreadable() {
+		sessions[n] = true
 	}
 	return sessions, shipNames, nil
 }

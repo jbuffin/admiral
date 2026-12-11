@@ -16,6 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fleetLaunch is a fleetFixture whose Launcher starts ships through the Set, with a claude that stays up.
@@ -35,9 +36,7 @@ func launchOn(t *testing.T, f *fleetFixture) *fleetLaunch {
 	t.Helper()
 	exe := filepath.Join(f.short, "fake-claude")
 	script := "#!/bin/sh\ncase \"$1\" in --version) echo \"2.1.300 (Claude Code)\"; exit 0;; esac\nexec cat\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, script)
 	root := filepath.Join(f.short, "src")
 	checkout := filepath.Join(root, "widgets")
 	if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o755); err != nil {
@@ -97,9 +96,7 @@ func TestAFleetShipsPaneAndCrewWindowNameItsFleetsSocket(t *testing.T) {
 	say := `echo "sock=$ADMIRAL_TMUX_SOCKET;"; exec cat`
 	exe := filepath.Join(f.short, "fake-claude")
 	script := "#!/bin/sh\ncase \"$1\" in --version) echo \"2.1.300 (Claude Code)\"; exit 0;; esac\n" + say + "\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, script)
 	work := f.fleetSock("work")
 
 	session := f.launch(t, "work")

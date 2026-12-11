@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/judge"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // flt is a fleet with no harnesses: enough for a guard refusal, which looks no further.
@@ -22,9 +23,7 @@ func flt(key, name string) config.Fleet { return config.Fleet{Key: key, Name: na
 func claudeFleet(t *testing.T, key, name string) config.Fleet {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\n")
 	return config.Fleet{Key: key, Name: name, Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true}}}
 }
 

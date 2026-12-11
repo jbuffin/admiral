@@ -19,6 +19,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/judge"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // judgeIntro is the prompt's first line, which is how the fake harness knows the call.
@@ -303,9 +304,7 @@ func claudeScript(t *testing.T, structured string, code int) (exe, ran string) {
 		t.Fatal(err)
 	}
 	script := fmt.Sprintf("#!/bin/sh\nPATH=/usr/bin:/bin\nid=$(sed -n 's/^- \\(p[0-9]*\\): .*/\\1/p' | head -n 1)\n: >'%s'\nsed \"s/PID/$id/g\" '%s'\nexit %d\n", ran, reply, code)
-	if err := os.WriteFile(exe, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, script)
 	return exe, ran
 }
 

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const autoControl = "https://github.com/acme/gadgets/pull/1"
@@ -622,10 +622,10 @@ func TestAutoMergeToggleOffLeavesTheSwitchOnWhenItCannotBeStored(t *testing.T) {
 	mux := guardedMux(f.s)
 	wantToggled(t, toggle(mux, session, `{"on":true}`), true)
 	dir := filepath.Join(f.home, "moored")
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := testexe.ChmodDir(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
 
 	rec := toggle(mux, session, `{"on":false}`)
 

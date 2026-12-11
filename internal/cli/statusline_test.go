@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type slRig struct {
@@ -194,10 +195,7 @@ func TestStatuslineDoesNotRunItself(t *testing.T) {
 	r := newSLRig(t)
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "ran")
-	r.writeFile(filepath.Join(bin, "admiral"), "#!/bin/sh\ntouch "+marker+"\necho recursed\n")
-	if err := os.Chmod(filepath.Join(bin, "admiral"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "admiral"), "#!/bin/sh\ntouch "+marker+"\necho recursed\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	r.userStatusLine("admiral statusline")
 	if got := r.run(sample(t)); got != "" {
@@ -458,10 +456,7 @@ func TestStatuslineEndsARecursionByAnySpelling(t *testing.T) {
 	// Not even the spelling check runs the line, so a fake admiral on PATH is never reached.
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "ran")
-	r.writeFile(filepath.Join(bin, "admiral"), "#!/bin/sh\ntouch "+marker+"\n")
-	if err := os.Chmod(filepath.Join(bin, "admiral"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "admiral"), "#!/bin/sh\ntouch "+marker+"\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, line := range []string{"exec admiral statusline", "ADMIRAL_HOME=/x admiral statusline --chat"} {
 		r.userStatusLine(line)
@@ -561,10 +556,7 @@ func TestStatuslineAHungTmuxDoesNotStopTheEngineersLine(t *testing.T) {
 	r := newSLRig(t)
 	r.userStatusLine("echo mine")
 	bin := t.TempDir()
-	r.writeFile(filepath.Join(bin, "tmux"), "#!/bin/sh\nexec sleep 30\n")
-	if err := os.Chmod(filepath.Join(bin, "tmux"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "tmux"), "#!/bin/sh\nexec sleep 30\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// A named socket, or the write makes no tmux call and the deadline never runs.
 	t.Setenv("ADMIRAL_TMUX_SOCKET", filepath.Join(r.home, "tmux.sock"))

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // tmuxRun runs the real tmux on sock and gives its output without the trailing newline.
@@ -109,9 +111,7 @@ func TestSetPaneBatchesWritesEveryPaneInOneTmuxInvocation(t *testing.T) {
 	own, lead := newPane(t, tmux, sock, "own"), newPane(t, tmux, sock, "lead")
 	log, wrapper := filepath.Join(dir, "calls"), filepath.Join(dir, "tmux")
 	script := "#!/bin/sh\necho \"$*\" >> '" + log + "'\nexec '" + tmux + "' \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, wrapper, script)
 
 	err := OpenAt(wrapper, sock).SetPaneBatches(context.Background(), []PaneBatch{
 		{Pane: own, Options: []Option{{Name: "activity", Value: "now"}, {Name: "reason", Value: "stop", IfUnset: true}}},

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/crewapi"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestApplyNotesRefusesAnAppendIntoAFullScopeAndWritesNothingForAnyNote(t *testing.T) {
@@ -105,10 +106,10 @@ func TestApplyNotesPutsBackTheScopesAlreadyWrittenWhenALaterWriteFails(t *testin
 	existing := f.repoNotes("bosun", "acme/api", lines(2)...)
 	before := readFile(t, existing)
 	memory := f.memDir()
-	if err := os.Chmod(memory, 0o500); err != nil { // a new member's directory can't be made
+	if err := testexe.ChmodDir(memory, 0o500); err != nil { // a new member's directory can't be made
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(memory, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(memory, 0o700) })
 	err := crewapi.ApplyNotes(f.home, "work", []crewapi.NoteWrite{
 		{Member: "bosun", Repo: "acme/api", Line: "- " + note(100)}, // rewrites an existing file
 		{Member: "bosun", Line: "- " + note(101)},                   // creates bosun's fleet file

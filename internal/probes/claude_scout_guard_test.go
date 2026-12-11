@@ -11,6 +11,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // scoutHarness stands in for Claude Code asked to Write one file into the scout checkout: the guard's marker
@@ -47,7 +48,7 @@ exit 0
 func runScoutGuard(t *testing.T, mode string, fleetEnv map[string]string) guardRun {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "claude")
-	writeExe(t, exe, scoutHarness)
+	testexe.Write(t, exe, scoutHarness)
 	g := guardRun{home: home(t), log: t.TempDir()}
 	env := map[string]string{"PROBE_FAKE_LOG": g.log, "PROBE_FAKE_MODE": mode}
 	for k, v := range fleetEnv {

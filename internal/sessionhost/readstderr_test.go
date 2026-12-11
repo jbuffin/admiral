@@ -2,19 +2,17 @@ package sessionhost_test
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestPaneReadsLeaveOutWhatTmuxSaysOnStderr(t *testing.T) {
 	tmux := filepath.Join(t.TempDir(), "tmux")
 	script := "#!/bin/sh\ncase \"$*\" in *capture-pane*) echo screen ;; *) echo '%1|value' ;; esac\necho warning >&2\n"
-	if err := os.WriteFile(tmux, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, script)
 	ops := sessionhost.OpenAt(tmux, "unused")
 	ctx := context.Background()
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/routines"
 	"github.com/jbuffin/admiral/internal/standing"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type fakeStop struct {
@@ -210,16 +211,16 @@ func TestUndoWhoseRemovalFailsLeavesTheRecordUnmarkedAndARetryFinishesIt(t *test
 	u := newUndoRig(t)
 	rec := u.launch("calm-otter")
 	dir := u.clone("calm-otter")
-	if err := os.Chmod(dir, 0o555); err != nil { // a directory that cannot lose its entries
+	if err := testexe.ChmodDir(dir, 0o555); err != nil { // a directory that cannot lose its entries
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o755) })
 	code, body := u.do("POST", "/api/fleets/work/routines/"+u.routine.ID+"/runs/"+rec.ID+"/undo", "")
 	wantError(t, code, body, http.StatusInternalServerError)
 	if u.undone(rec.ID) {
 		t.Fatal("the record is marked though the clone is still there")
 	}
-	if err := os.Chmod(dir, 0o755); err != nil {
+	if err := testexe.ChmodDir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	u.stop.set(routines.ErrShipNotListed)

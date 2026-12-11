@@ -8,15 +8,14 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // tmux takes an empty target to mean the current pane, so a ship with no pane must never reach it.
 func TestACallWithNoPaneIDNeverRunsTmux(t *testing.T) {
 	dir := t.TempDir()
 	tmux, ran := filepath.Join(dir, "tmux"), filepath.Join(dir, "ran")
-	if err := os.WriteFile(tmux, []byte("#!/bin/sh\ncat >/dev/null\necho \"$*\" >> "+ran+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, "#!/bin/sh\ncat >/dev/null\necho \"$*\" >> "+ran+"\n")
 	ops := sessionhost.OpenAt(tmux, "unused")
 	ctx := context.Background()
 	_, captureErr := ops.Capture(ctx, "")

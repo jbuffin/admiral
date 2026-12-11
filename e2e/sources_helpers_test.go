@@ -20,6 +20,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The test plugin (e2e/testplugin/plugin.py) is steered through the flag
@@ -219,9 +220,7 @@ func (w *world) installPlugin(folder, manifestName string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "plugin.py"), code, 0o755); err != nil {
-		w.t.Fatal(err)
-	}
+	testexe.Write(w.t, filepath.Join(dir, "plugin.py"), string(code))
 	if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>`), 0o644); err != nil {
 		w.t.Fatal(err)
 	}

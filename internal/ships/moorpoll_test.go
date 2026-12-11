@@ -23,6 +23,7 @@ import (
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const (
@@ -781,10 +782,10 @@ func TestAMooredRecordThatCannotBeRemovedAnswers500AndStaysMoored(t *testing.T) 
 	session := f.moor(t, "Nelson", "work", prSeven)
 	f.s.List()
 	dir := filepath.Join(f.home, "moored")
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := testexe.ChmodDir(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
 	if os.Remove(filepath.Join(dir, "no-such")) == nil || os.Geteuid() == 0 {
 		t.Skip("a read-only directory does not stop this user")
 	}

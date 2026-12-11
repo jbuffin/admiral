@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // restGH is a gh that records each api call's argv, stdin and token variables and answers from files.
@@ -34,9 +36,7 @@ func newRestGH(t *testing.T, answer string) *restGH {
 	dir := t.TempDir()
 	gh := filepath.Join(dir, "gh")
 	for p, body := range map[string]string{gh: restGHScript, filepath.Join(dir, "answer"): answer} {
-		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testexe.Write(t, p, body)
 	}
 	return &restGH{dir: dir, gh: gh, env: append(os.Environ(), "FAKEGH_REST="+dir)}
 }

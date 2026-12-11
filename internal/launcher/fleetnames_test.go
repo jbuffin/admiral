@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // viewFleets is a Fleets that only has rows to show.
@@ -23,6 +24,9 @@ type viewFleets struct {
 
 func (viewFleets) EnsureFleet(context.Context, string) error { return nil }
 func (viewFleets) AwaitRead(context.Context, string) error   { return nil }
+func (viewFleets) Unreadable() []string                      { return nil }
+func (viewFleets) SyncSocket(context.Context, string) error  { return nil }
+
 func (v viewFleets) Snapshot() ([]sessionhost.Session, map[string]bool) {
 	return v.rows, v.lost
 }
@@ -80,9 +84,7 @@ func TestTwoLaunchesRacingForOneNameIntoTwoFleetsGetDifferentNames(t *testing.T)
 	home := tmuxtest.Dir(t, "fn")
 	fake := tmuxtest.New(t, home)
 	exe := filepath.Join(home, "fake-claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexec cat\n")
 	dir := filepath.Join(home, "src")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -172,9 +174,7 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 	home := tmuxtest.Dir(t, "fn")
 	fake := tmuxtest.New(t, home)
 	exe := filepath.Join(home, "fake-claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexec cat\n")
 	dir := filepath.Join(home, "src")
 	for _, d := range []string{dir, filepath.Join(home, "tmux")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -199,7 +199,11 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 	}
 	set := view.(*sessionhost.Set)
 	set.ReadBound = 50 * time.Millisecond
-	tmuxtest.Go(t, host.Run)
+	ctx := tmuxtest.Go(t, host.Run)
+	// A launch before the set runs is refused, and Ready would wait on work's first read, which never lands.
+	if err := host.AwaitRead(ctx, "home"); err != nil {
+		t.Fatal(err)
+	}
 	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: host, Config: func() *config.Config { return cfg }}
 	request := Request{Fleet: "home", Harness: "claude", Dir: dir, Skill: Skill{Kind: "none"}}
 
@@ -244,9 +248,7 @@ func TestANameHeldForASessionThatEndedUnlistedIsFreed(t *testing.T) {
 			home := tmuxtest.Dir(t, "fn")
 			sock := filepath.Join(home, "tmux", "work.sock")
 			exe := filepath.Join(home, "fake-claude")
-			if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testexe.Write(t, exe, "#!/bin/sh\nexec cat\n")
 			dir := filepath.Join(home, "src")
 			for _, d := range []string{dir, filepath.Dir(sock)} {
 				if err := os.MkdirAll(d, 0o700); err != nil {

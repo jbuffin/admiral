@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // How an in-pane command picks its tmux server and pane: ADMIRAL_* first, $TMUX/$TMUX_PANE for old ships, else nothing.
@@ -17,9 +19,7 @@ func newPaneTargetRig(t *testing.T) *paneTargetRig {
 	bin := t.TempDir()
 	r := &paneTargetRig{log: filepath.Join(t.TempDir(), "tmux.log")}
 	script := "#!/bin/sh\necho \"$@\" >> '" + r.log + "'\n"
-	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "tmux"), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, k := range []string{"TMUX", "TMUX_PANE", "ADMIRAL_SESSION_HOST", "ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_CHAT_FLEET"} {
 		t.Setenv(k, "")

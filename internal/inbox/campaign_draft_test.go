@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // draftHooks records what the item actions hand to the campaign creator and the chat.
@@ -83,9 +84,7 @@ func TestADraftFromAdmiralBotIsAnAdmiralItemCarryingTheDraftAndTheViaMarkerAndTo
 	s, _, _, mux, h := draftInbox(t)
 	gh := t.TempDir()
 	ran := filepath.Join(gh, "ran")
-	if err := os.WriteFile(filepath.Join(gh, "gh"), []byte("#!/bin/sh\ntouch "+ran+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(gh, "gh"), "#!/bin/sh\ntouch "+ran+"\n")
 	t.Setenv("PATH", gh+string(os.PathListSeparator)+os.Getenv("PATH"))
 	id := draftAsBot(t, mux, draftBody)
 	if _, err := os.Stat(ran); err == nil {
@@ -362,14 +361,14 @@ func TestAnAnswerThatCouldNotBeSavedAfterTheParentExistsIsRetriedWithoutFilingAS
 	s, home, url, mux, h := draftInbox(t)
 	id := draftAsBot(t, mux, draftBody)
 	dir := filepath.Join(home, "inbox", inbox.AdmiralSession)
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := testexe.ChmodDir(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	restored := false
 	restore := func() {
 		if !restored {
 			restored = true
-			_ = os.Chmod(dir, 0o700)
+			_ = testexe.ChmodDir(dir, 0o700)
 		}
 	}
 	t.Cleanup(restore)

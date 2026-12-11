@@ -15,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/skillindex"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 var identityVar = map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "copilot": "COPILOT_HOME"}
@@ -334,9 +335,7 @@ func TestAMissingBinaryIsAFailure(t *testing.T) {
 func TestARunThatHangsTimesOut(t *testing.T) {
 	r := newRig(t, "claude")
 	hang := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(hang, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, hang, "#!/bin/sh\nexec sleep 60\n")
 	d := r.dock()
 	d.Executable = hang
 	start := time.Now()

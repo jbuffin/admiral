@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestNewChatStartsAFreshSessionWhenTheOldOneIsAlreadyGone(t *testing.T) {
@@ -21,9 +23,7 @@ func TestNewChatStartsAFreshSessionWhenTheOldOneIsAlreadyGone(t *testing.T) {
 		"'" + r.svc.Tmux + "' \"$@\" || exit 1\n: > '" + killed + "'\necho \"can't find session: gone\" >&2\nexit 1;; esac\n" +
 		"exec '" + r.svc.Tmux + "' \"$@\"\n"
 	wrapper := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, wrapper, script)
 	r.svc.Tmux = wrapper
 	r.svc.Host = runHost(t, wrapper, r.svc.Socket)
 	r.svc.Launcher.Build = "9.9.9 def5678" // a new build makes New chat start a new session

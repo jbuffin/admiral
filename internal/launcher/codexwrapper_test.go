@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // installFakeWrapper puts a script where the launcher expects the admiral binary: it records its
@@ -21,9 +23,7 @@ func installFakeWrapper(t *testing.T, home string) string {
 	}
 	out := filepath.Join(home, "wrapper-argv")
 	script := "#!/bin/sh\nprintf '%s\\0' \"$@\" > " + out + ".part\nmv " + out + ".part " + out + "\nsleep 30\n"
-	if err := os.WriteFile(filepath.Join(home, "bin", "admiral"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(home, "bin", "admiral"), script)
 	return out
 }
 
@@ -34,9 +34,7 @@ func installPassThroughWrapper(t *testing.T, home string) {
 	if err := os.MkdirAll(filepath.Join(home, "bin"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "bin", "admiral"), []byte("#!/bin/sh\nshift 4\nexec \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(home, "bin", "admiral"), "#!/bin/sh\nshift 4\nexec \"$@\"\n")
 }
 
 func readNul(t *testing.T, path string) []string {

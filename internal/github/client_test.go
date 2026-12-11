@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fakeGH drives e2e/testdata/fakegh/gh through $FAKEGH_DIR.
@@ -158,9 +159,7 @@ func TestTokenErrors(t *testing.T) {
 func hangingGH(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\nexec sleep 5\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, "gh"), "#!/bin/sh\nexec sleep 5\n")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return dir
 }
@@ -607,9 +606,7 @@ func sorted(in []string) []string {
 func TestMergePRThatRunsPastItsLimitIsAnUnknownResult(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo fake-token-work-2; exit 0; fi\nexec sleep 5\n"
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, "gh"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := MergeTimeout
 	MergeTimeout = 300 * time.Millisecond
@@ -740,9 +737,7 @@ func TestLinkStackReturnsGhsMessageWhenGhFails(t *testing.T) {
 func TestLinkStackThatRunsPastItsLimitIsAnUnknownResult(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo fake-token-work-2; exit 0; fi\nexec sleep 5\n"
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, "gh"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := MergeTimeout
 	MergeTimeout = 300 * time.Millisecond

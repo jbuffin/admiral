@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // recordingGH writes every gh call's argv to a file as NUL-separated words, two NULs ending a call.
@@ -24,9 +25,7 @@ for a in "$@"; do printf '%s\0' "$a" >> "$REC"; done
 printf '\0\0' >> "$REC"
 echo '{"data":{"viewer":{"login":"fake-viewer"}}}'
 `
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, script)
 	return bin, rec
 }
 
@@ -105,9 +104,7 @@ func cannedGH(t *testing.T, stdout string, code int, stderr string) *Client {
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo fake-token-work-2; exit 0; fi\ncat " + body + "\necho '" + stderr + "' >&2\nexit " + strconv.Itoa(code) + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, script)
 	cl := NewClient("github.com", "", nil, os.Environ())
 	cl.Gh = bin
 	return cl

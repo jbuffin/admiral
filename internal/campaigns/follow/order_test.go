@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // listed seeds campaigns A to E: B is another fleet's and C has ended.
@@ -122,10 +123,10 @@ func TestReorderThatCannotBeSavedAnswers500AndKeepsTheListOrder(t *testing.T) {
 	t.Parallel()
 	r, ids := listed(t)
 	dir := filepath.Dir(r.svc.Store.path)
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := testexe.ChmodDir(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
 	code, body := r.do("PUT", "/api/campaigns/order", map[string]any{"ids": []string{ids["E"], ids["A"]}})
 	if code != http.StatusInternalServerError {
 		t.Errorf("PUT with an unwritable home = %d %s, want 500", code, body)

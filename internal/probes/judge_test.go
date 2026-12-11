@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // judgeHarness stands in for claude, codex and copilot (named by its file) on a judge call.
@@ -90,7 +91,7 @@ type jrig struct {
 func exeNamed(t *testing.T, name, body string) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), name)
-	writeExe(t, exe, body)
+	testexe.Write(t, exe, body)
 	return exe
 }
 

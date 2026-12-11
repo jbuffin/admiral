@@ -11,6 +11,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // lostStation lists alpha on fleet a and then loses the station, so a by-name write to alpha is refused.
@@ -25,9 +26,7 @@ func lostStation(t *testing.T) *fleetFixture {
 		}
 		fake := filepath.Join(short, "faketmux")
 		script := "#!/bin/sh\ncase \"$*\" in *\"" + filepath.Join(short, "tmux.sock") + "\"*) if [ -e \"" + deaf + "\" ]; then echo deaf >&2; exit 1; fi;; esac\nexec \"" + tmux + "\" \"$@\"\n"
-		if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testexe.Write(t, fake, script)
 		return fake
 	})
 	f.ship(t, f.fleetSock("a"), "alpha")

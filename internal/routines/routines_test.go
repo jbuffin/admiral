@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/routines"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 var t0 = time.Date(2026, 11, 12, 8, 0, 0, 0, time.UTC)
@@ -29,9 +30,7 @@ func newRig(t *testing.T) *rig {
 	t.Helper()
 	home := t.TempDir()
 	exe := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\n")
 	fleets := map[string]config.Fleet{}
 	for _, k := range []string{"work", "play"} {
 		fleets[k] = config.Fleet{Key: k, Name: k, Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true}}}
