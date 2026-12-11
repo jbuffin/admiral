@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// tmux before 3.5 prints most control bytes of a command's output as text, \x1f as \037.
+// tmux before 3.6 prints most control bytes of a command's output as text, \x1f as \037.
 func TestEveryReadSplitsWhatAnOlderTmuxPrints(t *testing.T) {
 	t.Parallel()
 	tmux, err := filepath.Abs("testdata/oldtmux")

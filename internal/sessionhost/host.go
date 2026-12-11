@@ -55,7 +55,7 @@ const Prefix = "@admiral-"
 
 const PollInterval = 500 * time.Millisecond
 
-// Every tmux prints a tab as it is; before 3.5 it prints \x1f in a command's output as the text \037.
+// With -u every tmux prints a tab as it is; before 3.6 it prints \x1f in a command's output as the text \037.
 const sep = "\t"
 
 // tmux prints option values raw, so an agent's newline could forge a row; unprintable is a

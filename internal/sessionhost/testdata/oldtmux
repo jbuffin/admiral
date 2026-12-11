@@ -1,5 +1,5 @@
 #!/bin/sh
-# Answers any call with its last argument (#{l:x} read as x), escaped as tmux 3.4 prints a
+# Answers any call with its last argument (#{l:x} read as x), escaped as tmux 3.4 and 3.5a print a
 # command's output: tab and newline stay, every other control byte reads as \ooo.
 for last; do :; done
 printf '%s\n' "$last" | sed 's/#{l:\([^}]*\)}/\1/g' | LC_ALL=C awk '{
