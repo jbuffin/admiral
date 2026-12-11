@@ -183,7 +183,7 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
     // The picker also shows with no list read when that leaves the home station unchecked.
     picker: !!view || (list !== undefined && (elsewhere || tapped.current)),
     line: chosen === null ? line : '',
-    // Launch waits for the list rather than going here while the home station is elsewhere.
-    blocked: chosen === null || (!tapped.current && target === undefined),
+    // Nothing is read or launched here while the list is unread or the pick has yet to move to the home station.
+    blocked: chosen === null || (!tapped.current && target !== chosen),
   };
 }

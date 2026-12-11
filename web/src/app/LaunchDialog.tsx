@@ -134,6 +134,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
   const target = `${lists('dirs')}\n${fleetKey}`;
+  // Preact cleans an effect up a frame after the render, so `live` alone lets in the answer of a station just left.
+  const shown = useRef(target);
+  shown.current = target;
   const docks = away ? away.docks : fleet.docks;
   // A station without the picked dock shows its first one, and never borrows this station's.
   const harness = docks.some((d) => d.harness === dockPick) ? dockPick : (docks[0]?.harness ?? (away ? '' : dockPick));
@@ -147,7 +150,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     const t = setTimeout(
       async () => {
         const r = await call<DirsAnswer>('POST', lists('dirs'), order ? { fleet: fleetKey, harness, source: order.source, order_id: order.id } : { fleet: fleetKey, harness, text });
-        if (!live) return;
+        if (!live || shown.current !== target) return;
         if (!r.ok) {
           dirsError.current = named(r.error);
           return setError(named(r.error));
@@ -181,7 +184,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, dir: dirForSkills });
     void call<SkillsAnswer>('GET', `${lists('skills')}?${q}`).then((r) => {
-      if (!live) return;
+      if (!live || shown.current !== target) return;
       if (!away) commodoreRun.read();
       if (!r.ok) return setRead({ key: readKey, error: named(r.error) });
       // Text that named a skill of the last list is that pick, which this list may keep or replace; other text stays and is still refused.
@@ -208,7 +211,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) });
     void call<CrewAnswer>('GET', `${lists('crew')}?${q}`).then((r) => {
-      if (!live) return;
+      if (!live || shown.current !== target) return;
       setCrewFailed(!r.ok);
       setCrewAnswer(r.ok ? r.data : null);
     });
@@ -224,7 +227,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) });
     void call<CrewAnswer>('GET', `${lists('crew')}?${q}`).then((r) => {
-      if (!live) return;
+      if (!live || shown.current !== target) return;
       setMembersFailed(!r.ok);
       setMembersAnswer(r.ok ? r.data : null);
     });
