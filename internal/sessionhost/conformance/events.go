@@ -28,7 +28,7 @@ func events(t *testing.T, factory Factory, bot string) {
 		ev := r.subscribe()
 		s := r.startShip("exit", true)
 		r.mustSession(s.name) // the host has seen the pane alive
-		r.finish(s.gate, "3")
+		r.finish(s.pane, s.gate, "3")
 		r.expect(ev, "PaneDied with status 3", func(e sessionhost.Event) bool {
 			return e.Kind == sessionhost.PaneDied && e.Session == s.name && e.Status == 3 && e.Signal == ""
 		})
@@ -42,7 +42,7 @@ func events(t *testing.T, factory Factory, bot string) {
 		ev := r.subscribe()
 		s := r.startShip("sig", true)
 		r.mustSession(s.name)
-		r.finish(s.gate, "kill")
+		r.finish(s.pane, s.gate, "kill")
 		r.expect(ev, "PaneDied by a signal", func(e sessionhost.Event) bool {
 			return e.Kind == sessionhost.PaneDied && e.Session == s.name && e.Signal != "" && e.Status == 0
 		})

@@ -1,10 +1,11 @@
-// Package conformance is the suite every SessionHost implementation must pass; this file holds Run and its Model tier's rig.
+// Package conformance is the suite every SessionHost implementation must pass; this file holds Run, RunModel and their Subject.
 package conformance
 
 import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +17,13 @@ type Subject struct {
 	Host sessionhost.SessionHost
 	// Crash ends the process behind the host (tmux: kill-server), so the host loses its connection.
 	Crash func()
+
+	// End ends the pane's program, how being the exit status or "kill"; nil when the pane runs the pane program and its gate does it.
+	End func(pane sessionhost.PaneID, how string)
+	// Missing spells a pane that does not exist beside one that does, for a host whose ids are not tmux's.
+	Missing func(live sessionhost.PaneID) sessionhost.PaneID
+	// NoProgram says why a pane runs no program that reads and prints, "" if it does.
+	NoProgram string
 
 	// The rest is for a host with more than one server: a case skips when what it needs is nil.
 
@@ -63,14 +71,27 @@ func needTmux(t *testing.T) {
 	}
 }
 
+type tier struct {
+	name string
+	run  func(*testing.T, Factory, string)
+}
+
+var modelTiers = []tier{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}, {"panes", panes}}
+
 // Run is every tier: the Model's, then the Terminal's.
 func Run(t *testing.T, factory Factory) {
 	needTmux(t)
-	bot := buildPaneBot(t)
-	for _, tier := range []struct {
-		name string
-		run  func(*testing.T, Factory, string)
-	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}, {"panes", panes}, {"terminal", terminal}} {
+	runTiers(t, factory, buildPaneBot(t), append(slices.Clone(modelTiers), tier{"terminal", terminal}))
+}
+
+// RunModel is the Model tiers alone, with no tmux and no build, so a host that runs no program takes them anywhere.
+func RunModel(t *testing.T, factory Factory) {
+	// The path is only data to such a host, which ends a pane through Subject.End.
+	runTiers(t, factory, "panebot", modelTiers)
+}
+
+func runTiers(t *testing.T, factory Factory, bot string, tiers []tier) {
+	for _, tier := range tiers {
 		t.Run(tier.name, func(t *testing.T) { tier.run(t, factory, bot) })
 	}
 }

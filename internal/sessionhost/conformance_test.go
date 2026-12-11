@@ -64,6 +64,15 @@ func TestConformanceModelOnTmux(t *testing.T) {
 			return strings.TrimSpace(string(out))
 		}
 		return conformance.Subject{Host: host, Crash: kill, Fleets: fleets, NoFocusReports: noFocus,
+			Missing: func(live sessionhost.PaneID) sessionhost.PaneID {
+				t.Helper()
+				_, socket, _ := strings.Cut(string(live), "@")
+				id, err := sessionhost.PaneAt(socket, "%999")
+				if err != nil {
+					t.Fatalf("PaneAt: %v", err)
+				}
+				return id
+			},
 			SelectWindow: func(t *testing.T, pane sessionhost.PaneID) {
 				t.Helper()
 				id, at, _ := strings.Cut(string(pane), "@")

@@ -82,18 +82,6 @@ func ops(t *testing.T, factory Factory, bot string) {
 
 	sub(t, "Paste types the text and presses no Enter, and PasteMessage ends the line", factory, bot, func(t *testing.T, r *rig) {
 		s := r.catShip("paste")
-		if err := r.h.Paste(r.ctx, s.pane, "ab", true); err != nil {
-			t.Fatalf("Paste: %v", err)
-		}
-		r.until("the pasted text is on the screen", func() bool { return r.lines(s.pane, "ab") == 1 })
-		// The line is still open, so this paste continues it and Enter then ends the one line "abcd".
-		if err := r.h.PasteMessage(r.ctx, s.pane, "cd"); err != nil {
-			t.Fatalf("PasteMessage: %v", err)
-		}
-		r.until("cat printed the one line abcd, echoed and printed", func() bool { return r.lines(s.pane, "abcd") == 2 })
-		if got := r.lines(s.pane, "ab") + r.lines(s.pane, "cd"); got != 0 {
-			t.Errorf("%d lines read ab or cd alone: the first paste pressed Enter", got)
-		}
 		if err := r.h.Paste(r.ctx, r.missing(s.pane), "x", false); !errors.Is(err, sessionhost.ErrPaneGone) {
 			t.Errorf("Paste into a missing pane = %v, want ErrPaneGone", err)
 		}
@@ -105,6 +93,19 @@ func ops(t *testing.T, factory Factory, bot string) {
 			if !errors.Is(err, sessionhost.ErrPaneGone) {
 				t.Errorf("%s with no pane = %v, want ErrPaneGone", call, err)
 			}
+		}
+		r.needProgram()
+		if err := r.h.Paste(r.ctx, s.pane, "ab", true); err != nil {
+			t.Fatalf("Paste: %v", err)
+		}
+		r.until("the pasted text is on the screen", func() bool { return r.lines(s.pane, "ab") == 1 })
+		// The line is still open, so this paste continues it and Enter then ends the one line "abcd".
+		if err := r.h.PasteMessage(r.ctx, s.pane, "cd"); err != nil {
+			t.Fatalf("PasteMessage: %v", err)
+		}
+		r.until("cat printed the one line abcd, echoed and printed", func() bool { return r.lines(s.pane, "abcd") == 2 })
+		if got := r.lines(s.pane, "ab") + r.lines(s.pane, "cd"); got != 0 {
+			t.Errorf("%d lines read ab or cd alone: the first paste pressed Enter", got)
 		}
 	})
 

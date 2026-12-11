@@ -41,8 +41,8 @@ func lifecycle(t *testing.T, factory Factory, bot string) {
 	sub(t, "an anchored pane stays after its program exits, an unanchored session ends with it", factory, bot, func(t *testing.T, r *rig) {
 		kept, gone := r.startShip("kept", true), r.startShip("ends", false)
 		r.mustSession(kept.name)
-		r.finish(kept.gate, "4")
-		r.finish(gone.gate, "0")
+		r.finish(kept.pane, kept.gate, "4")
+		r.finish(gone.pane, gone.gate, "0")
 		r.until("the unanchored session is gone and the anchored pane shows status 4", func() bool {
 			_, ends := r.cached(gone.name)
 			got, stays := r.cached(kept.name)
@@ -76,7 +76,7 @@ func lifecycle(t *testing.T, factory Factory, bot string) {
 		if sessionhost.PaneID(c.PaneID) != boat || c.Harness != "codex" || c.Role != "builder" || c.State != sessionhost.CrewUnderway {
 			t.Errorf("crew boat = pane %q harness %q role %q state %q; want pane %q, codex, builder, underway", c.PaneID, c.Harness, c.Role, c.State, boat)
 		}
-		r.finish(gate, "5")
+		r.finish(boat, gate, "5")
 		r.until("the crew boat shows anchored with status 5", func() bool {
 			got, found := r.cached(s.name)
 			for _, c := range got.Crew {
