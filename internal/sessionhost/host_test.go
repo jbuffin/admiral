@@ -187,7 +187,7 @@ func TestAShortRowIsReadAgainAndKeepsItsSession(t *testing.T) {
 		}
 		return []string{nonce + sep + strings.Join(f, sep) + sep + nonce}, nil
 	}
-	got, err := readSessions(run)
+	got, err := readSessions(run, reapServer)
 	if err != nil || len(got) != 1 || got[0].Name != "zinc" {
 		t.Errorf("sessions = %+v, %v; want zinc", got, err)
 	}

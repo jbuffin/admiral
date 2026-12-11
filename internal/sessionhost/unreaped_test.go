@@ -2,7 +2,9 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -17,8 +19,19 @@ func ended(row, dead, status, signal string) string {
 	return strings.Join(f, sep)
 }
 
+// served sets the row's last field, the tmux server's pid, before its end marker.
+func served(row, pid string) string {
+	f := strings.Split(row, sep)
+	f[fixedFields+len(optionNames)+tailFields] = pid // f[0] is the nonce
+	return strings.Join(f, sep)
+}
+
+const serverPID = 4242
+
 func dead(status, signal string) func(paneRow) []string {
-	return func(row paneRow) []string { return []string{ended(row("ship", "old"), "1", status, signal)} }
+	return func(row paneRow) []string {
+		return []string{served(ended(row("ship", "old"), "1", status, signal), strconv.Itoa(serverPID))}
+	}
 }
 
 func deaths(events <-chan Event) (got []Event) {
@@ -34,15 +47,20 @@ func deaths(events <-chan Event) (got []Event) {
 	}
 }
 
-func TestAReadHasTmuxReapADeadPaneAndTakesItsStatus(t *testing.T) {
+func TestAReadSignalsTmuxToReapADeadPaneAndTakesItsStatus(t *testing.T) {
 	t.Parallel()
 	h, f, events := knownShip(t, dead("", ""), dead("3", ""))
 	if err := h.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	s := h.Sessions()[0]
-	if !s.PaneDead || s.ExitStatus != 3 || f.reaps != 1 {
-		t.Errorf("dead %v status %d after %d reaps, want dead with 3 after 1", s.PaneDead, s.ExitStatus, f.reaps)
+	if !s.PaneDead || s.ExitStatus != 3 || !slices.Equal(f.signaled, []int{serverPID}) {
+		t.Errorf("dead %v status %d after signaling %v, want dead with 3 after %d", s.PaneDead, s.ExitStatus, f.signaled, serverPID)
+	}
+	if slices.ContainsFunc(f.sent, func(line string) bool {
+		return !strings.HasPrefix(line, "list-sessions ") && !strings.HasPrefix(line, "list-panes ")
+	}) {
+		t.Errorf("sent %q, want only the reads: the reap is a signal", f.sent)
 	}
 	if got := deaths(events); len(got) != 1 || got[0].Status != 3 {
 		t.Errorf("PaneDied events %+v, want one with status 3", got)
@@ -70,8 +88,8 @@ func TestADeadPaneWithAStatusOrASignalNeedsNoReap(t *testing.T) {
 		if err := h.Sync(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if s := h.Sessions()[0]; !s.PaneDead || f.reaps != 0 {
-			t.Errorf("%s: dead %v after %d reaps, want dead and none", what, s.PaneDead, f.reaps)
+		if s := h.Sessions()[0]; !s.PaneDead || len(f.signaled) != 0 {
+			t.Errorf("%s: dead %v after signaling %v, want dead and no signal", what, s.PaneDead, f.signaled)
 		}
 	}
 }
@@ -97,40 +115,90 @@ func TestACrewPaneWithNoStatusAndNoSignalIsNotAnchored(t *testing.T) {
 	}
 }
 
-// The reap is sent in the middle of a read, so a second or missing reply would shift every later one.
-func TestTheReapAnswersOnceOverTheControlConnection(t *testing.T) {
+// kill reads 0 and negative pids as whole process groups, and pid 1 is never tmux.
+func TestAReadSignalsNothingWithoutAServerPid(t *testing.T) {
 	t.Parallel()
-	h, ctx := testHost(t)
-	if got, err := h.command(ctx, strings.Join(reapArgs, " ")); err != nil || len(got) != 0 {
-		t.Fatalf("reap = %q, %v; want an empty reply", got, err)
-	}
-	if got, err := h.command(ctx, "display-message -p after"); err != nil || !slices.Equal(got, []string{"after"}) {
-		t.Errorf("the next command = %q, %v; want its own reply [after]", got, err)
+	for _, pid := range []string{"", "0", "-1", "1", "12x"} {
+		h, f, _ := knownShip(t, func(row paneRow) []string {
+			return []string{served(ended(row("ship", "old"), "1", "", ""), pid)}
+		})
+		if err := h.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if s := h.Sessions()[0]; s.PaneDead || len(f.signaled) != 0 || f.reads != 1 {
+			t.Errorf("pid %q: dead %v, signaled %v, %d reads; want running, none, 1", pid, s.PaneDead, f.signaled, f.reads)
+		}
 	}
 }
 
-func TestAOneShotReadHasTmuxReapADeadPane(t *testing.T) {
+func TestAFailedSignalLeavesThePaneRunningWithoutAnError(t *testing.T) {
+	t.Parallel()
+	h, f, _ := knownShip(t, dead("", ""))
+	h.reap = func(int) error { return errors.New("no such process") }
+	if err := h.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.Sessions()[0]; s.PaneDead || f.reads != 1 {
+		t.Errorf("dead %v after %d reads, want running after 1", s.PaneDead, f.reads)
+	}
+}
+
+// The reap signals the row's last field: it must be the server's own pid, and the server must take the signal.
+func TestEveryPaneRowEndsWithTheServersPid(t *testing.T) {
+	t.Parallel()
+	h, ctx := testHost(t)
+	want, err := h.command(ctx, "display-message -p '#{pid}'")
+	if err != nil || len(want) != 1 {
+		t.Fatalf("pid = %q, %v", want, err)
+	}
+	nonce := newNonce()
+	rows, err := h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, cut := ownRows(rows, nonce)
+	if len(whole) == 0 || len(cut) != 0 {
+		t.Fatalf("rows = %q", rows)
+	}
+	for _, row := range whole {
+		if f := strings.Split(row, sep); f[len(f)-1] != want[0] {
+			t.Errorf("last field %q, want the server's pid %q", f[len(f)-1], want[0])
+		}
+	}
+	pid, err := strconv.Atoi(want[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reapServer(pid); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.command(ctx, "display-message -p after"); err != nil || !slices.Equal(got, []string{"after"}) {
+		t.Errorf("after the signal the server answered %q, %v; want [after]", got, err)
+	}
+}
+
+func TestAOneShotReadSignalsTmuxToReapADeadPane(t *testing.T) {
 	t.Parallel()
 	status := ""
-	var calls []string
 	sessions, err := readSessions(func(args ...string) ([]string, error) {
-		calls = append(calls, args[0])
-		switch args[0] {
-		case "list-sessions":
+		if args[0] == "list-sessions" {
 			return []string{"ship"}, nil
-		case "run-shell":
-			status = "3"
-			return []string{""}, nil
 		}
 		nonce, _, _ := strings.Cut(args[len(args)-1], sep)
 		f := make([]string, fixedFields+len(optionNames)+tailFields)
 		f[0], f[1], f[2] = "ship", "1", status
+		f[len(f)-1] = strconv.Itoa(serverPID)
 		return []string{nonce + sep + strings.Join(f, sep) + sep + nonce}, nil
+	}, func(pid int) error {
+		if pid == serverPID {
+			status = "3"
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sessions) != 1 || !sessions[0].PaneDead || sessions[0].ExitStatus != 3 || !slices.Contains(calls, "run-shell") {
-		t.Errorf("sessions %+v after %v, want one dead ship with status 3", sessions, calls)
+	if len(sessions) != 1 || !sessions[0].PaneDead || sessions[0].ExitStatus != 3 {
+		t.Errorf("sessions %+v, want one dead ship with status 3", sessions)
 	}
 }

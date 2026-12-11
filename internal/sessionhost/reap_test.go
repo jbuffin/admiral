@@ -81,7 +81,7 @@ func TestAOneShotReadOfAnUnreapedPaneReturns(t *testing.T) {
 	t.Parallel()
 	stalled, release := make(chan struct{}), make(chan struct{})
 	unstalled(t, stalled, func() { close(release) }, func() {
-		if sessions, err := readSessions(stallingRun(stalled, release)); err != nil || len(sessions) != 1 {
+		if sessions, err := readSessions(stallingRun(stalled, release), func(int) error { return nil }); err != nil || len(sessions) != 1 {
 			t.Errorf("sessions %+v, %v; want the one ship", sessions, err)
 		}
 	})
@@ -91,7 +91,7 @@ func TestACrewReadOfAnUnreapedPaneReturns(t *testing.T) {
 	t.Parallel()
 	stalled, release := make(chan struct{}), make(chan struct{})
 	unstalled(t, stalled, func() { close(release) }, func() {
-		if _, err := crewFrom(stallingRun(stalled, release), "ship"); err != nil {
+		if _, err := crewFrom(stallingRun(stalled, release), "ship", func(int) error { return nil }); err != nil {
 			t.Error(err)
 		}
 	})

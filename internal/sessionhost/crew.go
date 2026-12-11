@@ -1,6 +1,8 @@
 package sessionhost
 
 import (
+	"context"
+	"fmt"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -144,20 +146,36 @@ func readCrew(rows []string, known map[string]bool) (map[string][]Crew, []string
 
 // The server and `admiral crew list` both read crew here, so they compute the same state.
 func ReadCrew(tmux, sock, session string) ([]Crew, error) {
-	run := func(args ...string) ([]string, error) {
-		out, err := exec.Command(tmux, append([]string{"-f", "/dev/null", "-S", sock, "-u"}, args...)...).Output()
-		if err != nil {
-			return nil, err
-		}
-		return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
-	}
-	return crewFrom(run, session)
+	ctx, cancel := context.WithTimeout(context.Background(), answerWithin)
+	defer cancel()
+	return readCrewWithin(time.Second)(ctx, tmux, sock, session)
 }
 
-func crewFrom(run func(args ...string) ([]string, error), session string) ([]Crew, error) {
+// readCrewWithin is ReadCrew under ctx, with its own wait for a child that keeps the pipe open.
+func readCrewWithin(waitDelay time.Duration) func(ctx context.Context, tmux, sock, session string) ([]Crew, error) {
+	return func(ctx context.Context, tmux, sock, session string) ([]Crew, error) {
+		run := func(args ...string) ([]string, error) {
+			cmd := exec.CommandContext(ctx, tmux, append([]string{"-f", "/dev/null", "-S", sock, "-u"}, args...)...)
+			cmd.WaitDelay = waitDelay
+			out, err := cmd.Output()
+			if err != nil {
+				return nil, err
+			}
+			return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
+		}
+		crew, err := crewFrom(run, session, reapServer)
+		// A killed call reads like any other failure, so the deadline is reported here.
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, fmt.Errorf("the tmux server did not answer: %w", cerr)
+		}
+		return crew, err
+	}
+}
+
+func crewFrom(run func(args ...string) ([]string, error), session string, reap func(pid int) error) ([]Crew, error) {
 	rows, _, err := readRows(func(nonce string) ([]string, error) { // a boat still cut is left out
 		return run("list-panes", "-s", "-t", "="+session+":", "-F", rowFormat(nonce))
-	}, func() { _, _ = run(reapArgs...) })
+	}, reap)
 	if err != nil {
 		return nil, err
 	}
