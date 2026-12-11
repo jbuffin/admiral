@@ -16,7 +16,6 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
@@ -102,8 +101,7 @@ exit "$(cat "` + rec + `/exit")"
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() }) // its settle timer must not write after the test
-	w := outcomes.New(filepath.Join(home, "outcomes"), t.Logf)
-	t.Cleanup(w.Close)
+	w := newOutcomes(t, home)
 	r = &wakeRig{home: home, checkout: checkout, rec: rec, entered: make(chan struct{}), ctx: ctx, resources: []string{"phone"}}
 	r.s = &Service{Host: h, State: st, Hub: server.NewHub(), Outcomes: w,
 		Launcher: &launcher.Launcher{Home: home, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Config: func() *config.Config { return cfg }},
@@ -395,7 +393,7 @@ func TestAWokenShipThatEndsWithNoPRLeavesNoRecordAndLogsHowTheRoundEnded(t *test
 				}
 			}
 			r.exit(t, c.status)
-			// logged closes the outcome log, so wait for the ship's end first: the sail-off is the ship leaving tmux,
+			// logged sees only what is queued, so wait for the ship's end first: the sail-off is the ship leaving tmux,
 			// an anchor the `ended` marker, which the log writes after the round's record.
 			waitUntil(t, "the ship's end", func() bool {
 				_ = r.s.Host.Sync(context.Background())

@@ -173,6 +173,7 @@ func (r *liveRig) mooredFile() string { return filepath.Join(r.home, "moored", "
 // events is every outcome line of the ship, in the order written.
 func (r *liveRig) events(t *testing.T) []map[string]any {
 	t.Helper()
+	r.s.Outcomes.Flush()
 	files, _ := filepath.Glob(filepath.Join(r.home, "outcomes", "*.jsonl"))
 	var out []map[string]any
 	for _, p := range files {

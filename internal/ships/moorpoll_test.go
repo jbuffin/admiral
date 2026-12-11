@@ -20,7 +20,6 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/state"
 	"github.com/jbuffin/admiral/internal/testexe"
@@ -307,8 +306,7 @@ func mooredService(t *testing.T, gh map[string]*pollGitHub) *mooredFixture {
 	}
 	t.Cleanup(func() { _ = st.Close() }) // its settle timer must not write after the test
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work"}, {Key: "home", Name: "Home"}}}
-	w := outcomes.New(filepath.Join(home, "outcomes"), t.Logf)
-	t.Cleanup(w.Close)
+	w := newOutcomes(t, home)
 	s := &Service{
 		Host:     newTestHost("no-such-tmux", filepath.Join(home, "tmux.sock")),
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return cfg }},
@@ -365,7 +363,7 @@ func (f *mooredFixture) records(t *testing.T) []moor.Record {
 // events flushes the log and returns the records of one event for a ship.
 func (f *mooredFixture) events(t *testing.T, session, event string) []map[string]any {
 	t.Helper()
-	f.s.Outcomes.Close()
+	f.s.Outcomes.Flush()
 	files, _ := filepath.Glob(filepath.Join(f.home, "outcomes", "*.jsonl"))
 	var out []map[string]any
 	for _, file := range files {

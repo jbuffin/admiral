@@ -147,6 +147,7 @@ func TestWriterLogsAFailureOnceAndRetriesLater(t *testing.T) {
 	}
 	var sink logSink
 	w := New(dir, sink.logf)
+	t.Cleanup(w.Close) // registered after TempDir, so the writer stops before the directory is removed
 	w.Now = fixedClock("2026-01-15T10:00:00Z")
 	written := make(chan string, 8)
 	enq := func(ship string) {
@@ -156,19 +157,9 @@ func TestWriterLogsAFailureOnceAndRetriesLater(t *testing.T) {
 			}
 		})
 	}
-	waitLogged := func(n int) {
-		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); sink.count() < n; time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("after 5s the writer had logged %d lines, want %d", sink.count(), n)
-			}
-		}
-	}
-
 	enq("lost1")
 	enq("lost2")
-	waitLogged(1)
-	time.Sleep(200 * time.Millisecond) // lost2 has been tried by now
+	w.Flush()
 	if n := sink.count(); n != 1 {
 		t.Errorf("two failed writes logged %d lines (%q), want one", n, sink.lines)
 	}
@@ -198,8 +189,7 @@ func TestWriterLogsAFailureOnceAndRetriesLater(t *testing.T) {
 	}
 	enq("lost3")
 	enq("lost4")
-	waitLogged(2)
-	time.Sleep(200 * time.Millisecond)
+	w.Flush()
 	if n := sink.count(); n != 2 {
 		t.Errorf("a failure after a success logged %d lines in all (%q), want 2", n, sink.lines)
 	}
@@ -220,73 +210,43 @@ func TestWriterDropsOnOverflowAndLogsOncePerFill(t *testing.T) {
 	dir := t.TempDir()
 	var sink logSink
 	w := New(dir, sink.logf)
+	t.Cleanup(w.Close) // registered after TempDir, so the writer stops before the directory is removed
 	w.Now = fixedClock("2026-01-15T10:00:00Z")
 
-	// stall queues a record whose onWritten holds the writer, and returns once
-	// the writer is inside it: the queue is then empty with 1024 free slots.
-	stall := func(release chan struct{}) {
+	// stall queues a record whose onDone holds the writer until release, and returns once the writer is
+	// inside it: the queue is then empty with 1024 free slots.
+	stall := func() (release func()) {
 		t.Helper()
-		inside := make(chan struct{})
-		w.Enqueue(Record{Ship: "stall", Event: "dismissed"}, func(error) { close(inside); <-release })
-		select {
-		case <-inside:
-		case <-time.After(5 * time.Second):
-			t.Fatal("the writer never wrote the first record")
-		}
+		inside, gate := make(chan struct{}), make(chan struct{})
+		release = sync.OnceFunc(func() { close(gate) })
+		t.Cleanup(release) // runs before Close, which would otherwise wait on a stalled writer
+		w.Enqueue(Record{Ship: "stall", Event: "dismissed"}, func(error) { close(inside); <-gate })
+		<-inside
+		return release
 	}
 	fill := func(n int) {
-		t.Helper()
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			for i := 0; i < n; i++ {
-				w.Enqueue(Record{Ship: fmt.Sprintf("q%d", i), Event: "dismissed"}, nil)
-			}
-		}()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Fatal("Enqueue blocked while the writer was stuck")
+		for i := 0; i < n; i++ {
+			w.Enqueue(Record{Ship: fmt.Sprintf("q%d", i), Event: "dismissed"}, nil)
 		}
 	}
 
-	release := make(chan struct{})
-	stall(release)
+	release := stall()
 	fill(1024 + 5)
 	if n := sink.count(); n != 1 {
 		t.Errorf("5 dropped records logged %d lines (%q), want one", n, sink.lines)
 	}
-	close(release)
-	// Draining 1025 appends can take seconds on a loaded machine.
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if len(readLines(t, filepath.Join(dir, "2026-01.jsonl"))) == 1+1024 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the file never reached 1025 lines (the stalled record and the 1024 that fit)")
-		}
+	release()
+	w.Flush()
+	if got := readLines(t, filepath.Join(dir, "2026-01.jsonl")); len(got) != 1+1024 {
+		t.Fatalf("the file has %d lines, want the stalled record and the 1024 that fit", len(got))
 	}
 
-	// The writer clears the flag after its last record is on disk; a record queued before then would keep it set.
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		w.mu.Lock()
-		over := w.overflowing
-		w.mu.Unlock()
-		if !over {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the writer never cleared its overflow flag after the queue drained")
-		}
-	}
-
-	release = make(chan struct{})
-	stall(release)
+	release = stall()
 	fill(1024 + 1)
 	if n := sink.count(); n != 2 {
 		t.Errorf("a second overflow after the queue drained: %d lines logged in all, want 2", n)
 	}
-	close(release)
+	release()
 	w.Close()
 	if lines := strings.Join(sink.lines, "\n"); !strings.Contains(strings.ToLower(lines), "outcome") {
 		t.Errorf("the overflow line %q doesn't say it is about the outcome log", lines)
