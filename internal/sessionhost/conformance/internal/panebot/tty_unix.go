@@ -81,6 +81,14 @@ func (p *tty) run(line string) {
 	switch what {
 	case "print":
 		write(strings.ReplaceAll(arg, `\e`, "\x1b"))
+	case "lines":
+		n, err := strconv.Atoi(arg)
+		check(err)
+		var rows strings.Builder
+		for i := range n {
+			fmt.Fprintf(&rows, "<row %d>\n", i+1)
+		}
+		write(rows.String())
 	case "set":
 		write("\x1b[?" + arg + "h<set " + arg + ">\r\n") // the marker shows the host has read the mode
 	case "count":

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"os"
 	"os/exec"
@@ -259,7 +260,9 @@ type Host struct {
 	// forward gets every event too; a Set merges them.
 	forward func(Event)
 	// focus, when set, hears every pane's state at each read.
-	focus *focusDesk
+	focus      *focusDesk
+	moves      focusMoves
+	noFocusLog sync.Once
 	// onRead runs after each successful read.
 	onRead func()
 	// onFirst gets the first read's session names before anything can list them.
@@ -411,7 +414,7 @@ func (h *Host) connect(ctx context.Context) error {
 		return err
 	}
 	p := &parser{replies: make(chan reply, 16), notify: func(line string) {
-		if strings.HasPrefix(line, "%sessions-changed") {
+		if strings.HasPrefix(line, "%sessions-changed") || h.moves.note(line) {
 			h.Refresh()
 		}
 	}}
@@ -436,6 +439,17 @@ func (h *Host) connect(ctx context.Context) error {
 	for _, c := range []string{"set-option -g history-limit 10000", "set-option -g focus-events on", hook} {
 		if _, err := h.command(ctx, c); err != nil {
 			return err
+		}
+	}
+	if h.focus != nil {
+		v, err := h.command(ctx, "display-message -p '#{version}'")
+		if err != nil {
+			return err
+		}
+		if len(v) == 1 && !focusFormats(v[0]) {
+			h.noFocusLog.Do(func() {
+				log.Printf("admiral: tmux %s at %s cannot say which panes want focus reports (3.8 can), so none are sent", v[0], h.sock)
+			})
 		}
 	}
 	for ctx.Err() == nil {
@@ -533,7 +547,8 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	if h.focus != nil {
 		// A failure here is the control connection's, which the next command reports.
 		if lines, err := h.command(ctx, "list-panes -a -F '"+paneStateFormat+"'"); err == nil {
-			h.focus.read(ctx, h.sock, lines)
+			// Taken after the rows, so every write tmux made before a noted move is answered by this pass.
+			h.focus.read(ctx, h.sock, lines, h.moves.take())
 		}
 	}
 	if h.onRead != nil {

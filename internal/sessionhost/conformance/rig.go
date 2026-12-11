@@ -29,6 +29,16 @@ type rig struct {
 	ownWindowSize    func(*testing.T, sessionhost.PaneID) string
 	setOwnWindowSize func(*testing.T, sessionhost.PaneID, string)
 	cutRows          func() func(string, string, int) func() int
+	selectWindow     func(*testing.T, sessionhost.PaneID)
+	dropViewers      func(*testing.T, sessionhost.PaneID)
+	noFocusReports   string
+}
+
+func (r *rig) needFocus() {
+	r.t.Helper()
+	if r.noFocusReports != "" {
+		r.t.Skip(r.noFocusReports)
+	}
 }
 
 // idleRig is a host that has not been run.
@@ -39,7 +49,8 @@ func idleRig(t *testing.T, factory Factory, bot string) (*rig, context.CancelFun
 	t.Cleanup(cancel)
 	return &rig{t: t, ctx: ctx, h: s.Host, crash: s.Crash, bot: bot,
 		fleets: s.Fleets, ops: s.Ops, plant: s.Plant, crashFleet: s.CrashFleet, stranger: s.Stranger, hold: s.Hold,
-		ownWindowSize: s.OwnWindowSize, setOwnWindowSize: s.SetOwnWindowSize, cutRows: s.CutRows}, cancel
+		ownWindowSize: s.OwnWindowSize, setOwnWindowSize: s.SetOwnWindowSize, cutRows: s.CutRows,
+		selectWindow: s.SelectWindow, dropViewers: s.DropViewers, noFocusReports: s.NoFocusReports}, cancel
 }
 
 // newRig runs the host and waits until it has read once.

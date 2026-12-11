@@ -38,6 +38,12 @@ type Subject struct {
 	// only the backend can, and RestoreSize must leave it as it found it.
 	OwnWindowSize    func(t *testing.T, pane sessionhost.PaneID) string
 	SetOwnWindowSize func(t *testing.T, pane sessionhost.PaneID, value string)
+	// SelectWindow makes the pane's window current, as the engineer's own terminal does.
+	SelectWindow func(t *testing.T, pane sessionhost.PaneID)
+	// DropViewers cuts the connection the host's Views of the pane's session share, with no goodbye and the server up.
+	DropViewers func(t *testing.T, pane sessionhost.PaneID)
+	// NoFocusReports says why the backend cannot tell which panes want focus reports, "" if it can.
+	NoFocusReports string
 }
 
 // Factory makes a Subject for one test and cleans it up with t.Cleanup.

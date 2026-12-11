@@ -68,7 +68,7 @@ func (j *joins) take(key sessionKey, name string) (*sessionClient, error) {
 	sc := &sessionClient{key: key, refs: 1, views: map[*tmuxView]bool{}}
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
-	// ignore-size, not the bridge's size replay: a client that holds a window's size caps every Resize of it.
+	// ignore-size keeps this client from ever voting on a window's size, so joining resizes nothing and caps no Resize.
 	client, err := attachControl(j.tmux, key.socket, sessionTarget(name), sc.notify, "-f", "ignore-size")
 	if err != nil {
 		return nil, err
@@ -372,11 +372,20 @@ func (h *tmuxHost) Join(ctx context.Context, id PaneID) (View, error) {
 		return nil, err
 	}
 	h.focus.join(ctx, v.key, v.state)
+	unfocus := sync.OnceFunc(func() { h.focus.leave(v.key) })
 	v.leave = func() {
 		sc.drop(v)
-		h.focus.leave(v.key)
+		unfocus()
 		h.joins.release(sc)
 	}
+	// A View that has ended no longer counts, left or not; not on the client's reader, which unfocus would block.
+	go func() {
+		select {
+		case <-v.done:
+			unfocus()
+		case <-v.left:
+		}
+	}()
 	go v.pump()
 	return v, nil
 }

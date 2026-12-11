@@ -26,16 +26,41 @@ type termShip struct {
 
 func (r *rig) startTerm(name string) *termShip {
 	r.t.Helper()
+	s := r.newTerm(name)
+	pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Dir: r.t.TempDir(),
+		Options: [][2]string{{"name", name}}, Argv: s.argv(), Anchor: true})
+	if err != nil {
+		r.t.Fatalf("StartSession(%q): %v", name, err)
+	}
+	return s.ready(pane)
+}
+
+// startTermBoat is a crew boat of the ship that runs panebot as a terminal program too.
+func (r *rig) startTermBoat(of *termShip, name string) *termShip {
+	r.t.Helper()
+	s := r.newTerm(of.name)
+	pane, err := r.h.StartPane(r.ctx, of.name, sessionhost.PaneSpec{Name: name, Harness: "codex", Dir: r.t.TempDir(),
+		Env: clientEnv(), Command: s.argv()})
+	if err != nil {
+		r.t.Fatalf("StartPane(%q): %v", name, err)
+	}
+	return s.ready(pane)
+}
+
+func (r *rig) newTerm(name string) *termShip {
+	r.t.Helper()
 	dir := r.t.TempDir()
 	s := &termShip{r: r, name: name, commands: filepath.Join(dir, "commands"), report: filepath.Join(dir, "report")}
 	if err := os.WriteFile(s.commands, nil, 0o600); err != nil {
 		r.t.Fatal(err)
 	}
-	pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Dir: r.t.TempDir(),
-		Options: [][2]string{{"name", name}}, Argv: []string{r.bot, "-tty", s.commands, s.report}, Anchor: true})
-	if err != nil {
-		r.t.Fatalf("StartSession(%q): %v", name, err)
-	}
+	return s
+}
+
+func (s *termShip) argv() []string { return []string{s.r.bot, "-tty", s.commands, s.report} }
+
+func (s *termShip) ready(pane sessionhost.PaneID) *termShip {
+	s.r.t.Helper()
 	s.pane = pane
 	s.await("the pane program to be ready", func() bool { return len(s.lines("ready")) > 0 })
 	return s
@@ -235,7 +260,7 @@ func terminal(t *testing.T, factory Factory, bot string) {
 			t.Errorf("the snapshot's scrollback has none of the counting: %q", snap.Scrollback)
 		}
 		if !regexp.MustCompile("\x1b\\[[0-9;]*31[0-9;]*m<red>").MatchString(snap.Scrollback + snap.Screen) {
-			t.Errorf("the snapshot lost the colour of <red>: %q", snap.Scrollback+snap.Screen)
+			t.Errorf("the snapshot lost the color of <red>: %q", snap.Scrollback+snap.Screen)
 		}
 		if snap.Cursor.Y < 0 || snap.Cursor.Y >= snap.Size.Rows || snap.Cursor.X < 0 || snap.Cursor.X > snap.Size.Cols || !snap.Cursor.Visible {
 			t.Errorf("the snapshot's cursor = %+v in a pane of %+v", snap.Cursor, snap.Size)
@@ -253,6 +278,7 @@ func terminal(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "the join snapshot says which modes the pane turned on", factory, bot, func(t *testing.T, r *rig) {
+		r.needFocus()
 		s := r.startTerm("modes")
 		before := r.join(s.pane, "the snapshot's modes")
 		if got := before.Snapshot().Modes; got.Focus || got.BracketedPaste || got.Alternate {
@@ -341,6 +367,7 @@ func terminal(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "the first View focuses the pane and the last Leave unfocuses it", factory, bot, func(t *testing.T, r *rig) {
+		r.needFocus()
 		s := r.startTerm("watched")
 		s.setMode("1004")
 		s.awaitFocus("O", "a pane that turned on ?1004 with no View open is told it is unfocused")
@@ -357,6 +384,68 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		s.awaitFocus("OIOI", "a Join after the last Leave focuses the pane again")
 	})
 
+	sub(t, "focus is told again when the session's current window moves", factory, bot, func(t *testing.T, r *rig) {
+		r.needFocus()
+		if r.selectWindow == nil {
+			t.Skip("this backend has no current window")
+		}
+		lead := r.startTerm("moved")
+		lead.setMode("1004")
+		lead.awaitFocus("O", "a lead with no View open is told it is unfocused")
+		boat := r.startTermBoat(lead, "scout")
+		boat.setMode("1004")
+		boat.awaitFocus("O", "a crew boat with no View open is told it is unfocused")
+		r.join(lead.pane, "a View on the lead")
+		lead.awaitFocus("OI", "the lead's own Join focuses it")
+		r.selectWindow(t, boat.pane)
+		boat.awaitFocus("OIO", "a boat with no View stays told it is unfocused when its window becomes current")
+		lead.awaitFocus("OIOI", "the viewed lead stays told it is focused when its window stops being current")
+	})
+
+	sub(t, "a View that ended stops counting without a Leave", factory, bot, func(t *testing.T, r *rig) {
+		r.needFocus()
+		if r.dropViewers == nil {
+			t.Skip("this backend's Views end only with their pane")
+		}
+		s := r.startTerm("dropped")
+		s.setMode("1004")
+		s.awaitFocus("O", "a pane with no View open is told it is unfocused")
+		ended := r.join(s.pane, "a View that is then cut off")
+		s.awaitFocus("OI", "the Join focuses the pane")
+		r.dropViewers(t, s.pane)
+		select {
+		case <-ended.Done():
+		case <-r.ctx.Done():
+			t.Fatal("Done did not close when the View's connection ended")
+		}
+		s.awaitFocus("OIO", "a View that ended stops counting")
+		r.join(s.pane, "a View after the one that ended")
+		s.awaitFocus("OIOI", "the new View focuses the pane")
+		ended.Leave()
+		s.stillFocus("OIOI", "a Leave of the View that had ended")
+	})
+
+	sub(t, "the join snapshot's scrollback is bounded", factory, bot, func(t *testing.T, r *rig) {
+		s := r.startTerm("deep")
+		s.do("lines 2500")
+		s.await("the last row", func() bool { return strings.Contains(s.capture(), "<row 2500>") })
+		rows := strings.Split(r.join(s.pane, "a long history").Snapshot().Scrollback, "\n")
+		if len(rows) != 2000 {
+			t.Errorf("the snapshot's scrollback has %d rows, from %q to %q, want 2000", len(rows), rows[0], rows[len(rows)-1])
+		}
+	})
+
+	sub(t, "the join snapshot has no scrollback in the alternate screen", factory, bot, func(t *testing.T, r *rig) {
+		s := r.startTerm("fullscreen")
+		s.do("lines 200")
+		s.await("the last row", func() bool { return strings.Contains(s.capture(), "<row 200>") })
+		s.setMode("1049")
+		snap := r.join(s.pane, "an alternate screen over a history").Snapshot()
+		if !snap.Modes.Alternate || snap.Scrollback != "" {
+			t.Errorf("modes = %+v, scrollback %.80q, want the alternate screen and no scrollback", snap.Modes, snap.Scrollback)
+		}
+	})
+
 	sub(t, "a pane that did not turn on focus reporting is sent nothing", factory, bot, func(t *testing.T, r *rig) {
 		s := r.startTerm("quiet")
 		v := r.join(s.pane, "no focus sequences without ?1004")
@@ -366,6 +455,7 @@ func terminal(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "only a pane's own Views focus it, not a View on another pane of its session", factory, bot, func(t *testing.T, r *rig) {
+		r.needFocus()
 		s := r.startTerm("lead")
 		s.setMode("1004")
 		s.awaitFocus("O", "a pane that turned on ?1004 with no View open is told it is unfocused")
@@ -381,6 +471,7 @@ func terminal(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "an unattended pane that asked for focus reporting rings", factory, bot, func(t *testing.T, r *rig) {
+		r.needFocus()
 		ch := r.subscribe()
 		s := r.startTerm("unattended")
 		s.setMode("1004")
@@ -393,6 +484,7 @@ func terminal(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "a pane rings once its last viewer leaves", factory, bot, func(t *testing.T, r *rig) {
+		r.needFocus()
 		ch := r.subscribe()
 		s := r.startTerm("left")
 		v := r.join(s.pane, "a ring held while the pane is viewed")
