@@ -921,6 +921,14 @@ async function startChats(page: Page, admiral: Admiral) {
   return { watch: watchPage(page, admiral.url), main: page.getByRole('main') };
 }
 
+// Opens a fleet's chat once it has started: Admiral reads the seeded history only after the fake Claude Code's SessionStart,
+// and before that it refuses a message, and a launch made as AdmiralBot takes the chat's cue.
+async function openStartedChat(page: Page, admiral: Admiral) {
+  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await expect(page.getByRole('main')).toContainText(STARTED);
+}
+const STARTED = 'Is the harbor open';
+
 // A ship waiting on the engineer, whose question the Inbox rail beside the chat holds.
 async function launchAsking(admiral: Admiral) {
   const login = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', order: 'ord-login' });
@@ -933,7 +941,7 @@ async function launchAsking(admiral: Admiral) {
   return login;
 }
 
-test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rail, sends to it, answers its question in place, and starts a new chat that keeps the history", { tag: '@critical' }, async ({ page, admiral }) => {
+test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rail, sends to it, answers its question in place, starts a new chat that keeps the history, and shows only the shown fleet's chat", { tag: '@critical' }, async ({ page, admiral }) => {
   chatSays(admiral, 'harbor', [line.user('Where are the ships'), line.assistant('Two are **afloat**.'), line.assistant(HOSTILE), line.assistant(`AdmiralBot status\n\n${TABLE}`)]);
   chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
   const { watch, main } = await startChats(page, admiral);
@@ -995,22 +1003,6 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   await page.reload();
   await expect(main.getByText(/^New chat · /)).toHaveCount(1);
   await expect(main).toContainText('Where are the ships');
-  expectCleanTraffic(watch);
-});
-
-test("the Chat surface shows only the shown fleet's chat, and says why a fleet with no Claude Code dock has none", { tag: '@critical' }, async ({ page, admiral }) => {
-  chatSays(admiral, 'harbor', [line.user('Where are the ships')]);
-  chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
-  const { watch, main } = await startChats(page, admiral);
-
-  // Harborlight's thread holds history, a New chat marker and a later message, none of which another fleet may show.
-  await page.goto(admiral.url + 'app/chat?fleet=harbor');
-  await expect(main).toContainText('Where are the ships');
-  await main.getByRole('button', { name: 'New chat', exact: true }).tap();
-  await expect(main.getByText(/^New chat · /)).toHaveCount(1);
-  chatCleared(admiral, 'harbor');
-  chatSays(admiral, 'harbor', [line.user('After the reset')], true);
-  await expect(main).toContainText('After the reset');
 
   // Another fleet's chat shows its own messages and none of Harborlight's.
   await switcher(page, 'Harborlight').click();
@@ -1036,11 +1028,12 @@ test("the Chat surface shows only the shown fleet's chat, and says why a fleet w
 });
 
 test("a ship's question reaches the Chat surface as a rail row that opens in Peek and as a need card answered in place, and a reply in words under an open card reaches AdmiralBot", { tag: '@critical' }, async ({ page, admiral }) => {
+  chatSays(admiral, 'harbor', [line.user(STARTED)]);
   const { watch, main } = await startChats(page, admiral);
   const login = await launchAsking(admiral);
 
   // A rail row opens the item in Peek beside the chat, without leaving it.
-  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await openStartedChat(page, admiral);
   await main.getByRole('listitem').filter({ hasText: login.name }).getByRole('link').tap();
   await expect(page).toHaveURL(new RegExp(`/app/chat/harbor/item/${encodeURIComponent(login.session)}/q-port`));
   await expect(page.getByRole('region', { name: 'Peek' })).toContainText('Which port should the login use?');
@@ -1086,10 +1079,11 @@ test("a ship's question reaches the Chat surface as a rail row that opens in Pee
 });
 
 test('a ship AdmiralBot launched shows its launch line in the Chat surface and is a link in its reply', { tag: '@critical' }, async ({ page, admiral }) => {
+  chatSays(admiral, 'harbor', [line.user(STARTED)]);
   const { watch, main } = await startChats(page, admiral);
 
   // A ship AdmiralBot launched is a link in its reply, and tapping it opens the ship's screen in this page.
-  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await openStartedChat(page, admiral);
   const launchText = 'Read the harbor log and report the three newest errors.';
   const launched = await launchAsAdmiralBot(admiral, 'harbor', launchText, 'to look at the harbor log');
   // The launch line says what was sent and why; its launch text opens by touch.
@@ -1112,9 +1106,10 @@ test('a ship AdmiralBot launched shows its launch line in the Chat surface and i
 test("a scout AdmiralBot sends for the engineer's request shows its launch line, sails off with findings, and gets AdmiralBot's reply to its report turn threaded under its ship card, the turn behind a closed disclosure", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true, mcpChat: 'harbor' });
   seedProvenScout(admiral, 'harbor');
+  chatSays(admiral, 'harbor', [line.user(STARTED)]);
   await admiral.start({ env: mooringEnv(admiral, '1ms') });
   const watch = watchPage(page, admiral.url);
-  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await openStartedChat(page, admiral);
   const main = page.getByRole('main');
   const request = 'Read the harbor log and tell me the newest error';
   const box = main.getByRole('textbox', { name: 'Message AdmiralBot' });
