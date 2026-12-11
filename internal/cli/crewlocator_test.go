@@ -58,7 +58,7 @@ func TestCrewLaunchRunsTheTmuxOfThePanesLocatorNotTheFirstOnPath(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(first)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("ADMIRAL_HOME", home)
 	t.Setenv("ADMIRAL_SHIP", "alpha")
-	for _, name := range []string{"ADMIRAL_REPORT", "ADMIRAL_AUTOPILOT", launcher.ScoutEnv} {
+	for _, name := range []string{"ADMIRAL_REPORT", "ADMIRAL_AUTOPILOT", launcher.ScoutEnv, "TMUX", "TMUX_PANE"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("ADMIRAL_SESSION_HOST", "tmux:"+named+":"+sock)
