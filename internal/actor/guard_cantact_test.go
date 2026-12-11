@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/actor"
 )
 
 // While a turn that can't act runs in a fleet's chat, the guard refuses AdmiralBot's writes for that fleet only.
@@ -12,7 +14,7 @@ func cantActRig(t *testing.T) (*rig, *map[string]bool) {
 	t.Helper()
 	r := newRig(t)
 	running := map[string]bool{}
-	r.g.TurnCantAct = func(fleet string) bool { return running[fleet] }
+	r.g.TurnCantAct = func(fleet string) (bool, actor.ShipRef) { return running[fleet], actor.ShipRef{} }
 	return r, &running
 }
 
@@ -23,6 +25,7 @@ var writes = []struct{ method, path, body string }{
 	{"POST", "/api/ships/w-1/stop", ""},
 	{"POST", "/api/ships/w-1/dismiss", ""},
 	{"POST", "/api/ships/w-1/next", ""},
+	{"POST", "/api/ships/w-1/admiralbot-messages", `{"text":"hi"}`},
 	{"POST", "/api/ships/w-1/answer", `{}`},
 	{"POST", "/api/ships/w-1/wake", ""},
 	{"POST", "/api/chat/questions", `{}`},
@@ -85,5 +88,42 @@ func TestTheEngineersWritesAreNeverGatedByATurnThatCantAct(t *testing.T) {
 	(*running)["work"] = true
 	if rec := r.do("POST", "/api/ships", `{"fleet":"work"}`, "", local); rec.Code != http.StatusOK || r.reached != 1 {
 		t.Errorf("the engineer's launch: %d %s; want 200", rec.Code, rec.Body)
+	}
+}
+
+func TestInAShipsMessageTurnAdmiralBotMayAnswerThatShipAndDoNothingElse(t *testing.T) {
+	r := newRig(t)
+	sender := actor.ShipRef{Session: "w-1", FirstLaunched: "2026-11-17T10:00:00Z"}
+	r.g.TurnCantAct = func(fleet string) (bool, actor.ShipRef) {
+		if fleet != "work" {
+			return false, actor.ShipRef{}
+		}
+		return true, sender
+	}
+	const reply = "/api/ships/w-1/admiralbot-messages"
+	if rec := r.do("POST", reply, `{"text":"hi"}`, "tok-work", local); rec.Code != http.StatusOK || r.reached != 1 {
+		t.Errorf("reply to the sender: %d %s, reached %d; want 200 and reached", rec.Code, rec.Body, r.reached)
+	}
+	others := append(writes[:0:0], writes...)
+	others = append(others,
+		struct{ method, path, body string }{"POST", "/api/ships/w-2/admiralbot-messages", `{"text":"hi"}`},
+		struct{ method, path, body string }{"POST", "/api/ships/w-1x/admiralbot-messages", `{"text":"hi"}`},
+		struct{ method, path, body string }{"DELETE", reply, ""},
+	)
+	for _, w := range others {
+		if w.method == "POST" && w.path == reply {
+			continue
+		}
+		rec := r.do(w.method, w.path, w.body, "tok-work", local)
+		if rec.Code != http.StatusForbidden || r.reached != 0 {
+			t.Errorf("%s %s: code %d, reached %d; want 403 and the handler not reached", w.method, w.path, rec.Code, r.reached)
+		}
+	}
+}
+
+func TestOutsideATurnThatCantActAdmiralBotMaySendAMessageToAnyShip(t *testing.T) {
+	r, _ := cantActRig(t)
+	if rec := r.do("POST", "/api/ships/w-2/admiralbot-messages", `{"text":"hi"}`, "tok-work", local); rec.Code != http.StatusOK || r.reached != 1 {
+		t.Errorf("message_ship outside a turn: %d %s, reached %d; want 200 and reached", rec.Code, rec.Body, r.reached)
 	}
 }
