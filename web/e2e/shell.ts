@@ -465,7 +465,8 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
   await expect.poll(() => existsSync(join(a.home, 'rec', ship.session, 'cues-done'))).toBe(true);
   writeFileSync(cue, chatCue);
   // The next launch from the same chat message is refused while this ship still holds it.
-  if (sailOff) await expect.poll(async () => (await listShips(a)).some((s) => s.session === ship.session), { message: 'the ship has sailed off' }).toBe(false);
+  // A short fixed interval: the default backoff waits up to a second past the sail-off.
+  if (sailOff) await expect.poll(async () => (await listShips(a)).some((s) => s.session === ship.session), { message: 'the ship has sailed off', intervals: [100] }).toBe(false);
   if (!sailOff) await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined).toBe(true);
   return ship;
 }

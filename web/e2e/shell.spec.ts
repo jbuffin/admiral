@@ -1164,37 +1164,62 @@ test("a scout AdmiralBot sends for the engineer's request shows its launch line,
   expect(watch.unversioned()).toEqual([]);
 });
 
-test("scouts launched together report in one turn naming each, while a quick ship from the same prompt reports in its own", async ({ page, admiral }) => {
+// The chat in the middle of the engineer's turn, with AdmiralBot free to send ships for that prompt.
+async function openChatMidTurn(page: Page, admiral: Admiral, prompt: string) {
   seedFleets(admiral, { live: true, chat: true, turnChat: 'harbor' });
-  chatSays(admiral, 'harbor', [line.user('Look into the harbor log with two scouts and a quick ship')]);
+  chatSays(admiral, 'harbor', [line.user(prompt)]);
   seedProvenScout(admiral, 'harbor');
   // No moor follows these exits. A longer grace outlasts the sail-off's own event and leaves the card to the 5 s tick.
   await admiral.start({ env: mooringEnv(admiral, '1ms') });
   const watch = watchPage(page, admiral.url);
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const main = page.getByRole('main');
-  await expect(main).toContainText('Look into the harbor log with two scouts and a quick ship');
+  await expect(main).toContainText(prompt);
   chatPrompts(admiral, 'harbor');
-  const first = await launchAsAdmiralBot(admiral, 'harbor', 'Read the harbor log and report the newest error.', 'to read the harbor log', true, true);
-  const second = await launchAsAdmiralBot(admiral, 'harbor', 'Read the tide table and report the newest error.', 'to read the tide table', true, true);
-  const quick = await launchAsAdmiralBot(admiral, 'harbor', 'Fix the harbor log typo.', 'to fix the typo', true);
-  // Each scout and the quick ship get a card as they end; none of their report turns reaches the chat while the engineer's turn is open.
-  await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(3);
+  return { watch, main };
+}
+
+// A report turn is typed within moments of its cue, and the default backoff can wait a second past it.
+const SOON = { intervals: [100] };
+const reportTurns = (a: Admiral) => chatReceived(a, 'harbor').split('\r').filter((x) => x.includes('[Report: '));
+const launchReadingScout = (a: Admiral, what: string) =>
+  launchAsAdmiralBot(a, 'harbor', `Read the ${what} and report the newest error.`, `to read the ${what}`, true, true);
+
+test("scouts launched together report in one turn naming each", async ({ page, admiral }) => {
+  const { watch, main } = await openChatMidTurn(page, admiral, 'Look into the harbor log with two scouts');
+  const first = await launchReadingScout(admiral, 'harbor log');
+  const second = await launchReadingScout(admiral, 'tide table');
+  // Each scout gets a card as it ends; neither report turn reaches the chat while the engineer's turn is open.
+  await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(2);
   expect(chatReceived(admiral, 'harbor')).not.toContain('[Report: ');
   chatTurnEnds(admiral, 'harbor');
-  const turns = () => chatReceived(admiral, 'harbor').split('\r').filter((x) => x.includes('[Report: '));
-  await expect.poll(() => turns().length).toBe(1);
+  await expect.poll(() => reportTurns(admiral).length, SOON).toBe(1);
+  expect(reportTurns(admiral)[0]).toContain(`ship: ${first.session}`);
+  expect(reportTurns(admiral)[0]).toContain(`ship: ${second.session}`);
+
+  expect(watch.errors).toEqual([]);
+  expect(watch.foreign).toEqual([]);
+  expect(watch.unversioned()).toEqual([]);
+});
+
+test("a quick ship sent beside a scout from the same prompt reports in its own turn", async ({ page, admiral }) => {
+  const { watch, main } = await openChatMidTurn(page, admiral, 'Look into the harbor log with a scout and a quick ship');
+  const scout = await launchReadingScout(admiral, 'harbor log');
+  const quick = await launchAsAdmiralBot(admiral, 'harbor', 'Fix the harbor log typo.', 'to fix the typo', true);
+  await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(2);
+  expect(chatReceived(admiral, 'harbor')).not.toContain('[Report: ');
+  chatTurnEnds(admiral, 'harbor');
+  await expect.poll(() => reportTurns(admiral).length, SOON).toBe(1);
   chatPrompts(admiral, 'harbor');
   chatTurnEnds(admiral, 'harbor', 'report-start');
   chatTurnEnds(admiral, 'harbor', 'report-end');
-  await expect.poll(() => turns().length).toBe(2);
-  const group = turns().filter((x) => x.includes(`ship: ${first.session}`));
-  expect(group).toHaveLength(1);
-  expect(group[0]).toContain(`ship: ${second.session}`);
-  expect(group[0]).not.toContain(`ship: ${quick.session}`);
-  const own = turns().filter((x) => x.includes(`ship: ${quick.session}`));
+  await expect.poll(() => reportTurns(admiral).length, SOON).toBe(2);
+  const scouted = reportTurns(admiral).filter((x) => x.includes(`ship: ${scout.session}`));
+  expect(scouted).toHaveLength(1);
+  expect(scouted[0]).not.toContain(`ship: ${quick.session}`);
+  const own = reportTurns(admiral).filter((x) => x.includes(`ship: ${quick.session}`));
   expect(own).toHaveLength(1);
-  expect(own[0]).not.toContain(`ship: ${first.session}`);
+  expect(own[0]).not.toContain(`ship: ${scout.session}`);
 
   expect(watch.errors).toEqual([]);
   expect(watch.foreign).toEqual([]);
@@ -1427,9 +1452,12 @@ test('on a Homebrew install the update dialog upgrades Admiral and restarts it o
     expect(keg.target()).toContain('/Cellar/admiral/99.0.0/');
     expect(await runningVersion(admiral)).toBe('0.9.1');
 
+    const reloaded = page.waitForEvent('load');
     await dialog.getByRole('button', { name: 'Restart Admiral' }).tap();
     // The page reloads itself onto the new Admiral: its own marker is gone and the badge no longer offers an update.
-    await expect.poll(() => page.evaluate(() => (window as unknown as { beforeRestart?: boolean }).beforeRestart)).toBeUndefined();
+    // Asking the page before its load event can meet the navigation, which fails the call.
+    await reloaded;
+    expect(await page.evaluate(() => (window as unknown as { beforeRestart?: boolean }).beforeRestart)).toBeUndefined();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(row(page, ship)).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /update available/i })).toHaveCount(0);

@@ -52,7 +52,7 @@ async function openFollowed(page: Page, a: Admiral, issue: number) {
   return id;
 }
 
-test('on the iPad, a person follows a campaign by searching for it and another by its reference', async ({ page, admiral }) => {
+test('on the iPad, a person follows a campaign by searching for it', async ({ page, admiral }) => {
   seedCampaignFleet(admiral);
   const watch = await start(page, admiral);
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
@@ -78,7 +78,6 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await press(modal.getByRole('button', { name: new RegExp(T.map) }));
   await expect.poll(() => followedTitles(admiral)).toContain(T.map);
   await expect(modal).toBeHidden();
-  const id = campaignIdOf(page);
   await expect(main.getByRole('heading', { name: T.map })).toBeVisible();
   // The title opens the campaign's own sheet; the repo#number in the header still opens the root issue on GitHub.
   await expect(main.getByRole('heading', { name: T.map }).getByRole('button')).toBeVisible();
@@ -86,6 +85,16 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(nav).toContainText(T.map);
   // Following launched nothing.
   expect(((await (await fetch(`${admiral.url}api/v1/ships`)).json()) as { ships: unknown[] }).ships).toHaveLength(0);
+  expectCleanTraffic(watch);
+});
+
+test('on the iPad, a person follows a campaign by its reference, and the sidebar opens the earlier one again', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  const watch = await start(page, admiral);
+  const id = await followBehindThePage(admiral, MAP);
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
+  const { nav, main } = screen(page);
+  const modal = page.getByRole('dialog', { name: 'Add campaign' });
 
   // A reference no search lists is looked up and gets its own row; it follows too, and the map's page opens again from the sidebar.
   await press(nav.getByRole('button', { name: 'Add campaign' }));
