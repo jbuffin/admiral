@@ -1,6 +1,6 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, homeSocks, test, type Admiral } from './fixtures';
-import { HOME, WORK, holds, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, launchFromTheShell, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect } from './shell';
+import { HOME, WORK, holds, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect } from './shell';
 import { STATION_B, test as twoStations } from './stations';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
 import { spawnSync } from 'node:child_process';
@@ -484,17 +484,43 @@ test('a ship launched in a checkout names its folder as its repo, and a flotilla
   expectCleanTraffic(watch);
 });
 
-test('a ship launches from the header and from an order on the Ships screen and shows in the list', async ({ page, admiral }) => {
+// One journey per test: chained into one, they ran close to the test's deadline.
+async function startLaunching(page: Page, admiral: Admiral) {
   seedFleets(admiral, { live: true, models: LAUNCH_MODELS });
   await admiral.start({ env: withFakeGh(admiral) });
-  const watch = watchPage(page, admiral.url);
-  await page.goto(admiral.url + 'app/ships?fleet=zulu');
-  await expect(switcher(page, WORK)).toBeVisible();
-  await launchFromTheShell(page, admiral, (l) => l.click(), { phone: false });
+  return watchPage(page, admiral.url);
+}
+const click = (l: Locator) => l.click();
+
+test('a ship launches from an order on the Ships screen and shows in the list', async ({ page, admiral }) => {
+  const watch = await startLaunching(page, admiral);
+  await launchFromAnOrder(page, admiral, click, { phone: false });
   expectCleanTraffic(watch);
 });
 
-// Its own test: pairing a second station leaves no room in the budget of the launch journey above.
+test('a ship launches from the header with a typed skill, a model, an effort and a resource', async ({ page, admiral }) => {
+  const watch = await startLaunching(page, admiral);
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
+  await expect(switcher(page, WORK)).toBeVisible();
+  await launchFreeform(page, admiral, click, { phone: false });
+  expectCleanTraffic(watch);
+});
+
+for (const title of LONG_ORDERS) {
+  test(`the long order ${title} and a long skill list keep the launch form within the screen`, async ({ page, admiral }) => {
+    const watch = await startLaunching(page, admiral);
+    await longOrderFitsTheLaunchForm(page, admiral, click, title);
+    expectCleanTraffic(watch);
+  });
+}
+
+test('the launch form offers to install Commodore and picks it with no reload', async ({ page, admiral }) => {
+  const watch = await startLaunching(page, admiral);
+  await installCommodoreFromTheForm(page, admiral, click, { phone: false });
+  expectCleanTraffic(watch);
+});
+
+// Its own test: pairing a second station is slow enough to take a test's budget by itself.
 twoStations('a ship launched from the header on another station is boarded and listed, and that fleet is run through the opened one', async ({ page, admiral, stations }) => {
   const watch = watchPage(page, admiral.url);
   const seeded = await fetch(`${stations.b.url}api/v1/fleets/zulu/standing-orders`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checks: ['Chart the far reef.'], guidance: '' }) });

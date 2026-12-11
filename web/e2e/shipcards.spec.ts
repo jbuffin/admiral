@@ -1,15 +1,21 @@
+import type { Page } from '@playwright/test';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from './fixtures';
+import { expect, test, type Admiral } from './fixtures';
 import { addGitHubSource, launchMooredShip, mooringEnv, prAnswer, seedFleets, shipViewUrl, watchPage } from './shell';
 
 // The ship moors in zulu, whose chat dock shares the ships' cue file, so the cue goes once the ship has moored and before zulu's chat opens; lagoon is the other fleet.
-test("a moored ship and then a sailed-off one each post one card in their own fleet's chat, linking the PR and, while afloat, the ship, and no other fleet's chat shows them", { tag: '@critical' }, async ({ page, admiral }) => {
+// One journey per test: chained into one, they ran close to the test's deadline.
+async function start(page: Page, admiral: Admiral) {
   seedFleets(admiral, { live: true, chat: true });
   addGitHubSource(admiral);
-  await admiral.start({ env: mooringEnv(admiral) });
-  const watch = watchPage(page, admiral.url);
+  // The chat looks for due cards this often; its default leaves a due card waiting up to half a second.
+  await admiral.start({ env: { ...mooringEnv(admiral), ADMIRAL_CHAT_WATCH_EVERY: '100ms' } });
+  return watchPage(page, admiral.url);
+}
 
+test("a moored ship posts one card in its fleet's chat, linking the PR, the ship and its findings", { tag: '@critical' }, async ({ page, admiral }) => {
+  const watch = await start(page, admiral);
   prAnswer(admiral, 7, { state: 'OPEN' });
   const ship = await launchMooredShip(admiral, 7, { findings: '# Root cause\n\n- the cache\n- the lock\n\n```\nmutex.Lock()\n```\n' + '\nA long closing paragraph of notes.\n'.repeat(80) });
   rmSync(join(admiral.home, 'cue'), { force: true });
@@ -46,13 +52,32 @@ test("a moored ship and then a sailed-off one each post one card in their own fl
   await sheet.getByRole('button', { name: 'Close' }).tap();
   await expect(sheet).toHaveCount(0);
 
+  expect(watch.unversioned()).toEqual([]);
+  expect(watch.foreign).toEqual([]);
+  expect(watch.errors).toEqual([]);
+});
+
+test("a sailed-off ship posts one card in its fleet's chat beside the moored one, and no other fleet's chat shows them", { tag: '@critical' }, async ({ page, admiral }) => {
+  const watch = await start(page, admiral);
+  prAnswer(admiral, 7, { state: 'OPEN' });
+  await launchMooredShip(admiral, 7);
+  rmSync(join(admiral.home, 'cue'), { force: true });
+
+  await page.goto(admiral.url + 'app/chat?fleet=zulu');
+  const main = page.getByRole('main');
+  await expect(main.getByText('Moored', { exact: true })).toHaveCount(1);
+
   // Closing the PR, not merging it, makes the ship sail off.
   prAnswer(admiral, 7, { state: 'CLOSED' });
+  // The default intervals grow to a second, which leaves a posted card unread for that long.
   await expect
-    .poll(async () => {
-      await fetch(`${admiral.url}api/v1/moored/refresh`, { method: 'POST' });
-      return main.getByText('Sailed off', { exact: true }).count();
-    })
+    .poll(
+      async () => {
+        await fetch(`${admiral.url}api/v1/moored/refresh`, { method: 'POST' });
+        return main.getByText('Sailed off', { exact: true }).count();
+      },
+      { intervals: [200] },
+    )
     .toBe(1);
   await expect(main.getByText('Moored', { exact: true })).toHaveCount(1);
   await expect(main.getByText('Sailed off', { exact: true })).toHaveCount(1);

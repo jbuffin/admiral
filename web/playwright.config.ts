@@ -16,7 +16,7 @@ export default defineConfig({
   // 0 makes an assertion wait for its condition until the test's own deadline, the one clock a test has.
   expect: { timeout: 0 },
   workers: process.env.CI ? undefined : 3,
-  reporter: [['list']],
+  reporter: [['list'], ['./e2e/half-timeout.ts']],
   use: {
     // The journeys fake the API with page.route, which a worker would bypass; the install journeys allow it.
     serviceWorkers: 'block',

@@ -1,9 +1,9 @@
-import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test, type Admiral } from './fixtures';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { seedOrders } from './orders';
 import { join } from 'node:path';
-import { AGENT_CUES, HOME, WORK, boatReceived, chip, expectSeededTurn, interruptButton, launchCrew, LAUNCH_MODELS, launchFromTheShell, launchShip, line, messageBox, outcomeEvents, paneSize, received, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setState, shipViewUrl, stopDialog, viewPanel, viewTab, watchPage, withFakeGh, chatReceived, chatSays, chatSession, chatStarts, expectReachable, openPreferences, preferencesBack, touchTap } from './shell';
+import { AGENT_CUES, HOME, WORK, boatReceived, chip, expectSeededTurn, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, messageBox, outcomeEvents, paneSize, received, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setState, shipViewUrl, stopDialog, viewPanel, viewTab, watchPage, withFakeGh, chatReceived, chatSays, chatSession, chatStarts, expectReachable, openPreferences, preferencesBack, touchTap } from './shell';
 
 const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name, exact: true });
 
@@ -166,15 +166,50 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
 });
 
 
-test('on the phone, the launch form fits, a ship takes a message by button, its crew boats take the box, and Stop ship asks first', { tag: '@critical' }, async ({ page, admiral }) => {
+// One journey per test: chained into one, they ran close to the test's deadline.
+async function startOnThePhone(page: Page, admiral: Admiral) {
   seedFleets(admiral, { live: true, models: LAUNCH_MODELS });
   await admiral.start({ env: withFakeGh(admiral) });
-  const watch = watchPage(page, admiral.url);
+  return watchPage(page, admiral.url);
+}
+const tap = (l: Locator) => l.tap();
+function expectOnlyTheServer(watch: ReturnType<typeof watchPage>) {
+  expect(watch.paths).toContain('/ws/v1');
+  expect(watch.unversioned()).toEqual([]);
+  expect(watch.foreign).toEqual([]);
+  expect(watch.errors).toEqual([]);
+}
 
-  // The launch form is usable at the phone's width.
+test('on the phone, a ship launches from an order and the form fits', { tag: '@critical' }, async ({ page, admiral }) => {
+  const watch = await startOnThePhone(page, admiral);
+  await launchFromAnOrder(page, admiral, tap, { phone: true });
+  expectOnlyTheServer(watch);
+});
+
+test('on the phone, a ship launches from the header and the form fits', { tag: '@critical' }, async ({ page, admiral }) => {
+  const watch = await startOnThePhone(page, admiral);
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await expect(page.getByRole('main')).toContainText(WORK);
-  await launchFromTheShell(page, admiral, (l) => l.tap(), { phone: true });
+  await launchFreeform(page, admiral, tap, { phone: true });
+  expectOnlyTheServer(watch);
+});
+
+for (const title of LONG_ORDERS) {
+  test(`on the phone, the long order ${title} and a long skill list keep the launch form within the screen`, { tag: '@critical' }, async ({ page, admiral }) => {
+    const watch = await startOnThePhone(page, admiral);
+    await longOrderFitsTheLaunchForm(page, admiral, tap, title);
+    expectOnlyTheServer(watch);
+  });
+}
+
+test('on the phone, the launch form offers to install Commodore', { tag: '@critical' }, async ({ page, admiral }) => {
+  const watch = await startOnThePhone(page, admiral);
+  await installCommodoreFromTheForm(page, admiral, tap, { phone: true });
+  expectOnlyTheServer(watch);
+});
+
+test('on the phone, a ship takes a message by button, its crew boats take the box, and Stop ship asks first', { tag: '@critical' }, async ({ page, admiral }) => {
+  const watch = await startOnThePhone(page, admiral);
 
   // On the phone the box sends with its button, Interrupt and Stop ship stay reachable, and Stop ship asks first.
   const chat = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste', ...AGENT_CUES, 'reply Aye, rebasing now'] });
@@ -253,11 +288,7 @@ test('on the phone, the launch form fits, a ship takes a message by button, its 
   await expect(page.getByRole('heading', { name: 'Ships', exact: true })).toBeVisible();
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: chat.name })).toHaveCount(0);
   await expect.poll(() => outcomeEvents(admiral, chat)).toEqual(['launched', 'ended', 'stopped']);
-
-  expect(watch.paths).toContain('/ws/v1');
-  expect(watch.unversioned()).toEqual([]);
-  expect(watch.foreign).toEqual([]);
-  expect(watch.errors).toEqual([]);
+  expectOnlyTheServer(watch);
 });
 
 test("on the phone, the Chat tab shows the fleet's AdmiralBot conversation and its composer above the tab bar without the Inbox rail", async ({ page, admiral }) => {
