@@ -40,7 +40,7 @@ type paneState struct {
 // pane_private_modes needs tmux 3.8; older ones expand it empty, so no pane there is sent anything.
 func parsePaneState(line string) (paneState, bool) {
 	f := strings.Split(line, sep)
-	if len(f) != 6|| !ValidPaneID(f[0]) {
+	if len(f) != 6 || !ValidPaneID(f[0]) {
 		return paneState{}, false
 	}
 	return paneState{pane: f[0], pid: f[2], session: f[3], window: f[4],
