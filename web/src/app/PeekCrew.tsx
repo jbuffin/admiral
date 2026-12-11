@@ -30,19 +30,20 @@ export function useCrewNotes(entry: Entry) {
   const sent = useRef<{ answer: string; saved: SavedChange[] }>({ answer: '', saved: [] });
   // The crew route is not relayed, so another station's saved lines can't be read.
   const fleet = item.fleet ? localFleet({ station: entry.station, key: item.fleet }) : null;
+  const url = fleet ? crewApi(fleet, '') : '';
   const [read, setRead] = useState<CrewData | 'failed'>();
   // One read: the tick answers true, so nothing polls.
   usePollUntil(
     async (isLive) => {
-      const r = await call<Record<string, unknown>>('GET', crewApi(fleet!, ''));
+      const r = await call<Record<string, unknown>>('GET', url);
       const data = r.ok ? normalizeCrew(r.data ?? {}) : null;
       if (isLive()) setRead(data && data.errors.length === 0 ? data : 'failed');
       return true;
     },
-    [fleet?.key],
-    { everyMs: 1000, active: !!fleet },
+    [url],
+    { everyMs: 1000, active: !!url },
   );
-  const crew = raw !== undefined && !fleet ? ('failed' as const) : read;
+  const crew = raw !== undefined && !url ? ('failed' as const) : read;
   return { item, d, drafts, setDrafts, marks, setMarks, replacing, setReplacing, sent, crew, changed: () => setRev((n) => n + 1) };
 }
 export type CrewNotesState = ReturnType<typeof useCrewNotes>;
