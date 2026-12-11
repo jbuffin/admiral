@@ -58,6 +58,7 @@ type paneRig struct {
 	pane             sessionhost.PaneID
 	commands, report string
 	url              string
+	s                *Service
 	asked            int
 }
 
@@ -99,9 +100,9 @@ func newPaneRig(t *testing.T) *paneRig {
 	p.await("the pane program to be ready", func() bool { return len(p.lines("ready")) > 0 })
 
 	// The one place these tests build the bridge.
-	s := New(r.sock, oneShip{})
-	s.Host = h
-	p.url = r.serve(s)
+	p.s = New(r.sock, oneShip{})
+	p.s.Host = h
+	p.url = r.serve(p.s)
 	return p
 }
 
@@ -115,6 +116,18 @@ func (p *paneRig) await(what string, cond func() bool) {
 		}
 		_ = p.h.Sync(p.ctx)
 	}
+}
+
+// watching counts the browsers on the bridge, one that left being counted until its View is gone.
+func (p *paneRig) watching() (n int) {
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	for _, w := range p.s.watches {
+		w.mu.Lock()
+		n += len(w.browsers)
+		w.mu.Unlock()
+	}
+	return n
 }
 
 func (p *paneRig) do(command string) {
@@ -427,6 +440,8 @@ func TestASecondBrowserGetsItsOwnJoinAndTheStreamFromThere(t *testing.T) {
 
 	// Its own hold on the pane: the first browser leaving does not unfocus it.
 	_ = first.c.CloseNow()
+	p.await("the bridge to drop the first browser", func() bool { return p.watching() == 1 })
+	p.stillFocus("OI", "the first of two browsers leaving")
 	_ = second.c.CloseNow()
 	p.awaitFocus("OIO", "the last of two browsers leaving sends focus-out")
 }

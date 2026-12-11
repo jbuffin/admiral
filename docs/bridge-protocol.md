@@ -4,7 +4,7 @@ The bridge is the terminal a browser opens on a ship. Each ship has its own WebS
 
 Each crew boat (a teammate, an entry of the ship's `crew`) has a WebSocket too, `GET /ws/bridge/<session>/crew/<name>` (also `/ws/v1/bridge/<session>/crew/<name>`), behind the same checks. The handshake answers 404 when `<session>` is not a current ship (`_setup` and every `_chat-<fleet>` have no crew) or the ship has no crew boat named exactly `<name>`. The name never reaches tmux: the bridge looks the boat up by name at the handshake and from then on holds its window and pane ids, so a boat relaunched under the same name is a new boat. The messages are the ship bridge's, message for message; the rest of this page says where they differ on a crew boat. Subagents have no pane and no bridge.
 
-- **One control client per session.** A ship with a visible browser has one tmux control client, shared by the ship's bridge and the bridge on each of its crew boats, and by every browser on them. It starts with the first visible browser on any of them and detaches as soon as the last one leaves or is hidden (#1264). It attaches without a say in any window's size, so attaching changes no window. Each browser takes only the output of its own pane.
+- **One control client per session.** A ship with a visible browser has one tmux control client, shared by the ship's bridge and the bridge on each of its crew boats, and by every browser on them. It starts with the first visible browser on any of them and detaches as soon as the last one leaves or is hidden. It attaches without a say in any window's size, so attaching changes no window. Each browser takes only the output of its own pane.
 - **Focus.** A pane that asked for focus reporting (`?1004`) is told it has focus while at least one visible browser is on it, and that it lost focus when the last one leaves or is hidden.
 - **Pane and window.** The ship's bridge always targets the ship's own pane, never the session's current window, which moves when anyone attaches to or selects a crew window. A crew boat's bridge targets the boat's pane. The bridge names a pane only by its id.
 - **Sizing is per window** (`resize-window`). The latest active browser on a bridge sizes that bridge's window alone: a browser on the ship never resizes a crew window, and the reverse. The pane keeps its last size after the detach.
@@ -46,14 +46,14 @@ Browser to server, JSON text frames:
 | `{"type":"resize","cols":C,"rows":R}` | A new size. The browser becomes active and the pane takes its size. |
 | `{"type":"active"}` | The browser was tapped, clicked or typed in. It sets the pane to the size it last reported. |
 | `{"type":"visible","visible":false}` | The tab is hidden: it stops receiving output and can't become active. `true` makes it rejoin like a joining browser. |
-| `{"type":"input","data":"..."}` | Bytes for the pane, exactly as given. Each input clears needs you first, then goes out as `send-keys -H`. |
+| `{"type":"input","data":"..."}` | Bytes for the pane, exactly as given. Each input clears needs you first, then the session host sends it to the pane byte for byte. |
 
 Server to browser:
 
 | message | meaning |
 | --- | --- |
 | `{"type":"join","screen","scrollback","cursor":{"x","y","visible"},"modes":{"alternate","application_cursor","bracketed_paste","mouse","focus"},"size":{"cols","rows"},"ship":{"status","exit_code","exit_signal"}}` | Sent after `join`, and again after `visible: true`. `screen` and `scrollback` (at most 2,000 lines) come from `capture-pane -p -e`, with SGR colors, lines joined by `\n`. `modes.focus` says the pane asked for focus reporting. A pane in the alternate screen, or with no history yet, has an empty `scrollback`. Output frames follow with nothing missing or repeated. |
-| binary frame | The pane's output bytes, decoded from `%output`. Write them to xterm.js as bytes: tmux can split a UTF-8 character across two frames. |
+| binary frame | The pane's output bytes, as the session host delivers them. Write them to xterm.js as bytes: a UTF-8 character can be split across two frames. |
 | `{"type":"size","cols","rows"}` | The pane's size changed. The browsers that didn't set it resize xterm.js to this grid and scale it, never reflowing. |
 | `{"type":"ship","status","exit_code","exit_signal"}` | The ship's status changed (the crew boat's, on a crew boat's bridge). (Not `status`: that is the ship's own field.) |
 | `{"type":"error","error":"unsupported api version <v>"}` | A `join` asked for an `api` the server doesn't serve, or sent one that isn't an integer. The server closes the socket right after with code 1008 and the same text as the reason. |

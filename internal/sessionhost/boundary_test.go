@@ -252,7 +252,7 @@ func TestFormatListsEveryOption(t *testing.T) {
 
 // The bridge joins panes through the SessionHost and so names nothing of tmux's side.
 func TestBridgeHoldsNoTmuxType(t *testing.T) {
-	banned := []string{"TmuxClient", "NewTmuxControl", "TmuxControl", "TmuxBatch", "ParseSize", "PaneOn", "PinnedSizes", "Resolver", "NewResolver"}
+	banned := []string{"TmuxClient", "NewTmuxControl", "TmuxControl", "TmuxBatch", "ParseSize", "PaneOn", "PinnedSizes", "Resolver", "NewResolver", "Server", "NewServer", "TmuxPane", "PaneSocket"}
 	files, err := filepath.Glob(filepath.Join(moduleRoot(t), "internal", "bridge", "*.go"))
 	if err != nil {
 		t.Fatal(err)

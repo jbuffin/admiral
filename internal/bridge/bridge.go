@@ -382,12 +382,13 @@ func (w *watch) join(b *browser, resize bool) error {
 		v.Leave()
 		return nil
 	}
+	// Before follow, so a newer size it delivers is never overtaken by the snapshot's.
+	w.setSize(snap.Size.Cols, snap.Size.Rows)
 	go w.follow(b, v)
 	// The new View is held first, so the pane is never told it lost focus in between.
 	if old != nil {
 		old.Leave()
 	}
-	w.setSize(snap.Size.Cols, snap.Size.Rows)
 	w.shipChanged() // a change since st was read reached no payload
 	return nil
 }
