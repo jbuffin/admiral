@@ -318,8 +318,8 @@ Sends a running ship a message that waits until the ship's turn ends, as Admiral
 | status | when |
 | --- | --- |
 | `400` | an empty text, one with a control character or over 16 KiB, and, for an actor, text whose first non-space character is `/` or `!` |
-| `403` | a turn a ship's message started is answering any ship other than the sender, or a later voyage of the same name |
-| `404` | no such ship |
+| `403` | for AdmiralBot's token, a ship of another fleet or one Admiral can't find (see AdmiralBot's requests), and, in a turn a ship's message started, any ship but the sending voyage |
+| `404` | for the engineer, no such ship |
 | `409` | a moored, anchored or sailing off ship (`error` says to use `wake_ship`) |
 | `429` | 3 messages are already waiting for the ship, or it has been sent 10 in the last hour (`error` says when to try again); a refused send counts toward neither, and Admiral keeps the hourly count in memory, so a restart clears it |
 
