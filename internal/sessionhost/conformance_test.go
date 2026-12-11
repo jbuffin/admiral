@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,6 +43,14 @@ func TestConformanceModelOnTmux(t *testing.T) {
 			_ = os.RemoveAll(home)
 		})
 		host := sessionhost.Start(home, list)
+		version, err := exec.Command("tmux", "-V").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		noFocus := ""
+		if v := strings.TrimSpace(strings.TrimPrefix(string(version), "tmux ")); !sessionhost.FocusFormats(v) {
+			noFocus = "tmux " + v + " has no pane_private_modes (3.8 does)"
+		}
 		// A pane id names its own server, "%N@socket".
 		run := func(t *testing.T, pane sessionhost.PaneID, verb ...string) string {
 			t.Helper()
@@ -54,7 +63,37 @@ func TestConformanceModelOnTmux(t *testing.T) {
 			}
 			return strings.TrimSpace(string(out))
 		}
-		return conformance.Subject{Host: host, Crash: kill, Fleets: fleets,
+		return conformance.Subject{Host: host, Crash: kill, Fleets: fleets, NoFocusReports: noFocus,
+			SelectWindow: func(t *testing.T, pane sessionhost.PaneID) {
+				t.Helper()
+				id, at, _ := strings.Cut(string(pane), "@")
+				if out, err := exec.Command("tmux", "-S", at, "select-window", "-t", id).CombinedOutput(); err != nil {
+					t.Fatalf("select-window: %v\n%s", err, out)
+				}
+			},
+			DropViewers: func(t *testing.T, pane sessionhost.PaneID) {
+				t.Helper()
+				_, at, _ := strings.Cut(string(pane), "@")
+				session := run(t, pane, "display-message", "-p", "#{session_id}")
+				// Killed, not detached: on a detach tmux writes a focus-out of its own.
+				out, err := exec.Command("tmux", "-S", at, "list-clients", "-t", session, "-F", "#{client_pid}").CombinedOutput()
+				if err != nil {
+					t.Fatalf("listing the Views' client: %v\n%s", err, out)
+				}
+				for _, line := range strings.Fields(string(out)) {
+					pid, err := strconv.Atoi(line)
+					if err != nil {
+						t.Fatal(err)
+					}
+					client, err := os.FindProcess(pid)
+					if err == nil {
+						err = client.Kill()
+					}
+					if err != nil {
+						t.Fatalf("killing the Views' client: %v", err)
+					}
+				}
+			},
 			Ops: func() sessionhost.Ops { return sessionhost.Open(home, list) },
 			Plant: func(fleet, name string) {
 				out, err := exec.Command("tmux", "-f", "/dev/null", "-S", fleetSock(fleet), "new-session", "-d", "-s", name, "/bin/cat").CombinedOutput()

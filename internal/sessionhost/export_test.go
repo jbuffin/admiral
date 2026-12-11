@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+var FocusFormats = focusFormats
+
 // StopTimedPolls, called before Run, leaves a host reading only when asked or when its server's sessions change.
 func StopTimedPolls(host SessionHost) {
 	view, station, _ := TmuxServers(host)

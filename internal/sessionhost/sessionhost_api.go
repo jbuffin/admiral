@@ -163,6 +163,8 @@ type Ops interface {
 	ReadSessionOption(ctx context.Context, session, name string) (string, error)
 	// PasteMessage pastes text as one bracketed paste, then presses Enter.
 	PasteMessage(ctx context.Context, pane PaneID, text string) error
+	// SendBytes puts raw into the pane input byte for byte, as a terminal sends it.
+	SendBytes(ctx context.Context, pane PaneID, raw []byte) error
 	// SendText types text as it is.
 	SendText(ctx context.Context, pane PaneID, text string) error
 	SendKey(ctx context.Context, pane PaneID, key Key) error
@@ -174,6 +176,8 @@ type Ops interface {
 // SessionHost is Ops plus the watcher only the server runs.
 type SessionHost interface {
 	Ops
+	// Join opens a View on the pane. It is here, not on Ops, because one process must count a pane's Views.
+	Join(ctx context.Context, pane PaneID) (View, error)
 	// Snapshot is every session's rows, each with its Socket; lost is true for each Socket value that cannot be read now. A lost fleet server's rows are those last read from it; a lost station has none.
 	// Pane ids in the rows are PaneID spellings.
 	Snapshot() (sessions []Session, lost map[string]bool)

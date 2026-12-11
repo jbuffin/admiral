@@ -177,6 +177,10 @@ _Avoid_: needs you (that is a ship's state), unread
 A named list of orders from one source, such as GitHub's Assigned to me, Review requested and My PRs, or a custom search.
 _Avoid_: panel, column, list
 
+**Pane view**:
+One viewer's hold on a pane through the SessionHost (the `View` that `Join` returns): what the pane shows now, then its output. A pane counts as focused while at least one is open. Unlike a View, it has nothing to do with orders.
+_Avoid_: View on its own, attach, viewer connection
+
 **Campaign**:
 A parent GitHub issue Admiral follows as one effort through its tree of children. Admiral reads the tree and launches from it and never edits it. It may create the parent issue from issues the engineer selects, on their confirm. AdmiralBot never files one itself: on the engineer's instruction it launches a drafting ship or leaves a draft for the engineer to confirm in Admiral. The campaign page's "Tell AdmiralBot to work on this" button sends the chat message "work on …" for the engineer, with an Auto-merge switch that adds "with auto-merge on"; AdmiralBot still records the commitment itself.
 

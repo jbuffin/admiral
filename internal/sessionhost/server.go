@@ -270,11 +270,12 @@ func (s Server) StartSession(spec SessionSpec) error {
 	// never kills a session that was not ours. remain-on-exit rides in the same invocation, so a placeholder
 	// that dies at once leaves a dead pane and not a closed session.
 	create := append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", spec.Name, "-c", cdir, "--"}, placeholder...)
-	create = append(create, ";", "set-option", "-p", "-t", pane, "remain-on-exit", "on")
+	create = append(create, ";", "set-option", "-p", "-t", pane, "remain-on-exit", "on", ";", "set-option", "-g", "focus-events", "on")
 	created, err := s.runSpawn(call{args: create})
 	if err != nil {
 		return fmt.Errorf("tmux could not create the ship's session: %s", strings.TrimSpace(created))
 	}
+	s.primeFocus(spec.Name) // before the harness can ask for focus reporting
 	paneEnv, err := s.paneEnvArgs(spec.Name, strings.TrimSpace(created))
 	if err != nil {
 		_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
@@ -291,6 +292,14 @@ func (s Server) StartSession(spec SessionSpec) error {
 		}
 	}
 	return nil
+}
+
+// primeFocus attaches once so tmux takes the pane as focused and later clients make it write nothing.
+func (s Server) primeFocus(session string) {
+	s.keepEnv = false // tmux refuses to attach from inside tmux
+	if out, err := s.run(call{args: []string{"-C", "attach-session", "-f", "ignore-size", "-t", "=" + session + ":"}}); err != nil {
+		log.Printf("admiral: could not prime focus reporting for %s: %s", session, strings.TrimSpace(out))
+	}
 }
 
 // diagnose says what tmux sees of a session whose start just failed, so the error names why it went.
@@ -472,11 +481,12 @@ func noSocketAnswers(err error) bool {
 func (s Server) StartDetached(name string, cols, rows int, env, argv []string) error {
 	target := "=" + name + ":"
 	size := []string{"-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}
-	created, err := s.runSpawn(call{args: append(append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}, size...), append([]string{"--"}, placeholder...)...)})
+	created, err := s.runSpawn(call{args: append(append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}, size...), append(append([]string{"--"}, placeholder...), ";", "set-option", "-g", "focus-events", "on")...)})
 	if err != nil {
 		return errors.Unwrap(err)
 	}
 	kill := func() { _, _ = s.run(call{args: []string{"kill-session", "-t", target}}) }
+	s.primeFocus(name)
 	paneEnv, err := s.paneEnvArgs(name, strings.TrimSpace(created))
 	if err != nil {
 		kill()
@@ -578,45 +588,6 @@ func (s Server) WindowSizes(session string) []windowSize {
 		}
 	}
 	return sizes
-}
-
-// GrowWindow makes the pane's window at least cols by rows until restore puts back its size and its own window-size.
-// resize-window pins window-size to manual, so restore unsets it again and an attached browser sizes the window as before.
-func (s Server) GrowWindow(ctx context.Context, pane string, cols, rows int) (restore func(context.Context) error, err error) {
-	none := func(context.Context) error { return nil }
-	if err := refuseEncoded(pane); err != nil {
-		return none, err
-	}
-	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane, "#{window_width}x#{window_height}"}})
-	if err != nil {
-		return none, err
-	}
-	w, h, ok := ParseSize(strings.TrimSpace(out))
-	if !ok {
-		return none, fmt.Errorf("tmux gave the window size %q", strings.TrimSpace(out))
-	}
-	if w >= cols && h >= rows {
-		return none, nil
-	}
-	own, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"show-options", "-wqv", "-t", pane, "window-size"}})
-	if err != nil {
-		return none, err
-	}
-	own = strings.TrimSpace(own)
-	if _, err := s.run(call{ctx: ctx, args: []string{"resize-window", "-t", pane, "-x", strconv.Itoa(max(w, cols)), "-y", strconv.Itoa(max(h, rows))}}); err != nil {
-		return none, err
-	}
-	return func(ctx context.Context) error {
-		if _, err := s.run(call{ctx: ctx, args: []string{"resize-window", "-t", pane, "-x", strconv.Itoa(w), "-y", strconv.Itoa(h)}}); err != nil {
-			return err
-		}
-		args := []string{"set-option", "-wu", "-t", pane, "window-size"}
-		if own != "" {
-			args = []string{"set-option", "-w", "-t", pane, "window-size", own}
-		}
-		_, err := s.run(call{ctx: ctx, args: args})
-		return err
-	}, nil
 }
 
 // LoadBuffer passes text on stdin, so it never goes on a command line.

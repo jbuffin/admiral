@@ -501,6 +501,14 @@ func (o tmuxOps) Paste(ctx context.Context, id PaneID, text string, keepLF bool)
 	return o.whileLost(socket, server.Paste(ctx, pane, text, keepLF))
 }
 
+func (o tmuxOps) SendBytes(ctx context.Context, id PaneID, raw []byte) error {
+	server, socket, pane, err := o.at(ctx, id)
+	if err != nil {
+		return err
+	}
+	return o.whileLost(socket, server.SendBytes(ctx, pane, raw))
+}
+
 func (o tmuxOps) ReadSessionOption(ctx context.Context, session, name string) (string, error) {
 	socket, err := o.holder(ctx, session)
 	if err != nil {

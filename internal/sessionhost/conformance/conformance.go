@@ -38,6 +38,12 @@ type Subject struct {
 	// only the backend can, and RestoreSize must leave it as it found it.
 	OwnWindowSize    func(t *testing.T, pane sessionhost.PaneID) string
 	SetOwnWindowSize func(t *testing.T, pane sessionhost.PaneID, value string)
+	// SelectWindow makes the pane's window current, as the engineer's own terminal does.
+	SelectWindow func(t *testing.T, pane sessionhost.PaneID)
+	// DropViewers cuts the connection the host's Views of the pane's session share, with no goodbye and the server up.
+	DropViewers func(t *testing.T, pane sessionhost.PaneID)
+	// NoFocusReports says why the backend cannot tell which panes want focus reports, "" if it can.
+	NoFocusReports string
 }
 
 // Factory makes a Subject for one test and cleans it up with t.Cleanup.
@@ -57,14 +63,14 @@ func needTmux(t *testing.T) {
 	}
 }
 
-// Run is the Model tier: options, events, lifecycle and errors.
+// Run is every tier: the Model's, then the Terminal's.
 func Run(t *testing.T, factory Factory) {
 	needTmux(t)
 	bot := buildPaneBot(t)
 	for _, tier := range []struct {
 		name string
 		run  func(*testing.T, Factory, string)
-	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}, {"panes", panes}} {
+	}{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}, {"panes", panes}, {"terminal", terminal}} {
 		t.Run(tier.name, func(t *testing.T) { tier.run(t, factory, bot) })
 	}
 }
