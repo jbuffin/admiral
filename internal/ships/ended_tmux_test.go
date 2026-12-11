@@ -8,8 +8,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // endedRecorder notes what Service.Ended had been told by the time the response was first written.
@@ -66,11 +64,7 @@ func TestEndedIsToldOfAClosedCrewBoatBeforeTheCloseReportsDone(t *testing.T) {
 	a := f.fleetSock("a")
 	f.s.Launcher.Ops = f.s.Host
 	f.ship(t, a, "alpha")
-	f.isListed(t, "alpha")
-	if err := sessionhost.NewServer(f.tmux, a).StartCrew(sessionhost.CrewSpec{Session: "alpha", Name: "scout", Harness: "claude", Dir: f.short, Command: []string{"cat"}}); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, "the crew boat to be listed", func() bool { l, _ := f.s.Crew("alpha"); return len(l) == 1 })
+	f.startScout(t, a)
 
 	recordEnded(f.s).toldBeforeReply(t, f.mux, "/api/ships/alpha/crew/scout/close", "alpha/scout")
 }
