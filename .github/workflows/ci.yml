@@ -2,8 +2,7 @@ name: CI
 
 # The Ubuntu half of a pull request's gate: make check (build, lint, and the
 # unit tests that need neither tmux nor macOS) and every Playwright journey.
-# macos.yml runs everything that needs macOS, and flake-guard.yml repeats the
-# tests a pull request changes. See AGENTS.md.
+# macos.yml runs everything that needs macOS. See AGENTS.md.
 on:
   pull_request:
   push:
