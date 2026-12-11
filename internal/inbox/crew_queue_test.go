@@ -5,6 +5,7 @@ package inbox_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -307,10 +308,58 @@ func TestAnItemClosedWhileTheJobIsCheckingItIsAcceptedAtOnceAndStands(t *testing
 			assertUntouched(t, itemFile(r.home, id), item)
 			assertUntouched(t, answerFile(r.home, id), answer)
 			// What was still processing moved to a new item, which is queued for the next pass.
-			if got := queued(t, r.home); slices.Contains(got, queueEntry(r.home, "work", id)) {
-				t.Errorf("queue = %v, want the closed item dropped", got)
+			next, nextID := openItemOf(t, r.home, "work")
+			wantChecks(t, next, map[string]map[string]any{"bosun||the build needs make": processing})
+			if got := rowsByNote(t, next)["the build needs make"]["status"]; nextID == id || got != "processing" {
+				t.Errorf("carried row on %s has status %v, want processing on a new item", nextID, got)
+			}
+			if got, want := queued(t, r.home), []string{queueEntry(r.home, "work", nextID)}; !slices.Equal(got, want) {
+				t.Errorf("queue = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+func TestLabelsThatWouldTakeAnItemPastTheCapLeaveItsNewRowsNotCheckedForGood(t *testing.T) {
+	r := newCrewRig(t)
+	long, other := strings.Repeat("a", 280), strings.Repeat("b", 280)
+	r.fillScope("bosun", "", []string{"- 2026-09-01 (run-old): " + long, "- 2026-09-01 (run-old): " + other})
+	judged := withJudge(r, func(context.Context, judge.Call) (judge.Reply, error) {
+		return judge.Reply{Fields: labels()}, nil
+	})
+	it, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20),
+		proposed("bosun", "", long), proposed("bosun", "", other), proposed("bosun", "", "nothing like it"))
+	// A filler row leaves less room than the two saved lines the check would name.
+	obj := it["crew_notes"].(map[string]any)
+	filler := crewNote("n9", "bosun", "fleet", "", "", nil)
+	filler["check"], filler["status"] = "new", "checked"
+	obj["notes"] = append(obj["notes"].([]any), filler)
+	b, err := json.Marshal(it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	padding := strings.Repeat("x", inbox.MaxItem-len(b)-200)
+	filler["note"] = padding
+	r.seed(it)
+
+	r.s.CheckCrewQueue(context.Background())
+	r.s.CheckCrewQueue(context.Background())
+
+	if len(judged.calls) != 1 {
+		t.Errorf("judged %d times, want once", len(judged.calls))
+	}
+	if got := queued(t, r.home); len(got) != 0 {
+		t.Errorf("queue = %v, want it empty", got)
+	}
+	wantChecks(t, readItem(t, r.home, id), map[string]map[string]any{
+		"bosun||" + long:         unlabeled,
+		"bosun||" + other:        unlabeled,
+		"bosun||nothing like it": unlabeled,
+		"bosun||" + padding:      {"check": "new"},
+	})
+	drop := map[string]any{"decision": "drop"}
+	if code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{"n1": drop, "n2": drop, "n3": drop, "n9": drop}}); code != 200 {
+		t.Errorf("answer = %d %v, want every row decidable", code, body)
 	}
 }
 

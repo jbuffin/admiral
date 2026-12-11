@@ -700,6 +700,28 @@ func TestProposalsStillProcessingAtTheAnswerMoveToTheNextItem(t *testing.T) {
 	}
 }
 
+// A proposal written before runs shared an item says it is processing by its check alone, and names no run.
+func TestAProcessingProposalWithNoSourcesIsCarriedWithItsItemsRun(t *testing.T) {
+	for _, c := range answers {
+		t.Run(c.name, func(t *testing.T) {
+			r := newCrewRig(t)
+			n := crewNote("n1", "bosun", "fleet", "", "an old fact", nil)
+			n["check"] = "processing"
+			id := "crew-notes-aaaaaaaaaaaaaaaa"
+			r.seed(crewNotesItem(id, "work", "Opener", []map[string]any{n}))
+
+			if code, body := c.answer(r, id); code != 200 {
+				t.Fatalf("close = %d %v", code, body)
+			}
+
+			next := r.wantCarried(id, map[string][]string{"an old fact": {"aaaaaaaaaaaaaaaa|Opener|2026-11-10"}})
+			if obj := next["crew_notes"].(map[string]any); obj["ship"] != "Opener" || obj["run_date"] != "2026-11-10" {
+				t.Errorf("ship and run_date = %v %v, want the closed item's", obj["ship"], obj["run_date"])
+			}
+		})
+	}
+}
+
 func TestADecisionOnAProcessingProposalIs400AndChangesNothing(t *testing.T) {
 	r := newCrewRig(t)
 	id := r.seedFleetItem(

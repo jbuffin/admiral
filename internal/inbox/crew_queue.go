@@ -176,28 +176,47 @@ func (s *Service) rewriteCrewNotes(id string, checked []CrewNote) error {
 		return nil
 	}
 	o, _ := it.CrewObject()
-	for i := range o.Notes {
-		n := &o.Notes[i]
+	labeled := o
+	labeled.Notes = slices.Clone(o.Notes)
+	for i := range labeled.Notes {
+		n := &labeled.Notes[i]
 		if at := slices.IndexFunc(checked, func(c CrewNote) bool { return c.ID == n.ID }); at >= 0 {
 			c := checked[at]
 			n.Check, n.CheckRef, n.CheckItem, n.Status = c.Check, c.CheckRef, c.CheckItem, statusChecked
 		}
 	}
-	o.OverCap = checkNotes(s.Home, o.Fleet, it, slices.Clone(o.Notes))
-	object, err := json.Marshal(o)
+	labeled.OverCap = checkNotes(s.Home, o.Fleet, it, slices.Clone(labeled.Notes))
+	b, err := withCrewObject(it, labeled)
 	if err != nil {
 		return err
 	}
-	it.fields[KindCrewNotes] = object
-	b, err := json.Marshal(it.fields)
-	if err != nil {
-		return err
+	if len(b) > maxItem {
+		// Left processing, the rows could not be answered and every pass would judge them again. Without refs this is
+		// no longer than the item on disk.
+		for i := range o.Notes {
+			n := &o.Notes[i]
+			if isProcessing(*n) && slices.ContainsFunc(checked, func(c CrewNote) bool { return c.ID == n.ID }) {
+				n.Check, n.CheckRef, n.CheckItem, n.Status = checkNotChecked, "", "", statusChecked
+			}
+		}
+		if b, err = withCrewObject(it, o); err != nil {
+			return err
+		}
 	}
 	// An item past the read cap leaves the inbox, with every run's proposals.
 	if len(b) > maxItem {
 		return fmt.Errorf("inbox: its labels would take the item past %d bytes", maxItem)
 	}
 	return allowrules.WriteFile(filepath.Join(s.Home, "inbox", AdmiralSession, id+".json"), b)
+}
+
+func withCrewObject(it Item, o CrewObject) ([]byte, error) {
+	object, err := json.Marshal(o)
+	if err != nil {
+		return nil, err
+	}
+	it.fields[KindCrewNotes] = object
+	return json.Marshal(it.fields)
 }
 
 // writeTemp writes b to a new dot file in dir, which no scan takes for an item or a queue entry, and returns its path.

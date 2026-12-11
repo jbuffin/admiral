@@ -122,8 +122,15 @@ func writeRefusal(err error, ids []string) error {
 
 // carryOver moves an answered item's processing proposals to the fleet's open item. The answer is already written, so a
 // failure is only logged.
-func (s *Service) carryOver(fleet FleetInfo, notes []CrewNote) {
+func (s *Service) carryOver(fleet FleetInfo, from Item, notes []CrewNote) {
 	defer s.KickCrewCheck()
+	o, _ := from.CrewObject()
+	for i := range notes {
+		// A row of a per-run item names no run, and a new item takes its ship and date from its first row.
+		if len(notes[i].Sources) == 0 {
+			notes[i].Sources = []NoteSource{{Run: strings.TrimPrefix(from.ID, "crew-notes-"), Ship: o.Ship, RunDate: o.RunDate}}
+		}
+	}
 	if err := mergeCrewNotes(s.Home, fleet, "", time.Now, notes); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: fleet %s: %d processing crew notes were not carried over: %v\n", fleet.Key, len(notes), err)
 	}
@@ -133,8 +140,10 @@ func (s *Service) carryOver(fleet FleetInfo, notes []CrewNote) {
 // fleet's note files change only here. Only checked proposals are decided; processing ones move to the next item.
 func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 	var fleet FleetInfo
+	var from Item
 	var carried []CrewNote
 	err := s.writeAnswered(AdmiralSession, id, KindCrewNotes, func(it Item) (any, []outcomes.Record, error) {
+		from = it
 		o, _ := it.CrewObject()
 		processing := map[string]bool{}
 		for _, n := range o.Notes {
@@ -201,7 +210,7 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 		return file, recs, nil
 	})
 	if err == nil {
-		s.carryOver(fleet, carried)
+		s.carryOver(fleet, from, carried)
 		s.Refresh()
 	}
 	return err
@@ -269,8 +278,10 @@ func (s *Service) answerCrewMember(id, decision string, needFleet bool) (fileRem
 // fleet. Processing ones move to the next item.
 func (s *Service) dropCrewNotes(id string) error {
 	var fleet FleetInfo
+	var from Item
 	var carried []CrewNote
 	err := s.writeAnswered(AdmiralSession, id, KindCrewNotes, func(it Item) (any, []outcomes.Record, error) {
+		from = it
 		o, _ := it.CrewObject()
 		answers := map[string]crewNoteAnswer{}
 		var recs []outcomes.Record
@@ -296,7 +307,7 @@ func (s *Service) dropCrewNotes(id string) error {
 		return file, recs, nil
 	})
 	if err == nil {
-		s.carryOver(fleet, carried)
+		s.carryOver(fleet, from, carried)
 		s.Refresh()
 	}
 	return err
