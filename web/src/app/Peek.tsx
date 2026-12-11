@@ -144,8 +144,8 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const slot = useRef((a: KeyAct) => latest.current(a)).current;
   peekKeys.current = slot;
   useEffect(() => () => void (peekKeys.current === slot && (peekKeys.current = null)), []);
-  // A refusal that names a note shows on that note's card.
-  const noteShown = !removing && crewNoteIds.includes(acting.note);
+  // A refusal that names a note or a saved change shows beside it.
+  const noteShown = !removing && (crewNoteIds.includes(acting.note) || acting.saved !== undefined);
   const form = !item ? null : (
     <div class="peek-form">
       {question ? (

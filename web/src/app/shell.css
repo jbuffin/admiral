@@ -915,6 +915,12 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .panel.crew.split .crew-grid { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
 .panel.crew.split .crew-list, .panel.crew.split .crew-pane { overflow: auto; min-height: 0; }
 .crew-note-stamp { font-size: var(--font-size-meta); color: var(--color-muted); }
+.crew-group-body { display: flex; flex-direction: column; gap: 8px; }
+.btn.crew-group { align-self: flex-start; max-width: 100%; justify-content: flex-start; padding-inline: 4px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.btn.crew-group::before { content: '\25B8' / ''; margin-right: 6px; color: var(--color-muted); }
+.btn.crew-group[aria-expanded='true']::before { content: '\25BE' / ''; }
+.crew-source { padding: 0 6px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-sm); font-size: var(--font-size-meta); color: var(--color-muted); overflow-wrap: anywhere; }
+.crew-marked { color: var(--color-muted); text-decoration: line-through; }
 .inbox-definition { max-height: 40vh; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
 .unreachable { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--color-bg); }
 .unreachable-card {
