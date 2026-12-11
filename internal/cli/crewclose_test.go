@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/home"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The running server closes a crew boat, so it knows to stop pushing it; with none, the CLI closes it in tmux.
@@ -38,7 +38,7 @@ func TestCrewCloseGoesThroughTheRunningServer(t *testing.T) {
 	t.Setenv("ADMIRAL_REPORT", "")
 	t.Setenv("ADMIRAL_AUTOPILOT", "")
 	t.Setenv("ADMIRAL_SHIP", "alpha")
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := testexe.ChmodDir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 
