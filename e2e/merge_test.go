@@ -507,7 +507,7 @@ func TestMergeOfIndependentPRsMergesOneAtATimeAndTheShipStaysMooredUntilTheLast(
 
 	code, body := w.postMerge(t, ship, map[string]any{})
 	wantCode(t, "POST merge on independent PRs naming none", http.StatusConflict, code, body)
-	if strings.Contains(body, "merge bar") ||strings.Contains(strings.ToLower(body), "checkout") {
+	if strings.Contains(body, "merge bar") || strings.Contains(strings.ToLower(body), "checkout") {
 		t.Errorf("refusal = %s, want it to ask which PR to merge, not blame readiness or a checkout", body)
 	}
 	code, body = w.postMerge(t, ship, map[string]any{"pr": "https://github.com/acme/widgets/pull/99"})
