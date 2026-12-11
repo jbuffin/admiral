@@ -153,6 +153,20 @@ func TestALaunchWhosePromptAdmiralDoesNotBuildOrThatMaySendNothingGetsNoMessageL
 	}
 }
 
+// The lines alone would be a prompt, and start a turn on a ship launched to wait.
+func TestACodexOrCopilotLaunchWithNoPromptIsNotGivenTheMessageLinesAsOne(t *testing.T) {
+	t.Parallel()
+	for _, harness := range []string{"codex", "copilot"} {
+		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
+			p := newPinRig(t, nil)
+			req := p.shipOn(harness)
+			req.Text = ""
+			wantNoMessageLines(t, p.launchedPrompt(t, req))
+		})
+	}
+}
+
 func TestAClaudeShipsPromptLeavesTheMessageLinesToItsShipNote(t *testing.T) {
 	t.Parallel()
 	p := newPinRig(t, nil)
