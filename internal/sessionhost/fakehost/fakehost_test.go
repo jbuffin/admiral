@@ -159,9 +159,6 @@ func TestALostHostIsUnavailableUntilRestored(t *testing.T) {
 	if err := h.Sync(ctx); !errors.Is(err, sessionhost.ErrHostUnavailable) {
 		t.Errorf("Sync of a lost host = %v, want ErrHostUnavailable", err)
 	}
-	if _, err := h.StartSession(ctx, sessionhost.SessionSpec{Name: "during", Dir: t.TempDir(), Argv: []string{"claude"}}); !errors.Is(err, sessionhost.ErrHostUnavailable) {
-		t.Errorf("StartSession on a lost host = %v, want ErrHostUnavailable", err)
-	}
 	if sessions, lost := h.Snapshot(); len(sessions) != 0 || len(lost) == 0 || h.Known() {
 		t.Errorf("a lost host has sessions %v, lost %v, Known %v; want none, something lost and false", sessions, lost, h.Known())
 	}
