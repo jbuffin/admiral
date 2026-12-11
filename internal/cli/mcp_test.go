@@ -1663,3 +1663,39 @@ func TestMessageShipsDescriptionSaysWhenTheTextArrivesAndWhichToolsAreForOtherSh
 	}
 	t.Error("no message_ship tool")
 }
+
+func TestMessageShipWithoutAShipOrTextIsRefusedWithoutARequest(t *testing.T) {
+	for _, c := range []struct{ name, args, missing string }{
+		{"no ship", `{"text":"hello"}`, "ship"},
+		{"no text", `{"ship":"saltpaw"}`, "text"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newStandIn(t, func(mcpReq) (int, string) { return 200, `{"ok":true}` })
+			a.env(t, mcpToken)
+			replies, _, err := serve(t, call(1, "message_ship", c.args), rpc(2, "tools/list", ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := a.requests(); len(got) != 0 {
+				t.Errorf("requests = %+v, want none", got)
+			}
+			if tr := result(t, replies, "1"); !tr.IsError || !strings.Contains(tr.text(), c.missing) {
+				t.Errorf("result = %+v, want isError naming %q", tr, c.missing)
+			}
+			var list struct {
+				Tools []struct {
+					Name        string
+					InputSchema struct{ Required []string }
+				}
+			}
+			if err := json.Unmarshal(replies["2"].Result, &list); err != nil {
+				t.Fatalf("tools/list result = %s", replies["2"].Result)
+			}
+			for _, tl := range list.Tools {
+				if tl.Name == "message_ship" && !slices.Contains(tl.InputSchema.Required, c.missing) {
+					t.Errorf("required = %v, want it to name %q", tl.InputSchema.Required, c.missing)
+				}
+			}
+		})
+	}
+}

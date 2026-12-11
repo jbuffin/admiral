@@ -84,13 +84,8 @@ func TestMessageShipWaitsForTheTurnThenAdmiralBotMayAnswerTheShipThatReplies(t *
 	if r := c.mcpCall("reply", "message_ship", map[string]any{"ship": ship.Session, "text": "thank you"}); r.IsError {
 		t.Errorf("message_ship to the sender in its message's turn was refused: %s", r.text())
 	}
-	if got := statuses(); len(got) != 2 {
-		t.Errorf("admiralbot_message entries = %v, want two, both to %s", got, ship.Session)
-	}
-	if got := w.stdinOf(ship.Session); got != typed {
-		t.Errorf("the sender's input = %q, want the first message typed once and the answer still waiting", got)
-	}
-	if got := w.stdinOf(other.Session); got != "" {
-		t.Errorf("the other ship's input = %q, want nothing", got)
-	}
+	wantStatuses(ship.Session+" delivered", ship.Session+" waiting")
+	holdThat(t, "the answer was typed into the sender's answered stop, or something reached the other ship", func() bool {
+		return w.stdinOf(ship.Session) == typed && w.stdinOf(other.Session) == ""
+	})
 }
