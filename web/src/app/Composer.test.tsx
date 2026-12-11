@@ -336,3 +336,41 @@ test("Interrupt on a ship of a station without the fleet relay is off, says why 
   expect(screen.getByRole('tooltip').textContent).toBe('Studio needs an update for this');
   expect(server.sent.filter((s) => s.startsWith('POST'))).toEqual([]);
 });
+
+test('a pasted image is attached in the ship, held until the next message, and a refusal shows why', async () => {
+  const calls: string[] = [];
+  let refuse = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method} ${url}`);
+      if (url.endsWith('/paste-image') && refuse) return new Response('{"error":"paste images on the Mac the ship runs on"}', { status: 403 });
+      return new Response(url.endsWith('/paste-image') ? '{"pasted":true}' : '{"sent":true}');
+    }),
+  );
+  render(<Sender />);
+  const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+  const pasteImage = () => fireEvent.paste(box, { clipboardData: dropped({}, [{ type: 'image/png' }]) });
+
+  expect(pasteImage()).toBe(false);
+  expect(await screen.findByText('1 image attached: sent with your next message')).toBeTruthy();
+  pasteImage();
+  expect(await screen.findByText('2 images attached: sent with your next message')).toBeTruthy();
+  expect(box.value).toBe('');
+
+  fireEvent.input(box, { target: { value: 'What is wrong here?' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() => expect(screen.queryByText(/attached: sent with your next message/)).toBeNull());
+  expect(calls.filter((c) => c.startsWith('POST')).map((c) => c.replace(/^POST .*\//, ''))).toEqual(['paste-image', 'paste-image', 'messages']);
+
+  refuse = true;
+  pasteImage();
+  expect((await screen.findByRole('alert')).textContent).toContain('the Mac the ship runs on');
+  expect(screen.queryByText(/attached/)).toBeNull();
+});
+
+test('a pasted image means nothing to a box that takes no images', () => {
+  render(<Field />);
+  const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+  expect(fireEvent.paste(box, { clipboardData: dropped({}, [{ type: 'image/png' }]) })).toBe(true);
+});

@@ -9,7 +9,7 @@ import { touchKeyboard } from '../keys';
 import { useReleaseFocusWhen } from './hooks/focus';
 import { editable, usePrimaryPaste } from './hooks/primaryPaste';
 import { acceptSkill, matchSkills, skillQuery, type SkillList } from './skillMenu';
-import { shipApi, shipKey, type ShipAddress } from './shipAddress';
+import { otherStation, shipApi, shipKey, type ShipAddress } from './shipAddress';
 import { relayReason } from './stations';
 
 /** What the box talks to: the ship, or one of its boats when `crew` is set. */
@@ -35,8 +35,11 @@ interface Box {
   // A send is out: the box keeps its text, read-only, until the answer.
   sending: boolean;
   waking: boolean;
+  // Images Claude Code holds in its input, which go with the next message.
+  images: number;
+  attaching: boolean;
 }
-const EMPTY: Box = { text: '', sends: [], error: '', sending: false, waking: false };
+const EMPTY: Box = { text: '', sends: [], error: '', sending: false, waking: false, images: 0, attaching: false };
 const keyOf = (t: Pick<Target, 'session' | 'crew'>) => t.crew ?? '';
 
 /** The box's state. It lives in the ship view, above the tabs and the boat picked, so a draft, a pending message and a late answer survive a switch of either. */
@@ -64,7 +67,7 @@ export function useComposer(target: Target, conv: Conversation) {
     const r = await call('POST', boatRoutes(t, t.crew).messages, { text: body });
     if (r.ok) {
       const id = nextId.current++;
-      return patch(k, (b) => ({ sending: false, text: '', sends: [...b.sends, { id, text: body, snapshot, answered: true }] }));
+      return patch(k, (b) => ({ sending: false, text: '', images: 0, sends: [...b.sends, { id, text: body, snapshot, answered: true }] }));
     }
     patch(k, () => ({ sending: false, error: r.status === 409 ? `${t.subject} is not taking messages.` : r.error }));
   };
@@ -86,10 +89,20 @@ export function useComposer(target: Target, conv: Conversation) {
   };
 
   const send = () => {
-    if (!target.state.enabled || box.waking || box.sending || !box.text.trim()) return;
+    if (!target.state.enabled || box.waking || box.sending || box.attaching || !box.text.trim()) return;
     if (target.wake) return wake(box.text);
     patch(key, () => ({ error: '', sending: true }));
     return post(target, box.text);
+  };
+
+  /** Presses Ctrl-V in the pane, as the Terminal tab would: Claude Code attaches the image on the Mac's clipboard to the input the message joins. */
+  const pasteImage = async () => {
+    const t = target;
+    const k = key;
+    if (otherStation(t) || t.wake) return patch(k, () => ({ error: otherStation(t) ? 'Paste images on the Mac this ship runs on.' : 'Wake the ship before pasting an image.' }));
+    patch(k, () => ({ error: '', attaching: true }));
+    const r = await call('POST', boatRoutes(t, t.crew).pasteImage);
+    patch(k, (b) => (r.ok ? { attaching: false, images: b.images + 1 } : { attaching: false, error: r.error }));
   };
 
   const interrupt = async () => {
@@ -100,7 +113,7 @@ export function useComposer(target: Target, conv: Conversation) {
   };
 
   const bubbles = bubblesShowing(box.sends, conv.items, target.hasConversation);
-  return { waking: box.waking, wake, text: box.text, setText: (text: string) => patch(key, () => ({ text })), bubbles, error: box.error, sending: box.sending, send, interrupt };
+  return { waking: box.waking, wake, text: box.text, setText: (text: string) => patch(key, () => ({ text })), bubbles, error: box.error, sending: box.sending, send, interrupt, images: box.images, attaching: box.attaching, pasteImage };
 }
 
 // Skills change rarely, so a list is reused for a minute across boxes and remounts.
@@ -131,8 +144,8 @@ function useSkillList(route: string | undefined, wanted: boolean) {
 
 let menuIds = 0;
 
-/** One line that grows with its text, up to a third of the screen, with Send inside it; Enter sends and Shift+Enter breaks the line. With `skills`, a box that starts with the harness's mark offers its skills above it, as the terminal does. */
-export function MessageField({ label, placeholder, text, setText, send, disabled, canSend, busy = false, locked = false, focus = false, primary = false, skills, onFocusChange }: { label: string; placeholder: string; text: string; setText: (t: string) => void; send: () => unknown; disabled: boolean; canSend: boolean; busy?: boolean; locked?: boolean; focus?: boolean; primary?: boolean; skills?: string; onFocusChange?: (focused: boolean) => void }) {
+/** One line that grows with its text, up to a third of the screen, with Send inside it; Enter sends and Shift+Enter breaks the line. With `skills`, a box that starts with the harness's mark offers its skills above it, as the terminal does. With `onImage`, a pasted image with no text calls it. */
+export function MessageField({ label, placeholder, text, setText, send, disabled, canSend, busy = false, locked = false, focus = false, primary = false, skills, onFocusChange, onImage }: { label: string; placeholder: string; text: string; setText: (t: string) => void; send: () => unknown; disabled: boolean; canSend: boolean; busy?: boolean; locked?: boolean; focus?: boolean; primary?: boolean; skills?: string; onFocusChange?: (focused: boolean) => void; onImage?: () => void }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const focused = useRef(false);
   useReleaseFocusWhen(disabled, onFocusChange);
@@ -256,7 +269,12 @@ export function MessageField({ label, placeholder, text, setText, send, disabled
         // Chromium (Brave) sometimes fires a paste and its beforeinput but never inserts the text, so the box inserts it itself.
         onPaste={(e) => {
           const pasted = e.clipboardData?.getData('text/plain');
-          if (!pasted) return;
+          if (!pasted) {
+            if (!onImage || !Array.from(e.clipboardData?.files ?? []).some((f) => f.type.startsWith('image/'))) return;
+            e.preventDefault();
+            if (!busy && !locked) onImage();
+            return;
+          }
           e.preventDefault();
           if (busy || locked) return;
           const el = e.currentTarget;
@@ -294,7 +312,7 @@ export function InterruptButton({ target, box }: { target: Target; box: ReturnTy
 /** The box under the Conversation tab: a message to the ship or the picked boat, and a dimmed bubble per message until the conversation shows it. Interrupt goes over the box unless the view puts it beside its tabs. */
 export function Composer({ target, box, interrupt = true, focus = false, primary = false, onFocusChange }: { target: Target; box: ReturnType<typeof useComposer>; interrupt?: boolean; focus?: boolean; primary?: boolean; onFocusChange?: (focused: boolean) => void }) {
   const { state } = target;
-  const { text, setText, bubbles, error, send, sending, waking } = box;
+  const { text, setText, bubbles, error, send, sending, waking, images, attaching, pasteImage } = box;
   const reason = relayReason(target.station);
   return (
     <div class="msg-box">
@@ -309,6 +327,11 @@ export function Composer({ target, box, interrupt = true, focus = false, primary
         </p>
       ) : null}
       {reason ? <p class="msg-note">{reason}</p> : state.note ? <p class="msg-note">{state.note}</p> : null}
+      {attaching || images > 0 ? (
+        <p class="msg-note" role="status">
+          {attaching ? 'Attaching the image…' : `${images === 1 ? '1 image' : `${images} images`} attached: sent with your next message`}
+        </p>
+      ) : null}
       {interrupt && target.interruptible ? (
         <div class="msg-tools">
           <InterruptButton target={target} box={box} />
@@ -323,11 +346,12 @@ export function Composer({ target, box, interrupt = true, focus = false, primary
         disabled={!state.enabled || !!reason}
         busy={sending}
         locked={waking}
-        canSend={text.trim() !== ''}
+        canSend={text.trim() !== '' && !attaching}
         focus={focus}
         primary={primary}
         onFocusChange={onFocusChange}
         skills={boatRoutes(target, target.crew).skills}
+        onImage={pasteImage}
       />
     </div>
   );

@@ -592,6 +592,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/close", s.serveCrewClose)
 	mux.HandleFunc("POST /api/ships/{session}/messages", s.serveSendInput)
 	mux.HandleFunc("POST /api/ships/{session}/interrupt", s.serveInterrupt)
+	mux.HandleFunc("POST /api/ships/{session}/paste-image", s.servePasteImage)
 	mux.HandleFunc("POST /api/ships/{session}/answer", s.serveAnswer)
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/answer", s.serveAnswer)
 	mux.HandleFunc("POST /api/ships/{session}/stop", s.serveStop)
@@ -600,6 +601,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ships/{session}/pr", s.servePRDetail)
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/messages", s.serveSendInput)
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/interrupt", s.serveInterrupt)
+	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/paste-image", s.servePasteImage)
 }
 
 // A paired station applied its own merge guard to its engineer's request before forwarding it.

@@ -73,6 +73,8 @@ type Key string
 const (
 	KeyEnter  Key = "Enter"
 	KeyEscape Key = "Escape"
+	// KeyCtrlV is Ctrl-V, which Claude Code on macOS reads as "attach the image on the clipboard".
+	KeyCtrlV Key = "C-v"
 )
 
 var (

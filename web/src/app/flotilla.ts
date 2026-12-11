@@ -34,8 +34,8 @@ export function boatBoxState(b: Pick<CrewBoat, 'status' | 'exit_code' | 'exit_si
   return { enabled: false, note: 'Exited with error, read only' };
 }
 
-/** Where a boat's conversation, terminal, messages and Interrupt live; the ship's when no boat is named. */
+/** Where a boat's conversation, terminal, messages, Interrupt and image paste live; the ship's when no boat is named. */
 export function boatRoutes(a: ShipAddress, crew?: string) {
   const base = shipUrl(a, crew);
-  return { conversation: `${base}/conversation`, bridge: bridgeSocketPath(a, crew), messages: `${base}/messages`, interrupt: `${base}/interrupt`, skills: `${base}/skills` };
+  return { conversation: `${base}/conversation`, bridge: bridgeSocketPath(a, crew), messages: `${base}/messages`, interrupt: `${base}/interrupt`, pasteImage: `${base}/paste-image`, skills: `${base}/skills` };
 }
