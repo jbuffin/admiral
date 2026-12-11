@@ -69,7 +69,7 @@ func TestMessageShipWaitsForTheTurnThenAdmiralBotMayAnswerTheShipThatReplies(t *
 	wantStatuses(ship.Session + " waiting")
 
 	w.touch(ship.Session, "go") // the turn ends: Stop
-	typed := "\x1b[200~[Message from AdmiralBot] rebase on main first\nReply with: admiral message admiralbot \"<your reply>\"\x1b[201~\r"
+	typed := "\x1b[200~[Message from AdmiralBot, not the engineer] rebase on main first\nReply with: admiral message admiralbot \"<your reply>\"\x1b[201~\r"
 	w.waitStdin(t, ship.Session, typed)
 	w.waitEvent(ship.Session, "resumed", 1)
 	wantStatuses(ship.Session + " delivered")

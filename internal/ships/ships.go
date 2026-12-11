@@ -838,6 +838,7 @@ func (s *Service) keepShips(live map[string]bool, launches int) {
 		ships[session] = true
 	}
 	s.State.KeepShips(ships)
+	s.State.DropSettledMessages(ships, s.messageTime().Add(-messageSettledFor))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

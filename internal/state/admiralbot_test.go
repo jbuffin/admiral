@@ -83,8 +83,15 @@ func TestAShipThatNoLongerExistsLosesItsSettledMessagesAndKeepsItsWaitingOnes(t 
 			}
 		}
 	}
+	// A later one, settled but still newer than what is dropped.
+	if err := s.AddAdmiralBotMessage("brisk-heron", "work", "brisk-heron-newer", "go", at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SettleAdmiralBotMessage("brisk-heron", "brisk-heron-newer", MessageDelivered); err != nil {
+		t.Fatal(err)
+	}
 
-	s.KeepShips(map[string]bool{"calm-otter": true})
+	s.DropSettledMessages(map[string]bool{"calm-otter": true}, at.Add(time.Minute))
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +103,7 @@ func TestAShipThatNoLongerExistsLosesItsSettledMessagesAndKeepsItsWaitingOnes(t 
 	t.Cleanup(func() { _ = again.Close() })
 	for session, want := range map[string]string{
 		"calm-otter":  "calm-otter-delivered calm-otter-undelivered calm-otter-waiting",
-		"brisk-heron": "brisk-heron-waiting",
+		"brisk-heron": "brisk-heron-waiting brisk-heron-newer",
 		"lone-gull":   "",
 	} {
 		var ids []string

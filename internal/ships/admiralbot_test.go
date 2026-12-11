@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	messageLead = "[Message from AdmiralBot] "
+	messageLead = "[Message from AdmiralBot, not the engineer] "
 	replyLine   = `Reply with: admiral message admiralbot "<your reply>"`
 )
 
@@ -485,18 +485,41 @@ func TestAnAnchoredOrSailingOffShipRefusesAMessageAndLeavesItsWaitingOnesUndeliv
 			if !strings.Contains(msg, "wake_ship") {
 				t.Errorf("error %q, want it to say to use wake_ship instead", msg)
 			}
-			r.until(t, "alpha to be settled", func() bool { return r.statuses() != "alpha="+state.MessageWaiting })
+			r.until(t, "alpha to be undelivered", func() bool { return r.statuses() == "alpha="+state.MessageUndelivered })
 			r.halt()
-			// A sailing off ship soon ends, and a gone ship's settled messages are dropped.
-			if got := r.statuses(); got != "alpha="+state.MessageUndelivered && (c.status != StatusSailingOff || got != "") {
-				t.Errorf("messages = %q, want alpha undelivered, or dropped with its gone ship", got)
-			}
 			r.s.Outcomes.Close()
 			if got := outcomeLines(t, r.home, "saltpaw", "resumed"); len(got) != 0 {
 				t.Errorf("resumed records = %v, want none", got)
 			}
 		})
 	}
+}
+
+func TestAGoneShipsSettledMessageIsKeptUntilItIsADayOld(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	if err := r.s.State.AddAdmiralBotMessage("saltpaw", "work", "botmsg:one", "alpha", r.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.State.SettleAdmiralBotMessage("saltpaw", "botmsg:one", state.MessageDelivered); err != nil {
+		t.Fatal(err)
+	}
+	kept := "alpha=" + state.MessageDelivered
+	pass := func(after time.Duration, want string) {
+		t.Helper()
+		r.advance(after)
+		r.s.mu.Lock()
+		launches := r.s.launches // keepShips does nothing for a stale count
+		r.s.mu.Unlock()
+		r.s.keepShips(map[string]bool{}, launches) // no ship is left
+		if got := r.statuses(); got != want {
+			t.Errorf("messages = %q, want %q", got, want)
+		}
+	}
+
+	pass(0, kept)
+	pass(23*time.Hour, kept)
+	pass(2*time.Hour, "")
 }
 
 func TestSendingToAShipThatIsNotRunningOrUnknownIsRefused(t *testing.T) {

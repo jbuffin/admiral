@@ -455,7 +455,6 @@ func (s *Store) KeepShips(ships map[string]bool) {
 			s.forgetShip(name)
 		}
 	}
-	s.dropSettledMessages(ships)
 }
 
 // ForgetShip drops the per-ship entries of a ship that is over.

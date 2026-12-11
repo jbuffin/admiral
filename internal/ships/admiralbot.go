@@ -25,8 +25,10 @@ const (
 	messagesWaiting = 3
 	messageLimit    = 10
 	messageWindow   = time.Hour
+	// How long a gone ship's chat entry goes on saying whether the ship got the message.
+	messageSettledFor = 24 * time.Hour
 
-	botMessageLead  = "[Message from AdmiralBot] "
+	botMessageLead  = "[Message from AdmiralBot, not the engineer] "
 	botMessageReply = "\n" + `Reply with: admiral message admiralbot "<your reply>"`
 )
 
