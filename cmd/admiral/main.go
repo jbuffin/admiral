@@ -658,6 +658,7 @@ func serve(args []string) error {
 		fmt.Fprintf(os.Stderr, "admiral: chat: %v\n", err)
 	}
 	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Asking: shipService.Asking}
+	shipService.Ended = convService.End
 	inboxService.DraftingConversation = func(d inbox.DraftingEnded, query string) (int, []byte) {
 		return convService.RecordedConversation(d.Harness, d.Fleet, d.Transcript, d.StartCmd, query)
 	}

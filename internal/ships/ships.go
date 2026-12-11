@@ -197,6 +197,8 @@ type Service struct {
 	drafters sync.Map
 	// FollowDrafted follows the campaign a drafting ship of the fleet filed and returns its id and the title Admiral read; its error is the reason it was refused and is shown on the ship.
 	FollowDrafted func(fleet, ref string) (id, title string, err error)
+	// Ended is told of a ship, or with a boat's name of a crew boat, that a request ended, before the response; nil tells nobody.
+	Ended func(session, crew string)
 	Host          sessionhost.SessionHost
 	Launcher      *launcher.Launcher
 	State         *state.Store
@@ -1531,7 +1533,14 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 	_ = s.Host.Sync(ctx)
 	s.keep()
 	s.broadcast()
+	s.tellEnded(session, "")
 	writeJSON(w, http.StatusOK, map[string]any{"dismissed": session})
+}
+
+func (s *Service) tellEnded(session, crew string) {
+	if s.Ended != nil {
+		s.Ended(session, crew)
+	}
 }
 
 // No other record of a ship comes before `launched`.

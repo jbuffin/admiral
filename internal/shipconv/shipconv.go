@@ -824,12 +824,27 @@ func mergeLive(live, file []conversation.Item) []conversation.Item {
 	return out
 }
 
+// End drops the views of a dismissed ship, its boats included, or of one closed crew boat.
+// Every push checks for them under mu, so once it returns no more of the conversation is queued; it does not wait for a poll in flight.
+func (s *Service) End(session, crew string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, w := range s.watches {
+		if w.session == session && (crew == "" || w.crew == crew) {
+			s.endLocked(w)
+		}
+	}
+}
+
 func (s *Service) endWatch(w *watch) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.watches[w.key()] != w {
-		return
+	if s.watches[w.key()] == w {
+		s.endLocked(w)
 	}
+}
+
+func (s *Service) endLocked(w *watch) {
 	for c := range w.subs {
 		s.unsubscribeLocked(c, w.key())
 	}

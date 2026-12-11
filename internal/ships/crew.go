@@ -225,5 +225,6 @@ func (s *Service) serveCrewClose(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.syncShip(ctx, sess.Name)
 	s.broadcast()
+	s.tellEnded(session, name)
 	writeJSON(w, http.StatusOK, map[string]any{"closed": name})
 }
