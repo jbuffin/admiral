@@ -76,5 +76,38 @@ for (const [size, viewport] of [['iPad landscape', { width: 1194, height: 834 }]
       const sideways = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.peek-body, .peek-form')].map((e) => Math.max(0, e.scrollWidth - e.clientWidth)));
       expect.soft(Math.max(...sideways)).toBe(0);
     });
+
+    test(`a note dismissed with its X stays gone after a reload, and the last one closes the item, at ${size} width`, async ({ page, admiral }) => {
+      seedCrew(admiral);
+      seedInboxItem(admiral, '_admiral', {
+        id: 'cn-dismiss',
+        kind: 'crew_notes',
+        title: 'Crew notes for Westwind',
+        crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', opened: new Date().toISOString(), notes: [crewNote('n1', 'bosun'), crewNote('n2', 'bosun', { scope: 'repo', repo: 'acme/web' })] },
+      });
+      await admiral.start({ env: withFakeGh(admiral) });
+      await page.goto(admiral.url + 'app/inbox?fleet=zulu');
+      const open = () => page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes for Westwind' }).getByRole('link').tap();
+      await open();
+      const peek = page.getByRole('region', { name: 'Peek' });
+      const card = (fact: string) => peek.getByRole('region', { name: /^Note card/ }).filter({ hasText: fact });
+
+      // Each card sits inside its scope heading's indented block, and nothing scrolls sideways.
+      const heading = await peek.getByRole('button', { name: 'bosun · Repo acme/web', exact: true }).boundingBox();
+      const nested = await card('Fact n2').boundingBox();
+      expect(nested!.x).toBeGreaterThan(heading!.x);
+      const sideways = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.peek-body, .peek-form')].map((e) => Math.max(0, e.scrollWidth - e.clientWidth)));
+      expect.soft(Math.max(...sideways)).toBe(0);
+
+      await card('Fact n1').getByRole('button', { name: /^Dismiss note/ }).tap();
+      await expect(card('Fact n1')).toHaveCount(0);
+      await page.goto(admiral.url + 'app/inbox?fleet=zulu');
+      await open();
+      await expect(card('Fact n2')).toBeVisible();
+      await expect(card('Fact n1')).toHaveCount(0);
+
+      await card('Fact n2').getByRole('button', { name: /^Dismiss note/ }).tap();
+      await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes dismissed' })).toBeVisible();
+    });
   });
 }

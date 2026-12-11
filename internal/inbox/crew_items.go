@@ -85,6 +85,8 @@ type CrewObject struct {
 	Opened string `json:"opened,omitempty"`
 	// OverCap lists the scopes that keeping every note of a crew_notes item would take past the cap.
 	OverCap []NoteScope `json:"over_cap,omitempty"`
+	// Dismissed are the notes the engineer dropped one at a time, kept so a run that proposes one again adds no row.
+	Dismissed []CrewNote `json:"dismissed,omitempty"`
 }
 
 // CrewRun is a ship that ended: where it was launched and what it was called.
@@ -309,7 +311,7 @@ func mergeCrewNotesLocked(home string, fleet FleetInfo, run string, now func() t
 		return err
 	}
 	id, created, obj := openCrewNotesItem(dir, fleet.Key)
-	if run != "" && slices.ContainsFunc(obj.Notes, func(n CrewNote) bool { return hasRun(n, run) }) {
+	if run != "" && slices.ContainsFunc(slices.Concat(obj.Notes, obj.Dismissed), func(n CrewNote) bool { return hasRun(n, run) }) {
 		return nil
 	}
 	for attempt := 0; ; attempt++ {
@@ -375,12 +377,21 @@ func openCrewNotesItem(dir, fleetKey string) (id, created string, obj CrewObject
 // addNotes adds each proposal's runs to the row that already says it, or gives it a row of its own.
 func addNotes(obj *CrewObject, notes []CrewNote) {
 	last := 0
-	for _, row := range obj.Notes {
+	for _, row := range slices.Concat(obj.Notes, obj.Dismissed) {
 		if k, err := strconv.Atoi(strings.TrimPrefix(row.ID, "n")); err == nil {
 			last = max(last, k)
 		}
 	}
 	for _, n := range notes {
+		// A dismissed note stays dismissed on this item: its new runs go on the dismissed row.
+		if at := slices.IndexFunc(obj.Dismissed, func(row CrewNote) bool { return keyOf(row) == keyOf(n) }); at >= 0 {
+			for _, source := range n.Sources {
+				if !hasRun(obj.Dismissed[at], source.Run) {
+					obj.Dismissed[at].Sources = append(obj.Dismissed[at].Sources, source)
+				}
+			}
+			continue
+		}
 		at := slices.IndexFunc(obj.Notes, func(row CrewNote) bool { return keyOf(row) == keyOf(n) })
 		if at < 0 {
 			last++
