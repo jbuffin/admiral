@@ -89,16 +89,7 @@ func crewJudgePrompt(home, fleetKey string, item Item, notes []CrewNote) (string
 
 	var b strings.Builder
 	b.WriteString(crewJudgeIntro)
-	line := func(id, text string) {
-		// A note is one line, so no text can pose as another candidate.
-		text = strings.Map(func(r rune) rune {
-			if textsafe.Hidden(r) {
-				return ' '
-			}
-			return r
-		}, text)
-		fmt.Fprintf(&b, "- %s: %s\n", id, text)
-	}
+	line := func(id, text string) { promptLine(&b, id, text) }
 	for _, scope := range scopes {
 		where := "fleet"
 		if scope.Scope == "repo" {
@@ -135,6 +126,18 @@ func crewJudgePrompt(home, fleetKey string, item Item, notes []CrewNote) (string
 		}
 	}
 	return b.String(), c
+}
+
+// promptLine adds one candidate note to a prompt.
+func promptLine(b *strings.Builder, id, text string) {
+	// A note is one line, so no text can pose as another candidate.
+	text = strings.Map(func(r rune) rune {
+		if textsafe.Hidden(r) {
+			return ' '
+		}
+		return r
+	}, text)
+	fmt.Fprintf(b, "- %s: %s\n", id, text)
 }
 
 // applyCrewLabels takes only ids and labels from the reply: a label whose ids name nothing in the prompt, or something of
