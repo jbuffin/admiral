@@ -165,11 +165,31 @@ describe('the judge', () => {
   test('the rewritten item adds its changes, keeps the decisions made and frees Send', () => {
     const view = open(item([change(1)], { judged: false, processing }));
     press('Drop', card(1));
-    view.rerender(<Peek entry={item([change(1), removal(2)])} fold={view.fold} />);
-    expect(pressed(1, 'Drop')).toBe('true');
-    expect(pressed(2, 'Keep')).toBe('true');
+    // The new change goes first, so a decision held by position would move to it.
+    view.rerender(<Peek entry={item([removal(2), change(1)])} fold={view.fold} />);
+    expect(card(2).textContent).toContain('combined fact 1');
+    expect(pressed(2, 'Drop')).toBe('true');
+    expect(pressed(1, 'Keep')).toBe('true');
     expect(screen.queryByText(/still checking/i)).toBeNull();
     expect(send().disabled).toBe(false);
+  });
+
+  test('an open edit keeps the typed text through the rewrite and still holds Send', () => {
+    const view = open(item([change(1)], { judged: false, processing }));
+    press('Edit', card(1));
+    type(1, 'half typed');
+    view.rerender(<Peek entry={item([change(1), removal(2)])} fold={view.fold} />);
+    expect(field(1).value).toBe('half typed');
+    expect(send().disabled).toBe(true);
+  });
+
+  test('a decision for a change the rewrite no longer lists is not posted', async () => {
+    const view = open(item([change(1), change(2)], { judged: false, processing }));
+    press('Drop', card(2));
+    view.rerender(<Peek entry={item([change(1)])} fold={view.fold} />);
+    press('Send');
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].body).toEqual({ changes: { c1: { decision: 'keep' } } });
   });
 
   test('with no judge it says so and that only exact text matches are proposed', () => {
