@@ -313,15 +313,18 @@ Types the next prompt into a ship whose turn has ended, as AdmiralBot's tool `ne
 
 ### `POST /api/ships/<session>/admiralbot-messages` (alias `POST /api/v1/ships/<session>/admiralbot-messages`)
 
-Sends a running ship a message that waits until the ship's turn ends, as AdmiralBot's tool `message_ship` does. Body: `{"text": "..."}`. Answers `200 {"ok": true, "id": "<id>"}`, the id of its chat entry (see AdmiralBot's messages to a ship). A ship that is mid-turn, at a question or at a permission prompt accepts it. A model still reads characters that don't show, so before the message is judged, stored, shown and typed, controls, format characters (zero-width, bidi and tag characters among them), private-use and unassigned code points are removed, line and paragraph separators become a space, and the edges are trimmed.
+Sends a running ship a message that waits until the ship's turn ends, as AdmiralBot's tool `message_ship` does. Only AdmiralBot's token may call it. Body: `{"text": "..."}`. Answers `200 {"ok": true, "id": "<id>"}`, the id of its chat entry (see AdmiralBot's messages to a ship). A ship that is mid-turn, at a question or at a permission prompt accepts it. A model still reads characters that don't show, so before the message is judged, stored, shown and typed, controls, format characters (zero-width, bidi and tag characters among them), private-use and unassigned code points are removed, line and paragraph separators become a space, and the edges are trimmed.
 
 | status | when |
 | --- | --- |
-| `400` | a text that is empty or only hidden characters, one with a control character or over 16 KiB, and, for an actor, text whose first non-space character is `/` or `!` |
-| `403` | for AdmiralBot's token, a ship of another fleet or one Admiral can't find (see AdmiralBot's requests), and, in a turn a ship's message started, any ship but the sending voyage |
-| `404` | for the engineer, no such ship |
-| `409` | a moored, anchored or sailing off ship (`error` says to use `wake_ship`) |
-| `429` | 3 messages are already waiting for the ship, or it has been sent 10 in the last hour (`error` says when to try again); a refused send counts toward neither, and Admiral keeps the hourly count in memory, so a restart clears it |
+| `400` | a text that is empty or only hidden characters, one with a control character or over 16 KiB, or one whose first non-space character is `/` or `!` |
+| `403` | a request without AdmiralBot's token; a ship of another fleet, one Admiral can't find or one in no fleet; and, in a turn a ship's message started, any ship but the sending voyage |
+| `404` | the ship ended as the request was handled |
+| `409` | a moored, anchored or sailing off ship (`error` says to use `wake_ship`), or a scout, which takes no message |
+| `429` | 3 messages are already waiting for the ship, or it has been sent 10 in the last hour (`error` says when to try again); Admiral keeps the hourly count in memory, so a restart clears it |
+| `500` | the message couldn't be saved or its chat entry posted |
+
+A request answered with an error leaves no message behind and counts toward neither limit.
 
 AdmiralBot's waiting messages to a ship are typed one per ended turn, oldest first, as `[Message from AdmiralBot] <text>` followed by a line telling the ship to reply with `admiral message admiralbot`. Delivery happens when the ship needs you with reason `stop`, never mid-turn or at a question or permission prompt, and records a `resumed` outcome with `"live": true` and `"via":"admiralbot"`. It waits while the ship is returning to port, being handed to Commodore or has a pending resume, and while its report is about to moor or finish it. A scout takes none at the end of its turn. A message still waiting when the ship moors, anchors, sails off or stops is marked undelivered.
 
@@ -653,7 +656,7 @@ An `admiralbot_message` is the chat entry for each message AdmiralBot sends a sh
 {"ship": "calm-otter", "name": "Calm Otter", "first_launched": "2026-11-17T10:00:00Z", "status": "waiting"}
 ```
 
-`status` is `waiting` (for the ship's turn to end), `delivered` or `undelivered` (the ship stopped running first). It is added when the entry is served, not kept in the log, and is left off once Admiral no longer holds the message: it keeps a ship's newest 50 delivered and undelivered ones.
+`status` is `waiting` (for the ship's turn to end), `delivered` or `undelivered` (the ship stopped running first). Admiral saves a message as delivered just before typing it, so a crash can't type it twice, and puts it back to waiting if the typing fails. The fleet's `chat` message is sent again when a status changes. The status is added when the entry is served, not kept in the log, and is left off once Admiral no longer holds the message: it keeps a ship's newest 50 delivered and undelivered ones, and drops them once the ship no longer exists.
 
 ### `POST /api/chat/<fleet>/ship-messages`
 
