@@ -42,6 +42,22 @@ describe('reading a crew item a ship wrote', () => {
     expect(item.notes.some((n) => 'check_ref' in n || 'check_item' in n)).toBe(false);
   });
 
+  it('keeps the judge labels: extends with its suggested line beside the ship\'s own replaces, new with no reference', () => {
+    const suggested = '2026-09-02 (run-old): tests need tmux 3';
+    const item = readCrewNotes({
+      notes: [
+        note('n1', { check: 'extends', check_ref: suggested, check_item: 'crew-notes-stray', replaces: '2026-09-01 (run-old): theirs' }),
+        note('n2', { check: 'new', check_ref: suggested }),
+        note('n3', { check: 'extends', check_ref: 7 }),
+      ],
+    });
+    expect(item.notes.map((n) => n.check)).toEqual(['extends', 'new', 'extends']);
+    expect(item.notes.map((n) => n.check_ref)).toEqual([suggested, undefined, '']);
+    expect(item.notes[0].replaces).toBe('2026-09-01 (run-old): theirs');
+    expect(item.notes.some((n) => 'check_item' in n)).toBe(false);
+    expect('check_ref' in item.notes[1]).toBe(false);
+  });
+
   it('reads a member item with its definition and notes, and degrades its missing fields', () => {
     const m = readCrewMember({ fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', member: 'deckhand', role: 'implementer', ad_hoc_run: 'run-c', definition: '---\nname: deckhand\n---\n', notes: [note('n1', { member: 'deckhand' })] });
     expect(m).toMatchObject({ member: 'deckhand', role: 'implementer', ad_hoc_run: 'run-c', definition: '---\nname: deckhand\n---\n' });

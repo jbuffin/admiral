@@ -130,11 +130,12 @@ func (s *Service) checkCrewRun(ctx context.Context, run queuedCrewRun) error {
 	}
 	o.OverCap = checkNotes(s.Home, o.Fleet, it, o.Notes)
 	// Outside answerMu, so an answer never waits on the check.
-	if s.JudgeCrew != nil {
-		s.JudgeCrew(ctx, o.Fleet, it.ID)
-	}
+	judged := s.judgeNotes(ctx, o.Fleet, it, o.Notes)
 	if err := ctx.Err(); err != nil {
 		return err // a check cut short is run again at the next start
+	}
+	if judged != nil {
+		fmt.Fprintf(os.Stderr, "admiral: crew notes item %s: the rest is not checked: %v\n", it.ID, judged)
 	}
 	for i := range o.Notes {
 		if o.Notes[i].Check == "" {
