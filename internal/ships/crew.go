@@ -200,16 +200,25 @@ func (s *Service) serveCrewClose(w http.ResponseWriter, r *http.Request) {
 	// Not the request's context: a client that hangs up must not abandon the write.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	sess, ok := s.find(session)
+	var boat sessionhost.Crew
+	find := func() (sessionhost.Session, bool) {
+		sess, ok := s.find(session)
+		for _, c := range sess.Crew {
+			if c.Name == name {
+				boat = c
+			}
+		}
+		return sess, ok
+	}
+	sess, ok := find()
+	if boat.PaneID == "" {
+		// A boat just launched may not be listed yet, and the CLI closes through here.
+		_ = s.syncShip(ctx, session)
+		sess, ok = find()
+	}
 	if !ok {
 		writeError(w, http.StatusNotFound, "ship "+session+" not found")
 		return
-	}
-	var boat sessionhost.Crew
-	for _, c := range sess.Crew {
-		if c.Name == name {
-			boat = c
-		}
 	}
 	if boat.PaneID == "" {
 		writeError(w, http.StatusNotFound, "crew boat "+name+" not found")
