@@ -72,8 +72,7 @@ func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": msg.ID})
 }
 
-// addMessage records a waiting message for a running ship of fleet; any status but 200 is a refusal, which says why.
-// It holds the ship's lock, so a ship that ends meanwhile either refuses it or leaves it undelivered.
+// addMessage holds the ship's lock, so a ship that ends meanwhile refuses the message or leaves it undelivered.
 func (s *Service) addMessage(r *http.Request, session, text string) (msg state.AdmiralBotMessage, fleet string, code int, why string) {
 	refuse := func(code int, why string) (state.AdmiralBotMessage, string, int, string) {
 		return state.AdmiralBotMessage{}, "", code, why
@@ -175,8 +174,7 @@ func (s *Service) takesMessage(sess sessionhost.Session) bool {
 	return !s.aboutToEnd(sess)
 }
 
-// aboutToEnd is whether the ship's report moors or finishes it at this stop, or has yet to be read or checked. It does
-// not ask whether that was already started: it runs off the pass, and a moor wins over a message.
+// aboutToEnd counts an unread report too, and a moor already started: a moor wins over a message.
 func (s *Service) aboutToEnd(sess sessionhost.Session) bool {
 	stamp, reported := s.stampOf(sess.Name)
 	if !reported {

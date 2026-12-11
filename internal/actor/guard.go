@@ -20,8 +20,7 @@ type Guard struct {
 	ItemFleet     func(session, id string) (fleet string, known bool)
 	SourceFleet   func(key string) (fleet string, known bool)
 	CampaignFleet func(id string) (fleet string, known bool)
-	// TurnCantAct says whether a turn that can't act is running in the fleet's chat, and which ship it may still
-	// answer, if any; nil means never.
+	// TurnCantAct says whether a can't-act turn is running in the fleet's chat and which ship it may answer; nil is never.
 	TurnCantAct func(fleet string) (bool, ShipRef)
 }
 

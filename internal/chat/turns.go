@@ -170,9 +170,7 @@ func (s *Service) QueuedTurns(fleet string) []string {
 	return ids
 }
 
-// TurnCantAct is whether a queued turn is pasted and not over, so AdmiralBot's writes are refused, and the ship it may
-// still answer when a ship's message started it. It counts from the paste, not from the prompt hook: a stalled loop or
-// a hook that never fires over-gates until the turn-start wait.
+// TurnCantAct counts from the paste, so a stalled loop or silent hook over-gates; the ship is who it may answer.
 func (s *Service) TurnCantAct(fleet string) (bool, actor.ShipRef) {
 	running, to := false, actor.ShipRef{}
 	s.chat(fleet).turns(func(t *turnState) {
