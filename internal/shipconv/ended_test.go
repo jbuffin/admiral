@@ -222,6 +222,70 @@ func TestConversationEnd_BetweenThePollsLastCheckAndItsPush(t *testing.T) {
 	}
 }
 
+func TestConversationEnd_AnOpenInFlightAcrossTheEnd(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		opens, ends string
+		stored      bool
+	}{
+		"ship dismissed, its own open":   {opens: "", ends: ""},
+		"ship dismissed, a boat's open":  {opens: "rev", ends: ""},
+		"boat closed, its open":          {opens: "rev", ends: "rev"},
+		"boat closed, the ship's opened": {opens: "", ends: "rev", stored: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newBoatFixture(t)
+			var armed atomic.Bool
+			// The end comes in from the last lookup of the open, so the open stores its watch after End returned.
+			end := func() {
+				if armed.CompareAndSwap(true, false) {
+					f.svc.End("s", tc.ends)
+				}
+			}
+			option, boat := f.svc.option, f.svc.crew
+			f.svc.option = func(sh ships.Ship) (string, string, string, bool) {
+				raw, start, dir, ok := option(sh)
+				end()
+				return raw, start, dir, ok
+			}
+			f.svc.crew = func(sh ships.Ship, name string) (sessionhost.Crew, string, bool) {
+				b, dir, ok := boat(sh, name)
+				end()
+				return b, dir, ok
+			}
+			s := dial(t, serve(t, f.fixture))
+			path := f.shipAt
+			if tc.opens != "" {
+				path = f.revAt
+			}
+			armed.Store(true)
+			b, _ := json.Marshal(map[string]string{"type": "conversation_open", "ship": "s", "crew": tc.opens})
+			if err := s.c.Write(context.Background(), websocket.MessageText, b); err != nil {
+				t.Fatal(err)
+			}
+			f.pushed(s) // the later open it waits on is handled after this one
+			if armed.Load() {
+				t.Fatal("the end never ran during the open")
+			}
+
+			f.svc.mu.Lock()
+			w := f.svc.watches[key("s", tc.opens)]
+			f.svc.mu.Unlock()
+			if (w != nil) != tc.stored {
+				t.Fatalf("a watch was stored: %v, want %v", w != nil, tc.stored)
+			}
+			// An end refuses only the opens in flight: the next one is watched as usual.
+			w = f.open(s, tc.opens)
+			appendTo(t, path, line(2))
+			f.svc.poll(w)
+			if got := f.pushed(s); len(got) != 1 {
+				t.Errorf("after a later open was pushed %v, want the one appended item", got)
+			}
+		})
+	}
+}
+
 func TestConversationEnd_ADismissedShipsLiveFrameIsNotSent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
