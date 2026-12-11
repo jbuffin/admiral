@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -39,6 +40,9 @@ type turnState struct {
 	queue     []queuedTurn
 	delivered []string
 	replied   []string // turn ids (ship cards or digest turns) whose reply was handed over, so one reply pushes once
+
+	// senders is the ship a ship message's turn may answer, by turn id; in memory, so a restart leaves it none.
+	senders map[string]actor.ShipRef
 
 	activeID string // the id of the turn that is active
 	active   bool   // a turn was pasted and has not ended
@@ -166,12 +170,31 @@ func (s *Service) QueuedTurns(fleet string) []string {
 	return ids
 }
 
-// TurnCantAct is whether a queued turn is pasted and not over, so AdmiralBot's writes are refused. It counts from the
-// paste, not from the prompt hook: a stalled loop or a hook that never fires over-gates until the turn-start wait.
-func (s *Service) TurnCantAct(fleet string) bool {
-	running := false
-	s.chat(fleet).turns(func(t *turnState) { running = t.active })
-	return running
+// TurnCantAct is whether a queued turn is pasted and not over, so AdmiralBot's writes are refused, and the ship it may
+// still answer when a ship's message started it. It counts from the paste, not from the prompt hook: a stalled loop or
+// a hook that never fires over-gates until the turn-start wait.
+func (s *Service) TurnCantAct(fleet string) (bool, actor.ShipRef) {
+	running, to := false, actor.ShipRef{}
+	s.chat(fleet).turns(func(t *turnState) {
+		if running = t.active; running {
+			to = t.senders[t.activeID]
+		}
+	})
+	return running, to
+}
+
+// answersShip lets the turn queued under id message the ship it is about; the zero ship takes that back.
+func (s *fleetChat) answersShip(id string, ship actor.ShipRef) {
+	s.turns(func(t *turnState) {
+		if ship == (actor.ShipRef{}) {
+			delete(t.senders, id)
+			return
+		}
+		if t.senders == nil {
+			t.senders = map[string]actor.ShipRef{}
+		}
+		t.senders[id] = ship
+	})
 }
 
 // turnBusy is whether anything is queued or running, so a reset waits.
@@ -263,7 +286,10 @@ func (s *fleetChat) trackTurn() {
 	var endedID string
 	var how TurnEnd
 	s.turns(func(t *turnState) {
-		end := func(h TurnEnd) { t.active, endedID, how = false, t.activeID, h }
+		end := func(h TurnEnd) {
+			t.active, endedID, how = false, t.activeID, h
+			delete(t.senders, t.activeID)
+		}
 		switch {
 		case !t.active:
 		case !running:

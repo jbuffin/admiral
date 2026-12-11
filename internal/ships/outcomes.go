@@ -334,6 +334,10 @@ func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) err
 		}
 		return err
 	}
+	// Here, so a ship that takes the name before the next pass gets none of them. A relaunch is the same ship.
+	if !s.isRelaunching(name) {
+		s.undeliverMessages(name)
+	}
 	s.mu.Lock()
 	clean := marked
 	if tr != nil && tr.end != nil {

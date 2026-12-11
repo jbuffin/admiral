@@ -91,6 +91,22 @@ func Lookup(given string, fleets []string, current func(fleet string) string) (s
 	return found, ok
 }
 
+// ShipRef is one ship, told apart from a later ship of the same name by when it was first launched.
+type ShipRef struct{ Session, FirstLaunched string }
+
+type answerableKey struct{}
+
+// WithAnswerable marks ctx as passing the guard only to answer ship; the handler checks it is still that ship.
+func WithAnswerable(ctx context.Context, ship ShipRef) context.Context {
+	return context.WithValue(ctx, answerableKey{}, ship)
+}
+
+// AnswerableOf is the ship a request may only answer, and false when the request is not so limited.
+func AnswerableOf(ctx context.Context) (ShipRef, bool) {
+	s, ok := ctx.Value(answerableKey{}).(ShipRef)
+	return s, ok
+}
+
 type ctxKey struct{}
 
 // WithFleet marks ctx as the request of AdmiralBot acting for fleet.

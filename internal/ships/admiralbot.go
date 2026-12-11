@@ -1,0 +1,263 @@
+package ships
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/state"
+)
+
+// AdmiralBot's messages to a ship wait in state and are typed by the pass loop, one per ended turn, never mid-turn.
+
+const (
+	messagesWaiting = 3
+	messageLimit    = 10
+	messageWindow   = time.Hour
+
+	botMessageLead  = "[Message from AdmiralBot] "
+	botMessageReply = "\n" + `Reply with: admiral message admiralbot "<your reply>"`
+)
+
+func (s *Service) messageTime() time.Time {
+	if s.messageNow != nil {
+		return s.messageNow()
+	}
+	return time.Now()
+}
+
+// serveAdmiralBotMessage takes a message for a running ship, whatever its turn is doing.
+func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
+		return
+	}
+	switch {
+	case !inbox.Typable(body.Text):
+		writeError(w, http.StatusBadRequest, "the text is empty or holds a control character, so it can't be typed at a prompt")
+		return
+	case isHarnessCommand(r, body.Text):
+		writeError(w, http.StatusBadRequest, "AdmiralBot may send a ship a message, never a harness command: the text can't start with / or !")
+		return
+	case len(body.Text) > sessionhost.MaxPaste:
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("the text is %d bytes; at most %d", len(body.Text), sessionhost.MaxPaste))
+		return
+	}
+	msg, fleet, status, why := s.addMessage(r, r.PathValue("session"), body.Text)
+	if status != http.StatusOK {
+		writeError(w, status, why)
+		return
+	}
+	// Posted with no lock held: the chat's broadcast reads the ships.
+	if s.PostAdmiralBotMessage != nil {
+		if err := s.PostAdmiralBotMessage(fleet, r.PathValue("session"), msg.ID, msg.Text, msg.At); err != nil {
+			_ = s.State.SettleAdmiralBotMessage(r.PathValue("session"), msg.ID, state.MessageUndelivered)
+			writeError(w, http.StatusInternalServerError, "the message could not be put in the chat, so it is not sent: "+err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": msg.ID})
+}
+
+// addMessage records a waiting message for a running ship of fleet; any status but 200 is a refusal, which says why.
+// It holds the ship's lock, so a ship that ends meanwhile either refuses it or leaves it undelivered.
+func (s *Service) addMessage(r *http.Request, session, text string) (msg state.AdmiralBotMessage, fleet string, code int, why string) {
+	refuse := func(code int, why string) (state.AdmiralBotMessage, string, int, string) {
+		return state.AdmiralBotMessage{}, "", code, why
+	}
+	defer s.lockShip(session)()
+	sess, ok, err := s.findOne(session)
+	if err != nil {
+		return refuse(http.StatusConflict, err.Error())
+	}
+	if !ok {
+		if _, moored := s.mooredRecord(session); moored {
+			return refuse(http.StatusConflict, "ship "+session+" is moored, so it isn't running: use wake_ship with the message instead")
+		}
+		return refuse(http.StatusNotFound, "no ship "+session)
+	}
+	sh := s.ship(sess)
+	if sh.Status != StatusUnderway && sh.Status != StatusNeedsYou {
+		return refuse(http.StatusConflict, "ship "+session+" is "+sh.Status+", so it isn't running: use wake_ship with the message instead")
+	}
+	if to, only := actor.AnswerableOf(r.Context()); only && (to.Session != session || to.FirstLaunched == "" || to.FirstLaunched != sh.FirstLaunched) {
+		return refuse(http.StatusForbidden, "this turn may answer only the ship whose message started it, and "+session+" is no longer that ship")
+	}
+	fleet = sess.Options["fleet"]
+
+	s.msgMu.Lock()
+	defer s.msgMu.Unlock()
+	now := s.messageTime()
+	waiting := 0
+	for _, m := range s.State.AdmiralBotMessages(session) {
+		if m.Status == state.MessageWaiting {
+			waiting++
+		}
+	}
+	if waiting >= messagesWaiting {
+		return refuse(http.StatusTooManyRequests, fmt.Sprintf("%d messages are already waiting for ship %s; try again once one is delivered, when its turn ends", waiting, session))
+	}
+	key := fleet + "/" + session
+	sent := slices.DeleteFunc(s.msgSent[key], func(t time.Time) bool { return now.Sub(t) >= messageWindow })
+	if s.msgSent == nil {
+		s.msgSent = map[string][]time.Time{}
+	}
+	s.msgSent[key] = sent
+	if len(sent) >= messageLimit {
+		wait := (sent[0].Add(messageWindow).Sub(now) + time.Second - 1).Truncate(time.Second)
+		return refuse(http.StatusTooManyRequests, fmt.Sprintf("a ship takes at most %d messages an hour; try again in %s", messageLimit, wait))
+	}
+	msg = state.AdmiralBotMessage{ID: "botmsg:" + rand.Text(), Text: text, At: now, Status: state.MessageWaiting}
+	if err := s.State.AddAdmiralBotMessage(session, msg.ID, text, now); err != nil {
+		_ = s.State.SettleAdmiralBotMessage(session, msg.ID, state.MessageUndelivered)
+		return refuse(http.StatusInternalServerError, "the message could not be saved: "+err.Error())
+	}
+	s.msgSent[key] = append(sent, now)
+	return msg, fleet, http.StatusOK, ""
+}
+
+// advanceMessages types a waiting message into each ship whose own turn has ended, and gives up on ships that no longer run.
+func (s *Service) advanceMessages() {
+	if s.State == nil {
+		return
+	}
+	for _, name := range s.State.WaitingAdmiralBotSessions() {
+		sess, ok := s.find(name)
+		switch {
+		case !ok:
+			if s.surelyGone(name) {
+				s.undeliverMessages(name)
+			}
+		case status(sess, time.Now()) == StatusAnchored || status(sess, time.Now()) == StatusSailingOff:
+			s.undeliverMessages(name)
+		case s.takesMessage(sess):
+			if _, busy := s.delivering.LoadOrStore(name, true); busy {
+				continue
+			}
+			s.settleWG.Add(1)
+			go func(name string) {
+				defer s.settleWG.Done()
+				defer s.delivering.Delete(name)
+				s.deliverMessage(name)
+			}(name)
+		}
+	}
+}
+
+// takesMessage is whether the ship waits at an ended turn that nothing else is about to act on.
+func (s *Service) takesMessage(sess sessionhost.Session) bool {
+	o := sess.Options
+	if sess.PaneDead || status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" ||
+		o["scout"] != "" || o[sessionhost.OptReturning] != "" || s.beingHanded(sess) {
+		return false
+	}
+	if _, busy := s.returning.Load(sess.Name); busy {
+		return false
+	}
+	for _, resume := range s.State.PendingResumes() {
+		if resume.Session == sess.Name {
+			return false
+		}
+	}
+	return !s.aboutToEnd(sess)
+}
+
+// aboutToEnd is whether the ship's report moors or finishes it at this stop, or has yet to be read or checked. It does
+// not ask whether that was already started: it runs off the pass, and a moor wins over a message.
+func (s *Service) aboutToEnd(sess sessionhost.Session) bool {
+	stamp, reported := s.stampOf(sess.Name)
+	if !reported {
+		return false
+	}
+	carried := s.orderOpen(sess)
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	st := s.open[sess.Name]
+	if st == nil || st.stamp != stamp {
+		return true
+	}
+	return st.result == "done" && (len(st.pending) > 0 && s.GitHub != nil || moorsOn(st, carried) || finishesWithoutPR(sess.Options) && finishesOn(st))
+}
+
+// deliverMessage types the ship's oldest waiting message, under the ship's lock so no ending runs beside it.
+func (s *Service) deliverMessage(name string) {
+	defer s.lockShip(name)()
+	sess, ok := s.find(name)
+	if !ok || !s.takesMessage(sess) {
+		return
+	}
+	msgs := s.State.AdmiralBotMessages(name)
+	i := slices.IndexFunc(msgs, func(m state.AdmiralBotMessage) bool { return m.Status == state.MessageWaiting })
+	if i < 0 {
+		return
+	}
+	msg := msgs[i]
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pane := sessionhost.PaneID(sess.PaneID)
+	// The pane's own options, not the cache: one message per ended turn.
+	live, answered, err := s.readStopBinding(ctx, pane)
+	if err != nil || !stopStillOpen(live, live, answered) {
+		return
+	}
+	undo := s.markStopAnswered(ctx, target{pane: pane, needsYou: true}, live, actor.Via)
+	_, typed, err := s.TypeResume(name, botMessageLead+msg.Text+botMessageReply)
+	if err != nil {
+		if said, _ := s.deliverErrs.Swap(name, err.Error()); said != err.Error() {
+			fmt.Fprintf(s.log(), "admiral: ship %s: AdmiralBot's message: %v\n", name, err)
+		}
+	} else {
+		s.deliverErrs.Delete(name)
+	}
+	if !typed {
+		undo()
+		return
+	}
+	if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageDelivered); err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: could not save that AdmiralBot's message was delivered: %v\n", name, err)
+	}
+	s.record(outcomes.Record{Ship: name, Event: "resumed", Fields: withVia(map[string]any{"live": true}, actor.Via)}, nil)
+	s.broadcast()
+}
+
+// surelyGone is whether an unlisted session is over, not merely unread or being relaunched.
+func (s *Service) surelyGone(name string) bool {
+	if _, lost := s.Host.Snapshot(); len(lost) > 0 || !s.Host.ReadAll() || slices.Contains(s.Host.Unreadable(), name) {
+		return false
+	}
+	return !s.isRelaunching(name)
+}
+
+func (s *Service) isRelaunching(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.relaunching[name]
+}
+
+// undeliverMessages marks a session's waiting messages as never to be typed.
+func (s *Service) undeliverMessages(name string) {
+	if s.State == nil {
+		return
+	}
+	for _, m := range s.State.AdmiralBotMessages(name) {
+		if m.Status != state.MessageWaiting {
+			continue
+		}
+		if err := s.State.SettleAdmiralBotMessage(name, m.ID, state.MessageUndelivered); err != nil {
+			fmt.Fprintf(s.log(), "admiral: ship %s: could not save that AdmiralBot's message was not delivered: %v\n", name, err)
+		}
+	}
+}

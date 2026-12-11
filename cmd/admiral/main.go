@@ -729,6 +729,15 @@ func serve(args []string) error {
 	chatService.Notes().OnChange = commitmentRunner.Changed
 	shipService.PostLaunchLine = chatService.PostLaunchLine
 	shipService.PostFollowingCard = chatService.PostFollowingCard
+	shipService.PostAdmiralBotMessage = chatService.PostAdmiralBotMessage
+	chatService.AdmiralBotMessageStatus = func(session, id string) (string, bool) {
+		for _, m := range st.AdmiralBotMessages(session) {
+			if m.ID == id {
+				return m.Status, true
+			}
+		}
+		return "", false
+	}
 	shipCards := newShipCardRunner(absDir, chatService.PostShipCard, shipService.List, sessionHost.Ready())
 	shipCards.cards.QueueReports(shipReportHook(chatService.EnqueueShipReport, shipService.ReportResult))
 	shipCards.cards.QueueScoutReports(chatService.EnqueueScoutReport)

@@ -20,8 +20,9 @@ type Guard struct {
 	ItemFleet     func(session, id string) (fleet string, known bool)
 	SourceFleet   func(key string) (fleet string, known bool)
 	CampaignFleet func(id string) (fleet string, known bool)
-	// TurnCantAct says whether a turn that can't act is running in the fleet's chat; nil means never.
-	TurnCantAct func(fleet string) bool
+	// TurnCantAct says whether a turn that can't act is running in the fleet's chat, and which ship it may still
+	// answer, if any; nil means never.
+	TurnCantAct func(fleet string) (bool, ShipRef)
 }
 
 type kind int
@@ -34,6 +35,7 @@ const (
 	campaign
 	launch
 	fleetKey // the first "*" is a fleet key, which must be the actor's own
+	reply    // a ship route, and the one write a turn that can't act may make, to the ship it answers
 )
 
 // allowed is every route AdmiralBot may call, as the method and the path's segments after /api; "*" matches one segment.
@@ -56,6 +58,7 @@ var allowed = []struct {
 	{"POST", []string{"ships", "*", "stop"}, ship},
 	{"POST", []string{"ships", "*", "dismiss"}, ship},
 	{"POST", []string{"ships", "*", "next"}, ship},
+	{"POST", []string{"ships", "*", "admiralbot-messages"}, reply},
 	{"POST", []string{"ships", "*", "answer"}, ship},
 	{"POST", []string{"ships", "*", "wake"}, ship},
 	{"GET", []string{"outcomes"}, plain},
@@ -112,12 +115,18 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			refuse(w, status, msg)
 			return
 		}
-		if r.Method != http.MethodGet && g.TurnCantAct != nil && g.TurnCantAct(fleet) {
-			refuse(w, http.StatusForbidden, "this turn can only read and talk, so AdmiralBot can't act now: offer the action to the engineer in plain text instead")
-			return
+		ctx := WithFleet(r.Context(), fleet)
+		if r.Method != http.MethodGet && g.TurnCantAct != nil {
+			if cant, to := g.TurnCantAct(fleet); cant {
+				if args.kind != reply || to.Session == "" || args.ids[0] != to.Session {
+					refuse(w, http.StatusForbidden, "this turn can only read and talk, so AdmiralBot can't act now: offer the action to the engineer in plain text instead")
+					return
+				}
+				ctx = WithAnswerable(ctx, to)
+			}
 		}
 		r.Header.Del(Header)
-		next.ServeHTTP(w, r.WithContext(WithFleet(r.Context(), fleet)))
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -169,9 +178,12 @@ func match(r *http.Request) (matched, bool) {
 // fence is why the request touches another fleet's thing, with the status to refuse it by, or "".
 func (g *Guard) fence(r *http.Request, fleet string, m matched) (int, string) {
 	switch m.kind {
-	case ship:
+	case ship, reply:
 		if g.ShipFound != nil && !g.ShipFound(m.ids[0]) {
 			return forbid("ship " + m.ids[0] + " was not found (or not read yet): pass the ship's session from list_ships (for example vesper-vane), not its display name")
+		}
+		if m.kind == reply && g.ShipFleet == nil { // unwired, as ShipFound may be; the server always wires both
+			return 0, ""
 		}
 		return forbid(check("ship", m.ids[0], fleet)(g.ShipFleet(m.ids[0])))
 	case item:

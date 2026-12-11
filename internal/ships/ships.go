@@ -222,6 +222,15 @@ type Service struct {
 	PairedStations func() map[string]string
 	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
 	sentNow func() time.Time
+	// PostAdmiralBotMessage puts AdmiralBot's message to a ship in its fleet's chat; nil posts nothing.
+	PostAdmiralBotMessage func(fleet, session, id, text string, at time.Time) error
+	// messageNow is the clock AdmiralBot's messages are limited by; nil is time.Now.
+	messageNow func() time.Time
+	msgMu      sync.Mutex             // orders the check of a message's limits with its record
+	msgSent    map[string][]time.Time // by fleet and session: AdmiralBot's messages of the last hour; under msgMu
+	// delivering holds the ships a message is being typed into; deliverErrs each one's last logged failure.
+	delivering  sync.Map
+	deliverErrs sync.Map
 	// ticks replaces Run's ticker so a test decides when a tick happens; nil is a real ticker.
 	ticks   <-chan time.Time
 	sentMu  sync.Mutex      // orders the changes to sent orders; never taken while mu is held
@@ -565,6 +574,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/answer-review", s.serveAnswerReview)
 	mux.HandleFunc("POST /api/ships/{session}/fix", s.serveFix)
 	mux.HandleFunc("POST /api/ships/{session}/next", s.serveNext)
+	mux.HandleFunc("POST /api/ships/{session}/admiralbot-messages", s.serveAdmiralBotMessage)
 	mux.HandleFunc("POST /api/ships/{session}/rereview", s.serveRereview)
 	mux.HandleFunc("POST /api/ships/{session}/pr/rerequest", s.serveReRequest)
 	mux.HandleFunc("GET /api/outcomes", s.serveOutcomes)
@@ -672,6 +682,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.autoMoor(ctx)
 		s.finishLocal(ctx)
 		s.sailOff(ctx, sailing)
+		s.advanceMessages() // after the steps that moor or finish a ship, which win over a message
 		if gone {
 			s.keep()
 		}

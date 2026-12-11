@@ -397,7 +397,7 @@ func TestAMessageIsNotTypedIntoAScoutThatIsStoppedForEndingItsTurn(t *testing.T)
 	r.until(t, "the scout to be stopped", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "ended")) == 1 })
 	r.halt()
 
-	if got := r.statuses(); strings.Contains(got, state.MessageDelivered) || got == "" {
+	if got := r.statuses(); strings.Contains(got, "="+state.MessageDelivered) || got == "" {
 		t.Errorf("messages = %q, want alpha not delivered", got)
 	}
 	if got := outcomeLines(t, r.home, "saltpaw", "resumed"); len(got) != 0 {
