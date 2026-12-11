@@ -294,6 +294,10 @@ func (l *Launcher) StartChat(key string) error {
 		if serr := l.viewReady(fleet.Key); serr != nil {
 			return serr
 		}
+		// The view lags a chat that has just ended, so a server that lists one is read again.
+		for _, sock := range l.socketsOf(session) {
+			l.syncOn(sock)
+		}
 		switch socks := l.socketsOf(session); {
 		case len(socks) > 1:
 			slices.Sort(socks)
