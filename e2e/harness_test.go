@@ -220,7 +220,7 @@ func holdThat(t *testing.T, msg string, check func() bool) {
 	holdWindow(t, hold, msg, check)
 }
 
-// holdWindow is holdThat for a window of the test's own, such as one that must end inside a linger.
+// holdWindow is holdThat for a window of the test's own, such as a shorter one.
 func holdWindow(t *testing.T, d time.Duration, msg string, check func() bool) {
 	t.Helper()
 	holdClean(t, d, func() string {

@@ -379,12 +379,11 @@ func TestCrewBridge(t *testing.T) {
 }
 
 // A ship's bridge and the bridge on a crew boat share the session's one control
-// client, which detaches after the last browser has left the ship and all its crew
+// client, which detaches when the last browser leaves the ship and all its crew
 // boats, and a crew-first attach leaves the ship's window at its size.
 func TestCrewBridgeSharesOneControlClient(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	w.extra = append(w.extra, "ADMIRAL_BRIDGE_IDLE=1s")
 	w.cueFleets(map[string][]string{"one": {"hook working", "wait go", "exit 1"}})
 	w.start()
 	ship, shipPane := w.crewShip("one", "alpha")
@@ -392,7 +391,7 @@ func TestCrewBridgeSharesOneControlClient(t *testing.T) {
 	shipWin := w.winOf(shipPane)
 	w.waitShip(ship.Session, "scout", crewIs("scout", "underway"))
 	// A first client sizes the ship's window and detaches; the next client to
-	// attach would set it to its own 80x24 if the windows were not pinned.
+	// attach must not set it to its own 80x24.
 	first, _ := w.joinBridge(t, ship.Session, 133, 41)
 	first.active()
 	w.waitWinSize(shipWin, "133x41")

@@ -99,7 +99,7 @@ func newPaneRig(t *testing.T) *paneRig {
 	p.await("the pane program to be ready", func() bool { return len(p.lines("ready")) > 0 })
 
 	// The one place these tests build the bridge.
-	s := New(r.tmux, r.sock, oneShip{})
+	s := New(r.sock, oneShip{})
 	s.Host = h
 	p.url = r.serve(s)
 	return p

@@ -54,7 +54,7 @@ type sessionClient struct {
 	refs int // under joins.mu
 
 	mu     sync.Mutex
-	client *TmuxClient
+	client *tmuxClient
 	views  map[*tmuxView]bool
 }
 
@@ -156,11 +156,11 @@ func (sc *sessionClient) resized(v *tmuxView) {
 	sc.mu.Lock()
 	client := sc.client
 	sc.mu.Unlock()
-	var b TmuxBatch
+	var b tmuxBatch
 	at := b.PaneSize(v.key.pane)
 	client.Do(b, func(out [][]string, errs []error) {
 		if errs[at] == nil && len(out[at]) == 1 {
-			if cols, rows, ok := ParseSize(out[at][0]); ok {
+			if cols, rows, ok := parseSize(out[at][0]); ok {
 				v.resize(Size{cols, rows})
 				return
 			}
@@ -288,7 +288,7 @@ func (v *tmuxView) pump() {
 // The View registers in the snapshot reply's callback, so no output is missed or repeated between them.
 func (sc *sessionClient) start(ctx context.Context, v *tmuxView) error {
 	pane := v.key.pane
-	var b TmuxBatch
+	var b tmuxBatch
 	mode := b.Mode(pane)
 	state := b.PaneState(pane)
 	screen := b.Screen(pane)

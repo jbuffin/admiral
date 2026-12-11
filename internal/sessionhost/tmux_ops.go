@@ -380,7 +380,7 @@ func (o serverOps) windowSize(ctx context.Context, pane PaneID) (Size, error) {
 	if err != nil {
 		return Size{}, err
 	}
-	w, h, ok := ParseSize(strings.TrimSpace(out))
+	w, h, ok := parseSize(strings.TrimSpace(out))
 	if !ok {
 		return Size{}, fmt.Errorf("tmux gave the window size %q", strings.TrimSpace(out))
 	}

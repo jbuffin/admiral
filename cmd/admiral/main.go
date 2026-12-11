@@ -428,11 +428,11 @@ func serve(args []string) error {
 	supervisor.OnChange = func() { sourceService.Notify() }
 	stopping := make(chan struct{})
 	lockRoute := &lockroute.Route{Set: resourceSet, Stopping: stopping, OnTake: func() { resourceService.Broadcast() }}
-	bridgeService := bridge.New(tmuxPath, sock, shipService)
-	bridgeService.Resolve = sessionhost.NewResolver(servers, tmuxPath)
+	bridgeService := bridge.New(sock, shipService)
+	bridgeService.Host = sessionHost
 	bridgeService.Sockets = servers.SocketsOf
 	if exe, err := os.Executable(); err == nil && tmuxPath != "" {
-		bridgeService.Host, bridgeService.Setup = sessionHost, &bridge.SetupCommand{Exe: exe, Home: dir}
+		bridgeService.Setup = &bridge.SetupCommand{Exe: exe, Home: dir}
 	}
 	absDir, err := filepath.Abs(dir)
 	if err != nil {

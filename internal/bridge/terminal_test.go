@@ -17,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
@@ -45,7 +46,7 @@ func newRig(t *testing.T) *rig {
 	dir := tmuxtest.Dir(t, "shbr")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
-	r := &rig{t: t, ctx: ctx, tmux: tmux, sock: filepath.Join(dir, "s"), dir: dir}
+	r := &rig{t: t, ctx: ctx, tmux: tmux, sock: filepath.Join(dir, "tmux.sock"), dir: dir}
 	return r
 }
 
@@ -69,6 +70,26 @@ func (r *rig) script(name, body string) string {
 		r.t.Fatal(err)
 	}
 	return path
+}
+
+// host runs a SessionHost whose station is the rig's server.
+func (r *rig) host() sessionhost.SessionHost {
+	r.t.Helper()
+	h := sessionhost.Start(r.dir, func() []string { return nil })
+	ctx, cancel := context.WithCancel(r.ctx)
+	done := make(chan struct{})
+	go func() { h.Run(ctx); close(done) }()
+	r.t.Cleanup(func() {
+		cancel()
+		<-done
+		_ = exec.Command(r.tmux, "-S", r.sock, "kill-server").Run()
+	})
+	select {
+	case <-h.Ready():
+	case <-r.ctx.Done():
+		r.t.Fatal("the host was not ready by the deadline")
+	}
+	return h
 }
 
 func (r *rig) serve(s *Service) string {
@@ -184,7 +205,9 @@ exec cat
 	r.run(nil, "new-session", "-d", "-s", "ship", "-x", "90", "-y", "20", pane)
 	r.run(nil, "wait-for", "printed")
 
-	url := r.serve(New(r.tmux, r.sock, oneShip{}))
+	s := New(r.sock, oneShip{})
+	s.Host = r.host()
+	url := r.serve(s)
 	w := r.dial(url)
 	w.send(`{"type":"join","cols":100,"rows":30}`)
 	j := w.join()
@@ -241,8 +264,8 @@ exec cat
 	home, path := filepath.Join(r.dir, "home"), r.dir+":"+os.Getenv("PATH")
 	t.Setenv("HOME", filepath.Join(r.dir, "user"))
 	t.Setenv("PATH", path)
-	s := New(r.tmux, r.sock, oneShip{})
-	s.Setup = &SetupCommand{Exe: exe, Home: home}
+	s := New(r.sock, oneShip{})
+	s.Host, s.Setup = r.host(), &SetupCommand{Exe: exe, Home: home}
 	url := r.serve(s)
 
 	start := func() {
