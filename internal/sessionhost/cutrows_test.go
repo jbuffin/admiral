@@ -13,6 +13,7 @@ type fakeTmux struct {
 	names []string
 	panes []func(row paneRow) []string // the last one repeats
 	reads int
+	reaps int
 }
 
 // paneRow renders a ship's row as tmux would for the format the Host asked for.
@@ -22,6 +23,11 @@ func (f *fakeTmux) Write(p []byte) (int, error) {
 	line := strings.TrimSuffix(string(p), "\n")
 	if strings.HasPrefix(line, "list-sessions") {
 		f.h.rep <- reply{lines: f.names}
+		return len(p), nil
+	}
+	if line == "run-shell true" {
+		f.reaps++
+		f.h.rep <- reply{}
 		return len(p), nil
 	}
 	_, asked, _ := strings.Cut(line, "-F '")
