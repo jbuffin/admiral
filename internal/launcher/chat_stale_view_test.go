@@ -82,8 +82,8 @@ func TestStartChatDoesNotTakeAnEndedChatTheViewStillListsForARunningOne(t *testi
 	host := &staleHost{rows: []sessionhost.Session{{Name: session, Socket: sock}}}
 	l := &Launcher{Tmux: tmux, Home: home, Fleets: host, Ops: host, Config: func() *config.Config { return cfg }}
 
-	// A refusal is an answer too: only silence with no chat is the failure.
-	if err := l.StartChat("work"); err == nil && !slices.Equal(host.started, []string{session}) {
-		t.Errorf("StartChat = nil and started %q, want the chat %q started or an error saying why not", host.started, session)
+	// Nothing blocks the launch, and no caller retries a refusal.
+	if err := l.StartChat("work"); err != nil || !slices.Equal(host.started, []string{session}) {
+		t.Errorf("StartChat = %v and started %q, want the chat %q started", err, host.started, session)
 	}
 }
