@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { options } from 'preact';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { setFleetsView } from './fleets';
@@ -1697,6 +1698,52 @@ test('the sheet opens on the home station with no tap: first, checked, its fleet
   expect(homeLines()).toEqual([]);
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+});
+
+const askedStudioAboutProj = () => relayed.filter((r) => r.station === STUDIO && r.query.get('dir') === proj);
+// An answer the test gives when it chooses.
+function gate() {
+  let give!: (r: Response) => void;
+  return { answer: new Promise<Response>((resolve) => (give = resolve)), give: (r: Response) => give(r) };
+}
+
+test('a sheet whose home is another station reads nothing from this one, and never asks Studio about its checkout', async () => {
+  home(STUDIO);
+  const here = gate();
+  across({}, { dirs: () => here.answer });
+  open();
+  await waitFor(() => expect(relayed.some((r) => r.station === STUDIO && r.route === 'station')).toBe(true));
+  await act(async () => here.give(dirsOf()));
+
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  expect(localReads()).toBe(0);
+  expect(askedStudioAboutProj()).toEqual([]);
+});
+
+test('a checkout list that answers after the station has changed is dropped, before the old read is cleaned up', async () => {
+  const here = gate();
+  across({}, { dirs: () => here.answer });
+  open();
+  const studioCard = await stationRadio(/^Studio/);
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([p]) => String(p).endsWith('/launch-orders/dirs'))).toBe(true));
+
+  // Preact cleans an effect up a frame after the render, so the frame is held while the old answer lands.
+  const frames: (() => void)[] = [];
+  const scheduled = options.requestAnimationFrame;
+  options.requestAnimationFrame = (run) => void frames.push(run);
+  onTestFinished(() => void (options.requestAnimationFrame = scheduled));
+  const answer = dirsOf();
+  const parsed = vi.spyOn(answer, 'text');
+  studioCard.click();
+  await new Promise((r) => setTimeout(r));
+  here.give(answer);
+  await waitFor(() => expect(parsed).toHaveBeenCalled());
+  await parsed.mock.results[0]!.value;
+  options.requestAnimationFrame = scheduled;
+  await act(async () => frames.forEach((run) => run()));
+
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  expect(askedStudioAboutProj()).toEqual([]);
 });
 
 test('a home station that arrives or changes while the sheet is open moves the pick, this Mac and unset included', async () => {
