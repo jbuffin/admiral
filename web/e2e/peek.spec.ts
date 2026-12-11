@@ -334,11 +334,16 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
   await expect(page.getByRole('main').getByRole('form', { name: 'Routine' }).getByLabel('When')).toHaveValue(/review_requested|Review requested of you/);
   await expect.poll(saved).toMatchObject({ on: { source: 'gh', kind: 'review_requested' } });
 
-  // A real review request from a stranger (not in sender_allowlist, so T3): the first poll baselines, so ask for another.
+  // A real review request from a stranger (not in sender_allowlist, so T3). A refresh raises `refreshing` before it answers, so the flag falling means a whole search ran after it.
+  const refreshed = async () => {
+    await page.request.post(admiral.url + 'api/sources/gh/refresh', { data: {} });
+    await expect.poll(async () => ((await (await page.request.get(admiral.url + 'api/sources')).json()) as { key: string; refreshing: boolean }[]).find((s) => s.key === 'gh')?.refreshing).toBe(false);
+  };
   seedReviewRequest(admiral, { sender: 'mallory-the-stranger' });
   claude.judge('lookout');
+  await refreshed(); // the first search that answers only takes the baseline
+  await refreshed();
   await expect.poll(async () => {
-    await page.request.post(admiral.url + 'api/sources/gh/refresh', { data: {} });
     const runs = (await (await page.request.get(admiral.url + `api/fleets/zulu/routines/${routine}/runs`)).json()) as { runs: { outcome: string }[] | null };
     return (runs.runs ?? []).map((r) => r.outcome);
   }).toContain('proposed');
