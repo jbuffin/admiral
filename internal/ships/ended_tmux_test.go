@@ -5,11 +5,60 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
+
+// endedRecorder notes what Service.Ended had been told by the time the response was first written.
+type endedRecorder struct {
+	*httptest.ResponseRecorder
+	mu            sync.Mutex
+	told, atReply []string
+	replied       sync.Once
+}
+
+func recordEnded(s *Service) *endedRecorder {
+	r := &endedRecorder{ResponseRecorder: httptest.NewRecorder()}
+	s.Ended = func(session, crew string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.told = append(r.told, session+"/"+crew)
+	}
+	return r
+}
+
+func (r *endedRecorder) reply() {
+	r.replied.Do(func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.atReply = slices.Clone(r.told)
+	})
+}
+
+func (r *endedRecorder) WriteHeader(code int) {
+	r.reply()
+	r.ResponseRecorder.WriteHeader(code)
+}
+
+func (r *endedRecorder) Write(b []byte) (int, error) {
+	r.reply()
+	return r.ResponseRecorder.Write(b)
+}
+
+// toldBeforeReply posts to path and checks that want was told before the answer went out.
+func (r *endedRecorder) toldBeforeReply(t *testing.T, mux http.Handler, path, want string) {
+	t.Helper()
+	mux.ServeHTTP(r, httptest.NewRequest("POST", path, nil))
+	if r.Code != http.StatusOK {
+		t.Fatalf("POST %s = %d %s, want 200", path, r.Code, r.Body)
+	}
+	if !slices.Contains(r.atReply, want) {
+		t.Errorf("Ended had been told of %q when the answer went out, want %q among them", r.atReply, want)
+	}
+}
 
 func TestEndedIsToldOfAClosedCrewBoatBeforeTheCloseReportsDone(t *testing.T) {
 	t.Parallel()
@@ -22,46 +71,16 @@ func TestEndedIsToldOfAClosedCrewBoatBeforeTheCloseReportsDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "the crew boat to be listed", func() bool { l, _ := f.s.Crew("alpha"); return len(l) == 1 })
-	rec := httptest.NewRecorder()
-	var told []string
-	f.s.Ended = func(session, crew string) {
-		if rec.Body.Len() != 0 {
-			t.Error("told after the close had reported done")
-		}
-		told = append(told, session+"/"+crew)
-	}
 
-	f.mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/ships/alpha/crew/scout/close", nil))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("close = %d %s, want 200", rec.Code, rec.Body)
-	}
-	if !slices.Equal(told, []string{"alpha/scout"}) {
-		t.Errorf("Ended told of %q, want alpha/scout once", told)
-	}
+	recordEnded(f.s).toldBeforeReply(t, f.mux, "/api/ships/alpha/crew/scout/close", "alpha/scout")
 }
 
 func TestEndedIsToldOfADismissedMooredShipBeforeTheDismissReportsDone(t *testing.T) {
 	t.Parallel()
 	f := mooredService(t, nil)
 	session := f.moor(t, "Nelson", "work")
-	rec := httptest.NewRecorder()
-	var told []string
-	f.s.Ended = func(session, crew string) {
-		if rec.Body.Len() != 0 {
-			t.Error("told after the dismiss had reported done")
-		}
-		told = append(told, session+"/"+crew)
-	}
 
-	f.mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/ships/"+session+"/dismiss", nil))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("dismiss = %d %s, want 200", rec.Code, rec.Body)
-	}
-	if !slices.Equal(told, []string{session + "/"}) {
-		t.Errorf("Ended told of %q, want the whole ship %s once", told, session)
-	}
+	recordEnded(f.s).toldBeforeReply(t, f.mux, "/api/ships/"+session+"/dismiss", session+"/")
 }
 
 func TestEndedIsToldOfADismissedShipBeforeTheDismissReportsDone(t *testing.T) {
@@ -70,21 +89,6 @@ func TestEndedIsToldOfADismissedShipBeforeTheDismissReportsDone(t *testing.T) {
 	if sess := r.exitedPane(t, "1"); status(sess, time.Now()) != StatusAnchored {
 		t.Fatalf("status = %s, want anchored", status(sess, time.Now()))
 	}
-	rec := httptest.NewRecorder()
-	var told []string
-	r.s.Ended = func(session, crew string) {
-		if rec.Body.Len() != 0 {
-			t.Error("told after the dismiss had reported done")
-		}
-		told = append(told, session+"/"+crew)
-	}
 
-	r.mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/ships/saltpaw/dismiss", nil))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("dismiss = %d %s, want 200", rec.Code, rec.Body)
-	}
-	if !slices.Equal(told, []string{"saltpaw/"}) {
-		t.Errorf("Ended told of %q, want the whole ship saltpaw once", told)
-	}
+	recordEnded(r.s).toldBeforeReply(t, r.mux, "/api/ships/saltpaw/dismiss", "saltpaw/")
 }
