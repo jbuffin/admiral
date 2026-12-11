@@ -730,6 +730,7 @@ func serve(args []string) error {
 	shipService.PostLaunchLine = chatService.PostLaunchLine
 	shipService.PostFollowingCard = chatService.PostFollowingCard
 	shipService.PostAdmiralBotMessage = chatService.PostAdmiralBotMessage
+	shipService.OnMessageStatus = chatService.MessageStatusChanged
 	chatService.AdmiralBotMessageStatus = func(session, id string) (string, bool) {
 		for _, m := range st.AdmiralBotMessages(session) {
 			if m.ID == id {

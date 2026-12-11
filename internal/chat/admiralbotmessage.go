@@ -32,6 +32,13 @@ func (s *Service) PostAdmiralBotMessage(fleet, session, id, text string, at time
 	return nil
 }
 
+// MessageStatusChanged sends a fleet's chat again: watch skips a chat that is off, which a window may have open.
+func (s *Service) MessageStatusChanged(fleet string) {
+	if _, _, ok := s.Config().ChatFleet(fleet); ok && s.Hub != nil {
+		s.chat(fleet).broadcast()
+	}
+}
+
 func (s *fleetChat) withMessageStatus(id string, card json.RawMessage) json.RawMessage {
 	if s.AdmiralBotMessageStatus == nil {
 		return card

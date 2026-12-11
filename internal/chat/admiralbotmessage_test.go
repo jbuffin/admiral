@@ -2,16 +2,20 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/server"
 )
 
 type servedEntry struct {
@@ -170,5 +174,56 @@ func TestAShipMessageTurnSaysAdmiralBotMayAnswerTheShipOrSayNothing(t *testing.T
 		if !regexp.MustCompile(want).MatchString(frame) {
 			t.Errorf("Admiral's words around the fence lack %s:\n%s", want, frame)
 		}
+	}
+}
+
+// A chat that is off is not on the watch tick, yet a window may have it open.
+func TestAChangeInAMessagesStatusReachesAnOpenWindowEvenOfAChatThatIsOff(t *testing.T) {
+	t.Parallel()
+	r := newShipMessageRig(t)
+	if _, off, _ := r.Config().ChatFleet("quiet"); off == "" {
+		t.Fatal("the quiet fleet's chat is on")
+	}
+	var status atomic.Value
+	status.Store("waiting")
+	r.AdmiralBotMessageStatus = func(string, string) (string, bool) { return status.Load().(string), true }
+	if err := r.PostAdmiralBotMessage("quiet", "calm-otter", "m-1", "hold on", r.now); err != nil {
+		t.Fatal(err)
+	}
+	r.Hub = server.NewHub()
+	srv := httptest.NewServer((&server.Server{Hub: r.Hub, Modules: []server.Module{r.Service}}).Handler())
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	// chatOf reads up to the next chat message of a fleet; "" is any fleet's.
+	chatOf := func(fleet string) []servedEntry {
+		t.Helper()
+		for {
+			_, raw, err := conn.Read(ctx)
+			if err != nil {
+				t.Fatalf("no chat message for fleet %q came on the socket: %v", fleet, err)
+			}
+			var m struct {
+				Type     string        `json:"type"`
+				Fleet    string        `json:"fleet"`
+				Messages []servedEntry `json:"messages"`
+			}
+			if json.Unmarshal(raw, &m) == nil && m.Type == "chat" && (fleet == "" || m.Fleet == fleet) {
+				return m.Messages
+			}
+		}
+	}
+	chatOf("") // the chats sent on connecting: the window is on the hub
+
+	status.Store("delivered")
+	r.MessageStatusChanged("quiet")
+
+	if got := chatOf("quiet"); len(got) != 1 || got[0].Card["status"] != "delivered" {
+		t.Errorf("sent = %+v, want the message delivered", got)
 	}
 }

@@ -21,7 +21,7 @@ func TestAdmiralBotsMessagesToAShipSurviveARestartInTheOrderTheyStartedWaiting(t
 		{"calm-otter", "m-q", "third"},
 		{"brisk-heron", "m-h", "for another ship"},
 	} {
-		if err := s.AddAdmiralBotMessage(m.session, m.id, m.text, at); err != nil {
+		if err := s.AddAdmiralBotMessage(m.session, "work", m.id, m.text, at); err != nil {
 			t.Fatal(err)
 		}
 	}

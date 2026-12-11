@@ -18,6 +18,7 @@ const settledKept = 50
 // AdmiralBotMessage is one of AdmiralBot's messages to a ship.
 type AdmiralBotMessage struct {
 	ID     string    `json:"id"`
+	Fleet  string    `json:"fleet"` // whose chat shows it
 	Text   string    `json:"text"`
 	At     time.Time `json:"at"` // when it started waiting
 	Seq    uint64    `json:"seq"`
@@ -25,7 +26,7 @@ type AdmiralBotMessage struct {
 }
 
 // AddAdmiralBotMessage records a waiting message and writes the file now: the sender is told it will reach the ship.
-func (s *Store) AddAdmiralBotMessage(session, id, text string, at time.Time) error {
+func (s *Store) AddAdmiralBotMessage(session, fleet, id, text string, at time.Time) error {
 	s.mu.Lock()
 	var seq uint64
 	for _, list := range s.data.AdmiralBotMessages {
@@ -37,7 +38,7 @@ func (s *Store) AddAdmiralBotMessage(session, id, text string, at time.Time) err
 		s.data.AdmiralBotMessages = map[string][]AdmiralBotMessage{}
 	}
 	s.data.AdmiralBotMessages[session] = append(s.data.AdmiralBotMessages[session],
-		AdmiralBotMessage{ID: id, Text: text, At: at, Seq: seq + 1, Status: MessageWaiting})
+		AdmiralBotMessage{ID: id, Fleet: fleet, Text: text, At: at, Seq: seq + 1, Status: MessageWaiting})
 	s.mu.Unlock()
 	return s.Flush()
 }

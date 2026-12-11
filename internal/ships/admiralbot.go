@@ -137,7 +137,7 @@ func (s *Service) addMessage(r *http.Request, session, text string) (msg state.A
 	}
 	msg = state.AdmiralBotMessage{ID: "botmsg:" + rand.Text(), Text: text, At: now, Status: state.MessageWaiting}
 	s.unposted.Store(msg.ID, true)
-	if err := s.State.AddAdmiralBotMessage(session, msg.ID, text, now); err != nil {
+	if err := s.State.AddAdmiralBotMessage(session, fleet, msg.ID, text, now); err != nil {
 		s.unposted.Delete(msg.ID)
 		_ = s.State.RemoveAdmiralBotMessage(session, msg.ID)
 		return refuse(http.StatusInternalServerError, "the message could not be saved: "+err.Error())
@@ -254,16 +254,22 @@ func (s *Service) deliverMessage(name string) {
 		return
 	}
 	_, typed, err := s.TypeResume(name, botMessageLead+msg.Text+botMessageReply)
+	// A chat read while it was being typed saw it as delivered, so a new failure tells the chat too.
+	said := false
 	if err != nil {
-		s.deliveryFailed(name, err)
+		said = s.deliveryFailed(name, err)
 	} else {
 		s.deliverErrs.Delete(name)
 	}
 	if !typed {
 		s.keepWaiting(name, msg.ID)
 		undo()
+		if said {
+			s.statusChanged(msg.Fleet)
+		}
 		return
 	}
+	s.statusChanged(msg.Fleet)
 	s.record(outcomes.Record{Ship: name, Event: "resumed", Fields: withVia(map[string]any{"live": true}, actor.Via)}, nil)
 	s.broadcast()
 }
@@ -275,9 +281,19 @@ func (s *Service) keepWaiting(name, id string) {
 }
 
 // deliveryFailed logs why a message was not typed, once for as long as the reason stays the same.
-func (s *Service) deliveryFailed(name string, err error) {
-	if said, _ := s.deliverErrs.Swap(name, err.Error()); said != err.Error() {
-		fmt.Fprintf(s.log(), "admiral: ship %s: AdmiralBot's message: %v\n", name, err)
+func (s *Service) deliveryFailed(name string, err error) (logged bool) {
+	said, _ := s.deliverErrs.Swap(name, err.Error())
+	if said == err.Error() {
+		return false
+	}
+	fmt.Fprintf(s.log(), "admiral: ship %s: AdmiralBot's message: %v\n", name, err)
+	return true
+}
+
+// statusChanged has the fleet's chat sent again, off the caller's goroutine since the chat's read takes the ships' locks.
+func (s *Service) statusChanged(fleet string) {
+	if s.OnMessageStatus != nil {
+		go s.OnMessageStatus(fleet)
 	}
 }
 
@@ -307,5 +323,6 @@ func (s *Service) undeliverMessages(name string) {
 		if err := s.State.SettleAdmiralBotMessage(name, m.ID, state.MessageUndelivered); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: could not save that AdmiralBot's message was not delivered: %v\n", name, err)
 		}
+		s.statusChanged(m.Fleet)
 	}
 }

@@ -837,3 +837,35 @@ func TestAMessageIsTypedIntoAShipWhoseMoorRecordCannotBeWritten(t *testing.T) {
 	r.endTurn(t)
 	r.delivered(t, "alpha")
 }
+
+// The chat is told when a message leaves waiting, so an open window does not go on showing it as waiting.
+func TestTheChatIsToldWhenAMessageIsDeliveredOrWillNeverBe(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	told := make(chan string, 8)
+	r.s.OnMessageStatus = func(fleet string) { told <- fleet + " " + r.statuses() }
+	r.turn(t, "working", "")
+	r.mustSend(t, "alpha")
+	want := func(what string) {
+		t.Helper()
+		select {
+		case got := <-told:
+			if got != what {
+				t.Errorf("the chat was told with %q, want %q", got, what)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("the chat was never told of %q", what)
+		}
+	}
+
+	r.endTurn(t)
+	r.delivered(t, "alpha")
+	r.halt()
+	want("work alpha=delivered")
+
+	r.turn(t, "working", "")
+	r.mustSend(t, "bravo")
+	r.exitHarness(t, 1, StatusAnchored)
+	r.until(t, "bravo to be undelivered", func() bool { return strings.Contains(r.statuses(), "bravo="+state.MessageUndelivered) })
+	want("work alpha=delivered bravo=undelivered")
+}
