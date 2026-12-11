@@ -58,35 +58,29 @@ const THEIR_CHAIN = [chained(72, 'Report the audit', 'bob', 'audit-report', 'aud
 /** A bare repository at the e2e build's remote for acme/api where the audit chain's top (72) merges cleanly layer by layer but conflicts with a moved main. Returns each PR's head commit. */
 function auditRemote(a: Admiral): Record<number, string> {
   const bare = join(a.home, 'e2e-remotes', 'github.com', 'acme', 'api.git');
-  const work = join(a.home, 'e2e-remotes', 'audit-work');
   mkdirSync(bare, { recursive: true });
-  mkdirSync(work, { recursive: true });
-  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
-  git(bare, 'init', '--bare', '-b', 'main');
-  git(work, 'init', '-b', 'main');
-  const commit = (file: string, body: string, msg: string) => {
-    writeFileSync(join(work, file), body);
-    git(work, 'add', file);
-    git(work, 'commit', '-m', msg);
-    return git(work, 'rev-parse', 'HEAD');
-  };
-  const root = commit('audit.txt', 'one\n', 'root');
-  git(work, 'checkout', '-b', 'audit-log');
-  const log = commit('audit.txt', 'logged\n', 'log the audit');
-  git(work, 'checkout', '-b', 'audit-report');
-  const report = commit('report.txt', 'report\n', 'report the audit');
-  const layers: Record<number, string> = {};
-  git(work, 'checkout', '-b', 'store', root);
-  layers[41] = commit('audit.txt', 'store\n', 'add the store');
-  git(work, 'checkout', '-b', 'store-api');
-  layers[42] = commit('api.txt', 'api\n', 'wire the store');
-  git(work, 'checkout', '-b', 'store-page');
-  layers[43] = commit('page.txt', 'page\n', 'show the store');
-  git(work, 'checkout', 'main');
-  commit('audit.txt', 'moved\n', 'move main');
-  git(work, 'push', bare, 'main');
-  git(work, 'push', bare, `${log}:refs/pull/71/head`, `${report}:refs/pull/72/head`, ...Object.entries(layers).map(([n, sha]) => `${sha}:refs/pull/${n}/head`));
-  return { 71: log, 72: report, ...layers };
+  const git = (args: string[], input?: string) => execFileSync('git', args, { cwd: bare, input, encoding: 'utf8' });
+  git(['init', '--bare', '-b', 'main']);
+  const when = Math.floor(Date.now() / 1000);
+  const data = (text: string) => `data ${Buffer.byteLength(text)}\n${text}\n`;
+  const commit = (ref: string, mark: number, from: number | null, file: string, body: string, msg: string) =>
+    `commit ${ref}\nmark :${mark}\ncommitter t <t@example.com> ${when} +0000\n${data(msg)}${from ? `from :${from}\n` : ''}M 100644 inline ${file}\n${data(body)}`;
+  const head = (n: number) => `refs/pull/${n}/head`;
+  // One process writes the whole history: a git process per step took seconds of the test's deadline.
+  git(
+    ['fast-import', '--quiet'],
+    [
+      commit('refs/heads/main', 1, null, 'audit.txt', 'one\n', 'root'),
+      commit(head(71), 2, 1, 'audit.txt', 'logged\n', 'log the audit'),
+      commit(head(72), 3, 2, 'report.txt', 'report\n', 'report the audit'),
+      commit(head(41), 4, 1, 'audit.txt', 'store\n', 'add the store'),
+      commit(head(42), 5, 4, 'api.txt', 'api\n', 'wire the store'),
+      commit(head(43), 6, 5, 'page.txt', 'page\n', 'show the store'),
+      commit('refs/heads/main', 7, 1, 'audit.txt', 'moved\n', 'move main'),
+    ].join(''),
+  );
+  const heads = git(['for-each-ref', '--format=%(refname) %(objectname)', 'refs/pull']).trim().split('\n');
+  return Object.fromEntries(heads.map((line) => [Number(line.split('/')[2]), line.split(' ')[1]]));
 }
 
 export const NEW_PARENT = { number: 50, title: 'Pool: sensor and retry work' };

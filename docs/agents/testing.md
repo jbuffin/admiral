@@ -56,7 +56,7 @@ An E2E test is reliable when:
 
 A flaky test is a bug. Find the race and fix it. Never add a retry, a longer timeout or a skip to make it pass, and explain the race in the PR.
 
-A Playwright test has one clock, its own deadline (30 s). `web/playwright.config.ts` sets `expect.timeout` to 0, so an assertion or poll waits on its condition until the test ends, and a spec sets no timeout of its own (`make check` fails a `timeout` option, `setTimeout` or `slow` on a test, `setDefaultTimeout`, `setDefaultNavigationTimeout`, and `actionTimeout` or `navigationTimeout`). A wait that runs long means the page or server shows progress late: fix that, or make the production delay injectable (list below).
+A Playwright test has one clock, its own deadline (30 s). `web/playwright.config.ts` sets `expect.timeout` to 0, so an assertion or poll waits on its condition until the test ends, and a spec sets no timeout of its own (`make check` fails a `timeout` option, `setTimeout` or `slow` on a test, `setDefaultTimeout`, `setDefaultNavigationTimeout`, and `actionTimeout` or `navigationTimeout`). A wait that runs long means the page or server shows progress late: fix that, or make the production delay injectable (list below). A test's own seeding runs inside that deadline: build a git history with one `git fast-import` (`auditRemote` in `web/e2e/orders.ts`), not a git process per commit, which costs seconds on a runner.
 
 Playwright drives the new shell at `/app/` only; the old UI is frozen and has no browser tests.
 
