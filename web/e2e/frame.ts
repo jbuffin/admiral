@@ -54,6 +54,7 @@ interface Section {
   docTop: number;
   reachable: boolean;
   lastRow: boolean;
+  where: string;
 }
 
 /** Scrolls the nearest scrolling ancestor of `target` to its end and reports whether `target` then shows. */
@@ -78,13 +79,14 @@ const scrollSection = (target: Locator): Promise<Section> =>
         moved: n.scrollTop,
         docTop: document.scrollingElement!.scrollTop,
         // A target taller than the view cannot show its top once the end is reached.
-        reachable: r.top >= -1 && r.bottom <= bottom + 1 && (r.top >= top - 1 || r.height > bottom - top),
+        reachable: r.bottom <= bottom + 1 && r.bottom > top && (r.top >= top - 1 || r.height > bottom - top),
         lastRow: !row || row.contains(drawn[drawn.length - 1]),
+        where: `target ${Math.round(r.top)}-${Math.round(r.bottom)}, view ${Math.round(top)}-${Math.round(bottom)}`,
       };
       n.scrollTop = 0;
       return res;
     }
-    return { found: false, scroller: '', overflow: '', moved: 0, docTop: document.scrollingElement!.scrollTop, reachable: false, lastRow: false };
+    return { found: false, scroller: '', overflow: '', moved: 0, docTop: document.scrollingElement!.scrollTop, reachable: false, lastRow: false, where: '' };
   });
 
 /** Measures the document's height, not just its scroll, so an `overflow: hidden` that only clips still fails; every check is soft so one run lists each surface. */
@@ -98,7 +100,7 @@ export async function expectFrameLocked(page: Page, visit: Visit, opts: { sectio
   expect.soft(s.found, `${at}: no section of the page scrolls to the end of the content`).toBe(true);
   if (!s.found) return;
   expect.soft(s.moved, `${at}: ${s.scroller} (${s.overflow}) did not move`).toBeGreaterThan(0);
-  expect.soft(s.reachable, `${at}: the end of the content is not in view after scrolling ${s.scroller}`).toBe(true);
+  expect.soft(s.reachable, `${at}: the end of the content is not in view after scrolling ${s.scroller} (${s.where})`).toBe(true);
   expect.soft(s.lastRow, `${at}: the end of the content is a row that others follow in ${s.scroller}`).toBe(true);
   expect.soft(s.docTop, `${at}: scrolling ${s.scroller} moved the document`).toBe(0);
 }
