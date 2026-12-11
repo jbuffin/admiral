@@ -259,6 +259,11 @@ func (h *Host) Sync(ctx context.Context) error {
 	return h.usable(ctx)
 }
 
+// SyncSocket is Sync: the fake is one server, whatever socket the caller names.
+func (h *Host) SyncSocket(ctx context.Context, _ string) error {
+	return h.Sync(ctx)
+}
+
 func (h *Host) SyncSession(ctx context.Context, name string) error {
 	if err := h.Sync(ctx); err != nil {
 		return err
