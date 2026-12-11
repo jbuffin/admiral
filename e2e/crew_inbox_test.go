@@ -107,3 +107,129 @@ func TestCrewItemsFromAReportAreWrittenToTheFleetOnlyWhenAnswered(t *testing.T) 
 		t.Errorf("bosun's note was not written after Keep: %q", b)
 	}
 }
+
+// Two ships' proposals join one open item for the fleet, one answer saves them, and a later run opens a new item.
+func TestOneCrewItemGathersTheProposalsOfEveryShipUntilItIsAnswered(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.cueFleets(map[string][]string{"f": {"hook working", "wait go", "exit 0"}})
+	w.start()
+
+	type source struct {
+		Ship    string `json:"ship"`
+		RunDate string `json:"run_date"`
+	}
+	type proposal struct {
+		ID      string   `json:"id"`
+		Note    string   `json:"note"`
+		Sources []source `json:"sources"`
+	}
+	type crewNotes struct {
+		ID        string
+		CrewNotes struct {
+			Opened string     `json:"opened"`
+			Notes  []proposal `json:"notes"`
+		} `json:"crew_notes"`
+		Kind string `json:"kind"`
+	}
+	openItems := func() []crewNotes {
+		t.Helper()
+		code, body := send(t, http.MethodGet, w.in.LocalURL+"/api/inbox", nil)
+		var list struct {
+			Items []crewNotes `json:"items"`
+		}
+		if err := json.Unmarshal([]byte(body), &list); code != 200 || err != nil {
+			t.Fatalf("GET /api/inbox = %d %v: %s", code, err, body)
+		}
+		var out []crewNotes
+		for _, it := range list.Items {
+			if it.Kind == "crew_notes" {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	waitProposals := func(n int) crewNotes {
+		t.Helper()
+		var got crewNotes
+		eventually(t, fmt.Sprintf("one open crew notes item with %d proposals", n), func() (bool, string) {
+			items := openItems()
+			if len(items) != 1 || len(items[0].CrewNotes.Notes) != n {
+				return false, fmt.Sprintf("%+v", items)
+			}
+			got = items[0]
+			return true, ""
+		})
+		return got
+	}
+	var crewDir string
+	end := func(repo string, texts ...string) shipJSON {
+		t.Helper()
+		ship := w.launchIn("f", "claude", repo)
+		rec := w.record(ship.Session)
+		crewDir = rec.env["ADMIRAL_CREW_DIR"]
+		var notes []any
+		for _, text := range texts {
+			notes = append(notes, map[string]any{"member": "bosun", "role": "implementer", "scope": "fleet", "repo": nil, "note": text, "replaces": nil, "ad-hoc": false})
+		}
+		report, _ := json.Marshal(map[string]any{"version": 2, "result": "done", "why": "ok", "cast": []any{}, "notes": notes})
+		reportPath, _ := shipPaths(rec)
+		if err := os.WriteFile(reportPath, report, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.touch(ship.Session, "go")
+		w.waitEvent(ship.Session, "ended", 1)
+		return ship
+	}
+
+	first := end("crewone", "the build needs make", "the first ship saw this")
+	waitProposals(2)
+	second := end("crewtwo", "the build needs make", "the second ship saw this")
+	item := waitProposals(3)
+	if item.CrewNotes.Opened == "" {
+		t.Error("the open item has no opened time")
+	}
+
+	date := ""
+	answer := map[string]any{}
+	want := map[string][]string{
+		"the build needs make":     {first.Session, second.Session},
+		"the first ship saw this":  {first.Session},
+		"the second ship saw this": {second.Session},
+	}
+	for _, p := range item.CrewNotes.Notes {
+		var from []string
+		for _, s := range p.Sources {
+			from = append(from, s.Ship)
+		}
+		if strings.Join(from, " ") != strings.Join(want[p.Note], " ") {
+			t.Errorf("%q has sources %v, want %v", p.Note, from, want[p.Note])
+		}
+		if date == "" && len(p.Sources) > 0 {
+			date = p.Sources[0].RunDate
+		}
+		answer[p.ID] = map[string]any{"decision": "keep"}
+	}
+
+	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/inbox/_admiral/"+item.ID+"/crew-notes", map[string]any{"notes": answer}); code != 200 {
+		t.Fatalf("answer = %d: %s", code, body)
+	}
+	saved, err := os.ReadFile(filepath.Join(crewDir, "memory", "bosun", "fleet.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, ships := range want {
+		line := fmt.Sprintf("- %s (%s): %s\n", date, ships[0], text)
+		if !strings.Contains(string(saved), line) {
+			t.Errorf("fleet.md has no line %q:\n%s", line, saved)
+		}
+	}
+	if n := strings.Count(string(saved), "the build needs make"); n != 1 {
+		t.Errorf("the shared fact was saved %d times:\n%s", n, saved)
+	}
+
+	end("crewthree", "the third ship saw this")
+	if next := waitProposals(1); next.ID == item.ID {
+		t.Errorf("a run after the answer joined the answered item %s", item.ID)
+	}
+}
