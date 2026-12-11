@@ -34,9 +34,11 @@ test('a crew notes item with a full scope is answered by removing a saved line i
   await expect(send).toBeEnabled();
   await send.tap();
 
-  await expect(row).toContainText('Crew notes sent: 1 kept, 0 edited, 0 dropped');
+  // The folded row shows the result text, never the item's title.
+  const folded = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes sent: 1 kept, 0 edited, 0 dropped' });
+  await expect(folded).toBeVisible();
   const after = readFileSync(saved.path, 'utf8').split('\n').filter(Boolean);
   expect(after).toEqual([...saved.lines.slice(1), '2026-11-12 (Dory): bosun coils the lines'].map((l) => `- ${l}`));
   await page.clock.fastForward(INBOX_HOLD_MS);
-  await expect(row).toHaveCount(0);
+  await expect(folded).toHaveCount(0);
 });
