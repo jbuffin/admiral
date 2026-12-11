@@ -54,7 +54,9 @@ An E2E test is reliable when:
 - It uses no real network and no real home (see `testing/fakes.md` for the network part), and waits after seeding state as AGENTS.md's "Running the tests on a Mac" says.
 - It reads nothing about the Mac it runs on: no installed app, no tool on `PATH` beyond tmux, git and node, nothing under `~/.config`. The release runs on a clean runner, so a test that leans on your Mac passes for you and fails every release. A test-build seam (`cmd/admiral/*_e2e.go`) answers from its variable alone and, unset, gives the clean runner's answer, never the machine's.
 
-A flaky test is a bug. Find the race and fix it. Never add a retry, a longer timeout or a skip to make it pass, and explain the race in the PR.
+A flaky test is a bug. Find the race and fix it, and explain the race in the PR. Never add a retry, a longer timeout or a skip to make a test pass.
+
+On CI, Playwright runs a failed test again, up to twice (`retries` in `web/playwright.config.ts`), because a browser on a shared runner can stall for reasons no test controls. A test that then passes leaves the run green and is reported flaky: `web/e2e/flaky-report.ts` lists it, and `scripts/flaky-issues.sh` opens a GitHub issue labeled `flaky` for it, or comments on the open one. A test that fails every attempt still fails the run. Those issues are bugs to fix at the cause, like any other. Locally and in the Go suites a failure is a failure: nothing retries.
 
 A Playwright test has one clock, its own deadline (30 s). `web/playwright.config.ts` sets `expect.timeout` to 0, so an assertion or poll waits on its condition until the test ends, and a spec sets no timeout of its own (`make check` fails a `timeout` option, `setTimeout` or `slow` on a test, `setDefaultTimeout`, `setDefaultNavigationTimeout`, and `actionTimeout` or `navigationTimeout`). A wait that runs long means the page or server shows progress late: fix that, or make the production delay injectable (list below). A test's own seeding runs inside that deadline: build a git history with one `git fast-import` (`auditRemote` in `web/e2e/orders.ts`), not a git process per commit, which costs seconds on a runner. Journeys chained into one test share that deadline: give each its own test and only the seeding it reads (`web/e2e/orders.spec.ts`).
 
@@ -63,6 +65,18 @@ On CI a Playwright run fails when a test takes more than half its timeout (`web/
 The same reporter prints the steps that took the time for every test over a third of its timeout, near misses included, and writes them to `web/test-results/slow-tests.txt`. A passing CI run uploads that file as a `slow-tests-*` artifact; a failed one has it among its traces.
 
 Playwright drives the new shell at `/app/` only; the old UI is frozen and has no browser tests.
+
+## Writing tests that don't flake
+
+Most flakes are one of a few shapes. Lint catches the ones it can see; the rest are on whoever writes the test.
+
+- **Wait on a signal from the writer, not on time.** A test waits for the thing that proves the work happened: a channel the code closes, a gate it passes, a file it writes, what the page shows. `time.Sleep` in a Go unit test fails `make check` (`scripts/checks/unit-test-sleep.sh`); `unit-test-sleep.baseline` lists the old sleeps per file, a file may only drop below its count, and you lower the count when you remove one.
+- **Inject the clock.** Code that waits a period takes its clock or its period from the caller, so a test moves time instead of sleeping through it (the seams below).
+- **Ask the source of truth, not a cache.** Assert on what the server or the page now says, not a copy read before the change landed. In Playwright that means a web-first assertion (`await expect(locator).toHaveText(...)`), which waits, rather than `expect(await locator.textContent())`, which reads once.
+- **End what you start before the test ends.** A goroutine a test starts must return before its cleanups run: start a `Service.Run` or a host's `Run` with `tmuxtest.Go`, which cancels and waits, never a bare `go`. A fake that blocks also returns when its context ends, or the wait deadlocks. CI runs the unit tests with `-race`, which fails a goroutine that touches a test's state after it ended.
+- **Seal the test from the host.** No real network, home, installed app or tool beyond tmux, git and node (above).
+
+`eslint` lints `web/e2e` with `eslint-plugin-playwright` (`web/eslint.config.js`): it fails an unawaited action or assertion, a one-shot read where a web-first assertion waits, element handles, fixed waits, `networkidle` and `force`. A deliberate exception goes in `web/eslint-suppressions.json` with `npx eslint --suppress-rule <rule>`, and the PR says why; `force` is right only for tapping a control that is `aria-disabled` on purpose.
 
 ## How the tests are set up
 

@@ -35,7 +35,7 @@ lint-comments:
 checks-history:
 	sh scripts/checks-history.sh
 
-# Untyped ESLint over web/src; web/eslint-suppressions.json lists the exceptions.
+# Untyped ESLint over web/src and web/e2e; web/eslint-suppressions.json lists the exceptions.
 lint-web:
 	cd web && node_modules/.bin/eslint --max-warnings 0 src e2e
 
