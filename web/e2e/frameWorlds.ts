@@ -32,7 +32,8 @@ export function worlds(opts: { phone: boolean }): World[] {
       }
     },
     visits: [
-      { name: 'Ships', url: () => 'app/ships?fleet=zulu', ready: (p) => rowLink(p, ships[5]), shortHeight: 360 },
+      // Names are drawn at random and the list sorts by them, so no launched ship is known to be the bottom row.
+      { name: 'Ships', url: () => 'app/ships?fleet=zulu', ready: (p) => rowLink(p, ships[5]), last: (p) => main(p).getByRole('listitem'), shortHeight: 360 },
       { name: 'Inbox', url: () => 'app/inbox?fleet=zulu', ready: (p) => main(p).getByText('Question q25'), last: (p) => main(p).locator('.inbox-row').last(), longAtDefault: true },
       { name: 'Ship view', url: () => `app/ships/${encodeURIComponent(ships[0].session)}?fleet=zulu`, ready: (p) => viewPanel(p).getByText('Step 60:'), longAtDefault: true },
       { name: 'Chat', url: () => 'app/chat?fleet=harbor', ready: (p) => main(p).getByText('Chat line 60:'), longAtDefault: true },
@@ -62,7 +63,7 @@ export function worlds(opts: { phone: boolean }): World[] {
     },
     visits: [
       { name: 'Campaigns', url: () => 'app/campaigns?fleet=zulu', ready: (p) => main(p).getByText(T.annex), shortHeight: 300 },
-      { name: 'Campaign page', url: () => `app/campaigns/${campaign}?fleet=zulu`, ready: (p) => main(p).getByText(T.survey) },
+      { name: 'Campaign page', url: () => `app/campaigns/${campaign}?fleet=zulu`, ready: (p) => main(p).getByText(T.survey), last: (p) => main(p).locator('.camp-group') },
       // Each followed campaign in the nav carries a visually-hidden label; enough of them push the nav past the window.
       ...(opts.phone ? [] : [{ name: 'Side nav', url: () => 'app/ships?fleet=zulu', ready: (p: Page) => p.getByRole('navigation', { name: 'Main' }).getByText(T.annex), last: (p: Page) => p.getByRole('navigation', { name: 'Main' }).locator('.side-foot'), shortHeight: 500 }]),
     ],
@@ -77,7 +78,7 @@ export function worlds(opts: { phone: boolean }): World[] {
       await a.start();
     },
     visits: [
-      { name: 'Crew', url: () => 'app/crew?fleet=zulu', ready: (p) => main(p).getByRole('link', { name: /\bmate20\b/ }), longAtDefault: true },
+      { name: 'Crew', url: () => 'app/crew?fleet=zulu', ready: (p) => main(p).getByRole('link', { name: /\bmate20\b/ }), last: (p) => main(p).locator('.crew-list > *'), longAtDefault: true },
       {
         name: 'Inbox peek',
         url: () => 'app/inbox?fleet=zulu',
@@ -85,6 +86,8 @@ export function worlds(opts: { phone: boolean }): World[] {
           await main(p).getByRole('listitem').filter({ hasText: 'Keep ad hoc member deckhand?' }).getByRole('link').tap();
         },
         ready: (p) => p.getByRole('region', { name: 'Peek' }).getByText('Rule 60 of the deck'),
+        // The decision controls follow the member's file.
+        last: (p) => p.getByRole('region', { name: 'Peek' }).locator('.peek-form > *'),
       },
     ],
   };

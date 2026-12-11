@@ -117,6 +117,8 @@ func TestAMooredShipWhosePRsAreMergedIsWokenToCleanUpAndStoppedAfterThatTurn(t *
 	r.s.settleWG.Wait()
 	if got := r.logged(t, "unmoored"); len(got) != 1 || got[0]["reason"] != "merged" {
 		t.Errorf("unmoored events = %v, want one for the merged PR", got)
+	} else if got[0]["returning"] != true {
+		t.Errorf("unmoored record = %v, want it to say the ship is returning to port", got[0])
 	}
 	if got := r.logged(t, "round"); len(got) != 1 || got[0]["end"] != "sailed" {
 		t.Errorf("round events = %v, want the round ended sailed", got)

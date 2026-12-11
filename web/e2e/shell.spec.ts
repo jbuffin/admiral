@@ -1,7 +1,8 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, homeSocks, test, type Admiral } from './fixtures';
-import { HOME, WORK, holds, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, launchFromTheShell, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect } from './shell';
+import { HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
 import { STATION_B, test as twoStations } from './stations';
+import { seedProvenScout } from './crew';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
 import { spawnSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
@@ -251,8 +252,10 @@ test('talking to a ship: the box sends, the message shows dimmed until the conve
   seedFleets(admiral, { live: true });
   await admiral.start({ env: withFakeGh(admiral) });
   const watch = watchPage(page, admiral.url);
+  await page.clock.install();
 
-  const chat = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste', 'replydelay 2', 'reply Aye, rebasing now'] });
+  const chat = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste', 'reply Aye, rebasing now'] });
+  const releaseRecord = holdReply(admiral, chat);
   setState(admiral, chat, 'needs_you');
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await rowLink(page, chat).tap();
@@ -289,10 +292,13 @@ test('talking to a ship: the box sends, the message shows dimmed until the conve
   await accepted;
   await expect(messageBox(page)).toHaveValue('');
   await expect(messageBox(page)).toBeEditable();
+  await page.clock.fastForward(SPINNER_MIN_MS);
   await expect(sendButton(page)).not.toHaveAttribute('aria-busy', 'true');
   await expect(interruptButton(page)).toBeEnabled();
-  // The bubble waits for the harness's record, which the fake writes two seconds after the server accepted the message, not for the 200.
+  // The bubble waits for the harness's record, which the fake holds back past the server's 200.
   await expect(sentBubble(page, 'Please rebase onto main')).toBeVisible();
+  expect(recordedInTranscript(admiral, chat, 'Please rebase onto main')).toBe(false);
+  releaseRecord();
   await expect.poll(() => recordedInTranscript(admiral, chat, 'Please rebase onto main')).toBe(true);
   await expect(sentBubble(page, 'Please rebase onto main')).toHaveCount(0);
   await expect(viewPanel(page).getByText('Please rebase onto main', { exact: true })).toHaveCount(1);
@@ -484,17 +490,43 @@ test('a ship launched in a checkout names its folder as its repo, and a flotilla
   expectCleanTraffic(watch);
 });
 
-test('a ship launches from the header and from an order on the Ships screen and shows in the list', async ({ page, admiral }) => {
+// One journey per test: chained into one, they ran close to the test's deadline.
+async function startLaunching(page: Page, admiral: Admiral) {
   seedFleets(admiral, { live: true, models: LAUNCH_MODELS });
   await admiral.start({ env: withFakeGh(admiral) });
-  const watch = watchPage(page, admiral.url);
-  await page.goto(admiral.url + 'app/ships?fleet=zulu');
-  await expect(switcher(page, WORK)).toBeVisible();
-  await launchFromTheShell(page, admiral, (l) => l.click(), { phone: false });
+  return watchPage(page, admiral.url);
+}
+const click = (l: Locator) => l.click();
+
+test('a ship launches from an order on the Ships screen and shows in the list', async ({ page, admiral }) => {
+  const watch = await startLaunching(page, admiral);
+  await launchFromAnOrder(page, admiral, click, { phone: false });
   expectCleanTraffic(watch);
 });
 
-// Its own test: pairing a second station leaves no room in the budget of the launch journey above.
+test('a ship launches from the header with a typed skill, a model, an effort and a resource', async ({ page, admiral }) => {
+  const watch = await startLaunching(page, admiral);
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
+  await expect(switcher(page, WORK)).toBeVisible();
+  await launchFreeform(page, admiral, click, { phone: false });
+  expectCleanTraffic(watch);
+});
+
+for (const title of LONG_ORDERS) {
+  test(`the long order ${title} and a long skill list keep the launch form within the screen`, async ({ page, admiral }) => {
+    const watch = await startLaunching(page, admiral);
+    await longOrderFitsTheLaunchForm(page, admiral, click, title);
+    expectCleanTraffic(watch);
+  });
+}
+
+test('the launch form offers to install Commodore and picks it with no reload', async ({ page, admiral }) => {
+  const watch = await startLaunching(page, admiral);
+  await installCommodoreFromTheForm(page, admiral, click, { phone: false });
+  expectCleanTraffic(watch);
+});
+
+// Its own test: pairing a second station is slow enough to take a test's budget by itself.
 twoStations('a ship launched from the header on another station is boarded and listed, and that fleet is run through the opened one', async ({ page, admiral, stations }) => {
   const watch = watchPage(page, admiral.url);
   const seeded = await fetch(`${stations.b.url}api/v1/fleets/zulu/standing-orders`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ checks: ['Chart the far reef.'], guidance: '' }) });
@@ -517,7 +549,8 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.route(copyLoad, (route) => route.fulfill({ json: { cpuPercent: 12, ramPercent: 40, ssdPercent: 55, load: [1, 1, 1], cores: 8 } }));
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   await expect(cards).toHaveCount(6);
-  await expect(cards.filter({ hasText: /CPU\s*\d+%/ })).toHaveCount(5);
+  // RAM, not CPU: a real station has no CPU figure until its second read, a poll later.
+  await expect(cards.filter({ hasText: /RAM\s*\d+%/ })).toHaveCount(5);
   await expect(cards.filter({ hasText: 'update to show load' })).toHaveCount(1);
   const grid = form.locator('.station-grid');
   // Which cards lie wholly inside the list's box, by position in the list.
@@ -695,8 +728,11 @@ test('a Copilot ship shows its conversation in the Conversation tab, shows a lin
   writeFileSync(join(admiral.home, 'rec', pilot.session, 'echo'), '');
   await expect(sentBubble(page, 'Please rebase onto main')).toHaveCount(0);
   await expect(viewPanel(page).getByText('Please rebase onto main')).toHaveCount(1);
+});
 
-  // Hand to Commodore asks the ship for an issue, then relaunches it as Commodore under the same name; a Codex ship shows why it cannot.
+test('Hand to Commodore asks a Claude ship for an issue and relaunches it as Commodore under the same name, and says why a second hand or a Codex ship cannot', async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true });
+  await admiral.start({ env: withFakeGh(admiral) });
   const commodoreSkill = join(admiral.home, 'identity', 'zulu-claude', 'skills', 'commodore');
   mkdirSync(commodoreSkill, { recursive: true });
   writeFileSync(join(commodoreSkill, 'SKILL.md'), '---\nname: commodore\ndescription: a fake skill\n---\n');
@@ -849,9 +885,9 @@ test.describe('installed app', () => {
       await expect.poll(() => existsSync(rec(first, 'recorded'))).toBe(true);
       writeFileSync(rec(first, 'go'), '');
       await expect(page.getByRole('status').getByRole('button', { name: new RegExp(first.name) })).toBeVisible();
-      await holds(() => fake.requests.length === 0, 'a push went out while the window was watching');
 
       // Unwatched: the page goes away, and the next stop pushes once, encrypted to the subscription, naming the ship.
+      // Pushes go out one at a time in the order decided, so a push for the first, watched stop would arrive ahead of this one.
       await page.goto('about:blank');
       await socketClosed;
       const second = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cue: `wait go\n${permission}\n` });
@@ -879,12 +915,22 @@ test.describe('installed app', () => {
 });
 
 // The fleets: harbor (Harborlight) and lagoon (Lagoonside) have their own AdmiralBot; alpha (Homeport) has no Claude Code dock.
-test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rail, starts a new chat that keeps the history, answers a question in place, and shows only the shown fleet's chat", { tag: '@critical' }, async ({ page, admiral }) => {
+async function startChats(page: Page, admiral: Admiral) {
   seedFleets(admiral, { live: true, chat: true });
-  chatSays(admiral, 'harbor', [line.user('Where are the ships'), line.assistant('Two are **afloat**.'), line.assistant(HOSTILE), line.assistant(`AdmiralBot status\n\n${TABLE}`)]);
-  chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
   await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_CHAT_WATCH_EVERY: '50ms' } });
-  const watch = watchPage(page, admiral.url);
+  return { watch: watchPage(page, admiral.url), main: page.getByRole('main') };
+}
+
+// Opens a fleet's chat once it has started: Admiral reads the seeded history only after the fake Claude Code's SessionStart,
+// and before that it refuses a message, and a launch made as AdmiralBot takes the chat's cue.
+async function openStartedChat(page: Page, admiral: Admiral) {
+  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await expect(page.getByRole('main')).toContainText(STARTED);
+}
+const STARTED = 'Is the harbor open';
+
+// A ship waiting on the engineer, whose question the Inbox rail beside the chat holds.
+async function launchAsking(admiral: Admiral) {
   const login = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', order: 'ord-login' });
   seedInboxItem(admiral, login.session, {
     id: 'q-port',
@@ -892,9 +938,16 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
     title: 'Which port should the login use?',
     question: { questions: [{ id: 'p', text: 'Which port should the login use?', options: [{ label: '80' }, { label: '8080' }] }] },
   });
+  return login;
+}
+
+test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rail, sends to it, and answers its question in place", { tag: '@critical' }, async ({ page, admiral }) => {
+  chatSays(admiral, 'harbor', [line.user('Where are the ships'), line.assistant('Two are **afloat**.'), line.assistant(HOSTILE), line.assistant(`AdmiralBot status\n\n${TABLE}`)]);
+  chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
+  const { watch, main } = await startChats(page, admiral);
+  const login = await launchAsking(admiral);
 
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
-  const main = page.getByRole('main');
   await expect(page.getByRole('heading', { name: 'AdmiralBot · Harborlight fleet' })).toBeVisible();
   // Opening the chat starts it; the history arrives from its transcript, oldest first, AdmiralBot's text as markdown and never as HTML.
   await expect(main).toContainText('Where are the ships');
@@ -930,6 +983,16 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   await main.getByRole('button', { name: 'Send answers' }).tap();
   await expect(main).toContainText('You answered: Freeform');
   await expect.poll(() => chatAnswerFile(admiral, 'harbor', 'q1')?.answers['1']?.choice).toBe('Freeform');
+
+  expectCleanTraffic(watch);
+});
+
+test("a New chat keeps the history on the Chat surface and withdraws the open question, and each fleet's chat shows only its own", { tag: '@critical' }, async ({ page, admiral }) => {
+  chatSays(admiral, 'harbor', [line.user('Where are the ships')]);
+  chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
+  const { watch, main } = await startChats(page, admiral);
+  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await expect(main).toContainText('Where are the ships');
 
   // A question still open when the chat starts anew is withdrawn: shown, quiet, with no controls.
   chatAsks(admiral, 'harbor', 'q2', 'Which branch?', ['main', 'next']);
@@ -971,9 +1034,16 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   await main.getByRole('link', { name: /AdmiralBot/ }).tap();
   await expect(page).toHaveURL(/\/app\/preferences\/alpha\/admiralbot/);
   await Promise.all(loads);
+  expectCleanTraffic(watch);
+});
+
+test("a ship's question reaches the Chat surface as a rail row that opens in Peek and as a need card answered in place, and a reply in words under an open card reaches AdmiralBot", { tag: '@critical' }, async ({ page, admiral }) => {
+  chatSays(admiral, 'harbor', [line.user(STARTED)]);
+  const { watch, main } = await startChats(page, admiral);
+  const login = await launchAsking(admiral);
 
   // A rail row opens the item in Peek beside the chat, without leaving it.
-  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await openStartedChat(page, admiral);
   await main.getByRole('listitem').filter({ hasText: login.name }).getByRole('link').tap();
   await expect(page).toHaveURL(new RegExp(`/app/chat/harbor/item/${encodeURIComponent(login.session)}/q-port`));
   await expect(page.getByRole('region', { name: 'Peek' })).toContainText('Which port should the login use?');
@@ -997,14 +1067,13 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   // The collapsed card survives a reload, and the other fleet's chat has no card for it.
   await page.reload();
   await expect(main.locator('.chat-card', { hasText: 'Which database should the login use?' })).toContainText('Answered in the chat');
+  seedInboxItem(admiral, '_admiral', { id: 'camp-words', kind: 'campaign_draft', title: 'AdmiralBot drafted a campaign', campaign_draft: { fleet: 'harbor', repo: 'acme/widgets', title: 'Speed up the harbor map', body: 'Load the map in under a second.', via: 'admiralbot' } });
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
-  await expect(main.locator('.chat-card').first()).toBeVisible();
+  const words = main.locator('.chat-card', { hasText: 'AdmiralBot drafted a campaign' });
+  await expect(words).toBeVisible();
   await expect(main.locator('.chat-card', { hasText: 'Which database should the login use?' })).toHaveCount(0);
 
   // A reply in words under an open card reaches AdmiralBot behind a header naming the card, and the thread shows only the engineer's words.
-  seedInboxItem(admiral, '_admiral', { id: 'camp-words', kind: 'campaign_draft', title: 'AdmiralBot drafted a campaign', campaign_draft: { fleet: 'harbor', repo: 'acme/widgets', title: 'Speed up the harbor map', body: 'Load the map in under a second.', via: 'admiralbot' } });
-  const words = main.locator('.chat-card', { hasText: 'AdmiralBot drafted a campaign' });
-  await expect(words).toBeVisible();
   await words.getByRole('textbox', { name: 'Reply to AdmiralBot' }).fill('Hold this one until the port is chosen');
   await words.getByRole('button', { name: 'Send reply' }).tap();
   await expect.poll(() => chatReceived(admiral, 'harbor')).toContain('Hold this one until the port is chosen');
@@ -1013,12 +1082,18 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   // Claude Code records the pasted turn, header and all; the thread shows only the engineer's words.
   const pasted = chatReceived(admiral, 'harbor').match(/\[Need card: [^\n]*\]\n\nHold this one until the port is chosen/)?.[0];
   expect(pasted).toBeTruthy();
-  chatSays(admiral, 'harbor', [line.user(pasted!)], true);
+  chatSays(admiral, 'harbor', [line.user(pasted!)]);
   await expect(main.locator('.msg.user', { hasText: 'Hold this one until the port is chosen' })).toBeVisible();
   await expect(main).not.toContainText('[Need card: ');
+  expectCleanTraffic(watch);
+});
+
+test('a ship AdmiralBot launched shows its launch line in the Chat surface and is a link in its reply', { tag: '@critical' }, async ({ page, admiral }) => {
+  chatSays(admiral, 'harbor', [line.user(STARTED)]);
+  const { watch, main } = await startChats(page, admiral);
 
   // A ship AdmiralBot launched is a link in its reply, and tapping it opens the ship's screen in this page.
-  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await openStartedChat(page, admiral);
   const launchText = 'Read the harbor log and report the three newest errors.';
   const launched = await launchAsAdmiralBot(admiral, 'harbor', launchText, 'to look at the harbor log');
   // The launch line says what was sent and why; its launch text opens by touch.
@@ -1026,7 +1101,7 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   await expect(main.getByText(launchText, { exact: true })).toHaveCount(0);
   await main.getByRole('button', { name: /launch text/i }).tap();
   await expect(main.getByText(launchText, { exact: true })).toBeVisible();
-  chatSays(admiral, 'harbor', [line.assistant(`I launched **${launched.name}** to look at the harbor log.`)], true);
+  chatSays(admiral, 'harbor', [line.assistant(`I launched **${launched.name}** to look at the harbor log.`)]);
   await expect(main).toContainText(`I launched ${launched.name} to look at the harbor log.`);
   const shipLink = main.locator('.msg.assistant').getByRole('link', { name: launched.name, exact: true });
   await expect(shipLink).toHaveCount(1);
@@ -1035,20 +1110,17 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   await expect(page).toHaveURL(new RegExp(`/app/ships/${encodeURIComponent(launched.session)}`));
   await expect(page.getByRole('heading', { name: launched.name, exact: true })).toBeVisible();
   expect(page.context().pages()).toHaveLength(1);
-
-  expect(watch.errors).toEqual([]);
-  expect(watch.foreign).toEqual([]);
-  expect(watch.unversioned()).toEqual([]);
+  expectCleanTraffic(watch);
 });
 
 test("a scout AdmiralBot sends for the engineer's request shows its launch line, sails off with findings, and gets AdmiralBot's reply to its report turn threaded under its ship card, the turn behind a closed disclosure", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true, mcpChat: 'harbor' });
-  await admiral.start({ env: mooringEnv(admiral, '300ms') });
+  seedProvenScout(admiral, 'harbor');
+  chatSays(admiral, 'harbor', [line.user(STARTED)]);
+  await admiral.start({ env: mooringEnv(admiral, '1ms') });
   const watch = watchPage(page, admiral.url);
-  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  await openStartedChat(page, admiral);
   const main = page.getByRole('main');
-  const checked = await page.request.post(admiral.url + 'api/v1/harness-capabilities/check', { data: { fleet: 'harbor', harness: 'claude' } });
-  expect(checked.ok()).toBe(true);
   const request = 'Read the harbor log and tell me the newest error';
   const box = main.getByRole('textbox', { name: 'Message AdmiralBot' });
   await box.fill(request);
@@ -1092,37 +1164,62 @@ test("a scout AdmiralBot sends for the engineer's request shows its launch line,
   expect(watch.unversioned()).toEqual([]);
 });
 
-test("scouts launched together report in one turn naming each, while a quick ship from the same prompt reports in its own", async ({ page, admiral }) => {
+// The chat in the middle of the engineer's turn, with AdmiralBot free to send ships for that prompt.
+async function openChatMidTurn(page: Page, admiral: Admiral, prompt: string) {
   seedFleets(admiral, { live: true, chat: true, turnChat: 'harbor' });
-  chatSays(admiral, 'harbor', [line.user('Look into the harbor log with two scouts and a quick ship')]);
-  await admiral.start({ env: mooringEnv(admiral, '300ms') });
+  chatSays(admiral, 'harbor', [line.user(prompt)]);
+  seedProvenScout(admiral, 'harbor');
+  // No moor follows these exits. A longer grace outlasts the sail-off's own event and leaves the card to the 5 s tick.
+  await admiral.start({ env: mooringEnv(admiral, '1ms') });
   const watch = watchPage(page, admiral.url);
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const main = page.getByRole('main');
-  await expect(main).toContainText('Look into the harbor log with two scouts and a quick ship');
-  const checked = await page.request.post(admiral.url + 'api/v1/harness-capabilities/check', { data: { fleet: 'harbor', harness: 'claude' } });
-  expect(checked.ok()).toBe(true);
+  await expect(main).toContainText(prompt);
   chatPrompts(admiral, 'harbor');
-  const first = await launchAsAdmiralBot(admiral, 'harbor', 'Read the harbor log and report the newest error.', 'to read the harbor log', true, true);
-  const second = await launchAsAdmiralBot(admiral, 'harbor', 'Read the tide table and report the newest error.', 'to read the tide table', true, true);
-  const quick = await launchAsAdmiralBot(admiral, 'harbor', 'Fix the harbor log typo.', 'to fix the typo', true);
-  // Each scout and the quick ship get a card as they end; none of their report turns reaches the chat while the engineer's turn is open.
-  await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(3);
+  return { watch, main };
+}
+
+// A report turn is typed within moments of its cue, and the default backoff can wait a second past it.
+const SOON = { intervals: [100] };
+const reportTurns = (a: Admiral) => chatReceived(a, 'harbor').split('\r').filter((x) => x.includes('[Report: '));
+const launchReadingScout = (a: Admiral, what: string) =>
+  launchAsAdmiralBot(a, 'harbor', `Read the ${what} and report the newest error.`, `to read the ${what}`, true, true);
+
+test("scouts launched together report in one turn naming each", async ({ page, admiral }) => {
+  const { watch, main } = await openChatMidTurn(page, admiral, 'Look into the harbor log with two scouts');
+  const first = await launchReadingScout(admiral, 'harbor log');
+  const second = await launchReadingScout(admiral, 'tide table');
+  // Each scout gets a card as it ends; neither report turn reaches the chat while the engineer's turn is open.
+  await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(2);
   expect(chatReceived(admiral, 'harbor')).not.toContain('[Report: ');
   chatTurnEnds(admiral, 'harbor');
-  const turns = () => chatReceived(admiral, 'harbor').split('\r').filter((x) => x.includes('[Report: '));
-  await expect.poll(() => turns().length).toBe(1);
+  await expect.poll(() => reportTurns(admiral).length, SOON).toBe(1);
+  expect(reportTurns(admiral)[0]).toContain(`ship: ${first.session}`);
+  expect(reportTurns(admiral)[0]).toContain(`ship: ${second.session}`);
+
+  expect(watch.errors).toEqual([]);
+  expect(watch.foreign).toEqual([]);
+  expect(watch.unversioned()).toEqual([]);
+});
+
+test("a quick ship sent beside a scout from the same prompt reports in its own turn", async ({ page, admiral }) => {
+  const { watch, main } = await openChatMidTurn(page, admiral, 'Look into the harbor log with a scout and a quick ship');
+  const scout = await launchReadingScout(admiral, 'harbor log');
+  const quick = await launchAsAdmiralBot(admiral, 'harbor', 'Fix the harbor log typo.', 'to fix the typo', true);
+  await expect(main.getByText(/^(Sailed off|Failed)$/)).toHaveCount(2);
+  expect(chatReceived(admiral, 'harbor')).not.toContain('[Report: ');
+  chatTurnEnds(admiral, 'harbor');
+  await expect.poll(() => reportTurns(admiral).length, SOON).toBe(1);
   chatPrompts(admiral, 'harbor');
   chatTurnEnds(admiral, 'harbor', 'report-start');
   chatTurnEnds(admiral, 'harbor', 'report-end');
-  await expect.poll(() => turns().length).toBe(2);
-  const group = turns().filter((x) => x.includes(`ship: ${first.session}`));
-  expect(group).toHaveLength(1);
-  expect(group[0]).toContain(`ship: ${second.session}`);
-  expect(group[0]).not.toContain(`ship: ${quick.session}`);
-  const own = turns().filter((x) => x.includes(`ship: ${quick.session}`));
+  await expect.poll(() => reportTurns(admiral).length, SOON).toBe(2);
+  const scouted = reportTurns(admiral).filter((x) => x.includes(`ship: ${scout.session}`));
+  expect(scouted).toHaveLength(1);
+  expect(scouted[0]).not.toContain(`ship: ${quick.session}`);
+  const own = reportTurns(admiral).filter((x) => x.includes(`ship: ${quick.session}`));
   expect(own).toHaveLength(1);
-  expect(own[0]).not.toContain(`ship: ${first.session}`);
+  expect(own[0]).not.toContain(`ship: ${scout.session}`);
 
   expect(watch.errors).toEqual([]);
   expect(watch.foreign).toEqual([]);
@@ -1251,6 +1348,7 @@ test('the side nav shows an update badge when the update check finds a newer rel
         ADMIRAL_UPDATE_FIRST_CHECK: '200ms',
       },
     });
+    await updateChecked(admiral);
     await page.goto(admiral.url + 'app/');
     const nav = page.getByRole('navigation', { name: 'Main' });
     await expect(nav.getByText('dev', { exact: true })).toBeVisible();
@@ -1270,6 +1368,7 @@ test('the update badges sit on their own row above the version, which keeps the 
     // No dock has Commodore, so its badge shows beside the update badge: the widest the badge row gets.
     seedFleets(admiral, { live: true });
     await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_TEST_VERSION: '0.9.1', ADMIRAL_UPDATE_FIRST_CHECK: '200ms' } });
+    await updateChecked(admiral);
     await page.goto(admiral.url + 'app/');
     const nav = page.getByRole('navigation', { name: 'Main' });
     const update = nav.getByRole('button', { name: 'Update available', exact: true });
@@ -1316,6 +1415,8 @@ async function withReleases(body: (url: string) => Promise<void>) {
 }
 
 const tmuxHas = (a: Admiral, session: string) => homeSocks(a.home).some((s) => spawnSync('tmux', ['-S', s, 'has-session', '-t', session]).status === 0);
+// Until the server's first check lands, the page asks again only every few seconds, so a journey opens it afterward.
+const updateChecked = (a: Admiral) => expect.poll(async () => ((await (await fetch(`${a.url}api/v1/update`)).json()) as { checked_at?: string }).checked_at).toBeTruthy();
 const runningVersion = async (a: Admiral) => ((await (await fetch(`${a.url}api/v1/update`)).json()) as { current_version: string }).current_version;
 
 test('on a Homebrew install the update dialog upgrades Admiral and restarts it onto the new version while its ships keep running', async ({ page, admiral }) => {
@@ -1328,6 +1429,7 @@ test('on a Homebrew install the update dialog upgrades Admiral and restarts it o
     });
     const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', order: 'ord-billing' });
     setState(admiral, ship, 'working');
+    await updateChecked(admiral);
     await page.goto(admiral.url + 'app/ships');
     await expect(row(page, ship)).toBeVisible();
     expect(tmuxHas(admiral, ship.session)).toBe(true);
@@ -1350,9 +1452,12 @@ test('on a Homebrew install the update dialog upgrades Admiral and restarts it o
     expect(keg.target()).toContain('/Cellar/admiral/99.0.0/');
     expect(await runningVersion(admiral)).toBe('0.9.1');
 
+    const reloaded = page.waitForEvent('load');
     await dialog.getByRole('button', { name: 'Restart Admiral' }).tap();
     // The page reloads itself onto the new Admiral: its own marker is gone and the badge no longer offers an update.
-    await expect.poll(() => page.evaluate(() => (window as unknown as { beforeRestart?: boolean }).beforeRestart)).toBeUndefined();
+    // Asking the page before its load event can meet the navigation, which fails the call.
+    await reloaded;
+    expect(await page.evaluate(() => (window as unknown as { beforeRestart?: boolean }).beforeRestart)).toBeUndefined();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(row(page, ship)).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /update available/i })).toHaveCount(0);
@@ -1368,6 +1473,7 @@ test('a failed Homebrew upgrade shows why in the dialog and leaves Update to try
     seedFleets(admiral, { live: true });
     await admiral.start({ binary: keg.binary, env: { ...withFakeGh(admiral), ...keg.env, ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_FIRST_CHECK: '200ms' } });
     keg.failWith('Error: Cannot download admiral-99.0.0\nError: disk is full\n');
+    await updateChecked(admiral);
     await page.goto(admiral.url + 'app/');
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /update available/i }).tap();
     const dialog = page.getByRole('dialog');
@@ -1390,6 +1496,7 @@ test('off Homebrew the update dialog keeps today\'s notice and Admiral refuses t
     await admiral.start({
       env: { ...withFakeGh(admiral), ...keg.env, ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_TEST_VERSION: '0.9.1', ADMIRAL_UPDATE_FIRST_CHECK: '200ms' },
     });
+    await updateChecked(admiral);
     await page.goto(admiral.url + 'app/');
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /update available/i }).tap();
     const dialog = page.getByRole('dialog');

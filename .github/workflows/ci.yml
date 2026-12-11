@@ -61,10 +61,22 @@ jobs:
       - run: make build
       - run: npx playwright install --with-deps webkit
         working-directory: web
+      # A failed shard's artifact says what loaded the runner; -oL writes each sample as it is taken.
+      - run: stdbuf -oL vmstat -t 5 > "$RUNNER_TEMP/vmstat.log" 2>&1 &
       - run: npm --prefix web run e2e -- --shard=${{ matrix.shard }}/3
+      # Copied after the run, which empties web/test-results when it starts.
+      - if: failure()
+        run: mkdir -p web/test-results && cp "$RUNNER_TEMP/vmstat.log" web/test-results/
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-traces-ubuntu-${{ matrix.shard }}
           path: web/test-results/
+          if-no-files-found: ignore
+      # A passing run keeps only the slow-test list, for the near misses.
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: slow-tests-ubuntu-${{ matrix.shard }}
+          path: web/test-results/slow-tests.txt
           if-no-files-found: ignore

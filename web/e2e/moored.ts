@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import type { Admiral } from './fixtures';
-import { expectChipTone, ghMergeSlow, launchMooredShip, mergeCalls, PR_BASE, prAnswer, prBehindStrictBase, prReview, readyOnTheServer, reRequestCalls, seedReviewedPR, readyToWake, RESUME, rowLink, seedMergeMethod, shipViewUrl, updateBranchCalls, viewPanel, viewTab, wakeButton, wokenPrompt, type LaunchedShip } from './shell';
+import { expectChipTone, ghMergeHold, launchMooredShip, mergeCalls, PR_BASE, prAnswer, prBehindStrictBase, prReview, readyOnTheServer, reRequestCalls, seedReviewedPR, readyToWake, RESUME, rowLink, seedMergeMethod, shipViewUrl, updateBranchCalls, viewPanel, viewTab, wakeButton, wokenPrompt, type LaunchedShip } from './shell';
 
 type ShipRow = LaunchedShip & { status: string; prs?: { url: string; review: string; answer?: string }[] };
 
@@ -53,7 +53,7 @@ async function polledWithAnswer(a: Admiral, ship: LaunchedShip, number: number) 
  */
 export async function mergeFromThePRTab(page: Page, a: Admiral, opts: { phone: boolean }) {
   seedMergeMethod(a, 'squash');
-  ghMergeSlow(a, 2);
+  const releaseMerge = ghMergeHold(a);
   prAnswer(a, 7, { state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'MERGEABLE' });
   const ship = await launchMooredShip(a, 7);
   await readyOnTheServer(a, ship, 'squash');
@@ -109,6 +109,7 @@ export async function mergeFromThePRTab(page: Page, a: Admiral, opts: { phone: b
   await expect(merge).toHaveAttribute('aria-busy', 'true');
   await expect(unfollow).toBeDisabled();
   await expect.poll(() => mergeCalls(a)).toEqual([['pr', 'merge', `${PR_BASE}/7`, '--squash', '--match-head-commit', '7'.padStart(40, '0')]]);
+  releaseMerge();
   await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session)?.status ?? 'gone').not.toBe('moored');
   expect(mergeCalls(a), 'one merge, not one per render or poll').toHaveLength(1);
 }

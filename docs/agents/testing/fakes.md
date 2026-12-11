@@ -33,7 +33,7 @@ Tests that launch ships use the fake harnesses in `e2e/fakeharness/` (`claude`, 
     - Per message it appends a user line holding the text and an assistant line holding `<text>` to `$CLAUDE_CONFIG_DIR/projects/zz/<id>.jsonl`, with `<id>` the `--session-id` in its argv, and it appends every byte it reads to `stdin`, so an Interrupt's Esc still shows.
   - `toolresult <text>` (Claude only, needs `jq`; it is not the last cue) appends a completed Bash tool call (an assistant `tool_use` line and a user `tool_result` line holding `<text>`) to the same transcript, as a `gh pr create` that printed a URL would leave.
     - It exits 1 with `toolresult-error` written when `$CLAUDE_CONFIG_DIR` is unset or the `--session-id` is missing or holds a `/`.
-  - `replydelay <n>` before `reply` makes it wait n seconds before recording each message.
+  - While `reply.hold` exists in the ship's recording directory, `reply` records no message, so a test can look at one sent and not yet recorded.
   - `events <text>` (Copilot only, needs `jq`; it is not the last cue) appends a prompt (`Question <n>`), an assistant message holding `<text>` and its turn end to `$COPILOT_HOME/session-state/<id>/events.jsonl` in the shape Copilot records, with `<id>` the `--session-id` in its argv; put `wait <name>` before it to append after the page opened the ship.
     - It exits 1 with `events-error` written when `$COPILOT_HOME` is unset or the `--session-id` is missing or holds a `/`.
 - When the cues end it puts the terminal in raw mode (`stty raw -echo`), creates `cues-done` and stays running unless a cue exited; from then on it records every byte it reads from the terminal, exactly as received, in `stdin` (a test sends input only after `cues-done`).

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +30,7 @@ const (
 // which drops an Enter that arrives with the paste (research: crew-boats).
 const codexEnterPause = 300 * time.Millisecond
 
-// Crew talks to tmux on $ADMIRAL_HOME/tmux.sock directly and needs no server.
+// Crew talks to the ship's tmux server directly and needs no Admiral server; close asks a running one first.
 func Crew(args []string, std IO) error {
 	if len(args) == 0 {
 		return usagef("%s", Usage("crew"))
@@ -343,6 +344,11 @@ func crewClose(args []string, std IO) error {
 	}
 	boat, err := c.find(rest[0])
 	if err != nil {
+		return err
+	}
+	// A running Admiral stops pushing the boat's conversation only when it does the close itself.
+	if base, _, err := serverFor(defaultPort(), c.l.Home); err == nil {
+		_, err = sendJSON("POST", base, "/api/ships/"+url.PathEscape(c.session)+"/crew/"+url.PathEscape(boat.Name)+"/close", nil)
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

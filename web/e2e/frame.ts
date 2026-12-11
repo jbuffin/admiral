@@ -53,6 +53,8 @@ interface Section {
   moved: number;
   docTop: number;
   reachable: boolean;
+  lastRow: boolean;
+  where: string;
 }
 
 /** Scrolls the nearest scrolling ancestor of `target` to its end and reports whether `target` then shows. */
@@ -63,18 +65,28 @@ const scrollSection = (target: Locator): Promise<Section> =>
       if (!/(auto|scroll)/.test(getComputedStyle(n).overflowY) || n.scrollHeight <= n.clientHeight + 1) continue;
       n.scrollTop = n.scrollHeight;
       const r = el.getBoundingClientRect();
+      // A row that others follow can be in view or not depending on how the data sorted.
+      const row = el.closest('li, [role="listitem"]');
+      const drawn = [...n.querySelectorAll('li, [role="listitem"]')].filter((x) => x.getClientRects().length > 0);
+      // A row scrolled under the header is still inside the window, so the scroller's own box bounds the view.
+      const box = n.getBoundingClientRect();
+      const top = Math.max(0, box.top);
+      const bottom = Math.min(innerHeight, box.bottom);
       const res: Section = {
         found: true,
         scroller: describe(n),
         overflow: `${n.scrollHeight}>${n.clientHeight}`,
         moved: n.scrollTop,
         docTop: document.scrollingElement!.scrollTop,
-        reachable: r.top >= -1 && r.bottom <= innerHeight + 1,
+        // A target taller than the view cannot show its top once the end is reached.
+        reachable: r.bottom <= bottom + 1 && r.bottom > top && (r.top >= top - 1 || r.height > bottom - top),
+        lastRow: !row || row.contains(drawn[drawn.length - 1]),
+        where: `target ${Math.round(r.top)}-${Math.round(r.bottom)}, view ${Math.round(top)}-${Math.round(bottom)}`,
       };
       n.scrollTop = 0;
       return res;
     }
-    return { found: false, scroller: '', overflow: '', moved: 0, docTop: document.scrollingElement!.scrollTop, reachable: false };
+    return { found: false, scroller: '', overflow: '', moved: 0, docTop: document.scrollingElement!.scrollTop, reachable: false, lastRow: false, where: '' };
   });
 
 /** Measures the document's height, not just its scroll, so an `overflow: hidden` that only clips still fails; every check is soft so one run lists each surface. */
@@ -88,7 +100,8 @@ export async function expectFrameLocked(page: Page, visit: Visit, opts: { sectio
   expect.soft(s.found, `${at}: no section of the page scrolls to the end of the content`).toBe(true);
   if (!s.found) return;
   expect.soft(s.moved, `${at}: ${s.scroller} (${s.overflow}) did not move`).toBeGreaterThan(0);
-  expect.soft(s.reachable, `${at}: the end of the content is not in view after scrolling ${s.scroller}`).toBe(true);
+  expect.soft(s.reachable, `${at}: the end of the content is not in view after scrolling ${s.scroller} (${s.where})`).toBe(true);
+  expect.soft(s.lastRow, `${at}: the end of the content is a row that others follow in ${s.scroller}`).toBe(true);
   expect.soft(s.docTop, `${at}: scrolling ${s.scroller} moved the document`).toBe(0);
 }
 

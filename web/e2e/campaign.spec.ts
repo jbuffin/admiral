@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Locator } from '@playwright/test';
-import { expect, test } from './fixtures';
-import { ANNEX, DEPOT, DEPOT_TITLE, OLD_DUST, T, campaignIdOf, closeAnnexChild, githubReady, issueUrl, launchBehindThePage, launchSliceBehindThePage, MAP, proposalJourney, seedChatCampaignFleet, seedCampaignFleet } from './campaign';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test, type Admiral } from './fixtures';
+import { ANNEX, DEPOT, DEPOT_TITLE, OLD_DUST, T, campaignIdOf, closeAnnexChild, followBehindThePage, githubReady, issueUrl, launchBehindThePage, launchSliceBehindThePage, MAP, proposalJourney, seedChatCampaignFleet, seedCampaignFleet } from './campaign';
 import { proveJudge } from './crew';
 import { ghWrites, NEW_PARENT, seedCampaignCreate } from './orders';
-import { seedInboxItem, skillPicker, watchPage, withFakeGh } from './shell';
+import { seedInboxItem, skillPicker, watchPage, withFakeGh, SPINNER_MIN_MS } from './shell';
 
 const centre = async (l: Locator) => {
   const b = (await l.boundingBox())!;
@@ -15,20 +15,48 @@ const centre = async (l: Locator) => {
 const finger = (on: Locator, type: 'pointerdown' | 'pointermove' | 'pointerup', at: { x: number; y: number }) =>
   on.dispatchEvent(type, { pointerType: 'touch', pointerId: 7, isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: at.x, clientY: at.y });
 
-test('on the iPad, a person follows a campaign by searching for it and another by its reference, sees each child\'s status and mode, launches a ready child, is refused a second launch, unfollows it and finds it under Ended; Follow on an order opens its campaign', async ({ page, admiral }) => {
-  seedCampaignFleet(admiral);
-  seedCampaignCreate(admiral, { children: false });
-  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_SAIL_OFF_DELAY: '200ms' } });
+// One journey per test: chained into one, they ran close to the test's deadline.
+async function start(page: Page, admiral: Admiral, env: Record<string, string> = {}) {
+  await admiral.start({ env: { ...withFakeGh(admiral), ...env } });
   await githubReady(admiral);
-  await proveJudge(page, admiral.url);
-  const watch = watchPage(page, admiral.url);
-  const press = (l: { click(): Promise<void> }) => l.click();
+  return watchPage(page, admiral.url);
+}
 
-  await page.goto(admiral.url + 'app/ships?fleet=zulu');
-  const nav = page.getByRole('navigation');
+function expectCleanTraffic(watch: ReturnType<typeof watchPage>) {
+  expect(watch.errors).toEqual([]);
+  expect(watch.unversioned()).toEqual([]);
+  expect(watch.foreign).toEqual([]);
+}
+
+const press = (l: { click(): Promise<void> }) => l.click();
+
+/** The parts of the shell the journeys read. */
+function screen(page: Page) {
   const main = page.getByRole('main');
-  const group = (title: string) => main.getByRole('region', { name: new RegExp(`^${title}`) });
-  const row = (title: string) => main.getByRole('listitem').filter({ hasText: title });
+  return {
+    nav: page.getByRole('navigation'),
+    main,
+    group: (title: string) => main.getByRole('region', { name: new RegExp(`^${title}`) }),
+    row: (title: string) => main.getByRole('listitem').filter({ hasText: title }),
+    form: page.getByRole('dialog', { name: 'Launch', exact: true }),
+  };
+}
+
+const followedTitles = async (a: Admiral) => ((await (await fetch(`${a.url}api/v1/campaigns`)).json()) as { campaigns: { title: string }[] }).campaigns.map((c) => c.title);
+const listedShips = async (a: Admiral) => ((await (await fetch(`${a.url}api/v1/ships`)).json()) as { ships: { session: string; name: string; url?: string; issues?: string[] }[] }).ships;
+
+/** Follows the issue through the API and opens its campaign page, for the journeys that don't test following. */
+async function openFollowed(page: Page, a: Admiral, issue: number) {
+  const id = await followBehindThePage(a, issue);
+  await page.goto(`${a.url}app/campaigns/${id}?fleet=zulu`);
+  return id;
+}
+
+test('on the iPad, a person follows a campaign by searching for it', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  const watch = await start(page, admiral);
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
+  const { nav, main } = screen(page);
 
   // The + opens the Add campaign modal where the person is, with the fleet's open parents listed first.
   await press(nav.getByRole('button', { name: 'Add campaign' }));
@@ -47,11 +75,9 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(modal.getByRole('button', { name: new RegExp(OLD_DUST) })).toContainText('closed');
   await expect(modal.getByRole('button', { name: `Start a new campaign: 'moon'` })).toBeEnabled();
 
-  const followedIn = async () => ((await (await fetch(`${admiral.url}api/v1/campaigns`)).json()) as { campaigns: { title: string }[] }).campaigns.map((c) => c.title);
   await press(modal.getByRole('button', { name: new RegExp(T.map) }));
-  await expect.poll(followedIn).toContain(T.map);
+  await expect.poll(() => followedTitles(admiral)).toContain(T.map);
   await expect(modal).toBeHidden();
-  const id = campaignIdOf(page);
   await expect(main.getByRole('heading', { name: T.map })).toBeVisible();
   // The title opens the campaign's own sheet; the repo#number in the header still opens the root issue on GitHub.
   await expect(main.getByRole('heading', { name: T.map }).getByRole('button')).toBeVisible();
@@ -59,16 +85,34 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(nav).toContainText(T.map);
   // Following launched nothing.
   expect(((await (await fetch(`${admiral.url}api/v1/ships`)).json()) as { ships: unknown[] }).ships).toHaveLength(0);
+  expectCleanTraffic(watch);
+});
+
+test('on the iPad, a person follows a campaign by its reference, and the sidebar opens the earlier one again', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  const watch = await start(page, admiral);
+  const id = await followBehindThePage(admiral, MAP);
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
+  const { nav, main } = screen(page);
+  const modal = page.getByRole('dialog', { name: 'Add campaign' });
 
   // A reference no search lists is looked up and gets its own row; it follows too, and the map's page opens again from the sidebar.
   await press(nav.getByRole('button', { name: 'Add campaign' }));
   await modal.getByPlaceholder('Search, #n, owner/repo#n or a URL').fill(`acme/widgets#${DEPOT}`);
   await press(modal.getByRole('button', { name: new RegExp(DEPOT_TITLE) }));
-  await expect.poll(followedIn).toContain(DEPOT_TITLE);
+  await expect.poll(() => followedTitles(admiral)).toContain(DEPOT_TITLE);
   await expect(main.getByRole('heading', { name: DEPOT_TITLE })).toBeVisible();
   await press(nav.getByRole('link', { name: new RegExp(T.map) }));
   await expect(main.getByRole('heading', { name: T.map })).toBeVisible();
   expect(campaignIdOf(page)).toBe(id);
+  expectCleanTraffic(watch);
+});
+
+test('on the iPad, a person sees each child\'s status, launches a ready child with a picked skill, is refused a second launch and finds the ship naming its issue', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  const watch = await start(page, admiral);
+  const id = await openFollowed(page, admiral, MAP);
+  const { nav, main, group, row, form } = screen(page);
 
   // Ready with you and without you, blocked with its blocker, claimed with no ship, and done; each in sub-issue order.
   await expect(group('Ready, with you').getByRole('listitem')).toHaveText([new RegExp(T.grill), new RegExp(T.rover)]);
@@ -92,7 +136,6 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await press(sheet.getByRole('button', { name: /^Launch/ }));
   expect(JSON.stringify((await dirs).postDataJSON())).toContain(`"source":"campaign"`);
   expect(JSON.stringify((await dirs).postDataJSON())).toContain(`${id}/${issueUrl(21)}`);
-  const form = page.getByRole('dialog', { name: 'Launch', exact: true });
   await expect(form.getByLabel('Checkout')).toHaveValue(join(admiral.home, 'widgets'));
   await expect(form.getByRole('list', { name: 'GitHub labels' })).toHaveText('wayfinder:grilling');
   // The picker starts at the child's skill from its labels; the read-only line keeps the mode and no longer says the skill.
@@ -135,9 +178,8 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(form).toBeHidden();
   expect(launchPosts).toBe(1);
   // The ship runs the picked skill on the ticket, not the labels' wayfinder.
-  const shipsOf = async () => ((await (await fetch(`${admiral.url}api/v1/ships`)).json()) as { ships: { session: string; url?: string }[] }).ships;
-  await expect.poll(async () => (await shipsOf()).length).toBe(1);
-  const started = await shipsOf();
+  await expect.poll(async () => (await listedShips(admiral)).length).toBe(1);
+  const started = await listedShips(admiral);
   const argv = join(admiral.home, 'rec', started[0]!.session, 'argv');
   await expect.poll(() => existsSync(argv)).toBe(true);
   expect(readFileSync(argv, 'utf8')).toContain('/tdd');
@@ -156,7 +198,7 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   // The child has a ship now, so the dialog's primary action is Open bridge, with Launch another ship beside it.
   await expect(grill.getByRole('button', { name: 'Launch another ship' })).toBeVisible();
   await press(grill.getByRole('link', { name: 'Open bridge' }));
-  await expect(page).toHaveURL(new RegExp(`/app/ships/${(await shipsOf())[0]!.session}`));
+  await expect(page).toHaveURL(new RegExp(`/app/ships/${(await listedShips(admiral))[0]!.session}`));
   await page.goBack();
   await expect(group('Ready, with you').getByRole('listitem').filter({ hasText: T.grill })).toBeVisible();
 
@@ -176,7 +218,26 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await press(rootSheet.getByRole('button', { name: /^Launch/ }));
   await press(form.getByRole('button', { name: 'Launch', exact: true }));
   await expect(form).toBeHidden();
-  await expect.poll(async () => (await shipsOf()).some((s) => s.url === issueUrl(MAP))).toBe(true);
+  await expect.poll(async () => (await listedShips(admiral)).some((s) => s.url === issueUrl(MAP))).toBe(true);
+
+  // The child's ship names its issue on the Ships page and in its header, each a link to the issue.
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
+  const issueLink = main.getByRole('link', { name: `#21 ${T.grill}` });
+  await expect(issueLink).toHaveAttribute('href', issueUrl(21));
+  await expect(issueLink).toHaveAttribute('target', '_blank');
+  const grillShip = (await listedShips(admiral)).find((s) => s.url === issueUrl(21))!;
+  await press(main.getByRole('link', { name: grillShip.name, exact: true }));
+  await expect(main.getByRole('heading', { name: grillShip.name })).toBeVisible();
+  await expect(main.getByRole('link', { name: `#21 ${T.grill}` })).toHaveAttribute('href', issueUrl(21));
+  expectCleanTraffic(watch);
+});
+
+test('on the iPad, a person changes a child\'s mode and the work repo, unfollows the campaign, finds it under Ended and follows it again', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  await page.clock.install();
+  const watch = await start(page, admiral);
+  const id = await openFollowed(page, admiral, MAP);
+  const { nav, main, group, row } = screen(page);
 
   // A child's mode is changed with the chips in its sheet: a tap applies at once, the sheet stays open and says what the labels say; Use labels sends it back.
   const survey = () => page.getByRole('dialog', { name: new RegExp(T.survey) });
@@ -215,6 +276,7 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   const message = ((await (await refused).json()) as { error: string }).error;
   await expect(main.getByRole('alert')).toContainText(message);
   // The refused save's spinner holds Save work repo for its minimum time, and an Enter inside it is dropped.
+  await page.clock.fastForward(SPINNER_MIN_MS);
   await expect(main.getByRole('button', { name: 'Save work repo', exact: true })).not.toHaveAttribute('aria-busy', 'true');
   await repo.fill('github.com/acme/widgets');
   await repo.press('Enter');
@@ -238,16 +300,19 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(nav.getByText(T.map)).toBeVisible();
   await expect(main.getByRole('button', { name: 'Unfollow' })).toBeVisible();
   await expect(main.getByRole('button', { name: 'Follow again' })).toHaveCount(0);
+  expectCleanTraffic(watch);
+});
 
-  // The child's ship names its issue on the Ships page and in its header, each a link to the issue.
+test('on the iPad, a person starts a new campaign from free text, edits the drafted title and creates it', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  seedCampaignCreate(admiral, { children: false });
+  const watch = await start(page, admiral);
+  await proveJudge(page, admiral.url);
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
-  const issueLink = main.getByRole('link', { name: `#21 ${T.grill}` });
-  await expect(issueLink).toHaveAttribute('href', issueUrl(21));
-  await expect(issueLink).toHaveAttribute('target', '_blank');
-  const grillShip = ((await (await fetch(`${admiral.url}api/v1/ships`)).json()) as { ships: { name: string; url?: string }[] }).ships.find((s) => s.url === issueUrl(21))!;
-  await press(main.getByRole('link', { name: grillShip.name, exact: true }));
-  await expect(main.getByRole('heading', { name: grillShip.name })).toBeVisible();
-  await expect(main.getByRole('link', { name: `#21 ${T.grill}` })).toHaveAttribute('href', issueUrl(21));
+  const { nav, main } = screen(page);
+  const modal = page.getByRole('dialog', { name: 'Add campaign' });
+  const search = modal.getByPlaceholder('Search, #n, owner/repo#n or a URL');
+
   // Start a new campaign takes free text: the judge drafts a title and description, the engineer edits the title and creates; the parent is filed with no sub-issues and its campaign opens.
   await press(nav.getByRole('button', { name: 'Add campaign' }));
   await search.fill('Pool: sensor and retry work');
@@ -270,18 +335,25 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(modal).toBeHidden();
   await expect(main.getByRole('heading', { name: NEW_PARENT.title })).toBeVisible();
   await expect(page).toHaveURL(/\/app\/campaigns\/[0-9a-f]+/);
-  await expect.poll(followedIn).toContain(NEW_PARENT.title);
+  await expect.poll(() => followedTitles(admiral)).toContain(NEW_PARENT.title);
   // One issue was filed on the chosen repo, with the engineer's title and no sub-issue link.
   await expect.poll(() => ghWrites(admiral).slice(writesBefore)).toEqual([
     { method: 'POST', endpoint: 'repos/acme/widgets/issues', host: 'github.com', stdin: { title: NEW_PARENT.title, body: expect.any(String) } },
   ]);
+  expectCleanTraffic(watch);
+});
+
+test('on the iPad, Follow as campaign on an order opens its campaign, and the order then offers Open campaign', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  const watch = await start(page, admiral);
+  const { main } = screen(page);
 
   // An order's detail opens its issue; Follow as campaign (only with sub-issues) opens the campaign, and the detail then offers Open campaign.
   await page.goto(admiral.url + 'app/orders?fleet=zulu');
   await press(page.getByRole('tab', { name: /^Orders: Orders/ }));
   const pane = page.getByRole('complementary', { name: 'Selected order' });
   const detail = (title: string) => press(main.getByRole('button', { name: `Open ${title}`, exact: true }));
-  const ships = async () => ((await (await fetch(`${admiral.url}api/v1/ships`)).json()) as { ships: unknown[] }).ships.length;
+  const ships = async () => (await listedShips(admiral)).length;
   const before = await ships();
 
   await detail(T.annex);
@@ -314,9 +386,16 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await press(pane.getByRole('link', { name: 'Open campaign', exact: true }));
   await expect(page).toHaveURL(new RegExp(`/app/campaigns/${annexCampaign}`));
   await expect(main.getByRole('heading', { name: T.annex })).toBeVisible();
+  expectCleanTraffic(watch);
+});
+
+test('on the iPad, a person launches a slice of a campaign\'s children, is refused a second one, and a closed child is done when its ship sails off', async ({ page, admiral }) => {
+  seedCampaignFleet(admiral);
+  const watch = await start(page, admiral, { ADMIRAL_SAIL_OFF_DELAY: '200ms' });
+  const annexId = await openFollowed(page, admiral, ANNEX);
+  const { group, row, form: sliceForm } = screen(page);
 
   // A slice: children that can join carry a checkbox named by their title; checking one opens nothing.
-  const annexId = campaignIdOf(page);
   const pick = (title: string) => row(title).getByRole('checkbox', { name: title });
   const ready = group('Ready, without you');
   await expect(ready.getByRole('checkbox')).toHaveCount(4);
@@ -327,7 +406,6 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await press(ready.getByRole('button', { name: 'Launch slice (2)' }));
 
   // Someone else launches the same two meanwhile: the form shows the refusal naming that ship.
-  const sliceForm = page.getByRole('dialog', { name: 'Launch', exact: true });
   await expect(sliceForm).toContainText('Without you · Commodore');
   await expect(sliceForm.getByLabel('Skill')).toHaveCount(0);
   await expect(sliceForm.getByRole('checkbox', { name: /autopilot/i })).toHaveCount(0);
@@ -358,8 +436,7 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   expect(sliceBody).toMatchObject({ issues: [issueUrl(33), issueUrl(34)], harness: 'claude' });
   expect(sliceBody).not.toHaveProperty('child_url');
   await expect(sliceForm).toBeHidden();
-  type Listed = { session: string; name: string; issues?: string[] };
-  const sliceShips = async () => ((await (await fetch(`${admiral.url}api/v1/ships`)).json()) as { ships: Listed[] }).ships.filter((s) => s.issues?.includes(issueUrl(33)));
+  const sliceShips = async () => (await listedShips(admiral)).filter((s) => s.issues?.includes(issueUrl(33)));
   await expect.poll(async () => (await sliceShips()).length).toBe(1);
   const mine = await sliceShips();
   expect(mine[0].issues).toEqual([issueUrl(33), issueUrl(34)]);
@@ -378,10 +455,7 @@ test('on the iPad, a person follows a campaign by searching for it and another b
   await expect(row('Annex vents')).not.toContainText(mine[0].name);
   await expect(pick('Annex vents')).toBeVisible();
   expect((await sliceShips()).length).toBe(0);
-
-  expect(watch.errors).toEqual([]);
-  expect(watch.unversioned()).toEqual([]);
-  expect(watch.foreign).toEqual([]);
+  expectCleanTraffic(watch);
 });
 
 test('on the iPad, a chat-on fleet works a campaign: Admiral asks in the chat whether to start the ready With-you child, Yes launches it, the card links its ship, and its campaign page turns Auto-merge on', async ({ page, admiral }) => {

@@ -247,8 +247,9 @@ export class Instance implements Admiral {
     this.gates.push(gate);
     const made = spawnSync('mkfifo', [gate]);
     if (made.status !== 0) throw new Error(`mkfifo: ${made.stderr}`);
-    // tmux and git are the only host tools Admiral needs; the PATH below holds no Homebrew directory.
-    for (const tool of ['tmux', 'git']) {
+    // The PATH below holds no Homebrew directory, so link what Admiral and the test plugin run. Without the python3 link the
+    // plugin gets macOS's /usr/bin/python3 shim, whose first run on a machine takes many seconds.
+    for (const tool of ['tmux', 'git', 'python3']) {
       const found = (process.env.PATH ?? '').split(':').map((d) => join(d, tool)).find((p) => existsSync(p));
       if (found) symlinkSync(found, join(tools, tool));
     }
