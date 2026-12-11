@@ -27,9 +27,15 @@ const (
 	bID    = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
+// testCtx ends shortly before the test binary's own deadline, not after a fixed budget: a slow runner (or -race)
+// makes a wait slow, never red, and a hang still fails and cleans up.
 func testCtx(t *testing.T) context.Context {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	deadline, ok := t.Deadline()
+	if !ok {
+		return context.Background()
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(-5*time.Second))
 	t.Cleanup(cancel)
 	return ctx
 }
