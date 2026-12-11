@@ -20,6 +20,8 @@ const (
 	LaunchedOption = Prefix + "launched"
 	// CrewHeldOption marks a lead pane whose Stop waits on working crew.
 	CrewHeldOption = Prefix + "crew-held"
+	// CrewDoneOption marks a lead pane flagged when its last crew boat went idle.
+	CrewDoneOption = Prefix + "crew-done"
 	// MonitorsOption holds the space-separated task ids of the Monitors a Claude session
 	// armed that may still run.
 	MonitorsOption = Prefix + "monitors"

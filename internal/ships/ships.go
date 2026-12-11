@@ -185,6 +185,8 @@ type Service struct {
 	PostFollowingCard func(fleet string, c FollowingCard) error
 	// PostLaunchLine puts a chat launch's line in its fleet's chat; nil posts nothing.
 	PostLaunchLine func(fleet string, l LaunchLine) error
+	// PostStallLine puts the line for a stalled ship Admiral gave up on in its fleet's chat; nil posts nothing.
+	PostStallLine func(fleet string, l StallLine) error
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
 	// returning holds the ships a Return to port step is running for.
@@ -231,6 +233,7 @@ type Service struct {
 	msgMu      sync.Mutex             // orders the check of a message's limits with its record
 	unposted   sync.Map               // ids of AdmiralBot's messages the chat doesn't have yet
 	msgSent    map[string][]time.Time // by fleet and session: AdmiralBot's messages of the last hour; under msgMu
+	stalls     map[string]*stall      // by session; only Run touches it
 	// delivering holds the ships a message is being typed into; deliverErrs each one's last logged failure.
 	delivering  sync.Map
 	deliverErrs sync.Map
@@ -686,6 +689,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.finishLocal(ctx)
 		s.sailOff(ctx, sailing)
 		s.advanceMessages() // after the steps that moor or finish a ship, which win over a message
+		s.advanceStalls()
 		if gone {
 			s.keep()
 		}
