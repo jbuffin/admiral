@@ -15,7 +15,7 @@ import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { KEYS, touchKeyboard } from '../keys';
-import { commitmentCardView, launchLineView, needsTerminal, shipCardView, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
+import { commitmentCardView, launchLineView, needsTerminal, shipCardView, shipMessageView, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
 import { MessageTime } from './MessageTime';
 import { useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
 import { chatOrder, inboxOrder, toggleChatOrder } from './inboxOrder';
@@ -159,6 +159,40 @@ function ShipCardView({ item, station }: { item: Extract<ThreadItem, { kind: 'sh
   );
 }
 
+/** A ship's name, linking to its page while there is one to open. */
+function ShipName({ name, shipHref }: { name: string; shipHref: string }) {
+  if (!shipHref) return <span class="launch-name">{name}</span>;
+  return (
+    <Button
+      variant="link"
+      class="launch-name"
+      label={`Open ship ${name}`}
+      href={shipHref + fleetSearch.value}
+      onClick={(e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        go(shipHref, fleetSearch.value);
+      }}
+    >
+      {name}
+    </Button>
+  );
+}
+
+// The words are the ship's, so this is a card and never a bubble of the engineer or AdmiralBot.
+function ShipMessageView({ item, station }: { item: Extract<ThreadItem, { kind: 'ship_message' }>; station?: string }) {
+  const v = shipMessageView(item, ships.value, station);
+  return (
+    <div class="convo-card chat-card ship-message" data-message-id={item.id}>
+      <div class="ship-message-head">
+        <span class="chat-card-eyebrow">Ship message</span>
+        <ShipName name={v.name} shipHref={v.shipHref} />
+      </div>
+      <MarkdownView src={item.text} />
+    </div>
+  );
+}
+
 function LaunchLineView({ item, station }: { item: Extract<ThreadItem, { kind: 'launch_line' }>; station?: string }) {
   const v = launchLineView(item, ships.value, station);
   const [open, setOpen] = useState(false);
@@ -166,23 +200,7 @@ function LaunchLineView({ item, station }: { item: Extract<ThreadItem, { kind: '
     <div class="convo-card chat-card launch-line">
       <div class="launch-row">
         <span class="chat-card-eyebrow launch-sentence">{v.sentence}</span>
-        {v.shipHref ? (
-          <Button
-            variant="link"
-            class="launch-name"
-            label={`Open ship ${v.name}`}
-            href={v.shipHref + fleetSearch.value}
-            onClick={(e) => {
-              if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault();
-              go(v.shipHref, fleetSearch.value);
-            }}
-          >
-            {v.name}
-          </Button>
-        ) : (
-          <span class="launch-name">{v.name}</span>
-        )}
+        <ShipName name={v.name} shipHref={v.shipHref} />
         {v.title ? <span class="launch-title">{v.title}</span> : null}
         {v.text ? (
           <button type="button" class="tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -312,12 +330,12 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
   );
 }
 
-/** The text of a report turn Admiral typed, closed until the engineer asks for it; plain text, never markdown. */
+/** The text of a report or ship message turn Admiral typed, closed until the engineer asks for it; plain text, never markdown. */
 function ReportSent({ item, flash }: { item: ThreadMessage; flash: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div class={flash ? 'report-sent flash' : 'report-sent'} data-message-id={item.id}>
-      <Button label="Report sent to AdmiralBot" expanded={open} onClick={() => setOpen(!open)} />
+      <Button label={item.text.startsWith('[Ship message: ') ? 'Ship message sent to AdmiralBot' : 'Report sent to AdmiralBot'} expanded={open} onClick={() => setOpen(!open)} />
       {open ? <p class="report-text">{item.text}</p> : null}
     </div>
   );
@@ -421,6 +439,8 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
               <MessageView key={m.id} item={m} linkShips={linkShips} fleet={ref} flash={flashId === m.id} timed={timed} />
             ))}
           </div>
+        ) : i.kind === 'ship_message' ? (
+          <ShipMessageView key={i.id} item={i} station={fleet.station} />
         ) : i.kind === 'ship' ? (
           <ShipCardView key={i.id} item={i} station={fleet.station} />
         ) : i.kind === 'campaign_draft' ? (

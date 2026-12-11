@@ -103,3 +103,25 @@ test("a ship's text is rendered as safe markdown", async () => {
   expect(el.querySelector('a[href^="javascript"]')).toBeNull();
   expect(el.querySelector('img, [onerror]')).toBeNull();
 });
+
+test('the typed turn of a ship message is a closed row that does not call it a report', async () => {
+  vi.stubGlobal('fetch', async (url: string) =>
+    url.endsWith('/session')
+      ? new Response(
+          JSON.stringify({
+            fleet: 'alpha',
+            running: true,
+            state: 'idle',
+            questions: [],
+            messages: [
+              { id: 't-1', kind: 'message', role: 'user', text: '[Ship message: Calm Otter] typed turn', at: '2026-01-02T03:04:05Z', thread: 'shipmsg:calm-otter:A1' },
+              { id: 'm-2', kind: 'message', role: 'assistant', text: 'bot words', at: '2026-01-02T03:04:10Z' },
+            ],
+          }),
+        )
+      : new Response('{}'),
+  );
+  await shown();
+  expect(screen.getByRole('button', { name: 'Ship message sent to AdmiralBot' })).toBeTruthy();
+  expect(screen.queryByText(/typed turn/)).toBeNull();
+});

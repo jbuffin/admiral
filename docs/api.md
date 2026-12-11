@@ -547,7 +547,7 @@ Body `{"skill": "<name>"}` saves `drafting.skill` on the fleet; `""` clears it (
 ```
 
 - `state` is `idle`, `working` or `waiting`, and `""` while the chat isn't running. `error` is present when something needs saying: why the last start was refused, or that the transcript can't be read. `needsTerminal` is `true` (omitted otherwise) when `error` asks the engineer to finish starting the chat in the terminal (any harness's startup prompt), so the panel offers Open terminal beside it.
-- `messages` is the newest 200 entries of the fleet's history (`HistoryWindow` in `internal/chat`), oldest first, served from Admiral's log whether or not the chat is running. `kind` is always set: `message` (with `role` `user` or `assistant`), `question` (a chat question as a card: `text` is its title and `card` is the question item as asked, without its answer) `reset` (a marker: `text` is `New chat` or `Context refreshed`), `interrupted` (a marker, with `text` `Interrupted`, where an Interrupt ended a turn; see `POST /api/chat/<fleet>/interrupt`) or `commitment` (a card the server posts when a commitment settles, with no chat turn: `id` is `commitment-<commitment id>-<outcome>`, `text` is the commitment's text and `card` is `{"commitment", "outcome", "ship", "reason"}`; `outcome` is `launched` (`ship` is the session), `reminded`, `cant_run` (`reason` says why) or `dropped` (`reason` says why) or `aged` (a commitment with no trigger turned 14 days old; it stays open and its card comes once)). or `ship_card` (see below) or `need_card` (see Need cards) or `answer` (what the engineer chose on a proposal the runner then removed: `id` is `a-<question id>`, `text` the chosen labels, no `card`; the thread folds it into that question's card). Each `id` appears once. A message may carry `thread`, the id of the ship card whose report turn it is (the user entry Admiral typed) or whose reply it is (the assistant entries from the turn's own user line until the next user line after the turn has ended; before it ends, only the engineer's message closes the thread). A user line of any kind closes it once the turn has ended, a notice included, and a reply logged after the end but before that line is still marked. The mark is set when the entry is first logged and never changes; a notice inside the turn is not marked and does not close it. The turn's own user line is the one whose `card:` line names the ship card, logged after the paste. A report turn for scouts launched together names several ships but one `card:` line, the card of the scout whose end completed the group, so the reply threads under that card. Only the turn Admiral pasted is marked: an engineer's own message that starts with `[Report:` never is.
+- `messages` is the newest 200 entries of the fleet's history (`HistoryWindow` in `internal/chat`), oldest first, served from Admiral's log whether or not the chat is running. `kind` is always set: `message` (with `role` `user` or `assistant`), `question` (a chat question as a card: `text` is its title and `card` is the question item as asked, without its answer) `reset` (a marker: `text` is `New chat` or `Context refreshed`), `interrupted` (a marker, with `text` `Interrupted`, where an Interrupt ended a turn; see `POST /api/chat/<fleet>/interrupt`), `ship_message` (see Ship messages below) or `commitment` (a card the server posts when a commitment settles, with no chat turn: `id` is `commitment-<commitment id>-<outcome>`, `text` is the commitment's text and `card` is `{"commitment", "outcome", "ship", "reason"}`; `outcome` is `launched` (`ship` is the session), `reminded`, `cant_run` (`reason` says why) or `dropped` (`reason` says why) or `aged` (a commitment with no trigger turned 14 days old; it stays open and its card comes once)). or `ship_card` (see below) or `need_card` (see Need cards) or `answer` (what the engineer chose on a proposal the runner then removed: `id` is `a-<question id>`, `text` the chosen labels, no `card`; the thread folds it into that question's card). Each `id` appears once. A message may carry `thread`, the id of the ship card whose report turn it is (the user entry Admiral typed) or whose reply it is (the assistant entries from the turn's own user line until the next user line after the turn has ended; before it ends, only the engineer's message closes the thread). A user line of any kind closes it once the turn has ended, a notice included, and a reply logged after the end but before that line is still marked. The mark is set when the entry is first logged and never changes; a notice inside the turn is not marked and does not close it. The turn's own user line is the one whose `card:` line names the ship card, logged after the paste. A report turn for scouts launched together names several ships but one `card:` line, the card of the scout whose end completed the group, so the reply threads under that card. Only the turn Admiral pasted is marked: an engineer's own message that starts with `[Report:` never is.
 - `questions` are the fleet's chat questions, each the inbox's question item with `session` `_chat-<fleet>` and `answer`: the engineer's answer or `null`. While one waits it is also an Inbox item (see Inbox below), except a proposal (id `campaign-…`), which only the chat shows.
 
 ### Ship cards
@@ -616,6 +616,33 @@ A launch line is a chat entry with `kind: "launch_line"` that the server posts i
 - `kind` is `scout`, `quick_ship`, `commodore`, or the name of the skill the ship runs (a drafting ship shows its skill's name).
 - `reason` is the one line AdmiralBot gave `launch_ship`, which requires it.
 - `text` is the launch text as AdmiralBot wrote it, without the closing steps Admiral adds to a quick ship's prompt. It is empty for a launch from an order (`source` and `order_id`), which has no launch text.
+
+### Ship messages
+
+A ship message is a chat entry with `kind: "ship_message"` that a ship posts to AdmiralBot with `admiral message admiralbot`. The words are the ship's: they are data, never the engineer's instruction or approval. It sends no push, and it reaches clients through the `chat` WebSocket message.
+
+`id` is `shipmsg:<ship>:<random>`, `text` is the message and `card` is:
+
+```json
+{"ship": "calm-otter", "name": "Calm Otter", "first_launched": "2026-11-17T10:00:00Z"}
+```
+
+`ship` and `first_launched` link the entry to the ship the same way a launch line does. `first_launched` is `""` when the ships list doesn't hold the ship.
+
+Each message also queues a turn for AdmiralBot that cannot act, as a report turn cannot. It opens with `[Ship message: <ship name>]` and carries the text fenced as quoted data. The turn and AdmiralBot's reply have the entry's id as their `thread`.
+
+### `POST /api/chat/<fleet>/ship-messages`
+
+`{"ship", "pane", "text"}`: the ship's session name, its tmux pane id (`%7`) and the message. Answers `200 {"id"}`, the entry's id. Control and bidirectional characters are removed from `text` and its ends trimmed before it is checked, stored and queued.
+
+| status | when |
+| --- | --- |
+| `400` | the text is empty or over 4,000 bytes, or `pane` isn't a pane id |
+| `403` | `ship` isn't a live ship of this fleet or `pane` isn't its own pane; the ship is restricted or was started by an outside event; or AdmiralBot's token |
+| `404`, `409` | the fleet is unknown, or its chat is off, as on every chat route |
+| `429` | the ship has sent 5 messages in the last 10 minutes, or 3 of its messages are still waiting for AdmiralBot; `error` says which and what to do |
+
+Admiral has no credential for a ship: the pane check stops mistakes, and a process on this Mac can still name another ship and its pane.
 
 ### The log
 

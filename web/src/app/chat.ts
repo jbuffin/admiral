@@ -69,13 +69,20 @@ export interface LaunchLine {
   text: string;
 }
 
+/** What a ship sent AdmiralBot names; the words are the entry's text. */
+export interface ShipMessageCard {
+  ship: string;
+  name?: string;
+  first_launched?: string;
+}
+
 export interface ChatEntry {
   id: string;
-  kind: 'message' | 'question' | 'reset' | 'interrupted' | 'commitment' | 'event_card' | 'answer' | 'launch_card' | 'ship_card' | 'launch_line' | 'campaign_draft_card' | 'following_card' | 'need_card';
+  kind: 'message' | 'question' | 'reset' | 'interrupted' | 'commitment' | 'event_card' | 'answer' | 'launch_card' | 'ship_card' | 'launch_line' | 'campaign_draft_card' | 'following_card' | 'need_card' | 'ship_message';
   role?: 'user' | 'assistant';
   text: string;
   at: string;
-  card?: InboxItem | CommitmentCard | EventCard | LaunchCard | ShipCard | LaunchLine | CampaignDraftCard | FollowingCard | NeedCard;
+  card?: InboxItem | CommitmentCard | EventCard | LaunchCard | ShipCard | LaunchLine | CampaignDraftCard | FollowingCard | NeedCard | ShipMessageCard;
   /** The id of the ship card this entry belongs to: a report turn and its reply. */
   thread?: string;
 }
@@ -103,6 +110,7 @@ export type ThreadItem =
   | { kind: 'launch'; id: string; text: string; at: string; card: LaunchCard }
   | { kind: 'launch_line'; id: string; text: string; at: string; card: LaunchLine }
   | { kind: 'ship'; id: string; text: string; at: string; card: ShipCard; thread?: ThreadMessage[] }
+  | { kind: 'ship_message'; id: string; text: string; at: string; card: ShipMessageCard }
   | { kind: 'campaign_draft'; id: string; text: string; at: string; card: CampaignDraftCard }
   | { kind: 'following'; id: string; text: string; at: string; card: FollowingCard }
   | { kind: 'need'; id: string; text: string; at: string; card: NeedCard }
@@ -157,6 +165,7 @@ export function threadOf(s: ChatSnapshot): ThreadItem[] {
     if (m.kind === 'event_card' && m.card) return [{ t, i, item: { kind: 'event', id: m.id, text: m.text, at: m.at, card: m.card as EventCard } }];
     if (m.kind === 'launch_card' && m.card) return [{ t, i, item: { kind: 'launch', id: m.id, text: m.text, at: m.at, card: m.card as LaunchCard } }];
     if (m.kind === 'launch_line' && m.card) return [{ t, i, item: { kind: 'launch_line', id: m.id, text: m.text, at: m.at, card: m.card as LaunchLine } }];
+    if (m.kind === 'ship_message' && m.card) return [{ t, i, item: { kind: 'ship_message', id: m.id, text: m.text, at: m.at, card: m.card as ShipMessageCard } }];
     if (m.kind === 'ship_card' && m.card) return [{ t, i, item: { kind: 'ship', id: m.id, text: m.text, at: m.at, card: m.card as ShipCard } }];
     if (m.kind === 'campaign_draft_card' && m.card) return [{ t, i, item: { kind: 'campaign_draft', id: m.id, text: m.text, at: m.at, card: m.card as CampaignDraftCard } }];
     if (m.kind === 'following_card' && m.card) return [{ t, i, item: { kind: 'following', id: m.id, text: m.text, at: m.at, card: m.card as FollowingCard } }];
@@ -279,6 +288,12 @@ export function launchLineView(item: Extract<ThreadItem, { kind: 'launch_line' }
   const c = item.card;
   const kind = Object.hasOwn(LAUNCH_KIND, c.kind) ? LAUNCH_KIND[c.kind] : `${/^[aeiou]/i.test(c.kind) ? 'an' : 'a'} ${c.kind} ship`;
   return { sentence: c.reason ? `Sent ${kind} ${c.reason}` : `Sent ${kind}`, name: c.name || c.ship, title: c.title ?? '', shipHref: isAfloat(ships, c, station) ? shipPath({ session: c.ship, station }) : '', text: c.text };
+}
+
+/** What a ship message shows beside its text: the ship and, while its voyage is afloat, its page. */
+export function shipMessageView(item: Extract<ThreadItem, { kind: 'ship_message' }>, ships: Ship[], station?: string): { name: string; shipHref: string } {
+  const c = item.card;
+  return { name: c.name || c.ship, shipHref: isAfloat(ships, c, station) ? shipPath({ session: c.ship, station }) : '' };
 }
 
 /** What a ship card shows: the ship and its kind, the result in words, each PR and, while its voyage is still in the ships list, the ship's page. */

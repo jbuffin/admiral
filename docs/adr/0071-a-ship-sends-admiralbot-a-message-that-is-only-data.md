@@ -1,0 +1,30 @@
+# 71. A ship sends AdmiralBot a message that is only data
+
+Status: accepted
+
+## Context
+
+A ship could reach AdmiralBot only by finishing: [ADR 0042](0042-a-ships-result-comes-back-as-a-card-and-a-report-turn.md) reports a result, and a need card ([ADR 0051](0051-what-a-ship-needs-posts-a-need-card-in-its-fleets-chat.md)) carries a stop. A ship that learned something its fleet should hear had no way to say it. The engineer's rule for adding one: a ship's message is data to AdmiralBot, never the engineer's approval for anything.
+
+## Decision
+
+**`admiral message admiralbot` puts a ship's words in its fleet's AdmiralBot chat and queues AdmiralBot a turn that cannot act.**
+
+- **A third turn wakes AdmiralBot.** [ADR 0024](0024-admiralbot-memory-is-a-server-owned-ledger.md) said the model is never woken just to narrate. The report turn (ADR 0042) and the fleet digest ([ADR 0045](0045-a-fleet-digest-is-a-routine-action-that-cannot-act.md)) are the exceptions, and a ship message is the next one. It shares their queue, in order of arrival, and their fence: AdmiralBot's writes are refused for the whole turn.
+- **The words are marked as the ship's everywhere.** The chat shows a Ship message entry, not a bubble of the engineer or AdmiralBot. The turn opens with `[Ship message: <ship>]` and quotes the text. The brief leaves the typed turn out, so a reset can't read it back as the engineer's.
+- **Some ships are refused.** A scout, a restricted ship ([ADR 0026](0026-untrusted-work-runs-on-a-restricted-ship.md)) and a ship started by an outside event ([ADR 0025](0025-outside-events-are-quarantined.md)) may not send, so AdmiralBot still never reads an outside event's raw text. The server refuses the last two, since nothing in their environment marks them.
+- **Limits.** 4,000 bytes a message, 5 messages a ship in 10 minutes, 3 of a ship's messages waiting at once. They are counted in memory, so a restart of Admiral clears them.
+- **Identity is the pane.** The request names the ship and its tmux pane, and the server checks that the pane is that ship's. Admiral has no credential for a ship and loopback is trusted, so this stops mistakes and not a hostile process: one on this Mac can read another ship's pane id and send under its name. That gap stays open.
+
+## Considered options
+
+- **A turn that cannot act** (chosen). A ship's text, which may repeat an issue, a web page or another model, can't start anything.
+- **A chat card only, with no turn.** Nothing to fence, but AdmiralBot would not know the ship had written, and could not tell the engineer that it needs them.
+- **A turn that can act, with the text fenced.** The fence is advice to a model; refusing the writes is not.
+- **Reuse the report path.** A report is Admiral's account of a finished voyage; a message is the ship's own words, sent while it is still afloat.
+
+## Consequences
+
+- AdmiralBot cannot answer the ship yet; it answers the engineer in the chat or says nothing.
+- Any ship that can run `admiral` can add to the chat, within the limits.
+- A crew boat is not a ship, so a teammate in one can't send a message.
