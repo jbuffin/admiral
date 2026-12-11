@@ -32,10 +32,11 @@ type liveFake struct {
 	conns    []*websocket.Conn
 	srv      *http.Server
 	closed   int
-	resumed  int          // thread/resume answers sent: the observer is ready after the first
-	running  []ships.Ship // what the server sees as running ships
-	loaded   []string     // the threads the server has loaded
-	resumeOf []string     // the thread of each thread/resume, in order
+	gone     chan struct{} // gets a value as a client hangs up
+	resumed  int           // thread/resume answers sent: the observer is ready after the first
+	running  []ships.Ship  // what the server sees as running ships
+	loaded   []string      // the threads the server has loaded
+	resumeOf []string      // the thread of each thread/resume, in order
 }
 
 func newLiveFake(t *testing.T) *liveFake {
@@ -52,7 +53,7 @@ func newLiveFake(t *testing.T) *liveFake {
 // newLiveFakeIn is another server in a directory that already holds one, as Codex keeps every socket in one.
 func newLiveFakeIn(t *testing.T, dir, name string) *liveFake {
 	t.Helper()
-	f := &liveFake{t: t, dir: dir, sock: filepath.Join(dir, name), loaded: []string{liveThread}}
+	f := &liveFake{t: t, dir: dir, sock: filepath.Join(dir, name), loaded: []string{liveThread}, gone: make(chan struct{}, 8)}
 	f.up()
 	t.Cleanup(f.down)
 	return f
@@ -94,6 +95,10 @@ func (f *liveFake) serve(w http.ResponseWriter, r *http.Request) {
 			f.mu.Lock()
 			f.closed++
 			f.mu.Unlock()
+			select {
+			case f.gone <- struct{}{}:
+			default:
+			}
 			return
 		}
 		var m struct {
