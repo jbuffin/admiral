@@ -52,7 +52,7 @@ export function ConsolidationBody({ entry, acting, decided }: { entry: Entry; ac
     return (
       <section key={c.id} class="inbox-finding" aria-label={`Change card ${n}`}>
         <div class="inbox-finding-head">
-          <span class="inbox-kind">{TYPE[c.type]}</span> <span class="inbox-source">{c.source === 'text' ? 'Found by text match' : 'Proposed by the judge'}</span>
+          <span class="inbox-kind">{TYPE[c.type]}</span> · <span class="inbox-source">{c.source === 'text' ? 'Found by text match' : 'Proposed by the judge'}</span>
         </div>
         {c.lines.map((line, i) => (
           <SavedFact key={i} line={line} />

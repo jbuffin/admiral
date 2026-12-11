@@ -102,7 +102,7 @@ describe('what the item shows', () => {
 
   test('a change shows its type, its source, every affected line with its stamp, and the proposed note', () => {
     open(item([change(1), removal(2), reword(3)]));
-    expect(card(1).textContent).toContain('Merge');
+    expect(card(1).textContent).toContain('Merge · Found by text match');
     expect(card(1).textContent).toMatch(/text match/i);
     expect(card(1).textContent).not.toMatch(/judge/i);
     for (const text of ['2026-11-01 (run-a)', 'first fact 1', 'second fact 1', 'combined fact 1']) expect(card(1).textContent).toContain(text);

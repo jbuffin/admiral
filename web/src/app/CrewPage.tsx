@@ -988,9 +988,11 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
           <div class="crew-list">
             <div class="crew-toolbar">
               {dock}
-              <Button label="Add crew" onClick={openAdd} />
-              <Button label="Import" onClick={() => setImporting((v) => !v)} />
-              <Button label="Consolidate crew notes" onClick={consolidate} />
+              <div class="crew-toolbar-actions">
+                <Button label="Add crew" onClick={openAdd} />
+                <Button label="Import" onClick={() => setImporting((v) => !v)} />
+                <Button label="Consolidate crew notes" class="crew-consolidate" onClick={consolidate} />
+              </div>
             </div>
             {consolidated?.fleet !== at.key ? null : consolidated.error ? (
               <p class="alert" role="alert">
