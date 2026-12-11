@@ -17,8 +17,7 @@ type View interface {
 	Leave()                // calling again does nothing
 }
 
-// PaneSnapshot is a pane as it stood when it was joined. Screen and Scrollback are rows joined by "\n" that keep their
-// styling; Scrollback holds at most scrollbackLines rows and is empty in the alternate screen.
+// Screen and Scrollback are styled rows joined by "\n"; Scrollback is bounded, and empty in the alternate screen.
 type PaneSnapshot struct {
 	Screen, Scrollback string
 	Cursor             Cursor
@@ -286,8 +285,7 @@ func (v *tmuxView) pump() {
 	}
 }
 
-// start reads the snapshot and registers the View in the reply's callback, so the output that follows it is the next
-// thing the View gets.
+// The View registers in the snapshot reply's callback, so no output is missed or repeated between them.
 func (sc *sessionClient) start(ctx context.Context, v *tmuxView) error {
 	pane := v.key.pane
 	var b TmuxBatch

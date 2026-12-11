@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// focusDesk tells panes that asked for focus reporting whether a View is open on them. Admiral writes the sequences
-// itself because to tmux every control client, the host's and a View's, is a focused terminal.
+// Admiral writes focus sequences itself because to tmux every control client is a focused terminal.
 type focusDesk struct {
 	tmux  string
 	mu    sync.Mutex

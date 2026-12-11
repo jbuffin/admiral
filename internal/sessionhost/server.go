@@ -294,8 +294,7 @@ func (s Server) StartSession(spec SessionSpec) error {
 	return nil
 }
 
-// primeFocus attaches and detaches once. tmux writes focus-in to a pane that asked for it when a client first attaches,
-// and counts control clients; after this it takes the pane as focused already, and Views alone decide.
+// primeFocus attaches once so tmux takes the pane as focused and later clients make it write nothing.
 func (s Server) primeFocus(session string) {
 	s.keepEnv = false // tmux refuses to attach from inside tmux
 	if out, err := s.run(call{args: []string{"-C", "attach-session", "-f", "ignore-size", "-t", "=" + session + ":"}}); err != nil {
