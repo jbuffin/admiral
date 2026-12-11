@@ -15,8 +15,9 @@ import (
 type Result struct {
 	Name                    string
 	Passed, Failed, Skipped int
-	Exempt                  string // why this runner does not judge it
-	Failure                 string // why it fails the guard
+	Exempt                  string   // why this runner does not judge it
+	Failure                 string   // why it fails the guard
+	Skips                   []string // the tests in a spec file that skipped every run
 }
 
 // Verdict is one Result for each selected test or spec.
@@ -43,21 +44,39 @@ func (v Verdict) Lines() []string {
 			line = "EXEMPT, NOT JUDGED HERE: " + line + ": " + r.Exempt
 		case r.Failure != "":
 			line = "FAIL: " + line + ": " + r.Failure
+		case r.alwaysSkipped():
+			line += ": skipped on this runner, every run (not judged here)"
 		}
 		lines = append(lines, line)
 	}
 	return lines
 }
 
-// judge fails what failed once or never passed; a test that did not run proves nothing.
-func (r *Result) judge() {
+// Skipped names the tests that skipped every run, which no verdict judges.
+func (v Verdict) Skipped() []string {
+	var names []string
+	for _, r := range v {
+		switch {
+		case len(r.Skips) > 0:
+			names = append(names, r.Skips...)
+		case r.alwaysSkipped():
+			names = append(names, r.Name)
+		}
+	}
+	return names
+}
+
+func (r Result) alwaysSkipped() bool { return r.Skipped > 0 && r.Passed+r.Failed == 0 }
+
+// judge fails a failed run, a mix of pass and skip, and a test that did not run, which proves nothing.
+// A skip on every run is deterministic, so it is no flake.
+func (r *Result) judge(mixed string) {
 	switch {
 	case r.Failed > 0:
 		r.Failure = fmt.Sprintf("failed %d of its runs", r.Failed)
-	case r.Passed > 0:
-	case r.Skipped > 0:
-		r.Failure = "never passed: every run skipped"
-	default:
+	case mixed != "":
+		r.Failure = mixed
+	case r.Passed+r.Skipped == 0:
 		r.Failure = "ran 0 times"
 	}
 }
@@ -132,7 +151,11 @@ func GoVerdict(events io.Reader, echo io.Writer, run GoRun) (Verdict, error) {
 		case !ran && r.Skipped > 0 && run.Short && run.GOOS == "linux" && onMac[name]:
 			r.Exempt = "skipped under -short; macOS runs it in full"
 		default:
-			r.judge()
+			mixed := ""
+			if r.Passed > 0 && r.Skipped > 0 {
+				mixed = fmt.Sprintf("passed %d and skipped %d of its runs", r.Passed, r.Skipped)
+			}
+			r.judge(mixed)
 		}
 	}
 	return results, nil
@@ -168,26 +191,55 @@ func (run GoRun) builds(pkgDir, goos, goarch string) (map[string]bool, error) {
 }
 
 type suite struct {
+	Title  string
 	Suites []suite
 	Specs  []struct {
-		File  string
-		Tests []struct{ Results []struct{ Status string } }
+		Title        string
+		File         string
+		Line, Column int
+		Tests        []struct {
+			ProjectName string
+			Results     []struct{ Status string }
+		}
 	}
 }
 
-func (s suite) tally(into map[string]*Result) {
+// specTest is one test of one project, tallied over its repeats.
+type specTest struct {
+	file, name      string
+	line, column    int
+	passed, skipped int
+}
+
+// tally adds each result to its spec file and to its test, which a report lists once for each repeat.
+func (s suite) tally(path string, into map[string]*Result, tests *[]*specTest, byKey map[specTest]*specTest) {
+	if s.Title != "" {
+		path += s.Title + " › "
+	}
 	for _, spec := range s.Specs {
-		r := into["web/e2e/"+spec.File]
+		file := "web/e2e/" + spec.File
+		r := into[file]
 		if r == nil {
 			continue
 		}
 		for _, test := range spec.Tests {
+			key := specTest{file: file, line: spec.Line, column: spec.Column,
+				name: "web/e2e/" + path + spec.Title + " [" + test.ProjectName + "]"}
+			t := byKey[key]
+			if t == nil {
+				first := key
+				t = &first
+				byKey[key] = t
+				*tests = append(*tests, t)
+			}
 			for _, result := range test.Results {
 				switch result.Status {
 				case "passed":
 					r.Passed++
+					t.passed++
 				case "skipped":
 					r.Skipped++
+					t.skipped++
 				default:
 					r.Failed++
 				}
@@ -195,13 +247,13 @@ func (s suite) tally(into map[string]*Result) {
 		}
 	}
 	for _, child := range s.Suites {
-		child.tally(into)
+		child.tally(path, into, tests, byKey)
 	}
 }
 
 // PlaywrightVerdict judges each selected spec file, named from the repo root, by a JSON reporter's report.
 func PlaywrightVerdict(report []byte, specs []string) (Verdict, error) {
-	var parsed suite
+	var parsed struct{ Suites []suite }
 	if err := json.Unmarshal(report, &parsed); err != nil {
 		return nil, fmt.Errorf("playwright report: %w", err)
 	}
@@ -211,10 +263,24 @@ func PlaywrightVerdict(report []byte, specs []string) (Verdict, error) {
 		results[i].Name = spec
 		byName[spec] = &results[i]
 	}
-	parsed.tally(byName)
+	var tests []*specTest
+	byKey := map[specTest]*specTest{}
+	for _, file := range parsed.Suites {
+		file.tally("", byName, &tests, byKey)
+	}
+	mixed := map[string]string{}
+	for _, t := range tests {
+		switch {
+		case t.skipped == 0:
+		case t.passed == 0:
+			byName[t.file].Skips = append(byName[t.file].Skips, t.name)
+		case mixed[t.file] == "":
+			mixed[t.file] = t.name + " passed some runs and skipped others"
+		}
+	}
 	for i := range results {
 		r := &results[i]
-		r.judge()
+		r.judge(mixed[r.Name])
 		if r.Passed+r.Failed+r.Skipped == 0 {
 			r.Failure = "missing from the Playwright report"
 		}

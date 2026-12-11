@@ -1,5 +1,5 @@
-// Command flakeguard runs the tests a change adds or edits many times over and fails if any run fails
-// or a test never passed. It never retries.
+// Command flakeguard runs the tests a change adds or edits many times over and fails if any run fails,
+// a test passes some runs and skips others, or a selected test never runs. It never retries.
 package main
 
 import (
@@ -73,30 +73,41 @@ func run(base, head string, list bool, o options) error {
 		fmt.Println("no tests added or changed")
 	}
 	if list {
-		return output("selected", strconv.FormatBool(selected))
+		return appendTo("GITHUB_OUTPUT", fmt.Sprintf("selected=%t\n", selected))
 	}
 
 	var failed []error
-	var summary []string
+	var verdict flakeguard.Verdict
 	for _, g := range sel.Go {
-		lines, err := goTest(g, o)
-		summary = append(summary, lines...)
+		results, err := goTest(g, o)
+		verdict = append(verdict, results...)
 		failed = append(failed, err)
 	}
 	if len(sel.Playwright) > 0 {
-		lines, err := playwright(sel.Playwright, o.e2eCount)
-		summary = append(summary, lines...)
+		results, err := playwright(sel.Playwright, o.e2eCount)
+		verdict = append(verdict, results...)
 		failed = append(failed, err)
 	}
-	for _, line := range summary {
+	for _, line := range verdict.Lines() {
 		fmt.Println(line)
 	}
+	failed = append(failed, reportSkips(verdict.Skipped()))
 	return errors.Join(failed...)
 }
 
-// output hands a value to the later steps of a GitHub Actions job.
-func output(name, value string) error {
-	file := os.Getenv("GITHUB_OUTPUT")
+// reportSkips puts the unjudged tests where a reader of the pull request's checks sees them.
+func reportSkips(names []string) error {
+	if len(names) == 0 || os.Getenv("GITHUB_STEP_SUMMARY") == "" {
+		return nil
+	}
+	fmt.Printf("::warning title=Flake guard skips::%d skipped every run on %s; the job summary names them\n", len(names), runtime.GOOS)
+	return appendTo("GITHUB_STEP_SUMMARY", fmt.Sprintf("### Skipped every run on %s, not judged here\n\n```\n%s\n```\n",
+		runtime.GOOS, strings.Join(names, "\n")))
+}
+
+// appendTo writes to the file a GitHub Actions job names in an environment variable, if it names one.
+func appendTo(env, text string) error {
+	file := os.Getenv(env)
 	if file == "" {
 		return nil
 	}
@@ -104,11 +115,11 @@ func output(name, value string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(f, "%s=%s\n", name, value)
+	_, err = f.WriteString(text)
 	return errors.Join(err, f.Close())
 }
 
-func goTest(g flakeguard.GoGroup, o options) ([]string, error) {
+func goTest(g flakeguard.GoGroup, o options) (flakeguard.Verdict, error) {
 	count, timeout := o.count, unitTimeout
 	race := g.Pkg != "./e2e"
 	args := []string{"test", "-json"}
@@ -147,10 +158,10 @@ func goTest(g flakeguard.GoGroup, o options) ([]string, error) {
 	if err != nil {
 		return nil, errors.Join(runErr, err)
 	}
-	return verdict.Lines(), errors.Join(runErr, verdict.Err())
+	return verdict, errors.Join(runErr, verdict.Err())
 }
 
-func playwright(specs []string, count int) ([]string, error) {
+func playwright(specs []string, count int) (flakeguard.Verdict, error) {
 	dir, err := os.MkdirTemp("", "flakeguard-")
 	if err != nil {
 		return nil, err
@@ -178,7 +189,7 @@ func playwright(specs []string, count int) ([]string, error) {
 	if err != nil {
 		return nil, errors.Join(runErr, err)
 	}
-	return verdict.Lines(), errors.Join(runErr, verdict.Err())
+	return verdict, errors.Join(runErr, verdict.Err())
 }
 
 func command(name string, args ...string) *exec.Cmd {

@@ -175,6 +175,9 @@ func TestGoVerdict_ASkipOnEveryRunPasses(t *testing.T) {
 	if !slices.Equal(got.Lines(), want) {
 		t.Errorf("Lines() = %q, want %q", got.Lines(), want)
 	}
+	if want := []string{"./internal/a TestName"}; !slices.Equal(got.Skipped(), want) {
+		t.Errorf("Skipped() = %q, want %q", got.Skipped(), want)
+	}
 }
 
 func TestGoVerdict_PassingSomeRunsAndSkippingOthersFails(t *testing.T) {
@@ -190,21 +193,27 @@ func TestPlaywrightVerdict(t *testing.T) {
 	report := fixture(t, "playwright.json")
 	specs := []string{"web/e2e/missing.spec.ts", "web/e2e/mixed.spec.ts", "web/e2e/skipped.spec.ts"}
 	missing := flakeguard.Result{Name: "web/e2e/missing.spec.ts", Failure: "missing from the Playwright report"}
-	skipped := flakeguard.Result{Name: "web/e2e/skipped.spec.ts", Skipped: 2}
+	skipped := flakeguard.Result{Name: "web/e2e/skipped.spec.ts", Skipped: 2,
+		Skips: []string{"web/e2e/skipped.spec.ts › never runs [ipad-landscape]"}}
+	// The recorded mixed spec holds one test that skips every run beside tests that run.
+	skips := []string{"web/e2e/mixed.spec.ts › group › is skipped [ipad-landscape]"}
 
 	got, err := flakeguard.PlaywrightVerdict(report, specs)
 	if err != nil {
 		t.Fatalf("PlaywrightVerdict: %v", err)
 	}
 	expectVerdict(t, got, missing,
-		flakeguard.Result{Name: "web/e2e/mixed.spec.ts", Passed: 3, Failed: 1, Skipped: 2, Failure: "failed 1 of its runs"},
+		flakeguard.Result{Name: "web/e2e/mixed.spec.ts", Passed: 3, Failed: 1, Skipped: 2, Failure: "failed 1 of its runs", Skips: skips},
 		skipped,
 	)
+	if want := slices.Concat(skips, skipped.Skips); !slices.Equal(got.Skipped(), want) {
+		t.Errorf("Skipped() = %q, want %q", got.Skipped(), want)
+	}
 
 	for status, want := range map[string]flakeguard.Result{
-		"passed":      {Name: "web/e2e/mixed.spec.ts", Passed: 4, Skipped: 2},
-		"timedOut":    {Name: "web/e2e/mixed.spec.ts", Passed: 3, Failed: 1, Skipped: 2, Failure: "failed 1 of its runs"},
-		"interrupted": {Name: "web/e2e/mixed.spec.ts", Passed: 3, Failed: 1, Skipped: 2, Failure: "failed 1 of its runs"},
+		"passed":      {Name: "web/e2e/mixed.spec.ts", Passed: 4, Skipped: 2, Skips: skips},
+		"timedOut":    {Name: "web/e2e/mixed.spec.ts", Passed: 3, Failed: 1, Skipped: 2, Failure: "failed 1 of its runs", Skips: skips},
+		"interrupted": {Name: "web/e2e/mixed.spec.ts", Passed: 3, Failed: 1, Skipped: 2, Failure: "failed 1 of its runs", Skips: skips},
 	} {
 		changed := bytes.ReplaceAll(report, []byte(`"status": "failed"`), []byte(`"status": "`+status+`"`))
 		got, err := flakeguard.PlaywrightVerdict(changed, specs[1:2])
@@ -220,7 +229,7 @@ func TestPlaywrightVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PlaywrightVerdict: %v", err)
 	}
-	expectVerdict(t, got, flakeguard.Result{Name: "web/e2e/mixed.spec.ts", Passed: 3, Skipped: 3,
+	expectVerdict(t, got, flakeguard.Result{Name: "web/e2e/mixed.spec.ts", Passed: 3, Skipped: 3, Skips: skips,
 		Failure: "web/e2e/mixed.spec.ts › group › passes [ipad-landscape] passed some runs and skipped others"})
 
 	if _, err := flakeguard.PlaywrightVerdict([]byte("not a report"), specs); err == nil {

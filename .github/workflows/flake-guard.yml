@@ -1,7 +1,8 @@
 name: Flake guard
 
 # Runs the tests a pull request adds or edits many times and fails if any run
-# fails (cmd/flakeguard). Nothing here retries.
+# fails, or one test both passes and skips (cmd/flakeguard). A test that skips
+# every run passes, named in the job summary. Nothing here retries.
 on:
   pull_request:
 
