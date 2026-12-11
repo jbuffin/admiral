@@ -204,6 +204,8 @@ type SessionHost interface {
 	Sync(ctx context.Context) error
 	// SyncSession is Sync for the server holding the session, so a hung server holds no other session's writes.
 	SyncSession(ctx context.Context, name string) error
+	// SyncSocket is Sync for one server.
+	SyncSocket(ctx context.Context, socket string) error
 	Unreadable() []string
 	Run(ctx context.Context)
 }

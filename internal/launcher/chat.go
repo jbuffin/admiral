@@ -288,17 +288,17 @@ func (l *Launcher) StartChat(key string) error {
 	if l.Fleets != nil {
 		// Unread servers would hide a chat, and a second one would be started.
 		// A fleet with no socket is refused as that, not as servers still unread.
-		if _, serr := l.FleetServer(fleet.Key); serr != nil {
+		own, serr := l.FleetServer(fleet.Key)
+		if serr != nil {
 			return serr
 		}
 		if serr := l.viewReady(fleet.Key); serr != nil {
 			return serr
 		}
-		// The view lags a chat that has just ended, so a server that lists one is read again.
-		for _, sock := range l.socketsOf(session) {
-			l.syncOn(sock)
-		}
-		switch socks := l.socketsOf(session); {
+		socks, err := l.serversRunning(session, own)
+		switch {
+		case err != nil:
+			return refuse(http.StatusBadGateway, "could not look for the chat: %s", err)
 		case len(socks) > 1:
 			slices.Sort(socks)
 			return refuse(http.StatusConflict, "the chat is on more than one tmux server: %s", strings.Join(socks, ", "))

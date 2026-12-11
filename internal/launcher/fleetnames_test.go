@@ -23,6 +23,9 @@ type viewFleets struct {
 
 func (viewFleets) EnsureFleet(context.Context, string) error { return nil }
 func (viewFleets) AwaitRead(context.Context, string) error   { return nil }
+func (viewFleets) Unreadable() []string                     { return nil }
+func (viewFleets) SyncSocket(context.Context, string) error { return nil }
+
 func (v viewFleets) Snapshot() ([]sessionhost.Session, map[string]bool) {
 	return v.rows, v.lost
 }
