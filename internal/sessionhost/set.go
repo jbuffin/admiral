@@ -130,7 +130,7 @@ func (s *Set) publishLocked(ev Event) {
 
 // subscribeLagged is Subscribe for a subscriber that gets Lagged before any event that follows a drop.
 func (s *Set) subscribeLagged() (<-chan Event, func()) {
-	ch := make(chan Event, 256)
+	ch := make(chan Event, SubscriberBuffer)
 	s.mu.Lock()
 	if s.lagSubs == nil {
 		s.lagSubs = map[chan Event]*subscriber{}
@@ -146,7 +146,7 @@ func (s *Set) subscribeLagged() (<-chan Event, func()) {
 
 // Subscribe merges every member's events and the set's own Gone; a slow subscriber loses events, as with a Host.
 func (s *Set) Subscribe() (<-chan Event, func()) {
-	ch := make(chan Event, 256)
+	ch := make(chan Event, SubscriberBuffer)
 	s.mu.Lock()
 	s.subs[ch] = struct{}{}
 	s.mu.Unlock()

@@ -16,6 +16,10 @@ type rig struct {
 	h     sessionhost.SessionHost
 	crash func()
 	bot   string
+	// end, goneFrom and noProgram are Subject.End, Missing and NoProgram.
+	end       func(sessionhost.PaneID, string)
+	goneFrom  func(sessionhost.PaneID) sessionhost.PaneID
+	noProgram string
 	// run connects the host of an idle rig; nil once newRig has run it.
 	run func()
 
@@ -41,6 +45,13 @@ func (r *rig) needFocus() {
 	}
 }
 
+func (r *rig) needProgram() {
+	r.t.Helper()
+	if r.noProgram != "" {
+		r.t.Skip(r.noProgram)
+	}
+}
+
 // idleRig is a host that has not been run.
 func idleRig(t *testing.T, factory Factory, bot string) (*rig, context.CancelFunc) {
 	t.Helper()
@@ -48,6 +59,7 @@ func idleRig(t *testing.T, factory Factory, bot string) (*rig, context.CancelFun
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	t.Cleanup(cancel)
 	return &rig{t: t, ctx: ctx, h: s.Host, crash: s.Crash, bot: bot,
+		end: s.End, goneFrom: s.Missing, noProgram: s.NoProgram,
 		fleets: s.Fleets, ops: s.Ops, plant: s.Plant, crashFleet: s.CrashFleet, stranger: s.Stranger, hold: s.Hold,
 		ownWindowSize: s.OwnWindowSize, setOwnWindowSize: s.SetOwnWindowSize, cutRows: s.CutRows,
 		selectWindow: s.SelectWindow, dropViewers: s.DropViewers, noFocusReports: s.NoFocusReports}, cancel
@@ -92,8 +104,12 @@ func (r *rig) startShip(name string, anchor bool, opts ...[2]string) ship {
 }
 
 // finish ends the pane program: "3" exits with status 3, "kill" dies by SIGKILL.
-func (r *rig) finish(gate, how string) {
+func (r *rig) finish(pane sessionhost.PaneID, gate, how string) {
 	r.t.Helper()
+	if r.end != nil {
+		r.end(pane, how)
+		return
+	}
 	if err := os.WriteFile(gate, []byte(how+"\n"), 0o600); err != nil {
 		r.t.Fatal(err)
 	}

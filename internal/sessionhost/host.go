@@ -341,7 +341,7 @@ type subscriber struct{ lagged bool }
 // Subscribe returns a channel of events. A subscriber that doesn't keep up
 // loses events rather than stalling the host; it gets Lagged before its next event and should call Sessions to catch up.
 func (h *Host) Subscribe() (<-chan Event, func()) {
-	ch := make(chan Event, 256)
+	ch := make(chan Event, SubscriberBuffer)
 	h.mu.Lock()
 	h.subs[ch] = &subscriber{}
 	h.mu.Unlock()

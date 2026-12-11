@@ -2,7 +2,6 @@ package conformance
 
 import (
 	"strconv"
-	"sync"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -28,7 +27,7 @@ func events(t *testing.T, factory Factory, bot string) {
 		ev := r.subscribe()
 		s := r.startShip("exit", true)
 		r.mustSession(s.name) // the host has seen the pane alive
-		r.finish(s.gate, "3")
+		r.finish(s.pane, s.gate, "3")
 		r.expect(ev, "PaneDied with status 3", func(e sessionhost.Event) bool {
 			return e.Kind == sessionhost.PaneDied && e.Session == s.name && e.Status == 3 && e.Signal == ""
 		})
@@ -42,7 +41,7 @@ func events(t *testing.T, factory Factory, bot string) {
 		ev := r.subscribe()
 		s := r.startShip("sig", true)
 		r.mustSession(s.name)
-		r.finish(s.gate, "kill")
+		r.finish(s.pane, s.gate, "kill")
 		r.expect(ev, "PaneDied by a signal", func(e sessionhost.Event) bool {
 			return e.Kind == sessionhost.PaneDied && e.Session == s.name && e.Signal != "" && e.Status == 0
 		})
@@ -81,20 +80,14 @@ func overflow(t *testing.T, r *rig, names ...string) {
 	marked := names[0]
 	slow := r.subscribe() // not read until the burst is over
 	fast := r.subscribe()
-	var mu sync.Mutex
 	var fastLagged bool
-	var fastMarker = make(chan struct{})
-	go func() {
-		for e := range fast {
-			mu.Lock()
+	// keptUp is true once match does, noting any Lagged the subscriber that keeps up reads on the way.
+	keptUp := func(match func(sessionhost.Event) bool) func(sessionhost.Event) bool {
+		return func(e sessionhost.Event) bool {
 			fastLagged = fastLagged || e.Kind == sessionhost.Lagged
-			mu.Unlock()
-			if changed(marked, "title", "marker")(e) {
-				close(fastMarker)
-				return
-			}
+			return match(e)
 		}
-	}()
+	}
 	// Each read changes 20 options, so 25 reads are 500 events, past any buffer a subscriber can reasonably have.
 	options := []string{"title", "url", "link", "issues", "panel", "resources", "prs", "reviewing", "skill", "source",
 		"order", "branch", "model", "round", "via", "scout", "commitment", "routine", "drafting", "dir"}
@@ -105,6 +98,8 @@ func overflow(t *testing.T, r *rig, names ...string) {
 		}
 		r.set(sessionhost.SessionTarget(names[round%len(names)]), opts...)
 		r.sync()
+		// The writer waits here, so this subscriber has kept up however fast the host publishes.
+		r.expect(fast, "this round's last write", keptUp(changed(names[round%len(names)], options[len(options)-1], strconv.Itoa(round))))
 	}
 	sawLagged := false
 	for len(slow) > 0 {
@@ -129,13 +124,7 @@ func overflow(t *testing.T, r *rig, names ...string) {
 	if !sawLagged {
 		t.Error("the subscriber lost events, then read an event after them, and never saw Lagged first")
 	}
-	select {
-	case <-fastMarker:
-	case <-r.ctx.Done():
-		t.Fatal("the subscriber that kept up never saw the marker")
-	}
-	mu.Lock()
-	defer mu.Unlock()
+	r.expect(fast, "the subscriber that kept up never saw the marker", keptUp(changed(marked, "title", "marker")))
 	if fastLagged {
 		t.Error("a subscriber that kept up got Lagged")
 	}

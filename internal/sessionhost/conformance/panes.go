@@ -155,7 +155,7 @@ func panes(t *testing.T, factory Factory, bot string) {
 		other := r.startShip("elsewhere", false)
 		r.set(sessionhost.PaneTarget(lead.pane), set("crew-held", "1"), set("launched", "L0"), set("activity", ""))
 		r.set(sessionhost.PaneTarget(boat.pane), set("launched", "L1"), set("activity", "A1"))
-		r.finish(done.gate, "0")
+		r.finish(done.pane, done.gate, "0")
 		r.until("the finished boat's pane is dead", func() bool {
 			return slices.ContainsFunc(r.mustSession(lead.name).Crew, func(c sessionhost.Crew) bool { return c.Name == "spent" && c.State == sessionhost.CrewAnchored })
 		})

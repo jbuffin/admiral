@@ -2,7 +2,6 @@ package conformance
 
 import (
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -141,10 +140,8 @@ func errorCases(t *testing.T, factory Factory, bot string) {
 // missing spells a pane that does not exist on the server of one that does.
 func (r *rig) missing(live sessionhost.PaneID) sessionhost.PaneID {
 	r.t.Helper()
-	_, socket, _ := strings.Cut(string(live), "@")
-	id, err := sessionhost.PaneAt(socket, "%999")
-	if err != nil {
-		r.t.Fatalf("PaneAt: %v", err)
+	if r.goneFrom == nil {
+		r.t.Fatal("the Subject gives no Missing")
 	}
-	return id
+	return r.goneFrom(live)
 }
