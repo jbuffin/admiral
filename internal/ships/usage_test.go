@@ -169,19 +169,31 @@ func TestNextExitOfTheSameNameWritesItsOwnUsage(t *testing.T) {
 // A transcript read that hangs must not hold `ended` back, and ended is not lost when it ends.
 func TestSlowTranscriptReadDoesNotDelayEnded(t *testing.T) {
 	t.Parallel()
-	r := newUsageRig(t)
-	release := make(chan struct{})
-	r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { <-release; return ExitUsage{Own: figs()} }
-	r.s.queueEnded(ending1(exitedShip("a-1", nil))) // returns although the read is held
-	recs := r.lines(t)
-	if n := count(recs, "ended"); n != 1 {
-		t.Errorf("%d ended records while the transcript read is held, want 1", n)
-	}
-	if n := count(recs, "usage"); n != 0 {
-		t.Errorf("usage written before its read returned: %d", n)
-	}
-	close(release)
-	r.waitCount(t, "usage", 1)
+	synctest.Test(t, func(t *testing.T) {
+		r := newUsageRig(t)
+		release := make(chan struct{})
+		r.s.UsageRead = func(context.Context, sessionhost.Session) ExitUsage { <-release; return ExitUsage{Own: figs()} }
+		queued := make(chan struct{})
+		go func() { r.s.queueEnded(ending1(exitedShip("a-1", nil))); close(queued) }()
+		synctest.Wait()
+		select {
+		case <-queued:
+		default:
+			close(release)
+			<-queued
+			t.Fatal("queueEnded waited on the transcript read")
+		}
+		recs := r.lines(t)
+		if n := count(recs, "ended"); n != 1 {
+			t.Errorf("%d ended records while the transcript read is held, want 1", n)
+		}
+		if n := count(recs, "usage"); n != 0 {
+			t.Errorf("usage written before its read returned: %d", n)
+		}
+		close(release)
+		synctest.Wait() // the usage read has returned and its record is queued
+		r.waitCount(t, "usage", 1)
+	})
 }
 
 // settleWG is what Run and a test wait on for the work an exit started.
