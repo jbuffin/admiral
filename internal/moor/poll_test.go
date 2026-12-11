@@ -47,7 +47,7 @@ func TestViewServesTheChipsOfAnOpenPR(t *testing.T) {
 		"approved and green with no merge state yet": {Status{State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE"}, true,
 			PR{URL: url, State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeReasons: []string{"unknown"}}},
 		"mergeable unknown is no conflict": {Status{State: "OPEN", Review: "APPROVED", Checks: "PENDING", Mergeable: "UNKNOWN"}, true,
-			PR{URL: url, State: "OPEN", Review: "APPROVED", Checks: "PENDING", Mergeable: "UNKNOWN", MergeReasons: []string{"unknown"}}},
+			PR{URL: url, State: "OPEN", Review: "APPROVED", Checks: "PENDING", Mergeable: "UNKNOWN", MergeReasons: []string{"checks_pending", "unknown"}}},
 		"a merged PR serves no conflicts": {Status{State: "MERGED", Mergeable: "CONFLICTING"}, true,
 			PR{URL: url, State: "MERGED", Mergeable: "CONFLICTING"}},
 		"a closed PR serves no conflicts": {Status{State: "CLOSED", Mergeable: "CONFLICTING"}, true,

@@ -32,6 +32,8 @@ func TestViewServesWhyGitHubWontMergeAnOpenPR(t *testing.T) {
 		"an optional check still expected":       {open(func(s *Status) { s.Checks, s.MergeState = "EXPECTED", "UNSTABLE" }), []string{"checks_pending"}},
 		"a check running on a clean PR":          {open(func(s *Status) { s.Checks = "PENDING" }), []string{"checks_pending"}},
 		"a check failing on a PR with hooks":     {open(func(s *Status) { s.Checks, s.MergeState = "FAILURE", "HAS_HOOKS" }), []string{"checks_failing"}},
+		"unstable with a green rollup":           {open(func(s *Status) { s.MergeState = "UNSTABLE" }), []string{"held"}},
+		"unstable with no checks":                {open(func(s *Status) { s.Checks, s.MergeState = "", "UNSTABLE" }), []string{"held"}},
 		"changes requested":                      {open(func(s *Status) { s.Review, s.MergeState = "CHANGES_REQUESTED", "BLOCKED" }), []string{"changes_requested"}},
 		"a review still required":                {open(func(s *Status) { s.Review, s.MergeState = "REVIEW_REQUIRED", "BLOCKED" }), []string{"review_required"}},
 		"GitHub still computing mergeable":       {open(func(s *Status) { s.Mergeable, s.MergeState = "UNKNOWN", "UNKNOWN" }), []string{"unknown"}},

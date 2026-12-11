@@ -49,7 +49,7 @@ The mode a ship is launched in when nobody is watching: low-stakes calls take th
 _Avoid_: auto-launch, bot
 
 **Auto-merge**:
-A switch the engineer turns on for a ship or for a campaign's **Commitment** (then it covers each child ship): Admiral merges the ship's PR once GitHub reports it ready, by the same path as the Merge act, and never a PR the ship only reviews. It never gets past the repository's merge requirements, and a PR that can't merge waits for the engineer. It is not GitHub's own auto-merge.
+A switch the engineer turns on for a ship or for a campaign's **Commitment** (then it covers each child ship): Admiral merges the ship's PR once GitHub allows it and no check is failing or running, required or not, by the same path as the Merge act, and never a PR the ship only reviews. It never gets past the repository's merge requirements, and a PR that can't merge waits for the engineer. It is not GitHub's own auto-merge.
 _Avoid_: autopilot (a launch mode)
 
 **Resource**:
