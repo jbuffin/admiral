@@ -3,7 +3,7 @@ import { crewNote, seedCrew, seedSavedLines } from './crew';
 import { expect, test } from './fixtures';
 import { INBOX_HOLD_MS, seedInboxItem, withFakeGh } from './shell';
 
-test('a crew notes item with a full scope is answered by removing a saved line in Peek', async ({ page, admiral }) => {
+test('a crew notes item with a full scope is answered by removing a saved line in Peek', { tag: '@critical' }, async ({ page, admiral }) => {
   seedCrew(admiral);
   const saved = seedSavedLines(admiral, 'bosun', 30);
   const sources = [

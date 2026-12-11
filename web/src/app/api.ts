@@ -357,6 +357,14 @@ export const SLOW_TIMEOUT_MS = 3 * 60_000;
 const REREQUEST_TIMEOUT_MS = 60_000;
 export const LAUNCH_TIMEOUT_MS = 10 * 60_000;
 
+/** One full scope of a 409, or nothing when it isn't shaped like one. */
+function overScope(v: unknown): OverScope[] {
+  const s = (v ?? {}) as { member?: unknown; scope?: unknown; repo?: unknown; over?: unknown };
+  if (typeof s.member !== 'string' || typeof s.over !== 'number' || !Number.isFinite(s.over)) return [];
+  if (s.scope === 'fleet') return [{ member: s.member, scope: s.scope, over: s.over }];
+  return s.scope === 'repo' && typeof s.repo === 'string' ? [{ member: s.member, scope: s.scope, repo: s.repo, over: s.over }] : [];
+}
+
 /** What a Commodore refusal says it found on the dock. */
 function dockState(v: unknown): { state?: string; loose?: boolean; path?: string } {
   const s = v as { state?: unknown; loose?: unknown; path?: unknown } | null | undefined;
@@ -413,7 +421,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
         ...(body?.field && { field: body.field }),
         ...(typeof body?.note === 'string' && { note: body.note }),
         ...(typeof body?.saved === 'number' && { saved: body.saved }),
-        ...(Array.isArray(body?.over_cap) && { over_cap: body.over_cap as OverScope[] }),
+        ...(Array.isArray(body?.over_cap) && { over_cap: body.over_cap.flatMap(overScope) }),
         ...(typeof body?.kind === 'string' && { kind: body.kind }),
         ...(typeof body?.reason === 'string' && { reason: body.reason }),
         ...(typeof body?.parent === 'string' && { parent: body.parent }),

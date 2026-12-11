@@ -7,7 +7,7 @@ import { crewApi, type CrewData, normalizeCrew, splitNote } from './crew';
 import { call } from './api';
 import { localFleet } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
-import { type Acting, itemKey } from './PeekItem';
+import { type Acting, Failure, itemKey } from './PeekItem';
 
 // Every string below was written by a ship and never renders as HTML: markdown goes through MarkdownView, whose renderer parses no raw HTML.
 
@@ -44,7 +44,8 @@ export function useCrewNotes(entry: Entry) {
     { everyMs: 1000, active: !!url },
   );
   const crew = raw !== undefined && !url ? ('failed' as const) : read;
-  return { item, d, drafts, setDrafts, marks, setMarks, replacing, setReplacing, sent, crew, changed: () => setRev((n) => n + 1) };
+  const loading = !!url && read === undefined;
+  return { item, d, drafts, setDrafts, marks, setMarks, replacing, setReplacing, sent, crew, loading, changed: () => setRev((n) => n + 1) };
 }
 export type CrewNotesState = ReturnType<typeof useCrewNotes>;
 
@@ -131,6 +132,8 @@ function SavedRow({ at, state, taken, off, error, touched }: { at: SavedLine; st
   const mark = marks[key];
   const field = replacing[key];
   const { stamp, fact } = splitNote(shown(at.line));
+  // A kept proposal takes the line, so the mark is left out of the answer.
+  const outcome = taken ? undefined : mark;
   const without = <T,>(m: Record<string, T>) => {
     const next = { ...m };
     delete next[key];
@@ -145,13 +148,17 @@ function SavedRow({ at, state, taken, off, error, touched }: { at: SavedLine; st
   return (
     <li class={`crew-note${field ? ' editing' : ''}`} role="group" aria-label={shown(at.line)}>
       <div class="crew-note-text">
-        <div class={mark ? 'crew-marked' : undefined}>
+        <div class={outcome ? 'crew-marked' : undefined}>
           {stamp ? <span class="crew-note-stamp">{stamp}</span> : null}
           <MarkdownView src={fact} variant="approval" />
         </div>
-        {mark?.decision === 'remove' && <span class="inbox-hint">Will be removed.</span>}
-        {mark?.decision === 'replace' && <span class="inbox-hint">Will be replaced with: {shown(mark.note ?? '')}</span>}
-        {taken && <span class="inbox-hint">A kept proposal replaces this line.</span>}
+        {outcome?.decision === 'remove' && <span class="inbox-hint">Will be removed.</span>}
+        {outcome?.decision === 'replace' && (
+          <div class="inbox-hint">
+            Will be replaced with: <MarkdownView src={shown(outcome.note ?? '')} variant="approval" />
+          </div>
+        )}
+        {taken && <span class="inbox-hint">{mark ? 'Set aside: a kept proposal replaces this line.' : 'A kept proposal replaces this line.'}</span>}
         {error && (
           <p class="inbox-error" role="alert">
             {error}
@@ -196,7 +203,7 @@ function Header({ label, open, toggle }: { label: string; open: boolean; toggle:
 }
 
 export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { entry: Entry; acting: Acting; state: CrewNotesState; decided: () => void }) {
-  const { item, d, drafts, setDrafts, marks, replacing, sent, crew, changed } = state;
+  const { item, d, drafts, setDrafts, marks, replacing, sent, crew, loading, changed } = state;
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [savedOpen, setSavedOpen] = useState(false);
   const off = acting.busy || acting.locked;
@@ -248,13 +255,18 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
     });
   }
 
+  // Peek leaves a saved-change refusal to this body, which shows it here when its line isn't on screen.
+  const offLine = acting.saved !== undefined && (!refusedLine || closed[refusedLine.member] || closed[scopeKey(refusedLine)]);
+
   const editing = checked.some((n) => drafts[n.id] !== undefined);
   const why = editing
     ? 'Save or Cancel the open edit first.'
     : Object.keys(replacing).length > 0
       ? 'Save or Cancel the open replacement first.'
-      : over.length > 0
-        ? `${scopeName(over[0])} is ${over[0].over} over ${SAVED_MAX}: drop a note or remove a saved line.${over.length > 1 ? ` ${over.length - 1} more ${over.length > 2 ? 'scopes are' : 'scope is'} over too.` : ''}`
+      : loading
+        ? 'Loading saved lines…'
+        : over.length > 0
+          ? `${scopeName(over[0])} is ${over[0].over} over ${SAVED_MAX}: drop a proposal or remove a saved line.${over.length > 1 ? ` ${over.length - 1} more ${over.length > 2 ? 'scopes are' : 'scope is'} over too.` : ''}`
         : '';
 
   const setDraft = (id: string, e: NoteEdit | undefined) =>
@@ -401,6 +413,7 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
         </div>
       )}
       {processing > 0 && <span class="inbox-hint">{`${processing} still processing; ${processing === 1 ? 'it moves' : 'they move'} to the next item when you send.`}</span>}
+      {offLine && <Failure message={acting.error} />}
       <div class="inbox-send-row">
         <Button label="Send" variant="primary" pending={itemKey(entry, 'crew-notes')} disabled={!d.canSend() || why !== '' || off} onClick={send} />
         {why && <span class="inbox-hint">{why}</span>}
