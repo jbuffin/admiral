@@ -115,7 +115,7 @@ func (s Server) ReadPaneFacts(ctx context.Context, pane string) (transcript, sta
 		return "", "", "", err
 	}
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane,
-		unprintable("#{" + TranscriptOption + "}") + sep + "#{s/" + ctrl + "/ /:pane_start_command}" + sep + "#{" + RolloutsOption + "}"}})
+		unprintable("#{"+TranscriptOption+"}") + sep + "#{s/" + ctrl + "/ /:pane_start_command}" + sep + "#{" + RolloutsOption + "}"}})
 	if err != nil {
 		return "", "", "", err
 	}
