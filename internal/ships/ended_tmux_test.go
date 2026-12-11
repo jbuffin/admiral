@@ -41,6 +41,29 @@ func TestEndedIsToldOfAClosedCrewBoatBeforeTheCloseReportsDone(t *testing.T) {
 	}
 }
 
+func TestEndedIsToldOfADismissedMooredShipBeforeTheDismissReportsDone(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	session := f.moor(t, "Nelson", "work")
+	rec := httptest.NewRecorder()
+	var told []string
+	f.s.Ended = func(session, crew string) {
+		if rec.Body.Len() != 0 {
+			t.Error("told after the dismiss had reported done")
+		}
+		told = append(told, session+"/"+crew)
+	}
+
+	f.mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/ships/"+session+"/dismiss", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dismiss = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if !slices.Equal(told, []string{session + "/"}) {
+		t.Errorf("Ended told of %q, want the whole ship %s once", told, session)
+	}
+}
+
 func TestEndedIsToldOfADismissedShipBeforeTheDismissReportsDone(t *testing.T) {
 	t.Parallel()
 	r := newDraftRig(t)

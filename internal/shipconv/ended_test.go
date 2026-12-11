@@ -231,7 +231,10 @@ func TestConversationEnd_ADismissedShipsLiveFrameIsNotSent(t *testing.T) {
 	next := make(chan struct{}, 1)
 	f.svc.LiveFrame = func(_ string, frame []byte) {
 		if bytes.Contains(frame, []byte(`"after-the-question"`)) {
-			next <- struct{}{}
+			select {
+			case next <- struct{}{}:
+			default:
+			}
 		}
 	}
 	f.startLive()
@@ -245,6 +248,9 @@ func TestConversationEnd_ADismissedShipsLiveFrameIsNotSent(t *testing.T) {
 		t.Fatalf("before the dismissal got %v, want [before]", got)
 	}
 
+	for len(fake.gone) > 0 {
+		<-fake.gone // only a hang-up that follows the end counts below
+	}
 	f.svc.End("s", "")
 	fake.push(`{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg-2","text":"after","phase":"final_answer"},"threadId":"` + liveThread + `","turnId":"t1"}}`)
 	fake.push(`{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"after-the-question","text":"later","phase":"final_answer"},"threadId":"` + liveThread + `","turnId":"t1"}}`)
