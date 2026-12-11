@@ -161,6 +161,8 @@ type Request struct {
 	TriggerID string `json:"-"`
 	// WorkerLaunched marks a ship started by an outside event, which gets the fleet's Guidance in its prompt.
 	WorkerLaunched bool `json:"-"`
+	// FromEvent marks a ship whose launch record carries an outside event, an accepted proposal's included; only the scheduler sets it.
+	FromEvent bool `json:"-"`
 	// Restricted launches the ship on the restricted profile at this level; empty is a normal launch.
 	Restricted standing.Restricted `json:"-"`
 	// EventText is the raw event; an event ship reads it from a file, never from its prompt.
@@ -188,6 +190,9 @@ func (r Request) Automated() bool {
 func (r Request) eventShip() bool {
 	return r.Restricted == "" && r.WorkerLaunched && (r.EventText != "" || r.Template != "")
 }
+
+// startedByEvent is every ship the server refuses a message from as an outside event's, so none is told how to send one.
+func (r Request) startedByEvent() bool { return r.FromEvent || r.eventShip() }
 
 // ChatOption is the chat:<fleet>:<id> key the ship stores, so a fleet's message ids never meet another's;
 // an anyway launch stores none, so it never holds its message.
@@ -539,6 +544,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 	prompt = l.withGuidance(req, prompt)
 	prompt = withScoutContract(req, prompt)
+	prompt = withMessageLines(req, prompt)
 	localOnly := LocalOnly(req.Dir)
 	if req.Drafting && localOnly {
 		return nil, refuse(http.StatusBadRequest, "campaigns need a GitHub repo, and %s has no GitHub origin", req.Dir)
@@ -1206,7 +1212,7 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 }
 
 // ownedEnv is every name a launch owns: it sets the ones it needs and unsets the rest.
-var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, SearchRootsEnv, CloneRootEnv}
+var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, EventShipEnv, SearchRootsEnv, CloneRootEnv}
 
 // ownedEnvFor is the owned names this launch sets, with their values.
 func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string]string, error) {
@@ -1225,6 +1231,9 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 			return nil, refuse(http.StatusBadRequest, "a scout's directory cannot be resolved: %v", err)
 		}
 		ours[ScoutEnv] = resolved
+	}
+	if req.startedByEvent() {
+		ours[EventShipEnv] = "1"
 	}
 	if req.Context != "" {
 		ours["ADMIRAL_CONTEXT"] = env["ADMIRAL_CONTEXT"]

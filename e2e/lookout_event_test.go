@@ -145,8 +145,13 @@ func TestAReviewRequestReachesAnAskFirstRoutineAsATieredRecordAndAnEventProposal
 	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/inbox/_admiral/"+item.ID+"/launch", map[string]any{}); code != http.StatusCreated {
 		t.Fatalf("launch = %d %s, want 201", code, body)
 	}
-	if r := w.waitRun(id, "launched"); r.Ship == "" {
-		t.Errorf("launched record = %+v, want a ship", r)
+	r := w.waitRun(id, "launched")
+	if r.Ship == "" {
+		t.Fatalf("launched record = %+v, want a ship", r)
+	}
+	// the server refuses its message to AdmiralBot, so it is marked and not told how to send one
+	if got := w.record(r.Ship).env["ADMIRAL_EVENT_SHIP"]; got != "1" {
+		t.Errorf("ADMIRAL_EVENT_SHIP = %q in a ship from an accepted event proposal, want 1", got)
 	}
 }
 

@@ -72,7 +72,7 @@ func TestCodexShipRunsBehindThePaneWrapper(t *testing.T) {
 	if exe := got[4]; filepath.Base(exe) != "harness" {
 		t.Errorf("the wrapper was given %q as the exe, want the dock's", exe)
 	}
-	if !slices.Contains(got[5:], "-c") || got[len(got)-1] != "do it" {
+	if !slices.Contains(got[5:], "-c") || got[len(got)-1] != "do it"+messageSection {
 		t.Errorf("the dock exe's args %q lost the hook flags or the prompt", got[5:])
 	}
 	ctx := context.Background()

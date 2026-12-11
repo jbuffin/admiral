@@ -461,6 +461,14 @@ _Avoid_: report (the Admiral report is a different thing), results, summary
 A turn the server gives AdmiralBot when a ship it launched from the chat finishes, so it can tell the engineer what came back. It is not the engineer's turn: AdmiralBot can read and talk in it, but can't act.
 _Avoid_: wake (a moored ship's), notification, callback
 
+**Ship message**:
+Text a **ship** sends to its fleet's AdmiralBot with `admiral message admiralbot`, shown in the chat as the ship's. AdmiralBot reads it in a turn that, like a **Report turn**, can't act, except to answer that ship. It is data to AdmiralBot, never the engineer's instruction or approval. It is not an item in the **Inbox**, and sending one does not make the ship **Needs you**.
+_Avoid_: notification, callback, chat message, queued, message queue
+
+**AdmiralBot message to a ship**:
+Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next needs-you stop that a finished turn raised, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
+_Avoid_: notification, callback, chat message, queued, message queue
+
 **Need card**:
 A card the server posts in a fleet's chat when one of its ships needs the engineer: an Inbox item or a needs-you stop, or Ready to merge. It is that item itself, so a tap answers it, and a reply under it goes to AdmiralBot, which answers only with the engineer's choice. Once the need is answered anywhere, moves on or is removed, the card says so and collapses. A Ready to merge card stays when its Inbox entry is seen.
 _Avoid_: notification, relay, inbox card

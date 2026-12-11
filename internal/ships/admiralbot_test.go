@@ -226,6 +226,12 @@ func TestASentMessageWaitsAndIsRecordedForTheChatWhileTheShipIsMidTurnOrAskingSo
 	}
 }
 
+func TestAShipIsToldAtLaunchTheSameMarkAReplyIsTypedWith(t *testing.T) {
+	if mark := strings.TrimSpace(botMessageLead); !strings.Contains(launcher.MessageLines, mark) {
+		t.Errorf("launcher.MessageLines = %q, want it to name %q, the mark a reply is typed with", launcher.MessageLines, mark)
+	}
+}
+
 func TestAWaitingMessageIsTypedOnceWithItsReplyLineWhenTheTurnEnds(t *testing.T) {
 	t.Parallel()
 	r := newMsgRig(t, newNextRig(t))

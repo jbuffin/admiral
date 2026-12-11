@@ -57,7 +57,7 @@ func (s *fleetChat) serveShipMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "only a ship of this fleet can send AdmiralBot a message, from its own pane")
 		return
 	}
-	// A nil lookup fails closed: a restricted or outside-event ship is not marked in its own environment.
+	// A nil lookup fails closed: an outside-event ship's own mark only withholds advice, and a restricted ship has none.
 	if s.EventShip == nil {
 		writeError(w, http.StatusForbidden, "Admiral can't tell whether this ship may send messages")
 		return

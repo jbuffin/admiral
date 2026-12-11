@@ -715,7 +715,7 @@ func (s *Scheduler) launch(ctx context.Context, fleet string, r Routine, l Launc
 	ref, lerr := s.Ships.Launch(ctx, launcher.Request{
 		Fleet: fleet, Harness: l.Harness, Dir: l.Dir, Text: l.Text, Model: l.Model, Effort: l.Effort,
 		Skill: skill, Resources: l.Resources, ExtraArgs: l.Args, Autopilot: true, Unattended: !accepted,
-		RoutineKey: routineKey(r.ID), TriggerID: id, EventURL: eventURL,
+		RoutineKey: routineKey(r.ID), TriggerID: id, EventURL: eventURL, FromEvent: rec.Event != "",
 	})
 	switch {
 	case lerr != nil && lerr.Cause == launcher.CauseIssueHeld:

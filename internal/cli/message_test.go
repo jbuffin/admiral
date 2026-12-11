@@ -169,6 +169,12 @@ func TestAShipMessageAdmiralRefusesSaysWhy(t *testing.T) {
 	}
 }
 
+func TestTheMessageUsageSaysHowToSendTextThatHoldsHelpFlag(t *testing.T) {
+	if u := Usage("message"); !strings.Contains(u, "--help") {
+		t.Errorf("usage of message = %q, want it to say how to send text holding --help", u)
+	}
+}
+
 func TestTheMessageCommandIsInTheHelp(t *testing.T) {
 	if u := Usage("message"); !strings.Contains(u, "admiral message admiralbot") {
 		t.Errorf("usage of message = %q", u)

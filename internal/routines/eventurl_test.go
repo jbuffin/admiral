@@ -183,6 +183,32 @@ func TestAProposalLaunchPutsTheEventURLBeforeTheTextAndOnTheRequest(t *testing.T
 	}
 }
 
+func TestALaunchIsMarkedFromAnEventExactlyWhenItsRecordCarriesOne(t *testing.T) {
+	for _, ref := range []string{prURL, "ENG-9"} { // a plugin's ref gives no event URL, and the record still carries the event
+		t.Run("accepted event proposal "+ref, func(t *testing.T) {
+			h, r, rec := proposedOn(t, "sweep the board", ref)
+			if _, err := h.sched.LaunchProposed(context.Background(), "work", r.ID, rec.ID); err != nil {
+				t.Fatalf("LaunchProposed = %v", err)
+			}
+			h.wantLaunches(1)
+			if !h.ships.requests()[0].FromEvent {
+				t.Error("the request is not marked as started by an event")
+			}
+		})
+	}
+	t.Run("accepted scheduled proposal", func(t *testing.T) {
+		h := newHarness(t)
+		r, trig := h.proposed(nil)
+		if _, err := h.sched.Accept(context.Background(), "work", r.ID, trig.ID); err != nil {
+			t.Fatalf("Accept = %v", err)
+		}
+		h.wantLaunches(1)
+		if h.ships.requests()[0].FromEvent {
+			t.Error("a launch with no event is marked as started by one")
+		}
+	})
+}
+
 func TestAProposalLaunchWithNoURLAndNoTextFailsAndStartsNoShip(t *testing.T) {
 	h, r, rec := proposedOn(t, "", "ENG-9")
 	if _, err := h.sched.LaunchProposed(context.Background(), "work", r.ID, rec.ID); err == nil {
