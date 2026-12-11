@@ -43,8 +43,8 @@ func Dir(t testing.TB, prefix string) string {
 		for _, s := range Reap(dir) {
 			t.Errorf("a tmux server outlived the test's teardown and was killed: %s", s)
 		}
-		if left := Survivors(dir); len(left) > 0 {
-			t.Errorf("tmux processes under %s are still running after teardown: %v", dir, left)
+		if left := Settle(dir); len(left) > 0 {
+			t.Errorf("tmux processes under %s are still running after teardown, and were killed: %v", dir, left)
 		}
 		_ = os.RemoveAll(dir)
 		l.Release()
@@ -127,8 +127,32 @@ func Reap(dir string) []string {
 		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
 	}
 	// A server kill-server reached exits at once; one still there when the bound is up was out of its reach.
+	return outlast(Survivors(dir))
+}
+
+// Settle waits on what Reap's kills left detached under dir, and returns a line for each process that did not exit
+// within the bound, which it killed. Call it after Reap.
+//
+// A server can leave behind a child that still runs with the server's command line, and Reap's scan, made while the
+// server lived, did not list it: the child was the server's, not detached yet. tmux 3.6 built with systemd support
+// (Ubuntu's) moves each new pane into a scope of its own from the pane's child, after the fork and before the exec,
+// with every signal blocked: a D-Bus call to the user's systemd that can take up to a second. A server killed while a
+// pane is in that call exits first, and the child, detached now, only dies of the hangup the server's exit sent it
+// once the call returns. So such a child is waited on as a server is, and only one that outlasts the bound is a leak.
+// Every child of a server Reap waited on was detached by the time Reap returned, so one scan sees them all.
+func Settle(dir string) []string {
+	left := Survivors(dir)
+	settleScanned(left)
+	return outlast(left)
+}
+
+// settleScanned sees what Settle's scan found, before Settle waits on it: a test lets a held child go from here.
+var settleScanned = func([]Proc) {}
+
+// outlast waits for each process to exit and returns a line for each that did not within the bound, which it kills.
+func outlast(procs []Proc) []string {
 	var leaked []string
-	for _, p := range Survivors(dir) {
+	for _, p := range procs {
 		if waitExit(p.Pid, exitBound) {
 			continue
 		}
