@@ -485,7 +485,16 @@ func TestAnAnchoredOrSailingOffShipRefusesAMessageAndLeavesItsWaitingOnesUndeliv
 			if !strings.Contains(msg, "wake_ship") {
 				t.Errorf("error %q, want it to say to use wake_ship instead", msg)
 			}
-			r.until(t, "alpha to be undelivered", func() bool { return r.statuses() == "alpha="+state.MessageUndelivered })
+			r.until(t, "alpha to be settled", func() bool { return r.statuses() != "alpha="+state.MessageWaiting })
+			r.halt()
+			// A sailing off ship soon ends, and a gone ship's settled messages are dropped.
+			if got := r.statuses(); got != "alpha="+state.MessageUndelivered && (c.status != StatusSailingOff || got != "") {
+				t.Errorf("messages = %q, want alpha undelivered, or dropped with its gone ship", got)
+			}
+			r.s.Outcomes.Close()
+			if got := outcomeLines(t, r.home, "saltpaw", "resumed"); len(got) != 0 {
+				t.Errorf("resumed records = %v, want none", got)
+			}
 		})
 	}
 }
