@@ -3,6 +3,7 @@ package sessionhost
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,11 +56,17 @@ func locatorFor(tmux, socket string) string {
 	return locatorScheme + locatorEscaper.Replace(tmux) + ":" + locatorEscaper.Replace(socket)
 }
 
+// ErrLocator is a SessionHostEnv value an in-pane command refuses. Its text leaves the value out, so no path in it reads as one that ran.
+var ErrLocator = errors.New(SessionHostEnv + " refused")
+
 func parseLocator(s string) (tmux, socket string, err error) {
-	bad := fmt.Errorf("sessionhost: %q is not a session host locator", s)
+	bad := fmt.Errorf("%w: malformed tmux locator", ErrLocator)
 	body, ok := strings.CutPrefix(s, locatorScheme)
+	if !ok {
+		return "", "", fmt.Errorf("%w: not a tmux locator", ErrLocator)
+	}
 	fields := strings.Split(body, ":")
-	if !ok || len(fields) != 2 {
+	if len(fields) != 2 {
 		return "", "", bad
 	}
 	for i, f := range fields {
