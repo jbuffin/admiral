@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -211,14 +212,25 @@ type SessionHost interface {
 func Open(home string, fleets func() []string) Ops { return newTmuxOps(home, fleets) }
 
 // OpenFromEnv gives a hook the Ops of the one server its pane runs on, and its own pane; it needs no home.
+// ADMIRAL_SESSION_HOST names the tmux and the server; a pane without it gets the tmux on PATH and CurrentSocket.
 // Its calls by name see only that server, so they cannot report a name also held on another. It starts no session.
 func OpenFromEnv() (Ops, PaneID, error) {
-	socket := CurrentSocket()
+	tmux, socket := "", CurrentSocket()
+	if locator := os.Getenv(sessionHostEnv); locator != "" {
+		var err error
+		if tmux, socket, err = parseLocator(locator); err != nil {
+			return nil, "", err
+		}
+	}
 	pane, err := PaneAt(socket, CurrentPane())
 	if err != nil {
 		return nil, "", err
 	}
 	o := newTmuxOps("", nil)
+	// An upgrade can remove the binary a long-lived pane was started with; the PATH one then still reaches the server.
+	if tmux != "" && !noBinary(tmux) {
+		o.tmux, o.missing = tmux, false
+	}
 	o.only = socket
 	return o, pane, nil
 }

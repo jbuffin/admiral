@@ -1,16 +1,13 @@
 package sessionhost
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
-	"os/exec"
 	"strings"
 	"time"
 )
 
-// The hooks reach the ship's tmux server through $ADMIRAL_TMUX_SOCKET (the path in $TMUX for an older ship), so they need no running Admiral.
+// The hooks reach the ship's tmux server from their pane's environment (OpenFromEnv), so they need no running Admiral.
 
 // CurrentDeadline bounds each read on the current server, so a stuck server
 // can't stall a hook (the final write has no deadline).
@@ -84,34 +81,3 @@ func sessionPanesCall(pane string) []string {
 }
 
 const RowSeparator = sep
-
-// withServer names the server by -S, and by nothing else: no socket means no call, never tmux's default server.
-func withServer(args []string) ([]string, error) {
-	sock := CurrentSocket()
-	if sock == "" {
-		return nil, errNoServer
-	}
-	return append([]string{"-S", sock}, args...), nil
-}
-
-var errNoServer = errors.New("no tmux server named: ADMIRAL_TMUX_SOCKET and TMUX are unset")
-
-// -u keeps the unit separator in a format intact.
-func readCurrent(args ...string) (string, error) {
-	full, err := withServer(append([]string{"-u"}, args...))
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), CurrentDeadline)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "tmux", full...).Output()
-	return strings.TrimRight(string(out), "\n"), err
-}
-
-func writeCurrent(args []string) error {
-	full, err := withServer(args)
-	if err != nil {
-		return err
-	}
-	return exec.Command("tmux", full...).Run()
-}

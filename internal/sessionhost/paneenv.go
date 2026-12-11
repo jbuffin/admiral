@@ -3,6 +3,7 @@ package sessionhost
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +16,14 @@ const (
 	SocketEnv = "ADMIRAL_TMUX_SOCKET"
 	PaneEnv   = "ADMIRAL_PANE"
 )
+
+// sessionHostEnv holds the locator of the host that started the pane, so an in-pane command runs its tmux, not the first on the pane's PATH.
+const sessionHostEnv = "ADMIRAL_SESSION_HOST"
+
+const locatorScheme = "tmux:"
+
+// ':' separates the locator's two fields, so both escape it, and '%' with it.
+var locatorEscaper = strings.NewReplacer("%", "%25", ":", "%3A")
 
 var paneID = regexp.MustCompile(`^%[0-9]+$`)
 
@@ -42,10 +51,48 @@ func CurrentPane() string {
 	return p
 }
 
-// locatorFor and parseLocator are stubs for the tests until the locator is written.
-func locatorFor(tmux, socket string) string { return "" }
+// locatorFor is "tmux:<binary>:<socket>".
+func locatorFor(tmux, socket string) string {
+	return locatorScheme + locatorEscaper.Replace(tmux) + ":" + locatorEscaper.Replace(socket)
+}
 
-func parseLocator(s string) (tmux, socket string, err error) { return "", "", nil }
+func parseLocator(s string) (tmux, socket string, err error) {
+	bad := fmt.Errorf("sessionhost: %q is not a session host locator", s)
+	body, ok := strings.CutPrefix(s, locatorScheme)
+	fields := strings.Split(body, ":")
+	if !ok || len(fields) != 2 {
+		return "", "", bad
+	}
+	for i, f := range fields {
+		plain, ok := unescapeLocator(f)
+		if !ok || !filepath.IsAbs(plain) {
+			return "", "", bad
+		}
+		fields[i] = plain
+	}
+	return fields[0], fields[1], nil
+}
+
+// unescapeLocator takes only the two escapes locatorFor writes; url.PathUnescape would accept more.
+func unescapeLocator(s string) (string, bool) {
+	var b strings.Builder
+	for {
+		head, rest, found := strings.Cut(s, "%")
+		b.WriteString(head)
+		if !found {
+			return b.String(), true
+		}
+		switch {
+		case strings.HasPrefix(rest, "25"):
+			b.WriteByte('%')
+		case strings.HasPrefix(rest, "3A"):
+			b.WriteByte(':')
+		default:
+			return "", false
+		}
+		s = rest[2:]
+	}
+}
 
 // privateTmpDir is the TMUX_TMPDIR of a session and its crew boats: short (macOS caps a socket path at 104 bytes), never Admiral's own.
 func (s Server) privateTmpDir(session string) (string, error) {
@@ -77,5 +124,10 @@ func (s Server) paneEnvArgs(session, pane string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []string{"-e", SocketEnv + "=" + s.socket, "-e", PaneEnv + "=" + pane, "-e", "TMUX_TMPDIR=" + dir}, nil
+	args := []string{"-e", SocketEnv + "=" + s.socket, "-e", PaneEnv + "=" + pane, "-e", "TMUX_TMPDIR=" + dir}
+	// A relative path would mean something else in the pane's directory.
+	if filepath.IsAbs(s.tmux) && filepath.IsAbs(s.socket) {
+		args = append(args, "-e", sessionHostEnv+"="+locatorFor(s.tmux, s.socket))
+	}
+	return args, nil
 }

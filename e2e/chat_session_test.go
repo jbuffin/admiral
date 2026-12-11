@@ -434,9 +434,9 @@ func TestChatSession_StartIsNotAShipAndLaunchContract(t *testing.T) {
 		}
 		for k := range r.env {
 			// ADMIRAL_PORT, ADMIRAL_CHAT_FLEET and ADMIRAL_CHAT_HARNESS are the chat's own: the port Admiral listens on,
-			// the fleet it answers for and the harness whose hooks may print context. ADMIRAL_TMUX_SOCKET and ADMIRAL_PANE
-			// come from respawn-pane -e: the chat is a pane whose hooks need them.
-			if strings.HasPrefix(k, "ADMIRAL_") && k != "ADMIRAL_HOME" && k != "ADMIRAL_TMUX_SOCKET" && k != "ADMIRAL_PANE" &&
+			// the fleet it answers for and the harness whose hooks may print context. ADMIRAL_TMUX_SOCKET, ADMIRAL_PANE and
+			// ADMIRAL_SESSION_HOST come from respawn-pane -e: the chat is a pane whose hooks need them.
+			if strings.HasPrefix(k, "ADMIRAL_") && k != "ADMIRAL_HOME" && k != "ADMIRAL_TMUX_SOCKET" && k != "ADMIRAL_PANE" && k != "ADMIRAL_SESSION_HOST" &&
 				!(k == "ADMIRAL_PORT" && r.env[k] == w.in.Port) &&
 				!(k == "ADMIRAL_CHAT_FLEET" && r.env[k] == chatFleet) && !(k == "ADMIRAL_CHAT_HARNESS" && r.env[k] == "claude") {
 				t.Errorf("env has %s=%q; the tmux server's global environment must not reach the chat", k, r.env[k])

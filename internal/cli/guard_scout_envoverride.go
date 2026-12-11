@@ -18,7 +18,7 @@ const (
 )
 
 // The variables a crew launch and the ship's tmux reach depend on: a scout's shell must not drop or change them.
-var scoutModeVars = []string{launcher.ScoutEnv, "ADMIRAL_AUTOPILOT", "ADMIRAL_SHIP", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", sessionhost.SocketEnv, sessionhost.PaneEnv}
+var scoutModeVars = []string{launcher.ScoutEnv, "ADMIRAL_AUTOPILOT", "ADMIRAL_SHIP", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", sessionhost.SocketEnv, sessionhost.PaneEnv, "ADMIRAL_SESSION_HOST"}
 
 func isModeVar(name string) bool { return slices.Contains(scoutModeVars, name) }
 
