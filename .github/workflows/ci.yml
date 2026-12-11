@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   ubuntu:
-    # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.55.0 has no WebKit for. Move both together.
+    # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
   # under WebKit, so macOS keeps only the @critical journeys.
   playwright:
     name: playwright-${{ matrix.shard }}
-    # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.55.0 has no WebKit for. Move both together.
+    # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false

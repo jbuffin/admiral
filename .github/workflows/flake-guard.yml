@@ -23,7 +23,7 @@ jobs:
         include:
           # Each side takes its main job's -short. The Go e2e suite runs on macOS only.
           - name: ubuntu
-            # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.55.0 has no WebKit for. Move both together.
+            # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
             runner: ubuntu-24.04
             flags: -short -e2e=false
           - name: macos
