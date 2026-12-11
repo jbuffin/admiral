@@ -146,8 +146,9 @@ function node(i: Item) {
 /**
  * Orders for the zulu fleet: the built-in GitHub source answers its three default views from the fake gh, and the test plugin's
  * source (from seedFleets' live fleet) lists the shell's usual orders under its own view. Call before `start`.
+ * `remote` builds the git remote the stack and chain rows are checked against; `campaign` answers Make campaign.
  */
-export function seedOrders(a: Admiral) {
+export function seedOrders(a: Admiral, { remote = true, campaign = true } = {}) {
   seedFleets(a, { live: true });
   addGitHubSource(a);
   const path = join(a.home, 'config.json');
@@ -163,15 +164,16 @@ export function seedOrders(a: Admiral) {
     writeFileSync(join(dir, `${key}.match`), needle);
     writeFileSync(join(dir, `${key}.json`), JSON.stringify({ data: { search: { nodes: items.map(node) } } }));
   };
-  const oids = auditRemote(a);
-  for (const i of [...THEIR_CHAIN, ...REVIEW]) if (oids[i.number]) i.oid = oids[i.number];
+  const oids: Record<number, string> = remote ? auditRemote(a) : {};
+  const atHeads = (items: Item[]) => items.map((i) => ({ ...i, oid: oids[i.number] }));
   canned('a-assigned', 'assignee:@me', ASSIGNED);
-  canned('b-review', 'review-requested:@me', REVIEW);
+  canned('b-review', 'review-requested:@me', atHeads(REVIEW));
   canned('c-mine', 'author:@me', MINE);
   canned('p-pool', 'label:pool', POOL);
-  canned('q-chains', 'label:chains', [...OWN_CHAIN, ...THEIR_CHAIN]);
+  canned('q-chains', 'label:chains', [...OWN_CHAIN, ...atHeads(THEIR_CHAIN)]);
   for (const i of [...OWN_CHAIN, ...THEIR_CHAIN]) chainDetail(a, i);
   canned('z-rest', 'is:open', []);
+  if (!campaign) return;
   seedCampaignCreate(a);
   // Making a campaign from selected issues titles it with a judge call.
   seedProvenJudge(a);
@@ -242,16 +244,30 @@ export async function expectTouchTarget(l: Locator, min: number) {
   expect(box.height).toBeGreaterThanOrEqual(min);
 }
 
-/**
- * The Orders journey on one device: open Orders from the nav, read For you and its Needs you count, switch to a view tab,
- * filter (wide only), press Refresh now, open a row's detail, launch from its arrow, and find Ships holding only a link back. `press` is the click or tap of the device.
- */
-export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) => Promise<void>, opts: { phone: boolean }) {
-  const { phone } = opts;
+type Press = (l: Locator) => Promise<void>;
+
+// Every view's tab and its count of distinct orders, For you first.
+const TABS = [/^For you\s*11$/, /^Assigned to me\s*4$/, /^Review requested\s*5$/, /^My PRs\s*4$/, /^Open issues\s*3$/, /^Chained PRs\s*5$/, /^Orders: Orders\s*7$/];
+const STACK_TITLE = `Stack #${STACK.number}`;
+
+/** Orders for zulu, once every view has answered: only then does each tab carry its count. */
+async function openOrders(page: Page, a: Admiral) {
+  await page.goto(a.url + 'app/orders?fleet=zulu');
+  await expect(page.getByRole('tab')).toHaveText(TABS);
+}
+
+const launchForm = (page: Page) => page.getByRole('dialog', { name: 'Launch', exact: true });
+const refreshButton = (page: Page) => page.getByRole('button', { name: 'Refresh now', exact: true });
+// An open PR order's button also names whether it is a draft; the seeded PRs are out of draft.
+const openButton = (page: Page, t: string, state = '') => page.getByRole('button', { name: `Open ${t}${state ? `, ${state}` : ''}`, exact: true });
+const stackRowOf = (page: Page) => page.getByRole('main').getByRole('listitem').filter({ hasText: STACK_TITLE });
+const stackToggleOf = (page: Page, state: 'Expand' | 'Collapse') => page.getByRole('button', { name: `${state} ${STACK_TITLE}`, exact: true });
+
+/** Open Orders from the nav: For you with its Needs you count, the view tabs, the rows and the header. */
+export async function forYouJourney(page: Page, a: Admiral, press: Press, phone: boolean) {
   const main = page.getByRole('main');
   const rowMin = phone ? 60 : 52;
 
-  await expectClaudeJudge(page, a.url);
   await page.goto(a.url + 'app/ships?fleet=zulu');
   // The sidebar and the tab bar carry For you's Needs you count.
   const nav = link(page, /^Orders\s*7$/);
@@ -265,7 +281,7 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   await expect(page.getByRole('heading', { name: 'Orders', exact: true })).toBeVisible();
 
   // For you is first and selected; each view has a tab with its count of distinct orders.
-  await expect(page.getByRole('tab')).toHaveText([/^For you\s*11$/, /^Assigned to me\s*4$/, /^Review requested\s*5$/, /^My PRs\s*4$/, /^Open issues\s*3$/, /^Chained PRs\s*5$/, /^Orders: Orders\s*7$/]);
+  await expect(page.getByRole('tab')).toHaveText(TABS);
   await expect(tabNamed(page, /^For you/)).toHaveAttribute('aria-selected', 'true');
 
   // The groups, each order once, though two sit in two views.
@@ -312,12 +328,15 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   await expect(main).toContainText(/refreshed (just now|\d+m ago)/);
   if (!phone) await expect(main).toContainText('GitHub');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+}
 
+/** A row opens its detail pane, which a reload keeps; the pane's Launch ship and the row's arrow open the Launch dialog. */
+export async function detailPaneJourney(page: Page, a: Admiral, press: Press, phone: boolean) {
+  await openOrders(page, a);
   // Tapping a row's body opens its detail, not the Launch dialog: a column on the iPad, a sheet on the phone.
-  const form = page.getByRole('dialog', { name: 'Launch', exact: true });
+  const form = launchForm(page);
   const pane = orderPane(page, phone);
-  // An open PR order's button also names whether it is a draft; the seeded PRs are out of draft.
-  const body = (t: string, state = '') => page.getByRole('button', { name: `Open ${t}${state ? `, ${state}` : ''}`, exact: true });
+  const body = (t: string, state = '') => openButton(page, t, state);
   await expect(pane).toBeHidden();
   await press(body('Rotate the signing keys'));
   await expect(form).toBeHidden();
@@ -377,6 +396,14 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   await expect(form.getByLabel('Text')).toHaveValue('https://github.com/acme/api/issues/31');
   await press(form.getByRole('button', { name: 'Cancel', exact: true }));
   await expect(form).toBeHidden();
+}
+
+/** A view tab with a parent group, its pane and, on the wide screen, the filters. */
+export async function assignedTabJourney(page: Page, a: Admiral, press: Press, phone: boolean) {
+  const main = page.getByRole('main');
+  const pane = orderPane(page, phone);
+  const body = (t: string) => openButton(page, t);
+  await openOrders(page, a);
 
   // A view tab: its own distinct count and rows, kept by a reload. The two sub-issues sit in a collapsed parent group whose parent is in no view.
   await press(tabNamed(page, /^Assigned to me/));
@@ -450,13 +477,22 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
     await page.getByRole('combobox', { name: /repo/i }).selectOption({ label: 'All repos' });
     await expect(main.getByRole('listitem')).toHaveCount(3);
   }
+}
+
+/** A GitHub stack is one collapsed group of its layers. Needs the seeded remote, which says the stack conflicts. */
+export async function stackGroupJourney(page: Page, a: Admiral, press: Press, phone: boolean) {
+  const main = page.getByRole('main');
+  const form = launchForm(page);
+  const pane = orderPane(page, phone);
+  const body = (t: string) => openButton(page, t);
+  await openOrders(page, a);
 
   // A GitHub stack in a PR tab: a collapsed group of its three layers, built like a parent group and acting on none of it.
   await press(tabNamed(page, /^Review requested/));
   await expect(tabNamed(page, /^Review requested/)).toHaveText(/^Review requested\s*5$/);
-  const stackTitle = `Stack #${STACK.number}`;
-  const stackRow = main.getByRole('listitem').filter({ hasText: stackTitle });
-  const stackToggle = (state: 'Expand' | 'Collapse') => page.getByRole('button', { name: `${state} ${stackTitle}`, exact: true });
+  const stackTitle = STACK_TITLE;
+  const stackRow = stackRowOf(page);
+  const stackToggle = (state: 'Expand' | 'Collapse') => stackToggleOf(page, state);
   const [bottom, middle, top] = STACK_LAYERS;
   await expect(main.getByRole('listitem')).toHaveCount(3);
   await expect(stackRow).toHaveCount(1);
@@ -510,11 +546,18 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   await expect(form).toBeHidden();
   await expect(phone ? page.getByRole('dialog', { name: stackTitle }) : pane).toBeVisible();
   await page.keyboard.press('Escape');
+}
+
+/** Refresh now searches again, shows a spinner while it does, and shows a refusal. */
+export async function refreshJourney(page: Page, a: Admiral, press: Press) {
+  const main = page.getByRole('main');
+  const refresh = refreshButton(page);
+  await openOrders(page, a);
 
   // Refresh now asks the source to search again: the sources' answer time moves.
   await press(tabNamed(page, /^For you/));
+  await expect.poll(() => oldestAnswer(a)).toBeGreaterThan(0);
   const before = await oldestAnswer(a);
-  expect(before).toBeGreaterThan(0);
   // The control is a spinner for as long as the search is held, and the button again once it is released.
   const hold = join(a.fakeGh().dir, 'search.hold');
   writeFileSync(hold, '');
@@ -539,6 +582,14 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   await press(refresh);
   await expect(main).toContainText('The source cannot refresh orders');
   await page.unroute('**/api/v1/sources/gh/refresh');
+}
+
+/** A plugin's tab lists its own orders, which open a pane and Launch with their own text. */
+export async function pluginTabJourney(page: Page, a: Admiral, press: Press, phone: boolean) {
+  const main = page.getByRole('main');
+  const form = launchForm(page);
+  const pane = orderPane(page, phone);
+  await openOrders(page, a);
 
   // A plugin tab lists its own orders with their reference and view name; its source lists no `refresh`, so none is offered.
   await press(tabNamed(page, /^Orders: Orders/));
@@ -564,9 +615,16 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   await press(page.getByRole('button', { name: 'Launch Tighten the api limits', exact: true }));
   await expect(form.getByLabel('Text')).toHaveValue('Tighten them.');
   await press(form.getByRole('button', { name: 'Cancel', exact: true }));
+}
+
+/** A ship on an order shows its pill in place of the arrow, and a second ship can be launched on it. */
+export async function shipPillJourney(page: Page, a: Admiral, press: Press, phone: boolean) {
+  const form = launchForm(page);
+  const pane = orderPane(page, phone);
+  const body = (t: string) => openButton(page, t);
 
   // A ship on an order: its pill replaces the arrow and opens the ship; once it anchors the arrow is back; Launch another ship starts a second.
-  await page.goto(a.url + 'app/orders?fleet=zulu');
+  await openOrders(page, a);
   const docs = rowOf(page, 'Document the API');
   await expect(docs.getByRole('button', { name: 'Launch Document the API', exact: true })).toBeVisible();
   const ship = await launchShip(a, { fleet: 'zulu', harness: 'claude', source: 'gh', order: 'acme/api#32', cue: 'wait go\nexit 3\n' });
@@ -600,6 +658,13 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   await page.goto(a.url + 'app/orders?fleet=zulu&order=gh%2Facme%2Fapi%2332');
   await expect(pane.locator('.odetail-ships li')).toHaveCount(2);
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Document the API' })).toHaveCount(1);
+}
+
+/** Ships lists no orders, only the link to those that need you. */
+export async function shipsLinkJourney(page: Page, a: Admiral, press: Press) {
+  const main = page.getByRole('main');
+  // With a ship on an order, so the Ships screen is not its empty state.
+  await launchShip(a, { fleet: 'zulu', harness: 'claude', source: 'gh', order: 'acme/api#32', cue: 'wait go\nexit 3\n' });
 
   // Ships lists no orders, only a quiet link to the ones that need you; it opens Orders.
   await page.goto(a.url + 'app/ships?fleet=zulu');
@@ -613,10 +678,18 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   await expect(page).toHaveURL(/\/app\/orders(\?|$)/);
   await expect(page).toHaveURL(/fleet=zulu/);
   await expect(tabNamed(page, /^For you/)).toHaveAttribute('aria-selected', 'true');
+}
 
-  // A review ship on the GitHub stack, launched from the stack row. After the counts above, so they are untouched.
+/** A review ship on the GitHub stack, launched from its pane and its row. */
+export async function reviewStackJourney(page: Page, a: Admiral, press: Press, phone: boolean) {
+  const form = launchForm(page);
+  const pane = orderPane(page, phone);
+  const body = (t: string) => openButton(page, t);
+  const stackRow = stackRowOf(page);
+  const stackToggle = (state: 'Expand' | 'Collapse') => stackToggleOf(page, state);
+
   stackAnswer(a, STACK.number, [41, 42, 43].map((number) => ({ number, state: 'open' as const })));
-  await page.goto(a.url + 'app/orders?fleet=zulu');
+  await openOrders(page, a);
   await press(tabNamed(page, /^Review requested/));
   const launchStack = stackRow.getByRole('button', { name: `Launch Stack #${STACK.number}`, exact: true });
 
@@ -688,18 +761,17 @@ export async function ordersJourney(page: Page, a: Admiral, press: (l: Locator) 
   const sentAgain = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/ships');
   await press(form.getByRole('button', { name: 'Launch', exact: true }));
   expect((await sentAgain).postDataJSON()).toMatchObject({ stack: true, anyway: true });
-  // The launch opened the ship; the callers carry on from Orders with For you selected.
+  // The launch opened the ship; Orders still opens on For you.
   await page.goto(a.url + 'app/orders?fleet=zulu');
   await expect(tabNamed(page, /^For you/)).toHaveAttribute('aria-selected', 'true');
-
-  await makeCampaignJourney(page, a, press);
 }
 
 /**
  * Select two issues on an issue-only view, open Make campaign, reorder and Cancel (nothing is written), open it again from the
  * deep link, reorder, edit the title and Create: the parent is made, the issues are linked in the chosen order and the new campaign opens.
  */
-async function makeCampaignJourney(page: Page, a: Admiral, press: (l: Locator) => Promise<void>) {
+export async function makeCampaignJourney(page: Page, a: Admiral, press: Press) {
+  await expectClaudeJudge(page, a.url);
   const main = page.getByRole('main');
   const url = (n: number) => `https://github.com/acme/widgets/issues/${n}`;
   const T41 = 'Pool the sensor logs';
@@ -710,7 +782,7 @@ async function makeCampaignJourney(page: Page, a: Admiral, press: (l: Locator) =
   const description = sheet.getByRole('textbox', { name: 'Description', exact: true });
   const create = sheet.getByRole('button', { name: 'Create campaign', exact: true });
 
-  await page.goto(a.url + 'app/orders?fleet=zulu');
+  await openOrders(page, a);
   await press(tabNamed(page, /^Open issues/));
   await expect(tabNamed(page, /^Open issues/)).toHaveAttribute('aria-selected', 'true');
   await press(page.getByRole('button', { name: 'Select', exact: true }));
@@ -771,10 +843,6 @@ async function makeCampaignJourney(page: Page, a: Admiral, press: (l: Locator) =
     { method: 'POST', endpoint: `repos/acme/widgets/issues/${NEW_PARENT.number}/sub_issues`, host: 'github.com', stdin: { sub_issue_id: REST_IDS[42] } },
     { method: 'POST', endpoint: `repos/acme/widgets/issues/${NEW_PARENT.number}/sub_issues`, host: 'github.com', stdin: { sub_issue_id: REST_IDS[41] } },
   ]);
-
-  // The callers go on from the Orders screen.
-  await page.goto(a.url + 'app/orders?fleet=zulu');
-  await chainedGroups(page, a, press);
 }
 
 // Keyed on the not-stacked mark, which is on the group row collapsed or expanded.
@@ -786,8 +854,9 @@ const stackButton = (l: Locator) => l.getByRole('button', { name: 'Stack on GitH
  * PRs that chain by branch group under a row that says they are not a GitHub stack. The viewer's own chain offers Stack on GitHub,
  * which runs one `gh stack link` bottom to top and then shows as Stack #N; someone else's chain shows the mark and offers nothing.
  */
-async function chainedGroups(page: Page, a: Admiral, press: (l: Locator) => Promise<void>) {
+export async function chainedGroupsJourney(page: Page, a: Admiral, press: Press) {
   const main = page.getByRole('main');
+  await openOrders(page, a);
   await press(tabNamed(page, /^Chained PRs/));
   await expect(tabNamed(page, /^Chained PRs/)).toHaveAttribute('aria-selected', 'true');
   const rows = chainGroupRows(page);
