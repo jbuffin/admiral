@@ -408,7 +408,7 @@ func TestConsolidatingWithNothingToDoWritesNoItem(t *testing.T) {
 		judge func(*consolidationRig) *judgeLog
 	}{
 		"no saved notes":                        {nil, noJudge},
-		"no saved notes and a judge":            {nil, func(r *consolidationRig) *judgeLog { return judging(t, r) }},
+		"no saved notes and a judge":            {nil, func(r *consolidationRig) *judgeLog { return judging(r.t, r) }},
 		"no text match and no judge":            {[]string{makeA, ghA}, noJudge},
 		"no text match and a Choose that fails": {[]string{makeA, ghA}, func(r *consolidationRig) *judgeLog { return failingChoose(r) }},
 	} {
@@ -932,6 +932,7 @@ func TestConsolidationAnswerRefusesABadDecision(t *testing.T) {
 	if got := r.tree(); !reflect.DeepEqual(got, before) {
 		t.Errorf("a refused answer wrote: %v", got)
 	}
+	r.mustAnswer(id, decide(it, "keep", nil))
 }
 
 func TestConsolidationAnswerRefusesTwoChangesThatNameOneLine(t *testing.T) {
@@ -941,20 +942,27 @@ func TestConsolidationAnswerRefusesTwoChangesThatNameOneLine(t *testing.T) {
 	one := func(cid, typ, note string, lines ...string) map[string]any {
 		return map[string]any{"id": cid, "type": typ, "member": "bosun", "scope": "fleet", "lines": lines, "note": note}
 	}
-	r.seed(map[string]any{"version": 1, "id": id, "kind": "consolidation", "created": "2027-03-04T12:00:00Z",
-		"title": "Consolidate crew notes for Work",
-		"consolidation": map[string]any{"fleet": "work", "judged": true,
-			"changes": []any{one("c1", "reword", "make builds all", makeA), one("c2", "remove", "", makeA)}}})
+	seed := func(id, removes string) {
+		r.seed(map[string]any{"version": 1, "id": id, "kind": "consolidation", "created": "2027-03-04T12:00:00Z",
+			"title": "Consolidate crew notes for Work",
+			"consolidation": map[string]any{"fleet": "work", "judged": true,
+				"changes": []any{one("c1", "reword", "make builds all", makeA), one("c2", "remove", "", removes)}}})
+	}
+	keep := map[string]any{"c1": map[string]any{"decision": "keep"}, "c2": map[string]any{"decision": "keep"}}
+	seed(id, makeA)
 	before := r.tree()
 
-	code, body := r.answer(id, map[string]any{"c1": map[string]any{"decision": "keep"}, "c2": map[string]any{"decision": "keep"}})
-	if code != 400 {
+	if code, body := r.answer(id, keep); code != 400 {
 		t.Fatalf("answer = %d %v, want 400", code, body)
 	}
 	r.assertUnanswered(id)
 	if got := r.tree(); !reflect.DeepEqual(got, before) {
 		t.Errorf("a refused answer wrote: %v", got)
 	}
+	// The same item naming two lines is taken, so the refusal was for the shared line.
+	apart := "consolidation-fedcba9876543210"
+	seed(apart, ghA)
+	r.mustAnswer(apart, keep)
 }
 
 func TestConsolidationAnswerForAFleetThatIsGoneWritesNothing(t *testing.T) {
