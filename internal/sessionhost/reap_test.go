@@ -3,6 +3,8 @@ package sessionhost
 import (
 	"context"
 	"io"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -54,6 +56,9 @@ func TestAHostReadOfAnUnreapedPaneCannotStallItsConnection(t *testing.T) {
 	if t.Failed() {
 		return
 	}
+	if !slices.Equal(f.signaled, []int{serverPID}) {
+		t.Errorf("signaled %v, want the unreaped pane's server %d once", f.signaled, serverPID)
+	}
 	if got, err := h.command(ctx, "list-sessions -F '#{session_name}'"); err != nil || len(got) != 1 {
 		t.Errorf("the next command = %q, %v; want the fake's one session", got, err)
 	}
@@ -72,6 +77,7 @@ func stallingRun(stalled, release chan struct{}) func(args ...string) ([]string,
 		}
 		nonce, _, _ := strings.Cut(args[len(args)-1], sep)
 		f := make([]string, fixedFields+len(optionNames)+tailFields)
+		f[len(f)-1] = strconv.Itoa(serverPID)
 		f[0], f[1] = "ship", "1"
 		return []string{nonce + sep + strings.Join(f, sep) + sep + nonce}, nil
 	}
@@ -81,8 +87,14 @@ func TestAOneShotReadOfAnUnreapedPaneReturns(t *testing.T) {
 	t.Parallel()
 	stalled, release := make(chan struct{}), make(chan struct{})
 	unstalled(t, stalled, func() { close(release) }, func() {
-		if sessions, err := readSessions(stallingRun(stalled, release), func(int) error { return nil }); err != nil || len(sessions) != 1 {
-			t.Errorf("sessions %+v, %v; want the one ship", sessions, err)
+		var signaled []int
+		reap := func(pid int) error {
+			signaled = append(signaled, pid)
+			return nil
+		}
+		sessions, err := readSessions(stallingRun(stalled, release), reap)
+		if err != nil || len(sessions) != 1 || !slices.Equal(signaled, []int{serverPID}) {
+			t.Errorf("sessions %+v, %v, signaled %v; want the one ship and %d once", sessions, err, signaled, serverPID)
 		}
 	})
 }
@@ -91,8 +103,14 @@ func TestACrewReadOfAnUnreapedPaneReturns(t *testing.T) {
 	t.Parallel()
 	stalled, release := make(chan struct{}), make(chan struct{})
 	unstalled(t, stalled, func() { close(release) }, func() {
-		if _, err := crewFrom(stallingRun(stalled, release), "ship", func(int) error { return nil }); err != nil {
-			t.Error(err)
+		var signaled []int
+		reap := func(pid int) error {
+			signaled = append(signaled, pid)
+			return nil
+		}
+		_, err := crewFrom(stallingRun(stalled, release), "ship", reap)
+		if err != nil || !slices.Equal(signaled, []int{serverPID}) {
+			t.Errorf("%v, signaled %v; want %d once", err, signaled, serverPID)
 		}
 	})
 }
