@@ -421,7 +421,9 @@ test('Peek opens an event proposal with the untrusted summary, Mute rule by send
   git(proj, 'commit', '-q', '-m', 'base');
   const second = await launchShip(admiral, { fleet: 'zulu', harness: 'claude' });
   const secondClone = join(admiral.home, 'checkouts', second.session);
-  rmSync(secondClone, { recursive: true, force: true });
+  // The fake harness makes this directory as it starts, which would collide with the clone below.
+  await expect.poll(() => existsSync(secondClone)).toBe(true);
+  rmSync(secondClone,{ recursive: true, force: true });
   git(admiral.home, 'clone', '-q', '--shared', proj, secondClone);
   git(secondClone, 'checkout', '-q', '-b', `admiral/${second.session}`);
   writeFileSync(join(secondClone, 'fix.txt'), 'the fix\n');
