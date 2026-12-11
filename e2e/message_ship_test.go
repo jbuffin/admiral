@@ -18,7 +18,7 @@ func TestMessageShipWaitsForTheTurnThenAdmiralBotMayAnswerTheShipThatReplies(t *
 	if err := os.WriteFile(transcript, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w.writeCue("record", "bracketedpaste", sessionStartCue(transcript, "startup"), "mcp send", "mcp other", "mcp reply")
+	w.writeCue("record", "bracketedpaste", sessionStartCue(transcript, "startup"), "mcp send", "mcp other", "mcp reply", "mcp after")
 	w.proveGuard(chatFleet)
 	w.start()
 	// A ship has no ADMIRAL_PORT, so the test names this Admiral's: the default port is the engineer's own.
@@ -83,6 +83,10 @@ func TestMessageShipWaitsForTheTurnThenAdmiralBotMayAnswerTheShipThatReplies(t *
 	}
 	if r := c.mcpCall("reply", "message_ship", map[string]any{"ship": ship.Session, "text": "thank you"}); r.IsError {
 		t.Errorf("message_ship to the sender in its message's turn was refused: %s", r.text())
+	}
+	// Still refused after the reply, so the turn was running when the reply was accepted.
+	if r := c.mcpCall("after", "message_ship", map[string]any{"ship": other.Session, "text": "and you?"}); !r.IsError || !strings.Contains(r.text(), "can only read and talk") {
+		t.Errorf("message_ship to another ship after the reply = %+v, want the turn still refusing it", r)
 	}
 	wantStatuses(ship.Session+" delivered", ship.Session+" waiting")
 	holdThat(t, "the answer was typed into the sender's answered stop, or something reached the other ship", func() bool {
