@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -193,25 +192,18 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 	}
 	fake.Mute(work)
 	station := filepath.Join(home, "tmux.sock")
-	// Run asks for the fleets before it starts the set, so its call is held there: the set is not running yet.
-	entered, release := make(chan struct{}), make(chan struct{})
-	var held atomic.Bool
-	host, _ := sessionhost.StartAt(fake.Path, station, func() []string {
-		if held.CompareAndSwap(false, true) {
-			close(entered)
-			<-release
-		}
-		return []string{"work", "home"}
-	})
+	host, _ := sessionhost.StartAt(fake.Path, station, func() []string { return []string{"work", "home"} })
 	view, _, ok := sessionhost.TmuxServers(host)
 	if !ok {
 		t.Fatal("StartAt's host has no tmux servers")
 	}
 	set := view.(*sessionhost.Set)
 	set.ReadBound = 50 * time.Millisecond
-	tmuxtest.Go(t, host.Run)
-	t.Cleanup(func() { close(release) })
-	<-entered
+	ctx := tmuxtest.Go(t, host.Run)
+	// A launch before the set runs is refused, and Ready would wait on work's first read, which never lands.
+	if err := host.AwaitRead(ctx, "home"); err != nil {
+		t.Fatal(err)
+	}
 	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: host, Config: func() *config.Config { return cfg }}
 	request := Request{Fleet: "home", Harness: "claude", Dir: dir, Skill: Skill{Kind: "none"}}
 
