@@ -171,6 +171,30 @@ func TestOpenFromEnvRefusesALocatorItCannotReadAndRunsNoTmux(t *testing.T) {
 	}
 }
 
+// A command that runs tmux itself (crew) makes the choice OpenFromEnv makes.
+func TestOpenHomeFromEnvChoosesTheTmuxAsOpenFromEnvDoes(t *testing.T) {
+	root := t.TempDir()
+	named, _ := shimTmux(t, filepath.Join(root, "host"))
+	onPath, _ := shimTmux(t, filepath.Join(root, "path"))
+	t.Setenv("PATH", filepath.Join(root, "path"))
+	for name, tc := range map[string]struct{ locator, want string }{
+		"the locator's":              {spelled(named, "/s"), named},
+		"PATH's when it is gone":     {spelled(filepath.Join(root, "gone", "tmux"), "/s"), onPath},
+		"PATH's without a locator":   {"", onPath},
+		"none when it can't be read": {"screen:/bin/screen:/s", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			paneVars(t, map[string]string{"ADMIRAL_SESSION_HOST": tc.locator})
+
+			ops, tmux, err := OpenHomeFromEnv(root)
+
+			if tmux != tc.want || (err == nil) != (tc.want != "") || (ops == nil) != (tc.want == "") {
+				t.Errorf("OpenHomeFromEnv = ops %v, tmux %q, %v; want tmux %q", ops, tmux, err, tc.want)
+			}
+		})
+	}
+}
+
 // A ship launched by an older Admiral has only tmux's own two variables.
 func TestOpenFromEnvWithoutALocatorUsesThePathTmuxOnTheServerInTMUX(t *testing.T) {
 	dir := t.TempDir()
@@ -220,19 +244,23 @@ func TestPanesAdmiralStartsNameTheirSessionHost(t *testing.T) {
 	cases := []struct {
 		name  string
 		start func(s Server, dir string, argv []string) error
+		under string // a directory of the socket's, for a path that needs escaping
 	}{
 		{"StartSession", func(s Server, dir string, argv []string) error {
 			return s.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: argv, Anchor: true})
-		}},
+		}, ""},
 		{"StartCrew", func(s Server, dir string, argv []string) error {
 			if err := s.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: []string{"sleep", "60"}, Anchor: true}); err != nil {
 				return err
 			}
 			return s.StartCrew(CrewSpec{Session: "ship", Name: "scout", Harness: "claude", Dir: dir, Command: argv})
-		}},
+		}, ""},
 		{"StartDetached", func(s Server, dir string, argv []string) error {
 			return s.StartDetached("setup", 80, 24, nil, argv)
-		}},
+		}, ""},
+		{"a colon and a percent in the socket path", func(s Server, dir string, argv []string) error {
+			return s.StartDetached("setup", 80, 24, nil, argv)
+		}, "a:b%c"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -243,16 +271,23 @@ func TestPanesAdmiralStartsNameTheirSessionHost(t *testing.T) {
 			if err := os.Symlink(tmux, link); err != nil {
 				t.Fatal(err)
 			}
-			if strings.ContainsAny(link+sock, ":%") {
-				t.Fatalf("the expected locator is spelled unescaped, but %q or %q needs escaping", link, sock)
+			if c.under != "" {
+				sock = filepath.Join(dir, c.under, "s")
+				if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+					t.Fatal(err)
+				}
 			}
 			out := filepath.Join(dir, "env.out")
 			if err := c.start(NewServer(link, sock), dir, dumpThenSignal(tmux, sock, out)); err != nil {
 				t.Fatal(err)
 			}
 			env := dumped(t, tmux, sock, out)
-			if got, want := env["ADMIRAL_SESSION_HOST"], "tmux:"+link+":"+sock; got != want {
+			got := env["ADMIRAL_SESSION_HOST"]
+			if want := spelled(link, sock); got != want {
 				t.Errorf("ADMIRAL_SESSION_HOST = %q, want %q", got, want)
+			}
+			if binary, socket, err := parseLocator(got); err != nil || binary != link || socket != sock {
+				t.Errorf("parseLocator(%q) = %q, %q, %v; want %q, %q", got, binary, socket, err, link, sock)
 			}
 			if env["ADMIRAL_PANE"] == "" {
 				t.Error("the pane's process has no ADMIRAL_PANE")
@@ -260,15 +295,16 @@ func TestPanesAdmiralStartsNameTheirSessionHost(t *testing.T) {
 		})
 	}
 
-	t.Run("a binary named without its path gives no locator", func(t *testing.T) {
-		paneVars(t, nil)
+	t.Run("a binary named without its path hides the locator the server inherited", func(t *testing.T) {
+		paneVars(t, map[string]string{"ADMIRAL_SESSION_HOST": "tmux:/stale/tmux:/stale/s"})
 		dir, sock := tmuxRig(t, tmux)
 		out := filepath.Join(dir, "env.out")
 		if err := NewServer("tmux", sock).StartDetached("setup", 80, 24, nil, dumpThenSignal(tmux, sock, out)); err != nil {
 			t.Fatal(err)
 		}
-		if got, ok := dumped(t, tmux, sock, out)["ADMIRAL_SESSION_HOST"]; ok && got != "" {
-			t.Errorf("ADMIRAL_SESSION_HOST = %q, want none", got)
+		// OpenFromEnv reads an empty value as none: paneVars sets it so in TestOpenFromEnvWithoutALocator*.
+		if got, ok := dumped(t, tmux, sock, out)["ADMIRAL_SESSION_HOST"]; !ok || got != "" {
+			t.Errorf("ADMIRAL_SESSION_HOST = %q (set %v), want it set and empty", got, ok)
 		}
 	})
 }

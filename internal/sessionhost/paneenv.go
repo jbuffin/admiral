@@ -15,10 +15,9 @@ import (
 const (
 	SocketEnv = "ADMIRAL_TMUX_SOCKET"
 	PaneEnv   = "ADMIRAL_PANE"
+	// SessionHostEnv holds the locator of the host that started the pane, so an in-pane command runs its tmux, not the first on the pane's PATH.
+	SessionHostEnv = "ADMIRAL_SESSION_HOST"
 )
-
-// sessionHostEnv holds the locator of the host that started the pane, so an in-pane command runs its tmux, not the first on the pane's PATH.
-const sessionHostEnv = "ADMIRAL_SESSION_HOST"
 
 const locatorScheme = "tmux:"
 
@@ -125,9 +124,10 @@ func (s Server) paneEnvArgs(session, pane string) ([]string, error) {
 		return nil, err
 	}
 	args := []string{"-e", SocketEnv + "=" + s.socket, "-e", PaneEnv + "=" + pane, "-e", "TMUX_TMPDIR=" + dir}
-	// A relative path would mean something else in the pane's directory.
+	// A relative path would mean something else in the pane's directory; the empty value then hides an inherited locator.
+	locator := ""
 	if filepath.IsAbs(s.tmux) && filepath.IsAbs(s.socket) {
-		args = append(args, "-e", sessionHostEnv+"="+locatorFor(s.tmux, s.socket))
+		locator = locatorFor(s.tmux, s.socket)
 	}
-	return args, nil
+	return append(args, "-e", SessionHostEnv+"="+locator), nil
 }

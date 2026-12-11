@@ -215,24 +215,53 @@ func Open(home string, fleets func() []string) Ops { return newTmuxOps(home, fle
 // ADMIRAL_SESSION_HOST names the tmux and the server; a pane without it gets the tmux on PATH and CurrentSocket.
 // Its calls by name see only that server, so they cannot report a name also held on another. It starts no session.
 func OpenFromEnv() (Ops, PaneID, error) {
-	tmux, socket := "", CurrentSocket()
-	if locator := os.Getenv(sessionHostEnv); locator != "" {
-		var err error
-		if tmux, socket, err = parseLocator(locator); err != nil {
-			return nil, "", err
-		}
+	tmux, socket, err := envLocator()
+	if err != nil {
+		return nil, "", err
+	}
+	if socket == "" {
+		socket = CurrentSocket()
 	}
 	pane, err := PaneAt(socket, CurrentPane())
 	if err != nil {
 		return nil, "", err
 	}
 	o := newTmuxOps("", nil)
-	// An upgrade can remove the binary a long-lived pane was started with; the PATH one then still reaches the server.
-	if tmux != "" && !noBinary(tmux) {
+	if tmux != "" {
 		o.tmux, o.missing = tmux, false
 	}
 	o.only = socket
 	return o, pane, nil
+}
+
+// OpenHomeFromEnv is Open(home, nil) for an in-pane command that also runs tmux itself, with the tmux both run, chosen as OpenFromEnv chooses it.
+func OpenHomeFromEnv(home string) (Ops, string, error) {
+	tmux, _, err := envLocator()
+	if err != nil {
+		return nil, "", err
+	}
+	if tmux == "" {
+		if tmux, err = FindTmux(); err != nil {
+			return nil, "", errors.New("tmux not found on PATH")
+		}
+	}
+	return tmuxOps{tmux: tmux, home: home}, tmux, nil
+}
+
+// envLocator reads the pane's locator, both "" without one; tmux is also "" when its binary is gone.
+func envLocator() (tmux, socket string, err error) {
+	locator := os.Getenv(SessionHostEnv)
+	if locator == "" {
+		return "", "", nil
+	}
+	if tmux, socket, err = parseLocator(locator); err != nil {
+		return "", "", err
+	}
+	// An upgrade can remove the binary a long-lived pane was started with; the PATH one then still reaches the server.
+	if noBinary(tmux) {
+		tmux = ""
+	}
+	return tmux, socket, nil
 }
 
 // Start gives the server's SessionHost, not yet connected: Run connects it. fleets is read live.
