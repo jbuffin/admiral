@@ -90,6 +90,9 @@ func TestADockRemovedDuringAHandFailsTheHandAndLeavesTheShipLive(t *testing.T) {
 	r.s.Launcher.Config().Fleets[0].Harnesses = nil
 	r.endTurn(t)
 
+	if len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) == 0 {
+		t.Error("the failed hand has no record")
+	}
 	if !r.afloat() {
 		t.Fatal("the ship was stopped for a relaunch that could not happen")
 	}

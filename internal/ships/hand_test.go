@@ -434,7 +434,7 @@ func TestHandToCommodoreFailsWhenAPaneOptionChangesDuringThePromptedTurn(t *test
 			r.endTurn(t)
 
 			got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
-			if reason, _ := got[0]["reason"].(string); len(got) != 1 || !strings.Contains(reason, c.field) {
+			if len(got) != 1 || !strings.Contains(fmt.Sprint(got[0]["reason"]), c.field) {
 				t.Errorf("handing_failed records = %v, want one naming %q", got, c.field)
 			}
 			if !r.afloat() {
@@ -456,7 +456,7 @@ func TestAHandingMarkAdmiralHoldsNoEntryForIsClearedAndFails(t *testing.T) {
 	r.s.settleWG.Wait()
 
 	got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
-	if reason, _ := got[0]["reason"].(string); len(got) != 1 || !strings.Contains(reason, "lost track") {
+	if len(got) != 1 || !strings.Contains(fmt.Sprint(got[0]["reason"]), "lost track") {
 		t.Errorf("handing_failed records = %v, want one saying Admiral lost track", got)
 	}
 	if mark := r.options(t, "saltpaw")["handing"]; mark != "" {
