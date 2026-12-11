@@ -15,15 +15,18 @@ permissions:
 jobs:
   guard:
     name: flake-guard-${{ matrix.name }}
-    runs-on: ${{ matrix.name }}-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           # Each side takes its main job's -short. The Go e2e suite runs on macOS only.
           - name: ubuntu
+            # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.55.0 has no WebKit for. Move both together.
+            runner: ubuntu-24.04
             flags: -short -e2e=false
           - name: macos
+            runner: macos-latest
             flags: ""
     env:
       BASE: ${{ github.event.pull_request.base.sha }}

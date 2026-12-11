@@ -20,7 +20,8 @@ permissions:
 
 jobs:
   ubuntu:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.55.0 has no WebKit for. Move both together.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -39,7 +40,8 @@ jobs:
   # under WebKit, so macOS keeps only the @critical journeys.
   playwright:
     name: playwright-${{ matrix.shard }}
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.55.0 has no WebKit for. Move both together.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:

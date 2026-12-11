@@ -67,6 +67,8 @@ Every Go e2e test owns its home, tmux socket and port, so the tests run in paral
 
 GitHub's `macos-latest` runner has 3 CPU cores and 7 GB ([runner specs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)), and races that this Mac's 16 cores hide show up there. A race fails only some runs. The flake guard repeats only the tests a pull request changes, so before you merge a change to waits, to parallelism, or a race fix in production code, also run the macOS workflow on your branch 2–3 times: `gh workflow run macos.yml --ref <branch>` (or Run workflow on the Actions tab), then `gh run watch`. A red run is a bug to fix, never a rerun. Loading this Mac with CPU hogs, even with `GOMAXPROCS=3`, passed 10 runs out of 10 while the runner failed about half of main's pushes, so it is no stand-in for the runner.
 
+The Ubuntu runner image is pinned (`macos-latest` is the one image that is not), and bumping a pinned image is its own PR, proven green on the runners.
+
 The Go e2e suite has one clock, `go test -timeout` (`E2E_TIMEOUT`, 20m). A request or wait has no budget of its own: it blocks on `testCtx(t)`, which ends shortly before that deadline, so a slow machine is slow but not red. Wait with `eventually` or `until` in `e2e/deadline_test.go`. A test that hangs fails near the deadline after logging every live Admiral's stderr and goroutine stacks (they get SIGQUIT), and a watchdog does the same just before the binary's timeout panic. Keep a fixed time only where Admiral's own timeout is the behavior under test, set short through its variable below.
 
 The e2e harness shortens Admiral's production delays through environment variables that take a Go duration (`internal/delay`):
