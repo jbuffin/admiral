@@ -60,18 +60,19 @@ const scopeLine = (n: Pick<CrewNote, 'scope' | 'repo'>) => (n.scope === 'repo' ?
 
 const shown = (text: string) => markHidden(text).text;
 
-const scopeName = (s: NoteScope) => shown(`${s.member} · ${scopeLine(s)}`);
+export const scopeName = (s: NoteScope) => shown(`${s.member} · ${scopeLine(s)}`);
 
 type SavedLine = NoteScope & { line: string };
 type Replacing = SavedLine & { text: string };
 
 const lineKey = (l: SavedLine) => JSON.stringify([scopeKey(l), l.line]);
 
-function Replaced({ line }: { line: string }) {
+export function SavedFact({ line, label }: { line: string; label?: string }) {
   const { stamp, fact } = splitNote(shown(line));
   return (
     <div class="inbox-why">
-      <b>Replaces:</b> {stamp ? <span class="crew-note-stamp">{stamp}</span> : null}
+      {label ? <b>{label} </b> : null}
+      {stamp ? <span class="crew-note-stamp">{stamp}</span> : null}
       <MarkdownView src={fact} variant="approval" />
     </div>
   );
@@ -100,7 +101,7 @@ function NoteText({ n, edited }: { n: CrewNote; edited?: NoteEdit }) {
       </span>
       <span class="inbox-eyebrow">{scopeLine(cur)}</span>
       <MarkdownView src={cur.note} variant="approval" class="inbox-why" />
-      {n.replaces !== null && <Replaced line={n.replaces} />}
+      {n.replaces !== null && <SavedFact label="Replaces:" line={n.replaces} />}
       <Check n={n} />
     </>
   );

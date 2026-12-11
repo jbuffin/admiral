@@ -100,6 +100,35 @@ export function readCrewMember(raw: unknown): CrewMemberItem {
   return { ...readCrewNotes(raw), member: str(o.member), role: str(o.role), ad_hoc_run: str(o.ad_hoc_run), definition: str(o.definition) };
 }
 
+export interface ConsolidationChange extends NoteScope {
+  id: string;
+  type: 'merge' | 'remove' | 'reword';
+  lines: string[];
+  note: string;
+  source: 'text' | 'judge';
+}
+
+export interface Consolidation {
+  judged: boolean;
+  /** The scopes the judge has yet to look at. */
+  processing: NoteScope[];
+  changes: ConsolidationChange[];
+}
+
+export function readConsolidation(raw: unknown): Consolidation {
+  const o = obj(raw);
+  const seen = new Set<string>();
+  const changes = (Array.isArray(o.changes) ? o.changes : []).map(obj).flatMap((c): ConsolidationChange[] => {
+    const id = str(c.id);
+    const type = c.type;
+    const lines = (Array.isArray(c.lines) ? c.lines : []).filter((l): l is string => typeof l === 'string');
+    if (!id || seen.has(id) || (type !== 'merge' && type !== 'remove' && type !== 'reword') || lines.length === 0) return [];
+    seen.add(id);
+    return [{ id, type, ...readScopes([c])[0], lines, note: str(c.note), source: c.source === 'text' ? 'text' : 'judge' }];
+  });
+  return { judged: o.judged === true, processing: readScopes(o.processing), changes };
+}
+
 export type NoteDecision = 'keep' | 'drop' | 'edit';
 export interface NoteEdit {
   note: string;

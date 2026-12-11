@@ -12,6 +12,7 @@ import { usePollUntil } from './hooks/poll';
 import { ModelSelect } from './LaunchPickers';
 import { MarkdownView } from './MarkdownView';
 import { crewPath, go, loc } from './router';
+import { peekPath } from './shipAddress';
 import { Sheet } from './Sheet';
 import { SkillPicker } from './SkillPicker';
 import { onlyOn } from './stations';
@@ -886,6 +887,16 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
     { everyMs: 1000 },
   );
 
+  // Tagged with its fleet, so it doesn't follow a switch to another.
+  const [consolidated, setConsolidated] = useState<{ fleet: string; error?: string } | null>(null);
+  const consolidate = async () => {
+    setConsolidated(null);
+    const r = await call<{ id: string }>('POST', crewApi(at, '', '/notes/consolidate'), {});
+    if (!r.ok) setConsolidated({ fleet: at.key, error: r.error });
+    else if (r.data.id) go(peekPath({ session: '_admiral', item: r.data.id }), search);
+    else setConsolidated({ fleet: at.key });
+  };
+
   const adding = name === null && new URLSearchParams(loc.value.search).get('add') === '1';
   const toList = (replace = false) => go('/app/crew', search, replace);
   const openAdd = () => go('/app/crew', `${search}${search ? '&' : '?'}add=1`);
@@ -977,9 +988,21 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
           <div class="crew-list">
             <div class="crew-toolbar">
               {dock}
-              <Button label="Add crew" onClick={openAdd} />
-              <Button label="Import" onClick={() => setImporting((v) => !v)} />
+              <div class="crew-toolbar-actions">
+                <Button label="Add crew" onClick={openAdd} />
+                <Button label="Import" onClick={() => setImporting((v) => !v)} />
+                <Button label="Consolidate crew notes" class="crew-consolidate" onClick={consolidate} />
+              </div>
             </div>
+            {consolidated?.fleet !== at.key ? null : consolidated.error ? (
+              <p class="alert" role="alert">
+                {consolidated.error}
+              </p>
+            ) : (
+              <p class="line" role="status">
+                Nothing needs consolidating.
+              </p>
+            )}
             {checking && data.members.some(attached) ? <p class="muted">Checking for updates</p> : null}
             {importing ? <CrewImport fleet={at} harness={harness} reload={load} onClose={() => setImporting(false)} /> : null}
             {data.members.length === 0 && data.errors.length === 0 ? <p class="line">No crew members yet.</p> : null}
