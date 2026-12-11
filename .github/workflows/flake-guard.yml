@@ -26,7 +26,8 @@ jobs:
           - name: macos
             flags: ""
     env:
-      RANGE: -base ${{ github.event.pull_request.base.sha }} -head ${{ github.event.pull_request.head.sha }}
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
     steps:
       # The selector needs the merge base, which a shallow clone does not have.
       - uses: actions/checkout@v4
@@ -36,7 +37,7 @@ jobs:
         with:
           go-version-file: go.mod
       - id: select
-        run: go run ./cmd/flakeguard -list $RANGE ${{ matrix.flags }}
+        run: go run ./cmd/flakeguard -list -base "$BASE" -head "$HEAD" ${{ matrix.flags }}
       - uses: actions/setup-node@v4
         if: steps.select.outputs.selected == 'true'
         with:
@@ -56,7 +57,7 @@ jobs:
         run: npx playwright install --with-deps webkit
         working-directory: web
       - if: steps.select.outputs.selected == 'true'
-        run: go run ./cmd/flakeguard $RANGE ${{ matrix.flags }}
+        run: go run ./cmd/flakeguard -base "$BASE" -head "$HEAD" ${{ matrix.flags }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

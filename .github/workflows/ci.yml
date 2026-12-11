@@ -38,7 +38,12 @@ jobs:
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.
   playwright:
+    name: playwright-${{ matrix.shard }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -55,10 +60,10 @@ jobs:
       - run: make build
       - run: npx playwright install --with-deps webkit
         working-directory: web
-      - run: npm --prefix web run e2e
+      - run: npm --prefix web run e2e -- --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-traces-ubuntu
+          name: playwright-traces-ubuntu-${{ matrix.shard }}
           path: web/test-results/
           if-no-files-found: ignore
