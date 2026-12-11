@@ -408,6 +408,27 @@ func (o serverOps) Paste(ctx context.Context, pane PaneID, text string, keepLF b
 	return paneError(o.srv.pasteText(ctx, "admiral-resume-", string(pane), text, keepLF))
 }
 
+func (o serverOps) SendBytes(ctx context.Context, pane PaneID, raw []byte) error {
+	if err := needPane(pane); err != nil {
+		return err
+	}
+	var cmds [][]string
+	for len(raw) > 0 {
+		n := min(256, len(raw))
+		cmds = append(cmds, hexKeys(string(pane), raw[:n]))
+		raw = raw[n:]
+	}
+	if len(cmds) == 0 {
+		return nil
+	}
+	for _, args := range batches(cmds) {
+		if _, err := o.paneCallOn(ctx, o.typing(), call{args: args}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (o serverOps) SendText(ctx context.Context, pane PaneID, text string) error {
 	if err := needPane(pane); err != nil {
 		return err

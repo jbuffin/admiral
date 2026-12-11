@@ -46,10 +46,24 @@ func (b *TmuxBatch) Mode(pane string) int {
 	return b.add("display-message -p -t " + pane + " '" + modeFormat + "'")
 }
 
+// PaneState replies in paneStateFormat.
+func (b *TmuxBatch) PaneState(pane string) int {
+	return b.add("display-message -p -t " + pane + " '" + paneStateFormat + "'")
+}
+
 func (b *TmuxBatch) Screen(pane string) int { return b.add("capture-pane -p -e -t " + pane) }
 
 func (b *TmuxBatch) Scrollback(pane string, lines int) int {
 	return b.add(fmt.Sprintf("capture-pane -p -e -S -%d -E -1 -t %s", lines, pane))
+}
+
+// hexKeys is the send-keys that puts raw into the pane's input byte for byte.
+func hexKeys(pane string, raw []byte) []string {
+	args := []string{"send-keys", "-H", "-t", pane}
+	for _, c := range raw {
+		args = append(args, fmt.Sprintf("%02x", c))
+	}
+	return args
 }
 
 func (b *TmuxBatch) SendBytes(pane string, raw []byte, chunk int) {

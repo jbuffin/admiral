@@ -163,6 +163,8 @@ type Ops interface {
 	ReadSessionOption(ctx context.Context, session, name string) (string, error)
 	// PasteMessage pastes text as one bracketed paste, then presses Enter.
 	PasteMessage(ctx context.Context, pane PaneID, text string) error
+	// SendBytes puts raw into the pane input byte for byte, as a terminal sends it.
+	SendBytes(ctx context.Context, pane PaneID, raw []byte) error
 	// SendText types text as it is.
 	SendText(ctx context.Context, pane PaneID, text string) error
 	SendKey(ctx context.Context, pane PaneID, key Key) error

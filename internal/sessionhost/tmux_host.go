@@ -18,6 +18,8 @@ type tmuxHost struct {
 	host    *Host // the station's
 	set     *Set  // nil without a tmux binary
 	view    Servers
+	focus   *focusDesk
+	joins   *joins
 	started atomic.Bool // Run was called
 }
 
@@ -29,6 +31,8 @@ func hostOver(ops tmuxOps) *tmuxHost {
 	h := &tmuxHost{tmuxOps: ops}
 	home := ops.home
 	h.host = New(h.tmux, socketIn(home))
+	h.focus, h.joins = newFocusDesk(h.tmux), newJoins(h.tmux)
+	h.host.focus = h.focus
 	if h.missing {
 		h.view = StationOnly(h.host)
 	} else {

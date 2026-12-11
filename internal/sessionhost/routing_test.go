@@ -48,7 +48,6 @@ func TestServerRefusesAnEncodedPaneID(t *testing.T) {
 		"ReadPaneStartCommand": func(p string) error { _, err := s.ReadPaneStartCommand(ctx, p); return err },
 		"ReadPanePID":          func(p string) error { _, err := s.ReadPanePID(ctx, p); return err },
 		"ReadPaneFacts":        func(p string) error { _, _, _, err := s.ReadPaneFacts(ctx, p); return err },
-		"GrowWindow":           func(p string) error { _, err := s.GrowWindow(ctx, p, 100, 30); return err },
 		"PasteBuffer":          func(p string) error { return s.PasteBuffer(ctx, p, "buf", false) },
 		"PasteMessage":         func(p string) error { return s.PasteMessage(ctx, p, "text") },
 		"CapturePane":          func(p string) error { _, err := s.CapturePane(ctx, p); return err },

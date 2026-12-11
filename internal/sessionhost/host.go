@@ -258,6 +258,8 @@ type Host struct {
 	alwaysReset bool
 	// forward gets every event too; a Set merges them.
 	forward func(Event)
+	// focus, when set, hears every pane's state at each read.
+	focus *focusDesk
 	// onRead runs after each successful read.
 	onRead func()
 	// onFirst gets the first read's session names before anything can list them.
@@ -431,7 +433,7 @@ func (h *Host) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, c := range []string{"set-option -g history-limit 10000", hook} {
+	for _, c := range []string{"set-option -g history-limit 10000", "set-option -g focus-events on", hook} {
 		if _, err := h.command(ctx, c); err != nil {
 			return err
 		}
@@ -528,6 +530,12 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	}
 	h.set(next, unreadable, partial, true)
 	h.once.Do(func() { close(h.ready) })
+	if h.focus != nil {
+		// A failure here is the control connection's, which the next command reports.
+		if lines, err := h.command(ctx, "list-panes -a -F '"+paneStateFormat+"'"); err == nil {
+			h.focus.read(ctx, h.sock, lines)
+		}
+	}
 	if h.onRead != nil {
 		h.onRead()
 	}

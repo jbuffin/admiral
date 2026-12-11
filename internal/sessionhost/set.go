@@ -182,6 +182,7 @@ func (s *Set) probeServer(ctx context.Context, sock string) (probeResult, error)
 func (s *Set) newMember(sock string) *member {
 	h := New(s.tmux, sock)
 	h.home, h.pollEvery, h.retryEvery, h.alwaysReset, h.forward = s.home, s.pollEvery, s.retryEvery, true, s.publish
+	h.focus = s.station.focus
 	m := &member{host: h}
 	h.onRead = func() {
 		s.mu.Lock()

@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -314,6 +315,20 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		}
 	})
 
+	sub(t, "raw bytes arrive byte for byte and in order", factory, bot, func(t *testing.T, r *rig) {
+		s := r.startTerm("raw")
+		r.join(s.pane, "input to a viewed pane")
+		// Longer than one tmux command carries.
+		want := "\x1b[A\x00\xff;'\"$-é" + strings.Repeat("0123456789", 2000) + "end"
+		if err := r.h.SendBytes(r.ctx, s.pane, []byte(want)); err != nil {
+			t.Fatalf("SendBytes: %v", err)
+		}
+		s.await("the raw bytes", func() bool { return len(s.received()) >= len(want) })
+		if got := s.received(); got != want {
+			t.Errorf("the pane received %d bytes starting %.60q, want %d starting %.60q", len(got), got, len(want), want)
+		}
+	})
+
 	sub(t, "a ring in a viewed pane is a Bell event and a bell stamp", factory, bot, func(t *testing.T, r *rig) {
 		ch := r.subscribe()
 		s := r.startTerm("ringer")
@@ -427,7 +442,8 @@ func terminal(t *testing.T, factory Factory, bot string) {
 			t.Errorf("session after exit = dead %v status %d, want dead with 3", got.PaneDead, got.ExitStatus)
 		}
 		after := r.join(s.pane, "the last screen of a dead pane")
-		if got := after.Snapshot().Screen; !strings.Contains(unrow(got), "<last words>") {
+		// tmux's exit banner scrolls the top row into the scrollback.
+		if got := after.Snapshot().Scrollback + after.Snapshot().Screen; !strings.Contains(unrow(got), "<last words>") {
 			t.Errorf("a dead pane's snapshot = %q, want its last words", got)
 		}
 		select {
@@ -444,6 +460,16 @@ func terminal(t *testing.T, factory Factory, bot string) {
 			case <-r.ctx.Done():
 				t.Fatalf("Done of the View %s did not close when its session was killed", name)
 			}
+			for open := true; open; {
+				select {
+				case _, open = <-view.Output():
+				case <-r.ctx.Done():
+					t.Fatalf("Output of the View %s did not close after Done", name)
+				}
+			}
+		}
+		if _, err := r.h.Join(r.ctx, s.pane); !errors.Is(err, sessionhost.ErrPaneGone) {
+			t.Errorf("Join of a killed pane = %v, want ErrPaneGone", err)
 		}
 	})
 }
