@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -249,7 +251,7 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 				return nil, nil, invalid("note %s is still processing, so it takes no decision", nid)
 			}
 		}
-		answers := map[string]crewNoteAnswer{}
+		answers := dismissedAnswers(o)
 		var writes []crewapi.NoteWrite
 		var ids []string
 		var kept []CrewNote
@@ -393,7 +395,7 @@ func (s *Service) dropCrewNotes(id string) error {
 	err := s.writeAnswered(AdmiralSession, id, KindCrewNotes, func(it Item) (any, []outcomes.Record, error) {
 		from = it
 		o, _ := it.CrewObject()
-		answers := map[string]crewNoteAnswer{}
+		answers := dismissedAnswers(o)
 		var recs []outcomes.Record
 		var ferr error
 		if fleet, ferr = s.crewFleet(o); ferr != nil {
@@ -421,6 +423,92 @@ func (s *Service) dropCrewNotes(id string) error {
 		s.Refresh()
 	}
 	return err
+}
+
+// dismissedAnswers starts an answer file's notes with the ones dismissed before it, each a drop.
+func dismissedAnswers(o CrewObject) map[string]crewNoteAnswer {
+	answers := map[string]crewNoteAnswer{}
+	for _, n := range o.Dismissed {
+		answers[n.ID] = crewNoteAnswer{Decision: "drop"}
+	}
+	return answers
+}
+
+// DismissCrewNote drops one proposal of a crew_notes item now, writing nothing to the fleet's crew. The note leaves the
+// item for good; dismissing its last note answers the item the way Remove would. answered says which happened.
+func (s *Service) DismissCrewNote(id, noteID string) (answered bool, err error) {
+	if !idPattern.MatchString(id) {
+		return false, ErrNotFound
+	}
+	s.answerMu.Lock()
+	defer s.answerMu.Unlock()
+	proposalMu.Lock()
+	defer proposalMu.Unlock()
+	dir, err := openShipDir(s.Home, AdmiralSession)
+	if err != nil {
+		return false, ErrNotFound
+	}
+	it, err := ReadItem(dir, AdmiralSession, id)
+	done := Answered(dir, id)
+	dir.Close()
+	switch {
+	case err != nil:
+		return false, ErrNotFound
+	case it.Kind != KindCrewNotes:
+		return false, invalid("item %s is a %s, not crew notes", id, it.Kind)
+	case done:
+		return false, ErrAnswered
+	}
+	o, _ := it.CrewObject()
+	at := slices.IndexFunc(o.Notes, func(n CrewNote) bool { return n.ID == noteID })
+	if at < 0 {
+		return false, invalid("the item has no note %q", noteID)
+	}
+	n := o.Notes[at]
+	rec := notesRecord(it, o, n, "drop")
+	n.Check, n.CheckRef, n.CheckItem, n.Status = "", "", "", ""
+	o.Notes = slices.Delete(slices.Clone(o.Notes), at, at+1)
+	o.Dismissed = append(o.Dismissed, n)
+	if len(o.Notes) == 0 {
+		err = s.writeAnsweredLocked(AdmiralSession, id, KindCrewNotes, func(Item) (any, []outcomes.Record, error) {
+			file := struct {
+				Version  int                       `json:"version"`
+				ID       string                    `json:"id"`
+				Kind     string                    `json:"kind"`
+				Answered string                    `json:"answered"`
+				Notes    map[string]crewNoteAnswer `json:"notes"`
+			}{1, id, KindCrewNotes, time.Now().UTC().Format(time.RFC3339), dismissedAnswers(o)}
+			return file, []outcomes.Record{rec}, nil
+		})
+		if err == nil {
+			s.Refresh()
+		}
+		return err == nil, err
+	}
+	// The labels left stand: dropping a note frees no saved line, so only the room it needed goes.
+	o.OverCap = checkNotes(s.Home, o.Fleet, it, slices.Clone(o.Notes))
+	b, err := withCrewObject(it, o)
+	if err != nil {
+		return false, err
+	}
+	if err := allowrules.WriteFile(filepath.Join(s.Home, "inbox", AdmiralSession, id+".json"), b); err != nil {
+		return false, err
+	}
+	if s.Outcomes != nil {
+		s.Outcomes.Enqueue(rec, nil)
+	}
+	s.Refresh()
+	return false, nil
+}
+
+func (s *Service) serveDismissCrewNote(w http.ResponseWriter, r *http.Request) {
+	id, note := r.PathValue("id"), r.PathValue("note")
+	answered, err := s.DismissCrewNote(id, note)
+	if err != nil || answered {
+		respond(w, AdmiralSession, id, ReviewResult{}, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"dismissed": note})
 }
 
 func (s *Service) serveCrewNotes(w http.ResponseWriter, r *http.Request) {

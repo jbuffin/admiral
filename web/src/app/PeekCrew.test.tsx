@@ -55,7 +55,7 @@ const note = (id: string, member: string, over: Record<string, unknown> = {}) =>
 function Notes({ e, fold }: { e: Entry; fold: (t: string) => void }) {
   const acting = useActing(e, fold, lockedBy);
   const state = useCrewNotes(e);
-  return <CrewNotesBody entry={e} acting={acting} state={state} decided={() => undefined} />;
+  return <CrewNotesBody entry={e} acting={acting} state={state} decided={() => undefined} fold={fold} />;
 }
 
 const notes = (id: string, list: unknown[]) => entry(id, { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: list } });
@@ -749,4 +749,38 @@ test('a refused saved change keeps its error in sight when its group is closed',
   press('ada · Fleet');
   expect(screen.getAllByRole('alert')).toHaveLength(1);
   expect(screen.getByRole('alert').textContent).toContain('that line is gone');
+});
+
+test('the X on a card dismisses that note alone, and Send then decides only the notes left', async () => {
+  const sent = serve((path) => new Response(JSON.stringify(path.endsWith('/dismiss') ? { dismissed: 'n2' } : {})));
+  const fold = vi.fn();
+  render(<Notes e={notes('cn-dismiss', [note('n1', 'scout'), note('n2', 'ada')])} fold={fold} />);
+  press('Dismiss note 2', card(2));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Note card 2' })).toBeNull());
+  expect(sent).toEqual([{ path: '/api/v1/inbox/_admiral/cn-dismiss/crew-notes/n2/dismiss', body: undefined }]);
+  expect(fold).not.toHaveBeenCalled();
+  expect(card(1)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'ada' })).toBeNull();
+
+  await ready();
+  press('Send');
+  await waitFor(() => expect(sent.map((s) => s.body)).toEqual([undefined, { notes: { n1: { decision: 'keep' } } }]));
+});
+
+test('dismissing the last note folds the item the server answered', async () => {
+  serve(() => new Response(JSON.stringify({ answered: 'cn-dismiss-last' })));
+  const fold = vi.fn();
+  render(<Notes e={notes('cn-dismiss-last', [note('n1', 'scout')])} fold={fold} />);
+  press('Dismiss note 1', card(1));
+  await waitFor(() => expect(fold).toHaveBeenCalledWith('Crew notes dismissed'));
+});
+
+test('a refused dismissal keeps the card and shows why on it', async () => {
+  serve(() => new Response(JSON.stringify({ error: 'item cn-dismiss-refused is already answered' }), { status: 409 }));
+  const fold = vi.fn();
+  render(<Notes e={notes('cn-dismiss-refused', [note('n1', 'scout'), note('n2', 'ada')])} fold={fold} />);
+  press('Dismiss note 1', card(1));
+  await waitFor(() => expect(within(card(1)).getByRole('alert').textContent).toBe('item cn-dismiss-refused is already answered'));
+  expect(card(2)).toBeTruthy();
+  expect(fold).not.toHaveBeenCalled();
 });

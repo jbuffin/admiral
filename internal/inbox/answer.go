@@ -119,6 +119,11 @@ func (s *Service) writeAnswered(session, id, kind string, build func(Item) (file
 		proposalMu.Lock()
 		defer proposalMu.Unlock()
 	}
+	return s.writeAnsweredLocked(session, id, kind, build)
+}
+
+// writeAnsweredLocked is writeAnswered for a caller that holds answerMu, and proposalMu for the AdmiralSession.
+func (s *Service) writeAnsweredLocked(session, id, kind string, build func(Item) (file any, recs []outcomes.Record, err error)) error {
 	dir, err := openShipDir(s.Home, session)
 	if err != nil {
 		return ErrNotFound

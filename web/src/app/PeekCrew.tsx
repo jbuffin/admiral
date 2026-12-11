@@ -4,10 +4,11 @@ import { byScope, createNoteDecisions, crewMemberFold, missionFold, type Mission
 import { Actions, Button } from './Button';
 import { MarkdownView } from './MarkdownView';
 import { crewApi, type CrewData, normalizeCrew, splitNote } from './crew';
-import { call } from './api';
+import { call, SLOW_TIMEOUT_MS } from './api';
 import { localFleet } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { type Acting, Failure, itemKey } from './PeekItem';
+import { itemApi } from './shipAddress';
 
 // Every string below was written by a ship and never renders as HTML: markdown goes through MarkdownView, whose renderer parses no raw HTML.
 
@@ -20,7 +21,12 @@ export const readCrew = (entry: Entry): CrewMemberItem => readCrewMember(entry.i
 
 export function useCrewNotes(entry: Entry) {
   const raw = entry.item?.kind === 'crew_notes' ? entry.item.crew_notes : undefined;
-  const item = useMemo(() => readCrewNotes(raw), [raw]);
+  // A dismissed note leaves at once; the server's next item no longer holds it.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const item = useMemo(() => {
+    const read = readCrewNotes(raw);
+    return gone.size === 0 ? read : { ...read, notes: read.notes.filter((n) => !gone.has(n.id)) };
+  }, [raw, gone]);
   const made = useRef(new Map<string, Sent>()).current;
   const d = createNoteDecisions(item.notes, made);
   const [, setRev] = useState(0);
@@ -45,7 +51,8 @@ export function useCrewNotes(entry: Entry) {
   );
   const crew = raw !== undefined && !url ? ('failed' as const) : read;
   const loading = !!url && read === undefined;
-  return { item, d, drafts, setDrafts, marks, setMarks, replacing, setReplacing, sent, crew, loading, changed: () => setRev((n) => n + 1) };
+  const dismissed = (id: string) => setGone((g) => new Set(g).add(id));
+  return { item, d, drafts, setDrafts, marks, setMarks, replacing, setReplacing, sent, crew, loading, dismissed, changed: () => setRev((n) => n + 1) };
 }
 export type CrewNotesState = ReturnType<typeof useCrewNotes>;
 
@@ -202,8 +209,15 @@ function Header({ label, open, toggle }: { label: string; open: boolean; toggle:
   return <Button local variant="quiet" class="crew-group" label={label} expanded={open} onClick={toggle} />;
 }
 
-export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { entry: Entry; acting: Acting; state: CrewNotesState; decided: () => void }) {
-  const { item, d, drafts, setDrafts, marks, replacing, sent, crew, loading, changed } = state;
+const DISMISS_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" fill="none" />
+  </svg>
+);
+
+export function CrewNotesBody({ entry, acting, state, decided: closeRemove, fold }: { entry: Entry; acting: Acting; state: CrewNotesState; decided: () => void; fold: (text: string) => void }) {
+  const { item, d, drafts, setDrafts, marks, replacing, sent, crew, loading, changed, dismissed } = state;
+  const [dismissError, setDismissError] = useState<{ id: string; error: string }>();
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [savedOpen, setSavedOpen] = useState(false);
   const off = acting.busy || acting.locked;
@@ -285,6 +299,17 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
     return acting.run('crew-notes', answer, () => text);
   };
 
+  const dismiss = async (n: CrewNote) => {
+    if (acting.note === n.id) acting.clear();
+    setDismissError(undefined);
+    closeRemove();
+    const r = await call<{ answered?: string }>('POST', itemApi(entry, entry.id!, `/crew-notes/${encodeURIComponent(n.id)}/dismiss`), undefined, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    if (!r.ok) return setDismissError({ id: n.id, error: r.error });
+    if (r.data?.answered) return fold('Crew notes dismissed');
+    setDraft(n.id, undefined);
+    dismissed(n.id);
+  };
+
   const row = (n: CrewNote) => {
     const i = item.notes.indexOf(n) + 1;
     const dec = d.decision(n.id);
@@ -299,7 +324,10 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
       changed();
     };
     return (
-      <section key={n.id} class="inbox-finding" aria-label={`Note card ${i}`}>
+      <section key={n.id} class="inbox-finding crew-note-card" aria-label={`Note card ${i}`}>
+        <Button icon variant="quiet" class="crew-note-dismiss" label={`Dismiss note ${i}`} title="Dismiss this note" pending={itemKey(entry, `dismiss-note:${n.id}`)} disabled={off} onClick={() => dismiss(n)}>
+          {DISMISS_ICON}
+        </Button>
         <NoteText n={n} edited={dec === 'edit' && draft === undefined ? d.edit(n.id) : undefined} />
         {n.sources.length > 0 && (
           <div class="inbox-send-row">
@@ -327,6 +355,11 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
         {refused && acting.error && (
           <p class="inbox-error" role="alert">
             {acting.error}
+          </p>
+        )}
+        {dismissError?.id === n.id && (
+          <p class="inbox-error" role="alert">
+            {dismissError.error}
           </p>
         )}
         <div class="inbox-send-row" role="group" aria-label={`Decision for note ${i}`}>
@@ -387,29 +420,32 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
       {members.map((member) => (
         <div key={member} class="crew-group-body">
           <Header label={shown(member)} open={!closed[member]} toggle={toggle(member)} />
-          {!closed[member] &&
-            sorted
-              .filter((s) => s.member === member)
-              .map((s) => {
-                const key = scopeKey(s);
-                return (
-                  <div key={key} class="crew-group-body">
-                    <Header label={scopeName(s)} open={!closed[key]} toggle={toggle(key)} />
-                    {!closed[key] && (
-                      <>
-                        {rooms.has(key) && room(key, rooms.get(key)!)}
-                        {grouped.filter((n) => scopeKey(n) === key).map(row)}
-                      </>
-                    )}
-                  </div>
-                );
-              })}
+          {!closed[member] && (
+            <div class="crew-nest">
+              {sorted
+                .filter((s) => s.member === member)
+                .map((s) => {
+                  const key = scopeKey(s);
+                  return (
+                    <div key={key} class="crew-group-body">
+                      <Header label={scopeName(s)} open={!closed[key]} toggle={toggle(key)} />
+                      {!closed[key] && (
+                        <div class="crew-nest">
+                          {rooms.has(key) && room(key, rooms.get(key)!)}
+                          {grouped.filter((n) => scopeKey(n) === key).map(row)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </div>
       ))}
       {covered.length > 0 && (
         <div class="crew-group-body">
           <Header label={`Already saved (${covered.length})`} open={savedOpen} toggle={() => setSavedOpen((o) => !o)} />
-          {savedOpen && covered.map(row)}
+          {savedOpen && <div class="crew-nest">{covered.map(row)}</div>}
         </div>
       )}
       {processing > 0 && <span class="inbox-hint">{`${processing} still processing; ${processing === 1 ? 'it moves' : 'they move'} to the next item when you send.`}</span>}

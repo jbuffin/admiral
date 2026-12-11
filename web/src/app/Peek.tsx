@@ -177,7 +177,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
       ) : kind === 'allow_rules' ? (
         <AllowRulesBody entry={entry} acting={acting} fleet={entry.fleet?.name || entry.fleet?.key || ''} />
       ) : kind === 'crew_notes' ? (
-        <CrewNotesBody entry={entry} acting={acting} state={crewNotes} decided={() => setRemoving(false)} />
+        <CrewNotesBody entry={entry} acting={acting} state={crewNotes} decided={() => setRemoving(false)} fold={fold} />
       ) : kind === 'crew_member' ? (
         <CrewMemberBody entry={entry} item={crew} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} />
       ) : kind === 'mission' ? (

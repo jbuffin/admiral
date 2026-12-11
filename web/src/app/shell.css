@@ -916,6 +916,12 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .panel.crew.split .crew-list, .panel.crew.split .crew-pane { overflow: auto; min-height: 0; }
 .crew-note-stamp { font-size: var(--font-size-meta); color: var(--color-muted); }
 .crew-group-body { display: flex; flex-direction: column; gap: 8px; }
+.crew-nest { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-left: 7px; padding-left: 10px; border-left: 2px solid var(--color-line2); }
+@media (max-width: 480px) { .crew-nest { margin-left: 4px; padding-left: 8px; } }
+.crew-note-card { position: relative; }
+.crew-note-card > .inbox-eyebrow { padding-right: calc(var(--shape-button-height) + 4px); }
+.btn.crew-note-dismiss { position: absolute; top: 4px; right: 4px; height: var(--shape-button-height); color: var(--color-muted); }
+@media (pointer: coarse) { .btn.crew-note-dismiss { height: var(--shape-min-touch-target); } .crew-note-card > .inbox-eyebrow { padding-right: calc(var(--shape-min-touch-target) + 4px); } }
 .btn.crew-group { align-self: flex-start; max-width: 100%; justify-content: flex-start; padding-inline: 4px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .btn.crew-group::before { content: '\25B8' / ''; margin-right: 6px; color: var(--color-muted); }
 .btn.crew-group[aria-expanded='true']::before { content: '\25BE' / ''; }
