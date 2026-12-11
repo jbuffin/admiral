@@ -64,6 +64,20 @@ func (s *Store) WaitingAdmiralBotSessions() []string {
 
 func waiting(m AdmiralBotMessage) bool { return m.Status == MessageWaiting }
 
+// RemoveAdmiralBotMessage forgets a message that was never sent.
+func (s *Store) RemoveAdmiralBotMessage(session, id string) error {
+	s.mu.Lock()
+	list := slices.DeleteFunc(slices.Clone(s.data.AdmiralBotMessages[session]),
+		func(m AdmiralBotMessage) bool { return m.ID == id })
+	if len(list) == 0 {
+		delete(s.data.AdmiralBotMessages, session)
+	} else {
+		s.data.AdmiralBotMessages[session] = list
+	}
+	s.mu.Unlock()
+	return s.Flush()
+}
+
 // SettleAdmiralBotMessage gives a message its final status and writes the file now, so a restart never types it twice.
 func (s *Store) SettleAdmiralBotMessage(session, id, status string) error {
 	s.mu.Lock()

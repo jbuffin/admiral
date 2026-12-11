@@ -4,6 +4,7 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -689,5 +690,53 @@ func TestATurnThatMayOnlyAnswerReachesTheSameVoyageAndNoOther(t *testing.T) {
 
 	if rec := r.sendIn(answering(first), "go"); rec.Code != http.StatusOK {
 		t.Errorf("answer to the sending voyage = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+func TestAScoutTakesNoMessage(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+	r.option(t, "-t", "=saltpaw:", "@admiral-scout", "1")
+
+	if msg := wantError(t, r.send("go"), http.StatusConflict, "a scout"); !strings.Contains(msg, "scout") {
+		t.Errorf("error %q, want it to say the ship is a scout", msg)
+	}
+
+	r.wantNothingSent(t)
+}
+
+func TestAShipWithNoFleetTakesNoMessage(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+	r.option(t, "-u", "-t", "=saltpaw:", "@admiral-fleet")
+
+	if msg := wantError(t, r.send("go"), http.StatusForbidden, "a ship with no fleet"); !strings.Contains(msg, "fleet") {
+		t.Errorf("error %q, want it to say the ship has no fleet", msg)
+	}
+
+	r.wantNothingSent(t)
+}
+
+func TestAMessageTheChatCannotTakeIsNeverTypedKeptOrCounted(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+	stop := r.endTurn(t)
+	r.s.PostAdmiralBotMessage = func(string, string, string, string, time.Time) error {
+		r.passes() // the ship's turn has ended: a pass may run while the chat is being written
+		return errors.New("the disk is full")
+	}
+
+	wantError(t, r.send("go"), http.StatusInternalServerError, "a message the chat can't take")
+
+	r.passes()
+	r.wantNothingSent(t)
+	if got := r.screen(t); strings.Contains(got, messageLead) {
+		t.Errorf("pane = %q, want a refused message never typed", got)
+	}
+	if got := r.answered(t); strings.Contains(got, stop) {
+		t.Errorf("@admiral-stop-answered = %q, want the stop left unanswered", got)
 	}
 }

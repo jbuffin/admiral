@@ -69,10 +69,12 @@ func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request)
 		writeError(w, status, why)
 		return
 	}
+	// Typed only once the chat has it, so a send refused below was never typed.
+	defer s.unposted.Delete(msg.ID)
 	// Posted with no lock held: the chat's broadcast reads the ships.
 	if s.PostAdmiralBotMessage != nil {
 		if err := s.PostAdmiralBotMessage(fleet, r.PathValue("session"), msg.ID, msg.Text, msg.At); err != nil {
-			_ = s.State.SettleAdmiralBotMessage(r.PathValue("session"), msg.ID, state.MessageUndelivered)
+			s.unsend(fleet, r.PathValue("session"), msg)
 			writeError(w, http.StatusInternalServerError, "the message could not be put in the chat, so it is not sent: "+err.Error())
 			return
 		}
@@ -103,7 +105,13 @@ func (s *Service) addMessage(r *http.Request, session, text string) (msg state.A
 	if to, only := actor.AnswerableOf(r.Context()); only && (to.Session != session || to.FirstLaunched == "" || to.FirstLaunched != sh.FirstLaunched) {
 		return refuse(http.StatusForbidden, "this turn may answer only the ship whose message started it, and "+session+" is no longer that ship")
 	}
-	fleet = sess.Options["fleet"]
+	if sh.Scout {
+		return refuse(http.StatusConflict, "ship "+session+" is a scout, which takes no message")
+	}
+	// As the guard refuses it: with no fleet there is no chat to show the message in.
+	if fleet = sess.Options["fleet"]; fleet == "" {
+		return refuse(http.StatusForbidden, "ship "+session+" is in no fleet, so a message to it can't be shown in a chat")
+	}
 
 	s.msgMu.Lock()
 	defer s.msgMu.Unlock()
@@ -128,12 +136,27 @@ func (s *Service) addMessage(r *http.Request, session, text string) (msg state.A
 		return refuse(http.StatusTooManyRequests, fmt.Sprintf("a ship takes at most %d messages an hour; try again in %s", messageLimit, wait))
 	}
 	msg = state.AdmiralBotMessage{ID: "botmsg:" + rand.Text(), Text: text, At: now, Status: state.MessageWaiting}
+	s.unposted.Store(msg.ID, true)
 	if err := s.State.AddAdmiralBotMessage(session, msg.ID, text, now); err != nil {
-		_ = s.State.SettleAdmiralBotMessage(session, msg.ID, state.MessageUndelivered)
+		s.unposted.Delete(msg.ID)
+		_ = s.State.RemoveAdmiralBotMessage(session, msg.ID)
 		return refuse(http.StatusInternalServerError, "the message could not be saved: "+err.Error())
 	}
 	s.msgSent[key] = append(sent, now)
 	return msg, fleet, http.StatusOK, ""
+}
+
+// unsend takes back a message that could not be sent: nothing is kept, and it doesn't count toward the hour.
+func (s *Service) unsend(fleet, session string, msg state.AdmiralBotMessage) {
+	s.msgMu.Lock()
+	defer s.msgMu.Unlock()
+	if err := s.State.RemoveAdmiralBotMessage(session, msg.ID); err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: could not save that AdmiralBot's message was taken back: %v\n", session, err)
+	}
+	key := fleet + "/" + session
+	if i := slices.IndexFunc(s.msgSent[key], msg.At.Equal); i >= 0 {
+		s.msgSent[key] = slices.Delete(s.msgSent[key], i, i+1)
+	}
 }
 
 // advanceMessages types a waiting message into each ship whose own turn has ended, and gives up on ships that no longer run.
@@ -211,6 +234,9 @@ func (s *Service) deliverMessage(name string) {
 		return
 	}
 	msg := msgs[i]
+	if _, held := s.unposted.Load(msg.ID); held {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	pane := sessionhost.PaneID(sess.PaneID)

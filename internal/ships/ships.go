@@ -227,6 +227,7 @@ type Service struct {
 	// messageNow is the clock AdmiralBot's messages are limited by; nil is time.Now.
 	messageNow func() time.Time
 	msgMu      sync.Mutex             // orders the check of a message's limits with its record
+	unposted   sync.Map               // ids of AdmiralBot's messages the chat doesn't have yet
 	msgSent    map[string][]time.Time // by fleet and session: AdmiralBot's messages of the last hour; under msgMu
 	// delivering holds the ships a message is being typed into; deliverErrs each one's last logged failure.
 	delivering  sync.Map
