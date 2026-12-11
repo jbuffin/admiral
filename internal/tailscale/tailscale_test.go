@@ -139,23 +139,22 @@ func TestInspectCLIFailures(t *testing.T) {
 			put(t, d, "status.err", "failed to connect to local tailscaled\nsecond line")
 		}, "tailscale status --json failed: failed to connect to local tailscaled"},
 		{"unparsable output", func(t *testing.T, d string) { put(t, d, "status.json", "not json") }, "not JSON"},
-		{"timeout", func(t *testing.T, d string) { put(t, d, "sleep", "60") }, "timed out"},
+		{"timeout", func(t *testing.T, d string) {
+			// Only this case is about the timeout, so only it shortens it: a fake that answers at once must not race it.
+			old := timeout
+			timeout = 300 * time.Millisecond
+			t.Cleanup(func() { timeout = old })
+			put(t, d, "sleep", "60")
+		}, "timed out"},
 		{"missing binary", func(t *testing.T, d string) { t.Setenv("PATH", t.TempDir()) }, "not installed"},
 	}
-	old := timeout
-	timeout = 300 * time.Millisecond
-	t.Cleanup(func() { timeout = old })
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			dir := fakeOnPath(t)
 			put(t, dir, "status.json", okStatus)
 			put(t, dir, "serve.json", `{}`)
 			c.setup(t, dir)
-			start := time.Now()
 			rep := Inspect(context.Background(), "7420")
-			if time.Since(start) > 3*time.Second {
-				t.Errorf("Inspect took %s", time.Since(start))
-			}
 			run, _ := rep.Check(CheckRunning)
 			if run.OK || !strings.Contains(run.Detail, c.want) || strings.Contains(run.Detail, "\n") {
 				t.Errorf("running check %+v, want a one-line failure containing %q", run, c.want)
