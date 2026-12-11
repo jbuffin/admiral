@@ -29,6 +29,12 @@ const (
 	changeReword = "reword"
 )
 
+// Where a change came from.
+const (
+	sourceText  = "text"
+	sourceJudge = "judge"
+)
+
 // consolidation is the consolidation object of an item. Processing lists the scopes the judge has yet to look at, and
 // Judged says that it gave a usable reply on every one.
 type consolidation struct {
@@ -39,13 +45,14 @@ type consolidation struct {
 }
 
 // noteChange is one proposed change to a scope. Lines are saved lines without the dash, in their order in the file, and
-// Note is the new fact, empty for a removal.
+// Note is the new fact, empty for a removal. Source is text or judge.
 type noteChange struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
 	NoteScope
-	Lines []string `json:"lines"`
-	Note  string   `json:"note"`
+	Lines  []string `json:"lines"`
+	Note   string   `json:"note"`
+	Source string   `json:"source"`
 }
 
 func (it Item) consolidation() (consolidation, bool) {
@@ -56,8 +63,8 @@ func (it Item) consolidation() (consolidation, bool) {
 	return c, json.Unmarshal(it.fields[it.Kind], &c) == nil && c.Fleet != ""
 }
 
-func (c *consolidation) add(typ string, scope NoteScope, lines []string, note string) {
-	c.Changes = append(c.Changes, noteChange{ID: fmt.Sprintf("c%d", len(c.Changes)+1), Type: typ, NoteScope: scope, Lines: lines, Note: note})
+func (c *consolidation) add(source, typ string, scope NoteScope, lines []string, note string) {
+	c.Changes = append(c.Changes, noteChange{ID: fmt.Sprintf("c%d", len(c.Changes)+1), Type: typ, NoteScope: scope, Lines: lines, Note: note, Source: source})
 }
 
 type savedScope struct {
@@ -115,7 +122,7 @@ func (c *consolidation) addTextMerges(s savedScope) {
 	}
 	for _, fact := range facts {
 		if lines := same[fact]; len(lines) > 1 {
-			c.add(changeMerge, s.NoteScope, lines, crew.NoteFact(lines[earliest(lines)]))
+			c.add(sourceText, changeMerge, s.NoteScope, lines, crew.NoteFact(lines[earliest(lines)]))
 		}
 	}
 }
@@ -157,7 +164,8 @@ func (s *Service) consolidate(fleet FleetInfo) (id string, changes int, err erro
 	c := consolidation{Fleet: fleet.Key, Changes: []noteChange{}}
 	for _, scope := range scopes {
 		c.addTextMerges(scope)
-		if judging {
+		// A scope of one line has nothing to compare it with.
+		if judging && len(scope.lines) > 1 {
 			c.Processing = append(c.Processing, scope.NoteScope)
 		}
 	}
@@ -175,7 +183,7 @@ func (s *Service) consolidate(fleet FleetInfo) (id string, changes int, err erro
 	if len(b) > maxItem {
 		return "", 0, fmt.Errorf("inbox: the consolidation item would be past %d bytes", maxItem)
 	}
-	if judging {
+	if len(c.Processing) > 0 {
 		err = writeQueuedCrewNotes(s.Home, fleet.Key, id, b)
 	} else {
 		err = allowrules.WriteFile(filepath.Join(dir, id+".json"), b)
@@ -251,12 +259,12 @@ next:
 		for i, n := range at {
 			lines[i], claimed[s.lines[n]] = s.lines[n], true
 		}
-		c.add(p.Type, s.NoteScope, lines, note)
+		c.add(sourceJudge, p.Type, s.NoteScope, lines, note)
 	}
 }
 
-// judgeConsolidation makes one judge call for each processing scope and adds what each reply proposes. It reports whether
-// every one of them got a usable reply.
+// judgeConsolidation makes one judge call for each processing scope that still has two lines and adds what each reply
+// proposes. It reports whether every processing scope got a usable reply.
 func (s *Service) judgeConsolidation(ctx context.Context, c *consolidation) bool {
 	if s.Choose == nil {
 		return false
@@ -271,11 +279,17 @@ func (s *Service) judgeConsolidation(ctx context.Context, c *consolidation) bool
 	}
 	judged := true
 	today := s.now().UTC().Format(time.DateOnly)
+	loaded := map[NoteScope]savedScope{}
 	for _, scope := range savedScopes(s.Home, c.Fleet) {
+		loaded[scope.NoteScope] = scope
+	}
+	for _, processing := range c.Processing {
 		if ctx.Err() != nil {
 			return false
 		}
-		if !slices.Contains(c.Processing, scope.NoteScope) {
+		scope, ok := loaded[processing]
+		if !ok || len(scope.lines) < 2 {
+			judged = false
 			continue
 		}
 		var b strings.Builder
@@ -380,6 +394,7 @@ func (s *Service) consolidationWrites(c consolidation, decisions map[string]cons
 	named := map[savedLine]string{}
 	known := map[string]bool{}
 	var removals, rewrites []crewapi.NoteWrite
+	var rewriting []string // the change id of each rewrite
 	for _, change := range c.Changes {
 		known[change.ID] = true
 		if len(change.Lines) == 0 || slices.ContainsFunc(change.Lines, func(l string) bool { return !crew.ValidNote("- " + l) }) {
@@ -406,15 +421,21 @@ func (s *Service) consolidationWrites(c consolidation, decisions map[string]cons
 			if d.Decision == "drop" {
 				continue
 			}
-			switch change.Type {
-			case changeRemove:
-			case changeMerge:
+			usable := true
+			switch {
+			case change.Type == changeRemove:
+			// A text match merges into a fact already saved, so the line stays the earliest run's.
+			case change.Type == changeMerge && change.Source == sourceText:
 				from, _, _ := strings.Cut(change.Lines[kept], "): ")
 				line = "- " + from + "): " + change.Note
-			case changeReword:
-				line, _ = engineerLine(today, change.Note)
+				usable = crew.ValidNote(line)
+			case change.Type == changeMerge || change.Type == changeReword:
+				line, usable = engineerLine(today, change.Note)
 			default:
 				return nil, invalid("change %s: %q is not a type of change", change.ID, change.Type)
+			}
+			if !usable {
+				return nil, invalid("change %s: its note is not a note line; edit or drop it", change.ID)
 			}
 		case "edit":
 			if change.Type == changeRemove {
@@ -438,6 +459,7 @@ func (s *Service) consolidationWrites(c consolidation, decisions map[string]cons
 		for i, old := range change.Lines {
 			if line != "" && i == kept {
 				rewrites = append(rewrites, crewapi.NoteWrite{Member: change.Member, Repo: repo, Line: line, Replaces: old})
+				rewriting = append(rewriting, change.ID)
 			} else {
 				removals = append(removals, crewapi.NoteWrite{Member: change.Member, Repo: repo, Remove: old})
 			}
@@ -446,6 +468,14 @@ func (s *Service) consolidationWrites(c consolidation, decisions map[string]cons
 	for id := range decisions {
 		if !known[id] {
 			return nil, invalid("the item has no change %q", id)
+		}
+	}
+	// A rewrite to the fact another rewrite is still replacing would only take its line out, and the fact would be lost.
+	for i, w := range rewrites {
+		for j, other := range rewrites {
+			if i != j && w.Member == other.Member && w.Repo == other.Repo && crew.NoteFact(w.Line) == crew.NoteFact(other.Replaces) {
+				return nil, invalid("change %s: its new note is what change %s rewrites, so one fact would be lost; edit or drop one of them", rewriting[i], rewriting[j])
+			}
 		}
 	}
 	// A rewrite whose fact is already saved only takes its line out, so every removal goes first.

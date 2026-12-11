@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/server"
@@ -753,8 +754,8 @@ func TestConsolidationAnswerRewritesOnlyTheAffectedLines(t *testing.T) {
 	}
 
 	r.mustAnswer(id, decide(it, "keep", nil))
-	// A merge keeps the earliest line's date, run and place.
-	want := head + "- 2026-09-04 (run-a): gh is installed on the PATH\n- " + tmuxA + "\n\n- " + today + " (engineer): make builds everything\n"
+	// The judge's wording is the engineer's once kept, in the earliest line's place.
+	want := head + "- " + today + " (engineer): gh is installed on the PATH\n- " + tmuxA + "\n\n- " + today + " (engineer): make builds everything\n"
 	if got := r.content(path); got != want {
 		t.Errorf("notes =\n%q\nwant\n%q", got, want)
 	}
@@ -797,6 +798,155 @@ func TestConsolidationAnswerKeepsTheFactOfAnExactDuplicateMerge(t *testing.T) {
 	id := r.pressed()
 	r.mustAnswer(id, decide(r.item(id), "keep", nil))
 	if got, want := r.content(path), "- "+makeA+"\n- "+ghA+"\n- "+tmuxA+"\n"; got != want {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+}
+
+func TestConsolidationAnswerKeepsTheEarliestDateAndRunOfATextMerge(t *testing.T) {
+	r := newConsolidationRig(t)
+	late := "2026-09-09 (run-late): The gh CLI is on the PATH!"
+	path := r.saved("bosun", "", late, tmuxA, ghA)
+	id := r.pressed()
+	r.mustAnswer(id, decide(r.item(id), "keep", nil))
+	// ghA is the earliest, so its line stays as it is.
+	if got, want := r.content(path), "- "+tmuxA+"\n- "+ghA+"\n"; got != want {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+}
+
+func TestConsolidationSaysWhichChangesAreTheJudges(t *testing.T) {
+	r := newConsolidationRig(t)
+	r.saved("bosun", "", makeA, makeB, ghA, pathB)
+	judging(t, r, verdict{"merge", "gh is installed on the PATH", []string{ghA, pathB}})
+	id := r.pressed()
+	r.check()
+	var got []any
+	for _, c := range rawChanges(r.item(id)) {
+		got = append(got, c["source"])
+	}
+	if want := []any{"text", "judge"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("sources = %v, want %v", got, want)
+	}
+}
+
+func TestConsolidationJudgesOnlyScopesOfTwoOrMoreLines(t *testing.T) {
+	r := newConsolidationRig(t)
+	r.saved("bosun", "", makeA, ghA)
+	r.saved("lookout", "", tmuxA)
+	log := judging(t, r)
+	id := r.pressed()
+	if got, want := processingScopes(r.item(id)), []string{"bosun fleet"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("processing = %v, want %v", got, want)
+	}
+	r.check()
+	wantEnded(t, r.item(id), true)
+	if len(log.calls) != 1 {
+		t.Errorf("%d judge calls, want 1", len(log.calls))
+	}
+}
+
+func TestConsolidatingOnlyOneLineScopesWritesNoItem(t *testing.T) {
+	r := newConsolidationRig(t)
+	r.saved("bosun", "", makeA)
+	r.saved("lookout", "", tmuxA)
+	log := judging(t, r)
+	code, body := r.press("work")
+	if want := map[string]any{"id": "", "changes": float64(0)}; code != 200 || !reflect.DeepEqual(body, want) {
+		t.Fatalf("consolidate = %d %v, want 200 %v", code, body, want)
+	}
+	r.check()
+	if files := r.itemFiles(); len(files) != 0 || len(log.calls) != 0 {
+		t.Errorf("items %v and %d judge calls, want none", files, len(log.calls))
+	}
+}
+
+func TestConsolidationScopeThatNoLongerLoadsIsNotJudged(t *testing.T) {
+	for name, left := range map[string]string{"gone": "", "down to one line": "- " + makeA + "\n", "no notes": "# Notes\n"} {
+		t.Run(name, func(t *testing.T) {
+			r := newConsolidationRig(t)
+			path := r.saved("bosun", "", makeA, ghA)
+			log := judging(t, r)
+			id := r.pressed()
+			if left == "" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				r.raw("bosun", "", left)
+			}
+			r.check()
+			it := r.item(id)
+			wantEnded(t, it, false)
+			if len(log.calls) != 0 {
+				t.Errorf("%d judge calls, want none", len(log.calls))
+			}
+		})
+	}
+}
+
+func TestConsolidationAnswerRefusesRewritesThatWouldLoseAFact(t *testing.T) {
+	r := newConsolidationRig(t)
+	path := r.saved("bosun", "", ghA, tmuxA)
+	tmuxFact, ghFact := crew.NoteFact(tmuxA), crew.NoteFact(ghA)
+	judging(t, r,
+		verdict{"reword", tmuxFact, []string{ghA}},
+		verdict{"reword", "something else", []string{tmuxA}})
+	id := r.pressed()
+	r.check()
+	it := r.item(id)
+	before := r.content(path)
+
+	code, body := r.answer(id, decide(it, "keep", map[string]string{tmuxA: ghFact}))
+	if msg, _ := body["error"].(string); code != 400 || !strings.Contains(msg, "change c1") || !strings.Contains(msg, "change c2") {
+		t.Fatalf("answer = %d %v, want 400 naming the changes that collide", code, body)
+	}
+	if got := r.content(path); got != before {
+		t.Errorf("notes = %q, want %q", got, before)
+	}
+	r.assertUnanswered(id)
+	// Dropping one of the two is taken, so the refusal was for the swap.
+	decisions := decide(it, "keep", nil)
+	decisions["c2"] = map[string]any{"decision": "drop"}
+	r.mustAnswer(id, decisions)
+}
+
+func TestConsolidationAnswerRefusesAStoredNoteThatWouldNotLoad(t *testing.T) {
+	for name, c := range map[string]struct{ typ, source, note string }{
+		"a reword of two lines":    {"reword", "judge", "one\ntwo"},
+		"a reword past 300 runes":  {"reword", "judge", strings.Repeat("x", 301)},
+		"an empty reword":          {"reword", "judge", ""},
+		"a judge merge of control": {"merge", "judge", "bell\a"},
+		"a text merge of control":  {"merge", "text", "bell\a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newConsolidationRig(t)
+			r.saved("bosun", "", makeA, makeB)
+			id := "consolidation-0123456789abcdef"
+			r.seed(map[string]any{"version": 1, "id": id, "kind": "consolidation", "created": "2027-03-04T12:00:00Z",
+				"title": "Consolidate crew notes for Work",
+				"consolidation": map[string]any{"fleet": "work", "judged": true, "changes": []any{
+					map[string]any{"id": "c1", "type": c.typ, "source": c.source, "member": "bosun", "scope": "fleet",
+						"lines": []string{makeA}, "note": c.note}}}})
+			before := r.tree()
+			code, body := r.answer(id, map[string]any{"c1": map[string]any{"decision": "keep"}})
+			if code != 400 {
+				t.Fatalf("answer = %d %v, want 400", code, body)
+			}
+			r.assertUnanswered(id)
+			if got := r.tree(); !reflect.DeepEqual(got, before) {
+				t.Errorf("a refused answer wrote: %v", got)
+			}
+		})
+	}
+}
+
+func TestConsolidationAnswerTakesALongTextMerge(t *testing.T) {
+	r := newConsolidationRig(t)
+	long := "2026-09-01 (run-a): " + strings.Repeat("x", 301)
+	path := r.saved("bosun", "", long, "2026-09-02 (run-b): "+strings.Repeat("x", 301))
+	id := r.pressed()
+	r.mustAnswer(id, decide(r.item(id), "keep", nil))
+	if got, want := r.content(path), "- "+long+"\n"; got != want {
 		t.Errorf("notes = %q, want %q", got, want)
 	}
 }

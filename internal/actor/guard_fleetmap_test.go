@@ -33,6 +33,8 @@ func TestTheFleetMapReadsAreReadsOnlyAndNoCrossFleetRouteIsOpenToAnActor(t *test
 		{"POST", "/api/fleets/work/crew/members", "adding a crew member"},
 		{"PUT", "/api/fleets/work/crew/members/bosun", "editing a crew member"},
 		{"POST", "/api/fleets/work/crew/notes", "writing crew notes"},
+		{"POST", "/api/fleets/work/crew/notes/consolidate", "consolidating crew notes"},
+		{"POST", "/api/inbox/_admiral/consolidation-0123456789abcdef/consolidation", "rewriting crew notes"},
 		{"POST", "/api/fleets/work/crew/draft", "the crew drafter"},
 		{"GET", "/api/harness-capabilities", "every fleet's docks"},
 		{"POST", "/api/harness-capabilities/check", "running a probe"},
