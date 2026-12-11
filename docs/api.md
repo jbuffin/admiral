@@ -313,11 +313,11 @@ Types the next prompt into a ship whose turn has ended, as AdmiralBot's tool `ne
 
 ### `POST /api/ships/<session>/admiralbot-messages` (alias `POST /api/v1/ships/<session>/admiralbot-messages`)
 
-Sends a running ship a message that waits until the ship's turn ends, as AdmiralBot's tool `message_ship` does. Body: `{"text": "..."}`. Answers `200 {"ok": true, "id": "<id>"}`, the id of its chat entry (see AdmiralBot's messages to a ship). A ship that is mid-turn, at a question or at a permission prompt accepts it. Hidden characters (zero-width, bidi, tag and other characters that don't show, and line and paragraph separators), which a model still reads, are removed and the edges trimmed before the message is judged, stored, shown and typed.
+Sends a running ship a message that waits until the ship's turn ends, as AdmiralBot's tool `message_ship` does. Body: `{"text": "..."}`. Answers `200 {"ok": true, "id": "<id>"}`, the id of its chat entry (see AdmiralBot's messages to a ship). A ship that is mid-turn, at a question or at a permission prompt accepts it. A model still reads characters that don't show, so before the message is judged, stored, shown and typed, controls, format characters (zero-width, bidi and tag characters among them), private-use and unassigned code points are removed, line and paragraph separators become a space, and the edges are trimmed.
 
 | status | when |
 | --- | --- |
-| `400` | an empty text, one with a control character or over 16 KiB, and, for an actor, text whose first non-space character is `/` or `!` |
+| `400` | a text that is empty or only hidden characters, one with a control character or over 16 KiB, and, for an actor, text whose first non-space character is `/` or `!` |
 | `403` | for AdmiralBot's token, a ship of another fleet or one Admiral can't find (see AdmiralBot's requests), and, in a turn a ship's message started, any ship but the sending voyage |
 | `404` | for the engineer, no such ship |
 | `409` | a moored, anchored or sailing off ship (`error` says to use `wake_ship`) |
