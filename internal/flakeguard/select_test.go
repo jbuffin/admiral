@@ -165,6 +165,10 @@ func TestSelect_ChangedHelperSelectsItsFile(t *testing.T) {
 	for name, helper := range map[string][2]string{
 		"func": {"func helper() int { return 1 }", "func helper() int { return 2 }"},
 		"var":  {"var cases = []int{1}", "var cases = []int{1, 2}"},
+		"TestMain": {
+			"func TestMain(m *testing.M) {\n\tprintln(1)\n\tm.Run()\n}",
+			"func TestMain(m *testing.M) {\n\tprintln(2)\n\tm.Run()\n}",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -181,7 +185,7 @@ func TestSelect_ChangedHelperSelectsItsFile(t *testing.T) {
 	}
 }
 
-// A changed TestMain is a helper change, and only go test's Test functions are ever selected.
+// Only go test's Test functions are ever selected.
 func TestSelect_OnlyTestFunctions(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t)
@@ -330,6 +334,21 @@ func TestSelect_FailsClosed(t *testing.T) {
 		_, err := flakeguard.Select(r.dir, "no-such-rev", head)
 		if err == nil || !strings.Contains(err.Error(), "no-such-rev") {
 			t.Errorf("error = %v, want one naming no-such-rev", err)
+		}
+	})
+	// A shallow fetch leaves both commits without their common history.
+	t.Run("no merge base", func(t *testing.T) {
+		t.Parallel()
+		r := newRepo(t)
+		r.write("a.txt", "a\n")
+		base := r.commit()
+		r.git("checkout", "-q", "--orphan", "other")
+		r.write("internal/a/a_test.go", testFile(testFunc("TestA", "t.Log(1)")))
+		head := r.commit()
+
+		_, err := flakeguard.Select(r.dir, base, head)
+		if err == nil || !strings.Contains(err.Error(), "merge base") {
+			t.Errorf("error = %v, want one about the merge base", err)
 		}
 	})
 	t.Run("test file that does not parse", func(t *testing.T) {
