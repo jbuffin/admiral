@@ -562,32 +562,12 @@ func (s Server) ReadPanePID(ctx context.Context, pane string) (int, error) {
 	return strconv.Atoi(strings.TrimSpace(out))
 }
 
-type windowSize struct {
-	ID         string // @N
-	Cols, Rows int
-}
-
-// ParseSize reads "COLSxROWS".
-func ParseSize(s string) (cols, rows int, ok bool) {
+// parseSize reads "COLSxROWS".
+func parseSize(s string) (cols, rows int, ok bool) {
 	a, b, found := strings.Cut(s, "x")
 	cols, e1 := strconv.Atoi(a)
 	rows, e2 := strconv.Atoi(b)
 	return cols, rows, found && e1 == nil && e2 == nil && cols > 0 && rows > 0
-}
-
-func (s Server) WindowSizes(session string) []windowSize {
-	out, err := s.run(call{utf8After: true, args: []string{"list-windows", "-t", "=" + session + ":", "-F", "#{window_id} #{window_width}x#{window_height}"}})
-	if err != nil {
-		return nil
-	}
-	var sizes []windowSize
-	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-		id, size, ok := strings.Cut(l, " ")
-		if cols, rows, sized := ParseSize(size); ok && strings.HasPrefix(id, "@") && sized {
-			sizes = append(sizes, windowSize{id, cols, rows})
-		}
-	}
-	return sizes
 }
 
 // LoadBuffer passes text on stdin, so it never goes on a command line.

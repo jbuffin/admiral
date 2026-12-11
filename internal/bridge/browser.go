@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -22,20 +23,20 @@ type frame struct {
 	data   []byte
 }
 
-// A writer goroutine drains the queue, so the control client's reader never waits on a slow browser.
+// A writer goroutine drains the queue, so nothing that feeds a browser waits on a slow one.
 type browser struct {
 	conn *websocket.Conn
 
-	mu        sync.Mutex
-	wake      chan struct{}
-	q         []frame
-	queued    int
-	streaming bool // output is queued for it
-	joined    bool // it has its join payload
-	hidden    bool
-	cols      int
-	rows      int
-	closed    bool
+	mu     sync.Mutex
+	wake   chan struct{}
+	q      []frame
+	queued int
+	view   sessionhost.View   // the one whose output it takes; nil until it joins and while hidden
+	pane   sessionhost.PaneID // view's
+	hidden bool
+	cols   int
+	rows   int
+	closed bool
 }
 
 func newBrowser(conn *websocket.Conn) *browser {
@@ -44,9 +45,15 @@ func newBrowser(conn *websocket.Conn) *browser {
 
 func (b *browser) push(f frame) {
 	b.mu.Lock()
+	over := b.pushLocked(f)
+	b.mu.Unlock()
+	b.flush(over)
+}
+
+// b.mu must be held; the caller passes the answer to flush once it is not.
+func (b *browser) pushLocked(f frame) (over bool) {
 	if b.closed {
-		b.mu.Unlock()
-		return
+		return false
 	}
 	if n := len(b.q); f.binary && n > 0 && b.q[n-1].binary && len(b.q[n-1].data) < 64<<10 {
 		b.q[n-1].data = append(b.q[n-1].data, f.data...)
@@ -54,8 +61,10 @@ func (b *browser) push(f frame) {
 		b.q = append(b.q, f)
 	}
 	b.queued += len(f.data)
-	over := b.queued > maxQueued
-	b.mu.Unlock()
+	return b.queued > maxQueued
+}
+
+func (b *browser) flush(over bool) {
 	if over {
 		b.kill()
 		return
@@ -73,33 +82,62 @@ func (b *browser) send(v any) {
 	}
 }
 
-func (b *browser) output(p []byte) {
+// output drops what a View the browser no longer holds still had to say.
+func (b *browser) output(v sessionhost.View, p []byte) {
 	b.mu.Lock()
-	on := b.streaming
-	b.mu.Unlock()
-	if on {
-		b.push(frame{binary: true, data: p})
-	}
-}
-
-// joinWith runs on the control client's reader, so no output slips between the payload and the stream.
-func (b *browser) joinWith(j joinMsg) {
-	b.mu.Lock()
-	if b.hidden || b.closed {
+	if b.view != v {
 		b.mu.Unlock()
 		return
 	}
+	over := b.pushLocked(frame{binary: true, data: bytes.Clone(p)})
+	b.mu.Unlock()
+	b.flush(over)
+}
+
+// joinWith makes v the browser's View and queues its payload ahead of all its output. It gives
+// back the View it replaces, and false for a browser that takes none.
+func (b *browser) joinWith(v sessionhost.View, pane sessionhost.PaneID, j joinMsg) (old sessionhost.View, ok bool) {
+	data, err := json.Marshal(j)
+	b.mu.Lock()
+	if err != nil || b.hidden || b.closed {
+		b.mu.Unlock()
+		return nil, false
+	}
+	old, b.view, b.pane = b.view, v, pane
 	b.q = b.q[:0] // anything queued before a rejoin is stale
 	b.queued = 0
-	b.streaming, b.joined = true, true
+	over := b.pushLocked(frame{data: data})
 	b.mu.Unlock()
-	b.send(j)
+	b.flush(over)
+	return old, true
+}
+
+func (b *browser) leaveView() {
+	b.mu.Lock()
+	v := b.view
+	b.view, b.pane = nil, ""
+	b.mu.Unlock()
+	if v != nil {
+		v.Leave()
+	}
+}
+
+func (b *browser) holds(v sessionhost.View) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.view == v
+}
+
+func (b *browser) paneID() sessionhost.PaneID {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.pane
 }
 
 func (b *browser) isJoined() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.joined && !b.hidden
+	return b.view != nil
 }
 
 func (b *browser) dims() (cols, rows int, hidden bool) {
@@ -121,11 +159,13 @@ func (b *browser) setHidden(hidden bool) {
 	b.mu.Lock()
 	b.hidden = hidden
 	if hidden {
-		b.streaming, b.joined = false, false
 		b.q = b.q[:0]
 		b.queued = 0
 	}
 	b.mu.Unlock()
+	if hidden {
+		b.leaveView()
+	}
 }
 
 func (b *browser) kill() {
@@ -237,27 +277,7 @@ func (s *Service) serveCrew(rw http.ResponseWriter, r *http.Request) {
 		notFound(rw, "crew boat")
 		return
 	}
-	// The boat's numbers would reach another boat on a server it is not on.
-	if sock, err := s.socketFor(session); err == nil && !sessionhost.PaneOn(c.PaneID, sock) {
-		notFound(rw, "crew boat")
-		return
-	}
-	s.serveBridge(rw, r, session, target{crew: true, id: c.PaneID, pane: sessionhost.TmuxPane(c.PaneID), win: c.WindowID})
-}
-
-// socketFor is the server session's client is on, or the one a new client would attach to.
-func (s *Service) socketFor(session string) (string, error) {
-	s.mu.Lock()
-	c := s.conns[session]
-	s.mu.Unlock()
-	if c != nil {
-		select {
-		case <-c.ready:
-			return c.sock, nil
-		default:
-		}
-	}
-	return (&conn{s: s, session: session}).socket()
+	s.serveBridge(rw, r, session, target{pane: sessionhost.PaneID(c.PaneID), win: c.WindowID})
 }
 
 func (s *Service) serveBridge(rw http.ResponseWriter, r *http.Request, session string, t target) {
@@ -299,13 +319,18 @@ func (s *Service) serveBridge(rw http.ResponseWriter, r *http.Request, session s
 			}
 			defer w.leave(b)
 			go b.write(ctx)
-			w.join(b, true)
+			if w.join(b, true) != nil {
+				_ = conn.Close(websocket.StatusInternalError, "the ship's terminal could not be attached")
+				return
+			}
 			continue
 		}
 		switch m.Type {
 		case "join":
 			b.setDims(m.Cols, m.Rows)
-			w.join(b, true)
+			if w.join(b, true) != nil {
+				b.kill()
+			}
 		case "resize":
 			b.setDims(m.Cols, m.Rows)
 			w.makeActive(b)
@@ -314,7 +339,9 @@ func (s *Service) serveBridge(rw http.ResponseWriter, r *http.Request, session s
 		case "visible":
 			if m.Visible {
 				b.setHidden(false)
-				w.join(b, false)
+				if w.join(b, false) != nil {
+					b.kill()
+				}
 			} else {
 				b.setHidden(true)
 			}

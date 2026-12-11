@@ -221,34 +221,6 @@ func (s *Set) SocketsOf(name string) []string {
 	return out
 }
 
-// Resolver finds the tmux server a ship runs on. It runs one Sync when the ship is not listed yet,
-// then returns an error naming the sockets when the ship is on none or on two.
-type Resolver func(ship string) (socket string, srv Server, h *Host, err error)
-
-// NewResolver resolves through view and builds the Server with the tmux binary.
-func NewResolver(view Servers, tmux string) Resolver {
-	return func(ship string) (string, Server, *Host, error) {
-		socks := view.SocketsOf(ship)
-		if len(socks) == 0 {
-			// A ship launched within the last poll isn't listed yet.
-			ctx, cancel := context.WithTimeout(context.Background(), defaultProbeTimeout)
-			_ = view.Sync(ctx)
-			cancel()
-			socks = view.SocketsOf(ship)
-		}
-		switch len(socks) {
-		case 0:
-			return "", Server{}, nil, fmt.Errorf("no ship named %q on any tmux server", ship)
-		case 1:
-		default:
-			slices.Sort(socks)
-			return "", Server{}, nil, fmt.Errorf("ship %q is on more than one tmux server: %s", ship, strings.Join(socks, ", "))
-		}
-		h, _ := view.Host(socks[0])
-		return socks[0], NewServer(tmux, socks[0]), h, nil
-	}
-}
-
 // ReadHome reads the station socket and every <home>/tmux/*.sock that passes the directory and socket
 // checks, with plain list reads that start no server, and fills Session.Socket. The sockets are read at
 // once, each to its own deadline; one socket's error drops only its rows, and the errors are joined.

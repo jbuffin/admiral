@@ -23,7 +23,7 @@ func GlobalEnvNamesAt(ctx context.Context, tmux, sock string) ([]string, error) 
 
 // TmuxPane is the id tmux itself knows a pane by, for code that still talks to the pane's server; a raw id is returned as is.
 //
-// Transitional: it goes when the terminal bridge and the conversation reader reach panes through the host.
+// Transitional: it goes when the conversation reader reaches panes through the host.
 func TmuxPane(id string) string {
 	pane, _, _ := strings.Cut(id, "@")
 	return pane
@@ -31,26 +31,34 @@ func TmuxPane(id string) string {
 
 // PaneSocket is the socket of the server an encoded pane id means, "" for an id tmux spelled itself.
 //
-// Transitional: a caller reads that server itself until the bridge and the conversation reader move.
+// Transitional: a caller reads that server itself until the conversation reader moves.
 func PaneSocket(id string) string {
 	_, socket, _ := strings.Cut(id, "@")
 	return socket
 }
 
-// PaneOn is whether id may be used on the server at socket: one tmux spelled itself names no server.
-//
-// Transitional: the same callers send tmux the raw number, which another server gives to another pane.
-func PaneOn(id, socket string) bool {
-	named := PaneSocket(id)
-	return named == "" || sameFile(named, socket)
-}
-
 // SyncStation is Sync for the station alone, so a hung fleet server holds no setup start.
 //
-// Transitional: it goes with the bridge's tmux-only surface.
+// Transitional: it goes when StartSession takes the setup terminal.
 func SyncStation(ctx context.Context, h SessionHost) error {
 	if t, ok := h.(*tmuxHost); ok {
 		return t.host.Sync(ctx)
 	}
 	return h.Sync(ctx)
+}
+
+// StartSetup starts the setup terminal on the station unless one is running there. env is all it is
+// given of Admiral's, and StartSession would refuse its name.
+//
+// Transitional: it goes when StartSession takes the setup terminal.
+func StartSetup(ctx context.Context, h SessionHost, env, argv []string) error {
+	t, ok := h.(*tmuxHost)
+	if !ok {
+		return ErrHostUnavailable
+	}
+	srv := NewServer(t.tmux, socketIn(t.home)).withoutUTF8().keepingTMUXEnv()
+	if srv.HasSession(ctx, SetupName) {
+		return nil
+	}
+	return srv.StartDetached(SetupName, 100, 30, env, argv)
 }

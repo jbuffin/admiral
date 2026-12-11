@@ -1182,6 +1182,8 @@ test("a chat held before its first SessionStart shows the not-started note with 
   // What is typed there, and the touch keys, reach the held session: the fake records its stdin.
   const recorded = join(admiral.home, 'rec', chatSession('lagoon'));
   await expect.poll(() => existsSync(join(recorded, 'recording'))).toBe(true);
+  // Keys typed before the join answer are dropped; the touch keys enable once it has come.
+  await expect(main.getByRole('button', { name: 'Send Enter' })).toBeEnabled();
   await main.locator('.xterm').tap();
   await page.keyboard.type('trust-this-folder');
   await expect.poll(() => chatReceived(admiral, 'lagoon')).toContain('trust-this-folder');
