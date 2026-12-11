@@ -96,6 +96,9 @@ func (o serverOps) ReadOptions(ctx context.Context, t Target, names []string) (m
 			return nil, fmt.Errorf("sessionhost: %q is not an option name", n)
 		}
 		formats[i] = "#{" + Prefix + n + "}"
+		if i < len(names)-1 {
+			formats[i] = unprintable(formats[i])
+		}
 	}
 	out, err := o.display(ctx, t, strings.Join(formats, sep))
 	if err != nil {
@@ -117,7 +120,7 @@ func (o serverOps) ReadPaneSession(ctx context.Context, pane PaneID) (PaneSessio
 	if err := needPane(pane); err != nil {
 		return PaneSession{}, err
 	}
-	asked, err := o.display(ctx, PaneTarget(pane), "#{"+HarnessOption+"}"+sep+"#{session_name}")
+	asked, err := o.display(ctx, PaneTarget(pane), unprintable("#{"+HarnessOption+"}")+sep+"#{session_name}")
 	if err != nil {
 		return PaneSession{}, err
 	}

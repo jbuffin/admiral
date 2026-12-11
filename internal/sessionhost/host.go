@@ -55,7 +55,8 @@ const Prefix = "@admiral-"
 
 const PollInterval = 500 * time.Millisecond
 
-const sep = "\x1f"
+// Every tmux prints a tab as it is; before 3.5 it prints \x1f in a command's output as the text \037.
+const sep = "\t"
 
 // tmux prints option values raw, so an agent's newline could forge a row; unprintable is a
 // second layer, since tmux copies invalid UTF-8 through raw and only the nonce holds then.
@@ -139,7 +140,7 @@ func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]
 // A range of literal bytes: the colon in [[:cntrl:]] would end a tmux format modifier.
 const ctrl = "[\x01-\x1f\x7f]"
 
-var freeText = regexp.MustCompile(`#\{(session_name|pane_current_path|@[a-z-]+)\}`)
+var freeText = regexp.MustCompile(`#\{(session_name|pane_current_path|@[a-z_-]+)\}`)
 
 func unprintable(f string) string {
 	return freeText.ReplaceAllString(f, "#{s/"+ctrl+"/ /:$1}")
