@@ -42,6 +42,11 @@ func CurrentPane() string {
 	return p
 }
 
+// locatorFor and parseLocator are stubs for the tests until the locator is written.
+func locatorFor(tmux, socket string) string { return "" }
+
+func parseLocator(s string) (tmux, socket string, err error) { return "", "", nil }
+
 // privateTmpDir is the TMUX_TMPDIR of a session and its crew boats: short (macOS caps a socket path at 104 bytes), never Admiral's own.
 func (s Server) privateTmpDir(session string) (string, error) {
 	sum := sha256.Sum256([]byte(session))

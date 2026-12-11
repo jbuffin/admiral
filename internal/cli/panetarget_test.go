@@ -21,7 +21,7 @@ func newPaneTargetRig(t *testing.T) *paneTargetRig {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for _, k := range []string{"TMUX", "TMUX_PANE", "ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_CHAT_FLEET"} {
+	for _, k := range []string{"TMUX", "TMUX_PANE", "ADMIRAL_SESSION_HOST", "ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_CHAT_FLEET"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
