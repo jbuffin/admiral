@@ -128,6 +128,10 @@ func (r *stallRig) records(t *testing.T, event string) []map[string]any {
 
 func TestAStalledShipIsTypedOneNudgeWithAChatPostAndARecord(t *testing.T) {
 	t.Parallel()
+	// The check after the subtests reads what they gathered, so it must skip with them.
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
 	texts := map[string]bool{}
 	for _, c := range []struct {
 		name, sign string
