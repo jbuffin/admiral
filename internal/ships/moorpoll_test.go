@@ -851,14 +851,17 @@ func TestAMooredStackServesWhetherItIsReadyAndUpToWhichLayer(t *testing.T) {
 	t.Parallel()
 	notReady := readyStatus()
 	notReady.Checks, notReady.MergeState = "PENDING", "BLOCKED"
+	unstable := readyStatus()
+	unstable.Checks, unstable.MergeState = "PENDING", "UNSTABLE"
 	for name, c := range map[string]struct {
 		layers [3]moor.Status
 		ready  bool
 		upTo   string
 	}{
-		"every layer ready":     {[3]moor.Status{readyStatus(), readyStatus(), readyStatus()}, true, prEleven},
-		"the top layer pending": {[3]moor.Status{readyStatus(), readyStatus(), notReady}, false, prNine},
-		"the lowest not ready":  {[3]moor.Status{notReady, readyStatus(), readyStatus()}, false, ""},
+		"the top layer unstable": {[3]moor.Status{readyStatus(), readyStatus(), unstable}, false, prNine},
+		"every layer ready":      {[3]moor.Status{readyStatus(), readyStatus(), readyStatus()}, true, prEleven},
+		"the top layer pending":  {[3]moor.Status{readyStatus(), readyStatus(), notReady}, false, prNine},
+		"the lowest not ready":   {[3]moor.Status{notReady, readyStatus(), readyStatus()}, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := &pollGitHub{}

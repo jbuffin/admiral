@@ -765,7 +765,7 @@ func TestSearchGivesAPullRequestTheStateThePollGivesForTheSameAnswer(t *testing.
 		{"review required", "OPEN", "REVIEW_REQUIRED", "SUCCESS", "MERGEABLE", "BLOCKED", false, false},
 		{"no review asked for", "OPEN", "", "SUCCESS", "MERGEABLE", "CLEAN", true, false},
 		{"a required check failing", "OPEN", "APPROVED", "FAILURE", "MERGEABLE", "BLOCKED", false, false},
-		{"a check the base does not require failing", "OPEN", "APPROVED", "FAILURE", "MERGEABLE", "UNSTABLE", true, false},
+		{"a check the base does not require failing", "OPEN", "APPROVED", "FAILURE", "MERGEABLE", "UNSTABLE", false, false},
 		{"conflicting", "OPEN", "APPROVED", "SUCCESS", "CONFLICTING", "DIRTY", false, true},
 		{"approved and green but blocked by its base", "OPEN", "APPROVED", "SUCCESS", "MERGEABLE", "BLOCKED", false, false},
 		{"merged", "MERGED", "APPROVED", "SUCCESS", "CONFLICTING", "CLEAN", false, false},
