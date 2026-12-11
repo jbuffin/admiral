@@ -84,13 +84,15 @@ func (s *Service) PostShipCard(fleet string, c ShipCard) error {
 
 // ShipRecord is one outcome-log line about a ship.
 type ShipRecord struct {
-	At       time.Time
-	Ship     string
-	Event    string // ended, finished, moored, unmoored, returning, stopped
-	Reason   string // an unmoored line's reason
-	Clean    bool   // an ended line's exit was clean
-	Returned bool   // a stopped line ended a return to port
-	Scout    bool   // a stopped line ended a scout that ran to its end
+	At     time.Time
+	Ship   string
+	Event  string // ended, finished, moored, unmoored, returning, stopped
+	Reason string // an unmoored line's reason
+	// Returning says an unmoored line's ship was woken to return to port rather than sailing off.
+	Returning bool
+	Clean     bool // an ended line's exit was clean
+	Returned  bool // a stopped line ended a return to port
+	Scout     bool // a stopped line ended a scout that ran to its end
 	// ReportResult is the result of the report an ended line carried: the file itself is gone once the ship moors.
 	ReportResult string
 	Result       string // an ended line's result
@@ -382,6 +384,9 @@ func (v *voyage) apply(r ShipRecord) {
 			v.MooredAt = r.At
 		}
 	case "unmoored":
+		if r.Returning && r.At.After(v.ReturningAt) {
+			v.ReturningAt = r.At
+		}
 		switch r.Reason {
 		case "merged", "closed", "prs_done", "taken_over":
 			if v.UnmooredAt.IsZero() {
@@ -406,8 +411,9 @@ func (v *voyage) apply(r ShipRecord) {
 	}
 }
 
-// settle posts the cards a voyage's records have made due. Each sail-off waits out ShipSettleGrace: the ship's own next
-// record, a moor or the `returning` of a return to port, can follow its trigger by a second or more.
+// settle posts the cards a voyage's records have made due. A sail-off after a clean end or a kill waits out
+// ShipSettleGrace, since the ship's own next record, such as a moor, can follow by a second or more. An unmooring does not
+// wait: its record says when the ship is returning to port instead.
 func (d *ShipCards) settle(v *voyage, mooredNow, inSnap bool, now time.Time) error {
 	var errs []error
 	if !v.ReturnedAt.IsZero() {
@@ -431,8 +437,8 @@ func (d *ShipCards) settle(v *voyage, mooredNow, inSnap bool, now time.Time) err
 		// Gone from the snapshot with no end record: lost.
 		errs = append(errs, d.emit(v, d.scoutResult(v), false))
 	case !v.UnmooredAt.IsZero():
-		// A return to port writes `unmoored` and then `returning`; the ship is not sailing off.
-		if v.ReturningAt.Before(v.UnmooredAt) && now.Sub(v.UnmooredAt) >= ShipSettleGrace {
+		// A ship returning to port is not sailing off.
+		if v.ReturningAt.Before(v.UnmooredAt) {
 			errs = append(errs, d.emit(v, ShipSailedOff, false))
 		}
 	case !v.EndedAt.IsZero() && v.MooredAt.Before(v.EndedAt) && !mooredNow && !inSnap && (v.StoppedAt.IsZero() || v.StoppedAt.Before(v.EndedAt)):

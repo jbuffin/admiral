@@ -80,6 +80,9 @@ func (r *shipCardRunner) Run(ctx context.Context) {
 }
 
 func (r *shipCardRunner) pass() {
+	if r.flush != nil {
+		r.flush()
+	}
 	now := r.now()
 	err := r.cards.Observe(r.list(), r.records(now), now)
 	switch {
@@ -134,20 +137,21 @@ func parseShipRecords(data []byte) []chat.ShipRecord {
 		line, err := outcomes.ReadLine(br)
 		if len(line) > 0 && line[0] == '{' {
 			var raw struct {
-				TS       time.Time       `json:"ts"`
-				Ship     string          `json:"ship"`
-				Event    string          `json:"event"`
-				Reason   string          `json:"reason"`
-				ExitCode *int            `json:"exit_code"`
-				Signal   *string         `json:"signal"`
-				Returned bool            `json:"returned"`
-				Scout    bool            `json:"scout"`
-				Report   json.RawMessage `json:"report"`
-				Result   string          `json:"result"`
+				TS        time.Time       `json:"ts"`
+				Ship      string          `json:"ship"`
+				Event     string          `json:"event"`
+				Reason    string          `json:"reason"`
+				ExitCode  *int            `json:"exit_code"`
+				Signal    *string         `json:"signal"`
+				Returned  bool            `json:"returned"`
+				Scout     bool            `json:"scout"`
+				Report    json.RawMessage `json:"report"`
+				Returning bool            `json:"returning"`
+				Result    string          `json:"result"`
 			}
 			if json.Unmarshal(line, &raw) == nil && raw.Ship != "" {
 				out = append(out, chat.ShipRecord{At: raw.TS, Ship: raw.Ship, Event: raw.Event, Reason: raw.Reason,
-					Clean: raw.Event == "ended" && raw.Signal == nil && raw.ExitCode != nil && *raw.ExitCode == 0, Returned: raw.Returned, Scout: raw.Scout, Result: raw.Result, ReportResult: moor.ParseReport(raw.Report).Result})
+					Clean: raw.Event == "ended" && raw.Signal == nil && raw.ExitCode != nil && *raw.ExitCode == 0, Returned: raw.Returned, Scout: raw.Scout, Result: raw.Result, Returning: raw.Returning, ReportResult: moor.ParseReport(raw.Report).Result})
 			}
 		}
 		if err != nil {

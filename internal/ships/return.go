@@ -157,7 +157,7 @@ func (s *Service) returnMerged(r moor.Record, reason string, prs []moor.PR) bool
 	for _, p := range prs {
 		final = append(final, map[string]string{"url": p.URL, "state": p.State})
 	}
-	s.record(outcomes.Record{Ship: got.Session, Event: "unmoored", Fields: map[string]any{"reason": reason, "prs": final}}, nil)
+	s.record(outcomes.Record{Ship: got.Session, Event: "unmoored", Fields: map[string]any{"reason": reason, "prs": final, "returning": true}}, nil)
 	s.record(outcomes.Record{Ship: got.Session, Event: "returning"}, nil)
 	_ = s.syncShip(ctx, got.Session)
 	s.broadcast()

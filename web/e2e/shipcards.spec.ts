@@ -69,18 +69,9 @@ test("a sailed-off ship posts one card in its fleet's chat beside the moored one
 
   // Closing the PR, not merging it, makes the ship sail off.
   prAnswer(admiral, 7, { state: 'CLOSED' });
-  // The default intervals grow to a second, which leaves a posted card unread for that long.
-  await expect
-    .poll(
-      async () => {
-        await fetch(`${admiral.url}api/v1/moored/refresh`, { method: 'POST' });
-        return main.getByText('Sailed off', { exact: true }).count();
-      },
-      { intervals: [200] },
-    )
-    .toBe(1);
-  await expect(main.getByText('Moored', { exact: true })).toHaveCount(1);
+  await fetch(`${admiral.url}api/v1/moored/refresh`, { method: 'POST' });
   await expect(main.getByText('Sailed off', { exact: true })).toHaveCount(1);
+  await expect(main.getByText('Moored', { exact: true })).toHaveCount(1);
 
   // Another fleet's chat shows neither card.
   await page.goto(admiral.url + 'app/chat?fleet=lagoon');

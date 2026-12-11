@@ -174,6 +174,14 @@ func TestAnUnmooringThatIsNoReturnPostsSailedOffOnThePassThatReadsIt(t *testing.
 	x.wantResults("work", "moored", "sailed_off")
 }
 
+func TestAnUnmooringForAReturnToPortPostsNoSailedOffCardBeforeItsReturningRecord(t *testing.T) {
+	t.Parallel()
+	x := seeded(t)
+	x.observe(time.Minute, []ships.Ship{moored("calm-otter", "work", pr7)})
+	x.observe(5*time.Minute, nil, ShipRecord{At: t0.Add(2 * time.Minute), Ship: "calm-otter", Event: "unmoored", Reason: "merged", Returning: true})
+	x.wantResults("work", "moored")
+}
+
 func TestAMooredShipUnmooredByTheEngineerPostsNoSailedOffCard(t *testing.T) {
 	t.Parallel()
 	for _, reason := range []string{"dismissed", "unfollowed", "stopped"} {
@@ -293,7 +301,7 @@ func TestARecordOfAShipTheDetectorNeverSawPostsNothing(t *testing.T) {
 func TestAMergedShipReturnedToPortPostsOneReturnedCardAndNoSailedOffCard(t *testing.T) {
 	t.Parallel()
 	at := t0.Add(2 * time.Minute)
-	unmoored := ShipRecord{At: at, Ship: "calm-otter", Event: "unmoored", Reason: "merged"}
+	unmoored := ShipRecord{At: at, Ship: "calm-otter", Event: "unmoored", Reason: "merged", Returning: true}
 	returning := ShipRecord{At: at, Ship: "calm-otter", Event: "returning"}
 	stopped := ShipRecord{At: at.Add(30 * time.Second), Ship: "calm-otter", Event: "stopped", Returned: true}
 	t.Run("one batch", func(t *testing.T) {
@@ -373,10 +381,10 @@ func TestAMergedReturnWhoseUnmooredAndReturningRecordsSplitAcrossASecondPostsOnl
 	t.Parallel()
 	x := seeded(t)
 	x.observe(time.Minute, []ships.Ship{moored("calm-otter", "work", pr7)})
-	unmoored := ShipRecord{At: t0.Add(2*time.Minute + 59*time.Second), Ship: "calm-otter", Event: "unmoored", Reason: "merged"}
+	unmoored := ShipRecord{At: t0.Add(2*time.Minute + 59*time.Second), Ship: "calm-otter", Event: "unmoored", Reason: "merged", Returning: true}
 	returning := ShipRecord{At: t0.Add(3 * time.Minute), Ship: "calm-otter", Event: "returning"}
 	stopped := ShipRecord{At: t0.Add(4 * time.Minute), Ship: "calm-otter", Event: "stopped", Returned: true}
-	x.observe(3*time.Minute, nil, unmoored)
+	x.observe(3*time.Minute+ShipSettleGrace, nil, unmoored)
 	x.wantResults("work", "moored")
 	x.observe(3*time.Minute+20*time.Second, nil, unmoored, returning)
 	x.wantResults("work", "moored")
