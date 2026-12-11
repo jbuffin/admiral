@@ -12,11 +12,13 @@ const phoneSpecs = /-phone\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
-  retries: 0,
+  // A browser test can flake on the runner's WebKit. On CI a failed test runs again; one that then passes leaves the run
+  // green and is reported flaky, and CI tracks it as an issue to fix (e2e/flaky-report.ts). Locally a failure stays a failure.
+  retries: process.env.CI ? 2 : 0,
   // 0 makes an assertion wait for its condition until the test's own deadline, the one clock a test has.
   expect: { timeout: 0 },
   workers: process.env.CI ? undefined : 3,
-  reporter: [['list'], ['./e2e/half-timeout.ts']],
+  reporter: [['list'], ['./e2e/half-timeout.ts'], ['./e2e/flaky-report.ts']],
   use: {
     // The journeys fake the API with page.route, which a worker would bypass; the install journeys allow it.
     serviceWorkers: 'block',

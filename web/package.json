@@ -8,7 +8,7 @@
     "dev": "node scripts/gen-tokens.mjs && node scripts/gen-shell-tokens.mjs && vite",
     "build": "node scripts/gen-tokens.mjs && node scripts/gen-shell-tokens.mjs && vite build",
     "typecheck": "node scripts/gen-tokens.mjs && node scripts/gen-shell-tokens.mjs && tsc --noEmit",
-    "lint": "eslint --max-warnings 0 src"
+    "lint": "eslint --max-warnings 0 src e2e"
   },
   "devDependencies": {
     "@babel/core": "7.29.7",
@@ -20,6 +20,7 @@
     "@types/markdown-it": "14.2.0",
     "@types/node": "^26.6.5",
     "eslint": "9.39.5",
+    "eslint-plugin-playwright": "2.12.2",
     "eslint-plugin-react-hooks": "7.1.1",
     "happy-dom": "21.0.4",
     "jsqr": "^1.4.0",

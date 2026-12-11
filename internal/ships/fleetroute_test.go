@@ -260,8 +260,9 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	f.s.tracks["alpha"], f.s.tracks["beta"] = trA, trB
 	f.s.mu.Unlock()
 	ctx, stop := context.WithCancel(f.ctx)
-	defer stop()
-	go f.s.Run(ctx)
+	ran := make(chan struct{})
+	defer func() { stop(); <-ran }()
+	go func() { defer close(ran); f.s.Run(ctx) }()
 
 	_ = exec.Command(f.tmux, "-f", "/dev/null", "-S", a, "kill-server").Run()
 	waitUntil(t, "A's member to be gone", func() bool { return f.set.State(a) == sessionhost.MemberGone })

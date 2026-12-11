@@ -143,8 +143,8 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   await newCode.scrollIntoViewIfNeeded();
   await expectReachable(page, newCode);
   const code = page.locator('.pair-code');
+  await expect(code).not.toBeEmpty();
   const first = await code.textContent();
-  expect(first).toBeTruthy();
   await page.clock.fastForward(SPINNER_MIN_MS);
   await expect(newCode).not.toHaveAttribute('aria-busy', 'true');
   await touchTap(page, newCode);

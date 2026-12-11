@@ -82,7 +82,7 @@ type pollGitHub struct {
 func (g *pollGitHub) Host() string { return "github.com" }
 
 // OpenPRs is what mooring at exit asks; it answers from status only once a test sets exitCheck.
-func (g *pollGitHub) OpenPRs(_ context.Context, urls []string) (map[string]bool, map[string]string, error) {
+func (g *pollGitHub) OpenPRs(ctx context.Context, urls []string) (map[string]bool, map[string]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.exitCheck {
@@ -119,7 +119,7 @@ func (g *pollGitHub) detailLog() []string {
 	return append([]string(nil), g.detailCalls...)
 }
 
-func (g *pollGitHub) PullRequests(_ context.Context, urls []string) (map[string]moor.Status, error) {
+func (g *pollGitHub) PullRequests(ctx context.Context, urls []string) (map[string]moor.Status, error) {
 	g.mu.Lock()
 	g.calls = append(g.calls, append([]string(nil), urls...))
 	g.active++
@@ -127,7 +127,10 @@ func (g *pollGitHub) PullRequests(_ context.Context, urls []string) (map[string]
 	block, err := g.block, g.err
 	g.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -164,7 +167,7 @@ func (g *pollGitHub) DefaultMergeMethod(context.Context, string) (string, error)
 }
 
 // MergePR merges only the head it is pinned to, as GitHub does for --match-head-commit.
-func (g *pollGitHub) MergePR(_ context.Context, url, method, head string) error {
+func (g *pollGitHub) MergePR(ctx context.Context, url, method, head string) error {
 	g.mu.Lock()
 	g.pinned = append(g.pinned, head)
 	if head != g.status[url].Head {
@@ -175,7 +178,10 @@ func (g *pollGitHub) MergePR(_ context.Context, url, method, head string) error 
 	block, err := g.mergeBlock, g.mergeErr
 	g.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
 	}
 	return err
 }
@@ -186,7 +192,7 @@ func (g *pollGitHub) mergeLog() []string {
 	return append([]string(nil), g.merged...)
 }
 
-func (g *pollGitHub) StackOpenPRs(_ context.Context, owner, repo string, number int) ([]string, bool, error) {
+func (g *pollGitHub) StackOpenPRs(ctx context.Context, owner, repo string, number int) ([]string, bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	key := owner + "/" + repo + "/" + strconv.Itoa(number)
@@ -204,14 +210,14 @@ func (g *pollGitHub) stackLog() []string {
 	return append([]string(nil), g.stackCalls...)
 }
 
-func (g *pollGitHub) MergeStack(_ context.Context, _ string, number int, method string) error {
+func (g *pollGitHub) MergeStack(ctx context.Context, _ string, number int, method string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.merged = append(g.merged, "stack "+strconv.Itoa(number)+" "+method)
 	return g.stackMerr
 }
 
-func (g *pollGitHub) LinkStack(_ context.Context, repo, base string, numbers []int) error {
+func (g *pollGitHub) LinkStack(ctx context.Context, repo, base string, numbers []int) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.linked = append(g.linked, slices.Clone(numbers))
@@ -220,19 +226,25 @@ func (g *pollGitHub) LinkStack(_ context.Context, repo, base string, numbers []i
 	block := g.linkBlock
 	g.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
 	}
 	g.mu.Lock()
 	return g.linkErr
 }
 
-func (g *pollGitHub) UpdateBranch(_ context.Context, url string) error {
+func (g *pollGitHub) UpdateBranch(ctx context.Context, url string) error {
 	g.mu.Lock()
 	g.updated = append(g.updated, url)
 	block, err := g.updateBlock, g.updateErr
 	g.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
 	}
 	return err
 }
@@ -243,7 +255,7 @@ func (g *pollGitHub) updateLog() []string {
 	return append([]string(nil), g.updated...)
 }
 
-func (g *pollGitHub) MarkReadyForReview(_ context.Context, url string) error {
+func (g *pollGitHub) MarkReadyForReview(ctx context.Context, url string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.readied = append(g.readied, url)

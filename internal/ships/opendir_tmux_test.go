@@ -5,6 +5,7 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"net/http"
 	"os"
 	"os/exec"
@@ -247,7 +248,7 @@ func TestOpenDirOfALiveShipUsesTheHeadBranchOfAPRThatOnlyItsReportNames(t *testi
 	lr.gh.pollGitHub.set(livePR8, moor.Status{State: "OPEN", Author: author, Viewer: viewer, HeadBranch: "theirs"})
 	lr.poll()
 	lr.wantPRs(t, []string{livePR8}, []string{livePR8})
-	go lr.s.Run(lr.ctx)
+	tmuxtest.Go(t, lr.s.Run)
 
 	lr.writeReport(t, "partial", livePR8, livePR7)
 	waitUntil(t, "GitHub to confirm both report PRs", func() bool {

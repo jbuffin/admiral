@@ -140,13 +140,11 @@ test('the shell navigates its surfaces, lists the chosen fleet\'s ships live and
   expectCleanTraffic(watch);
 });
 
-test('a ship\'s view opens on its conversation, follows the transcript live, joins the bridge only on Terminal, and says when the ship is read only or gone', { tag: '@critical' }, async ({ page, admiral }) => {
+test('a ship\'s view opens on its conversation, follows the transcript live, shows tables, and reading PR never joins the bridge', { tag: '@critical' }, async ({ page, admiral }) => {
   seedFleets(admiral, { live: true });
   await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_VSCODE_TEST: 'installed' } });
   const watch = watchPage(page, admiral.url);
 
-  // Ships that end are launched first: their cue file is read by any harness that starts while it is there.
-  const moored = await launchShip(admiral, { fleet: 'zulu', harness: 'codex', exit: 3 });
   const login = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', order: 'ord-login' });
   setState(admiral, login, 'working');
 
@@ -191,6 +189,19 @@ test('a ship\'s view opens on its conversation, follows the transcript live, joi
   await expect(open).not.toHaveAttribute('target', /.*/);
   await expect(page.getByText('Not available for remote users yet.')).toBeHidden();
 
+  expectCleanTraffic(watch);
+});
+
+test('only a ship\'s Terminal tab joins the bridge, what is typed there reaches the pane, and leaving it closes the socket', { tag: '@critical' }, async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true });
+  await admiral.start({ env: withFakeGh(admiral) });
+  const watch = watchPage(page, admiral.url);
+
+  const login = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', order: 'ord-login' });
+  setState(admiral, login, 'working');
+  await page.goto(admiral.url + `app/ships/${encodeURIComponent(login.session)}?fleet=zulu`);
+  await expect(viewTab(page, 'Conversation')).toHaveAttribute('aria-selected', 'true');
+
   // Only the Terminal tab joins the bridge, and what is typed there reaches the pane. Leaving it closes the socket.
   const joined = page.waitForEvent('websocket', (ws) => /\/bridge\//.test(ws.url()));
   // The link drops input until the server's join answer has come.
@@ -219,9 +230,18 @@ test('a ship\'s view opens on its conversation, follows the transcript live, joi
   await viewTab(page, 'Conversation').tap();
   await expect.poll(() => bridge.isClosed()).toBe(true);
 
+  expectCleanTraffic(watch);
+});
+
+test('a Codex ship that exited with an error opens read only, and a ship that leaves the list says it is gone and offers Back', { tag: '@critical' }, async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true });
+  await admiral.start({ env: withFakeGh(admiral) });
+  const watch = watchPage(page, admiral.url);
+
+  const moored = await launchShip(admiral, { fleet: 'zulu', harness: 'codex', exit: 3 });
+
   // A Codex ship has no conversation Admiral can read: a card says so and points to the terminal.
-  await page.goBack();
-  await expect(surface(page, 'Ships')).toBeVisible();
+  await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await rowLink(page, moored).tap();
   await expect(viewTab(page, 'Conversation')).toHaveAttribute('aria-selected', 'true');
   await expect(viewPanel(page)).toContainText(/Starting|No conversation/);

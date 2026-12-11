@@ -39,6 +39,10 @@ jobs:
   # The macOS checks every pull request runs (macos.yml), run again on the commit that ships.
   check:
     uses: ./.github/workflows/macos.yml
+    # macos-e2e files flaky-test issues; a called workflow gets no more than this grants.
+    permissions:
+      contents: read
+      issues: write
 
   release:
     needs: check

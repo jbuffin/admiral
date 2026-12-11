@@ -8,14 +8,15 @@ build:
 	npm --prefix web run build
 	go build -tags e2e -trimpath -ldflags "-X main.commit=$(COMMIT)" -o $(BIN) ./cmd/admiral
 
+# -race fails a goroutine that touches a test's state after it ended (docs/agents/testing.md).
 test:
-	go test -count=1 $$(go list ./... | grep -v /e2e)
+	go test -race -count=1 $$(go list ./... | grep -v /e2e)
 	npm --prefix web test
 
 # The unit tests minus the ones that need tmux or macOS (they skip under
 # -short). CI's ubuntu job runs this.
 test-short:
-	go test -short -count=1 $$(go list ./... | grep -v /e2e)
+	go test -race -short -count=1 $$(go list ./... | grep -v /e2e)
 	npm --prefix web test
 
 # CI's ubuntu job: no tmux, no browser, nothing macOS-only. A pull request's
@@ -35,9 +36,9 @@ lint-comments:
 checks-history:
 	sh scripts/checks-history.sh
 
-# Untyped ESLint over web/src; web/eslint-suppressions.json lists the exceptions.
+# Untyped ESLint over web/src and web/e2e; web/eslint-suppressions.json lists the exceptions.
 lint-web:
-	cd web && node_modules/.bin/eslint --max-warnings 0 src
+	cd web && node_modules/.bin/eslint --max-warnings 0 src e2e
 
 # Every tracked Markdown file: markdownlint, then relative links and anchors.
 # External URLs are never fetched.

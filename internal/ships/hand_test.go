@@ -3,6 +3,7 @@ package ships
 import (
 	"context"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -510,7 +511,7 @@ func TestAShipBeingHandedIsNotMooredAtTheEndOfItsTurnForADoneReportWithAnOpenPR(
 	r := &liveRig{nextRig: h.nextRig, gh: &openGH{open: map[string]bool{livePR7: true}}, stamp: time.Now()}
 	r.s.GitHub = func(string) moor.GitHub { return r.gh }
 	r.s.baselineAll()
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done", livePR7)
 	waitUntil(t, "GitHub to confirm the PR", func() bool { s, _, _ := r.wire(t); return len(s.OpenPRs) == 1 })

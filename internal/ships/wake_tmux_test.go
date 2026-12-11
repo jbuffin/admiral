@@ -353,7 +353,7 @@ func TestASecondWakeWhileOneIsInProgressAnswers409(t *testing.T) {
 // exit lets the woken harness end with the status; the Service's own loop then observes it.
 func (r *wakeRig) exit(t *testing.T, status string) {
 	t.Helper()
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte(status), 0o600); err != nil {
 		t.Fatal(err)
 	}

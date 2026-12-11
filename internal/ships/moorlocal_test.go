@@ -2,6 +2,7 @@ package ships
 
 import (
 	"context"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"os"
 	"os/exec"
 	"testing"
@@ -26,7 +27,7 @@ func TestALocalOnlyShipWhoseTurnEndsOnADoneReportWithNoPRIsFinishedWithoutStop(t
 	t.Parallel()
 	r := newLiveRig(t, false)
 	r.markLocalOnly(t)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done")
 	holdsFor(t, settleHold(), "the ship ended while its turn was still running", func() bool { return r.live(t) })
@@ -62,7 +63,7 @@ func TestAShipThatIsNotDoneOrNotLocalOnlyIsNotFinishedByItsTurnEnding(t *testing
 			if c.localOnly {
 				r.markLocalOnly(t)
 			}
-			go r.s.Run(r.ctx)
+			tmuxtest.Go(t, r.s.Run)
 			if c.write {
 				r.writeReport(t, c.report)
 			}

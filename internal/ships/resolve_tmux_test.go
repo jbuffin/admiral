@@ -3,6 +3,7 @@ package ships
 
 import (
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,7 +59,7 @@ func (r *liveRig) anotherTurn(t *testing.T) {
 // done runs the service over a working ship whose done report lists prs, and returns once GitHub confirmed them.
 func (r *liveRig) done(t *testing.T, prs ...string) {
 	t.Helper()
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done", prs...)
 	r.confirmed(t, len(prs))
