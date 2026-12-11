@@ -252,6 +252,7 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 		answers := map[string]crewNoteAnswer{}
 		var writes []crewapi.NoteWrite
 		var ids []string
+		var kept []CrewNote
 		var recs []outcomes.Record
 		for _, n := range o.Notes {
 			if isProcessing(n) {
@@ -279,9 +280,17 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 				return nil, nil, invalid("note %s: %q is not keep, edit or drop", n.ID, d.Decision)
 			}
 			if d.Decision != "drop" {
-				writes, ids = append(writes, writeOf(o, n)), append(ids, n.ID)
+				kept = append(kept, n)
 			}
 			recs = append(recs, notesRecord(it, o, n, d.Decision))
+		}
+		// A replacement needs no room and may free a line, so every one goes before the appends.
+		for _, replacing := range []bool{true, false} {
+			for _, n := range kept {
+				if (n.Replaces != nil) == replacing {
+					writes, ids = append(writes, writeOf(o, n)), append(ids, n.ID)
+				}
+			}
 		}
 		saved, err := s.savedWrites(req.Saved, writes)
 		if err != nil {

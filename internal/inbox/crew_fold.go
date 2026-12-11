@@ -3,6 +3,7 @@ package inbox
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -45,9 +46,19 @@ func FoldLegacyCrewNotes(home string, fleets func(key string) (FleetInfo, bool))
 		fleet, _ := fleets(o.Fleet)
 		// The id of a per-run item ends in the run's hash, which keeps that run's report from adding its notes again.
 		run := strings.TrimPrefix(it.ID, "crew-notes-")
-		notes := slices.Clone(o.Notes)
-		for i := range notes {
-			notes[i].Sources = []NoteSource{{Run: run, Ship: o.Ship, RunDate: o.RunDate}}
+		var notes []CrewNote
+		// The item is a file on disk, so each row passes the checks its run's report did.
+		for _, n := range o.Notes {
+			note, fault := checkedNote(reportNote{Member: n.Member, Role: n.Role, Scope: n.Scope, Repo: &n.Repo, Note: n.Note, Replaces: n.Replaces}, o.RunDate, o.Ship)
+			if fault != "" {
+				fmt.Fprintf(os.Stderr, "admiral: inbox: %s: crew proposal skipped: %s\n", it.ID, fault)
+				continue
+			}
+			if n.Scope != "repo" {
+				n.Repo = ""
+			}
+			n.Note, n.Sources = note, []NoteSource{{Run: run, Ship: o.Ship, RunDate: o.RunDate}}
+			notes = append(notes, n)
 		}
 		if len(notes) > 0 {
 			if err := mergeCrewNotesLocked(home, fleet, run, time.Now, notes); err != nil {

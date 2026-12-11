@@ -925,6 +925,26 @@ func TestAnAnswerThatStillDoesNotFitSaysWhichScopeIsOverAndByHowMany(t *testing.
 	}
 }
 
+func TestAKeptReplacementFreesItsLineForAKeptNoteListedBeforeIt(t *testing.T) {
+	r := newCrewRig(t)
+	lines := fullScope(30)
+	path := r.fillScope("bosun", "", lines)
+	r.seed(crewNotesItem(makeRoomID, "work", "Saltpaw", []map[string]any{
+		crewNote("n1", "bosun", "fleet", "", "tests need tmux", nil),
+		crewNote("n2", "bosun", "fleet", "", "old fact 6", strings.TrimPrefix(lines[3], "- ")),
+	}))
+
+	code, body := r.answerNotes(makeRoomID, map[string]any{"notes": map[string]any{"n1": keep(), "n2": keep()}})
+
+	if code != 200 {
+		t.Fatalf("answer = %d %v, want 200", code, body)
+	}
+	want := append(append(append([]string{}, lines[:3]...), lines[4:]...), "- 2026-11-10 (Saltpaw): tests need tmux")
+	if got := r.fileLines(path); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("notes = %q, want line 4 gone and the new note last", got)
+	}
+}
+
 func TestAFullFleetScopeIsNamedInTheRefusalWithoutARepo(t *testing.T) {
 	r := newCrewRig(t)
 	lines := fullScope(30)

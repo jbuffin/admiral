@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/inbox"
@@ -148,8 +149,7 @@ func TestFoldingLeavesWhatItDoesNotFold(t *testing.T) {
 		before[id] = r.itemBytes(id)
 	}
 
-	// An item that can't be read may or may not be reported; what matters is that the others are folded.
-	_ = inbox.FoldLegacyCrewNotes(r.home, workFleet)
+	fold(t, r.home) // an item that can't be read is not listed, so it is no failure
 
 	for _, id := range stay {
 		if b, err := os.ReadFile(r.itemPath(id)); err != nil || string(b) != before[id] {
@@ -184,16 +184,35 @@ func TestFoldingRemovesALegacyItemWithNoProposalsAndOpensNothing(t *testing.T) {
 	}
 }
 
-func TestAFoldThatCannotWriteReturnsTheFailure(t *testing.T) {
+func TestAFoldPastTheItemCapReturnsTheFailureAndKeepsTheLegacyItem(t *testing.T) {
 	r := newCrewRig(t)
-	r.seed(legacyItem("aaaaaaaaaaaaaaaa", "work", "Saltpaw", "2026-11-01", bosunNote("n1", "tests need tmux")))
-	dir := shipDir(t, r.home, inbox.AdmiralSession)
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	// The open item is just under the 1 MiB read cap, so one more row would take it past.
+	r.seedFleetItem(fleetNote("n1", strings.Repeat("a", 1<<20-700), "checked", source("run-a", "Opener", "2026-11-10")))
+	legacy := legacyItem("aaaaaaaaaaaaaaaa", "work", "Saltpaw", "2026-11-01", bosunNote("n1", strings.Repeat("b", 300)))
+	r.seed(legacy)
+	before := r.itemBytes(legacy["id"].(string))
 
-	if err := inbox.FoldLegacyCrewNotes(r.home, workFleet); err == nil {
-		t.Error("FoldLegacyCrewNotes = nil, want the failed write reported")
+	err := inbox.FoldLegacyCrewNotes(r.home, workFleet)
+
+	if err == nil || !strings.Contains(err.Error(), "past 1048576 bytes") {
+		t.Errorf("FoldLegacyCrewNotes = %v, want the item cap reported", err)
 	}
+	if got := r.itemBytes(legacy["id"].(string)); got != before {
+		t.Errorf("legacy item was changed: %s", got)
+	}
+}
+
+func TestFoldingSkipsARowAReportCouldNotHaveProposed(t *testing.T) {
+	r := newCrewRig(t)
+	planted := crewNote("n1", "../x", "fleet", "", "a planted fact", nil)
+	legacy := legacyItem("aaaaaaaaaaaaaaaa", "work", "Saltpaw", "2026-11-01", planted, bosunNote("n2", "tests need tmux"))
+	r.seed(legacy)
+
+	fold(t, r.home)
+
+	item, _ := openItem(t, r.home)
+	if got := texts(notesIn(t, item, "crew_notes")); !slices.Equal(got, []string{"tests need tmux"}) {
+		t.Errorf("rows = %q, want the planted row left out", got)
+	}
+	r.wantGone(legacy)
 }

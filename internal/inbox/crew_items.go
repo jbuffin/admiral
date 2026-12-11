@@ -142,6 +142,28 @@ func plainLine(s string) bool {
 	return s != "" && utf8.RuneCountInString(s) <= maxRoleChars && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
+// checkedNote gives a proposed note's trimmed text, or why a run of that date and ship can't have proposed it.
+func checkedNote(n reportNote, runDate, ship string) (note, fault string) {
+	note = strings.TrimSpace(n.Note)
+	switch {
+	case !crew.ValidName(n.Member) || !plainLine(n.Role):
+		return "", fmt.Sprintf("member %q or role %q is not valid", n.Member, n.Role)
+	case n.Role == crew.FixChecker:
+		return "", "the fix checker has no memory"
+	case n.Scope != "fleet" && n.Scope != "repo":
+		return "", fmt.Sprintf("a note of %s has the scope %q", n.Member, n.Scope)
+	case n.Scope == "repo" && (n.Repo == nil || !repoOK(*n.Repo)):
+		return "", fmt.Sprintf("a note of %s has no valid repo", n.Member)
+	case note == "" || utf8.RuneCountInString(note) > maxNoteChars || !crew.ValidNote("- "+runDate+" ("+ship+"): "+note):
+		return "", fmt.Sprintf("a note of %s is empty, over %d characters or has characters that can't be shown", n.Member, maxNoteChars)
+	case n.Replaces != nil && utf8.RuneCountInString(*n.Replaces) > maxReplacesChars:
+		return "", fmt.Sprintf("a note of %s replaces a line over %d characters", n.Member, maxReplacesChars)
+	case n.Replaces != nil && !crew.ValidNote("- "+*n.Replaces):
+		return "", fmt.Sprintf("a note of %s replaces something that is not a note line", n.Member)
+	}
+	return note, ""
+}
+
 // WriteCrewItems turns the crew proposals of a run's report into Inbox items, and writes nothing to the fleet's crew.
 // The report is the ship's own output, so each entry is checked and a bad one skipped alone. A second call for the same
 // run writes nothing new.
@@ -165,26 +187,11 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 		fmt.Fprintf(os.Stderr, "admiral: ship %s: crew proposal skipped: %s\n", run.Ship, fmt.Sprintf(format, args...))
 	}
 	fact := func(n reportNote) (string, bool) {
-		note := strings.TrimSpace(n.Note)
-		switch {
-		case !crew.ValidName(n.Member) || !plainLine(n.Role):
-			skip("member %q or role %q is not valid", n.Member, n.Role)
-		case n.Role == crew.FixChecker:
-			skip("the fix checker has no memory")
-		case n.Scope != "fleet" && n.Scope != "repo":
-			skip("a note of %s has the scope %q", n.Member, n.Scope)
-		case n.Scope == "repo" && (n.Repo == nil || !repoOK(*n.Repo)):
-			skip("a note of %s has no valid repo", n.Member)
-		case note == "" || utf8.RuneCountInString(note) > maxNoteChars || !crew.ValidNote("- "+run.RunDate+" ("+run.Ship+"): "+note):
-			skip("a note of %s is empty, over %d characters or has characters that can't be shown", n.Member, maxNoteChars)
-		case n.Replaces != nil && utf8.RuneCountInString(*n.Replaces) > maxReplacesChars:
-			skip("a note of %s replaces a line over %d characters", n.Member, maxReplacesChars)
-		case n.Replaces != nil && !crew.ValidNote("- "+*n.Replaces):
-			skip("a note of %s replaces something that is not a note line", n.Member)
-		default:
-			return note, true
+		note, fault := checkedNote(n, run.RunDate, run.Ship)
+		if fault != "" {
+			skip("%s", fault)
 		}
-		return "", false
+		return note, fault == ""
 	}
 
 	perMember := map[string]int{}
