@@ -485,9 +485,15 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.Msg)
 	case errors.As(err, &crewRefused):
-		body := map[string]string{"error": crewRefused.Msg}
+		body := map[string]any{"error": crewRefused.Msg}
 		if crewRefused.Note != "" {
 			body["note"] = crewRefused.Note
+		}
+		if crewRefused.Saved != nil {
+			body["saved"] = *crewRefused.Saved
+		}
+		if len(crewRefused.OverCap) > 0 {
+			body["over_cap"] = crewRefused.OverCap
 		}
 		writeJSON(w, http.StatusConflict, body)
 	case errors.As(err, &gh):

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,8 +18,18 @@ import (
 )
 
 // crewRefusedError is a crew answer that can't be applied as the item stands, with nothing written. Note is the id of
-// the first proposed note that doesn't fit.
-type crewRefusedError struct{ Msg, Note string }
+// the first proposed note that doesn't fit, or Saved the index of the first saved change whose line is gone.
+type crewRefusedError struct {
+	Msg, Note string
+	Saved     *int
+	OverCap   []overScope
+}
+
+// overScope is a scope the answer would take past the cap, by Over notes.
+type overScope struct {
+	NoteScope
+	Over int `json:"over"`
+}
 
 func (e *crewRefusedError) Error() string { return e.Msg }
 
@@ -31,8 +42,19 @@ type CrewNoteDecision struct {
 	Replaces json.RawMessage `json:"replaces,omitempty"`
 }
 
+// SavedNoteChange takes a saved line, given without its dash, out of a scope, or puts the engineer's note in its place.
+type SavedNoteChange struct {
+	Member   string  `json:"member"`
+	Scope    string  `json:"scope"`
+	Repo     string  `json:"repo,omitempty"`
+	Line     string  `json:"line"`
+	Decision string  `json:"decision"`
+	Note     *string `json:"note,omitempty"`
+}
+
 type CrewNotesRequest struct {
 	Notes map[string]CrewNoteDecision `json:"notes"`
+	Saved []SavedNoteChange           `json:"saved,omitempty"`
 }
 
 type crewNoteAnswer struct {
@@ -42,7 +64,7 @@ type crewNoteAnswer struct {
 	Repo     string `json:"repo,omitempty"`
 }
 
-var crewVerb = map[string]string{"keep": "kept", "edit": "edited", "drop": "dropped"}
+var crewVerb = map[string]string{"keep": "kept", "edit": "edited", "drop": "dropped", "remove": "removed", "replace": "replaced"}
 
 func (s *Service) crewFleet(o CrewObject) (FleetInfo, error) {
 	if s.Fleet != nil {
@@ -120,6 +142,76 @@ func writeRefusal(err error, ids []string) error {
 	return err
 }
 
+// savedWrites checks the changes to saved lines against the kept notes' writes and gives the write for each, in order.
+func (s *Service) savedWrites(saved []SavedNoteChange, kept []crewapi.NoteWrite) ([]crewapi.NoteWrite, error) {
+	date := s.now().UTC().Format(time.DateOnly)
+	var writes []crewapi.NoteWrite
+	named := map[crewapi.NoteWrite]bool{}
+	for i, c := range saved {
+		w := crewapi.NoteWrite{Member: c.Member, Repo: c.Repo, Remove: c.Line}
+		switch {
+		case !crew.ValidName(c.Member):
+			return nil, invalid("saved change %d: member is a member name", i)
+		case c.Scope != "fleet" && c.Scope != "repo":
+			return nil, invalid("saved change %d: scope is fleet or repo", i)
+		case c.Scope == "repo" && !repoOK(c.Repo):
+			return nil, invalid("saved change %d: repo is <owner>/<repo>", i)
+		case c.Scope == "fleet" && c.Repo != "":
+			return nil, invalid("saved change %d: the fleet scope takes no repo", i)
+		case !crew.ValidNote("- " + c.Line):
+			return nil, invalid("saved change %d: line is not a note line", i)
+		case named[w]:
+			return nil, invalid("saved change %d: another change names the same line", i)
+		case slices.ContainsFunc(kept, func(k crewapi.NoteWrite) bool {
+			return k.Member == c.Member && k.Repo == c.Repo && k.Replaces == c.Line
+		}):
+			return nil, invalid("saved change %d: a kept note replaces the same line", i)
+		}
+		named[w] = true
+		switch c.Decision {
+		case "remove":
+			if c.Note != nil {
+				return nil, invalid("saved change %d: a removal takes no note", i)
+			}
+		case "replace":
+			var note string
+			if c.Note != nil {
+				note = strings.TrimSpace(*c.Note)
+			}
+			line := "- " + date + " (engineer): " + note
+			if note == "" || utf8.RuneCountInString(note) > maxNoteChars || !crew.ValidNote(line) {
+				return nil, invalid("saved change %d: the note is one line of visible text, at most %d characters", i, maxNoteChars)
+			}
+			w = crewapi.NoteWrite{Member: c.Member, Repo: c.Repo, Line: line, Replaces: c.Line}
+		default:
+			return nil, invalid("saved change %d: %q is not remove or replace", i, c.Decision)
+		}
+		writes = append(writes, w)
+	}
+	return writes, nil
+}
+
+// notesRefusal says which part of a notes answer a refused write belongs to; the first saved writes are the saved changes.
+func notesRefusal(err error, saved int, ids []string) error {
+	var refused *crewapi.NoteRefusedError
+	if !errors.As(err, &refused) {
+		return err
+	}
+	if i := refused.Index; i < saved {
+		return &crewRefusedError{Msg: fmt.Sprintf("saved change %d: its line is no longer in its scope; nothing was changed.", i), Saved: &i}
+	}
+	id := ids[refused.Index-saved]
+	out := &crewRefusedError{Msg: "note " + id + ": " + refused.Error() + "; nothing was changed. Make room, drop it or edit its scope.", Note: id}
+	for _, o := range refused.Over {
+		scope := NoteScope{o.Member, "fleet", ""}
+		if o.Repo != "" {
+			scope = NoteScope{o.Member, "repo", o.Repo}
+		}
+		out.OverCap = append(out.OverCap, overScope{scope, o.Over})
+	}
+	return out
+}
+
 // carryOver moves an answered item's processing proposals to the fleet's open item. The answer is already written, so a
 // failure is only logged.
 func (s *Service) carryOver(fleet FleetInfo, from Item, notes []CrewNote) {
@@ -137,7 +229,8 @@ func (s *Service) carryOver(fleet FleetInfo, from Item, notes []CrewNote) {
 }
 
 // AnswerCrewNotes writes the kept and edited notes to the fleet's crew, all or none, then publishes the answer. The
-// fleet's note files change only here. Only checked proposals are decided; processing ones move to the next item.
+// fleet's note files change only here, saved changes first. Only checked proposals are decided; processing ones move to
+// the next item.
 func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 	var fleet FleetInfo
 	var from Item
@@ -159,6 +252,7 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 		answers := map[string]crewNoteAnswer{}
 		var writes []crewapi.NoteWrite
 		var ids []string
+		var kept []CrewNote
 		var recs []outcomes.Record
 		for _, n := range o.Notes {
 			if isProcessing(n) {
@@ -186,18 +280,33 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 				return nil, nil, invalid("note %s: %q is not keep, edit or drop", n.ID, d.Decision)
 			}
 			if d.Decision != "drop" {
-				writes, ids = append(writes, writeOf(o, n)), append(ids, n.ID)
+				kept = append(kept, n)
 			}
 			recs = append(recs, notesRecord(it, o, n, d.Decision))
+		}
+		// A replacement needs no room and may free a line, so every one goes before the appends.
+		for _, replacing := range []bool{true, false} {
+			for _, n := range kept {
+				if (n.Replaces != nil) == replacing {
+					writes, ids = append(writes, writeOf(o, n)), append(ids, n.ID)
+				}
+			}
+		}
+		saved, err := s.savedWrites(req.Saved, writes)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, c := range req.Saved {
+			recs = append(recs, outcomes.Record{Ship: o.Ship, Event: "crew_note_" + crewVerb[c.Decision], Fields: map[string]any{"item": it.ID, "kind": KindCrewNotes, "member": c.Member, "scope": c.Scope}})
 		}
 		f, err := s.crewFleet(o)
 		if err != nil {
 			return nil, nil, err
 		}
 		fleet = f
-		if len(writes) > 0 {
+		if writes = append(saved, writes...); len(writes) > 0 {
 			if err := crewapi.ApplyNotes(s.Home, fleet.Key, writes); err != nil {
-				return nil, nil, writeRefusal(err, ids)
+				return nil, nil, notesRefusal(err, len(saved), ids)
 			}
 		}
 		file := struct {
@@ -206,7 +315,8 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 			Kind     string                    `json:"kind"`
 			Answered string                    `json:"answered"`
 			Notes    map[string]crewNoteAnswer `json:"notes"`
-		}{1, id, KindCrewNotes, time.Now().UTC().Format(time.RFC3339), answers}
+			Saved    []SavedNoteChange         `json:"saved,omitempty"`
+		}{1, id, KindCrewNotes, time.Now().UTC().Format(time.RFC3339), answers, req.Saved}
 		return file, recs, nil
 	})
 	if err == nil {
