@@ -261,6 +261,15 @@ var checkCases = []check{
 		},
 	},
 	{
+		name: "fake-reserves-name",
+		hint: "mkdir the ship's $ADMIRAL_HOME/checkouts/$sess before recording under its name, or a later ship that takes the name finds these markers",
+		bad: map[string]string{"e2e/fakeharness/fake.sh": "# mkdir -p \"$ADMIRAL_HOME/checkouts/$sess\"\n" +
+			"d=\"$FAKE_RECORD_DIR/$sess\"\n" +
+			"mkdir -p \"$ADMIRAL_HOME/checkouts/$sess\"\n"},
+		want:  "e2e/fakeharness/fake.sh:2:",
+		clean: map[string]string{"e2e/fakeharness/fake.sh": "(umask 077; mkdir -p \"$ADMIRAL_HOME/checkouts/$sess\")\nd=\"$FAKE_RECORD_DIR/$sess\"\n"},
+	},
+	{
 		name:  "playwright-webkit-floor",
 		hint:  "keep @playwright/test at 1.64.1 or newer; older Linux WebKit builds crash their network process (libsoup use-after-free)",
 		bad:   map[string]string{"web/package.json": "{\n  \"devDependencies\": {\n    \"@playwright/test\": \"1.63.0\"\n  }\n}\n"},

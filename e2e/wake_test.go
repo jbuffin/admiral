@@ -129,6 +129,10 @@ func TestWakingAMooredShipByHandRelaunchesItUnderTheSameName(t *testing.T) {
 	if _, ok := first.env["ADMIRAL_CONTEXT"]; ok {
 		t.Error("the first launch carries ADMIRAL_CONTEXT, want it only on a wake")
 	}
+	// A later ship that took the name would read this one's recording as its own.
+	if _, err := os.Stat(filepath.Join(w.home, "checkouts", ship.Session)); err != nil {
+		t.Errorf("the fake harness left the ship's name free: %v", err)
+	}
 	seedRound(t, cfgDir, first, "round zero")
 	w.exitWith(ship, wakeReport())
 	w.in.waitShipsList(t, "the ship moored", func(l []shipJSON) bool { return byName(l)[ship.Name].Status == "moored" })

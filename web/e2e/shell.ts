@@ -465,11 +465,7 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
   await expect.poll(() => existsSync(join(a.home, 'rec', ship.session, 'cues-done'))).toBe(true);
   writeFileSync(cue, chatCue);
   // The next launch from the same chat message is refused while this ship still holds it.
-  if (sailOff) {
-    await expect.poll(async () => (await listShips(a)).some((s) => s.session === ship.session), { message: 'the ship has sailed off' }).toBe(false);
-    // Its name is free now, and a ship that took it again would pass the waits above on this one's markers in rec/; a checkout under the name keeps it taken.
-    mkdirSync(join(a.home, 'checkouts', ship.session), { recursive: true });
-  }
+  if (sailOff) await expect.poll(async () => (await listShips(a)).some((s) => s.session === ship.session), { message: 'the ship has sailed off' }).toBe(false);
   if (!sailOff) await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined).toBe(true);
   return ship;
 }
