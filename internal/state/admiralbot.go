@@ -106,3 +106,22 @@ func (s *Store) SettleAdmiralBotMessage(session, id, status string) error {
 	s.mu.Unlock()
 	return s.Flush()
 }
+
+// dropSettledMessages forgets what was delivered, or never will be, to ships not in ships. The caller holds mu.
+func (s *Store) dropSettledMessages(ships map[string]bool) {
+	for session, list := range s.data.AdmiralBotMessages {
+		if ships[session] {
+			continue
+		}
+		kept := slices.DeleteFunc(slices.Clone(list), func(m AdmiralBotMessage) bool { return m.Status != MessageWaiting })
+		if len(kept) == len(list) {
+			continue
+		}
+		if len(kept) == 0 {
+			delete(s.data.AdmiralBotMessages, session)
+		} else {
+			s.data.AdmiralBotMessages[session] = kept
+		}
+		s.changed()
+	}
+}

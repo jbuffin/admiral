@@ -2,6 +2,7 @@
 package state
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,5 +58,53 @@ func TestAdmiralBotsMessagesToAShipSurviveARestartInTheOrderTheyStartedWaiting(t
 	}
 	if other := again.AdmiralBotMessages("brisk-heron"); len(other) != 1 || other[0].ID != "m-h" {
 		t.Errorf("the other ship's messages = %+v, want its one", other)
+	}
+}
+
+func TestAShipThatNoLongerExistsLosesItsSettledMessagesAndKeepsItsWaitingOnes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for _, session := range []string{"calm-otter", "brisk-heron", "lone-gull"} {
+		for _, status := range []string{MessageDelivered, MessageUndelivered, MessageWaiting} {
+			id := session + "-" + status
+			if err := s.AddAdmiralBotMessage(session, "work", id, "go", at); err != nil {
+				t.Fatal(err)
+			}
+			if session == "lone-gull" && status == MessageWaiting {
+				status = MessageDelivered // a gone ship with nothing waiting
+			}
+			if err := s.SettleAdmiralBotMessage(session, id, status); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	s.KeepShips(map[string]bool{"calm-otter": true})
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = again.Close() })
+	for session, want := range map[string]string{
+		"calm-otter":  "calm-otter-delivered calm-otter-undelivered calm-otter-waiting",
+		"brisk-heron": "brisk-heron-waiting",
+		"lone-gull":   "",
+	} {
+		var ids []string
+		for _, m := range again.AdmiralBotMessages(session) {
+			ids = append(ids, m.ID)
+		}
+		if got := strings.Join(ids, " "); got != want {
+			t.Errorf("%s keeps %q, want %q", session, got, want)
+		}
 	}
 }

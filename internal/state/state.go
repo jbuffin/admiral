@@ -43,8 +43,7 @@ type file struct {
 	// The PR and stack URLs the server launched or ordered each session's ship on; auto-merge leaves them.
 	LaunchedOn map[string][]string `json:"launched_on,omitempty"`
 	// Keyed per claim, so a second launch of one order never overwrites the first's.
-	SentOrders map[string]SentOrder `json:"sent_orders,omitempty"`
-	// Not pruned by KeepShips: the chat still reads a message's status after its ship is over.
+	SentOrders         map[string]SentOrder           `json:"sent_orders,omitempty"`
 	AdmiralBotMessages map[string][]AdmiralBotMessage `json:"admiralbot_messages,omitempty"` // by tmux session
 }
 
@@ -456,6 +455,7 @@ func (s *Store) KeepShips(ships map[string]bool) {
 			s.forgetShip(name)
 		}
 	}
+	s.dropSettledMessages(ships)
 }
 
 // ForgetShip drops the per-ship entries of a ship that is over.
