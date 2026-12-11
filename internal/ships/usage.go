@@ -17,7 +17,7 @@ import (
 	"github.com/jbuffin/admiral/internal/usage"
 )
 
-// usageReadLimit bounds the goroutine's wait on UsageRead; the transcript parse itself reads a file to its end.
+// usageReadLimit bounds the transcript read, which Run's shutdown waits for.
 const usageReadLimit = 10 * time.Second
 
 // paneReadLimit bounds the tmux reads queueUsage makes inline, before a kill can take the panes away.
@@ -53,14 +53,17 @@ func (s *Service) queueUsage(sess sessionhost.Session, end *endState) {
 	if s.UsageRead == nil {
 		facts = s.readPanes(sess)
 	}
+	s.settleWG.Add(1)
 	go func() {
+		defer s.settleWG.Done()
+		// Not Run's context: a shutdown would then write null figures for a read that was about to finish.
 		ctx, cancel := context.WithTimeout(context.Background(), usageReadLimit)
 		defer cancel()
 		var ex ExitUsage
 		if s.UsageRead != nil {
 			ex = s.UsageRead(ctx, sess)
 		} else {
-			ex = s.transcriptUsage(sess, facts)
+			ex = s.transcriptUsage(ctx, sess, facts)
 		}
 		if ex.Own == nil && s.LastLive != nil {
 			if f, ok := s.LastLive(sess.Name); ok {
@@ -105,14 +108,14 @@ func (s *Service) readPanes(sess sessionhost.Session) *paneFacts {
 
 // transcriptUsage reads the figures of the ship's own transcript and of each crew boat's, live or closed.
 // Admiral crew boats are separate harness processes; in-process subagents are already inside their ship's figures.
-func (s *Service) transcriptUsage(sess sessionhost.Session, f *paneFacts) ExitUsage {
+func (s *Service) transcriptUsage(ctx context.Context, sess sessionhost.Session, f *paneFacts) ExitUsage {
 	var ex ExitUsage
 	fleet, harness := sess.Options["fleet"], sess.Options["harness"]
 	if f == nil {
 		f = &paneFacts{}
 	}
 	if cfg := s.dockConfig(fleet, harness); cfg != "" {
-		ex.Own = ownFigures(harness, cfg, f)
+		ex.Own = ownFigures(ctx, harness, cfg, f)
 	}
 	for _, c := range sess.Crew {
 		b := usage.Boat{Name: c.Name, Harness: c.Harness}
@@ -121,7 +124,7 @@ func (s *Service) transcriptUsage(sess sessionhost.Session, f *paneFacts) ExitUs
 			if sessionhost.ValidCrewTranscriptPath(c.Transcript) && !slices.Contains(paths, c.Transcript) {
 				paths = append(paths, c.Transcript)
 			}
-			b.Figures = sumPaths(c.Harness, dir, paths)
+			b.Figures = sumPaths(ctx, c.Harness, dir, paths)
 		}
 		ex.Crew = append(ex.Crew, b)
 	}
@@ -138,7 +141,7 @@ func (s *Service) transcriptUsage(sess sessionhost.Session, f *paneFacts) ExitUs
 	for _, k := range order {
 		b := usage.Boat{Name: k.name, Harness: k.harness}
 		if dir := s.dockConfig(fleet, k.harness); dir != "" {
-			b.Figures = sumPaths(k.harness, dir, closed[k])
+			b.Figures = sumPaths(ctx, k.harness, dir, closed[k])
 		}
 		ex.Crew = append(ex.Crew, b)
 	}
@@ -147,13 +150,13 @@ func (s *Service) transcriptUsage(sess sessionhost.Session, f *paneFacts) ExitUs
 
 // sumPaths parses each distinct transcript and adds the figures: a Codex process that ran /new or resumed has one
 // rollout per thread, and each keeps its own totals.
-func sumPaths(harness, dir string, paths []string) *usage.Figures {
+func sumPaths(ctx context.Context, harness, dir string, paths []string) *usage.Figures {
 	var parts []*usage.Figures
 	seen := map[string]bool{}
 	for _, p := range paths {
 		if !seen[p] && len(seen) < sessionhost.MaxRollouts+1 {
 			seen[p] = true
-			parts = append(parts, figuresOf(harness, dir, p, ""))
+			parts = append(parts, figuresOf(ctx, harness, dir, p, ""))
 		}
 	}
 	return usage.SumFigures(parts)
@@ -185,7 +188,7 @@ func (s *Service) dockConfig(fleet, harness string) string {
 
 // ownFigures finds the ship's transcript the way the conversation view does: Claude and Copilot only through
 // the launch's --session-id, Codex through every rollout its hook recorded and the one the pane names now.
-func ownFigures(harness, dir string, f *paneFacts) *usage.Figures {
+func ownFigures(ctx context.Context, harness, dir string, f *paneFacts) *usage.Figures {
 	if !HasConversation(harness) {
 		return nil
 	}
@@ -195,7 +198,7 @@ func ownFigures(harness, dir string, f *paneFacts) *usage.Figures {
 		if len(parts) == 3 && sessionhost.ValidTranscriptPath(parts[2]) && !slices.Contains(paths, parts[2]) {
 			paths = append(paths, parts[2])
 		}
-		return sumPaths(harness, dir, paths)
+		return sumPaths(ctx, harness, dir, paths)
 	}
 	path, id, ok := transcriptfs.BindFor(harness, f.transcript, f.startCmd)
 	if !ok {
@@ -204,12 +207,12 @@ func ownFigures(harness, dir string, f *paneFacts) *usage.Figures {
 	if harness == "copilot" {
 		id = ""
 	}
-	return figuresOf(harness, dir, path, id)
+	return figuresOf(ctx, harness, dir, path, id)
 }
 
 // figuresOf is nil when the file is missing, refused or holds no figures. A non-empty id lets Claude's file be found
 // under another project directory.
-func figuresOf(harness, dir, path, id string) *usage.Figures {
+func figuresOf(ctx context.Context, harness, dir, path, id string) *usage.Figures {
 	f, _, err := transcriptfs.OpenFor(harness, dir, path)
 	if errors.Is(err, fs.ErrNotExist) && id != "" {
 		var p string
@@ -230,11 +233,24 @@ func figuresOf(harness, dir, path, id string) *usage.Figures {
 	default:
 		parse = usage.ParseClaude
 	}
-	fig, err := parse(f)
+	fig, err := parse(ctxReader{ctx, f})
 	if err != nil {
 		return nil
 	}
 	return &fig
+}
+
+// ctxReader fails the next read once ctx is done, which is what stops a parse part way through a file.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // Harness is the harness a ship's record names, "" for a ship not in the list.

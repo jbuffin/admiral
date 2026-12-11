@@ -34,10 +34,13 @@ type Writer struct {
 	dir  string
 	logf func(format string, args ...any)
 
-	mu     sync.Mutex // guards closed and the send on queue
+	mu     sync.Mutex // guards closed, the counts and the send on queue
 	closed bool
 	queue  chan item
 	done   chan struct{}
+	// Records accepted into the queue and records finished with; progress signals each finish.
+	queued, written uint64
+	progress        sync.Cond
 
 	// Both are touched by the writer goroutine, and overflowing also by Enqueue.
 	failing     bool // the last write failed, and said so
@@ -47,6 +50,7 @@ type Writer struct {
 
 func New(dir string, logf func(format string, args ...any)) *Writer {
 	w := &Writer{Now: time.Now, dir: dir, logf: logf, queue: make(chan item, queueSize), done: make(chan struct{})}
+	w.progress.L = &w.mu
 	go w.run()
 	return w
 }
@@ -66,6 +70,7 @@ func (w *Writer) Enqueue(r Record, onDone func(err error)) {
 	}
 	select {
 	case w.queue <- item{r, onDone}:
+		w.queued++
 		w.mu.Unlock()
 	default:
 		if !w.overflowing {
@@ -80,6 +85,16 @@ func (w *Writer) Enqueue(r Record, onDone func(err error)) {
 func drop(onDone func(err error)) {
 	if onDone != nil {
 		onDone(ErrDropped)
+	}
+}
+
+// Flush returns once every record queued before the call is written and its onDone has run.
+// An onDone must not call it: the writer would wait on itself.
+func (w *Writer) Flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for target := w.queued; w.written < target; {
+		w.progress.Wait()
 	}
 }
 
@@ -103,6 +118,8 @@ func (w *Writer) run() {
 		if len(w.queue) == 0 {
 			w.overflowing = false
 		}
+		w.written++ // after the flag is cleared, so a flushed caller starts a new fill
+		w.progress.Broadcast()
 		w.mu.Unlock()
 	}
 }

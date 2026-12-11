@@ -323,7 +323,6 @@ func TestHandToCommodoreAcceptsAnOtherBriefUnderTheShipsRefDirectory(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the handed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handed")) > 0 })
 	if got := outcomeLines(t, r.home, "saltpaw", "handed"); len(got) != 1 || got[0]["ref"] != want {
 		t.Errorf("handed records = %v, want one naming %s", got, want)
 	}
@@ -371,7 +370,6 @@ func TestHandToCommodoreLeavesTheShipRunningOnABadRef(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(r.rec, "argv-2")); err == nil {
 				t.Error("the ship was relaunched on a bad ref")
 			}
-			waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 			got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
 			if len(got) != 1 || got[0]["reason"] == nil || got[0]["reason"] == "" {
 				t.Errorf("handing_failed records = %v, want one with a reason", got)
@@ -404,9 +402,10 @@ func TestHandToCommodoreRecordsWhyAndLeavesTheShipStoppedWhenTheRelaunchFails(t 
 	r.endTurn(t)
 
 	waitUntil(t, "the ship to be stopped", func() bool { return !r.afloat() })
-	var got []map[string]any
-	waitUntil(t, "the failure to be recorded", func() bool { got = outcomeLines(t, r.home, "saltpaw", "handing_failed"); return len(got) > 0 })
-	waitUntil(t, "the stopped ship's usage record, which would otherwise outlive the test", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "usage")) > 0 })
+	got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
+	if len(outcomeLines(t, r.home, "saltpaw", "usage")) == 0 {
+		t.Error("the stopped ship has no usage record")
+	}
 	if len(got) != 1 || !strings.Contains(fmt.Sprint(got[0]["reason"]), "phone") || got[0]["conversation"] != sessionID {
 		t.Errorf("handing_failed records = %v, want the reason and conversation %s", got, sessionID)
 	}
@@ -434,7 +433,6 @@ func TestHandToCommodoreFailsWhenAPaneOptionChangesDuringThePromptedTurn(t *test
 			writeRef(t, ref, handIssue+"\n")
 			r.endTurn(t)
 
-			waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 			got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
 			if reason, _ := got[0]["reason"].(string); len(got) != 1 || !strings.Contains(reason, c.field) {
 				t.Errorf("handing_failed records = %v, want one naming %q", got, c.field)
@@ -457,7 +455,6 @@ func TestAHandingMarkAdmiralHoldsNoEntryForIsClearedAndFails(t *testing.T) {
 	r.s.advanceHands()
 	r.s.settleWG.Wait()
 
-	waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 	got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
 	if reason, _ := got[0]["reason"].(string); len(got) != 1 || !strings.Contains(reason, "lost track") {
 		t.Errorf("handing_failed records = %v, want one saying Admiral lost track", got)
@@ -479,7 +476,6 @@ func TestStoppingAShipDuringAHandFailsTheHandAndLeavesNoHandedRecord(t *testing.
 	}
 	r.stopShip(t, "saltpaw")
 
-	waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 	if got := outcomeLines(t, r.home, "saltpaw", "handing_failed"); len(got) != 1 {
 		t.Errorf("handing_failed records = %v, want one", got)
 	}
