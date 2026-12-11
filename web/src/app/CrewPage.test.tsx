@@ -2,12 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/pre
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { CrewPage } from './CrewPage';
-import { loc } from './router';
+import { fleets } from './fleets';
+import { go, loc } from './router';
 
 const start = { value: loc.value, url: location.href };
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  fleets.value = [];
   loc.value = start.value;
   history.replaceState({}, '', start.url);
 });
@@ -25,7 +27,7 @@ interface Call {
 }
 
 // A fake crew API: GET serves `state`, every other request is recorded and answered by `reply`.
-function server(state: { members: unknown[]; unclaimed?: unknown[] }, reply: (c: Call) => Response | undefined = () => undefined) {
+function server(state: { members: unknown[]; unclaimed?: unknown[] }, reply: (c: Call) => Response | Promise<Response> | undefined = () => undefined) {
   const calls: Call[] = [];
   vi.stubGlobal(
     'fetch',
@@ -479,4 +481,43 @@ test('confirming Make mine posts once and the button is gone once the member rel
   await waitFor(() => expect(makeMine()).toBeNull());
   expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /api/v1/fleets/zulu/crew/members/bosun/make-mine']);
   expect(screen.getByRole('heading', { name: 'bosun', level: 2 })).toBeTruthy();
+});
+
+const CONSOLIDATE = 'Consolidate crew notes';
+const consolidation = (id: string, changes: number) => new Response(JSON.stringify({ id, changes }));
+
+// Opens the Crew page with a fleet in the address and presses the button.
+async function consolidate(reply: () => Response | Promise<Response>) {
+  fleets.value = [fleet];
+  go('/app/crew', '?fleet=zulu');
+  const calls = server({ members: [member('ada', 'Pick for parser work.')] }, reply);
+  page();
+  const press = await screen.findByRole('button', { name: CONSOLIDATE });
+  await whenIdle(press);
+  fireEvent.click(press);
+  return { calls, press };
+}
+
+test('Consolidate crew notes posts once, is busy while it runs and then opens the item in the Peek', async () => {
+  let release!: (r: Response) => void;
+  const { calls, press } = await consolidate(() => new Promise<Response>((done) => (release = done)));
+  await waitFor(() => expect(press.getAttribute('aria-busy')).toBe('true'));
+  fireEvent.click(press);
+  expect(loc.value.path).toBe('/app/crew');
+  release(consolidation('consolidation-abc', 2));
+  await waitFor(() => expect(loc.value.path).toBe('/app/inbox/_admiral/item/consolidation-abc'));
+  expect(loc.value.search).toBe('?fleet=zulu');
+  expect(calls).toEqual([{ method: 'POST', path: '/api/v1/fleets/zulu/crew/notes/consolidate', body: {} }]);
+});
+
+test('Consolidate crew notes stays on the page and says so when nothing needs consolidating', async () => {
+  await consolidate(() => consolidation('', 0));
+  expect(await screen.findByText(/nothing needs consolidating/i)).toBeTruthy();
+  expect(loc.value.path).toBe('/app/crew');
+});
+
+test("Consolidate crew notes shows the server's refusal and stays on the page", async () => {
+  await consolidate(() => new Response(JSON.stringify({ error: 'no such fleet' }), { status: 404 }));
+  expect((await screen.findByRole('alert')).textContent).toBe('no such fleet');
+  expect(loc.value.path).toBe('/app/crew');
 });
