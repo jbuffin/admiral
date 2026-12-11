@@ -470,6 +470,9 @@ func serve(args []string) error {
 		f, ok := cfg.Current().Fleet(key)
 		return inbox.FleetInfo{Key: f.Key, Name: f.Name, Color: f.Color}, ok
 	}
+	if err := inbox.FoldLegacyCrewNotes(absDir, inboxService.Fleet); err != nil {
+		fmt.Fprintf(os.Stderr, "admiral: inbox: %v\n", err)
+	}
 	inboxService.BuiltIns = func(key string) []string {
 		f, ok := cfg.Current().Fleet(key)
 		if !ok {

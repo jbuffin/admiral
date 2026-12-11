@@ -3,6 +3,7 @@ package inbox_test
 // Unanswered per-run crew notes items are folded into their fleet's open item and removed.
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -60,6 +61,7 @@ func TestFoldingPutsLegacyItemsOnTheFleetsOpenItemOldestFirstAndRemovesThem(t *t
 	r.seed(second)
 
 	fold(t, r.home)
+	r.s.CheckCrewQueue(context.Background())
 
 	item, id := openItem(t, r.home)
 	if id != open {
@@ -177,7 +179,7 @@ func TestFoldingRemovesALegacyItemWithNoProposalsAndOpensNothing(t *testing.T) {
 	fold(t, r.home)
 
 	r.wantGone(empty)
-	if open := openItems(t, r.home); len(open) != 0 {
+	if open := openItems(t, r.home, "work"); len(open) != 0 {
 		t.Errorf("open items = %v, want none", open)
 	}
 }

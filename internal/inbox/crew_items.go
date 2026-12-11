@@ -292,6 +292,11 @@ func mergeCrewNotes(home string, fleet FleetInfo, run string, now func() time.Ti
 	// Two runs ending together must not each find no open item, and an answer must not land on a half-merged one.
 	proposalMu.Lock()
 	defer proposalMu.Unlock()
+	return mergeCrewNotesLocked(home, fleet, run, now, notes)
+}
+
+// mergeCrewNotesLocked is mergeCrewNotes for a caller that holds proposalMu.
+func mergeCrewNotesLocked(home string, fleet FleetInfo, run string, now func() time.Time, notes []CrewNote) error {
 	dir := filepath.Join(home, "inbox", AdmiralSession)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
