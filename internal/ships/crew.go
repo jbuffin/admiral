@@ -211,7 +211,7 @@ func (s *Service) serveCrewClose(w http.ResponseWriter, r *http.Request) {
 		return sess, ok
 	}
 	sess, ok := find()
-	if boat.PaneID == "" {
+	if ok && boat.PaneID == "" && sessionhost.CrewName.MatchString(name) {
 		// A boat just launched may not be listed yet, and the CLI closes through here.
 		_ = s.syncShip(ctx, session)
 		sess, ok = find()
