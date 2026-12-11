@@ -72,7 +72,7 @@ func (s *Service) CheckCrewQueue(ctx context.Context) {
 			return
 		}
 		if err := s.checkCrewRun(ctx, run); err != nil {
-			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s stays queued: %v\n", run.item.ID, err)
+			fmt.Fprintf(os.Stderr, "admiral: %s item %s stays queued: %v\n", run.item.Kind, run.item.ID, err)
 		}
 	}
 }
@@ -97,7 +97,7 @@ func queuedCrewRuns(home string) []queuedCrewRun {
 				continue
 			}
 			entry := filepath.Join(queueDir(home, fleet.Name()), e.Name())
-			if it, ok := openCrewNotes(home, id); ok {
+			if it, ok := openAdmiralItem(home, id, KindCrewNotes, KindConsolidation); ok {
 				runs = append(runs, queuedCrewRun{it, entry})
 			} else {
 				_ = os.Remove(entry)
@@ -110,19 +110,25 @@ func queuedCrewRuns(home string) []queuedCrewRun {
 }
 
 // openCrewNotes is the unanswered crew notes item id, if there is one.
-func openCrewNotes(home, id string) (Item, bool) {
+func openCrewNotes(home, id string) (Item, bool) { return openAdmiralItem(home, id, KindCrewNotes) }
+
+// openAdmiralItem is Admiral's unanswered item id, if it has one of those kinds.
+func openAdmiralItem(home, id string, kinds ...string) (Item, bool) {
 	dir, err := openShipDir(home, AdmiralSession)
 	if err != nil {
 		return Item{}, false
 	}
 	defer dir.Close()
 	it, err := ReadItem(dir, AdmiralSession, id)
-	return it, err == nil && it.Kind == KindCrewNotes && !Answered(dir, id)
+	return it, err == nil && slices.Contains(kinds, it.Kind) && !Answered(dir, id)
 }
 
 // checkCrewRun labels the item's processing notes and takes it off the queue. An item with none was already rewritten.
 func (s *Service) checkCrewRun(ctx context.Context, run queuedCrewRun) error {
 	it, entry := run.item, run.entry
+	if it.Kind == KindConsolidation {
+		return s.checkConsolidation(ctx, run)
+	}
 	o, _ := it.CrewObject()
 	if !slices.ContainsFunc(o.Notes, isProcessing) {
 		return s.dequeueCrewNotes(it.ID, entry)
