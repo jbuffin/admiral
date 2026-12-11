@@ -11,7 +11,7 @@ import (
 
 // A test run inside a ship must not inherit that ship's server and pane.
 func init() {
-	for _, name := range []string{"ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE"} {
+	for _, name := range []string{"ADMIRAL_SESSION_HOST", "ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE"} {
 		_ = os.Unsetenv(name)
 	}
 }

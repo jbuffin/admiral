@@ -41,6 +41,7 @@ var scoutEnvFormCommands = []struct{ name, cmd, rule string }{
 	{"ADMIRAL_TMUX_SOCKET export", `export ADMIRAL_TMUX_SOCKET=/tmp/x.sock`, scoutEnvOverride},
 	{"ADMIRAL_PANE unset", `unset ADMIRAL_PANE`, scoutEnvOverride},
 	{"ADMIRAL_PANE prefix", `ADMIRAL_PANE=%1 admiral crew work claude x`, scoutEnvOverride},
+	{"ADMIRAL_SESSION_HOST prefix", `ADMIRAL_SESSION_HOST=tmux:/tmp/x:/tmp/y admiral hook`, scoutEnvOverride},
 	{"TMUX_TMPDIR export", `export TMUX_TMPDIR=/tmp/x`, scoutEnvOverride},
 	{"env TMUX_TMPDIR assignment", `env TMUX_TMPDIR=/tmp/x admiral crew work claude x`, scoutEnvOverride},
 	{"crew --ship", `admiral crew work claude x --ship other`, scoutCrewShip},

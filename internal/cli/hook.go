@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -29,6 +30,7 @@ func Hook(args []string, std IO) error {
 	ops, id, err := sessionhost.OpenFromEnv()
 	pane := string(id)
 	if err != nil {
+		warnLocator(std.Err, err)
 		pane = sessionhost.CurrentPane()
 	}
 	// Codex's chat shares these event names but not Claude Code's context format.
@@ -84,6 +86,13 @@ func Hook(args []string, std IO) error {
 		_ = ops.SetPaneBatches(context.Background(), append([]sessionhost.PaneBatch{{Pane: id, Options: own}}, later...))
 	}
 	return nil
+}
+
+// warnLocator says why a pane's command runs no tmux. It goes to stderr, with no exit status: stdout is the harness's.
+func warnLocator(w io.Writer, err error) {
+	if errors.Is(err, sessionhost.ErrLocator) {
+		_, _ = fmt.Fprintln(w, "admiral:", err)
+	}
 }
 
 // keepsQuestion drops a subagent's working write while the pane's reason says the lead asks its own question.

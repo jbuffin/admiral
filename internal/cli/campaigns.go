@@ -203,6 +203,8 @@ func ShipNote(args []string, std IO) error {
 	// A crew boat has no ADMIRAL_SHIP, so the stamp goes first and keys on the pane alone.
 	if ops, pane, err := sessionhost.OpenFromEnv(); err == nil {
 		_ = ops.SetPaneBatches(context.Background(), []sessionhost.PaneBatch{{Pane: pane, Options: sessionhost.ActivityOptions(time.Now())}})
+	} else {
+		warnLocator(std.Err, err)
 	}
 	if os.Getenv("ADMIRAL_SHIP") == "" || os.Getenv("ADMIRAL_SCOUT") != "" {
 		return nil

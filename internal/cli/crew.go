@@ -72,14 +72,15 @@ func crewTargetWarning(ship string, warn io.Writer) (*crewShip, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmux, err := sessionhost.FindTmux()
+	// The pane's own tmux, which a new boat's pane then carries.
+	host, tmux, err := sessionhost.OpenHomeFromEnv(dir)
 	if err != nil {
-		return nil, errors.New("tmux not found on PATH")
+		return nil, err
 	}
 	sock := filepath.Join(dir, "tmux.sock")
 	session := env
 	// The ship's own server holds its crew: the home's station socket, or a Fleet tmux server.
-	sessions, rerr := sessionhost.Open(dir, nil).ReadSessions(context.Background())
+	sessions, rerr := host.ReadSessions(context.Background())
 	if len(sessions) > 0 {
 		warnUnread(warn, rerr)
 	}

@@ -73,7 +73,9 @@ func runStatusline(args []string, std IO, env statuslineEnv) error {
 	// Kept before the engineer's line runs: Claude cancels a running line on the next update.
 	if env.Pane != "" && env.Write != nil {
 		if v := keptStatusline(raw, env.Now()); v != "" {
-			_ = env.Write([]sessionhost.PaneBatch{{Pane: sessionhost.PaneID(env.Pane), Options: set(sessionhost.StatuslineOption, v)}})
+			if err := env.Write([]sessionhost.PaneBatch{{Pane: sessionhost.PaneID(env.Pane), Options: set(sessionhost.StatuslineOption, v)}}); err != nil {
+				warnLocator(std.Err, err)
+			}
 		}
 	}
 	// AdmiralBot loads project settings only, so Claude would show no user status line there.
