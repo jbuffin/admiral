@@ -33,7 +33,8 @@ export default class HalfTimeout implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     // The override only lets a person watch the gate fail; a timeout of 0 means the test has no deadline.
     const limit = Number(process.env.ADMIRAL_E2E_HALF_TIMEOUT_MS) || test.timeout / 2;
-    const over = limit > 0 && result.duration > limit;
+    // Only a passing attempt is gated: a failed one fails or, passed on a retry, is reported flaky (flaky-report.ts).
+    const over = result.status === 'passed' && limit > 0 && result.duration > limit;
     const nearMiss = !over && test.timeout > 0 && result.duration > test.timeout / 3;
     if (!over && !nearMiss) return;
     const name = `  ${result.duration} ms, limit ${limit} ms: ${test.titlePath().filter(Boolean).join(' › ')}`;

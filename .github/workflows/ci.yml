@@ -39,6 +39,9 @@ jobs:
   # under WebKit, so macOS keeps only the @critical journeys.
   playwright:
     name: playwright-${{ matrix.shard }}
+    permissions:
+      contents: read
+      issues: write
     # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
     runs-on: ubuntu-24.04
     strategy:
@@ -64,6 +67,13 @@ jobs:
       # A failed shard's artifact says what loaded the runner; -oL writes each sample as it is taken.
       - run: stdbuf -oL vmstat -t 5 > "$RUNNER_TEMP/vmstat.log" 2>&1 &
       - run: npm --prefix web run e2e -- --shard=${{ matrix.shard }}/3
+      # A test that failed, then passed on a retry, gets a GitHub issue labeled flaky (docs/agents/testing.md).
+      # A fork's PR token cannot write issues. Filing never fails the job: the run's result is the tests'.
+      - if: always() && !github.event.pull_request.head.repo.fork
+        continue-on-error: true
+        run: sh scripts/flaky-issues.sh web/test-results/flaky.json ubuntu
+        env:
+          GH_TOKEN: ${{ github.token }}
       # Copied after the run, which empties web/test-results when it starts.
       - if: failure()
         run: mkdir -p web/test-results && cp "$RUNNER_TEMP/vmstat.log" web/test-results/

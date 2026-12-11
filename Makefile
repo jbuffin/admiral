@@ -37,7 +37,7 @@ checks-history:
 
 # Untyped ESLint over web/src; web/eslint-suppressions.json lists the exceptions.
 lint-web:
-	cd web && node_modules/.bin/eslint --max-warnings 0 src
+	cd web && node_modules/.bin/eslint --max-warnings 0 src e2e
 
 # Every tracked Markdown file: markdownlint, then relative links and anchors.
 # External URLs are never fetched.

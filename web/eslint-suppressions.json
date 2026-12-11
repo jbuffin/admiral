@@ -1,4 +1,24 @@
 {
+  "e2e/campaign.spec.ts": {
+    "playwright/no-force-option": {
+      "count": 1
+    }
+  },
+  "e2e/campaign.ts": {
+    "playwright/prefer-web-first-assertions": {
+      "count": 1
+    }
+  },
+  "e2e/shell-phone.spec.ts": {
+    "playwright/no-force-option": {
+      "count": 1
+    }
+  },
+  "e2e/shell.spec.ts": {
+    "playwright/no-force-option": {
+      "count": 2
+    }
+  },
   "src/AddSource.tsx": {
     "admiral/no-raw-effect": {
       "count": 1
