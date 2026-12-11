@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func openView(t *testing.T, cfg string) (*config.Manager, string) {
@@ -178,6 +179,10 @@ func TestExecutablesAreResolvedNeverRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		script := fmt.Sprintf("#!/bin/sh\ntouch %q\n", filepath.Join(marks, filepath.Base(path)))
+		if mode&0o111 != 0 {
+			testexe.Write(t, path, script)
+			return
+		}
 		if err := os.WriteFile(path, []byte(script), mode); err != nil {
 			t.Fatal(err)
 		}

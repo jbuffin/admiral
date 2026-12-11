@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The quiet gate refuses an unproven autopilot launch the way the normal gate does, but leaves the Inbox alone.
@@ -98,9 +99,7 @@ func TestACommitmentCloneLaunchAtTheCapWaitsWithoutCloning(t *testing.T) {
 	r := newWakeRig(t, 0)
 	ran := filepath.Join(r.rec, "gh-ran")
 	gh := "#!/bin/sh\ntouch " + ran + "\nmkdir -p \"$4/.git\"\n"
-	if err := os.WriteFile(filepath.Join(r.rec, "gh"), []byte(gh), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(r.rec, "gh"), gh)
 	t.Setenv("PATH", r.rec+string(os.PathListSeparator)+os.Getenv("PATH"))
 	req := r.keyReq(func(q *launcher.Request) {
 		q.Dir, q.Clone, q.Autopilot, q.QuietGate, q.CommitmentKey = "", true, true, true, "commitment:c1"
@@ -132,9 +131,7 @@ func TestACommitmentCloneThatMeetsTheCapAfterCloningLaunchesIntoItOnTheRetry(t *
 	r := newWakeRig(t, 5)
 	runs, gate := filepath.Join(r.rec, "gh-runs"), filepath.Join(r.rec, "gh-go")
 	gh := "#!/bin/sh\necho x >> " + runs + "\nwhile [ ! -f " + gate + " ]; do sleep 0.05; done\nmkdir -p \"$4/.git\"\n"
-	if err := os.WriteFile(filepath.Join(r.rec, "gh"), []byte(gh), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(r.rec, "gh"), gh)
 	t.Setenv("PATH", r.rec+string(os.PathListSeparator)+os.Getenv("PATH"))
 	req := r.keyReq(func(q *launcher.Request) {
 		q.Dir, q.Clone, q.Autopilot, q.QuietGate, q.CommitmentKey = "", true, true, true, "commitment:c1"

@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // crewDirRig is a launcher on its own tmux server whose harnesses record their environment.
@@ -29,9 +30,7 @@ func writeRecorder(t *testing.T) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "recorder")
 	script := "#!/bin/sh\n[ -n \"$REC_FILE\" ] || exit 1\nprintf '%s\\0' \"$@\" > \"$REC_FILE.argv\"\nenv > \"$REC_FILE.tmp\" && mv \"$REC_FILE.tmp\" \"$REC_FILE\"\nexec sleep 300\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, script)
 	return exe
 }
 

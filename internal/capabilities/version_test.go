@@ -11,14 +11,13 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func fakeHarness(t *testing.T, script string, env map[string]string) config.Fleet {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, path, "#!/bin/sh\n"+script+"\n")
 	return config.Fleet{Key: "work", Harnesses: []config.Harness{
 		{Name: "claude", Executable: path, Found: true, Env: env},
 	}}

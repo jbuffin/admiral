@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The test binary plays three parts, chosen by CODEXPANE_ROLE: the wrapper under test, a fake
@@ -227,17 +228,13 @@ func start(t *testing.T, s setup) *rig {
 	}
 	r.socket = filepath.Join(tmp, name, "s.sock")
 	shim := filepath.Join(tmp, "codex")
-	if err := os.WriteFile(shim, []byte("#!/bin/sh\nCODEXPANE_ROLE=fake exec '"+os.Args[0]+"' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, shim, "#!/bin/sh\nCODEXPANE_ROLE=fake exec '"+os.Args[0]+"' \"$@\"\n")
 	// A codex on PATH is one the wrapper must never run: the dock's exe is given by path.
 	decoy := filepath.Join(tmp, "path")
 	if err := os.Mkdir(decoy, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(decoy, "codex"), []byte("#!/bin/sh\n: > '"+filepath.Join(r.dir, "decoy-ran")+"'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(decoy, "codex"), "#!/bin/sh\n: > '"+filepath.Join(r.dir, "decoy-ran")+"'\n")
 	var env []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "CODEXPANE_") && !strings.HasPrefix(kv, "FAKE_") && !strings.HasPrefix(kv, "PATH=") {
@@ -663,7 +660,7 @@ func TestSocketDirIsPrivateAndOurs(t *testing.T) {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(dir, 0o755); err != nil {
+		if err := testexe.ChmodDir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := EnsureSocketDir(dir, me); err == nil {
@@ -757,7 +754,7 @@ func TestUncleanServerExitLeavesNeitherTheLinkNorItsTarget(t *testing.T) {
 
 func TestDaemonDirThatIsOpenToOthersIsLeftAlone(t *testing.T) {
 	root := shortTemp(t)
-	if err := os.Chmod(root, 0o755); err != nil {
+	if err := testexe.ChmodDir(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	daemonDir = func(int) string { return root }

@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func launchPost(t *testing.T, s *Service, body string) *httptest.ResponseRecorder {
@@ -45,9 +46,7 @@ func guardedHome(t *testing.T) string {
 func fakeClaude(t *testing.T) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\n")
 	return exe
 }
 

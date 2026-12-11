@@ -13,6 +13,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // staleHost is a host whose view says what the test gives it, whatever its tmux has.
@@ -67,9 +68,7 @@ func chatRig(t *testing.T, hasSession string) (l *Launcher, host *staleHost, fle
 	t.Helper()
 	root := t.TempDir()
 	exe := filepath.Join(root, "claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexit 0\n")
 	// A fleet's socket path under t.TempDir is longer than a unix socket holds.
 	home, err := os.MkdirTemp("/tmp", "sv")
 	if err != nil {
@@ -79,9 +78,7 @@ func chatRig(t *testing.T, hasSession string) (l *Launcher, host *staleHost, fle
 	station := filepath.Join(home, "tmux.sock")
 	tmux := filepath.Join(root, "tmux")
 	script := "#!/bin/sh\nstation='" + station + "'\ncase \" $* \" in *\" has-session \"*) " + hasSession + " ;; esac\n"
-	if err := os.WriteFile(tmux, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, script)
 	dock := config.Harness{Name: "claude", Executable: exe, Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": root}}
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{root},
 		Chat: config.ChatSettings{Harness: "claude", Model: "opus"}, Harnesses: []config.Harness{dock}}}}

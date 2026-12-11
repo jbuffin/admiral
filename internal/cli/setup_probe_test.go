@@ -12,13 +12,12 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestSetupPrintsTheAdvisorOncePerFleetAsTheGateComputesIt(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\n")
 	fleet := config.Fleet{Key: "work", Name: "Work", Harnesses: []config.Harness{
 		{Name: "claude", Executable: exe, Found: true},
 	}}
@@ -145,9 +144,7 @@ func TestSetupProbePrintsTheLoginHintForASignedOutClaudeDock(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	dir := t.TempDir()
 	exe := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(exe, []byte(signedOutClaude), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, signedOutClaude)
 	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + strconv.Quote(exe) + `}}}}`
 	if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)

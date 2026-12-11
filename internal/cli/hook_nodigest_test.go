@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fakeTmuxLog puts a tmux on PATH that appends each call's arguments to the returned file.
@@ -13,9 +15,7 @@ func fakeTmuxLog(t *testing.T) string {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls.log")
 	script := "#!/bin/sh\n[ \"$1\" = -S ] && shift 2\nprintf '%s\\n' \"$*\" >> '" + log + "'\n"
-	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, "tmux"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log
 }

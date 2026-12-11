@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fakeCopilot is a binary that answers --version, and exits with code for --ui-server --port N --version; it logs every run.
@@ -20,9 +21,7 @@ func fakeCopilot(t *testing.T, dir, version string, code int) (bin, log string) 
 		"if [ \"$*\" = --version ]; then echo '" + version + "'; exit 0; fi\n" +
 		"if [ \"$1\" = --ui-server ] && [ \"$2\" = --port ] && [ \"$4\" = --version ]; then echo '" + version + "'; exit " + string(rune('0'+code)) + "; fi\n" +
 		"echo 'unknown option' >&2; exit 1\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, script)
 	return bin, log
 }
 

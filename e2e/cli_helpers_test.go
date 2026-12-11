@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type cliResult struct {
@@ -109,6 +111,10 @@ func (w *world) writeRaw(p, content string, mode os.FileMode) {
 	w.t.Helper()
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		w.t.Fatal(err)
+	}
+	if mode&0o111 != 0 {
+		testexe.Write(w.t, p, content)
+		return
 	}
 	if err := os.WriteFile(p, []byte(content), mode); err != nil {
 		w.t.Fatal(err)

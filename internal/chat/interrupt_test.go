@@ -15,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/commitments"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Interrupting the chat presses one Escape in its pane and withdraws what it asked, or does nothing.
@@ -35,9 +36,7 @@ func (r *turnRig) recordTmux() *keyLog {
 		"case \" $* \" in *\" send-keys \"*) if [ -e '" + k.fail + "' ]; then echo 'no server running' >&2; exit 1; fi;; esac\n" +
 		"exec '" + r.svc.Tmux + "' \"$@\"\n"
 	wrapper := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-		r.t.Fatal(err)
-	}
+	testexe.Write(r.t, wrapper, script)
 	r.svc.Tmux = wrapper
 	r.svc.Host = runHost(r.t, wrapper, r.svc.Socket)
 	// Only what the service does from here on counts.

@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // A hung tmux must read as an error, never as a session with no crew.
@@ -22,9 +24,7 @@ func TestACrewReadOfAHungTmuxFailsAtItsDeadline(t *testing.T) {
 	}
 	// Opening the fifo blocks until the test reads it; exec leaves one process, which the kill ends.
 	script := "#!/bin/sh\n: >'" + running + "'\nexec tail -f /dev/null\n"
-	if err := os.WriteFile(tmux, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, script)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var crew []Crew

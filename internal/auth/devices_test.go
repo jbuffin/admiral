@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const (
@@ -820,10 +821,10 @@ func TestRevokeAnswers500AndKeepsTheDeviceWhenTheStoreCannotBeWritten(t *testing
 	g := newRig(t)
 	tok := g.pairLAN()
 	g.pairLAN()
-	if err := os.Chmod(g.home, 0o500); err != nil {
+	if err := testexe.ChmodDir(g.home, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(g.home, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(g.home, 0o700) })
 	if _, err := os.Create(filepath.Join(g.home, "probe")); err == nil {
 		t.Skip("the directory is writable despite 0500 (running as root?)")
 	}

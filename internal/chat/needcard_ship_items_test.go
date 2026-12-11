@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Need cards for a ship's pending review and finding cards, beside the question card in needcard_test.go.
@@ -72,9 +73,7 @@ func newFakeGH(t *testing.T) *fakeGH {
 	t.Helper()
 	g := &fakeGH{t: t, dir: t.TempDir()}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGHScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "gh"), fakeGHScript)
 	g.put("review.json", `{"state":"PENDING","body":"the body on GitHub"}`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKEGH_DIR", g.dir)

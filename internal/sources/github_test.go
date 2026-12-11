@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fakeGH steers e2e/testdata/fakegh/gh through $FAKEGH_DIR.
@@ -189,9 +191,7 @@ func TestGitHubSourceRoutesItemsToFleets(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testexe.Write(t, filepath.Join(dir, name), body)
 	}
 	f.startSources()
 

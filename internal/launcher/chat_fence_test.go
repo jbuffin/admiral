@@ -16,6 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // chatRun is one chat start against a real tmux and a harness that records its argv and env.
@@ -50,9 +51,7 @@ func newChatRun(t *testing.T) *chatRun {
 	exe := filepath.Join(tmp, "harness")
 	script := "#!/bin/sh\nif [ \"$1\" = --help ] && [ $# -eq 1 ]; then echo '      --no-daemon'; exit 0; fi\nrm -rf " + rec + "\nmkdir -p " + rec + ".part\nenv >" + rec + ".part/env\n" +
 		"printf '%s\\0' \"$@\" >" + rec + ".part/argv\nmv " + rec + ".part " + rec + "\nsleep 30\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, script)
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{t.TempDir()},
 		Chat: config.ChatSettings{Harness: "claude", Model: "opus"},
 		Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true,

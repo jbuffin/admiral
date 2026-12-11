@@ -14,6 +14,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func conflictingStatus() moor.Status {
@@ -318,9 +319,7 @@ func (r *liveRig) failTmux(t *testing.T, subcommand string) {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "tmux")
 	body := "#!/bin/sh\ncase \"$*\" in *" + subcommand + "*) exit 1 ;; esac\nexec '" + r.s.Launcher.Tmux + "' \"$@\"\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, script, body)
 	r.s.Launcher.Tmux = script
 	ops, _ := sessionhost.StartAt(script, r.s.Launcher.Socket) // never run: its calls by pane id need no read
 	r.s.Host = typingVia{SessionHost: r.s.Host, ops: ops}

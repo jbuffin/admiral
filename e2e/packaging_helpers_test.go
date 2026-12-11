@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const (
@@ -197,9 +199,7 @@ func writeExec(t *testing.T, path, content string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, path, content)
 }
 
 func keys[V any](m map[string]V) []string {

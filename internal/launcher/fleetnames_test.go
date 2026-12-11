@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // viewFleets is a Fleets that only has rows to show.
@@ -83,9 +84,7 @@ func TestTwoLaunchesRacingForOneNameIntoTwoFleetsGetDifferentNames(t *testing.T)
 	home := tmuxtest.Dir(t, "fn")
 	fake := tmuxtest.New(t, home)
 	exe := filepath.Join(home, "fake-claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexec cat\n")
 	dir := filepath.Join(home, "src")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -175,9 +174,7 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 	home := tmuxtest.Dir(t, "fn")
 	fake := tmuxtest.New(t, home)
 	exe := filepath.Join(home, "fake-claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexec cat\n")
 	dir := filepath.Join(home, "src")
 	for _, d := range []string{dir, filepath.Join(home, "tmux")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -247,9 +244,7 @@ func TestANameHeldForASessionThatEndedUnlistedIsFreed(t *testing.T) {
 			home := tmuxtest.Dir(t, "fn")
 			sock := filepath.Join(home, "tmux", "work.sock")
 			exe := filepath.Join(home, "fake-claude")
-			if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testexe.Write(t, exe, "#!/bin/sh\nexec cat\n")
 			dir := filepath.Join(home, "src")
 			for _, d := range []string{dir, filepath.Dir(sock)} {
 				if err := os.MkdirAll(d, 0o700); err != nil {

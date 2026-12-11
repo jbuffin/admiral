@@ -15,6 +15,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
@@ -353,9 +354,7 @@ func TestSetShipOptionsWritesAFleetShipWhileTheStationIsLost(t *testing.T) {
 		}
 		fake := filepath.Join(short, "faketmux")
 		script := "#!/bin/sh\ncase \"$*\" in *\"" + filepath.Join(short, "tmux.sock") + "\"*) if [ -e \"" + deaf + "\" ]; then echo deaf >&2; exit 1; fi;; esac\nexec \"" + tmux + "\" \"$@\"\n"
-		if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testexe.Write(t, fake, script)
 		return fake
 	})
 	f.ship(t, f.fleetSock("a"), "alpha")

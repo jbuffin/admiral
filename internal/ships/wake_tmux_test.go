@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
@@ -67,9 +68,7 @@ printf '%s\0' "$@" > "` + rec + `/argv-$n.tmp" && mv "` + rec + `/argv-$n.tmp" "
 while [ ! -s "` + rec + `/exit" ]; do sleep 0.1; done
 exit "$(cat "` + rec + `/exit")"
 `
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, script)
 	root := t.TempDir()
 	checkout := filepath.Join(root, "widgets")
 	if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o755); err != nil {

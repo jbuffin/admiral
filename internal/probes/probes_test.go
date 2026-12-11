@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // versionScript is a harness whose --version prints $FAKE_VERSION and fails when it is "FAIL".
@@ -21,7 +22,7 @@ func versionScript(t *testing.T) string {
 	body := "#!/bin/sh\n" +
 		`if [ "$1" = "--version" ]; then [ "$FAKE_VERSION" = FAIL ] && { echo boom >&2; exit 1; }; echo "$FAKE_VERSION"; exit 0; fi` + "\n" +
 		"exit 0\n"
-	writeExe(t, p, body)
+	testexe.Write(t, p, body)
 	return p
 }
 
@@ -387,7 +388,7 @@ func TestCloseDuringVersionDetectionLeavesTheRecordedVersionAlone(t *testing.T) 
 		t.Fatal(err)
 	}
 	exe := filepath.Join(t.TempDir(), "claude")
-	writeExe(t, exe, "#!/bin/sh\nsleep 30\n")
+	testexe.Write(t, exe, "#!/bin/sh\nsleep 30\n")
 	r := probes.New(h, pass("x"))
 	r.Refresh(context.Background(), []config.Fleet{fleetOf(exe, "")})
 	time.Sleep(300 * time.Millisecond)

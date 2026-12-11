@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // setupWorld is a world whose HOME holds what a real one does: identity
@@ -41,7 +42,7 @@ func setupWorld(t *testing.T) *world {
 			t.Fatal(err)
 		}
 		// Registered after newWorld's cleanup, so it runs before RemoveAll.
-		t.Cleanup(func() { _ = os.Chmod(p, 0o755) })
+		t.Cleanup(func() { _ = testexe.ChmodDir(p, 0o755) })
 	}
 	return w
 }
