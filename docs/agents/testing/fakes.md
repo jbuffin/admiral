@@ -176,8 +176,4 @@ In Playwright, a test made with `test` from `web/e2e/stations.ts` takes the `sta
 
 No test needs a network. A LAN client is faked in the e2e build (`cmd/admiral/listen_tcp_e2e.go`): with `ADMIRAL_E2E_LAN_PORT` set, a wildcard bind also listens on `127.0.0.1:<that port>`, and Admiral sees those connections as a LAN peer reaching `ADMIRAL_LAN_IP` (`192.0.2.10` in the tests), so auth, `CutLAN` and the listener moves treat them as the LAN. That port closes when Admiral moves to loopback, as a real LAN address stops answering. The Go harness's `lanURL()` and Playwright's `start({ lan: true })` set this up; a release build has no such listener. A test starts Admiral on `host:0` and the harness sets `ADMIRAL_E2E_LAN_PORT=0`: the kernel picks both ports and Admiral reports the LAN port on stderr (`e2e LAN port: N`), so no other process can hold them. Draw a port with `freePort` only when it must be known before the start.
 
-A test that needs a session host and no tmux uses `fakehost.New()` (`internal/sessionhost/fakehost`), an in-memory `SessionHost` that runs no program.
-
-- Run it as any host and wait on `Ready`. `Exit`, `Signal`, `Bell` and `Hook` stand in for what a pane's program and hooks would do, `Lose` and `Restore` for a lost server, and `MissingPane` names a pane that does not exist. `Join` fails, because there is no terminal.
-- It publishes inside the writing call, without yielding, so a subscriber that has to keep up must read as the writes go (read each write's event before the next burst), or it gets `Lagged`.
-- `conformance.RunModel` (`internal/sessionhost/conformance`) holds it to the same cases as the tmux host; a `Subject` gives `Missing`, `End` and `NoProgram` where it differs from tmux. The fake refuses a write with `sessionhost.CheckOptions` and `CheckPaneBatches`, so its limits are tmux's.
+For a session host with no tmux (`fakehost.New()`, held to tmux's cases by `conformance.RunModel`), see [`fakehost.md`](fakehost.md).
