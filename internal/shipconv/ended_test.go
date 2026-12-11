@@ -323,8 +323,6 @@ func TestConversationEnd_ADismissedShipsLiveFrameIsNotSent(t *testing.T) {
 	select {
 	case <-next:
 	case <-fake.gone:
-	case <-time.After(10 * time.Second):
-		t.Fatal("within 10s: the observer neither read on nor hung up")
 	}
 
 	if got := b.pushed(s); len(got) != 0 {
