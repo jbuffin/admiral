@@ -170,7 +170,7 @@ func TestOnlyAnEventShipIsMarkedAsOne(t *testing.T) {
 		build func(p *pinRig) Request
 	}{
 		{"a ship the engineer launched", func(p *pinRig) Request { return p.justRequest() }},
-		{"a worker launch that no event started", func(p *pinRig) Request {
+		{"a launch with WorkerLaunched set and no event", func(p *pinRig) Request {
 			r := p.justRequest()
 			r.WorkerLaunched = true
 			return r

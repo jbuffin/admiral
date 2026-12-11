@@ -269,11 +269,12 @@ func TestShipNoteLeavesTheContextOutWhenItsFileIsALinkTooBigOrAnotherShipsOrOuts
 			if got := shipNoteContext(t, good.run(t, sessionStartPayload)); !strings.Contains(got, ctx) {
 				t.Fatalf("a valid context file was left out: %q", got)
 			}
+			alone := shipNoteContext(t, newShipNoteRig(t, "saltpaw-ii").run(t, sessionStartPayload))
 			r := newShipNoteRig(t, "saltpaw-ii")
 			c.plant(t, r)
 			got := shipNoteContext(t, r.run(t, sessionStartPayload))
-			if got != shipNote {
-				t.Errorf("note = %q, want the campaigns note alone", got)
+			if got != alone {
+				t.Errorf("note = %q, want the note as it is with no context file, %q", got, alone)
 			}
 		})
 	}
