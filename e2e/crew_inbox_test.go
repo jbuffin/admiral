@@ -154,8 +154,10 @@ func TestOneCrewItemGathersTheProposalsOfEveryShipUntilItIsAnswered(t *testing.T
 		var got crewNotes
 		eventually(t, fmt.Sprintf("one open crew notes item with %d proposals", n), func() (bool, string) {
 			items := openItems()
-			if len(items) != 1 || len(items[0].CrewNotes.Notes) != n {
-				return false, fmt.Sprintf("%+v", items)
+			// A proposal still processing takes no decision.
+			notes := w.crewNotesOf(t)
+			if len(items) != 1 || len(items[0].CrewNotes.Notes) != n || !allChecked(notes) {
+				return false, fmt.Sprintf("%+v %+v", items, notes)
 			}
 			got = items[0]
 			return true, ""
