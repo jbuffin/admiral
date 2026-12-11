@@ -205,6 +205,13 @@ var checkCases = []check{
 		},
 	},
 	{
+		name:  "playwright-webkit-floor",
+		hint:  "keep @playwright/test at 1.64.1 or newer; older Linux WebKit builds crash their network process (libsoup use-after-free)",
+		bad:   map[string]string{"web/package.json": "{\n  \"devDependencies\": {\n    \"@playwright/test\": \"1.63.0\"\n  }\n}\n"},
+		want:  "web/package.json:3:",
+		clean: map[string]string{"web/package.json": "{\n  \"devDependencies\": {\n    \"@playwright/test\": \"1.64.1\"\n  }\n}\n"},
+	},
+	{
 		name:  "e2e-whole-second-sleep",
 		hint:  "poll for the change instead of sleeping whole seconds",
 		bad:   map[string]string{"e2e/a_test.go": "package e2e\n\nfunc f() { time.Sleep(2 * time.Second) }\n"},
