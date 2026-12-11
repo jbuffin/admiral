@@ -18,6 +18,7 @@ import { blankReview, CampaignDraftBody, EventProposalBody, FindingsBody, Routin
 import { MergeBody } from './PeekMerge';
 import { ReReviewBody } from './ReReview';
 import { PeekQuestions } from './PeekQuestions';
+import { ConsolidationBody } from './PeekConsolidate';
 import { EVENTS } from './PeekItem';
 import type { KeyAct } from './peekKeys';
 import { bridgeSearch } from './peekLink';
@@ -144,8 +145,8 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const slot = useRef((a: KeyAct) => latest.current(a)).current;
   peekKeys.current = slot;
   useEffect(() => () => void (peekKeys.current === slot && (peekKeys.current = null)), []);
-  // A refusal that names a note shows on that note's card.
-  const noteShown = !removing && crewNoteIds.includes(acting.note);
+  // A refusal that names a note or a saved change shows beside it.
+  const noteShown = !removing && (crewNoteIds.includes(acting.note) || acting.saved !== undefined);
   const form = !item ? null : (
     <div class="peek-form">
       {question ? (
@@ -176,8 +177,10 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         <EventProposalBody entry={entry} acting={acting} />
       ) : kind === 'allow_rules' ? (
         <AllowRulesBody entry={entry} acting={acting} fleet={entry.fleet?.name || entry.fleet?.key || ''} />
+      ) : kind === 'consolidation' ? (
+        <ConsolidationBody entry={entry} acting={acting} decided={() => setRemoving(false)} />
       ) : kind === 'crew_notes' ? (
-        <CrewNotesBody entry={entry} acting={acting} state={crewNotes} decided={() => setRemoving(false)} />
+        <CrewNotesBody entry={entry} acting={acting} state={crewNotes} decided={() => setRemoving(false)} fold={fold} />
       ) : kind === 'crew_member' ? (
         <CrewMemberBody entry={entry} item={crew} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} />
       ) : kind === 'mission' ? (
@@ -192,7 +195,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           fold={kind === 'crew_member' ? (data: { file_removed?: boolean }) => crewRemoveFold(data, crew.member) : undefined}
         />
       ) : null}
-      {kind === 'review' || kind === 'findings' || kind === 'routine_proposal' || kind === 'event_proposal' || kind === 'campaign_draft' || kind === 'allow_rules' || removing || (isCrewKind(kind) && !noteShown) ? <Failure message={acting.error} /> : null}
+      {kind === 'review' || kind === 'findings' || kind === 'routine_proposal' || kind === 'event_proposal' || kind === 'campaign_draft' || kind === 'allow_rules' || kind === 'consolidation' || removing || (isCrewKind(kind) && !noteShown) ? <Failure message={acting.error} /> : null}
     </div>
   );
   return (

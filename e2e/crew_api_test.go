@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // Each fleet's cue parks every process on `wait go`; once released, a "zero"
@@ -245,7 +246,7 @@ func (w *world) releaseGo(session, crew string) {
 
 func alive(pid string) bool {
 	n, err := strconv.Atoi(pid)
-	return err == nil && syscall.Kill(n, 0) == nil
+	return err == nil && childproc.Alive(n)
 }
 
 func waitDead(t *testing.T, what, pid string) {
@@ -439,7 +440,7 @@ func TestCrewAPI_SubagentReaderRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	if err := childproc.KillPID(pid); err != nil {
 		t.Fatal(err)
 	}
 	dead := w.waitShip(s.Session, "the ship anchored with an empty subagents list", func(s apiShip) bool {
@@ -544,7 +545,7 @@ func TestCrewAPI_CloseRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	if err := childproc.KillPID(pid); err != nil {
 		t.Fatal(err)
 	}
 	w.waitShip(s.Session, "gone anchored and two live", func(x apiShip) bool { return crewIs("gone", "anchored")(x) && x.CrewLive == 2 })

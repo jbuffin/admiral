@@ -165,40 +165,41 @@ func TestBridgeS2_TwoBrowsers(t *testing.T) {
 	}
 }
 
-// The control client lingers and detaches; a stale or foreign session name
-// is refused; access follows the server's auth rules; a pane in the alternate
-// screen joins with its modes.
+// The control client goes as soon as the last browser leaves or is hidden, and
+// the pane keeps its last size.
 func TestBridgeS3_ControlClientDetachesAfterTheLastBrowserLeaves(t *testing.T) {
 	t.Parallel()
 	w := liveFleet(t)
-	w.extra = append(w.extra, "ADMIRAL_BRIDGE_IDLE=2s")
 	w.start()
 	s := w.launchIn("f", "claude", "b3idle")
 	w.waitFile(s.Session, "cues-done")
 
+	clients := func(want int, what string) {
+		t.Helper()
+		eventually(t, what, func() (bool, string) {
+			got := w.controlClients(s.Session)
+			return len(got) == want, fmt.Sprint(got)
+		})
+	}
 	if got := w.controlClients(s.Session); len(got) != 0 {
 		t.Fatalf("before anyone opens the bridge %d control clients are attached, want 0", len(got))
 	}
 	a, _ := w.joinBridge(t, s.Session, 100, 30)
 	w.waitPaneSize(t, s.Session, "100x30")
-	first := w.controlClients(s.Session)
-	if len(first) != 1 {
-		t.Fatalf("with a browser on the bridge %d control clients are attached (%v), want 1", len(first), first)
+	if got := w.controlClients(s.Session); len(got) != 1 {
+		t.Fatalf("with a browser on the bridge %d control clients are attached (%v), want 1", len(got), got)
 	}
-
 	a.close()
-	holdWindow(t, 700*time.Millisecond, "a control client left before the idle linger (2s) ended", func() bool { return len(w.controlClients(s.Session)) == 1 })
-	// Coming back inside the linger reuses the same client.
-	b, _ := w.joinBridge(t, s.Session, 100, 30)
-	if got := w.controlClients(s.Session); len(got) != 1 || got[0] != first[0] {
-		t.Errorf("rejoining inside the linger gave clients %v, want the same one (%v)", got, first)
-	}
-	b.close()
+	clients(0, "the control client detaching after the last browser left")
 
-	eventually(t, "the control client detaching after the last browser left (idle linger 2s)", func() (bool, string) {
-		got := w.controlClients(s.Session)
-		return len(got) == 0, fmt.Sprint(got)
-	})
+	b, _ := w.joinBridge(t, s.Session, 100, 30)
+	clients(1, "one control client for the browser that came back")
+	b.visible(false)
+	clients(0, "the control client detaching while the only browser is hidden")
+	b.visible(true)
+	clients(1, "one control client for the browser that is visible again")
+	b.close()
+	clients(0, "the control client detaching after the last browser left again")
 	if got := w.paneSize(s.Session); got != "100x30" {
 		t.Errorf("after the detach the pane is %s, want it to keep its last size 100x30", got)
 	}

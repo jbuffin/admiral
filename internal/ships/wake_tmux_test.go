@@ -20,6 +20,8 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 const wakePR = "https://github.com/acme/widgets/pull/7"
@@ -49,31 +51,25 @@ func newWakeRig(t *testing.T, maxShips int) *wakeRig {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	tmp, err := os.MkdirTemp("/tmp", "wk")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := tmuxtest.Dir(t, "wk")
 	sock := filepath.Join(tmp, "tmux.sock")
 	rec := filepath.Join(tmp, "rec")
 	if err := os.MkdirAll(rec, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(rec, "fake-claude")
+	// It waits for content in "exit": a writer creates the file empty first, and an empty status is not a clean exit.
 	script := `#!/bin/sh
 case "$1" in --version) echo "2.1.300 (Claude Code)"; exit 0;; esac
 n=1; while [ -e "` + rec + `/argv-$n" ]; do n=$((n+1)); done
 env > "` + rec + `/env-$n.tmp" && mv "` + rec + `/env-$n.tmp" "` + rec + `/env-$n"
 printf '%s\0' "$@" > "` + rec + `/argv-$n.tmp" && mv "` + rec + `/argv-$n.tmp" "` + rec + `/argv-$n"
-while [ ! -e "` + rec + `/exit" ]; do sleep 0.1; done
+while [ ! -s "` + rec + `/exit" ]; do sleep 0.1; done
 exit "$(cat "` + rec + `/exit")"
 `
 	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
 	root := t.TempDir()
 	checkout := filepath.Join(root, "widgets")
 	if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o755); err != nil {
@@ -88,7 +84,6 @@ exit "$(cat "` + rec + `/exit")"
 			r.s.settleWG.Wait()
 		}
 	})
-	t.Cleanup(func() { _ = exec.Command(tmux, "-S", sock, "kill-server").Run() })
 	claude := func() config.Harness {
 		return config.Harness{Name: "claude", Executable: exe, Found: true, Env: claudeEnv(t)}
 	}
@@ -96,10 +91,8 @@ exit "$(cat "` + rec + `/exit")"
 		Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{root}, WakeReviewers: []string{"alice"},
 			Harnesses: []config.Harness{claude()}},
 			{Key: "home", Name: "Home", SearchRoots: []string{root}, Harnesses: []config.Harness{claude()}}}}
-	h := sessionhost.New(tmux, sock)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go h.Run(ctx)
+	h := newTestHost(tmux, sock)
+	ctx := tmuxtest.Go(t, h.Run)
 	select {
 	case <-h.Ready():
 	case <-time.After(10 * time.Second):
@@ -114,7 +107,7 @@ exit "$(cat "` + rec + `/exit")"
 	t.Cleanup(w.Close)
 	r = &wakeRig{home: home, checkout: checkout, rec: rec, entered: make(chan struct{}), ctx: ctx, resources: []string{"phone"}}
 	r.s = &Service{Host: h, State: st, Hub: server.NewHub(), Outcomes: w,
-		Launcher: &launcher.Launcher{Home: home, Tmux: tmux, Socket: sock, Config: func() *config.Config { return cfg }},
+		Launcher: &launcher.Launcher{Home: home, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Config: func() *config.Config { return cfg }},
 		Orders:   stubOrder{},
 		Reserve: func(names []string) (func(), string, string) {
 			r.once.Do(func() { close(r.entered) })
@@ -184,7 +177,7 @@ func (r *wakeRig) options(t *testing.T, session string) map[string]string {
 	if err := r.s.Host.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, sess := range r.s.Host.Sessions() {
+	for _, sess := range r.s.sessions() {
 		if sess.Name == session {
 			return sess.Options
 		}
@@ -407,7 +400,7 @@ func TestAWokenShipThatEndsWithNoPRLeavesNoRecordAndLogsHowTheRoundEnded(t *test
 			// an anchor the `ended` marker, which the log writes after the round's record.
 			waitUntil(t, "the ship's end", func() bool {
 				_ = r.s.Host.Sync(context.Background())
-				for _, sess := range r.s.Host.Sessions() {
+				for _, sess := range r.s.sessions() {
 					if sess.Name == "saltpaw" {
 						return c.status != "0" && sess.Options[sessionhost.OptEnded] != ""
 					}
@@ -505,7 +498,7 @@ func TestDismissingAMooredShipWhileItsWakeIsParkedLeavesNoShipAndNoWokenEvent(t 
 	if err := r.s.Host.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, sess := range r.s.Host.Sessions() {
+	for _, sess := range r.s.sessions() {
 		if sess.Name == "saltpaw" {
 			t.Errorf("session %s is live after the dismiss won", sess.Name)
 		}

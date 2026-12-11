@@ -11,6 +11,8 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // testBuild is the Admiral build the rig's launcher and service both run as.
@@ -25,10 +27,7 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	root, err := os.MkdirTemp("/tmp", "adm-chat")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := tmuxtest.Dir(t, "chat")
 	home := filepath.Join(root, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -45,11 +44,7 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(root, "t.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(root)
-	})
+	sock := filepath.Join(home, "tmux.sock")
 	return &launcher.Launcher{Build: testBuild, Tmux: tmux, Socket: sock, Home: home, Config: func() *config.Config { return cfg }}, home, sock
 }
 
@@ -67,7 +62,16 @@ func serviceFor(t *testing.T, l *launcher.Launcher, home string) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Service{Launcher: l, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home}
+	return &Service{Launcher: l, Actor: m, Tmux: l.Tmux, Socket: l.Socket, Home: home, Host: runHost(t, l.Tmux, l.Socket)}
+}
+
+// runHost is a running host whose tmux calls go through the named binary.
+func runHost(t *testing.T, tmux, sock string) sessionhost.SessionHost {
+	t.Helper()
+	host, _ := sessionhost.StartAt(tmux, sock)
+	tmuxtest.Go(t, host.Run)
+	<-host.Ready()
+	return host
 }
 
 func TestTheChatsActorTokenSurvivesARestartAndChangesWithANewChatSession(t *testing.T) {

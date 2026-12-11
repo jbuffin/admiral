@@ -45,6 +45,14 @@ func TestAStationsLaunchRecordsTheCallerAndItsFleetOnTheShip(t *testing.T) {
 	if _, has := got["order_station"]; has {
 		t.Errorf("the ship's order_station = %v, want none: a crossing is not a sent order", got["order_station"])
 	}
+	var lines []map[string]any
+	waitUntil(t, "the launched record", func() bool {
+		lines = outcomeLines(t, r.home, got["session"].(string), "launched")
+		return len(lines) == 1
+	})
+	if lines[0]["launching_station"] != thereID || lines[0]["launching_fleet"] != "alpha" {
+		t.Errorf("the launched record = %v, want launching_station %q and launching_fleet alpha", lines[0], thereID)
+	}
 }
 
 func TestOnlyAStationCallersWordCountsForTheLaunchingFleetAndStation(t *testing.T) {

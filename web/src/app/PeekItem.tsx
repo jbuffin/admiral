@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { refIn } from './fleetAddress';
-import { call, SLOW_TIMEOUT_MS, type Result } from './api';
+import { call, SLOW_TIMEOUT_MS, type OverScope, type Result } from './api';
 import { Actions, Button } from './Button';
 import { refreshCampaigns } from './campaignsLink';
 import { rememberFleet } from './fleets';
@@ -43,25 +43,28 @@ export interface Acting {
   error: string;
   /** The note a refusal names, else ''. */
   note: string;
+  /** The saved change a refusal names, by its index in the request. */
+  saved?: number;
+  over_cap?: OverScope[];
   locked: boolean;
   run: (verb: string, body: unknown, fold: (data: never) => string) => Promise<void>;
   clear: () => void;
 }
 
 export function useActing(entry: Entry, fold: (text: string) => void, lockedBy: (status: number | undefined, message: string) => boolean): Acting {
-  const [state, setState] = useState({ busy: false, error: '', note: '', locked: false });
+  const [state, setState] = useState<Pick<Acting, 'busy' | 'error' | 'note' | 'saved' | 'over_cap' | 'locked'>>({ busy: false, error: '', note: '', locked: false });
   const busy = useRef(false);
   return {
     ...state,
-    clear: () => setState((s) => ({ ...s, error: '', note: '' })),
+    clear: () => setState((s) => ({ ...s, error: '', note: '', saved: undefined, over_cap: undefined })),
     async run(verb, body, text) {
       if (busy.current) return;
       busy.current = true;
-      setState((s) => ({ ...s, busy: true, error: '', note: '' }));
+      setState((s) => ({ ...s, busy: true, error: '', note: '', saved: undefined, over_cap: undefined }));
       const r = await call<Record<string, unknown>>('POST', itemApi(entry, entry.id!, `/${verb}`), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
       busy.current = false;
       if (r.ok) return fold(text((r.data ?? {}) as never));
-      setState({ busy: false, error: r.error, note: r.note ?? '', locked: lockedBy(r.status, r.error) });
+      setState({ busy: false, error: r.error, note: r.note ?? '', saved: r.saved, over_cap: r.over_cap, locked: lockedBy(r.status, r.error) });
     },
   };
 }
@@ -412,6 +415,8 @@ const removeCopy = (kind: string | undefined, review: boolean) =>
     ? 'Remove this item from the inbox? The ship is already gone.'
     : kind === 'allow_rules'
     ? 'Remove this proposal? Nothing is added or skipped, so its rules can be proposed again.'
+    : kind === 'consolidation'
+    ? 'Remove this item? It counts as Drop: no crew notes change.'
     : kind === 'crew_notes'
     ? 'Remove this item? It counts as Drop: its notes are discarded.'
     : kind === 'mission'
@@ -446,7 +451,7 @@ export function RemoveRow({ entry, confirm, setConfirm, acting, fold = () => REM
       <Actions class="inbox-send-row">
         <Button label="Remove" variant="danger" pending={itemKey(entry, 'remove')} disabled={acting.locked} onClick={() => acting.run('remove', undefined, fold)} />
         <Button
-          label={kind === 'crew_notes' || kind === 'crew_member' || kind === 'mission' || kind === 'allow_rules' ? 'Cancel' : 'Keep it'}
+          label={kind === 'crew_notes' || kind === 'crew_member' || kind === 'mission' || kind === 'allow_rules' || kind === 'consolidation' ? 'Cancel' : 'Keep it'}
           disabled={acting.locked}
           local
           onClick={() => {

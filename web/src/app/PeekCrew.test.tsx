@@ -1,13 +1,20 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { missionFold, readCrewMember } from './crewItems';
 import type { Entry } from './inbox';
 import { lockedBy } from './itemActions';
 import { CrewMemberBody, CrewNotesBody, type MemberStep, MissionBody, useCrewNotes } from './PeekCrew';
 import { Failure, useActing } from './PeekItem';
 
-afterEach(() => vi.unstubAllGlobals());
+const gets: string[] = [];
+beforeEach(() => {
+  serve(() => new Response('{}'));
+});
+afterEach(() => {
+  gets.length = 0;
+  vi.unstubAllGlobals();
+});
 
 const entry = (id: string, item: Record<string, unknown>) => ({ key: `item:_admiral/${id}`, type: 'item', session: '_admiral', id, folded: null, since: 0, item: { id, ...item } }) as unknown as Entry;
 
@@ -16,11 +23,16 @@ interface Sent {
   body: unknown;
 }
 
-function serve(reply: (path: string) => Response) {
+/** Answers every GET with the crew's saved lines, and every other request with `reply`; returns the other requests. */
+function serve(reply: (path: string) => Response, crew: () => Response | Promise<Response> = () => crewReply({})) {
   const sent: Sent[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET') {
+        gets.push(path);
+        return crew();
+      }
       sent.push({ path, body: init?.body ? JSON.parse(init.body as string) : undefined });
       return reply(path);
     }),
@@ -28,13 +40,22 @@ function serve(reply: (path: string) => Response) {
   return sent;
 }
 
+type SavedLines = { fleet?: string[]; repos?: Record<string, string[]> };
+const crewReply = (members: Record<string, SavedLines>, more: Record<string, unknown> = {}) =>
+  new Response(JSON.stringify({ harness: 'claude', members: Object.entries(members).map(([name, n]) => ({ name, notes: { fleet: n.fleet ?? [], repos: n.repos ?? {} } })), unclaimed: [], warnings: [], errors: [], ...more }));
+const line = (n: number) => `2026-11-01 (run-a): saved fact ${n}`;
+const lines = (count: number) => Array.from({ length: count }, (_, i) => line(i + 1));
+
+const LOADING = 'Loading saved lines…';
+const ready = () => waitFor(() => expect(screen.queryByText(LOADING)).toBeNull());
+
 const press = (name: string, scope: HTMLElement | Document = document) => fireEvent.click(within(scope as HTMLElement).getByRole('button', { name }));
 const note = (id: string, member: string, over: Record<string, unknown> = {}) => ({ id, member, role: '', scope: 'fleet', note: `${member} keeps notes`, replaces: null, ...over });
 
 function Notes({ e, fold }: { e: Entry; fold: (t: string) => void }) {
   const acting = useActing(e, fold, lockedBy);
   const state = useCrewNotes(e);
-  return <CrewNotesBody entry={e} acting={acting} state={state} decided={() => undefined} />;
+  return <CrewNotesBody entry={e} acting={acting} state={state} decided={() => undefined} fold={fold} />;
 }
 
 const notes = (id: string, list: unknown[]) => entry(id, { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: list } });
@@ -48,11 +69,7 @@ test('crew notes: keep one, edit another to repo scope, and Send posts only thos
   expect(screen.getByText('Scout dates every entry')).toBeTruthy();
   expect(card(1).textContent).toContain('Replaces:');
   expect(card(1).textContent).toContain('scout keeps the log short');
-  expect(screen.getByText('0 of 2 decided')).toBeTruthy();
-  expect(send.disabled).toBe(true);
-
-  press('Keep', card(1));
-  press('Keep', card(2));
+  await ready();
   expect(send.disabled).toBe(false);
   press('Edit', card(2));
   expect(send.disabled).toBe(true);
@@ -70,7 +87,6 @@ test('crew notes: keep one, edit another to repo scope, and Send posts only thos
   expect(save().disabled).toBe(true);
   fireEvent.input(repo, { target: { value: 'acme/api' } });
   press('Save', card(2));
-  expect(screen.getByText('2 of 2 decided')).toBeTruthy();
   expect(within(card(2)).getByRole('button', { name: 'Edit' }).getAttribute('aria-pressed')).toBe('true');
   expect(send.disabled).toBe(false);
 
@@ -88,13 +104,11 @@ test('a crew note the server cannot place shows its error on that card and keeps
   serve(() => new Response(JSON.stringify({ error: 'nothing was changed: no such line', note: 'n1' }), { status: 422 }));
   render(<Notes e={notes('cn-refused', [note('n1', 'scout'), note('n2', 'ada')])} fold={vi.fn()} />);
   const card = (n: number) => screen.getByRole('region', { name: `Note card ${n}` });
-  press('Keep', card(1));
-  press('Keep', card(2));
+  await ready();
   press('Send');
   expect((await within(card(1)).findByRole('alert')).textContent).toContain('nothing was changed');
   expect(within(card(2)).queryByRole('alert')).toBeNull();
   expect(within(card(1)).getByRole('button', { name: 'Keep' }).getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByText('2 of 2 decided')).toBeTruthy();
 
   press('Drop', card(1));
   expect(within(card(1)).queryByRole('alert')).toBeNull();
@@ -299,4 +313,474 @@ test('an edited crew note shows its edited text rendered', () => {
   press('Save', card(1));
   expect(within(card(1)).getByText('make check').tagName).toBe('STRONG');
   expect(card(1).textContent).not.toContain('**');
+});
+
+const SAVED = '2026-09-01 (run-old): the build needs make';
+
+test('a covered or duplicate crew note names what it matches before any answer, and an unlabeled one does not', () => {
+  render(
+    <Notes
+      e={notes('cn-check', [
+        note('n1', 'scout', { note: 'The build needs make.', check: 'covered', check_ref: SAVED }),
+        note('n2', 'ada', { note: 'tests need tmux', check: 'duplicate', check_ref: 'Tests need tmux <img src=x onerror=alert(1)>', check_item: 'crew-notes-0123456789abcdef' }),
+        note('n3', 'bo', { note: 'Bo reads the log' }),
+      ])}
+      fold={vi.fn()}
+    />,
+  );
+  press('Already saved (1)');
+  expect(card(1).textContent).toMatch(/Covered/);
+  expect(card(1).textContent).toContain('2026-09-01 (run-old):');
+  expect(card(1).textContent).toContain('the build needs make');
+  expect(card(1).textContent).not.toMatch(/Duplicate/);
+  expect(card(2).textContent).toMatch(/Duplicate/);
+  expect(card(2).textContent).toContain('Tests need tmux <img src=x onerror=alert(1)>');
+  expect(card(2).querySelector('img')).toBeNull();
+  expect(card(2).textContent).not.toMatch(/Covered/);
+  expect(card(3).textContent).not.toMatch(/Covered|Duplicate/);
+  expect(screen.queryByText(/over 30/)).toBeNull();
+});
+
+test('what a covered or duplicate crew note matches renders as markdown', () => {
+  render(
+    <Notes
+      e={notes('cn-check-md', [
+        note('n1', 'scout', { check: 'covered', check_ref: '2026-09-01 (run-old): run `make build` first' }),
+        note('n2', 'ada', { check: 'duplicate', check_ref: 'run **any** test', check_item: 'crew-notes-0123456789abcdef' }),
+      ])}
+      fold={vi.fn()}
+    />,
+  );
+  press('Already saved (1)');
+  expect(within(card(1)).getByText('make build').tagName).toBe('CODE');
+  expect(within(card(2)).getByText('any').tagName).toBe('STRONG');
+});
+
+const button = (name: string, scope: HTMLElement = document.body) => within(scope).getByRole('button', { name }) as HTMLButtonElement;
+const pressed = (name: string, scope: HTMLElement) => button(name, scope).getAttribute('aria-pressed') === 'true';
+const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+const inOrder = (...els: Element[]) => els.every((el, i) => i === 0 || follows(els[i - 1], el));
+const panel = (scope: string) => screen.findByRole('region', { name: `Make room for ${scope}` });
+const savedLine = (scope: HTMLElement, text: string) => within(scope).getByRole('group', { name: text });
+
+const grouped = () => [note('n1', 'scout'), note('n2', 'ada', { scope: 'repo', repo: 'acme/web', note: 'web fact' }), note('n3', 'ada'), note('n4', 'ada', { scope: 'repo', repo: 'acme/api', note: 'api fact' })];
+
+test('proposals are grouped by member by name, then Fleet before each repo in order', () => {
+  render(<Notes e={notes('cn-groups', grouped())} fold={vi.fn()} />);
+  const names = ['ada', 'ada · Fleet', 'ada · Repo acme/api', 'ada · Repo acme/web', 'scout', 'scout · Fleet'];
+  const headers = names.map((n) => button(n));
+  expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(names.length);
+  expect(inOrder(headers[0], headers[1], card(3), headers[2], card(4), headers[3], card(2), headers[4], headers[5], card(1))).toBe(true);
+});
+
+test('a scope header or a member header collapses its proposals and opens them again, decisions kept', () => {
+  render(<Notes e={notes('cn-collapse', grouped())} fold={vi.fn()} />);
+  const gone = (n: number) => screen.queryByRole('region', { name: `Note card ${n}` }) === null;
+  press('Drop', card(2));
+  press('ada · Repo acme/web');
+  expect(button('ada · Repo acme/web').getAttribute('aria-expanded')).toBe('false');
+  expect([1, 2, 3, 4].map(gone)).toEqual([false, true, false, false]);
+
+  press('ada');
+  expect(button('ada').getAttribute('aria-expanded')).toBe('false');
+  expect([1, 2, 3, 4].map(gone)).toEqual([false, true, true, true]);
+
+  press('ada');
+  press('ada · Repo acme/web');
+  expect([1, 2, 3, 4].map(gone)).toEqual([false, false, false, false]);
+  expect(pressed('Drop', card(2))).toBe(true);
+});
+
+test('covered proposals wait collapsed under Already saved, start on Drop and name the saved line they match', async () => {
+  const sent = serve(() => new Response('{}'));
+  render(<Notes e={notes('cn-saved', [note('n1', 'bo', { check: 'covered', check_ref: SAVED }), note('n2', 'scout')])} fold={vi.fn()} />);
+  const header = button('Already saved (1)');
+  expect(header.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('region', { name: 'Note card 1' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'bo' })).toBeNull();
+  expect(inOrder(button('scout · Fleet'), card(2), header)).toBe(true);
+
+  fireEvent.click(header);
+  expect(inOrder(header, card(1))).toBe(true);
+  expect(pressed('Drop', card(1))).toBe(true);
+  expect(card(1).textContent).toContain('bo');
+  expect(card(1).textContent).toContain('Fleet');
+  expect(card(1).textContent).toContain('the build needs make');
+
+  await ready();
+  press('Send');
+  await waitFor(() => expect(sent.map((s) => s.body)).toEqual([{ notes: { n1: { decision: 'drop' }, n2: { decision: 'keep' } } }]));
+});
+
+test('new, duplicate and extending proposals start on Keep, with the line one replaces shown and no progress count', async () => {
+  const sent = serve(() => new Response('{}'));
+  render(<Notes e={notes('cn-defaults', [note('n1', 'scout'), note('n2', 'ada', { check: 'duplicate', check_ref: 'ada keeps notes' }), note('n3', 'bo', { replaces: STAMPED })])} fold={vi.fn()} />);
+  expect([1, 2, 3].map((n) => pressed('Keep', card(n)))).toEqual([true, true, true]);
+  expect(card(3).textContent).toContain('Replaces:');
+  expect(screen.queryByText(/decided/)).toBeNull();
+  await ready();
+  press('Send');
+  await waitFor(() => expect(sent.map((s) => s.body)).toEqual([{ notes: { n1: { decision: 'keep' }, n2: { decision: 'keep' }, n3: { decision: 'keep' } } }]));
+});
+
+test('each source of a proposal shows as its own chip with ship and date, marked like any ship text', () => {
+  const sources = [
+    { run: 'r1', ship: 'Dory', run_date: '2026-11-12' },
+    { run: 'r2', ship: 'Ne\u202Emo', run_date: '2026-11-13' },
+  ];
+  render(<Notes e={notes('cn-chips', [note('n1', 'scout', { sources }), note('n2', 'ada')])} fold={vi.fn()} />);
+  expect(within(card(1)).getByText('Dory · 2026-11-12')).toBeTruthy();
+  expect(within(card(1)).getByText('Ne⟨U+202E⟩mo · 2026-11-13')).toBeTruthy();
+  expect(within(card(2)).queryByText(/ · \d{4}-\d{2}-\d{2}/)).toBeNull();
+});
+
+const PROCESSING = { status: 'processing' };
+
+test('processing proposals get a count line instead of rows, and are left out of the answer', async () => {
+  const sent = serve(() => new Response('{}'));
+  render(<Notes e={notes('cn-processing', [note('n1', 'scout'), note('n2', 'ada', PROCESSING), note('n3', 'bo', PROCESSING)])} fold={vi.fn()} />);
+  expect(screen.getByText('2 still processing; they move to the next item when you send.')).toBeTruthy();
+  expect(screen.getAllByRole('region', { name: /^Note card/ })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'ada' })).toBeNull();
+  await ready();
+  press('Send');
+  await waitFor(() => expect(sent.map((s) => s.body)).toEqual([{ notes: { n1: { decision: 'keep' } } }]));
+});
+
+test('an item whose proposals are all processing sends an empty answer', async () => {
+  const sent = serve(() => new Response('{}'));
+  render(<Notes e={notes('cn-all-processing', [note('n1', 'scout', PROCESSING)])} fold={vi.fn()} />);
+  await ready();
+  expect(button('Send').disabled).toBe(false);
+  press('Send');
+  await waitFor(() => expect(sent).toEqual([{ path: '/api/v1/inbox/_admiral/cn-all-processing/crew-notes', body: { notes: {} } }]));
+});
+
+const two = () => [note('n1', 'ada', { note: 'ada fact one' }), note('n2', 'ada', { note: 'ada fact two' })];
+const full = (fleet = lines(30), repos: Record<string, string[]> = {}) => () => crewReply({ ada: { fleet, repos } });
+const EDIT_FIRST = 'Save or Cancel the open edit first.';
+const REPLACE_FIRST = 'Save or Cancel the open replacement first.';
+const OVER = 'ada · Fleet is 2 over 30: drop a proposal or remove a saved line.';
+
+test("a scope past 30 saved lines gets a panel in its group, built from the fleet's crew, and blocks Send saying why", async () => {
+  serve(() => new Response('{}'), full());
+  render(<Notes e={notes('cn-over', two())} fold={vi.fn()} />);
+  const room = await panel('ada · Fleet');
+  expect(gets).toEqual(['/api/v1/fleets/zulu/crew']);
+  expect(within(room).getByText('ada · Fleet: 2 over 30')).toBeTruthy();
+  expect(within(room).getAllByRole('group')).toHaveLength(30);
+  expect(inOrder(button('ada · Fleet'), room)).toBe(true);
+  expect(button('Send').disabled).toBe(true);
+  expect(screen.getByText(OVER)).toBeTruthy();
+
+  press('Edit', card(1));
+  expect([EDIT_FIRST, OVER].filter((t) => screen.queryByText(t) !== null)).toHaveLength(1);
+  press('Cancel', card(1));
+  press('Drop', card(1));
+  press('Drop', card(2));
+  expect(button('Send').disabled).toBe(false);
+  expect(screen.queryByText(OVER)).toBeNull();
+});
+
+test('Send names the first scope over and counts the others', async () => {
+  serve(() => new Response('{}'), full(lines(30), { 'acme/api': lines(30) }));
+  render(<Notes e={notes('cn-two-over', [note('n1', 'ada'), note('n2', 'ada', { scope: 'repo', repo: 'acme/api' })])} fold={vi.fn()} />);
+  await panel('ada · Repo acme/api');
+  const why = screen.getByText(/^ada · Fleet is 1 over 30: drop a proposal or remove a saved line\./);
+  expect(why.textContent).toMatch(/\b1 (more|other)/);
+  expect(button('Send').disabled).toBe(true);
+});
+
+test('removing and replacing saved lines makes room, and the answer names each exactly as it was listed', async () => {
+  const api = ['2026-11-02 (run-b): api saved', ...lines(29)];
+  const sent = serve(() => new Response('{}'), full(lines(30), { 'acme/api': api }));
+  render(<Notes e={notes('cn-room', [...two(), note('n3', 'ada', { scope: 'repo', repo: 'acme/api', note: 'ada api fact' })])} fold={vi.fn()} />);
+  const fleet = await panel('ada · Fleet');
+  press('Remove', savedLine(fleet, line(1)));
+  expect(within(fleet).getByText('ada · Fleet: 1 over 30')).toBeTruthy();
+  press('Undo', savedLine(fleet, line(1)));
+  expect(within(fleet).getByText('ada · Fleet: 2 over 30')).toBeTruthy();
+  press('Remove', savedLine(fleet, line(1)));
+
+  press('Replace', savedLine(fleet, line(2)));
+  expect(button('Send').disabled).toBe(true);
+  expect(screen.getByText(REPLACE_FIRST)).toBeTruthy();
+  const field = within(savedLine(fleet, line(2))).getByRole('textbox', { name: 'Replacement fact' });
+  const save = () => button('Save', savedLine(fleet, line(2)));
+  expect(save().disabled).toBe(true);
+  fireEvent.input(field, { target: { value: 'x'.repeat(301) } });
+  expect(save().disabled).toBe(true);
+  fireEvent.input(field, { target: { value: 'saved fact 3' } });
+  fireEvent.click(save());
+  expect(savedLine(fleet, line(2)).textContent).toContain('saved fact 3');
+  expect(button('Undo', savedLine(fleet, line(2)))).toBeTruthy();
+  expect(screen.queryByText(REPLACE_FIRST)).toBeNull();
+  expect(within(fleet).queryByText(/: \d+ over 30$/)).toBeNull();
+  expect(button('Send').disabled).toBe(true);
+
+  press('Remove', savedLine(await panel('ada · Repo acme/api'), api[0]));
+  expect(button('Send').disabled).toBe(false);
+  press('Send');
+  await waitFor(() => expect(sent).toHaveLength(1));
+  const body = sent[0].body as { notes: unknown; saved: unknown[] };
+  expect(body.notes).toEqual({ n1: { decision: 'keep' }, n2: { decision: 'keep' }, n3: { decision: 'keep' } });
+  expect(body.saved).toHaveLength(3);
+  expect(body.saved).toEqual(
+    expect.arrayContaining([
+      { member: 'ada', scope: 'fleet', line: line(1), decision: 'remove' },
+      { member: 'ada', scope: 'fleet', line: line(2), decision: 'replace', note: 'saved fact 3' },
+      { member: 'ada', scope: 'repo', repo: 'acme/api', line: api[0], decision: 'remove' },
+    ]),
+  );
+});
+
+test('a line a kept proposal replaces cannot also be removed, and no answer names it twice', async () => {
+  const sent = serve(() => new Response('{}'), full());
+  render(<Notes e={notes('cn-replaced', [note('n1', 'ada', { note: 'reworded', replaces: line(5) }), ...two().map((n, i) => ({ ...n, id: `n${i + 2}` }))])} fold={vi.fn()} />);
+  const room = await panel('ada · Fleet');
+  const offered = (name: string) => within(savedLine(room, line(5))).queryByRole('button', { name }) as HTMLButtonElement | null;
+  expect(['Remove', 'Replace'].map((n) => offered(n)?.disabled ?? true)).toEqual([true, true]);
+
+  press('Drop', card(1));
+  press('Remove', savedLine(room, line(5)));
+  press('Keep', card(1));
+  press('Remove', savedLine(room, line(1)));
+  press('Remove', savedLine(room, line(2)));
+  press('Send');
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect((sent[0].body as { saved: { line: string }[] }).saved.map((s) => s.line).sort()).toEqual([line(1), line(2)]);
+});
+
+test("the item's over_cap opens a panel but never blocks Send while the count fits", async () => {
+  const sent = serve(() => new Response('{}'), full(lines(10)));
+  const over_cap = [{ member: 'ada', scope: 'fleet' }];
+  render(<Notes e={entry('cn-hint', { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: two(), over_cap } })} fold={vi.fn()} />);
+  expect(within(await panel('ada · Fleet')).getAllByRole('group')).toHaveLength(10);
+  expect(button('Send').disabled).toBe(false);
+  press('Send');
+  await waitFor(() => expect(sent.map((s) => s.body)).toEqual([{ notes: { n1: { decision: 'keep' }, n2: { decision: 'keep' } } }]));
+});
+
+test.each([
+  ['a failed read', () => new Response(JSON.stringify({ error: 'boom' }), { status: 500 })],
+  ['a crew with errors', () => crewReply({}, { errors: [{ layer: 'fleet', file: 'a.md', code: 'parse', field: '', message: 'bad' }] })],
+])('%s says the saved lines could not be loaded and leaves Send to the server', async (_, crew) => {
+  serve(() => new Response('{}'), crew);
+  const over_cap = [{ member: 'ada', scope: 'fleet' }];
+  render(<Notes e={entry('cn-unread', { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: two(), over_cap } })} fold={vi.fn()} />);
+  expect(within(await panel('ada · Fleet')).getByText("Saved lines couldn't be loaded.")).toBeTruthy();
+  expect(button('Send').disabled).toBe(false);
+});
+
+test("a 409 for a full scope shows the error on its proposal and each scope's overage in an opened panel", async () => {
+  const error = 'nothing was changed: ada has no room';
+  const sent = serve(() => new Response(JSON.stringify({ error, note: 'n1', over_cap: [{ member: 'ada', scope: 'fleet', repo: '', over: 3 }] }), { status: 409 }), full());
+  render(<Notes e={notes('cn-409-full', [note('n1', 'ada', { note: 'saved fact 1' })])} fold={vi.fn()} />);
+  await ready();
+  expect(gets).toHaveLength(1);
+  expect(screen.queryByRole('region', { name: 'Make room for ada · Fleet' })).toBeNull();
+  press('ada · Fleet');
+  press('Send');
+  const room = await panel('ada · Fleet');
+  expect(room.textContent).toContain('3 over 30');
+  expect(button('ada · Fleet').getAttribute('aria-expanded')).toBe('true');
+  expect((await within(card(1)).findByRole('alert')).textContent).toContain(error);
+  expect(sent).toHaveLength(1);
+});
+
+test('a 409 naming a saved change by its index marks that saved line', async () => {
+  const error = 'nothing was changed: that line is gone';
+  const sent = serve(() => new Response(JSON.stringify({ error, saved: 0 }), { status: 409 }), full());
+  render(<Notes e={notes('cn-409-saved', two())} fold={vi.fn()} />);
+  const room = await panel('ada · Fleet');
+  press('Remove', savedLine(room, line(1)));
+  press('Remove', savedLine(room, line(2)));
+  press('Send');
+  await waitFor(() => expect(sent).toHaveLength(1));
+  const [named, other] = (sent[0].body as { saved: { line: string }[] }).saved.map((s) => s.line);
+  expect((await within(savedLine(room, named)).findByRole('alert')).textContent).toContain(error);
+  expect(within(savedLine(room, other)).queryByRole('alert')).toBeNull();
+});
+
+test('when the open item is rewritten, decisions and open edits stay for the proposals still there and new ones start decided', async () => {
+  const sent = serve(() => new Response('{}'));
+  const first = [note('n1', 'scout'), note('n2', 'ada'), note('n3', 'bo')];
+  const { rerender } = render(<Notes e={notes('cn-rewrite', first)} fold={vi.fn()} />);
+  await ready();
+  press('Drop', card(1));
+  press('Edit', card(2));
+  fireEvent.input(within(card(2)).getByRole('textbox', { name: 'Edit note 2' }), { target: { value: 'half typed' } });
+
+  rerender(<Notes e={notes('cn-rewrite', [first[0], first[1], note('n4', 'cy', { check: 'covered', check_ref: SAVED })])} fold={vi.fn()} />);
+  press('Already saved (1)');
+  expect(screen.queryByRole('button', { name: 'bo' })).toBeNull();
+  expect(pressed('Drop', card(1))).toBe(true);
+  expect(pressed('Drop', card(3))).toBe(true);
+  expect((within(card(2)).getByRole('textbox', { name: 'Edit note 2' }) as HTMLTextAreaElement).value).toBe('half typed');
+  press('Save', card(2));
+  press('Send');
+  await waitFor(() => expect(sent.map((s) => s.body)).toEqual([{ notes: { n1: { decision: 'drop' }, n2: { decision: 'edit', note: 'half typed', scope: 'fleet' }, n4: { decision: 'drop' } } }]));
+});
+
+test('Send waits while the saved lines are loading, and says so', async () => {
+  let answerRead!: (r: Response) => void;
+  const read = new Promise<Response>((resolve) => (answerRead = resolve));
+  const sent = serve(() => new Response('{}'), () => read);
+  render(<Notes e={notes('cn-loading', two())} fold={vi.fn()} />);
+  expect(button('Send').disabled).toBe(true);
+  expect(screen.getByText(LOADING)).toBeTruthy();
+  press('Send');
+  expect(sent).toEqual([]);
+
+  answerRead(crewReply({}));
+  await ready();
+  expect(button('Send').disabled).toBe(false);
+});
+
+test('a proposal that replaces a line is counted before a new one with that line\'s old fact', async () => {
+  serve(() => new Response('{}'), full());
+  render(<Notes e={notes('cn-order', [note('n1', 'ada', { note: 'reworded', replaces: line(5) }), note('n2', 'ada', { note: 'saved fact 5' })])} fold={vi.fn()} />);
+  expect(within(await panel('ada · Fleet')).getByText('ada · Fleet: 1 over 30')).toBeTruthy();
+  expect(button('Send').disabled).toBe(true);
+});
+
+test("an item from another station says its saved lines couldn't be loaded, reads nothing and leaves Send to the server", async () => {
+  const over_cap = [{ member: 'ada', scope: 'fleet' }];
+  const e = { ...entry('cn-far', { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: two(), over_cap } }), station: 'other-mac' };
+  render(<Notes e={e} fold={vi.fn()} />);
+  expect(within(await panel('ada · Fleet')).getByText("Saved lines couldn't be loaded.")).toBeTruthy();
+  expect(gets).toEqual([]);
+  expect(screen.queryByText(LOADING)).toBeNull();
+  expect(button('Send').disabled).toBe(false);
+});
+
+test("a 409's overage stops showing once the answer it refused changes", async () => {
+  const sent = serve(() => new Response(JSON.stringify({ error: 'nothing was changed: ada has no room', over_cap: [{ member: 'ada', scope: 'fleet', repo: '', over: 3 }] }), { status: 409 }), full());
+  render(<Notes e={notes('cn-409-stale', two())} fold={vi.fn()} />);
+  const room = await panel('ada · Fleet');
+  press('Remove', savedLine(room, line(1)));
+  press('Remove', savedLine(room, line(2)));
+  press('Send');
+  await within(room).findByText('ada · Fleet: 3 over 30');
+  expect(sent).toHaveLength(1);
+
+  press('Remove', savedLine(room, line(3)));
+  expect(within(room).queryByText(/over 30/)).toBeNull();
+  expect(button('Send').disabled).toBe(false);
+});
+
+test('a proposal edited into another scope keeps the line it replaces there from being removed', async () => {
+  serve(() => new Response('{}'), full([], { 'acme/api': [line(5)] }));
+  const over_cap = [{ member: 'ada', scope: 'repo', repo: 'acme/api' }];
+  render(<Notes e={entry('cn-moved', { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: [note('n1', 'ada', { note: 'reworded', replaces: line(5) })], over_cap } })} fold={vi.fn()} />);
+  const room = await panel('ada · Repo acme/api');
+  expect(button('Remove', savedLine(room, line(5))).disabled).toBe(false);
+
+  press('Edit', card(1));
+  press('Repo', card(1));
+  fireEvent.input(within(card(1)).getByRole('textbox', { name: 'Repo (owner/repo)' }), { target: { value: 'acme/api' } });
+  press('Save', card(1));
+  const moved = savedLine(await panel('ada · Repo acme/api'), line(5));
+  expect(moved.textContent).toContain('A kept proposal replaces this line.');
+  expect([button('Remove', moved).disabled, button('Replace', moved).disabled]).toEqual([true, true]);
+});
+
+const SET_ASIDE = 'Set aside: a kept proposal replaces this line.';
+const replaceSaved = (row: () => HTMLElement, text: string) => {
+  press('Replace', row());
+  fireEvent.input(within(row()).getByRole('textbox', { name: 'Replacement fact' }), { target: { value: text } });
+  press('Save', row());
+};
+
+test.each([
+  ['Remove', (row: () => HTMLElement) => press('Remove', row()), 'Will be removed.'],
+  ['Replace', (row: () => HTMLElement) => replaceSaved(row, 'my own words'), 'Will be replaced with'],
+])('a %s mark on a line a kept proposal takes shows as set aside, not as what will happen, and can be undone', async (_, mark, outcome) => {
+  serve(() => new Response('{}'), full());
+  const over_cap = [{ member: 'ada', scope: 'fleet' }];
+  render(<Notes e={entry(`cn-aside-${outcome}`, { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: [note('n1', 'ada', { note: 'reworded', replaces: line(5) })], over_cap } })} fold={vi.fn()} />);
+  const room = await panel('ada · Fleet');
+  const row = () => savedLine(room, line(5));
+  press('Drop', card(1));
+  mark(row);
+  expect(row().textContent).toContain(outcome);
+
+  press('Keep', card(1));
+  expect(row().textContent).not.toContain(outcome);
+  expect(row().textContent).toContain(SET_ASIDE);
+  press('Undo', row());
+  expect(row().textContent).not.toContain(SET_ASIDE);
+  expect(row().textContent).toContain('A kept proposal replaces this line.');
+});
+
+test('a replacement fact renders as markdown, like the saved line beside it', async () => {
+  serve(() => new Response('{}'), full());
+  render(<Notes e={notes('cn-replacement-md', two())} fold={vi.fn()} />);
+  const room = await panel('ada · Fleet');
+  const row = () => savedLine(room, line(1));
+  replaceSaved(row, 'run `make check` first');
+  expect(row().textContent).toContain('Will be replaced with:');
+  expect(within(row()).getByText('make check').tagName).toBe('CODE');
+  expect(row().textContent).not.toContain('`');
+});
+
+const refuseSaved = (saved: number) => serve(() => new Response(JSON.stringify({ error: 'nothing was changed: that line is gone', saved }), { status: 409 }), full());
+
+test('a refusal naming a saved change that was not sent still shows its error', async () => {
+  refuseSaved(5);
+  render(<Notes e={notes('cn-409-range', two())} fold={vi.fn()} />);
+  const room = await panel('ada · Fleet');
+  press('Remove', savedLine(room, line(1)));
+  press('Remove', savedLine(room, line(2)));
+  press('Send');
+  expect((await screen.findByRole('alert')).textContent).toContain('that line is gone');
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(within(room).queryByRole('alert')).toBeNull();
+});
+
+test('a refused saved change keeps its error in sight when its group is closed', async () => {
+  refuseSaved(0);
+  render(<Notes e={notes('cn-409-closed', two())} fold={vi.fn()} />);
+  const room = await panel('ada · Fleet');
+  press('Remove', savedLine(room, line(1)));
+  press('Remove', savedLine(room, line(2)));
+  press('Send');
+  await within(room).findByRole('alert');
+  press('ada · Fleet');
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getByRole('alert').textContent).toContain('that line is gone');
+});
+
+test('the X on a card dismisses that note alone, and Send then decides only the notes left', async () => {
+  const sent = serve((path) => new Response(JSON.stringify(path.endsWith('/dismiss') ? { dismissed: 'n2' } : {})));
+  const fold = vi.fn();
+  render(<Notes e={notes('cn-dismiss', [note('n1', 'scout'), note('n2', 'ada')])} fold={fold} />);
+  press('Dismiss note 2', card(2));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Note card 2' })).toBeNull());
+  expect(sent).toEqual([{ path: '/api/v1/inbox/_admiral/cn-dismiss/crew-notes/n2/dismiss', body: undefined }]);
+  expect(fold).not.toHaveBeenCalled();
+  expect(card(1)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'ada' })).toBeNull();
+
+  await ready();
+  press('Send');
+  await waitFor(() => expect(sent.map((s) => s.body)).toEqual([undefined, { notes: { n1: { decision: 'keep' } } }]));
+});
+
+test('dismissing the last note folds the item the server answered', async () => {
+  serve(() => new Response(JSON.stringify({ answered: 'cn-dismiss-last' })));
+  const fold = vi.fn();
+  render(<Notes e={notes('cn-dismiss-last', [note('n1', 'scout')])} fold={fold} />);
+  press('Dismiss note 1', card(1));
+  await waitFor(() => expect(fold).toHaveBeenCalledWith('Crew notes dismissed'));
+});
+
+test('a refused dismissal keeps the card and shows why on it', async () => {
+  serve(() => new Response(JSON.stringify({ error: 'item cn-dismiss-refused is already answered' }), { status: 409 }));
+  const fold = vi.fn();
+  render(<Notes e={notes('cn-dismiss-refused', [note('n1', 'scout'), note('n2', 'ada')])} fold={fold} />);
+  press('Dismiss note 1', card(1));
+  await waitFor(() => expect(within(card(1)).getByRole('alert').textContent).toBe('item cn-dismiss-refused is already answered'));
+  expect(card(2)).toBeTruthy();
+  expect(fold).not.toHaveBeenCalled();
 });

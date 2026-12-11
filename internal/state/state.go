@@ -43,7 +43,8 @@ type file struct {
 	// The PR and stack URLs the server launched or ordered each session's ship on; auto-merge leaves them.
 	LaunchedOn map[string][]string `json:"launched_on,omitempty"`
 	// Keyed per claim, so a second launch of one order never overwrites the first's.
-	SentOrders map[string]SentOrder `json:"sent_orders,omitempty"`
+	SentOrders         map[string]SentOrder           `json:"sent_orders,omitempty"`
+	AdmiralBotMessages map[string][]AdmiralBotMessage `json:"admiralbot_messages,omitempty"` // by tmux session
 }
 
 // SentOrder is an order launched on another station, held until that station's ship for it ends.
@@ -128,6 +129,7 @@ func Open(dir string) (*Store, error) {
 	s.data.CommitmentKeys = f.CommitmentKeys
 	s.data.LaunchedOn = f.LaunchedOn
 	s.data.SentOrders = f.SentOrders
+	s.data.AdmiralBotMessages = f.AdmiralBotMessages
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}

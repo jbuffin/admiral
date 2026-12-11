@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -28,11 +29,10 @@ func DetectVersion(ctx context.Context, fleet config.Fleet, harness string, time
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "--version")
 	cmd.Env = h.Environ()
-	InOwnGroup(cmd)
 	cmd.WaitDelay = time.Second // a descendant holding the pipe open must not outlive the timeout
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err := childproc.New(cmd).Run()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("%s --version: %w", harness, ctx.Err())
 	}

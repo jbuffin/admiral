@@ -13,7 +13,6 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // The quiet gate refuses an unproven autopilot launch the way the normal gate does, but leaves the Inbox alone.
@@ -22,7 +21,7 @@ func TestAQuietGateRefusesAnUnprovenHarnessWithoutAnInboxNotice(t *testing.T) {
 	fl := fleets(t)
 	home := guardedHome(t) // proven for claude in work only
 	s := &Service{
-		Host:     sessionhost.New("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got through would be a 503
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got through would be a 503
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
 	}
 	notices := func() int {

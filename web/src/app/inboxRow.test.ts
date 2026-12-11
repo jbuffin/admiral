@@ -73,6 +73,12 @@ describe('rowVerb', () => {
     expect(rowVerb(allow(2, { fleet: { key: 'a', name: '', color: '#abc' } }))).toBe('proposes 2 allow rules for a');
   });
 
+  it('names the fleet whose crew notes a consolidation item would change', () => {
+    const row = (fleet: Entry['fleet']) => rowVerb(itemEntry({ kind: 'consolidation', session: '_admiral', name: 'Admiral' } as unknown as Partial<InboxItem>, { fleet }));
+    expect(row({ key: 'a', name: 'Alpha', color: '#abc' })).toBe('proposes crew note changes for Alpha');
+    expect(row({ key: 'a', name: '', color: '#abc' })).toBe('proposes crew note changes for a');
+  });
+
   it('words a mission with the ship it came from, and names the repo of a repo proposal', () => {
     const mission = (m?: unknown) => itemEntry({ kind: 'mission', session: '_admiral', name: 'Admiral', mission: m });
     expect(rowVerb(mission())).toBe('proposes a mission');

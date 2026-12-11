@@ -68,7 +68,8 @@ export function followConversation(
     if (page.state !== 'ok') set({ state: page.state, items: [], more: false });
     // The page is the base; what a push already delivered replaces it by id, and the rest follows in order.
     else set({ state: 'ok', items: olderLoaded ? merge(c.items, items) : merge(items, c.items, true), more: olderLoaded ? c.more : page.more });
-    if ((page.state === 'none' && wantsNone()) || (page.state === 'ok' && !acked)) retry();
+    // A confirmed subscription pushes what is recorded later; asking again could reach a ship stopped meanwhile, and get a 404.
+    if (!acked && (page.state === 'ok' || (page.state === 'none' && wantsNone()))) retry();
   };
 
   const retry = () => {

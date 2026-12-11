@@ -197,6 +197,24 @@ func shipPost(rest string, withText bool) func(*mcpClient, json.RawMessage) (str
 	}
 }
 
+func messageShip(c *mcpClient, raw json.RawMessage) (string, error) {
+	var a struct{ Ship, Text string }
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return "", err
+	}
+	if a.Ship == "" {
+		return "", errors.New("ship is required")
+	}
+	if a.Text == "" {
+		return "", errors.New("text is required")
+	}
+	path, err := sessionPath(a.Ship, "/admiralbot-messages")
+	if err != nil {
+		return "", err
+	}
+	return c.post(path, map[string]string{"text": a.Text})
+}
+
 // fleetPath is the path of one of this chat's fleet routes; the fleet comes from the chat's environment, never the model.
 func (c *mcpClient) fleetPath(rest string) (string, error) {
 	if c.fleet == "" {
@@ -557,6 +575,8 @@ var mcpTools = []mcpTool{
 		}},
 	{"next_prompt", "Give a ship whose turn has ended its next prompt. Refused while the ship is mid-turn or waiting on something else; a moored ship takes wake_ship.",
 		obj([]string{"session", "text"}, map[string]any{"session": str(sessionDoc), "text": str("the prompt")}), shipPost("/next", true)},
+	{"message_ship", "Send a running ship a message. It waits, and is typed into the ship when the ship's turn ends, never mid-turn. For a ship already waiting on its next prompt use next_prompt, which refuses otherwise; a moored ship takes wake_ship.",
+		obj([]string{"ship", "text"}, map[string]any{"ship": str(sessionDoc), "text": str("the message")}), messageShip},
 	{"wake_ship", "Wake a moored ship, optionally with text after its resume prompt.",
 		obj([]string{"session"}, map[string]any{"session": str("the moored ship's session, as list_ships gives it (for example vesper-vane, not Vesper Vane)"), "text": str("optional text for the new round")}), shipPost("/wake", true)},
 	{"stop_ship", "Stop a ship.", obj([]string{"session"}, map[string]any{"session": str(sessionDoc)}), shipPost("/stop", false)},

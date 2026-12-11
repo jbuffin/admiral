@@ -12,7 +12,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // hostRig is a service whose host runs real tmux through a symlink the test can remove.
@@ -20,6 +20,7 @@ type hostRig struct {
 	*mooredFixture
 	tmux, link, sock string
 	ctx              context.Context
+	hostRan          sync.WaitGroup // the host's Run, which must end before the test's servers are killed
 }
 
 // parkedCtx closes parked when its Done is first read, which is where a launch waits for the host.
@@ -47,29 +48,31 @@ func newHostRig(t *testing.T) *hostRig {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	dir, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tmuxtest.Dir(t, "sh")
 	r := &hostRig{tmux: tmux, link: dir + "/tmux", sock: dir + "/tmux.sock"}
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", r.sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
 	if err := os.Symlink(tmux, r.link); err != nil {
 		t.Fatal(err)
 	}
 	r.mooredFixture = mooredService(t, nil)
-	r.s.Host = sessionhost.New(r.link, r.sock)
+	r.s.Host = newTestHost(r.link, r.sock)
 	r.s.Orders = sliceOrders{}
 	r.s.Launcher.Tmux = r.link
 	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
+	t.Cleanup(func() {
+		stop()
+		r.hostRan.Wait()
+	})
 	r.ctx = ctx
 	return r
 }
 
-func (r *hostRig) startHost() { go r.s.Host.Run(r.ctx) }
+func (r *hostRig) startHost() {
+	r.hostRan.Add(1)
+	go func() {
+		defer r.hostRan.Done()
+		r.s.Host.Run(r.ctx)
+	}()
+}
 
 // sliceLaunch is a launch that carries issues, so it needs the host's list of ships, and that the moored Slice ship refuses.
 func (r *hostRig) sliceLaunch(t *testing.T) launcher.Request {
@@ -154,7 +157,7 @@ func TestAnAutopilotLaunchBeforeTheHostsFirstReadIsRefusedByTheCapOnceItLands(t 
 	r := newWakeRig(t, 1)
 	r.mustLaunch(t, nil) // the one ship the cap allows
 	s2 := r.restarted()
-	s2.Host = sessionhost.New(r.s.Launcher.Tmux, r.s.Launcher.Socket)
+	s2.Host = newTestHost(r.s.Launcher.Tmux, r.s.Launcher.Socket)
 	hostCtx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	pc := newParkedCtx(context.Background())

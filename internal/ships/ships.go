@@ -99,7 +99,7 @@ type Ship struct {
 	ReadySeen   bool   `json:"ready_seen,omitempty"`
 	ReadyUpTo   string `json:"ready_up_to,omitempty"`
 	MergeMethod string `json:"merge_method,omitempty"`
-	// NoResume is true on a moored ship whose record has no valid resume text: a hand wake starts it bare, and no feedback round can.
+	// NoResume is true on a moored ship whose record has no valid resume text: a hand wake starts it bare, and only a conflict gets it a feedback round.
 	NoResume bool `json:"no_resume,omitempty"`
 	// Waiting is why a moored ship's feedback round has not started, while one is due.
 	Waiting string `json:"waiting,omitempty"`
@@ -197,12 +197,10 @@ type Service struct {
 	drafters sync.Map
 	// FollowDrafted follows the campaign a drafting ship of the fleet filed and returns its id and the title Admiral read; its error is the reason it was refused and is shown on the ship.
 	FollowDrafted func(fleet, ref string) (id, title string, err error)
-	Host          *sessionhost.Host
-	// Servers is the view over the station and every Fleet tmux server; nil reads Host alone.
-	Servers  sessionhost.Servers
-	Launcher *launcher.Launcher
-	State    *state.Store
-	Hub      *server.Hub
+	Host          sessionhost.SessionHost
+	Launcher      *launcher.Launcher
+	State         *state.Store
+	Hub           *server.Hub
 	// MergeGuard wraps the Merge route with its token check; with none the route refuses everything.
 	MergeGuard func(http.Handler) http.Handler
 	// CampaignAutoMerge gives the ids of a fleet's open campaign commitments with auto-merge on; nil means none.
@@ -224,6 +222,18 @@ type Service struct {
 	PairedStations func() map[string]string
 	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
 	sentNow func() time.Time
+	// PostAdmiralBotMessage puts AdmiralBot's message to a ship in its fleet's chat; nil posts nothing.
+	PostAdmiralBotMessage func(fleet, session, id, text string, at time.Time) error
+	// OnMessageStatus tells a fleet's chat that a message of AdmiralBot's to a ship is no longer as it was.
+	OnMessageStatus func(fleet string)
+	// messageNow is the clock AdmiralBot's messages are limited by; nil is time.Now.
+	messageNow func() time.Time
+	msgMu      sync.Mutex             // orders the check of a message's limits with its record
+	unposted   sync.Map               // ids of AdmiralBot's messages the chat doesn't have yet
+	msgSent    map[string][]time.Time // by fleet and session: AdmiralBot's messages of the last hour; under msgMu
+	// delivering holds the ships a message is being typed into; deliverErrs each one's last logged failure.
+	delivering  sync.Map
+	deliverErrs sync.Map
 	// ticks replaces Run's ticker so a test decides when a tick happens; nil is a real ticker.
 	ticks   <-chan time.Time
 	sentMu  sync.Mutex      // orders the changes to sent orders; never taken while mu is held
@@ -297,6 +307,8 @@ type Service struct {
 	stackBase    stackBaseState
 	// CaptureResume keeps the answered items' resume text before a report is deleted.
 	CaptureResume func(session string)
+	// KickCrewCheck tells the check job a run's crew proposals were queued; it must not block, and nil leaves them to the next start.
+	KickCrewCheck func()
 
 	// admitMu is held from an autopilot launch's cap check until its ship is launched,
 	// so two cannot both see the last free slot. Interactive launches never take it.
@@ -495,7 +507,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 func (s *Service) List() []Ship {
 	out := []Ship{}
 	live := map[string]bool{}
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		live[sess.Name] = true
 		if sess.IsShip() {
 			out = append(out, s.ship(sess))
@@ -565,6 +577,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/answer-review", s.serveAnswerReview)
 	mux.HandleFunc("POST /api/ships/{session}/fix", s.serveFix)
 	mux.HandleFunc("POST /api/ships/{session}/next", s.serveNext)
+	mux.HandleFunc("POST /api/ships/{session}/admiralbot-messages", s.serveAdmiralBotMessage)
 	mux.HandleFunc("POST /api/ships/{session}/rereview", s.serveRereview)
 	mux.HandleFunc("POST /api/ships/{session}/pr/rerequest", s.serveReRequest)
 	mux.HandleFunc("GET /api/outcomes", s.serveOutcomes)
@@ -607,22 +620,22 @@ func (s *Service) stationOrGuarded(h http.Handler) http.Handler {
 var tick = 500 * time.Millisecond
 
 func (s *Service) Run(ctx context.Context) {
-	events, cancel := s.view().Subscribe()
+	events, cancel := s.Host.Subscribe()
 	defer cancel()
 	defer s.settleWG.Wait()
 	var seen string
 	select {
-	case <-s.view().Ready():
+	case <-s.Host.Ready():
 		// A ship that died while Admiral was stopped gets its `ended` first.
 		s.baselineAll()
 		s.observe(ctx)
 		// An exit-0 ship from before a restart is checked at once, not after another sail-off delay.
-		for _, sess := range s.view().Sessions() {
+		for _, sess := range s.sessions() {
 			if sess.IsShip() && exitedCleanly(sess) {
 				s.settle(ctx, sess)
 			}
 		}
-		_ = s.view().Sync(ctx)
+		_ = s.Host.Sync(ctx)
 		s.keep()
 		seen = s.broadcastSeen()
 	case <-ctx.Done():
@@ -674,6 +687,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.autoMoor(ctx)
 		s.finishLocal(ctx)
 		s.sailOff(ctx, sailing)
+		s.advanceMessages() // after the steps that moor or finish a ship, which win over a message
 		if gone {
 			s.keep()
 		}
@@ -708,7 +722,7 @@ func (s *Service) bell(ctx context.Context, ev sessionhost.Event) {
 	// The event names its own server: two servers may hold a ship by one name.
 	var sess sessionhost.Session
 	found := false
-	for _, row := range s.view().Sessions() {
+	for _, row := range s.sessions() {
 		if row.Name == ev.Session && row.IsShip() && (ev.Socket == "" || row.Socket == ev.Socket) {
 			sess, found = row, true
 			break
@@ -717,12 +731,8 @@ func (s *Service) bell(ctx context.Context, ev sessionhost.Event) {
 	if !found || sess.Options["harness"] != "codex" || sess.PaneDead || sess.State == "needs_you" {
 		return
 	}
-	h, err := s.hostOn(sess.Socket)
-	if err != nil {
-		return
-	}
-	if err := h.SetNeedsYou(ctx, sess.Name, "bell"); err == nil {
-		_ = h.Sync(ctx)
+	if err := s.setPaneState(ctx, sess.PaneID, "needs_you", "bell"); err == nil {
+		_ = s.Host.SyncSession(ctx, sess.Name)
 	}
 }
 
@@ -738,12 +748,12 @@ func (s *Service) Asking(session string, asking bool) {
 	defer cancel()
 	switch {
 	case asking && sess.State != "needs_you":
-		if s.setNeedsYou(ctx, session, "bell") == nil {
-			_ = s.syncShip(ctx, session)
+		if s.setShipNeedsYou(ctx, session, "bell") == nil {
+			_ = s.Host.SyncSession(ctx, session)
 		}
 	case !asking && sess.State == "needs_you" && sess.Reason == "bell":
-		if s.setWorking(ctx, session) == nil {
-			_ = s.syncShip(ctx, session)
+		if s.setShipWorking(ctx, session) == nil {
+			_ = s.Host.SyncSession(ctx, session)
 		}
 	}
 }
@@ -751,7 +761,7 @@ func (s *Service) Asking(session string, asking bool) {
 func (s *Service) sailOff(ctx context.Context, since map[string]time.Time) {
 	now := time.Now()
 	live := map[string]bool{}
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if !sess.IsShip() || !exitedCleanly(sess) {
 			continue
 		}
@@ -771,7 +781,7 @@ func (s *Service) sailOff(ctx context.Context, since map[string]time.Time) {
 }
 
 func (s *Service) find(session string) (sessionhost.Session, bool) {
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if sess.Name == session && sess.IsShip() {
 			return sess, true
 		}
@@ -784,7 +794,7 @@ func (s *Service) keep() {
 	launches, busy := s.launches, s.launching > 0 // before the sessions are read, so a launch meanwhile is noticed
 	s.mu.Unlock()
 	live := map[string]bool{}
-	rows, lost := s.view().Snapshot()
+	rows, lost := s.Host.Snapshot()
 	// By design one lost member pauses keep for every fleet.
 	if len(lost) > 0 {
 		return // a lost fleet's ships are only unlisted, not over
@@ -792,7 +802,7 @@ func (s *Service) keep() {
 	for _, sess := range rows {
 		live[sess.Name] = true
 	}
-	for _, name := range s.view().Unreadable() { // alive, only unreadable
+	for _, name := range s.Host.Unreadable() { // alive, only unreadable
 		live[name] = true
 	}
 	s.State.Keep(live)
@@ -830,6 +840,7 @@ func (s *Service) keepShips(live map[string]bool, launches int) {
 		ships[session] = true
 	}
 	s.State.KeepShips(ships)
+	s.State.DropSettledMessages(ships, s.messageTime().Add(-messageSettledFor))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -1028,7 +1039,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if req.Round > 0 {
 		self = cmpName(req.Name, req.Session)
 	}
-	if needsHost(req) && !s.view().ReadFor(s.fleetSock(req.Fleet)) {
+	if needsHost(req) && !s.Host.ReadFor(s.fleetKey(req.Fleet)) {
 		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: NotKnownMsg, Wait: WaitHost, Cause: launcher.CauseHost}
 	}
 	// A hand launch's anyway opens a second ship on a held order or issue; AdmiralBot's never does.
@@ -1155,7 +1166,7 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	// Not the request's context: a client that hangs up must not abandon the read.
 	syncCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	_ = s.view().Sync(syncCtx)
+	_ = s.Host.Sync(syncCtx)
 	cancel()
 	if _, _, _, ok := moor.ParsePR(req.URL); ok || len(req.LaunchPRs) > 0 {
 		s.RefreshMoored() // a review ship is found by the next poll, not after the poll interval
@@ -1358,7 +1369,7 @@ func (s *Service) servePosition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found := false
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		found = found || (sess.Name == session && sess.IsShip())
 	}
 	if !found {
@@ -1389,6 +1400,17 @@ func (s *Service) FleetOf(session string) (string, bool) {
 	return "", false
 }
 
+// ShipPane is the fleet and the tmux pane id of a live ship; a moored ship has no pane.
+func (s *Service) ShipPane(session string) (fleet, pane string, ok bool) {
+	sess, ok := s.find(session)
+	if !ok {
+		return "", "", false
+	}
+	// PaneID is "%N@<socket>", and only the part before the @ is what the ship's own environment names.
+	pane, _, _ = strings.Cut(sess.PaneID, "@")
+	return sess.Options["fleet"], pane, sess.Options["fleet"] != "" && sessionhost.ValidPaneID(pane)
+}
+
 // Exists is whether a live or moored ship goes by this session name.
 func (s *Service) Exists(session string) bool {
 	if _, ok := s.find(session); ok {
@@ -1413,7 +1435,7 @@ func (s *Service) InputSeen(session string) (Ship, error) {
 	case StatusAnchored, StatusSailingOff:
 		return s.ship(sess), ErrExited
 	case StatusNeedsYou:
-		if err := s.setWorking(ctx, session); err != nil {
+		if err := s.setShipWorking(ctx, session); err != nil {
 			return Ship{}, err
 		}
 		_ = s.syncShip(ctx, session)
@@ -1508,7 +1530,7 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 	if name := sess.Options["name"]; name != "" { // an anchored woken ship's mooring will not come back
 		s.removeWake(name)
 	}
-	_ = s.view().Sync(ctx)
+	_ = s.Host.Sync(ctx)
 	s.keep()
 	s.broadcast()
 	writeJSON(w, http.StatusOK, map[string]any{"dismissed": session})
@@ -1536,6 +1558,9 @@ func (s *Service) launched(req launcher.Request, got *launcher.Launched, panel s
 	}
 	if req.OrderStation != "" {
 		fields["order_station"] = req.OrderStation
+	}
+	if req.LaunchingStation != "" {
+		fields["launching_station"], fields["launching_fleet"] = req.LaunchingStation, req.LaunchingFleet
 	}
 	if req.TriggerID != "" {
 		fields["trigger"] = map[string]string{"fleet": o["fleet"], "id": req.TriggerID}

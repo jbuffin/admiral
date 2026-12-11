@@ -89,14 +89,13 @@ func (s *Service) readPanes(sess sessionhost.Session) *paneFacts {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), paneReadLimit)
 	defer cancel()
-	srv := s.serverOn(sess.Socket)
 	f := &paneFacts{crewRollouts: map[string]string{}}
 	if sess.PaneID != "" && HasConversation(sess.Options["harness"]) {
-		f.transcript, f.startCmd, f.rollouts, _ = srv.ReadPaneFacts(ctx, sess.PaneID)
+		f.transcript, f.startCmd, f.rollouts, _ = s.readPaneFacts(ctx, sessionhost.PaneID(sess.PaneID))
 	}
 	for _, c := range sess.Crew {
 		if c.Harness == "codex" && c.PaneID != "" {
-			if raw, err := srv.ReadPaneOption(ctx, c.PaneID, "rollouts"); err == nil {
+			if raw, err := s.readPaneOption(ctx, sessionhost.PaneID(c.PaneID), "rollouts"); err == nil {
 				f.crewRollouts[c.PaneID] = raw
 			}
 		}

@@ -72,14 +72,15 @@ func crewTargetWarning(ship string, warn io.Writer) (*crewShip, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmux, err := sessionhost.FindTmux()
+	// The pane's own tmux, which a new boat's pane then carries.
+	host, tmux, err := sessionhost.OpenHomeFromEnv(dir)
 	if err != nil {
-		return nil, errors.New("tmux not found on PATH")
+		return nil, err
 	}
 	sock := filepath.Join(dir, "tmux.sock")
 	session := env
 	// The ship's own server holds its crew: the home's station socket, or a Fleet tmux server.
-	sessions, rerr := sessionhost.ReadHome(tmux, dir)
+	sessions, rerr := host.ReadSessions(context.Background())
 	if len(sessions) > 0 {
 		warnUnread(warn, rerr)
 	}
@@ -109,7 +110,8 @@ func crewTargetWarning(ship string, warn io.Writer) (*crewShip, error) {
 	} else if ship != "" || len(sessions) > 0 {
 		return nil, err
 	}
-	l := &launcher.Launcher{Tmux: tmux, Socket: sock, Home: dir,
+	// The one server, whose pane ids are tmux's own, as ReadCrew spells them.
+	l := &launcher.Launcher{Tmux: tmux, Socket: sock, Home: dir, Ops: sessionhost.OpenAt(tmux, sock),
 		AutopilotGate: func(fleet config.Fleet, harness string) error {
 			return autopilotgate.Check(dir, fleet, harness)
 		},
@@ -241,23 +243,32 @@ func crewSend(args []string, std IO) error {
 }
 
 func (c *crewShip) submit(boat sessionhost.Crew, text string) error {
-	buf := fmt.Sprintf("admiral-crew-%d", os.Getpid())
 	ctx := context.Background()
-	srv := sessionhost.NewServer(c.tmux, c.sock)
-	if err := srv.WithoutUTF8().LoadBuffer(ctx, buf, text); err != nil {
-		return fmt.Errorf("tmux could not load the text: %s", sessionhost.Output(err))
-	}
-	if err := srv.PasteBuffer(ctx, boat.PaneID, buf, false); err != nil {
-		_ = srv.DeleteBuffer(ctx, buf)
-		return fmt.Errorf("tmux could not paste into %s: %s", boat.Name, sessionhost.Output(err))
+	ops := sessionhost.OpenAt(c.tmux, c.sock)
+	pane := sessionhost.PaneID(boat.PaneID)
+	if err := ops.Paste(ctx, pane, text, false); err != nil {
+		said := tmuxSaid(err)
+		if errors.Is(err, sessionhost.ErrTextNotLoaded) {
+			return fmt.Errorf("tmux could not load the text: %s", said)
+		}
+		return fmt.Errorf("tmux could not paste into %s: %s", boat.Name, said)
 	}
 	if boat.Harness == "codex" {
 		time.Sleep(codexEnterPause)
 	}
-	if err := srv.SendEnter(ctx, boat.PaneID); err != nil {
-		return fmt.Errorf("tmux could not press Enter in %s: %s", boat.Name, sessionhost.Output(err))
+	if err := ops.SendKey(ctx, pane, sessionhost.KeyEnter); err != nil {
+		return fmt.Errorf("tmux could not press Enter in %s: %s", boat.Name, tmuxSaid(err))
 	}
 	return nil
+}
+
+// tmuxSaid is tmux's own words for a failed call, without the command and exit status.
+func tmuxSaid(err error) string {
+	var failed *sessionhost.CallError
+	if errors.As(err, &failed) {
+		return strings.TrimSpace(failed.Output)
+	}
+	return err.Error()
 }
 
 type crewRow struct {

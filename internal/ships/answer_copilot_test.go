@@ -19,6 +19,8 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 type answerPane struct {
@@ -47,19 +49,10 @@ func newPaneRunning(t *testing.T, harness string, questions []conversation.Item,
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	dir, err := os.MkdirTemp("/tmp", "sa")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tmuxtest.Dir(t, "sa")
 	sock := filepath.Join(dir, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(dir)
-	})
-	h := sessionhost.New(tmux, sock)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go h.Run(ctx)
+	h := newTestHost(tmux, sock)
+	ctx := tmuxtest.Go(t, h.Run)
 	select {
 	case <-h.Ready():
 	case <-time.After(10 * time.Second):
@@ -88,7 +81,7 @@ func newPaneRunning(t *testing.T, harness string, questions []conversation.Item,
 	}
 	t.Cleanup(func() { _ = st.Close() }) // its settle timer must not write after the test
 	s := &Service{Host: h, State: st, Hub: server.NewHub(),
-		Launcher:  &launcher.Launcher{Home: dir, Tmux: tmux, Socket: sock, Config: func() *config.Config { return &config.Config{} }},
+		Launcher:  &launcher.Launcher{Home: dir, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Config: func() *config.Config { return &config.Config{} }},
 		Questions: func(string, string) []conversation.Item { return questions }}
 	mux := http.NewServeMux()
 	s.Routes(mux)
@@ -96,9 +89,19 @@ func newPaneRunning(t *testing.T, harness string, questions []conversation.Item,
 	return &answerPane{t: t, s: s, mux: mux, tmux: tmux, sock: sock, stdin: stdin, pane: strings.TrimSpace(string(pane))}
 }
 
+// hostPane is the pane as the host names it; p.pane is tmux's own id, for the calls that go to tmux directly.
+func (p *answerPane) hostPane() string {
+	p.t.Helper()
+	id, err := sessionhost.PaneAt(p.sock, p.pane)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return string(id)
+}
+
 func (p *answerPane) needsYou(reason string) {
 	p.t.Helper()
-	if err := p.s.Host.SetPaneNeedsYou(context.Background(), p.pane, reason); err != nil {
+	if err := p.s.setPaneState(context.Background(), p.hostPane(), "needs_you", reason); err != nil {
 		p.t.Fatal(err)
 	}
 	if err := p.s.Host.Sync(context.Background()); err != nil {

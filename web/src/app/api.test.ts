@@ -28,6 +28,22 @@ describe('call on a refusal', () => {
     expect(await call('POST', '/x')).toEqual({ ok: false, status: 403, error: 'nope' });
   });
 
+  it('keeps only the well-formed scopes of a 409 over_cap', async () => {
+    answer(
+      409,
+      '{"error":"scope full","over_cap":[null,"ada",{"member":4,"scope":"fleet","over":1},{"member":"ada","scope":"team","over":1},{"member":"ada","scope":"repo","over":1},{"member":"ada","scope":"fleet"},{"member":"ada","scope":"fleet","over":"2"},{"member":"ada","scope":"fleet","over":1e999},{"member":"ada","scope":"fleet","repo":"","over":3},{"member":"bo","scope":"repo","repo":"acme/api","over":1}]}',
+    );
+    expect(await call('POST', '/inbox/_admiral/c-1/crew-notes', {})).toEqual({
+      ok: false,
+      status: 409,
+      error: 'scope full',
+      over_cap: [
+        { member: 'ada', scope: 'fleet', over: 3 },
+        { member: 'bo', scope: 'repo', repo: 'acme/api', over: 1 },
+      ],
+    });
+  });
+
   it('ignores a note that is not a string', async () => {
     answer(409, { error: 'nope', note: 4 });
     expect(await call('POST', '/x')).toEqual({ ok: false, status: 409, error: 'nope' });

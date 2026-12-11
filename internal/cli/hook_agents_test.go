@@ -233,7 +233,7 @@ func TestHookAgentsCapDropsTheOldestFinished(t *testing.T) {
 
 // ShipSessionStart must not rebind the transcript (SessionStart's job, which does not run on a ship); like every admiral hook it still stamps the activity.
 func TestSubagentCallClearsOnANewLeadSession(t *testing.T) {
-	unset := sessionhost.UnsetPaneCall("%1", sessionhost.SubagentsOption)
+	unset := unsetPaneArgv("%1", sessionhost.SubagentsOption)
 	now := time.Date(2026, 10, 24, 18, 30, 0, 0, time.UTC)
 	for _, c := range []struct{ event, payload string }{
 		{"ShipSessionStart", `{"source":"startup"}`},
@@ -245,7 +245,7 @@ func TestSubagentCallClearsOnANewLeadSession(t *testing.T) {
 			if err := json.Unmarshal([]byte(c.payload), &p); err != nil {
 				t.Fatal(err)
 			}
-			if got := subagentCall("%1", c.event, p, now); !reflect.DeepEqual(got, unset) {
+			if got := argv("%1", subagentCall("%1", c.event, p, now)); !reflect.DeepEqual(got, unset) {
 				t.Errorf("subagentCall = %v, want the call that unsets the list: %v", got, unset)
 			}
 		})

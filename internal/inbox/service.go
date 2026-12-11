@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/fsnotify"
+	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -102,6 +103,10 @@ type Service struct {
 	OnChange func()
 	// OnSettled runs synchronously after an item's answer file is written, before a kept inbox's files are released; via is the Guard's, empty for the Inbox's own.
 	OnSettled func(session, id string, removed bool, via string)
+	// Choose is the fleet's judge harness for the crew note check; an error means none is proven, and nil judges nothing.
+	Choose func(fleet string) (judge.Choice, error)
+	// Judge runs the check's call; judge.Run when nil.
+	Judge func(context.Context, judge.Choice, judge.Call) (judge.Reply, error)
 
 	scanned   atomic.Bool
 	truncated atomic.Bool // the last message to a station left items out, which is logged once
@@ -117,12 +122,15 @@ type Service struct {
 	resumeMu  sync.Mutex               // one pass over the resume texts at a time
 	lastErr   map[string]string        // the last failure logged for a resume text; under resumeMu
 	resume    chan struct{}            // resume texts may be ready; buffered; under mu
-	scanMu    sync.Mutex               // one refresh at a time
-	mu        sync.Mutex               // guards items
-	items     []Item
-	notify    chan struct{} // a ship changed; buffered, so Notify never blocks
-	watched   map[string]os.FileInfo
-	watcher   *fsnotify.Watcher
+	crewMu    sync.Mutex               // one pass over the crew check queue at a time
+	// crewQueued is the kick for the crew check job; buffered; under mu.
+	crewQueued chan struct{}
+	scanMu     sync.Mutex // one refresh at a time
+	mu         sync.Mutex // guards items
+	items      []Item
+	notify     chan struct{} // a ship changed; buffered, so Notify never blocks
+	watched    map[string]os.FileInfo
+	watcher    *fsnotify.Watcher
 }
 
 func (s *Service) now() time.Time {
@@ -177,6 +185,11 @@ func (s *Service) List() []Item {
 				}
 			}
 			if o, ok := items[i].CrewObject(); ok && s.Fleet != nil {
+				if f, ok := s.Fleet(o.Fleet); ok {
+					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
+				}
+			}
+			if o, ok := items[i].consolidation(); ok && s.Fleet != nil {
 				if f, ok := s.Fleet(o.Fleet); ok {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
 				}
@@ -341,6 +354,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/inbox/{session}/{id}/findings", s.serveFindings)
 	mux.HandleFunc("POST /api/inbox/{session}/{id}/remove", s.serveRemove)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes", s.serveCrewNotes)
+	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/{note}/dismiss", s.serveDismissCrewNote)
+	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/consolidation", s.serveConsolidation)
+	mux.HandleFunc("POST /api/fleets/{fleet}/crew/notes/consolidate", s.serveConsolidate)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-member", s.serveCrewMember)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/mission", s.serveMission)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/allow-rules", s.serveAllowRules)
@@ -393,7 +409,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	it, err := s.open(session, id)
 	if err == nil && it.Kind != KindQuestion {
-		err = invalid("item %s is a %s: answer it with %s", id, it.Kind, map[string]string{KindReview: "submit or discard", KindFindings: "findings", KindCrewNotes: "crew-notes", KindCrewMember: "crew-member", KindMission: "mission", KindAllowRules: "allow-rules", KindRoutineProposal: "launch or dismiss", KindEventProposal: "launch or dismiss", KindWakeProposal: "launch or dismiss", KindCampaignDraft: "create or dismiss", KindDraftingEnded: "remove"}[it.Kind])
+		err = invalid("item %s is a %s: answer it with %s", id, it.Kind, map[string]string{KindReview: "submit or discard", KindFindings: "findings", KindCrewNotes: "crew-notes", KindCrewMember: "crew-member", KindMission: "mission", KindAllowRules: "allow-rules", KindRoutineProposal: "launch or dismiss", KindEventProposal: "launch or dismiss", KindWakeProposal: "launch or dismiss", KindCampaignDraft: "create or dismiss", KindDraftingEnded: "remove", KindConsolidation: "consolidation"}[it.Kind])
 	}
 	if err == nil {
 		var req QuestionRequest
@@ -477,9 +493,15 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.Msg)
 	case errors.As(err, &crewRefused):
-		body := map[string]string{"error": crewRefused.Msg}
+		body := map[string]any{"error": crewRefused.Msg}
 		if crewRefused.Note != "" {
 			body["note"] = crewRefused.Note
+		}
+		if crewRefused.Saved != nil {
+			body["saved"] = *crewRefused.Saved
+		}
+		if len(crewRefused.OverCap) > 0 {
+			body["over_cap"] = crewRefused.OverCap
 		}
 		writeJSON(w, http.StatusConflict, body)
 	case errors.As(err, &gh):
@@ -526,6 +548,16 @@ func (s *Service) Run(ctx context.Context) {
 	s.captureAll() // before the sweep deletes the report of an inbox answered while Admiral was down
 	s.sweepKept()
 	s.Refresh()
+	crewCtx, stopCrew := context.WithCancel(ctx)
+	crewDone := make(chan struct{})
+	go func() {
+		defer close(crewDone)
+		s.crewLoop(crewCtx)
+	}()
+	defer func() {
+		stopCrew()
+		<-crewDone // so nothing is written after Run returns
+	}()
 	changed := s.notifyChan()
 	timer := time.NewTimer(time.Hour)
 	timer.Stop()

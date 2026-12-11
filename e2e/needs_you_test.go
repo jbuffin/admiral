@@ -9,11 +9,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // FAKE_CUE is one file per fleet, so a test that needs different cues for
@@ -489,7 +490,7 @@ func TestExitSailsOffOrAnchors(t *testing.T) {
 	for _, c := range pid {
 		n = n*10 + int(c-'0')
 	}
-	if err := syscall.Kill(n, syscall.SIGKILL); err != nil {
+	if err := childproc.KillPID(n); err != nil {
 		t.Fatalf("kill pane process %s: %v", pid, err)
 	}
 	waitStatus(t, ws, k.Session, "anchored")

@@ -2,12 +2,13 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // A crew boat is opened and closed on the server its ship runs on, found from its own pane or by --ship.
@@ -19,15 +20,8 @@ func TestCrewTargetOfAFleetShipIsOnItsOwnServer(t *testing.T) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "cc")
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := tmuxtest.Dir(t, "cc")
 	fleet := filepath.Join(home, "tmux", "a.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", fleet, "kill-server").Run()
-		_ = os.RemoveAll(home)
-	})
 	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":"/nonexistent/claude"}}}}`
 	if err := os.WriteFile(filepath.Join(home, config.FileName), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)

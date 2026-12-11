@@ -2,12 +2,13 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // With the server down the CLI reads tmux itself; a Fleet tmux server's ships must show beside the station's.
@@ -20,17 +21,8 @@ func TestShipSessionsReadsEveryFleetServerBesideTheStation(t *testing.T) {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "cs")
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := tmuxtest.Dir(t, "cs")
 	station, fleet := filepath.Join(home, "tmux.sock"), filepath.Join(home, "tmux", "a.sock")
-	t.Cleanup(func() {
-		for _, sock := range []string{station, fleet} {
-			_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		}
-		_ = os.RemoveAll(home)
-	})
 	if err := os.MkdirAll(filepath.Dir(fleet), 0o700); err != nil {
 		t.Fatal(err)
 	}

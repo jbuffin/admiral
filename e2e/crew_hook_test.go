@@ -6,9 +6,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // TMUX names the socket (the hook runs bare tmux) and TMUX_PANE the pane. No
@@ -101,7 +102,7 @@ func TestCrewHook_LeadWaitsForWorkingCrew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+	if err := childproc.KillPID(pid); err != nil {
 		t.Fatal(err)
 	}
 	until(t, "mate's pane dying", func() bool { return w.mustTmux("display-message", "-p", "-t", mate.pane, "#{pane_dead}") == "1" })

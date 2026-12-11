@@ -45,7 +45,12 @@ func (s *Service) standIn(session string) (ships.Ship, bool) {
 		}
 		return underway, true
 	}
-	for _, sess := range s.Host.Sessions() {
+	sessions, _ := s.Host.Snapshot()
+	for _, sess := range sessions {
+		// Station rows only: the setup terminal runs there.
+		if sess.Socket != s.Socket {
+			continue
+		}
 		if sess.Name == session {
 			return underway, true
 		}
@@ -73,10 +78,6 @@ func (s *Service) inputSeen(session string) (ships.Ship, error) {
 	return s.Ships.InputSeen(session)
 }
 
-func (s *Service) server() sessionhost.Server {
-	return sessionhost.NewServer(s.Tmux, s.Socket).WithoutUTF8().KeepingTMUXEnv()
-}
-
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -92,26 +93,21 @@ func (s *Service) serveSetupStatus(w http.ResponseWriter, r *http.Request) {
 
 // Every browser that asks joins the one running session.
 func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
-	if s.Setup == nil || s.Tmux == "" {
+	if s.Setup == nil || s.Host == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the setup terminal needs tmux"})
 		return
 	}
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
-	srv := s.server()
-	if !srv.HasSession(context.Background(), sessionhost.SetupName) {
-		// Spelled out, so a tmux server that outlived an earlier Admiral hands setup none of its environment.
-		env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH")}
-		if err := srv.StartDetached(sessionhost.SetupName, 100, 30, env, []string{s.Setup.Exe, "setup"}); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start setup: " + err.Error()})
-			return
-		}
+	// Spelled out, so a tmux server that outlived an earlier Admiral hands setup none of its environment.
+	env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH")}
+	if err := sessionhost.StartSetup(context.Background(), s.Host, env, []string{s.Setup.Exe, "setup"}); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start setup: " + err.Error()})
+		return
 	}
-	if s.Host != nil {
-		// Not the request's context: the session must be known before anyone joins it.
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = s.Host.Sync(ctx)
-	}
+	// Not the request's context: the session must be known before anyone joins it.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = sessionhost.SyncStation(ctx, s.Host)
 	writeJSON(w, http.StatusOK, map[string]bool{"running": true})
 }

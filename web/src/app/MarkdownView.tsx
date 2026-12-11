@@ -4,6 +4,7 @@ import { approvalMarkdown } from './crewItems';
 import { useRevert } from './hooks/revert';
 import { renderMarkdown, renderRestrictedInline, renderRestrictedMarkdown, type ShipLinks } from './markdown';
 import { copyOutcome } from './remoteTailscale';
+import { go } from './router';
 import { selectText } from './selectText';
 
 export interface MarkdownViewProps {
@@ -49,7 +50,14 @@ export function MarkdownView({ src, variant = 'full', copy = true, links, class:
   const target = (e: Event) => (copy ? (e.target as Element).closest('.md-copy, .md-icode') : null);
   const onClick = (e: MouseEvent) => {
     const control = target(e);
-    if (control) void copyFrom(control);
+    if (control) return void copyFrom(control);
+    // A link into the app opens in place, as an Open ship button does; a modifier-click is left to the browser.
+    const a = (e.target as Element).closest?.('a[data-app]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const href = a.getAttribute('href') ?? '';
+    const at = href.search(/[?#]/);
+    go(at < 0 ? href : href.slice(0, at), at < 0 ? '' : href.slice(at));
   };
   // A block's control is a real button, which turns Enter and Space into a click itself.
   const onKeyDown = (e: KeyboardEvent) => {

@@ -241,6 +241,7 @@ func TestHarnessKillTmuxEndsAServerAClientIsStillStarting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	leash(t, dir)
 	sock := filepath.Join(dir, "tmux.sock")
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {

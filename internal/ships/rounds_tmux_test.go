@@ -44,7 +44,7 @@ func (r *wakeRig) exitAndMoor(t *testing.T) {
 	var dead sessionhost.Session
 	waitUntil(t, "the pane to die", func() bool {
 		_ = r.s.Host.Sync(context.Background())
-		for _, sess := range r.s.Host.Sessions() {
+		for _, sess := range r.s.sessions() {
 			if sess.Name == "saltpaw" && sess.PaneDead {
 				dead = sess
 				return true
@@ -121,9 +121,9 @@ func TestAForgedTranscriptOptionIsRecordedAsNoTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	var pane string
-	for _, sess := range r.s.Host.Sessions() {
+	for _, sess := range r.s.sessions() {
 		if sess.Name == "saltpaw" {
-			pane = sess.PaneID
+			pane, _, _ = strings.Cut(sess.PaneID, "@") // tmux takes its own id
 		}
 	}
 	if pane == "" {

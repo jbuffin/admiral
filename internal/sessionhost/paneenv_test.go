@@ -92,7 +92,7 @@ func readPaneEnv(t *testing.T, out string) map[string]string {
 // A dock's env can't undo a pane's isolation: tmux keeps the last -e for a key.
 func TestADocksEnvDoesNotOverrideThePanesIsolation(t *testing.T) {
 	tmux := needTmux(t)
-	dock := map[string]string{"TMUX_TMPDIR": "/dock/tmp", "ADMIRAL_PANE": "%99", "ADMIRAL_TMUX_SOCKET": "/dock/sock"}
+	dock := map[string]string{"TMUX_TMPDIR": "/dock/tmp", "ADMIRAL_PANE": "%99", "ADMIRAL_TMUX_SOCKET": "/dock/sock", "ADMIRAL_SESSION_HOST": "tmux:/dock/tmux:/dock/sock"}
 	dump := `env > "$0.tmp"; mv "$0.tmp" "$0"; exec sleep 60`
 	for _, name := range []string{"StartCrew", "StartDetached"} {
 		t.Run(name, func(t *testing.T) {
@@ -118,6 +118,9 @@ func TestADocksEnvDoesNotOverrideThePanesIsolation(t *testing.T) {
 			got := readPaneEnv(t, out)
 			if got["ADMIRAL_TMUX_SOCKET"] != sock || got["ADMIRAL_PANE"] == "%99" || strings.HasPrefix(got["TMUX_TMPDIR"], "/dock") {
 				t.Errorf("the dock's env won: %q %q %q", got["ADMIRAL_TMUX_SOCKET"], got["ADMIRAL_PANE"], got["TMUX_TMPDIR"])
+			}
+			if want := "tmux:" + tmux + ":" + sock; got["ADMIRAL_SESSION_HOST"] != want {
+				t.Errorf("ADMIRAL_SESSION_HOST = %q, want the server's %q", got["ADMIRAL_SESSION_HOST"], want)
 			}
 		})
 	}

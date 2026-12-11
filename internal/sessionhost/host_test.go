@@ -2,13 +2,14 @@ package sessionhost
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // Every bell counts, not just the first.
@@ -68,20 +69,8 @@ func TestBellsAndPaneDeath(t *testing.T) {
 // tmuxRig makes a short-pathed dir for one test's tmux servers and kills them when the test ends.
 func tmuxRig(t *testing.T, tmux string) (dir, sock string) {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir = tmuxtest.Dir(t, "sh")
 	sock = filepath.Join(dir, "tmux.sock")
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		// A Set's Fleet servers listen under <dir>/tmux.
-		fleets, _ := filepath.Glob(filepath.Join(dir, "tmux", "*.sock"))
-		for _, f := range fleets {
-			_ = exec.Command(tmux, "-S", f, "kill-server").Run()
-		}
-		_ = os.RemoveAll(dir)
-	})
 	return dir, sock
 }
 
@@ -119,9 +108,7 @@ func testHost(t *testing.T) (*Host, context.Context) {
 	_, sock := tmuxRig(t, tmux)
 	h := New(tmux, sock)
 	h.pollEvery = testPoll
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go h.Run(ctx)
+	ctx := tmuxtest.Go(t, h.Run)
 	select {
 	case <-h.Ready():
 	case <-time.After(10 * time.Second):

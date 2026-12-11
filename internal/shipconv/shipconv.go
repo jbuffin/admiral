@@ -44,10 +44,6 @@ const (
 type Service struct {
 	Ships  *ships.Service
 	Config func() *config.Config
-	Tmux   string
-	Socket string
-	// Servers is the view over the station and every Fleet tmux server; nil reads the ships' Host alone.
-	Servers sessionhost.Servers
 
 	// Tests replace these two lookups, which need a live tmux.
 	ship   func(session string) (ships.Ship, bool)
@@ -137,7 +133,7 @@ func (s *Service) shipOf(session string, sync bool) (ships.Ship, bool) {
 	if !ok && sync {
 		// A ship just launched may not be listed yet.
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_ = s.view().Sync(ctx)
+		_ = s.Ships.Host.Sync(ctx)
 		cancel()
 		sh, ok = s.Ships.Get(session)
 	}
@@ -156,12 +152,11 @@ func (s *Service) optionOf(sh ships.Ship) (raw, startCmd, configDir string, ok b
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	host := s.serverOn(row.Socket)
-	raw, err := host.ReadPaneOption(ctx, pane, "transcript")
+	raw, err := s.Ships.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), "transcript")
 	if err != nil {
 		return "", "", "", false
 	}
-	startCmd, err = host.ReadPaneStartCommand(ctx, pane)
+	startCmd, err = s.Ships.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(pane))
 	if err != nil {
 		return "", "", "", false
 	}
@@ -205,7 +200,7 @@ func (s *Service) crewOf(sh ships.Ship, name string) (sessionhost.Crew, string, 
 	if !ok {
 		// A boat just launched may not be listed yet.
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_ = s.view().Sync(ctx)
+		_ = s.Ships.Host.Sync(ctx)
 		cancel()
 		if b, ok = find(); !ok {
 			return sessionhost.Crew{}, "", false
@@ -215,8 +210,7 @@ func (s *Service) crewOf(sh ships.Ship, name string) (sessionhost.Crew, string, 
 	if b.PaneID != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		row, _ := s.rowOf(sh.Session)
-		if raw, err := s.serverOn(row.Socket).ReadPaneOption(ctx, b.PaneID, "crew-transcript"); err == nil {
+		if raw, err := s.Ships.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(b.PaneID)), "crew-transcript"); err == nil {
 			b.Transcript = ""
 			if sessionhost.ValidCrewTranscriptPath(raw) {
 				b.Transcript = raw
@@ -914,33 +908,16 @@ func (s *Service) pendingQuestions(session, crew string) []conversation.Item {
 	return out
 }
 
-// view is the list of ships over the station and every Fleet tmux server; the ships' Host alone when none is set.
-func (s *Service) view() sessionhost.Servers {
-	switch {
-	case s.Servers != nil:
-		return s.Servers
-	case s.Ships != nil && s.Ships.Host != nil:
-		return sessionhost.StationOnly(s.Ships.Host)
-	}
-	return nil
-}
-
 // rowOf is the listed session of a ship, with the socket of the server it runs on.
 func (s *Service) rowOf(session string) (sessionhost.Session, bool) {
-	if v := s.view(); v != nil {
-		for _, sess := range v.Sessions() {
-			if sess.Name == session {
-				return sess, true
-			}
+	if s.Ships == nil || s.Ships.Host == nil {
+		return sessionhost.Session{}, false
+	}
+	rows, _ := s.Ships.Host.Snapshot()
+	for _, sess := range rows {
+		if sess.Name == session {
+			return sess, true
 		}
 	}
 	return sessionhost.Session{}, false
-}
-
-// serverOn is the server on a row's socket, the station's when the row has none; a pane id means something only there.
-func (s *Service) serverOn(sock string) sessionhost.Server {
-	if sock == "" {
-		sock = s.Socket
-	}
-	return sessionhost.NewServer(s.Tmux, sock)
 }

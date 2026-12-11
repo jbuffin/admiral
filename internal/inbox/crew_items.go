@@ -17,7 +17,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/crew"
+	"github.com/jbuffin/admiral/internal/crewapi"
 )
 
 // The crew kinds live only in the AdmiralSession directory: Admiral writes them from a run's report, and only an answer writes to the fleet's crew.
@@ -31,6 +33,14 @@ const (
 	maxNotesPerMem = 3
 	maxRoleChars   = 64
 	reportVersion  = 2
+	// The longest saved line a proposal can name: the date and a 64-character session name ahead of the longest edited fact.
+	maxReplacesChars = len("YYYY-MM-DD (") + 64 + len("): ") + crewapi.MaxNoteText
+)
+
+// A processing proposal takes no decision; one with no status counts as checked.
+const (
+	statusProcessing = "processing"
+	statusChecked    = "checked"
 )
 
 // FleetInfo is what the inbox knows of a configured fleet; Key is the configured one.
@@ -45,6 +55,20 @@ type CrewNote struct {
 	Repo     string  `json:"repo,omitempty"`
 	Note     string  `json:"note"`
 	Replaces *string `json:"replaces"`
+	// Check is processing until the job runs, then covered or extends (CheckRef is a saved line), duplicate (CheckRef is CheckItem's proposal), new or not_checked.
+	Check     string `json:"check,omitempty"`
+	CheckRef  string `json:"check_ref,omitempty"`
+	CheckItem string `json:"check_item,omitempty"`
+	Status    string `json:"status,omitempty"`
+	// Sources are the runs that proposed the note, in the order they were added.
+	Sources []NoteSource `json:"sources,omitempty"`
+}
+
+// NoteSource is a run that proposed a note of a fleet's crew notes item.
+type NoteSource struct {
+	Run     string `json:"run"`
+	Ship    string `json:"ship"`
+	RunDate string `json:"run_date"`
 }
 
 // CrewObject is the crew_notes or crew_member object of an item. Fleet is the key the run's ship was launched in.
@@ -57,6 +81,12 @@ type CrewObject struct {
 	AdHocRun   string     `json:"ad_hoc_run,omitempty"`
 	Definition string     `json:"definition,omitempty"`
 	Notes      []CrewNote `json:"notes"`
+	// Opened is set on a fleet's crew notes item, which runs merge into; an item without it belongs to one run.
+	Opened string `json:"opened,omitempty"`
+	// OverCap lists the scopes that keeping every note of a crew_notes item would take past the cap.
+	OverCap []NoteScope `json:"over_cap,omitempty"`
+	// Dismissed are the notes the engineer dropped one at a time, kept so a run that proposes one again adds no row.
+	Dismissed []CrewNote `json:"dismissed,omitempty"`
 }
 
 // CrewRun is a ship that ended: where it was launched and what it was called.
@@ -70,6 +100,8 @@ type CrewRun struct {
 	Session  string
 	Launched string
 	RunDate  string // the UTC date the ship ended
+	// Now stamps the crew notes item, which orders it among waiting ones; nil is the wall clock.
+	Now func() time.Time
 }
 
 // CrewObject is the object of a crew_notes or crew_member item.
@@ -112,6 +144,28 @@ func plainLine(s string) bool {
 	return s != "" && utf8.RuneCountInString(s) <= maxRoleChars && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
+// checkedNote gives a proposed note's trimmed text, or why a run of that date and ship can't have proposed it.
+func checkedNote(n reportNote, runDate, ship string) (note, fault string) {
+	note = strings.TrimSpace(n.Note)
+	switch {
+	case !crew.ValidName(n.Member) || !plainLine(n.Role):
+		return "", fmt.Sprintf("member %q or role %q is not valid", n.Member, n.Role)
+	case n.Role == crew.FixChecker:
+		return "", "the fix checker has no memory"
+	case n.Scope != "fleet" && n.Scope != "repo":
+		return "", fmt.Sprintf("a note of %s has the scope %q", n.Member, n.Scope)
+	case n.Scope == "repo" && (n.Repo == nil || !repoOK(*n.Repo)):
+		return "", fmt.Sprintf("a note of %s has no valid repo", n.Member)
+	case note == "" || utf8.RuneCountInString(note) > maxNoteChars || !crew.ValidNote("- "+runDate+" ("+ship+"): "+note):
+		return "", fmt.Sprintf("a note of %s is empty, over %d characters or has characters that can't be shown", n.Member, maxNoteChars)
+	case n.Replaces != nil && utf8.RuneCountInString(*n.Replaces) > maxReplacesChars:
+		return "", fmt.Sprintf("a note of %s replaces a line over %d characters", n.Member, maxReplacesChars)
+	case n.Replaces != nil && !crew.ValidNote("- "+*n.Replaces):
+		return "", fmt.Sprintf("a note of %s replaces something that is not a note line", n.Member)
+	}
+	return note, ""
+}
+
 // WriteCrewItems turns the crew proposals of a run's report into Inbox items, and writes nothing to the fleet's crew.
 // The report is the ship's own output, so each entry is checked and a bad one skipped alone. A second call for the same
 // run writes nothing new.
@@ -135,24 +189,11 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 		fmt.Fprintf(os.Stderr, "admiral: ship %s: crew proposal skipped: %s\n", run.Ship, fmt.Sprintf(format, args...))
 	}
 	fact := func(n reportNote) (string, bool) {
-		note := strings.TrimSpace(n.Note)
-		switch {
-		case !crew.ValidName(n.Member) || !plainLine(n.Role):
-			skip("member %q or role %q is not valid", n.Member, n.Role)
-		case n.Role == crew.FixChecker:
-			skip("the fix checker has no memory")
-		case n.Scope != "fleet" && n.Scope != "repo":
-			skip("a note of %s has the scope %q", n.Member, n.Scope)
-		case n.Scope == "repo" && (n.Repo == nil || !repoOK(*n.Repo)):
-			skip("a note of %s has no valid repo", n.Member)
-		case note == "" || utf8.RuneCountInString(note) > maxNoteChars || !crew.ValidNote("- "+run.RunDate+" ("+run.Ship+"): "+note):
-			skip("a note of %s is empty, over %d characters or has characters that can't be shown", n.Member, maxNoteChars)
-		case n.Replaces != nil && !crew.ValidNote("- "+*n.Replaces):
-			skip("a note of %s replaces something that is not a note line", n.Member)
-		default:
-			return note, true
+		note, fault := checkedNote(n, run.RunDate, run.Ship)
+		if fault != "" {
+			skip("%s", fault)
 		}
-		return "", false
+		return note, fault == ""
 	}
 
 	perMember := map[string]int{}
@@ -208,16 +249,15 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 	var errs []error
 	title := func(format string, args ...any) string { return fmt.Sprintf(format, args...) }
 	if len(shared) > 0 {
+		source := NoteSource{Run: itemHash(run.Session, run.Launched), Ship: run.Ship, RunDate: run.RunDate}
 		for i := range shared {
-			shared[i].ID = "n" + strconv.Itoa(i+1)
+			shared[i].Sources = []NoteSource{source}
 		}
-		err := publishAdmiralItem(run.Home, "crew-notes-"+itemHash(run.Session, run.Launched), map[string]any{
-			"kind": KindCrewNotes, "title": title("Crew notes from %s", run.Ship),
-			KindCrewNotes: CrewObject{Fleet: fleet.Key, Ship: run.Ship, RunDate: run.RunDate, Notes: shared},
-		})
-		if err != nil {
-			errs = append(errs, err)
+		now := run.Now
+		if now == nil {
+			now = time.Now
 		}
+		errs = append(errs, mergeCrewNotes(run.Home, fleet, source.Run, now, shared))
 	}
 	var builtIns []string
 	if run.BuiltIns != nil {
@@ -247,6 +287,137 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 	}
 	errs = append(errs, writeMissionItems(run, fleet, report, skip))
 	return errors.Join(errs...)
+}
+
+// beforeCrewNotesWrite is a test seam: it runs once the writer has chosen its item and not yet checked for an answer.
+var beforeCrewNotesWrite func(dir, id string)
+
+// mergeCrewNotes puts proposals on the fleet's open crew notes item, or opens one. A run already named there adds
+// nothing; run is empty for proposals carried over from an answered item. An item it opens is dated by now.
+func mergeCrewNotes(home string, fleet FleetInfo, run string, now func() time.Time, notes []CrewNote) error {
+	if len(notes) == 0 {
+		return nil
+	}
+	// Two runs ending together must not each find no open item, and an answer must not land on a half-merged one.
+	proposalMu.Lock()
+	defer proposalMu.Unlock()
+	return mergeCrewNotesLocked(home, fleet, run, now, notes)
+}
+
+// mergeCrewNotesLocked is mergeCrewNotes for a caller that holds proposalMu.
+func mergeCrewNotesLocked(home string, fleet FleetInfo, run string, now func() time.Time, notes []CrewNote) error {
+	dir := filepath.Join(home, "inbox", AdmiralSession)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	id, created, obj := openCrewNotesItem(dir, fleet.Key)
+	if run != "" && slices.ContainsFunc(slices.Concat(obj.Notes, obj.Dismissed), func(n CrewNote) bool { return hasRun(n, run) }) {
+		return nil
+	}
+	for attempt := 0; ; attempt++ {
+		if id == "" {
+			at := now().UTC()
+			opened, first := at.Format(time.RFC3339Nano), originOf(CrewObject{}, notes[0])
+			id, created = "crew-notes-"+itemHash(fleet.Key, opened), at.Format(time.RFC3339)
+			obj = CrewObject{Fleet: fleet.Key, Ship: first.Ship, RunDate: first.RunDate, Opened: opened}
+		}
+		addNotes(&obj, notes)
+		b, err := json.Marshal(map[string]any{"version": 1, "id": id, "kind": KindCrewNotes, "created": created,
+			"title": "Crew notes for " + fleet.Name, KindCrewNotes: obj})
+		if err != nil {
+			return err
+		}
+		if beforeCrewNotesWrite != nil {
+			beforeCrewNotesWrite(dir, id)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, answerName(id))); err == nil && attempt == 0 {
+			id, obj = "", CrewObject{} // answered meanwhile: these proposals go on a new item
+			continue
+		} else if err == nil {
+			return nil
+		}
+		// An item past the read cap leaves the inbox, with every earlier run's proposals.
+		if len(b) > maxItem {
+			from := "carried over from an answered item"
+			if run != "" {
+				from = "of run " + run + " (" + originOf(obj, notes[0]).Ship + ")"
+			}
+			return fmt.Errorf("inbox: the proposals %s would take the crew notes item past %d bytes, so none were added", from, maxItem)
+		}
+		return writeQueuedCrewNotes(home, fleet.Key, id, b)
+	}
+}
+
+// writeQueuedCrewNotes queues the item's check before writing it, so no item is left processing with nothing to check it.
+func writeQueuedCrewNotes(home, fleetKey, id string, b []byte) error {
+	crewQueueMu.Lock()
+	defer crewQueueMu.Unlock()
+	if err := enqueueCrewRun(home, fleetKey, id); err != nil {
+		return err
+	}
+	return allowrules.WriteFile(filepath.Join(home, "inbox", AdmiralSession, id+".json"), b)
+}
+
+// openCrewNotesItem finds the fleet's newest crew notes item that runs merge into and has no answer file.
+func openCrewNotesItem(dir, fleetKey string) (id, created string, obj CrewObject) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	var newest time.Time
+	for _, it := range scanShip(root, AdmiralSession) {
+		if o, ok := it.CrewObject(); ok && it.Kind == KindCrewNotes && o.Fleet == fleetKey && o.Opened != "" && !it.Created.Before(newest) {
+			id, created, obj, newest = it.ID, it.Created.UTC().Format(time.RFC3339), o, it.Created
+		}
+	}
+	return
+}
+
+// addNotes adds each proposal's runs to the row that already says it, or gives it a row of its own.
+func addNotes(obj *CrewObject, notes []CrewNote) {
+	last := 0
+	for _, row := range slices.Concat(obj.Notes, obj.Dismissed) {
+		if k, err := strconv.Atoi(strings.TrimPrefix(row.ID, "n")); err == nil {
+			last = max(last, k)
+		}
+	}
+	for _, n := range notes {
+		// A dismissed note stays dismissed on this item: its new runs go on the dismissed row.
+		if at := slices.IndexFunc(obj.Dismissed, func(row CrewNote) bool { return keyOf(row) == keyOf(n) }); at >= 0 {
+			for _, source := range n.Sources {
+				if !hasRun(obj.Dismissed[at], source.Run) {
+					obj.Dismissed[at].Sources = append(obj.Dismissed[at].Sources, source)
+				}
+			}
+			continue
+		}
+		at := slices.IndexFunc(obj.Notes, func(row CrewNote) bool { return keyOf(row) == keyOf(n) })
+		if at < 0 {
+			last++
+			n.ID, n.Sources = "n"+strconv.Itoa(last), slices.Clone(n.Sources)
+			n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
+			obj.Notes = append(obj.Notes, n)
+			continue
+		}
+		for _, source := range n.Sources {
+			if !hasRun(obj.Notes[at], source.Run) {
+				obj.Notes[at].Sources = append(obj.Notes[at].Sources, source)
+			}
+		}
+	}
+}
+
+func hasRun(n CrewNote, run string) bool {
+	return slices.ContainsFunc(n.Sources, func(s NoteSource) bool { return s.Run == run })
+}
+
+// originOf is the earliest run that proposed the note, the first added on a tie; a note with no sources is the item's.
+func originOf(o CrewObject, n CrewNote) NoteSource {
+	if len(n.Sources) == 0 {
+		return NoteSource{Ship: o.Ship, RunDate: o.RunDate}
+	}
+	return slices.MinFunc(n.Sources, func(a, b NoteSource) int { return strings.Compare(a.RunDate, b.RunDate) })
 }
 
 func fleetMemberExists(home, fleetKey, member string) bool {
@@ -319,20 +490,13 @@ func publishAdmiralItem(home, id string, fields map[string]any) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".item-*")
+	tmp, err := writeTemp(dir, ".item-*", b)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(b)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
+	defer os.Remove(tmp)
 	// A link fails when the item exists, so an item is never replaced.
-	if err := os.Link(tmp.Name(), filepath.Join(dir, id+".json")); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := os.Link(tmp, filepath.Join(dir, id+".json")); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
 	return nil

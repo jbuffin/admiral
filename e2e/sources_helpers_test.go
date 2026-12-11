@@ -14,11 +14,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // The test plugin (e2e/testplugin/plugin.py) is steered through the flag
@@ -369,11 +370,11 @@ func (p *tplug) pid() int {
 func (p *tplug) waitDead(pid int, what string) {
 	p.t.Helper()
 	until(p.t, fmt.Sprintf("the plugin process %d (%s) dying", pid, what), func() bool {
-		return pid > 0 && syscall.Kill(pid, 0) != nil
+		return pid > 0 && !childproc.Alive(pid)
 	})
 }
 
-func (p *tplug) alive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
+func (p *tplug) alive(pid int) bool { return pid > 0 && childproc.Alive(pid) }
 
 type srcDef struct {
 	Key, Plugin, Name string

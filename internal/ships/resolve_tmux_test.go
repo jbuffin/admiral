@@ -157,7 +157,7 @@ func TestANewLaunchOfTheShipStartsItsPromptCountAgain(t *testing.T) {
 	second := r.prompted(t, livePR7, first)
 
 	// A wake is a new launch of the session, told apart by this option.
-	if err := r.s.Host.SetOptions(r.ctx, "saltpaw", map[string]string{"launched": "2027-01-01T00:00:00Z"}); err != nil {
+	if err := r.s.setSessionOptions(r.ctx, "saltpaw", map[string]string{"launched": "2027-01-01T00:00:00Z"}); err != nil {
 		t.Fatal(err)
 	}
 	r.anotherTurn(t)
@@ -265,7 +265,7 @@ func TestADoneShipIsNotHeldBackByWhatIsNoConflictOfItsOwn(t *testing.T) {
 			prs := []string{livePR7}
 			if c.reviewed {
 				r.gh.pollGitHub.set(livePR9, conflictingStatus())
-				if err := r.s.Host.SetOptions(r.ctx, "saltpaw", map[string]string{"prs": livePR9, "reviewing": livePR9}); err != nil {
+				if err := r.s.setSessionOptions(r.ctx, "saltpaw", map[string]string{"prs": livePR9, "reviewing": livePR9}); err != nil {
 					t.Fatal(err)
 				}
 				prs = append(prs, livePR9)
@@ -322,6 +322,8 @@ func (r *liveRig) failTmux(t *testing.T, subcommand string) {
 		t.Fatal(err)
 	}
 	r.s.Launcher.Tmux = script
+	ops, _ := sessionhost.StartAt(script, r.s.Launcher.Socket) // never run: its calls by pane id need no read
+	r.s.Host = typingVia{SessionHost: r.s.Host, ops: ops}
 }
 
 func TestAShipThatCannotBeTypedIntoIsMooredWithItsConflict(t *testing.T) {

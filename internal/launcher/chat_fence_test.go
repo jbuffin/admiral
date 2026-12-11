@@ -36,15 +36,8 @@ func newChatRun(t *testing.T) *chatRun {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	tmp, err := os.MkdirTemp("", "ad")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := tmuxtest.Dir(t, "lf")
 	sock := filepath.Join(tmp, "t.sock")
-	t.Cleanup(func() {
-		exec.Command(tmux, "-S", sock, "kill-server").Run()
-		os.RemoveAll(tmp)
-	})
 	// Admiral's Host holds its own session, so ending a chat never empties and exits the server.
 	hold := exec.Command(tmux, "-f", "/dev/null", "-S", sock, "new-session", "-d", "-s", sessionhost.Internal, "tail", "-f", "/dev/null")
 	hold.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
@@ -64,7 +57,7 @@ func newChatRun(t *testing.T) *chatRun {
 		Chat: config.ChatSettings{Harness: "claude", Model: "opus"},
 		Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true,
 			Args: []string{"--allowedTools", "Bash(git *)", "--mcp-config", "/elsewhere/mcp.json"}}}}}}
-	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: tmux, Socket: sock, Port: "4242"}
+	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Port: "4242"}
 	installPassThroughWrapper(t, l.Home)
 	if err := WriteBundle(l.Home); err != nil {
 		t.Fatal(err)

@@ -45,7 +45,7 @@ func newTurnRig(t *testing.T, harness string) *turnRig {
 func (r *turnRig) screen() string {
 	r.t.Helper()
 	sess, _ := r.fc.session()
-	out, err := exec.Command(r.svc.Tmux, "-S", r.svc.Socket, "capture-pane", "-p", "-J", "-t", sess.PaneID).CombinedOutput()
+	out, err := exec.Command(r.svc.Tmux, "-S", r.svc.Socket, "capture-pane", "-p", "-J", "-t", sessionhost.TmuxPane(sess.PaneID)).CombinedOutput()
 	if err != nil {
 		r.t.Fatalf("capture-pane: %v: %s", err, out)
 	}
@@ -268,25 +268,25 @@ func TestTheGateIsClosedFromThePasteAndOpensWhenTheReportTurnEnds(t *testing.T) 
 	for _, h := range harnesses {
 		t.Run(h, func(t *testing.T) {
 			r := newTurnRig(t, h)
-			if r.svc.TurnCantAct("work") {
+			if cannotAct(r.svc, "work") {
 				t.Fatal("the gate is closed with nothing queued")
 			}
 			r.enqueue("a", "REPORT-A")
 			r.tickUntil("REPORT-A typed", r.typedOnce("REPORT-A"))
-			if !r.svc.TurnCantAct("work") {
+			if !cannotAct(r.svc, "work") {
 				t.Error("the gate is open right after the paste, before any hook, want closed")
 			}
 			r.promptStarts()
 			r.ticks(1)
-			if !r.svc.TurnCantAct("work") {
+			if !cannotAct(r.svc, "work") {
 				t.Error("the gate is open while the report turn runs, want closed")
 			}
-			if r.svc.TurnCantAct("home") {
+			if cannotAct(r.svc, "home") {
 				t.Error("the gate is closed for a fleet with no report turn")
 			}
 			r.turnEnds()
 			r.ticks(2)
-			if r.svc.TurnCantAct("work") {
+			if cannotAct(r.svc, "work") {
 				t.Error("the gate stays closed after the report turn ended, want open")
 			}
 		})
@@ -300,7 +300,7 @@ func TestAnEngineersMessageDuringAReportTurnIsPastedAndEndsTheGateWhenItsPromptS
 	r.tickUntil("REPORT-A typed", r.typedOnce("REPORT-A"))
 	r.promptStarts()
 	r.ticks(1)
-	if !r.svc.TurnCantAct("work") {
+	if !cannotAct(r.svc, "work") {
 		t.Fatal("the gate is open during the report turn, so the case proves nothing")
 	}
 	if err := r.fc.send("ENGINEER-HELLO"); err != nil {
@@ -309,7 +309,7 @@ func TestAnEngineersMessageDuringAReportTurnIsPastedAndEndsTheGateWhenItsPromptS
 	r.tickUntil("ENGINEER-HELLO typed", r.typedOnce("ENGINEER-HELLO"))
 	r.promptStarts() // the engineer's prompt starts: the stamp moves past the report's, the pane stays working
 	r.ticks(1)
-	if r.svc.TurnCantAct("work") {
+	if cannotAct(r.svc, "work") {
 		t.Error("the gate stays closed after the engineer's prompt started, want open")
 	}
 }
@@ -344,10 +344,10 @@ func TestAReportIsNotTypedIntoAnEngineersTurnThatHasJustStarted(t *testing.T) {
 	r.tickUntil("ENGINEER-HELLO typed", r.typedOnce("ENGINEER-HELLO"))
 	r.enqueue("a", "REPORT-A")
 	r.hold("REPORT-A typed into the engineer's turn, or the gate closed on it", func() bool {
-		return r.typed("REPORT-A") != 0 || r.svc.TurnCantAct("work") || !sameIDs(r.queued(), "a")
+		return r.typed("REPORT-A") != 0 || cannotAct(r.svc, "work") || !sameIDs(r.queued(), "a")
 	})
 	r.promptStarts() // the engineer's turn starts
-	r.hold("REPORT-A typed while the engineer's turn runs", func() bool { return r.typed("REPORT-A") != 0 || r.svc.TurnCantAct("work") })
+	r.hold("REPORT-A typed while the engineer's turn runs", func() bool { return r.typed("REPORT-A") != 0 || cannotAct(r.svc, "work") })
 	r.turnEnds()
 	r.tickUntil("REPORT-A typed after the engineer's turn", r.typedOnce("REPORT-A"))
 	for _, line := range strings.Split(r.screen(), "\n") {
@@ -371,7 +371,7 @@ func TestTheQueueSurvivesARestartAndADeliveredIDIsNotTypedAgain(t *testing.T) {
 	if got := again.QueuedTurns("work"); len(got) != 0 {
 		t.Errorf("after a restart mid-turn the queue holds %v, want none: the item left when it was pasted", got)
 	}
-	if again.TurnCantAct("work") {
+	if cannotAct(again, "work") {
 		t.Error("a restarted Admiral starts with the gate closed, since its running state is in memory")
 	}
 	if err := again.EnqueueTurn("work", "kept", "REPORT-KEPT"); err != nil {
@@ -408,7 +408,7 @@ func TestAnItemWaitsWhenTheChatCantTakeItAndIsTypedOnceItCan(t *testing.T) {
 		record(t, svc, fc, "codex")
 		r := &turnRig{t: t, svc: svc, fc: fc}
 		sess, _ := fc.session()
-		if out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "send-keys", "-t", sess.PaneID, "-l", "› Ask Codex to do anything  ? for shortcuts").CombinedOutput(); err != nil {
+		if out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "send-keys", "-t", sessionhost.TmuxPane(sess.PaneID), "-l", "› Ask Codex to do anything  ? for shortcuts").CombinedOutput(); err != nil {
 			t.Fatalf("send-keys: %v: %s", err, out)
 		}
 		cfg := filepath.Join(launcher.ChatCodexHome(svc.Home, "work"), "config.toml")
@@ -518,7 +518,7 @@ func TestAFailedStampReadNeverPastesAReportOrChangesTheTurn(t *testing.T) {
 		restore := r.failReads()
 		r.enqueue("a", "REPORT-A")
 		r.hold("REPORT-A typed with the stamp unreadable, or dropped", func() bool {
-			return r.typed("REPORT-A") != 0 || !sameIDs(r.queued(), "a") || r.svc.TurnCantAct("work")
+			return r.typed("REPORT-A") != 0 || !sameIDs(r.queued(), "a") || cannotAct(r.svc, "work")
 		})
 		restore()
 		r.tickUntil("REPORT-A typed once the stamp reads", r.typedOnce("REPORT-A"))
@@ -530,15 +530,15 @@ func TestAFailedStampReadNeverPastesAReportOrChangesTheTurn(t *testing.T) {
 		r.promptStarts()
 		r.ticks(1)
 		restore := r.failReads()
-		r.hold("the gate opened on a failed stamp read", func() bool { return !r.svc.TurnCantAct("work") })
+		r.hold("the gate opened on a failed stamp read", func() bool { return !cannotAct(r.svc, "work") })
 		restore()
 		r.ticks(1)
-		if !r.svc.TurnCantAct("work") {
+		if !cannotAct(r.svc, "work") {
 			t.Fatal("the gate opened though the turn still runs")
 		}
 		r.turnEnds()
 		r.ticks(2)
-		if r.svc.TurnCantAct("work") {
+		if cannotAct(r.svc, "work") {
 			t.Error("the gate stays closed after the turn ended")
 		}
 	})

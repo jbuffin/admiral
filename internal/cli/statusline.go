@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -37,7 +38,7 @@ type statuslineEnv struct {
 	ManagedPath string // the managed settings file
 	Timeout     time.Duration
 	Now         func() time.Time
-	Write       func(call []string) error
+	Write       func([]sessionhost.PaneBatch) error
 }
 
 // Statusline never fails: Claude blanks its status line on a non-zero exit.
@@ -50,9 +51,18 @@ func Statusline(args []string, std IO) error {
 	})
 }
 
-// A hung tmux server must not stop the engineer's line from running.
-func writeWithin(call []string) error {
-	return sessionhost.WriteCurrentWithin(call, sessionhost.CurrentDeadline)
+// A hung tmux server must not stop the engineer's line from running. The env's pane replaces any a batch names.
+func writeWithin(batches []sessionhost.PaneBatch) error {
+	ops, pane, err := sessionhost.OpenFromEnv()
+	if err != nil {
+		return err
+	}
+	for i := range batches {
+		batches[i].Pane = pane
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sessionhost.CurrentDeadline)
+	defer cancel()
+	return ops.SetPaneBatches(ctx, batches)
 }
 
 func runStatusline(args []string, std IO, env statuslineEnv) error {
@@ -63,7 +73,9 @@ func runStatusline(args []string, std IO, env statuslineEnv) error {
 	// Kept before the engineer's line runs: Claude cancels a running line on the next update.
 	if env.Pane != "" && env.Write != nil {
 		if v := keptStatusline(raw, env.Now()); v != "" {
-			_ = env.Write(sessionhost.SetPaneCall(env.Pane, sessionhost.StatuslineOption, v))
+			if err := env.Write([]sessionhost.PaneBatch{{Pane: sessionhost.PaneID(env.Pane), Options: set(sessionhost.StatuslineOption, v)}}); err != nil {
+				warnLocator(std.Err, err)
+			}
 		}
 	}
 	// AdmiralBot loads project settings only, so Claude would show no user status line there.
@@ -247,10 +259,8 @@ func runEngineerStatusline(command string, stdin []byte, limit time.Duration, st
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
 	cmd.Env = append(os.Environ(), statuslineMarker+"=1")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 200 * time.Millisecond
-	err := cmd.Run()
+	err := childproc.New(cmd, childproc.KeepOnClose()).Run()
 	// A background child still holding stdout is not a failure of a line that exited 0.
 	if err != nil && !(errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success()) {
 		return nil, false

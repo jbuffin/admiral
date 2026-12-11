@@ -9,15 +9,17 @@ import (
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
-// fleetView is a view whose one ship runs on a Fleet tmux server; the service's own station socket holds nothing.
-type fleetView struct {
-	sessionhost.Servers
+// rowsHost lists fixed rows to the ships service, their pane ids spelled as the host's.
+type rowsHost struct {
+	sessionhost.SessionHost
 	rows []sessionhost.Session
 }
 
-func (v fleetView) Sessions() []sessionhost.Session { return v.rows }
+func (h rowsHost) Snapshot() ([]sessionhost.Session, map[string]bool) { return h.rows, nil }
 
 type fleetRig struct {
 	svc                *Service
@@ -34,6 +36,15 @@ func (r *fleetRig) tmuxRun(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+func (r *fleetRig) paneID(t *testing.T, pane string) string {
+	t.Helper()
+	id, err := sessionhost.PaneAt(r.sock, pane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(id)
+}
+
 func newFleetRig(t *testing.T) *fleetRig {
 	t.Helper()
 	if testing.Short() {
@@ -43,15 +54,12 @@ func newFleetRig(t *testing.T) *fleetRig {
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "sc")
-	if err != nil {
+	home := tmuxtest.Dir(t, "sc")
+	// The host reaches only its own servers: the station and the sockets under tmux/.
+	if err := os.Mkdir(filepath.Join(home, "tmux"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r := &fleetRig{tmux: tmux, sock: filepath.Join(home, "a.sock")}
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", r.sock, "kill-server").Run()
-		_ = os.RemoveAll(home)
-	})
+	r := &fleetRig{tmux: tmux, sock: filepath.Join(home, "tmux", "a.sock")}
 	srv := sessionhost.NewServer(tmux, r.sock)
 	spec := sessionhost.SessionSpec{Name: "alpha", Dir: home, Argv: []string{"cat"}, Anchor: true,
 		Options: [][2]string{{"name", "alpha"}, {"fleet", "work"}, {"harness", "codex"}}}
@@ -74,14 +82,14 @@ func newFleetRig(t *testing.T) *fleetRig {
 
 	row := sessionhost.Session{Name: "alpha", Socket: r.sock, PaneID: r.shipPane, Options: map[string]string{"name": "alpha", "fleet": "work", "harness": "codex"},
 		Crew: []sessionhost.Crew{{Session: "alpha", Name: "scout", Harness: "claude", PaneID: r.crewPane}}}
-	station := sessionhost.New(tmux, filepath.Join(home, "station.sock"))
-	view := fleetView{Servers: sessionhost.StationOnly(station), rows: []sessionhost.Session{row}}
+	host, _ := sessionhost.StartAt(tmux, filepath.Join(home, "tmux.sock"))
+	listed := row
+	listed.PaneID = r.paneID(t, r.shipPane)
+	listed.Crew = []sessionhost.Crew{row.Crew[0]}
+	listed.Crew[0].PaneID = r.paneID(t, r.crewPane)
 	r.svc = &Service{
-		Ships:   &ships.Service{Host: station, Servers: view},
-		Tmux:    tmux,
-		Socket:  filepath.Join(home, "station.sock"),
-		Servers: view,
-		home:    func(_, _ string) (string, bool) { return "/cfg", true },
+		Ships: &ships.Service{Host: rowsHost{SessionHost: host, rows: []sessionhost.Session{listed}}},
+		home:  func(_, _ string) (string, bool) { return "/cfg", true },
 	}
 	return r
 }
@@ -116,5 +124,20 @@ func TestAFleetShipsCrewTranscriptIsReadFromItsOwnServer(t *testing.T) {
 
 	if !ok || boat.Transcript != "/x/scout.jsonl" {
 		t.Errorf("crewOf = %q, ok %v; want the boat found in the merged view with its transcript read on the fleet server", boat.Transcript, ok)
+	}
+}
+
+func TestACrewTranscriptIsReadOnTheServerItsPaneIDNames(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	// The ship row of the name is on another server than the boat's pane.
+	host := r.svc.Ships.Host.(rowsHost)
+	host.rows[0].Socket = filepath.Join(filepath.Dir(filepath.Dir(r.sock)), "tmux.sock")
+	r.svc.Ships.Host = host
+
+	boat, _, ok := r.svc.crewOf(ships.Ship{Session: "alpha", Fleet: "work", Harness: "codex"}, "scout")
+
+	if !ok || boat.Transcript != "/x/scout.jsonl" {
+		t.Errorf("crewOf = %q, ok %v; want the transcript read on the pane's own server", boat.Transcript, ok)
 	}
 }

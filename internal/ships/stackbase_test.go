@@ -362,7 +362,7 @@ func TestAMixedShipsOwnStackIsChecked(t *testing.T) {
 	}
 }
 
-func TestAMooredShipServesTheStackConflictOnItsTopPRWithoutAFixOffer(t *testing.T) {
+func TestAMooredShipServesTheStackConflictOnItsTopPRWithAFixOffer(t *testing.T) {
 	t.Parallel()
 	r := newStackBaseRig(t, stackedDetails(3), readyAt("h7"), readyAt("h9"), readyAt("top-1"))
 
@@ -382,8 +382,8 @@ func TestAMooredShipServesTheStackConflictOnItsTopPRWithoutAFixOffer(t *testing.
 	if err := json.Unmarshal(raw, &served); err != nil {
 		t.Fatal(err)
 	}
-	if served.Fix != nil {
-		t.Fatalf("fix = %s, want no Fix offer: the premise of the test is a ship the engineer cannot fix from the offer", *served.Fix)
+	if served.Fix == nil {
+		t.Fatal("no Fix offer, want one for the stack's conflict with its base")
 	}
 	got := map[string]string{}
 	for _, p := range served.PRs {

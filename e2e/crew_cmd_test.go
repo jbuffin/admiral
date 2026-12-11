@@ -8,9 +8,10 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // The ship and every crew boat on one harness share FAKE_CUE (`hook working`),
@@ -337,7 +338,7 @@ func TestCrew_LaunchSendListCloseAndRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		if err := childproc.KillPID(pid); err != nil {
 			t.Fatal(err)
 		}
 		waitCrewState(w, sess, "mate", "anchored")

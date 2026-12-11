@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/brief"
@@ -150,6 +151,10 @@ func (s *fleetChat) renderBrief(ti tickInputs) {
 	}
 	if recent, err := s.history().Recent(s.key, 50); err == nil {
 		for _, e := range recent {
+			// The brief would call a typed ship message the engineer's words.
+			if e.Role == "user" && strings.HasPrefix(strings.TrimSpace(e.Text), shipMessageTurnStart) {
+				continue
+			}
 			in.Entries = append(in.Entries, brief.Entry{Kind: e.Kind, Role: e.Role, Text: e.Text})
 		}
 	}

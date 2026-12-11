@@ -19,7 +19,6 @@ import (
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/state"
 )
@@ -43,7 +42,7 @@ func newTwoFleets(t *testing.T) *twoFleets {
 	w := outcomes.New(filepath.Join(home, "outcomes"), t.Logf)
 	t.Cleanup(w.Close)
 	shipService := &ships.Service{
-		Host:       sessionhost.New("no-such-tmux", filepath.Join(home, "tmux.sock")),
+		Host:       newTestHost("no-such-tmux", filepath.Join(home, "tmux.sock")),
 		Launcher:   &launcher.Launcher{Home: home, Config: func() *config.Config { return cfg }},
 		State:      st,
 		Hub:        server.NewHub(),
@@ -149,6 +148,14 @@ func TestTheServersGuardRefusesAShipItCannotFindAsNotFound(t *testing.T) {
 		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "not found") || !strings.Contains(rec.Body.String(), "list_ships") {
 			t.Errorf("%s: %d %s; want 403 saying the ship was not found and to use list_ships", id, rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestTheServersGuardRefusesAMessageToAShipItCannotFindAsNotFound(t *testing.T) {
+	f := newTwoFleets(t)
+	rec := f.as("work", "POST", "/api/ships/sailed-off/admiralbot-messages", `{"text":"go"}`)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "not found") || !strings.Contains(rec.Body.String(), "list_ships") {
+		t.Errorf("%d %s; want 403 saying the ship was not found and to use list_ships", rec.Code, rec.Body)
 	}
 }
 

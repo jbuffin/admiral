@@ -25,6 +25,7 @@ type openState struct {
 	prs    []string          // the report's PRs that GitHub confirms open, in report order
 	heads  map[string]string // head branch by PR URL, as GitHub answered
 	tried  bool              // a moor was attempted for this report
+	over   bool              // that attempt has returned, so while tried nothing more will moor the ship on it
 
 	pending  []string // the report's PRs until GitHub answers
 	inflight bool
@@ -84,7 +85,7 @@ func (s *Service) openHeadsOf(session string) map[string]string {
 // refreshOpenPRs reads each live ship's report when its file changed and asks GitHub about its PRs, off the pass loop.
 func (s *Service) refreshOpenPRs(ctx context.Context) {
 	live := map[string]bool{}
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if !sess.IsShip() || sess.PaneDead {
 			continue
 		}
@@ -153,7 +154,7 @@ func (s *Service) dueCheck(ctx context.Context, sess sessionhost.Session, st *op
 // autoMoor moors each live ship whose own turn has ended on a done report that has open PRs, or whose launch order has an
 // open one; a ship whose own PRs conflict is told to resolve them first.
 func (s *Service) autoMoor(ctx context.Context) {
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if !sess.IsShip() || sess.PaneDead || sess.Options["scout"] != "" || sess.Options[sessionhost.OptReturning] != "" || s.beingHanded(sess) ||
 			status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" {
 			continue
@@ -167,10 +168,10 @@ func (s *Service) autoMoor(ctx context.Context) {
 		}
 		s.openMu.Lock()
 		st := s.open[sess.Name]
-		due := st != nil && !st.tried && st.result == "done" && len(st.pending) == 0 && (len(st.prs) > 0 || len(carried) > 0)
+		due := st != nil && !st.tried && moorsOn(st, carried)
 		var prs []string
 		if due {
-			st.tried = true
+			st.tried, st.over = true, false
 			prs = withCarried(carried, st.prs)
 		}
 		s.openMu.Unlock()
@@ -181,6 +182,9 @@ func (s *Service) autoMoor(ctx context.Context) {
 		go func() {
 			defer s.settleWG.Done()
 			s.moorOrResolve(ctx, sess, st, prs)
+			s.openMu.Lock()
+			st.over = true
+			s.openMu.Unlock()
 		}()
 	}
 }
@@ -228,7 +232,7 @@ func (s *Service) promptResolve(ctx context.Context, sess sessionhost.Session, s
 		s.rearm(sess, st)
 		return true
 	}
-	undo := s.markStopAnswered(ctx, target{pane: cur.PaneID, sock: cur.Socket, needsYou: true}, "", "")
+	undo := s.markStopAnswered(ctx, target{pane: sessionhost.PaneID(cur.PaneID), needsYou: true}, "", "")
 	_, typed, err := s.TypeResume(sess.Name, prompt)
 	if err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to resolve its conflicts: %v\n", sess.Name, err)
@@ -285,15 +289,14 @@ func (s *Service) ownConflicts(ctx context.Context, sess sessionhost.Session, pr
 // finishLocal ends each live local-only quick ship whose own turn has ended on a done report with no PRs: there is no PR
 // to moor, so the ship sails off as finished and keeps its worktree and branch.
 func (s *Service) finishLocal(ctx context.Context) {
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		o := sess.Options
-		if !sess.IsShip() || sess.PaneDead || o["local-only"] == "" || o["scout"] != "" || o["skill-kind"] != "" && o["skill-kind"] != "none" ||
-			o[sessionhost.OptReturning] != "" || s.beingHanded(sess) || status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" {
+		if !sess.IsShip() || sess.PaneDead || !finishesWithoutPR(o) || o[sessionhost.OptReturning] != "" || s.beingHanded(sess) || status(sess, time.Now()) != StatusNeedsYou || reasonOf(sess) != "stop" {
 			continue
 		}
 		s.openMu.Lock()
 		st := s.open[sess.Name]
-		due := st != nil && !st.tried && st.result == "done" && len(st.pending) == 0 && len(st.prs) == 0
+		due := st != nil && !st.tried && finishesOn(st)
 		if due {
 			st.tried = true
 		}
@@ -307,6 +310,21 @@ func (s *Service) finishLocal(ctx context.Context) {
 			s.finishShip(ctx, sess)
 		}()
 	}
+}
+
+// moorsOn is whether a stop on this report moors the ship, given the PRs its launch order has open.
+func moorsOn(st *openState, carried []string) bool {
+	return st.result == "done" && len(st.pending) == 0 && (len(st.prs) > 0 || len(carried) > 0)
+}
+
+// finishesOn is whether a stop on this report finishes a ship that ends without a PR.
+func finishesOn(st *openState) bool {
+	return st.result == "done" && len(st.pending) == 0 && len(st.prs) == 0
+}
+
+// finishesWithoutPR is whether the ship is a local-only quick one.
+func finishesWithoutPR(o map[string]string) bool {
+	return o["local-only"] != "" && o["scout"] == "" && (o["skill-kind"] == "" || o["skill-kind"] == "none")
 }
 
 // finishShip ends a live ship with a `finished` record, which the ship card reads as done, then the killed `ended` that keeps its

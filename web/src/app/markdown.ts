@@ -27,6 +27,9 @@ hljs.registerAliases(['sh', 'shell'], { languageName: 'bash' });
 // A protocol-relative //host target is another site, not a relative link.
 const safeUrl = (url: string) => !/^\/\//.test(url.trim()) && (!/^[a-z][a-z0-9+.-]*:/i.test(url.trim()) || /^(https?|mailto):/i.test(url.trim()));
 
+/** A link to one of the app's own pages: /app, or a path, query or fragment below it on this origin. */
+export const isAppPath = (href: string) => /^\/app(?:[/?#]|$)/.test(href);
+
 function highlight(code: string, lang: string): string {
   if (!hljs.getLanguage(lang)) return '';
   return `<pre><code class="hljs">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`;
@@ -95,7 +98,6 @@ function shipLinks(state: { tokens: Token[]; env: unknown; Token: new (type: str
         if (m.index > last) out.push(text(t.content.slice(last, m.index)));
         const open = new state.Token('link_open', 'a', 1);
         open.attrSet('href', linker.hrefs.get(m[0])!);
-        open.attrSet('data-ship', '');
         open.meta = { ship: true };
         out.push(open, text(m[0]), new state.Token('link_close', 'a', -1));
         last = m.index + m[0].length;
@@ -147,8 +149,10 @@ function newRenderer() {
   md.core.ruler.after('task_lists', 'ship_links', shipLinks);
   const open = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-    // A ship link stays in the app, so an installed app keeps its window.
-    if (!tokens[idx].meta?.ship) {
+    // A link into the app, a ship's name or one AdmiralBot wrote like /app/ships/<session>, stays in the app, so an installed app keeps its window.
+    if (tokens[idx].meta?.ship || isAppPath(String(tokens[idx].attrGet('href') ?? ''))) {
+      tokens[idx].attrSet('data-app', '');
+    } else {
       tokens[idx].attrSet('target', '_blank');
       tokens[idx].attrSet('rel', 'noopener noreferrer');
     }

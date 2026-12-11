@@ -21,19 +21,10 @@ type viewFleets struct {
 	lost map[string]bool
 }
 
-func (viewFleets) Ensure(context.Context, string) error    { return nil }
-func (viewFleets) AwaitRead(context.Context, string) error { return nil }
+func (viewFleets) EnsureFleet(context.Context, string) error { return nil }
+func (viewFleets) AwaitRead(context.Context, string) error   { return nil }
 func (v viewFleets) Snapshot() ([]sessionhost.Session, map[string]bool) {
 	return v.rows, v.lost
-}
-func (v viewFleets) SocketsOf(name string) []string {
-	var out []string
-	for _, r := range v.rows {
-		if r.Name == name {
-			out = append(out, r.Socket)
-		}
-	}
-	return out
 }
 
 // allBut holds every session name but those of the free names, as another station's ships do.
@@ -83,21 +74,10 @@ func TestTwoLaunchesRacingForOneNameIntoTwoFleetsGetDifferentNames(t *testing.T)
 	if testing.Short() {
 		t.Skip("needs tmux: skipped under -short")
 	}
-	tmux, err := exec.LookPath("tmux")
-	if err != nil {
+	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "fn")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		socks, _ := filepath.Glob(filepath.Join(home, "tmux", "*.sock"))
-		for _, sock := range append(socks, filepath.Join(home, "tmux.sock")) {
-			_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		}
-		_ = os.RemoveAll(home)
-	})
+	home := tmuxtest.Dir(t, "fn")
 	fake := tmuxtest.New(t, home)
 	exe := filepath.Join(home, "fake-claude")
 	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
@@ -112,13 +92,14 @@ func TestTwoLaunchesRacingForOneNameIntoTwoFleetsGetDifferentNames(t *testing.T)
 		{Key: "work", Name: "Work", SearchRoots: []string{dir}, Harnesses: []config.Harness{dock}},
 		{Key: "home", Name: "Home", SearchRoots: []string{dir}, Harnesses: []config.Harness{dock}}}}
 	station := filepath.Join(home, "tmux.sock")
-	host := sessionhost.New(fake.Path, station)
-	set := sessionhost.NewSet(fake.Path, home, host)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
+	host, _ := sessionhost.StartAt(fake.Path, station, func() []string { return []string{"work", "home"} })
+	view, _, ok := sessionhost.TmuxServers(host)
+	if !ok {
+		t.Fatal("StartAt's host has no tmux servers")
+	}
+	set := view.(*sessionhost.Set)
 	// The set is ready only once the station is.
-	go host.Run(ctx)
-	go set.Run(ctx, nil)
+	ctx := tmuxtest.Go(t, host.Run)
 	select {
 	case <-set.Ready():
 	case <-time.After(10 * time.Second):
@@ -128,7 +109,7 @@ func TestTwoLaunchesRacingForOneNameIntoTwoFleetsGetDifferentNames(t *testing.T)
 	if err := set.Ensure(ctx, work); err != nil {
 		t.Fatal(err)
 	}
-	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: set, EnsureTimeout: time.Hour,
+	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: host, EnsureTimeout: time.Hour,
 		Elsewhere: allBut(names[7]), Config: func() *config.Config { return cfg }}
 	launch := func(fleet string) (<-chan string, <-chan error) {
 		session, failed := make(chan string, 1), make(chan error, 1)
@@ -188,17 +169,7 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 	if err != nil {
 		t.Fatal("tmux is required:", err)
 	}
-	home, err := os.MkdirTemp("/tmp", "fn")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		socks, _ := filepath.Glob(filepath.Join(home, "tmux", "*.sock"))
-		for _, sock := range append(socks, filepath.Join(home, "tmux.sock")) {
-			_ = exec.Command(real, "-S", sock, "kill-server").Run()
-		}
-		_ = os.RemoveAll(home)
-	})
+	home := tmuxtest.Dir(t, "fn")
 	fake := tmuxtest.New(t, home)
 	exe := filepath.Join(home, "fake-claude")
 	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
@@ -221,14 +192,15 @@ func TestAFleetServerThatNeverAnswersItsFirstReadHoldsOnlyItsOwnStarts(t *testin
 	}
 	fake.Mute(work)
 	station := filepath.Join(home, "tmux.sock")
-	host := sessionhost.New(fake.Path, station)
-	set := sessionhost.NewSet(fake.Path, home, host)
+	host, _ := sessionhost.StartAt(fake.Path, station, func() []string { return []string{"work", "home"} })
+	view, _, ok := sessionhost.TmuxServers(host)
+	if !ok {
+		t.Fatal("StartAt's host has no tmux servers")
+	}
+	set := view.(*sessionhost.Set)
 	set.ReadBound = 50 * time.Millisecond
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go host.Run(ctx)
-	go set.Run(ctx, nil)
-	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: set, Config: func() *config.Config { return cfg }}
+	tmuxtest.Go(t, host.Run)
+	l := &Launcher{Tmux: fake.Path, Socket: station, Home: home, Fleets: host, Config: func() *config.Config { return cfg }}
 	request := Request{Fleet: "home", Harness: "claude", Dir: dir, Skill: Skill{Kind: "none"}}
 
 	if _, lerr := l.Launch(request); lerr != nil {
@@ -269,15 +241,8 @@ func TestANameHeldForASessionThatEndedUnlistedIsFreed(t *testing.T) {
 	for what, relaunch := range map[string]bool{"a relaunch of the ship": true, "a launch that picks": false} {
 		t.Run(what, func(t *testing.T) {
 			t.Parallel()
-			home, err := os.MkdirTemp("/tmp", "fn")
-			if err != nil {
-				t.Fatal(err)
-			}
+			home := tmuxtest.Dir(t, "fn")
 			sock := filepath.Join(home, "tmux", "work.sock")
-			t.Cleanup(func() {
-				_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-				_ = os.RemoveAll(home)
-			})
 			exe := filepath.Join(home, "fake-claude")
 			if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
 				t.Fatal(err)

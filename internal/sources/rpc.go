@@ -15,9 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/delay"
 )
 
@@ -63,7 +63,7 @@ type answerer interface{ answeredAt(panel string) time.Time }
 
 type proc struct {
 	key    string
-	cmd    *exec.Cmd
+	tree   *childproc.Tree
 	stdin  *os.File
 	onNote func(method string, params json.RawMessage)
 
@@ -97,9 +97,9 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout = inR, outW
 	cmd.Stderr = &linePrefixer{prefix: "source " + key + ": ", out: os.Stderr}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	tree := childproc.New(cmd)
 	cmd.WaitDelay = 2 * time.Second
-	err = cmd.Start()
+	err = tree.Start()
 	inR.Close()
 	outW.Close()
 	if err != nil {
@@ -107,7 +107,7 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 		outR.Close()
 		return nil, fmt.Errorf("start %s: %w", exe, err)
 	}
-	p := &proc{key: key, cmd: cmd, stdin: inW, onNote: onNote, pending: map[int64]chan reply{}, gone: make(chan struct{})}
+	p := &proc{key: key, tree: tree, stdin: inW, onNote: onNote, pending: map[int64]chan reply{}, gone: make(chan struct{})}
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -116,7 +116,8 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 	}()
 	go func() {
 		err := cmd.Wait()
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // whatever it left behind
+		_ = tree.Kill() // whatever it left behind
+		_ = tree.Close()
 		<-drained
 		p.mu.Lock()
 		p.exitErr = err
@@ -320,7 +321,7 @@ func (p *proc) stop() {
 }
 
 func (p *proc) kill() {
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	_ = p.tree.Kill()
 	select {
 	case <-p.gone:
 	case <-time.After(5 * time.Second):

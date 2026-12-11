@@ -249,3 +249,42 @@ func TestFormatListsEveryOption(t *testing.T) {
 		t.Errorf("format has %d fields, want %d", len(f), fixedFields+len(optionNames)+tailFields)
 	}
 }
+
+// The bridge joins panes through the SessionHost and so names nothing of tmux's side.
+func TestBridgeHoldsNoTmuxType(t *testing.T) {
+	banned := []string{"TmuxClient", "NewTmuxControl", "TmuxControl", "TmuxBatch", "ParseSize", "PaneOn", "PinnedSizes", "Resolver", "NewResolver", "Server", "NewServer", "TmuxPane", "PaneSocket"}
+	files, err := filepath.Glob(filepath.Join(moduleRoot(t), "internal", "bridge", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	scanned := 0
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		scanned++
+		fset := token.NewFileSet()
+		f, err := goparser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok || !slices.Contains(banned, sel.Sel.Name) {
+				return true
+			}
+			// PinnedSizes is a method, so it is reached through a value rather than the package.
+			if x, ok := sel.X.(*ast.Ident); sel.Sel.Name == "PinnedSizes" || ok && x.Name == "sessionhost" {
+				found = append(found, filepath.Base(path)+":"+strconv.Itoa(fset.Position(sel.Pos()).Line)+": "+sel.Sel.Name)
+			}
+			return true
+		})
+	}
+	if scanned == 0 {
+		t.Fatal("no bridge source was scanned")
+	}
+	if len(found) > 0 {
+		t.Errorf("internal/bridge holds tmux's side in %d places:\n%s", len(found), strings.Join(found, "\n"))
+	}
+}

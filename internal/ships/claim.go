@@ -575,11 +575,11 @@ func checkScout(req launcher.Request) *launcher.Error {
 // request ends. Without tmux the host never reads, so there is nothing to wait for and the caller goes on to its own 503.
 func (s *Service) AwaitHost(ctx context.Context) *launcher.Error { return s.awaitRead(ctx, "") }
 
-func (s *Service) awaitRead(ctx context.Context, sock string) *launcher.Error {
+func (s *Service) awaitRead(ctx context.Context, fleet string) *launcher.Error {
 	if s.Launcher.Tmux == "" {
 		return nil
 	}
-	if err := s.view().AwaitRead(ctx, sock); err != nil {
+	if err := s.Host.AwaitRead(ctx, fleet); err != nil {
 		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: err.Error(), Wait: WaitHost, Cause: launcher.CauseHost}
 	}
 	return nil
@@ -590,12 +590,12 @@ func (s *Service) awaitFleet(ctx context.Context, fleet string) *launcher.Error 
 	// A hung server must not hold the request longer than the launch itself would wait for it.
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.Launcher.EnsureTimeout, 10*time.Second))
 	defer cancel()
-	return s.awaitRead(ctx, s.fleetSock(fleet))
+	return s.awaitRead(ctx, s.fleetKey(fleet))
 }
 
-// fleetSock is the socket of the server a launch into fleet starts on, "" when there is none to name: the launcher
+// fleetKey is the key of the fleet whose server a launch into fleet starts on, "" when there is none to name: the launcher
 // refuses such a fleet further on.
-func (s *Service) fleetSock(fleet string) string {
+func (s *Service) fleetKey(fleet string) string {
 	if s.Launcher.Fleets == nil {
 		return ""
 	}
@@ -603,9 +603,8 @@ func (s *Service) fleetSock(fleet string) string {
 	if !ok {
 		return ""
 	}
-	sock, err := s.Launcher.FleetServer(f.Key)
-	if err != nil {
+	if _, err := s.Launcher.FleetServer(f.Key); err != nil {
 		return ""
 	}
-	return sock
+	return f.Key
 }

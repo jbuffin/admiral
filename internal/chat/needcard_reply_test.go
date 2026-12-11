@@ -161,7 +161,7 @@ func TestASendNamingACardIsNotGatedByAReportTurnInFlightAndIsAnEngineerTurn(t *t
 	r.tickUntil("REPORT-A typed", r.typedOnce("REPORT-A"))
 	r.promptStarts()
 	r.ticks(1)
-	if !r.svc.TurnCantAct("work") {
+	if !cannotAct(r.svc, "work") {
 		t.Fatal("the gate is open during the report turn, so the case proves nothing")
 	}
 	if rec := r.sendNaming("card-9", "ENGINEER-WORDS"); rec.Code != http.StatusOK {
@@ -172,7 +172,7 @@ func TestASendNamingACardIsNotGatedByAReportTurnInFlightAndIsAnEngineerTurn(t *t
 	wantNames(t, head, "card-9", "item-7")
 	r.promptStarts()
 	r.ticks(1)
-	if r.svc.TurnCantAct("work") {
+	if cannotAct(r.svc, "work") {
 		t.Error("the gate stays closed after the card reply's prompt started: it was taken for a report turn")
 	}
 }

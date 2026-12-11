@@ -155,13 +155,13 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	s.hands.Store(session, e)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := s.setOptions(ctx, session, map[string]string{sessionhost.OptHanding: "queued", sessionhost.OptHandFailed: ""}); err != nil {
+	if err := s.setSessionOptions(ctx, session, map[string]string{sessionhost.OptHanding: "queued", sessionhost.OptHandFailed: ""}); err != nil {
 		s.hands.Delete(session)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	// a ship can set the option on its own pane, which wins over the session's
-	_ = s.unsetPaneOption(ctx, session, sessionhost.OptHandFailed)
+	_ = s.unsetShipPaneOption(ctx, session, sessionhost.OptHandFailed)
 	s.record(outcomes.Record{Ship: session, Event: "handing", Fields: map[string]any{"kind": body.Kind}}, nil)
 	_ = s.syncShip(ctx, session)
 	s.broadcast()
@@ -239,7 +239,7 @@ func (s *Service) conversationOf(sess sessionhost.Session) (string, bool) {
 // advanceHands moves each handed ship one step: a ship whose own turn has ended is asked for a ref, and one that was
 // asked has the ref checked and is relaunched as Commodore. Only a ship with a hand entry moves; the pane mark is a label.
 func (s *Service) advanceHands() {
-	sessions := s.view().Sessions()
+	sessions := s.sessions()
 	byName := map[string]sessionhost.Session{}
 	for _, sess := range sessions {
 		byName[sess.Name] = sess
@@ -316,9 +316,9 @@ func (s *Service) sendHandPrompt(sess sessionhost.Session, e *handEntry) {
 	e.sent.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = s.setWorking(ctx, name)
-	_ = s.setOptions(ctx, name, map[string]string{sessionhost.OptHanding: "sent"})
-	_ = s.syncShip(ctx, name)
+	_ = s.setShipWorking(ctx, name)
+	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptHanding: "sent"})
+	_ = s.Host.SyncSession(ctx, name)
 	s.broadcast()
 }
 
@@ -460,7 +460,7 @@ func (s *Service) waitGone(name string) bool {
 			return true
 		}
 		time.Sleep(100 * time.Millisecond)
-		_ = s.view().Sync(context.Background())
+		_ = s.Host.Sync(context.Background())
 	}
 	return false
 }
@@ -552,10 +552,10 @@ func (s *Service) removeHandRef(name string) {
 func (s *Service) clearHandMark(name, why string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = s.setOptions(ctx, name, map[string]string{sessionhost.OptHanding: "", sessionhost.OptHandFailed: why})
+	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptHanding: "", sessionhost.OptHandFailed: why})
 	// a ship can set the mark on its own pane, which wins over the session's
-	_ = s.unsetPaneOption(ctx, name, sessionhost.OptHanding)
-	_ = s.syncShip(ctx, name)
+	_ = s.unsetShipPaneOption(ctx, name, sessionhost.OptHanding)
+	_ = s.Host.SyncSession(ctx, name)
 }
 
 // failHand leaves a running ship running: the entry and mark go and the reason is recorded.

@@ -2,9 +2,13 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MarkdownView } from './MarkdownView';
 
+const nav = vi.hoisted(() => ({ go: vi.fn() }));
+vi.mock('./router', async (orig) => ({ ...(await orig<typeof import('./router')>()), go: nav.go }));
+
 const writeText = vi.fn(async (_text: string) => {});
 
 beforeEach(() => {
+  nav.go.mockClear();
   writeText.mockReset();
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 });
@@ -116,4 +120,32 @@ test('inline code inside a link does not copy', async () => {
   expect(writeText).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('outside'));
   await waitFor(() => expect(writeText.mock.calls).toEqual([['outside']]));
+});
+
+test('a link into the app opens in the same window through the app, as an Open ship button does', () => {
+  render(<MarkdownView src="[Saltpaw](/app/ships/saltpaw?fleet=harbor) and [the Inbox](/app/inbox/t1#top)" />);
+  const ship = screen.getByRole('link', { name: 'Saltpaw' });
+  expect(ship.getAttribute('target')).toBeNull();
+  expect(fireEvent.click(ship)).toBe(false);
+  fireEvent.click(screen.getByRole('link', { name: 'the Inbox' }));
+  expect(nav.go.mock.calls).toEqual([
+    ['/app/ships/saltpaw', '?fleet=harbor'],
+    ['/app/inbox/t1', '#top'],
+  ]);
+});
+
+test('a modifier-click on a link into the app is left to the browser', () => {
+  render(<MarkdownView src="[Saltpaw](/app/ships/saltpaw)" />);
+  const ship = screen.getByRole('link', { name: 'Saltpaw' });
+  for (const mod of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) expect(fireEvent.click(ship, { [mod]: true })).toBe(true);
+  expect(nav.go).not.toHaveBeenCalled();
+});
+
+test('an external link keeps opening in a new tab and is not routed in the app', () => {
+  render(<MarkdownView src="[the PR](https://github.com/acme/api/pull/7)" />);
+  const pr = screen.getByRole('link', { name: 'the PR' });
+  expect(pr.getAttribute('target')).toBe('_blank');
+  expect(pr.getAttribute('rel')).toBe('noopener noreferrer');
+  fireEvent.click(pr);
+  expect(nav.go).not.toHaveBeenCalled();
 });

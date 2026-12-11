@@ -123,7 +123,7 @@ func (s *Service) carriesPRs(sess sessionhost.Session) bool {
 func (s *Service) runningAsks() map[string][]runAsk {
 	var ships []sessionhost.Session
 	cands := map[string][]string{}
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if !sess.IsShip() {
 			continue
 		}
@@ -224,7 +224,7 @@ func (s *Service) persistCarried(ctx context.Context, sess sessionhost.Session) 
 	v := strings.Join(s.carried(sess), ",")
 	rv := strings.Join(s.reviewingOf(sess), ",")
 	s.mooredMu.Unlock()
-	if err := s.setOptions(ctx, sess.Name, map[string]string{"prs": v, "reviewing": rv}); err != nil && ctx.Err() == nil {
+	if err := s.setSessionOptions(ctx, sess.Name, map[string]string{"prs": v, "reviewing": rv}); err != nil && ctx.Err() == nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its carried PRs cannot be saved on the session: %v\n", sess.Name, err)
 	}
 }

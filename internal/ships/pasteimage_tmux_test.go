@@ -7,18 +7,15 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jbuffin/admiral/internal/launcher"
 )
 
-// fakeClaudeImages makes the rig's ship pane draw "[Image #1]" each time it reads Ctrl-V, as Claude Code does with an image on the clipboard.
+// fakeClaudeImages makes the rig's ship pane draw one more "[Image #" marker each time it reads Ctrl-V, as Claude Code does with an image on the clipboard.
 func fakeClaudeImages(t *testing.T, r *stuckRig) {
 	t.Helper()
 	script := `stty raw -echo; while :; do c=$(dd bs=1 count=1 2>/dev/null | od -An -c | tr -d ' '); [ "$c" = "026" ] && printf '[Image #1] '; done`
 	if out, err := exec.Command(r.tmux, "-S", r.sock, "respawn-pane", "-k", "-t", "=stuck:0", "sh", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("respawn-pane: %v\n%s", err, out)
 	}
-	r.s.Launcher = &launcher.Launcher{Tmux: r.tmux, Socket: r.sock}
 	r.freshLaunch(t, "=stuck:", "-t")
 }
 

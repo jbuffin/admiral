@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -49,20 +47,20 @@ func (h *Host) SetPaneNeedsYou(ctx context.Context, paneID, reason string) error
 }
 
 func (h *Host) setPaneAt(ctx context.Context, pane, state, reason string) error {
-	target := tmuxQuote(pane)
-	setReason := "set-option -p -u -t " + target + " " + ReasonOption
-	if reason != "" {
-		setReason = "set-option -p -t " + target + " " + ReasonOption + " " + tmuxQuote(reason)
+	var cmds []string
+	for _, o := range StateOptions(reason, false, state) {
+		cmds = append(cmds, quotedLine(setOptionArgs("set-option", true, pane, o)))
 	}
-	cmds := []string{setReason}
-	switch state {
-	case "needs_you":
-		cmds = append(cmds, "set-option -p -t "+target+" "+Prefix+OptStopID+" "+NewStopID())
-	case "working":
-		cmds = append(cmds, "set-option -p -u -q -t "+target+" "+Prefix+OptStopID)
-	}
-	_, err := h.commandList(ctx, append(cmds, "set-option -p -t "+target+" "+StateOption+" "+state)...)
+	_, err := h.commandList(ctx, cmds...)
 	return err
+}
+
+func quotedLine(args []string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = tmuxQuote(a)
+	}
+	return strings.Join(q, " ")
 }
 
 // MarkStopAnswered records on the pane which route answered the stop with this id; value is "<id>" or "<id> <via>", and empty clears the mark.
@@ -115,7 +113,7 @@ func (h *Host) SetOptions(ctx context.Context, session string, opts map[string]s
 	return err
 }
 
-func IsNoSession(err error) bool {
+func isNoSession(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "can't find session")
 }
 
@@ -131,75 +129,8 @@ var ErrPaneDead = errors.New("the pane's process had already ended")
 // as the leader is gone) and keeps the pane. remain-on-exit leaves the dead pane, so the ship reads anchored with the signal.
 func (h *Host) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
 	pane := h.shipPane(session)
-	pid, dead, err := h.panePID(ctx, pane)
-	if err != nil {
-		return err
-	}
-	if dead {
-		return ErrPaneDead
-	}
-	if pid <= 1 {
-		return fmt.Errorf("pane %s has pid %d", pane, pid)
-	}
-	if err := h.SetOptions(ctx, session, map[string]string{OptStoppedBy: reason}); err != nil {
-		return err
-	}
-	// a child in its own group still has the leader as an ancestor, so the tree is read before TERM
-	tree := descendants(pid)
-	signal := func(sig syscall.Signal) (first error) {
-		for _, target := range append([]int{-pid}, tree...) {
-			if err := syscall.Kill(target, sig); err != nil && err != syscall.ESRCH && first == nil {
-				first = err
-			}
-		}
-		return first
-	}
-	if err := signal(syscall.SIGTERM); err != nil {
-		return err
-	}
-	deadline := time.Now().Add(grace)
-	for time.Now().Before(deadline) {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(50 * time.Millisecond):
-		}
-		if _, dead, err := h.panePID(ctx, pane); err != nil || dead {
-			if err != nil {
-				return err
-			}
-			break
-		}
-	}
-	return signal(syscall.SIGKILL)
-}
-
-// descendants is the pids below root, read from the process table.
-func descendants(root int) []int {
-	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=").Output()
-	if err != nil {
-		return nil
-	}
-	children := map[int][]int{}
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) != 2 {
-			continue
-		}
-		p, e1 := strconv.Atoi(f[0])
-		pp, e2 := strconv.Atoi(f[1])
-		if e1 == nil && e2 == nil {
-			children[pp] = append(children[pp], p)
-		}
-	}
-	var tree []int
-	for queue := []int{root}; len(queue) > 0; queue = queue[1:] {
-		for _, c := range children[queue[0]] {
-			tree = append(tree, c)
-			queue = append(queue, c)
-		}
-	}
-	return tree
+	return endHarness(ctx, grace, func() (int, bool, error) { return h.panePID(ctx, pane) },
+		func() error { return h.SetOptions(ctx, session, map[string]string{OptStoppedBy: reason}) }, pane)
 }
 
 func (h *Host) panePID(ctx context.Context, pane string) (pid int, dead bool, err error) {

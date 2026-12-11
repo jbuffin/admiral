@@ -4,12 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // A ship's directory and arguments reach the harness as written, though tmux
@@ -126,16 +127,9 @@ exec ` + tmux + ` "$@"
 func wrapperRig(t *testing.T, wrapper func(tmux string) string) (Server, string) {
 	t.Helper()
 	tmux := needTmux(t)
-	tmp, err := os.MkdirTemp("/tmp", "sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	tmp := tmuxtest.Dir(t, "sh")
 	sock := filepath.Join(tmp, "tmux.sock")
 	t.Setenv("TMUX_TMPDIR", tmp)
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		_ = os.RemoveAll(tmp)
-	})
 	bin := filepath.Join(tmp, "wrapped-tmux")
 	if err := os.WriteFile(bin, []byte(wrapper(tmux)), 0o755); err != nil {
 		t.Fatal(err)

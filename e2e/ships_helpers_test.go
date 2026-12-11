@@ -79,6 +79,7 @@ func newWorld(t *testing.T) *world {
 		}
 	}
 	w.installCommodore()
+	leash(t, root)
 	t.Cleanup(func() {
 		// Registered before any Admiral this world starts, so it runs after they stop.
 		killHomeTmux(w.home)
@@ -139,7 +140,7 @@ func (w *world) baseEnv() []string {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "ADMIRAL_HOME", "ADMIRAL_SHIP", "ADMIRAL_REPORT", "ADMIRAL_SCOUT", "ADMIRAL_INBOX", "ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE", "HOME", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "XDG_CONFIG_HOME",
+		case "ADMIRAL_HOME", "ADMIRAL_SHIP", "ADMIRAL_REPORT", "ADMIRAL_SCOUT", "ADMIRAL_INBOX", "ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE", "ADMIRAL_SESSION_HOST", "HOME", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "XDG_CONFIG_HOME",
 			"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
 			"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE":
 			continue
@@ -257,6 +258,7 @@ func launchAdmiralOnce(t *testing.T, home, listen string, env []string) (*fleetI
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start admiral: %v", err)
 	}
+	holdAdmiral(t, home, cmd)
 	in := &instance{Home: home, listen: listen, cmd: cmd, done: make(chan struct{}), stderrBuf: stderr}
 	go func() { _ = cmd.Wait(); close(in.done) }()
 	t.Cleanup(in.Stop)

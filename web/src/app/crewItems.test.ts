@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createNoteDecisions, crewMemberFold, markHidden, crewRemoveFold, missionFold, noteEditProblems, readCrewMember, readCrewNotes, readMission } from './crewItems';
+import { createNoteDecisions, crewMemberFold, markHidden, crewRemoveFold, missionFold, noteEditProblems, noteFact, overCapScopes, readCrewMember, readCrewNotes, readMission } from './crewItems';
 
 const note = (id: string, extra: Record<string, unknown> = {}) => ({ id, member: 'scout', role: 'scribe', scope: 'fleet', note: `Fact ${id}`, replaces: null, ...extra });
 
@@ -36,6 +36,51 @@ describe('reading a crew item a ship wrote', () => {
     expect(item.notes[1]).toMatchObject({ scope: 'repo', repo: 'acme/api' });
   });
 
+  it('keeps a proposal still processing or never checked, with no reference, and drops a label it does not know', () => {
+    const item = readCrewNotes({ notes: [note('n1', { check: 'processing' }), note('n2', { check: 'not_checked' }), note('n3', { check: 'guessed' })] });
+    expect(item.notes.map((n) => n.check)).toEqual(['processing', 'not_checked', undefined]);
+    expect(item.notes.some((n) => 'check_ref' in n || 'check_item' in n)).toBe(false);
+  });
+
+  it('keeps the judge labels: extends with its suggested line beside the ship\'s own replaces, new with no reference', () => {
+    const suggested = '2026-09-02 (run-old): tests need tmux 3';
+    const item = readCrewNotes({
+      notes: [
+        note('n1', { check: 'extends', check_ref: suggested, check_item: 'crew-notes-stray', replaces: '2026-09-01 (run-old): theirs' }),
+        note('n2', { check: 'new', check_ref: suggested }),
+        note('n3', { check: 'extends', check_ref: 7 }),
+      ],
+    });
+    expect(item.notes.map((n) => n.check)).toEqual(['extends', 'new', 'extends']);
+    expect(item.notes.map((n) => n.check_ref)).toEqual([suggested, undefined, '']);
+    expect(item.notes[0].replaces).toBe('2026-09-01 (run-old): theirs');
+    expect(item.notes.some((n) => 'check_item' in n)).toBe(false);
+    expect('check_ref' in item.notes[1]).toBe(false);
+  });
+
+  it('reads when the item opened, and which proposals are still processing and from which runs', () => {
+    const sources = [{ run: 'r1', ship: 'Dory', run_date: '2026-11-12' }, { run: 'r2', ship: 'Nemo', run_date: '2026-11-13' }];
+    const item = readCrewNotes({ opened: '2026-11-12T08:00:00Z', notes: [note('n1', { status: 'processing', sources }), note('n2', { status: 'checked' })] });
+    expect(item.opened).toBe('2026-11-12T08:00:00Z');
+    expect(item.notes[0]).toMatchObject({ status: 'processing', sources });
+    expect(item.notes[1].status).not.toBe('processing');
+    expect(item.notes[1].sources).toEqual([]);
+  });
+
+  it('reads a wrong-typed opened, status or sources as empty, and drops a source that names no ship', () => {
+    const item = readCrewNotes({
+      opened: 7,
+      notes: [
+        note('n1', { status: 5, sources: 'Dory' }),
+        note('n2', { status: ['processing'], sources: [null, 'x', 4, [], { run: 'r1' }, { ship: 9, run_date: '2026-11-12' }, { run: 3, ship: 'Dory', run_date: {} }] }),
+      ],
+    });
+    expect(item.opened ?? '').toBe('');
+    expect(item.notes.map((n) => n.status === 'processing')).toEqual([false, false]);
+    expect(item.notes[0].sources).toEqual([]);
+    expect(item.notes[1].sources).toEqual([{ run: '', ship: 'Dory', run_date: '' }]);
+  });
+
   it('reads a member item with its definition and notes, and degrades its missing fields', () => {
     const m = readCrewMember({ fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', member: 'deckhand', role: 'implementer', ad_hoc_run: 'run-c', definition: '---\nname: deckhand\n---\n', notes: [note('n1', { member: 'deckhand' })] });
     expect(m).toMatchObject({ member: 'deckhand', role: 'implementer', ad_hoc_run: 'run-c', definition: '---\nname: deckhand\n---\n' });
@@ -47,16 +92,27 @@ describe('reading a crew item a ship wrote', () => {
 describe('the crew notes decisions and their payload', () => {
   const notes = () => readCrewNotes({ notes: [note('n1', { replaces: 'old line' }), note('n2'), note('n3', { scope: 'repo', repo: 'acme/api' })] }).notes;
 
-  it('gates Send on every note having a decision', () => {
-    const d = createNoteDecisions(notes());
-    expect(d.progress()).toEqual({ decided: 0, total: 3 });
-    expect(d.canSend()).toBe(false);
-    d.keep('n1');
-    d.drop('n2');
-    expect(d.canSend()).toBe(false);
-    d.save('n3', { note: 'Own words', scope: 'fleet' });
-    expect(d.progress()).toEqual({ decided: 3, total: 3 });
+  it('starts a covered proposal on Drop and a new, duplicate or extends one on Keep', () => {
+    const list = readCrewNotes({
+      notes: [note('n1', { check: 'covered', check_ref: '2026-09-01 (run-old): Fact n1' }), note('n2'), note('n3', { check: 'duplicate', check_ref: 'Fact n2' }), note('n4', { replaces: 'old line' })],
+    }).notes;
+    const d = createNoteDecisions(list);
     expect(d.canSend()).toBe(true);
+    expect(d.payload()).toEqual({ notes: { n1: { decision: 'drop' }, n2: { decision: 'keep' }, n3: { decision: 'keep' }, n4: { decision: 'keep' } } });
+  });
+
+  it('gives a processing proposal no decision, even when asked', () => {
+    const d = createNoteDecisions(readCrewNotes({ notes: [note('n1'), note('n2', { status: 'processing' })] }).notes);
+    d.keep('n2');
+    expect(d.decision('n2')).toBeUndefined();
+    expect(d.canSend()).toBe(true);
+    expect(d.payload()).toEqual({ notes: { n1: { decision: 'keep' } } });
+  });
+
+  it('can send an item whose proposals are all processing, with no decisions in it', () => {
+    const d = createNoteDecisions(readCrewNotes({ notes: [note('n1', { status: 'processing' }), note('n2', { status: 'processing' })] }).notes);
+    expect(d.canSend()).toBe(true);
+    expect(d.payload()).toEqual({ notes: {} });
   });
 
   it('sends a keep and a drop as the decision alone, never a replaces', () => {
@@ -89,7 +145,80 @@ describe('the crew notes decisions and their payload', () => {
     d.drop('n2');
     d.keep('nope');
     expect(d.decision('n2')).toBe('drop');
-    expect(d.progress().decided).toBe(1);
+    expect(d.decision('nope')).toBeUndefined();
+    expect(Object.keys(d.payload().notes)).not.toContain('nope');
+  });
+});
+
+describe("a saved line's fact", () => {
+  it('is the text after the first "): ", and empty on a line without one', () => {
+    expect(noteFact('2026-11-01 (some-run): uses pnpm')).toBe('uses pnpm');
+    expect(noteFact('2026-11-01 (a): see (b): twice')).toBe('see (b): twice');
+    expect(noteFact('uses pnpm')).toBe('');
+  });
+});
+
+describe('which scopes an answer would take past 30 saved lines', () => {
+  const line = (fact: string) => `2026-11-01 (run-a): ${fact}`;
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => line(`saved ${i + 1}`));
+  const crewOf = (fleet: string[], repos: Record<string, string[]> = {}) => ({ members: [{ name: 'ada', notes: { fleet, repos } }], unclaimed: [] }) as unknown as Parameters<typeof overCapScopes>[0];
+  const proposals = (...extra: Record<string, unknown>[]) => readCrewNotes({ notes: extra.map((e, i) => note(`n${i + 1}`, { member: 'ada', ...e })) }).notes;
+  const keep = { decision: 'keep' as const };
+  const over = (n: number) => [{ member: 'ada', scope: 'fleet', over: n }];
+
+  it('counts each new kept proposal on top of the saved lines', () => {
+    expect(overCapScopes(crewOf(lines(30)), proposals({ note: 'one' }, { note: 'two' }), { notes: { n1: keep, n2: keep } })).toEqual(over(2));
+    expect(overCapScopes(crewOf(lines(29)), proposals({ note: 'one' }), { notes: { n1: keep } })).toEqual([]);
+  });
+
+  it('adds nothing for a fact a saved line already holds, exactly, or for one added twice', () => {
+    const list = proposals({ note: 'saved 1' }, { note: 'Saved 2' }, { note: 'new' }, { note: 'new' });
+    expect(overCapScopes(crewOf(lines(30)), list, { notes: { n1: keep, n2: keep, n3: keep, n4: keep } })).toEqual(over(2));
+  });
+
+  it('counts no dropped or processing proposal', () => {
+    const list = proposals({ note: 'one' }, { note: 'two', status: 'processing' }, { note: 'three' });
+    expect(overCapScopes(crewOf(lines(30)), list, { notes: { n1: { decision: 'drop' }, n3: keep } })).toEqual(over(1));
+  });
+
+  it('takes a removed saved line off the count', () => {
+    const list = proposals({ note: 'one' }, { note: 'two' });
+    const remove = { member: 'ada', scope: 'fleet' as const, line: line('saved 1'), decision: 'remove' as const };
+    expect(overCapScopes(crewOf(lines(30)), list, { notes: { n1: keep, n2: keep }, saved: [remove] })).toEqual(over(1));
+  });
+
+  it('takes a replaced line off the count only when another saved line holds the new fact', () => {
+    const swap = (fact: string) => ({ member: 'ada', scope: 'fleet' as const, line: line('saved 1'), decision: 'replace' as const, note: fact });
+    const list = proposals({ note: 'one' });
+    expect(overCapScopes(crewOf(lines(30)), list, { notes: { n1: keep }, saved: [swap('reworded')] })).toEqual(over(1));
+    expect(overCapScopes(crewOf(lines(30)), list, { notes: { n1: keep }, saved: [swap('saved 2')] })).toEqual([]);
+  });
+
+  it('counts a proposal with replaces as a rewrite, and as a removal when another line holds its fact', () => {
+    const list = proposals({ note: 'reworded', replaces: line('saved 1') }, { note: 'one' });
+    expect(overCapScopes(crewOf(lines(30)), list, { notes: { n1: keep, n2: keep } })).toEqual(over(1));
+    const held = proposals({ note: 'saved 2', replaces: line('saved 1') }, { note: 'one' });
+    expect(overCapScopes(crewOf(lines(30)), held, { notes: { n1: keep, n2: keep } })).toEqual([]);
+    expect(overCapScopes(crewOf(lines(30)), proposals({ note: 'reworded', replaces: line('saved 1') }, { note: 'one' }, { note: 'two' }), { notes: { n1: { decision: 'drop' }, n2: keep, n3: keep } })).toEqual(over(2));
+  });
+
+  it('counts an edited proposal in its edited scope with its edited text', () => {
+    const crew = crewOf(lines(30), { 'acme/api': lines(30) });
+    const list = proposals({ note: 'one' });
+    expect(overCapScopes(crew, list, { notes: { n1: { decision: 'edit', note: 'one', scope: 'repo', repo: 'acme/api' } } })).toEqual([{ member: 'ada', scope: 'repo', repo: 'acme/api', over: 1 }]);
+    expect(overCapScopes(crew, list, { notes: { n1: { decision: 'edit', note: 'saved 3', scope: 'fleet' } } })).toEqual([]);
+  });
+
+  it("reads an unclaimed member's saved lines too", () => {
+    const crew = { members: [], unclaimed: [{ member: 'ada', notes: { fleet: lines(30), repos: {} } }] } as unknown as Parameters<typeof overCapScopes>[0];
+    expect(overCapScopes(crew, proposals({ note: 'one' }), { notes: { n1: keep } })).toEqual(over(1));
+  });
+
+  it('lists members by name, each with Fleet before its repos in order', () => {
+    const crew = { members: ['cook', 'ada'].map((name) => ({ name, notes: { fleet: lines(30), repos: { 'acme/web': lines(30), 'acme/api': lines(30) } } })), unclaimed: [] } as unknown as Parameters<typeof overCapScopes>[0];
+    const list = proposals({ member: 'cook' }, { scope: 'repo', repo: 'acme/web' }, { scope: 'repo', repo: 'acme/api' }, {});
+    const found = overCapScopes(crew, list, { notes: { n1: keep, n2: keep, n3: keep, n4: keep } });
+    expect(found.map((s) => `${s.member} ${s.repo ?? 'fleet'}`)).toEqual(['ada fleet', 'ada acme/api', 'ada acme/web', 'cook fleet']);
   });
 });
 

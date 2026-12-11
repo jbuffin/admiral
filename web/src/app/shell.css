@@ -860,6 +860,9 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .crew-dock select { min-height: var(--shape-min-touch-target); padding: 0 10px; font: inherit; color: var(--color-text); background: var(--color-panel); border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
 .crew-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
 .crew-toolbar .crew-dock { margin: 0; }
+.crew-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The short basis keeps all three on one row on a phone, the long label on two lines. */
+.btn.crew-consolidate { flex: 1 1 7.5rem; white-space: normal; line-height: 1.25; text-align: center; }
 .crew-add-head { margin: 0 0 8px; font-size: var(--font-size-heading); }
 .crew-add textarea { min-height: var(--shape-min-touch-target); box-sizing: border-box; width: 100%; padding: 8px 10px; font: inherit; font-size: 16px; color: var(--color-text); background: var(--color-panel); border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
 .crew-form input[type='text'], .crew-form select, .crew-form textarea { font-size: 16px; }
@@ -904,7 +907,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .crew-notes { list-style: none; margin: 0; padding: 0; }
 .crew-note { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid var(--color-line); }
 .crew-note.editing { flex-direction: column; align-items: stretch; }
-.crew-note-text { flex: 1; min-width: 0; }
+.crew-note-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .crew-note:not(.editing) > .crew-note-text { align-self: center; }
 .crew-note .crew-actions { margin: 0; }
 .crew-note textarea, .crew-note select, .crew-note input[type='text'] { min-height: var(--shape-min-touch-target); box-sizing: border-box; width: 100%; padding: 8px 10px; font: inherit; font-size: 16px; color: var(--color-text); background: var(--color-panel); border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
@@ -915,6 +918,18 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .panel.crew.split .crew-grid { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
 .panel.crew.split .crew-list, .panel.crew.split .crew-pane { overflow: auto; min-height: 0; }
 .crew-note-stamp { font-size: var(--font-size-meta); color: var(--color-muted); }
+.crew-group-body { display: flex; flex-direction: column; gap: 8px; }
+.crew-nest { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-left: 7px; padding-left: 10px; border-left: 2px solid var(--color-line2); }
+@media (max-width: 480px) { .crew-nest { margin-left: 4px; padding-left: 8px; } }
+.crew-note-card { position: relative; }
+.crew-note-card > .inbox-eyebrow { padding-right: calc(var(--shape-button-height) + 4px); }
+.btn.crew-note-dismiss { position: absolute; top: 4px; right: 4px; height: var(--shape-button-height); color: var(--color-muted); }
+@media (pointer: coarse) { .btn.crew-note-dismiss { height: var(--shape-min-touch-target); } .crew-note-card > .inbox-eyebrow { padding-right: calc(var(--shape-min-touch-target) + 4px); } }
+.btn.crew-group { align-self: flex-start; max-width: 100%; justify-content: flex-start; padding-inline: 4px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.btn.crew-group::before { content: '\25B8' / ''; margin-right: 6px; color: var(--color-muted); }
+.btn.crew-group[aria-expanded='true']::before { content: '\25BE' / ''; }
+.crew-source { padding: 0 6px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-sm); font-size: var(--font-size-meta); color: var(--color-muted); overflow-wrap: anywhere; }
+.crew-marked { color: var(--color-muted); text-decoration: line-through; }
 .inbox-definition { max-height: 40vh; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
 .unreachable { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--color-bg); }
 .unreachable-card {
@@ -972,6 +987,14 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .launch-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .chat-card-eyebrow { margin: 0 0 6px; font-size: 12px; color: var(--color-muted); }
 .chat-card.launch-line { padding: 6px 4px 6px 12px; gap: 0; }
+.chat-card.ship-message { min-width: 0; overflow-wrap: anywhere; }
+.ship-message-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ship-message-head .chat-card-eyebrow { margin: 0; }
+/* The name link's hit area spills past the head instead of growing it; the message starts below it. */
+@media (pointer: coarse) {
+  .ship-message-head .btn.link.launch-name { min-height: var(--shape-min-touch-target); margin-block: -13px; }
+  .ship-message > .md { margin-top: 4px; }
+}
 .launch-row { display: flex; align-items: center; align-self: stretch; gap: 8px; min-width: 0; white-space: nowrap; }
 /* The row itself must not clip, or the focus ring on its link and toggle is cut. */
 .launch-row .launch-sentence, .launch-row .launch-title, .launch-row span.launch-name, .launch-row .launch-name .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

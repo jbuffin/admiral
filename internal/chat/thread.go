@@ -32,13 +32,15 @@ func DigestTurnHeader(name, turn string) string {
 	return "[Digest: " + name + "]\nturn: " + turn + "\n"
 }
 
-// turnIDOf is the turn id a pasted report turn names (its ship card) or a pasted digest turn carries, "" when the text is neither.
+// turnIDOf is the turn id a pasted report, digest or ship message turn names, "" when the text is none of them.
 func turnIDOf(text string) string {
 	re := reportCardRe
 	switch {
 	case strings.HasPrefix(strings.TrimSpace(text), "[Report: "):
 	case strings.HasPrefix(strings.TrimSpace(text), "[Digest: "):
 		re = digestTurnRe
+	case strings.HasPrefix(strings.TrimSpace(text), shipMessageTurnStart):
+		re = shipMessageTurnRe
 	default:
 		return ""
 	}
@@ -52,7 +54,7 @@ func turnIDOf(text string) string {
 // mid-turn leaves the rest of that turn's entries unmarked, and the marks already in the log stay.
 type threadState struct {
 	mu    sync.Mutex
-	turn  string    // the id of the open report or digest turn; "" when none is open
+	turn  string    // the id of the open report, digest or ship message turn; "" when none is open
 	since time.Time // when the turn was pasted
 	seen  bool      // the turn's own user line has been logged
 	ended bool      // the turn has ended: late replies are threaded until the next user line of any kind

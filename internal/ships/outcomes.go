@@ -3,6 +3,7 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -152,7 +153,7 @@ func (s *Service) baselineAll() {
 	if s.tracks == nil {
 		s.tracks = map[string]*track{}
 	}
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		if _, ok := s.tracks[sess.Name]; ok || !sess.IsShip() {
 			continue
 		}
@@ -183,7 +184,7 @@ func (s *Service) observe(ctx context.Context) {
 	var writes []write
 	var endings []ending
 	live := map[string]bool{}
-	sessions, lost := s.view().Snapshot()
+	sessions, lost := s.Host.Snapshot()
 	s.mu.Lock()
 	for _, sess := range sessions {
 		live[sess.Name] = true
@@ -211,7 +212,7 @@ func (s *Service) observe(ctx context.Context) {
 			writes = append(writes, write{sess.Name, sess.Socket, o})
 		}
 	}
-	for _, name := range s.view().Unreadable() {
+	for _, name := range s.Host.Unreadable() {
 		live[name] = true
 	}
 	for name, tr := range s.tracks {
@@ -225,7 +226,7 @@ func (s *Service) observe(ctx context.Context) {
 		s.queueEnded(e)
 	}
 	for _, w := range writes {
-		if h, err := s.hostOn(w.sock); err == nil && h.SetOptions(ctx, w.session, w.opts) == nil {
+		if s.setRowOptions(ctx, w.sock, w.session, w.opts) == nil {
 			s.mu.Lock()
 			if tr, ok := s.tracks[w.session]; ok {
 				tr.saved = w.opts
@@ -274,10 +275,7 @@ func (s *Service) queueEnded(e ending) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		h, merr := s.hostOn(sess.Socket)
-		if merr == nil {
-			merr = h.SetOptions(ctx, name, map[string]string{sessionhost.OptEnded: "1"})
-		}
+		merr := s.setRowOptions(ctx, sess.Socket, name, map[string]string{sessionhost.OptEnded: "1"})
 		s.mu.Lock()
 		end.written = true
 		killed := end.clean
@@ -285,7 +283,7 @@ func (s *Service) queueEnded(e ending) {
 		s.mu.Unlock()
 		// A killed ship's session is usually gone by now. Without the marker the
 		// next start writes `ended` a second time.
-		if merr != nil && !killed && !sessionhost.IsNoSession(merr) {
+		if merr != nil && !killed && !errors.Is(merr, sessionhost.ErrNoSession) {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its ended marker cannot be set: %v\n", name, merr)
 		}
 		if clean {
@@ -317,32 +315,28 @@ func (s *Service) retryEnded(sess sessionhost.Session) {
 // killShip kills whether or not the log works, but removes the files only once
 // `ended` is in the log. Dismiss must run observe first, so that tr.end exists to be set.
 func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) error {
-	marked := false
-	sess, found := s.find(name)
-	if found {
-		marked = sess.Options[sessionhost.OptEnded] != ""
+	// With no one row there is no server to name, and a kill by name alone could end another session.
+	sess, found, err := s.findOne(name)
+	if err != nil {
+		return err
 	}
-	kept := keepInbox && found && s.keepInbox(sess)
+	if !found {
+		return ErrNotFound
+	}
+	marked := sess.Options[sessionhost.OptEnded] != ""
+	kept := keepInbox && s.keepInbox(sess)
 	s.mu.Lock()
 	tr := s.tracks[name] // before the kill, so a pass can't prune it from under us
 	s.mu.Unlock()
-	var kill func() error
-	if found {
-		kill = func() error {
-			h, err := s.hostOn(sess.Socket)
-			if err != nil {
-				return err
-			}
-			return h.KillSession(ctx, name)
-		}
-	} else {
-		kill = func() error { return s.killSession(ctx, name) }
-	}
-	if err := kill(); err != nil {
+	if err := s.Host.KillTarget(ctx, sessionhost.Target{Session: name, Socket: sess.Socket}); err != nil {
 		if kept {
 			_ = s.State.DropInbox(name)
 		}
 		return err
+	}
+	// Here, so a ship that takes the name before the next pass gets none of them. A relaunch is the same ship.
+	if !s.isRelaunching(name) {
+		s.undeliverMessages(name)
 	}
 	s.mu.Lock()
 	clean := marked
@@ -474,6 +468,9 @@ func (s *Service) writeCrewItems(sess sessionhost.Session, report []byte) {
 	}
 	if err := inbox.WriteCrewItems(run, report); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: crew items were not written: %v\n", sess.Name, err)
+	}
+	if s.KickCrewCheck != nil {
+		s.KickCrewCheck()
 	}
 }
 

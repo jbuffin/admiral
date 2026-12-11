@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -200,34 +199,5 @@ func TestStationOnlyIsTheViewOverOneHostAndCallsNoNewSet(t *testing.T) {
 	h.mu.Unlock()
 	if forwarded {
 		t.Error("the adapter set the host's forward func, as NewSet does")
-	}
-}
-
-func TestResolverFindsAShipOnItsOwnServer(t *testing.T) {
-	t.Parallel()
-	r := newFleetRig(t)
-	r.mkTmuxDir()
-	a := r.fleetSock("a")
-	r.serve(r.stationSock, "st", "twin")
-	r.serve(a, "a1", "twin")
-	r.start("a")
-	resolve := NewResolver(r.set, r.tmux)
-
-	sock, srv, h, err := resolve("a1")
-	if err != nil || sock != a || srv != NewServer(r.tmux, a) {
-		t.Errorf("resolve(a1) = %q, %+v, %v; want %s and its Server", sock, srv, err, a)
-	}
-	if want, _ := r.set.Host(a); h != want {
-		t.Errorf("resolve(a1) host = %p, want the member's %p", h, want)
-	}
-	if sock, _, h, err := resolve("st"); err != nil || sock != r.stationSock || h != r.station {
-		t.Errorf("resolve(st) = %q, %v; want the station", sock, err)
-	}
-	_, _, _, err = resolve("twin")
-	if err == nil || !strings.Contains(err.Error(), a) || !strings.Contains(err.Error(), r.stationSock) {
-		t.Errorf("resolve(twin) error = %v, want one naming both %s and %s", err, a, r.stationSock)
-	}
-	if _, _, _, err := resolve("nobody"); err == nil {
-		t.Error("resolve(nobody) found a ship")
 	}
 }

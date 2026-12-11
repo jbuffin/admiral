@@ -2,6 +2,7 @@ package ships
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // fleetFixture is a Service over a Set: the station and Fleet tmux servers on private sockets under one short home.
@@ -44,38 +47,26 @@ func newBoundFixture(t *testing.T, bound time.Duration, wrap ...func(short strin
 		t.Fatal("tmux is required:", err)
 	}
 	// Short, because a socket path past 103 bytes can't be bound on macOS; mooredService's home is too long.
-	short, err := os.MkdirTemp("/tmp", "fs")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Made before wrap makes a fake, so a failed test releases the fake's gates before its servers are killed.
+	short := tmuxtest.Dir(t, "fs")
 	stationSock := filepath.Join(short, "tmux.sock")
-	// Registered before wrap makes a fake, so a failed test releases the fake's gates before its servers are killed.
-	t.Cleanup(func() {
-		_ = exec.Command(tmux, "-S", stationSock, "kill-server").Run()
-		fleets, _ := filepath.Glob(filepath.Join(short, "tmux", "*.sock"))
-		for _, sock := range fleets {
-			_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
-		}
-		_ = os.RemoveAll(short)
-	})
 	path := tmux
 	for _, w := range wrap {
 		path = w(short)
 	}
 	f := &fleetFixture{mooredFixture: mooredService(t, nil), tmux: tmux, short: short, stationSock: stationSock, path: path}
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	f.ctx = ctx
-	f.station = sessionhost.New(path, f.stationSock)
-	f.set = sessionhost.NewSet(path, short, f.station)
-	f.s.Host, f.s.Servers = f.station, f.set
+	host, station := sessionhost.StartAt(path, f.stationSock, func() []string { return []string{"work", "home"} })
+	view, _, ok := sessionhost.TmuxServers(host)
+	if !ok {
+		t.Fatal("StartAt's host has no tmux servers")
+	}
+	f.station, f.set, f.s.Host = station, view.(*sessionhost.Set), host
 	f.s.Launcher.Tmux, f.s.Launcher.Socket = tmux, f.stationSock
 	waits := []<-chan struct{}{f.station.Ready(), f.set.Ready()}
 	if bound > 0 {
 		f.set.ReadBound, waits = bound, waits[:1]
 	}
-	go f.station.Run(ctx)
-	go f.set.Run(ctx, nil)
+	f.ctx = tmuxtest.Go(t, host.Run)
 	for _, ch := range waits {
 		select {
 		case <-ch:
@@ -168,6 +159,7 @@ func TestAFleetShipsCrewWindowClosesOnItsOwnServer(t *testing.T) {
 	t.Parallel()
 	f := newFleetFixture(t)
 	a := f.fleetSock("a")
+	f.s.Launcher.Ops = f.s.Host
 	f.ship(t, a, "alpha")
 	f.isListed(t, "alpha")
 	err := sessionhost.NewServer(f.tmux, a).StartCrew(sessionhost.CrewSpec{Session: "alpha", Name: "scout", Harness: "claude", Dir: f.short, Command: []string{"cat"}})
@@ -225,11 +217,10 @@ func TestALegacyStationShipIsListedGetsInputAndIsEnded(t *testing.T) {
 	}
 }
 
-// The station-only adapter path: a Service built with a Host and no Servers view lists and writes as it always did.
+// A station ship of a Service whose Host has no fleet servers up is listed and written as it always was.
 func TestAStationShipOfAServiceWithNoServersViewIsStillListedAndGetsInput(t *testing.T) {
 	t.Parallel()
 	f := newFleetFixture(t)
-	f.s.Servers = nil
 	f.ship(t, f.stationSock, "legacy")
 	f.isListed(t, "legacy")
 
@@ -304,26 +295,25 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	}
 }
 
-// lostView is a view whose fleet A is lost and holds no rows, as a member whose first connect failed does.
-type lostView struct {
-	sessionhost.Servers
+// lostHost is a host whose fleet A is lost and holds no rows, as a server whose first connect failed does.
+type lostHost struct {
+	sessionhost.SessionHost
 	lostSock string
 	ready    chan struct{}
 }
 
-func (v lostView) Sessions() []sessionhost.Session { return nil }
-func (v lostView) Snapshot() ([]sessionhost.Session, map[string]bool) {
+func (v lostHost) Snapshot() ([]sessionhost.Session, map[string]bool) {
 	return nil, map[string]bool{v.lostSock: true}
 }
-func (v lostView) Unreadable() []string    { return nil }
-func (v lostView) Known() bool             { return false }
-func (v lostView) Ready() <-chan struct{}  { return v.ready }
-func (v lostView) MemberKnown(string) bool { return true }
+func (v lostHost) Unreadable() []string   { return nil }
+func (v lostHost) Known() bool            { return false }
+func (v lostHost) Ready() <-chan struct{} { return v.ready }
+func (v lostHost) StationKnown() bool     { return true }
 
 func TestKeepPrunesNoShipStateWhileAMemberIsLost(t *testing.T) {
 	t.Parallel()
 	f := mooredService(t, nil)
-	f.s.Servers = lostView{Servers: sessionhost.StationOnly(f.s.Host), lostSock: "/home/tmux/a.sock"}
+	f.s.Host = lostHost{SessionHost: f.s.Host, lostSock: "/home/tmux/a.sock"}
 	at := time.Now()
 	if err := f.s.State.SetFirstLaunch("alpha", at); err != nil {
 		t.Fatal(err)
@@ -342,14 +332,70 @@ func TestAStationGatedPathIsNotBlockedWhileAFleetIsLost(t *testing.T) {
 	f := newFleetFixture(t)
 	closed := make(chan struct{})
 	close(closed)
-	// The service's own Host never read; only the view's station did.
-	f.s.Host = sessionhost.New(f.tmux, f.stationSock)
-	f.s.Servers = lostView{Servers: f.set, lostSock: f.fleetSock("a"), ready: closed}
+	f.s.Host = lostHost{SessionHost: f.s.Host, lostSock: f.fleetSock("a"), ready: closed}
 
 	afloat, typed, err := f.s.TypeResume("nobody", "go")
 
 	if afloat || typed || err != nil {
 		t.Errorf("TypeResume of an unlisted ship = %v, %v, %v; want false, false, nil: the station is known, so the ship is not afloat", afloat, typed, err)
+	}
+}
+
+// The host refuses a fleet session by name while the station is lost, and the titler never tries again.
+func TestSetShipOptionsWritesAFleetShipWhileTheStationIsLost(t *testing.T) {
+	t.Parallel()
+	var deaf string
+	f := newFleetFixture(t, func(short string) string {
+		deaf = filepath.Join(short, "deaf")
+		tmux, err := exec.LookPath("tmux")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fake := filepath.Join(short, "faketmux")
+		script := "#!/bin/sh\ncase \"$*\" in *\"" + filepath.Join(short, "tmux.sock") + "\"*) if [ -e \"" + deaf + "\" ]; then echo deaf >&2; exit 1; fi;; esac\nexec \"" + tmux + "\" \"$@\"\n"
+		if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return fake
+	})
+	f.ship(t, f.fleetSock("a"), "alpha")
+	// A station with no session sends no Reset, which is what the test waits on below.
+	f.ship(t, f.stationSock, "keel")
+	// Sync reads every server before it returns, so the list is complete without a wait.
+	if err := f.s.Host.Sync(f.ctx); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	for _, name := range []string{"alpha", "keel"} {
+		if _, ok := f.listed(name); !ok {
+			t.Fatalf("%s is not listed after Sync", name)
+		}
+	}
+	if err := os.WriteFile(deaf, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	events, unsubscribe := f.s.Host.Subscribe()
+	defer unsubscribe()
+	f.tmuxOn(t, f.stationSock, "kill-server")
+	// The host marks the station lost before it sends the Reset.
+	for ev := range events {
+		if ev.Kind == sessionhost.Reset && ev.Socket == f.stationSock {
+			break
+		}
+	}
+	if f.s.Host.StationKnown() {
+		t.Fatal("the station is known after its Reset")
+	}
+	opts := map[string]string{"title": "Fix the bell"}
+	if err := f.s.Host.SetOptions(f.ctx, sessionhost.SessionTarget("alpha"), sessionhost.MapOptions(opts)); !errors.Is(err, sessionhost.ErrHostUnavailable) {
+		t.Fatalf("by name = %v, want it refused, or this test shows nothing", err)
+	}
+
+	if err := f.s.SetShipOptions(f.ctx, "alpha", opts); err != nil {
+		t.Fatalf("SetShipOptions: %v", err)
+	}
+
+	if got := f.tmuxOn(t, f.fleetSock("a"), "show-options", "-t", "=alpha:", "@admiral-title"); !strings.Contains(got, "Fix the bell") {
+		t.Errorf("the title was not written on the ship's server: %q", got)
 	}
 }
 

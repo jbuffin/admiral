@@ -235,14 +235,20 @@ func (s *Service) decide(ctx context.Context, r moor.Record, answers map[string]
 	wr.PRs = slices.DeleteFunc(slices.Clone(r.PRs), func(u string) bool { return slices.Contains(r.Reviewing, u) })
 	s.setFeedback(r, moor.FeedbackCounts(moor.WakeInput{Record: wr, State: state, Answers: answers, Reviewers: reviewers, Now: now}))
 	var fix *FixOffer
-	if round, ok := s.fixRound(wr, state, answers); ok && moor.ValidResume(r.Resume) {
-		fix = &FixOffer{PR: round.PR, Stack: round.Stack, Command: answerPrompt(r, round.PR), Problems: round.Problems}
+	noResume := !moor.ValidResume(r.Resume)
+	if round, ok := s.fixRound(wr, state, answers); ok {
+		fix = &FixOffer{PR: round.PR, Stack: round.Stack, Problems: round.Problems}
+		if noResume {
+			fix.Command = resolvePrompt(r, answers)
+		} else {
+			fix.Command = answerPrompt(r, round.PR)
+		}
 	}
 	s.setFix(r, fix)
-	if !moor.ValidResume(r.Resume) || len(wr.PRs) == 0 {
+	if len(wr.PRs) == 0 {
 		return
 	}
-	d := moor.DecideWake(moor.WakeInput{Record: wr, State: state, Answers: answers, Reviewers: reviewers, Now: now, Debounce: s.WakeDebounce})
+	d := moor.DecideWake(moor.WakeInput{Record: wr, State: state, Answers: answers, Reviewers: reviewers, Now: now, Debounce: s.WakeDebounce, NoResume: noResume})
 	if d.Wake && !view.settled() { // a station not yet heard from may carry one of these PRs
 		s.holdRound(r, view.unsettled)
 		return
@@ -256,7 +262,13 @@ func (s *Service) decide(ctx context.Context, r moor.Record, answers map[string]
 		s.saveNext(r, state, d.Next)
 		return
 	}
-	if _, lerr := s.feedbackRound(r.Session, d.PR, d.Feedback, &state, d.Next); lerr != nil {
+	var lerr *launcher.Error
+	if noResume {
+		_, lerr = s.resolveRound(r.Session, answers, "feedback", d.PR, "", s.decidedHook(d.Feedback, &state, d.Next))
+	} else {
+		_, lerr = s.feedbackRound(r.Session, d.PR, d.Feedback, &state, d.Next)
+	}
+	if lerr != nil {
 		s.setWaiting(r, waitingText(lerr))
 		// The round did not start, so its cursor stays; the proposals it made are recorded so the next poll does not make them again.
 		s.saveNext(r, state, withProposed(state, batches))
@@ -370,7 +382,7 @@ func (s *Service) stillMoored(r moor.Record) bool {
 // notLive is the records whose ship has no live session, the ones mooredShips lists.
 func (s *Service) notLive(recs []moor.Record) []moor.Record {
 	live := map[string]bool{}
-	for _, sess := range s.view().Sessions() {
+	for _, sess := range s.sessions() {
 		live[sess.Name] = true
 	}
 	var out []moor.Record

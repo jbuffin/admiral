@@ -213,6 +213,8 @@ func TestAnActorTouchingAnotherFleetIsRefusedByNamingIt(t *testing.T) {
 		{"POST", "/api/sources/w-1/orders", `{"text":"x"}`},
 		{"GET", "/api/campaigns/w-1", ""},
 		{"POST", "/api/v1/ships/w-1/stop", ""},
+		{"POST", "/api/ships/w-1/admiralbot-messages", `{"text":"x"}`},
+		{"POST", "/api/v1/ships/w-1/admiralbot-messages", `{"text":"x"}`},
 	} {
 		r := newRig(t)
 		rec := r.do(c.method, c.target, c.body, "tok-personal", local)

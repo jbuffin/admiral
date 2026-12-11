@@ -164,6 +164,22 @@ describe('renderMarkdown: links and images', () => {
     expect(html).not.toMatch(/href="?(javascript|data):/i);
   });
 
+  it('keeps a link into the app, like a ship link AdmiralBot wrote, in the same window', () => {
+    const html = renderMarkdown('[Saltpaw](/app/ships/saltpaw?fleet=harbor) [Inbox](/app/inbox/t1) [Orders](/app/orders?fleet=harbor) [docs](https://github.com/acme/api) [r](/docs/x) [n](/application)');
+    const a = html.match(/<a [^>]*>/g) ?? [];
+    for (const href of ['/app/ships/saltpaw?fleet=harbor', '/app/inbox/t1', '/app/orders?fleet=harbor']) {
+      const link = a.find((x) => x.includes(`href="${href}"`))!;
+      expect(link).toContain('data-app');
+      expect(link).not.toContain('target=');
+    }
+    for (const href of ['https://github.com/acme/api', '/docs/x', '/application']) {
+      const link = a.find((x) => x.includes(`href="${href}"`))!;
+      expect(link).not.toContain('data-app');
+      expect(link).toContain('target="_blank"');
+      expect(link).toMatch(/rel="noopener noreferrer"/);
+    }
+  });
+
   it('keeps mailto, relative and fragment links', () => {
     const html = renderMarkdown('[m](mailto:a@b.test) [r](/docs/x) [f](#top)');
     expect(html).toContain('href="mailto:a@b.test"');

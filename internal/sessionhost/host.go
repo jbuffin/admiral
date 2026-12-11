@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"os"
 	"os/exec"
@@ -106,7 +107,8 @@ func readRows(read func(nonce string) ([]string, error)) (whole, cut []string, e
 }
 
 // partial: a cut row named no known session, so one missing from this read may still be there.
-func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]Session, unreadable []string, partial bool) {
+// cutKnown: a cut row of a known session, which a later read may give whole; a malformed row stays malformed.
+func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]Session, unreadable []string, partial, cutKnown bool) {
 	sessions, unreadable = parseRows(whole, known)
 	for _, row := range cut {
 		name, _, named := strings.Cut(row, sep) // without a separator the name itself may be cut
@@ -114,7 +116,11 @@ func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]
 			partial = true
 			continue
 		}
-		if name != Internal && !slices.Contains(unreadable, name) {
+		if name == Internal {
+			continue
+		}
+		cutKnown = true
+		if !slices.Contains(unreadable, name) {
 			delete(sessions, name)
 			unreadable = append(unreadable, name)
 		}
@@ -127,7 +133,7 @@ func parseRead(whole, cut []string, known map[string]bool) (sessions map[string]
 		}
 	}
 	sort.Strings(unreadable)
-	return sessions, unreadable, partial
+	return sessions, unreadable, partial, cutKnown
 }
 
 // A range of literal bytes: the colon in [[:cntrl:]] would end a tmux format modifier.
@@ -191,9 +197,11 @@ type Session struct {
 	BellStamp  string    // changes on every bell
 	Activity   time.Time // the @admiral-activity stamp: SessionStart or any hook; zero before the first
 	PaneID     string    // the ship's own pane, so writes never land on a crew boat's
-	// Neither is part of set()'s event diff. Subagents is empty once the ship's pane is dead.
+	// Crew, Subagents and ClashedCrew are no part of set()'s event diff. Subagents is empty once the ship's pane is dead.
 	Crew      []Crew
 	Subagents []Subagent
+	// ClashedCrew names are claimed by two windows: neither is in Crew, and the name is still taken.
+	ClashedCrew []string
 	// PanePaths is every pane's current directory, by window then pane; a path is whatever the pane's process chose.
 	PanePaths []string
 	// Socket is the tmux server the session lives on; a Set fills it in.
@@ -217,6 +225,7 @@ const (
 	Resumed // the first read after a Reset
 	Reset   // the connection to tmux was lost: no sessions are known until it is back
 	Gone    // a Fleet tmux server is dead and stays dead until Ensure: Sessions holds the names it last held
+	Lagged  // events were dropped for a subscriber that did not keep up; read Snapshot to catch up
 )
 
 type Event struct {
@@ -250,6 +259,10 @@ type Host struct {
 	alwaysReset bool
 	// forward gets every event too; a Set merges them.
 	forward func(Event)
+	// focus, when set, hears every pane's state at each read.
+	focus      *focusDesk
+	moves      focusMoves
+	noFocusLog sync.Once
 	// onRead runs after each successful read.
 	onRead func()
 	// onFirst gets the first read's session names before anything can list them.
@@ -260,7 +273,7 @@ type Host struct {
 	order    []string
 	clashes  map[string]bool // crew names two windows claim, as last logged
 	unread   map[string]bool // sessions seen but unreadable (their row was malformed)
-	subs     map[chan Event]struct{}
+	subs     map[chan Event]*subscriber
 
 	cmdMu sync.Mutex // one command at a time on the control connection
 	stdin io.Writer
@@ -268,6 +281,8 @@ type Host struct {
 	queue []*inflight // command lists tmux has not finished answering, oldest first
 
 	lost bool // set by a failed connection, until the next successful read
+
+	deliverMu sync.Mutex // one delivery at a time, so a subscriber's Lagged precedes its later events
 
 	pollMu sync.Mutex // a read and publishing it, together, so reads land in order
 	wake   chan struct{}
@@ -283,7 +298,7 @@ func New(tmux, sock string) *Host {
 		}
 	}
 	return &Host{sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
-		subs: map[chan Event]struct{}{}, wake: make(chan struct{}, 1), ready: make(chan struct{})}
+		subs: map[chan Event]*subscriber{}, wake: make(chan struct{}, 1), ready: make(chan struct{})}
 }
 
 func (h *Host) Socket() string { return h.sock }
@@ -320,12 +335,15 @@ func (h *Host) Unreadable() []string {
 	return out
 }
 
+// subscriber is read only under deliverMu.
+type subscriber struct{ lagged bool }
+
 // Subscribe returns a channel of events. A subscriber that doesn't keep up
-// loses events rather than stalling the host; it should call Sessions to catch up.
+// loses events rather than stalling the host; it gets Lagged before its next event and should call Sessions to catch up.
 func (h *Host) Subscribe() (<-chan Event, func()) {
-	ch := make(chan Event, 256)
+	ch := make(chan Event, SubscriberBuffer)
 	h.mu.Lock()
-	h.subs[ch] = struct{}{}
+	h.subs[ch] = &subscriber{}
 	h.mu.Unlock()
 	return ch, func() {
 		h.mu.Lock()
@@ -396,7 +414,7 @@ func (h *Host) connect(ctx context.Context) error {
 		return err
 	}
 	p := &parser{replies: make(chan reply, 16), notify: func(line string) {
-		if strings.HasPrefix(line, "%sessions-changed") {
+		if strings.HasPrefix(line, "%sessions-changed") || h.moves.note(line) {
 			h.Refresh()
 		}
 	}}
@@ -418,9 +436,20 @@ func (h *Host) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, c := range []string{"set-option -g history-limit 10000", hook} {
+	for _, c := range []string{"set-option -g history-limit 10000", "set-option -g focus-events on", hook} {
 		if _, err := h.command(ctx, c); err != nil {
 			return err
+		}
+	}
+	if h.focus != nil {
+		v, err := h.command(ctx, "display-message -p '#{version}'")
+		if err != nil {
+			return err
+		}
+		if len(v) == 1 && !focusFormats(v[0]) {
+			h.noFocusLog.Do(func() {
+				log.Printf("admiral: tmux %s at %s cannot say which panes want focus reports (3.8 can), so none are sent", v[0], h.sock)
+			})
 		}
 	}
 	for ctx.Err() == nil {
@@ -485,6 +514,12 @@ func tmuxQuote(s string) string {
 }
 
 func (h *Host) poll(ctx context.Context) error {
+	_, err := h.read(ctx)
+	return err
+}
+
+// read is one poll; incomplete says a cut row left a known session unread, so the published sessions may lack a recent write.
+func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	h.pollMu.Lock()
 	defer h.pollMu.Unlock()
 	var known map[string]bool
@@ -500,19 +535,26 @@ func (h *Host) poll(ctx context.Context) error {
 		return h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
-	next, unreadable, partial := parseRead(rows, cut, known)
+	next, unreadable, partial, cutKnown := parseRead(rows, cut, known)
 	h.noteClashes(crewClashes(rows, known))
 	if h.onFirst != nil && !closed(h.ready) {
 		h.onFirst(slices.Collect(maps.Keys(next)))
 	}
 	h.set(next, unreadable, partial, true)
 	h.once.Do(func() { close(h.ready) })
+	if h.focus != nil {
+		// A failure here is the control connection's, which the next command reports.
+		if lines, err := h.command(ctx, "list-panes -a -F '"+paneStateFormat+"'"); err == nil {
+			// Taken after the rows, so every write tmux made before a noted move is answered by this pass.
+			h.focus.read(ctx, h.sock, lines, h.moves.take())
+		}
+	}
 	if h.onRead != nil {
 		h.onRead()
 	}
-	return nil
+	return cutKnown, nil
 }
 
 // inflight is a command list written to tmux and not yet fully answered.
@@ -532,6 +574,11 @@ func (s *inflight) take(r reply) {
 	}
 }
 
+var (
+	errNotConnected = errors.New("not connected")
+	errConnClosed   = errors.New("control connection closed")
+)
+
 func (h *Host) command(ctx context.Context, line string) ([]string, error) {
 	return h.commandList(ctx, line)
 }
@@ -545,7 +592,7 @@ func (h *Host) commandList(ctx context.Context, cmds ...string) ([]string, error
 	h.cmdMu.Lock()
 	defer h.cmdMu.Unlock()
 	if h.stdin == nil {
-		return nil, fmt.Errorf("not connected")
+		return nil, errNotConnected
 	}
 	line := strings.Join(cmds, " ; ")
 	if _, err := io.WriteString(h.stdin, line+"\n"); err != nil {
@@ -557,7 +604,7 @@ func (h *Host) commandList(ctx context.Context, cmds ...string) ([]string, error
 		select {
 		case r, ok := <-h.rep:
 			if !ok {
-				return nil, fmt.Errorf("control connection closed")
+				return nil, errConnClosed
 			}
 			head := h.queue[0]
 			if head.take(r); head.left == 0 {
@@ -615,9 +662,14 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 		}
 		sessions[name] = s
 	}
-	crew := parseCrew(rows, known)
+	crew, clashes := readCrew(rows, known)
+	clashed := map[string][]string{}
+	for _, c := range clashes {
+		i := strings.LastIndex(c, "/") // a session name may hold a slash, a crew name cannot
+		clashed[c[:i]] = append(clashed[c[:i]], c[i+1:])
+	}
 	for name, s := range sessions {
-		s.Crew, s.PanePaths = crew[name], paths[name]
+		s.Crew, s.PanePaths, s.ClashedCrew = crew[name], paths[name], clashed[name]
 		sessions[name] = s
 	}
 	for name := range bad {
@@ -717,17 +769,30 @@ func (h *Host) set(next map[string]Session, unreadable []string, partial, ok boo
 		h.order = append(h.order, n)
 	}
 	sort.Strings(h.order)
-	subs := make([]chan Event, 0, len(h.subs))
-	for ch := range h.subs {
-		subs = append(subs, ch)
+	subs := make(map[chan Event]*subscriber, len(h.subs))
+	for ch, sub := range h.subs {
+		subs[ch] = sub
 	}
 	h.mu.Unlock()
 
+	h.deliverMu.Lock()
+	defer h.deliverMu.Unlock()
 	for _, ev := range events {
-		for _, ch := range subs {
+		for ch, sub := range subs {
+			if sub.lagged {
+				select {
+				case ch <- Event{Kind: Lagged, Socket: h.sock}:
+					sub.lagged = false
+				default:
+				}
+			}
+			if sub.lagged {
+				continue
+			}
 			select {
 			case ch <- ev:
 			default:
+				sub.lagged = true
 			}
 		}
 		if forward != nil {
@@ -736,9 +801,9 @@ func (h *Host) set(next map[string]Session, unreadable []string, partial, ok boo
 	}
 }
 
-// ReadOnce uses no control connection, so it starts no tmux server. It passes -u because
+// readOnceUnbounded uses no control connection, so it starts no tmux server. It passes -u because
 // without a UTF-8 locale tmux prints the separator as "_" and every row is unreadable.
-func ReadOnce(tmux, sock string) ([]Session, error) {
+func readOnceUnbounded(tmux, sock string) ([]Session, error) {
 	return readOnce(context.Background(), tmux, sock)
 }
 
@@ -790,7 +855,7 @@ func readSessions(run func(args ...string) ([]string, error)) ([]Session, error)
 	if err != nil {
 		return nil, err
 	}
-	found, _, _ := parseRead(rows, cut, known)
+	found, _, _, _ := parseRead(rows, cut, known)
 	out := make([]Session, 0, len(found))
 	for _, s := range found {
 		out = append(out, s)

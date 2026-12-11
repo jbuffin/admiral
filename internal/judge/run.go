@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/textsafe"
 )
@@ -155,11 +156,10 @@ func Run(ctx context.Context, c Choice, call Call) (Reply, error) {
 	cmd.Dir = work
 	cmd.Env = scrub(c.Env)
 	cmd.Stdin = strings.NewReader(prompt)
-	capabilities.InOwnGroup(cmd)
 	cmd.WaitDelay = time.Second // a descendant holding the pipe open must not outlive the timeout
 	stdout, stderr := &cappedBuffer{}, &cappedBuffer{}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	runErr := cmd.Run()
+	runErr := childproc.New(cmd).Run()
 
 	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 		return Reply{}, &Failure{Kind: KindTimeout, Detail: fmt.Sprintf("%s did not answer within %s", c.Name, timeout)}

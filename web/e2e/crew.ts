@@ -58,6 +58,14 @@ export function seedCrew(a: Admiral, opts: { claude?: { executable: string; env:
   write(join(mem, 'cook', 'fleet.md'), '- 2026-11-10 (run-a): cook salts early\n');
 }
 
+/** Replaces a zulu member's fleet-scope saved lines with `count` of them and returns them, newest last. Call after `seedCrew`. */
+export function seedSavedLines(a: Admiral, member: string, count: number): { path: string; lines: string[] } {
+  const path = join(a.home, 'fleets', 'zulu', 'crew', 'memory', member, 'fleet.md');
+  const lines = Array.from({ length: count }, (_, i) => `2026-11-10 (run-a): ${member} saved fact ${i + 1}`);
+  write(path, lines.map((l) => `- ${l}\n`).join(''));
+  return { path, lines };
+}
+
 export const crewNote = (id: string, member: string, extra: Record<string, unknown> = {}) => ({ id, member, role: 'implementer', scope: 'fleet', note: `Fact ${id}`, replaces: null, ...extra });
 
 /**

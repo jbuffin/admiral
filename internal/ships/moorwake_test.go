@@ -94,11 +94,11 @@ func TestAMergedShipThatCannotBeWokenSailsOffAndNothingIsDecided(t *testing.T) {
 	}
 }
 
-func TestAShipWithNoValidResumeTextIsNotDecidedAndShowsNoWaiting(t *testing.T) {
+func TestAShipWithNoValidResumeTextIsDecidedForAConflictAndOfferedFix(t *testing.T) {
 	t.Parallel()
 	g := &pollGitHub{}
 	g.set(prSeven, reviewed())
-	g.set(prNine, reviewed())
+	g.set(prNine, conflicting())
 	f := mooredService(t, map[string]*pollGitHub{"work": g})
 	f.moorAged(t, "Nelson", "work", prSeven)
 	f.moor(t, "Hood", "work", prNine) // no resume text
@@ -108,8 +108,28 @@ func TestAShipWithNoValidResumeTextIsNotDecidedAndShowsNoWaiting(t *testing.T) {
 	if sh, _ := f.ship(t, "Nelson"); sh.Waiting != "Waiting for Admiral's terminal host" {
 		t.Errorf("a ship due a round with no terminal host: waiting = %q, want the terminal host line", sh.Waiting)
 	}
-	if sh, _ := f.ship(t, "Hood"); sh.Waiting != "" || !sh.NoResume {
-		t.Errorf("a ship with no resume text: waiting = %q, no_resume = %v, want no waiting line beside its no-resume note", sh.Waiting, sh.NoResume)
+	sh, _ := f.ship(t, "Hood")
+	if sh.Waiting != "" || !sh.NoResume {
+		t.Errorf("inside the debounce: waiting = %q, no_resume = %v, want no waiting line beside its no-resume note", sh.Waiting, sh.NoResume)
+	}
+	if sh.Fix == nil || sh.Fix.PR != prNine || len(sh.Fix.Problems) != 1 || !sh.Fix.Problems[0].Conflicts {
+		t.Fatalf("fix = %+v, want one for the conflict on %s", sh.Fix, prNine)
+	}
+	if f.wakeState(t, "Hood").PRs[prNine].Seen["conflict"].IsZero() {
+		t.Fatal("the conflict's first-seen time was not saved")
+	}
+	if err := moor.WriteWake(f.home, "Hood", moor.WakeState{PRs: map[string]moor.PRWake{
+		prNine: {Seen: map[string]time.Time{"conflict": time.Now().Add(-20 * time.Minute).UTC()}}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.s.PollMoored(context.Background())
+
+	if sh, _ := f.ship(t, "Hood"); sh.Waiting != "Waiting for Admiral's terminal host" {
+		t.Errorf("a due round with no terminal host: waiting = %q, want the terminal host line", sh.Waiting)
+	}
+	if st := f.wakeState(t, "Hood").PRs[prNine]; !st.RoundStart.IsZero() {
+		t.Errorf("wake state = %+v for a round that did not start, want none started", st)
 	}
 }
 

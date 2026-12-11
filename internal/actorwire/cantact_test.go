@@ -14,10 +14,13 @@ import (
 
 func TestTheServersGuardRefusesWritesDuringATurnThatCantActForThatFleetOnly(t *testing.T) {
 	running := map[string]bool{"work": true}
+	sender := "" // the ship whose message started the turn, if one did
 	guard := actorwire.Guard(actorwire.Deps{
-		FleetKeys:   func() []string { return []string{"work", "home"} },
-		ActorToken:  func(fleet string) string { return "tok-" + fleet },
-		TurnCantAct: func(fleet string) bool { return running[fleet] },
+		FleetKeys:  func() []string { return []string{"work", "home"} },
+		ActorToken: func(fleet string) string { return "tok-" + fleet },
+		TurnCantAct: func(fleet string) (bool, actor.ShipRef) {
+			return running[fleet], actor.ShipRef{Session: sender}
+		},
 	})
 	reached := 0
 	h := guard.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached++ }))
@@ -43,6 +46,10 @@ func TestTheServersGuardRefusesWritesDuringATurnThatCantActForThatFleetOnly(t *t
 	}
 	if rec := as("work", "GET", "/api/ships"); rec.Code != http.StatusOK {
 		t.Errorf("work's read during its turn: %d; want 200", rec.Code)
+	}
+	sender = "w-1"
+	if rec := as("work", "POST", "/api/ships/w-1/admiralbot-messages", `{"text":"hi"}`); rec.Code != http.StatusOK {
+		t.Errorf("work's reply to the ship whose message started the turn: %d %s; want 200", rec.Code, rec.Body)
 	}
 	running["work"] = false
 	if rec := as("work", "POST", "/api/chat/notes"); rec.Code != http.StatusOK {

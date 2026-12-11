@@ -58,6 +58,8 @@ type Set struct {
 	members map[string]*member
 	subs    map[chan Event]struct{}
 	late    map[string]bool // sessions a server already held when it was first read, past its bound
+	// lagSubs are subscribeLagged's, each with whether it has dropped an event since the last Lagged.
+	lagSubs map[chan Event]*subscriber
 }
 
 // member is one Fleet tmux server. Its fields below host are guarded by Set.mu.
@@ -109,11 +111,42 @@ func (s *Set) publishLocked(ev Event) {
 		default:
 		}
 	}
+	for ch, sub := range s.lagSubs {
+		if sub.lagged {
+			select {
+			case ch <- Event{Kind: Lagged}:
+				sub.lagged = false
+			default:
+				continue
+			}
+		}
+		select {
+		case ch <- ev:
+		default:
+			sub.lagged = true
+		}
+	}
+}
+
+// subscribeLagged is Subscribe for a subscriber that gets Lagged before any event that follows a drop.
+func (s *Set) subscribeLagged() (<-chan Event, func()) {
+	ch := make(chan Event, SubscriberBuffer)
+	s.mu.Lock()
+	if s.lagSubs == nil {
+		s.lagSubs = map[chan Event]*subscriber{}
+	}
+	s.lagSubs[ch] = &subscriber{}
+	s.mu.Unlock()
+	return ch, func() {
+		s.mu.Lock()
+		delete(s.lagSubs, ch)
+		s.mu.Unlock()
+	}
 }
 
 // Subscribe merges every member's events and the set's own Gone; a slow subscriber loses events, as with a Host.
 func (s *Set) Subscribe() (<-chan Event, func()) {
-	ch := make(chan Event, 256)
+	ch := make(chan Event, SubscriberBuffer)
 	s.mu.Lock()
 	s.subs[ch] = struct{}{}
 	s.mu.Unlock()
@@ -149,6 +182,7 @@ func (s *Set) probeServer(ctx context.Context, sock string) (probeResult, error)
 func (s *Set) newMember(sock string) *member {
 	h := New(s.tmux, sock)
 	h.home, h.pollEvery, h.retryEvery, h.alwaysReset, h.forward = s.home, s.pollEvery, s.retryEvery, true, s.publish
+	h.focus = s.station.focus
 	m := &member{host: h}
 	h.onRead = func() {
 		s.mu.Lock()

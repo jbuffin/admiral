@@ -34,7 +34,7 @@ func (s *Service) stackOf(source, layer string) (url, title string, lerr *launch
 
 // ClaimOrder resolves an order and holds it for a launch on another station.
 func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, lerr *launcher.Error) {
-	if !s.view().ReadFor("") {
+	if !s.Host.ReadFor("") {
 		return claim, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: NotKnownMsg, Wait: WaitHost, Cause: launcher.CauseHost}
 	}
 	id, stackTitle := ask.OrderID, ""

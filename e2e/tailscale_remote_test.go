@@ -223,6 +223,7 @@ func (r *tsRig) startOnce(mode bool, noBinary bool) *tsProc {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	holdAdmiral(t, r.home, cmd)
 	in := &instance{Home: r.home, listen: listen, Port: r.port, LocalURL: "http://127.0.0.1:" + r.port, cmd: cmd, done: make(chan struct{}), stderrBuf: out}
 	go func() { _ = cmd.Wait(); close(in.done) }()
 	t.Cleanup(func() { killHomeTmux(r.home) })

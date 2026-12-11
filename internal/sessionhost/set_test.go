@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ type fleetRig struct {
 	set         *Set
 	ctx         context.Context
 	stop        context.CancelFunc
+	ran         sync.WaitGroup // the station's and the set's Run, which end before tmuxRig kills the servers
 }
 
 func newFleetRig(t *testing.T) *fleetRig {
@@ -36,8 +38,20 @@ func newFleetRig(t *testing.T) *fleetRig {
 	set := NewSet(tmux, home, station)
 	set.pollEvery, set.retryEvery = testPoll, testPoll
 	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	return &fleetRig{t: t, tmux: tmux, home: home, stationSock: stationSock, station: station, set: set, ctx: ctx, stop: stop}
+	r := &fleetRig{t: t, tmux: tmux, home: home, stationSock: stationSock, station: station, set: set, ctx: ctx, stop: stop}
+	t.Cleanup(func() {
+		stop()
+		r.ran.Wait()
+	})
+	return r
+}
+
+// runBoth starts the station and the set under the rig's context.
+func (r *fleetRig) runBoth(fleets []string) {
+	station, set := r.station, r.set
+	r.ran.Add(2)
+	go func() { defer r.ran.Done(); station.Run(r.ctx) }()
+	go func() { defer r.ran.Done(); set.Run(r.ctx, fleets) }()
 }
 
 func (r *fleetRig) fleetSock(name string) string { return filepath.Join(r.home, "tmux", name+".sock") }
@@ -80,8 +94,7 @@ func (r *fleetRig) serve(sock string, names ...string) {
 // start runs the station and the set, and returns once the set is ready and has joined the servers that were there.
 func (r *fleetRig) start(fleets ...string) {
 	r.t.Helper()
-	go r.station.Run(r.ctx)
-	go r.set.Run(r.ctx, fleets)
+	r.runBoth(fleets)
 	for _, ch := range []<-chan struct{}{r.station.Ready(), r.set.Ready()} {
 		select {
 		case <-ch:
@@ -576,8 +589,7 @@ func TestAServerUnreadPastTheBoundHoldsOnlyWhoAsksAboutItAndIsNotEmpty(t *testin
 	fake.Mute(a)
 	r.set = NewSet(fake.Path, r.home, r.station)
 	r.set.ReadBound, r.set.pollEvery, r.set.retryEvery = 50*time.Millisecond, testPoll, testPoll
-	go r.station.Run(r.ctx)
-	go r.set.Run(r.ctx, nil)
+	r.runBoth(nil)
 
 	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 	defer cancel()

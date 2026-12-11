@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/conversation"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
@@ -55,7 +56,7 @@ func (s *Service) panePID(sh ships.Ship) (int, bool) {
 	if sess, ok := s.rowOf(sh.Session); ok && sess.PaneID != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		pid, err := s.serverOn(sess.Socket).ReadPanePID(ctx, sess.PaneID)
+		pid, err := s.Ships.Host.ReadPanePID(ctx, sessionhost.PaneID(sess.PaneID))
 		return pid, err == nil
 	}
 	return 0, false

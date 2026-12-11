@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -99,9 +99,9 @@ wait`, nil)
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for syscall.Kill(pid, 0) == nil {
+	for childproc.Alive(pid) {
 		if time.Now().After(deadline) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+			_ = childproc.KillPID(pid)
 			t.Fatalf("child %d outlived the timeout", pid)
 		}
 		time.Sleep(20 * time.Millisecond)

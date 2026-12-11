@@ -161,6 +161,8 @@ type Request struct {
 	TriggerID string `json:"-"`
 	// WorkerLaunched marks a ship started by an outside event, which gets the fleet's Guidance in its prompt.
 	WorkerLaunched bool `json:"-"`
+	// FromEvent marks a ship whose launch record carries an outside event, an accepted proposal's included; only the scheduler sets it.
+	FromEvent bool `json:"-"`
 	// Restricted launches the ship on the restricted profile at this level; empty is a normal launch.
 	Restricted standing.Restricted `json:"-"`
 	// EventText is the raw event; an event ship reads it from a file, never from its prompt.
@@ -188,6 +190,9 @@ func (r Request) Automated() bool {
 func (r Request) eventShip() bool {
 	return r.Restricted == "" && r.WorkerLaunched && (r.EventText != "" || r.Template != "")
 }
+
+// startedByEvent is every ship the server refuses a message from as an outside event's, so none is told how to send one.
+func (r Request) startedByEvent() bool { return r.FromEvent || r.eventShip() }
 
 // ChatOption is the chat:<fleet>:<id> key the ship stores, so a fleet's message ids never meet another's;
 // an anyway launch stores none, so it never holds its message.
@@ -258,23 +263,27 @@ type Launched struct {
 	Options map[string]string // without the @admiral- prefix
 }
 
-// Fleets is what a launch needs from the set of Fleet tmux servers.
+// Fleets is what a launch needs from the session host over the Fleet servers.
 type Fleets interface {
-	Ensure(ctx context.Context, socket string) error
-	// AwaitRead waits for the server on socket, and only up to a bound for the others.
-	AwaitRead(ctx context.Context, socket string) error
+	EnsureFleet(ctx context.Context, fleet string) error
+	// AwaitRead waits for the fleet's server, and only up to a bound for the others.
+	AwaitRead(ctx context.Context, fleet string) error
 	Snapshot() (sessions []sessionhost.Session, lost map[string]bool)
-	SocketsOf(name string) []string
 }
 
-var _ Fleets = (*sessionhost.Set)(nil)
+var _ Fleets = sessionhost.SessionHost(nil)
 
 type Launcher struct {
 	Tmux   string // the tmux binary
 	Socket string
-	Home   string // $ADMIRAL_HOME
-	Port   string // the port Admiral listens on; the chat's ADMIRAL_PORT
-	Build  string // this Admiral's version and commit, recorded on a chat session
+	// Ops is the session host's calls. Crew windows need it; a start without one reaches the server it picked.
+	Ops sessionhost.Ops
+	// Sessions lists the host's ships, whose names count as taken beside tmux's own list.
+	// Transitional: nil leaves only tmux's list, and goes once every caller sets it.
+	Sessions func() ([]sessionhost.Session, error)
+	Home     string // $ADMIRAL_HOME
+	Port     string // the port Admiral listens on; the chat's ADMIRAL_PORT
+	Build    string // this Admiral's version and commit, recorded on a chat session
 	// BeforeChat runs just before the chat's session is created, when the launcher's
 	// checks have passed: the chat service withdraws that fleet's old chat questions there.
 	BeforeChat func(fleet string)
@@ -535,6 +544,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 	prompt = l.withGuidance(req, prompt)
 	prompt = withScoutContract(req, prompt)
+	prompt = withMessageLines(req, prompt)
 	localOnly := LocalOnly(req.Dir)
 	if req.Drafting && localOnly {
 		return nil, refuse(http.StatusBadRequest, "campaigns need a GitHub repo, and %s has no GitHub origin", req.Dir)
@@ -603,7 +613,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if serr != nil {
 		return nil, serr
 	}
-	if serr := l.viewReady(sock); serr != nil {
+	if serr := l.viewReady(fleet.Key); serr != nil {
 		return nil, serr
 	}
 	name, session, err := l.holdName(req, branchDir)
@@ -756,7 +766,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			log.Printf("admiral: could not start the permission log of %s: %v", session, err)
 		}
 	}
-	if err := l.createSession(sock, session, req.Dir, opts, paneOpts, env, unset, argv, true); err != nil {
+	if err := l.createSession(sock, fleet.Key, session, req.Dir, opts, paneOpts, env, unset, argv, true); err != nil {
 		if runCrew != "" {
 			home, _ := filepath.Abs(l.Home)
 			_ = removeRunCrew(home, session)
@@ -794,7 +804,7 @@ func (l *Launcher) startOn(fleet string) (string, *Error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
-	if err := l.Fleets.Ensure(ctx, sock); err != nil {
+	if err := l.Fleets.EnsureFleet(ctx, fleet); err != nil {
 		return "", refuse(http.StatusServiceUnavailable, "the fleet's tmux server cannot be started: %s", err)
 	}
 	return sock, nil
@@ -816,15 +826,15 @@ func (l *Launcher) FleetServer(fleet string) (string, *Error) {
 	return sock, nil
 }
 
-// viewReady waits until the station and the server on sock have been read: before that, a live name there can be
+// viewReady waits until the station and the fleet's server have been read: before that, a live name there can be
 // unlisted. Another fleet's server holds it only up to the view's bound.
-func (l *Launcher) viewReady(sock string) *Error {
+func (l *Launcher) viewReady(fleet string) *Error {
 	if l.Fleets == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
-	if err := l.Fleets.AwaitRead(ctx, sock); err != nil {
+	if err := l.Fleets.AwaitRead(ctx, fleet); err != nil {
 		return refuse(http.StatusServiceUnavailable, "Admiral has not finished reading its tmux servers")
 	}
 	return nil
@@ -848,9 +858,9 @@ func (l *Launcher) dropDead(session string) {
 	st.mu.Unlock()
 	for s, h := range made {
 		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		gone := sessionhost.NewServer(l.Tmux, h.sock).SessionGone(ctx, s)
+		has, err := sessionhost.OpenAt(l.Tmux, h.sock).HasSession(ctx, s)
 		cancel()
-		if !gone {
+		if has || err != nil { // no answer in time is not gone
 			continue
 		}
 		st.mu.Lock()
@@ -875,6 +885,18 @@ func (l *Launcher) holdName(req Request, branchDir string) (name, session string
 	}
 	st.picked[session] = &nameHold{}
 	return name, session, nil
+}
+
+// socketsOf is the servers whose rows include the session, a lost one's held rows among them.
+func (l *Launcher) socketsOf(session string) []string {
+	var out []string
+	rows, _ := l.Fleets.Snapshot()
+	for _, r := range rows {
+		if r.Name == session && !slices.Contains(out, r.Socket) {
+			out = append(out, r.Socket)
+		}
+	}
+	return out
 }
 
 // releaseName gives the name back once the live names show its session, or the launch made none. A view that does not
@@ -914,7 +936,7 @@ func (l *Launcher) syncOn(sock string) {
 func (l *Launcher) liveNames() (sessions, shipNames map[string]bool, err error) {
 	sessions, shipNames = map[string]bool{}, map[string]bool{}
 	if l.Fleets == nil {
-		rows, err := l.server().SessionRows()
+		rows, err := l.sessionRows()
 		if err != nil {
 			return nil, nil, refuse(http.StatusInternalServerError, "tmux could not list its sessions: %s", err)
 		}
@@ -1190,7 +1212,7 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 }
 
 // ownedEnv is every name a launch owns: it sets the ones it needs and unsets the rest.
-var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, SearchRootsEnv, CloneRootEnv}
+var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, EventShipEnv, SearchRootsEnv, CloneRootEnv}
 
 // ownedEnvFor is the owned names this launch sets, with their values.
 func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string]string, error) {
@@ -1209,6 +1231,9 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 			return nil, refuse(http.StatusBadRequest, "a scout's directory cannot be resolved: %v", err)
 		}
 		ours[ScoutEnv] = resolved
+	}
+	if req.startedByEvent() {
+		ours[EventShipEnv] = "1"
 	}
 	if req.Context != "" {
 		ours["ADMIRAL_CONTEXT"] = env["ADMIRAL_CONTEXT"]
@@ -1351,8 +1376,19 @@ func taken(shipNames, sessions map[string]bool, kept func(session string) bool) 
 	}
 }
 
-func (l *Launcher) createSession(sock, session, dir string, opts, paneOpts [][2]string, env map[string]string, unset, argv []string, anchor bool) error {
-	err := sessionhost.NewServer(l.Tmux, sock).StartSession(sessionhost.SessionSpec{Name: session, Dir: dir, Options: opts, PaneOptions: paneOpts, Env: env, Unset: unset, Argv: argv, Anchor: anchor})
+func (l *Launcher) createSession(sock, fleet, session, dir string, opts, paneOpts [][2]string, env map[string]string, unset, argv []string, anchor bool) error {
+	spec := sessionhost.SessionSpec{Name: session, Dir: dir, Options: opts, PaneOptions: paneOpts, Env: env, Unset: unset, Argv: argv, Anchor: anchor}
+	// The host routes a start by its fleet; without one, as in the CLI, the server on sock is reached directly.
+	ops := l.Ops
+	if ops == nil {
+		ops = sessionhost.OpenAt(l.Tmux, sock)
+	} else if l.Fleets != nil {
+		spec.Fleet = fleet
+	}
+	// A server that never answers must not hold the launch.
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	_, err := ops.StartSession(ctx, spec)
 	var limit *sessionhost.LimitError
 	if errors.As(err, &limit) {
 		return refuse(http.StatusBadRequest, "%s", limit.Msg)
@@ -1363,7 +1399,25 @@ func (l *Launcher) createSession(sock, session, dir string, opts, paneOpts [][2]
 	return nil
 }
 
-func (l *Launcher) server() sessionhost.Server { return sessionhost.NewServer(l.Tmux, l.Socket) }
+// sessionRows are (session name, @admiral-name) pairs taken by live sessions: tmux's own list, since the snapshot leaves out a session with only crew panes, and the snapshot's names. A server that is not running has none.
+func (l *Launcher) sessionRows() ([][2]string, error) {
+	var sessions []sessionhost.Session
+	if l.Sessions != nil {
+		var err error
+		// A host not connected yet has no snapshot, and tmux's list still counts.
+		if sessions, err = l.Sessions(); err != nil && !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			return nil, err
+		}
+	}
+	rows, err := sessionhost.SessionRowsAt(l.Tmux, l.Socket)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sessions {
+		rows = append(rows, [2]string{s.Name, s.Options["name"]})
+	}
+	return rows, nil
+}
 
 // ContextFile is the path ADMIRAL_CONTEXT names, beside the report: the ship-context document of a woken ship.
 // ok is false for a session name that would reach outside reports/.

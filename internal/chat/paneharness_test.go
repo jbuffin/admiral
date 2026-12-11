@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // The flush, the scheduled reset and New chat's clear are typed into the pane that is running, so they follow the
@@ -33,10 +33,8 @@ func hostedChat(t *testing.T, harness string) (*Service, *fleetChat) {
 	// A Codex chat counts as on only once its probes passed.
 	cfg.ChatProbe = fakeProbes{"work/codex/bot.mcp_fence": {"passed", ""}, "work/codex/bot.config_home": {"passed", ""}}.probe
 	svc.Config = func() *config.Config { return cfg }
-	svc.Host = sessionhost.New(l.Tmux, l.Socket)
-	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
-	go svc.Host.Run(ctx)
+	svc.Host, _ = sessionhost.StartAt(l.Tmux, l.Socket)
+	tmuxtest.Go(t, svc.Host.Run)
 	select {
 	case <-svc.Host.Ready():
 	case <-time.After(10 * time.Second):
@@ -182,7 +180,7 @@ func TestNewChatClearsOnlyASessionStartedByTheRunningBuild(t *testing.T) {
 func pasted(t *testing.T, svc *Service, fc *fleetChat) bool {
 	t.Helper()
 	sess, _ := fc.session()
-	out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "capture-pane", "-p", "-J", "-t", sess.PaneID).CombinedOutput()
+	out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "capture-pane", "-p", "-J", "-t", sessionhost.TmuxPane(sess.PaneID)).CombinedOutput()
 	if err != nil {
 		t.Fatalf("capture-pane: %v: %s", err, out)
 	}
@@ -344,7 +342,7 @@ func TestASwitchSavedDuringTheFlushWaitSendsThePaneNoResetCommand(t *testing.T) 
 	go endFlushTurn(t, svc, fc, path, func() { switchTo("codex") })
 	fc.scheduledReset(ResetDaily, svc.PromptKey("work"), time.Time{})
 	sess, _ := fc.session()
-	out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "capture-pane", "-p", "-J", "-t", sess.PaneID).CombinedOutput()
+	out, err := exec.Command(svc.Tmux, "-S", svc.Socket, "capture-pane", "-p", "-J", "-t", sessionhost.TmuxPane(sess.PaneID)).CombinedOutput()
 	if err != nil {
 		t.Fatal(err)
 	}
