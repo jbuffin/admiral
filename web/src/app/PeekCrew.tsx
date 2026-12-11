@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import type { Entry } from './inbox';
 import { byScope, createNoteDecisions, crewMemberFold, missionFold, type MissionItem, type CrewMemberItem, type CrewNote, type NoteEdit, type NoteScope, type SavedChange, type Sent, markHidden, noteEditProblems, NOTE_MAX, overCapScopes, readCrewMember, readCrewNotes, SAVED_MAX, savedLines, scopeKey } from './crewItems';
 import { Actions, Button } from './Button';
@@ -6,6 +6,7 @@ import { MarkdownView } from './MarkdownView';
 import { crewApi, type CrewData, normalizeCrew, splitNote } from './crew';
 import { call } from './api';
 import { localFleet } from './fleetAddress';
+import { usePollUntil } from './hooks/poll';
 import { type Acting, itemKey } from './PeekItem';
 
 // Every string below was written by a ship and never renders as HTML: markdown goes through MarkdownView, whose renderer parses no raw HTML.
@@ -30,15 +31,17 @@ export function useCrewNotes(entry: Entry) {
   // The crew route is not relayed, so another station's saved lines can't be read.
   const fleet = item.fleet ? localFleet({ station: entry.station, key: item.fleet }) : null;
   const [read, setRead] = useState<CrewData | 'failed'>();
-  useEffect(() => {
-    if (!fleet) return;
-    let live = true;
-    void call<Record<string, unknown>>('GET', crewApi(fleet, '')).then((r) => {
+  // One read: the tick answers true, so nothing polls.
+  usePollUntil(
+    async (isLive) => {
+      const r = await call<Record<string, unknown>>('GET', crewApi(fleet!, ''));
       const data = r.ok ? normalizeCrew(r.data ?? {}) : null;
-      if (live) setRead(data && data.errors.length === 0 ? data : 'failed');
-    });
-    return () => void (live = false);
-  }, [fleet?.key]);
+      if (isLive()) setRead(data && data.errors.length === 0 ? data : 'failed');
+      return true;
+    },
+    [fleet?.key],
+    { everyMs: 1000, active: !!fleet },
+  );
   const crew = raw !== undefined && !fleet ? ('failed' as const) : read;
   return { item, d, drafts, setDrafts, marks, setMarks, replacing, setReplacing, sent, crew, changed: () => setRev((n) => n + 1) };
 }
@@ -227,9 +230,10 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
 
   const refusedLine = acting.saved === undefined ? undefined : sent.current.saved[acting.saved];
 
-  // A refusal opens the groups that hold what it names.
-  useEffect(() => {
-    if (!acting.error) return;
+  // A refusal opens the groups that hold what it names, once, so they can be closed again.
+  const [opened, setOpened] = useState('');
+  if (opened !== acting.error) {
+    setOpened(acting.error);
     const note = checked.find((n) => n.id === acting.note);
     if (note?.check === 'covered') setSavedOpen(true);
     const named: NoteScope[] = [...(acting.over_cap ?? []), ...(refusedLine ? [refusedLine] : []), ...(note ? [note] : [])];
@@ -241,7 +245,7 @@ export function CrewNotesBody({ entry, acting, state, decided: closeRemove }: { 
       }
       return next;
     });
-  }, [acting.error]);
+  }
 
   const editing = checked.some((n) => drafts[n.id] !== undefined);
   const why = editing
