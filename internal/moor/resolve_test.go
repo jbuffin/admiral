@@ -123,6 +123,58 @@ func TestAStackBaseNameWithUnusualCharactersIsNotTyped(t *testing.T) {
 	}
 }
 
+func TestTheMooredPromptForAStackThatConflictsWithItsBaseRebasesFromTheBottom(t *testing.T) {
+	got := MooredResolvePrompt([]string{resolveLower, resolveUpper},
+		[]PRProblems{{PR: resolveUpper, ConflictsWithBase: "release-7"}}, 1)
+
+	wantResolvePrompt(t, got, "bottom layer", "`origin/release-7`", "--force-with-lease", "every layer")
+	if strings.Contains(got, "origin/<baseRefName>") {
+		t.Errorf("prompt rebases each PR onto its own base, which for the top is the layer below: %q", got)
+	}
+}
+
+func TestTheMooredPromptForAStackWithAnUntypableBaseUsesTheBottomPRsBase(t *testing.T) {
+	got := MooredResolvePrompt([]string{resolveLower, resolveUpper},
+		[]PRProblems{{PR: resolveUpper, ConflictsWithBase: "ma\u200bin"}}, 1)
+
+	wantResolvePrompt(t, got, "bottom layer", "`origin/<its baseRefName>`")
+	if strings.Contains(got, "ma\u200bin") {
+		t.Errorf("prompt holds the base name: %q", got)
+	}
+}
+
+func TestTheMooredPromptForAConflictingPRRebasesOntoItsOwnBase(t *testing.T) {
+	got := MooredResolvePrompt([]string{resolveLower}, []PRProblems{{PR: resolveLower, Conflicts: true}}, 1)
+
+	wantResolvePrompt(t, got, "`origin/<baseRefName>`")
+	if strings.Contains(got, "bottom layer") {
+		t.Errorf("prompt tells a single PR to rebase a stack: %q", got)
+	}
+}
+
+func TestTheResolvePromptsListOnlyPlainPRURLs(t *testing.T) {
+	ghes := "https://github.example.com/acme_co/widgets/pull/3"
+	prs := []string{
+		resolveLower, ghes,
+		"https://github.com/acme\u00a0now/widgets/pull/4",
+		"https://github.com/acme\u2028now/widgets/pull/5",
+		"https://github.com/acme/widgets;now/pull/6",
+	}
+	for name, got := range map[string]string{
+		"live ship":   ResolvePrompt(prs, nil),
+		"moored ship": MooredResolvePrompt(prs, nil, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(got, resolveLower) || !strings.Contains(got, ghes) {
+				t.Errorf("prompt lacks a plain URL: %q", got)
+			}
+			if strings.Contains(got, "now") {
+				t.Errorf("prompt holds a URL that is not plain: %q", got)
+			}
+		})
+	}
+}
+
 func TestAShipIsPromptedTwiceThenMoored(t *testing.T) {
 	conflicts := []PRProblems{{PR: resolveLower, Conflicts: true}}
 	for _, c := range []struct {

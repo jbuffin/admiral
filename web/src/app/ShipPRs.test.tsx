@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MooredPR, PRDetail, Ship } from './api';
 import { PRTab } from './ShipPRs';
@@ -70,6 +70,20 @@ test('a layer of a GitHub stack gets no Update branch, since the stack is update
   render(<PRTab ship={ship('upd-stack', behindPR)} />);
   await screen.findByText('Add the thing');
   expect(screen.queryByRole('button', { name: 'Update branch' })).toBeNull();
+});
+
+test('a ship with no resume text offers Fix PR for its conflict, shows the command and posts the fix', async () => {
+  const sent = serve(detail({ mergeable: 'CONFLICTING', merge_state: 'DIRTY' }));
+  const conflicting: MooredPR = { ...behindPR, behind: false, conflicts: true, mergeable: 'CONFLICTING', merge_reasons: ['conflicts'] };
+  const command = `Admiral: rebase ${URL7}, which has a merge conflict.`;
+  render(<PRTab ship={{ ...ship('fix-no-resume', conflicting), fix: { pr: URL7, command, problems: [{ pr: URL7, conflicts: true }] } }} />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Fix PR' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Fix PR' }));
+  expect(dialog.getByText(command)).toBeTruthy();
+  fireEvent.click(dialog.getByRole('button', { name: 'Fix PR' }));
+
+  await waitFor(() => expect(posts(sent).map((s) => s.path)).toEqual(['/api/v1/ships/fix-no-resume/fix']));
 });
 
 test('a PR that is not behind gets no Update branch', async () => {
