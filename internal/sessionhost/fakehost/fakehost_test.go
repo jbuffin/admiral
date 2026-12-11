@@ -191,3 +191,85 @@ func TestJoinSaysThereIsNoTerminal(t *testing.T) {
 		t.Errorf("Join = %v, want an error that says the fake has no terminal", err)
 	}
 }
+
+// The fake refuses a fleet as tmux opened without fleets does.
+func TestStartSessionOnAFleetIsRefused(t *testing.T) {
+	h, ctx := running(t)
+	_, err := h.StartSession(ctx, sessionhost.SessionSpec{Name: "adrift", Fleet: "north", Dir: t.TempDir(), Argv: []string{"claude"}})
+	if err == nil || !strings.Contains(err.Error(), "opened without fleets") {
+		t.Errorf("StartSession on a fleet = %v, want it refused as opened without fleets", err)
+	}
+	if has, err := h.HasSession(ctx, "adrift"); has || err != nil {
+		t.Errorf("HasSession = %v, %v; want no session", has, err)
+	}
+}
+
+func TestReadsOfAnotherServersTargetAreUnavailable(t *testing.T) {
+	h, ctx := running(t)
+	start(t, ctx, h, "here")
+	elsewhere := sessionhost.Target{Session: "here", Socket: "/elsewhere"}
+	_, one := h.ReadOption(ctx, elsewhere, "name")
+	_, many := h.ReadOptions(ctx, elsewhere, []string{"name"})
+	for call, err := range map[string]error{"ReadOption": one, "ReadOptions": many} {
+		if !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("%s on another server = %v, want ErrHostUnavailable", call, err)
+		}
+	}
+}
+
+// tmux sends a crew boat's writes quoted inside one gated command, which is what its limit measures.
+func TestACrewOnlyBatchIsMeasuredAsTmuxSendsIt(t *testing.T) {
+	h, ctx := running(t)
+	pane := start(t, ctx, h, "crewed")
+	write := func(size int, crewOnly bool) error {
+		return h.SetPaneBatches(ctx, []sessionhost.PaneBatch{{Pane: pane, CrewOnly: crewOnly,
+			Options: []sessionhost.Option{{Name: "title", Value: strings.Repeat("v", size)}}}})
+	}
+	// Under the message limit bare, over it once quoted and gated.
+	const nearly = sessionhost.MaxMessage - 60
+	if err := write(nearly, false); err != nil {
+		t.Errorf("a bare batch of %d bytes = %v, want it written", nearly, err)
+	}
+	var limit *sessionhost.LimitError
+	if err := write(nearly, true); !errors.As(err, &limit) {
+		t.Errorf("a crew-only batch of %d bytes = %v, want a LimitError", nearly, err)
+	}
+	if err := write(100, true); err != nil {
+		t.Errorf("a small crew-only batch = %v, want it taken", err)
+	}
+}
+
+func TestATargetWithAPaneAndASocketIsAUsageError(t *testing.T) {
+	h, ctx := running(t)
+	pane := start(t, ctx, h, "both")
+	both := sessionhost.Target{Pane: pane, Socket: "/elsewhere"}
+	_, read := h.ReadOption(ctx, both, "name")
+	for call, err := range map[string]error{"ReadOption": read,
+		"SetOptions": h.SetOptions(ctx, both, []sessionhost.Option{{Name: "title", Value: "x"}}),
+		"KillTarget": h.KillTarget(ctx, both)} {
+		if err == nil || errors.Is(err, sessionhost.ErrHostUnavailable) || !strings.Contains(err.Error(), "takes no Socket") {
+			t.Errorf("%s of a pane and a socket = %v, want a usage error", call, err)
+		}
+	}
+}
+
+func TestRefusalsComeInTmuxsOrder(t *testing.T) {
+	h, ctx := running(t)
+	big := []sessionhost.Option{{Name: "title", Value: strings.Repeat("v", sessionhost.MaxMessage)}}
+	nobody := sessionhost.SessionTarget("nobody")
+	if _, err := h.StartPane(ctx, "nobody", sessionhost.PaneSpec{Name: "boat"}); !errors.Is(err, sessionhost.ErrNoSession) {
+		t.Errorf("StartPane with neither session nor PATH = %v, want ErrNoSession", err)
+	}
+	if err := h.SetOptions(ctx, nobody, big); !errors.Is(err, sessionhost.ErrNoSession) {
+		t.Errorf("an oversized write to a missing session = %v, want ErrNoSession", err)
+	}
+	var limit *sessionhost.LimitError
+	if err := h.SetOptions(ctx, sessionhost.PaneTarget(h.MissingPane()), big); !errors.As(err, &limit) {
+		t.Errorf("an oversized write to a missing pane = %v, want a LimitError", err)
+	}
+	for what, target := range map[string]sessionhost.Target{"a missing session": nobody, "another server": {Session: "nobody", Socket: "/elsewhere"}} {
+		if err := h.SetOptions(ctx, target, nil); err != nil {
+			t.Errorf("no options for %s = %v, want nil", what, err)
+		}
+	}
+}
