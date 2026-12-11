@@ -101,7 +101,7 @@ func readCrew(rows []string, known map[string]bool) (map[string][]Crew, []string
 			opt[n] = f[fixedFields+i]
 		}
 		c := Crew{Session: f[0], Name: tail[0], Harness: opt["harness"], Dir: opt["dir"], Launched: opt["launched"],
-			State: CrewState(f[1] == "1", f[6]), PaneID: tail[1], WindowID: tail[2]}
+			State: CrewState(paneEnded(f), f[6]), PaneID: tail[1], WindowID: tail[2]}
 		if CrewName.MatchString(tail[4]) { // option text is untrusted
 			c.Role = tail[4]
 		}
@@ -153,7 +153,7 @@ func ReadCrew(tmux, sock, session string) ([]Crew, error) {
 	}
 	rows, _, err := readRows(func(nonce string) ([]string, error) { // a boat still cut is left out
 		return run("list-panes", "-s", "-t", "="+session+":", "-F", rowFormat(nonce))
-	})
+	}, func() { _, _ = run(reapArgs...) })
 	if err != nil {
 		return nil, err
 	}

@@ -198,6 +198,9 @@ func TestParseRowsFoldsCrewWithoutLeaking(t *testing.T) {
 	row := func(name, crew, state, dead string, opts string) string {
 		f := make([]string, fixedFields+len(optionNames)+tailFields)
 		f[0], f[1], f[6] = name, dead, state
+		if dead == "1" {
+			f[2] = "0"
+		}
 		for i, n := range optionNames {
 			f[fixedFields+i] = opts
 			if n == "name" {

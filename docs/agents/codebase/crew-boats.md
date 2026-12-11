@@ -47,6 +47,7 @@ Crew boats (teammates): the CLI, tmux options, the lead rule, subagent marks, op
     - `hook.go`'s crew read and the launcher's name checks read raw options of their own.
     - A boat dropped by (3) leaves `crew[]`: its bridge closes, its needs-you leaves the ship's wire status, and no inbox item or closed push is made for it.
     - A crew bridge also ends on tmux's `%window-close` / `%unlinked-window-close` for its window.
+    - **A pane has ended only when tmux has its exit status or signal** (`paneEnded`). `pane_dead` alone means the pty closed, and an empty status is not exit 0. tmux 3.4 and 3.5a (Ubuntu's, built with utempter) can lose the child's `SIGCHLD` and leave the pane that way for good, so `readRows` then runs `run-shell true`, whose own exit makes tmux reap, and reads once more.
     - `admiral attach` reads the sessions through `sessionhost.Open` and targets `=<session>:^` or `=<session>:<window id>`.
 - Crew boats and subagents on the wire.
   - Words: `crew` is the crew boats that are teammates (crew windows), `subagents` the subagent marks; GLOSSARY.md's "crew boat" covers both.

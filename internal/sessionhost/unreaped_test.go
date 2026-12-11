@@ -97,6 +97,18 @@ func TestACrewPaneWithNoStatusAndNoSignalIsNotAnchored(t *testing.T) {
 	}
 }
 
+// The reap is sent in the middle of a read, so a second or missing reply would shift every later one.
+func TestTheReapAnswersOnceOverTheControlConnection(t *testing.T) {
+	t.Parallel()
+	h, ctx := testHost(t)
+	if got, err := h.command(ctx, strings.Join(reapArgs, " ")); err != nil || len(got) != 0 {
+		t.Fatalf("reap = %q, %v; want an empty reply", got, err)
+	}
+	if got, err := h.command(ctx, "display-message -p after"); err != nil || !slices.Equal(got, []string{"after"}) {
+		t.Errorf("the next command = %q, %v; want its own reply [after]", got, err)
+	}
+}
+
 func TestAOneShotReadHasTmuxReapADeadPane(t *testing.T) {
 	t.Parallel()
 	status := ""

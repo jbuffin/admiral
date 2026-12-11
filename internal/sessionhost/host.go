@@ -92,8 +92,30 @@ func ownRows(rows []string, nonce string) (whole, cut []string) {
 // tmux 3.8 stops a format after 100ms, so a stalled server returns rows cut short; read again.
 const rowReads = 3
 
-// readRows calls read with a fresh nonce until no row is cut, rowReads times at most.
-func readRows(read func(nonce string) ([]string, error)) (whole, cut []string, err error) {
+// reapArgs is any job of the server's own: its exit makes tmux reap every child that has ended.
+var reapArgs = []string{"run-shell", "true"}
+
+// paneEnded says tmux knows how a row's process ended; pane_dead alone only says the pty closed.
+func paneEnded(f []string) bool { return f[1] == "1" && (f[2] != "" || f[3] != "") }
+
+// unreaped is a row for a closed pty with no exit; tmux before 3.6 stays so when utempter drops the SIGCHLD.
+func unreaped(row string) bool {
+	f := strings.Split(row, sep)
+	return len(f) > 3 && f[1] == "1" && !paneEnded(f)
+}
+
+// readRows is readUncut, read once more after reap if a pane's exit was not yet collected.
+func readRows(read func(nonce string) ([]string, error), reap func()) (whole, cut []string, err error) {
+	whole, cut, err = readUncut(read)
+	if err == nil && slices.ContainsFunc(whole, unreaped) {
+		reap()
+		return readUncut(read)
+	}
+	return whole, cut, err
+}
+
+// readUncut calls read with a fresh nonce until no row is cut, rowReads times at most.
+func readUncut(read func(nonce string) ([]string, error)) (whole, cut []string, err error) {
 	for range rowReads {
 		nonce := newNonce()
 		rows, err := read(nonce)
@@ -534,7 +556,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 			known[n] = true
 		}
 		return h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
-	})
+	}, func() { _, _ = h.command(ctx, strings.Join(reapArgs, " ")) }) // a pane left unreaped reads as running, and the next poll asks again
 	if err != nil {
 		return false, err
 	}
@@ -640,7 +662,7 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 		if f[fixedFields+len(optionNames)] != "" {
 			continue // a crew boat's pane: its window options shadow the ship's
 		}
-		s := Session{Name: name, PaneDead: f[1] == "1", Signal: f[3], BellStamp: f[5], State: f[6], Reason: f[7],
+		s := Session{Name: name, PaneDead: paneEnded(f), Signal: f[3], BellStamp: f[5], State: f[6], Reason: f[7],
 			Options: map[string]string{}, PaneID: f[fixedFields+len(optionNames)+1]}
 		if !s.PaneDead {
 			s.Subagents = DecodeSubagents(f[fixedFields+len(optionNames)+6])
@@ -852,7 +874,7 @@ func readSessions(run func(args ...string) ([]string, error)) ([]Session, error)
 	}
 	rows, cut, err := readRows(func(nonce string) ([]string, error) {
 		return run("list-panes", "-a", "-F", rowFormat(nonce))
-	})
+	}, func() { _, _ = run(reapArgs...) })
 	if err != nil {
 		return nil, err
 	}
