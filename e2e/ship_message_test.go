@@ -115,8 +115,8 @@ func TestShipMessageReachesAdmiralBot(t *testing.T) {
 		got, _ := io.ReadAll(res.Body)
 		return res.StatusCode, string(got)
 	}
-	if code, got := post(mcp.Servers["admiral"].Env["ADMIRAL_ACTOR_TOKEN"]); code != http.StatusForbidden {
-		t.Errorf("AdmiralBot posting a ship message = %d %s, want 403", code, got)
+	if code, got := post(mcp.Servers["admiral"].Env["ADMIRAL_ACTOR_TOKEN"]); code != http.StatusForbidden || !strings.Contains(got, "is not one of its routes") {
+		t.Errorf("AdmiralBot posting a ship message = %d %s, want the guard's 403", code, got)
 	}
 	if got := messages(); len(got) != 1 {
 		t.Errorf("%d ship messages after AdmiralBot's attempt, want 1", len(got))

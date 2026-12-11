@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -487,4 +489,49 @@ func TestAShipMessageTurnCannotAct(t *testing.T) {
 	}
 	turns.turnEnds()
 	turns.tickUntil("the gate opening after the turn", func() bool { return !turns.svc.TurnCantAct("work") })
+}
+
+func TestShipTextCarriesNothingTheEngineerCannotSee(t *testing.T) {
+	t.Parallel()
+	hidden := "\u200b\u200c\u200d\u200e\u200f\u061c\ufeff\U000e0000\U000e0049\U000e007f"
+	// The neighbors of each stripped range stay.
+	const seen = "\u200a\u2010\u061b\u061d\U000e0080"
+	if got := cleanShipText("Build" + hidden + " finished " + seen + "."); got != "Build finished "+seen+"." {
+		t.Errorf("cleanShipText = %+q, want the hidden characters gone and %+q kept", got, seen)
+	}
+}
+
+func TestAShipMessageIsAcceptedAgainExactlyTenMinutesAfterTheFirst(t *testing.T) {
+	t.Parallel()
+	r := newShipMessageRig(t)
+	for range 5 {
+		r.accept("calm-otter", "%7", "message")
+		r.read()
+	}
+	r.at(10*time.Minute - time.Nanosecond)
+	if code, _ := r.send("a moment early"); code != http.StatusTooManyRequests {
+		t.Errorf("a message just inside the window answered %d, want 429", code)
+	}
+	r.at(10 * time.Minute)
+	r.accept("calm-otter", "%7", "the window has passed")
+}
+
+func TestAShipMessageThatCannotBeQueuedStillCountsAgainstTheLimit(t *testing.T) {
+	t.Parallel()
+	r := newShipMessageRig(t)
+	// A directory where the queue's file goes makes every save of it fail.
+	if err := os.MkdirAll(filepath.Join(r.Home, "chat", "work", turnsFile, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		if code, msg := r.send("lost"); code != http.StatusInternalServerError {
+			t.Fatalf("a message that cannot be queued answered %d %q, want 500", code, msg)
+		}
+	}
+	if code, msg := r.send("sixth"); code != http.StatusTooManyRequests {
+		t.Errorf("the 6th answered %d %q, want 429", code, msg)
+	}
+	if n := len(r.entries("work")); n != 5 {
+		t.Errorf("%d entries logged, want 5", n)
+	}
 }

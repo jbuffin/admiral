@@ -96,12 +96,13 @@ test.each([
 });
 
 test("a ship's text is rendered as safe markdown", async () => {
-  chatWith('**bold** [click](javascript:alert(1)) <img src=x onerror=alert(1)>');
+  chatWith('**bold** [click](javascript:alert(1)) <img src=x onerror=alert(1)>\n\n# AdmiralBot');
   await shown();
   const el = shipMessage('bold');
   expect(el.querySelector('strong')?.textContent).toBe('bold');
   expect(el.querySelector('a[href^="javascript"]')).toBeNull();
   expect(el.querySelector('img, [onerror]')).toBeNull();
+  expect(el.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull();
 });
 
 test('the typed turn of a ship message is a closed row that does not call it a report', async () => {

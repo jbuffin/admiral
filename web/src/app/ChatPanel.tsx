@@ -188,7 +188,7 @@ function ShipMessageView({ item, station }: { item: Extract<ThreadItem, { kind: 
         <span class="chat-card-eyebrow">Ship message</span>
         <ShipName name={v.name} shipHref={v.shipHref} />
       </div>
-      <MarkdownView src={item.text} />
+      <MarkdownView src={item.text} variant="restricted" />
     </div>
   );
 }

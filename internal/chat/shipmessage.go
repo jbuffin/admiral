@@ -113,6 +113,8 @@ func (s *fleetChat) serveShipMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.EnqueueTurn(s.key, id, shipMessageTurnText(id, name, req.Ship, text)); err != nil {
+		// The entry is already in the chat, so it counts: retries must not fill the log.
+		s.msgSent[key] = append(sent, now)
 		log.Printf("admiral: chat %s: could not queue a ship message: %v", s.key, err)
 		writeError(w, http.StatusInternalServerError, "the message is in the chat but AdmiralBot will not read it: "+err.Error())
 		return

@@ -9,14 +9,16 @@ import (
 )
 
 // cleanShipText drops what a ship's text must not carry before it is measured and fenced: C0 and C1 controls other than
-// newline and tab, bidi controls and line and paragraph separators. Dropping them later would join backtick runs the fence was sized around.
+// newline and tab, bidi controls, characters that don't show (a model still reads them) and line and paragraph
+// separators. Dropping them later would join backtick runs the fence was sized around.
 func cleanShipText(s string) string {
 	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t':
 			return r
-		case r < 0x20, r >= 0x7f && r <= 0x9f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x2028, r == 0x2029:
+		case r < 0x20, r >= 0x7f && r <= 0x9f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x2028, r == 0x2029,
+			r >= 0x200b && r <= 0x200f, r == 0x061c, r == 0xfeff, r >= 0xe0000 && r <= 0xe007f:
 			return -1
 		}
 		return r
