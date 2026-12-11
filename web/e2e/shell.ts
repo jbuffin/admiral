@@ -430,15 +430,20 @@ export async function launchShip(
   return ship;
 }
 
+/** The actor token of a fleet's AdmiralBot chat, which makes a request AdmiralBot's own. */
+export async function chatActorToken(a: Admiral, fleet: ChatFleet): Promise<string> {
+  const mcp = join(a.home, 'chat', fleet, 'mcp.json');
+  await expect.poll(() => existsSync(mcp), { message: 'the chat has started and written its MCP config' }).toBe(true);
+  const servers = JSON.parse(readFileSync(mcp, 'utf8')).mcpServers as Record<string, { env: Record<string, string> }>;
+  return Object.values(servers)[0].env.ADMIRAL_ACTOR_TOKEN;
+}
+
 /** Launches a ship the way AdmiralBot does: with the chat's own actor token, read from the MCP config Admiral wrote when it started the chat, so the ship carries `via: admiralbot`. The fleet's only dock is the chat's, so for the launch the dock's cue file holds the ship's own cue (a SessionStart on a transcript of its own) and the chat's cue, which its running Claude has already read, is put back after. With `sailOff` the ship's cue ends in a clean exit, so the ship sails off. */
 export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'Look at the harbor log', reason = 'to look at the harbor log', sailOff = false, scout = false): Promise<LaunchedShip> {
   const dir = join(a.home, 'proj');
   mkdirSync(dir, { recursive: true });
   spawnSync('git', ['init', '-q'], { cwd: dir });
-  const mcp = join(a.home, 'chat', fleet, 'mcp.json');
-  await expect.poll(() => existsSync(mcp), { message: 'the chat has started and written its MCP config' }).toBe(true);
-  const servers = JSON.parse(readFileSync(mcp, 'utf8')).mcpServers as Record<string, { env: Record<string, string> }>;
-  const token = Object.values(servers)[0].env.ADMIRAL_ACTOR_TOKEN;
+  const token = await chatActorToken(a, fleet);
   const cue = join(a.home, `chat-cue-${fleet}`);
   const chatCue = readFileSync(cue, 'utf8');
   const transcript = chatTranscriptPath(a, fleet, 'ship');

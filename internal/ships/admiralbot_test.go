@@ -242,6 +242,7 @@ func TestAWaitingMessageIsTypedOnceWithItsReplyLineWhenTheTurnEnds(t *testing.T)
 	if lead, reply := strings.Index(got, messageLead+"alpha"), strings.Index(got, replyLine); reply <= lead {
 		t.Errorf("pane = %q, want %q on a line after the message", got, replyLine)
 	}
+	r.s.Outcomes.Close() // records are written on its own goroutine
 	records := outcomeLines(t, r.home, "saltpaw", "resumed")
 	if len(records) != 1 || records[0]["via"] != "admiralbot" {
 		t.Errorf("resumed records = %v, want one via admiralbot", records)
@@ -278,6 +279,7 @@ func TestOneWaitingMessageIsTypedPerEndedTurnOldestFirst(t *testing.T) {
 	if got, want := r.statuses(), "alpha=delivered beta=delivered gamma=waiting"; got != want {
 		t.Errorf("messages = %q, want %q", got, want)
 	}
+	r.s.Outcomes.Close() // records are written on its own goroutine
 	if got := outcomeLines(t, r.home, "saltpaw", "resumed"); len(got) != 2 {
 		t.Errorf("resumed records = %v, want two", got)
 	}
@@ -633,4 +635,59 @@ func TestAShipGetsAtMostTenMessagesInAnyHour(t *testing.T) {
 
 	r.advance(time.Hour)
 	send("twelfth")
+}
+
+// sendIn posts to saltpaw with a context of the caller's making.
+func (r *msgRig) sendIn(ctx context.Context, text string) *httptest.ResponseRecorder {
+	body, _ := json.Marshal(map[string]string{"text": text})
+	req := httptest.NewRequest("POST", "/api/ships/saltpaw/admiralbot-messages", strings.NewReader(string(body))).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	r.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+// wantNothingSent is that no message was stored, posted or counted toward the hour.
+func (r *msgRig) wantNothingSent(t *testing.T) {
+	t.Helper()
+	r.s.msgMu.Lock()
+	slots := len(r.s.msgSent["work/saltpaw"])
+	r.s.msgMu.Unlock()
+	if got := r.statuses(); got != "" || len(r.chatPosts()) != 0 || slots != 0 {
+		t.Errorf("messages = %q, chat posts = %v, slots spent = %d, want nothing sent", got, r.chatPosts(), slots)
+	}
+}
+
+func TestOnlyAdmiralBotMaySendAShipAMessage(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+
+	wantError(t, r.sendIn(context.Background(), "go"), http.StatusForbidden, "a request with no actor")
+
+	r.wantNothingSent(t)
+}
+
+func TestATurnThatMayOnlyAnswerReachesTheSameVoyageAndNoOther(t *testing.T) {
+	t.Parallel()
+	r := newMsgRig(t, newNextRig(t))
+	r.turn(t, "working", "")
+	sess, ok := r.s.find("saltpaw")
+	if !ok {
+		t.Fatal("no ship saltpaw")
+	}
+	first := r.s.ship(sess).FirstLaunched
+	if first == "" {
+		t.Fatal("saltpaw has no first launch time, so no voyage can match")
+	}
+	answering := func(first string) context.Context {
+		return actor.WithAnswerable(actor.WithFleet(context.Background(), "work"), actor.ShipRef{Session: "saltpaw", FirstLaunched: first})
+	}
+
+	wantError(t, r.sendIn(answering("2020-01-01T00:00:00Z"), "go"), http.StatusForbidden, "a relaunched ship of the same name")
+	wantError(t, r.sendIn(answering(""), "go"), http.StatusForbidden, "a sender with no first launch time")
+	r.wantNothingSent(t)
+
+	if rec := r.sendIn(answering(first), "go"); rec.Code != http.StatusOK {
+		t.Errorf("answer to the sending voyage = %d %s, want 200", rec.Code, rec.Body)
+	}
 }

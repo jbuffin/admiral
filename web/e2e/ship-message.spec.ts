@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Admiral } from './fixtures';
-import { LIVE_ENV, seedFleets } from './shell';
+import { chatActorToken, LIVE_ENV, seedFleets } from './shell';
 
 const BIN = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'admiral');
 
@@ -45,10 +45,13 @@ test("the name link on AdmiralBot's message to a ship is a full touch target", a
   seedFleets(admiral, { live: true, chat: true });
   await admiral.start({ env: LIVE_ENV });
   const ship = await launch(page, admiral, 'Wait for AdmiralBot.');
-  const res = await page.request.post(`${admiral.url}api/v1/ships/${ship.session}/admiralbot-messages`, { data: { text: '# Rebase on main first.' } });
+  await page.goto(admiral.url + 'app/chat?fleet=harbor');
+  const res = await page.request.post(`${admiral.url}api/v1/ships/${ship.session}/admiralbot-messages`, {
+    headers: { 'X-Admiral-Actor': await chatActorToken(admiral, 'harbor') },
+    data: { text: '# Rebase on main first.' },
+  });
   expect(res.status(), await res.text()).toBe(200);
 
-  await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const card = page.locator('.ship-message').filter({ hasText: 'Sent to' });
   await expect(card).toContainText('Rebase on main first.');
   await expect(card.getByRole('heading')).toHaveCount(0);

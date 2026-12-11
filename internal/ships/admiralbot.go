@@ -39,6 +39,11 @@ func (s *Service) messageTime() time.Time {
 
 // serveAdmiralBotMessage takes a message for a running ship, whatever its turn is doing.
 func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request) {
+	// The ship and the chat are told this is AdmiralBot's, so no one else may send it.
+	if _, ok := actor.FleetOf(r.Context()); !ok {
+		writeError(w, http.StatusForbidden, "only AdmiralBot may send a ship a message")
+		return
+	}
 	var body struct {
 		Text string `json:"text"`
 	}
