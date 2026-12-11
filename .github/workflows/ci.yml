@@ -58,6 +58,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # The image's Microsoft apt source can answer 403, which fails apt-get update (and
+      # playwright install-deps after it) before any test runs. Nothing here comes from it.
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: npm ci
         working-directory: web
@@ -76,7 +79,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       # Copied after the run, which empties web/test-results when it starts.
       - if: failure()
-        run: mkdir -p web/test-results && cp "$RUNNER_TEMP/vmstat.log" web/test-results/
+        run: mkdir -p web/test-results && if [ -f "$RUNNER_TEMP/vmstat.log" ]; then cp "$RUNNER_TEMP/vmstat.log" web/test-results/; fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
