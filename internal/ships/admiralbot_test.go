@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -307,9 +308,7 @@ func TestAMessageThatCannotBeTypedKeepsWaitingAndLeavesTheStopUnanswered(t *test
 	flag, tried, wrapper := filepath.Join(dir, "refuse"), filepath.Join(dir, "tried"), filepath.Join(dir, "tmux")
 	script := "#!/bin/sh\nfor a; do case \"$a\" in load-buffer|paste-buffer|send-keys) if [ -e '" + flag +
 		"' ]; then : > '" + tried + "'; echo refused >&2; exit 1; fi;; esac; done\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, wrapper, script)
 	if err := os.WriteFile(flag, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -785,10 +784,10 @@ func TestAMessageWhoseDeliveryCannotBeSavedIsNotTyped(t *testing.T) {
 	r.turn(t, "working", "")
 	r.mustSend(t, "alpha")
 	stop := r.endTurn(t)
-	if err := os.Chmod(r.home, 0o500); err != nil { // state.json can't be replaced
+	if err := testexe.ChmodDir(r.home, 0o500); err != nil { // state.json can't be replaced
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(r.home, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(r.home, 0o700) })
 
 	r.passes()
 
@@ -796,7 +795,7 @@ func TestAMessageWhoseDeliveryCannotBeSavedIsNotTyped(t *testing.T) {
 	if got := r.answered(t); strings.Contains(got, stop) {
 		t.Errorf("@admiral-stop-answered = %q after nothing was typed, want the stop left unanswered", got)
 	}
-	if err := os.Chmod(r.home, 0o700); err != nil {
+	if err := testexe.ChmodDir(r.home, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r.delivered(t, "alpha")
@@ -817,9 +816,7 @@ func TestAMessageIsSavedAsDeliveredBeforeItIsTyped(t *testing.T) {
 	atPaste, wrapper := filepath.Join(dir, "state-at-paste"), filepath.Join(dir, "tmux")
 	script := "#!/bin/sh\nfor a; do case \"$a\" in paste-buffer) cp '" + filepath.Join(r.home, state.FileName) +
 		"' '" + atPaste + "';; esac; done\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, wrapper, script)
 	h := newTestHost(wrapper, r.s.Launcher.Socket)
 	tmuxtest.Go(t, h.Run)
 	<-h.Ready()
@@ -862,10 +859,10 @@ func TestAMessageIsTypedIntoAShipWhoseMoorRecordCannotBeWritten(t *testing.T) {
 	if err := os.MkdirAll(moored, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(moored, 0o500); err != nil {
+	if err := testexe.ChmodDir(moored, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(moored, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(moored, 0o700) })
 	r.run()
 	r.turn(t, "working", "")
 	r.mustSend(t, "alpha")
