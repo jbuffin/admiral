@@ -3,204 +3,270 @@ package fakehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
+// socket stands for the one server the fake is, in pane ids, rows and events.
+const socket = "fakehost"
+
 // Host is one in-memory session host.
-type Host struct{}
+type Host struct {
+	mu       sync.Mutex
+	sessions map[string]*session
+	lastPane int // never reused, so a killed pane's id stays missing
+	bells    int
+	running  bool
+	lost     bool
+	listed   map[string]sessionhost.Session // the rows last published
+	subs     map[chan sessionhost.Event]*subscriber
+	ready    chan struct{}
+	once     sync.Once
+}
+
+type session struct {
+	opts     map[string]string
+	anchored bool
+	panes    []*pane // the ship's first, then each crew boat's
+}
+
+// pane is a window too: the fake never splits one.
+type pane struct {
+	id        sessionhost.PaneID
+	num       int
+	dir       string
+	command   []string
+	opts      map[string]string
+	window    map[string]string // set on a crew boat's window only
+	size      sessionhost.Size
+	ownSize   string // the window's window-size option
+	dead      bool
+	status    int
+	signal    string
+	deathTime time.Time
+}
 
 var _ sessionhost.SessionHost = (*Host)(nil)
 
 // New gives a host that Run has not connected yet.
-func New() *Host { return &Host{} }
-
-func todo(what string) error { return fmt.Errorf("fakehost: %s not implemented", what) }
+func New() *Host {
+	return &Host{sessions: map[string]*session{}, subs: map[chan sessionhost.Event]*subscriber{}, ready: make(chan struct{})}
+}
 
 // Hook writes the pane's options, as a harness hook does from inside it.
-func (h *Host) Hook(pane sessionhost.PaneID, opts ...sessionhost.Option) error { return todo("Hook") }
+func (h *Host) Hook(id sessionhost.PaneID, opts ...sessionhost.Option) error {
+	return h.SetOptions(context.Background(), sessionhost.PaneTarget(id), opts)
+}
 
 // Bell rings the pane's bell.
-func (h *Host) Bell(pane sessionhost.PaneID) error { return todo("Bell") }
+func (h *Host) Bell(id sessionhost.PaneID) error {
+	return h.onPane(id, func(_ *session, p *pane) {
+		h.bells++
+		p.opts["bell"] = strconv.Itoa(h.bells)
+		// A Codex boat's bell is its only sign that it needs you.
+		if p.window["crew-name"] != "" && p.window["harness"] == "codex" {
+			p.opts["reason"], p.opts["state"] = "bell", "needs_you"
+		}
+	})
+}
 
 // Exit ends the pane's program with that status.
-func (h *Host) Exit(pane sessionhost.PaneID, status int) error { return todo("Exit") }
+func (h *Host) Exit(id sessionhost.PaneID, status int) error {
+	return h.onPane(id, func(s *session, p *pane) { h.die(s, p, status, "") })
+}
 
 // Signal ends the pane's program by the signal of that name, "kill" say.
-func (h *Host) Signal(pane sessionhost.PaneID, signal string) error { return todo("Signal") }
+func (h *Host) Signal(id sessionhost.PaneID, signal string) error {
+	return h.onPane(id, func(s *session, p *pane) { h.die(s, p, 0, signal) })
+}
 
 // Lose drops the host with everything it ran, until Restore.
-func (h *Host) Lose() {}
+func (h *Host) Lose() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.lost = true
+	h.sessions = map[string]*session{}
+	h.publish()
+}
 
 // Restore brings a lost host back, empty.
-func (h *Host) Restore() {}
+func (h *Host) Restore() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.lost {
+		return
+	}
+	h.lost = false
+	h.publish(sessionhost.Event{Kind: sessionhost.Resumed})
+}
 
 // MissingPane is a pane id that names no pane.
-func (h *Host) MissingPane() sessionhost.PaneID { return "" }
+func (h *Host) MissingPane() sessionhost.PaneID { return paneID(0) }
 
 // OwnWindowSize is the window-size set on the pane's window itself, "" for none.
-func (h *Host) OwnWindowSize(pane sessionhost.PaneID) (string, error) {
-	return "", todo("OwnWindowSize")
+func (h *Host) OwnWindowSize(id sessionhost.PaneID) (value string, err error) {
+	err = h.onPane(id, func(_ *session, p *pane) { value = p.ownSize })
+	return value, err
 }
 
 // SetOwnWindowSize sets it, "" for none.
-func (h *Host) SetOwnWindowSize(pane sessionhost.PaneID, value string) error {
-	return todo("SetOwnWindowSize")
+func (h *Host) SetOwnWindowSize(id sessionhost.PaneID, value string) error {
+	return h.onPane(id, func(_ *session, p *pane) { p.ownSize = value })
 }
 
-func (h *Host) SetPaneBatches(ctx context.Context, batches []sessionhost.PaneBatch) error {
-	return todo("SetPaneBatches")
+func paneID(num int) sessionhost.PaneID {
+	return sessionhost.PaneID(fmt.Sprintf("%%%d@%s", num, socket))
 }
 
-func (h *Host) ReadOwnOption(ctx context.Context, pane sessionhost.PaneID, name string) (string, error) {
-	return "", todo("ReadOwnOption")
+func (h *Host) newPane(dir string, command []string) *pane {
+	h.lastPane++
+	return &pane{id: paneID(h.lastPane), num: h.lastPane, dir: dir, command: command,
+		opts: map[string]string{}, window: map[string]string{}, size: sessionhost.Size{Cols: 80, Rows: 24}}
 }
 
-func (h *Host) ReadOptions(ctx context.Context, target sessionhost.Target, names []string) (map[string]string, error) {
-	return nil, todo("ReadOptions")
+// usable is every call's first check; the caller holds mu.
+func (h *Host) usable(ctx context.Context) error {
+	if h.lost {
+		return sessionhost.ErrHostUnavailable
+	}
+	return ctx.Err()
 }
 
-func (h *Host) ReadPaneSession(ctx context.Context, pane sessionhost.PaneID) (sessionhost.PaneSession, error) {
-	return sessionhost.PaneSession{}, todo("ReadPaneSession")
+func (h *Host) find(id sessionhost.PaneID) (string, *session, *pane, error) {
+	for name, s := range h.sessions {
+		for _, p := range s.panes {
+			if p.id == id {
+				return name, s, p, nil
+			}
+		}
+	}
+	return "", nil, nil, fmt.Errorf("%w: %q", sessionhost.ErrPaneGone, id)
 }
 
-func (h *Host) ReadLivePanes(ctx context.Context) ([]sessionhost.LivePane, error) {
-	return nil, todo("ReadLivePanes")
+func (h *Host) named(name string) (*session, error) {
+	if s := h.sessions[name]; s != nil {
+		return s, nil
+	}
+	return nil, fmt.Errorf("%w: %s", sessionhost.ErrNoSession, name)
 }
 
-func (h *Host) StartSession(ctx context.Context, spec sessionhost.SessionSpec) (sessionhost.PaneID, error) {
-	return "", todo("StartSession")
+// onPane runs do on a live host's pane and publishes what it changed.
+func (h *Host) onPane(id sessionhost.PaneID, do func(*session, *pane)) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.usable(context.Background()); err != nil {
+		return err
+	}
+	_, s, p, err := h.find(id)
+	if err != nil {
+		return err
+	}
+	do(s, p)
+	h.publish()
+	return nil
 }
 
-func (h *Host) StartPane(ctx context.Context, session string, spec sessionhost.PaneSpec) (sessionhost.PaneID, error) {
-	return "", todo("StartPane")
+// die keeps the dead pane unless it is the harness of a session that is not anchored.
+func (h *Host) die(s *session, p *pane, status int, signal string) {
+	if p.dead {
+		return
+	}
+	p.dead, p.status, p.signal, p.deathTime = true, status, signal, time.Now().Truncate(time.Second)
+	if !s.anchored && p.window["crew-name"] == "" {
+		h.remove(p)
+	}
 }
 
-func (h *Host) KillSession(ctx context.Context, name string) error { return todo("KillSession") }
-
-func (h *Host) KillTarget(ctx context.Context, target sessionhost.Target) error {
-	return todo("KillTarget")
+// remove takes the pane out, and its session with the last one.
+func (h *Host) remove(gone *pane) {
+	for name, s := range h.sessions {
+		for i, p := range s.panes {
+			if p != gone {
+				continue
+			}
+			s.panes = append(s.panes[:i], s.panes[i+1:]...)
+			if len(s.panes) == 0 {
+				delete(h.sessions, name)
+			}
+			return
+		}
+	}
 }
 
-func (h *Host) KillPane(ctx context.Context, pane sessionhost.PaneID) error { return todo("KillPane") }
-
-func (h *Host) HasSession(ctx context.Context, name string) (bool, error) {
-	return false, todo("HasSession")
+// Join always fails: no program runs in a fake pane.
+func (h *Host) Join(context.Context, sessionhost.PaneID) (sessionhost.View, error) {
+	return nil, errors.New("fakehost: a fake pane has no terminal to join")
 }
 
-func (h *Host) SetOptions(ctx context.Context, target sessionhost.Target, opts []sessionhost.Option) error {
-	return todo("SetOptions")
+// Run publishes the host's sessions and then every change to them, until ctx is done.
+func (h *Host) Run(ctx context.Context) {
+	h.mu.Lock()
+	h.running = true
+	h.publish()
+	h.once.Do(func() { close(h.ready) })
+	h.mu.Unlock()
+	<-ctx.Done()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.running = false
 }
 
-func (h *Host) ReadOption(ctx context.Context, target sessionhost.Target, name string) (string, error) {
-	return "", todo("ReadOption")
+func (h *Host) Ready() <-chan struct{} { return h.ready }
+
+func (h *Host) Known() bool {
+	select {
+	case <-h.ready:
+	default:
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.lost
 }
 
-func (h *Host) ReadSession(ctx context.Context, name string) (sessionhost.Session, error) {
-	return sessionhost.Session{}, todo("ReadSession")
+func (h *Host) StationKnown() bool { return h.Known() }
+
+// A fleet has no server of its own here, so the fleet reads are the station's.
+func (h *Host) ReadFor(string) bool { return h.Known() }
+
+func (h *Host) ReadAll() bool { return h.Known() }
+
+func (h *Host) TakeLate(string) bool { return false }
+
+func (h *Host) AwaitRead(ctx context.Context, _ string) error {
+	select {
+	case <-h.ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
-func (h *Host) ReadSessions(ctx context.Context) ([]sessionhost.Session, error) {
-	return nil, todo("ReadSessions")
+func (h *Host) EnsureFleet(ctx context.Context, _ string) error { return h.Sync(ctx) }
+
+// Sync has nothing to wait for: a write is published before its call returns.
+func (h *Host) Sync(ctx context.Context) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.running {
+		return sessionhost.ErrHostUnavailable
+	}
+	return h.usable(ctx)
 }
 
-func (h *Host) EndHarness(ctx context.Context, session, reason string, grace time.Duration) error {
-	return todo("EndHarness")
+func (h *Host) SyncSession(ctx context.Context, name string) error {
+	if err := h.Sync(ctx); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, err := h.named(name)
+	return err
 }
 
-func (h *Host) EndHarnessOf(ctx context.Context, target sessionhost.Target, reason string, grace time.Duration) error {
-	return todo("EndHarnessOf")
-}
-
-func (h *Host) Resize(ctx context.Context, pane sessionhost.PaneID, cols, rows int) (sessionhost.Size, error) {
-	return sessionhost.Size{}, todo("Resize")
-}
-
-func (h *Host) ResetSize(ctx context.Context, pane sessionhost.PaneID) (sessionhost.Size, error) {
-	return sessionhost.Size{}, todo("ResetSize")
-}
-
-func (h *Host) Grow(ctx context.Context, pane sessionhost.PaneID, cols, rows int) (sessionhost.Size, sessionhost.SizeMemo, error) {
-	return sessionhost.Size{}, sessionhost.SizeMemo{}, todo("Grow")
-}
-
-func (h *Host) RestoreSize(ctx context.Context, pane sessionhost.PaneID, memo sessionhost.SizeMemo) (sessionhost.Size, error) {
-	return sessionhost.Size{}, todo("RestoreSize")
-}
-
-func (h *Host) Paste(ctx context.Context, pane sessionhost.PaneID, text string, keepLF bool) error {
-	return todo("Paste")
-}
-
-func (h *Host) ReadSessionOption(ctx context.Context, session, name string) (string, error) {
-	return "", todo("ReadSessionOption")
-}
-
-func (h *Host) PasteMessage(ctx context.Context, pane sessionhost.PaneID, text string) error {
-	return todo("PasteMessage")
-}
-
-func (h *Host) SendBytes(ctx context.Context, pane sessionhost.PaneID, raw []byte) error {
-	return todo("SendBytes")
-}
-
-func (h *Host) SendText(ctx context.Context, pane sessionhost.PaneID, text string) error {
-	return todo("SendText")
-}
-
-func (h *Host) SendKey(ctx context.Context, pane sessionhost.PaneID, key sessionhost.Key) error {
-	return todo("SendKey")
-}
-
-func (h *Host) Capture(ctx context.Context, pane sessionhost.PaneID) (string, error) {
-	return "", todo("Capture")
-}
-
-func (h *Host) ReadPaneStartCommand(ctx context.Context, pane sessionhost.PaneID) (string, error) {
-	return "", todo("ReadPaneStartCommand")
-}
-
-func (h *Host) ReadPanePID(ctx context.Context, pane sessionhost.PaneID) (int, error) {
-	return 0, todo("ReadPanePID")
-}
-
-func (h *Host) Join(ctx context.Context, pane sessionhost.PaneID) (sessionhost.View, error) {
-	return nil, todo("Join")
-}
-
-func (h *Host) Snapshot() ([]sessionhost.Session, map[string]bool) { return nil, nil }
-
-func (h *Host) Subscribe() (<-chan sessionhost.Event, func()) {
-	return make(chan sessionhost.Event), func() {}
-}
-
-// Ready is closed from the start, so a caller of the stub gets as far as the first missing behavior.
-func (h *Host) Ready() <-chan struct{} {
-	ready := make(chan struct{})
-	close(ready)
-	return ready
-}
-
-func (h *Host) Known() bool { return false }
-
-func (h *Host) StationKnown() bool { return false }
-
-func (h *Host) EnsureFleet(ctx context.Context, fleet string) error { return todo("EnsureFleet") }
-
-func (h *Host) AwaitRead(ctx context.Context, fleet string) error { return todo("AwaitRead") }
-
-func (h *Host) ReadFor(fleet string) bool { return false }
-
-func (h *Host) ReadAll() bool { return false }
-
-func (h *Host) TakeLate(name string) bool { return false }
-
-func (h *Host) Sync(ctx context.Context) error { return todo("Sync") }
-
-func (h *Host) SyncSession(ctx context.Context, name string) error { return todo("SyncSession") }
-
-func (h *Host) Unreadable() []string { return nil }
-
-func (h *Host) Run(ctx context.Context) { <-ctx.Done() }
+func (h *Host) Unreadable() []string { return []string{} }
