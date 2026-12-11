@@ -185,6 +185,8 @@ type Service struct {
 	PostFollowingCard func(fleet string, c FollowingCard) error
 	// PostLaunchLine puts a chat launch's line in its fleet's chat; nil posts nothing.
 	PostLaunchLine func(fleet string, l LaunchLine) error
+	// PostStallLine puts the line for a stalled ship Admiral gave up on in its fleet's chat; nil posts nothing.
+	PostStallLine func(fleet string, l StallLine) error
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
 	// returning holds the ships a Return to port step is running for.

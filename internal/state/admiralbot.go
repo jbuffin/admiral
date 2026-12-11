@@ -23,6 +23,7 @@ type AdmiralBotMessage struct {
 	At     time.Time `json:"at"` // when it started waiting
 	Seq    uint64    `json:"seq"`
 	Status string    `json:"status"`
+	Nudge  bool      `json:"nudge,omitempty"` // Admiral's own, for a stalled ship: typed with no reply line
 }
 
 // AddAdmiralBotMessage records a waiting message and writes the file now: the sender is told it will reach the ship.
