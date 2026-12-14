@@ -93,6 +93,10 @@ An Inbox item offering allow rules, either built from prompts a person allowed b
 **Never list**:
 The calls that can never become an allow rule, however often they were allowed by hand, such as a push, a merge, a delete or a secret read. Admiral fixes it; the engineer can only add to it.
 
+**Sandbox-escape list**:
+The calls that can never become a Codex allow rule, because a Codex allow rule runs its call outside the sandbox and these can be made to run code the ship controls, such as git, a package manager or a build. Admiral fixes it; the engineer can only add to it.
+_Avoid_: never list (that one holds calls no harness may run without a person)
+
 **Before acting**:
 A routine's setting for how far it may go on its own: Report only, Ask first or Act. It can only lower what the trigger tier and the fleet allow.
 
