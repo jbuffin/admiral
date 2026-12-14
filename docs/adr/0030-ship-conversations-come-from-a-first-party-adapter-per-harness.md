@@ -1,6 +1,6 @@
 # 30. Ship conversations come from a first-party adapter per harness
 
-Status: accepted, amended by [ADR 0072](0072-admiral-answers-copilot-prompts-through-its-ui-server.md) (Copilot's client may reply with the engineer's answer)
+Status: accepted, amended by [ADR 0072](0072-admiral-answers-copilot-prompts-through-its-ui-server.md) (Copilot's client may reply with the engineer's answer), amended by [ADR 0073](0073-admiral-answers-codex-prompts-over-its-app-server.md) (Codex's client may reply with the engineer's answer)
 
 ## Context
 
