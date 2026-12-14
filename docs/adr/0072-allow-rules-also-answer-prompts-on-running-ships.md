@@ -23,5 +23,6 @@ ADR 0046 adds allow rules to a ship only when it launches. A Commodore run's pre
 ## Consequences
 
 - Admiral now answers permission prompts on its own, but only ones covered by a rule the engineer added. The never list, and Add being the only way to keep a rule, bound what it can allow.
-- A Codex crew boat that isn't behind the app-server can't be answered live. It sees only `rules/admiral.rules`, and whether a running session rereads that file is [Research: does a running Codex session pick up a changed rules file?](https://github.com/jbuffin/admiral/issues/1427).
+- A Codex crew boat that isn't behind the app-server can't be answered live. It sees only `rules/admiral.rules`, and Codex reads that file once, when a thread starts ([Research: does a running Codex session pick up a changed rules file?](https://github.com/jbuffin/admiral/issues/1427)). A rule added mid-run reaches such a boat only at its next launch, and its card says so.
+- Removing a rule doesn't take it away from a Codex thread that's already running, since that thread keeps the rules it started with. The fleet's Undo has to say so.
 - A run doesn't wait for the engineer to answer the proposal. The preflight's all-clear has to name the rules still pending.
