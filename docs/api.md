@@ -691,7 +691,7 @@ Admiral appends the history to `$ADMIRAL_HOME/chat/<fleet>/conversation.jsonl`, 
 
 ### `POST /api/chat/<fleet>/start`
 
-Starts the fleet's chat session or leaves a running one alone, and answers `{"running":true}`. Admiral doesn't start one at server start. `501` naming the harness when the fleet's chat harness is Copilot, which launches no chat yet.
+Starts the fleet's chat session or leaves a running one alone, and answers `{"running":true}`. Admiral doesn't start one at server start.
 
 ### `POST /api/chat/<fleet>/messages`
 
