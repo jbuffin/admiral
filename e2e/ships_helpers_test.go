@@ -33,6 +33,7 @@ type world struct {
 	cue     string // FAKE_CUE
 	server  string // FAKE_APP_SERVER for the docks' env, when set
 	extra   []string
+	hostEnv []string // the host environment baseEnv starts from; nil means the test process's own
 	in      *fleetInst
 	// cloneRoot is the clone_root of the fleet a station world gets.
 	cloneRoot string
@@ -134,15 +135,22 @@ func (w *world) defaultSocket() string {
 
 func (w *world) sock() string { return filepath.Join(w.home, "tmux.sock") }
 
-// baseEnv's dropped list has a twin in web/e2e/shipEnv.ts; change both together.
+// baseEnv passes on no ADMIRAL_ variable of the host, only those set here or in extra. Its twin for Playwright is
+// cleanEnv in web/e2e/shipEnv.ts; change both together.
 func (w *world) baseEnv() []string {
+	host := w.hostEnv
+	if host == nil {
+		host = os.Environ()
+	}
 	env := []string{}
-	for _, kv := range os.Environ() {
+	for _, kv := range host {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "ADMIRAL_HOME", "ADMIRAL_SHIP", "ADMIRAL_REPORT", "ADMIRAL_SCOUT", "ADMIRAL_INBOX", "ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE", "ADMIRAL_SESSION_HOST", "HOME", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "XDG_CONFIG_HOME",
-			"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-			"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE":
+		case "HOME", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "XDG_CONFIG_HOME",
+			"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_AUTO_COMPACT_WINDOW":
+			continue
+		}
+		if strings.HasPrefix(k, "ADMIRAL_") {
 			continue
 		}
 		env = append(env, kv)

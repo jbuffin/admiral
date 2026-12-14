@@ -277,10 +277,16 @@ func init() {
 	}
 }
 
-// hermeticEnv is the test process's environment with the engineer's HOME
-// replaced by a temp directory and their harness identity variables dropped.
-// A value a test set itself (t.Setenv) passes through.
+// hermeticEnv is the test process's environment with the engineer's HOME replaced by a temp directory, and their
+// harness identity variables and every ADMIRAL_ variable dropped. A HOME or identity variable a test set itself
+// (t.Setenv) passes through.
 func hermeticEnv(t *testing.T) []string {
+	t.Helper()
+	return hermeticEnvFrom(t, os.Environ())
+}
+
+// hermeticEnvFrom is hermeticEnv over a host environment of the caller's.
+func hermeticEnvFrom(t *testing.T, host []string) []string {
 	t.Helper()
 	drop := map[string]bool{}
 	for _, k := range identityVars {
@@ -289,9 +295,9 @@ func hermeticEnv(t *testing.T) []string {
 		}
 	}
 	var env []string
-	for _, kv := range os.Environ() {
+	for _, kv := range host {
 		k, _, _ := strings.Cut(kv, "=")
-		if drop[k] || (k == "HOME" && os.Getenv("HOME") == userHome) {
+		if drop[k] || strings.HasPrefix(k, "ADMIRAL_") || (k == "HOME" && os.Getenv("HOME") == userHome) {
 			continue
 		}
 		env = append(env, kv)
