@@ -115,6 +115,8 @@ sed -n '3p;5p;6p;7p;8p;10p;11p;12p;13p' "$dir/alpha.jsonl" >"$tmp/alpha.want"
 {
 	ask k7 scout '{"tool":"Read","kind":"read","cwd":"/work/charlie"}'
 	answer k7 allow
+	ask k8 scout '{"tool":"Read","kind":"read"}'
+	answer k8 allow
 } >"$dir/charlie.jsonl"
 cp "$dir/charlie.jsonl" "$tmp/charlie.want"
 open t1 k2 t2 >"$dir/.open/1"
@@ -179,6 +181,34 @@ if expect_pass "trailing slash"; then
 	[ ! -s "$dir/alpha.jsonl" ] || fail "trailing slash: the test ask is still there"
 	[ -n "$(backups "$dir")" ] || fail "trailing slash: no backup beside the directory"
 	[ -z "$(find "$dir" -name '*bak*')" ] || fail "trailing slash: the backup is inside the directory"
+fi
+
+# An id is data: its text must neither run as an edit nor delete another line.
+new_case inject
+{
+	echo 'keep me'
+	ask "x\\n1w$tmp/pwned" mate "$bare"
+	ask 'y\n1,$' scout "$bare"
+} >"$dir/alpha.jsonl"
+run "$dir"
+if expect_pass "hostile id"; then
+	[ ! -e "$tmp/pwned" ] && [ ! -e "$tmp/pwnedd" ] || fail "hostile id: an id wrote a file"
+	[ "$(cat "$dir/alpha.jsonl")" = 'keep me' ] || fail "hostile id: want only the other line, got: $(cat "$dir/alpha.jsonl")"
+fi
+
+# A link is left alone: the backup would not hold what it points at.
+new_case links
+ask t1 mate "$bare" >"$tmp/outside.jsonl"
+open t1 >"$tmp/outside.open"
+cp "$tmp/outside.jsonl" "$tmp/outside.jsonl.want"
+cp "$tmp/outside.open" "$tmp/outside.open.want"
+ask t1 mate "$bare" >"$dir/alpha.jsonl"
+ln -s "$tmp/outside.jsonl" "$dir/linked.jsonl"
+ln -s "$tmp/outside.open" "$dir/.open/1"
+run "$dir"
+if expect_pass "links"; then
+	same "$tmp/outside.jsonl.want" "$tmp/outside.jsonl" "a linked log was rewritten"
+	same "$tmp/outside.open.want" "$tmp/outside.open" "a linked .open entry was rewritten"
 fi
 
 # No argument, or one that is no directory, fails and creates nothing: it never picks a directory of its own.

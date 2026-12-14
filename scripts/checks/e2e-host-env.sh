@@ -6,6 +6,7 @@ name=$(basename "$0" .sh)
 cleaners='
 e2e/ships_helpers_test.go|^func \(w \*world\) baseEnv\(
 e2e/harness_test.go|^func hermeticEnv\(
+e2e/deadline_test.go|^func scrubHostAdmiralVars\(
 web/e2e/shipEnv.ts|function cleanEnv\(
 '
 
@@ -21,9 +22,14 @@ web/e2e/peek.spec.ts|env: { ...process.env, GIT_CONFIG_GLOBAL|runs git only
 # The whole process.env, as opposed to one variable read from it.
 shapes='os\.Environ\(|process\.env($|[^.A-Za-z0-9_[?])'
 
-raw=$(git grep -nE "$shapes" -- 'e2e/*.go' 'web/e2e/*.ts')
+# -z ends the path and line number with NUL, which the shell cannot hold, so it becomes \001: a path may hold a colon.
+sep=$(printf '\001')
+found=$(mktemp) || exit 2
+trap 'rm -f "${found:?}"' EXIT
+git grep -z -nE "$shapes" -- 'e2e/*.go' 'web/e2e/*.ts' >"$found"
 status=$?
 [ "$status" -le 1 ] || exit 2
+raw=$(tr '\000' '\001' <"$found")
 [ -z "$raw" ] && exit 0
 
 # in_cleaner file line: whether that line lies in the file's cleaner function.
@@ -44,11 +50,11 @@ EOF
 
 hits=
 while IFS= read -r line; do
-	file=${line%%:*}
-	rest=${line#*:}
-	number=${rest%%:*}
-	text=${rest#*:}
-	case ${text#"${text%%[![:space:]]*}"} in //* | /\** | \**) continue ;; esac
+	file=${line%%"$sep"*}
+	rest=${line#*"$sep"}
+	number=${rest%%"$sep"*}
+	text=${rest#*"$sep"}
+	case ${text#"${text%%[![:space:]]*}"} in //* | /\** | '* '* | '*/'* | '*') continue ;; esac
 	allowed=
 	while IFS='|' read -r efile esub _why; do
 		[ -n "$efile" ] || continue
@@ -57,7 +63,7 @@ while IFS= read -r line; do
 	done <<EOF
 $exceptions
 EOF
-	[ -n "$allowed" ] || in_cleaner "$file" "$number" || hits="$hits$line
+	[ -n "$allowed" ] || in_cleaner "$file" "$number" || hits="$hits$file:$number:$text
 "
 done <<EOF
 $raw

@@ -288,21 +288,26 @@ func hermeticEnv(t *testing.T) []string {
 // hermeticEnvFrom is hermeticEnv over a host environment of the caller's.
 func hermeticEnvFrom(t *testing.T, host []string) []string {
 	t.Helper()
-	drop := map[string]bool{}
+	had := map[string]string{}
+	for _, kv := range host {
+		k, v, _ := strings.Cut(kv, "=")
+		had[k] = v
+	}
+	drop := map[string]bool{"HOME": had["HOME"] == userHome || had["HOME"] == ""}
 	for _, k := range identityVars {
-		if os.Getenv(k) == userIdentity[k] {
+		if had[k] == userIdentity[k] {
 			drop[k] = true
 		}
 	}
 	var env []string
 	for _, kv := range host {
 		k, _, _ := strings.Cut(kv, "=")
-		if drop[k] || strings.HasPrefix(k, "ADMIRAL_") || (k == "HOME" && os.Getenv("HOME") == userHome) {
+		if drop[k] || strings.HasPrefix(k, "ADMIRAL_") {
 			continue
 		}
 		env = append(env, kv)
 	}
-	if os.Getenv("HOME") == userHome {
+	if drop["HOME"] {
 		env = append(env, "HOME="+t.TempDir())
 	}
 	return append(env, fastDelays...)

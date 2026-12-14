@@ -676,6 +676,29 @@ var hostEnvCleaners = map[string]string{
 	"e2e/ships_helpers_test.go": "package e2e\n\nfunc (w *world) baseEnv() []string {\n\tfor _, kv := range os.Environ() {\n\t}\n\treturn nil\n}\n",
 	"e2e/harness_test.go":       "package e2e\n\nfunc hermeticEnv(t *testing.T) []string {\n\treturn hermeticEnvFrom(t, os.Environ())\n}\n",
 	"web/e2e/shipEnv.ts":        "export function cleanEnv(): NodeJS.ProcessEnv {\n  return Object.fromEntries(Object.entries(process.env).filter(keep));\n}\n",
+	"e2e/deadline_test.go":      "package e2e\n\nfunc scrubHostAdmiralVars() {\n\tfor _, kv := range os.Environ() {\n\t}\n}\n",
+}
+
+func TestE2EHostEnvSkipsOnlyComments(t *testing.T) {
+	files := map[string]string{
+		"e2e/deref_test.go": "package e2e\n\n*env = os.Environ()\n",
+		"e2e/doc_test.go":   "package e2e\n\n/*\n * not os.Environ()\n */\n// nor os.Environ()\n",
+	}
+	res := run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh")
+	checkHostEnvHits(t, res, "e2e/deref_test.go:3:")
+	if strings.Contains(res.stderr, "e2e/doc_test.go") {
+		t.Errorf("stderr names a comment:\n%s", res.stderr)
+	}
+}
+
+// A file name must not pass itself off as a line inside a cleaner.
+func TestE2EHostEnvReadsAColonInAPath(t *testing.T) {
+	files := map[string]string{
+		"e2e/ships_helpers_test.go":              hostEnvCleaners["e2e/ships_helpers_test.go"],
+		"e2e/ships_helpers_test.go:4:/a_test.go": "package e2e\n\nfunc f() { cmd.Env = os.Environ() }\n",
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh"),
+		"e2e/ships_helpers_test.go:4:/a_test.go:3:")
 }
 
 func TestE2EHostEnvAllowsTheCleaners(t *testing.T) {
