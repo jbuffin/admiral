@@ -75,6 +75,7 @@ func writeConfig(t *testing.T, home, content string) {
 	if err := os.WriteFile(configPath(home), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	acceptRisks(t, home)
 }
 
 // replaceConfig is how most editors save: write a temp file, rename it over.
@@ -87,6 +88,7 @@ func replaceConfig(t *testing.T, home, content string) {
 	if err := os.Rename(tmp, configPath(home)); err != nil {
 		t.Fatal(err)
 	}
+	acceptRisks(t, home)
 }
 
 func withVersion(fleets string) string {

@@ -250,6 +250,7 @@ func (w *world) restart() *fleetInst {
 func launchAdmiral(t *testing.T, home, listen string, env []string) *fleetInst {
 	t.Helper()
 	expectNoMigration(t, home)
+	acceptRisks(t, home)
 	return startWithRetry(t, listen, func(listen string) (*fleetInst, bool) { return launchAdmiralOnce(t, home, listen, env) })
 }
 

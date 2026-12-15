@@ -161,6 +161,21 @@ func TestPostRecordsAndAnswersTheEntryAndDeleteWithdrawsIt(t *testing.T) {
 	}
 }
 
+func TestAnAcceptanceIsToldToTheListenerOnlyOnceItIsWritten(t *testing.T) {
+	s := service(t.TempDir(), "darwin")
+	var told []string
+	s.Accepted = func(fleet, harness, platform string) { told = append(told, fleet+"/"+harness+"/"+platform) }
+	write(s, "POST", codexPath, `{"ids":["guard-unchecked"]}`)
+	write(s, "DELETE", codexPath, "")
+	if len(told) != 0 {
+		t.Fatalf("told %v after a refused accept and a withdraw, want nothing", told)
+	}
+	write(s, "POST", codexPath, codexBody)
+	if want := []string{"work/codex/darwin"}; !reflect.DeepEqual(told, want) {
+		t.Errorf("told %v after accepting, want %v", told, want)
+	}
+}
+
 func TestAnAcceptanceMadeOnOnePlatformDoesNotCoverAStationOnAnother(t *testing.T) {
 	home := t.TempDir()
 	decode[entry](t, write(service(home, "darwin"), "POST", codexPath, codexBody))
