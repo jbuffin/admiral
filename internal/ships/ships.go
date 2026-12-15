@@ -183,6 +183,10 @@ type Service struct {
 	SeeShips func([]sessionhost.Session)
 	// RiskAccepted says whether this station's acceptance counts for the fleet's harness, and on which platform; nil refuses Codex and Copilot.
 	RiskAccepted func(fleet, harness string) (platform string, counts bool, err error)
+	// HeldWanted says a held launch's campaign child or commitment is still open; nil means every one is.
+	HeldWanted func(req launcher.Request) bool
+	// riskNow is the clock a held launch is stamped by; nil is time.Now.
+	riskNow func() time.Time
 	// StationOf is the paired station making a request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.

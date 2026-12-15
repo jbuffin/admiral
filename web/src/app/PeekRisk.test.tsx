@@ -14,11 +14,13 @@ const fleetOf = (key: string, name: string) => ({ key, name, color: '#336699', i
 let seq = 0;
 let id: string;
 let sent: { method: string; path: string; body: unknown }[];
+let accepted: unknown;
 let off: () => void;
 
 beforeEach(() => {
   id = `risk-${++seq}`;
   sent = [];
+  accepted = riskEntry({ counts: true });
   ships.value = [];
   fleets.value = [fleetOf('zulu', 'Zulu')] as never;
   go('/app/inbox', '?fleet=zulu');
@@ -30,7 +32,7 @@ beforeEach(() => {
       const route = new URL(path, 'http://admiral.test').pathname.replace('/api/v1', '');
       sent.push({ method, path: route, body: init.body ? JSON.parse(init.body as string) : undefined });
       if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(route)) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
-      if (method === 'POST' && route === '/fleets/zulu/risk-acceptance/copilot/darwin') return jsonOf(riskEntry({ counts: true }));
+      if (method === 'POST' && route === '/fleets/zulu/risk-acceptance/copilot/darwin') return jsonOf(accepted);
       if (method === 'POST' && route.startsWith('/inbox/_admiral/')) return jsonOf({});
       if (method === 'GET' && route.startsWith('/inbox')) return jsonOf({ items: [] });
       throw new Error(`unstubbed ${method} ${path}`);
@@ -43,7 +45,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const entry = (proposal?: string): Entry =>
+const entry = (risk: { held?: string[]; held_more?: number; waiting?: string[] } = {}): Entry =>
   ({
     key: `item:_admiral/${id}`,
     type: 'item',
@@ -59,7 +61,7 @@ const entry = (proposal?: string): Entry =>
       body: "Nobody has accepted Copilot's risks on this Mac in this fleet.",
       fleet: 'zulu',
       fleet_name: 'Zulu',
-      risk_unaccepted: { fleet: 'zulu', harness: 'copilot', platform: 'darwin', what: 'Tighten the api limits', at: '2026-12-15T09:00:00Z', ...(proposal && { proposal }) },
+      risk_unaccepted: { fleet: 'zulu', harness: 'copilot', platform: 'darwin', what: 'Tighten the api limits', at: '2026-12-15T09:00:00Z', ...risk },
     },
   }) as unknown as Entry;
 
@@ -81,26 +83,71 @@ test('Dismiss closes the item through /remove, never /dismiss', async () => {
   expect(posts().map((p) => p.path)).toEqual([`/inbox/_admiral/${id}/remove`]);
 });
 
-test('Accept… opens the sheet with the Inbox lead; Accept records the ids, says the held launch runs next time it is tried, and launches nothing', async () => {
-  render(<Peek entry={entry()} fold={vi.fn()} />);
+const open = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Accept…' }));
-  const dialog = await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
-  expect(within(dialog).getAllByRole('listitem')).toHaveLength(5);
-  expect(within(dialog).getByText(/Tighten the api limits/)).toBeTruthy();
+  return screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
+};
 
+test('an item with nothing held keeps plain Accept and records the ids with no launch_held, so no launch is claimed', async () => {
+  render(<Peek entry={entry()} fold={vi.fn()} />);
+  const dialog = await open();
+  expect(within(dialog).getAllByRole('listitem')).toHaveLength(5);
+  expect(within(dialog).queryByRole('button', { name: /Accept and launch/ })).toBeNull();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }));
-  await waitFor(() => expect(screen.getByText(/runs the next time it is tried/)).toBeTruthy());
-  expect(posts().map((p) => p.path)).toEqual(['/fleets/zulu/risk-acceptance/copilot/darwin']);
-  expect(posts()[0].body).toEqual({ ids: ALL_IDS });
-  // The server closes the item on the gate's next pass; the sheet refetches the Inbox to show it.
-  expect(sent.some((s) => s.method === 'GET' && s.path.startsWith('/inbox'))).toBe(true);
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]).toMatchObject({ path: '/fleets/zulu/risk-acceptance/copilot/darwin', body: { ids: ALL_IDS } });
+  expect(posts().map((p) => p.path).some((p) => p.endsWith('/launch'))).toBe(false);
+  await waitFor(() => expect(sent.some((s) => s.method === 'GET' && s.path.startsWith('/inbox'))).toBe(true));
 });
 
-test('an item that carries a proposal offers "Accept and launch the held ship" and launches the proposal after recording', async () => {
-  render(<Peek entry={entry('prop-1')} fold={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Accept…' }));
-  const dialog = await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
+test('an item that names only a waiting wake still has plain Accept: nothing is held to launch', async () => {
+  render(<Peek entry={entry({ waiting: ['Saltpaw'] })} fold={vi.fn()} />);
+  const dialog = await open();
+  expect(within(dialog).queryByRole('button', { name: /Accept and launch/ })).toBeNull();
+  expect(within(dialog).getByRole('button', { name: 'Accept' })).toBeTruthy();
+});
+
+test('an item with one held launch offers "Accept and launch the held ship" and sends one request with launch_held, and no /launch call', async () => {
+  accepted = { ...riskEntry({ counts: true }), held: [{ key: 'trg-1', what: 'Tighten the api limits', outcome: 'started', ship: 'saltpaw' }] };
+  render(<Peek entry={entry({ held: ['Tighten the api limits'] })} fold={vi.fn()} />);
+  const dialog = await open();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Accept and launch the held ship' }));
-  await waitFor(() => expect(posts()).toHaveLength(2));
-  expect(posts().map((p) => p.path)).toEqual(['/fleets/zulu/risk-acceptance/copilot/darwin', '/inbox/_admiral/prop-1/launch']);
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]).toMatchObject({ path: '/fleets/zulu/risk-acceptance/copilot/darwin', body: { ids: ALL_IDS, launch_held: true } });
+  await within(await screen.findByRole('dialog')).findByText(/started/i);
+});
+
+test('with more than one held launch the button says ships, counting the ones named and the rest', async () => {
+  render(<Peek entry={entry({ held: ['Nightly sweep', 'Weekly digest', 'Fix the parser'], held_more: 2 })} fold={vi.fn()} />);
+  const dialog = await open();
+  expect(within(dialog).getByRole('button', { name: 'Accept and launch the held ships' })).toBeTruthy();
+});
+
+test('the done state lists each started, already started or dropped launch and each refusal with its message', async () => {
+  accepted = {
+    ...riskEntry({ counts: true }),
+    held: [
+      { key: 'a', what: 'Nightly sweep', outcome: 'started', ship: 'saltpaw' },
+      { key: 'b', what: 'Fix the parser', outcome: 'already_started' },
+      { key: 'c', what: 'Old campaign child', outcome: 'dropped', message: 'dropped: canceled' },
+      { key: 'd', what: 'Weekly digest', outcome: 'refused', message: 'quota: the 5-hour window is full' },
+    ],
+  };
+  render(<Peek entry={entry({ held: ['Nightly sweep', 'Fix the parser', 'Old campaign child', 'Weekly digest'] })} fold={vi.fn()} />);
+  const dialog = await open();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Accept and launch the held ships' }));
+  const text = async (re: RegExp) => (await within(await screen.findByRole('dialog')).findByText(re)).textContent ?? '';
+  expect(await text(/Nightly sweep/)).toMatch(/started/i);
+  expect(await text(/Fix the parser/)).toMatch(/already started/i);
+  expect(await text(/Old campaign child/)).toMatch(/canceled/i);
+  expect(await text(/Weekly digest/)).toContain('quota: the 5-hour window is full');
+  expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+});
+
+test('the lead of an item whose launch was never named starts with a capital, never a bare lowercase "a ship"', async () => {
+  const e = entry();
+  (e.item as { risk_unaccepted: { what?: string } }).risk_unaccepted.what = 'a ship';
+  render(<Peek entry={e} fold={vi.fn()} />);
+  const dialog = await open();
+  expect(dialog.querySelector('.hr-lead')?.textContent ?? '').toMatch(/^A ship was held/);
 });

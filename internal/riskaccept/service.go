@@ -2,6 +2,7 @@ package riskaccept
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -23,6 +24,8 @@ type Service struct {
 	StationOf func(*http.Request) string
 	// Accepted is told after an acceptance is written, so a held launch's Inbox item can close.
 	Accepted func(fleet, harness, platform string)
+	// LaunchHeld replays the launches held for the key and answers one result each; the stub launches nothing.
+	LaunchHeld func(ctx context.Context, fleet, harness, platform string) []HeldResult
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {

@@ -1,0 +1,174 @@
+package ships
+
+// Replaying the launches held for risks once the fleet accepts them, against a real tmux and a fake claude.
+
+import (
+	"context"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/riskaccept"
+	"github.com/jbuffin/admiral/internal/server"
+)
+
+// gated makes the fake-claude rig refuse every claude launch for risks until open is set.
+func gated(r *wakeRig) *atomic.Bool {
+	var open atomic.Bool
+	r.s.RiskAccepted = func(string, string) (string, bool, error) { return "darwin", open.Load(), nil }
+	return &open
+}
+
+func (r *wakeRig) routine(trigger, title string) launcher.Request {
+	return launcher.Request{Fleet: "work", Harness: "claude", Dir: r.checkout, Skill: launcher.Skill{Kind: "none"},
+		Title: title, Via: "routine", RoutineKey: "routine:" + trigger, TriggerID: trigger, Unattended: true, QuietGate: true}
+}
+
+func (r *wakeRig) refuseHeld(t *testing.T, req launcher.Request) {
+	t.Helper()
+	if _, lerr := r.s.Launch(r.ctx, req); lerr == nil || lerr.Cause != launcher.CauseRiskUnaccepted {
+		t.Fatalf("Launch = %+v, want a risk_unaccepted refusal", lerr)
+	}
+}
+
+func (r *wakeRig) heldKeys(t *testing.T) []string {
+	t.Helper()
+	got, err := inbox.HeldLaunches(r.home, "work", "claude", "darwin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return heldKeys(got)
+}
+
+func (r *wakeRig) riskItems(t *testing.T) int {
+	t.Helper()
+	in := &inbox.Service{Home: r.home, Hub: server.NewHub()}
+	in.Refresh()
+	n := 0
+	for _, it := range in.List() {
+		if strings.Contains(strings.ToLower(string(it.Kind)), "risk_unaccepted") {
+			n++
+		}
+	}
+	return n
+}
+
+func results(res []riskaccept.HeldResult) map[string]riskaccept.HeldResult {
+	out := map[string]riskaccept.HeldResult{}
+	for _, h := range res {
+		out[h.Key] = h
+	}
+	return out
+}
+
+func TestReplayStartsEachHeldLaunchAsTheUnattendedLaunchItWasAndClosesTheItem(t *testing.T) {
+	r := newWakeRig(t, 0)
+	open := gated(r)
+	r.refuseHeld(t, r.routine("trg-1", "Nightly sweep"))
+	r.refuseHeld(t, r.routine("trg-2", "Weekly digest"))
+	open.Store(true)
+	res := r.s.ReplayHeld(r.ctx, "work", "claude", "darwin")
+	got := results(res)
+	if len(res) != 2 || got["trg-1"].Outcome != riskaccept.OutcomeStarted || got["trg-2"].Outcome != riskaccept.OutcomeStarted || got["trg-1"].Ship == "" {
+		t.Fatalf("results = %+v, want both started, each naming its ship", res)
+	}
+	r.started(t, 2)
+	for _, h := range res {
+		if via, ok := r.shipsVia(t, h.Ship); !ok || via != "routine" {
+			t.Errorf("ship %q via %q listed %v, want the routine's own via: a replay carries no more authority", h.Ship, via, ok)
+		}
+	}
+	if keys := r.heldKeys(t); len(keys) != 0 {
+		t.Errorf("held = %v after both started, want none", keys)
+	}
+	if n := r.riskItems(t); n != 0 {
+		t.Errorf("risk items = %d, want the item closed once nothing is held", n)
+	}
+}
+
+func TestReplayDropsALaunchWhoseWorkAlreadyHasAShipAndStartsNoSecond(t *testing.T) {
+	r := newWakeRig(t, 0)
+	open := gated(r)
+	child := r.routine("", "Fix the parser")
+	child.Via, child.RoutineKey, child.CommitmentKey = "admiralbot", "", "commitment:c1"
+	r.refuseHeld(t, child)
+	open.Store(true)
+	if _, lerr := r.s.Launch(r.ctx, child); lerr != nil {
+		t.Fatalf("Launch after accepting = %v", lerr)
+	}
+	r.started(t, 1)
+	res := r.s.ReplayHeld(r.ctx, "work", "claude", "darwin")
+	if len(res) != 1 || res[0].Key != "commitment:c1" || res[0].Outcome != riskaccept.OutcomeAlreadyStarted {
+		t.Fatalf("results = %+v, want the child already started", res)
+	}
+	if keys := r.heldKeys(t); len(keys) != 0 {
+		t.Errorf("held = %v, want the dropped entry removed", keys)
+	}
+}
+
+func TestReplayDropsAHeldChildWhoseCampaignWasCanceled(t *testing.T) {
+	r := newWakeRig(t, 0)
+	open := gated(r)
+	child := r.routine("", "Fix the parser")
+	child.Via, child.RoutineKey, child.CommitmentKey = "admiralbot", "", "commitment:c9"
+	r.refuseHeld(t, child)
+	r.s.HeldWanted = func(req launcher.Request) bool { return req.CommitmentKey != "commitment:c9" }
+	open.Store(true)
+	res := r.s.ReplayHeld(r.ctx, "work", "claude", "darwin")
+	if len(res) != 1 || res[0].Outcome != riskaccept.OutcomeDropped || !strings.Contains(res[0].Message, "canceled") {
+		t.Fatalf("results = %+v, want dropped: canceled", res)
+	}
+	if keys := r.heldKeys(t); len(keys) != 0 {
+		t.Errorf("held = %v, want the canceled child removed", keys)
+	}
+	if ships := r.s.List(); len(ships) != 0 {
+		t.Errorf("ships = %+v, want none started for a canceled child", ships)
+	}
+}
+
+func TestReplayKeepsALaunchRefusedAgainWithItsReasonAndAFlushedLaterReplayStartsIt(t *testing.T) {
+	r := newWakeRig(t, 0)
+	open := gated(r)
+	req := r.routine("trg-1", "Nightly sweep")
+	req.Resources = []string{"phone"}
+	r.refuseHeld(t, req)
+	r.refuseHeld(t, r.routine("trg-2", "Weekly digest"))
+	open.Store(true)
+	r.refuseName, r.refuseWhy = "phone", "in use by another ship"
+	res := r.s.ReplayHeld(r.ctx, "work", "claude", "darwin")
+	got := results(res)
+	if got["trg-1"].Outcome != riskaccept.OutcomeRefused || !strings.Contains(got["trg-1"].Message, "phone") || got["trg-2"].Outcome != riskaccept.OutcomeStarted {
+		t.Fatalf("results = %+v, want trg-1 refused with its reason and trg-2 started", res)
+	}
+	if keys := r.heldKeys(t); len(keys) != 1 || keys[0] != "trg-1" {
+		t.Errorf("held = %v, want only the refused launch", keys)
+	}
+	if n := r.riskItems(t); n != 1 {
+		t.Errorf("risk items = %d, want the item kept while a launch is held", n)
+	}
+	r.mu.Lock()
+	r.refuseWhy = ""
+	r.mu.Unlock()
+	res = r.s.ReplayHeld(r.ctx, "work", "claude", "darwin")
+	if len(res) != 1 || res[0].Key != "trg-1" || res[0].Outcome != riskaccept.OutcomeStarted {
+		t.Fatalf("second replay = %+v, want only trg-1, started: a started launch never runs twice", res)
+	}
+	if n := r.riskItems(t); n != 0 {
+		t.Errorf("risk items = %d once nothing is held, want the item closed", n)
+	}
+}
+
+func TestReplayWithNothingHeldStartsNothing(t *testing.T) {
+	r := newWakeRig(t, 0)
+	open := gated(r)
+	r.refuseHeld(t, r.routine("trg-1", "Nightly sweep"))
+	open.Store(true)
+	if res := r.s.ReplayHeld(context.Background(), "work", "claude", "darwin"); len(res) != 1 {
+		t.Fatalf("first replay = %+v, want the one held launch", res)
+	}
+	if res := r.s.ReplayHeld(context.Background(), "work", "claude", "darwin"); len(res) != 0 {
+		t.Errorf("second replay = %+v, want none: each held launch runs at most once", res)
+	}
+}

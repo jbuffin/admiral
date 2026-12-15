@@ -34,7 +34,7 @@ export interface RiskSheetProps {
   /** The held launch, for the first-launch lead. */
   what?: string;
   /** Set for the Inbox lead: when the held launch was refused, and the item's proposal if it has one. */
-  inbox?: { at?: string; proposal?: string };
+  inbox?: { at?: string; proposal?: string; held?: string[]; held_more?: number; waiting?: string[] };
   /** Opened from Settings with no held launch: button "Accept", the first-time lead. */
   from?: 'settings';
   /** The station that owns a remote fleet: the sheet is read-only. */

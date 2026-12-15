@@ -20,8 +20,11 @@ type RiskUnaccepted struct {
 	Harness  string    `json:"harness"`
 	Platform string    `json:"platform"`
 	What     string    `json:"what"`
-	Proposal string    `json:"proposal,omitempty"`
 	At       time.Time `json:"at"`
+	// Held names the launches kept for replay (a few of them), HeldMore counts the rest, and Waiting names the wakes that run on their own once accepted.
+	Held     []string `json:"held,omitempty"`
+	HeldMore int      `json:"held_more,omitempty"`
+	Waiting  []string `json:"waiting,omitempty"`
 }
 
 // riskItemID is one id per (fleet, harness, platform); the fleet key is hashed so the id stays within 64 characters.

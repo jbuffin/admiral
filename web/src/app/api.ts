@@ -719,8 +719,17 @@ export const fetchRiskAcceptance = (fleet?: string) => call<{ platform: string; 
 
 const riskPath = (a: FleetAddress, harness: string, platform: string) => fleetPath(a, `/risk-acceptance/${encodeURIComponent(harness)}/${encodeURIComponent(platform)}`);
 
-/** Records the engineer's risk acceptance. Sends the merge token. */
-export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[]): Promise<Result<RiskAcceptanceEntry>> {
+/** What became of one launch held for the accepted risks. */
+export interface HeldResult {
+  key: string;
+  what: string;
+  outcome: 'started' | 'already_started' | 'dropped' | 'refused';
+  ship?: string;
+  message?: string;
+}
+
+/** Records the engineer's risk acceptance, and with launchHeld replays the held launches. Sends the merge token. */
+export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[], _opts: { launchHeld?: boolean } = {}): Promise<Result<RiskAcceptanceEntry & { held?: HeldResult[] }>> {
   return call('POST', riskPath(a, harness, platform), { ids }, mergeToken());
 }
 
