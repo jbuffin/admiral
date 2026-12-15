@@ -240,8 +240,13 @@ func copilotRounds(t *testing.T) (*fixture, *rounds, string) {
 	}
 	option := f.svc.option
 	f.svc.option = func(sh ships.Ship) (string, string, string, bool) {
-		raw, start, _, ok := option(sh)
-		return raw, start, home, ok // a live Copilot ship's option binds under the same home
+		raw, start, dir, ok := option(sh)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.harness[sh.Session] == "copilot" {
+			dir = home // where the live round's file is written
+		}
+		return raw, start, dir, ok
 	}
 	return f, r, home
 }

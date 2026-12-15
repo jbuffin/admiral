@@ -90,7 +90,7 @@ func checkResume(req Request, dock config.Harness) *Error {
 	return nil
 }
 
-// transcriptPath is where a Claude Code or Copilot session of this id writes its transcript.
+// The resume check and the launch anchor share this, so what passes is what gets bound.
 func transcriptPath(req Request, dock config.Harness, id string) string {
 	home := config.IdentityDir(req.Harness, dock.Env)
 	if req.Harness == "copilot" {
