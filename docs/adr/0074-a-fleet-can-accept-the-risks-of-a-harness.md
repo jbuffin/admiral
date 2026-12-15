@@ -58,5 +58,5 @@ The same applies whether there never was an acceptance or it stopped counting. I
 
 ## Consequences
 
-- On an accepted harness, an autopilot ship and a scout run with no guard that checks their calls. What a scout may not change, and that an autopilot ship never merges, rest on the prompt.
+- On an accepted harness with no proven guard, an autopilot ship and a scout run with no guard that checks their calls. What a scout may not change, and that an autopilot ship never merges, rest on the prompt.
 - Adding a risk to a list stops every acceptance that doesn't cover it, so the next launch in each of those fleets asks again.

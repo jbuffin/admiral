@@ -49,7 +49,7 @@ A tag the order's tracker puts on it, such as `bug` or `P0`, shown on the order'
 _Avoid_: tag
 
 **Autopilot**:
-The mode a ship is launched in when nobody is watching: low-stakes calls take the recommended default, high-stakes ones become Inbox questions, the guard holds (except on a harness that runs on a **Risk acceptance** without one), and the ship never merges (Admiral does, with **Auto-merge** on). Every unattended launch uses it; a hand launch uses it only when the engineer ticks it.
+The mode a ship is launched in when nobody is watching: low-stakes calls take the recommended default, high-stakes ones become Inbox questions, the guard holds (on a harness running on a **Risk acceptance** with no guard, nothing checks its calls), and the ship never merges (Admiral does, with **Auto-merge** on). Every unattended launch uses it; a hand launch uses it only when the engineer ticks it.
 _Avoid_: auto-launch, bot
 
 **Auto-merge**:
