@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -110,7 +111,17 @@ func dumpAll(logf func(string)) {
 
 var afterRun []func()
 
+// scrubHostAdmiralVars covers the child started with a nil Env, which inherits this process's environment.
+func scrubHostAdmiralVars() {
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "ADMIRAL_") {
+			_ = os.Unsetenv(k)
+		}
+	}
+}
+
 func TestMain(m *testing.M) {
+	scrubHostAdmiralVars()
 	flag.Parse()
 	if to := flag.Lookup("test.timeout").Value.(flag.Getter).Get().(time.Duration); to > watchdogMargin {
 		time.AfterFunc(to-watchdogMargin, func() {

@@ -341,6 +341,19 @@ var checkCases = []check{
 			"web/notes.txt": "func f( ) {}\n",
 		},
 	},
+	{
+		name: "e2e-host-env",
+		hint: "build a child's environment with baseEnv, hermeticEnv or cleanEnv, which drop the host's ADMIRAL_* variables",
+		bad:  map[string]string{"e2e/a_test.go": "package e2e\n\nfunc f() { cmd.Env = append(os.Environ(), \"A=1\") }\n"},
+		want: "e2e/a_test.go:3:",
+		clean: map[string]string{
+			"e2e/a_test.go":   "package e2e\n\nfunc f() { cmd.Env = append(w.baseEnv(), \"PATH=\"+os.Getenv(\"PATH\")) }\n",
+			"internal/x.go":   "package x\n\nfunc f() { cmd.Env = os.Environ() }\n",
+			"web/src/x.ts":    "const env = { ...process.env };\n",
+			"web/e2e/a.ts":    "const PATH = `${dir}:${process.env.PATH ?? ''}`;\nconst ci = process.env.CI;\nconst env = { ...cleanEnv(), ...LIVE_ENV };\n",
+			"web/e2e/half.ts": "const limit = Number(process.env.ADMIRAL_E2E_HALF_TIMEOUT_MS) || 1;\n",
+		},
+	},
 }
 
 // lockWith is a lock file whose listed packages run an install script and one more does not.
@@ -625,6 +638,112 @@ func TestHistoryPrintsNothingWithoutCheckCommits(t *testing.T) {
 	commitAt(t, dir, midday, map[string]string{"web/x.txt": "x\n"})
 	res := run(t, dir, "scripts/checks-history.sh")
 	if res.code != 0 || res.stdout != "" {
+		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+// hostEnvBad is every way a file can hand a child the raw host environment; line 3 of each is the hit.
+var hostEnvBad = map[string]string{
+	"e2e/append_test.go":          "package e2e\n\nfunc f() { cmd.Env = append(os.Environ(), \"A=1\") }\n",
+	"e2e/range_test.go":           "package e2e\n\nfunc f() { for _, kv := range os.Environ() {} }\n",
+	"e2e/sub/nested_test.go":      "package sub\n\nfunc f() { cmd.Env = os.Environ() }\n",
+	"web/e2e/spread.ts":           "const a = 1;\nconst b = 2;\nspawnSync(BIN, [], { env: { ...process.env, A: '1' } });\n",
+	"web/e2e/sub/entries.spec.ts": "const a = 1;\nconst b = 2;\nconst env = Object.fromEntries(Object.entries(process.env));\n",
+}
+
+func checkHostEnvHits(t *testing.T, res result, hits ...string) {
+	t.Helper()
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr: %s", res.code, res.stderr)
+	}
+	for _, hit := range hits {
+		if !strings.Contains(res.stderr, hit) {
+			t.Errorf("stderr lacks the hit %q:\n%s", hit, res.stderr)
+		}
+	}
+}
+
+func TestE2EHostEnvNamesEveryShape(t *testing.T) {
+	var hits []string
+	for path := range hostEnvBad {
+		hits = append(hits, path+":3:")
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, hostEnvBad), "scripts/checks/e2e-host-env.sh"), hits...)
+}
+
+// hostEnvCleaners is each shared cleaner reading the host environment, in its own file.
+var hostEnvCleaners = map[string]string{
+	"e2e/ships_helpers_test.go": "package e2e\n\nfunc (w *world) baseEnv() []string {\n\tfor _, kv := range os.Environ() {\n\t}\n\treturn nil\n}\n",
+	"e2e/harness_test.go":       "package e2e\n\nfunc hermeticEnv(t *testing.T) []string {\n\treturn hermeticEnvFrom(t, os.Environ())\n}\n",
+	"web/e2e/shipEnv.ts":        "export function cleanEnv(): NodeJS.ProcessEnv {\n  return Object.fromEntries(Object.entries(process.env).filter(keep));\n}\n",
+	"e2e/deadline_test.go":      "package e2e\n\nfunc scrubHostAdmiralVars() {\n\tfor _, kv := range os.Environ() {\n\t}\n}\n",
+}
+
+func TestE2EHostEnvSkipsOnlyComments(t *testing.T) {
+	files := map[string]string{
+		"e2e/deref_test.go": "package e2e\n\n*env = os.Environ()\n",
+		"e2e/doc_test.go":   "package e2e\n\n/*\n * not os.Environ()\n */\n// nor os.Environ()\n",
+	}
+	res := run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh")
+	checkHostEnvHits(t, res, "e2e/deref_test.go:3:")
+	if strings.Contains(res.stderr, "e2e/doc_test.go") {
+		t.Errorf("stderr names a comment:\n%s", res.stderr)
+	}
+}
+
+// A file name must not pass itself off as a line inside a cleaner.
+func TestE2EHostEnvReadsAColonInAPath(t *testing.T) {
+	files := map[string]string{
+		"e2e/ships_helpers_test.go":              hostEnvCleaners["e2e/ships_helpers_test.go"],
+		"e2e/ships_helpers_test.go:4:/a_test.go": "package e2e\n\nfunc f() { cmd.Env = os.Environ() }\n",
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh"),
+		"e2e/ships_helpers_test.go:4:/a_test.go:3:")
+}
+
+func TestE2EHostEnvAllowsTheCleaners(t *testing.T) {
+	res := run(t, fixtureRepo(t, hostEnvCleaners), "scripts/checks/e2e-host-env.sh")
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
+		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+func TestE2EHostEnvFlagsAUseBesideACleaner(t *testing.T) {
+	files := map[string]string{
+		"e2e/ships_helpers_test.go": hostEnvCleaners["e2e/ships_helpers_test.go"] + "\nfunc other() {\n\tcmd.Env = os.Environ()\n}\n",
+		"web/e2e/shipEnv.ts":        hostEnvCleaners["web/e2e/shipEnv.ts"] + "\nexport function other() {\n  return { ...process.env };\n}\n",
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh"),
+		"e2e/ships_helpers_test.go:10:", "web/e2e/shipEnv.ts:6:")
+}
+
+const gitEnvTS = "      env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' },\n"
+
+// The git and fake-tailscale environments in the tree, which never run admiral.
+func TestE2EHostEnvAllowsItsListedExceptions(t *testing.T) {
+	res := run(t, fixtureRepo(t, map[string]string{
+		"e2e/launchdata_helpers_test.go":  "package e2e\n\nfunc (w *world) git() {\n\tfor _, kv := range os.Environ() {\n\t}\n}\n",
+		"e2e/faketailscale_whois_test.go": "package e2e\n\nfunc f() {\n\tcmd.Env = append(os.Environ(), \"FAKETS_DIR=\"+dir)\n}\n",
+		"web/e2e/shell.ts":                gitEnvTS,
+		"web/e2e/peek.spec.ts":            gitEnvTS,
+	}), "scripts/checks/e2e-host-env.sh")
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
+		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+func TestE2EHostEnvExceptionsAreNotForOtherFiles(t *testing.T) {
+	files := map[string]string{
+		"e2e/other_test.go": "package e2e\n\nfunc f() {\n\tcmd.Env = append(os.Environ(), \"FAKETS_DIR=\"+dir)\n}\n",
+		"web/e2e/other.ts":  gitEnvTS,
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh"),
+		"e2e/other_test.go:4:", "web/e2e/other.ts:1:")
+}
+
+func TestE2EHostEnvPassesOnTheTree(t *testing.T) {
+	res := run(t, repoRoot(t), "scripts/checks/e2e-host-env.sh")
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 }

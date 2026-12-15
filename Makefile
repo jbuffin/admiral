@@ -18,6 +18,7 @@ test:
 test-short:
 	go test -race -short -count=1 $$(go list ./... | grep -v /e2e)
 	npm --prefix web test
+	sh scripts/clean-test-permissions_test.sh
 
 # CI's ubuntu job: no tmux, no browser, nothing macOS-only. A pull request's
 # other jobs run the rest (see AGENTS.md).

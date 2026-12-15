@@ -80,7 +80,7 @@ Most flakes are one of a few shapes. Lint catches the ones it can see; the rest 
 
 ## How the tests are set up
 
-Admiral keeps its data in `$ADMIRAL_HOME` (default `~/.admiral/`). Every test starts the binary with a fresh temporary one on a free port, so tests never touch yours.
+Admiral keeps its data in `$ADMIRAL_HOME` (default `~/.admiral/`). Every test starts the binary with a fresh temporary one on a free port, so tests never touch yours. The e2e env builders (`world.baseEnv`, `hermeticEnv`, `cleanEnv`) pass a child no `ADMIRAL_*` variable of the host, only the ones they set themselves.
 
 Every Go e2e test owns its home, tmux socket and port, so the tests run in parallel: each top-level test calls `t.Parallel()`, and `make e2e` runs `E2E_PARALLEL` at a time: 3/4 of the cores, at least 1, or 12 when the core count can't be read (12 on a 16-core Mac, the fastest setting that passed run after run there). Set `E2E_PARALLEL=n` to override it. The packaging tests stay serial, because they run `make release` in the checkout.
 

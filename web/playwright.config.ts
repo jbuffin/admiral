@@ -8,7 +8,12 @@ if (!existsSync(bin)) {
   throw new Error('bin/admiral not found: run make build');
 }
 
-const phoneSpecs = /-phone\.spec\.ts$/;
+// A spawn with no env inherits this process's, so a ship's variables go before any worker starts.
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith('ADMIRAL_') && !key.startsWith('ADMIRAL_E2E_')) delete process.env[key];
+}
+
+const phoneSpecs =/-phone\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
