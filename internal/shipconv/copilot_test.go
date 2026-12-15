@@ -299,8 +299,12 @@ func TestAWokenCopilotShipServesItsRecordedRoundThenItsOwn(t *testing.T) {
 func TestARecordedCopilotRoundOutsideSessionStateIsUnreadable(t *testing.T) {
 	t.Parallel()
 	_, r, home := copilotRounds(t)
-	claude := r.round(1, "a Claude transcript") // a valid file, under projects/ rather than session-state/
-	r.moored("m", "copilot", copilotRound(t, home, 0, 1), claude)
+	other, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := copilotRound(t, other, 1, 2) // well-shaped, but under another Copilot home
+	r.moored("m", "copilot", copilotRound(t, home, 0, 1), outside)
 
 	code, p, body := r.get("m", "")
 	if want := []string{"u-001", "r1"}; code != 200 || p.State != "ok" || !reflect.DeepEqual(ids(p), want) || p.Items[1].State != "unreadable" {

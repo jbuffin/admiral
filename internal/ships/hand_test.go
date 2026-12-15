@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,18 +140,23 @@ func (r *wakeRig) onCopilot(t *testing.T) (id, events string) {
 	return id, events
 }
 
-func TestHandToCommodoreTakesALiveCopilotShip(t *testing.T) {
+func TestHandToCommodoreRelaunchesACopilotShipResumingItsConversation(t *testing.T) {
 	t.Parallel()
 	r := newHandRig(t)
-	r.onCopilot(t)
-	r.turn(t, "working", "")
-	if v, ok := r.saltpaw(t)["hand_refusal"]; ok {
-		t.Errorf("a Copilot ship carries hand_refusal = %v", v)
-	}
+	id, _ := r.onCopilot(t)
+	writeRef(t, r.queue(t, `{"kind":"issue"}`), "https://github.com/Acme/Widgets/issues/9\n")
+	r.endTurn(t)
 
-	rec := r.hand("saltpaw", `{"kind":"issue"}`)
-	if rec.Code != http.StatusAccepted || strings.TrimSpace(rec.Body.String()) != `{"handing":true}` {
-		t.Fatalf("hand = %d %s, want 202 {\"handing\":true}", rec.Code, rec.Body)
+	argv, _ := r.started(t, 3) // the second start is the --version probe
+	if i := slices.Index(argv, "--resume"); i < 0 || i+1 >= len(argv) || argv[i+1] != id {
+		t.Errorf("relaunch argv = %q, want --resume %s", argv, id)
+	}
+	if want := "--interactive=/commodore https://github.com/Acme/Widgets/issues/9"; !slices.Contains(argv, want) {
+		t.Errorf("relaunch argv = %q, want %q", argv, want)
+	}
+	waitUntil(t, "the ship relaunched as Commodore", func() bool { return r.options(t, "saltpaw")["skill-kind"] == "commodore" })
+	if o := r.options(t, "saltpaw"); o["harness"] != "copilot" {
+		t.Errorf("relaunched options = %v, want a Copilot ship", o)
 	}
 }
 
@@ -253,9 +259,6 @@ func TestHandToCommodoreRefusesWhatCannotBeHanded(t *testing.T) {
 		msg := r.wantRefusedBeforeAnySideEffect(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict)
 		if lower := strings.ToLower(msg); !strings.Contains(lower, "codex") || strings.Contains(lower, "only a claude ship") {
 			t.Errorf("refusal = %q, want words naming Codex as what cannot be handed", msg)
-		}
-		if got := r.saltpaw(t)["hand_refusal"]; got != msg {
-			t.Errorf("hand_refusal = %v, want the route's %q", got, msg)
 		}
 		note(t, "harness", msg)
 	})
