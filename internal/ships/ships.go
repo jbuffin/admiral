@@ -1013,6 +1013,14 @@ func needsHost(req launcher.Request) bool {
 // LaunchOrder serves hand launches and autopilot alike, so the refusal rules
 // cannot drift. A source's order launches with the source's text, whatever the request holds.
 func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
+	got, lerr := s.launchOrder(req)
+	if lerr == nil {
+		s.settleHeld(req)
+	}
+	return got, lerr
+}
+
+func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	// Another station's order arrives resolved, and its holds are that station's.
 	theirs := req.OrderStation != ""
 	if theirs && req.Order != nil {

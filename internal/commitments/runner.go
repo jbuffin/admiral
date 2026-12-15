@@ -209,6 +209,10 @@ func (r *Runner) tick(ctx context.Context) time.Time {
 			switch {
 			case c.Trigger.Kind == ledger.TriggerCampaign:
 				r.workCampaign(ctx, fleet, c, now, earlier)
+			case c.Waiting && c.WaitReason == riskWait:
+				// Only the held replay starts it; the tick just notices the ship it started and closes the commitment.
+				_, fire = r.Ships.Holder("commitment:" + c.ID)
+				earlier(now.Add(pollEvery))
 			case c.Waiting:
 				fire = true
 				earlier(now.Add(pollEvery))
@@ -285,6 +289,9 @@ func (r *Runner) cantRun(fleet string, c ledger.Commitment, why string) {
 	}
 }
 
+// riskWait is the wait reason of a commitment the risk gate refused: nothing refires it until the held replay starts its ship.
+const riskWait = "waiting for the risks to be accepted"
+
 func (r *Runner) fire(ctx context.Context, fleet string, c ledger.Commitment) {
 	if c.Action != ledger.ActionLaunch {
 		if r.post(fleet, c, OutcomeReminded, "", "") == nil {
@@ -334,9 +341,9 @@ func (r *Runner) fire(ctx context.Context, fleet string, c ledger.Commitment) {
 			_ = r.Ledger.MarkFired(fleet, c.ID, why)
 		}
 	case lerr != nil && lerr.Cause == launcher.CauseRiskUnaccepted:
-		// The commitment stays open and tries again each poll: the gate's Inbox item is the notice, and a held replay needs it open.
-		if !c.Waiting {
-			_ = r.Ledger.MarkFired(fleet, c.ID, "waiting for the risks to be accepted")
+		// The commitment stays open for the held replay and is not retried until a ship holds it: the gate's Inbox item is the notice.
+		if !c.Waiting || c.WaitReason != riskWait {
+			_ = r.Ledger.MarkFired(fleet, c.ID, riskWait)
 		}
 	case lerr != nil:
 		r.cantRun(fleet, c, lerr.Msg)

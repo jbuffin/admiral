@@ -28,6 +28,20 @@ func TestACommitmentTheRiskGateRefusesStaysOpenAndIsStillWantedUntilTheEngineerC
 	if !g.r.Wanted(wantedReq(c.ID)) {
 		t.Error("Wanted = false after the refusal, want the held launch wanted")
 	}
+	calls := len(g.ships.requests())
+	g.ships.launch = nil
+	g.tick()
+	if n := len(g.ships.requests()); n != calls {
+		t.Fatalf("%d launches after a later poll, want none: only the held replay starts it", n-calls)
+	}
+	g.ships.hold("commitment:"+c.ID, commitments.ShipRef{Session: "ship-replayed"})
+	g.tick()
+	if _, open := g.find(c.ID); open {
+		t.Fatal("the commitment is still open once a ship holds it, want it closed")
+	}
+	c = g.add(launchAt(t0))
+	g.ships.launch = func(int, launcher.Request) (commitments.ShipRef, *launcher.Error) { return riskRefusal() }
+	g.tick()
 	if err := g.led.CancelCommitment(fleet, c.ID); err != nil {
 		t.Fatal(err)
 	}

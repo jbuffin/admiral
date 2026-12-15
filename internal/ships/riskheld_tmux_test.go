@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/ledger"
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/riskaccept"
 	"github.com/jbuffin/admiral/internal/server"
 )
@@ -181,35 +182,69 @@ func TestReplayWithNothingHeldStartsNothing(t *testing.T) {
 	}
 }
 
-func TestAStandaloneCommitmentTheGateRefusedStartsOnAcceptThroughTheRealRunnerAndStaysDroppedWhenCanceled(t *testing.T) {
-	r := newWakeRig(t, 0)
+type runnerShips struct{ s *Service }
+
+func (r runnerShips) Launch(ctx context.Context, req launcher.Request) (commitments.ShipRef, *launcher.Error) {
+	sh, lerr := r.s.Launch(ctx, req)
+	return commitments.ShipRef{Session: sh.Session, Name: sh.Name, Status: sh.Status}, lerr
+}
+
+func (r runnerShips) Holder(key string) (commitments.ShipRef, bool) {
+	sh, ok := r.s.Holder(key)
+	return commitments.ShipRef{Session: sh.Session, Name: sh.Name, Status: sh.Status}, ok
+}
+
+type noCards struct{}
+
+func (noCards) PostCard(string, commitments.Card) error { return nil }
+
+func TestACommitmentTheGateRefusedStaysOpenUntilTheAcceptReplayStartsItThroughTheRealRunner(t *testing.T) {
+	r := newWakeRig(t, 3)
 	open := gated(r)
 	led := ledger.New(r.home, time.Now)
-	runner := &commitments.Runner{Ledger: led}
+	runner := &commitments.Runner{Home: r.home, Ledger: led, Fleets: func() []string { return []string{"work"} },
+		Clock: commitments.Clock{Now: time.Now, After: time.After}, Ships: runnerShips{r.s}, Cards: noCards{}}
 	r.s.HeldWanted = runner.Wanted
-	add := func(text string) string {
-		c, err := led.AddCommitment("work", ledger.Commitment{Text: text, Trigger: ledger.Trigger{Kind: ledger.TriggerNone}, Action: ledger.ActionRemind}, "admiralbot")
+	spec := `{"fleet":"work","harness":"claude","dir":"` + r.checkout + `","skill":{"kind":"none"},"text":"fix the build"}`
+	add := func() string {
+		c, err := led.AddCommitment("work", ledger.Commitment{Text: "fix the build", Trigger: ledger.Trigger{Kind: ledger.TriggerTime, Subject: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}, Action: ledger.ActionLaunch, Launch: []byte(spec)}, "admiralbot")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return c.ID
 	}
-	kept, canceled := add("keep"), add("cancel")
-	for _, id := range []string{kept, canceled} {
-		req := r.routine("", "Fix "+id)
-		req.Via, req.RoutineKey, req.CommitmentKey = "admiralbot", "", "commitment:"+id
-		r.refuseHeld(t, req)
+	openIDs := func() []string {
+		list, err := led.Commitments("work")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, c := range list {
+			ids = append(ids, c.ID)
+		}
+		return ids
+	}
+	kept, canceled := add(), add()
+	runner.Tick(r.ctx)
+	if got := r.heldKeys(t); len(got) != 2 || len(openIDs()) != 2 {
+		t.Fatalf("held = %v, open = %v after the refusal, want both held and both still open", got, openIDs())
 	}
 	if err := led.CancelCommitment("work", canceled); err != nil {
 		t.Fatal(err)
 	}
 	open.Store(true)
-	got := results(r.s.ReplayHeld(r.ctx, "work", "claude", "darwin"))
-	if got["commitment:"+kept].Outcome != riskaccept.OutcomeStarted {
-		t.Errorf("results = %+v, want the open commitment started", got)
+	runner.Tick(r.ctx)
+	if n := len(r.s.List()) + len(r.s.Pending()); n != 0 {
+		t.Fatalf("%d ships after a record-only accept and a poll, want none: only the replay starts a held commitment", n)
 	}
-	if got["commitment:"+canceled].Outcome != riskaccept.OutcomeDropped {
-		t.Errorf("results = %+v, want the canceled commitment dropped", got)
+	got := results(r.s.ReplayHeld(r.ctx, "work", "claude", "darwin"))
+	if got["commitment:"+kept].Outcome != riskaccept.OutcomeStarted || got["commitment:"+canceled].Outcome != riskaccept.OutcomeDropped {
+		t.Fatalf("results = %+v, want the open commitment started and the canceled one dropped", got)
+	}
+	waitUntil(t, "the commitment's ship held under its key", func() bool { _, ok := r.s.Holder("commitment:" + kept); return ok })
+	runner.Tick(r.ctx)
+	if ids := openIDs(); len(ids) != 0 {
+		t.Errorf("open commitments = %v, want the started one closed", ids)
 	}
 }
 
@@ -226,5 +261,27 @@ func TestAHeldEntryStoredForAnotherHarnessIsDroppedNotLaunched(t *testing.T) {
 	h.Request = []byte(`{"fleet":"work","harness":"copilot","dir":"` + r.checkout + `","skill":{"kind":"none"}}`)
 	if got := r.s.replayOne(r.ctx, h, "work", "claude"); got.Outcome != riskaccept.OutcomeDropped {
 		t.Errorf("replay of a copilot entry under claude = %+v, want dropped", got)
+	}
+}
+
+func TestAFeedbackWakeRefusedForRisksIsReleasedWhenItLaterRunsAndTheItemCloses(t *testing.T) {
+	r := newWakeRig(t, 3)
+	open := gated(r)
+	r.moored(t, 1)
+	if _, lerr := r.s.FeedbackRound(r.ctx, "saltpaw", wakePR, "fix the nit", moor.WakeState{}); lerr == nil || lerr.Cause != launcher.CauseRiskUnaccepted {
+		t.Fatalf("FeedbackRound = %+v, want a risk refusal", lerr)
+	}
+	if got := r.heldKeys(t); len(got) != 1 || got[0] != "wake:saltpaw" {
+		t.Fatalf("held = %v, want the wake named", got)
+	}
+	open.Store(true)
+	if _, lerr := r.s.FeedbackRound(r.ctx, "saltpaw", wakePR, "fix the nit", moor.WakeState{}); lerr != nil {
+		t.Fatalf("FeedbackRound after accepting = %v", lerr)
+	}
+	if got := r.heldKeys(t); len(got) != 0 {
+		t.Errorf("held = %v after the wake ran, want its name gone", got)
+	}
+	if n := r.riskItems(t); n != 0 {
+		t.Errorf("risk items = %d, want the item closed", n)
 	}
 }
