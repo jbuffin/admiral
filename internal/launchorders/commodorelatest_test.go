@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// rows reads a status route as sent, keyed by "fleet/harness", so an absent field stays absent.
+// Rows stay raw maps so that an absent field is told from an empty one.
 func (r *cmdrig) rows(path string) map[string]map[string]any {
 	r.t.Helper()
 	resp, err := http.Get(r.srv.URL + path)

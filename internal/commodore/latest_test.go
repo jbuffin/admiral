@@ -48,8 +48,6 @@ func jsonText(v any) string {
 	return string(b)
 }
 
-// published serves a marketplace whose jasonbuffin plugin is at source, and dir's plugin.json naming version.
-// Like GitHub it serves the file only when asked for it raw.
 func published(source any, dir string, version any) http.HandlerFunc {
 	return files(map[string]string{
 		marketplacePath: jsonText(map[string]any{"name": "jbuffinskills", "plugins": []any{
@@ -62,6 +60,7 @@ func published(source any, dir string, version any) http.HandlerFunc {
 
 func files(byPath map[string]string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// GitHub answers the contents API with the file itself only when asked for it raw.
 		body, ok := byPath[r.URL.Path]
 		if !ok || r.Header.Get("Accept") != "application/vnd.github.raw" {
 			http.NotFound(w, r)
@@ -135,7 +134,7 @@ func startLatest(t *testing.T, h http.HandlerFunc) *latestRig {
 	return r
 }
 
-// wait is the checker's next wait on the clock; whatever it did before asking for it is finished.
+// The checker asks for its next wait only after a check, so receiving it means the check is over.
 func (r *latestRig) wait(want time.Duration) clockWait {
 	r.t.Helper()
 	select {
@@ -150,7 +149,7 @@ func (r *latestRig) wait(want time.Duration) clockWait {
 	}
 }
 
-// toggle returns once the checker has acted on the new setting: the second signal is taken only after the first.
+// The second send on the unbuffered channel is taken only once the first has been acted on.
 func (r *latestRig) toggle(on bool) {
 	r.t.Helper()
 	r.enabled.Store(on)
@@ -163,7 +162,6 @@ func (r *latestRig) toggle(on bool) {
 	}
 }
 
-// checked runs the first check and returns the wait for the second.
 func (r *latestRig) checked() clockWait {
 	r.t.Helper()
 	r.wait(time.Minute).end()
