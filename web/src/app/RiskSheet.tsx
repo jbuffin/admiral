@@ -35,6 +35,8 @@ export interface RiskSheetProps {
   what?: string;
   /** Set for the Inbox lead: when the held launch was refused, and the item's proposal if it has one. */
   inbox?: { at?: string; proposal?: string };
+  /** Opened from Settings with no held launch: button "Accept", the first-time lead. (stub)*/
+  from?: 'settings';
   /** The station that owns a remote fleet: the sheet is read-only. */
   stationName?: string;
   /** Runs after the risks are recorded; the sheet stays up until it settles. */
@@ -46,7 +48,7 @@ const PLACE: Record<string, string> = { darwin: 'the Mac', windows: 'Windows' };
 const OS: Record<string, string> = { darwin: 'macOS', windows: 'Windows' };
 const place = (platform: string) => PLACE[platform] ?? platform;
 
-const day = (iso: string | undefined) => {
+export const day = (iso: string | undefined) => {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
 };

@@ -200,3 +200,18 @@ test('the sheet scrolls inside the viewport and keeps its buttons touchable', as
   expect(dialog.className).toContain('wide');
   expect(dialog.querySelector('.launch-foot')).toBeTruthy();
 });
+
+test('opened from Settings the button reads "Accept", the lead is the first-time one with no held launch, and Accept records then calls onAccepted', async () => {
+  const sent = serve();
+  const { onAccepted } = open({ from: 'settings', what: undefined });
+  await screen.findByRole('list');
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Accept']);
+  const text = screen.getByRole('dialog').textContent ?? '';
+  expect(text).toContain('Copilot is less safe than Claude');
+  expect(text).not.toMatch(/held|Held/);
+  expect(text).not.toContain('Accept and launch');
+  fireEvent.click(accept());
+  await waitFor(() => expect(onAccepted).toHaveBeenCalledTimes(1));
+  expect(accepts(sent)).toHaveLength(1);
+  expect(screen.queryByText(/held launch runs/)).toBeNull();
+});
