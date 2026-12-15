@@ -92,6 +92,7 @@ test('an item with nothing held keeps plain Accept and records the ids with no l
   render(<Peek entry={entry()} fold={vi.fn()} />);
   const dialog = await open();
   expect(within(dialog).getAllByRole('listitem')).toHaveLength(5);
+  expect(within(dialog).getByText(/Tighten the api limits/)).toBeTruthy();
   expect(within(dialog).queryByRole('button', { name: /Accept and launch/ })).toBeNull();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }));
   await waitFor(() => expect(posts()).toHaveLength(1));

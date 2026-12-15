@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
@@ -63,21 +62,33 @@ func TestTwoDifferentRoutineRunsRefusedForRisksAreBothHeldUnderTheirTriggerAndTh
 	}
 }
 
-func TestACommitmentChildIsHeldUnderItsCommitmentKeyAndAChatLaunchByAdmiralBotUnderTheChatKey(t *testing.T) {
+func TestACommitmentChildIsHeldUnderItsCommitmentKeyAndAnAdmiralBotChatLaunchUnderTheChatKeyOnceHoweverOftenItIsRetried(t *testing.T) {
 	t.Parallel()
 	r := riskFixture(t, "darwin")
+	r.s.ChatPrompt = func(string) string { return "m42" }
 	child := r.routine("", "Fix the parser")
 	child.Via, child.RoutineKey, child.CommitmentKey = "admiralbot", "", "commitment:c1"
 	r.refuse(t, child)
-	chat := launcher.Request{Fleet: "work", Harness: "copilot", Dir: r.home, Skill: launcher.Skill{Kind: "none"}, ChatMessage: "m42", Title: "Look at the build"}
-	if _, lerr := r.s.Launch(actor.WithFleet(context.Background(), "work"), chat); lerr == nil || lerr.Cause != "risk_unaccepted" {
-		t.Fatalf("AdmiralBot launch = %+v, want a risk refusal", lerr)
+	for range 2 {
+		wantRisk(t, r.launch("copilot", true), "copilot", "darwin", copilotMac)
 	}
-	// The same launch again is the same work: one entry.
-	r.s.Launch(actor.WithFleet(context.Background(), "work"), chat)
 	got := r.held(t)
-	if len(got) != 2 || got[0].Key != "commitment:c1" || got[1].Key == "" {
-		t.Fatalf("held = %+v, want the commitment child and one AdmiralBot launch", got)
+	if !slices.Equal(heldKeys(got), []string{"commitment:c1", "chat:work:m42"}) {
+		t.Errorf("held keys = %v, want the child under its commitment key and the bot's launch once under the chat key", heldKeys(got))
+	}
+}
+
+func TestAGatePassClosesTheItemOnlyWhenNothingIsHeld(t *testing.T) {
+	t.Parallel()
+	r := riskFixture(t, "darwin")
+	r.refuse(t, r.routine("trg-1", "Nightly sweep"))
+	if len(r.items(t)) != 1 {
+		t.Fatal("the held launch opened no item")
+	}
+	r.accept(t, "work", "copilot")
+	notRisk(t, r.launch("copilot", false))
+	if got := r.items(t); len(got) != 1 {
+		t.Errorf("Inbox items = %v after an unrelated launch passed, want the item kept while a launch is held", got)
 	}
 }
 

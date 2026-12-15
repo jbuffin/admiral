@@ -76,8 +76,9 @@ func TestReplayStartsEachHeldLaunchAsTheUnattendedLaunchItWasAndClosesTheItem(t 
 	}
 	r.started(t, 2)
 	for _, h := range res {
-		if via, ok := r.shipsVia(t, h.Ship); !ok || via != "routine" {
-			t.Errorf("ship %q via %q listed %v, want the routine's own via: a replay carries no more authority", h.Ship, via, ok)
+		waitUntil(t, "the replayed ship in the list", func() bool { _, ok := r.shipsVia(t, h.Ship); return ok })
+		if via, _ := r.shipsVia(t, h.Ship); via != "routine" {
+			t.Errorf("ship %q via %q, want the routine's own via: a replay carries no more authority", h.Ship, via)
 		}
 	}
 	if keys := r.heldKeys(t); len(keys) != 0 {
@@ -136,7 +137,9 @@ func TestReplayKeepsALaunchRefusedAgainWithItsReasonAndAFlushedLaterReplayStarts
 	r.refuseHeld(t, req)
 	r.refuseHeld(t, r.routine("trg-2", "Weekly digest"))
 	open.Store(true)
+	r.mu.Lock()
 	r.refuseName, r.refuseWhy = "phone", "in use by another ship"
+	r.mu.Unlock()
 	res := r.s.ReplayHeld(r.ctx, "work", "claude", "darwin")
 	got := results(res)
 	if got["trg-1"].Outcome != riskaccept.OutcomeRefused || !strings.Contains(got["trg-1"].Message, "phone") || got["trg-2"].Outcome != riskaccept.OutcomeStarted {
