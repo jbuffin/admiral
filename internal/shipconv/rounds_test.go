@@ -53,7 +53,7 @@ func withRounds(f *fixture) *rounds {
 		defer f.mu.Unlock()
 		return append([]moor.Round(nil), r.hist[sh.Name]...), nil
 	}
-	f.svc.fleetDir = func(string) (string, bool) { return f.cfg, true }
+	f.svc.fleetDir = func(string, string) (string, bool) { return f.cfg, true }
 	f.svc.liveRound = func(sh ships.Ship) int {
 		f.mu.Lock()
 		defer f.mu.Unlock()

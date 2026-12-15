@@ -802,7 +802,7 @@ test('Hand to Commodore asks a Claude ship for an issue and relaunches it as Com
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await rowLink(page, other).tap();
   await expect(page.getByRole('button', { name: 'Hand to Commodore', exact: true })).toBeDisabled();
-  await expect(page.getByText(/only a Claude ship can be handed to Commodore/)).toBeVisible();
+  await expect(page.getByText(/only a Claude or Copilot ship can be handed to Commodore/)).toBeVisible();
 });
 
 const cachedPaths = (page: Page) =>

@@ -238,6 +238,11 @@ func copilotRounds(t *testing.T) (*fixture, *rounds, string) {
 		}
 		return f.homeOf(harness), true
 	}
+	option := f.svc.option
+	f.svc.option = func(sh ships.Ship) (string, string, string, bool) {
+		raw, start, _, ok := option(sh)
+		return raw, start, home, ok // a live Copilot ship's option binds under the same home
+	}
 	return f, r, home
 }
 

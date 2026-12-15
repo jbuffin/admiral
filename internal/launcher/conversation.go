@@ -65,8 +65,8 @@ func checkResume(req Request, dock config.Harness) *Error {
 	if req.ResumeConversation == "" {
 		return nil
 	}
-	if req.Harness != "claude" {
-		return refuse(http.StatusBadRequest, "only a claude ship can resume its conversation")
+	if req.Harness != "claude" && req.Harness != "copilot" {
+		return refuse(http.StatusBadRequest, "a %s ship cannot resume its conversation", req.Harness)
 	}
 	if !conversationID.MatchString(req.ResumeConversation) {
 		return refuse(http.StatusBadRequest, "the conversation to resume is not a session id")
@@ -84,14 +84,19 @@ func checkResume(req Request, dock config.Harness) *Error {
 	if req.Restricted != "" || req.eventShip() || req.StartFrom != nil {
 		return refuse(http.StatusBadRequest, "a restricted, event or promoted launch works in its own checkout, so it cannot resume a conversation")
 	}
-	if !sessionhost.ValidTranscriptPath(claudeTranscript(req, dock, req.ResumeConversation)) {
-		return refuse(http.StatusBadRequest, "the conversation to resume has no usable transcript path under the dock's Claude config")
+	if !sessionhost.ValidTranscriptPath(transcriptPath(req, dock, req.ResumeConversation)) {
+		return refuse(http.StatusBadRequest, "the conversation to resume has no usable transcript path under the dock's %s config dir", req.Harness)
 	}
 	return nil
 }
 
-func claudeTranscript(req Request, dock config.Harness, id string) string {
-	return filepath.Join(config.IdentityDir("claude", dock.Env), "projects", ProjectSlug(req.Dir), id+".jsonl")
+// transcriptPath is where a Claude Code or Copilot session of this id writes its transcript.
+func transcriptPath(req Request, dock config.Harness, id string) string {
+	home := config.IdentityDir(req.Harness, dock.Env)
+	if req.Harness == "copilot" {
+		return filepath.Join(home, "session-state", id, "events.jsonl")
+	}
+	return filepath.Join(home, "projects", ProjectSlug(req.Dir), id+".jsonl")
 }
 
 // conversationAnchor names a new Claude Code or Copilot session so the transcript is known before the first hook.
@@ -108,10 +113,7 @@ func conversationAnchor(req Request, dock config.Harness, now time.Time) (flags 
 		}
 		flag = "--session-id"
 	}
-	path := claudeTranscript(req, dock, id)
-	if req.Harness == "copilot" {
-		path = filepath.Join(config.IdentityDir("copilot", dock.Env), "session-state", id, "events.jsonl")
-	}
+	path := transcriptPath(req, dock, id)
 	if !sessionhost.ValidTranscriptPath(path) {
 		return nil, nil
 	}

@@ -89,10 +89,10 @@ func StartFlag(cmd, name string) (value string, present bool) {
 var sessionUUID = regexp.MustCompile(`^[0-9a-f-]{36}$`)
 
 // StartedSession is the session id the launch gave the harness, read from the start command the pane cannot rewrite.
-// A resumed Claude ship keeps its conversation id, so --resume names it as --session-id does; Copilot reads --session-id only.
+// A resumed Claude or Copilot ship keeps its conversation id, so --resume names it as --session-id does.
 func StartedSession(harness, startCmd string) (id string, ok bool) {
 	flags := []string{"--session-id"}
-	if harness == "claude" {
+	if harness == "claude" || harness == "copilot" {
 		flags = append(flags, "--resume")
 	}
 	for _, f := range flags {

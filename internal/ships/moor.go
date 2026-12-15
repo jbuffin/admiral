@@ -145,14 +145,14 @@ func (s *Service) recordRound(ctx context.Context, sess sessionhost.Session, rec
 	o := sess.Options
 	r := moor.Round{Round: rec.Round, Fleet: rec.Fleet, Ended: ended}
 	r.Started, _ = time.Parse(time.RFC3339, o["launched"])
-	if sess.PaneID != "" && o["harness"] == "claude" {
+	if sess.PaneID != "" && (o["harness"] == "claude" || o["harness"] == "copilot") {
 		c, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		pane := sessionhost.PaneID(sess.PaneID)
 		raw, rerr := s.readPaneOption(c, pane, "transcript")
 		cmd, cerr := s.Host.ReadPaneStartCommand(c, pane)
 		if rerr == nil && cerr == nil {
-			if path, id, ok := transcriptfs.Bind(raw, cmd); ok {
+			if path, id, ok := transcriptfs.BindFor(o["harness"], raw, cmd); ok {
 				r.Transcript, r.SessionID = path, id
 			}
 		}
