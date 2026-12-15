@@ -27,8 +27,9 @@ func scoutService(t *testing.T, home string, maxShips int) *Service {
 	t.Helper()
 	fl := fleets(t)
 	return &Service{
-		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that gets through is a 503
-		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: maxShips} }},
+		RiskAccepted: acceptAll,
+		Host:         newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that gets through is a 503
+		Launcher:     &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: maxShips} }},
 	}
 }
 

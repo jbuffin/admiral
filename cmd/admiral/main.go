@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -874,7 +875,15 @@ func serve(args []string) error {
 		return paths
 	})
 	riskStore := &riskaccept.Store{Home: dir}
-	riskService := &riskaccept.Service{Store: riskStore, Config: cfg.Current}
+	riskService := &riskaccept.Service{Store: riskStore, Config: cfg.Current, Accepted: func(fleet, harness, platform string) {
+		if err := inbox.CloseRiskUnaccepted(dir, fleet, harness, platform); err != nil {
+			log.Printf("admiral: closing the risk acceptance item of %s on %s: %v", harness, fleet, err)
+		}
+	}}
+	shipService.RiskAccepted = func(fleet, harness string) (string, bool, error) {
+		st, err := riskService.State(fleet, harness)
+		return runtime.GOOS, st.Counts, err
+	}
 	shipService.SeeShips = func(sessions []sessionhost.Session) {
 		if err := riskStore.SeeShips(sessions); err != nil {
 			log.Printf("admiral: Copilot versions for risk acceptance: %v", err)

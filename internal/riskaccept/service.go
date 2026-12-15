@@ -21,6 +21,8 @@ type Service struct {
 	MergeGuard func(http.Handler) http.Handler
 	// StationOf names the paired station a request comes from, or ""; a station is never let past the guard.
 	StationOf func(*http.Request) string
+	// Accepted is told after an acceptance is written, so a held launch's Inbox item can close.
+	Accepted func(fleet, harness, platform string)
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
@@ -119,6 +121,9 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	default:
+		if s.Accepted != nil {
+			s.Accepted(fleet.Key, harness, platform)
+		}
 		writeJSON(w, http.StatusOK, entry{fleet.Key, harness, platform, st})
 	}
 }

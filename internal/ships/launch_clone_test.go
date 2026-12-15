@@ -24,7 +24,7 @@ func cloneService(t *testing.T, root, orderRepo string) *Service {
 	t.Helper()
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{root},
 		Harnesses: []config.Harness{{Name: "claude"}}}}}
-	return &Service{
+	return &Service{RiskAccepted: acceptAll,
 		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"),
 		Orders:   repoOrder{orderRepo},
 		Launcher: &launcher.Launcher{Config: func() *config.Config { return cfg }},

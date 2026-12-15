@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -144,6 +145,10 @@ func (s *Service) returnMerged(r moor.Record, reason string, prs []moor.PR) bool
 	if lerr != nil {
 		if lerr.Wait != "" {
 			return true // still moored: the next poll tries again
+		}
+		if lerr.Cause == launcher.CauseRiskUnaccepted {
+			fmt.Fprintf(s.log(), "admiral: ship %s: its return to port is held until the fleet accepts %s's risks\n", r.Name, config.HarnessName(r.Harness))
+			return true
 		}
 		fmt.Fprintf(s.log(), "admiral: ship %s: cannot wake it to return to port, so it sails off: %s\n", r.Name, lerr.Msg)
 		return false

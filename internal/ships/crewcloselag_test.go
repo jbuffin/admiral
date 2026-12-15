@@ -97,7 +97,7 @@ func TestClosingACrewBoatTheHostHasNotListedYet(t *testing.T) {
 	f.s.Launcher.Ops = f.s.Host
 	f.ship(t, a, "alpha")
 	f.startScout(t, a)
-	s := &Service{Host: &lagging{SessionHost: f.s.Host}, Launcher: f.s.Launcher, State: f.s.State, Hub: f.s.Hub}
+	s := &Service{RiskAccepted: acceptAll, Host: &lagging{SessionHost: f.s.Host}, Launcher: f.s.Launcher, State: f.s.State, Hub: f.s.Hub}
 	mux := http.NewServeMux()
 	s.Routes(mux)
 	rec := httptest.NewRecorder()

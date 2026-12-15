@@ -316,6 +316,7 @@ func hermeticEnvFrom(t *testing.T, host []string) []string {
 func startAdmiral(t *testing.T, home, listen string, env ...string) *instance {
 	t.Helper()
 	expectNoMigration(t, home)
+	acceptRisks(t, home)
 	return startWithRetry(t, listen, func(listen string) (*instance, bool) { return startAdmiralOnce(t, home, listen, env) })
 }
 

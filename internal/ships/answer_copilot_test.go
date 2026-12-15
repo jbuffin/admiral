@@ -80,7 +80,7 @@ func newPaneRunning(t *testing.T, harness string, questions []conversation.Item,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() }) // its settle timer must not write after the test
-	s := &Service{Host: h, State: st, Hub: server.NewHub(),
+	s := &Service{Host: h, State: st, Hub: server.NewHub(), RiskAccepted: acceptAll,
 		Launcher:  &launcher.Launcher{Home: dir, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Config: func() *config.Config { return &config.Config{} }},
 		Questions: func(string, string) []conversation.Item { return questions }}
 	mux := http.NewServeMux()

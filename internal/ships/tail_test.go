@@ -54,7 +54,7 @@ func tailService(t *testing.T) (*Service, func(string)) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() }) // its settle timer must not write after the test
-	s := &Service{Host: h, State: st,
+	s := &Service{RiskAccepted: acceptAll, Host: h, State: st,
 		Launcher: &launcher.Launcher{Home: dir, Config: func() *config.Config { return &config.Config{} }},
 		Tail:     func(session string) string { mu.Lock(); defer mu.Unlock(); return tails[session] }}
 	return s, func(v string) { mu.Lock(); defer mu.Unlock(); tails["alpha"] = v }

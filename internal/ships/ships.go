@@ -181,6 +181,8 @@ type Service struct {
 	StationID string
 	// SeeShips, when set, gets this station's sessions on each observe pass.
 	SeeShips func([]sessionhost.Session)
+	// RiskAccepted says whether this station's acceptance counts for the fleet's harness, and on which platform; nil refuses Codex and Copilot.
+	RiskAccepted func(fleet, harness string) (platform string, counts bool, err error)
 	// StationOf is the paired station making a request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
@@ -860,6 +862,16 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// writeRefusal answers a refused launch or resume with its body, so a client can act on the cause.
+func writeRefusal(w http.ResponseWriter, r *http.Request, lerr *launcher.Error) {
+	body := lerr.Body()
+	// The session would name a ship AdmiralBot is told only the fleet of.
+	if _, ok := actor.FleetOf(r.Context()); ok {
+		delete(body, "held_by")
+	}
+	writeJSON(w, lerr.Status, body)
+}
+
 func (s *Service) serveList(w http.ResponseWriter, r *http.Request) {
 	// home says whose ships these are, for the commands that find a server by port.
 	list := s.List()
@@ -926,6 +938,9 @@ func (s *Service) scoutGate(fleet config.Fleet, req launcher.Request) error {
 // for an autopilot launch until LaunchOrder returns.
 func (s *Service) admit(req launcher.Request) (release func(), lerr *launcher.Error) {
 	release = func() {}
+	if lerr := s.riskGate(req); lerr != nil {
+		return release, lerr
+	}
 	cfg := s.Launcher.Config()
 	if req.Unattended {
 		if hold, held := s.QuotaHold(req.Fleet, req.Harness); held {

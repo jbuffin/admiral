@@ -299,7 +299,7 @@ func TestAClientCanNameIssuesOnTheLaunchRoute(t *testing.T) {
 
 // restarted is a second Service over the same tmux and home: what a restarted Admiral reads back.
 func (r *wakeRig) restarted() *Service {
-	return &Service{Host: r.s.Host, State: r.s.State, Hub: server.NewHub(), Outcomes: r.s.Outcomes,
+	return &Service{RiskAccepted: acceptAll, Host: r.s.Host, State: r.s.State, Hub: server.NewHub(), Outcomes: r.s.Outcomes,
 		Launcher: r.s.Launcher, Orders: r.s.Orders, Reserve: r.s.Reserve}
 }
 

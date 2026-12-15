@@ -103,7 +103,7 @@ exit "$(cat "` + rec + `/exit")"
 	t.Cleanup(func() { _ = st.Close() }) // its settle timer must not write after the test
 	w := newOutcomes(t, home)
 	r = &wakeRig{home: home, checkout: checkout, rec: rec, entered: make(chan struct{}), ctx: ctx, resources: []string{"phone"}}
-	r.s = &Service{Host: h, State: st, Hub: server.NewHub(), Outcomes: w,
+	r.s = &Service{RiskAccepted: acceptAll, Host: h, State: st, Hub: server.NewHub(), Outcomes: w,
 		Launcher: &launcher.Launcher{Home: home, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Config: func() *config.Config { return cfg }},
 		Orders:   stubOrder{},
 		Reserve: func(names []string) (func(), string, string) {
