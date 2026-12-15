@@ -53,6 +53,7 @@ import (
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/repofinder"
 	"github.com/jbuffin/admiral/internal/resources"
+	"github.com/jbuffin/admiral/internal/riskaccept"
 	"github.com/jbuffin/admiral/internal/routines"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -173,6 +174,8 @@ func run(args []string) error {
 		return cli.Inbox(args[1:], std)
 	case "hold":
 		return cli.Hold(args[1:], std)
+	case "risks":
+		return cli.Risks(args[1:], std)
 	case "orders":
 		return cli.Orders(args[1:], std)
 	case "pair":
@@ -870,11 +873,18 @@ func serve(args []string) error {
 		}
 		return paths
 	})
+	riskStore := &riskaccept.Store{Home: dir}
+	riskService := &riskaccept.Service{Store: riskStore, Config: cfg.Current}
+	shipService.SeeShips = func(sessions []sessionhost.Session) {
+		if err := riskStore.SeeShips(sessions); err != nil {
+			log.Printf("admiral: Copilot versions for risk acceptance: %v", err)
+		}
+	}
 	s := &server.Server{Path: auth.PathName, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, StationOf: func(r *http.Request) string { id, _ := auth.StationID(r); return id }, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
 		Hub: hub, Modules: []server.Module{shipService, sourceService, inboxService, attentionService,
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService, Resources: resourceSet.State}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
-			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker, upgrader}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
+			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, riskService, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker, upgrader}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
 		Capabilities: capabilityList,
 		Station:      guard.Self}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
@@ -922,6 +932,8 @@ func serve(args []string) error {
 	upgrader.MergeGuard = s.MergeGuard
 	shipService.MergeGuard = s.MergeGuard
 	shipService.StationOf = s.StationOf
+	riskService.MergeGuard = s.MergeGuard
+	riskService.StationOf = s.StationOf
 	sourceService.MergeGuard = s.MergeGuard
 	sourceService.StationOf = s.StationOf
 	chatService.MergeGuard = s.MergeGuard

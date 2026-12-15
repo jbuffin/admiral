@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/brief"
 	"github.com/jbuffin/admiral/internal/chatlog"
 	"github.com/jbuffin/admiral/internal/ledger"
+	"github.com/jbuffin/admiral/internal/riskaccept"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -49,6 +50,10 @@ func Hook(args []string, std IO) error {
 	now := time.Now().UTC()
 	own := sessionhost.ActivityOptions(now)
 	var later []sessionhost.PaneBatch
+	// Only Copilot names this event and sets the variable; a risk acceptance records the version.
+	if v := riskaccept.Semver(os.Getenv("COPILOT_CLI_BINARY_VERSION")); v != "" && args[0] == "sessionStart" {
+		own = append(own, set(sessionhost.CopilotVersionOption, v)...)
+	}
 	if valid {
 		w := hookDecision(args[0], p)
 		mon, held := monitorCall(pane, args[0], p)

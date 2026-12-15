@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks } from './api';
 import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
@@ -219,6 +219,25 @@ describe('fetchFleetsView on a dock', () => {
     const dock = (await fetchFleetsView()).fleets[0]!.docks[0]!;
     expect(dock.models).toEqual([]);
     expect(dock.warnings).toEqual([]);
+  });
+});
+
+describe('risk acceptance writes', () => {
+  it('send the merge token the server put in the page', async () => {
+    const seen: { url: string; method?: string; token?: string; body?: unknown }[] = [];
+    vi.stubGlobal('document', { querySelector: (q: string) => (q === 'meta[name="admiral-merge-token"]' ? { content: 'fake-merge-token' } : null) });
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const token = new Headers(init.headers).get('X-Admiral-Merge-Token') ?? undefined;
+      seen.push({ url, method: init.method, token, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response('{}', { status: 200 });
+    });
+    await acceptRisks({ key: 'work' }, 'codex', 'darwin', ['role-is-label']);
+    await withdrawRisks({ key: 'work' }, 'codex', 'darwin');
+    const url = '/api/v1/fleets/work/risk-acceptance/codex/darwin';
+    expect(seen).toEqual([
+      { url, method: 'POST', token: 'fake-merge-token', body: { ids: ['role-is-label'] } },
+      { url, method: 'DELETE', token: 'fake-merge-token', body: undefined },
+    ]);
   });
 });
 

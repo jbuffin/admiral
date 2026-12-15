@@ -27,6 +27,8 @@ const (
 	MonitorsOption = Prefix + "monitors"
 	// StatuslineOption holds the compact JSON `admiral statusline` keeps from Claude's status line.
 	StatuslineOption = Prefix + "statusline"
+	// CopilotVersionOption holds the COPILOT_CLI_BINARY_VERSION a Copilot ship's hook saw.
+	CopilotVersionOption = Prefix + "copilot-cli-version"
 )
 
 // joinCalls skips an empty call.

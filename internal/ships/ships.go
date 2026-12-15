@@ -179,6 +179,8 @@ type FollowingCard struct {
 type Service struct {
 	// StationID is this Admiral's station ID; empty when it has no station identity.
 	StationID string
+	// SeeShips, when set, gets this station's sessions on each observe pass.
+	SeeShips func([]sessionhost.Session)
 	// StationOf is the paired station making a request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
