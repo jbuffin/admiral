@@ -35,6 +35,8 @@ export interface RiskSheetProps {
   what?: string;
   /** Set for the Inbox lead: when the held launch was refused, and the item's proposal if it has one. */
   inbox?: { at?: string; proposal?: string };
+  /** Opened from Settings with no held launch: button "Accept", the first-time lead. */
+  from?: 'settings';
   /** The station that owns a remote fleet: the sheet is read-only. */
   stationName?: string;
   /** Runs after the risks are recorded; the sheet stays up until it settles. */
@@ -44,14 +46,14 @@ export interface RiskSheetProps {
 
 const PLACE: Record<string, string> = { darwin: 'the Mac', windows: 'Windows' };
 const OS: Record<string, string> = { darwin: 'macOS', windows: 'Windows' };
-const place = (platform: string) => PLACE[platform] ?? platform;
+export const place = (platform: string) => PLACE[platform] ?? platform;
 
-const day = (iso: string | undefined) => {
+export const day = (iso: string | undefined) => {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
 };
 
-function Lead({ entry, name, what, inbox }: { entry: RiskAcceptanceEntry | undefined; name: string; what?: string; inbox?: RiskSheetProps['inbox'] }) {
+function Lead({ entry, name, what, inbox, from }: { entry: RiskAcceptanceEntry | undefined; name: string; what?: string; inbox?: RiskSheetProps['inbox']; from?: 'settings' }) {
   const h = harnessName(entry?.harness ?? '');
   const p = place(entry?.platform ?? '');
   const grew = !!entry?.record && entry.new.length > 0;
@@ -71,7 +73,7 @@ function Lead({ entry, name, what, inbox }: { entry: RiskAcceptanceEntry | undef
     );
   return (
     <p class="hr-lead">
-      {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats here, on autopilot too, without asking again. You can withdraw this in Settings.
+      {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats here, on autopilot too, without asking again.{from === 'settings' ? null : ' You can withdraw this in Settings.'}
       {what ? (
         <>
           {' '}
@@ -83,7 +85,7 @@ function Lead({ entry, name, what, inbox }: { entry: RiskAcceptanceEntry | undef
 }
 
 /** The Accept sheet: one numbered list of a harness's risks on a platform, and the button that records them. */
-export function RiskSheet({ refusal, fleetName, what, inbox, stationName, onAccepted, onClose }: RiskSheetProps) {
+export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, onAccepted, onClose }: RiskSheetProps) {
   const [list, setList] = useState<{
     platform: string;
     entries: RiskAcceptanceEntry[];
@@ -115,7 +117,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, stationName, onAcce
   const title = grew ? `${h} on ${place(refusal.platform)} has ${entry!.new.length === 1 ? 'a new risk' : 'new risks'}` : `Accept ${h}'s risks on ${place(refusal.platform)}?`;
   const shown = entry ? (grew ? entry.risks.filter((r) => entry.new.includes(r.id)) : entry.risks) : [];
   const folded = entry && grew ? entry.risks.filter((r) => !entry.new.includes(r.id)) : [];
-  const verb = inbox ? (inbox.proposal ? 'Accept and launch the held ship' : 'Accept') : 'Accept and launch';
+  const verb = from === 'settings' ? 'Accept' : inbox ? (inbox.proposal ? 'Accept and launch the held ship' : 'Accept') : 'Accept and launch';
 
   const accept = async () => {
     if (!entry) return;
@@ -165,6 +167,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, stationName, onAcce
             name={name}
             what={what}
             inbox={inbox}
+            from={from}
           />
           {shown.length ? (
             <ol class="hr-list">
