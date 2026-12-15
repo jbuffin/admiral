@@ -226,6 +226,8 @@ type Error struct {
 	HeldBy string
 	// HeldStation and HeldStationID are the name and ID of the other station holding it; empty for this station's own claim.
 	HeldStation, HeldStationID string
+	// Fleet, Harness and Platform name the record a CauseRiskUnaccepted refusal asks the engineer to accept.
+	Fleet, Harness, Platform string
 }
 
 // Body is the refusal's JSON body: the holder goes with a held issue, and any other refusal is its error alone.
@@ -250,6 +252,8 @@ const (
 	CauseHost        = "host_unknown"
 	CauseRoutineHeld = "routine_busy"
 	CauseIssueHeld   = "issue_held"
+	// CauseRiskUnaccepted is a stub of the red phase.
+	CauseRiskUnaccepted = "risk_unaccepted"
 )
 
 func (e *Error) Error() string { return e.Msg }

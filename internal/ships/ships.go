@@ -181,6 +181,8 @@ type Service struct {
 	StationID string
 	// SeeShips, when set, gets this station's sessions on each observe pass.
 	SeeShips func([]sessionhost.Session)
+	// RiskAccepted is a stub of the red phase: it says whether this station's acceptance counts for the fleet's harness, and on which platform.
+	RiskAccepted func(fleet, harness string) (platform string, counts bool, err error)
 	// StationOf is the paired station making a request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
