@@ -84,6 +84,12 @@ function Lead({ entry, name, what, inbox, from }: { entry: RiskAcceptanceEntry |
     );
   if (inbox) {
     const n = heldCount(inbox);
+    if (entry?.record && entry.counts && n > 0)
+      return (
+        <p class="hr-lead">
+          You accepted {h}'s risks on {p}, so nothing is refused now. {n > 1 ? `${n} launches are` : 'One launch is'} still held and nothing has launched them. Accept again to launch {n > 1 ? 'them' : 'it'}.
+        </p>
+      );
     return (
       <p class="hr-lead">
         {n > 1 ? `${n} launches were` : <>{what ? <span class="hr-what">{sentence(what)}</span> : 'A launch'} was</>} held

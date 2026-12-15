@@ -119,14 +119,15 @@ func (s *Service) replayOne(ctx context.Context, h inbox.HeldLaunch) riskaccept.
 	return res
 }
 
-// heldHolder is the listed ship that already holds the launch's routine, commitment or chat key.
+// heldHolder is the listed ship that already holds the launch's routine, commitment, chat or order key.
 func (s *Service) heldHolder(req launcher.Request) (Ship, bool) {
 	chat := req.ChatOption()
 	for _, sh := range append(s.List(), s.Pending()...) {
 		switch {
 		case req.RoutineKey != "" && sh.Routine == req.RoutineKey,
 			req.CommitmentKey != "" && sh.Commitment == req.CommitmentKey,
-			chat != "" && sh.Chat == chat:
+			chat != "" && sh.Chat == chat,
+			req.OrderID != "" && sh.OrderID == req.OrderID && sh.Source == req.Source:
 			return sh, true
 		}
 	}

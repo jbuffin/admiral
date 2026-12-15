@@ -15,12 +15,14 @@ let seq = 0;
 let id: string;
 let sent: { method: string; path: string; body: unknown }[];
 let accepted: unknown;
+let fetchEntry: ReturnType<typeof riskEntry>;
 let off: () => void;
 
 beforeEach(() => {
   id = `risk-${++seq}`;
   sent = [];
   accepted = riskEntry({ counts: true });
+  fetchEntry = riskEntry();
   ships.value = [];
   fleets.value = [fleetOf('zulu', 'Zulu')] as never;
   go('/app/inbox', '?fleet=zulu');
@@ -31,7 +33,7 @@ beforeEach(() => {
       const method = init.method ?? 'GET';
       const route = new URL(path, 'http://admiral.test').pathname.replace('/api/v1', '');
       sent.push({ method, path: route, body: init.body ? JSON.parse(init.body as string) : undefined });
-      if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(route)) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
+      if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(route)) return jsonOf({ platform: 'darwin', entries: [fetchEntry] });
       if (method === 'POST' && route === '/fleets/zulu/risk-acceptance/copilot/darwin') return jsonOf(accepted);
       if (method === 'POST' && route.startsWith('/inbox/_admiral/')) return jsonOf({});
       if (method === 'GET' && route.startsWith('/inbox')) return jsonOf({ items: [] });
@@ -151,4 +153,11 @@ test('the lead of an item whose launch was never named starts with a capital, ne
   render(<Peek entry={e} fold={vi.fn()} />);
   const dialog = await open();
   expect(dialog.querySelector('.hr-lead')?.textContent ?? '').toMatch(/^A ship was held/);
+});
+
+test('after a Settings accept the lead says the held launches are still waiting, not that nobody accepted', async () => {
+  fetchEntry = riskEntry({ counts: true, record: { ids: ALL_IDS, version: '1.0.126', date: '2026-12-15T10:00:00Z' } });
+  render(<Peek entry={entry({ held: ['Nightly sweep'] })} fold={vi.fn()} />);
+  const dialog = await open();
+  expect(dialog.querySelector('.hr-lead')?.textContent ?? '').toMatch(/still held/);
 });
