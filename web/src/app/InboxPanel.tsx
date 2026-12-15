@@ -180,6 +180,7 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   if (open) seen.current = open;
   const known = seen.current?.key === key ? seen.current : undefined;
   // Peek closes as soon as its entry folds or leaves the queue, and the list shows the fold. A path whose entry never arrived stays open.
+  // A sheet open in it pins it, so results the item's closing would hide stay up until the sheet closes.
   // A chat question that leaves stays open on a notice: only the person's own answer closes it.
   const chat = peek !== null && isChatSession(peek.session);
   const gone = chat && ready && !open && known !== undefined;

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { fleets } from './fleets';
@@ -6,6 +6,7 @@ import type { Entry } from './inbox';
 import { useInboxQueue, usePeekEntry } from './InboxPanel';
 import { Peek } from './Peek';
 import { go } from './router';
+import { pinnedPeek } from './riskPin';
 import { ALL_IDS, jsonOf, putMergeToken, riskEntry } from './riskFixtures';
 import { inboxItems, inboxLoaded, ships } from './shipsLink';
 
@@ -44,6 +45,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   off();
+  inboxItems.value = [];
+  inboxLoaded.value = false;
+  pinnedPeek.value = '';
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -186,15 +190,23 @@ test('the results stay on screen after the item closes under the open sheet, unt
   inboxLoaded.value = true;
   render(<Pane item={id} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Accept…' }));
-  const dialog = await screen.findByRole('dialog');
-  inboxItems.value = [];
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Accept and launch the held ship' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Accept and launch the held ship' }));
   await within(await screen.findByRole('dialog')).findByText(/started as saltpaw/);
-  await new Promise((r) => setTimeout(r, 0));
+  act(() => {
+    inboxItems.value = [];
+  });
   expect(within(screen.getByRole('dialog')).getByText(/started as saltpaw/)).toBeTruthy();
   await waitFor(() => expect((within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByText('Peek closed')).toBeTruthy();
+});
+
+test('a Peek that unmounts with its sheet open leaves nothing pinned for the next one', async () => {
+  render(<Peek entry={entry()} fold={vi.fn()} />);
+  await open();
+  expect(pinnedPeek.value).not.toBe('');
+  act(() => cleanup());
+  expect(pinnedPeek.value).toBe('');
 });
 type InboxItemLike = Record<string, unknown>;
