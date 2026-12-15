@@ -33,6 +33,9 @@ type riskRig struct {
 func riskFixture(t *testing.T, platform string) *riskRig {
 	t.Helper()
 	r := &riskRig{mooredFixture: claimRig(t)}
+	docks := []config.Harness{{Name: "claude"}, {Name: "codex"}, {Name: "copilot"}}
+	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", Harnesses: docks}, {Key: "home", Name: "Home", Harnesses: docks}}}
+	r.s.Launcher.Config = func() *config.Config { return cfg }
 	r.store = &riskaccept.Store{Home: r.home, Proven: func(string, string) bool { return true }}
 	r.risk = &riskaccept.Service{Store: r.store, Platform: platform}
 	r.s.RiskAccepted = func(fleet, harness string) (string, bool, error) {
