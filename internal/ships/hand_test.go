@@ -252,7 +252,7 @@ func TestHandToCommodoreRefusesWhatCannotBeHanded(t *testing.T) {
 		note(t, "moored", wantError(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict, "a moored ship"))
 	})
 
-	t.Run("a ship that is not on Claude", func(t *testing.T) {
+	t.Run("a ship on Codex", func(t *testing.T) {
 		r := newHandRig(t)
 		r.turn(t, "needs_you", "stop")
 		r.setPaneOption(t, "@admiral-harness", "codex")
