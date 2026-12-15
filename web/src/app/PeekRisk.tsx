@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { call, type HeldResult } from './api';
 import { Actions, Button } from './Button';
 import type { Entry, InboxItem } from './inbox';
 import { REMOVED_FOLD } from './itemActions';
 import { type Acting, itemKey } from './PeekItem';
-import { pinnedPeek } from './riskPin';
+import { pinnedPeek, useReleasePin } from './riskPin';
 import { RiskSheet, riskStation } from './RiskSheet';
 import { inboxItems } from './shipsLink';
 
@@ -19,13 +19,7 @@ export function RiskUnacceptedBody({ entry, acting }: { entry: Entry; acting: Ac
   const [open, setOpen] = useState(false);
   const stale = useRef(false);
   const risk = entry.item?.risk_unaccepted;
-  // A Peek that goes while its sheet is open (Back, a route change) must not leave the next one with this item's id pinned.
-  useEffect(
-    () => () => {
-      if (pinnedPeek.value === entry.key) pinnedPeek.value = '';
-    },
-    [entry.key],
-  );
+  useReleasePin(entry.key);
   if (!risk) return null;
   // The item closes once the held launches are settled; the pin keeps this row mounted so the results stay up until the sheet closes.
   const onAccepted = async (held?: HeldResult[]) => {
