@@ -35,7 +35,7 @@ export interface RiskSheetProps {
   what?: string;
   /** Set for the Inbox lead: when the held launch was refused, and the item's proposal if it has one. */
   inbox?: { at?: string; proposal?: string };
-  /** Opened from Settings with no held launch: button "Accept", the first-time lead. (stub)*/
+  /** Opened from Settings with no held launch: button "Accept", the first-time lead. */
   from?: 'settings';
   /** The station that owns a remote fleet: the sheet is read-only. */
   stationName?: string;
@@ -85,7 +85,7 @@ function Lead({ entry, name, what, inbox }: { entry: RiskAcceptanceEntry | undef
 }
 
 /** The Accept sheet: one numbered list of a harness's risks on a platform, and the button that records them. */
-export function RiskSheet({ refusal, fleetName, what, inbox, stationName, onAccepted, onClose }: RiskSheetProps) {
+export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, onAccepted, onClose }: RiskSheetProps) {
   const [list, setList] = useState<{
     platform: string;
     entries: RiskAcceptanceEntry[];
@@ -117,7 +117,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, stationName, onAcce
   const title = grew ? `${h} on ${place(refusal.platform)} has ${entry!.new.length === 1 ? 'a new risk' : 'new risks'}` : `Accept ${h}'s risks on ${place(refusal.platform)}?`;
   const shown = entry ? (grew ? entry.risks.filter((r) => entry.new.includes(r.id)) : entry.risks) : [];
   const folded = entry && grew ? entry.risks.filter((r) => !entry.new.includes(r.id)) : [];
-  const verb = inbox ? (inbox.proposal ? 'Accept and launch the held ship' : 'Accept') : 'Accept and launch';
+  const verb = from === 'settings' ? 'Accept' : inbox ? (inbox.proposal ? 'Accept and launch the held ship' : 'Accept') : 'Accept and launch';
 
   const accept = async () => {
     if (!entry) return;

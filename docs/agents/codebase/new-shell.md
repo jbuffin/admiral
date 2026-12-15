@@ -23,7 +23,7 @@ The shell's modules are in `web/src/app/`: `api.ts` (the only place that builds 
 - `cardDrag.ts` is the whole-card drag (press and hold on touch) and Alt+arrow reorder of the Campaigns page cards.
 - `sourceSettings.ts` holds the pure rules for which fields are JSON fields and what a save sends for a kept secret.
 - `UsagePage.tsx` with `fleetUsage.ts` is a fleet's Usage and the cross-fleet Usage page: per-harness figures split by spender, quota bars; money never summed.
-- `HarnessCapabilities.tsx` with `capabilities.ts` shows a fleet's harnesses and what each was probed to do.
+- `HarnessCapabilities.tsx` with `capabilities.ts` shows a fleet's harnesses and what each was probed to do, and under Codex and Copilot this station's Accepted risks row with Show, Withdraw and Review and accept.
 - `MissingCapability.tsx` is the one-line note that names a capability a harness lacks, with Check again, for any feature grayed out for it.
 - The Crew page is `CrewPage.tsx` (the member list by layer, the member detail at `/app/crew/<name>`, the edit form, rename sheet and notes) with `crew.ts` (the pure part: grouping, the PUT body, which input a 400 belongs beside, note scopes).
 - Member text and notes are untrusted and render as text.
@@ -136,7 +136,7 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - Crew is off: the page is the title and that line, and its components take a `LocalFleet` (`scripts/checks/crew-api-own-fleet.sh`).
 - Phone (up to 640px wide): a header with the fleet switcher (a sheet) and the surface title, and a bottom tab bar of Inbox, Chat, Ships and More. More opens a sheet with Campaigns, Routines, Crew and Preferences. Wider screens, iPad portrait included, show the 248px sidebar.
 - The fleet list comes from `GET /api/v1/config`; the shell makes no unversioned `/api` or `/ws` request.
-- A fleet's Harness capabilities page lists its harnesses from `GET /api/v1/harness-capabilities` and re-runs one harness with `POST /api/v1/harness-capabilities/check`, shown as checking while it waits and as an alert when the check cannot run.
+- A fleet's Harness capabilities page lists its harnesses from `GET /api/v1/harness-capabilities` and re-runs one harness with `POST /api/v1/harness-capabilities/check`, shown as checking while it waits and as an alert when the check cannot run. Under Codex and Copilot an Accepted risks row reads `GET /api/v1/risk-acceptance` and shows only the entry for the response's `platform` (this station's; a Linux station shows none). An accepted row reads the count of current risks the record holds, its date, the recorded version and the ships running on this station (`underway` or `needs_you`); Show lists their titles. Withdraw confirms first, naming that count and that those ships keep running, then sends `DELETE` with the merge token. A row with no record, or one the list outgrew, offers Review and accept, which opens `RiskSheet` with `from="settings"`.
 - Harness flags load `/api/v1/logos/<harness>` as an `<img>` and show the placeholder letters when it 404s. Logos are never inlined.
 
 ## Lint and the effect budget
