@@ -120,7 +120,7 @@ function serve(routes: Routes = {}) {
         launchPaths.push(route);
         return (routes.ships ?? (() => json({ ship: { session: 'zulu-1' } }, 201)))();
       }
-      if (route.endsWith('/risk-acceptance') && !init.method) {
+      if (route.endsWith('/risk-acceptance') && init.method === 'GET') {
         riskReads++;
         return (routes.risks ?? (() => json({ platform: 'darwin', entries: [riskEntry()] })))();
       }

@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { FixOffer, MooredPR, Ship } from './api';
 import { AnswerReviewSheet } from './AnswerReview';
 import { FixSheet } from './Fix';
 import { ReReviewSheet } from './ReReview';
+import { thisStation } from './shipAddress';
+import { SELF, STUDIO } from './testStations';
 import { ALL_IDS, jsonOf, putMergeToken, refused, riskEntry } from './riskFixtures';
 
 // Each resume route answering risk_unaccepted opens the same Accept sheet and sends its request once more after Accept.
@@ -82,7 +84,7 @@ test('a resume refused again after Accept shows that error and is not sent a thi
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init: RequestInit = {}) => {
-      if (!init.method) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
+      if (init.method === 'GET') return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
       posts.push(path.replace('/api/v1', ''));
       if (path.endsWith('/risk-acceptance/copilot/darwin')) return jsonOf(riskEntry({ counts: true }));
       return posts.length === 1 ? refused() : jsonOf({ error: 'the ship is no longer moored' }, 409);
@@ -95,4 +97,16 @@ test('a resume refused again after Accept shows that error and is not sent a thi
   await waitFor(() => expect(screen.getByText('the ship is no longer moored')).toBeTruthy());
   expect(posts).toEqual(['/ships/r4/fix', '/fleets/zulu/risk-acceptance/copilot/darwin', '/ships/r4/fix']);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+test('a resume refused on another station shows the list read-only and records nothing here', async () => {
+  const posts = serve('/fix');
+  thisStation.value = SELF;
+  onTestFinished(() => void (thisStation.value = ''));
+  render(<FixSheet ship={{ session: 'r5', name: 'Zulu', station: STUDIO, fix } as Ship} onClose={vi.fn()} onBusy={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Fix PR' }));
+  const dialog = await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
+  expect(within(dialog).getByText(/own Admiral page/)).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: /^Accept/ })).toBeNull();
+  expect(posts).toHaveLength(1);
 });
