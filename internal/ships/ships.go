@@ -467,7 +467,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 	sh := Ship{Session: session, Name: o["name"], Fleet: o["fleet"], FleetName: o["fleet-name"],
 		FleetColor: o["fleet-color"], Harness: o["harness"], Dir: o["dir"], Repo: filepath.Base(o["dir"]),
 		Source: o["source"], Panel: o["panel"], Title: o["title"], URL: o["url"], Link: o["link"], Titled: o["titled"] != "", OrderID: o["order"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Scout: o["scout"] != "", PromptKey: o["prompt-key"], Round: roundOf(o), Status: status(sess, now), Returning: o[sessionhost.OptReturning] != "",
-		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"], HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
+		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"], HandRefusal: handHarnessRefusal(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
 	if o["local-only"] != "" {
 		// The option only says the ship has a worktree: the name is Admiral's own, never text a ship could set.
 		sh.LocalOnly = true

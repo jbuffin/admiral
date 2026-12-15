@@ -40,11 +40,11 @@ func (s *Service) roundsOf(sh ships.Ship) ([]moor.Round, error) {
 	return s.Ships.Rounds(sh.Name)
 }
 
-func (s *Service) fleetDirOf(fleet string) (string, bool) {
+func (s *Service) fleetDirOf(fleet, harness string) (string, bool) {
 	if s.fleetDir != nil {
-		return s.fleetDir(fleet)
+		return s.fleetDir(fleet, harness)
 	}
-	return s.configDir(ships.Ship{Fleet: fleet}, "claude")
+	return s.configDir(ships.Ship{Fleet: fleet}, harness)
 }
 
 func (s *Service) liveRoundOf(sh ships.Ship) int {
@@ -60,6 +60,7 @@ func (s *Service) liveRoundOf(sh ships.Ship) int {
 // segment is one round's part of a stitched conversation.
 type segment struct {
 	round   int
+	harness string
 	started time.Time
 	open    func() (*os.File, os.FileInfo, string) // a state when the file cannot be shown
 }
@@ -85,15 +86,15 @@ func (s *Service) segmentsOf(sh ships.Ship, live bool) []segment {
 		if live && r.Round >= liveRound {
 			continue
 		}
-		segs = append(segs, segment{round: r.Round, started: r.Started, open: func() (*os.File, os.FileInfo, string) { return s.openRecorded(r) }})
+		segs = append(segs, segment{round: r.Round, harness: sh.Harness, started: r.Started, open: func() (*os.File, os.FileInfo, string) { return s.openRecorded(r, sh.Harness) }})
 	}
 	if live {
 		loc, _, none := s.locateShip(sh, "")
-		seg := segment{round: liveRound}
+		seg := segment{round: liveRound, harness: sh.Harness}
 		seg.started, _ = time.Parse(time.RFC3339, sh.Launched)
 		seg.open = func() (*os.File, os.FileInfo, string) {
-			if none { // a Claude round's option may not be bound yet right after a wake: a divider and no state
-				if sh.Harness != "claude" {
+			if none { // a Claude or Copilot round's option may not be bound yet right after a wake: a divider and no state
+				if sh.Harness != "claude" && sh.Harness != "copilot" {
 					return nil, nil, StateNone
 				}
 				return nil, nil, ""
@@ -112,16 +113,16 @@ func (s *Service) segmentsOf(sh ships.Ship, live bool) []segment {
 	return segs
 }
 
-// openRecorded opens a recorded round's file, confined under its fleet's projects dir.
-func (s *Service) openRecorded(r moor.Round) (*os.File, os.FileInfo, string) {
+// openRecorded opens a recorded round's file, confined under the harness's transcript dir in its fleet.
+func (s *Service) openRecorded(r moor.Round, harness string) (*os.File, os.FileInfo, string) {
 	if r.Transcript == "" {
 		return nil, nil, StateNone
 	}
-	dir, ok := s.fleetDirOf(r.Fleet)
+	dir, ok := s.fleetDirOf(r.Fleet, harness)
 	if !ok {
 		return nil, nil, StateUnreadable
 	}
-	f, info, _, err := where{configDir: dir, path: r.Transcript, id: r.SessionID}.open(true)
+	f, info, _, err := where{configDir: dir, path: r.Transcript, id: r.SessionID, harness: harness}.open(true)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, nil, StateGone
@@ -166,7 +167,7 @@ func readSegment(seg segment, before string, limit int) (items []conversation.It
 		return nil, false, state, nil
 	}
 	defer f.Close()
-	items, more, err = conversation.Page(f, info, conversation.Options{}, before, limit)
+	items, more, err = conversation.Page(f, info, conversation.Options{Harness: seg.harness}, before, limit)
 	switch {
 	case errors.Is(err, conversation.ErrUnknownID):
 		return nil, false, "", err

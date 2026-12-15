@@ -48,3 +48,24 @@ func TestCopilotConversationAnchor(t *testing.T) {
 		}
 	}
 }
+
+func TestACopilotResumeIsAcceptedAndAnchorsTheConversationItResumes(t *testing.T) {
+	t.Parallel()
+	home, work := t.TempDir(), t.TempDir()
+	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+	dock := config.Harness{Name: "copilot", Executable: "/bin/sh", Found: true, Env: map[string]string{"COPILOT_HOME": home}}
+	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: []config.Harness{dock}}}}
+	req := Request{Fleet: "work", Harness: "copilot", Dir: work, Skill: Skill{Kind: "none"}, ResumeConversation: id}
+
+	if _, err := CheckSpec(cfg, t.TempDir(), req); err != nil {
+		t.Fatalf("CheckSpec = %v, want a Copilot resume accepted", err)
+	}
+	flags, pane := conversationAnchor(req, dock, time.Unix(1700000000, 0))
+	if len(flags) != 2 || flags[0] != "--resume" || flags[1] != id {
+		t.Errorf("flags = %q, want --resume %s and no --session-id", flags, id)
+	}
+	want := [2]string{"transcript", "1700000000000000000 launch " + home + "/session-state/" + id + "/events.jsonl"}
+	if len(pane) != 1 || pane[0] != want {
+		t.Errorf("pane options = %q, want %q", pane, want)
+	}
+}

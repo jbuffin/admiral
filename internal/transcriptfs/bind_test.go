@@ -37,11 +37,6 @@ func TestBindForResumedClaudeShip(t *testing.T) {
 	if _, _, ok := BindFor("claude", "1 launch "+bindPath, other); ok {
 		t.Error("BindFor(claude) bound a path for another conversation than the one resumed")
 	}
-	copilotPath := "/cfg/session-state/" + bindID + "/events.jsonl"
-	copilotResumed := "'/bin/copilot' '--resume' '" + bindID + "' '--' 'go'"
-	if _, _, ok := BindFor("copilot", "1 launch "+copilotPath, copilotResumed); ok {
-		t.Error("BindFor(copilot) bound a --resume launch, want it refused")
-	}
 }
 
 func TestStartedSessionIgnoresAnOrdersText(t *testing.T) {

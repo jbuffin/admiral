@@ -62,10 +62,10 @@ type Service struct {
 	Permissions func(session string, evs []permlog.Event)
 
 	// Tests replace these lookups of a ship's rounds.
-	moored    func(session string) (ships.Ship, bool)   // a ship with no live session but a moored record
-	rounds    func(sh ships.Ship) ([]moor.Round, error) // the ship's recorded rounds
-	fleetDir  func(fleet string) (string, bool)         // a fleet's Claude config dir
-	liveRound func(sh ships.Ship) int                   // the round a live ship is in
+	moored    func(session string) (ships.Ship, bool)    // a ship with no live session but a moored record
+	rounds    func(sh ships.Ship) ([]moor.Round, error)  // the ship's recorded rounds
+	fleetDir  func(fleet, harness string) (string, bool) // a fleet's config dir for a harness
+	liveRound func(sh ships.Ship) int                    // the round a live ship is in
 
 	// Tests replace these for the live observers: the running Codex ships, a ship's pane socket and start command,
 	// Codex's socket directory, and the timings.
@@ -261,7 +261,7 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 // bindRecorded is ADR 0019's check of a ship's transcript option against its start command; none when the option
 // does not bind to the conversation the launch gave the harness.
 func bindRecorded(harness, raw, startCmd, configDir string) (w where, none bool) {
-	// "<unix ns> <source> <path>"; a Claude ship's is recorded by its launch.
+	// "<unix ns> <source> <path>"; a Claude or Copilot ship's is recorded by its launch.
 	parts := strings.SplitN(raw, " ", 3)
 	if len(parts) != 3 || !sessionhost.ValidTranscriptPath(parts[2]) {
 		return w, true

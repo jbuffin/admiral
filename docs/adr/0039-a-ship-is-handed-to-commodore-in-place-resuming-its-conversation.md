@@ -10,13 +10,13 @@ A ship that has settled a design with the engineer holds the context a Commodore
 
 ## Decision
 
-**Hand to Commodore stops a live Claude ship and relaunches it under the same name and checkout, resuming its conversation with `--resume`, as a Commodore that starts from a ref the ship wrote.**
+**Hand to Commodore stops a live Claude or Copilot ship and relaunches it under the same name and checkout, resuming its conversation with `--resume`, as a Commodore that starts from a ref the ship wrote.**
 
-- **Claude only.** The relaunch passes `--resume <id>`, using the session id Admiral recorded when it launched the ship with `--session-id`. Codex and Copilot ships show the action disabled with a reason, and a follow-up issue covers them.
+- **Claude and Copilot.** The relaunch passes `--resume <id>`, using the session id Admiral recorded when it launched the ship with `--session-id` or `--resume`. Admiral assumes both CLIs keep that id on a resume; for Copilot CLI that was observed while mapping its parity, and no test here runs the real CLI. Codex ships show the action disabled with a reason: Admiral has no way to anchor a Codex rollout at launch, so it has no conversation to resume.
 - **The engineer chooses the hand-off.** In `/app/` they pick Hand to Commodore and choose a GitHub issue (recommended) or Other (free text) in a sheet. Admiral types a prompt into the live ship, the way Return to port does. The prompt asks the ship to file the settled design as an issue in its repo (or comment on its launch issue), or to follow the Other text, and to write the issue URL or a brief path to a handoff file Admiral names.
 - **The ship's text is checked before it reaches a launch.** At the end of the turn Admiral reads the handoff file and accepts only an issue URL in the ship's repo or a path under the ship's directory. It then stops the harness and relaunches with the same name and checkout, `--resume`, Commodore's env and the prompt `/commodore <ref>`.
-- **The relaunch is attended.** It sets no `ADMIRAL_AUTOPILOT`. Eligible ships are live, aren't Commodore, aren't restricted, weren't launched from an outside event, and run on Claude. It counts like a hand Wake: counted against `max_ships`, never blocked by it.
-- **The launcher takes the conversation id as a request field only the server sets.** It refuses the launch unless the harness is `claude`, the id is a lowercase version-4 UUID, and neither the dock nor the extra args choose a session or carry `--fork-session`. The pane's `transcript` option names the file a `--session-id` launch would have, so the conversation view, usage and moored rounds bind a resumed ship as they bind any other. Binding accepts `--resume <id>` from a Claude start command only; Copilot stays as it is.
+- **The relaunch is attended.** It sets no `ADMIRAL_AUTOPILOT`. Eligible ships are live, aren't Commodore, aren't restricted, weren't launched from an outside event, and run on Claude or Copilot. It counts like a hand Wake: counted against `max_ships`, never blocked by it.
+- **The launcher takes the conversation id as a request field only the server sets.** It refuses the launch unless the harness is `claude` or `copilot`, the id is a lowercase version-4 UUID, and neither the dock nor the extra args choose a session or carry `--fork-session`. The pane's `transcript` option names the file a `--session-id` launch would have (`projects/<slug>/<id>.jsonl` under Claude's config dir, `session-state/<id>/events.jsonl` under Copilot's), so the conversation view, usage and moored rounds bind a resumed ship as they bind any other. Binding accepts `--resume <id>` from a Claude or Copilot start command.
 
 ## Consequences
 
@@ -24,4 +24,4 @@ A ship that has settled a design with the engineer holds the context a Commodore
 - The id is the one the ship launched with. After a `/clear` the resume returns to the conversation from before it. ADR 0037 records the changed id for a launch record, and a hand-off can follow once that exists.
 - ADR 0037's Resume can reuse the same launcher field and the same binding.
 - A Commodore resumed this way starts with the ship's full context, which can be large; the engineer sees that cost only when the hand-off is made.
-- Codex and Copilot ships can't be handed over until their resume is built.
+- Codex ships can't be resumed or handed over until Admiral can anchor a Codex rollout at launch.

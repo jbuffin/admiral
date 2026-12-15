@@ -80,6 +80,19 @@ func TestMooringRecordsTheRoundWithItsSessionAndTranscript(t *testing.T) {
 	}
 }
 
+func TestMooringACopilotShipRecordsItsRoundsTranscript(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.launchRound(t, 0)
+	id, events := r.onCopilot(t)
+	r.exitAndMoor(t)
+
+	got, err := moor.ReadRounds(r.home, "Saltpaw")
+	if err != nil || len(got) != 1 || got[0].SessionID != id || got[0].Transcript != events {
+		t.Errorf("ReadRounds = %+v, %v; want round 0 of session %s with transcript %s", got, err, id, events)
+	}
+}
+
 func TestAWokenRoundIsRecordedBesideTheEarlierOneUnderItsOwnSession(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
