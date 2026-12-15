@@ -32,6 +32,12 @@ func (s *Service) riskGate(req launcher.Request) *launcher.Error {
 	}
 	home := s.Launcher.Home
 	if counts && err == nil {
+		// A launch known only by its fields that gets through is the held one retried; a keyed one stays held and the replay reports it already started.
+		if k := heldKey(req); strings.HasPrefix(k, "launch:") {
+			if rerr := inbox.ReleaseHeld(home, req.Fleet, req.Harness, platform, k); rerr != nil {
+				fmt.Fprintf(s.log(), "admiral: releasing a held launch of %s on %s: %v\n", req.Harness, req.Fleet, rerr)
+			}
+		}
 		if cerr := inbox.SettleRiskUnaccepted(home, req.Fleet, req.Harness, platform); cerr != nil {
 			fmt.Fprintf(s.log(), "admiral: closing the risk acceptance item of %s on %s: %v\n", req.Harness, req.Fleet, cerr)
 		}
