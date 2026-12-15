@@ -92,6 +92,10 @@ func heldWhat(req launcher.Request) string {
 	if t := launcher.CleanTitle(req.Name); t != "" {
 		return t
 	}
+	// An AdmiralBot launch has no name; its first line of text says what it was for.
+	if t := launcher.CleanTitle(req.Text); t != "" {
+		return t
+	}
 	return "a ship"
 }
 
