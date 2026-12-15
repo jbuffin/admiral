@@ -1,6 +1,6 @@
 # 74. A fleet can accept the risks of a harness
 
-Status: accepted. Amends [ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md) (autopilot also runs on an accepted harness, and any future Codex or Copilot hook that denies a call has three constraints), [ADR 0034](0034-autopilot-is-a-launch-mode-not-a-view-setting.md) and [ADR 0035](0035-harness-features-follow-probed-capabilities.md) (the autopilot and crew-boat gates pass on an acceptance) and [ADR 0041](0041-admiralbot-sends-scouts-quick-ships-and-commodore-ships.md) (a scout also runs on an accepted harness).
+Status: accepted. Amends [ADR 0034](0034-autopilot-is-a-launch-mode-not-a-view-setting.md), [ADR 0035](0035-harness-features-follow-probed-capabilities.md), [ADR 0041](0041-admiralbot-sends-scouts-quick-ships-and-commodore-ships.md) and [ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md) (the autopilot, crew-boat and scout gates also pass on a fleet's accepted risks), and ADR 0063 again for any future Codex or Copilot hook that denies a call, which has three constraints.
 
 ## Context
 
@@ -10,20 +10,39 @@ Admiral refuses a harness where it is less safe: Codex and Copilot ships can't r
 
 **A recorded acceptance of a harness's risks passes the safety gates that would refuse that harness.**
 
+### Which gates it passes
+
+**A Codex or Copilot ship launches or resumes only while its fleet's acceptance for that harness and platform counts, and the first hand launch without one opens the Accept screen.** An acceptance also passes these gates:
+
+- **Autopilot mode.** It stands in for the guard probe only.
+- **Crew boats under autopilot.** A caller in autopilot mode can launch a boat whose harness has a passing guard probe or the fleet's acceptance, checked against the boat's own harness and platform.
+- **Scouts.** A scout runs on an accepted harness. With no guard there, only its prompt holds it to changing nothing.
+
+The fleet's advisor check (a judge-capable harness in the fleet), the args allowlist and restricted ships are unchanged. Accepting `advisor-not-consulted` means the ship itself doesn't consult the advisor. It never waives the fleet's check.
+
 ### The record
 
 - **One acceptance covers one (fleet, harness, platform).** Mac and Windows each have their own.
+- **Only the engineer records one, by their own action on the Accept screen.** AdmiralBot, a ship, a paired station and an unattended launch can't record, extend or re-accept one. They can only leave the Inbox item.
+- **The platform is the one the ship or crew boat runs on,** including a launch relayed from another station.
 - **It holds the accepted risk ids, the harness version and the date.** It does not hold a hash of the risk list.
 - **Each risk has a stable id.** A risk goes on a platform's list only if it was observed on that platform. A risk that is fixed or removed never asks again. A risk whose behavior gets worse gets a new id.
 - **A passing guard probe removes its risk from the list.**
 
 ### What the lists hold
 
-[#1222](https://github.com/jbuffin/admiral/issues/1222) words each risk, gives it its id and says which harnesses and platforms it applies to. Windows has its own list:
+[#1222](https://github.com/jbuffin/admiral/issues/1222) words each risk, gives it its id and says which harnesses and platforms it applies to:
 
-- **Codex on Windows:** no guard; no OS sandbox for writers; read-only crew boats run interactive without `--ignore-rules`.
-- **Copilot on Windows:** no guard; no OS sandbox for writers. The Mac's `git --output=` write risk is not on it: a read-only teammate there uses the `powershell` tool, where Copilot's own parser refuses that flag.
-- **Both, on Windows:** the advisor isn't consulted, and `--role` on a crew boat is only a label.
+| id | What it is | Applies to |
+| --- | --- | --- |
+| `guard-unchecked` | Admiral's guard doesn't check its calls | Codex and Copilot, Mac and Windows |
+| `writer-no-sandbox` | Writers run without an OS sandbox | Copilot on Mac and Windows, Codex on Windows |
+| `readonly-git-output` | A read-only teammate can still write a file | Copilot on the Mac |
+| `readonly-codex-rules` | Your Codex allow rules run outside a read-only boat | Codex on Mac and Windows |
+| `advisor-not-consulted` | The advisor isn't consulted | Codex and Copilot, Mac and Windows |
+| `role-is-label` | A crew member's role is only a label | Codex and Copilot, Mac and Windows |
+
+`readonly-git-output` isn't on the Windows list because a read-only Copilot teammate there uses the `powershell` tool, where Copilot's own parser refuses `git --output=`.
 
 A hook that fails open is not on either list, because no Admiral hook denies a Codex or Copilot call today. It is a constraint on any such hook ([ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md)).
 
