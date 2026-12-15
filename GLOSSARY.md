@@ -15,8 +15,12 @@ A program or service that serves models through an open API, such as Ollama, LM 
 _Avoid_: model source, provider, endpoint
 
 **Capability**:
-Something a harness has been proven to do on this machine, which a feature needs before it turns on. A capability counts only once its probe passes, whatever the harness claims.
+Something a harness has been proven to do on this machine, which a feature needs before it turns on. A capability counts only once its probe passes, whatever the harness claims. A feature held back for safety can also turn on under a **Risk acceptance**, which proves no capability.
 _Avoid_: support, feature flag
+
+**Risk acceptance**:
+The engineer's recorded acceptance of a **Harness**'s risks, for one **Fleet** on one platform (Mac or Windows), which lets Admiral run the harness where it would refuse it as less safe. It holds the ids of the accepted risks, the harness version and the date, and counts until the engineer withdraws it or the risk list gains a risk it doesn't cover. It lifts safety refusals only: what needs a missing **Capability** to work at all stays off.
+_Avoid_: consent, waiver, opt-in
 
 **Station capability**:
 A name a station's build advertises in `GET /api/version`, such as `fleet-relay`, which another station checks before it turns a feature on. It tells what the build can do, never its version, and is distinct from a harness **Capability**.
@@ -45,7 +49,7 @@ A tag the order's tracker puts on it, such as `bug` or `P0`, shown on the order'
 _Avoid_: tag
 
 **Autopilot**:
-The mode a ship is launched in when nobody is watching: low-stakes calls take the recommended default, high-stakes ones become Inbox questions, the guard holds, and the ship never merges (Admiral does, with **Auto-merge** on). Every unattended launch uses it; a hand launch uses it only when the engineer ticks it.
+The mode a ship is launched in when nobody is watching: low-stakes calls take the recommended default, high-stakes ones become Inbox questions, the guard holds (on a harness running on a **Risk acceptance** with no guard, nothing checks its calls), and the ship never merges (Admiral does, with **Auto-merge** on). Every unattended launch uses it; a hand launch uses it only when the engineer ticks it.
 _Avoid_: auto-launch, bot
 
 **Auto-merge**:
@@ -329,7 +333,7 @@ The tmux server on `<home>/tmux.sock`. It holds `_admiral`, `_setup` and the shi
 _Avoid_: station server, the tmux server (when this one is meant), shared server
 
 **Scout**:
-A ship that looks at something (a repo, logs, the web, an issue) and reports back, changing nothing and opening no PR. It runs to the end, leaves its findings and sails off on its own; AdmiralBot sends it and brings its findings to the engineer.
+A ship that looks at something (a repo, logs, the web, an issue) and reports back, changing nothing and opening no PR. On a harness that runs it on a **Risk acceptance** with no guard, only its prompt holds it to that. It runs to the end, leaves its findings and sails off on its own; AdmiralBot sends it and brings its findings to the engineer.
 _Avoid_: probe, research ship, investigator
 
 **Quick ship**:
