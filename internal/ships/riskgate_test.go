@@ -8,16 +8,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/riskaccept"
+	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/usage"
 )
 
@@ -53,16 +54,20 @@ func (r *riskRig) accept(t *testing.T, fleet, harness string) {
 	}
 }
 
+// items are the risk_unaccepted items the Inbox shows, whichever way a close is stored.
 func (r *riskRig) items(t *testing.T) []string {
 	t.Helper()
-	all, err := filepath.Glob(filepath.Join(r.home, "inbox", "_admiral", "risk-*.json"))
-	if err != nil {
+	in := &inbox.Service{Home: r.home, Hub: server.NewHub()}
+	in.Refresh()
+	b, _ := json.Marshal(in.List())
+	var all []struct{ ID, Kind string }
+	if err := json.Unmarshal(b, &all); err != nil {
 		t.Fatal(err)
 	}
 	var out []string
-	for _, p := range all {
-		if !strings.HasSuffix(p, ".answer.json") {
-			out = append(out, filepath.Base(p))
+	for _, it := range all {
+		if it.Kind == "risk_unaccepted" {
+			out = append(out, it.ID)
 		}
 	}
 	return out
@@ -147,14 +152,19 @@ func TestClaudeAndAPlatformWithNoListAreNotGated(t *testing.T) {
 	linux := riskFixture(t, "linux")
 	notRisk(t, linux.launch("copilot", false))
 	notRisk(t, linux.launch("codex", false))
+	// The gate asks the check about every harness and lets the ones with no list through on its answer.
+	if got := strings.Join(append(r.asked, linux.asked...), " "); got != "work/claude work/copilot work/codex" {
+		t.Errorf("the gate asked %q, want work/claude, then work/copilot and work/codex on the platform with no list", got)
+	}
 }
 
 func TestWithNoCheckCopilotAndCodexAreRefusedAndClaudeIsNot(t *testing.T) {
 	t.Parallel()
 	r := riskFixture(t, "darwin")
 	r.s.RiskAccepted = nil
-	wantRisk(t, r.launch("copilot", false), "copilot", "darwin", copilotMac)
-	wantRisk(t, r.launch("codex", false), "codex", "darwin", codexMac)
+	// The platform is the build's own with no check, so only the cause, fleet and harness are fixed here.
+	wantRefusalBody(t, r.launch("copilot", false), map[string]string{"cause": "risk_unaccepted", "fleet": "work", "harness": "copilot"})
+	wantRefusalBody(t, r.launch("codex", false), map[string]string{"cause": "risk_unaccepted", "fleet": "work", "harness": "codex"})
 	notRisk(t, r.launch("claude", false))
 }
 
@@ -202,13 +212,29 @@ func TestAnAnswerReviewRefusalCarriesTheBody(t *testing.T) {
 	}
 }
 
+func TestARereviewRefusalCarriesTheBody(t *testing.T) {
+	t.Parallel()
+	r := riskFixture(t, "darwin")
+	session := r.moorRisky(t, "Saltpaw", "copilot", "")
+	rec := moor.Record{Name: "Saltpaw", Session: session, Fleet: "work", Harness: "copilot", Checkout: r.home, Skill: moor.Skill{Kind: "commodore"},
+		PRs: []string{prSeven}, Reviewing: []string{prSeven}, MooredAt: time.Now().UTC().Truncate(time.Second)}
+	if err := moor.Write(r.home, rec); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/ships/"+session+"/rereview", strings.NewReader(`{"url":"`+prSeven+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	out := httptest.NewRecorder()
+	r.mux.ServeHTTP(out, req)
+	wantRisk(t, out, "copilot", "darwin", copilotMac)
+}
+
 func TestAnAdmiralBotLaunchWithoutAcceptanceIsRefusedWithTheBodyAndPostsOneItemEvenAfterTwoRefusals(t *testing.T) {
 	t.Parallel()
 	r := riskFixture(t, "darwin")
 	wantRisk(t, r.launch("copilot", true), "copilot", "darwin", copilotMac)
 	wantRisk(t, r.launch("copilot", true), "copilot", "darwin", copilotMac)
 	got := r.items(t)
-	if len(got) != 1 || !strings.HasSuffix(got[0], "-copilot-darwin.json") {
+	if len(got) != 1 || !strings.HasSuffix(got[0], "-copilot-darwin") {
 		t.Errorf("Inbox items = %v, want exactly one risk_unaccepted item for work/copilot/darwin", got)
 	}
 }
