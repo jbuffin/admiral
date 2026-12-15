@@ -222,6 +222,9 @@ func (s *Service) observe(ctx context.Context) {
 		}
 	}
 	s.mu.Unlock()
+	if s.SeeShips != nil {
+		s.SeeShips(sessions)
+	}
 	for _, e := range endings { // the report is read outside the lock
 		s.queueEnded(e)
 	}

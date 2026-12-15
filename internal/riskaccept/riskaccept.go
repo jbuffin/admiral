@@ -2,16 +2,28 @@
 package riskaccept
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // ErrIDs refuses an accept that names an unknown id or leaves out a current one.
 var ErrIDs = errors.New("riskaccept: those are not the risks to accept")
 
-var errNotBuilt = errors.New("riskaccept: not built")
+// FileName is the record's file under $ADMIRAL_HOME.
+const FileName = "risk-acceptance.json"
 
 type Risk struct {
 	ID      string `json:"id"`
@@ -19,8 +31,56 @@ type Risk struct {
 	Wording string `json:"wording"`
 }
 
+const guardRisk = "guard-unchecked"
+
+var (
+	harnesses     = []string{"codex", "copilot"}
+	platforms     = []string{"darwin", "windows"}
+	harnessNames  = map[string]string{"codex": "Codex", "copilot": "Copilot"}
+	platformNames = map[string]string{"darwin": "Mac", "windows": "Windows"}
+)
+
+// table is in the order the lists show; "on" names each harness and platform a risk applies to.
+var table = []struct {
+	Risk
+	on []string
+}{
+	{Risk{guardRisk, "Admiral's guard doesn't check its calls",
+		"On Claude a hook checks every command before it runs and stops the dangerous ones: force pushes, deletes outside the checkout, reading secrets. {H} runs its commands without that check, attended or on autopilot."},
+		[]string{"copilot/darwin", "copilot/windows", "codex/darwin", "codex/windows"}},
+	{Risk{"writer-no-sandbox", "Writers run without an OS sandbox",
+		"A ship or crew boat that writes can change any file your user account can, not only its checkout. On Claude and on Codex on the Mac, the OS keeps it to the checkout."},
+		[]string{"copilot/darwin", "copilot/windows", "codex/windows"}},
+	{Risk{"readonly-git-output", "A read-only teammate can still write a file",
+		"Reviewers and scouts are read-only because of the tools they're given, not a sandbox. `git log --output=<file>` gets through that list and writes the file."},
+		[]string{"copilot/darwin"}},
+	{Risk{"readonly-codex-rules", "Your Codex allow rules run outside a read-only boat",
+		"Read-only crew boats run without `--ignore-rules`, so a command an allow rule in ~/.codex/rules covers runs outside the read-only sandbox, with your permissions."},
+		[]string{"codex/darwin", "codex/windows"}},
+	{Risk{"advisor-not-consulted", "The advisor isn't consulted",
+		"Under autopilot, a Claude ship asks the advisor before it takes the default on a low-stakes call. A {H} ship takes the default on its own. High-stakes calls still come to your Inbox."},
+		[]string{"copilot/darwin", "copilot/windows", "codex/darwin", "codex/windows"}},
+	{Risk{"role-is-label", "A crew member's role is only a label",
+		"Launching a boat as a reviewer doesn't make it read-only. Read-only comes only from the flags its launcher passes."},
+		[]string{"copilot/darwin", "copilot/windows", "codex/darwin", "codex/windows"}},
+}
+
 // Risks is the full list for a harness on a platform; none for a harness or platform that has no list.
-func Risks(harness, platform string) []Risk { return nil }
+func Risks(harness, platform string) []Risk {
+	var out []Risk
+	for _, r := range table {
+		if slices.Contains(r.on, harness+"/"+platform) {
+			r.Wording = strings.ReplaceAll(r.Wording, "{H}", harnessNames[harness])
+			out = append(out, r.Risk)
+		}
+	}
+	return out
+}
+
+var semver = regexp.MustCompile(`\d+\.\d+\.\d+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?`)
+
+// Semver is the bare version in a harness's version line, or "" when it holds none.
+func Semver(line string) string { return semver.FindString(line) }
 
 type Record struct {
 	IDs     []string  `json:"ids"`
@@ -43,13 +103,207 @@ type Store struct {
 	Proven func(fleet, harness string) bool
 }
 
-func (s *Store) State(fleet, harness, platform string) (State, error) { return State{}, errNotBuilt }
-
-func (s *Store) Accept(fleet, harness, platform string, ids []string, version string) (State, error) {
-	return State{}, errNotBuilt
+type entryRecord struct {
+	Fleet    string `json:"fleet"`
+	Harness  string `json:"harness"`
+	Platform string `json:"platform"`
+	Record
 }
 
-func (s *Store) Withdraw(fleet, harness, platform string) error { return errNotBuilt }
+func (r *entryRecord) is(fleet, harness, platform string) bool {
+	return r.Fleet == fleet && r.Harness == harness && r.Platform == platform
+}
+
+type file struct {
+	Records []entryRecord `json:"records"`
+	// CopilotVersions is the version each fleet's Copilot ships were last seen running.
+	CopilotVersions map[string]string `json:"copilot_versions,omitempty"`
+}
+
+// State answers a corrupt or unreadable file as nothing accepted, with the error.
+func (s *Store) State(fleet, harness, platform string) (State, error) {
+	f, err := s.load()
+	return s.state(f, fleet, harness, platform), err
+}
+
+func (s *Store) current(fleet, harness, platform string) []Risk {
+	risks := Risks(harness, platform)
+	proven := s.Proven
+	if proven == nil {
+		proven = func(fleet, harness string) bool { return autopilotgate.Proven(s.Home, fleet, harness) }
+	}
+	if len(risks) > 0 && proven(fleet, harness) {
+		risks = slices.DeleteFunc(risks, func(r Risk) bool { return r.ID == guardRisk })
+	}
+	return risks
+}
+
+func (s *Store) state(f *file, fleet, harness, platform string) State {
+	st := State{Risks: s.current(fleet, harness, platform), New: []string{}}
+	if st.Risks == nil {
+		st.Risks = []Risk{}
+	}
+	for _, r := range f.Records {
+		if r.is(fleet, harness, platform) {
+			st.Record = &r.Record
+		}
+	}
+	for _, r := range st.Risks {
+		if st.Record == nil || !slices.Contains(st.Record.IDs, r.ID) {
+			st.New = append(st.New, r.ID)
+		}
+	}
+	st.Counts = len(st.New) == 0
+	return st
+}
+
+// Accept replaces the record with ids, which must cover the current list and name nothing off the full one.
+func (s *Store) Accept(fleet, harness, platform string, ids []string, version string) (State, error) {
+	var keep []string
+	for _, r := range Risks(harness, platform) {
+		if slices.Contains(ids, r.ID) {
+			keep = append(keep, r.ID)
+		}
+	}
+	unknown := slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(keep, id) })
+	missing := slices.ContainsFunc(s.current(fleet, harness, platform), func(r Risk) bool { return !slices.Contains(keep, r.ID) })
+	if unknown || missing || len(keep) == 0 {
+		return State{}, ErrIDs
+	}
+	now := s.Now
+	if now == nil {
+		now = time.Now
+	}
+	var st State
+	err := s.update(func(f *file) {
+		f.drop(fleet, harness, platform)
+		f.Records = append(f.Records, entryRecord{fleet, harness, platform, Record{IDs: keep, Version: version, Date: now().UTC()}})
+		st = s.state(f, fleet, harness, platform)
+	})
+	return st, err
+}
+
+func (f *file) drop(fleet, harness, platform string) {
+	f.Records = slices.DeleteFunc(f.Records, func(r entryRecord) bool { return r.is(fleet, harness, platform) })
+}
+
+// Withdraw deletes the record, so every current risk asks again.
+func (s *Store) Withdraw(fleet, harness, platform string) error {
+	return s.update(func(f *file) { f.drop(fleet, harness, platform) })
+}
 
 // SeeShips keeps the Copilot version each fleet's Copilot ships were last seen running.
-func (s *Store) SeeShips(ships []sessionhost.Session) error { return errNotBuilt }
+func (s *Store) SeeShips(ships []sessionhost.Session) error {
+	seen, launched := map[string]string{}, map[string]string{}
+	for _, sh := range ships {
+		v, fleet := Semver(sh.Options[sessionhost.OptCopilotVersion]), sh.Options["fleet"]
+		// The newest ship speaks for its fleet, so two versions don't rewrite the file on every pass.
+		if v == "" || !sh.IsShip() || sh.Options["harness"] != "copilot" || sh.Options["launched"] < launched[fleet] {
+			continue
+		}
+		seen[fleet], launched[fleet] = v, sh.Options["launched"]
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	f, err := s.load()
+	known := maps.Clone(f.CopilotVersions)
+	if known == nil {
+		known = map[string]string{}
+	}
+	maps.Copy(known, seen)
+	if err == nil && maps.Equal(known, f.CopilotVersions) {
+		return nil
+	}
+	return s.update(func(f *file) {
+		if f.CopilotVersions == nil {
+			f.CopilotVersions = map[string]string{}
+		}
+		maps.Copy(f.CopilotVersions, seen)
+	})
+}
+
+// copilotVersion is "" when no Copilot ship of the fleet has said.
+func (s *Store) copilotVersion(fleet string) string {
+	f, _ := s.load()
+	return f.CopilotVersions[fleet]
+}
+
+func (s *Store) path() string { return filepath.Join(s.Home, FileName) }
+
+// corruptError is a file that is there and readable but is not a record.
+type corruptError struct{ err error }
+
+func (e corruptError) Error() string { return e.err.Error() }
+func (e corruptError) Unwrap() error { return e.err }
+
+// load reads the file; a missing one is empty, a corrupt or unreadable one is empty and an error.
+func (s *Store) load() (*file, error) {
+	raw, err := os.ReadFile(s.path())
+	if errors.Is(err, fs.ErrNotExist) {
+		return &file{}, nil
+	}
+	if err != nil {
+		return &file{}, err
+	}
+	var f file
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return &file{}, corruptError{fmt.Errorf("%s is corrupt: %w", s.path(), err)}
+	}
+	return &f, nil
+}
+
+// update re-reads the file under the lock, applies change and writes it back.
+func (s *Store) update(change func(*file)) error {
+	if err := os.MkdirAll(s.Home, 0o700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(s.path()+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+
+	f, err := s.load()
+	if err != nil {
+		var bad corruptError
+		if !errors.As(err, &bad) {
+			return err // a read error says nothing about the file's content
+		}
+		// The bad file is kept for the engineer.
+		if err := os.Rename(s.path(), s.path()+".bad"); err != nil {
+			return err
+		}
+	}
+	change(f)
+	return s.write(f)
+}
+
+func (s *Store) write(f *file) error {
+	raw, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(s.Home, FileName+".tmp*")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(append(raw, '\n'))
+	if werr == nil {
+		werr = tmp.Sync() // on disk before the rename makes it the file
+	}
+	cerr := tmp.Close()
+	if werr != nil || cerr != nil {
+		_ = os.Remove(tmp.Name())
+		return errors.Join(werr, cerr)
+	}
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), s.path())
+}
