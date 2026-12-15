@@ -732,6 +732,7 @@ func serve(args []string) error {
 			return keys
 		}}
 	chatService.Notes().OnChange = commitmentRunner.Changed
+	shipService.HeldWanted = commitmentRunner.Wanted
 	shipService.PostLaunchLine = chatService.PostLaunchLine
 	shipService.PostStallLine = chatService.PostStallLine
 	shipService.PostFollowingCard = chatService.PostFollowingCard
@@ -876,10 +877,10 @@ func serve(args []string) error {
 	})
 	riskStore := &riskaccept.Store{Home: dir}
 	riskService := &riskaccept.Service{Store: riskStore, Config: cfg.Current, Accepted: func(fleet, harness, platform string) {
-		if err := inbox.CloseRiskUnaccepted(dir, fleet, harness, platform); err != nil {
+		if err := inbox.SettleRiskUnaccepted(dir, fleet, harness, platform); err != nil {
 			log.Printf("admiral: closing the risk acceptance item of %s on %s: %v", harness, fleet, err)
 		}
-	}}
+	}, LaunchHeld: shipService.ReplayHeld}
 	shipService.RiskAccepted = func(fleet, harness string) (string, bool, error) {
 		st, err := riskService.State(fleet, harness)
 		return runtime.GOOS, st.Counts, err

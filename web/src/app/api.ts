@@ -729,8 +729,8 @@ export interface HeldResult {
 }
 
 /** Records the engineer's risk acceptance, and with launchHeld replays the held launches. Sends the merge token. */
-export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[], _opts: { launchHeld?: boolean } = {}): Promise<Result<RiskAcceptanceEntry & { held?: HeldResult[] }>> {
-  return call('POST', riskPath(a, harness, platform), { ids }, mergeToken());
+export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[], opts: { launchHeld?: boolean } = {}): Promise<Result<RiskAcceptanceEntry & { held?: HeldResult[] }>> {
+  return call('POST', riskPath(a, harness, platform), { ids, ...(opts.launchHeld && { launch_held: true }) }, mergeToken());
 }
 
 /** Withdraws it. Sends the merge token. */

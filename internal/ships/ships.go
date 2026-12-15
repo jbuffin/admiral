@@ -326,9 +326,11 @@ type Service struct {
 	// admitMu is held from an autopilot launch's cap check until its ship is launched,
 	// so two cannot both see the last free slot. Interactive launches never take it.
 	admitMu sync.Mutex
-	pass    sync.Mutex        // one observe at a time
-	mu      sync.Mutex        // guards tracks and what they point to
-	tracks  map[string]*track // the ships the log follows, by session
+	// replayMu lets one Accept at a time replay held launches, so each starts at most once.
+	replayMu sync.Mutex
+	pass     sync.Mutex        // one observe at a time
+	mu       sync.Mutex        // guards tracks and what they point to
+	tracks   map[string]*track // the ships the log follows, by session
 	// launching: a name is not known before Launch returns, so removeShipFiles
 	// keeps the files while any launch is under way.
 	launching   int

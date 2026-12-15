@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
@@ -73,4 +74,22 @@ func CloseRiskUnaccepted(home, fleet, harness, platform string) error {
 func (it Item) RiskUnaccepted() (RiskUnaccepted, bool) {
 	var r RiskUnaccepted
 	return r, json.Unmarshal(it.fields[KindRiskUnaccepted], &r) == nil && r.Fleet != "" && r.Harness != "" && r.Platform != ""
+}
+
+// SettleRiskUnaccepted closes the item unless a launch is still held for it; the wakes it names run on their own, so they are let go.
+func SettleRiskUnaccepted(home, fleet, harness, platform string) error {
+	heldMu.Lock()
+	defer heldMu.Unlock()
+	path := heldPath(home, fleet, harness, platform)
+	hs, err := readHeld(path)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(hs, func(h HeldLaunch) bool { return !h.Wake }) {
+		return nil
+	}
+	if err := writeHeld(path, nil); err != nil {
+		return err
+	}
+	return CloseRiskUnaccepted(home, fleet, harness, platform)
 }

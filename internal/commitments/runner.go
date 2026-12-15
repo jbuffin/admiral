@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -345,6 +346,16 @@ var usedPercent = regexp.MustCompile(` is at \d+%`)
 // sameWait says two wait reasons differ only in a quota figure, so the ledger keeps the first rather than logging each refresh.
 func sameWait(stored, now string) bool {
 	return usedPercent.ReplaceAllString(stored, " is at N%") == usedPercent.ReplaceAllString(now, " is at N%")
+}
+
+// Wanted says the commitment a held launch belongs to, or the campaign its child does, is still open; any other launch is wanted.
+func (r *Runner) Wanted(req launcher.Request) bool {
+	key, ok := strings.CutPrefix(req.CommitmentKey, "commitment:")
+	if !ok {
+		return true
+	}
+	id, _, _ := strings.Cut(key, ":")
+	return r.open(req.Fleet, id)
 }
 
 func (r *Runner) open(fleet, id string) bool {

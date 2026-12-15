@@ -24,7 +24,7 @@ type Service struct {
 	StationOf func(*http.Request) string
 	// Accepted is told after an acceptance is written, so a held launch's Inbox item can close.
 	Accepted func(fleet, harness, platform string)
-	// LaunchHeld replays the launches held for the key and answers one result each; the stub launches nothing.
+	// LaunchHeld replays the launches held for the key and answers one result each; nil replays nothing.
 	LaunchHeld func(ctx context.Context, fleet, harness, platform string) []HeldResult
 }
 
@@ -114,7 +114,8 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		IDs []string `json:"ids"`
+		IDs        []string `json:"ids"`
+		LaunchHeld bool     `json:"launch_held"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "the body must be JSON")
@@ -127,10 +128,22 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	default:
+		// The replay runs before Accepted closes the item, which keeps any launch that is refused again named on it.
+		var held []HeldResult
+		if req.LaunchHeld && s.LaunchHeld != nil {
+			held = s.LaunchHeld(r.Context(), fleet.Key, harness, platform)
+		}
 		if s.Accepted != nil {
 			s.Accepted(fleet.Key, harness, platform)
 		}
-		writeJSON(w, http.StatusOK, entry{Fleet: fleet.Key, Harness: harness, Platform: platform, State: st})
+		out := struct {
+			entry
+			Held []HeldResult `json:"held,omitempty"`
+		}{entry{Fleet: fleet.Key, Harness: harness, Platform: platform, State: st}, held}
+		if req.LaunchHeld && held == nil {
+			out.Held = []HeldResult{}
+		}
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 
