@@ -349,7 +349,7 @@ export interface OverScope {
   over: number;
 }
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
@@ -406,13 +406,16 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     }
     if (res.status === 401) signedOut.value = true;
     if (!res.ok) {
-      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; kind?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
+      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
       return {
         ok: false,
         status: res.status,
         error: body?.error ?? `${method} ${path}: ${res.status}`,
         ...(typeof body?.code === 'string' && { code: body.code }),
         ...(typeof body?.cause === 'string' && { cause: body.cause }),
+        ...(typeof body?.fleet === 'string' && { fleet: body.fleet }),
+        ...(typeof body?.harness === 'string' && { harness: body.harness }),
+        ...(typeof body?.platform === 'string' && { platform: body.platform }),
         ...(typeof body?.held_by === 'string' && { held_by: body.held_by }),
         ...(typeof body?.held_station === 'string' && { held_station: body.held_station }),
         ...(typeof body?.held_station_id === 'string' && { held_station_id: body.held_station_id }),
@@ -707,10 +710,12 @@ export interface RiskAcceptanceEntry {
   record: { ids: string[]; version: string; date: string } | null;
   counts: boolean;
   new: string[];
+  /** The harness version this fleet runs now. */
+  version?: string;
 }
 
 /** Every fleet's risk acceptances, and the platform of this station, the only one it writes. */
-export const fetchRiskAcceptance = () => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', '/api/risk-acceptance');
+export const fetchRiskAcceptance = (fleet?: string) => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', fleet ? `/risk-acceptance?fleet=${encodeURIComponent(fleet)}` : '/risk-acceptance');
 
 const riskPath = (a: FleetAddress, harness: string, platform: string) => fleetPath(a, `/risk-acceptance/${encodeURIComponent(harness)}/${encodeURIComponent(platform)}`);
 

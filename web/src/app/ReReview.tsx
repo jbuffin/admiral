@@ -6,6 +6,7 @@ import { Failure } from './PeekItem';
 import { Sheet } from './Sheet';
 import { prNumber } from './prTab';
 import { shipApi } from './shipAddress';
+import { riskStation, useRiskGate } from './RiskSheet';
 
 const who = (author: string | undefined) => (author ? `@${author}` : 'The author');
 
@@ -24,16 +25,17 @@ export function reReviewOf(ship: Ship, prUrl?: string) {
 function useReReview(ship: Ship, url: string, onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const gate = useRiskGate();
   const send = async () => {
     setBusy(true);
     setError('');
-    const r = await call('POST', shipApi(ship, '/rereview'), { url });
+    const r = await gate.guard(() => call('POST', shipApi(ship, '/rereview'), { url }), { station: riskStation(ship) });
     // On success the buttons stay off until the ships push moves the ship out of Moored.
-    if (r.ok) return onDone();
-    setError(r.error);
+    if (r?.ok) return onDone();
+    if (r) setError(r.error);
     setBusy(false);
   };
-  return { busy, error, send };
+  return { busy, error, send, sheet: gate.sheet };
 }
 
 const Command = ({ name, url }: { name: string; url: string }) => (
@@ -53,6 +55,7 @@ export function ReReviewSheet({ ship, prUrl, sendUrl, onClose }: { ship: Ship; p
   const line = sendUrl && respondedPRs(ship).length === 0 ? askedAgainLine(sendUrl) : of.line;
   const rr = useReReview(ship, url, onClose);
   return (
+    <>
     <Sheet label={label} kind="launch-backdrop stop-backdrop" onClose={() => !rr.busy && onClose()}>
       <p class="line">{line}</p>
       <Command name={ship.name} url={url} />
@@ -66,6 +69,8 @@ export function ReReviewSheet({ ship, prUrl, sendUrl, onClose }: { ship: Ship; p
         <Button label={label} variant="primary" busy={rr.busy} onClick={() => void rr.send()} />
       </Actions>
     </Sheet>
+    {rr.sheet}
+    </>
   );
 }
 
@@ -81,6 +86,7 @@ export function ReReviewBody({ ship, fold }: { ship: Ship; fold: (text: string) 
         <Button label={label} variant="primary" busy={rr.busy} onClick={() => void rr.send()} />
       </div>
       <Failure message={rr.error} />
+      {rr.sheet}
     </div>
   );
 }

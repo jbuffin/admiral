@@ -16,6 +16,7 @@ import { CrewMemberBody, CrewNotesBody, MissionBody, isCrewKind, type MemberStep
 import { crewRemoveFold, readMission } from './crewItems';
 import { blankReview, CampaignDraftBody, EventProposalBody, FindingsBody, RoutineProposalBody, useFindings, Failure, RemoveRow, ReviewBody, type ReviewUi, useActing } from './PeekItem';
 import { MergeBody } from './PeekMerge';
+import { RiskUnacceptedBody } from './PeekRisk';
 import { ReReviewBody } from './ReReview';
 import { PeekQuestions } from './PeekQuestions';
 import { ConsolidationBody } from './PeekConsolidate';
@@ -117,7 +118,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const kind = entry.item?.kind;
   const crewNoteIds = (kind === 'crew_notes' ? crewNotes.item.notes : crew.notes).map((n) => n.id);
   // Withdrawing one chat question is not specified, so only a ship's item can leave unanswered.
-  const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && !chat;
+  const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat;
   const mine = (a: KeyAct) => {
     if (a.kind === 'remove' && removable && !acting.busy && !relayReason(entry.station)) {
       acting.clear();
@@ -171,6 +172,8 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         <FindingsBody entry={entry} acting={acting} state={findings} />
       ) : kind === 'routine_proposal' ? (
         <RoutineProposalBody entry={entry} acting={acting} />
+      ) : kind === 'risk_unaccepted' ? (
+        <RiskUnacceptedBody entry={entry} acting={acting} />
       ) : kind === 'campaign_draft' ? (
         <CampaignDraftBody entry={entry} acting={acting} fold={fold} />
       ) : kind === 'event_proposal' ? (
@@ -195,7 +198,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           fold={kind === 'crew_member' ? (data: { file_removed?: boolean }) => crewRemoveFold(data, crew.member) : undefined}
         />
       ) : null}
-      {kind === 'review' || kind === 'findings' || kind === 'routine_proposal' || kind === 'event_proposal' || kind === 'campaign_draft' || kind === 'allow_rules' || kind === 'consolidation' || removing || (isCrewKind(kind) && !noteShown) ? <Failure message={acting.error} /> : null}
+      {kind === 'review' || kind === 'findings' || kind === 'routine_proposal' || kind === 'event_proposal' || kind === 'campaign_draft' || kind === 'risk_unaccepted' || kind === 'allow_rules' || kind === 'consolidation' || removing || (isCrewKind(kind) && !noteShown) ? <Failure message={acting.error} /> : null}
     </div>
   );
   return (

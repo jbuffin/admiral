@@ -38,8 +38,9 @@ type entry struct {
 		Version string
 		Date    time.Time
 	}
-	Counts bool
-	New    []string
+	Counts  bool
+	New     []string
+	Version string
 }
 
 type listing struct {
@@ -418,4 +419,27 @@ func sorted(s []string) []string {
 		}
 	}
 	return out
+}
+
+func TestTheListCarriesTheVersionEachFleetRunsNow(t *testing.T) {
+	home := t.TempDir()
+	detected(t, home, "work", "codex", "codex-cli 0.175.0")
+	s := service(home, "darwin")
+	for _, platform := range []string{"darwin", "windows"} {
+		if got := find(t, s, "work", "codex", platform).Version; got != "0.175.0" {
+			t.Errorf("work codex %s version = %q, want 0.175.0", platform, got)
+		}
+	}
+	if got := find(t, s, "home", "codex", "darwin").Version; got != "" {
+		t.Errorf("a fleet that never ran Codex has version %q, want none", got)
+	}
+}
+
+func TestTheListAsksAHarnessNeverDetectedForItsVersion(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "codex")
+	testexe.Write(t, exe, "#!/bin/sh\necho 'codex-cli 0.176.0'\n")
+	s := service(t.TempDir(), "darwin", versionFleet("codex", exe))
+	if got := find(t, s, "work", "codex", "darwin").Version; got != "0.176.0" {
+		t.Errorf("version = %q, want 0.176.0", got)
+	}
 }

@@ -33,6 +33,7 @@ import { useLaunchStation, useStationResources, namedBy } from './useLaunchStati
 import { showResult } from './ToastRegion';
 import { stationApi } from './shipAddress';
 import { useCrewCheck } from './useCrewCheck';
+import { riskStation, useRiskGate } from './RiskSheet';
 
 export interface OrderRef {
   source: string;
@@ -94,6 +95,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // Another station's claim on the issue or pull request, which Launch anyway may pass.
   const [claim, setClaim] = useState<{ by: string; station: string; just: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const gate = useRiskGate();
   // Which control started the launch in flight, so only it spins.
   const [via, setVia] = useState<'form' | 'just' | 'anyway'>('form');
   const box = useRef<HTMLDivElement>(null);
@@ -353,8 +355,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     const timeoutMs = away ? SLOW_TIMEOUT_MS : cloning ? LAUNCH_TIMEOUT_MS : undefined;
     const opts = timeoutMs ? { timeoutMs } : undefined;
     type Launched = { ship: { session: string }; link_error?: string };
-    const r = sent.path ? await launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : await launchInFleet<Launched>(address, sent.body, opts);
+    const r = await gate.guard(() => (sent.path ? launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : launchInFleet<Launched>(address, sent.body, opts)), { what: order?.title, station: away?.name ?? riskStation(address) });
     setBusy(false);
+    // Cancel on the Accept sheet leaves the form as it was, with no error line.
+    if (!r) return;
     setClaim(!r.ok && r.held_by && r.held_station ? { by: r.held_by, station: r.held_station, just: s.kind === 'none' } : null);
     if (!r.ok) return setError(r.error);
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });
@@ -524,6 +528,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
         </Actions>
       </form>
       </div>
+      {gate.sheet}
     </div>
   );
 }

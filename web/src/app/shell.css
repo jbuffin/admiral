@@ -385,6 +385,18 @@ a { color: inherit; text-decoration: none; }
 .set .t span.note.warn, .set .t span.note.error-text { color: var(--color-needs); }
 .launch-error { margin: 0; padding: 8px 10px; border: 1px solid var(--color-needs-line); background: var(--color-needs-bg); border-radius: var(--shape-radius-md); overflow-wrap: anywhere; }
 .launch-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 8px; }
+.hr-head { display: flex; gap: 12px; align-items: flex-start; margin: 0 10px 8px; }
+.hr-head .sheet-sub { margin: 0; align-self: center; }
+.hr-lead { margin: 0 0 10px; color: var(--color-text2); line-height: 1.5; }
+.hr-what { font-weight: 600; }
+.hr-list { margin: 0 0 10px; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; }
+.hr-title { display: block; font-weight: 600; }
+.hr-detail { display: block; color: var(--color-text2); font-size: var(--font-size-meta); line-height: 1.5; overflow-wrap: anywhere; }
+.hr-new { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--color-needs-bg); color: var(--color-needs); font-size: 11px; font-weight: 400; }
+.hr-old { margin: 0 0 10px; color: var(--color-muted); font-size: var(--font-size-meta); }
+.hr-old summary { min-height: var(--shape-min-touch-target); display: flex; align-items: center; cursor: pointer; }
+.hr-old ul { margin: 0; padding-left: 22px; }
+.risk-backdrop .launch-foot .btn { min-height: var(--shape-min-touch-target); }
 @media (min-width: 641px) {
   .launch-backdrop { align-items: center; }
   .launch-backdrop, .campaign-backdrop { --sheet-gap: calc(8px + max(env(safe-area-inset-top), env(safe-area-inset-bottom))); padding-bottom: var(--sheet-gap); }
@@ -645,6 +657,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .convo-area { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 @media (min-width: 641px) {
   .stop-backdrop .sheet { --sheet-pb: 16px; width: 520px; max-width: 100%; border-radius: var(--shape-radius-lg); }
+  .risk-backdrop .sheet.wide { width: 680px; }
 }
 .msg-box { display: flex; flex-direction: column; gap: 6px; flex: none; padding-top: 10px; padding-bottom: env(safe-area-inset-bottom); }
 .msg-box .alert { margin: 0; }

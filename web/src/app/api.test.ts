@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchShip, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks, fetchRiskAcceptance } from './api';
 import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
@@ -241,6 +241,28 @@ describe('risk acceptance writes', () => {
   });
 });
 
+describe('fetchRiskAcceptance', () => {
+  it('reads the versioned route', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      seen.push(url);
+      return new Response('{"platform":"darwin","entries":[]}', { status: 200 });
+    });
+    await fetchRiskAcceptance();
+    expect(seen).toEqual(['/api/v1/risk-acceptance']);
+  });
+
+  it('asks for one fleet when given its key', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      seen.push(url);
+      return new Response('{"platform":"darwin","entries":[]}', { status: 200 });
+    });
+    await fetchRiskAcceptance('work');
+    expect(seen).toEqual(['/api/v1/risk-acceptance?fleet=work']);
+  });
+});
+
 describe('saveDefaultFleet', () => {
   it('PUTs the key and answers the fleets with the new default, so the caller loses neither', async () => {
     const seen: { url: string; method?: string; body?: unknown }[] = [];
@@ -465,5 +487,13 @@ describe('sourceAddress', () => {
     ['a source stamped with this station\x27s id', 'orders', { key: 'zulu' }, [{ key: 'orders', station: SELF }], { key: 'orders' }],
   ])('addresses %s', (_, key, fleet, list, want) => {
     expect(sourceAddress(list, key, fleet)).toEqual(want);
+  });
+});
+
+describe('a risk_unaccepted refusal', () => {
+  it('carries the fleet, harness and platform the server named, as it carries the cause', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'Nobody has accepted Copilot\'s risks on this Mac in this fleet.', cause: 'risk_unaccepted', fleet: 'work', harness: 'copilot', platform: 'darwin' }), { status: 409 }));
+    const r = await launchShip('/api/v1/ships', { fleet: 'work', harness: 'copilot' });
+    expect(r).toMatchObject({ ok: false, status: 409, cause: 'risk_unaccepted', fleet: 'work', harness: 'copilot', platform: 'darwin' });
   });
 });
