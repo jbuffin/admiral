@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
@@ -47,12 +46,20 @@ func PublishRiskUnaccepted(home string, r RiskUnaccepted, message string) (strin
 }
 
 // CloseRiskUnaccepted removes the item for the key and its answer file, so a later lapse opens a fresh one; nothing open is no error.
+// A harness that would not make a valid id closes nothing, since the gate sees it before the fleet's docks are checked.
 func CloseRiskUnaccepted(home, fleet, harness, platform string) error {
 	id := riskItemID(fleet, harness, platform)
-	dir := filepath.Join(home, "inbox", AdmiralSession)
+	if !idPattern.MatchString(id) {
+		return nil
+	}
+	dir, err := openShipDir(home, AdmiralSession)
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
 	var first error
 	for _, name := range []string{id + ".json", answerName(id)} {
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
+		if err := dir.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
 			first = err
 		}
 	}

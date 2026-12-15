@@ -4,6 +4,8 @@ package inbox_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -138,5 +140,29 @@ func TestClosingLeavesOtherKeysAndClosingNothingIsNotAnError(t *testing.T) {
 	items := riskItems(t, s)
 	if len(items) != 1 || items[0]["title"] != "Couldn't launch x on Codex" {
 		t.Errorf("risk items = %v, want only the Codex one left", items)
+	}
+}
+
+func TestAHarnessHoldingASlashOrDotDotClosesNothingOutsideTheItemDir(t *testing.T) {
+	_, home, _ := newInbox(t)
+	inboxDir := filepath.Join(home, "inbox")
+	victims := []string{filepath.Join(inboxDir, "victim-darwin.json"), filepath.Join(home, "victim-darwin.json")}
+	if err := os.MkdirAll(filepath.Join(inboxDir, inbox.AdmiralSession), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range victims {
+		if err := os.WriteFile(v, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, harness := range []string{"/../../victim", "/../../../victim", "../victim", "a/b"} {
+		if err := inbox.CloseRiskUnaccepted(home, "work", harness, "darwin"); err != nil {
+			t.Errorf("CloseRiskUnaccepted(%q): %v, want nothing to close and no error", harness, err)
+		}
+	}
+	for _, v := range victims {
+		if _, err := os.Stat(v); err != nil {
+			t.Errorf("%s: %v, want it left in place", v, err)
+		}
 	}
 }
