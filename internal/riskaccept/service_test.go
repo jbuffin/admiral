@@ -52,6 +52,7 @@ func onlyToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(server.MergeTokenHeader) != token {
 			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"merge token required"}`))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -236,7 +237,7 @@ func TestOnlyTheShellsMergeTokenMayWrite(t *testing.T) {
 	home := t.TempDir()
 	decode[entry](t, write(service(home, "darwin"), "POST", codexPath, codexBody))
 	guarded := service(home, "darwin")
-	guarded.MergeGuard = (&server.Server{}).MergeGuard
+	guarded.MergeGuard = onlyToken
 	guarded.StationOf = func(r *http.Request) string { return r.Header.Get("X-Test-Station") }
 	unwired := service(home, "darwin")
 	unwired.MergeGuard = nil
@@ -244,11 +245,11 @@ func TestOnlyTheShellsMergeTokenMayWrite(t *testing.T) {
 		s      *riskaccept.Service
 		header []string
 	}{
-		"no token":                     {guarded, nil},
-		"a wrong token":                {guarded, []string{server.MergeTokenHeader, "fake-token-1"}},
-		"a paired station":             {guarded, []string{"X-Test-Station", "station-a", "Authorization", "Bearer fake-token-2"}},
-		"AdmiralBot's actor token":     {guarded, []string{actor.Header, "fake-actor-token"}},
-		"no guard wired, even a token": {unwired, []string{server.MergeTokenHeader, token}},
+		"no token":                       {guarded, nil},
+		"a wrong token":                  {guarded, []string{server.MergeTokenHeader, "fake-token-1"}},
+		"a paired station, even a token": {guarded, []string{"X-Test-Station", "station-a", server.MergeTokenHeader, token}},
+		"AdmiralBot's actor token":       {guarded, []string{actor.Header, "fake-actor-token"}},
+		"no guard wired, even a token":   {unwired, []string{server.MergeTokenHeader, token}},
 	} {
 		for method, path := range map[string]string{"POST": coPath, "DELETE": codexPath} {
 			t.Run(name+" "+method, func(t *testing.T) {
@@ -324,6 +325,12 @@ func TestAVersionChangeAloneNeverAsks(t *testing.T) {
 // ships is a session host holding one ship per name, whose pane options a hook then writes.
 func ships(t *testing.T, fleet, harness, copilotVersion string) []sessionhost.Session {
 	t.Helper()
+	return shipLaunched(t, fleet, harness, copilotVersion, "")
+}
+
+// shipLaunched is a ship stamped with when it launched.
+func shipLaunched(t *testing.T, fleet, harness, copilotVersion, launched string) []sessionhost.Session {
+	t.Helper()
 	h := fakehost.New()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -331,7 +338,7 @@ func ships(t *testing.T, fleet, harness, copilotVersion string) []sessionhost.Se
 	t.Cleanup(func() { cancel(); <-done })
 	<-h.Ready()
 	pane, err := h.StartSession(ctx, sessionhost.SessionSpec{Name: "vane", Dir: t.TempDir(), Argv: []string{"sh"},
-		Options: [][2]string{{"name", "Vane"}, {"fleet", fleet}, {"harness", harness}}})
+		Options: [][2]string{{"name", "Vane"}, {"fleet", fleet}, {"harness", harness}, {"launched", launched}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,6 +363,22 @@ func TestACopilotShipsOwnVersionIsRecordedOverTheDetectedOne(t *testing.T) {
 	}
 	if got := recordedVersion(t, s, "/api/fleets/home/risk-acceptance/copilot/darwin", coBody); got != "1.0.120" {
 		t.Errorf("home's version = %q, want the detected 1.0.120", got)
+	}
+}
+
+func TestAnOlderShipStillRunningNeverReplacesANewerShipsVersion(t *testing.T) {
+	home := t.TempDir()
+	older := shipLaunched(t, "work", "copilot", "1.0.100", "2026-12-01T09:00:00Z")
+	newer := shipLaunched(t, "work", "copilot", "1.0.126", "2026-12-02T09:00:00Z")
+	if err := store(home, nil).SeeShips(append(older, newer...)); err != nil {
+		t.Fatal(err)
+	}
+	// The newer ship ends while the older one keeps running.
+	if err := store(home, nil).SeeShips(older); err != nil {
+		t.Fatal(err)
+	}
+	if got := recordedVersion(t, service(home, "darwin"), coPath, coBody); got != "1.0.126" {
+		t.Errorf("version = %q, want the newer ship's 1.0.126", got)
 	}
 }
 

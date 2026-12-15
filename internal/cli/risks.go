@@ -59,13 +59,19 @@ func Risks(args []string, std IO) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	for _, e := range got.Entries {
-		state := "not accepted; new: " + strings.Join(e.New, ", ")
-		if e.Counts && e.Record != nil {
+		state := "not accepted"
+		if e.Record != nil {
 			state = "accepted " + e.Record.Date.UTC().Format(time.DateOnly)
 			if e.Record.Version != "" {
 				state += ", version " + e.Record.Version
 			}
-		} else if e.Counts {
+		}
+		switch {
+		case len(e.New) > 0 && e.Record != nil:
+			state += "; does not count, new: " + strings.Join(e.New, ", ")
+		case len(e.New) > 0:
+			state += "; new: " + strings.Join(e.New, ", ")
+		case e.Record == nil:
 			state = "nothing to accept"
 		}
 		fmt.Fprintln(std.Out, printable(e.Fleet+" "+e.Harness+" "+e.Platform+": "+state))

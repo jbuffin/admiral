@@ -240,3 +240,17 @@ func TestACorruptRecordReadsAsNotAcceptedAndCanBeAcceptedAfresh(t *testing.T) {
 	accept(t, s, "work", "codex", "darwin", guard, codexRu, advisor, role)
 	want(t, state(t, s, "work", "codex", "darwin"), true)
 }
+
+func TestSemverIsTheBareVersionInAHarnessLine(t *testing.T) {
+	for line, want := range map[string]string{
+		"GitHub Copilot CLI 1.0.126.": "1.0.126",
+		"codex-cli 0.175.0":           "0.175.0",
+		"1.0.0-beta.1":                "1.0.0-beta.1",
+		"v1.2":                        "",
+		"":                            "",
+	} {
+		if got := riskaccept.Semver(line); got != want {
+			t.Errorf("Semver(%q) = %q, want %q", line, got, want)
+		}
+	}
+}

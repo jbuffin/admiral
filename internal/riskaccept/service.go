@@ -2,16 +2,13 @@ package riskaccept
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"runtime"
 	"slices"
-	"time"
 
-	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
 )
@@ -115,7 +112,7 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the body must be JSON")
 		return
 	}
-	st, err := s.Store.Accept(fleet.Key, harness, platform, req.IDs, s.version(r.Context(), fleet, harness))
+	st, err := s.Store.Accept(fleet.Key, harness, platform, req.IDs, s.Store.Version(r.Context(), fleet, harness))
 	switch {
 	case errors.Is(err, ErrIDs):
 		writeError(w, http.StatusBadRequest, "ids must name every current risk and nothing off the list")
@@ -124,23 +121,6 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, entry{fleet.Key, harness, platform, st})
 	}
-}
-
-// versionTimeout bounds asking a harness for its version while the engineer waits.
-const versionTimeout = 10 * time.Second
-
-// version is what the record keeps, "" when the harness's version can't be told.
-func (s *Service) version(ctx context.Context, fleet config.Fleet, harness string) string {
-	if harness == "copilot" {
-		if v := s.Store.copilotVersion(fleet.Key); v != "" {
-			return v
-		}
-	}
-	line, _, _ := capabilities.Open(s.Store.Home).Version(fleet.Key, harness)
-	if line == "" {
-		line, _ = capabilities.DetectVersion(ctx, fleet, harness, versionTimeout)
-	}
-	return Semver(line)
 }
 
 func (s *Service) withdraw(w http.ResponseWriter, r *http.Request) {

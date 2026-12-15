@@ -71,7 +71,7 @@ func TestRisksPrintsWhatIsAcceptedAndWhatStillAsks(t *testing.T) {
 	}{
 		{"work", "codex", []string{"darwin", "accepted", "2026-12-01", "0.175.0"}, []string{"not accepted"}},
 		{"work", "copilot", []string{"darwin", "not accepted", "writer-no-sandbox"}, nil},
-		{"home", "codex", []string{"darwin", "not accepted", "guard-unchecked"}, []string{"role-is-label"}},
+		{"home", "codex", []string{"darwin", "accepted 2026-11-02, version 0.170.0", "does not count", "new: guard-unchecked"}, []string{"not accepted", "role-is-label"}},
 	} {
 		l := line(t, out, c.fleet, c.harness)
 		for _, s := range c.has {

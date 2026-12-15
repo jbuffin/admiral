@@ -2,11 +2,11 @@
 package riskaccept
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
+	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -116,8 +118,14 @@ func (r *entryRecord) is(fleet, harness, platform string) bool {
 
 type file struct {
 	Records []entryRecord `json:"records"`
-	// CopilotVersions is the version each fleet's Copilot ships were last seen running.
-	CopilotVersions map[string]string `json:"copilot_versions,omitempty"`
+	// CopilotVersions is the version each fleet's newest Copilot ship was seen running.
+	CopilotVersions map[string]seenVersion `json:"copilot_versions,omitempty"`
+}
+
+// seenVersion is a version with the launch stamp of the ship it came from, so an older ship never replaces it.
+type seenVersion struct {
+	Version  string `json:"version"`
+	Launched string `json:"launched"`
 }
 
 // State answers a corrupt or unreadable file as nothing accepted, with the error.
@@ -192,41 +200,62 @@ func (s *Store) Withdraw(fleet, harness, platform string) error {
 	return s.update(func(f *file) { f.drop(fleet, harness, platform) })
 }
 
-// SeeShips keeps the Copilot version each fleet's Copilot ships were last seen running.
+// SeeShips keeps the Copilot version of each fleet's newest Copilot ship, which outlives the ship.
 func (s *Store) SeeShips(ships []sessionhost.Session) error {
-	seen, launched := map[string]string{}, map[string]string{}
+	seen := map[string]seenVersion{}
 	for _, sh := range ships {
-		v, fleet := Semver(sh.Options[sessionhost.OptCopilotVersion]), sh.Options["fleet"]
-		// The newest ship speaks for its fleet, so two versions don't rewrite the file on every pass.
-		if v == "" || !sh.IsShip() || sh.Options["harness"] != "copilot" || sh.Options["launched"] < launched[fleet] {
+		v, fleet, launched := Semver(sh.Options[sessionhost.OptCopilotVersion]), sh.Options["fleet"], sh.Options["launched"]
+		if v == "" || !sh.IsShip() || sh.Options["harness"] != "copilot" || launched < seen[fleet].Launched {
 			continue
 		}
-		seen[fleet], launched[fleet] = v, sh.Options["launched"]
+		seen[fleet] = seenVersion{v, launched}
 	}
 	if len(seen) == 0 {
 		return nil
 	}
 	f, err := s.load()
-	known := maps.Clone(f.CopilotVersions)
-	if known == nil {
-		known = map[string]string{}
-	}
-	maps.Copy(known, seen)
-	if err == nil && maps.Equal(known, f.CopilotVersions) {
+	if err == nil && !f.newer(seen) {
 		return nil
 	}
 	return s.update(func(f *file) {
 		if f.CopilotVersions == nil {
-			f.CopilotVersions = map[string]string{}
+			f.CopilotVersions = map[string]seenVersion{}
 		}
-		maps.Copy(f.CopilotVersions, seen)
+		for fleet, v := range seen {
+			if cur, ok := f.CopilotVersions[fleet]; !ok || v.Launched > cur.Launched {
+				f.CopilotVersions[fleet] = v
+			}
+		}
 	})
 }
 
-// copilotVersion is "" when no Copilot ship of the fleet has said.
-func (s *Store) copilotVersion(fleet string) string {
-	f, _ := s.load()
-	return f.CopilotVersions[fleet]
+// newer reports whether any of seen is from a ship launched after the one the file holds, or from a fleet it has none for.
+func (f *file) newer(seen map[string]seenVersion) bool {
+	for fleet, v := range seen {
+		if cur, ok := f.CopilotVersions[fleet]; !ok || v.Launched > cur.Launched {
+			return true
+		}
+	}
+	return false
+}
+
+// versionTimeout bounds asking a harness for its version while the engineer waits.
+const versionTimeout = 10 * time.Second
+
+// Version is the version a record for the fleet's harness keeps, "" when it can't be told. A Copilot ship's own
+// version wins; else the one detected for the fleet, asked of the harness when none is recorded.
+func (s *Store) Version(ctx context.Context, fleet config.Fleet, harness string) string {
+	if harness == "copilot" {
+		f, _ := s.load()
+		if v := f.CopilotVersions[fleet.Key].Version; v != "" {
+			return v
+		}
+	}
+	line, _, _ := capabilities.Open(s.Home).Version(fleet.Key, harness)
+	if line == "" {
+		line, _ = capabilities.DetectVersion(ctx, fleet, harness, versionTimeout)
+	}
+	return Semver(line)
 }
 
 func (s *Store) path() string { return filepath.Join(s.Home, FileName) }
