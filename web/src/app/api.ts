@@ -349,7 +349,7 @@ export interface OverScope {
   over: number;
 }
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
@@ -707,6 +707,8 @@ export interface RiskAcceptanceEntry {
   record: { ids: string[]; version: string; date: string } | null;
   counts: boolean;
   new: string[];
+  /** The harness version this fleet runs now. */
+  version?: string;
 }
 
 /** Every fleet's risk acceptances, and the platform of this station, the only one it writes. */

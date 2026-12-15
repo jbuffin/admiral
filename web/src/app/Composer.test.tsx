@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Conversation } from './conversation';
 import { Composer, InterruptButton, MessageField, useComposer, type Target } from './Composer';
 import { loadStations } from './stations';
+import { ALL_IDS, jsonOf, putMergeToken, refused, riskEntry } from './riskFixtures';
 import { STUDIO, stubStations } from './testStations';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -335,4 +336,41 @@ test("Interrupt on a ship of a station without the fleet relay is off, says why 
   fireEvent.click(button);
   expect(screen.getByRole('tooltip').textContent).toBe('Studio needs an update for this');
   expect(server.sent.filter((s) => s.startsWith('POST'))).toEqual([]);
+});
+
+test('a wake answered risk_unaccepted opens the Accept sheet, and Accept records the risks and sends the same wake once more', async () => {
+  const off = putMergeToken();
+  const calls: { method: string; path: string; body: unknown }[] = [];
+  let wakes = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init: RequestInit = {}) => {
+      const method = init.method ?? 'GET';
+      calls.push({ method, path, body: init.body ? JSON.parse(init.body as string) : undefined });
+      if (path.endsWith('/ships/s1/wake')) return ++wakes === 1 ? refused() : jsonOf({});
+      if (method === 'GET' && path.endsWith('/risk-acceptance')) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
+      if (method === 'POST' && path.endsWith('/risk-acceptance/copilot/darwin')) return jsonOf(riskEntry({ counts: true }));
+      throw new Error(`unstubbed ${method} ${path}`);
+    }),
+  );
+  const moored: Target = { ...ship, wake: true };
+  function Waker() {
+    const box = useComposer(moored, conv);
+    return <Composer target={moored} box={box} />;
+  }
+  render(<Waker />);
+  const field = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+  fireEvent.input(field, { target: { value: 'Carry on' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+  const dialog = await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
+  expect(screen.queryByText(/Nobody has accepted/)).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button', { name: /^Accept/ }));
+  await waitFor(() => expect(wakes).toBe(2));
+  const posts = calls.filter((c) => c.method === 'POST');
+  expect(posts.map((c) => c.path.replace('/api/v1', ''))).toEqual(['/ships/s1/wake', '/fleets/zulu/risk-acceptance/copilot/darwin', '/ships/s1/wake']);
+  expect(posts[1].body).toEqual({ ids: ALL_IDS });
+  expect(posts[2].body).toEqual({ text: 'Carry on' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  off();
 });
