@@ -258,6 +258,8 @@ const (
 	CauseHost        = "host_unknown"
 	CauseRoutineHeld = "routine_busy"
 	CauseIssueHeld   = "issue_held"
+	// CauseAlreadyLaunched: the commitment, chat message or order already has a ship, so a held copy of it has nothing left to start.
+	CauseAlreadyLaunched = "already_launched"
 	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
 	CauseRiskUnaccepted = "risk_unaccepted"
 )

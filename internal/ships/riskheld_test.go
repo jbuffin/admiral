@@ -134,6 +134,7 @@ func TestAHeldRequestRoundTripsEveryFieldTheReplayUses(t *testing.T) {
 		ChatMessage: "m42", Autopilot: true, Scout: true, Resources: []string{"phone"}, Reason: "why",
 		ByFleet: "work", Via: "admiralbot", RoutineKey: "routine:r1", CommitmentKey: "commitment:c1", QuietGate: true, Unattended: true,
 		TriggerID: "trg-1", WorkerLaunched: true, FromEvent: true, Restricted: standing.Investigate,
+		Link: "https://github.com/acme/widgets/issues/9", PromptKey: "p7", ChatKey: "chat:work:m42", OnInstruction: true,
 		EventText: "the event", Template: "run it", EventURL: "https://github.com/acme/widgets/pull/7",
 	}
 	raw, err := marshalHeld(want)
@@ -146,5 +147,32 @@ func TestAHeldRequestRoundTripsEveryFieldTheReplayUses(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("round trip lost fields:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestAnAdmiralBotWakeIsNamedAsNotRetriedWhileFeedbackAndReturnWakesAreNamedAsWaiting(t *testing.T) {
+	t.Parallel()
+	r := riskFixture(t, "darwin")
+	for _, req := range []launcher.Request{
+		{Fleet: "work", Harness: "copilot", Name: "Saltpaw", Session: "saltpaw", Round: 2, By: "feedback"},
+		{Fleet: "work", Harness: "copilot", Name: "Bowline", Session: "bowline", Round: 2, By: "return"},
+		{Fleet: "work", Harness: "copilot", Name: "Cleat", Session: "cleat", Round: 2, By: "hand", WokenVia: "admiralbot"},
+	} {
+		if err := r.s.holdLaunch(req, "darwin", "no risks accepted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	byKey := map[string]inbox.HeldLaunch{}
+	for _, h := range r.held(t) {
+		byKey[h.Key] = h
+	}
+	if h := byKey["wake:saltpaw"]; !h.Wake || h.NoRetry || len(h.Request) != 0 {
+		t.Errorf("feedback wake = %+v, want a waiting wake with no request", h)
+	}
+	if h := byKey["wake:bowline"]; !h.Wake || h.NoRetry {
+		t.Errorf("return wake = %+v, want a waiting wake", h)
+	}
+	if h := byKey["wake:cleat"]; h.Wake || !h.NoRetry || len(h.Request) != 0 {
+		t.Errorf("admiralbot wake = %+v, want a not-retried notice with no request", h)
 	}
 }

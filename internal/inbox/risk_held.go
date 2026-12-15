@@ -13,14 +13,20 @@ import (
 )
 
 // HeldLaunch is one unattended launch kept for the (fleet, harness, platform) until its risks are accepted.
-// A Wake entry only names a wake that retries on its own; it holds no Request.
+// A Wake entry only names a feedback or return wake that retries on its own, and a NoRetry entry names a wake nothing retries; neither holds a Request.
+// A Dismissed entry is what a Dismiss leaves of a launch: it holds no Request and stays so a retry of the same work does not open the item again.
 type HeldLaunch struct {
-	Key     string          `json:"key"`
-	What    string          `json:"what"`
-	At      time.Time       `json:"at"`
-	Wake    bool            `json:"wake,omitempty"`
-	Request json.RawMessage `json:"request,omitempty"`
+	Key       string          `json:"key"`
+	What      string          `json:"what"`
+	At        time.Time       `json:"at"`
+	Wake      bool            `json:"wake,omitempty"`
+	NoRetry   bool            `json:"no_retry,omitempty"`
+	Dismissed bool            `json:"dismissed,omitempty"`
+	Request   json.RawMessage `json:"request,omitempty"`
 }
+
+// Replayable says the entry is a launch an Accept can run.
+func (h HeldLaunch) Replayable() bool { return !h.Wake && !h.NoRetry && !h.Dismissed }
 
 // namedHeld is how many held launches the item names before it counts the rest.
 const namedHeld = 3
@@ -77,7 +83,7 @@ func sortHeld(hs []HeldLaunch) {
 	slices.SortStableFunc(hs, func(a, b HeldLaunch) int { return a.At.Compare(b.At) })
 }
 
-// HoldLaunch keeps h, replacing the entry with its Key, and opens or refreshes the item so it names every held launch; a Dismissed item opens again.
+// HoldLaunch keeps h, replacing the entry with its Key, and opens or refreshes the item so it names every held launch; a Dismissed item opens again for a launch it did not already hold.
 func HoldLaunch(home string, r RiskUnaccepted, h HeldLaunch, message string) error {
 	if r.Fleet == "" || r.Harness == "" || r.Platform == "" {
 		return errors.New("inbox: a held launch needs a fleet, a harness and a platform")
@@ -89,7 +95,11 @@ func HoldLaunch(home string, r RiskUnaccepted, h HeldLaunch, message string) err
 	if err != nil {
 		return err
 	}
+	dismissed := false
 	if i := slices.IndexFunc(hs, func(o HeldLaunch) bool { return o.Key == h.Key }); i >= 0 {
+		if dismissed = hs[i].Dismissed; dismissed {
+			h = HeldLaunch{Key: h.Key, What: h.What, At: h.At, Dismissed: true}
+		}
 		hs[i] = h
 	} else {
 		hs = append(hs, h)
@@ -98,6 +108,9 @@ func HoldLaunch(home string, r RiskUnaccepted, h HeldLaunch, message string) err
 	if err := writeHeld(path, hs); err != nil {
 		return err
 	}
+	if dismissed {
+		return nil
+	}
 	return refreshRiskItem(home, r, hs, message)
 }
 
@@ -105,7 +118,8 @@ func HoldLaunch(home string, r RiskUnaccepted, h HeldLaunch, message string) err
 func HeldLaunches(home, fleet, harness, platform string) ([]HeldLaunch, error) {
 	heldMu.Lock()
 	defer heldMu.Unlock()
-	return readHeld(heldPath(home, fleet, harness, platform))
+	hs, err := readHeld(heldPath(home, fleet, harness, platform))
+	return slices.DeleteFunc(hs, func(h HeldLaunch) bool { return h.Dismissed }), err
 }
 
 // ReleaseHeld removes the named entries and refreshes the item's names.
@@ -124,30 +138,42 @@ func ReleaseHeld(home, fleet, harness, platform string, keys ...string) error {
 	return refreshOpenRiskItem(home, fleet, harness, platform, kept)
 }
 
-// dropHeld forgets every launch held for the key, as a Dismiss does.
+// dropHeld forgets the requests held for the key, as a Dismiss does, and remembers their keys.
 func dropHeld(home, fleet, harness, platform string) error {
 	heldMu.Lock()
 	defer heldMu.Unlock()
-	return writeHeld(heldPath(home, fleet, harness, platform), nil)
+	path := heldPath(home, fleet, harness, platform)
+	hs, err := readHeld(path)
+	if err != nil || len(hs) == 0 {
+		return err
+	}
+	marks := make([]HeldLaunch, 0, len(hs))
+	for _, h := range hs {
+		marks = append(marks, HeldLaunch{Key: h.Key, What: h.What, At: h.At, Dismissed: true})
+	}
+	return writeHeld(path, marks)
 }
 
-// names splits the held entries into the launches the item names, how many more there are, and the wakes that wait.
-func names(hs []HeldLaunch) (held []string, more int, waiting []string) {
+// names splits the held entries into the launches the item names, how many more there are, the wakes that retry on their own and the wakes nothing retries.
+func names(hs []HeldLaunch) (held []string, more int, waiting, notRetried []string) {
 	for _, h := range hs {
 		switch {
+		case h.Dismissed:
 		case h.Wake:
 			waiting = append(waiting, h.What)
+		case h.NoRetry:
+			notRetried = append(notRetried, h.What)
 		case len(held) < namedHeld:
 			held = append(held, h.What)
 		default:
 			more++
 		}
 	}
-	return held, more, waiting
+	return held, more, waiting, notRetried
 }
 
 func withNames(r RiskUnaccepted, hs []HeldLaunch) RiskUnaccepted {
-	r.Held, r.HeldMore, r.Waiting = names(hs)
+	r.Held, r.HeldMore, r.Waiting, r.NotRetried = names(hs)
 	if len(r.Held) > 0 {
 		r.What = r.Held[0]
 	}
@@ -155,12 +181,16 @@ func withNames(r RiskUnaccepted, hs []HeldLaunch) RiskUnaccepted {
 }
 
 func riskFields(r RiskUnaccepted, message string) map[string]any {
-	return map[string]any{
+	f := map[string]any{
 		"kind":             KindRiskUnaccepted,
 		"title":            "Couldn't launch " + r.What + " on " + config.HarnessName(r.Harness),
 		"body":             message,
 		KindRiskUnaccepted: r,
 	}
+	if !r.At.IsZero() {
+		f["created"] = r.At.UTC().Format(time.RFC3339)
+	}
+	return f
 }
 
 // refreshRiskItem writes the item afresh, so it names the held launches and a Dismissed one opens again.

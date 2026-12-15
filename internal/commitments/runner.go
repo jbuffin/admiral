@@ -333,6 +333,11 @@ func (r *Runner) fire(ctx context.Context, fleet string, c ledger.Commitment) {
 		if why := waitReason(lerr); !c.Waiting || !sameWait(c.WaitReason, why) {
 			_ = r.Ledger.MarkFired(fleet, c.ID, why)
 		}
+	case lerr != nil && lerr.Cause == launcher.CauseRiskUnaccepted:
+		// The commitment stays open and tries again each poll: the gate's Inbox item is the notice, and a held replay needs it open.
+		if !c.Waiting {
+			_ = r.Ledger.MarkFired(fleet, c.ID, "waiting for the risks to be accepted")
+		}
 	case lerr != nil:
 		r.cantRun(fleet, c, lerr.Msg)
 	default:
@@ -348,14 +353,32 @@ func sameWait(stored, now string) bool {
 	return usedPercent.ReplaceAllString(stored, " is at N%") == usedPercent.ReplaceAllString(now, " is at N%")
 }
 
-// Wanted says the commitment a held launch belongs to, or the campaign its child does, is still open; any other launch is wanted.
+// Wanted says a held launch still has work to do: its commitment is open and, for a campaign child, the child has not launched or failed. Any other launch is wanted.
 func (r *Runner) Wanted(req launcher.Request) bool {
 	key, ok := strings.CutPrefix(req.CommitmentKey, "commitment:")
 	if !ok {
 		return true
 	}
-	id, _, _ := strings.Cut(key, ":")
-	return r.open(req.Fleet, id)
+	id, url, child := strings.Cut(key, ":")
+	list, err := r.Ledger.Commitments(req.Fleet)
+	if err != nil {
+		return false
+	}
+	for _, c := range list {
+		if c.ID != id {
+			continue
+		}
+		if !child {
+			return true
+		}
+		for _, ch := range c.Children {
+			if ch.URL == url {
+				return ch.State != ledger.ChildLaunched && ch.State != ledger.ChildFailed && ch.State != ledger.ChildDeclined && ch.State != ledger.ChildWithdrawn
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (r *Runner) open(fleet, id string) bool {

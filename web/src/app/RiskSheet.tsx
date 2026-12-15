@@ -34,7 +34,7 @@ export interface RiskSheetProps {
   /** The held launch, for the first-launch lead. */
   what?: string;
   /** Set for the Inbox lead: when the held launch was refused, the launches held (a few named, the rest counted) and the wakes that wait. */
-  inbox?: { at?: string; held?: string[]; held_more?: number; waiting?: string[] };
+  inbox?: { at?: string; held?: string[]; held_more?: number; waiting?: string[]; not_retried?: string[] };
   /** Opened from Settings with no held launch: button "Accept", the first-time lead. */
   from?: 'settings';
   /** The station that owns a remote fleet: the sheet is read-only. */
@@ -184,6 +184,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
           <p class="hr-lead">
             {done.length ? 'Accepted.' : 'Accepted. Admiral launches nothing now.'}
             {inbox?.waiting?.length ? ` ${inbox.waiting.join(', ')} ${inbox.waiting.length > 1 ? 'run' : 'runs'} on ${inbox.waiting.length > 1 ? 'their' : 'its'} own at the next check.` : ''}
+            {inbox?.not_retried?.length ? ` ${inbox.not_retried.join(', ')} ${inbox.not_retried.length > 1 ? 'are' : 'is'} not retried; wake ${inbox.not_retried.length > 1 ? 'them' : 'it'} again after accepting.` : ''}
           </p>
           {done.length ? (
             <ul class="hr-results">

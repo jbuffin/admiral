@@ -7,9 +7,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/jbuffin/admiral/internal/commitments"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/ledger"
 	"github.com/jbuffin/admiral/internal/riskaccept"
 	"github.com/jbuffin/admiral/internal/server"
 )
@@ -100,12 +103,14 @@ func TestReplayDropsALaunchWhoseWorkAlreadyHasAShipAndStartsNoSecond(t *testing.
 		t.Fatalf("Launch after accepting = %v", lerr)
 	}
 	r.started(t, 1)
-	res := r.s.ReplayHeld(r.ctx, "work", "claude", "darwin")
-	if len(res) != 1 || res[0].Key != "commitment:c1" || res[0].Outcome != riskaccept.OutcomeAlreadyStarted {
-		t.Fatalf("results = %+v, want the child already started", res)
-	}
 	if keys := r.heldKeys(t); len(keys) != 0 {
-		t.Errorf("held = %v, want the dropped entry removed", keys)
+		t.Errorf("held = %v, want the entry gone once the child launched", keys)
+	}
+	if n := r.riskItems(t); n != 0 {
+		t.Errorf("risk items = %d, want the item closed", n)
+	}
+	if res := r.s.ReplayHeld(r.ctx, "work", "claude", "darwin"); len(res) != 0 {
+		t.Errorf("results = %+v, want nothing left to replay", res)
 	}
 }
 
@@ -173,5 +178,53 @@ func TestReplayWithNothingHeldStartsNothing(t *testing.T) {
 	}
 	if res := r.s.ReplayHeld(context.Background(), "work", "claude", "darwin"); len(res) != 0 {
 		t.Errorf("second replay = %+v, want none: each held launch runs at most once", res)
+	}
+}
+
+func TestAStandaloneCommitmentTheGateRefusedStartsOnAcceptThroughTheRealRunnerAndStaysDroppedWhenCanceled(t *testing.T) {
+	r := newWakeRig(t, 0)
+	open := gated(r)
+	led := ledger.New(r.home, time.Now)
+	runner := &commitments.Runner{Ledger: led}
+	r.s.HeldWanted = runner.Wanted
+	add := func(text string) string {
+		c, err := led.AddCommitment("work", ledger.Commitment{Text: text, Trigger: ledger.Trigger{Kind: ledger.TriggerNone}, Action: ledger.ActionRemind}, "admiralbot")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	kept, canceled := add("keep"), add("cancel")
+	for _, id := range []string{kept, canceled} {
+		req := r.routine("", "Fix "+id)
+		req.Via, req.RoutineKey, req.CommitmentKey = "admiralbot", "", "commitment:"+id
+		r.refuseHeld(t, req)
+	}
+	if err := led.CancelCommitment("work", canceled); err != nil {
+		t.Fatal(err)
+	}
+	open.Store(true)
+	got := results(r.s.ReplayHeld(r.ctx, "work", "claude", "darwin"))
+	if got["commitment:"+kept].Outcome != riskaccept.OutcomeStarted {
+		t.Errorf("results = %+v, want the open commitment started", got)
+	}
+	if got["commitment:"+canceled].Outcome != riskaccept.OutcomeDropped {
+		t.Errorf("results = %+v, want the canceled commitment dropped", got)
+	}
+}
+
+func TestAHeldEntryStoredForAnotherHarnessIsDroppedNotLaunched(t *testing.T) {
+	r := newWakeRig(t, 0)
+	open := gated(r)
+	r.refuseHeld(t, r.routine("trg-1", "Nightly sweep"))
+	open.Store(true)
+	res := r.s.ReplayHeld(r.ctx, "work", "claude", "darwin")
+	if len(res) != 1 || res[0].Outcome != riskaccept.OutcomeStarted {
+		t.Fatalf("results = %+v, want the matching entry started", res)
+	}
+	h := inbox.HeldLaunch{Key: "x", What: "stray"}
+	h.Request = []byte(`{"fleet":"work","harness":"copilot","dir":"` + r.checkout + `","skill":{"kind":"none"}}`)
+	if got := r.s.replayOne(r.ctx, h, "work", "claude"); got.Outcome != riskaccept.OutcomeDropped {
+		t.Errorf("replay of a copilot entry under claude = %+v, want dropped", got)
 	}
 }

@@ -47,7 +47,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const entry = (risk: { held?: string[]; held_more?: number; waiting?: string[] } = {}): Entry =>
+const entry = (risk: { held?: string[]; held_more?: number; waiting?: string[]; not_retried?: string[] } = {}): Entry =>
   ({
     key: `item:_admiral/${id}`,
     type: 'item',
@@ -160,4 +160,14 @@ test('after a Settings accept the lead says the held launches are still waiting,
   render(<Peek entry={entry({ held: ['Nightly sweep'] })} fold={vi.fn()} />);
   const dialog = await open();
   expect(dialog.querySelector('.hr-lead')?.textContent ?? '').toMatch(/still held/);
+});
+
+test('a wake nothing retries is named as not retried after the accept, while a waiting wake is said to run on its own', async () => {
+  accepted = { ...riskEntry({ counts: true }), held: [{ key: 'trg-1', what: 'Nightly sweep', outcome: 'started', ship: 'saltpaw' }] };
+  render(<Peek entry={entry({ held: ['Nightly sweep'], waiting: ['Saltpaw'], not_retried: ['Cleat'] })} fold={vi.fn()} />);
+  const dialog = await open();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Accept and launch the held ship' }));
+  const lead = await within(await screen.findByRole('dialog')).findByText(/Accepted\./);
+  expect(lead.textContent).toContain('Saltpaw runs on its own at the next check.');
+  expect(lead.textContent).toContain('Cleat is not retried; wake it again after accepting.');
 });

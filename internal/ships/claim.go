@@ -322,6 +322,7 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 		s.markDrafting(got.Session, cmpFirst(got.FirstLaunched, got.Launched), cmpFirst(got.Fleet, req.Fleet), cmpFirst(got.Harness, req.Harness), req.OnInstruction)
 	}
 	s.releaseWhenListed(got.Session, release)
+	s.settleHeld(req)
 	return got, nil
 }
 

@@ -43,7 +43,7 @@ export function RiskUnacceptedBody({ entry, acting }: { entry: Entry; acting: Ac
           refusal={{ fleet: risk.fleet, harness: risk.harness, platform: risk.platform }}
           fleetName={entry.item?.fleet_name ?? entry.fleet?.name}
           what={risk.what}
-          inbox={{ at: risk.at, held: risk.held, held_more: risk.held_more, waiting: risk.waiting }}
+          inbox={{ at: risk.at, held: risk.held, held_more: risk.held_more, waiting: risk.waiting, not_retried: risk.not_retried }}
           stationName={riskStation(entry)}
           onAccepted={onAccepted}
           onClose={onClose}

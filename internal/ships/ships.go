@@ -1243,11 +1243,11 @@ func routineHeld(holder string) *launcher.Error {
 }
 
 func commitmentHeld(holder string) *launcher.Error {
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this commitment's ship is still here (" + holder + ")"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this commitment's ship is still here (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 }
 
 func chatHeld(holder string) *launcher.Error {
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this chat message already has a ship (" + holder + ")"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this chat message already has a ship (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 }
 
 // orderRefused is the 409 for an order that already has a ship; a slice's refusal names the ship holding its issues.
@@ -1264,13 +1264,13 @@ func (s *Service) orderRefused(req launcher.Request, key OrderKey) *launcher.Err
 	}
 	for _, sh := range all {
 		if sh.Source == key.Source && sh.OrderID == key.OrderID && sh.OrderStation == "" {
-			return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holderOf(req, sh) + ")"}
+			return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holderOf(req, sh) + ")", Cause: launcher.CauseAlreadyLaunched}
 		}
 	}
 	if holder, held := s.orderElsewhere(key); held {
-		return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holder + ")"}
+		return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 	}
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (a launch in flight)"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (a launch in flight)", Cause: launcher.CauseAlreadyLaunched}
 }
 
 // lockChat takes the in-flight hold on a chat key; when another launch has it, ok is false and holder names it.

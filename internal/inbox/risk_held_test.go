@@ -181,3 +181,37 @@ func TestDismissingTheItemDropsItsHeldLaunchesAndALaterHeldLaunchOpensTheItemAga
 		t.Errorf("item names %v, want a reopened item naming only the new launch", r.Held)
 	}
 }
+
+func TestARefusedRetryOfADismissedHeldKeyDoesNotReopenTheItemButANewKeyDoes(t *testing.T) {
+	s, home, _ := newInbox(t)
+	holdIt(t, home, "trigger:t1", "Nightly sweep", heldAt, `{}`)
+	id := riskItems(t, s)[0]["id"].(string)
+	if _, err := s.RemoveItem(inbox.AdmiralSession, id); err != nil {
+		t.Fatalf("RemoveItem: %v", err)
+	}
+	holdIt(t, home, "trigger:t1", "Nightly sweep", heldAt.Add(time.Hour), `{}`)
+	if items := riskItems(t, s); len(items) != 0 {
+		t.Fatalf("risk items = %v after the dismissed key was refused again, want it to stay dismissed", items)
+	}
+	holdIt(t, home, "trigger:t2", "Weekly digest", heldAt.Add(2*time.Hour), `{}`)
+	if r := riskObject(t, s); !slices.Equal(r.Held, []string{"Weekly digest"}) {
+		t.Errorf("item names %v, want it reopened for the new key only", r.Held)
+	}
+}
+
+func TestAWakeThatNothingRetriesIsNamedAndDoesNotKeepTheItemOpen(t *testing.T) {
+	s, home, _ := newInbox(t)
+	notice := inbox.HeldLaunch{Key: "wake:cleat", What: "Cleat", At: heldAt, NoRetry: true}
+	if err := inbox.HoldLaunch(home, held("Cleat"), notice, heldMsg); err != nil {
+		t.Fatal(err)
+	}
+	if r := riskObject(t, s); !slices.Equal(r.NotRetried, []string{"Cleat"}) {
+		t.Errorf("not_retried = %v, want Cleat", r.NotRetried)
+	}
+	if err := inbox.SettleRiskUnaccepted(home, "work", "copilot", "darwin"); err != nil {
+		t.Fatal(err)
+	}
+	if items := riskItems(t, s); len(items) != 0 {
+		t.Errorf("risk items = %v, want the item closed: nothing replayable is held", items)
+	}
+}
