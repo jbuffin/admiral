@@ -698,7 +698,16 @@ export const fetchRoutineDraft = <T>(a: FleetAddress, id: string) => call<T>('GE
 export const fetchFleetHoldFire = <T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/hold-fire'));
 export const setFleetHoldFire = (a: FleetAddress, on: boolean) => call<unknown>('POST', fleetPath(a, `/hold-fire/${on ? 'on' : 'off'}`));
 
-export const fetchStandingOrders = <T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/standing-orders'));
+/** Records the engineer's risk acceptance. Sends the merge token. */
+export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[]): Promise<Result<unknown>> {
+  throw new Error('not built');
+}
+/** Withdraws it. Sends the merge token. */
+export function withdrawRisks(a: FleetAddress, harness: string, platform: string): Promise<Result<unknown>> {
+  throw new Error('not built');
+}
+
+export const fetchStandingOrders =<T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/standing-orders'));
 export const saveStandingOrders = <T>(a: FleetAddress, body: { checks?: string[]; guidance?: string }) => call<T>('PUT', fleetPath(a, '/standing-orders'), body);
 export const draftStandingOrders = <T>(a: FleetAddress, prose: string) => call<T>('POST', fleetPath(a, '/standing-orders/draft'), { prose }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
 export const copyStandingOrders = <T>(a: FleetAddress, body: unknown) => call<T>('POST', fleetPath(a, '/standing-orders/copy'), body);
