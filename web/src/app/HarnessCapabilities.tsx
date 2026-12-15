@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { Flag } from './Flag';
+import { useWatch } from './hooks/watch';
 import { harnessName } from './harnessName';
 import { MissingCapability } from './MissingCapability';
 import { fetchRiskAcceptance, withdrawRisks, type Capability, type Fleet, type HarnessCapabilities as Harness, type JudgeHarness, type RiskAcceptanceEntry } from './api';
@@ -172,7 +173,10 @@ export function HarnessCapabilities({ fleet }: { fleet: Fleet }) {
     const r = await fetchRiskAcceptance();
     if (r.ok) setRisks(r.data);
   };
-  useEffect(() => void reloadRisks(), []);
+  useWatch(() => {
+    void reloadRisks();
+    return () => {};
+  });
   const current = capabilities.value.find((f) => f.key === fleet.key);
   const harnesses = current?.harnesses ?? [];
   return (
