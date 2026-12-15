@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CommodoreBadge } from './CommodoreBadge';
 
 type Fix = { state: 'running' | 'done' | 'failed'; action: 'update' | 'switch' | 'install' | 'none'; by: 'engineer' | 'AdmiralBot'; started: string; finished?: string; code?: string; message?: string; backup?: string; steps?: string[] };
-type Dock = { executable_found: boolean; fleet: string; fleet_name: string; harness: string; state: string; installed?: string; minimum?: string; loose?: boolean; path?: string; fix?: Fix };
+type Dock = { executable_found: boolean; fleet: string; fleet_name: string; harness: string; state: string; installed?: string; minimum?: string; latest?: string; loose?: boolean; path?: string; fix?: Fix };
 
 const FLEET_NAMES: Record<string, string> = { work: 'Work', home: 'Home', away: 'Away' };
 const dock = (fleet: string, harness: string, state: string, extra: Partial<Dock> = {}): Dock => ({ executable_found: true, fleet, fleet_name: FLEET_NAMES[fleet]!, harness, state, ...extra });
@@ -12,6 +12,7 @@ const outdated = dock('work', 'codex', 'outdated', { installed: '3.1.0', minimum
 const looseDock = (fleet: string, harness: string) => dock(fleet, harness, 'unknown-version', { loose: true, path: `/home/fake-engineer/.${harness}/skills/commodore` });
 const loose = looseDock('home', 'claude');
 const ok = (fleet = 'work', harness = 'claude') => dock(fleet, harness, 'ok');
+const behind = (fleet = 'work', harness = 'codex') => dock(fleet, harness, 'update-available', { installed: '3.8.0', latest: '3.8.1' });
 
 let docks: Dock[];
 let statusReply: () => Response | Promise<Response>;
@@ -131,6 +132,14 @@ test('shows nothing when every dock is ok', async () => {
   expect(update()).toBeNull();
 });
 
+test('shows nothing when a plugin is only behind the latest version', async () => {
+  docks = [ok(), behind()];
+  render(<CommodoreBadge />);
+  await settled();
+  expect(notInstalled()).toBeNull();
+  expect(update()).toBeNull();
+});
+
 test.each([
   ['the server cannot answer', () => json({ error: 'no' }, 500)],
   ['the request fails', () => Promise.reject(new TypeError('offline'))],
@@ -198,6 +207,27 @@ test('the sheet lists only docks with an issue, grouped under their fleet', asyn
   expect(within(away).getByText('Not installed')).toBeTruthy();
   expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
   expect(within(away).getByRole('button', { name: 'Install' })).toBeTruthy();
+});
+
+test('the sheet gives a plugin that is only behind the latest version no row and no fix', async () => {
+  docks = [dock('home', 'claude', 'missing'), behind()];
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  await section(dialog, 'Home');
+  expect(within(dialog).queryByRole('region', { name: 'Work' })).toBeNull();
+  expect(updateButtons()).toHaveLength(0);
+});
+
+test('the sheet says Commodore is ready when the other docks are only behind the latest version', async () => {
+  docks = [dock('home', 'claude', 'missing'), behind()];
+  installReply = () => {
+    docks = [ok('home', 'claude'), behind()];
+    return json({ state: 'ok' });
+  };
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  fireEvent.click(within(await section(dialog, 'Home')).getByRole('button', { name: 'Install' }));
+  await waitFor(() => expect(dialog.textContent).toContain('Commodore is ready.'));
 });
 
 test('loose docks are explained once per fleet, however many docks the explanation covers', async () => {
