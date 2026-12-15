@@ -3,10 +3,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { fleets } from './fleets';
 import type { Entry } from './inbox';
+import { useInboxQueue, usePeekEntry } from './InboxPanel';
 import { Peek } from './Peek';
 import { go } from './router';
 import { ALL_IDS, jsonOf, putMergeToken, riskEntry } from './riskFixtures';
-import { ships } from './shipsLink';
+import { inboxItems, inboxLoaded, ships } from './shipsLink';
 
 // The Inbox row of an unattended launch refused for unaccepted risks.
 const fleetOf = (key: string, name: string) => ({ key, name, color: '#336699', ink: '#fff', docks: [{ harness: 'claude' }] }) as unknown as Fleet;
@@ -171,3 +172,29 @@ test('a wake nothing retries is named as not retried after the accept, while a w
   expect(lead.textContent).toContain('Saltpaw runs on its own at the next check.');
   expect(lead.textContent).toContain('Cleat is not retried; wake it again after accepting.');
 });
+
+function Pane({ item }: { item: string }) {
+  const { queue, entries, rerender } = useInboxQueue();
+  const { open, closing } = usePeekEntry({ session: '_admiral', item } as never, entries, queue, rerender, () => {});
+  return open && !closing ? <Peek entry={open} fold={vi.fn()} /> : <p>Peek closed</p>;
+}
+
+test('the results stay on screen after the item closes under the open sheet, until the engineer closes it', async () => {
+  accepted = { ...riskEntry({ counts: true }), held: [{ key: 'trg-1', what: 'Tighten the api limits', outcome: 'started', ship: 'saltpaw' }] };
+  const it = entry({ held: ['Tighten the api limits'] }).item as never as InboxItemLike;
+  inboxItems.value = [{ ...it, session: '_admiral', created: '2026-12-15T09:00:00Z' }] as never;
+  inboxLoaded.value = true;
+  render(<Pane item={id} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Accept…' }));
+  const dialog = await screen.findByRole('dialog');
+  inboxItems.value = [];
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Accept and launch the held ship' }));
+  await within(await screen.findByRole('dialog')).findByText(/started as saltpaw/);
+  await new Promise((r) => setTimeout(r, 0));
+  expect(within(screen.getByRole('dialog')).getByText(/started as saltpaw/)).toBeTruthy();
+  await waitFor(() => expect((within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByText('Peek closed')).toBeTruthy();
+});
+type InboxItemLike = Record<string, unknown>;

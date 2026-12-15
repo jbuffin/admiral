@@ -4,6 +4,7 @@ import { Actions, Button } from './Button';
 import type { Entry, InboxItem } from './inbox';
 import { REMOVED_FOLD } from './itemActions';
 import { type Acting, itemKey } from './PeekItem';
+import { pinnedPeek } from './riskPin';
 import { RiskSheet, riskStation } from './RiskSheet';
 import { inboxItems } from './shipsLink';
 
@@ -19,12 +20,17 @@ export function RiskUnacceptedBody({ entry, acting }: { entry: Entry; acting: Ac
   const stale = useRef(false);
   const risk = entry.item?.risk_unaccepted;
   if (!risk) return null;
-  // The item closes once the held launches are settled, and with it this row: the results stay up until the sheet closes.
+  // The item closes once the held launches are settled; the pin keeps this row mounted so the results stay up until the sheet closes.
   const onAccepted = async (held?: HeldResult[]) => {
     if (held?.length) stale.current = true;
     else await refetchInbox();
   };
+  const openSheet = () => {
+    pinnedPeek.value = entry.key;
+    setOpen(true);
+  };
   const onClose = () => {
+    if (pinnedPeek.value === entry.key) pinnedPeek.value = '';
     setOpen(false);
     if (stale.current) {
       stale.current = false;
@@ -35,7 +41,7 @@ export function RiskUnacceptedBody({ entry, acting }: { entry: Entry; acting: Ac
     <div class="routine-proposal">
       <p class="line">{entry.item?.body}</p>
       <Actions class="peek-actions">
-        <Button label="Accept…" variant="primary" pending={itemKey(entry, 'accept')} disabled={acting.locked} onClick={() => setOpen(true)} />
+        <Button label="Accept…" variant="primary" pending={itemKey(entry, 'accept')} disabled={acting.locked} onClick={openSheet} />
         <Button label="Dismiss" pending={itemKey(entry, 'remove')} disabled={acting.locked} onClick={() => acting.run('remove', undefined, () => REMOVED_FOLD)} />
       </Actions>
       {open ? (

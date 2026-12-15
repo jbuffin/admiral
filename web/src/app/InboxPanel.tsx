@@ -12,6 +12,7 @@ import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
 import { MarkdownView } from './MarkdownView';
 import { isChatSession, Peek, peekKeys } from './Peek';
+import { pinnedPeek } from './riskPin';
 import { REMOVED_FOLD } from './itemActions';
 import { bridgeSearch } from './peekLink';
 import { keyAction, keyHint } from './peekKeys';
@@ -182,7 +183,8 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   // A chat question that leaves stays open on a notice: only the person's own answer closes it.
   const chat = peek !== null && isChatSession(peek.session);
   const gone = chat && ready && !open && known !== undefined;
-  const closing = peek !== null && ready && (open ? open.folded !== null : known !== undefined && !chat);
+  const pinned = pinnedPeek.value === key && known !== undefined;
+  const closing = peek !== null && ready && !pinned && (open ? open.folded !== null : known !== undefined && !chat);
   useEffect(() => {
     if (closing) leave();
   }, [closing]);
@@ -190,7 +192,7 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
     queue.fold(k, text, Date.now(), own?.key === k ? own : known?.key === k ? known : undefined);
     rerender();
   };
-  return { open: gone ? known : open, closing, gone, foldKey };
+  return { open: gone || pinned ? known : open, closing, gone, foldKey };
 }
 
 export function InboxPanel({ surface, title, phone }: { surface: Surface; title: boolean; phone: boolean }) {
