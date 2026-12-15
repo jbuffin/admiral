@@ -1390,9 +1390,9 @@ What the engineer has accepted about running a fleet's Codex or Copilot (ADR 007
 
 ```json
 {"fleet":"work","harness":"codex","platform":"darwin",
- "risks":[{"id":"guard-unchecked","title":"…","wording":"…"}],
+ "risks":[{"id":"guard-unchecked","title":"…","wording":"…"}, …],
  "record":{"ids":["guard-unchecked"],"version":"0.175.0","date":"2026-12-01T09:00:00Z"},
- "counts":false,"new":["role-is-label"]}
+ "counts":false,"new":["readonly-codex-rules","advisor-not-consulted","role-is-label"]}
 ```
 
 `risks` is the current list, in the order to show it; `guard-unchecked` is left out while the fleet's guard probe for that harness passes. `record` is `null` when nothing is accepted. `counts` is true when every current risk is in the record, and `new` lists the ones that are not. `version` is the harness's version at the time of accepting, `""` when it could not be told. A record file that is corrupt reads as nothing accepted.
