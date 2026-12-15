@@ -1,6 +1,6 @@
 # 63. Claude ships on Windows run bash only, and the guard reads only bash
 
-Status: accepted
+Status: accepted, amended by [ADR 0074](0074-a-fleet-can-accept-the-risks-of-a-harness.md) (autopilot also runs on a harness whose risks the fleet accepted, and hooks that deny Codex or Copilot calls have constraints)
 
 ## Context
 
@@ -14,7 +14,8 @@ The guard, the never list and allow rule matching parse bash (`internal/cli/guar
 - **Git for Windows is required.** `admiral setup` and `admiral doctor` check for `bash.exe` and refuse a Windows Claude fleet without it, pointing to `winget install Git.Git`.
 - **A fail-closed backstop.** The guard's matcher also names `PowerShell`, and in autopilot it refuses every PowerShell call (`powershell_tool`) in case the pin breaks.
 - **No way into another shell.** Under Git Bash, autopilot refuses `cmd //c`, `powershell` or `pwsh` with a script or file, `wsl`, `start`, and running a `.bat`, `.cmd` or `.ps1` file, as `shell_script`. Program names fold the way Windows runs them (`GH.EXE` and `C:\…\gh.exe` count as `gh`).
-- **Autopilot stays Claude-only on every platform.** Codex and Copilot have no guard on Windows, as on the Mac.
+- **Autopilot runs on Claude, or on a harness whose risks the fleet accepted on this platform.** Codex and Copilot have no guard on Windows, as on the Mac, so an accepted fleet runs them unguarded. _Amended by [ADR 0074](0074-a-fleet-can-accept-the-risks-of-a-harness.md): this replaces "Autopilot stays Claude-only on every platform."_
+- **Any future Codex or Copilot hook that denies a call** must deny with the harness's own JSON, never by exit code; must never crash; and must answer well within 30 seconds. On Windows Codex turns exit 2 into exit 1 and runs the call, and Copilot on either platform ends a hook after 30 seconds and runs the call ([#1221](https://github.com/jbuffin/admiral/issues/1221), [#1219](https://github.com/jbuffin/admiral/issues/1219)). If a guard is ever wired into Copilot, a hung guard becomes a risk on both platforms. _Added by [ADR 0074](0074-a-fleet-can-accept-the-risks-of-a-harness.md)._
 - **Allow rule proposals use only the harnesses' word forms**: Copilot's `shell(<identifier>)` and Codex's `proposedExecpolicyAmendment`, which holds the inner command's words. A form that isn't a plain word list is dropped with a reason.
 - **The never list gains Windows entries on every platform**: PowerShell cmdlets and their default aliases (`Remove-Item`, `del`, `ri`, `Invoke-WebRequest`, `iwr`, `curl` and `wget` as 5.1 aliases, `Invoke-Expression`, `iex`, `Start-Process`, `Set-Content`, `Set-ExecutionPolicy` and others) and Windows programs (`cmd`, `wsl`, `certutil`, `bitsadmin`, `reg`, `schtasks`, `icacls`, `robocopy`, `winget`, `cmdkey`, `start`), matched with case folded, `.exe` stripped and either path separator.
 
