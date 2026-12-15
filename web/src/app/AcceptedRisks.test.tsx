@@ -52,6 +52,7 @@ beforeEach(() => {
       const method = init.method ?? 'GET';
       sent.push({ method, path, token: new Headers(init.headers).get('X-Admiral-Merge-Token'), body: init.body ? JSON.parse(init.body as string) : undefined });
       if (path === '/api/v1/risk-acceptance') return jsonOf({ platform: world.platform, entries: world.entries });
+      if (path === '/api/v1/risk-acceptance?fleet=zulu') return jsonOf({ platform: world.platform, entries: world.entries.filter((e) => e.fleet === 'zulu') });
       if (/^\/api\/v1\/fleets\/zulu\/risk-acceptance\/[^/]+\/[^/]+$/.test(path)) {
         if (method === 'DELETE') {
           const r = world.withdraw();
