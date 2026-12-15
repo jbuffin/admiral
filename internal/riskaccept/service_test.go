@@ -237,6 +237,7 @@ func TestOnlyTheShellsMergeTokenMayWrite(t *testing.T) {
 	decode[entry](t, write(service(home, "darwin"), "POST", codexPath, codexBody))
 	guarded := service(home, "darwin")
 	guarded.MergeGuard = (&server.Server{}).MergeGuard
+	guarded.StationOf = func(r *http.Request) string { return r.Header.Get("X-Test-Station") }
 	unwired := service(home, "darwin")
 	unwired.MergeGuard = nil
 	for name, c := range map[string]struct {
@@ -245,7 +246,7 @@ func TestOnlyTheShellsMergeTokenMayWrite(t *testing.T) {
 	}{
 		"no token":                     {guarded, nil},
 		"a wrong token":                {guarded, []string{server.MergeTokenHeader, "fake-token-1"}},
-		"a paired station's bearer":    {guarded, []string{"Authorization", "Bearer fake-station-token"}},
+		"a paired station":             {guarded, []string{"X-Test-Station", "station-a", "Authorization", "Bearer fake-token-2"}},
 		"AdmiralBot's actor token":     {guarded, []string{actor.Header, "fake-actor-token"}},
 		"no guard wired, even a token": {unwired, []string{server.MergeTokenHeader, token}},
 	} {

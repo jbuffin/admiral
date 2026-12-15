@@ -3,10 +3,13 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestHookPutsCopilotsVersionOnThePane(t *testing.T) {
@@ -19,11 +22,16 @@ func TestHookPutsCopilotsVersionOnThePane(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newPaneTargetRig(t)
+			// A tmux that also says the pane is Copilot's, for a hook that asks.
+			bin := t.TempDir()
+			testexe.Write(t, filepath.Join(bin, "tmux"),
+				"#!/bin/sh\necho \"$@\" >> '"+r.log+"'\ncase \"$*\" in *@admiral-harness*) echo copilot;; esac\n")
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("ADMIRAL_TMUX_SOCKET", paneSock)
 			t.Setenv("ADMIRAL_PANE", "%4")
 			t.Setenv("COPILOT_CLI_BINARY_VERSION", c.version)
 			var out, errOut bytes.Buffer
-			if err := Hook([]string{"sessionStart"}, IO{In: strings.NewReader(`{}`), Out: &out, Err: &errOut}); err != nil {
+			if err := Hook([]string{"sessionStart"}, IO{In: strings.NewReader(`{"source":"new","sessionId":"fake-session-1"}`), Out: &out, Err: &errOut}); err != nil {
 				t.Fatal(err)
 			}
 			calls := strings.Join(r.calls(t), "\n")

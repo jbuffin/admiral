@@ -13,6 +13,8 @@ type Service struct {
 	Config     func() *config.Config
 	Platform   string
 	MergeGuard func(http.Handler) http.Handler
+	// StationOf names the paired station a request comes from, or ""; a station is never let past the guard.
+	StationOf func(*http.Request) string
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
