@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/inbox"
@@ -33,15 +32,20 @@ func (s *Service) riskGate(req launcher.Request) *launcher.Error {
 	}
 	home := s.Launcher.Home
 	if counts && err == nil {
-		if cerr := inbox.CloseRiskUnaccepted(home, req.Fleet, req.Harness, platform); cerr != nil {
+		// A launch known only by its fields that gets through is the held one retried; a keyed one is released once its ship starts.
+		if k := heldKey(req); strings.HasPrefix(k, "launch:") {
+			if rerr := inbox.ReleaseHeld(home, req.Fleet, req.Harness, platform, k); rerr != nil {
+				fmt.Fprintf(s.log(), "admiral: releasing a held launch of %s on %s: %v\n", req.Harness, req.Fleet, rerr)
+			}
+		}
+		if cerr := inbox.SettleRiskUnaccepted(home, req.Fleet, req.Harness, platform); cerr != nil {
 			fmt.Fprintf(s.log(), "admiral: closing the risk acceptance item of %s on %s: %v\n", req.Harness, req.Fleet, cerr)
 		}
 		return nil
 	}
 	msg := "Nobody has accepted " + config.HarnessName(req.Harness) + "'s risks on " + riskPlace(platform) + " in this fleet"
 	if unattendedRisk(req) && home != "" {
-		held := inbox.RiskUnaccepted{Fleet: req.Fleet, Harness: req.Harness, Platform: platform, What: heldWhat(req), At: time.Now().UTC()}
-		if _, perr := inbox.PublishRiskUnaccepted(home, held, msg); perr != nil {
+		if perr := s.holdLaunch(req, platform, msg); perr != nil {
 			fmt.Fprintf(s.log(), "admiral: posting the risk acceptance item of %s on %s: %v\n", req.Harness, req.Fleet, perr)
 		}
 	}
@@ -86,6 +90,10 @@ func heldWhat(req launcher.Request) string {
 		return issue
 	}
 	if t := launcher.CleanTitle(req.Name); t != "" {
+		return t
+	}
+	// An AdmiralBot launch has no name; its first line of text says what it was for.
+	if t := launcher.CleanTitle(req.Text); t != "" {
 		return t
 	}
 	return "a ship"

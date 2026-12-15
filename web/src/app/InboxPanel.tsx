@@ -12,6 +12,7 @@ import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
 import { MarkdownView } from './MarkdownView';
 import { isChatSession, Peek, peekKeys } from './Peek';
+import { pinnedPeek } from './riskPin';
 import { REMOVED_FOLD } from './itemActions';
 import { bridgeSearch } from './peekLink';
 import { keyAction, keyHint } from './peekKeys';
@@ -179,10 +180,12 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   if (open) seen.current = open;
   const known = seen.current?.key === key ? seen.current : undefined;
   // Peek closes as soon as its entry folds or leaves the queue, and the list shows the fold. A path whose entry never arrived stays open.
+  // A sheet open in it pins it, so results the item's closing would hide stay up until the sheet closes.
   // A chat question that leaves stays open on a notice: only the person's own answer closes it.
   const chat = peek !== null && isChatSession(peek.session);
   const gone = chat && ready && !open && known !== undefined;
-  const closing = peek !== null && ready && (open ? open.folded !== null : known !== undefined && !chat);
+  const pinned = pinnedPeek.value === key && known !== undefined;
+  const closing = peek !== null && ready && !pinned && (open ? open.folded !== null : known !== undefined && !chat);
   useEffect(() => {
     if (closing) leave();
   }, [closing]);
@@ -190,7 +193,7 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
     queue.fold(k, text, Date.now(), own?.key === k ? own : known?.key === k ? known : undefined);
     rerender();
   };
-  return { open: gone ? known : open, closing, gone, foldKey };
+  return { open: gone || pinned ? known : open, closing, gone, foldKey };
 }
 
 export function InboxPanel({ surface, title, phone }: { surface: Surface; title: boolean; phone: boolean }) {
@@ -236,7 +239,8 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
   };
   useSubscribe(window, 'keydown', (ev) => onKey.current(ev as KeyboardEvent));
 
-  if (entries.length === 0 && !(gone && detail)) {
+  // A Peek kept open (a chat's notice, a sheet's results) shows even when nothing else is left in the queue.
+  if (entries.length === 0 && !detail) {
     return (
       <main class="panel">
         {title ? <h1>{surface.title}</h1> : null}

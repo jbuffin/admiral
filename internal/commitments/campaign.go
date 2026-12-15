@@ -319,7 +319,7 @@ func (r *Runner) launchChild(ctx context.Context, fleet string, c ledger.Commitm
 		why := waitReason(lerr)
 		// The reason belongs to the commitment; the child records only that it waits, and drops a reason of its own it carried.
 		return r.holdChild(fleet, c, ch.URL, wasWaiting, heldFor, "", withYou), false, why
-	case lerr != nil && lerr.Cause == launcher.CauseRiskUnaccepted && withYou:
+	case lerr != nil && lerr.Cause == launcher.CauseRiskUnaccepted:
 		// The gate's Inbox item is the only notice; the child starts on a later tick once the risks are accepted.
 		earlier(now.Add(pollEvery))
 		return 0, false, ""

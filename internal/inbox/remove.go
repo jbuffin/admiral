@@ -24,6 +24,13 @@ func (s *Service) RemoveItem(session, id string) (ReviewResult, error) {
 	if it.Kind == KindNotice || it.Kind == KindDraftingEnded {
 		return ReviewResult{Forgotten: true}, s.dismissNotice(session, id)
 	}
+	if it.Kind == KindRiskUnaccepted {
+		if r, ok := it.RiskUnaccepted(); ok {
+			if err := dropHeld(s.Home, r.Fleet, r.Harness, r.Platform); err != nil {
+				return ReviewResult{}, err
+			}
+		}
+	}
 	if it.Kind == KindWakeProposal {
 		return ReviewResult{Forgotten: true}, s.DismissProposal(id)
 	}

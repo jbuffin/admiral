@@ -183,6 +183,10 @@ type Service struct {
 	SeeShips func([]sessionhost.Session)
 	// RiskAccepted says whether this station's acceptance counts for the fleet's harness, and on which platform; nil refuses Codex and Copilot.
 	RiskAccepted func(fleet, harness string) (platform string, counts bool, err error)
+	// HeldWanted says a held launch's campaign child or commitment is still open; nil means every one is.
+	HeldWanted func(req launcher.Request) bool
+	// riskNow is the clock a held launch is stamped by; nil is time.Now.
+	riskNow func() time.Time
 	// StationOf is the paired station making a request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
@@ -322,9 +326,11 @@ type Service struct {
 	// admitMu is held from an autopilot launch's cap check until its ship is launched,
 	// so two cannot both see the last free slot. Interactive launches never take it.
 	admitMu sync.Mutex
-	pass    sync.Mutex        // one observe at a time
-	mu      sync.Mutex        // guards tracks and what they point to
-	tracks  map[string]*track // the ships the log follows, by session
+	// replayMu lets one Accept at a time replay held launches, so each starts at most once.
+	replayMu sync.Mutex
+	pass     sync.Mutex        // one observe at a time
+	mu       sync.Mutex        // guards tracks and what they point to
+	tracks   map[string]*track // the ships the log follows, by session
 	// launching: a name is not known before Launch returns, so removeShipFiles
 	// keeps the files while any launch is under way.
 	launching   int
@@ -1007,6 +1013,14 @@ func needsHost(req launcher.Request) bool {
 // LaunchOrder serves hand launches and autopilot alike, so the refusal rules
 // cannot drift. A source's order launches with the source's text, whatever the request holds.
 func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
+	got, lerr := s.launchOrder(req)
+	if lerr == nil {
+		s.settleHeld(req)
+	}
+	return got, lerr
+}
+
+func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	// Another station's order arrives resolved, and its holds are that station's.
 	theirs := req.OrderStation != ""
 	if theirs && req.Order != nil {
@@ -1237,11 +1251,11 @@ func routineHeld(holder string) *launcher.Error {
 }
 
 func commitmentHeld(holder string) *launcher.Error {
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this commitment's ship is still here (" + holder + ")"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this commitment's ship is still here (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 }
 
 func chatHeld(holder string) *launcher.Error {
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this chat message already has a ship (" + holder + ")"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this chat message already has a ship (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 }
 
 // orderRefused is the 409 for an order that already has a ship; a slice's refusal names the ship holding its issues.
@@ -1258,13 +1272,13 @@ func (s *Service) orderRefused(req launcher.Request, key OrderKey) *launcher.Err
 	}
 	for _, sh := range all {
 		if sh.Source == key.Source && sh.OrderID == key.OrderID && sh.OrderStation == "" {
-			return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holderOf(req, sh) + ")"}
+			return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holderOf(req, sh) + ")", Cause: launcher.CauseAlreadyLaunched}
 		}
 	}
 	if holder, held := s.orderElsewhere(key); held {
-		return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holder + ")"}
+		return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 	}
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (a launch in flight)"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (a launch in flight)", Cause: launcher.CauseAlreadyLaunched}
 }
 
 // lockChat takes the in-flight hold on a chat key; when another launch has it, ok is false and holder names it.

@@ -358,6 +358,7 @@ func TestWhatNamesACommitmentLaunchByItsIssueAndCleansCallerText(t *testing.T) {
 	}{
 		{"a campaign child", launcher.Request{CommitmentKey: "commitment:c1", OrderID: "https://github.com/acme/campaign/issues/1/https://github.com/acme/widgets/issues/20"}, "https://github.com/acme/widgets/issues/20"},
 		{"an issue with control characters", launcher.Request{Issues: []string{"https://github.com/acme/widgets/issues/20\u202e\nmore"}}, "https://github.com/acme/widgets/issues/20"},
+		{"an AdmiralBot launch with only its text", launcher.Request{Text: "Tighten the api limits\nand add a test"}, "Tighten the api limits"},
 		{"nothing to name", launcher.Request{}, "a ship"},
 	} {
 		if got := heldWhat(tc.req); got != tc.want {

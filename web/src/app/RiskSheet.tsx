@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { acceptRisks, fetchRiskAcceptance, type Result, type RiskAcceptanceEntry } from './api';
+import { acceptRisks, fetchRiskAcceptance, type HeldResult, type Result, type RiskAcceptanceEntry } from './api';
 import { Actions, Button } from './Button';
 import { Flag } from './Flag';
 import { fleets } from './fleets';
@@ -33,20 +33,38 @@ export interface RiskSheetProps {
   fleetName?: string;
   /** The held launch, for the first-launch lead. */
   what?: string;
-  /** Set for the Inbox lead: when the held launch was refused, and the item's proposal if it has one. */
-  inbox?: { at?: string; proposal?: string };
+  /** Set for the Inbox lead: when the held launch was refused, the launches held (a few named, the rest counted) and the wakes that wait. */
+  inbox?: { at?: string; held?: string[]; held_more?: number; waiting?: string[]; not_retried?: string[] };
   /** Opened from Settings with no held launch: button "Accept", the first-time lead. */
   from?: 'settings';
   /** The station that owns a remote fleet: the sheet is read-only. */
   stationName?: string;
   /** Runs after the risks are recorded; the sheet stays up until it settles. */
-  onAccepted: () => void | Promise<void>;
+  onAccepted: (held?: HeldResult[]) => void | Promise<void>;
   onClose: () => void;
 }
 
 const PLACE: Record<string, string> = { darwin: 'the Mac', windows: 'Windows' };
 const OS: Record<string, string> = { darwin: 'macOS', windows: 'Windows' };
 export const place = (platform: string) => PLACE[platform] ?? platform;
+
+const heldCount = (inbox: RiskSheetProps['inbox']) => (inbox?.held?.length ?? 0) + (inbox?.held_more ?? 0);
+
+/** What a held launch's replay came to, in one line. */
+const outcomeLine = (r: HeldResult) => {
+  switch (r.outcome) {
+    case 'started':
+      return `${r.what}: started${r.ship ? ` as ${r.ship}` : ''}`;
+    case 'already_started':
+      return `${r.what}: already started`;
+    case 'dropped':
+      return `${r.what}: not launched${r.message ? `, ${r.message}` : ''}`;
+    default:
+      return `${r.what}: refused and still held${r.message ? `, ${r.message}` : ''}`;
+  }
+};
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const day = (iso: string | undefined) => {
   const d = iso ? new Date(iso) : null;
@@ -64,13 +82,22 @@ function Lead({ entry, name, what, inbox, from }: { entry: RiskAcceptanceEntry |
         {name} fleet don't launch on {p}. Ships already running keep running.
       </p>
     );
-  if (inbox)
+  if (inbox) {
+    const n = heldCount(inbox);
+    if (entry?.record && entry.counts && n > 0)
+      return (
+        <p class="hr-lead">
+          You accepted {h}'s risks on {p}, so nothing is refused now. {n > 1 ? `${n} launches are` : 'One launch is'} still held and nothing has launched them. Accept again to launch {n > 1 ? 'them' : 'it'}.
+        </p>
+      );
     return (
       <p class="hr-lead">
-        {what ? <span class="hr-what">{what}</span> : 'A launch'} was held
-        {day(inbox.at) ? ` on ${day(inbox.at)}` : ''}: nobody has accepted {h}'s risks on {p} in this fleet. {inbox.proposal ? 'Accept them and Admiral launches it now.' : 'Accept them once for the fleet, and the held launch can go ahead.'}
+        {n > 1 ? `${n} launches were` : <>{what ? <span class="hr-what">{sentence(what)}</span> : 'A launch'} was</>} held
+        {day(inbox.at) ? ` on ${day(inbox.at)}` : ''}: nobody has accepted {h}'s risks on {p} in this fleet.{' '}
+        {n > 0 ? `Accept them and Admiral launches ${n > 1 ? 'them' : 'it'} now.` : 'Accept them once for the fleet, and the held launch can go ahead.'}
       </p>
     );
+  }
   return (
     <p class="hr-lead">
       {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats here, on autopilot too, without asking again.{from === 'settings' ? null : ' You can withdraw this in Settings.'}
@@ -92,7 +119,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
   } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<HeldResult[] | null>(null);
   const here = useRef(true);
 
   const load = async () => {
@@ -117,7 +144,8 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
   const title = grew ? `${h} on ${place(refusal.platform)} has ${entry!.new.length === 1 ? 'a new risk' : 'new risks'}` : `Accept ${h}'s risks on ${place(refusal.platform)}?`;
   const shown = entry ? (grew ? entry.risks.filter((r) => entry.new.includes(r.id)) : entry.risks) : [];
   const folded = entry && grew ? entry.risks.filter((r) => !entry.new.includes(r.id)) : [];
-  const verb = from === 'settings' ? 'Accept' : inbox ? (inbox.proposal ? 'Accept and launch the held ship' : 'Accept') : 'Accept and launch';
+  const held = from === 'settings' ? 0 : heldCount(inbox);
+  const verb = from === 'settings' ? 'Accept' : inbox ? (held > 1 ? 'Accept and launch the held ships' : held ? 'Accept and launch the held ship' : 'Accept') : 'Accept and launch';
 
   const accept = async () => {
     if (!entry) return;
@@ -128,6 +156,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
       refusal.harness,
       refusal.platform,
       entry.risks.map((x) => x.id),
+      { launchHeld: held > 0 },
     );
     if (!r.ok) {
       if (r.status === 400) await load();
@@ -135,10 +164,10 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
       setError(r.error);
       return setBusy(false);
     }
-    await onAccepted();
+    await onAccepted(r.data.held);
     if (!here.current) return;
     setBusy(false);
-    if (inbox && !inbox.proposal) setDone(true);
+    if (inbox) setDone(r.data.held ?? []);
   };
 
   // Waiting for the list keeps the title from changing under the engineer and Accept from meaning nothing.
@@ -151,7 +180,20 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
         <p class="sheet-sub">{[`${name} fleet`, [h, entry?.version].filter(Boolean).join(' '), OS[refusal.platform] ?? refusal.platform].join(' · ')}</p>
       </div>
       {done ? (
-        <p class="hr-lead">Accepted. The held launch runs the next time it is tried; a campaign child runs on its next tick. Admiral launches nothing now.</p>
+        <>
+          <p class="hr-lead">
+            {done.length ? 'Accepted.' : 'Accepted. Admiral launches nothing now.'}
+            {inbox?.waiting?.length ? ` ${inbox.waiting.join(', ')} ${inbox.waiting.length > 1 ? 'run' : 'runs'} on ${inbox.waiting.length > 1 ? 'their' : 'its'} own at the next check.` : ''}
+            {inbox?.not_retried?.length ? ` ${inbox.not_retried.join(', ')} ${inbox.not_retried.length > 1 ? 'are' : 'is'} not retried; wake ${inbox.not_retried.length > 1 ? 'them' : 'it'} again after accepting.` : ''}
+          </p>
+          {done.length ? (
+            <ul class="hr-results">
+              {done.map((r) => (
+                <li key={r.key}>{outcomeLine(r)}</li>
+              ))}
+            </ul>
+          ) : null}
+        </>
       ) : (
         <>
           <Lead

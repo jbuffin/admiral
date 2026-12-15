@@ -35,7 +35,7 @@ export interface InboxItem {
   crew_notes?: unknown;
   crew_member?: unknown;
   consolidation?: unknown;
-  risk_unaccepted?: { fleet: string; harness: string; platform: string; what?: string; proposal?: string; at?: string };
+  risk_unaccepted?: { fleet: string; harness: string; platform: string; what?: string; at?: string; held?: string[]; held_more?: number; waiting?: string[]; not_retried?: string[] };
   mission?: unknown;
 }
 

@@ -389,6 +389,7 @@ a { color: inherit; text-decoration: none; }
 .hr-head .sheet-sub { margin: 0; align-self: center; }
 .hr-lead { margin: 0 0 10px; color: var(--color-text2); line-height: 1.5; }
 .hr-what { font-weight: 600; }
+.hr-results { overflow-wrap: anywhere; }
 .hr-list { margin: 0 0 10px; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; }
 .hr-title { display: block; font-weight: 600; }
 .hr-detail { display: block; color: var(--color-text2); font-size: var(--font-size-meta); line-height: 1.5; overflow-wrap: anywhere; }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
@@ -20,8 +21,13 @@ type RiskUnaccepted struct {
 	Harness  string    `json:"harness"`
 	Platform string    `json:"platform"`
 	What     string    `json:"what"`
-	Proposal string    `json:"proposal,omitempty"`
 	At       time.Time `json:"at"`
+	// Held names the launches kept for replay (a few of them), HeldMore counts the rest, and Waiting names the feedback and return wakes that run on their own once accepted.
+	Held     []string `json:"held,omitempty"`
+	HeldMore int      `json:"held_more,omitempty"`
+	Waiting  []string `json:"waiting,omitempty"`
+	// NotRetried names the wakes nothing retries: the engineer wakes the ship again once the risks are accepted.
+	NotRetried []string `json:"not_retried,omitempty"`
 }
 
 // riskItemID is one id per (fleet, harness, platform); the fleet key is hashed so the id stays within 64 characters.
@@ -70,4 +76,22 @@ func CloseRiskUnaccepted(home, fleet, harness, platform string) error {
 func (it Item) RiskUnaccepted() (RiskUnaccepted, bool) {
 	var r RiskUnaccepted
 	return r, json.Unmarshal(it.fields[KindRiskUnaccepted], &r) == nil && r.Fleet != "" && r.Harness != "" && r.Platform != ""
+}
+
+// SettleRiskUnaccepted closes the item unless a launch is still held for it; the wakes it names are only notices, so they are let go.
+func SettleRiskUnaccepted(home, fleet, harness, platform string) error {
+	heldMu.Lock()
+	defer heldMu.Unlock()
+	path := heldPath(home, fleet, harness, platform)
+	hs, err := readHeld(path)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(hs, func(h HeldLaunch) bool { return h.Replayable() }) {
+		return nil
+	}
+	if err := writeHeld(path, nil); err != nil {
+		return err
+	}
+	return CloseRiskUnaccepted(home, fleet, harness, platform)
 }
