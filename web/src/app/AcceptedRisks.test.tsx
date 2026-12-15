@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, FleetCapabilities, HarnessCapabilities as Harness, RiskAcceptanceEntry, Ship } from './api';
 import { capabilities, capabilitiesFailed, capabilitiesLoaded, checkErrors, checking } from './capabilities';
@@ -149,7 +149,7 @@ test('a not-accepted entry reads "Not accepted. Asks at the first launch on the 
 
 test('on a Windows station the row says Windows', async () => {
   world.platform = 'windows';
-  world.entries = [riskEntry({ platform: 'windows' }), riskEntry({ platform: 'darwin' })];
+  world.entries = [accepted({ platform: 'darwin' }), riskEntry({ platform: 'windows' })];
   await ready();
   expect(textOf(rowOf('Copilot')!)).toBe('Not accepted. Asks at the first launch on Windows.');
 });
@@ -243,8 +243,9 @@ test('Codex gets its own row; Claude\'s box has no Accepted risks section', asyn
 });
 
 test('a Windows entry on a Mac station shows no row', async () => {
-  world.entries = [accepted(), riskEntry({ platform: 'windows' })];
+  world.entries = [riskEntry({ platform: 'windows' }), accepted()];
   await ready();
+  expect(textOf(rowOf('Copilot')!)).toBe(`5 risks accepted ${day(ACCEPTED_AT)} on Copilot 1.0.126`);
   expect(within(box('Copilot')).getAllByRole('listitem').filter((li) => /accepted/i.test(li.textContent ?? ''))).toHaveLength(1);
   expect(box('Copilot').textContent).not.toContain('Windows');
 });
@@ -252,11 +253,25 @@ test('a Windows entry on a Mac station shows no row', async () => {
 test('a Linux station shows no Accepted risks section', async () => {
   world.platform = 'linux';
   world.entries = [accepted(), riskEntry({ platform: 'windows' })];
+  let read!: () => void;
+  const answered = new Promise<void>((resolve) => (read = resolve));
+  const stub = globalThis.fetch;
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    const res = await stub(path, init);
+    if (path !== '/api/v1/risk-acceptance') return res;
+    const text = res.text.bind(res);
+    res.text = async () => {
+      const body = await text();
+      read();
+      return body;
+    };
+    return res;
+  });
   render(<HarnessCapabilities fleet={fleet} />);
   await screen.findByRole('group', { name: 'Copilot' });
-  await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/risk-acceptance')).toBe(true));
-  // The request is the signal; its answer is read within a few microtasks.
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  await act(async () => {
+    await answered;
+  });
   expect(screen.queryByRole('heading', { name: 'Accepted risks' })).toBeNull();
 });
 
@@ -280,5 +295,6 @@ test('a record that no longer counts offers Review and accept', async () => {
   const older = ALL_IDS.slice(0, 4);
   world.entries = [riskEntry({ record: { ids: older, version: '1.0.120', date: ACCEPTED_AT }, counts: false, new: ['role-is-label'] })];
   await ready();
+  expect(textOf(rowOf('Copilot')!)).toBe(`Not accepted: Admiral has found 1 more risk since ${day(ACCEPTED_AT)}. Asks at the next launch on the Mac.`);
   expect(button(rowOf('Copilot')!, 'Review and accept')).toBeTruthy();
 });

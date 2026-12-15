@@ -5,7 +5,7 @@ import { useWatch } from './hooks/watch';
 import { harnessName } from './harnessName';
 import { MissingCapability } from './MissingCapability';
 import { fetchRiskAcceptance, withdrawRisks, type Capability, type Fleet, type HarnessCapabilities as Harness, type JudgeHarness, type RiskAcceptanceEntry } from './api';
-import { RiskSheet, day } from './RiskSheet';
+import { RiskSheet, day, place } from './RiskSheet';
 import { Sheet } from './Sheet';
 import { isLocal } from './shipAddress';
 import { ships } from './shipsLink';
@@ -13,14 +13,13 @@ import { capabilitiesFailed, capabilitiesLoaded, capabilities, checkErrors, chec
 
 const STATUS: Record<Capability['status'], string> = { passed: 'passed', failed: 'failed', not_checked: 'not checked' };
 
-const PLACE: Record<string, string> = { darwin: 'the Mac', windows: 'Windows' };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function Withdraw({ fleet, entry, running, onDone, onClose }: { fleet: string; entry: RiskAcceptanceEntry; running: number; onDone: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const h = harnessName(entry.harness);
-  const where = PLACE[entry.platform] ?? entry.platform;
+  const where = place(entry.platform);
   const go = async () => {
     setBusy(true);
     setError('');
@@ -50,7 +49,7 @@ function AcceptedRow({ fleet, entry, reload }: { fleet: string; entry: RiskAccep
   const [shown, setShown] = useState(false);
   const [sheet, setSheet] = useState<'withdraw' | 'accept' | null>(null);
   const h = harnessName(entry.harness);
-  const where = PLACE[entry.platform] ?? entry.platform;
+  const where = place(entry.platform);
   const running = ships.value.filter((s) => isLocal(s) && s.fleet === fleet && s.harness === entry.harness && (s.status === 'underway' || s.status === 'needs_you')).length;
   const record = entry.counts ? entry.record : null;
   const titles = record ? entry.risks.filter((r) => record.ids.includes(r.id)).map((r) => r.title) : [];
@@ -79,7 +78,7 @@ function AcceptedRow({ fleet, entry, reload }: { fleet: string; entry: RiskAccep
       <div class="link-actions">
         {record ? (
           <>
-            <Button label={shown ? 'Hide' : 'Show'} local onClick={() => setShown(!shown)} />
+            <Button label={shown ? 'Hide' : 'Show'} variant="quiet" expanded={shown} local onClick={() => setShown(!shown)} />
             <Button label="Withdraw" local onClick={() => setSheet('withdraw')} />
           </>
         ) : (

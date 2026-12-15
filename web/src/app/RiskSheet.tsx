@@ -46,14 +46,14 @@ export interface RiskSheetProps {
 
 const PLACE: Record<string, string> = { darwin: 'the Mac', windows: 'Windows' };
 const OS: Record<string, string> = { darwin: 'macOS', windows: 'Windows' };
-const place = (platform: string) => PLACE[platform] ?? platform;
+export const place = (platform: string) => PLACE[platform] ?? platform;
 
 export const day = (iso: string | undefined) => {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
 };
 
-function Lead({ entry, name, what, inbox }: { entry: RiskAcceptanceEntry | undefined; name: string; what?: string; inbox?: RiskSheetProps['inbox'] }) {
+function Lead({ entry, name, what, inbox, from }: { entry: RiskAcceptanceEntry | undefined; name: string; what?: string; inbox?: RiskSheetProps['inbox']; from?: 'settings' }) {
   const h = harnessName(entry?.harness ?? '');
   const p = place(entry?.platform ?? '');
   const grew = !!entry?.record && entry.new.length > 0;
@@ -73,7 +73,7 @@ function Lead({ entry, name, what, inbox }: { entry: RiskAcceptanceEntry | undef
     );
   return (
     <p class="hr-lead">
-      {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats here, on autopilot too, without asking again. You can withdraw this in Settings.
+      {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats here, on autopilot too, without asking again.{from === 'settings' ? null : ' You can withdraw this in Settings.'}
       {what ? (
         <>
           {' '}
@@ -167,6 +167,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
             name={name}
             what={what}
             inbox={inbox}
+            from={from}
           />
           {shown.length ? (
             <ol class="hr-list">
