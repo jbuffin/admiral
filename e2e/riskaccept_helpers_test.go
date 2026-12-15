@@ -9,8 +9,7 @@ import (
 	"github.com/jbuffin/admiral/internal/riskaccept"
 )
 
-// acceptRisks records the risk acceptance of every fleet in the home's config for Codex and Copilot on this platform, so a journey that is not about the gate launches those ships.
-// A journey that is about the gate starts its home without it.
+// acceptRisks records every fleet's Codex and Copilot risks as accepted, so a journey not about the gate launches those ships.
 func acceptRisks(t *testing.T, home string) {
 	t.Helper()
 	raw, err := os.ReadFile(configPath(home))
