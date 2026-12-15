@@ -17,7 +17,7 @@ func TestEachRefusalASecondTryCouldClearCarriesItsCause(t *testing.T) {
 	rig := func(t *testing.T, maxShips int) *Service {
 		cfg := &config.Config{MaxShips: maxShips, Resources: map[string]config.Resource{"phone": {Capacity: 1}}, Fleets: fleets(t)}
 		cfg.Fleets[0].Limits = standing.PresetLimits(standing.Work)
-		return &Service{
+		return &Service{RiskAccepted: acceptAll,
 			Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
 			Launcher: &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return cfg }},
 		}
