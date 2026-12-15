@@ -335,7 +335,7 @@ func ships(t *testing.T, fleet, harness, copilotVersion string) []sessionhost.Se
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetOptions(ctx, sessionhost.PaneTarget(pane), []sessionhost.Option{{Name: sessionhost.CopilotVersionOption, Value: copilotVersion}}); err != nil {
+	if err := h.SetOptions(ctx, sessionhost.PaneTarget(pane), []sessionhost.Option{{Name: strings.TrimPrefix(sessionhost.CopilotVersionOption, sessionhost.Prefix), Value: copilotVersion}}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := h.Snapshot()
