@@ -25,6 +25,7 @@ const installed = (name: string, description = '') => ({ name, description, favo
 const answers: Record<string, SkillsAnswer> = {
   claude: { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('review', 'Review the diff before it merges.'), installed('tdd', 'Test first, then the code.'), installed('fable-claude'), installed('fable-both')] },
   codex: { mark: '$', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('review'), installed('tdd'), installed('fable-codex'), installed('fable-both')] },
+  copilot: { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('review'), installed('wayfinder')] },
 };
 const noCrew: CrewAnswer = { members: [], warnings: [], errors: [] };
 

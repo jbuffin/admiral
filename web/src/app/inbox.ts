@@ -14,6 +14,7 @@ export interface InboxItem {
   kind: 'question' | 'review' | 'findings' | 'notice' | 'wake_proposal' | 'routine_proposal' | 'event_proposal' | 'crew_notes' | 'crew_member' | 'mission' | 'campaign_draft' | 'drafting_ended' | 'allow_rules' | 'consolidation' | 'risk_unaccepted';
   created: string;
   title: string;
+  body?: string;
   name?: string;
   ship_title?: string;
   harness?: string;
