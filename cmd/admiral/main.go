@@ -30,6 +30,7 @@ import (
 	"github.com/jbuffin/admiral/internal/chat"
 	"github.com/jbuffin/admiral/internal/cli"
 	"github.com/jbuffin/admiral/internal/commitments"
+	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/delay"
@@ -865,6 +866,11 @@ func serve(args []string) error {
 	}
 	updateChecker := update.New(update.Options{BaseURL: updateBase, Version: updateVersion, Exe: updateExe, Changed: updateChanged,
 		Enabled: func() bool { return updateReachable && cfg.Current().UpdateCheck }})
+	commodoreBase, commodoreReachable := commodoreSeam()
+	commodoreChanged, commodoreUnsubscribe := cfg.Subscribe()
+	defer commodoreUnsubscribe()
+	latestCommodore := commodore.NewLatestCheck(commodore.LatestOptions{BaseURL: commodoreBase, Changed: commodoreChanged,
+		Enabled: func() bool { return commodoreReachable && cfg.Current().UpdateCheck }})
 	crewService := &crewapi.Service{Home: absDir, Config: cfg, GitHub: sources.FleetGitHub}
 	loadReader := stationload.New(loadSource, time.Now, func() []string {
 		paths := []string{absDir}
@@ -892,7 +898,7 @@ func serve(args []string) error {
 	}
 	s := &server.Server{Path: auth.PathName, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, StationOf: func(r *http.Request) string { id, _ := auth.StationID(r); return id }, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
 		Hub: hub, Modules: []server.Module{shipService, sourceService, inboxService, attentionService,
-			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService, Resources: resourceSet.State}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
+			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService, Resources: resourceSet.State, Latest: latestCommodore.Latest}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, riskService, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker, upgrader}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, ListenErr: lis.Err, Explicit: lis.explicit}}},
 		Capabilities: capabilityList,
@@ -999,7 +1005,7 @@ func serve(args []string) error {
 			}
 		}
 	}()
-	runs := []func(context.Context){stationRelay.Run, s.WatchConfig, updateChecker.Run, crewService.Run, sourceService.Run, campaignService.Run, bridgeService.Run, resourceSet.Run, inboxService.Run, chatService.Run, chatService.RunNeedCards, tails.Run, titler.Run, routineScheduler.Run, commitmentRunner.Run, shipCards.Run, guard.RunSpreader, func(ctx context.Context) {
+	runs := []func(context.Context){stationRelay.Run, s.WatchConfig, updateChecker.Run, latestCommodore.Run, crewService.Run, sourceService.Run, campaignService.Run, bridgeService.Run, resourceSet.Run, inboxService.Run, chatService.Run, chatService.RunNeedCards, tails.Run, titler.Run, routineScheduler.Run, commitmentRunner.Run, shipCards.Run, guard.RunSpreader, func(ctx context.Context) {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}
 	if tmuxPath != "" {
