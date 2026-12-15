@@ -44,6 +44,8 @@ type entry struct {
 	Fleet    string `json:"fleet"`
 	Harness  string `json:"harness"`
 	Platform string `json:"platform"`
+	// Version is the harness version the fleet runs now; the list fills it.
+	Version string `json:"version,omitempty"`
 	State
 }
 
@@ -61,12 +63,13 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	entries := []entry{}
 	for _, f := range fleets {
 		for _, h := range harnesses {
+			version := s.Store.Version(r.Context(), f, h)
 			for _, p := range platforms {
 				st, err := s.Store.State(f.Key, h, p)
 				if err != nil {
 					log.Printf("admiral: risk acceptance: %v", err) // st reads as not accepted
 				}
-				entries = append(entries, entry{f.Key, h, p, st})
+				entries = append(entries, entry{f.Key, h, p, version, st})
 			}
 		}
 	}
@@ -124,7 +127,7 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request) {
 		if s.Accepted != nil {
 			s.Accepted(fleet.Key, harness, platform)
 		}
-		writeJSON(w, http.StatusOK, entry{fleet.Key, harness, platform, st})
+		writeJSON(w, http.StatusOK, entry{Fleet: fleet.Key, Harness: harness, Platform: platform, State: st})
 	}
 }
 
@@ -142,7 +145,7 @@ func (s *Service) withdraw(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, entry{fleet.Key, harness, platform, st})
+	writeJSON(w, http.StatusOK, entry{Fleet: fleet.Key, Harness: harness, Platform: platform, State: st})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
