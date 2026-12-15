@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { fleets } from './fleets';
 import type { Entry } from './inbox';
-import { useInboxQueue, usePeekEntry } from './InboxPanel';
+import { InboxPanel } from './InboxPanel';
+import type { Surface } from './surfaces';
 import { Peek } from './Peek';
 import { go } from './router';
 import { pinnedPeek } from './riskPin';
@@ -177,18 +178,13 @@ test('a wake nothing retries is named as not retried after the accept, while a w
   expect(lead.textContent).toContain('Cleat is not retried; wake it again after accepting.');
 });
 
-function Pane({ item }: { item: string }) {
-  const { queue, entries, rerender } = useInboxQueue();
-  const { open, closing } = usePeekEntry({ session: '_admiral', item } as never, entries, queue, rerender, () => {});
-  return open && !closing ? <Peek entry={open} fold={vi.fn()} /> : <p>Peek closed</p>;
-}
-
 test('the results stay on screen after the item closes under the open sheet, until the engineer closes it', async () => {
   accepted = { ...riskEntry({ counts: true }), held: [{ key: 'trg-1', what: 'Tighten the api limits', outcome: 'started', ship: 'saltpaw' }] };
   const it = entry({ held: ['Tighten the api limits'] }).item as never as InboxItemLike;
   inboxItems.value = [{ ...it, session: '_admiral', created: '2026-12-15T09:00:00Z' }] as never;
   inboxLoaded.value = true;
-  render(<Pane item={id} />);
+  go(`/app/inbox/_admiral/item/${id}`, '?fleet=zulu');
+  render(<InboxPanel surface={{ id: 'inbox', title: 'Inbox', scoped: false, line: '' } as unknown as Surface} title phone={false} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Accept…' }));
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Accept and launch the held ship' }));
   await within(await screen.findByRole('dialog')).findByText(/started as saltpaw/);
@@ -199,7 +195,7 @@ test('the results stay on screen after the item closes under the open sheet, unt
   await waitFor(() => expect((within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(screen.getByText('Peek closed')).toBeTruthy();
+  expect(screen.queryByText(/started as saltpaw/)).toBeNull();
 });
 
 test('a Peek that unmounts with its sheet open leaves nothing pinned for the next one', async () => {

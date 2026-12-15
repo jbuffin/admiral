@@ -239,7 +239,8 @@ export function InboxPanel({ surface, title, phone }: { surface: Surface; title:
   };
   useSubscribe(window, 'keydown', (ev) => onKey.current(ev as KeyboardEvent));
 
-  if (entries.length === 0 && !(gone && detail)) {
+  // A Peek kept open (a chat's notice, a sheet's results) shows even when nothing else is left in the queue.
+  if (entries.length === 0 && !detail) {
     return (
       <main class="panel">
         {title ? <h1>{surface.title}</h1> : null}
