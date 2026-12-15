@@ -230,13 +230,19 @@ type Error struct {
 	Fleet, Harness, Platform string
 }
 
-// Body is the refusal's JSON body: the holder goes with a held issue, and any other refusal is its error alone.
+// Body is the refusal's JSON body: the holder goes with a held issue, the record to accept with a risk refusal, and any other refusal is its error alone.
 func (e *Error) Body() map[string]string {
 	body := map[string]string{"error": e.Msg}
-	if e.Cause != CauseIssueHeld {
+	var extra map[string]string
+	switch e.Cause {
+	case CauseIssueHeld:
+		extra = map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID}
+	case CauseRiskUnaccepted:
+		extra = map[string]string{"cause": e.Cause, "fleet": e.Fleet, "harness": e.Harness, "platform": e.Platform}
+	default:
 		return body
 	}
-	for k, v := range map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID} {
+	for k, v := range extra {
 		if v != "" {
 			body[k] = v
 		}
@@ -252,7 +258,7 @@ const (
 	CauseHost        = "host_unknown"
 	CauseRoutineHeld = "routine_busy"
 	CauseIssueHeld   = "issue_held"
-	// CauseRiskUnaccepted is a stub of the red phase.
+	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
 	CauseRiskUnaccepted = "risk_unaccepted"
 )
 

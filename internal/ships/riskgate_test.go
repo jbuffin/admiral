@@ -171,7 +171,10 @@ func TestWithNoCheckCopilotAndCodexAreRefusedAndClaudeIsNot(t *testing.T) {
 func TestACheckThatCannotReadRefuses(t *testing.T) {
 	t.Parallel()
 	r := riskFixture(t, "darwin")
-	r.s.RiskAccepted = func(string, string) (string, bool, error) { return "darwin", true, os.ErrPermission }
+	r.s.RiskAccepted = func(fleet, harness string) (string, bool, error) {
+		r.asked = append(r.asked, fleet+"/"+harness)
+		return "darwin", true, os.ErrPermission
+	}
 	rec := r.launch("copilot", false)
 	if len(r.asked) == 0 || strings.Contains(rec.Body.String(), "tmux") || rec.Code < 400 {
 		t.Errorf("launch = %d %s (asked %v), want the gate to refuse it itself", rec.Code, rec.Body, r.asked)
@@ -192,6 +195,21 @@ func TestAHandWakeOfAShipAdmiralBotLaunchedIsStillAHandWake(t *testing.T) {
 	t.Parallel()
 	r := riskFixture(t, "darwin")
 	session := r.moorRisky(t, "Saltpaw", "copilot", actor.Via)
+	wantRisk(t, r.wake(session, `{}`), "copilot", "darwin", copilotMac)
+	if got := r.items(t); len(got) != 0 {
+		t.Errorf("Inbox items = %v, want none: the engineer asked", got)
+	}
+}
+
+func TestAHandWakeOfAShipARoutineLaunchedIsStillAHandWake(t *testing.T) {
+	t.Parallel()
+	r := riskFixture(t, "darwin")
+	session := r.moorRisky(t, "Saltpaw", "copilot", "")
+	rec := moor.Record{Name: "Saltpaw", Session: session, Fleet: "work", Harness: "copilot", Checkout: r.home, PRs: []string{prSeven},
+		Routine: "routine:r1", Commitment: "commitment:c1", Resume: resumeText, MooredAt: time.Now().UTC().Truncate(time.Second)}
+	if err := moor.Write(r.home, rec); err != nil {
+		t.Fatal(err)
+	}
 	wantRisk(t, r.wake(session, `{}`), "copilot", "darwin", copilotMac)
 	if got := r.items(t); len(got) != 0 {
 		t.Errorf("Inbox items = %v, want none: the engineer asked", got)

@@ -100,7 +100,7 @@ func (s *Service) fixWake(ctx context.Context, session string) (Ship, *launcher.
 func (s *Service) serveFix(w http.ResponseWriter, r *http.Request) {
 	got, lerr := s.fixWake(r.Context(), r.PathValue("session"))
 	if lerr != nil {
-		writeError(w, lerr.Status, lerr.Msg)
+		writeRefusal(w, r, lerr)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})

@@ -183,6 +183,10 @@ func parseItem(b []byte, session, id string) (Item, error) {
 		if _, ok := it.AllowRulesObject(); session != AdmiralSession || !ok {
 			return Item{}, errSkip
 		}
+	case KindRiskUnaccepted: // only Admiral's own inbox holds these
+		if _, ok := it.RiskUnaccepted(); session != AdmiralSession || !ok {
+			return Item{}, errSkip
+		}
 	case KindMission:
 		if _, ok := it.MissionObject(); session != AdmiralSession || !ok {
 			return Item{}, errSkip
@@ -190,7 +194,7 @@ func parseItem(b []byte, session, id string) (Item, error) {
 	default:
 		return Item{}, errSkip
 	}
-	for _, k := range []string{KindQuestion, KindReview, KindFindings, KindNotice, KindWakeProposal, KindRoutineProposal, KindEventProposal, KindCampaignDraft, KindDraftingEnded, KindCrewNotes, KindCrewMember, KindMission, KindAllowRules, KindConsolidation} { // only the kind's own object
+	for _, k := range []string{KindQuestion, KindReview, KindFindings, KindNotice, KindWakeProposal, KindRoutineProposal, KindEventProposal, KindCampaignDraft, KindDraftingEnded, KindCrewNotes, KindCrewMember, KindMission, KindAllowRules, KindConsolidation, KindRiskUnaccepted} { // only the kind's own object
 		if k != it.Kind {
 			delete(fields, k)
 		}

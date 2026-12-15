@@ -392,12 +392,7 @@ func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req laun
 	req.OnInstruction = req.Via == actor.Via
 	got, lerr := s.Launch(r.Context(), req)
 	if lerr != nil {
-		body := lerr.Body()
-		// The session would name a ship AdmiralBot is told only the fleet of.
-		if _, ok := actor.FleetOf(r.Context()); ok {
-			delete(body, "held_by")
-		}
-		writeJSON(w, lerr.Status, body)
+		writeRefusal(w, r, lerr)
 		return
 	}
 	if req.OnInstruction && s.PostLaunchLine != nil {

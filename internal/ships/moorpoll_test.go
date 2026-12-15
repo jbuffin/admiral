@@ -323,7 +323,8 @@ func mooredService(t *testing.T, gh map[string]*pollGitHub) *mooredFixture {
 		Host:     newTestHost("no-such-tmux", filepath.Join(home, "tmux.sock")),
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return cfg }},
 		State:    st, Hub: server.NewHub(), Outcomes: w,
-		MergeGuard: func(h http.Handler) http.Handler { return h },
+		RiskAccepted: acceptAll,
+		MergeGuard:   func(h http.Handler) http.Handler { return h },
 		GitHub: func(fleet string) moor.GitHub {
 			if g := gh[fleet]; g != nil {
 				return g

@@ -1,14 +1,21 @@
 package inbox
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/config"
 )
 
-// KindRiskUnaccepted is a stub of the red phase.
+// KindRiskUnaccepted lives only in the AdmiralSession directory: an unattended launch or wake that waits for the fleet to accept a harness's risks.
 const KindRiskUnaccepted = "risk_unaccepted"
 
-// RiskUnaccepted is a stub of the red phase.
+// RiskUnaccepted is the item's risk_unaccepted object.
 type RiskUnaccepted struct {
 	Fleet    string    `json:"fleet"`
 	Harness  string    `json:"harness"`
@@ -18,10 +25,42 @@ type RiskUnaccepted struct {
 	At       time.Time `json:"at"`
 }
 
-// PublishRiskUnaccepted is a stub of the red phase.
-func PublishRiskUnaccepted(home string, r RiskUnaccepted, message string) (string, error) {
-	return "", errors.New("not implemented")
+// riskItemID is one id per (fleet, harness, platform); the fleet key is hashed so the id stays within 64 characters.
+func riskItemID(fleet, harness, platform string) string {
+	sum := sha256.Sum256([]byte(fleet))
+	return "risk-" + hex.EncodeToString(sum[:4]) + "-" + harness + "-" + platform
 }
 
-// CloseRiskUnaccepted is a stub of the red phase.
-func CloseRiskUnaccepted(home, fleet, harness, platform string) error { return nil }
+// PublishRiskUnaccepted writes the item once and leaves an open one as it is; message becomes its body.
+func PublishRiskUnaccepted(home string, r RiskUnaccepted, message string) (string, error) {
+	if r.Fleet == "" || r.Harness == "" || r.Platform == "" {
+		return "", errors.New("inbox: a risk_unaccepted item needs a fleet, a harness and a platform")
+	}
+	id := riskItemID(r.Fleet, r.Harness, r.Platform)
+	err := publishAdmiralItem(home, id, map[string]any{
+		"kind":             KindRiskUnaccepted,
+		"title":            "Couldn't launch " + r.What + " on " + config.HarnessName(r.Harness),
+		"body":             message,
+		KindRiskUnaccepted: r,
+	})
+	return id, err
+}
+
+// CloseRiskUnaccepted removes the item for the key and its answer file, so a later lapse opens a fresh one; nothing open is no error.
+func CloseRiskUnaccepted(home, fleet, harness, platform string) error {
+	id := riskItemID(fleet, harness, platform)
+	dir := filepath.Join(home, "inbox", AdmiralSession)
+	var first error
+	for _, name := range []string{id + ".json", answerName(id)} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// RiskUnaccepted is the object of a risk_unaccepted item.
+func (it Item) RiskUnaccepted() (RiskUnaccepted, bool) {
+	var r RiskUnaccepted
+	return r, json.Unmarshal(it.fields[KindRiskUnaccepted], &r) == nil && r.Fleet != "" && r.Harness != "" && r.Platform != ""
+}

@@ -22,8 +22,9 @@ func TestAQuietGateRefusesAnUnprovenHarnessWithoutAnInboxNotice(t *testing.T) {
 	fl := fleets(t)
 	home := guardedHome(t) // proven for claude in work only
 	s := &Service{
-		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got through would be a 503
-		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
+		RiskAccepted: acceptAll,
+		Host:         newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got through would be a 503
+		Launcher:     &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
 	}
 	notices := func() int {
 		names, _ := filepath.Glob(filepath.Join(home, "inbox", "_admiral", "notice-*.json"))

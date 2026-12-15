@@ -189,6 +189,11 @@ func (s *Service) List() []Item {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
 				}
 			}
+			if o, ok := items[i].RiskUnaccepted(); ok && s.Fleet != nil {
+				if f, ok := s.Fleet(o.Fleet); ok {
+					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
+				}
+			}
 			if o, ok := items[i].consolidation(); ok && s.Fleet != nil {
 				if f, ok := s.Fleet(o.Fleet); ok {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
