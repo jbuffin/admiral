@@ -175,10 +175,7 @@ func TestACheckThatCannotReadRefuses(t *testing.T) {
 		r.asked = append(r.asked, fleet+"/"+harness)
 		return "darwin", true, os.ErrPermission
 	}
-	rec := r.launch("copilot", false)
-	if len(r.asked) == 0 || strings.Contains(rec.Body.String(), "tmux") || rec.Code < 400 {
-		t.Errorf("launch = %d %s (asked %v), want the gate to refuse it itself", rec.Code, rec.Body, r.asked)
-	}
+	wantRisk(t, r.launch("copilot", false), "copilot", "darwin", copilotMac)
 }
 
 func TestAHandWakeOfACopilotShipWithoutAcceptanceGetsTheSameBodyAndNoItem(t *testing.T) {
@@ -324,5 +321,44 @@ func TestTheRiskRefusalComesBeforeAQuotaHold(t *testing.T) {
 	_, lerr := s.admit(launcher.Request{Fleet: "work", Harness: "codex", Unattended: true, Skill: launcher.Skill{Kind: "none"}})
 	if lerr == nil || lerr.Cause != launcher.CauseRiskUnaccepted || lerr.Wait != "" {
 		t.Errorf("refusal = %+v, want risk_unaccepted with no Wait, not the quota hold", lerr)
+	}
+}
+
+func TestAnUnknownFleetOrDockIsNotAskedAboutAndPostsNoItem(t *testing.T) {
+	t.Parallel()
+	r := riskFixture(t, "darwin")
+	for _, body := range []string{
+		`{"fleet":"nowhere","harness":"copilot","dir":"` + r.home + `","skill":{"kind":"none"}}`,
+		`{"fleet":"work","harness":"/../../victim","dir":"` + r.home + `","skill":{"kind":"none"}}`,
+	} {
+		req := httptest.NewRequest("POST", "/api/ships", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(actor.WithFleet(context.Background(), "work"))
+		rec := httptest.NewRecorder()
+		r.mux.ServeHTTP(rec, req)
+		notRisk(t, rec)
+		if rec.Code < 400 {
+			t.Errorf("%s = %d %s, want a refusal for the unknown fleet or dock", body, rec.Code, rec.Body)
+		}
+	}
+	if items := r.items(t); len(items) != 0 || len(r.asked) != 0 {
+		t.Errorf("items %v, asked %v, want neither for a fleet or dock the config lacks", items, r.asked)
+	}
+}
+
+func TestWhatNamesACommitmentLaunchByItsIssueAndCleansCallerText(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		req  launcher.Request
+		want string
+	}{
+		{"a campaign child", launcher.Request{CommitmentKey: "commitment:c1", OrderID: "https://github.com/acme/campaign/issues/1/https://github.com/acme/widgets/issues/20"}, "https://github.com/acme/widgets/issues/20"},
+		{"an issue with control characters", launcher.Request{Issues: []string{"https://github.com/acme/widgets/issues/20\u202e\nmore"}}, "https://github.com/acme/widgets/issues/20"},
+		{"nothing to name", launcher.Request{}, "a ship"},
+	} {
+		if got := heldWhat(tc.req); got != tc.want {
+			t.Errorf("%s: what = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

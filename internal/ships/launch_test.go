@@ -205,9 +205,8 @@ func TestAutopilotLaunchOnAnUnknownFleetOrDockIs404AndPostsNoNotice(t *testing.T
 	fl := fleets(t)
 	home := guardedHome(t)
 	s := &Service{
-		RiskAccepted: acceptAll,
-		Host:         newTestHost("tmux", t.TempDir()+"/tmux.sock"),
-		Launcher:     &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
+		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"),
+		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
 	}
 	dir := t.TempDir()
 	for _, tc := range []struct{ fleet, harness string }{{"wrok", "claude"}, {"home", "codex"}} {
