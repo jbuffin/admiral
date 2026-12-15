@@ -107,7 +107,7 @@ test('a list that grew asks again with only the new risk, marked New, and folds 
   const folded = screen.getByText(/^4 you already accepted on \w+ \d+$/).closest('details')!;
   expect(folded.textContent).toContain('The permission guard is not checked');
   expect(folded.textContent).not.toContain('A role is only a label');
-  expect(folded.textContent).toMatch(/Dec(ember)? 1\b|2026/);
+  expect(folded.textContent).toMatch(/Dec 1(?!\d)/);
 
   fireEvent.click(accept());
   await waitFor(() => expect(onAccepted).toHaveBeenCalled());
