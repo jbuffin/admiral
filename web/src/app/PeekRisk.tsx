@@ -4,7 +4,7 @@ import { Actions, Button } from './Button';
 import type { Entry, InboxItem } from './inbox';
 import { REMOVED_FOLD } from './itemActions';
 import { type Acting, itemKey } from './PeekItem';
-import { RiskSheet } from './RiskSheet';
+import { RiskSheet, riskStation } from './RiskSheet';
 import { inboxItems } from './shipsLink';
 import { itemApi } from './shipAddress';
 
@@ -46,6 +46,7 @@ export function RiskUnacceptedBody({ entry, acting }: { entry: Entry; acting: Ac
           fleetName={entry.item?.fleet_name ?? entry.fleet?.name}
           what={risk.what}
           inbox={{ at: risk.at, proposal }}
+          stationName={riskStation(entry)}
           onAccepted={onAccepted}
           onClose={() => setOpen(false)}
         />

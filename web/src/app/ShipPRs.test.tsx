@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MooredPR, PRDetail, Ship } from './api';
-import { PRTab } from './ShipPRs';
+import { AnswerAll, PRTab } from './ShipPRs';
+import { jsonOf, refused, riskEntry } from './riskFixtures';
 import { STUDIO } from './testStations';
 
 const TOKEN = 'fake-token-work-2';
@@ -297,4 +298,19 @@ test("another station's chain shows Stack on GitHub disabled with its reason, an
   expect(screen.getByText(/^Only on .+ itself$/)).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(posts(sent)).toHaveLength(0);
+});
+
+test('Answer all reviews refused for unaccepted risks opens the Accept sheet', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init: RequestInit = {}) => {
+      if (init.method === 'GET' && /\/risk-acceptance(\?|$)/.test(path)) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
+      if (path.endsWith('/answer-review')) return refused();
+      throw new Error(`unstubbed ${path}`);
+    }),
+  );
+  render(<AnswerAll ship={ship('answer-all-risk', behindPR)} stackUrl="https://github.com/acme/api/stack/4" command="/commodore x" locked={false} onBusy={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Answer all reviews' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Answer all reviews' })).getByRole('button', { name: 'Answer all reviews' }));
+  expect(await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" })).toBeTruthy();
 });

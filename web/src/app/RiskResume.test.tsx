@@ -31,7 +31,7 @@ function serve(route: string) {
     'fetch',
     vi.fn(async (path: string, init: RequestInit = {}) => {
       const method = init.method ?? 'GET';
-      if (method === 'GET' && path.endsWith('/risk-acceptance')) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
+      if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(path)) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
       posts.push({ path: path.replace('/api/v1', ''), body: init.body ? JSON.parse(init.body as string) : undefined });
       if (path.endsWith(route)) return ++tries === 1 ? refused() : jsonOf({}, 201);
       if (path.endsWith('/risk-acceptance/copilot/darwin')) return jsonOf(riskEntry({ counts: true }));
@@ -108,5 +108,15 @@ test('a resume refused on another station shows the list read-only and records n
   const dialog = await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
   expect(within(dialog).getByText(/own Admiral page/)).toBeTruthy();
   expect(within(dialog).queryByRole('button', { name: /^Accept/ })).toBeNull();
+  expect(posts).toHaveLength(1);
+});
+
+test('a ship that carries a station ID before this station\'s loads is treated as local and can accept', async () => {
+  const posts = serve('/fix');
+  thisStation.value = '';
+  render(<FixSheet ship={{ session: 'r6', name: 'Zulu', station: SELF, fix } as Ship} onClose={vi.fn()} onBusy={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Fix PR' }));
+  const dialog = await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
+  expect(within(dialog).getByRole('button', { name: /^Accept/ })).toBeTruthy();
   expect(posts).toHaveLength(1);
 });

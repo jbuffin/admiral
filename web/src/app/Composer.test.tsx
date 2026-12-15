@@ -348,7 +348,7 @@ test('a wake answered risk_unaccepted opens the Accept sheet, and Accept records
       const method = init.method ?? 'GET';
       calls.push({ method, path, body: init.body ? JSON.parse(init.body as string) : undefined });
       if (path.endsWith('/ships/s1/wake')) return ++wakes === 1 ? refused() : jsonOf({});
-      if (method === 'GET' && path.endsWith('/risk-acceptance')) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
+      if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(path)) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
       if (method === 'POST' && path.endsWith('/risk-acceptance/copilot/darwin')) return jsonOf(riskEntry({ counts: true }));
       throw new Error(`unstubbed ${method} ${path}`);
     }),

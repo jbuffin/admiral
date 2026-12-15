@@ -8,7 +8,7 @@ import { useWatch } from './hooks/watch';
 import { harnessName } from './harnessName';
 import { renderRestrictedInline } from './markdown';
 import { Sheet } from './Sheet';
-import { otherStation } from './shipAddress';
+import { otherStation, thisStation } from './shipAddress';
 import { stationName as nameOf } from './stations';
 
 /** Which fleet, harness and platform a 409 `risk_unaccepted` refused. */
@@ -20,7 +20,7 @@ export interface RiskRefusal {
 
 /** The name of the station that owns a ship or fleet, or undefined when it is this one's: its risks are accepted on that station's own page. */
 export const riskStation = (a: { station?: string }): string | undefined => {
-  const id = otherStation(a);
+  const id = thisStation.value ? otherStation(a) : undefined;
   return id ? nameOf(id) : undefined;
 };
 
@@ -94,7 +94,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, stationName, onAcce
   const here = useRef(true);
 
   const load = async () => {
-    const r = await fetchRiskAcceptance();
+    const r = await fetchRiskAcceptance(stationName ? undefined : refusal.fleet);
     if (!here.current) return;
     if (r.ok) setList(r.data);
     else setError(r.error);
@@ -105,7 +105,9 @@ export function RiskSheet({ refusal, fleetName, what, inbox, stationName, onAcce
     return () => void (here.current = false);
   });
 
-  const entry = list?.entries.find((e) => e.fleet === refusal.fleet && e.harness === refusal.harness && e.platform === refusal.platform);
+  // A remote fleet has no record here: the risk list is per harness and platform, so any local entry shows it.
+  const found = list?.entries.find((e) => (stationName || e.fleet === refusal.fleet) && e.harness === refusal.harness && e.platform === refusal.platform);
+  const entry = found && stationName ? { ...found, record: null, new: [], version: undefined } : found;
   const name = fleets.value.find((f) => f.key === refusal.fleet)?.name ?? fleetName ?? refusal.fleet;
   const h = harnessName(refusal.harness);
   const grew = !!entry?.record && entry.new.length > 0;
@@ -188,7 +190,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, stationName, onAcce
           ) : null}
           {folded.length ? (
             <details class="hr-old">
-              <summary>{`${folded.length} you already accepted on ${day(entry!.record!.date)}:`}</summary>
+              <summary>{`${folded.length} you already accepted on ${day(entry!.record!.date)}`}</summary>
               <ul>
                 {folded.map((r) => (
                   <li key={r.id}>{r.title}</li>

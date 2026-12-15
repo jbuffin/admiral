@@ -715,7 +715,7 @@ export interface RiskAcceptanceEntry {
 }
 
 /** Every fleet's risk acceptances, and the platform of this station, the only one it writes. */
-export const fetchRiskAcceptance = () => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', '/risk-acceptance');
+export const fetchRiskAcceptance = (fleet?: string) => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', fleet ? `/risk-acceptance?fleet=${encodeURIComponent(fleet)}` : '/risk-acceptance');
 
 const riskPath = (a: FleetAddress, harness: string, platform: string) => fleetPath(a, `/risk-acceptance/${encodeURIComponent(harness)}/${encodeURIComponent(platform)}`);
 

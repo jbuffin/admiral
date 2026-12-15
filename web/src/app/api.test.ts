@@ -251,6 +251,16 @@ describe('fetchRiskAcceptance', () => {
     await fetchRiskAcceptance();
     expect(seen).toEqual(['/api/v1/risk-acceptance']);
   });
+
+  it('asks for one fleet when given its key', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      seen.push(url);
+      return new Response('{"platform":"darwin","entries":[]}', { status: 200 });
+    });
+    await fetchRiskAcceptance('work');
+    expect(seen).toEqual(['/api/v1/risk-acceptance?fleet=work']);
+  });
 });
 
 describe('saveDefaultFleet', () => {

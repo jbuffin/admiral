@@ -32,7 +32,7 @@ function serve(opts: { lists?: unknown[]; platform?: string; accept?: () => Resp
     vi.fn(async (path: string, init: RequestInit = {}) => {
       const method = init.method ?? 'GET';
       sent.push({ method, path, token: new Headers(init.headers).get('X-Admiral-Merge-Token'), body: init.body ? JSON.parse(init.body as string) : undefined });
-      if (method === 'GET' && path.endsWith('/risk-acceptance')) return jsonOf({ platform: opts.platform ?? 'darwin', entries: lists.length > 1 ? lists.shift() : lists[0] });
+      if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(path)) return jsonOf({ platform: opts.platform ?? 'darwin', entries: lists.length > 1 ? lists.shift() : lists[0] });
       if (method === 'POST' && /\/fleets\/zulu\/risk-acceptance\/[^/]+\/[^/]+$/.test(path)) return (opts.accept ?? (() => jsonOf(riskEntry({ record: { ids: ALL_IDS, version: '1.0.126', date: '2026-12-15T10:00:00Z' }, counts: true }))))();
       throw new Error(`unstubbed ${method} ${path}`);
     }),
@@ -104,7 +104,7 @@ test('a list that grew asks again with only the new risk, marked New, and folds 
   expect(shown).toHaveLength(1);
   expect(shown[0].textContent).toContain('A role is only a label');
   expect(within(shown[0]).getByText('New')).toBeTruthy();
-  const folded = screen.getByText(/^4 you already accepted on /).closest('details')!;
+  const folded = screen.getByText(/^4 you already accepted on \w+ \d+$/).closest('details')!;
   expect(folded.textContent).toContain('The permission guard is not checked');
   expect(folded.textContent).not.toContain('A role is only a label');
   expect(folded.textContent).toMatch(/Dec(ember)? 1\b|2026/);
@@ -165,13 +165,21 @@ test('a 400 because the list changed under the sheet refetches and shows the new
 });
 
 test('a fleet on another station shows the list read-only, says where to accept it, and has no Accept button', async () => {
-  const sent = serve();
-  open({ stationName: 'Studio' });
+  const sent = serve({ lists: [[riskEntry({ fleet: 'other', record: { ids: ALL_IDS.slice(0, 3), version: '1.0.120', date: '2026-12-01T09:00:00Z' }, new: ALL_IDS.slice(3) })]] });
+  open({ refusal: { fleet: 'studio-work', harness: 'copilot', platform: 'darwin' }, stationName: 'Studio' });
   await screen.findByRole('list');
+  expect(screen.queryByText('New')).toBeNull();
+  expect(screen.queryByText(/you already accepted/)).toBeNull();
   expect(screen.getAllByRole('listitem')).toHaveLength(COPILOT_RISKS.length);
   expect(screen.getByText("Accept these on Studio's own Admiral page")).toBeTruthy();
   expect(screen.queryByRole('button', { name: /accept/i })).toBeNull();
   expect(accepts(sent)).toEqual([]);
+});
+
+test('a remote fleet with no local entry for that harness and platform says there is no risk list', async () => {
+  serve({ lists: [[riskEntry({ harness: 'codex' })]] });
+  open({ refusal: { fleet: 'studio-work', harness: 'copilot', platform: 'darwin' }, stationName: 'Studio' });
+  expect(await screen.findByText(/no risk list for Copilot/)).toBeTruthy();
 });
 
 test('a refusal for another platform than this station\'s is read-only too', async () => {

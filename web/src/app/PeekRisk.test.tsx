@@ -29,7 +29,7 @@ beforeEach(() => {
       const method = init.method ?? 'GET';
       const route = new URL(path, 'http://admiral.test').pathname.replace('/api/v1', '');
       sent.push({ method, path: route, body: init.body ? JSON.parse(init.body as string) : undefined });
-      if (method === 'GET' && route.endsWith('/risk-acceptance')) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
+      if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(route)) return jsonOf({ platform: 'darwin', entries: [riskEntry()] });
       if (method === 'POST' && route === '/fleets/zulu/risk-acceptance/copilot/darwin') return jsonOf(riskEntry({ counts: true }));
       if (method === 'POST' && route.startsWith('/inbox/_admiral/')) return jsonOf({});
       if (method === 'GET' && route.startsWith('/inbox')) return jsonOf({ items: [] });
