@@ -4,26 +4,29 @@ import { Actions, Button } from './Button';
 import { Sheet, useCancelFocus } from './Sheet';
 import { fixItems, fixLabel } from './prTab';
 import { shipApi, shipKey } from './shipAddress';
+import { riskStation, useRiskGate } from './RiskSheet';
 
 /** The confirm behind Fix PR and Fix stack, from the PR tab and the order row: it lists each PR's problems, shows the server's command word for word and starts the round on confirm. `onBusy` follows the call; after a success it stays true until the ships push removes the action. */
 export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () => void; onBusy: (busy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useCancelFocus(true);
+  const gate = useRiskGate();
   const label = fixLabel(ship);
   const run = async () => {
     setBusy(true);
     onBusy(true);
     setError('');
-    const r = await call('POST', shipApi(ship, '/fix'));
-    if (!r.ok) {
+    const r = await gate.guard(() => call('POST', shipApi(ship, '/fix')), { station: riskStation(ship) });
+    if (!r?.ok) {
       setBusy(false);
       onBusy(false);
-      return setError(r.error);
+      return r ? setError(r.error) : undefined;
     }
     onClose();
   };
   return (
+    <>
     <Sheet label={label} kind="launch-backdrop stop-backdrop" onClose={() => !busy && onClose()}>
       <p class="line">Wakes {ship.name} under its name to clear what keeps {ship.fix?.stack ? 'the PRs' : 'the PR'} from merging. It answers any feedback waiting on its PRs in the same round.</p>
       <ul class="line">
@@ -42,6 +45,8 @@ export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () =>
         <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={busy} onClick={run} />
       </Actions>
     </Sheet>
+    {gate.sheet}
+    </>
   );
 }
 

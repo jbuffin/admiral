@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchShip, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchShip, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks, fetchRiskAcceptance } from './api';
 import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
@@ -238,6 +238,18 @@ describe('risk acceptance writes', () => {
       { url, method: 'POST', token: 'fake-merge-token', body: { ids: ['role-is-label'] } },
       { url, method: 'DELETE', token: 'fake-merge-token', body: undefined },
     ]);
+  });
+});
+
+describe('fetchRiskAcceptance', () => {
+  it('reads the versioned route', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      seen.push(url);
+      return new Response('{"platform":"darwin","entries":[]}', { status: 200 });
+    });
+    await fetchRiskAcceptance();
+    expect(seen).toEqual(['/api/v1/risk-acceptance']);
   });
 });
 

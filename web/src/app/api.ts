@@ -406,13 +406,16 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     }
     if (res.status === 401) signedOut.value = true;
     if (!res.ok) {
-      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; kind?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
+      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
       return {
         ok: false,
         status: res.status,
         error: body?.error ?? `${method} ${path}: ${res.status}`,
         ...(typeof body?.code === 'string' && { code: body.code }),
         ...(typeof body?.cause === 'string' && { cause: body.cause }),
+        ...(typeof body?.fleet === 'string' && { fleet: body.fleet }),
+        ...(typeof body?.harness === 'string' && { harness: body.harness }),
+        ...(typeof body?.platform === 'string' && { platform: body.platform }),
         ...(typeof body?.held_by === 'string' && { held_by: body.held_by }),
         ...(typeof body?.held_station === 'string' && { held_station: body.held_station }),
         ...(typeof body?.held_station_id === 'string' && { held_station_id: body.held_station_id }),
@@ -712,7 +715,7 @@ export interface RiskAcceptanceEntry {
 }
 
 /** Every fleet's risk acceptances, and the platform of this station, the only one it writes. */
-export const fetchRiskAcceptance = () => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', '/api/risk-acceptance');
+export const fetchRiskAcceptance = () => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', '/risk-acceptance');
 
 const riskPath = (a: FleetAddress, harness: string, platform: string) => fleetPath(a, `/risk-acceptance/${encodeURIComponent(harness)}/${encodeURIComponent(platform)}`);
 

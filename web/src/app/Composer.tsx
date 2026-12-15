@@ -10,6 +10,7 @@ import { useReleaseFocusWhen } from './hooks/focus';
 import { editable, usePrimaryPaste } from './hooks/primaryPaste';
 import { acceptSkill, matchSkills, skillQuery, type SkillList } from './skillMenu';
 import { shipApi, shipKey, type ShipAddress } from './shipAddress';
+import { riskStation, useRiskGate } from './RiskSheet';
 import { relayReason } from './stations';
 
 /** What the box talks to: the ship, or one of its boats when `crew` is set. */
@@ -42,6 +43,7 @@ const keyOf = (t: Pick<Target, 'session' | 'crew'>) => t.crew ?? '';
 /** The box's state. It lives in the ship view, above the tabs and the boat picked, so a draft, a pending message and a late answer survive a switch of either. */
 export function useComposer(target: Target, conv: Conversation) {
   const [boxes, setBoxes] = useState<Record<string, Box>>({});
+  const gate = useRiskGate();
   const latest = useRef({ conv, key: keyOf(target) });
   latest.current = { conv, key: keyOf(target) };
   const nextId = useRef(0);
@@ -80,9 +82,9 @@ export function useComposer(target: Target, conv: Conversation) {
     const t = target;
     const k = key;
     patch(k, () => ({ waking: true, error: '', ...(body === undefined ? {} : { sending: true }) }));
-    const r = await call('POST', shipApi(t, '/wake'), body === undefined ? undefined : { text: body });
-    if (r.ok) return patch(k, () => (body === undefined ? {} : { sending: false, text: '' }));
-    patch(k, () => ({ waking: false, sending: false, error: r.error }));
+    const r = await gate.guard(() => call('POST', shipApi(t, '/wake'), body === undefined ? undefined : { text: body }), { station: riskStation(t) });
+    if (r?.ok) return patch(k, () => (body === undefined ? {} : { sending: false, text: '' }));
+    patch(k, () => ({ waking: false, sending: false, error: r ? r.error : '' }));
   };
 
   const send = () => {
@@ -100,7 +102,7 @@ export function useComposer(target: Target, conv: Conversation) {
   };
 
   const bubbles = bubblesShowing(box.sends, conv.items, target.hasConversation);
-  return { waking: box.waking, wake, text: box.text, setText: (text: string) => patch(key, () => ({ text })), bubbles, error: box.error, sending: box.sending, send, interrupt };
+  return { waking: box.waking, wake, text: box.text, setText: (text: string) => patch(key, () => ({ text })), bubbles, error: box.error, sending: box.sending, send, interrupt, riskSheet: gate.sheet };
 }
 
 // Skills change rarely, so a list is reused for a minute across boxes and remounts.
@@ -298,6 +300,7 @@ export function Composer({ target, box, interrupt = true, focus = false, primary
   const reason = relayReason(target.station);
   return (
     <div class="msg-box">
+      {box.riskSheet}
       {bubbles.map((b) => (
         <div key={b.id} class="msg user sent" role="status">
           {b.text}
