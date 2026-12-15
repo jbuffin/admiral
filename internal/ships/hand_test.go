@@ -3,6 +3,7 @@ package ships
 import (
 	"context"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"net/http"
 	"net/http/httptest"
@@ -120,6 +121,39 @@ func (r *handRig) setPaneOption(t *testing.T, name, value string) {
 	_ = r.s.Host.Sync(context.Background())
 }
 
+// onCopilot makes saltpaw a Copilot ship in a fleet with Commodore installed for Copilot, and answers the events file its launch recorded.
+func (r *wakeRig) onCopilot(t *testing.T) (id, events string) {
+	t.Helper()
+	argv, _ := r.started(t, 1)
+	id = sessionIDOf(t, argv)
+	home := claudeEnv(t)["CLAUDE_CONFIG_DIR"] // a skills/commodore there is where Copilot looks too
+	fleet := &r.s.Launcher.Config().Fleets[0]
+	fleet.Harnesses = append(fleet.Harnesses, config.Harness{Name: "copilot", Executable: fleet.Harnesses[0].Executable, Found: true,
+		Env: map[string]string{"COPILOT_HOME": home}})
+	events = filepath.Join(home, "session-state", id, "events.jsonl")
+	for name, value := range map[string]string{"@admiral-harness": "copilot", "@admiral-transcript": "1 launch " + events} {
+		if out, err := exec.Command(r.s.Launcher.Tmux, "-S", r.s.Launcher.Socket, "set-option", "-p", "-t", "saltpaw", name, value).CombinedOutput(); err != nil {
+			t.Fatalf("set-option %s: %v: %s", name, err, out)
+		}
+	}
+	return id, events
+}
+
+func TestHandToCommodoreTakesALiveCopilotShip(t *testing.T) {
+	t.Parallel()
+	r := newHandRig(t)
+	r.onCopilot(t)
+	r.turn(t, "working", "")
+	if v, ok := r.saltpaw(t)["hand_refusal"]; ok {
+		t.Errorf("a Copilot ship carries hand_refusal = %v", v)
+	}
+
+	rec := r.hand("saltpaw", `{"kind":"issue"}`)
+	if rec.Code != http.StatusAccepted || strings.TrimSpace(rec.Body.String()) != `{"handing":true}` {
+		t.Fatalf("hand = %d %s, want 202 {\"handing\":true}", rec.Code, rec.Body)
+	}
+}
+
 // wantRefusedBeforeAnySideEffect asserts the status, a JSON error and that nothing was queued, typed or logged.
 func (r *handRig) wantRefusedBeforeAnySideEffect(t *testing.T, rec *httptest.ResponseRecorder, status int) string {
 	t.Helper()
@@ -216,7 +250,14 @@ func TestHandToCommodoreRefusesWhatCannotBeHanded(t *testing.T) {
 		r := newHandRig(t)
 		r.turn(t, "needs_you", "stop")
 		r.setPaneOption(t, "@admiral-harness", "codex")
-		note(t, "harness", r.wantRefusedBeforeAnySideEffect(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict))
+		msg := r.wantRefusedBeforeAnySideEffect(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict)
+		if lower := strings.ToLower(msg); !strings.Contains(lower, "codex") || strings.Contains(lower, "only a claude ship") {
+			t.Errorf("refusal = %q, want words naming Codex as what cannot be handed", msg)
+		}
+		if got := r.saltpaw(t)["hand_refusal"]; got != msg {
+			t.Errorf("hand_refusal = %v, want the route's %q", got, msg)
+		}
+		note(t, "harness", msg)
 	})
 
 	t.Run("a ship whose conversation id is not the one it was started with", func(t *testing.T) {

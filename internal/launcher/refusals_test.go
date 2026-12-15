@@ -55,32 +55,43 @@ func TestLaunchRefusesAConversationToResumeItCannotKeep(t *testing.T) {
 		{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: []config.Harness{
 			{Name: "claude", Executable: "/bin/sh", Found: true},
 			{Name: "copilot", Executable: "/bin/sh", Found: true},
+			{Name: "codex", Executable: "/bin/sh", Found: true},
 		}},
 		{Key: "continued", Name: "Continued", SearchRoots: []string{work}, Harnesses: []config.Harness{
 			{Name: "claude", Executable: "/bin/sh", Found: true, Args: []string{"--continue"}},
+			{Name: "copilot", Executable: "/bin/sh", Found: true, Args: []string{"--continue"}},
 		}},
 		{Key: "relative", Name: "Relative", SearchRoots: []string{work}, Harnesses: []config.Harness{
 			{Name: "claude", Executable: "/bin/sh", Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": "relative/claude"}},
+			{Name: "copilot", Executable: "/bin/sh", Found: true, Env: map[string]string{"COPILOT_HOME": "relative/copilot"}},
 		}},
 		{Key: "forked", Name: "Forked", SearchRoots: []string{work}, Harnesses: []config.Harness{
 			{Name: "claude", Executable: "/bin/sh", Found: true, Args: []string{"--fork-session"}},
+			{Name: "copilot", Executable: "/bin/sh", Found: true, Args: []string{"--fork-session"}},
 		}},
 	}}
-	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: "tmux"}
+	home := t.TempDir()
 	for _, c := range []struct {
 		name, fleet, harness, resume, msg string
 		restricted                        standing.Restricted
 	}{
-		{"a Copilot launch", "work", "copilot", id, "claude", ""},
-		{"an id that is not a version 4 uuid", "work", "claude", "not-a-uuid", "conversation", ""},
+		{"a Codex launch", "work", "codex", id, "codex", ""},
+		{"an id that is not a version 4 uuid", "work", "claude", "not-a-uuid", "session id", ""},
 		{"a dock that chooses a session", "continued", "claude", id, "session", ""},
 		{"a dock that forks the session", "forked", "claude", id, "fork", ""},
 		{"a Claude config dir that is not absolute", "relative", "claude", id, "transcript", ""},
 		{"a restricted launch", "work", "claude", id, "checkout", standing.Investigate},
+		{"a Copilot id that is not a version 4 uuid", "work", "copilot", "../escape", "session id", ""},
+		{"a Copilot dock that chooses a session", "continued", "copilot", id, "already chooses a session", ""},
+		{"a Copilot dock that forks the session", "forked", "copilot", id, "fork", ""},
+		{"a Copilot home that is not absolute", "relative", "copilot", id, "transcript", ""},
+		{"a restricted Copilot launch", "work", "copilot", id, "checkout", standing.Investigate},
 	} {
-		_, err := l.Launch(Request{Fleet: c.fleet, Harness: c.harness, Dir: work, Skill: Skill{Kind: "none"}, ResumeConversation: c.resume, Restricted: c.restricted})
-		if le, ok := err.(*Error); !ok || le.Status != http.StatusBadRequest || !strings.Contains(le.Msg, c.msg) {
-			t.Errorf("%s: Launch = %v, want 400 naming %q", c.name, err, c.msg)
+		_, err := CheckSpec(cfg, home, Request{Fleet: c.fleet, Harness: c.harness, Dir: work, Skill: Skill{Kind: "none"}, ResumeConversation: c.resume, Restricted: c.restricted})
+		if err == nil || err.Status != http.StatusBadRequest || !strings.Contains(strings.ToLower(err.Msg), c.msg) {
+			t.Errorf("%s: CheckSpec = %v, want 400 naming %q", c.name, err, c.msg)
+		} else if c.harness == "copilot" && strings.Contains(err.Msg, "Claude") {
+			t.Errorf("%s: CheckSpec = %v, want no word of Claude for a Copilot ship", c.name, err)
 		}
 	}
 }

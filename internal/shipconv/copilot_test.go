@@ -9,10 +9,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -61,7 +64,7 @@ func TestCopilotConversationEndpoint_States(t *testing.T) {
 
 	f.copilotShip("resumed", path)
 	f.starts["resumed"] = "copilot --resume " + sid
-	f.wantState("resumed", "none") // the launch named no session of ours
+	f.wantState("resumed", "ok") // a resumed Copilot ship binds as a --session-id one does
 
 	f.copilotShip("hooked", path)
 	f.options["hooked"] = "1700000000000000000 hook " + path
@@ -216,5 +219,81 @@ func TestCopilotPendingQuestionsAreTheCurrentTurnsOnly(t *testing.T) {
 	appendTo(t, path, copilotAsk("new"))
 	if qs := f.svc.PendingQuestions("pilot", ""); len(qs) != 1 || qs[0].ID != "new" {
 		t.Errorf("pending questions after a new turn's question = %+v, want new", qs)
+	}
+}
+
+// copilotRounds is a fixture whose Copilot home is not its Claude config dir.
+func copilotRounds(t *testing.T) (*fixture, *rounds, string) {
+	t.Helper()
+	f := newFixture(t)
+	r := withRounds(f)
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.fleetDir = nil // the service's own lookup, which must ask for the ship's harness
+	f.svc.home = func(_, harness string) (string, bool) {
+		if harness == "copilot" {
+			return home, true
+		}
+		return f.homeOf(harness), true
+	}
+	return f, r, home
+}
+
+// copilotFile is where session id's events go under home, with its directory made.
+func copilotFile(t *testing.T, home, id string) string {
+	t.Helper()
+	dir := filepath.Join(home, "session-state", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "events.jsonl")
+}
+
+// copilotRound writes round n's events file under home, one user message per number, and returns its history entry.
+func copilotRound(t *testing.T, home string, n int, messages ...int) moor.Round {
+	t.Helper()
+	path := copilotFile(t, home, rsid(n))
+	for _, i := range messages {
+		appendTo(t, path, copilotUser(i))
+	}
+	return moor.Round{Round: n, SessionID: rsid(n), Fleet: "work", Transcript: path,
+		Started: t0.Add(time.Duration(n) * time.Hour), Ended: t0.Add(time.Duration(n)*time.Hour + time.Minute)}
+}
+
+func TestAWokenCopilotShipServesItsRecordedRoundThenItsOwn(t *testing.T) {
+	t.Parallel()
+	f, r, home := copilotRounds(t)
+	r.hist["live-name"] = []moor.Round{copilotRound(t, home, 0, 1)}
+	path := copilotFile(t, home, sid)
+	appendTo(t, path, copilotUser(2))
+	f.copilotShip("live", path)
+	f.mu.Lock()
+	r.live["live"] = 1
+	f.mu.Unlock()
+	f.svc.ship = func(session string) (ships.Ship, bool) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		h, ok := f.harness[session]
+		return ships.Ship{Session: session, Name: session + "-name", Harness: h, Launched: "L1", Fleet: "work"}, ok
+	}
+
+	code, p, body := r.get("live", "")
+	want := []string{"u-001", "r1", "r1:u-002"}
+	if code != 200 || p.State != "ok" || !reflect.DeepEqual(ids(p), want) || p.Items[0].Text != "message 001" || p.Items[2].Text != "message 002" {
+		t.Errorf("GET = %d %s, want ids %v: the recorded Copilot round's messages, a divider, then the live round's", code, body, want)
+	}
+}
+
+func TestARecordedCopilotRoundOutsideSessionStateIsUnreadable(t *testing.T) {
+	t.Parallel()
+	_, r, home := copilotRounds(t)
+	claude := r.round(1, "a Claude transcript") // a valid file, under projects/ rather than session-state/
+	r.moored("m", "copilot", copilotRound(t, home, 0, 1), claude)
+
+	code, p, body := r.get("m", "")
+	if want := []string{"u-001", "r1"}; code != 200 || p.State != "ok" || !reflect.DeepEqual(ids(p), want) || p.Items[1].State != "unreadable" {
+		t.Errorf("GET = %d %s, want ids %v with round 1 unreadable and never opened", code, body, want)
 	}
 }
