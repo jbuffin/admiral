@@ -21,7 +21,7 @@ describe('the Hand to Commodore action', () => {
     expect(handAction(ship({ handing: true }))).toEqual({ show: true, busy: true, refusal: '' });
   });
   it('carries the reason a ship cannot be handed', () => {
-    expect(handAction(ship({ harness: 'codex', hand_refusal: 'ship h runs on codex' }))).toEqual({ show: true, busy: false, refusal: 'ship h runs on codex' });
+    expect(handAction(ship({ harness: 'copilot', hand_refusal: 'Commodore is not installed' }))).toEqual({ show: true, busy: false, refusal: 'Commodore is not installed' });
   });
 });
 

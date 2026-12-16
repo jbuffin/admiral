@@ -55,7 +55,6 @@ func TestLaunchRefusesAConversationToResumeItCannotKeep(t *testing.T) {
 		{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: []config.Harness{
 			{Name: "claude", Executable: "/bin/sh", Found: true},
 			{Name: "copilot", Executable: "/bin/sh", Found: true},
-			{Name: "codex", Executable: "/bin/sh", Found: true},
 		}},
 		{Key: "continued", Name: "Continued", SearchRoots: []string{work}, Harnesses: []config.Harness{
 			{Name: "claude", Executable: "/bin/sh", Found: true, Args: []string{"--continue"}},
@@ -75,7 +74,6 @@ func TestLaunchRefusesAConversationToResumeItCannotKeep(t *testing.T) {
 		name, fleet, harness, resume, msg string
 		restricted                        standing.Restricted
 	}{
-		{"a Codex launch", "work", "codex", id, "codex", ""},
 		{"an id that is not a version 4 uuid", "work", "claude", "not-a-uuid", "session id", ""},
 		{"a dock that chooses a session", "continued", "claude", id, "session", ""},
 		{"a dock that forks the session", "forked", "claude", id, "fork", ""},

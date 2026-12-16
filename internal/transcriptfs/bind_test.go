@@ -55,6 +55,25 @@ func TestStartedSessionIgnoresAnOrdersText(t *testing.T) {
 	}
 }
 
+func TestStartedSessionReadsTheThreadACodexShipResumed(t *testing.T) {
+	const thread = "01a1cc45-4c41-7913-b762-947f749d8821"
+	wrapped := "'/home/a/bin/admiral' 'codex-pane' '--socket' '/tmp/admiral-501/ab.sock' '--' '/bin/codex' "
+	for name, c := range map[string]struct{ args, want string }{
+		"resumed":                         {"'resume' '" + thread + "' '-c' 'tui.resume_cwd=\"session\"' '--' 'go'", thread},
+		"after a remote address":          {"'--remote' 'unix:///tmp/a.sock' 'resume' '" + thread + "'", thread},
+		"after --no-daemon":               {"'--no-daemon' 'resume' '" + thread + "'", thread},
+		"a new ship":                      {"'-c' 'x=1' '--' 'go'", ""},
+		"a prompt that says resume":       {"'-c' 'x=1' '--' 'resume' '" + thread + "'", ""},
+		"a profile named resume":          {"'-p' 'resume' '" + thread + "'", ""},
+		"resume that does not come first": {"'--search' 'resume' '" + thread + "'", ""},
+		"resume of a name, not an id":     {"'resume' 'my-thread'", ""},
+	} {
+		if got, ok := StartedSession("codex", wrapped+c.args); got != c.want || ok != (c.want != "") {
+			t.Errorf("%s: StartedSession = %q, %v; want %q", name, got, ok, c.want)
+		}
+	}
+}
+
 func TestBindIgnoresASessionFlagInThePrompt(t *testing.T) {
 	const other = "11111111-2222-4333-8444-555555555555"
 	otherPath := "/cfg/projects/zz/" + other + ".jsonl"

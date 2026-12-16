@@ -750,7 +750,7 @@ test('a Copilot ship shows its conversation in the Conversation tab, shows a lin
   await expect(viewPanel(page).getByText('Please rebase onto main')).toHaveCount(1);
 });
 
-test('Hand to Commodore asks a Claude ship for an issue and relaunches it as Commodore under the same name, and says why a second hand or a Codex ship cannot', async ({ page, admiral }) => {
+test('Hand to Commodore asks a Claude ship for an issue and relaunches it as Commodore under the same name, and says why a second hand, or a Codex ship with no conversation yet, cannot', async ({ page, admiral }) => {
   seedFleets(admiral, { live: true });
   await admiral.start({ env: withFakeGh(admiral) });
   const commodoreSkill = join(admiral.home, 'identity', 'zulu-claude', 'skills', 'commodore');
@@ -797,12 +797,18 @@ test('Hand to Commodore asks a Claude ship for an issue and relaunches it as Com
   await expect(handSheet.getByRole('alert')).toContainText('already being handed');
   await expect(handSheet).toBeVisible();
 
+  const codexCommodore = join(admiral.home, 'identity', 'zulu-codex', 'skills', 'commodore');
+  mkdirSync(codexCommodore, { recursive: true });
+  writeFileSync(join(codexCommodore, 'SKILL.md'), '---\nname: commodore\ndescription: a fake skill\n---\n');
   const other = await launchShip(admiral, { fleet: 'zulu', harness: 'codex', cues: ['bracketedpaste'] });
   setState(admiral, other, 'working');
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await rowLink(page, other).tap();
-  await expect(page.getByRole('button', { name: 'Hand to Commodore', exact: true })).toBeDisabled();
-  await expect(page.getByText(/only a Claude or Copilot ship can be handed to Commodore/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hand to Commodore', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Hand to Commodore', exact: true }).tap();
+  await handSheet.getByRole('button', { name: 'Hand to Commodore' }).tap();
+  await expect(handSheet.getByRole('alert')).toContainText('no conversation to resume yet');
+  await expect(handSheet).toBeVisible();
 });
 
 const cachedPaths = (page: Page) =>
