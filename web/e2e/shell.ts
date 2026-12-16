@@ -976,6 +976,15 @@ export async function launchFreeform(page: Page, a: Admiral, press: Press, opts:
 /** The titles of the orders whose long content could widen the form. */
 export const LONG_ORDERS = ['Supercalifragilistic', 'Port the long repo'];
 
+async function expectListInViewport(list: Locator, when: string) {
+  const inside = await list.evaluate((l) => {
+    const r = l.getBoundingClientRect();
+    const v = window.visualViewport!;
+    return { top: r.top - v.offsetTop, left: r.left - v.offsetLeft, bottom: v.offsetTop + v.height - r.bottom, right: v.offsetLeft + v.width - r.right };
+  });
+  for (const [side, gap] of Object.entries(inside)) expect(gap, `list ${side} edge inside the visual viewport ${when}`).toBeGreaterThanOrEqual(0);
+}
+
 /** The open skill list sits 4px from its box and is still there in the same task as a scroll of the form. */
 async function expectListPinned(page: Page, side: 'below' | 'above', when: string) {
   // Both rects are read in the scroll's own task: a list that only catches up on the scroll event still lags the box on iOS.
@@ -1030,19 +1039,16 @@ export async function longOrderFitsTheLaunchForm(page: Page, a: Admiral, press: 
       await row.scrollIntoViewIfNeeded();
       expect((await row.boundingBox())!.height, `row ${i} for "${typed}"`).toBeGreaterThanOrEqual(44);
     }
-    const inside = await picker.list.evaluate((l) => {
-      const r = l.getBoundingClientRect();
-      const v = window.visualViewport!;
-      return { top: r.top - v.offsetTop, left: r.left - v.offsetLeft, bottom: v.offsetTop + v.height - r.bottom, right: v.offsetLeft + v.width - r.right };
-    });
-    for (const [side, gap] of Object.entries(inside)) expect(gap, `list ${side} edge inside the visual viewport for "${typed}"`).toBeGreaterThanOrEqual(0);
+    await expectListInViewport(picker.list, `for "${typed}"`);
     await expectListPinned(page, 'below', `for "${typed}"`);
   }
-  // A short screen, as with the keyboard up, and the box at its foot: the list flips above and stays pinned there.
+  // A short screen with the box at its foot: the list flips above and stays pinned there.
   const full = page.viewportSize()!;
   await page.setViewportSize({ width: full.width, height: 600 });
   await picker.box.evaluate((e) => e.scrollIntoView({ block: 'end' }));
-  await expect.poll(() => picker.list.evaluate((l) => document.querySelector('[role="combobox"][aria-expanded="true"]')!.getBoundingClientRect().top - l.getBoundingClientRect().bottom)).toBeCloseTo(4, 0);
+  const flipped = () => picker.list.evaluate((l) => document.querySelector('[role="combobox"][aria-expanded="true"]')!.getBoundingClientRect().top - l.getBoundingClientRect().bottom);
+  await expect.poll(flipped, { message: 'the list flips 4px above the box on a short screen' }).toBeCloseTo(4, 0);
+  await expectListInViewport(picker.list, 'on a short screen');
   await expectListPinned(page, 'above', 'on a short screen');
   await page.setViewportSize(full);
   await picker.box.press('Escape');
