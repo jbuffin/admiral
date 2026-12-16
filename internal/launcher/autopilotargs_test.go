@@ -179,6 +179,7 @@ func TestAutopilotArgs_Codex(t *testing.T) {
 		{"another shell env key", nil, []string{"-c", "shell_environment_policy.set.PATH=x"}, []string{"shell_environment_policy.set.PATH"}},
 		{"shell env inherit", nil, []string{"-c", "shell_environment_policy.inherit=all"}, []string{"inherit"}},
 		{"notify", nil, []string{"-c", `notify=["x"]`}, []string{"notify"}},
+		{"hooks", nil, []string{"-c", "hooks.stop=[]"}, []string{"hooks.stop"}},
 		{"dash-led model", nil, []string{"-m", "--yolo"}, []string{"--yolo"}},
 		{"dash-led add-dir", nil, []string{"--add-dir", "--yolo"}, []string{"--yolo"}},
 
