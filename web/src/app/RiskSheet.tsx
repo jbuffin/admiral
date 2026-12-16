@@ -90,6 +90,13 @@ function Lead({ entry, name, what, inbox, from }: { entry: RiskAcceptanceEntry |
           You accepted {h}'s risks on {p}, so nothing is refused now. {n > 1 ? `${n} launches are` : 'One launch is'} still held and nothing has launched them. Accept again to launch {n > 1 ? 'them' : 'it'}.
         </p>
       );
+    // Every held launch or wake is named, so an item naming none is a crew boat refused outright: nothing replays it.
+    if (n === 0 && !inbox.waiting?.length && !inbox.not_retried?.length)
+      return (
+        <p class="hr-lead">
+          A crew boat was refused, not held{day(inbox.at) ? `, on ${day(inbox.at)}` : ''}: nobody has accepted {h}'s risks on {p} in this fleet. Accepting lets the next crew boat launch. It doesn't relaunch this one.
+        </p>
+      );
     return (
       <p class="hr-lead">
         {n > 1 ? `${n} launches were` : <>{what ? <span class="hr-what">{sentence(what)}</span> : 'A launch'} was</>} held

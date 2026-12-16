@@ -97,7 +97,7 @@ const open = async () => {
 };
 
 test('an item with nothing held keeps plain Accept and records the ids with no launch_held, so no launch is claimed', async () => {
-  render(<Peek entry={entry()} fold={vi.fn()} />);
+  render(<Peek entry={entry({ waiting: ['Saltpaw'] })} fold={vi.fn()} />);
   const dialog = await open();
   expect(within(dialog).getAllByRole('listitem')).toHaveLength(5);
   expect(within(dialog).getByText(/Tighten the api limits/)).toBeTruthy();
@@ -107,13 +107,6 @@ test('an item with nothing held keeps plain Accept and records the ids with no l
   expect(posts()[0]).toMatchObject({ path: '/fleets/zulu/risk-acceptance/copilot/darwin', body: { ids: ALL_IDS } });
   expect(posts().map((p) => p.path).some((p) => p.endsWith('/launch'))).toBe(false);
   await waitFor(() => expect(sent.some((s) => s.method === 'GET' && s.path.startsWith('/inbox'))).toBe(true));
-});
-
-test('an item that names only a waiting wake still has plain Accept: nothing is held to launch', async () => {
-  render(<Peek entry={entry({ waiting: ['Saltpaw'] })} fold={vi.fn()} />);
-  const dialog = await open();
-  expect(within(dialog).queryByRole('button', { name: /Accept and launch/ })).toBeNull();
-  expect(within(dialog).getByRole('button', { name: 'Accept' })).toBeTruthy();
 });
 
 test('an item with one held launch offers "Accept and launch the held ship" and sends one request with launch_held, and no /launch call', async () => {
@@ -154,7 +147,7 @@ test('the done state lists each started, already started or dropped launch and e
 });
 
 test('the lead of an item whose launch was never named starts with a capital, never a bare lowercase "a ship"', async () => {
-  const e = entry();
+  const e = entry({ waiting: ['Saltpaw'] });
   (e.item as { risk_unaccepted: { what?: string } }).risk_unaccepted.what = 'a ship';
   render(<Peek entry={e} fold={vi.fn()} />);
   const dialog = await open();
