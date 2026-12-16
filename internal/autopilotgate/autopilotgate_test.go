@@ -157,23 +157,23 @@ func TestCheckLetsAProvenHarnessThroughWithoutANotice(t *testing.T) {
 
 func TestCheckRefusesAnUnprovenHarnessWithOneNoticeNamingHarnessAndGuard(t *testing.T) {
 	home := t.TempDir()
-	seed(t, home, "work", "codex", "0.9.0", nil)
-	err := autopilotgate.Check(home, flt("work", "Work"), "codex")
+	seed(t, home, "work", "claude", "2.1.300", nil)
+	err := autopilotgate.Check(home, flt("work", "Work"), "claude")
 	var refusal *autopilotgate.Refusal
 	if !errors.As(err, &refusal) {
 		t.Fatalf("Check = %v, want a *Refusal", err)
 	}
-	if refusal.Fleet != "work" || refusal.Harness != "codex" {
-		t.Errorf("refusal = %+v, want fleet work and harness codex", refusal)
+	if refusal.Fleet != "work" || refusal.Harness != "claude" {
+		t.Errorf("refusal = %+v, want fleet work and harness claude", refusal)
 	}
-	if msg := strings.ToLower(err.Error()); !strings.Contains(msg, "codex") || !strings.Contains(msg, "guard") {
+	if msg := strings.ToLower(err.Error()); !strings.Contains(msg, "claude") || !strings.Contains(msg, "guard") {
 		t.Errorf("error %q must name the harness and the missing guard", err)
 	}
 	n := notices(t, home)
 	if len(n) != 1 {
 		t.Fatalf("got %d notices, want 1: %+v", len(n), n)
 	}
-	if n[0].Title != "Couldn't launch unattended on Codex: guard not proven" {
+	if n[0].Title != "Couldn't launch unattended on Claude: guard not proven" {
 		t.Errorf("notice title = %q", n[0].Title)
 	}
 	if !strings.Contains(n[0].Body, "Work") {
@@ -184,7 +184,7 @@ func TestCheckRefusesAnUnprovenHarnessWithOneNoticeNamingHarnessAndGuard(t *test
 func TestCheckDoesNotStackNoticesWhileOneIsOpen(t *testing.T) {
 	home := t.TempDir()
 	for range 3 {
-		if autopilotgate.Check(home, flt("work", "Work"), "codex") == nil {
+		if autopilotgate.Check(home, flt("work", "Work"), "claude") == nil {
 			t.Fatal("an unproven harness was let through")
 		}
 	}
@@ -197,7 +197,7 @@ func TestCheckDoesNotStackNoticesWhileOneIsOpen(t *testing.T) {
 	if err := os.Remove(n[0].File); err != nil {
 		t.Fatal(err)
 	}
-	autopilotgate.Check(home, flt("work", "Work"), "codex")
+	autopilotgate.Check(home, flt("work", "Work"), "claude")
 	if got := len(notices(t, home)); got != 1 {
 		t.Errorf("after a dismissal the next refusal left %d notices, want 1", got)
 	}
@@ -205,21 +205,21 @@ func TestCheckDoesNotStackNoticesWhileOneIsOpen(t *testing.T) {
 
 func TestCheckKeepsOneNoticePerFleetAndHarness(t *testing.T) {
 	home := t.TempDir()
-	autopilotgate.Check(home, flt("work", "Work"), "codex")
-	autopilotgate.Check(home, flt("home", "Home"), "codex")
-	autopilotgate.Check(home, flt("work", "Work"), "copilot")
+	autopilotgate.Check(home, flt("work", "Work"), "claude")
+	autopilotgate.Check(home, flt("home", "Home"), "claude")
+	autopilotgate.Check(home, flt("work", "Work"), "gemini")
 	n := notices(t, home)
 	if len(n) != 3 {
 		t.Fatalf("three different fleet and harness pairs left %d notices, want 3: %+v", len(n), n)
 	}
-	var codexBodies []string
+	var claudeBodies []string
 	for _, x := range n {
-		if strings.Contains(x.Title, "Codex") {
-			codexBodies = append(codexBodies, x.Body)
+		if strings.Contains(x.Title, "Claude") {
+			claudeBodies = append(claudeBodies, x.Body)
 		}
 	}
-	if len(codexBodies) != 2 || codexBodies[0] == codexBodies[1] {
-		t.Errorf("the two Codex notices must tell the fleets apart, bodies = %q", codexBodies)
+	if len(claudeBodies) != 2 || claudeBodies[0] == claudeBodies[1] {
+		t.Errorf("the two Claude notices must tell the fleets apart, bodies = %q", claudeBodies)
 	}
 }
 
@@ -241,9 +241,9 @@ func TestAPassedGuardRecordedForAHarnessWithNoProbeInCodeStillRefuses(t *testing
 // Two fleets can share a display name: each gets its own notice, and a repeat dedupes.
 func TestCheckKeepsFleetsThatShareANameApart(t *testing.T) {
 	home := t.TempDir()
-	autopilotgate.Check(home, flt("work", "Work"), "codex")
-	autopilotgate.Check(home, flt("work-2", "Work"), "codex")
-	autopilotgate.Check(home, flt("work-2", "Work"), "codex")
+	autopilotgate.Check(home, flt("work", "Work"), "claude")
+	autopilotgate.Check(home, flt("work-2", "Work"), "claude")
+	autopilotgate.Check(home, flt("work-2", "Work"), "claude")
 	n := notices(t, home)
 	if len(n) != 2 {
 		t.Fatalf("got %d notices, want one per fleet key: %+v", len(n), n)
