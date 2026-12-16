@@ -333,6 +333,12 @@ describe('the launch skill picker', () => {
       const history = [used('gone', 9, 20), used('removed', 9, 21), ...eight.map((n, i) => used(n, 1, i + 2))];
       expect(names(skillOptions(offering(...eight), '', history))).toEqual(['commodore', ...[...eight].reverse(), 'none']);
     });
+    it('lists Commodore once: its own skill takes no place among the used ones', () => {
+      const commodore = { found: true, name: 'jasonbuffin:commodore', state: 'ok' as const };
+      const history = [used('jasonbuffin:commodore', 99, 20), ...eight.map((n, i) => used(n, 1, i + 2))];
+      const dock = { ...offering('jasonbuffin:commodore', ...eight), commodore };
+      expect(names(skillOptions(dock, '', history))).toEqual(['commodore', ...[...eight].reverse(), 'none']);
+    });
     it('treats a lone mark as nothing typed', () => {
       expect(names(skillOptions(answer(), '/', uses))).toEqual(['commodore', 'grill', 'wayfinder', 'none']);
       expect(names(skillOptions(answer({ mark: '$' }), '$', uses))).toEqual(['commodore', 'grill', 'wayfinder', 'none']);

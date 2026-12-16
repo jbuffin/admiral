@@ -57,7 +57,7 @@ export function SkillSelect({ value, skills, uses, onChange }: { value: string; 
         <option value="commodore" disabled={!skills?.commodore.found}>
           {skills && !skills.commodore.found ? 'Commodore (not installed)' : 'Commodore'}
         </option>
-        {usedSkills(skills?.skills ?? [], uses).map((s) => (
+        {(skills ? usedSkills(skills, uses) : []).map((s) => (
           <option key={s.name} value={`skill:${s.name}`}>
             {s.name}
           </option>

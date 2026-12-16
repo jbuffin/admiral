@@ -114,11 +114,12 @@ export function commodoreNote(c: SkillsAnswer['commodore']): string | null {
   return null;
 }
 
-/** The used skills this dock still offers: the eight most recently used, the most used first. */
-export function usedSkills<T extends { name: string }>(skills: T[], uses: SkillUse[]): T[] {
+/** The used skills this dock still offers: the eight most recently used, the most used first. Commodore has its own row. */
+export function usedSkills<T extends { name: string }>({ skills, commodore }: { skills: T[]; commodore: { name: string } }, uses: SkillUse[]): T[] {
+  const others = skills.filter((s) => s.name !== commodore.name);
   return (
     uses
-      .flatMap((use) => skills.filter((s) => s.name === use.name).map((skill) => ({ skill, count: use.count, at: Date.parse(use.last_used) })))
+      .flatMap((use) => others.filter((s) => s.name === use.name).map((skill) => ({ skill, count: use.count, at: Date.parse(use.last_used) })))
       .sort((a, b) => b.at - a.at)
       .slice(0, 8)
       // A stable sort, so equal counts stay most recent first.
@@ -129,7 +130,7 @@ export function usedSkills<T extends { name: string }>(skills: T[], uses: SkillU
 
 export function defaultSkill(answer: Pick<SkillsAnswer, 'commodore'> & { skills: { name: string }[] }, uses: SkillUse[]): SkillChoice {
   if (answer.commodore.found) return { kind: 'commodore' };
-  const [first] = usedSkills(answer.skills, uses);
+  const [first] = usedSkills(answer, uses);
   return first ? { kind: 'skill', name: first.name } : { kind: 'none' };
 }
 
@@ -234,7 +235,7 @@ export function skillOptions(answer: SkillsAnswer, typed: string, uses: SkillUse
   const { found } = answer.commodore;
   return [
     { choice: { kind: 'commodore' }, label: 'Commodore', description: found ? '' : 'not installed', mark: '', ...(!found && { disabled: true }) },
-    ...usedSkills(answer.skills, uses).map(row),
+    ...usedSkills(answer, uses).map(row),
     { choice: { kind: 'none' }, label: 'Just launch', description: '', mark: '' },
   ];
 }

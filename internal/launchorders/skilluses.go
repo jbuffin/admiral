@@ -96,7 +96,14 @@ func (s *Service) serveSkillUses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.readSkillUses())
 }
 
+// unprintable also covers bidi and zero-width characters, which are not Cc.
+func unprintable(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+
 func (s *Service) serveRecordSkillUse(w http.ResponseWriter, r *http.Request) {
+	if s.StationOf != nil && s.StationOf(r) != "" {
+		writeError(w, http.StatusForbidden, "a station can't record skill uses on another station")
+		return
+	}
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -104,8 +111,8 @@ func (s *Service) serveRecordSkillUse(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 		return
 	}
-	if req.Name == "" || len(req.Name) > maxSkillNameLen || strings.Contains(req.Name, "/") || strings.ContainsFunc(req.Name, unicode.IsControl) {
-		writeError(w, http.StatusBadRequest, "a skill name is 1 to 200 bytes with no slash or control character")
+	if req.Name == "" || len(req.Name) > maxSkillNameLen || strings.Contains(req.Name, "/") || strings.ContainsFunc(req.Name, unprintable) {
+		writeError(w, http.StatusBadRequest, "a skill name is 1 to 200 bytes with no slash, control or format character")
 		return
 	}
 	if err := s.recordSkillUse(req.Name); err != nil {

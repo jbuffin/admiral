@@ -247,7 +247,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const known = dirs?.entries.find((d) => d.path === l.dir);
   const scopeLine = l.dir && form.on ? checkoutScopeLine({ event: true, plugin: sourcesForFleet(fleetSources.value, fleetAddress(fleet)).find((s) => s.key === form.on!.source)?.plugin, remotes: known?.remotes }) : null;
   const dirsShown: DirsAnswer | null = dirs && l.dir && !dirs.entries.some((d) => d.path === l.dir) ? { ...dirs, entries: [...dirs.entries, { path: l.dir, name: l.dir, kind: 'checkout', ships_here: 0, remotes: [] }] } : dirs;
-  const listed = new Set(usedSkills(skills?.skills ?? [], uses).map((s) => s.name));
+  const listed = new Set((skills ? usedSkills(skills, uses) : []).map((s) => s.name));
   const skillSel = l.skill.kind === 'skill' && !listed.has(l.skill.name) ? 'custom' : skillValue(l.skill);
 
   const err = error ? { field: errorField(error), text: errorText(error) } : problem ? { field: problem.field, text: problem.message } : null;

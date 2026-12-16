@@ -525,19 +525,39 @@ test('a campaign child launched with its skill is recorded as used', async () =>
 });
 
 test('neither a Commodore launch nor a Just launch is recorded as a skill use', async () => {
-  for (const [button, kind] of [['Launch', 'commodore'], ['Just launch', 'none']] as const) {
-    const posts = serve({ skills: () => json(commodore) });
+  const posts = serve({ skills: () => json({ ...commodore, skills: [installed('commodore'), installed('review')] }) });
+  // The last launch is a skill one: its record shows the channel is live and the earlier two sent nothing.
+  const launches: [() => void, string][] = [
+    [() => fireEvent.click(launch()), 'commodore'],
+    [() => fireEvent.click(screen.getByRole('button', { name: 'Just launch' })), 'none'],
+    [() => (pickReview(), fireEvent.click(launch())), 'skill'],
+  ];
+  for (const [start] of launches) {
     const { onClose } = open();
     await ready();
-
+    await waitFor(() => expect(box().value).toMatch(/commodore/i));
     await waitFor(() => expect(launch().disabled).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: button }));
-
+    start();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(posts.map((p) => p.skill)).toMatchObject([{ kind }]);
-    expect(recorded).toEqual([]);
     cleanup();
   }
+
+  expect(posts.map((p) => (p.skill as { kind: string }).kind)).toEqual(launches.map(([, kind]) => kind));
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'review' } }]));
+});
+
+test('the Commodore skill typed by name is launched and not recorded as a skill use', async () => {
+  const posts = serve({ skills: () => json({ ...commodore, skills: [installed('commodore'), installed('review')] }) });
+  const { onClose } = open();
+  await ready();
+
+  type('commodore');
+  fireEvent.click(option(/^.commodore/));
+  fireEvent.click(launch());
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(posts[0]).toMatchObject({ skill: { kind: 'skill', name: 'commodore' } });
+  expect(recorded).toEqual([]);
 });
 
 test('a launch that was refused is not recorded as a skill use', async () => {

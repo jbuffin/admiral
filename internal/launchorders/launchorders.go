@@ -41,6 +41,8 @@ type Service struct {
 	Latest func() string
 	// FixDone is told each time a dock's fix has ended and the dock is free again.
 	FixDone func(fleet, harness string)
+	// StationOf is the paired station making a request, empty for any other caller.
+	StationOf func(*http.Request) string
 
 	installing sync.Mutex
 	running    map[string]bool       // harness and identity pairs with an install, update or fix in flight

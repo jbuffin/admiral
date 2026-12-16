@@ -236,7 +236,7 @@ The skills a launch on that dock and checkout offers. Answers `{"mark": "/", "sk
 
 ### `GET` and `POST /api/skill-uses` (alias `/api/v1/skill-uses`)
 
-The skills the engineer has launched ships with, kept by the station they opened in `$ADMIRAL_HOME/skill-uses.json`. `GET` answers `{"uses": [{"name": "tdd", "count": 3, "last_used": "2026-12-16T09:30:00Z"}]}`, most recently used first. `POST` with `{"name": "tdd"}` adds one use and answers `204`. The launch dialog posts after a launch with a named skill succeeds, on whichever station the ship started; a Commodore or Just launch posts nothing. The 50 most recently used names are kept. `400`: `name` is empty, over 200 bytes, or holds a control character or a slash.
+The skills the engineer has launched ships with, kept by the home station in `$ADMIRAL_HOME/skill-uses.json`. `GET` answers `{"uses": [{"name": "tdd", "count": 3, "last_used": "2026-12-16T09:30:00Z"}]}`, most recently used first. `POST` with `{"name": "tdd"}` adds one use and answers `204`. The launch dialog posts after a launch with a named skill succeeds. It posts to the home station, wherever the ship started. A Commodore launch (the row or its skill typed by name) or a Just launch posts nothing. The 50 most recently used names are kept. `400`: `name` is empty, over 200 bytes, or holds a control character, a Unicode format character or a slash. `403`: a paired station may not `POST`.
 
 ### `GET /api/commodore/status` (alias `GET /api/v1/commodore/status`)
 

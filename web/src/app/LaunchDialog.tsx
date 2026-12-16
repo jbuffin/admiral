@@ -370,8 +370,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     if (!r) return;
     setClaim(!r.ok && r.held_by && r.held_station ? { by: r.held_by, station: r.held_station, just: s.kind === 'none' } : null);
     if (!r.ok) return setError(r.error);
-    // Not awaited: a use that can't be recorded must not hold up or fail the launch. A slice's skill is the server's pick.
-    if (s.kind === 'skill' && !campaign?.issues && (!campaign || skills)) {
+    // Not awaited: a use that can't be recorded must not hold up or fail the launch. A slice's skill is the server's pick, and so is a child's sent before the skills answer.
+    if (s.kind === 'skill' && s.name !== skills?.commodore.name && !campaign?.issues && (!campaign || skills)) {
       void call('POST', '/skill-uses', { name: s.name }).then((u) => u.ok || console.warn(`Couldn't record the skill use: ${u.error}`));
     }
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });

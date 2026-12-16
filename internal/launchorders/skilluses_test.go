@@ -193,6 +193,31 @@ func TestSkillUsesAllRecordedWhenPostedAtOnce(t *testing.T) {
 	}
 }
 
+func TestSkillUsesAreNotRecordedForAPairedStation(t *testing.T) {
+	f := newFixture(t)
+	mux := http.NewServeMux()
+	(&launchorders.Service{Home: f.home, Config: f.cfg, State: f.state,
+		StationOf: func(r *http.Request) string { return r.Header.Get("X-Test-Station") }}).Routes(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/skill-uses", strings.NewReader(`{"name":"review"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Test-Station", "0123456789abcdef0123456789abcdef")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("POST from a paired station = %d, want 403", resp.StatusCode)
+	}
+	if got := getUses(t, srv.URL); len(got) != 0 {
+		t.Errorf("uses after a paired station's post = %v, want none", got)
+	}
+}
+
 func TestSkillUsesRefuseABadName(t *testing.T) {
 	f := newFixture(t)
 	post := func(body string) int {
@@ -215,6 +240,8 @@ func TestSkillUsesRefuseABadName(t *testing.T) {
 		"a newline":           named("a\nb"),
 		"a NUL":               named("a\x00b"),
 		"a delete character":  named("a\x7fb"),
+		"a bidi override":     named("a\u202eb"),
+		"a zero width space":  named("a\u200bb"),
 	} {
 		if code := post(body); code != http.StatusBadRequest {
 			t.Errorf("POST %s = %d, want 400", what, code)
