@@ -118,3 +118,33 @@ func TestADraftingItemsCodexConversationIsItsRecordedThreadsAfterTheShipIsGone(t
 		t.Errorf("a rollout outside the item's directory = %s, want none", body)
 	}
 }
+
+func TestACodexShipWithNoDirectoryBindsNoRollout(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	elsewhere := f.threadRollout(otherThread)
+	appendTo(t, elsewhere, codexMeta(elsewhere, "/work/elsewhere")+codexLine(1, "another directory's"))
+	f.codexShip("s", "startup", elsewhere)
+	f.dir = ""
+
+	f.wantState("s", "none")
+}
+
+func TestACodexShipSharingItsCheckoutIsNotGivenARolloutBySearch(t *testing.T) {
+	t.Parallel()
+	for name, share := range map[string]func(f *fixture){
+		"with another ship": func(f *fixture) { f.codexShip("b", "startup", f.threadRollout(liveThread)) },
+		"with a crew boat":  func(f *fixture) { f.boats["s"] = []string{"mate"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.codexShip("s", "startup", "")
+			f.options["s"] = ""
+			share(f)
+			f.writeRollout(f.threadRollout(liveThread), codexLine(1, "the other's"))
+
+			f.wantState("s", "none")
+		})
+	}
+}

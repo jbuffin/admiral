@@ -207,7 +207,11 @@ func (s *Service) captureDraftEnd(sess sessionhost.Session) *draftEnd {
 	if raw, cmd, id, ok := s.conversationBinding(sess, d.harness); ok {
 		e.item.Transcript, e.item.StartCmd = raw, cmd
 		if d.harness == "codex" {
-			e.item.Thread, e.item.Dir = id, s.sessionCheckout(sess)
+			e.item.Thread, e.item.Dir = id, CheckoutOf(s.placed(sess))
+			// The worktree may be removed later, and a link into it then resolves to nothing.
+			if real, err := filepath.EvalSymlinks(e.item.Dir); err == nil {
+				e.item.Dir = real
+			}
 		}
 	}
 	return e
@@ -294,12 +298,9 @@ func (s *Service) conversationBinding(sess sessionhost.Session, harness string) 
 		return "", "", "", false
 	}
 	if harness == "codex" {
-		rollouts, err := s.readPaneOption(ctx, pane, "rollouts")
-		if err != nil {
-			return "", "", "", false
-		}
+		src := s.codexSource(func(Ship) (string, error) { return s.readPaneOption(ctx, pane, "rollouts") })
 		hook := transcriptfs.HookPath(raw)
-		path, id, ok := transcriptfs.BindCodex(s.dockConfig(sess.Options["fleet"], harness), hook, s.codexShip(sess, rollouts))
+		path, id, ok := transcriptfs.BindCodex(s.dockConfig(sess.Options["fleet"], harness), hook, CodexShipOf(s.placed(sess), src))
 		if ok && path != hook {
 			raw = "0 bound " + path
 		}
@@ -307,25 +308,4 @@ func (s *Service) conversationBinding(sess sessionhost.Session, harness string) 
 	}
 	_, id, ok = transcriptfs.BindFor(harness, raw, cmd)
 	return raw, cmd, id, ok
-}
-
-// sessionCheckout is CheckoutOf where only the listed session is at hand.
-func (s *Service) sessionCheckout(sess sessionhost.Session) string {
-	if s.Launcher != nil {
-		if worktree, ok := launcher.WorktreeOf(s.Launcher.Home, sess.Name); ok {
-			return worktree
-		}
-	}
-	return sess.Options["dir"]
-}
-
-// codexShip is what binds a Codex rollout to the listed session.
-func (s *Service) codexShip(sess sessionhost.Session, rollouts string) transcriptfs.CodexShip {
-	launched := sess.Options["launched"]
-	sh := transcriptfs.CodexShip{Dir: s.sessionCheckout(sess), Rollouts: sessionhost.ParseRollouts(rollouts)}
-	sh.Launched, _ = time.Parse(time.RFC3339, launched)
-	if s.State != nil {
-		sh.Thread, _ = s.State.CodexThread(sess.Name, launched)
-	}
-	return sh
 }

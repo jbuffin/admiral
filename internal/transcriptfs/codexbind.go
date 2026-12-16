@@ -16,7 +16,9 @@ import (
 // CodexShip is what Admiral knows of a Codex ship when it binds a rollout to it.
 type CodexShip struct {
 	Thread   string // the ship's Codex thread, "" when none was recorded
-	Dir      string // the ship's directory, "" when a record was made without it
+	Dir      string // the ship's directory; "" binds nothing
+	Legacy   bool   // a record made before the directory was kept, so there is none to check
+	Shared   bool   // another Codex runs in the directory, so no search can tell their rollouts apart
 	Launched time.Time
 	Rollouts []string       // the ship's rollouts list, oldest first
 	Zone     *time.Location // whose dates name the rollout folders; nil means local
@@ -90,7 +92,10 @@ func (sh CodexShip) own(codexHome, p string) (string, sessionMeta, bool) {
 	if json.Unmarshal(line, &first) != nil || first.Type != "session_meta" || first.Payload.ID != id {
 		return "", sessionMeta{}, false
 	}
-	return id, first.Payload, sh.Dir == "" || SameDir(sh.Dir, first.Payload.Cwd)
+	if sh.Dir == "" {
+		return id, first.Payload, sh.Legacy
+	}
+	return id, first.Payload, SameDir(sh.Dir, first.Payload.Cwd)
 }
 
 // SameDir reports whether a and b name one directory, through links.
@@ -109,7 +114,7 @@ func SameDir(a, b string) bool {
 
 // search is the one top-level thread started in the ship's directory since its launch; two are no answer.
 func (sh CodexShip) search(codexHome string) (path, id string, ok bool) {
-	if sh.Dir == "" || sh.Launched.IsZero() {
+	if sh.Dir == "" || sh.Shared || sh.Launched.IsZero() {
 		return "", "", false
 	}
 	zone := sh.Zone
@@ -125,18 +130,17 @@ func (sh CodexShip) search(codexHome string) (path, id string, ok bool) {
 		for _, d := range days {
 			entries, _ := os.ReadDir(d)
 			for _, e := range entries {
-				if e.IsDir() {
-					next = append(next, filepath.Join(d, e.Name()))
+				p := filepath.Join(d, e.Name())
+				rel, err := filepath.Rel(sessions, p)
+				rel = filepath.ToSlash(rel)
+				if err == nil && e.IsDir() && rel >= from[:min(len(rel), len(from))] {
+					next = append(next, p)
 				}
 			}
 		}
 		days = next
 	}
 	for _, day := range days {
-		rel, err := filepath.Rel(sessions, day)
-		if err != nil || filepath.ToSlash(rel) < from {
-			continue
-		}
 		entries, _ := os.ReadDir(day)
 		for _, e := range entries {
 			p := filepath.Join(day, e.Name())

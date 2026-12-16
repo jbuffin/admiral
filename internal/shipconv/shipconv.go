@@ -84,8 +84,9 @@ type Service struct {
 	liveReadEvery time.Duration
 	observers     map[string]*observer
 
-	threads  codexThreads            // where each Codex ship's thread is recorded
-	rollouts func(ships.Ship) string // tests replace the pane's rollouts list, which needs a live tmux
+	threads  codexThreads                     // where each Codex ship's thread is recorded
+	rollouts func(ships.Ship) (string, error) // tests replace the pane's rollouts list, which needs a live tmux
+	peers    func() []ships.Ship              // tests replace the ships with a session, which needs the host
 
 	// Tests set these delays short; zero keeps the production value.
 	pollEvery, findEvery, relocateEvery, reconcileEvery, uiRetry time.Duration
@@ -305,12 +306,21 @@ func bindRecorded(harness, raw, startCmd, configDir string, codex transcriptfs.C
 
 // codexShip is what binds a Codex rollout to the ship.
 func (s *Service) codexShip(sh ships.Ship) transcriptfs.CodexShip {
-	c := transcriptfs.CodexShip{Dir: ships.CheckoutOf(sh), Rollouts: sessionhost.ParseRollouts(s.rolloutsOf(sh))}
-	c.Launched, _ = time.Parse(time.RFC3339, sh.Launched)
-	if threads := s.threadStore(); threads != nil {
-		c.Thread, _ = threads.CodexThread(sh.Session, sh.Launched)
+	src := ships.CodexSource{Rollouts: s.rollouts, Ships: s.peers}
+	if src.Rollouts == nil {
+		src.Rollouts = func(sh ships.Ship) (string, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			return s.Ships.Rollouts(ctx, sh.Session)
+		}
 	}
-	return c
+	if src.Ships == nil {
+		src.Ships = s.Ships.SessionShips
+	}
+	if threads := s.threadStore(); threads != nil {
+		src.Thread = threads.CodexThread
+	}
+	return ships.CodexShipOf(sh, src)
 }
 
 func (s *Service) threadStore() codexThreads {
@@ -318,24 +328,6 @@ func (s *Service) threadStore() codexThreads {
 		return s.Ships.State
 	}
 	return s.threads
-}
-
-// rolloutsOf reads the ship's @admiral-rollouts.
-func (s *Service) rolloutsOf(sh ships.Ship) string {
-	if s.rollouts != nil {
-		return s.rollouts(sh)
-	}
-	row, _ := s.rowOf(sh.Session)
-	if row.PaneID == "" {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	raw, err := s.Ships.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(row.PaneID)), "rollouts")
-	if err != nil {
-		return ""
-	}
-	return raw
 }
 
 // locateCrew has no start command to bind the boat's path to, since the path comes from a hook payload
@@ -511,7 +503,7 @@ func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, thread, di
 	if !found {
 		return encodePage(http.StatusOK, page)
 	}
-	codex := transcriptfs.CodexShip{Thread: thread, Dir: dir}
+	codex := transcriptfs.CodexShip{Thread: thread, Dir: dir, Legacy: thread == "" && dir == ""}
 	if thread == "" { // an item with no recorded thread: its own path, checked against its first line
 		codex.Rollouts = []string{transcriptfs.HookPath(raw)}
 	}

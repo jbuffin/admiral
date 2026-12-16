@@ -70,6 +70,24 @@ func TestLiveRecordsOnlyATopLevelThreadInTheShipsDirectory(t *testing.T) {
 	}
 }
 
+func TestLiveRecordsNoThreadTheServerDidNotAttachTo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	fake := newLiveFake(t)
+	fake.threadFacts(liveThread, f.dir, "")
+	fake.facts[liveThread] += `,"id":"` + otherThread + `"` // the answer names another thread
+	fake.threadFacts(otherThread, f.dir, "")
+	f.liveShip(fake, false)
+	f.startLive()
+	eventually(t, "the thread/resume answer that names another thread", func() bool { return fake.resumes() >= 1 })
+
+	fake.setLoaded(liveThread, otherThread)
+	fake.push(startedFrame(otherThread, ""))
+	if got := f.recorded(); got != otherThread {
+		t.Fatalf("first thread recorded = %s, want only %s, never one the answer did not name", got, otherThread)
+	}
+}
+
 func TestLiveRecordsTheThreadOfAShipInASymlinkedWorktree(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -140,4 +158,17 @@ func TestLiveKeepsTheObserverWhenTheThreadMovesAheadOfTheHook(t *testing.T) {
 	if got := fake.resumedThreads(); len(got) != 2 || got[1] != otherThread {
 		t.Errorf("resumed %v, want the first thread, then the new one only", got)
 	}
+
+	// The new thread's first prompt fires the hook.
+	moved := f.threadRollout(otherThread)
+	f.writeRollout(moved, codexLines(1, 1))
+	f.setOption("s", "startup", moved)
+	if w, ok, none := f.svc.locate("s"); !ok || none || w.path != moved || w.id != otherThread {
+		t.Errorf("after the hook caught up, the view binds %q %q, want the new thread's rollout", w.path, w.id)
+	}
+
+	fake.push(startedFrame("00000000-0000-4000-8000-0000000000c3", `,"source":{"subAgent":{"thread_spawn":{}}}`))
+	fake.push(`{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg-after","text":"after the sub-agent","phase":"final_answer"},"threadId":"` + otherThread + `","turnId":"t2"}}`)
+	v.next("the message after the sub-agent's frame")
+	f.wantThread(otherThread)
 }

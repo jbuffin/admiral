@@ -106,7 +106,11 @@ func newFixture(t *testing.T) *fixture {
 				sh.Dir, sh.Launched = f.dir, codexLaunched
 			}
 			for _, name := range f.boats[session] {
-				sh.Crew = append(sh.Crew, ships.CrewBoat{Name: name, Conversation: true})
+				boat := ships.CrewBoat{Name: name, Conversation: true}
+				if h == "codex" {
+					boat.Harness, boat.Dir = h, f.dir
+				}
+				sh.Crew = append(sh.Crew, boat)
 			}
 			return sh, ok
 		},
@@ -118,10 +122,21 @@ func newFixture(t *testing.T) *fixture {
 		},
 	}
 	f.svc.threads = f.threads
-	f.svc.rollouts = func(sh ships.Ship) string {
+	f.svc.rollouts = func(sh ships.Ship) (string, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		return f.lists[sh.Session]
+		return f.lists[sh.Session], nil
+	}
+	f.svc.peers = func() []ships.Ship {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		var out []ships.Ship
+		for name, h := range f.harness {
+			if h == "codex" {
+				out = append(out, ships.Ship{Session: name, Harness: h, Dir: f.dir})
+			}
+		}
+		return out
 	}
 	f.svc.pollEvery, f.svc.findEvery, f.svc.relocateEvery = 20*time.Millisecond, fixtureDelay, fixtureDelay
 	f.svc.reconcileEvery, f.svc.uiRetry = fixtureDelay, fixtureDelay

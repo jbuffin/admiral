@@ -301,7 +301,7 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 // recordThread keeps the thread the ship's own server attached to, unless it is a sub-agent's or runs elsewhere.
 func (s *Service) recordThread(o *observer, conn *codexlive.Conn) {
 	threads := s.threadStore()
-	if threads == nil || conn.Info.Parent != "" || !transcriptfs.SameDir(o.dir, conn.Info.Cwd) {
+	if threads == nil || conn.Info.ID != conn.Thread || conn.Info.Parent != "" || !transcriptfs.SameDir(o.dir, conn.Info.Cwd) {
 		return
 	}
 	if err := threads.SetCodexThread(o.session, o.launched, conn.Thread); err != nil {

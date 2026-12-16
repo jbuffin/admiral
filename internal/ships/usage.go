@@ -115,7 +115,7 @@ func (s *Service) transcriptUsage(ctx context.Context, sess sessionhost.Session,
 		f = &paneFacts{}
 	}
 	if cfg := s.dockConfig(fleet, harness); cfg != "" {
-		ex.Own = ownFigures(ctx, harness, cfg, s.sessionCheckout(sess), f)
+		ex.Own = ownFigures(ctx, harness, cfg, CheckoutOf(s.placed(sess)), f)
 	}
 	for _, c := range sess.Crew {
 		b := usage.Boat{Name: c.Name, Harness: c.Harness}

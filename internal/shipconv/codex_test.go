@@ -71,15 +71,6 @@ func (f *fixture) codexRollout(name string) string {
 	return filepath.Join(f.codex, "sessions", "2026", "11", "11", "rollout-2026-11-11T15-22-11-"+id+".jsonl")
 }
 
-// ownThread records the thread path names as the ship's, so no search stands in for it.
-func (f *fixture) ownThread(name, path string) {
-	f.t.Helper()
-	id, _ := transcriptfs.CodexThreadID(path)
-	if err := f.threads.SetCodexThread(name, codexLaunched, id); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
 // codexShip adds a Codex ship whose SessionStart hook recorded path. A Codex launch has no --session-id to bind the path to.
 func (f *fixture) codexShip(name, source, path string) {
 	f.mu.Lock()
@@ -299,7 +290,6 @@ func TestCodexSessionStartOptionWithAPathOutsideSessionsPushesNothing(t *testing
 	outside := filepath.Join(t.TempDir(), "rollout-2026-11-11T15-22-11-"+sid+".jsonl")
 	appendTo(t, outside, codexMeta(outside, f.dir)+codexLines(1, 1))
 	f.codexShip("s", "startup", outside)
-	f.ownThread("s", outside)
 	f.writeRollout(f.codexRollout("ours"), codexLines(1, 1))
 	f.codexShip("ok", "startup", f.codexRollout("ours"))
 	sub := dial(t, serve(t, f))
@@ -350,7 +340,6 @@ func TestTailsOfACodexShipWithARefusedRolloutStayBlank(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "rollout-2026-11-11T15-22-11-"+sid+".jsonl")
 	appendTo(t, outside, codexMeta(outside, f.dir)+codexAssistantLine(1, "Not ours."))
 	f.codexShip("alpha", "startup", outside)
-	f.ownThread("alpha", outside)
 	f.writeRollout(f.codexRollout("ours"), codexAssistantLine(1, "Ours."))
 	f.codexShip("beta", "startup", f.codexRollout("ours"))
 	tails := tailsOf(f)
