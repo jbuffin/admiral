@@ -1235,18 +1235,21 @@ async function recordBoatTranscript(a: Admiral, ship: LaunchedShip, name: string
 /** The one thread the fake app-server holds under `FAKE_APP_SERVER=protocol`, which the Codex boat's rollout names. */
 export const FAKE_CODEX_THREAD = '0199c0de-0000-7000-8000-000000000001';
 
-/** `seedBoatTranscript` for a Codex boat under zulu: a rollout under the Codex home's `sessions/`. */
+/** `seedBoatTranscript` for a Codex boat under zulu; a rollout restarts its observer, so this returns once the new one has resumed. */
 export async function seedCodexBoatTranscript(a: Admiral, ship: LaunchedShip, name: string) {
   const dir = join(realpathSync(a.home), 'identity', 'zulu-codex', 'sessions', '2026', '12', '16');
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `rollout-2026-12-16T00-00-00-${FAKE_CODEX_THREAD}.jsonl`);
   const timestamp = '2026-12-16T00:00:00.000Z';
   writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { id: FAKE_CODEX_THREAD, cwd: join(realpathSync(a.home), 'proj'), timestamp } }) + '\n');
+  await expect.poll(() => boatResumes(a, ship, name)).toBeGreaterThanOrEqual(1);
+  const before = boatResumes(a, ship, name);
   await recordBoatTranscript(a, ship, name, file);
+  await expect.poll(() => boatResumes(a, ship, name)).toBeGreaterThan(before);
 }
 
 /** How many `thread/resume` calls the boat's fake app-server has answered: one line each in `app-server-resumed`. */
-export const boatResumes = (a: Admiral, ship: LaunchedShip, name: string) => {
+const boatResumes = (a: Admiral, ship: LaunchedShip, name: string) => {
   const f = join(boatDir(a, ship, name), 'app-server-resumed');
   return existsSync(f) ? readFileSync(f, 'utf8').split('\n').length - 1 : 0;
 };

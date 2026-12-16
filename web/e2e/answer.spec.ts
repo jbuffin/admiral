@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { askBoat, boatAskResolved, boatOf, boatReceived, boatResumes, chip, launchCrew, launchShip, line, appendLines, received, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
+import { askBoat, boatAskResolved, boatOf, boatReceived, chip, launchCrew, launchShip, line, appendLines, received, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
 
 const button = (page: Page, name: string) => viewPanel(page).getByRole('button', { name, exact: true });
 const terminalCard = (page: Page) => viewPanel(page).getByText('Answer this in the terminal');
@@ -150,10 +150,7 @@ test('a Codex crew boat\'s question reaches an answer card for that boat, throug
   setState(admiral, ship, 'working');
   await launchCrew(admiral, ship, 'scout', 'reviewer', ['bracketedpaste'], { harness: 'codex' });
 
-  // Recording the rollout makes the server attach again, so the question waits for that second attach.
-  await expect.poll(() => boatResumes(admiral, ship, 'scout')).toBeGreaterThanOrEqual(1);
   await seedCodexBoatTranscript(admiral, ship, 'scout');
-  await expect.poll(() => boatResumes(admiral, ship, 'scout')).toBeGreaterThanOrEqual(2);
   askBoat(admiral, ship, 'scout', [{ id: 'harbor', header: 'Harbor', question: 'Which harbor?', isSecret: false, options: [{ label: 'Lisbon', description: '' }, { label: 'Bergen', description: '' }] }]);
   await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('needs_you');
   await open(page, admiral, ship);
