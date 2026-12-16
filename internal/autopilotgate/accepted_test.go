@@ -188,6 +188,18 @@ func TestCheckScoutFollowsTheFleetsAcceptanceOnCodexAndCopilot(t *testing.T) {
 	}
 }
 
+// A harness with no risk list has nothing to accept, so acceptance never stands in for its guards.
+func TestCheckScoutRefusesAHarnessWithNeitherAScoutGuardNorRisksToAccept(t *testing.T) {
+	home := t.TempDir()
+	fleet := judgedFleet(t, home, "harbor-7")
+	fleet.Harnesses = append(fleet.Harnesses, config.Harness{Name: "gemini"})
+	seed(t, home, "harbor-7", "gemini", "1.0.0", yes())
+	seedScout(t, home, "harbor-7", "gemini", "1.0.0", true)
+	if err := autopilotgate.CheckScout(home, fleet, "gemini"); err == nil {
+		t.Error("CheckScout passed gemini")
+	}
+}
+
 func TestAnAcceptanceCountsOnlyOnThePlatformItWasGivenOn(t *testing.T) {
 	for _, c := range []struct{ given, launching string }{{"darwin", "windows"}, {"windows", "darwin"}} {
 		for _, h := range []string{"codex", "copilot"} {
