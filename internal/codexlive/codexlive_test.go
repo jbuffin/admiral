@@ -230,6 +230,16 @@ func TestThreadComesFromTheRolloutNameWhenSeveralAreLoaded(t *testing.T) {
 	}
 }
 
+func TestThreadComesFromAWindowsRolloutPath(t *testing.T) {
+	f := newFake(t, threadA, threadB)
+	cfg := f.cfg()
+	cfg.Rollout = `C:\Users\First Last\.codex\sessions\2026\11\11\rollout-2026-11-11T16-35-51-` + threadB + ".jsonl"
+	c, err := connect(t, cfg)
+	if err != nil || c.Thread != threadB {
+		t.Fatalf("connect = %v, %v, want thread %s from the rollout file name", c, err, threadB)
+	}
+}
+
 func TestShipWithNoTranscriptStillConnects(t *testing.T) {
 	f := newFake(t, threadA)
 	c, err := connect(t, f.cfg())

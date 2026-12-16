@@ -95,15 +95,20 @@ func panes(t *testing.T, factory Factory, bot string) {
 
 		paths := []string{"/h/First Last/a.jsonl", "/h/First Last/b.jsonl"}
 		r.set(sessionhost.PaneTarget(s.pane), set("rollouts", sessionhost.AppendRollout(sessionhost.AppendRollout("", paths[0]), paths[1])))
-		if got := sessionhost.ParseRollouts(r.own(s.pane, "rollouts")); !slices.Equal(got, paths) {
-			t.Errorf("rollouts read back = %q, want %q", got, paths)
+		raw, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(s.pane), "rollouts")
+		if got := sessionhost.ParseRollouts(raw); err != nil || !slices.Equal(got, paths) {
+			t.Errorf("rollouts read back = %q, %v; want %q", got, err, paths)
 		}
 
 		boats := []sessionhost.ClosedBoat{{Name: "scout", Harness: "codex", Path: paths[0]}}
 		r.set(sessionhost.SessionTarget(s.name), set(sessionhost.OptClosedCrew, sessionhost.AppendClosed("", boats)))
-		raw, err := r.h.ReadOption(r.ctx, sessionhost.SessionTarget(s.name), sessionhost.OptClosedCrew)
-		if got := sessionhost.ParseClosed(raw); err != nil || !slices.Equal(got, boats) {
-			t.Errorf("closed crew read back = %+v, %v; want %+v", got, err, boats)
+		sessions, err := r.h.ReadSessions(r.ctx)
+		i := slices.IndexFunc(sessions, func(ss sessionhost.Session) bool { return ss.Name == s.name })
+		if err != nil || i < 0 {
+			t.Fatalf("ReadSessions = %v, want the ship %q", err, s.name)
+		}
+		if got := sessionhost.ParseClosed(sessions[i].Options[sessionhost.OptClosedCrew]); !slices.Equal(got, boats) {
+			t.Errorf("closed crew read back = %+v, want %+v", got, boats)
 		}
 	})
 

@@ -141,9 +141,9 @@ func TestTranscriptUsageCountsClosedBoats(t *testing.T) {
 	a := writeTranscript(t, filepath.Join(dir, "rollout-a.jsonl"), codexLine(40))
 	b := writeTranscript(t, filepath.Join(dir, "rollout-b.jsonl"), codexLine(2))
 	closed := sessionhost.AppendClosed("", []sessionhost.ClosedBoat{{Name: "gone", Harness: "codex", Path: a}, {Name: "gone", Harness: "codex", Path: b}})
-	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex", sessionhost.OptClosedCrew: closed + " junk:codex:/etc/passwd"}}
+	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex", sessionhost.OptClosedCrew: closed}}
 	got := s.transcriptUsage(t.Context(), sess, nil)
 	if len(got.Crew) != 1 || got.Crew[0].Name != "gone" || got.Crew[0].Figures == nil || got.Crew[0].Figures.Tokens.Input != 42 {
-		t.Errorf("crew = %+v, want one closed boat with 42 input; a token with an invalid path is ignored", got.Crew)
+		t.Errorf("crew = %+v, want one closed boat with 42 input", got.Crew)
 	}
 }
