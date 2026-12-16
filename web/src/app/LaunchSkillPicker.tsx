@@ -4,6 +4,7 @@ import { bareSkillName, sameChoice, skillOptions, type SkillChoice, type SkillsA
 const LIST_MAX = 264;
 // About four rows: a list this tall stays below the box though there is more room above.
 const LIST_ENOUGH = 186;
+// Keep equal to the offset in .skill-drop (shell.css).
 const GAP = 4;
 
 interface Placement {
@@ -51,6 +52,7 @@ export function LaunchSkillPicker({ answer, value, blank, typed, warning, failur
   const [at, setAt] = useState<Placement | null>(null);
   const rows = answer ? skillOptions(answer, typed ?? '') : [];
   const shown = open && rows.length > 0;
+  const rowKeys = rows.map((r) => `${r.choice.kind}:${r.label}`).join();
   const listId = `${id}-list`;
 
   const show = () => {
@@ -67,19 +69,13 @@ export function LaunchSkillPicker({ answer, value, blank, typed, warning, failur
     vv?.addEventListener('resize', measure);
     vv?.addEventListener('scroll', measure);
     window.addEventListener('resize', measure);
-    document.addEventListener('scroll', measure, true);
     return () => {
       vv?.removeEventListener('resize', measure);
       vv?.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
-      document.removeEventListener('scroll', measure, true);
     };
-  }, [shown, rows.length]);
-
-  // The sheet is bottom-anchored, so a line mounting or unmounting below the box moves it with no resize event: measure after every render while open.
-  useLayoutEffect(() => {
-    if (shown && input.current) setAt((cur) => same(cur, place(input.current!, rows.length)));
-  });
+    // The list scrolls with the form, so measuring on a scroll or an unrelated render would only resize or flip it under the finger.
+  }, [shown, rowKeys]);
 
   useEffect(() => {
     if (!shown) return;
