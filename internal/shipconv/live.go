@@ -3,6 +3,7 @@ package shipconv
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 const reconcileEvery = 500 * time.Millisecond
@@ -21,6 +23,7 @@ const reconcileEvery = 500 * time.Millisecond
 // observer is the one connection to a running Codex ship's app-server, shared by every view of the ship.
 type observer struct {
 	session, launched string
+	dir               string // the ship's directory
 	sock, startCmd    string
 	rollout           string // the recorded rollout this observer picked its thread by; a new one means the TUI moved on
 	prefer            string // the thread the server last told of, kept across reconnects; only observe reads it
@@ -158,7 +161,8 @@ func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
 			reads[k] = r
 		}
 		if o := have[k]; o != nil {
-			if o.sock == r.sock && o.startCmd == r.startCmd && o.rollout == r.rollout {
+			// No rollout bound is the recorded thread having moved ahead of the hook: the observer keeps what it was told.
+			if o.sock == r.sock && o.startCmd == r.startCmd && (o.rollout == r.rollout || r.rollout == "") {
 				continue
 			}
 			s.mu.Lock()
@@ -170,7 +174,7 @@ func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
 			continue
 		}
 		octx, cancel := context.WithCancel(ctx)
-		o := &observer{session: sh.Session, launched: sh.Launched, sock: r.sock, startCmd: r.startCmd, rollout: r.rollout, cancel: cancel, perms: permlog.NewCodexTracker()}
+		o := &observer{session: sh.Session, launched: sh.Launched, dir: ships.CheckoutOf(sh), sock: r.sock, startCmd: r.startCmd, rollout: r.rollout, cancel: cancel, perms: permlog.NewCodexTracker()}
 		s.mu.Lock()
 		s.observers[k] = o
 		s.mu.Unlock()
@@ -249,6 +253,7 @@ func moved(frame []byte, current string) string {
 // serveObserved serves one connection; it reports whether it ended to follow the TUI to another thread.
 func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexlive.Conn) (switched bool) {
 	defer conn.Close()
+	s.recordThread(o, conn)
 	live := conversation.NewLive(conversation.Options{}, conn.Thread)
 	live.Apply(conn.Resume)
 	s.mu.Lock()
@@ -290,6 +295,17 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 		}
 		s.mu.Unlock()
 		s.signal(o, live)
+	}
+}
+
+// recordThread keeps the thread the ship's own server attached to, unless it is a sub-agent's or runs elsewhere.
+func (s *Service) recordThread(o *observer, conn *codexlive.Conn) {
+	threads := s.threadStore()
+	if threads == nil || conn.Info.Parent != "" || !transcriptfs.SameDir(o.dir, conn.Info.Cwd) {
+		return
+	}
+	if err := threads.SetCodexThread(o.session, o.launched, conn.Thread); err != nil {
+		log.Printf("admiral: ship %s: its Codex thread cannot be recorded: %v", o.session, err)
 	}
 }
 

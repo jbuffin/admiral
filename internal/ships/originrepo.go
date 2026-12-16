@@ -40,8 +40,8 @@ func (s *Service) originRepo(dir string) string {
 	return slug
 }
 
-// checkoutOf is where a ship works: its worktree when it has one, else its dir.
-func checkoutOf(sh Ship) string {
+// CheckoutOf is where a ship works: its worktree when it has one, else its dir.
+func CheckoutOf(sh Ship) string {
 	if sh.Worktree != "" {
 		return sh.Worktree
 	}

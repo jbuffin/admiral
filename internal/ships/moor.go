@@ -263,7 +263,7 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 			Station: s.StationID, Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, OrderStation: r.OrderStation, LaunchingStation: r.LaunchingStation, LaunchingFleet: r.LaunchingFleet, URL: r.URL, Issues: r.Issues, Title: r.Title, Link: r.Link, Titled: true, Via: r.Via, Chat: r.Chat, Routine: r.Routine, Commitment: r.Commitment, Round: r.Round, Launched: r.Launched, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched), PRs: prs[i], MooredAt: mooringID(r), ReadySeen: seen[i], Stale: polls[i].stale, Waiting: polls[i].waiting, NoResume: !moor.ValidResume(r.Resume), AutoMerge: r.AutoMerge,
 			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}}
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, r.Session)
-		sh.OriginRepo = s.originRepo(checkoutOf(sh))
+		sh.OriginRepo = s.originRepo(CheckoutOf(sh))
 		sh.Fix = polls[i].fix
 		if sh.OpenDir = sh.Worktree; sh.OpenDir == "" {
 			var open []string

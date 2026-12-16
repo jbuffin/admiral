@@ -204,8 +204,11 @@ func (s *Service) captureDraftEnd(sess sessionhost.Session) *draftEnd {
 	if e.item.Name == "" {
 		e.item.Name = sess.Name
 	}
-	if raw, cmd, _, ok := s.conversationBinding(sess, d.harness); ok {
+	if raw, cmd, id, ok := s.conversationBinding(sess, d.harness); ok {
 		e.item.Transcript, e.item.StartCmd = raw, cmd
+		if d.harness == "codex" {
+			e.item.Thread, e.item.Dir = id, s.sessionCheckout(sess)
+		}
 	}
 	return e
 }
@@ -277,7 +280,7 @@ func (s *Service) mooredDraftEnd(session, first string) *draftEnd {
 func (s *Service) dropDrafting(session, first string) { s.drafters.Delete(draftKey(session, first)) }
 
 // conversationBinding is the ship's transcript option and start command, only when the start command binds the option to the conversation it gave the harness.
-// Nothing binds a Codex ship's path to its launch, so a valid hook-written path is kept as shipconv takes it.
+// A Codex launch gives no id, so its rollout binds as BindCodex says and the option returned names the bound one.
 func (s *Service) conversationBinding(sess sessionhost.Session, harness string) (raw, startCmd, id string, ok bool) {
 	if sess.PaneID == "" {
 		return "", "", "", false
@@ -291,9 +294,38 @@ func (s *Service) conversationBinding(sess sessionhost.Session, harness string) 
 		return "", "", "", false
 	}
 	if harness == "codex" {
-		parts := strings.SplitN(raw, " ", 3)
-		return raw, cmd, "", len(parts) == 3 && sessionhost.ValidTranscriptPath(parts[2])
+		rollouts, err := s.readPaneOption(ctx, pane, "rollouts")
+		if err != nil {
+			return "", "", "", false
+		}
+		hook := transcriptfs.HookPath(raw)
+		path, id, ok := transcriptfs.BindCodex(s.dockConfig(sess.Options["fleet"], harness), hook, s.codexShip(sess, rollouts))
+		if ok && path != hook {
+			raw = "0 bound " + path
+		}
+		return raw, cmd, id, ok
 	}
 	_, id, ok = transcriptfs.BindFor(harness, raw, cmd)
 	return raw, cmd, id, ok
+}
+
+// sessionCheckout is CheckoutOf where only the listed session is at hand.
+func (s *Service) sessionCheckout(sess sessionhost.Session) string {
+	if s.Launcher != nil {
+		if worktree, ok := launcher.WorktreeOf(s.Launcher.Home, sess.Name); ok {
+			return worktree
+		}
+	}
+	return sess.Options["dir"]
+}
+
+// codexShip is what binds a Codex rollout to the listed session.
+func (s *Service) codexShip(sess sessionhost.Session, rollouts string) transcriptfs.CodexShip {
+	launched := sess.Options["launched"]
+	sh := transcriptfs.CodexShip{Dir: s.sessionCheckout(sess), Rollouts: sessionhost.ParseRollouts(rollouts)}
+	sh.Launched, _ = time.Parse(time.RFC3339, launched)
+	if s.State != nil {
+		sh.Thread, _ = s.State.CodexThread(sess.Name, launched)
+	}
+	return sh
 }

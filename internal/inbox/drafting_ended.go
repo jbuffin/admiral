@@ -46,7 +46,7 @@ func WriteDraftingEnded(home string, d DraftingEnded) (string, error) {
 
 // withoutBinding is the object as a client may see it.
 func (d DraftingEnded) withoutBinding() DraftingEnded {
-	d.Transcript, d.StartCmd = "", ""
+	d.Transcript, d.StartCmd, d.Thread, d.Dir = "", "", "", ""
 	return d
 }
 
