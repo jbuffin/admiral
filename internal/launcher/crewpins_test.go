@@ -19,7 +19,8 @@ type pinRig struct {
 func newPinRig(t *testing.T, fleetEnv map[string]string) *pinRig {
 	t.Helper()
 	identity := t.TempDir()
-	env := map[string]string{"CLAUDE_CONFIG_DIR": identity}
+	// An empty Copilot home, or the Commodore plugin installed on this machine renames a copilot launch's skill.
+	env := map[string]string{"CLAUDE_CONFIG_DIR": identity, "COPILOT_HOME": t.TempDir()}
 	for k, v := range fleetEnv {
 		env[k] = v
 	}
