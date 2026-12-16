@@ -307,8 +307,11 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 			s.LiveFrame(o.key(), frame)
 		}
 		if evs := o.perms.Frame(frame); len(evs) > 0 && s.Permissions != nil {
-			for i := range evs { // the launch line names the ship's harness, which a boat's may not be
-				evs[i].Crew, evs[i].Harness = o.crew, "codex"
+			for i := range evs {
+				evs[i].Crew = o.crew
+				if evs[i].Ev == "ask" { // the launch line names the ship's harness, which a boat's may not be
+					evs[i].Harness = "codex"
+				}
 			}
 			s.Permissions(o.session, evs)
 		}

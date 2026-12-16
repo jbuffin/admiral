@@ -171,7 +171,11 @@ func (s *Service) Login(name string) string {
 	}
 	harness := sh.Harness
 	if crew != "" {
-		harness = "codex" // only a Codex boat has live figures, whatever its ship runs
+		i := slices.IndexFunc(sh.Crew, func(b CrewBoat) bool { return b.Name == crew })
+		if i < 0 {
+			return ""
+		}
+		harness = sh.Crew[i].Harness
 	}
 	return s.dockConfig(sh.Fleet, harness)
 }

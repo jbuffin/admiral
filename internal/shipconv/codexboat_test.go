@@ -166,6 +166,31 @@ func TestLiveRemovingACrewBoatEndsOnlyItsObserver(t *testing.T) {
 	}
 }
 
+func TestLiveRelaunchingACrewBoatReplacesItsObserver(t *testing.T) {
+	t.Parallel()
+	f, ship, boat := liveShipAndBoat(t, nil)
+
+	ship.mu.Lock()
+	sh := ship.running[0]
+	sh.Crew = slices.Clone(sh.Crew)
+	sh.Crew[0].Launched = "2026-11-11T16:00:00Z"
+	ship.running = []ships.Ship{sh}
+	ship.mu.Unlock()
+
+	eventually(t, "the old observer gone and a new one attached", func() bool {
+		boat.mu.Lock()
+		closed := boat.closed
+		boat.mu.Unlock()
+		return closed >= 1 && boat.resumes() >= 2
+	})
+	f.servingBoat(boat)
+	ship.mu.Lock()
+	defer ship.mu.Unlock()
+	if ship.closed != 0 {
+		t.Errorf("the ship's observer disconnected %d times, want none", ship.closed)
+	}
+}
+
 func TestLiveQuestionOnACrewBoatsServerIsTheBoatsOwn(t *testing.T) {
 	t.Parallel()
 	type told struct {
@@ -238,6 +263,13 @@ func TestLiveApprovalsOnACrewBoatsServerReachThePermissionLogUnderTheBoat(t *tes
 			recs[1].Crew == "mate" && recs[1].Call.Command == "ls" && recs[1].By == permlog.Reviewer
 	})
 	eventually(t, "nothing left pending", func() bool { return !f.svc.ApprovalPending("s", "mate") })
+	mu.Lock()
+	defer mu.Unlock()
+	for _, e := range evs {
+		if want := map[string]string{"ask": "codex"}[e.Ev]; e.Harness != want {
+			t.Errorf("%s line's harness = %q, want %q", e.Ev, e.Harness, want)
+		}
+	}
 }
 
 func TestLiveFramesOfACrewBoatReachTheUsageSinkUnderItsOwnKey(t *testing.T) {

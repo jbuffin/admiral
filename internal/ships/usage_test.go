@@ -107,7 +107,8 @@ func figs() *usage.Figures {
 type claudeShipHost struct{ sessionhost.SessionHost }
 
 func (claudeShipHost) Snapshot() ([]sessionhost.Session, map[string]bool) {
-	return []sessionhost.Session{{Name: "a-1", Options: map[string]string{"name": "a-1", "fleet": "work", "harness": "claude"}}}, nil
+	return []sessionhost.Session{{Name: "a-1", Options: map[string]string{"name": "a-1", "fleet": "work", "harness": "claude"},
+		Crew: []sessionhost.Crew{{Name: "mate", Harness: "codex"}, {Name: "scribe", Harness: "claude"}}}}, nil
 }
 
 func TestACodexBoatsKeyResolvesToItsShipsCodexLogin(t *testing.T) {
@@ -116,9 +117,14 @@ func TestACodexBoatsKeyResolvesToItsShipsCodexLogin(t *testing.T) {
 		{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/srv/claude"}},
 		{Name: "codex", Env: map[string]string{"CODEX_HOME": "/srv/codex"}}}}}}
 	s := &Service{Host: claudeShipHost{}, State: &state.Store{}, Launcher: &launcher.Launcher{Config: func() *config.Config { return cfg }}}
-	want := config.IdentityDir("codex", map[string]string{"CODEX_HOME": "/srv/codex"})
-	if got := s.Login("a-1/crew/mate"); got != want || got == "" {
-		t.Errorf("Login = %q, want the fleet's Codex login %q", got, want)
+	for name, want := range map[string]string{
+		"a-1/crew/mate":   config.IdentityDir("codex", map[string]string{"CODEX_HOME": "/srv/codex"}),
+		"a-1/crew/scribe": config.IdentityDir("claude", map[string]string{"CLAUDE_CONFIG_DIR": "/srv/claude"}),
+		"a-1/crew/gone":   "",
+	} {
+		if got := s.Login(name); got != want {
+			t.Errorf("Login(%s) = %q, want the boat's own harness login %q", name, got, want)
+		}
 	}
 }
 
