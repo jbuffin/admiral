@@ -57,6 +57,7 @@ test('Arrow keys move the active row and stop at the ends, and Enter picks it', 
   render(<Picker onPick={onPick} />);
   fireEvent.keyDown(box(), { key: 'ArrowDown' });
   const rows = screen.getAllByRole('option');
+  expect(rows.map((r) => r.textContent)).toEqual(['Commodorenot installed', '/grillGrill the plan', 'Just launch']);
 
   fireEvent.keyDown(box(), { key: 'ArrowDown' });
   expect(box().getAttribute('aria-activedescendant')).toBe(rows[2]!.id);

@@ -65,7 +65,7 @@ beforeEach(() => {
       if (path.endsWith('/harness-capabilities')) return json({ fleets: proven });
       if (path.endsWith('/launch-orders/dirs')) return json({ entries: [{ path: '/h/proj', name: 'proj', kind: 'checkout', ships_here: 0 }], selected: null, clone: null });
       if (path.includes('/launch-orders/skills')) return json({ mark: '/', commodore: { found: false, name: '' }, skills });
-      if (path.endsWith('/skill-uses')) return json({ uses });
+      if (method === 'GET' && path.endsWith('/skill-uses')) return json({ uses });
       if (path.endsWith('/runs')) return json({ runs: [] });
       if (method === 'GET' && path.endsWith('/routines')) return json({ routines, zone });
       calls.push({ method, path, body });

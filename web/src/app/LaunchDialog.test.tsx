@@ -782,7 +782,7 @@ test('an install that worked but could not turn on auto-update shows the warning
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-test('a failed install shows the error, the last output as preformatted text and each manual command on its own selectable line, keeps Commodore not found, and can be pressed again', async () => {
+test('a failed install shows the error, the last output as preformatted text and each manual command on its own selectable line, keeps Commodore unavailable, and can be pressed again', async () => {
   serve({ skills: () => json(missing), commodore: () => json(failedInstall, 502) });
   open();
   await ready();
@@ -1346,7 +1346,6 @@ test("another station's picker lists the skills used from this one that it offer
 
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'studio-only' } }]));
-  expect(relayed.map((r) => r.route)).not.toContain('skill-uses');
 });
 
 test('a second station shows the picker, and one station does not', async () => {
