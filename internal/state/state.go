@@ -42,6 +42,8 @@ type file struct {
 	CommitmentKeys map[string]string `json:"commitment_keys,omitempty"`
 	// The PR and stack URLs the server launched or ordered each session's ship on; auto-merge leaves them.
 	LaunchedOn map[string][]string `json:"launched_on,omitempty"`
+	// The Codex thread each session's own app-server reported; a pane can rewrite its options but not this.
+	CodexThreads map[string]codexThread `json:"codex_threads,omitempty"`
 	// Keyed per claim, so a second launch of one order never overwrites the first's.
 	SentOrders         map[string]SentOrder           `json:"sent_orders,omitempty"`
 	AdmiralBotMessages map[string][]AdmiralBotMessage `json:"admiralbot_messages,omitempty"` // by tmux session
@@ -128,12 +130,46 @@ func Open(dir string) (*Store, error) {
 	s.data.FirstLaunches = f.FirstLaunches
 	s.data.CommitmentKeys = f.CommitmentKeys
 	s.data.LaunchedOn = f.LaunchedOn
+	s.data.CodexThreads = f.CodexThreads
 	s.data.SentOrders = f.SentOrders
 	s.data.AdmiralBotMessages = f.AdmiralBotMessages
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}
 	return s, nil
+}
+
+type codexThread struct {
+	Launched string `json:"launched"`
+	Thread   string `json:"thread"`
+}
+
+// CodexThread is the Codex thread recorded for the ship launched at launched.
+func (s *Store) CodexThread(session, launched string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// A relaunch resets the launched stamp, so the record reads as none until the observer reconnects.
+	t, ok := s.data.CodexThreads[session]
+	if !ok || t.Launched != launched {
+		return "", false
+	}
+	return t.Thread, true
+}
+
+// SetCodexThread records the ship's Codex thread and writes the file now.
+func (s *Store) SetCodexThread(session, launched, thread string) error {
+	t := codexThread{Launched: launched, Thread: thread}
+	s.mu.Lock()
+	if s.data.CodexThreads[session] == t {
+		s.mu.Unlock()
+		return nil
+	}
+	if s.data.CodexThreads == nil {
+		s.data.CodexThreads = map[string]codexThread{}
+	}
+	s.data.CodexThreads[session] = t
+	s.mu.Unlock()
+	return s.Flush()
 }
 
 // KeepInbox writes the file now: a lost record would let a new launch reuse the name and clear the inbox.
@@ -455,6 +491,11 @@ func (s *Store) KeepShips(ships map[string]bool) {
 			s.forgetShip(name)
 		}
 	}
+	for name := range s.data.CodexThreads {
+		if !ships[name] {
+			s.forgetShip(name)
+		}
+	}
 }
 
 // ForgetShip drops the per-ship entries of a ship that is over.
@@ -469,13 +510,15 @@ func (s *Store) forgetShip(session string) {
 	_, first := s.data.FirstLaunches[session]
 	_, key := s.data.CommitmentKeys[session]
 	_, launched := s.data.LaunchedOn[session]
-	if !auto && !first && !key && !launched {
+	_, thread := s.data.CodexThreads[session]
+	if !auto && !first && !key && !launched && !thread {
 		return
 	}
 	delete(s.data.AutoMerge, session)
 	delete(s.data.FirstLaunches, session)
 	delete(s.data.CommitmentKeys, session)
 	delete(s.data.LaunchedOn, session)
+	delete(s.data.CodexThreads, session)
 	delete(s.added, session)
 	s.changed()
 }

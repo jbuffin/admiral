@@ -204,8 +204,15 @@ func (s *Service) captureDraftEnd(sess sessionhost.Session) *draftEnd {
 	if e.item.Name == "" {
 		e.item.Name = sess.Name
 	}
-	if raw, cmd, _, ok := s.conversationBinding(sess, d.harness); ok {
+	if raw, cmd, id, ok := s.conversationBinding(sess, d.harness); ok {
 		e.item.Transcript, e.item.StartCmd = raw, cmd
+		if d.harness == "codex" {
+			e.item.Thread, e.item.Dir = id, CheckoutOf(s.placed(sess))
+			// The worktree may be removed later, and a link into it then resolves to nothing.
+			if real, err := filepath.EvalSymlinks(e.item.Dir); err == nil {
+				e.item.Dir = real
+			}
+		}
 	}
 	return e
 }
@@ -277,7 +284,7 @@ func (s *Service) mooredDraftEnd(session, first string) *draftEnd {
 func (s *Service) dropDrafting(session, first string) { s.drafters.Delete(draftKey(session, first)) }
 
 // conversationBinding is the ship's transcript option and start command, only when the start command binds the option to the conversation it gave the harness.
-// Nothing binds a Codex ship's path to its launch, so a valid hook-written path is kept as shipconv takes it.
+// A Codex launch gives no id, so its rollout binds as BindCodex says and the option returned names the bound one.
 func (s *Service) conversationBinding(sess sessionhost.Session, harness string) (raw, startCmd, id string, ok bool) {
 	if sess.PaneID == "" {
 		return "", "", "", false
@@ -291,8 +298,13 @@ func (s *Service) conversationBinding(sess sessionhost.Session, harness string) 
 		return "", "", "", false
 	}
 	if harness == "codex" {
-		parts := strings.SplitN(raw, " ", 3)
-		return raw, cmd, "", len(parts) == 3 && sessionhost.ValidTranscriptPath(parts[2])
+		src := s.codexSource(func(Ship) (string, error) { return s.readPaneOption(ctx, pane, "rollouts") })
+		hook := transcriptfs.HookPath(raw)
+		path, id, ok := transcriptfs.BindCodex(s.dockConfig(sess.Options["fleet"], harness), hook, CodexShipOf(s.placed(sess), src))
+		if ok && path != hook {
+			raw = "0 bound " + path
+		}
+		return raw, cmd, id, ok
 	}
 	_, id, ok = transcriptfs.BindFor(harness, raw, cmd)
 	return raw, cmd, id, ok

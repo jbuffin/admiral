@@ -115,7 +115,7 @@ func (s *Service) transcriptUsage(ctx context.Context, sess sessionhost.Session,
 		f = &paneFacts{}
 	}
 	if cfg := s.dockConfig(fleet, harness); cfg != "" {
-		ex.Own = ownFigures(ctx, harness, cfg, f)
+		ex.Own = ownFigures(ctx, harness, cfg, CheckoutOf(s.placed(sess)), f)
 	}
 	for _, c := range sess.Crew {
 		b := usage.Boat{Name: c.Name, Harness: c.Harness}
@@ -187,8 +187,9 @@ func (s *Service) dockConfig(fleet, harness string) string {
 }
 
 // ownFigures finds the ship's transcript the way the conversation view does: Claude and Copilot only through
-// the launch's --session-id, Codex through every rollout its hook recorded and the one the pane names now.
-func ownFigures(ctx context.Context, harness, dir string, f *paneFacts) *usage.Figures {
+// the launch's --session-id, Codex through every rollout its hook recorded and the one the pane names now,
+// each of a thread run in the ship's checkout.
+func ownFigures(ctx context.Context, harness, dir, checkout string, f *paneFacts) *usage.Figures {
 	if !HasConversation(harness) {
 		return nil
 	}
@@ -198,6 +199,9 @@ func ownFigures(ctx context.Context, harness, dir string, f *paneFacts) *usage.F
 		if len(parts) == 3 && sessionhost.ValidTranscriptPath(parts[2]) && !slices.Contains(paths, parts[2]) {
 			paths = append(paths, parts[2])
 		}
+		paths = slices.DeleteFunc(paths, func(p string) bool {
+			return !transcriptfs.OwnsCodexRollout(dir, p, transcriptfs.CodexShip{Dir: checkout})
+		})
 		return sumPaths(ctx, harness, dir, paths)
 	}
 	path, id, ok := transcriptfs.BindFor(harness, f.transcript, f.startCmd)

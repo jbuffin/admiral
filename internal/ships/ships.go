@@ -414,7 +414,7 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if sh.HandRefusal == "" && sh.SkillKind != "commodore" && sh.Status != StatusAnchored && sh.Status != StatusSailingOff {
 		sh.HandRefusal = s.handNoCommodore(sh.Fleet, sh.Harness, sh.Dir)
 	}
-	sh.OriginRepo = s.originRepo(checkoutOf(sh))
+	sh.OriginRepo = s.originRepo(CheckoutOf(sh))
 	s.showDrafting(&sh)
 	if sh.Status == StatusNeedsYou {
 		// The track's Since is set in the same pass as its status; before that

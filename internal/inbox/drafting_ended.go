@@ -22,6 +22,9 @@ type DraftingEnded struct {
 	Harness    string `json:"harness"`
 	Transcript string `json:"transcript,omitempty"`
 	StartCmd   string `json:"start_cmd,omitempty"`
+	// Thread and Dir are a Codex ship's thread and directory at its end; never sent to a client.
+	Thread string `json:"thread,omitempty"`
+	Dir    string `json:"dir,omitempty"`
 }
 
 // DraftingEnded is the object of a drafting_ended item.
@@ -43,7 +46,7 @@ func WriteDraftingEnded(home string, d DraftingEnded) (string, error) {
 
 // withoutBinding is the object as a client may see it.
 func (d DraftingEnded) withoutBinding() DraftingEnded {
-	d.Transcript, d.StartCmd = "", ""
+	d.Transcript, d.StartCmd, d.Thread, d.Dir = "", "", "", ""
 	return d
 }
 

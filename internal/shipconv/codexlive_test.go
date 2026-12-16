@@ -32,11 +32,12 @@ type liveFake struct {
 	conns    []*websocket.Conn
 	srv      *http.Server
 	closed   int
-	gone     chan struct{} // gets a value as a client hangs up
-	resumed  int           // thread/resume answers sent: the observer is ready after the first
-	running  []ships.Ship  // what the server sees as running ships
-	loaded   []string      // the threads the server has loaded
-	resumeOf []string      // the thread of each thread/resume, in order
+	gone     chan struct{}     // gets a value as a client hangs up
+	resumed  int               // thread/resume answers sent: the observer is ready after the first
+	running  []ships.Ship      // what the server sees as running ships
+	loaded   []string          // the threads the server has loaded
+	resumeOf []string          // the thread of each thread/resume, in order
+	facts    map[string]string // more members of each thread's resume answer
 }
 
 func newLiveFake(t *testing.T) *liveFake {
@@ -139,7 +140,10 @@ func (f *liveFake) serve(w http.ResponseWriter, r *http.Request) {
 			if id != liveThread {
 				text = "hello from " + id
 			}
-			result = `{"thread":{"id":"` + id + `","turns":[{"id":"t1","items":[{"type":"userMessage","id":"um-1","content":[{"type":"text","text":"` + text + `"}]}]}]}}`
+			f.mu.Lock()
+			facts := f.facts[id]
+			f.mu.Unlock()
+			result = `{"thread":{"id":"` + id + `"` + facts + `,"turns":[{"id":"t1","items":[{"type":"userMessage","id":"um-1","content":[{"type":"text","text":"` + text + `"}]}]}]}}`
 		}
 		c.Write(ctx, websocket.MessageText, []byte(`{"id":`+string(*m.ID)+`,"result":`+result+`}`))
 	}
@@ -197,10 +201,10 @@ func (f *fixture) liveShip(fake *liveFake, withRollout bool) {
 	f.mu.Unlock()
 	if withRollout {
 		path := f.codexRollout("s")
-		appendTo(f.t, path, codexLines(1, 1))
+		f.writeRollout(path, codexLines(1, 1))
 		f.setOption("s", "launch", path)
 	}
-	fake.running = []ships.Ship{{Session: "s", Harness: "codex", Launched: "L1"}}
+	fake.running = []ships.Ship{{Session: "s", Harness: "codex", Launched: codexLaunched, Dir: f.dir}}
 	f.svc.liveShips = func() []ships.Ship {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
@@ -408,7 +412,7 @@ func TestLiveFollowsTheRolloutTheShipRecordsNext(t *testing.T) {
 	v.opened("s")
 
 	next := f.codexRollout("after /new")
-	appendTo(t, next, codexLines(1, 1))
+	f.writeRollout(next, codexLines(1, 1))
 	id := rolloutID.FindStringSubmatch(next)[1]
 	fake.setLoaded(liveThread, id)
 	f.setOption("s", "SessionStart", next)

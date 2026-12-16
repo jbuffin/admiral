@@ -41,6 +41,12 @@ const (
 	StateGone       = "gone"
 )
 
+// codexThreads is the part of the state store that keeps each Codex ship's thread.
+type codexThreads interface {
+	CodexThread(session, launched string) (string, bool)
+	SetCodexThread(session, launched, thread string) error
+}
+
 type Service struct {
 	Ships  *ships.Service
 	Config func() *config.Config
@@ -77,6 +83,10 @@ type Service struct {
 	// liveReadEvery is how often a running Codex ship's pane options are read again when its panes have not changed.
 	liveReadEvery time.Duration
 	observers     map[string]*observer
+
+	threads  codexThreads                     // where each Codex ship's thread is recorded
+	rollouts func(ships.Ship) (string, error) // tests replace the pane's rollouts list, which needs a live tmux
+	peers    func() []ships.Ship              // tests replace the ships with a session, which needs the host
 
 	// Tests set these delays short; zero keeps the production value.
 	pollEvery, findEvery, relocateEvery, reconcileEvery, uiRetry time.Duration
@@ -253,24 +263,31 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 	if !has {
 		return w, true, true
 	}
-	bound, none := bindRecorded(sh.Harness, raw, startCmd, configDir)
+	var codex transcriptfs.CodexShip
+	if sh.Harness == "codex" {
+		codex = s.codexShip(sh)
+	}
+	bound, none := bindRecorded(sh.Harness, raw, startCmd, configDir, codex)
 	w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
 	return w, true, none
 }
 
 // bindRecorded is ADR 0019's check of a ship's transcript option against its start command; none when the option
-// does not bind to the conversation the launch gave the harness.
-func bindRecorded(harness, raw, startCmd, configDir string) (w where, none bool) {
+// does not bind to the conversation the launch gave the harness. A Codex launch gives no id, so BindCodex decides.
+func bindRecorded(harness, raw, startCmd, configDir string, codex transcriptfs.CodexShip) (w where, none bool) {
+	if harness == "codex" {
+		path, id, ok := transcriptfs.BindCodex(configDir, transcriptfs.HookPath(raw), codex)
+		if !ok {
+			return w, true
+		}
+		// The bound path is what was seen: it may be from the rollouts list or a search, not the option.
+		w.raw, w.path, w.id, w.configDir = path, path, id, configDir
+		return w, false
+	}
 	// "<unix ns> <source> <path>"; a Claude or Copilot ship's is recorded by its launch.
 	parts := strings.SplitN(raw, " ", 3)
 	if len(parts) != 3 || !sessionhost.ValidTranscriptPath(parts[2]) {
 		return w, true
-	}
-	if harness == "codex" {
-		// Nothing binds a Codex ship's path to its launch, so any hook-written source is taken; a pane can point it at
-		// another rollout under the same sessions/, the trust locateCrew already accepts.
-		w.raw, w.path, w.configDir = raw, parts[2], configDir
-		return w, false
 	}
 	if parts[1] != "launch" {
 		return w, true
@@ -285,6 +302,32 @@ func bindRecorded(harness, raw, startCmd, configDir string) (w where, none bool)
 	}
 	w.raw, w.path, w.id, w.configDir = raw, parts[2], id, configDir
 	return w, false
+}
+
+// codexShip is what binds a Codex rollout to the ship.
+func (s *Service) codexShip(sh ships.Ship) transcriptfs.CodexShip {
+	src := ships.CodexSource{Rollouts: s.rollouts, Ships: s.peers}
+	if src.Rollouts == nil {
+		src.Rollouts = func(sh ships.Ship) (string, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			return s.Ships.Rollouts(ctx, sh.Session)
+		}
+	}
+	if src.Ships == nil {
+		src.Ships = s.Ships.SessionShips
+	}
+	if threads := s.threadStore(); threads != nil {
+		src.Thread = threads.CodexThread
+	}
+	return ships.CodexShipOf(sh, src)
+}
+
+func (s *Service) threadStore() codexThreads {
+	if s.threads == nil && s.Ships != nil && s.Ships.State != nil {
+		return s.Ships.State
+	}
+	return s.threads
 }
 
 // locateCrew has no start command to bind the boat's path to, since the path comes from a hook payload
@@ -316,7 +359,7 @@ func (w where) open(find bool) (*os.File, os.FileInfo, string, error) {
 	if !errors.Is(err, fs.ErrNotExist) || !find {
 		return nil, nil, "", err
 	}
-	if w.id == "" || w.harness == "copilot" { // Copilot's path is fixed by its session id
+	if w.id == "" || w.harness == "copilot" || w.harness == "codex" { // only Claude's file moves between project dirs
 		return nil, nil, "", err
 	}
 	p, err := transcriptfs.Find(w.configDir, w.id)
@@ -446,7 +489,7 @@ func beforeOf(q url.Values) (before string, ok bool) {
 // RecordedConversation reads the conversation a ship ended with, through the binding recorded then and the checks a
 // live ship's gets (ADR 0019): an option that fails them gives the no-conversation page. The config dir comes from the
 // fleet's current config, never from the record.
-func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, query string) (int, []byte) {
+func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, thread, dir, query string) (int, []byte) {
 	q, _ := url.ParseQuery(query)
 	before, ok := beforeOf(q)
 	if !ok {
@@ -460,7 +503,11 @@ func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, query stri
 	if !found {
 		return encodePage(http.StatusOK, page)
 	}
-	loc, none := bindRecorded(harness, raw, startCmd, configDir)
+	codex := transcriptfs.CodexShip{Thread: thread, Dir: dir, Legacy: thread == "" && dir == ""}
+	if thread == "" { // an item with no recorded thread: its own path, checked against its first line
+		codex.Rollouts = []string{transcriptfs.HookPath(raw)}
+	}
+	loc, none := bindRecorded(harness, raw, startCmd, configDir, codex)
 	if none {
 		return encodePage(http.StatusOK, page)
 	}

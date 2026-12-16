@@ -48,11 +48,20 @@ type Config struct {
 	Timeout time.Duration
 }
 
+// ThreadInfo is what the thread/resume answer says of the thread; Parent is set on a sub-agent's.
+type ThreadInfo struct {
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	Cwd    string `json:"cwd"`
+	Parent string `json:"parentThreadId"`
+}
+
 // Conn is a connection past its handshake.
 type Conn struct {
 	// Thread is the thread the client attached to and Resume the thread/resume answer, with the history.
 	Thread string
 	Resume []byte
+	Info   ThreadInfo
 
 	ws     *websocket.Conn
 	cancel context.CancelFunc
@@ -120,6 +129,14 @@ func (c *Conn) handshake(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("thread/resume: %w", err)
 	}
 	c.Thread, c.Resume = thread, res
+	var answer struct {
+		Result struct {
+			Thread ThreadInfo `json:"thread"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(res, &answer) == nil { // an answer of another shape records no thread
+		c.Info = answer.Result.Thread
+	}
 	return nil
 }
 
