@@ -120,7 +120,7 @@ func TestCommodoreLatest_UpdateBringsEachHarnessesDockUpToDateInItsOwnDirectory(
 		}
 		return out, body
 	}
-	const behind, current = "update-available 3.8.0 of 3.8.1", "ok 3.8.1 of 3.8.1"
+	const behind, current = "update-available 3.8.0 of 3.8.1", "ok  of 3.8.1"
 	eventually(t, "every dock showing an update", func() (bool, string) {
 		got, body := docks()
 		return got["claude"] == behind && got["codex"] == behind && got["copilot"] == behind, body

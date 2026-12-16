@@ -57,6 +57,13 @@ describe('a run that answered 200', () => {
     expect(o.commands).toEqual(updateCmd);
   });
 
+  test.each([update, install])('an $action that worked but is behind the latest version is not a problem', (ask) => {
+    const o = commodoreSucceeded(ask, { state: 'update-available', version: '3.8.0', installed: '3.8.0', latest: '3.8.1' });
+    says(o);
+    expect(o).toMatchObject({ tone: 'fine', what: 'Commodore 3.8.0 is installed and works.', worry: 'Nothing to worry about: a newer version, 3.8.1, is available.' });
+    expect(`${o.what} ${o.worry} ${o.next}`).not.toMatch(/can't find/);
+  });
+
   test('a run that left the plugin missing is a real problem with the commands', () => {
     const o = commodoreSucceeded(install, { state: 'missing', commands: ['claude plugin install jasonbuffin@jbuffinskills'] });
     says(o);

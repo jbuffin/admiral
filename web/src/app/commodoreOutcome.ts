@@ -35,6 +35,7 @@ export interface CommodoreDone {
   path?: string;
   installed?: string;
   minimum?: string;
+  latest?: string;
   version?: string;
   warning?: string;
   commands?: string[];
@@ -75,6 +76,16 @@ export function commodoreSucceeded(ask: CommodoreAsk, done: CommodoreDone): Comm
           worry: 'Nothing to worry about.',
           next: 'No action needed. New ships use it; ships already running may keep the version they started with until they restart.',
         };
+  }
+  // It worked: the commands the answer may carry are for the run just made, so they are not offered again.
+  if (done.state === 'update-available') {
+    return {
+      tone: 'fine',
+      what: `Commodore${version} is installed and works.`,
+      worry: `Nothing to worry about: a newer version, ${done.latest}, is available.`,
+      next: 'No action needed. New launches from this dock can use it.',
+      detail: done.warning,
+    };
   }
   const byHand = done.commands?.length ? { commandsLabel: BY_HAND, commands: done.commands } : {};
   if (done.state === 'outdated') {
