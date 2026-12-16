@@ -1102,6 +1102,14 @@ export async function longOrderFitsTheLaunchForm(page: Page, a: Admiral, press: 
   // Reopened after showing above, with the box now at the head of the form.
   await picker.box.press('Escape');
   await opensInPlace('start', 'with the box at the head');
+  // A viewport change that resizes the open list leaves it where the engineer scrolled it.
+  const listState = () => picker.list.evaluate((l) => ({ top: l.scrollTop, maxHeight: (l as HTMLElement).style.maxHeight }));
+  await picker.list.evaluate((l) => (l.scrollTop = l.scrollHeight));
+  const atEnd = await listState();
+  await page.setViewportSize({ width: full.width, height: 460 });
+  await expect.poll(async () => (await listState()).maxHeight, { message: 'the shorter viewport resizes the list' }).not.toBe(atEnd.maxHeight);
+  await effectsRan(page);
+  expect((await listState()).top, 'the resize kept the list where it was scrolled').toBe(atEnd.top);
   await page.setViewportSize(full);
   await picker.box.press('Escape');
   // Tab and Shift+Tab ring through the dialog's controls and never reach the page behind it.

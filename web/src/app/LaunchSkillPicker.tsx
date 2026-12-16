@@ -61,7 +61,8 @@ export function LaunchSkillPicker({ answer, value, blank, typed, warning, failur
   };
 
   useLayoutEffect(() => {
-    if (!shown || !input.current) return;
+    // Each opening starts unplaced, so it never scrolls against the last opening's height.
+    if (!shown || !input.current) return setAt(null);
     const el = input.current;
     const measure = () => setAt((cur) => same(cur, place(el, rows.length)));
     measure();
@@ -77,16 +78,18 @@ export function LaunchSkillPicker({ answer, value, blank, typed, warning, failur
     // The list scrolls with the form, so measuring on a scroll or an unrelated render would only resize or flip it under the finger.
   }, [shown, rowKeys]);
 
+  // Not the placement itself: a viewport change must not undo the engineer's own scroll of the list.
+  const placed = at !== null;
   useEffect(() => {
     // Before placement the list has no height to scroll within.
-    if (!shown || !at) return;
+    if (!shown || !placed) return;
     const row = document.getElementById(`${id}-${active}`);
     const list = row?.parentElement;
     if (!row || !list) return;
     // Only the list scrolls: scrollIntoView would also move the form, away from the side just measured.
     const atEnd = row.offsetTop + row.offsetHeight - list.clientHeight;
     list.scrollTop = Math.min(row.offsetTop, Math.max(list.scrollTop, atEnd));
-  }, [shown, active, at]);
+  }, [shown, active, placed]);
 
   const take = (i: number) => {
     const row = rows[i];
