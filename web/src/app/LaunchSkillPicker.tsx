@@ -2,35 +2,31 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hook
 import { bareSkillName, sameChoice, skillOptions, type SkillChoice, type SkillsAnswer } from './launchForm';
 
 const LIST_MAX = 264;
+// About four rows: a list this tall stays below the box though there is more room above.
+const LIST_ENOUGH = 186;
 const GAP = 4;
 
 interface Placement {
-  left: number;
-  width: number;
+  above: boolean;
   maxHeight: number;
-  top?: number;
-  bottom?: number;
 }
 
-// The software keyboard shrinks the visual viewport, not the layout one, so the list sits in the larger gap beside the input inside it.
+// The keyboard shrinks only the visual viewport and the form clips what runs past it, so room is measured inside both.
 function place(input: HTMLElement, rows: number): Placement {
   const r = input.getBoundingClientRect();
   const vv = window.visualViewport;
-  const top = vv?.offsetTop ?? 0;
-  const left = vv?.offsetLeft ?? 0;
-  const height = vv?.height ?? window.innerHeight;
-  const below = Math.max(0, top + height - r.bottom - GAP * 2);
+  const form = input.closest('.launch-body')?.getBoundingClientRect();
+  const viewTop = vv?.offsetTop ?? 0;
+  const top = Math.max(viewTop, form?.top ?? -Infinity);
+  const bottom = Math.min(viewTop + (vv?.height ?? window.innerHeight), form?.bottom ?? Infinity);
+  const below = Math.max(0, bottom - r.bottom - GAP * 2);
   const above = Math.max(0, r.top - top - GAP * 2);
-  const want = Math.min(LIST_MAX, rows * 44 + 10);
+  const want = Math.min(LIST_ENOUGH, rows * 44 + 10);
   const down = below >= want || below >= above;
-  const x = Math.max(left, r.left);
-  const base = { left: x, width: Math.min(r.width, left + (vv?.width ?? window.innerWidth) - x) };
-  return down
-    ? { ...base, top: r.bottom + GAP, maxHeight: Math.min(LIST_MAX, below) }
-    : { ...base, bottom: document.documentElement.clientHeight - r.top + GAP, maxHeight: Math.min(LIST_MAX, above) };
+  return { above: !down, maxHeight: Math.min(LIST_MAX, down ? below : above) };
 }
 
-const same = (a: Placement | null, b: Placement) => (a && a.left === b.left && a.width === b.width && a.maxHeight === b.maxHeight && a.top === b.top && a.bottom === b.bottom ? a : b);
+const same = (a: Placement | null, b: Placement) => (a && a.above === b.above && a.maxHeight === b.maxHeight ? a : b);
 
 export const choiceLabel = (c: SkillChoice, mark: string) => (c.kind === 'skill' ? `${mark}${c.name}` : c.kind === 'commodore' ? 'Commodore' : 'Just launch');
 
@@ -121,70 +117,72 @@ export function LaunchSkillPicker({ answer, value, blank, typed, warning, failur
       <label class="skill-label" for={`${id}-box`}>
         <span>Skill</span>
       </label>
-      <input
-        ref={input}
-        id={`${id}-box`}
-        type="text"
-        role="combobox"
-        aria-expanded={shown}
-        aria-controls={shown ? listId : undefined}
-        aria-activedescendant={shown ? `${id}-${active}` : undefined}
-        aria-autocomplete="list"
-        aria-describedby={warning ? `${id}-warn` : undefined}
-        aria-invalid={warning ? true : undefined}
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck={false}
-        value={typed ?? (blank ? '' : choiceLabel(value, answer?.mark ?? ''))}
-        placeholder={blank ? 'Loading skills' : undefined}
-        onFocus={(e) => {
-          (e.currentTarget as HTMLInputElement).select();
-          (e.currentTarget as HTMLInputElement).scrollIntoView?.({ block: 'nearest' });
-        }}
-        onClick={() => !open && show()}
-        onBlur={() => {
-          setOpen(false);
-          if (typed !== null && !bareSkillName(typed)) onType(null);
-        }}
-        onInput={(e) => {
-          onType((e.currentTarget as HTMLInputElement).value);
-          setActive(0);
-          setOpen(true);
-        }}
-        onKeyDown={keys}
-      />
+      <div class="skill-anchor">
+        <input
+          ref={input}
+          id={`${id}-box`}
+          type="text"
+          role="combobox"
+          aria-expanded={shown}
+          aria-controls={shown ? listId : undefined}
+          aria-activedescendant={shown ? `${id}-${active}` : undefined}
+          aria-autocomplete="list"
+          aria-describedby={warning ? `${id}-warn` : undefined}
+          aria-invalid={warning ? true : undefined}
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck={false}
+          value={typed ?? (blank ? '' : choiceLabel(value, answer?.mark ?? ''))}
+          placeholder={blank ? 'Loading skills' : undefined}
+          onFocus={(e) => {
+            (e.currentTarget as HTMLInputElement).select();
+            (e.currentTarget as HTMLInputElement).scrollIntoView?.({ block: 'nearest' });
+          }}
+          onClick={() => !open && show()}
+          onBlur={() => {
+            setOpen(false);
+            if (typed !== null && !bareSkillName(typed)) onType(null);
+          }}
+          onInput={(e) => {
+            onType((e.currentTarget as HTMLInputElement).value);
+            setActive(0);
+            setOpen(true);
+          }}
+          onKeyDown={keys}
+        />
+        {shown ? (
+          <ul
+            class={at?.above ? 'skill-options skill-drop above' : 'skill-options skill-drop'}
+            role="listbox"
+            id={listId}
+            aria-label="Skills"
+            style={at ? { maxHeight: `${at.maxHeight}px` } : { visibility: 'hidden' }}
+            // Keeps focus in the box, so a tap on a row doesn't blur it and close the list first.
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {rows.map((r, i) => (
+              <li
+                key={`${r.choice.kind}:${r.label}`}
+                id={`${id}-${i}`}
+                class={i === active ? 'skill-choice active' : 'skill-choice'}
+                role="option"
+                aria-selected={typed === null && sameChoice(r.choice, value)}
+                aria-disabled={r.disabled ? true : undefined}
+                onClick={() => take(i)}
+              >
+                <span class="skill-name">{`${r.mark}${r.label}`}</span>
+                {r.description ? <span class="skill-desc">{r.description}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
       {warning ? (
         <p id={`${id}-warn`} class="note warn">
           {warning}
         </p>
       ) : null}
       {failure ? <p class="note warn">{failure}</p> : null}
-      {shown ? (
-        <ul
-          class="skill-options skill-drop"
-          role="listbox"
-          id={listId}
-          aria-label="Skills"
-          style={at ? { left: `${at.left}px`, width: `${at.width}px`, maxHeight: `${at.maxHeight}px`, ...(at.top !== undefined ? { top: `${at.top}px` } : { bottom: `${at.bottom}px` }) } : { visibility: 'hidden' }}
-          // Keeps focus in the box, so a tap on a row doesn't blur it and close the list first.
-          onMouseDown={(e) => e.preventDefault()}
-        >
-          {rows.map((r, i) => (
-            <li
-              key={`${r.choice.kind}:${r.label}`}
-              id={`${id}-${i}`}
-              class={i === active ? 'skill-choice active' : 'skill-choice'}
-              role="option"
-              aria-selected={typed === null && sameChoice(r.choice, value)}
-              aria-disabled={r.disabled ? true : undefined}
-              onClick={() => take(i)}
-            >
-              <span class="skill-name">{`${r.mark}${r.label}`}</span>
-              {r.description ? <span class="skill-desc">{r.description}</span> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </div>
   );
 }
