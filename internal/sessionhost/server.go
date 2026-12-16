@@ -281,7 +281,7 @@ func (s Server) StartSession(spec SessionSpec) error {
 		_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
 		return fmt.Errorf("could not make the ship's private tmux directory: %w", err)
 	}
-	cmds = append(cmds, respawnIsolated(pane, cdir, nil, paneEnv, spec.Argv))
+	cmds = append(cmds, respawnIsolated(pane, cdir, spec.Dir, nil, paneEnv, spec.Argv))
 	// A pane's PATH is the one of the tmux client that spawns it, whatever the
 	// session environment says, so that client runs with the ship's PATH.
 	for _, batch := range batches(cmds) {
@@ -396,7 +396,7 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 		}
 		envKVs = append(envKVs, kv)
 	}
-	cmds = append(cmds, respawnIsolated(w, cdir, envKVs, paneEnv, spec.Command))
+	cmds = append(cmds, respawnIsolated(w, cdir, spec.Dir, envKVs, paneEnv, spec.Command))
 	for _, batch := range batches(cmds) {
 		if out, err := s.runSpawn(call{args: batch, path: spec.ClientPath}); err != nil {
 			kill()
@@ -492,7 +492,7 @@ func (s Server) StartDetached(name string, cols, rows int, env, argv []string) e
 		kill()
 		return fmt.Errorf("could not make the setup terminal's private tmux directory: %w", err)
 	}
-	if _, err := s.runSpawn(call{args: respawnIsolated(target, "", env, paneEnv, argv)}); err != nil {
+	if _, err := s.runSpawn(call{args: respawnIsolated(target, "", "", env, paneEnv, argv)}); err != nil {
 		kill()
 		return errors.Unwrap(err)
 	}

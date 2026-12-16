@@ -118,7 +118,7 @@ func isolated(cdir string, argv []string) []string {
 }
 
 // respawnIsolated puts the pane env after env: tmux keeps the last -e for a key, and a dock's env must not undo isolation.
-func respawnIsolated(target, cdir string, env, paneEnv, argv []string) []string {
+func respawnIsolated(target, cdir, dir string, env, paneEnv, argv []string) []string {
 	args := []string{"respawn-pane", "-k", "-t", target}
 	if cdir != "" {
 		args = append(args, "-c", cdir)
@@ -126,7 +126,7 @@ func respawnIsolated(target, cdir string, env, paneEnv, argv []string) []string 
 	for _, kv := range env {
 		args = append(args, "-e", kv)
 	}
-	return append(append(append(args, paneEnv...), "--"), isolated(cdir, argv)...)
+	return append(append(append(args, paneEnv...), "--"), isolated(dir, argv)...)
 }
 
 // paneEnvArgs are the respawn-pane -e values that let a pane's process name the server and the pane explicitly.
