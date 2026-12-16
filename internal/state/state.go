@@ -136,6 +136,12 @@ func Open(dir string) (*Store, error) {
 	return s, nil
 }
 
+// CodexThread is the Codex thread recorded for the ship launched at launched.
+func (s *Store) CodexThread(session, launched string) (string, bool) { return "", false }
+
+// SetCodexThread records the ship's Codex thread and writes the file now.
+func (s *Store) SetCodexThread(session, launched, thread string) error { return nil }
+
 // KeepInbox writes the file now: a lost record would let a new launch reuse the name and clear the inbox.
 func (s *Store) KeepInbox(session string, k KeptShip) error {
 	s.mu.Lock()

@@ -71,6 +71,9 @@ type fixture struct {
 	starts  map[string]string // the command each ship's pane started with
 	harness map[string]string
 	boats   map[string][]string // each ship's crew boat names
+	dir     string              // every Codex ship's directory
+	lists   map[string]string   // each ship's rollouts list option
+	threads threadLog
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -89,7 +92,8 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.MkdirAll(filepath.Join(codex, "sessions", "2026", "11", "11"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, cfg: cfg, codex: codex, options: map[string]string{}, starts: map[string]string{}, harness: map[string]string{}, boats: map[string][]string{}}
+	f := &fixture{t: t, cfg: cfg, codex: codex, options: map[string]string{}, starts: map[string]string{}, harness: map[string]string{}, boats: map[string][]string{}, lists: map[string]string{}}
+	f.dir, f.threads = codexShipState(t)
 	f.svc = &Service{
 		home: func(_, harness string) (string, bool) { return f.homeOf(harness), true },
 		owns: func(ships.Ship, int) bool { return true }, // the fakes listen in this process, not under a pane
@@ -98,6 +102,9 @@ func newFixture(t *testing.T) *fixture {
 			defer f.mu.Unlock()
 			h, ok := f.harness[session]
 			sh := ships.Ship{Session: session, Harness: h, Launched: "L1"}
+			if h == "codex" {
+				sh.Dir, sh.Launched = f.dir, codexLaunched
+			}
 			for _, name := range f.boats[session] {
 				sh.Crew = append(sh.Crew, ships.CrewBoat{Name: name, Conversation: true})
 			}
@@ -109,6 +116,12 @@ func newFixture(t *testing.T) *fixture {
 			raw, ok := f.options[sh.Session]
 			return raw, f.starts[sh.Session], f.homeOf(f.harness[sh.Session]), ok
 		},
+	}
+	f.svc.threads = f.threads
+	f.svc.rollouts = func(sh ships.Ship) string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.lists[sh.Session]
 	}
 	f.svc.pollEvery, f.svc.findEvery, f.svc.relocateEvery = 20*time.Millisecond, fixtureDelay, fixtureDelay
 	f.svc.reconcileEvery, f.svc.uiRetry = fixtureDelay, fixtureDelay

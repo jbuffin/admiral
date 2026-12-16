@@ -11,7 +11,57 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
+
+// codexLaunched is when the fixture's Codex ships launched.
+const codexLaunched = "2026-11-11T20:00:00Z"
+
+// threadLog is the state store, telling a test each Codex thread it is given.
+type threadLog struct {
+	*state.Store
+	set chan string
+}
+
+func (l threadLog) SetCodexThread(session, launched, thread string) error {
+	err := l.Store.SetCodexThread(session, launched, thread)
+	select {
+	case l.set <- thread:
+	default:
+	}
+	return err
+}
+
+func codexShipState(t *testing.T) (dir string, threads threadLog) {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return dir, threadLog{store, make(chan string, 16)}
+}
+
+// codexMeta is the first line Codex writes to the rollout at path for a thread started in cwd.
+func codexMeta(path, cwd string) string {
+	id, _ := transcriptfs.CodexThreadID(path)
+	b, _ := json.Marshal(map[string]any{"timestamp": "2026-11-11T20:20:56.701Z", "ordinal": 0, "type": "session_meta",
+		"payload": map[string]any{"session_id": id, "id": id, "timestamp": "2026-11-11T20:20:56.023Z", "cwd": cwd, "source": "cli"}})
+	return string(b) + "\n"
+}
+
+// writeRollout starts the rollout at path as a Codex ship of this fixture would have.
+func (f *fixture) writeRollout(path, body string) {
+	f.t.Helper()
+	appendTo(f.t, path, codexMeta(path, f.dir)+body)
+}
 
 // codexRollout is where Codex would write the rollout called name, under the fixture's Codex home.
 func (f *fixture) codexRollout(name string) string {
@@ -27,6 +77,7 @@ func (f *fixture) codexShip(name, source, path string) {
 	defer f.mu.Unlock()
 	f.harness[name] = "codex"
 	f.options[name] = "1700000000000000000 " + source + " " + path
+	f.lists[name] = sessionhost.AppendRollout(f.lists[name], path)
 	f.starts[name] = "'/bin/codex' '--' 'go'"
 }
 
@@ -34,6 +85,7 @@ func (f *fixture) setOption(name, source, path string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.options[name] = "1700000000000000000 " + source + " " + path
+	f.lists[name] = sessionhost.AppendRollout(f.lists[name], path)
 }
 
 // codexLine is the engineer's message as a rollout holds it, once as response_item and once as event_msg, so a test does not depend on which stream the adapter reads.
@@ -67,7 +119,7 @@ func TestCodexConversationEndpoint_States(t *testing.T) {
 	f.codexShip("fresh", "startup", path)
 	f.wantState("fresh", "none") // not written yet
 
-	appendTo(t, path, `{"timestamp":"2026-11-11T20:00:00.000Z","ordinal":0,"type":"session_meta","payload":{"id":"x"}}`+"\n")
+	f.writeRollout(path, "")
 	if code, p, body := f.get("fresh", ""); code != 200 || p.State != "ok" || len(p.Items) != 0 || p.More {
 		t.Errorf("a metadata-only rollout = %d %s, want ok with no items", code, body)
 	}
@@ -86,12 +138,12 @@ func TestCodexConversationEndpoint_States(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	f.wantState("fresh", "gone")
+	f.wantState("fresh", "none") // a rollout that can't be read can't be shown to be the ship's
 
 	bad := f.codexRollout("garbage")
 	appendTo(t, bad, "not a rollout\nneither is this\n")
 	f.codexShip("garbage", "startup", bad)
-	f.wantState("garbage", "unreadable")
+	f.wantState("garbage", "none")
 
 	f.codexShip("relative", "startup", "sessions/2026/11/11/rollout.jsonl")
 	f.wantState("relative", "none")
@@ -101,50 +153,50 @@ func TestCodexConversationEndpoint_RefusesWhatIsNotARegularRolloutUnderSessions(
 	t.Parallel()
 	f := newFixture(t)
 	outside := filepath.Join(t.TempDir(), "rollout-2026-11-11T15-22-11-"+sid+".jsonl")
-	appendTo(t, outside, codexLines(1, 1))
+	appendTo(t, outside, codexMeta(outside, f.dir)+codexLines(1, 1))
 
 	f.codexShip("outside", "startup", outside)
-	f.wantState("outside", "unreadable") // a real rollout, but not under this Codex home
+	f.wantState("outside", "none") // a real rollout, but not under this Codex home
 
 	beside := filepath.Join(f.codex, "history.jsonl")
-	appendTo(t, beside, codexLines(1, 1))
+	appendTo(t, beside, codexMeta(beside, f.dir)+codexLines(1, 1))
 	f.codexShip("beside", "startup", beside)
-	f.wantState("beside", "unreadable") // under the Codex home, outside sessions/
+	f.wantState("beside", "none") // under the Codex home, outside sessions/
 
 	f.codexShip("claudes", "startup", f.path("zz"))
 	appendTo(t, f.path("zz"), codexLines(1, 1))
-	f.wantState("claudes", "unreadable") // another harness's tree
+	f.wantState("claudes", "none") // another harness's tree
 
 	if err := os.Symlink(outside, f.codexRollout("link")); err != nil {
 		t.Fatal(err)
 	}
 	f.codexShip("linkfile", "startup", f.codexRollout("link"))
-	f.wantState("linkfile", "unreadable")
+	f.wantState("linkfile", "none")
 
 	if err := os.Symlink(filepath.Dir(outside), filepath.Join(f.codex, "sessions", "2025")); err != nil {
 		t.Fatal(err)
 	}
 	f.codexShip("linkdir", "startup", filepath.Join(f.codex, "sessions", "2025", filepath.Base(outside)))
-	f.wantState("linkdir", "unreadable")
+	f.wantState("linkdir", "none")
 
 	if err := os.Mkdir(f.codexRollout("dir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	f.codexShip("dir", "startup", f.codexRollout("dir"))
-	f.wantState("dir", "unreadable") // a directory where the file should be
+	f.wantState("dir", "none") // a directory where the file should be
 
 	fifo := f.codexRollout("fifo")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Skipf("no fifo here: %v", err)
 	}
 	f.codexShip("fifo", "startup", fifo)
-	f.wantState("fifo", "unreadable") // must not block the request either
+	f.wantState("fifo", "none") // must not block the request either
 }
 
 func TestCodexConversationEndpoint_Pages(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	appendTo(t, f.codexRollout("big"), codexLines(1, 250))
+	f.writeRollout(f.codexRollout("big"), codexLines(1, 250))
 	f.codexShip("big", "startup", f.codexRollout("big"))
 
 	code, last, body := f.get("big", "")
@@ -162,8 +214,8 @@ func TestCodexConversationEndpoint_FollowsAChangedPath(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	first, second := f.codexRollout("first"), f.codexRollout("second")
-	appendTo(t, first, codexLines(1, 2))
-	appendTo(t, second, codexLine(7, "after the clear"))
+	f.writeRollout(first, codexLines(1, 2))
+	f.writeRollout(second, codexLine(7, "after the clear"))
 	f.codexShip("s", "startup", first)
 	if _, p, body := f.get("s", ""); p.State != "ok" || len(p.Items) != 2 {
 		t.Fatalf("first rollout = %s, want 2 items", body)
@@ -179,8 +231,8 @@ func TestCodexConversationSocket_SwitchesToTheNewRolloutWhenTheOptionChanges(t *
 	t.Parallel()
 	f := newFixture(t)
 	first, second := f.codexRollout("first"), f.codexRollout("second")
-	appendTo(t, first, codexLines(1, 2))
-	appendTo(t, second, codexLine(7, "after the clear"))
+	f.writeRollout(first, codexLines(1, 2))
+	f.writeRollout(second, codexLine(7, "after the clear"))
 	f.codexShip("s", "startup", first)
 	sub := dial(t, serve(t, f))
 	sub.send("conversation_open", "s")
@@ -220,7 +272,7 @@ func TestCodexConversationSocket_SwitchesToTheNewRolloutWhenTheOptionChanges(t *
 func TestCodexConversationSocket_DeliversAppends(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	appendTo(t, f.codexRollout("a"), codexLines(1, 3))
+	f.writeRollout(f.codexRollout("a"), codexLines(1, 3))
 	f.codexShip("s", "startup", f.codexRollout("a"))
 	sub := dial(t, serve(t, f))
 	sub.send("conversation_open", "s")
@@ -236,9 +288,9 @@ func TestCodexSessionStartOptionWithAPathOutsideSessionsPushesNothing(t *testing
 	t.Parallel()
 	f := newFixture(t)
 	outside := filepath.Join(t.TempDir(), "rollout-2026-11-11T15-22-11-"+sid+".jsonl")
-	appendTo(t, outside, codexLines(1, 1))
+	appendTo(t, outside, codexMeta(outside, f.dir)+codexLines(1, 1))
 	f.codexShip("s", "startup", outside)
-	appendTo(t, f.codexRollout("ours"), codexLines(1, 1))
+	f.writeRollout(f.codexRollout("ours"), codexLines(1, 1))
 	f.codexShip("ok", "startup", f.codexRollout("ours"))
 	sub := dial(t, serve(t, f))
 	sub.send("conversation_open", "s")
@@ -265,7 +317,7 @@ func TestTailsFollowACodexRollout(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	path := f.codexRollout("a")
-	appendTo(t, path, codexAssistantLine(1, "First thought.\nmore"))
+	f.writeRollout(path, codexAssistantLine(1, "First thought.\nmore"))
 	f.codexShip("alpha", "startup", path)
 	tails := tailsOf(f)
 
@@ -286,9 +338,9 @@ func TestTailsOfACodexShipWithARefusedRolloutStayBlank(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	outside := filepath.Join(t.TempDir(), "rollout-2026-11-11T15-22-11-"+sid+".jsonl")
-	appendTo(t, outside, codexAssistantLine(1, "Not ours."))
+	appendTo(t, outside, codexMeta(outside, f.dir)+codexAssistantLine(1, "Not ours."))
 	f.codexShip("alpha", "startup", outside)
-	appendTo(t, f.codexRollout("ours"), codexAssistantLine(1, "Ours."))
+	f.writeRollout(f.codexRollout("ours"), codexAssistantLine(1, "Ours."))
 	f.codexShip("beta", "startup", f.codexRollout("ours"))
 	tails := tailsOf(f)
 	tails.Poll()
@@ -313,7 +365,7 @@ func TestCodexConversationEndpoint_ASymlinkedSessionsRootIsFine(t *testing.T) {
 	if err := os.Symlink(real, filepath.Join(f.codex, "sessions")); err != nil { // a dotfiles-managed ~/.codex
 		t.Fatal(err)
 	}
-	appendTo(t, f.codexRollout("a"), codexLines(1, 1))
+	f.writeRollout(f.codexRollout("a"), codexLines(1, 1))
 	f.codexShip("s", "startup", f.codexRollout("a"))
 	f.wantState("s", "ok")
 }
@@ -323,8 +375,8 @@ func TestTailsFollowTheNewRolloutWhenACodexShipRecordsOne(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	first, second := f.codexRollout("first"), f.codexRollout("second")
-	appendTo(t, first, codexAssistantLine(1, "Old thought."))
-	appendTo(t, second, codexAssistantLine(1, "New thought."))
+	f.writeRollout(first, codexAssistantLine(1, "Old thought."))
+	f.writeRollout(second, codexAssistantLine(1, "New thought."))
 	f.codexShip("alpha", "startup", first)
 	tails := tailsOf(f)
 	tails.Poll()

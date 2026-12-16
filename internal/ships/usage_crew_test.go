@@ -2,6 +2,7 @@ package ships
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -99,20 +100,28 @@ func codexService(t *testing.T) (*Service, string) {
 func TestTranscriptUsageSumsEveryRolloutAPaneRecorded(t *testing.T) {
 	t.Parallel()
 	s, dir := codexService(t)
-	r1 := writeTranscript(t, filepath.Join(dir, "rollout-1.jsonl"), codexLine(100), codexLine(300))
-	r2 := writeTranscript(t, filepath.Join(dir, "rollout-2.jsonl"), codexLine(7))
+	work := t.TempDir()
+	own := func(n, cwd string, lines ...string) string {
+		id := "01a1cc45-4c41-7913-b762-947f749d882" + n
+		meta := fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"cwd":%q,"timestamp":"2026-11-11T20:20:56.023Z"}}`, id, cwd)
+		return writeTranscript(t, filepath.Join(dir, "rollout-2026-11-11T15-22-11-"+id+".jsonl"), append([]string{meta}, lines...)...)
+	}
+	r1 := own("1", work, codexLine(100), codexLine(300))
+	r2 := own("2", work, codexLine(7))
+	elsewhere := own("3", t.TempDir(), codexLine(9000)) // listed in the pane's option, but another directory's
 	b1 := writeTranscript(t, filepath.Join(dir, "rollout-b1.jsonl"), codexLine(50))
 	b2 := writeTranscript(t, filepath.Join(dir, "rollout-b2.jsonl"), codexLine(5))
 
-	sess := sessionhost.Session{Name: "a-1", PaneID: "%1", Options: map[string]string{"fleet": "work", "harness": "codex"},
+	sess := sessionhost.Session{Name: "a-1", PaneID: "%1", Options: map[string]string{"fleet": "work", "harness": "codex",
+		"dir": work, "launched": "2026-11-11T20:00:00Z"},
 		Crew: []sessionhost.Crew{{Name: "codey", Harness: "codex", PaneID: "%2", Transcript: b2}}}
 	got := s.transcriptUsage(t.Context(), sess, &paneFacts{
 		transcript:   "1 startup " + r2,
-		rollouts:     r1 + " " + r2,
+		rollouts:     r1 + " " + elsewhere + " " + r2,
 		crewRollouts: map[string]string{"%2": b1 + " " + b2},
 	})
 	if got.Own == nil || got.Own.Tokens.Input != 307 {
-		t.Errorf("own = %+v, want both rollouts summed (300 + 7), the current one once", got.Own)
+		t.Errorf("own = %+v, want the ship's two rollouts summed (300 + 7), the current one once", got.Own)
 	}
 	if len(got.Crew) != 1 || got.Crew[0].Figures == nil || got.Crew[0].Figures.Tokens.Input != 55 {
 		t.Errorf("crew = %+v, want the boat's two rollouts summed (50 + 5)", got.Crew)

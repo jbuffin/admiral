@@ -53,7 +53,9 @@ func TestAnEndedDraftingItemServesItsShipsConversationUntilTheItemIsGone(t *test
 
 func TestAnEndedDraftingItemIsListedWithItsShipAndFleet(t *testing.T) {
 	s, home, mux := actorInbox(t)
-	if _, err := inbox.WriteDraftingEnded(home, draftingEnded()); err != nil {
+	d := draftingEnded()
+	d.Thread, d.Dir = "01a1cc45-4c41-7913-b762-947f749d8821", "/work/bramble-checkout"
+	if _, err := inbox.WriteDraftingEnded(home, d); err != nil {
 		t.Fatalf("WriteDraftingEnded = %v", err)
 	}
 	s.Refresh()
@@ -63,7 +65,8 @@ func TestAnEndedDraftingItemIsListedWithItsShipAndFleet(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(body, "ended without filing a campaign") || !strings.Contains(body, "Bramble") {
 		t.Errorf("inbox = %d %s, want the item titled for Bramble", rec.Code, body)
 	}
-	if strings.Contains(body, "start_cmd") || strings.Contains(body, "/cfg/projects") {
+	if strings.Contains(body, "start_cmd") || strings.Contains(body, "/cfg/projects") ||
+		strings.Contains(body, d.Thread) || strings.Contains(body, d.Dir) {
 		t.Errorf("inbox = %s, want the conversation binding kept from clients", body)
 	}
 }

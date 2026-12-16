@@ -41,6 +41,12 @@ const (
 	StateGone       = "gone"
 )
 
+// codexThreads is the part of the state store that keeps each Codex ship's thread.
+type codexThreads interface {
+	CodexThread(session, launched string) (string, bool)
+	SetCodexThread(session, launched, thread string) error
+}
+
 type Service struct {
 	Ships  *ships.Service
 	Config func() *config.Config
@@ -77,6 +83,9 @@ type Service struct {
 	// liveReadEvery is how often a running Codex ship's pane options are read again when its panes have not changed.
 	liveReadEvery time.Duration
 	observers     map[string]*observer
+
+	threads  codexThreads            // where each Codex ship's thread is recorded
+	rollouts func(ships.Ship) string // tests replace the pane's rollouts list, which needs a live tmux
 
 	// Tests set these delays short; zero keeps the production value.
 	pollEvery, findEvery, relocateEvery, reconcileEvery, uiRetry time.Duration

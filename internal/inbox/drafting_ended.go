@@ -22,6 +22,9 @@ type DraftingEnded struct {
 	Harness    string `json:"harness"`
 	Transcript string `json:"transcript,omitempty"`
 	StartCmd   string `json:"start_cmd,omitempty"`
+	// Thread and Dir are a Codex ship's thread and directory at its end; never sent to a client.
+	Thread string `json:"thread,omitempty"`
+	Dir    string `json:"dir,omitempty"`
 }
 
 // DraftingEnded is the object of a drafting_ended item.
