@@ -44,7 +44,7 @@ describe('a run that answered 200', () => {
     expect(o.tone).toBe('fine');
     expect(o.what).toBe("Commodore 3.6.0 is installed, but Admiral couldn't turn on auto-update for it.");
     expect(o.worry).toMatch(/^Not urgent/);
-    expect(o.next).toContain('extraKnownMarketplaces.jbuffinskills.autoUpdate');
+    expect(o.next).toContain('autoUpdate to true on the jbuffin/skills marketplace');
     expect(o.detail).toBe('could not turn on auto-update: settings.json is not JSON');
   });
 
