@@ -40,6 +40,9 @@ func (e *AcceptanceRefusal) Error() string {
 	return fmt.Sprintf("autopilot is not allowed on %s in fleet %s: %s", e.Harness, e.Fleet, unaccepted(e.Harness, e.Platform))
 }
 
+// MissingAcceptance marks a refusal the fleet's acceptance would lift, for the launcher, which cannot import this package.
+func (e *AcceptanceRefusal) MissingAcceptance() bool { return true }
+
 func unaccepted(harness, platform string) string {
 	place := "the Mac"
 	if platform == "windows" {
@@ -219,7 +222,12 @@ type ScoutRefusal struct {
 	Name    string // the fleet's name
 	Harness string
 	Reason  string
+	// Platform is the GOOS whose acceptance is missing, and empty when there is nothing to accept.
+	Platform string
 }
+
+// MissingAcceptance is AcceptanceRefusal's, for a scout.
+func (e *ScoutRefusal) MissingAcceptance() bool { return e.Platform != "" }
 
 func (e *ScoutRefusal) Error() string {
 	return fmt.Sprintf("a scout cannot run on %s in fleet %s (%s): %s", e.Harness, e.Name, e.Fleet, e.Reason)
@@ -247,8 +255,9 @@ func CheckScout(home string, fleet config.Fleet, harness string) error {
 	if reason == "" || accepted(home, fleet.Key, harness) {
 		return nil
 	}
+	refusal := &ScoutRefusal{Fleet: fleet.Key, Name: fleet.Name, Harness: harness, Reason: reason}
 	if len(riskaccept.Risks(harness, platform)) > 0 {
-		reason = unaccepted(harness, platform)
+		refusal.Reason, refusal.Platform = unaccepted(harness, platform), platform
 	}
-	return &ScoutRefusal{Fleet: fleet.Key, Name: fleet.Name, Harness: harness, Reason: reason}
+	return refusal
 }
