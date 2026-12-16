@@ -213,7 +213,7 @@ func TestAutopilotArgs_AddDir(t *testing.T) {
 	harnesses := []string{"codex", "copilot"}
 	refuse := func(ctx ArgsContext, name, harness, dir string) {
 		t.Helper()
-		argsRefused(t, ctx, name, harness, nil, []string{"--add-dir", dir}, "--add-dir")
+		argsRefused(t, ctx, name, harness, nil, []string{"--add-dir", dir}, "--add-dir", dir)
 	}
 	pass := func(ctx ArgsContext, name, harness, dir string) {
 		t.Helper()
@@ -293,7 +293,7 @@ func TestAutopilotArgs_AddDirSymlinks(t *testing.T) {
 	for _, h := range []string{"codex", "copilot"} {
 		argsPass(t, ctx, "an existing dir", h, nil, []string{"--add-dir", filepath.Join(home, "team")})
 		for _, link := range []string{"toroot", "above", "keys", "state"} {
-			argsRefused(t, ctx, "symlink "+link, h, nil, []string{"--add-dir", filepath.Join(home, link)}, "--add-dir")
+			argsRefused(t, ctx, "symlink "+link, h, nil, []string{"--add-dir", filepath.Join(home, link)}, "--add-dir", filepath.Join(home, link))
 		}
 	}
 }
@@ -305,7 +305,7 @@ func TestAutopilotArgs_AddDirIgnoresCase(t *testing.T) {
 	}
 	for _, dir := range []string{"/Users/x/.SSH", "/Users/x/State/Admiral/bin", "/Users/x/.Claude"} {
 		for _, h := range []string{"codex", "copilot"} {
-			argsRefused(t, argsCtx(), "case-folded", h, nil, []string{"--add-dir", dir}, "--add-dir")
+			argsRefused(t, argsCtx(), "case-folded", h, nil, []string{"--add-dir", dir}, "--add-dir", dir)
 		}
 	}
 }
