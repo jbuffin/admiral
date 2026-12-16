@@ -519,6 +519,18 @@ test('a done Update on a dock that a later release has left behind offers Update
   expect(work.textContent).not.toContain(KEEP);
 });
 
+test('a finished switch on a dock that is behind still says where the loose copies are and how to undo it, beside Update', async () => {
+  const backup = '/home/fake-engineer/.admiral/commodore-backup/work-codex/20261209T231500Z';
+  const undo = `mv ${backup}/identity-skills/commodore /home/fake-engineer/.codex/skills/`;
+  docks = [{ ...behind(), fix: { state: 'done', action: 'switch', by: 'engineer', started: '2026-12-09T23:00:00Z', finished: '2026-12-09T23:01:00Z', backup, steps: [undo] } }];
+  render(<CommodoreBadge />);
+  const work = await section(await openSheet(), 'Work');
+  expect(within(work).getByText('Fixed')).toBeTruthy();
+  expect(within(work).getByText(backup)).toBeTruthy();
+  expect(within(work).getByText(undo)).toBeTruthy();
+  expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
+});
+
 test('a finished switch says where the loose copies are and how to undo it', async () => {
   const backup = '/home/fake-engineer/.admiral/commodore-backup/home-claude/20261209T231500Z';
   const undo = [`mv ${backup}/identity-skills/commodore /home/fake-engineer/.claude/skills/`, 'claude plugin uninstall jasonbuffin@jbuffinskills'];

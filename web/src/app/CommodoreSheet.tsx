@@ -295,7 +295,7 @@ function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<
         </p>
       ) : null}
       {/* A record lasts until Admiral restarts, so a done Update can predate the release the dock is now behind. */}
-      {fix?.state === 'done' && (dock.state === 'ok' || (dock.state === 'update-available' && fix.action === 'install')) ? <FixDone dock={dock} /> : null}
+      {fix?.state === 'done' && (dock.state === 'ok' || (dock.state === 'update-available' && (fix.action === 'install' || fix.action === 'switch'))) ? <FixDone dock={dock} /> : null}
       {fix?.state === 'failed' && issueOf(dock) && !run && !note ? <FixFailed dock={dock} /> : null}
       {button}
       {refused && !fixing && refused.before === fix?.started ? <CommodoreOutcomeNote outcome={refused.outcome} /> : null}
