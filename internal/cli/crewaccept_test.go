@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,8 @@ func TestMain(m *testing.M) {
 	autopilotgate.SetPlatform("darwin")
 	os.Exit(m.Run())
 }
+
+var macOrDarwin = regexp.MustCompile(`\b(mac|darwin)\b`)
 
 type acceptRig struct{ home, tmux, sock string }
 
@@ -100,7 +103,10 @@ func wantAcceptanceRefusal(t *testing.T, err error, harness string) {
 		t.Errorf("refusal %v does not exit 1", err)
 	}
 	msg := strings.ToLower(err.Error())
-	for _, want := range []string{"harbor", harness, "mac", "stop", "say why", "relaunch", "another harness", "without autopilot"} {
+	if !macOrDarwin.MatchString(msg) {
+		t.Errorf("refusal %q does not name the platform", err)
+	}
+	for _, want := range []string{"harbor", harness, "stop", "say why", "relaunch", "another harness", "without autopilot"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal %q does not say %q", err, want)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -74,7 +75,10 @@ func (r *gateRig) wantStop(t *testing.T, err error, platformName string) {
 		t.Fatal("LaunchCrew = nil, want a refusal")
 	}
 	msg := strings.ToLower(err.Error())
-	for _, want := range []string{"harbor", "copilot", platformName, "stop", "say why", "relaunch", "another harness", "without autopilot"} {
+	if !regexp.MustCompile(`\b` + strings.ToLower(platformName) + `\b`).MatchString(msg) {
+		t.Errorf("refusal %q does not name the platform %s", err, platformName)
+	}
+	for _, want := range []string{"harbor", "copilot", "stop", "say why", "relaunch", "another harness", "without autopilot"} {
 		if !strings.Contains(msg, strings.ToLower(want)) {
 			t.Errorf("refusal %q does not say %q", err, want)
 		}
@@ -135,7 +139,7 @@ func TestAScoutsBoatWithoutAcceptanceTellsTheLeadToStop(t *testing.T) {
 	req := r.boat("copilot")
 	req.Scout = true
 
-	r.wantStop(t, r.l.LaunchCrew(req), "Mac")
+	r.wantStop(t, r.l.LaunchCrew(req), "(mac|darwin)")
 }
 
 // A harness with nothing to accept is refused for its unproven guard, in the words it always had.
