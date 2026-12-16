@@ -1,4 +1,4 @@
-import { call, type DirsAnswer, type Dock } from './api';
+import type { DirsAnswer, Dock } from './api';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { Flag } from './Flag';
 import { effortsFor, usedSkills, type SkillChoice, type SkillsAnswer, type SkillUse } from './launchForm';
@@ -47,19 +47,6 @@ export function CheckoutSelect({ dir, dirs, allowClone, onChange }: { dir: strin
       </select>
     </label>
   );
-}
-
-/** The home station's skill uses; none until they are read, or when they can't be. */
-export function useSkillUses(): SkillUse[] {
-  const [uses, setUses] = useState<SkillUse[]>([]);
-  useEffect(() => {
-    let live = true;
-    void call<{ uses: SkillUse[] }>('GET', '/skill-uses').then((r) => live && r.ok && setUses(r.data.uses));
-    return () => {
-      live = false;
-    };
-  }, []);
-  return uses;
 }
 
 export function SkillSelect({ value, skills, uses, onChange }: { value: string; skills: SkillsAnswer | null; uses: SkillUse[]; onChange: (v: string) => void }) {

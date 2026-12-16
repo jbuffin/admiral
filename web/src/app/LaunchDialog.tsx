@@ -24,7 +24,8 @@ import {
   viewChoice,
 } from './launchForm';
 import { IssueLabels } from './IssueLabels';
-import { cap, CheckoutSelect, CLONE, DockPicker, ModelEffortPair, NO_DIR, ResourcesPicker, useSkillUses } from './LaunchPickers';
+import { cap, CheckoutSelect, CLONE, DockPicker, ModelEffortPair, NO_DIR, ResourcesPicker } from './LaunchPickers';
+import { useSkillUses } from './hooks/skillUses';
 import { LaunchSkillPicker } from './LaunchSkillPicker';
 import { LaunchCommodoreOffer } from './LaunchCommodoreOffer';
 import { useCommodoreRun } from './useCommodoreRun';
@@ -80,7 +81,11 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // What the engineer typed in the skill box, or null while it shows the pick.
   const [typed, setTyped] = useState<string | null>(null);
   const skillPicked = useRef(false);
-  const uses = useSkillUses();
+  // The uses can arrive after the skills, and the start depends on both.
+  const uses = useSkillUses((arrived) => {
+    usesNow.current = arrived;
+    if (skills && !skillPicked.current) setSkill(startOf(skills));
+  });
   const usesNow = useRef(uses);
   usesNow.current = uses;
   const [models, setModels] = useState<Record<string, string>>({});
@@ -208,10 +213,6 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       live = false;
     };
   }, [target, dirForSkills, harness, commodoreRun.refresh]);
-  // The uses can arrive after the skills, and the start depends on both.
-  useEffect(() => {
-    if (skills && !skillPicked.current) setSkill(startOf(skills));
-  }, [uses]);
 
   // A clone launch has no repo yet, so it offers the built-in and fleet members only.
   const crewDir = dir && dir !== CLONE ? dir : '';

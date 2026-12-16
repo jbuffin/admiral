@@ -10,7 +10,8 @@ import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLi
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
 import { OnlyThere } from './OnlyThere';
-import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSelect, skillOfValue, skillValue, useSkillUses } from './LaunchPickers';
+import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSelect, skillOfValue, skillValue } from './LaunchPickers';
+import { useSkillUses } from './hooks/skillUses';
 import { sourcesForFleet, type SkillsAnswer, usedSkills } from './launchForm';
 import { normalizeLimits } from './limitsForm';
 import { RoutineTabs } from './RoutineTabs';
