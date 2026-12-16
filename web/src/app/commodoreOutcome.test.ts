@@ -57,6 +57,26 @@ describe('a run that answered 200', () => {
     expect(o.commands).toEqual(updateCmd);
   });
 
+  const behind = { state: 'update-available', version: '3.8.0', installed: '3.8.0', latest: '3.8.1' };
+
+  test('an install that worked but is behind the latest version is not a problem', () => {
+    const o = commodoreSucceeded(install, behind);
+    says(o);
+    expect(o).toMatchObject({ tone: 'fine', what: 'Commodore 3.8.0 is installed and works.', worry: 'Nothing to worry about: a newer version, 3.8.1, is available.' });
+    expect(`${o.what} ${o.worry} ${o.next}`).not.toMatch(/can't find/);
+  });
+
+  test('an update that ran but is still behind the latest version is a problem with the commands to run by hand', () => {
+    const commands = ['claude plugin marketplace update jbuffinskills', ...updateCmd];
+    const o = commodoreSucceeded(update, { ...behind, commands });
+    says(o);
+    expect(o.tone).toBe('problem');
+    expect(o.what).toBe('The update ran, but Commodore is still 3.8.0, behind the latest version, 3.8.1.');
+    expect(o.next).toMatch(/marketplace may not have the new release yet/);
+    expect(o.commandsLabel).toBeDefined();
+    expect(o.commands).toEqual(commands);
+  });
+
   test('a run that left the plugin missing is a real problem with the commands', () => {
     const o = commodoreSucceeded(install, { state: 'missing', commands: ['claude plugin install jasonbuffin@jbuffinskills'] });
     says(o);

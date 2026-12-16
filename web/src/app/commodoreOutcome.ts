@@ -35,6 +35,7 @@ export interface CommodoreDone {
   path?: string;
   installed?: string;
   minimum?: string;
+  latest?: string;
   version?: string;
   warning?: string;
   commands?: string[];
@@ -77,6 +78,27 @@ export function commodoreSucceeded(ask: CommodoreAsk, done: CommodoreDone): Comm
         };
   }
   const byHand = done.commands?.length ? { commandsLabel: BY_HAND, commands: done.commands } : {};
+  if (done.state === 'update-available') {
+    // An Update promises the latest, so staying behind is a problem to fix by hand.
+    if (action === 'update') {
+      return {
+        tone: 'problem',
+        what: `The update ran, but Commodore is still ${done.installed ?? done.version ?? 'an older version'}, behind the latest version, ${done.latest}.`,
+        worry: 'This is a real problem: launches from this dock still get the old Commodore.',
+        next: `This dock's copy of the jbuffin/skills marketplace may not have the new release yet. Run the commands below in a terminal and read what they print, then ${REOPEN.toLowerCase()}. If they say Commodore is already up to date, the release hasn't reached the marketplace and there is nothing more to do until it does.`,
+        detail: done.warning,
+        ...byHand,
+      };
+    }
+    // An Install only promises a Commodore that works, so its commands are not offered again.
+    return {
+      tone: 'fine',
+      what: `Commodore${version} is installed and works.`,
+      worry: `Nothing to worry about: a newer version, ${done.latest}, is available.`,
+      next: 'No action needed. New launches from this dock can use it.',
+      detail: done.warning,
+    };
+  }
   if (done.state === 'outdated') {
     const installed = done.installed ?? done.version;
     return {

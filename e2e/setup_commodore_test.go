@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -11,6 +12,8 @@ import (
 // Setup offers to install or update Commodore for every harness of every saved fleet.
 
 var identityVarOf = map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "copilot": "COPILOT_HOME"}
+
+var claudeUpdateRuns = []string{"plugin marketplace update jbuffinskills", "plugin update jasonbuffin@jbuffinskills"}
 
 // cenv is the process environment of a setup run: the fake harness records plugin runs in w.rec.
 func (w *world) cenv(extra ...string) []string {
@@ -146,8 +149,8 @@ func TestSetupOffersCommodore(t *testing.T) {
 
 		r = w.admiralWith(cliOpts{env: w.cenv("FAKE_PLUGIN_VERSION=3.6.0"), stdin: idle + "y\n"}, "setup")
 		w.expectExit(r, 0, "setup, answering yes to the update")
-		if runs := w.pluginRuns(); len(runs) != 1 || !strings.Contains(runs[0], "update") {
-			t.Errorf("plugin runs = %q, want one update and no install", runs)
+		if runs := w.pluginRuns(); !slices.Equal(runs, claudeUpdateRuns) {
+			t.Errorf("plugin runs = %q, want %q and no install", runs, claudeUpdateRuns)
 		}
 		if !strings.Contains(r.stdout, "Updating Commodore for claude in fleet Work...") || !strings.Contains(r.stdout[strings.Index(r.stdout, "Updating Commodore"):], "Commodore 3.6.0") {
 			t.Errorf("setup should say it is updating and then print the new version, 3.6.0:\n%s", r.stdout)
@@ -355,8 +358,8 @@ func TestSetupAnswersInstallCommodore(t *testing.T) {
 
 		r := w.admiralWith(cliOpts{env: w.cenv()}, "setup", "--answers", file)
 		w.expectExit(r, 0, "setup --answers on an outdated Commodore")
-		if runs := w.pluginRuns(); len(runs) != 1 || !strings.Contains(runs[0], "update") {
-			t.Errorf("plugin runs = %q, want one update and no install", runs)
+		if runs := w.pluginRuns(); !slices.Equal(runs, claudeUpdateRuns) {
+			t.Errorf("plugin runs = %q, want %q and no install", runs, claudeUpdateRuns)
 		}
 	})
 

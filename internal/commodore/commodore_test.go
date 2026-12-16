@@ -250,11 +250,11 @@ func TestCommandsAreTheIssuesTable(t *testing.T) {
 		want    []string
 	}{
 		{"claude", commodore.Install, []string{"claude plugin marketplace add jbuffin/skills", "claude plugin install jasonbuffin@jbuffinskills"}},
-		{"claude", commodore.Update, []string{"claude plugin update jasonbuffin@jbuffinskills"}},
+		{"claude", commodore.Update, []string{"claude plugin marketplace update jbuffinskills", "claude plugin update jasonbuffin@jbuffinskills"}},
 		{"codex", commodore.Install, []string{"codex plugin marketplace add jbuffin/skills", "codex plugin add jasonbuffin@jbuffinskills"}},
-		{"codex", commodore.Update, []string{"codex plugin marketplace upgrade jbuffinskills"}},
+		{"codex", commodore.Update, []string{"codex plugin marketplace upgrade jbuffinskills", "codex plugin add jasonbuffin@jbuffinskills"}},
 		{"copilot", commodore.Install, []string{"copilot plugin marketplace add jbuffin/skills", "copilot plugin install jasonbuffin@jbuffinskills"}},
-		{"copilot", commodore.Update, []string{"copilot plugin update jasonbuffin@jbuffinskills"}},
+		{"copilot", commodore.Update, []string{"copilot plugin marketplace update jbuffinskills", "copilot plugin update jasonbuffin@jbuffinskills"}},
 	} {
 		if got := commodore.Commands(c.harness, c.action); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s %s = %q, want %q", c.harness, c.action, got, c.want)
@@ -285,16 +285,25 @@ func TestInstallRunsTheHarnessesCommandsAndLandsInTheDocksIdentity(t *testing.T)
 	}
 }
 
-func TestUpdateRunsOnlyTheUpdateCommand(t *testing.T) {
-	for harness, want := range map[string][]string{
-		"claude":  {"plugin update jasonbuffin@jbuffinskills"},
-		"codex":   {"plugin marketplace upgrade jbuffinskills"},
-		"copilot": {"plugin update jasonbuffin@jbuffinskills"},
-	} {
-		r := newRig(t, harness, "FAKE_PLUGIN_VERSION", "3.1.0")
-		r.registerMarketplace()
-		r.installPluginOnly("3.1.0")
-		r.env["FAKE_PLUGIN_VERSION"] = "3.6.0"
+// behindTheMarketplace is a dock with the 3.8.0 plugin and marketplace copy, and 3.8.1 published since.
+func behindTheMarketplace(t *testing.T, harness string) *rig {
+	t.Helper()
+	r := newRig(t, harness, "FAKE_MARKETPLACE_VERSION", "3.8.0")
+	r.registerMarketplace()
+	r.installPluginOnly("3.8.0")
+	r.env["FAKE_MARKETPLACE_VERSION"] = "3.8.1"
+	return r
+}
+
+var updateRuns = map[string][]string{
+	"claude":  {"plugin marketplace update jbuffinskills", "plugin update jasonbuffin@jbuffinskills"},
+	"codex":   {"plugin marketplace upgrade jbuffinskills", "plugin add jasonbuffin@jbuffinskills"},
+	"copilot": {"plugin marketplace update jbuffinskills", "plugin update jasonbuffin@jbuffinskills"},
+}
+
+func TestUpdateRefreshesTheMarketplaceThenUpdatesThePlugin(t *testing.T) {
+	for harness, want := range updateRuns {
+		r := behindTheMarketplace(t, harness)
 		if _, err := r.run(commodore.Update); err != nil {
 			t.Errorf("%s update: %v", harness, err)
 			continue
@@ -302,9 +311,38 @@ func TestUpdateRunsOnlyTheUpdateCommand(t *testing.T) {
 		if got := r.runs(); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s ran %q, want %q", harness, got, want)
 		}
-		if c, _ := r.detected(); c.Version != "3.6.0" {
-			t.Errorf("%s: version after update %q, want 3.6.0", harness, c.Version)
+		if c, _ := r.detected(); c.Version != "3.8.1" {
+			t.Errorf("%s: version after update %q, want 3.8.1", harness, c.Version)
 		}
+	}
+}
+
+// Codex's upgrade leaves a plugin alone when the marketplace copy is already current.
+func TestCodexUpdateMovesAPluginLeftBehindACurrentMarketplace(t *testing.T) {
+	r := newRig(t, "codex")
+	r.installPluginOnly("3.8.0")
+	r.env["FAKE_MARKETPLACE_VERSION"] = "3.8.1"
+	r.registerMarketplace()
+	r.mustDetect("3.8.0")
+	if _, err := r.run(commodore.Update); err != nil {
+		t.Fatal(err)
+	}
+	r.mustDetect("3.8.1")
+}
+
+func TestAFailedRefreshRunsNoPluginUpdate(t *testing.T) {
+	for harness, runs := range updateRuns {
+		r := behindTheMarketplace(t, harness)
+		r.env["FAKE_PLUGIN"] = "fail"
+		_, err := r.run(commodore.Update)
+		var failure *commodore.RunError
+		if !errors.As(err, &failure) || failure.Command != commodore.Commands(harness, commodore.Update)[0] || !strings.Contains(failure.Command, "marketplace") {
+			t.Errorf("%s: error %v, want the refresh command named", harness, err)
+		}
+		if got := r.runs(); !reflect.DeepEqual(got, runs[:1]) {
+			t.Errorf("%s ran %q, want only %q", harness, got, runs[:1])
+		}
+		r.mustDetect("3.8.0")
 	}
 }
 
