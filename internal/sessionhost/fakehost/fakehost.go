@@ -68,8 +68,8 @@ func (h *Host) Bell(id sessionhost.PaneID) error {
 	return h.onPane(id, func(_ *session, p *pane) {
 		h.bells++
 		p.opts["bell"] = strconv.Itoa(h.bells)
-		// A Codex boat's bell is its only sign that it needs you.
-		if p.window["crew-name"] != "" && p.window["harness"] == "codex" {
+		// The tmux host's rule: a Codex boat's bell marks it unless it already asks or rests.
+		if p.window["crew-name"] != "" && p.window["harness"] == "codex" && p.opts["state"] != "needs_you" && p.opts["state"] != sessionhost.CrewIdle {
 			p.opts["reason"], p.opts["state"] = "bell", "needs_you"
 		}
 	})
