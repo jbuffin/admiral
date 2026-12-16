@@ -976,6 +976,31 @@ export async function launchFreeform(page: Page, a: Admiral, press: Press, opts:
 /** The titles of the orders whose long content could widen the form. */
 export const LONG_ORDERS = ['Supercalifragilistic', 'Port the long repo'];
 
+/** The open skill list sits 4px from its box and is still there in the same task as a scroll of the form. */
+async function expectListPinned(page: Page, side: 'below' | 'above', when: string) {
+  // Both rects are read in the scroll's own task: a list that only catches up on the scroll event still lags the box on iOS.
+  const moved = await page.evaluate(() => {
+    const box = document.querySelector('[role="combobox"][aria-expanded="true"]')!;
+    const list = document.getElementById(box.getAttribute('aria-controls')!)!;
+    const body = document.querySelector('.launch-body')!;
+    const read = () => {
+      const b = box.getBoundingClientRect();
+      const l = list.getBoundingClientRect();
+      return { top: b.top, below: l.top - b.bottom, above: b.top - l.bottom };
+    };
+    const from = body.scrollTop;
+    const before = read();
+    body.scrollTop = from + 30;
+    if (body.scrollTop - from < 8) body.scrollTop = from - 30;
+    const after = read();
+    body.scrollTop = from;
+    return { before, after };
+  });
+  expect(Math.abs(moved.after.top - moved.before.top), `the box moved with the form ${when}`).toBeGreaterThanOrEqual(8);
+  expect(moved.before[side], `list 4px ${side} the box ${when}`).toBeCloseTo(4, 0);
+  expect(moved.after[side], `list 4px ${side} the box as the form scrolls ${when}`).toBeCloseTo(4, 0);
+}
+
 /** Long content: the form neither pans sideways nor shrinks a select under the touch target. */
 export async function longOrderFitsTheLaunchForm(page: Page, a: Admiral, press: Press, title: string) {
   const { form, fits, orderLaunch, onOrders, cancel, picker } = launchForm(page, a, press);
@@ -1011,7 +1036,15 @@ export async function longOrderFitsTheLaunchForm(page: Page, a: Admiral, press: 
       return { top: r.top - v.offsetTop, left: r.left - v.offsetLeft, bottom: v.offsetTop + v.height - r.bottom, right: v.offsetLeft + v.width - r.right };
     });
     for (const [side, gap] of Object.entries(inside)) expect(gap, `list ${side} edge inside the visual viewport for "${typed}"`).toBeGreaterThanOrEqual(0);
+    await expectListPinned(page, 'below', `for "${typed}"`);
   }
+  // A short screen, as with the keyboard up, and the box at its foot: the list flips above and stays pinned there.
+  const full = page.viewportSize()!;
+  await page.setViewportSize({ width: full.width, height: 600 });
+  await picker.box.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+  await expect.poll(() => picker.list.evaluate((l) => document.querySelector('[role="combobox"][aria-expanded="true"]')!.getBoundingClientRect().top - l.getBoundingClientRect().bottom)).toBeCloseTo(4, 0);
+  await expectListPinned(page, 'above', 'on a short screen');
+  await page.setViewportSize(full);
   await picker.box.press('Escape');
   // Tab and Shift+Tab ring through the dialog's controls and never reach the page behind it.
   for (const key of ['Tab', 'Shift+Tab']) {
