@@ -489,7 +489,9 @@ fi
 # codex as a ship's app-server, started by `admiral codex-pane` in the pane: it must neither
 # record nor run cues, or the ship would run them twice. By default it exits 1 at once, so the
 # wrapper falls back to the plain TUI. FAKE_APP_SERVER=listen (a fleet env value) listens on the
-# --listen unix socket instead, until it is killed, for the journey that wants the live path.
+# --listen unix socket instead, until it is killed, for the journey that wants the live path: it refuses the
+# WebSocket handshake. FAKE_APP_SERVER=protocol speaks the protocol with one loaded thread and asks the question
+# a test writes (the hand-off files are in docs/agents/testing/fakes.md).
 # The wrapper asks codex --help whether --no-daemon exists; answer without recording.
 if [ "$(basename "$0")" = codex ] && [ "$1" = --help ] && [ $# -eq 1 ]; then
   echo "Usage: codex [OPTIONS]"
@@ -497,13 +499,14 @@ if [ "$(basename "$0")" = codex ] && [ "$1" = --help ] && [ $# -eq 1 ]; then
   exit 0
 fi
 if [ "$(basename "$0")" = codex ] && [ "$1" = app-server ]; then
+  path=""
+  prev=""
+  for a in "$@"; do
+    [ "$prev" = "--listen" ] && path=${a#unix://}
+    prev=$a
+  done
+  [ "$FAKE_APP_SERVER" = protocol ] && exec python3 "$(dirname "$0")/appserver.py" "$path"
   if [ "$FAKE_APP_SERVER" = listen ]; then
-    path=""
-    prev=""
-    for a in "$@"; do
-      [ "$prev" = "--listen" ] && path=${a#unix://}
-      prev=$a
-    done
     exec python3 -c 'import os, socket, sys
 p = sys.argv[1]
 s = socket.socket(socket.AF_UNIX)
