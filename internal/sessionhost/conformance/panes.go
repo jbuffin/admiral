@@ -79,6 +79,34 @@ func panes(t *testing.T, factory Factory, bot string) {
 		}
 	})
 
+	sub(t, "transcript paths with spaces or a Windows form are kept", factory, bot, func(t *testing.T, r *rig) {
+		s := r.startShip("paths", false)
+		boat := r.crewBoat(s, "scout", "codex")
+		const windows = `C:\Users\First Last\.codex\sessions\rollout-x.jsonl`
+		err := r.h.SetPaneBatches(r.ctx, []sessionhost.PaneBatch{
+			{Pane: boat.pane, CrewOnly: true, Options: []sessionhost.Option{set("crew-transcript", windows)}},
+		})
+		if err != nil {
+			t.Fatalf("SetPaneBatches: %v", err)
+		}
+		if got := r.own(boat.pane, "crew-transcript"); got != windows {
+			t.Errorf("the crew boat's crew-transcript = %q, want %q", got, windows)
+		}
+
+		paths := []string{"/h/First Last/a.jsonl", "/h/First Last/b.jsonl"}
+		r.set(sessionhost.PaneTarget(s.pane), set("rollouts", sessionhost.AppendRollout(sessionhost.AppendRollout("", paths[0]), paths[1])))
+		if got := sessionhost.ParseRollouts(r.own(s.pane, "rollouts")); !slices.Equal(got, paths) {
+			t.Errorf("rollouts read back = %q, want %q", got, paths)
+		}
+
+		boats := []sessionhost.ClosedBoat{{Name: "scout", Harness: "codex", Path: paths[0]}}
+		r.set(sessionhost.SessionTarget(s.name), set(sessionhost.OptClosedCrew, sessionhost.AppendClosed("", boats)))
+		raw, err := r.h.ReadOption(r.ctx, sessionhost.SessionTarget(s.name), sessionhost.OptClosedCrew)
+		if got := sessionhost.ParseClosed(raw); err != nil || !slices.Equal(got, boats) {
+			t.Errorf("closed crew read back = %+v, %v; want %+v", got, err, boats)
+		}
+	})
+
 	sub(t, "ReadOwnOption never inherits the window's or the session's value", factory, bot, func(t *testing.T, r *rig) {
 		s := r.startShip("own", false)
 		r.set(sessionhost.SessionTarget(s.name), set("title", "the session's"))

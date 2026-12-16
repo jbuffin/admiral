@@ -50,3 +50,9 @@ func ValidCrewTranscriptPath(p string) bool {
 			return unicode.IsControl(r) || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0x2028 || r == 0x2029
 		}) < 0
 }
+
+// validTranscriptPath is ValidTranscriptPath under one path flavor.
+func validTranscriptPath(p string, windows bool) bool { return false }
+
+// validCrewTranscriptPath is ValidCrewTranscriptPath under one path flavor.
+func validCrewTranscriptPath(p string, windows bool) bool { return false }
