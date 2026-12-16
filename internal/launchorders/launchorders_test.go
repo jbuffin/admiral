@@ -266,47 +266,11 @@ func TestDirsAndSkillsRefusals(t *testing.T) {
 	}
 }
 
-func TestFavorites(t *testing.T) {
+func TestFavoritesRouteIsGone(t *testing.T) {
 	f := newFixture(t)
-	put := func(skills ...string) (int, string) {
-		return f.do(http.MethodPut, "/api/favorites", map[string]any{"skills": skills})
-	}
-	five := []string{"f1", "f2", "f3", "f4", "f5"}
-	if code, body := put(five...); code != http.StatusOK || !strings.Contains(body, `"favorite_skills":["f1","f2","f3","f4","f5"]`) {
-		t.Fatalf("PUT five = %d %s, want 200 and the new favorites", code, body)
-	}
-	if got := f.cfg.View().FavoriteSkills; !reflect.DeepEqual(got, five) {
-		t.Errorf("the config view right after the PUT has %v, want %v", got, five)
-	}
-	if code, body := put(append(five, "f6")...); code != http.StatusBadRequest || !strings.Contains(body, "Unstar one first") {
-		t.Errorf("PUT six = %d %s, want 400 \"Unstar one first\"", code, body)
-	}
-	if code, _ := put("f1", "f1"); code != http.StatusBadRequest {
-		t.Errorf("a repeated favorite = %d, want 400, not a silent dedupe", code)
-	}
-	if got := f.cfg.View().FavoriteSkills; !reflect.DeepEqual(got, five) {
-		t.Errorf("a refused PUT changed the favorites to %v", got)
-	}
-}
-
-func TestFavoritesNeverReplaceADanglingSymlink(t *testing.T) {
-	f := newFixture(t)
-	path := filepath.Join(f.home, config.FileName)
-	real := filepath.Join(t.TempDir(), "real.json")
-	if err := os.Rename(path, real); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(real, path); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(real); err != nil {
-		t.Fatal(err)
-	}
-	if code, body := f.do(http.MethodPut, "/api/favorites", map[string]any{"skills": []string{"f1"}}); code < 400 {
-		t.Errorf("PUT with the symlink's target missing = %d, want an error: %s", code, body)
-	}
-	if fi, err := os.Lstat(path); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Errorf("config.json must still be the symlink (err %v)", err)
+	code, body := f.do(http.MethodPut, "/api/favorites", map[string]any{"skills": []string{"tdd"}})
+	if code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		t.Errorf("PUT /api/favorites = %d %s, want the route gone", code, body)
 	}
 }
 
@@ -506,15 +470,12 @@ func TestLaunchSkillsAnswerDescriptionsAndTheDocksMark(t *testing.T) {
 		_ = json.Unmarshal([]byte(body), &a)
 		return code, body, a
 	}
-	if code, body := f.do(http.MethodPut, "/api/favorites", map[string]any{"skills": []string{"tdd"}}); code != http.StatusOK {
-		t.Fatalf("PUT favorites = %d %s", code, body)
-	}
 	for harness, mark := range map[string]string{"claude": "/", "codex": "$"} {
 		code, body, a := get(harness, full)
 		if code != http.StatusOK || a.Mark != mark {
 			t.Errorf("%s dock: %d %s, want mark %q", harness, code, body, mark)
 		}
-		want := []map[string]any{{"name": "bare", "description": "", "favorite": false}, {"name": "tdd", "description": "Test-driven development.", "favorite": true}}
+		want := []map[string]any{{"name": "bare", "description": ""}, {"name": "tdd", "description": "Test-driven development."}}
 		if !reflect.DeepEqual(a.Skills, want) {
 			t.Errorf("%s dock skills = %v, want %v", harness, a.Skills, want)
 		}

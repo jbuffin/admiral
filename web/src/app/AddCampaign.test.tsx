@@ -122,7 +122,7 @@ const dirEntry = (name: string, kind = "checkout") => ({
 const skillsOf = (mark: string, ...names: string[]): SkillsAnswer => ({
   mark,
   commodore: { found: false, name: "commodore", state: "missing" },
-  skills: names.map((name) => ({ name, description: "", favorite: false })),
+  skills: names.map((name) => ({ name, description: "" })),
 });
 const github = (key: string, fleet = "zulu") => ({
   key,

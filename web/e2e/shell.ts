@@ -841,7 +841,7 @@ export function skillPicker(page: Page, form: Locator, press: (l: Locator) => Pr
       await press(option(name));
       await expect(list).toBeHidden();
     },
-    /** Clears the box so the list offers Commodore, the favorites and Just launch, and taps one. */
+    /** Clears the box so the list offers Commodore, the used skills and Just launch, and taps one. */
     pickListed: async (name: 'Commodore' | 'Just launch' | string) => {
       await box.fill('');
       await open();

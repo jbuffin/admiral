@@ -85,8 +85,21 @@ func TestViewKeepsFileOrderAndResolvesColorsAndDocks(t *testing.T) {
 	if want := []string{"claude", "copilot", "codex"}; !reflect.DeepEqual(order, want) {
 		t.Errorf("docks = %v, want %v whatever the file order", order, want)
 	}
-	if !reflect.DeepEqual(v.FavoriteSkills, []string{"commodore", "review"}) {
-		t.Errorf("favorite_skills = %v", v.FavoriteSkills)
+}
+
+func TestAnOldFileWithFavoriteSkillsLoadsAndTheViewHasNone(t *testing.T) {
+	// Six was over the old limit; a retired key is not checked.
+	m, _ := openView(t, `{"version":1,"fleets":{"work":{"name":"Work","claude":{}}},"favorite_skills":["a","b","c","d","e","f"]}`)
+	v := m.View()
+	if v.Error != nil || len(v.Fleets) != 1 {
+		t.Fatalf("view = %v fleets, error %+v, want the old file to load", keysOf(v), v.Error)
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "favorite_skills") {
+		t.Errorf("view = %s, want no favorite_skills", raw)
 	}
 }
 
@@ -146,7 +159,6 @@ func TestParseNamesTheBadPath(t *testing.T) {
 		{"bad color", withFleets(`"work":{"name":"A","color":"red"}`), "fleets.work.color"},
 		{"relative search root", withFleets(`"work":{"name":"A","search_roots":["src/x"]}`), "fleets.work.search_roots"},
 		{"args not strings", withFleets(`"work":{"name":"A","codex":{"args":[1]}}`), "fleets.work.codex.args"},
-		{"six favorites", `{"version":1,"fleets":{},"favorite_skills":["a","b","c","d","e","f"]}`, "favorite_skills"},
 	} {
 		_, err := config.Parse([]byte(tc.content))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

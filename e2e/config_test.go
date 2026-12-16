@@ -30,10 +30,9 @@ type cfgFleet struct {
 }
 
 type cfgBody struct {
-	Type           string     `json:"type"`
-	Fleets         []cfgFleet `json:"fleets"`
-	FavoriteSkills []string   `json:"favorite_skills"`
-	Error          *struct {
+	Type   string     `json:"type"`
+	Fleets []cfgFleet `json:"fleets"`
+	Error  *struct {
 		File    string `json:"file"`
 		Message string `json:"message"`
 	} `json:"error"`
