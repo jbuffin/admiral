@@ -17,12 +17,16 @@ type CodexSource struct {
 	Ships    func() []Ship                                 // every ship with a session
 }
 
-// CodexShipOf is what binds a Codex rollout to sh. With no recorded thread, an unread rollouts list gives the zero value, which binds nothing.
-func CodexShipOf(sh Ship, src CodexSource) transcriptfs.CodexShip {
+// CodexShipOf is what binds a Codex rollout to sh. A thread its start command resumed stands in for a recorded one;
+// with neither, an unread rollouts list gives the zero value, which binds nothing.
+func CodexShipOf(sh Ship, startCmd string, src CodexSource) transcriptfs.CodexShip {
 	c := transcriptfs.CodexShip{Dir: CheckoutOf(sh)}
 	c.Launched, _ = time.Parse(time.RFC3339, sh.Launched)
 	if src.Thread != nil {
 		c.Thread, _ = src.Thread(sh.Session, sh.Launched)
+	}
+	if c.Thread == "" {
+		c.Thread, _ = transcriptfs.StartedSession("codex", startCmd)
 	}
 	if c.Thread != "" { // only the fallback reads the rest
 		return c

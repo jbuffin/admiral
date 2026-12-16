@@ -123,6 +123,25 @@ func (sh CodexShip) search(codexHome string) (path, id string, ok bool) {
 	}
 	// The day before covers a launch near midnight and a zone that changed since.
 	from := sh.Launched.In(zone).AddDate(0, 0, -1).Format("2006/01/02")
+	for _, day := range dayDirs(codexHome, from) {
+		entries, _ := os.ReadDir(day)
+		for _, e := range entries {
+			p := filepath.Join(day, e.Name())
+			found, meta, own := sh.own(codexHome, p)
+			if !own || meta.Parent != "" || meta.Forked != "" || meta.Timestamp.Before(sh.Launched) {
+				continue
+			}
+			if ok {
+				return "", "", false
+			}
+			path, id, ok = p, found, true
+		}
+	}
+	return path, id, ok
+}
+
+// dayDirs is the YYYY/MM/DD rollout folders dated from on, oldest first; "" is every one.
+func dayDirs(codexHome, from string) []string {
 	sessions := filepath.Join(codexHome, rootDir("codex"))
 	days := []string{sessions}
 	for range 3 { // year, month, day
@@ -140,19 +159,25 @@ func (sh CodexShip) search(codexHome string) (path, id string, ok bool) {
 		}
 		days = next
 	}
-	for _, day := range days {
+	return days
+}
+
+// FindCodexRollout is the thread's rollout under codexHome, the latest when there are several. Only names are read.
+func FindCodexRollout(codexHome, thread string) (path string, ok bool) {
+	if codexHome == "" || !IsSessionID(thread) {
+		return "", false
+	}
+	for _, day := range dayDirs(codexHome, "") {
 		entries, _ := os.ReadDir(day)
 		for _, e := range entries {
 			p := filepath.Join(day, e.Name())
-			found, meta, own := sh.own(codexHome, p)
-			if !own || meta.Parent != "" || meta.Forked != "" || meta.Timestamp.Before(sh.Launched) {
+			if id, named := CodexThreadID(p); !named || id != thread {
 				continue
 			}
-			if ok {
-				return "", "", false
+			if _, _, err := ResolveFor("codex", codexHome, p); err == nil {
+				path, ok = p, true
 			}
-			path, id, ok = p, found, true
 		}
 	}
-	return path, id, ok
+	return path, ok
 }

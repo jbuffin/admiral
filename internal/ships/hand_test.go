@@ -252,17 +252,6 @@ func TestHandToCommodoreRefusesWhatCannotBeHanded(t *testing.T) {
 		note(t, "moored", wantError(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict, "a moored ship"))
 	})
 
-	t.Run("a ship on Codex", func(t *testing.T) {
-		r := newHandRig(t)
-		r.turn(t, "needs_you", "stop")
-		r.setPaneOption(t, "@admiral-harness", "codex")
-		msg := r.wantRefusedBeforeAnySideEffect(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict)
-		if lower := strings.ToLower(msg); !strings.Contains(lower, "codex") || strings.Contains(lower, "only a claude ship") {
-			t.Errorf("refusal = %q, want words naming Codex as what cannot be handed", msg)
-		}
-		note(t, "harness", msg)
-	})
-
 	t.Run("a ship whose conversation id is not the one it was started with", func(t *testing.T) {
 		r := newHandRig(t)
 		r.turn(t, "needs_you", "stop")

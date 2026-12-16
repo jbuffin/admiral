@@ -126,7 +126,7 @@ type Request struct {
 	Name    string `json:"-"`
 	Session string `json:"-"`
 	Round   int    `json:"-"`
-	// ResumeConversation is the Claude Code or Copilot conversation id the launch resumes in place of starting a new one.
+	// ResumeConversation is the conversation id (Codex's thread id) the launch resumes in place of starting a new one.
 	ResumeConversation string `json:"-"`
 	// Prompt, when set, is the harness's prompt verbatim: a wake's resume text already carries its skill invocation.
 	Prompt string `json:"-"`
@@ -545,7 +545,15 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	// The member rule, not modelFlags' list, has judged a member's model.
 	argv = append(argv, memberArgs...)
 	argv = append(argv, req.ExtraArgs...)
-	sessionFlags, paneOpts := conversationAnchor(req, dock, time.Now())
+	sessionFlags, paneOpts, lerr := anchorLaunch(req, dock, time.Now())
+	if lerr != nil {
+		return nil, lerr
+	}
+	if req.Harness == "codex" && len(sessionFlags) > 0 {
+		// "resume <id>" is a subcommand, so it goes ahead of every flag.
+		argv = slices.Insert(argv, 1, sessionFlags[:2]...)
+		sessionFlags = sessionFlags[2:]
+	}
 	argv = append(argv, sessionFlags...)
 	if len(sessionFlags) > 0 && req.Harness == "copilot" {
 		// Only a session Admiral named is observed, so the server rides with the session id.

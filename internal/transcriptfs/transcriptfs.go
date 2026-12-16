@@ -107,6 +107,9 @@ func OpenFor(harness, configDir, p string) (*os.File, os.FileInfo, error) {
 
 var sessionFile = regexp.MustCompile(`^` + uuidForm + `$`)
 
+// IsSessionID reports whether s is a UUID of any version: Codex's thread ids are version 7.
+func IsSessionID(s string) bool { return sessionFile.MatchString(s) }
+
 func SessionID(p string) (string, bool) {
 	return SessionIDFor("claude", p)
 }

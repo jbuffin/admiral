@@ -265,7 +265,7 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 	}
 	var codex transcriptfs.CodexShip
 	if sh.Harness == "codex" {
-		codex = s.codexShip(sh)
+		codex = s.codexShip(sh, startCmd)
 	}
 	bound, none := bindRecorded(sh.Harness, raw, startCmd, configDir, codex)
 	w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
@@ -273,7 +273,7 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 }
 
 // bindRecorded is ADR 0019's check of a ship's transcript option against its start command; none when the option
-// does not bind to the conversation the launch gave the harness. A Codex launch gives no id, so BindCodex decides.
+// does not bind to the conversation the launch gave the harness. A Codex launch may give no id, so BindCodex decides.
 func bindRecorded(harness, raw, startCmd, configDir string, codex transcriptfs.CodexShip) (w where, none bool) {
 	if harness == "codex" {
 		path, id, ok := transcriptfs.BindCodex(configDir, transcriptfs.HookPath(raw), codex)
@@ -305,7 +305,7 @@ func bindRecorded(harness, raw, startCmd, configDir string, codex transcriptfs.C
 }
 
 // codexShip is what binds a Codex rollout to the ship.
-func (s *Service) codexShip(sh ships.Ship) transcriptfs.CodexShip {
+func (s *Service) codexShip(sh ships.Ship, startCmd string) transcriptfs.CodexShip {
 	src := ships.CodexSource{Rollouts: s.rollouts, Ships: s.peers}
 	if src.Rollouts == nil {
 		src.Rollouts = func(sh ships.Ship) (string, error) {
@@ -320,7 +320,7 @@ func (s *Service) codexShip(sh ships.Ship) transcriptfs.CodexShip {
 	if threads := s.threadStore(); threads != nil {
 		src.Thread = threads.CodexThread
 	}
-	return ships.CodexShipOf(sh, src)
+	return ships.CodexShipOf(sh, startCmd, src)
 }
 
 func (s *Service) threadStore() codexThreads {

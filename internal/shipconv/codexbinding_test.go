@@ -76,6 +76,38 @@ func TestCodexShipWithNothingRecordedBindsTheOneRolloutOfItsLaunch(t *testing.T)
 	f.wantState("s", "none")
 }
 
+func TestAResumedCodexShipShowsTheThreadItsStartCommandResumedBeforeAnyHook(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	mine, other := f.threadRollout(liveThread), f.threadRollout(otherThread)
+	f.writeRollout(mine, codexLine(1, "mine"))
+	f.writeRollout(other, codexLine(1, "another ship's")) // two in the directory, so a search names neither
+	resumed := "'/bin/admiral' 'codex-pane' '--socket' '/tmp/a.sock' '--' '/bin/codex' 'resume' '" + liveThread + "' '--' 'go'"
+
+	f.codexShip("s", "launch", mine)
+	f.starts["s"], f.lists["s"] = resumed, ""
+	f.wantOnly("s", "mine")
+
+	f.setOption("s", "resume", other)
+	f.lists["s"] = ""
+	f.wantState("s", "none")
+}
+
+func TestARecordedThreadWinsOverTheOneTheStartCommandResumed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	recorded, resumed := f.threadRollout(liveThread), f.threadRollout(otherThread)
+	f.writeRollout(recorded, codexLine(1, "recorded"))
+	f.writeRollout(resumed, codexLine(1, "resumed"))
+	if err := f.threads.SetCodexThread("s", codexLaunched, liveThread); err != nil {
+		t.Fatal(err)
+	}
+
+	f.codexShip("s", "resume", recorded)
+	f.starts["s"], f.lists["s"] = "'/bin/admiral' 'codex-pane' '--socket' '/tmp/a.sock' '--' '/bin/codex' 'resume' '"+otherThread+"'", ""
+	f.wantOnly("s", "recorded")
+}
+
 // A drafting item posted before threads were recorded holds only the hook's option.
 func TestAnEarlierDraftingItemsCodexRolloutShowsOnlyWhenItsFirstLineAgrees(t *testing.T) {
 	t.Parallel()
