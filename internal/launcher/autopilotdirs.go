@@ -54,6 +54,11 @@ func ArgsContextFor(admiralHome string, fleet config.Fleet, harness string) Args
 	return ctx
 }
 
+// RoutineArgs vets a routine's extra args: the same allowlist as a crew boat's.
+func RoutineArgs(admiralHome string, fleet config.Fleet, dock config.Harness, args []string) error {
+	return AutopilotArgs(ArgsContextFor(admiralHome, fleet, dock.Name), dock.Name, dock.Args, args)
+}
+
 // mayAdd says whether a boat of harness may be given dir to write. Anything it can't tell is a no.
 func (c ArgsContext) mayAdd(harness, dir string) bool {
 	if !plainPath(dir) || !rooted(c.Home) || !rooted(c.AdmiralHome) {

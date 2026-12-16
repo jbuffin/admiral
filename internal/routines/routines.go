@@ -280,7 +280,7 @@ func (s *Store) validateLaunch(f config.Fleet, l Launch, on *On) error {
 	if err := autopilotgate.CheckQuiet(s.Home, f, l.Harness); err != nil {
 		return invalidf("%v", err)
 	}
-	if err := launcher.AutopilotArgs(launcher.ArgsContextFor(s.Home, f, l.Harness), l.Harness, dock.Args, l.Args); err != nil {
+	if err := launcher.RoutineArgs(s.Home, f, dock, l.Args); err != nil {
 		return invalidf("args: %v", err)
 	}
 	if l.Skill != (launcher.Skill{}) {

@@ -791,7 +791,7 @@ func (s *Scheduler) gates(fleet string, l Launch) (launcher.Skill, error) {
 	if !ok {
 		return launcher.Skill{}, fmt.Errorf("fleet %s has no %s dock", fleet, l.Harness)
 	}
-	if err := launcher.AutopilotArgs(launcher.ArgsContextFor(s.Store.Home, f, l.Harness), l.Harness, dock.Args, l.Args); err != nil {
+	if err := launcher.RoutineArgs(s.Store.Home, f, dock, l.Args); err != nil {
 		return launcher.Skill{}, errors.New("args are off the allowlist: " + err.Error())
 	}
 	skill := l.Skill
