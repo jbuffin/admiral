@@ -132,10 +132,12 @@ func TestTranscriptUsageSumsEveryRolloutAPaneRecorded(t *testing.T) {
 func TestTranscriptUsageStopsReadingOnceItsContextIsDone(t *testing.T) {
 	t.Parallel()
 	s, dir := codexService(t)
-	r := writeTranscript(t, filepath.Join(dir, "rollout-1.jsonl"), codexLine(100))
+	work, id := t.TempDir(), "01a1cc45-4c41-7913-b762-947f749d8821"
+	r := writeTranscript(t, filepath.Join(dir, "rollout-2026-11-11T15-22-11-"+id+".jsonl"),
+		fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"cwd":%q,"timestamp":"2026-11-11T20:20:56.023Z"}}`, id, work), codexLine(100))
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex"},
+	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex", "dir": work, "launched": "2026-11-11T20:00:00Z"},
 		Crew: []sessionhost.Crew{{Name: "codey", Harness: "codex", Transcript: r}}}
 	got := s.transcriptUsage(ctx, sess, &paneFacts{rollouts: r})
 	if got.Own != nil || len(got.Crew) != 1 || got.Crew[0].Figures != nil {
