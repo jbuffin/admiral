@@ -64,7 +64,7 @@ func newFixRig(t *testing.T, installer func(r *cmdrig) commodore.Installer, dock
 	t.Cleanup(func() { _ = st.Close() })
 	f := &fixRig{cmdrig: r, done: make(chan string, 16)}
 	svc := &launchorders.Service{Home: r.home, Config: cm, State: st, Ships: func() []ships.Ship { return nil },
-		FixDone: func(fleet, harness string) { f.done <- fleet + "/" + harness }}
+		FixDone: func(fleet, harness string) { f.done <- fleet + "/" + harness }, Latest: r.latestKnown}
 	if installer != nil {
 		svc.Installer = installer(r)
 	}
@@ -318,8 +318,9 @@ func TestAFailedFixShowsItsCodeAndSteps(t *testing.T) {
 	if f.State != "failed" || f.Code != "command-failed" || f.Finished == "" {
 		t.Fatalf("fix = %+v, want failed command-failed", f)
 	}
-	want := "`CODEX_HOME='" + r.identity("work", "codex") + "' codex plugin marketplace upgrade jbuffinskills`"
-	if !slices.Equal(f.Steps, []string{want}) {
+	in := "`CODEX_HOME='" + r.identity("work", "codex") + "' "
+	want := []string{in + "codex plugin marketplace upgrade jbuffinskills`", in + "codex plugin add jasonbuffin@jbuffinskills`"}
+	if !slices.Equal(f.Steps, want) {
 		t.Errorf("steps = %q, want %q", f.Steps, want)
 	}
 }
@@ -332,9 +333,53 @@ func TestAFixThatRanButLeftCommodoreOutdatedShowsTheCommandAsCode(t *testing.T) 
 	r.finished(1)
 
 	f := r.record("claude")
-	want := "`CLAUDE_CONFIG_DIR='" + r.identity("work", "claude") + "' claude plugin update jasonbuffin@jbuffinskills`"
-	if f.State != "failed" || !slices.Equal(f.Steps, []string{want}) {
-		t.Errorf("fix = %+v, want failed with the step %q", f, want)
+	in := "`CLAUDE_CONFIG_DIR='" + r.identity("work", "claude") + "' "
+	want := []string{in + "claude plugin marketplace update jbuffinskills`", in + "claude plugin update jasonbuffin@jbuffinskills`"}
+	if f.State != "failed" || !slices.Equal(f.Steps, want) {
+		t.Errorf("fix = %+v, want failed with the steps %q", f, want)
+	}
+}
+
+func TestFixUpdatesAPluginBehindTheLatest(t *testing.T) {
+	r := newFixRig(t, func(r *cmdrig) commodore.Installer { return r.installerWriting("3.8.1") }, nil)
+	r.installPlugin("claude", "3.8.0")
+	r.knows("3.8.1")
+
+	r.mustStart(`{"harness":"claude"}`)
+	r.finished(1)
+
+	if f := r.record("claude"); f.State != "done" || f.Action != "update" {
+		t.Errorf("fix = %+v, want a done update", f)
+	}
+}
+
+func TestAFixThatLeavesThePluginBehindTheLatestFails(t *testing.T) {
+	r := newFixRig(t, func(r *cmdrig) commodore.Installer { return &fakeInstaller{} }, nil)
+	r.installPlugin("claude", "3.8.0")
+	r.knows("3.8.1")
+
+	r.mustStart(`{"harness":"claude"}`)
+	r.finished(1)
+
+	f := r.record("claude")
+	in := "`CLAUDE_CONFIG_DIR='" + r.identity("work", "claude") + "' "
+	want := []string{in + "claude plugin marketplace update jbuffinskills`", in + "claude plugin update jasonbuffin@jbuffinskills`"}
+	if f.State != "failed" || !slices.Equal(f.Steps, want) {
+		t.Errorf("fix = %+v, want failed with the steps %q", f, want)
+	}
+}
+
+// A switch is judged by the minimum version: landing behind the latest is not a failure.
+func TestASwitchThatLandsBehindTheLatestIsDone(t *testing.T) {
+	r := newFixRig(t, func(r *cmdrig) commodore.Installer { return r.installerWriting("3.8.0") }, nil)
+	r.looseCopy("codex")
+	r.knows("3.8.1")
+
+	r.mustStart(`{"harness":"codex"}`)
+	r.finished(1)
+
+	if f := r.record("codex"); f.State != "done" || f.Action != "switch" {
+		t.Errorf("fix = %+v, want a done switch", f)
 	}
 }
 

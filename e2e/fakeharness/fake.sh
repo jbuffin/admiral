@@ -430,14 +430,41 @@ if [ "$1" = plugin ]; then
       ;;
     esac
   }
+  # With FAKE_MARKETPLACE_VERSION the identity keeps its own copy of the marketplace: add, update and upgrade
+  # refresh it, and install, add and update install what that copy holds.
+  snapshot=$idir/fake-marketplace-version
+  refresh() {
+    [ -z "${FAKE_MARKETPLACE_VERSION:-}" ] || echo "$FAKE_MARKETPLACE_VERSION" >"$snapshot"
+  }
+  from_snapshot() {
+    [ ! -f "$snapshot" ] || ver=$(cat "$snapshot")
+  }
   case "$2" in
   marketplace)
     case "$3" in
-    add) addmarket ;;
-    upgrade) writeplugin ;;
+    add)
+      addmarket
+      refresh
+      ;;
+    update) refresh ;;
+    upgrade)
+      if [ -z "${FAKE_MARKETPLACE_VERSION:-}" ]; then
+        writeplugin
+      elif [ "$(cat "$snapshot" 2>/dev/null)" != "$FAKE_MARKETPLACE_VERSION" ]; then
+        # Codex moves an installed plugin only when its marketplace copy changed.
+        refresh
+        if [ -d "$idir/plugins/cache/jbuffinskills/jasonbuffin" ]; then
+          from_snapshot
+          writeplugin
+        fi
+      fi
+      ;;
     esac
     ;;
-  install | add | update) writeplugin ;;
+  install | add | update)
+    from_snapshot
+    writeplugin
+    ;;
   esac
   exit 0
 fi

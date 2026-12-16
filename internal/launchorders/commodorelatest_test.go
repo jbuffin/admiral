@@ -3,8 +3,11 @@ package launchorders_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -84,7 +87,7 @@ func TestStatusNamesNoLatestUntilOneIsKnown(t *testing.T) {
 	}
 }
 
-func TestOnlyTheStatusRoutesSayAnUpdateIsAvailable(t *testing.T) {
+func TestTheLaunchDialogsSkillsRouteNeverSaysAnUpdateIsAvailable(t *testing.T) {
 	r := newCmdRig(t, &fakeInstaller{}, nil)
 	r.installPlugin("claude", "3.8.0")
 	r.knows("3.8.1")
@@ -94,13 +97,83 @@ func TestOnlyTheStatusRoutesSayAnUpdateIsAvailable(t *testing.T) {
 	if c := r.commodoreField("work", "claude"); c["state"] != "ok" || c["latest"] != nil {
 		t.Errorf("skills commodore = %v, want ok with no latest", c)
 	}
-	code, m := r.post(map[string]any{"fleet": "work", "harness": "claude", "action": "update"})
-	state, _ := m["state"].(map[string]any)
-	if code != http.StatusConflict || m["code"] != "nothing-to-update" || state["state"] != "ok" || state["latest"] != nil {
-		t.Errorf("update = %d %v, want 409 nothing-to-update with state ok", code, m)
+}
+
+// behind is a rig whose work claude dock has 3.8.0 with 3.8.1 known to be the latest.
+func behind(t *testing.T) *cmdrig {
+	t.Helper()
+	r := newCmdRig(t, nil, nil)
+	r.installPlugin("claude", "3.8.0")
+	r.knows("3.8.1")
+	return r
+}
+
+var updateClaude = map[string]any{"fleet": "work", "harness": "claude", "action": "update"}
+
+var claudeUpdate = []string{"claude plugin marketplace update jbuffinskills", "claude plugin update jasonbuffin@jbuffinskills"}
+
+func TestUpdateOnAPluginBehindTheLatestBringsItUpToDate(t *testing.T) {
+	r := behind(t)
+	inst := r.installerWriting("3.8.1")
+	r = newCmdRigWith(t, r, inst)
+	r.knows("3.8.1")
+	code, body := r.post(updateClaude)
+	if code != http.StatusOK || body["state"] != "ok" || body["version"] != "3.8.1" || body["latest"] != "3.8.1" || body["commands"] != nil {
+		t.Errorf("update = %d %v, want 200, ok at 3.8.1 and no commands", code, body)
 	}
-	code, m = r.post(map[string]any{"fleet": "work", "harness": "claude", "action": "install"})
-	if code != http.StatusOK || m["state"] != "ok" || m["latest"] != nil {
-		t.Errorf("install = %d %v, want 200 with state ok and no latest", code, m)
+	if got := inst.called(); !slices.Equal(got, []string{"claude update"}) {
+		t.Errorf("installer calls = %q, want one update", got)
+	}
+}
+
+func TestAnUpdateThatLeavesThePluginBehindSaysSoWithTheCommands(t *testing.T) {
+	r := behind(t)
+	r = newCmdRigWith(t, r, &fakeInstaller{})
+	r.knows("3.8.1")
+	code, body := r.post(updateClaude)
+	if code != http.StatusOK || body["state"] != "update-available" || body["installed"] != "3.8.0" || body["latest"] != "3.8.1" {
+		t.Errorf("update = %d %v, want 200, update-available, installed 3.8.0, latest 3.8.1", code, body)
+	}
+	if !reflect.DeepEqual(body["commands"], r.byHand("claude", claudeUpdate...)) {
+		t.Errorf("commands = %v, want the refresh and update commands", body["commands"])
+	}
+}
+
+func TestAFailedUpdateFromBehindTheLatestKeepsThatState(t *testing.T) {
+	r := behind(t)
+	r = newCmdRigWith(t, r, &fakeInstaller{output: "nope\n", err: errors.New("exit status 1")})
+	r.knows("3.8.1")
+	code, body := r.post(updateClaude)
+	state, _ := body["state"].(map[string]any)
+	if code != http.StatusBadGateway || state["state"] != "update-available" || state["installed"] != "3.8.0" || state["latest"] != "3.8.1" {
+		t.Errorf("update = %d %v, want 502 with state update-available", code, body)
+	}
+	if !reflect.DeepEqual(body["commands"], r.byHand("claude", claudeUpdate...)) {
+		t.Errorf("commands = %v, want the refresh and update commands", body["commands"])
+	}
+}
+
+func TestUpdateAtTheLatestIsRefusedNamingTheLatest(t *testing.T) {
+	r := newCmdRig(t, &fakeInstaller{}, nil)
+	r.installPlugin("claude", "3.8.1")
+	r.knows("3.8.1")
+	code, body := r.post(updateClaude)
+	state, _ := body["state"].(map[string]any)
+	if code != http.StatusConflict || body["code"] != "nothing-to-update" || state["state"] != "ok" || state["latest"] != "3.8.1" {
+		t.Errorf("update = %d %v, want 409 nothing-to-update with state ok and latest 3.8.1", code, body)
+	}
+}
+
+// Each dock updates in its own configuration directory and no other.
+func TestUpdatingOneFleetsDockLeavesTheOthersBehind(t *testing.T) {
+	r := behind(t)
+	r.installPlugin("codex", "3.8.0")
+	r = newCmdRigWith(t, r, r.installerWriting("3.8.1"))
+	r.knows("3.8.1")
+	if code, body := r.post(updateClaude); code != http.StatusOK || body["state"] != "ok" {
+		t.Fatalf("update = %d %v, want 200 ok", code, body)
+	}
+	if d := r.rows("/api/commodore/status")["work/codex"]; d["state"] != "update-available" || d["installed"] != "3.8.0" {
+		t.Errorf("work/codex = %v, want it still behind at 3.8.0", d)
 	}
 }

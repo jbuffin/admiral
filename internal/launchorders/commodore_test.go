@@ -472,8 +472,8 @@ func TestAFailedUpdateKeepsTheOutdatedState(t *testing.T) {
 	if !reflect.DeepEqual(body["state"], want) {
 		t.Errorf("state = %v, want %v", body["state"], want)
 	}
-	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin update jasonbuffin@jbuffinskills")) {
-		t.Errorf("commands = %v, want the update command", body["commands"])
+	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin marketplace update jbuffinskills", "claude plugin update jasonbuffin@jbuffinskills")) {
+		t.Errorf("commands = %v, want the refresh and update commands", body["commands"])
 	}
 }
 
@@ -758,8 +758,8 @@ func TestAnUpdateThatRanButLeftCommodoreOutdatedAnswersTheCommandsToRunByHand(t 
 	if code != http.StatusOK || body["state"] != "outdated" || body["installed"] != "3.2.0" || body["version"] != "3.2.0" {
 		t.Fatalf("update = %d %v, want 200, still outdated at 3.2.0", code, body)
 	}
-	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin update jasonbuffin@jbuffinskills")) {
-		t.Errorf("commands = %v, want the update command", body["commands"])
+	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin marketplace update jbuffinskills", "claude plugin update jasonbuffin@jbuffinskills")) {
+		t.Errorf("commands = %v, want the refresh and update commands", body["commands"])
 	}
 }
 
