@@ -46,8 +46,7 @@ func (s *Service) riskGate(req launcher.Request) *launcher.Error {
 	return lerr
 }
 
-// riskRefusal is riskGate's refusal without its Inbox item or releases, for a caller that has something to stop first.
-// Unlike riskGate it also asks about a fleet or dock the config lacks.
+// riskRefusal is riskGate's refusal with no Inbox item or releases, and unlike it asks about a fleet the config lacks.
 func (s *Service) riskRefusal(req launcher.Request) *launcher.Error {
 	platform, counts, err := s.riskAccepted(req)
 	if err != nil {

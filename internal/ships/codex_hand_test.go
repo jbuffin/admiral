@@ -125,6 +125,20 @@ func TestHandToCommodoreRefusesACodexShipBeforeItsFirstPrompt(t *testing.T) {
 	r.stillRunsAsLaunched(t)
 }
 
+func TestHandToCommodoreCallsACodexShipWhoseThreadHasNoRolloutUnprompted(t *testing.T) {
+	t.Parallel()
+	r := newCodexHandRig(t)
+	if err := r.s.State.SetCodexThread("saltpaw", r.options(t, "saltpaw")["launched"], handThread); err != nil {
+		t.Fatal(err)
+	}
+	r.turn(t, "needs_you", "stop")
+	msg := r.wantRefusedBeforeAnySideEffect(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict)
+	if !strings.Contains(msg, "no conversation to resume yet") {
+		t.Errorf("refusal = %q, want it to say there is no conversation to resume yet", msg)
+	}
+	r.stillRunsAsLaunched(t)
+}
+
 func TestHandToCommodoreDoesNotCallAPromptedCodexShipUnpromptedWhenItCannotBindIt(t *testing.T) {
 	t.Parallel()
 	const other = "01a1cc45-4c41-7913-b762-947f749d8822"

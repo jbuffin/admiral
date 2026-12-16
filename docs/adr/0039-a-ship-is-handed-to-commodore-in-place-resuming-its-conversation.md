@@ -25,6 +25,7 @@ A ship that has settled a design with the engineer holds the context a Commodore
 ## Consequences
 
 - This sits beside ADR 0028 and changes none of its decisions: a moored round still starts fresh. Only a hand-off resumes, because the engineer asked for the conversation.
-- For Claude and Copilot the id is the one the ship launched with. After a `/clear` the resume returns to the conversation from before it. A Codex hand resumes the thread the ship is on now, so after `/new` it resumes the new one. ADR 0037 records the changed id for a launch record, and a hand-off can follow once that exists.
+- For Claude and Copilot the id is the one the ship launched with. After a `/clear` the resume returns to the conversation from before it. ADR 0037 records the changed id for a launch record, and a hand-off can follow once that exists.
+- A Codex hand resumes the thread the ship is on now, so after `/new` it resumes the new one.
 - ADR 0037's Resume can reuse the same launcher field and the same binding.
 - A Commodore resumed this way starts with the ship's full context, which can be large; the engineer sees that cost only when the hand-off is made.
