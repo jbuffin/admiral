@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/standing"
@@ -117,6 +118,22 @@ func TestACodexResumeAndAnAlreadyChosenSession(t *testing.T) {
 				t.Errorf("CheckSpec = %v, want it accepted", err)
 			}
 		})
+	}
+}
+
+func TestACodexResumeWhoseRolloutWentAwayAfterTheCheckIsRefused(t *testing.T) {
+	t.Parallel()
+	cfg, codexHome, req := codexResume(t, nil)
+	rollout := codexRolloutFile(t, codexHome, codexThread, req.Dir)
+	if _, err := CheckSpec(cfg, t.TempDir(), req); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(rollout); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := anchorLaunch(req, cfg.Fleets[0].Harnesses[0], time.Now())
+	if err == nil || err.Status != http.StatusBadRequest || !strings.Contains(err.Msg, "no rollout") {
+		t.Errorf("anchorLaunch = %v, want the check's refusal for a missing rollout", err)
 	}
 }
 

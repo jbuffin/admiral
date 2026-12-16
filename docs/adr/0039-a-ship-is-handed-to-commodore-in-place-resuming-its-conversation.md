@@ -4,7 +4,7 @@ Status: accepted, amended 2026-12-16
 
 ## Amendment (2026-12-16): Codex
 
-A Codex ship can be resumed and handed over too. A Codex launch still gets no id from Admiral: the ship is bound to the thread its own hooks record. The resume relaunches `codex resume <thread>` with the session's working directory, and only that relaunch carries the thread in its start command. The launcher accepts any UUID for Codex (its thread ids are not version 4), refuses the launch when the dock or extra args start with `resume` or `fork` or hold `--last`, and refuses it when the thread has no rollout under the dock's Codex home. A Codex ship has no conversation to resume before its first prompt. A hand is refused before the ship stops when the fleet has not accepted the harness's risks. Where the text below leaves Codex out, this section applies.
+A Codex ship can be resumed and handed over too. A Codex launch still gets no id from Admiral: the ship is bound to the thread recorded from its app server's answer, and the path its hook writes must be that thread's. The resume relaunches `codex resume <thread>` with the session's working directory, and only that relaunch carries the thread in its start command. The launcher accepts any UUID for Codex (its thread ids are not version 4), refuses the launch when the dock or extra args start with `resume` or `fork` or hold `--last`, and refuses it when the thread has no rollout under the dock's Codex home. A Codex ship has no conversation to resume before its first prompt. A hand is refused before the ship stops when the fleet has not accepted the harness's risks. Where the text below leaves Codex out, this section applies.
 
 ## Context
 
@@ -25,6 +25,6 @@ A ship that has settled a design with the engineer holds the context a Commodore
 ## Consequences
 
 - This sits beside ADR 0028 and changes none of its decisions: a moored round still starts fresh. Only a hand-off resumes, because the engineer asked for the conversation.
-- The id is the one the ship launched with. After a `/clear` the resume returns to the conversation from before it. ADR 0037 records the changed id for a launch record, and a hand-off can follow once that exists.
+- For Claude and Copilot the id is the one the ship launched with. After a `/clear` the resume returns to the conversation from before it. A Codex hand resumes the thread the ship is on now, so after `/new` it resumes the new one. ADR 0037 records the changed id for a launch record, and a hand-off can follow once that exists.
 - ADR 0037's Resume can reuse the same launcher field and the same binding.
 - A Commodore resumed this way starts with the ship's full context, which can be large; the engineer sees that cost only when the hand-off is made.

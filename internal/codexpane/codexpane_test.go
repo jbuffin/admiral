@@ -422,6 +422,16 @@ func TestAResumedThreadStaysAheadOfNoDaemonOnFallback(t *testing.T) {
 	}
 }
 
+func TestAResumeThatNamesNoThreadDoesNotMoveRemote(t *testing.T) {
+	args := []string{"resume", "-c", "k=v"}
+	r := start(t, setup{tui: "exit:0", args: args})
+	r.exit()
+	want := slices.Concat([]string{"--remote", "unix://" + r.socket}, args)
+	if got := r.argv("tui.argv"); !reflect.DeepEqual(got, want) {
+		t.Errorf("the TUI ran with %q, want %q", got, want)
+	}
+}
+
 func TestServerGetsTheConfigFlagsAndNothingElse(t *testing.T) {
 	r := start(t, setup{tui: "exit:0"})
 	r.exit()

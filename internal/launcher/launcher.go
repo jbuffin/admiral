@@ -545,7 +545,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	// The member rule, not modelFlags' list, has judged a member's model.
 	argv = append(argv, memberArgs...)
 	argv = append(argv, req.ExtraArgs...)
-	sessionFlags, paneOpts := conversationAnchor(req, dock, time.Now())
+	sessionFlags, paneOpts, lerr := anchorLaunch(req, dock, time.Now())
+	if lerr != nil {
+		return nil, lerr
+	}
 	if req.Harness == "codex" && len(sessionFlags) > 0 {
 		// "resume <id>" is a subcommand, so it goes ahead of every flag.
 		argv = slices.Insert(argv, 1, sessionFlags[:2]...)

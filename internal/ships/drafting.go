@@ -309,3 +309,25 @@ func (s *Service) conversationBinding(sess sessionhost.Session, harness string) 
 	_, id, ok = transcriptfs.BindFor(harness, raw, cmd)
 	return raw, cmd, id, ok
 }
+
+// codexUnprompted is whether no rollout carries the ship's thread, or, with no thread known, its hooks have named none.
+func (s *Service) codexUnprompted(sess sessionhost.Session) bool {
+	if sess.PaneID == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	pane := sessionhost.PaneID(sess.PaneID)
+	raw, rerr := s.readPaneOption(ctx, pane, "transcript")
+	cmd, cerr := s.Host.ReadPaneStartCommand(ctx, pane)
+	list, lerr := s.readPaneOption(ctx, pane, "rollouts")
+	if rerr != nil || cerr != nil || lerr != nil {
+		return false
+	}
+	sh := CodexShipOf(s.placed(sess), cmd, s.codexSource(func(Ship) (string, error) { return list, nil }))
+	if sh.Thread != "" {
+		_, found := transcriptfs.FindCodexRollout(s.dockConfig(sess.Options["fleet"], "codex"), sh.Thread)
+		return !found
+	}
+	return transcriptfs.HookPath(raw) == "" && len(sh.Rollouts) == 0
+}

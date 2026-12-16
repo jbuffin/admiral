@@ -111,12 +111,25 @@ func checkResume(req Request, dock config.Harness) *Error {
 	}
 	path := transcriptPath(req, dock, req.ResumeConversation)
 	if req.Harness == "codex" && path == "" {
-		return refuse(http.StatusBadRequest, "the conversation to resume has no rollout yet under the dock's Codex home")
+		return noRollout()
 	}
 	if !sessionhost.ValidTranscriptPath(path) {
 		return refuse(http.StatusBadRequest, "the conversation to resume has no usable transcript path under the dock's %s config dir", req.Harness)
 	}
 	return nil
+}
+
+func noRollout() *Error {
+	return refuse(http.StatusBadRequest, "the conversation to resume has no rollout yet under the dock's Codex home")
+}
+
+// anchorLaunch is conversationAnchor, refusing a resume whose rollout went away since the check: it would start a new conversation.
+func anchorLaunch(req Request, dock config.Harness, now time.Time) (flags []string, pane [][2]string, lerr *Error) {
+	flags, pane = conversationAnchor(req, dock, now)
+	if req.Harness == "codex" && req.ResumeConversation != "" && len(flags) == 0 {
+		return nil, nil, noRollout()
+	}
+	return flags, pane, nil
 }
 
 // The resume check and the launch anchor share this, so what passes is what gets bound.

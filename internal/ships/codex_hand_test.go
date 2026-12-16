@@ -125,6 +125,40 @@ func TestHandToCommodoreRefusesACodexShipBeforeItsFirstPrompt(t *testing.T) {
 	r.stillRunsAsLaunched(t)
 }
 
+func TestHandToCommodoreDoesNotCallAPromptedCodexShipUnpromptedWhenItCannotBindIt(t *testing.T) {
+	t.Parallel()
+	const other = "01a1cc45-4c41-7913-b762-947f749d8822"
+	for name, unbind := range map[string]func(*codexHandRig){
+		// The hook's path names another thread than the recorded one.
+		"a recorded thread the hook does not name": func(r *codexHandRig) {
+			r.prompted(t, other)
+			path := filepath.Join(r.codexHome, "sessions", "2026", "11", "12", "rollout-2026-11-12T10-00-00-"+other+".jsonl")
+			r.prompted(t, handThread)
+			r.setPaneOption(t, "@admiral-transcript", "1 launch "+path)
+		},
+		// No thread is recorded and a search finds two, so neither is the ship's for certain.
+		"two rollouts and no recorded thread": func(r *codexHandRig) {
+			for _, id := range []string{handThread, other} {
+				path := filepath.Join(r.codexHome, "sessions", "2099", "01", "01", "rollout-2099-01-01T10-00-00-"+id+".jsonl")
+				writeRef(t, path, `{"type":"session_meta","payload":{"id":"`+id+`","cwd":"`+r.checkout+`","timestamp":"2099-01-01T10:00:00Z"}}`+"\n")
+				r.setPaneOption(t, "@admiral-transcript", "1 startup "+path)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newCodexHandRig(t)
+			unbind(r)
+			r.turn(t, "needs_you", "stop")
+			msg := r.wantRefusedBeforeAnySideEffect(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict)
+			if !strings.Contains(msg, "can't tell which conversation") || strings.Contains(msg, "first prompt") {
+				t.Errorf("refusal = %q, want it to say Admiral can't tell which conversation is the ship's", msg)
+			}
+			r.stillRunsAsLaunched(t)
+		})
+	}
+}
+
 func TestHandToCommodoreRefusesACodexShipWhoseRisksNobodyAccepted(t *testing.T) {
 	t.Parallel()
 	for name, accepted := range map[string]func(string, string) (string, bool, error){

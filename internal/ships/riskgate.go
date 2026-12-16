@@ -22,7 +22,7 @@ func (s *Service) riskGate(req launcher.Request) *launcher.Error {
 	}
 	platform, counts, err := s.riskAccepted(req)
 	if err != nil {
-		fmt.Fprintf(s.log(), "admiral: reading the risk acceptance of %s on %s: %v\n", req.Harness, req.Fleet, err)
+		s.logRiskRead(req, err)
 	}
 	home := s.Launcher.Home
 	if counts && err == nil {
@@ -46,13 +46,21 @@ func (s *Service) riskGate(req launcher.Request) *launcher.Error {
 	return lerr
 }
 
-// riskRefusal is riskGate's answer without its side effects, for a caller that has something to stop first.
+// riskRefusal is riskGate's refusal without its Inbox item or releases, for a caller that has something to stop first.
+// Unlike riskGate it also asks about a fleet or dock the config lacks.
 func (s *Service) riskRefusal(req launcher.Request) *launcher.Error {
 	platform, counts, err := s.riskAccepted(req)
+	if err != nil {
+		s.logRiskRead(req, err)
+	}
 	if counts && err == nil {
 		return nil
 	}
 	return riskUnaccepted(req, platform)
+}
+
+func (s *Service) logRiskRead(req launcher.Request, err error) {
+	fmt.Fprintf(s.log(), "admiral: reading the risk acceptance of %s on %s: %v\n", req.Harness, req.Fleet, err)
 }
 
 // With no RiskAccepted, Codex and Copilot are refused.

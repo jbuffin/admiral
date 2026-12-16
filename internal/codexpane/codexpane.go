@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 type Options struct {
@@ -146,7 +147,7 @@ func Run(o Options) int {
 // withFlags puts flags ahead of args, but after a leading "resume <id>", which has to stay Codex's subcommand.
 func withFlags(args []string, flags ...string) []string {
 	at := 0
-	if len(args) > 1 && args[0] == "resume" {
+	if len(args) > 1 && args[0] == "resume" && transcriptfs.IsSessionID(args[1]) {
 		at = 2
 	}
 	return slices.Concat(args[:at], flags, args[at:])

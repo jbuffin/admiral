@@ -138,7 +138,10 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	if !bound {
 		why := "has no conversation Admiral can resume: its session id does not match its start command"
 		if o["harness"] == "codex" {
-			why = "has no conversation to resume yet: Codex keeps none before its first prompt"
+			why = "cannot be resumed: Admiral can't tell which conversation is its own"
+			if s.codexUnprompted(sess) {
+				why = "has no conversation to resume yet: Codex keeps none before its first prompt"
+			}
 		}
 		writeError(w, http.StatusConflict, "ship "+session+" "+why)
 		return

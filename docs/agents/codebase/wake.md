@@ -55,7 +55,7 @@ How the moored poll decides to wake a ship, hand rounds, tiers and the wake stat
   - A ship can rewrite its own pane options, so the hand lives in memory only: `serveHand` keeps a `handEntry` in `s.hands` (fleet, harness, checkout, origin slug, conversation id, the ask and the relaunch request), and only a ship with an entry advances (`serveHand` first refuses a fleet that has not accepted the harness's risks, so no ship is stopped for a launch that would be refused); `handDrift` fails the hand when the live options or conversation differ from it.
   - A mark with no entry (Admiral restarted, or the ship set it) is cleared with a `handing_failed`.
   - The ship writes its ref to `$ADMIRAL_HOME/ships/<session>/ref`.
-  - `conversationOf` binds the conversation through `transcriptfs.BindFor` from the `transcript` option and the pane's start command, never the option alone.
+  - `conversationOf` binds the conversation through `transcriptfs.BindFor` from the `transcript` option and the pane's start command, never the option alone. A Codex ship's binds through `transcriptfs.BindCodex` instead, against the ship's thread.
   - `finishHand` reads the ref (`readRef`), stops the ship with `stopShip` (`stopped` with `handed`, `ref`, `conversation`), then `admit` and `LaunchOrder` relaunch it as `wakeWith` does, with `ResumeConversation` and `Round` plus one.
   - `stopShip`, an exit or an anchor on a ship being handed ends the hand with `handing_failed`; `autoMoor` and `serveReturn` yield to it.
   - Restricted and event-launched ships are known only from the trigger log, so `Service.EventShip` is wired in `cmd/admiral/routines_wire.go` and a log it cannot read refuses the hand. Outcome events: `handing`, `handed`, `handing_failed`.
