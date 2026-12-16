@@ -34,6 +34,9 @@ func TestAnAutopilotBoatsAddDirIsHeldToTheCallersDirs(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		cfg := r.l.Config()
+		cfg.Fleets = append(cfg.Fleets, config.Fleet{Key: "other", Harnesses: []config.Harness{
+			{Name: "codex", Env: map[string]string{"CODEX_HOME": filepath.Join(home, "codex-other")}}}})
 		return r, home
 	}
 
@@ -50,6 +53,7 @@ func TestAnAutopilotBoatsAddDirIsHeldToTheCallersDirs(t *testing.T) {
 		"admiral's home":                   ".admiral",
 		"the boat dock's COPILOT_HOME":     "copilot-home",
 		"another dock's CLAUDE_CONFIG_DIR": ".claude-personal",
+		"another fleet's CODEX_HOME":       "codex-other",
 	} {
 		t.Run(name+" is refused", func(t *testing.T) {
 			r, home := setup(t)

@@ -187,10 +187,10 @@ func TestAutopilotArgs_Codex(t *testing.T) {
 		{"network over a dock that turns it off", []string{"-c", "sandbox_workspace_write.network_access=false"}, []string{"-c", "sandbox_workspace_write.network_access=true"}, []string{"network_access"}},
 
 		// codex refuses a repeated -s, -a or -m.
-		{"sandbox over the dock's", []string{"--sandbox=workspace-write"}, []string{"-s", "read-only"}, []string{"dock"}},
-		{"approval over the dock's", []string{"--ask-for-approval", "on-request"}, []string{"-a", "never"}, []string{"dock"}},
-		{"model over the dock's", []string{"--model", "x"}, []string{"-m", "y"}, []string{"dock"}},
-		{"model over the dock's joined short form", []string{"-mx"}, []string{"--model", "y"}, []string{"dock"}},
+		{"sandbox over the dock's", []string{"--sandbox=workspace-write"}, []string{"-s", "read-only"}, []string{"dock", "read-only"}},
+		{"approval over the dock's", []string{"--ask-for-approval", "on-request"}, []string{"-a", "never"}, []string{"dock", "never"}},
+		{"model over the dock's", []string{"--model", "x"}, []string{"-m", "gpt-z"}, []string{"dock", "gpt-z"}},
+		{"model over the dock's joined short form", []string{"-mx"}, []string{"--model", "gpt-z"}, []string{"dock", "gpt-z"}},
 
 		{"workspace-write over a read-only dock config", []string{"-c", `sandbox_mode="read-only"`}, []string{"-s", "workspace-write"}, []string{"workspace-write"}},
 		{"workspace-write over a joined read-only dock config", []string{"--config=sandbox_mode=read-only"}, []string{"-s", "workspace-write"}, []string{"workspace-write"}},
@@ -361,6 +361,7 @@ func TestAutopilotArgs_Copilot(t *testing.T) {
 		{"available-tools write", nil, []string{"--available-tools=write"}, "write"},
 		{"outside the dock's list", listed, []string{"--available-tools", "view", "edit"}, "edit"},
 		{"outside the dock's joined list", joined, []string{"--available-tools", "bash"}, "bash"},
+		{"bare deny-tool", nil, []string{"--deny-tool", "--allow-all-tools"}, "--deny-tool"},
 		{"dash-led deny-tool", nil, []string{"--deny-tool=-x"}, "-x"},
 		{"dash-led model", nil, []string{"--model", "--yolo"}, "--yolo"},
 		{"dash-led effort", nil, []string{"--reasoning-effort=--yolo"}, "--yolo"},

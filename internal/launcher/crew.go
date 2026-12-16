@@ -147,7 +147,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		if err := l.autopilotGate(fleet, req.Harness); err != nil {
 			return crewRefusal("a caller with ADMIRAL_AUTOPILOT=1 can launch only on a harness whose guard and advisor are proven", err)
 		}
-		if err := AutopilotArgs(ArgsContextFor(l.Home, fleet, req.Harness), req.Harness, dock.Args, req.Args); err != nil {
+		if err := AutopilotArgs(ArgsContextFor(l.Home, l.Config().Fleets, fleet, req.Harness), req.Harness, dock.Args, req.Args); err != nil {
 			return err
 		}
 	}

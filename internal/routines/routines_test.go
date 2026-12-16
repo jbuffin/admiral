@@ -39,7 +39,14 @@ func newRig(t *testing.T) *rig {
 	r.store = &routines.Store{
 		Home:   home,
 		Fleets: func(k string) (config.Fleet, bool) { f, ok := fleets[k]; return f, ok },
-		Now:    func() time.Time { return r.now },
+		AllFleets: func() []config.Fleet {
+			var all []config.Fleet
+			for _, k := range []string{"work", "play"} {
+				all = append(all, r.fleet(k))
+			}
+			return all
+		},
+		Now: func() time.Time { return r.now },
 	}
 	r.store.ResourceKnown = func(name string) bool { return name == "phone" }
 	r.prove("work", true, true)
@@ -60,6 +67,12 @@ func (r *rig) prove(fleet string, guard, judge bool) {
 	rec(capabilities.AutopilotGuard, guard)
 	rec(capabilities.JudgeNoTools, judge)
 	rec(capabilities.JudgeNoNetwork, judge)
+}
+
+// fleet reads through r.store.Fleets, so a test that wraps it changes what AllFleets lists too.
+func (r *rig) fleet(key string) config.Fleet {
+	f, _ := r.store.Fleets(key)
+	return f
 }
 
 func launchRoutine() routines.Routine {

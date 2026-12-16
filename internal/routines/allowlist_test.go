@@ -57,7 +57,13 @@ func TestARoutinesAddDirIsHeldToItsMachinesDirs(t *testing.T) {
 	fleets := r.store.Fleets
 	r.store.Fleets = func(key string) (config.Fleet, bool) {
 		f, ok := fleets(key)
+		if ok && key == "play" {
+			f.Harnesses = []config.Harness{{Name: "codex", Env: map[string]string{"CODEX_HOME": filepath.Join(home, "codex-play")}}}
+		}
 		for i := range f.Harnesses {
+			if key != "work" {
+				break
+			}
 			switch f.Harnesses[i].Name {
 			case "claude":
 				f.Harnesses[i].Env = map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(home, "claude-cfg")}
@@ -77,9 +83,10 @@ func TestARoutinesAddDirIsHeldToItsMachinesDirs(t *testing.T) {
 		t.Errorf("Create with the team dir = %v, want it saved", err)
 	}
 	for name, dir := range map[string]string{
-		"admiral's home":           r.home,
-		"the dock's CODEX_HOME":    filepath.Join(home, "codex-home"),
-		"the claude dock's config": filepath.Join(home, "claude-cfg"),
+		"admiral's home":             r.home,
+		"the dock's CODEX_HOME":      filepath.Join(home, "codex-home"),
+		"the claude dock's config":   filepath.Join(home, "claude-cfg"),
+		"another fleet's CODEX_HOME": filepath.Join(home, "codex-play"),
 	} {
 		if err := save(dir); !errors.Is(err, routines.ErrInvalid) || !strings.Contains(err.Error(), "--add-dir") {
 			t.Errorf("Create with %s = %v, want ErrInvalid for --add-dir", name, err)

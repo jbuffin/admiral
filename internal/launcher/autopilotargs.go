@@ -11,7 +11,6 @@ type arity int
 const (
 	arityOne  arity = iota // exactly one, even if it starts with "-" (the harness does the same)
 	arityMany              // one or more: the following args up to the next that starts with "-"
-	arityAny               // zero or more, the same way
 	arityNone              // a switch
 )
 
@@ -50,7 +49,7 @@ var autopilotRules = map[string][]flagRule{
 		{names: []string{"--allow-all-tools"}, arity: arityNone},
 		{names: []string{"--add-dir"}, arity: arityOne, valueFits: notDashLed, addsDir: true},
 		{names: []string{"--available-tools"}, arity: arityMany, valueFits: copilotTool},
-		{names: []string{"--deny-tool"}, arity: arityAny, valueFits: notDashLed},
+		{names: []string{"--deny-tool"}, arity: arityMany, valueFits: notDashLed},
 	},
 }
 
@@ -86,6 +85,11 @@ func readCodexDock(args []string) codexDock {
 			d.profile = true
 		}
 		d.config[key] = strings.Trim(strings.TrimSpace(value), `"'`)
+		if key == "sandbox_workspace_write" {
+			if v, set := inlineNetwork(value); set {
+				d.config[codexNetworkKey] = v
+			}
+		}
 	}
 	return d
 }
@@ -197,6 +201,13 @@ func AutopilotArgs(ctx ArgsContext, harness string, dockArgs, args []string) err
 	if !ok {
 		return fmt.Errorf("--arg is refused: there is no autopilot args allowlist for %s", harness)
 	}
+	// The boat's flags override codex's config.toml, so its settings count as the dock's.
+	unread := ""
+	if harness == "codex" {
+		var fileArgs []string
+		fileArgs, unread = ctx.codexFileArgs()
+		dockArgs = append(fileArgs, dockArgs...)
+	}
 	for i := 0; i < len(args); {
 		a := args[i]
 		rule, value, joined := matchRule(rules, a)
@@ -204,9 +215,6 @@ func AutopilotArgs(ctx ArgsContext, harness string, dockArgs, args []string) err
 			return refuseArg(a, "it is not on the autopilot args allowlist")
 		}
 		i++
-		if rule.dockUnset && dockSets(dockArgs, rule.names) {
-			return refuseArg(a, "the dock already sets it")
-		}
 		var values []string
 		if joined {
 			if rule.arity == arityNone {
@@ -227,7 +235,7 @@ func AutopilotArgs(ctx ArgsContext, harness string, dockArgs, args []string) err
 					i++
 				}
 				values = args[start:i]
-				if rule.arity == arityMany && len(values) == 0 {
+				if len(values) == 0 {
 					return refuseArg(a, "it has no value")
 				}
 			}
@@ -237,8 +245,15 @@ func AutopilotArgs(ctx ArgsContext, harness string, dockArgs, args []string) err
 			if joined {
 				named = a
 			}
+			if rule.dockUnset && dockSets(dockArgs, rule.names) {
+				return refuseArg(named, "the dock already sets it")
+			}
 			if rule.valueFits != nil && !rule.valueFits(v, dockArgs) {
-				return refuseArg(named, "that value is not allowed")
+				why := "that value is not allowed"
+				if unread != "" {
+					why += " while " + unread + " can't be read"
+				}
+				return refuseArg(named, why)
 			}
 			if rule.addsDir && !ctx.mayAdd(harness, v) {
 				return refuseArg(named, "a teammate can't be given that directory")

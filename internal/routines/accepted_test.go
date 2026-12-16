@@ -13,12 +13,15 @@ import (
 
 // addCodex gives fleet work a codex dock beside its proven claude, which the advisor runs on.
 func (r *rig) addCodex() {
+	// The allowlist reads the dock's config.toml, so the machine's own must not answer.
+	codexHome := r.t.TempDir()
 	fleets := r.store.Fleets
 	r.store.Fleets = func(key string) (config.Fleet, bool) {
 		f, ok := fleets(key)
 		if ok && key == "work" {
 			f.Harnesses = append(f.Harnesses[:len(f.Harnesses):len(f.Harnesses)],
-				config.Harness{Name: "codex", Executable: f.Harnesses[0].Executable, Found: true})
+				config.Harness{Name: "codex", Executable: f.Harnesses[0].Executable, Found: true,
+					Env: map[string]string{"CODEX_HOME": codexHome}})
 		}
 		return f, ok
 	}

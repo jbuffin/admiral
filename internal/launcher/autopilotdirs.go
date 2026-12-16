@@ -19,8 +19,10 @@ type ArgsContext struct {
 	Home, AdmiralHome string
 	// DockEnv is the boat's own dock env.
 	DockEnv map[string]string
-	// FleetDirs are the harness config directories of the fleet's docks.
+	// FleetDirs are other harnesses' config directories, from every fleet's docks.
 	FleetDirs []string
+	// OwnDirs are the boat's own harness's, from every fleet's docks.
+	OwnDirs []string
 }
 
 var harnessDirs = map[string]struct{ env, dir string }{
@@ -29,45 +31,61 @@ var harnessDirs = map[string]struct{ env, dir string }{
 	"copilot": {"COPILOT_HOME", ".copilot"},
 }
 
-// ArgsContextFor is the context of a boat of harness on this machine.
-func ArgsContextFor(admiralHome string, fleet config.Fleet, harness string) ArgsContext {
+// ArgsContextFor is the context of a boat of fleet's dock for harness on this machine; all is every fleet.
+func ArgsContextFor(admiralHome string, all []config.Fleet, fleet config.Fleet, harness string) ArgsContext {
 	ctx := ArgsContext{}
-	ctx.Home, _ = os.UserHomeDir()
+	// With no fleet list the other fleets' dirs are unknown, so no home: every --add-dir is refused.
+	if len(all) > 0 {
+		ctx.Home, _ = os.UserHomeDir()
+	}
 	if admiralHome != "" {
 		ctx.AdmiralHome, _ = filepath.Abs(admiralHome)
 	}
-	for _, dock := range fleet.Harnesses {
-		v, known := harnessDirs[dock.Name]
-		if !known {
-			continue
+	for _, f := range all {
+		for _, dock := range f.Harnesses {
+			if _, known := harnessDirs[dock.Name]; !known {
+				continue
+			}
+			if dir := config.IdentityDir(dock.Name, dock.Env); dock.Name == harness {
+				ctx.OwnDirs = append(ctx.OwnDirs, dir)
+			} else {
+				ctx.FleetDirs = append(ctx.FleetDirs, dir)
+			}
 		}
-		dir := config.IdentityDir(dock.Name, dock.Env)
-		ctx.FleetDirs = append(ctx.FleetDirs, dir)
-		if dock.Name == harness {
+	}
+	if dock, ok := fleet.Harness(harness); ok {
+		if v, known := harnessDirs[harness]; known {
 			ctx.DockEnv = maps.Clone(dock.Env)
 			if ctx.DockEnv == nil {
 				ctx.DockEnv = map[string]string{}
 			}
-			ctx.DockEnv[v.env] = dir
+			ctx.DockEnv[v.env] = config.IdentityDir(harness, dock.Env)
 		}
 	}
 	return ctx
 }
 
 // RoutineArgs vets a routine's extra args: the same allowlist as a crew boat's.
-func RoutineArgs(admiralHome string, fleet config.Fleet, dock config.Harness, args []string) error {
-	return AutopilotArgs(ArgsContextFor(admiralHome, fleet, dock.Name), dock.Name, dock.Args, args)
+func RoutineArgs(admiralHome string, all []config.Fleet, fleet config.Fleet, dock config.Harness, args []string) error {
+	return AutopilotArgs(ArgsContextFor(admiralHome, all, fleet, dock.Name), dock.Name, dock.Args, args)
+}
+
+// closedUnderHome hold keys, or what runs outside a harness's sandbox.
+var closedUnderHome = []string{".ssh", "Library", ".config", ".local", "bin"}
+
+// ownDir is the config directory the boat's harness runs with.
+func (c ArgsContext) ownDir(harness string) string {
+	v := harnessDirs[harness]
+	if dir := c.expand(c.DockEnv[v.env]); dir != "" {
+		return dir
+	}
+	return filepath.Join(c.Home, v.dir)
 }
 
 // mayAdd says whether a boat of harness may be given dir to write. Anything it can't tell is a no.
 func (c ArgsContext) mayAdd(harness, dir string) bool {
 	if !plainPath(dir) || !rooted(c.Home) || !rooted(c.AdmiralHome) {
 		return false
-	}
-	own := harnessDirs[harness]
-	ownDir := c.expand(c.DockEnv[own.env])
-	if ownDir == "" {
-		ownDir = filepath.Join(c.Home, own.dir)
 	}
 	others := slices.Clone(c.FleetDirs)
 	for _, h := range harnessDirs {
@@ -88,7 +106,11 @@ func (c ArgsContext) mayAdd(harness, dir string) bool {
 	}
 	args, homes := both(dir), both(c.Home)
 	// Nothing in, at or above these.
-	closed := both(c.AdmiralHome, ownDir, filepath.Join(c.Home, ".ssh"))
+	shut := append([]string{c.AdmiralHome, c.ownDir(harness)}, c.OwnDirs...)
+	for _, name := range closedUnderHome {
+		shut = append(shut, filepath.Join(c.Home, name))
+	}
+	closed := both(shut...)
 	// Not these or above them: the teammate driver's run directory is inside one.
 	kept := both(others...)
 	if !ok {
