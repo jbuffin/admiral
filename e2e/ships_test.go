@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -817,9 +818,11 @@ func TestCodexShipRunsOnItsOwnAppServer(t *testing.T) {
 	// A server that refuses the handshake (--listen does not speak WebSocket) leaves the rollout as the conversation.
 	rollout := filepath.Join(w.userHom, ".codex", "sessions", "2026", "11", "11", "rollout-2026-11-11T15-22-11-0f8fad5b-d9cb-469f-a165-70867728950e.jsonl")
 	appendLines(t, rollout,
+		`{"type":"session_meta","payload":{"id":"0f8fad5b-d9cb-469f-a165-70867728950e","cwd":`+strconv.Quote(ship.Dir)+`,"timestamp":"2026-11-11T20:20:00.000Z"}}`,
 		`{"timestamp":"2026-11-11T20:20:00.000Z","ordinal":0,"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"from the rollout"}]}}`,
 		`{"timestamp":"2026-11-11T20:20:00.000Z","ordinal":1,"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"um-1","content":[{"type":"text","text":"from the rollout","text_elements":[]}]}}}`)
 	w.mustTmux("set-option", "-p", "-t", ship.Session, "@admiral-transcript", "1700000000000000000 launch "+rollout)
+	w.mustTmux("set-option", "-p", "-t", ship.Session, "@admiral-rollouts", rollout)
 	holdFor(t, "the rollout's conversation while the app-server refuses the handshake", func() bool {
 		_, body := send(t, http.MethodGet, w.in.LocalURL+"/api/v1/ships/"+url.PathEscape(ship.Session)+"/conversation", nil)
 		var p convPage

@@ -1457,8 +1457,11 @@ EOF4
 			raw=$(tm show-options -pqv -t "$pane" @admiral-transcript)
 			case "$me" in
 			codex)
-				path="${CODEX_HOME:-$HOME/.codex}/sessions/2026/11/11/rollout-2026-11-11T15-22-11-$sess.jsonl"
+				# Admiral counts a rollout only when its name carries a thread id and its first line names the ship's directory.
+				thread=$(printf '00000000-0000-4000-8000-%012d' "$(printf %s "$sess" | cksum | cut -d' ' -f1)")
+				path="${CODEX_HOME:-$HOME/.codex}/sessions/2026/11/11/rollout-2026-11-11T15-22-11-$thread.jsonl"
 				mkdir -p "$(dirname "$path")"
+				[ -s "$path" ] || printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","timestamp":"2026-11-11T20:20:00.000Z"}}\n' "$thread" "$(pwd -P)" >>"$path"
 				printf '%s\n' '{"timestamp":"2026-11-11T20:20:00.000Z","ordinal":1,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":200,"cache_write_input_tokens":0,"output_tokens":60,"reasoning_output_tokens":20,"total_tokens":560}}}}' >>"$path"
 				tm set -p -t "$pane" @admiral-transcript "1700000000000000000 startup $path"
 				;;

@@ -81,7 +81,7 @@ func TestAnEarlierDraftingItemsCodexRolloutShowsOnlyWhenItsFirstLineAgrees(t *te
 	t.Parallel()
 	f := newFixture(t)
 	read := func(path string) (int, string) {
-		code, body := f.svc.RecordedConversation("codex", "work", "1700000000000000000 startup "+path, "'/bin/codex' '--' 'go'", "")
+		code, body := f.svc.RecordedConversation("codex", "work", "1700000000000000000 startup "+path, "'/bin/codex' '--' 'go'", "", "", "")
 		return code, string(body)
 	}
 	mine := f.threadRollout(liveThread)
@@ -94,5 +94,27 @@ func TestAnEarlierDraftingItemsCodexRolloutShowsOnlyWhenItsFirstLineAgrees(t *te
 	appendTo(t, wrong, codexMeta(mine, f.dir)+codexLine(1, "not this thread"))
 	if code, body := read(wrong); code != http.StatusOK || !containsAll(body, `"state":"none"`) {
 		t.Errorf("a rollout whose first line names another thread = %d %s, want none", code, body)
+	}
+}
+
+func TestADraftingItemsCodexConversationIsItsRecordedThreadsAfterTheShipIsGone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	mine, other := f.threadRollout(liveThread), f.threadRollout(otherThread)
+	f.writeRollout(mine, codexLine(1, "mine"))
+	f.writeRollout(other, codexLine(1, "another ship's"))
+	read := func(path, dir string) string {
+		_, body := f.svc.RecordedConversation("codex", "work", "1700000000000000000 startup "+path, "'/bin/codex' '--' 'go'", liveThread, dir, "")
+		return string(body)
+	}
+
+	if body := read(mine, f.dir); !containsAll(body, `"state":"ok"`, `"text":"mine"`) {
+		t.Errorf("the recorded thread's rollout = %s, want ok with its message", body)
+	}
+	if body := read(other, f.dir); !containsAll(body, `"state":"none"`) {
+		t.Errorf("another thread's rollout in the same directory = %s, want none", body)
+	}
+	if body := read(mine, "/work/elsewhere"); !containsAll(body, `"state":"none"`) {
+		t.Errorf("a rollout outside the item's directory = %s, want none", body)
 	}
 }

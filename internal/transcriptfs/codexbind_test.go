@@ -142,7 +142,7 @@ func TestCodexRefusesARolloutThatIsNotTheShips(t *testing.T) {
 				w.t.Fatal(err)
 			}
 			if err := syscall.Mkfifo(p, 0o600); err != nil {
-				w.t.Skipf("no fifo here: %v", err)
+				w.t.Fatal(err)
 			}
 			return p
 		},
@@ -207,7 +207,7 @@ func TestCodexSearchStartsOneLocalDayBeforeTheLaunch(t *testing.T) {
 		"a thread after midnight":        {time.Date(2026, 11, 11, 23, 59, 59, 0, time.UTC), time.UTC, "2026/11/12", true},
 		"the day before the local date":  {time.Date(2026, 11, 12, 3, 0, 0, 0, time.UTC), west, "2026/11/10", true},
 		"two days before the local date": {time.Date(2026, 11, 12, 3, 0, 0, 0, time.UTC), west, "2026/11/09", false},
-		"in an earlier year":             {time.Date(2027, 1, 1, 0, 30, 0, 0, time.UTC), time.UTC, "2026/12/31", true},
+		"in an earlier year":             {time.Date(2026, 1, 1, 0, 30, 0, 0, time.UTC), time.UTC, "2025/12/31", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
