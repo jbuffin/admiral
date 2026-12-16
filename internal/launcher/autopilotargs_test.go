@@ -183,6 +183,9 @@ func TestAutopilotArgs_Codex(t *testing.T) {
 		{"dash-led model", nil, []string{"-m", "--yolo"}, []string{"--yolo"}},
 		{"dash-led add-dir", nil, []string{"--add-dir", "--yolo"}, []string{"--yolo"}},
 
+		{"on-request over an untrusted dock", []string{"-c", `approval_policy="untrusted"`}, []string{"-a", "on-request"}, []string{"on-request"}},
+		{"network over a dock that turns it off", []string{"-c", "sandbox_workspace_write.network_access=false"}, []string{"-c", "sandbox_workspace_write.network_access=true"}, []string{"network_access"}},
+
 		// codex refuses a repeated -s, -a or -m.
 		{"sandbox over the dock's", []string{"--sandbox=workspace-write"}, []string{"-s", "read-only"}, []string{"dock"}},
 		{"approval over the dock's", []string{"--ask-for-approval", "on-request"}, []string{"-a", "never"}, []string{"dock"}},
@@ -230,6 +233,7 @@ func TestAutopilotArgs_AddDir(t *testing.T) {
 			"windows drive root": `C:\`, "windows drive": "C:", "UNC share": `\\server\share`, "windows device path": `\\?\C:\Users\x\team`,
 			"admiral home": "/Users/x/state/admiral", "inside admiral home": "/Users/x/state/admiral/bin", "an ancestor of admiral home": "/Users/x/state",
 			"ssh": "/Users/x/.ssh", "inside ssh": "/Users/x/.ssh/keys",
+			"a trailing dot": "/Users/x/.ssh.", "a stream suffix": "/Users/x/.ssh::$INDEX_ALLOCATION",
 			"claude's config dir": "/Users/x/.claude",
 		} {
 			refuse(ctx, name, h, dir)
@@ -296,6 +300,25 @@ func TestAutopilotArgs_AddDirSymlinks(t *testing.T) {
 		for _, link := range []string{"toroot", "above", "keys", "state"} {
 			argsRefused(t, ctx, "symlink "+link, h, nil, []string{"--add-dir", filepath.Join(home, link)}, "--add-dir", filepath.Join(home, link))
 		}
+	}
+}
+
+// A boat may be given a dir it then creates, so links resolve up to the part that exists.
+func TestAutopilotArgs_AddDirNewNameUnderALink(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{"keys": filepath.Join(home, ".ssh"), "dangling": filepath.Join(home, ".ssh", "gone")} {
+		if err := os.Symlink(to, filepath.Join(home, link)); err != nil {
+			t.Skipf("symlinks are not available: %v", err)
+		}
+	}
+	ctx := ArgsContext{Home: home, AdmiralHome: filepath.Join(home, ".admiral")}
+	argsPass(t, ctx, "a new name", "codex", nil, []string{"--add-dir", filepath.Join(home, "new", "deeper")})
+	for _, dir := range []string{filepath.Join(home, "keys", "new"), filepath.Join(home, "dangling")} {
+		argsRefused(t, ctx, "through a link", "codex", nil, []string{"--add-dir", dir}, "--add-dir", dir)
 	}
 }
 

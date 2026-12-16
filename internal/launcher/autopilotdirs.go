@@ -1,0 +1,155 @@
+package launcher
+
+import (
+	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/jbuffin/admiral/internal/config"
+)
+
+// ArgsContext is the machine and fleet a boat's --add-dir is checked against.
+type ArgsContext struct {
+	Home, AdmiralHome string
+	// DockEnv is the boat's own dock env.
+	DockEnv map[string]string
+	// FleetDirs are the harness config directories of the fleet's docks.
+	FleetDirs []string
+}
+
+var harnessDirs = map[string]struct{ env, dir string }{
+	"claude":  {"CLAUDE_CONFIG_DIR", ".claude"},
+	"codex":   {"CODEX_HOME", ".codex"},
+	"copilot": {"COPILOT_HOME", ".copilot"},
+}
+
+// ArgsContextFor is the context of a boat of harness on this machine.
+func ArgsContextFor(admiralHome string, fleet config.Fleet, harness string) ArgsContext {
+	ctx := ArgsContext{}
+	ctx.Home, _ = os.UserHomeDir()
+	if admiralHome != "" {
+		ctx.AdmiralHome, _ = filepath.Abs(admiralHome)
+	}
+	for _, dock := range fleet.Harnesses {
+		v, known := harnessDirs[dock.Name]
+		if !known {
+			continue
+		}
+		dir := config.IdentityDir(dock.Name, dock.Env)
+		ctx.FleetDirs = append(ctx.FleetDirs, dir)
+		if dock.Name == harness {
+			ctx.DockEnv = maps.Clone(dock.Env)
+			if ctx.DockEnv == nil {
+				ctx.DockEnv = map[string]string{}
+			}
+			ctx.DockEnv[v.env] = dir
+		}
+	}
+	return ctx
+}
+
+// mayAdd says whether a boat of harness may be given dir to write. Anything it can't tell is a no.
+func (c ArgsContext) mayAdd(harness, dir string) bool {
+	if !plainPath(dir) || !rooted(c.Home) || !rooted(c.AdmiralHome) {
+		return false
+	}
+	own := harnessDirs[harness]
+	ownDir := c.expand(c.DockEnv[own.env])
+	if ownDir == "" {
+		ownDir = filepath.Join(c.Home, own.dir)
+	}
+	others := slices.Clone(c.FleetDirs)
+	for _, h := range harnessDirs {
+		others = append(others, filepath.Join(c.Home, h.dir))
+	}
+	// Each path is checked as written and as its symlinks resolve.
+	ok := true
+	both := func(paths ...string) (out [][]string) {
+		for _, p := range paths {
+			resolved, err := resolveExisting(p)
+			if !rooted(p) || err != nil {
+				ok = false
+				return nil
+			}
+			out = append(out, segments(p), segments(resolved))
+		}
+		return out
+	}
+	args, homes := both(dir), both(c.Home)
+	// Nothing in, at or above these.
+	closed := both(c.AdmiralHome, ownDir, filepath.Join(c.Home, ".ssh"))
+	// Not these or above them: the teammate driver's run directory is inside one.
+	kept := both(others...)
+	if !ok {
+		return false
+	}
+	for _, a := range args {
+		if !slices.ContainsFunc(homes, func(h []string) bool { return len(a) > len(h) && within(a, h) }) ||
+			slices.ContainsFunc(closed, func(r []string) bool { return within(a, r) || within(r, a) }) ||
+			slices.ContainsFunc(kept, func(r []string) bool { return within(r, a) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c ArgsContext) expand(dir string) string {
+	if dir == "~" || strings.HasPrefix(dir, "~/") {
+		return filepath.Join(c.Home, dir[1:])
+	}
+	return dir
+}
+
+func rooted(p string) bool { return filepath.IsAbs(p) || strings.HasPrefix(p, "/") }
+
+// plainPath refuses what another spelling could reach: relative, uncleaned, UNC and device paths,
+// and the names Windows rewrites (a trailing dot or space, a stream suffix).
+func plainPath(p string) bool {
+	s := filepath.ToSlash(p)
+	if !rooted(p) || strings.HasPrefix(s, "//") || path.Clean(s) != s {
+		return false
+	}
+	return !slices.ContainsFunc(strings.Split(s, "/")[1:], func(name string) bool {
+		return strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") || strings.Contains(name, ":")
+	})
+}
+
+// resolveExisting resolves the symlinks of p's longest existing prefix.
+func resolveExisting(p string) (string, error) {
+	var rest []string
+	for cur := filepath.Clean(p); ; {
+		resolved, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			return filepath.Join(append([]string{resolved}, rest...)...), nil
+		}
+		// A dangling link is there but resolves nowhere.
+		if _, lerr := os.Lstat(cur); !errors.Is(lerr, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(p), nil
+		}
+		rest = append([]string{filepath.Base(cur)}, rest...)
+		cur = parent
+	}
+}
+
+func segments(p string) []string {
+	return strings.Split(strings.TrimSuffix(filepath.ToSlash(filepath.Clean(p)), "/"), "/")
+}
+
+// within says whether p is dir or inside it, ignoring case where the filesystem does by default.
+func within(p, dir []string) bool {
+	if len(p) < len(dir) {
+		return false
+	}
+	folds := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+	return slices.EqualFunc(p[:len(dir)], dir, func(a, b string) bool { return a == b || folds && strings.EqualFold(a, b) })
+}
