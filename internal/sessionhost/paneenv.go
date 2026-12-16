@@ -108,8 +108,13 @@ func (s Server) privateTmpDir(session string) (string, error) {
 }
 
 // isolated unsets TMUX and TMUX_PANE on the exec side (tmux sets them after -e); sh, not env -u, which reads an argv[0] holding "=" as an assignment.
-func isolated(argv []string) []string {
-	return append([]string{"/bin/sh", "-c", `unset TMUX TMUX_PANE; exec "$0" "$@"`}, argv...)
+func isolated(cdir string, argv []string) []string {
+	if cdir == "" {
+		return append([]string{"/bin/sh", "-c", `unset TMUX TMUX_PANE; exec "$0" "$@"`}, argv...)
+	}
+	// tmux's -c can leave a pane in the server's deleted cwd, so enter the directory in the shell too.
+	args := append([]string{argv[0], cdir}, argv[1:]...)
+	return append([]string{"/bin/sh", "-c", `unset TMUX TMUX_PANE; cd "$1" || exit 1; shift; exec "$0" "$@"`}, args...)
 }
 
 // respawnIsolated puts the pane env after env: tmux keeps the last -e for a key, and a dock's env must not undo isolation.
@@ -121,7 +126,7 @@ func respawnIsolated(target, cdir string, env, paneEnv, argv []string) []string 
 	for _, kv := range env {
 		args = append(args, "-e", kv)
 	}
-	return append(append(append(args, paneEnv...), "--"), isolated(argv)...)
+	return append(append(append(args, paneEnv...), "--"), isolated(cdir, argv)...)
 }
 
 // paneEnvArgs are the respawn-pane -e values that let a pane's process name the server and the pane explicitly.

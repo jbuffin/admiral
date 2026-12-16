@@ -67,6 +67,35 @@ func TestPanesAdmiralStartsHideTheServerFromTheProcess(t *testing.T) {
 	}
 }
 
+func TestShipEntersItsDirectoryWhenTmuxServerCwdWasDeleted(t *testing.T) {
+	tmux := needTmux(t)
+	home, sock := tmuxRig(t, tmux)
+	old := filepath.Join(home, "old")
+	if err := os.Mkdir(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(tmux, "-f", "/dev/null", "-S", sock, "new-session", "-d", "-s", Internal, "tail", "-f", "/dev/null")
+	cmd.Dir = old
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("start tmux from old cwd: %v: %s", err, out)
+	}
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "worktree")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(home, "cwd.out")
+	argv := []string{"/bin/sh", "-c", `PWD_CHECK=$(/bin/pwd) env > "$0.tmp"; mv "$0.tmp" "$0"; exec sleep 60`, out}
+	if err := NewServer(tmux, sock).StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: argv, Anchor: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPaneEnv(t, out)["PWD_CHECK"]; got != dir {
+		t.Errorf("ship cwd = %q, want %q", got, dir)
+	}
+}
+
 var envLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
 
 func readPaneEnv(t *testing.T, out string) map[string]string {
