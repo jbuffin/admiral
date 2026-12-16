@@ -32,6 +32,16 @@ func TestTranscriptPathByFlavor(t *testing.T) {
 	}
 }
 
+func TestOnlyTheCrewCheckRefusesABackslashInAUnixPath(t *testing.T) {
+	const path = `/a\b.jsonl`
+	if !validTranscriptPath(path, false) {
+		t.Errorf("transcript path %q is refused", path)
+	}
+	if validCrewTranscriptPath(path, false) {
+		t.Errorf("crew transcript path %q is accepted", path)
+	}
+}
+
 func TestWindowsCrewTranscriptPathRefusesShellAndBidiCharacters(t *testing.T) {
 	if !validCrewTranscriptPath(`C:\a b\x.jsonl`, true) {
 		t.Fatal("a plain Windows path with a space is refused")
