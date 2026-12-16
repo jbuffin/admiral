@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/codexlive"
@@ -26,9 +27,9 @@ type observer struct {
 	launched       string
 	dir            string // the ship's directory
 	sock, startCmd string
-	rollout        string // the recorded rollout this observer picked its thread by; a new one means the TUI moved on
-	prefer         string // the thread the server last told of, kept across reconnects; only observe reads it
-	asking         bool   // the pane was told a question waits; only the observer's goroutine touches it
+	rollout        string       // the recorded rollout this observer picked its thread by; a new one means the TUI moved on
+	prefer         string       // the thread the server last told of, kept across reconnects; only observe reads it
+	asking         *atomic.Bool // the pane was told a question waits; an observer's replacement shares it
 	cancel         context.CancelFunc
 	live           *conversation.Live    // set while connected; guarded by Service.mu
 	perms          *permlog.CodexTracker // only the observer's goroutine touches it
@@ -185,11 +186,13 @@ func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
 			}
 			reads[k] = r
 		}
+		asking := new(atomic.Bool)
 		if o := have[k]; o != nil {
 			// No rollout bound is the recorded thread having moved ahead of the hook: the observer keeps what it was told.
 			if o.sock == r.sock && o.startCmd == r.startCmd && (o.rollout == r.rollout || r.rollout == "") {
 				continue
 			}
+			asking = o.asking
 			s.mu.Lock()
 			o.cancel()
 			delete(s.observers, k)
@@ -199,7 +202,7 @@ func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
 			continue
 		}
 		octx, cancel := context.WithCancel(ctx)
-		o := &observer{session: p.sh.Session, crew: p.crew, launched: p.launched, dir: ships.CheckoutOf(p.sh), sock: r.sock, startCmd: r.startCmd, rollout: r.rollout, cancel: cancel, perms: permlog.NewCodexTracker()}
+		o := &observer{session: p.sh.Session, crew: p.crew, launched: p.launched, dir: ships.CheckoutOf(p.sh), sock: r.sock, startCmd: r.startCmd, rollout: r.rollout, cancel: cancel, asking: asking, perms: permlog.NewCodexTracker()}
 		s.mu.Lock()
 		s.observers[k] = o
 		s.mu.Unlock()
@@ -346,10 +349,9 @@ func (s *Service) recordThread(o *observer, conn *codexlive.Conn) {
 // leaves the pane as it is.
 func (s *Service) signal(o *observer, live *conversation.Live) {
 	asking := len(live.Pending()) > 0
-	if asking == o.asking {
+	if o.asking.Swap(asking) == asking {
 		return
 	}
-	o.asking = asking
 	if s.Asking != nil {
 		s.Asking(o.session, o.crew, asking)
 	}
