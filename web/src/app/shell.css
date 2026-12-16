@@ -1454,8 +1454,11 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
   .campaign-backdrop .sheet { width: 600px; border-radius: var(--shape-radius-lg); }
 }
 
-/* The launch form's skill list floats over the form, placed from the visual viewport (LaunchSkillPicker). */
-.skill-drop { position: fixed; z-index: 30; box-sizing: border-box; background: var(--color-panel); box-shadow: 0 8px 24px var(--color-shadow); }
+/* The launch form's skill list is laid out inside the form's scroller, so both move in the same frame. */
+.skill-anchor { position: relative; display: grid; }
+/* The 4px offsets match GAP in LaunchSkillPicker.tsx. */
+.skill-drop { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; overscroll-behavior: contain; box-sizing: border-box; background: var(--color-panel); box-shadow: 0 8px 24px var(--color-shadow); }
+.skill-drop.above { top: auto; bottom: calc(100% + 4px); }
 .skill-choice.active { background: var(--color-sel); }
 .skill-choice[aria-disabled='true'] { opacity: 0.55; cursor: default; }
 

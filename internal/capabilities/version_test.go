@@ -1,11 +1,14 @@
 package capabilities
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -82,28 +85,66 @@ func TestDetectVersionTimeoutIsAnError(t *testing.T) {
 }
 
 func TestDetectVersionTimeoutKillsDescendants(t *testing.T) {
-	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	f := fakeHarness(t, `sleep 30 &
-echo $! > `+pidFile+`
-wait`, nil)
-	if _, err := DetectVersion(context.Background(), f, "claude", 500*time.Millisecond); err == nil {
-		t.Fatal("want a timeout error")
-	}
-	raw, err := os.ReadFile(pidFile)
-	if err != nil {
+	fifo := filepath.Join(t.TempDir(), "child.pid")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(3 * time.Second)
-	for childproc.Alive(pid) {
-		if time.Now().After(deadline) {
-			_ = childproc.KillPID(pid)
-			t.Fatalf("child %d outlived the timeout", pid)
+	// The script and its child both hold fd 3, so the FIFO reaches EOF only once both are dead.
+	f := fakeHarness(t, `exec 3>"$PID_FIFO"
+sleep 30 &
+echo $! >&3
+wait`, map[string]string{"PID_FIFO": fifo})
+
+	pids, gone := make(chan string, 1), make(chan error, 1)
+	go func() {
+		r, err := os.Open(fifo)
+		if err != nil {
+			gone <- err
+			return
 		}
-		time.Sleep(20 * time.Millisecond)
+		defer r.Close()
+		br := bufio.NewReader(r)
+		line, err := br.ReadString('\n')
+		if err != nil {
+			gone <- err
+			return
+		}
+		pids <- line
+		_, err = io.Copy(io.Discard, br)
+		gone <- err
+	}()
+
+	// Canceling the parent takes the timeout's kill path, but only once the child is known to run.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := DetectVersion(ctx, f, "claude", time.Minute)
+		done <- err
+	}()
+
+	var line string
+	select {
+	case line = <-pids:
+	case err := <-done:
+		t.Fatalf("DetectVersion returned before the child started: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("want a canceled error")
+	}
+	select {
+	case err := <-gone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		_ = childproc.KillPID(pid)
+		t.Fatalf("child %d outlived the cancel", pid)
 	}
 }
 

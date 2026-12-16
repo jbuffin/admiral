@@ -246,7 +246,7 @@
   },
   "src/app/LaunchSkillPicker.tsx": {
     "admiral/no-raw-effect": {
-      "count": 3
+      "count": 2
     },
     "react-hooks/exhaustive-deps": {
       "count": 2
