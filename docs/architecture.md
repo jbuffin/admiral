@@ -12,7 +12,7 @@ A starting point for the build, not a decision record. The decisions it rests on
                                             │
  Mac                                        ▼
    admiral server (one local process)
-     ├── fleet config ───── ~/.admiral/config.json   (fleets, search roots, favorite skills, sources; ADR 0010)
+     ├── fleet config ───── ~/.admiral/config.json   (fleets, search roots, sources; ADR 0010)
      ├── state ──────────── ~/.admiral/state.json    (ship positions, last directory per dock; ADR 0012)
      ├── task sources ───── plugins: GitHub (gh), later Jira, Linear …
      ├── repo finder ────── fleet search roots → checkouts

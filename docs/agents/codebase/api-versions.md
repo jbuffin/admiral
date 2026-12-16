@@ -8,7 +8,7 @@ The `/api/v1` and `/ws/v1` aliases, the version route and the logo route. Read i
   - `ships`: launch, list, move, dismiss and close crew boats on ships.
   - `sources`: order sources and their views.
   - `inbox`: the inbox items and their answers.
-  - `launch-orders`: launch orders, favorites and the launch dock's directory and skill lists.
+  - `launch-orders`: launch orders, skill uses and the launch dock's directory and skill lists.
   - `bridge`: the bridge sockets on ships and crew boats.
   - `setup`: the setup terminal's routes.
   - `resources`: the resource units and their locks.

@@ -11,8 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -48,6 +46,7 @@ type Service struct {
 	running    map[string]bool       // harness and identity pairs with an install, update or fix in flight
 	fixes      map[string]*fixRecord // by fleet and harness: the last fix since Admiral started
 	switching  sync.Mutex            // docks share loose skill folders, so one switch moves at a time
+	using      sync.Mutex            // skill uses are read, changed and written whole
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
@@ -61,7 +60,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/launch-orders/commodore", s.serveCommodore)
 	mux.HandleFunc("GET /api/ships/{session}/skills", s.serveShipSkills)
 	mux.HandleFunc("GET /api/ships/{session}/crew/{name}/skills", s.serveShipSkills)
-	mux.HandleFunc("PUT /api/favorites", s.serveFavorites)
+	mux.HandleFunc("GET /api/skill-uses", s.serveSkillUses)
+	mux.HandleFunc("POST /api/skill-uses", s.serveRecordSkillUse)
 }
 
 // Connected sends nothing: the dialog asks when it opens.
@@ -315,11 +315,10 @@ func (s *Service) serveSkills(w http.ResponseWriter, r *http.Request) {
 	type skill struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
-		Favorite    bool   `json:"favorite"`
 	}
 	list := make([]skill, len(found))
 	for i, sk := range found {
-		list[i] = skill{sk.Name, sk.Description, slices.Contains(cfg.FavoriteSkills, sk.Name)}
+		list[i] = skill{sk.Name, sk.Description}
 	}
 	cmd := struct {
 		Found bool   `json:"found"`
@@ -639,33 +638,6 @@ func (s *Service) serveCrew(w http.ResponseWriter, r *http.Request) {
 		return d
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"members": members, "warnings": orEmpty(res.Warnings), "errors": orEmpty(res.Errors)})
-}
-
-// The five-star limit is checked here so the refusal can say what to do.
-func (s *Service) serveFavorites(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Skills []string `json:"skills"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
-		return
-	}
-	skills := req.Skills
-	for i, n := range skills {
-		if n == "" || n != strings.TrimSpace(n) || slices.Contains(skills[:i], n) {
-			writeError(w, http.StatusBadRequest, "favorite skill names must be non-empty, trimmed and listed once, got "+strconv.Quote(n))
-			return
-		}
-	}
-	if len(skills) > config.MaxFavoriteSkills {
-		writeError(w, http.StatusBadRequest, "Unstar one first")
-		return
-	}
-	if err := s.Config.SetFavoriteSkills(skills); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"favorite_skills": s.Config.Current().FavoriteSkills})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

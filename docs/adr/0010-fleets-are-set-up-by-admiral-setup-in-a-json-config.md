@@ -63,3 +63,8 @@ From [Grilling: settings for fleets and their order sources](https://github.com/
 From [per-fleet AdmiralBot chat](https://github.com/jbuffin/admiral/issues/272):
 
 - **A fleet's chat settings are the fifth thing the HTTP API may edit.** `PUT /api/fleets/{key}` also takes `chat`: `{harness, model, effort, context_threshold}`, each optional, written under the fleet's `chat` key. The top-level `chat` key is gone, and the startup migration moves its `model` and `effort` onto the fleet it named.
+
+## Amendment (2026-12-16)
+
+- **Favorite skills are gone.** This supersedes the `favorite_skills` part of the bullets above that list what the UI writes, and the consequence that favorites replace a configured skill list. A file that still has the key loads, and Admiral's next write drops it.
+- **Launch orders offers used skills.** After Commodore come the skills the engineer launched ships with, counted by the server in `skill-uses.json` beside the config, never in it. A missing Commodore is shown disabled ("not installed").

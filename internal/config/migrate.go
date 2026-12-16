@@ -164,6 +164,8 @@ func planMigration(data []byte) *migrationPlan {
 	if len(p.moved) == 0 && len(p.removed) == 0 && len(p.entries) == 0 && !p.object && !p.changed && !p.github && !p.views && p.chat == nil {
 		return nil
 	}
+	// After the check above: a retired key alone is no reason to migrate.
+	dropRetiredKeys(top)
 	out := top.JSON()
 	if strings.IndexByte(string(data), '\n') >= 0 {
 		if out, err = indent(out); err != nil {

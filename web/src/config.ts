@@ -23,7 +23,6 @@ export interface Fleet {
 export interface Config {
   fleets: Fleet[];
   error: { file: string; message: string } | null;
-  favorite_skills: string[];
   // The AdmiralBot chat's settings, defaults filled in; effort '' is the harness default.
   chat: ChatSettings;
 }
@@ -39,8 +38,8 @@ export interface ChatSettings {
 export const config = signal<Config | null>(null);
 export const configLoaded = computed(() => config.value !== null);
 
-export function applyConfig(msg: { fleets: Fleet[]; error: Config['error']; favorite_skills?: string[]; chat?: ChatSettings }): void {
-  config.value = { fleets: msg.fleets, error: msg.error, favorite_skills: msg.favorite_skills ?? [],
+export function applyConfig(msg: { fleets: Fleet[]; error: Config['error']; chat?: ChatSettings }): void {
+  config.value = { fleets: msg.fleets, error: msg.error,
     chat: msg.chat ?? { fleet: '', model: 'sonnet', effort: '' } };
 }
 

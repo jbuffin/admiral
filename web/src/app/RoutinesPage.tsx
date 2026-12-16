@@ -10,8 +10,8 @@ import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLi
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
 import { OnlyThere } from './OnlyThere';
-import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSelect, skillOfValue, skillValue } from './LaunchPickers';
-import { sourcesForFleet, type SkillsAnswer } from './launchForm';
+import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSelect, skillOfValue, skillValue, useSkillUses } from './LaunchPickers';
+import { sourcesForFleet, type SkillsAnswer, usedSkills } from './launchForm';
 import { normalizeLimits } from './limitsForm';
 import { RoutineTabs } from './RoutineTabs';
 import { onlyOn } from './stations';
@@ -186,6 +186,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const [confirming, setConfirming] = useState(false);
   const [dirs, setDirs] = useState<DirsAnswer | null>(null);
   const [skills, setSkills] = useState<SkillsAnswer | null>(null);
+  const uses = useSkillUses();
   const [custom, setCustom] = useState(initial.launch.skill.kind === 'skill' ? initial.launch.skill.name : '');
   const hold = holdFire.value?.fleet === refOf(fleet) ? holdFire.value.state.on : false;
   const docks = autopilotDocks(caps, fleet.docks);
@@ -245,8 +246,8 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const known = dirs?.entries.find((d) => d.path === l.dir);
   const scopeLine = l.dir && form.on ? checkoutScopeLine({ event: true, plugin: sourcesForFleet(fleetSources.value, fleetAddress(fleet)).find((s) => s.key === form.on!.source)?.plugin, remotes: known?.remotes }) : null;
   const dirsShown: DirsAnswer | null = dirs && l.dir && !dirs.entries.some((d) => d.path === l.dir) ? { ...dirs, entries: [...dirs.entries, { path: l.dir, name: l.dir, kind: 'checkout', ships_here: 0, remotes: [] }] } : dirs;
-  const favorites = new Set((skills?.skills ?? []).filter((s) => s.favorite).map((s) => s.name));
-  const skillSel = l.skill.kind === 'skill' && !favorites.has(l.skill.name) ? 'custom' : skillValue(l.skill);
+  const listed = new Set(usedSkills(skills?.skills ?? [], uses).map((s) => s.name));
+  const skillSel = l.skill.kind === 'skill' && !listed.has(l.skill.name) ? 'custom' : skillValue(l.skill);
 
   const err = error ? { field: errorField(error), text: errorText(error) } : problem ? { field: problem.field, text: problem.message } : null;
   const save = async (e: Event) => {
@@ -380,6 +381,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
           <SkillSelect
             value={skillSel}
             skills={skills}
+            uses={uses}
             onChange={(v) => setLaunch({ skill: v === 'custom' ? { kind: 'skill', name: custom } : (skillOfValue(v) ?? { kind: 'none' }) })}
           />
           {skillSel === 'custom' ? (

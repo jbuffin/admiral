@@ -24,7 +24,7 @@ import {
   viewChoice,
 } from './launchForm';
 import { IssueLabels } from './IssueLabels';
-import { cap, CheckoutSelect, CLONE, DockPicker, ModelEffortPair, NO_DIR, ResourcesPicker } from './LaunchPickers';
+import { cap, CheckoutSelect, CLONE, DockPicker, ModelEffortPair, NO_DIR, ResourcesPicker, useSkillUses } from './LaunchPickers';
 import { LaunchSkillPicker } from './LaunchSkillPicker';
 import { LaunchCommodoreOffer } from './LaunchCommodoreOffer';
 import { useCommodoreRun } from './useCommodoreRun';
@@ -80,6 +80,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // What the engineer typed in the skill box, or null while it shows the pick.
   const [typed, setTyped] = useState<string | null>(null);
   const skillPicked = useRef(false);
+  const uses = useSkillUses();
+  const usesNow = useRef(uses);
+  usesNow.current = uses;
   const [models, setModels] = useState<Record<string, string>>({});
   const [effort, setEffort] = useState('');
   const [crewAnswer, setCrewAnswer] = useState<CrewAnswer | null>(null);
@@ -181,6 +184,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const commodoreRun = useCommodoreRun(localFleet(address), harness);
   const readNow = useRef(read);
   readNow.current = read;
+  const startOf = (answer: SkillsAnswer) => (campaign ? startSkill(answer, campaign.skill, usesNow.current) : defaultSkill(answer, usesNow.current));
   useEffect(() => {
     if (!fleetKey || !dirForSkills || campaign?.issues) return;
     let live = true;
@@ -194,9 +198,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       if (typedNow.current !== null && was && 'choice' in typedSkill(was, typedNow.current, harness)) setTyped(null);
       setRead({ key: readKey, answer: r.data });
       // A pick this dock doesn't offer falls back to the start, so the box shows what is sent.
-      const start = campaign ? startSkill(r.data, campaign.skill) : defaultSkill(r.data);
+      const start = startOf(r.data);
       const cur = skillNow.current;
-      const kept = skillPicked.current ? keepSkill(r.data, cur) : start;
+      const kept = skillPicked.current ? keepSkill(r.data, cur, usesNow.current) : start;
       if (skillPicked.current && kept !== cur) skillPicked.current = false;
       setSkill(skillPicked.current ? kept : start);
     });
@@ -204,6 +208,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       live = false;
     };
   }, [target, dirForSkills, harness, commodoreRun.refresh]);
+  // The uses can arrive after the skills, and the start depends on both.
+  useEffect(() => {
+    if (skills && !skillPicked.current) setSkill(startOf(skills));
+  }, [uses]);
 
   // A clone launch has no repo yet, so it offers the built-in and fleet members only.
   const crewDir = dir && dir !== CLONE ? dir : '';
@@ -361,6 +369,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     if (!r) return;
     setClaim(!r.ok && r.held_by && r.held_station ? { by: r.held_by, station: r.held_station, just: s.kind === 'none' } : null);
     if (!r.ok) return setError(r.error);
+    // Not awaited: a use that can't be recorded must not hold up or fail the launch. A slice's skill is the server's pick.
+    if (s.kind === 'skill' && !campaign?.issues && (!campaign || skills)) {
+      void call('POST', '/skill-uses', { name: s.name }).then((u) => u.ok || console.warn(`Couldn't record the skill use: ${u.error}`));
+    }
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });
     const on = away?.id ?? elsewhere;
     if (on) onLaunched?.(r.data.ship.session, on);
@@ -435,7 +447,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
               <IssueLabels labels={campaign.labels} />
             </>
           ) : null}
-          {campaign?.issues ? null : <LaunchSkillPicker answer={skills} value={skill} blank={!skills && !!campaign && !viewChoice(campaign.skill)} typed={typed} warning={warning} failure={skillsError ? `Couldn't load skills: ${skillsError}` : null} onType={type} onPick={pick} />}
+          {campaign?.issues ? null : <LaunchSkillPicker answer={skills} uses={uses} value={skill} blank={!skills && !!campaign && !viewChoice(campaign.skill)} typed={typed} warning={warning} failure={skillsError ? `Couldn't load skills: ${skillsError}` : null} onType={type} onPick={pick} />}
 
           {campaign?.issues || !skills || away ? null : <LaunchCommodoreOffer station={elsewhere} commodore={skills.commodore} run={commodoreRun.run} note={commodoreRun.note} onRun={(a) => void commodoreRun.start(a)} />}
 
