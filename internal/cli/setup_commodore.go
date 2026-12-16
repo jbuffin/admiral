@@ -105,7 +105,7 @@ func (s *session) offerCommodore() error {
 					fmt.Fprintln(w, printableLines(tail))
 				}
 				fmt.Fprintln(w, "Run these yourself:")
-				for _, c := range commodore.Commands(h.Name, action) {
+				for _, c := range commodore.Commands(h, action) {
 					fmt.Fprintf(w, "  %s\n", c)
 				}
 				continue

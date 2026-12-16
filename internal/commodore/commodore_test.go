@@ -79,11 +79,15 @@ func (r *rig) fake(version string, args ...string) {
 }
 
 func (r *rig) installPluginOnly(version string) {
+	r.installPluginFrom("jbuffinskills", version)
+}
+
+func (r *rig) installPluginFrom(marketplace, version string) {
 	verb := "install"
 	if r.harness == "codex" {
 		verb = "add"
 	}
-	r.fake(version, "plugin", verb, "jasonbuffin@jbuffinskills")
+	r.fake(version, "plugin", verb, "jasonbuffin@"+marketplace)
 }
 
 func (r *rig) registerMarketplace() {
@@ -256,7 +260,7 @@ func TestCommandsAreTheIssuesTable(t *testing.T) {
 		{"copilot", commodore.Install, []string{"copilot plugin marketplace add jbuffin/skills", "copilot plugin install jasonbuffin@jbuffinskills"}},
 		{"copilot", commodore.Update, []string{"copilot plugin marketplace update jbuffinskills", "copilot plugin update jasonbuffin@jbuffinskills"}},
 	} {
-		if got := commodore.Commands(c.harness, c.action); !reflect.DeepEqual(got, c.want) {
+		if got := commodore.Commands(newRig(t, c.harness).dock(), c.action); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s %s = %q, want %q", c.harness, c.action, got, c.want)
 		}
 	}
@@ -336,13 +340,111 @@ func TestAFailedRefreshRunsNoPluginUpdate(t *testing.T) {
 		r.env["FAKE_PLUGIN"] = "fail"
 		_, err := r.run(commodore.Update)
 		var failure *commodore.RunError
-		if !errors.As(err, &failure) || failure.Command != commodore.Commands(harness, commodore.Update)[0] || !strings.Contains(failure.Command, "marketplace") {
+		if !errors.As(err, &failure) || failure.Command != commodore.Commands(r.dock(), commodore.Update)[0] || !strings.Contains(failure.Command, "marketplace") {
 			t.Errorf("%s: error %v, want the refresh command named", harness, err)
 		}
 		if got := r.runs(); !reflect.DeepEqual(got, runs[:1]) {
 			t.Errorf("%s ran %q, want only %q", harness, got, runs[:1])
 		}
 		r.mustDetect("3.8.0")
+	}
+}
+
+// The engineer's dock registered jbuffin/skills as "skills", which `marketplace update jbuffinskills` doesn't find.
+func TestUpdateUsesTheNameTheDockGaveTheMarketplace(t *testing.T) {
+	for harness, want := range map[string][]string{
+		"claude":  {"plugin marketplace update skills", "plugin update jasonbuffin@skills"},
+		"codex":   {"plugin marketplace upgrade skills", "plugin add jasonbuffin@skills"},
+		"copilot": {"plugin marketplace update skills", "plugin update jasonbuffin@skills"},
+	} {
+		t.Run(harness, func(t *testing.T) {
+			r := newRig(t, harness, "FAKE_MARKETPLACE_NAME", "skills", "FAKE_MARKETPLACE_VERSION", "3.8.0")
+			r.registerMarketplace()
+			r.installPluginFrom("skills", "3.8.0")
+			r.env["FAKE_MARKETPLACE_VERSION"] = "3.8.1"
+			r.mustDetect("3.8.0")
+			if c, ok := r.detected(); commodore.StateOf(c, ok, "3.8.1").State != "update-available" || commodore.Version(r.dock()) != "3.8.0" {
+				t.Errorf("state %+v, version %q, want 3.8.0 with an update available", commodore.StateOf(c, ok, "3.8.1"), commodore.Version(r.dock()))
+			}
+			byHand := commodore.ByHand(r.dock(), commodore.Update)
+			in := identityVar[harness] + "='" + r.identity + "' " + harness + " "
+			wantByHand := []string{in + want[0], in + want[1]}
+			if !reflect.DeepEqual(byHand, wantByHand) {
+				t.Errorf("by hand %q, want %q", byHand, wantByHand)
+			}
+			if out, err := r.run(commodore.Update); err != nil {
+				t.Fatalf("update: %v\n%s", err, out)
+			}
+			if got := r.runs(); !reflect.DeepEqual(got, want) {
+				t.Errorf("ran %q, want %q", got, want)
+			}
+			r.mustDetect("3.8.1")
+		})
+	}
+}
+
+func TestInstallUsesTheNameTheDockGaveTheMarketplace(t *testing.T) {
+	for harness, want := range map[string]string{"claude": "plugin install jasonbuffin@skills", "codex": "plugin add jasonbuffin@skills", "copilot": "plugin install jasonbuffin@skills"} {
+		t.Run(harness, func(t *testing.T) {
+			r := newRig(t, harness, "FAKE_MARKETPLACE_NAME", "skills")
+			r.registerMarketplace()
+			if out, err := r.run(commodore.Install); err != nil {
+				t.Fatalf("install: %v\n%s", err, out)
+			}
+			if got := r.runs(); !reflect.DeepEqual(got, []string{want}) {
+				t.Errorf("ran %q, want only %q", got, want)
+			}
+			r.mustDetect("3.5.0")
+		})
+	}
+}
+
+// Each harness's own records of jbuffin/skills, as its CLI writes them, under the name "skills".
+func TestTheMarketplaceNameComesFromTheDocksRecords(t *testing.T) {
+	for _, c := range []struct {
+		name, harness, file, body string
+	}{
+		{"claude's known marketplaces", "claude", "plugins/known_marketplaces.json",
+			`{"skills":{"source":{"source":"github","repo":"jbuffin/skills"}},"mattpocock":{"source":{"source":"github","repo":"mattpocock/skills"}}}`},
+		{"claude's known marketplaces by git URL", "claude", "plugins/known_marketplaces.json",
+			`{"skills":{"source":{"source":"git","url":"https://github.com/jbuffin/skills.git"}}}`},
+		{"claude's settings", "claude", "settings.json",
+			`{"extraKnownMarketplaces":{"skills":{"source":{"source":"github","repo":"jbuffin/skills"}}}}`},
+		{"codex's config", "codex", "config.toml",
+			"[marketplaces.other]\nsource_type = \"git\"\nsource = \"https://github.com/someone/skills.git\"\n\n[marketplaces.skills]\nsource_type = \"git\"\nsource = \"git@github.com:jbuffin/skills.git\"\n"},
+		{"copilot's installed plugins", "copilot", "config.json",
+			"// managed\n" + `{"installedPlugins":[{"name":"jasonbuffin","marketplace":"skills","installed_source":{"source":"github","repo":"jbuffin/skills"}}]}`},
+		{"copilot's settings", "copilot", "settings.json",
+			`{"extraKnownMarketplaces":{"skills":{"source":{"source":"github","repo":"jbuffin/skills"}}}}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t, c.harness)
+			path := filepath.Join(r.identity, c.file)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := commodore.Marketplace(r.dock()); got != "skills" {
+				t.Errorf("marketplace %q, want skills", got)
+			}
+			if got := commodore.Commands(r.dock(), commodore.Update)[0]; !strings.HasSuffix(got, " skills") {
+				t.Errorf("refresh command %q, want it to name skills", got)
+			}
+		})
+	}
+}
+
+// A dock that registers jbuffin/skills twice updates the marketplace its Commodore plugin came from.
+func TestTheMarketplaceTheInstalledPluginCameFromWins(t *testing.T) {
+	r := newRig(t, "claude", "FAKE_MARKETPLACE_NAME", "zzz")
+	r.registerMarketplace()
+	r.installPluginFrom("zzz", "3.8.0")
+	r.env["FAKE_MARKETPLACE_NAME"] = "jbuffinskills"
+	r.registerMarketplace()
+	if got := commodore.Marketplace(r.dock()); got != "zzz" {
+		t.Errorf("marketplace %q, want zzz, where the plugin came from", got)
 	}
 }
 

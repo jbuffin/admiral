@@ -63,7 +63,7 @@ export function commodoreSucceeded(ask: CommodoreAsk, done: CommodoreDone): Comm
       tone: 'fine',
       what: `Commodore${version} is installed, but Admiral couldn't turn on auto-update for it.`,
       worry: "Not urgent: Commodore works now. New releases just won't arrive on their own, and the Commodore badge will say when this Admiral needs one.",
-      next: "No action needed. To turn auto-update on yourself, set extraKnownMarketplaces.jbuffinskills.autoUpdate to true in this dock's settings.json.",
+      next: "No action needed. To turn auto-update on yourself, set autoUpdate to true on the jbuffin/skills marketplace's entry under extraKnownMarketplaces in this dock's settings.json.",
       detail: done.warning,
     };
   }

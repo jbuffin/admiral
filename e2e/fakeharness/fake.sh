@@ -17,8 +17,10 @@
 #                  line to $FAKE_RECORD_DIR/plugin-runs and the run's PATH to plugin-path, then acts on $FAKE_PLUGIN
 #                  (a process variable, not a cue): ok (default) or unset writes inside the identity directory
 #                  ($CLAUDE_CONFIG_DIR, $CODEX_HOME or $COPILOT_HOME, else the HOME default): `plugin marketplace
-#                  add` registers the jbuffinskills marketplace (a settings.json entry already there is left alone;
-#                  Codex gets [marketplaces.jbuffinskills] in config.toml), and `plugin install|add|update` and
+#                  add` registers jbuffin/skills as the marketplace $FAKE_MARKETPLACE_NAME (default jbuffinskills; a
+#                  settings.json entry already there is left alone; Codex gets [marketplaces.<name>] in config.toml).
+#                  A command that names a marketplace fails, as the real CLI does, when the identity registers
+#                  jbuffin/skills under other names only. `plugin install|add|update <plugin>@<marketplace>` and
 #                  `plugin marketplace upgrade` write the jasonbuffin plugin at version $FAKE_PLUGIN_VERSION (default
 #                  3.5.0) with the real CLI's layout and registry entry for that harness, each with
 #                  .claude-plugin/plugin.json, skills/engineering/commodore/SKILL.md and
@@ -383,7 +385,12 @@ if [ "$1" = plugin ]; then
   esac
   mkdir -p "$idir"
   ver=${FAKE_PLUGIN_VERSION:-3.5.0}
-  key=jasonbuffin@jbuffinskills
+  case "$2|$3" in
+  marketplace\|add) mk=${FAKE_MARKETPLACE_NAME:-jbuffinskills} ;;
+  marketplace\|*) mk=${4:-jbuffinskills} ;;
+  *) mk=${3#*@} ;;
+  esac
+  key=jasonbuffin@$mk
   # jq edits one JSON file in place; a file that is not there starts as {}.
   jedit() {
     f=$1
@@ -394,17 +401,28 @@ if [ "$1" = plugin ]; then
   addmarket() {
     case "$me" in
     codex)
-      grep -q '^\[marketplaces.jbuffinskills\]' "$idir/config.toml" 2>/dev/null ||
-        printf '[marketplaces.jbuffinskills]\nsource_type = "git"\nsource = "https://github.com/jbuffin/skills.git"\n' >>"$idir/config.toml"
+      grep -q "^\\[marketplaces.$mk\\]" "$idir/config.toml" 2>/dev/null ||
+        printf '[marketplaces.%s]\nsource_type = "git"\nsource = "https://github.com/jbuffin/skills.git"\n' "$mk" >>"$idir/config.toml"
       ;;
-    *) jedit "$idir/settings.json" '.extraKnownMarketplaces.jbuffinskills //= {source: {source: "github", repo: "jbuffin/skills"}}' ;;
+    *) jedit "$idir/settings.json" --arg m "$mk" '.extraKnownMarketplaces[$m] //= {source: {source: "github", repo: "jbuffin/skills"}}' ;;
     esac
   }
+  # registered lists the names the identity gives jbuffin/skills, one a line.
+  registered() {
+    case "$me" in
+    codex) awk '/^\[marketplaces\./ { n = substr($0, 15, length($0) - 15) } /^source = .*jbuffin\/skills/ { print n }' "$idir/config.toml" 2>/dev/null ;;
+    *) [ ! -f "$idir/settings.json" ] || jq -r '.extraKnownMarketplaces // {} | to_entries[] | select(.value.source.repo == "jbuffin/skills") | .key' "$idir/settings.json" ;;
+    esac
+  }
+  if [ "$2|$3" != "marketplace|add" ] && [ -n "$(registered)" ] && ! registered | grep -qx "$mk"; then
+    echo "Failed to update marketplace(s): Marketplace '$mk' not found. Available marketplaces: $(registered | paste -sd, -)" >&2
+    exit 1
+  fi
   writeplugin() {
     case "$me" in
-    claude) root=$idir/plugins/cache/jbuffinskills/jasonbuffin/$ver ;;
-    codex) root=$idir/plugins/cache/jbuffinskills/jasonbuffin/$ver ;;
-    copilot) root=$idir/installed-plugins/jbuffinskills/jasonbuffin ;;
+    claude) root=$idir/plugins/cache/$mk/jasonbuffin/$ver ;;
+    codex) root=$idir/plugins/cache/$mk/jasonbuffin/$ver ;;
+    copilot) root=$idir/installed-plugins/$mk/jasonbuffin ;;
     esac
     mkdir -p "$root/.claude-plugin" "$root/skills/engineering/commodore" "$root/skills/engineering/agent-teammates"
     printf '{"name":"jasonbuffin","version":"%s","skills":["./skills/engineering/"]}\n' "$ver" >"$root/.claude-plugin/plugin.json"
@@ -418,13 +436,13 @@ if [ "$1" = plugin ]; then
       jedit "$idir/settings.json" --arg k "$key" '.enabledPlugins[$k] = true'
       ;;
     codex)
-      grep -q '^\[plugins\."jasonbuffin@jbuffinskills"\]' "$idir/config.toml" 2>/dev/null ||
-        printf '\n[plugins."jasonbuffin@jbuffinskills"]\nenabled = true\n' >>"$idir/config.toml"
+      grep -qF "[plugins.\"$key\"]" "$idir/config.toml" 2>/dev/null ||
+        printf '\n[plugins."%s"]\nenabled = true\n' "$key" >>"$idir/config.toml"
       ;;
     copilot)
       {
         printf '// User settings belong in settings.json.\n// This file is managed automatically.\n'
-        jq -n -c --arg p "$root" --arg v "$ver" '{installedPlugins: [{name: "jasonbuffin", marketplace: "jbuffinskills", version: $v, cache_path: $p, enabled: true}]}'
+        jq -n -c --arg p "$root" --arg v "$ver" --arg m "$mk" '{installedPlugins: [{name: "jasonbuffin", marketplace: $m, version: $v, cache_path: $p, enabled: true, installed_source: {source: "github", repo: "jbuffin/skills"}}]}'
       } >"$idir/config.json"
       jedit "$idir/settings.json" --arg k "$key" '.enabledPlugins[$k] = true'
       ;;
@@ -453,7 +471,7 @@ if [ "$1" = plugin ]; then
       elif [ "$(cat "$snapshot" 2>/dev/null)" != "$FAKE_MARKETPLACE_VERSION" ]; then
         # Codex moves an installed plugin only when its marketplace copy changed.
         refresh
-        if [ -d "$idir/plugins/cache/jbuffinskills/jasonbuffin" ]; then
+        if [ -d "$idir/plugins/cache/$mk/jasonbuffin" ]; then
           from_snapshot
           writeplugin
         fi
