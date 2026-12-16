@@ -35,6 +35,22 @@ const (
 	CrewUnderway = "underway"
 )
 
+const crewKeyMark = "/crew/"
+
+// CrewKey names a ship's crew boat where ships are named too; an empty crew is the ship itself.
+func CrewKey(session, crew string) string {
+	if crew == "" {
+		return session
+	}
+	return session + crewKeyMark + crew
+}
+
+// SplitCrewKey is the reverse of CrewKey.
+func SplitCrewKey(key string) (session, crew string) {
+	session, crew, _ = strings.Cut(key, crewKeyMark)
+	return session, crew
+}
+
 type Crew struct {
 	Session      string
 	Name         string

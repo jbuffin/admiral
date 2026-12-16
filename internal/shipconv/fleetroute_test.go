@@ -109,7 +109,7 @@ func TestAFleetCodexShipsLiveSocketIsReadFromItsOwnServer(t *testing.T) {
 	t.Parallel()
 	r := newFleetRig(t)
 
-	sock, startCmd := r.svc.socketOf(ships.Ship{Session: "alpha", Harness: "codex"})
+	sock, startCmd := r.svc.socketOf(ships.Ship{Session: "alpha", Harness: "codex"}, "")
 
 	if sock != "/x/codex.sock" || startCmd == "" {
 		t.Errorf("socketOf = %q, %q; want the pane's codex socket and start command read on the fleet server", sock, startCmd)

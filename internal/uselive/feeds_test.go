@@ -334,6 +334,23 @@ func TestCodexForgetStartsTheNextRoundsSumOver(t *testing.T) {
 	}
 }
 
+func TestCodexForgetDropsTheShipsBoatsSumsToo(t *testing.T) {
+	r := newRig()
+	c := codexFeed(r)
+	for _, key := range []string{"c-1/crew/mate", "c-10/crew/mate"} {
+		c.Frame(key, tokenUsageFrame("th1", 1000, 50))
+		r.store.Forget(key)
+	}
+	c.Forget("c-1")
+	r.now = r.now.Add(time.Minute)
+	for key, want := range map[string]int64{"c-1/crew/mate": 200, "c-10/crew/mate": 1200} {
+		c.Frame(key, tokenUsageFrame("th2", 200, 20))
+		if fig, _, _ := r.store.Figures(key); fig.Tokens.Input != want {
+			t.Errorf("%s input = %d, want %d", key, fig.Tokens.Input, want)
+		}
+	}
+}
+
 func TestCodexBoundsThreadsPerShipAndShips(t *testing.T) {
 	r := newRig()
 	c := codexFeed(r)

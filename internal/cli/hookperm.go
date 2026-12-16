@@ -53,7 +53,7 @@ func boatOf(pane string) (boat, bool) {
 	return b, b.ship != "" && !sessionhost.IsChatSession(b.ship)
 }
 
-// recordPermission keeps the ship's permission log from its hooks. A Codex ship's own prompts come from its
+// recordPermission keeps the ship's permission log from its hooks. A Codex ship's or boat's prompts come from its
 // app-server instead, which alone says whether a person or the reviewer answered.
 func recordPermission(pane, event string, p hookPayload) {
 	home, ok := logHome()
@@ -75,7 +75,7 @@ func recordPermission(pane, event string, p hookPayload) {
 			return
 		}
 		b, ok := boatOf(pane)
-		if !ok || b.harness == "codex" && b.crew == "" {
+		if !ok || b.harness == "codex" {
 			return
 		}
 		id := newAskID()
@@ -107,8 +107,8 @@ func recordPermission(pane, event string, p hookPayload) {
 	}
 }
 
-// answerer is a person on Claude Code, whose PermissionRequest fires only for a prompt shown. Codex runs the hook
-// before its reviewer, so a crew boat's hooks can't say who answered.
+// answerer is a person on Claude Code, whose PermissionRequest fires only for a prompt shown; no other harness's
+// hooks say who answered.
 func answerer(a openAsk) permlog.By {
 	if a.Harness == "claude" {
 		return permlog.Person

@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/state"
 	"github.com/jbuffin/admiral/internal/usage"
 )
 
@@ -101,6 +102,24 @@ func ending1(sess sessionhost.Session) ending {
 func figs() *usage.Figures {
 	return &usage.Figures{Tokens: usage.Tokens{Input: 100, Output: 40, Reasoning: 10, CacheRead: 300, CacheWrite: 40},
 		Money: &usage.Money{Amount: 0.25, Basis: usage.BasisEstimate}}
+}
+
+type claudeShipHost struct{ sessionhost.SessionHost }
+
+func (claudeShipHost) Snapshot() ([]sessionhost.Session, map[string]bool) {
+	return []sessionhost.Session{{Name: "a-1", Options: map[string]string{"name": "a-1", "fleet": "work", "harness": "claude"}}}, nil
+}
+
+func TestACodexBoatsKeyResolvesToItsShipsCodexLogin(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Harnesses: []config.Harness{
+		{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/srv/claude"}},
+		{Name: "codex", Env: map[string]string{"CODEX_HOME": "/srv/codex"}}}}}}
+	s := &Service{Host: claudeShipHost{}, State: &state.Store{}, Launcher: &launcher.Launcher{Config: func() *config.Config { return cfg }}}
+	want := config.IdentityDir("codex", map[string]string{"CODEX_HOME": "/srv/codex"})
+	if got := s.Login("a-1/crew/mate"); got != want || got == "" {
+		t.Errorf("Login = %q, want the fleet's Codex login %q", got, want)
+	}
 }
 
 func TestExitWritesOneUsageRecordBesideEnded(t *testing.T) {

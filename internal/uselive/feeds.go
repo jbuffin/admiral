@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 	"github.com/jbuffin/admiral/internal/usage"
 )
@@ -123,10 +124,14 @@ func (c *Codex) Frame(ship string, frame []byte) {
 	}
 }
 
-// Forget drops a ship's thread totals once its record has taken them: the next round's threads start a new sum.
+// Forget drops a ship's and its boats' thread totals once its record has taken them: the next round's threads start a new sum.
 func (c *Codex) Forget(ship string) {
 	c.mu.Lock()
-	delete(c.threads, ship)
+	for k := range c.threads {
+		if of, _ := sessionhost.SplitCrewKey(k); of == ship {
+			delete(c.threads, k)
+		}
+	}
 	c.mu.Unlock()
 }
 

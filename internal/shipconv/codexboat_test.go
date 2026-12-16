@@ -227,6 +227,7 @@ func TestLiveApprovalsOnACrewBoatsServerReachThePermissionLogUnderTheBoat(t *tes
 	if f.svc.ApprovalPending("s", "") {
 		t.Error("the ship reads as waiting on an approval that is the boat's")
 	}
+	boat.push(`{"method":"serverRequest/resolved","params":{"threadId":"` + otherThread + `","requestId":4}}`)
 	boat.push(`{"method":"item/completed","params":{"threadId":"` + otherThread + `","turnId":"t1","item":{"type":"commandExecution","id":"call_a","command":"gh pr create","status":"completed"}}}`)
 	boat.push(`{"method":"item/autoApprovalReview/completed","params":{"threadId":"` + otherThread + `","turnId":"t1","reviewId":"r1","review":{"status":"approved"},"action":{"type":"command","command":"ls","cwd":"/w","source":"shell"}}}`)
 	eventually(t, "a person's allow and the reviewer's, both the boat's", func() bool {
