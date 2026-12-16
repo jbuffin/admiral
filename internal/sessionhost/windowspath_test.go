@@ -1,7 +1,10 @@
 // Which transcript paths are accepted under each path flavor, Unix or Windows, on any host.
 package sessionhost
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 const windowsRollout = `C:\Users\First Last\.codex\sessions\2026\12\16\rollout-2026-12-16T10-00-00-01a2622a-36f0-7ac1-bbd7-7cee05503ed6.jsonl`
 
@@ -37,5 +40,18 @@ func TestWindowsCrewTranscriptPathRefusesShellAndBidiCharacters(t *testing.T) {
 		if path := `C:\a` + c + `b\x.jsonl`; validCrewTranscriptPath(path, true) {
 			t.Errorf("%q is accepted", path)
 		}
+	}
+}
+
+func TestWindowsRolloutPathsRoundTripThroughBothLists(t *testing.T) {
+	const other = `C:\Users\First Last\100% %20\b.jsonl`
+	list := appendRollout(appendRollout("", windowsRollout, true), other, true)
+	if got := parseRollouts(list, true); !slices.Equal(got, []string{windowsRollout, other}) {
+		t.Errorf("rollouts parsed %q from %q", got, list)
+	}
+	boats := []ClosedBoat{{"scout", "codex", windowsRollout}, {"codey", "codex", other}}
+	list = appendClosed("", boats, true)
+	if got := parseClosed(list, true); !slices.Equal(got, boats) {
+		t.Errorf("closed crew parsed %+v from %q", got, list)
 	}
 }

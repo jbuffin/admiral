@@ -100,7 +100,7 @@ func panes(t *testing.T, factory Factory, bot string) {
 			t.Errorf("rollouts read back = %q, %v; want %q", got, err, paths)
 		}
 
-		boats := []sessionhost.ClosedBoat{{Name: "scout", Harness: "codex", Path: paths[0]}}
+		boats := []sessionhost.ClosedBoat{{Name: "scout", Harness: "codex", Path: paths[0]}, {Name: "codey", Harness: "codex", Path: "/h/100% %20/c.jsonl"}}
 		r.set(sessionhost.SessionTarget(s.name), set(sessionhost.OptClosedCrew, sessionhost.AppendClosed("", boats)))
 		sessions, err := r.h.ReadSessions(r.ctx)
 		i := slices.IndexFunc(sessions, func(ss sessionhost.Session) bool { return ss.Name == s.name })

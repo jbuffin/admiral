@@ -14,13 +14,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 // maxFrame bounds one message: a resumed thread carries its whole history.
@@ -155,8 +156,6 @@ func (c *Conn) loaded(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-var rolloutThread = regexp.MustCompile(`([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$`)
-
 // choose picks the thread the TUI shows: the one the server last told of, the rollout's, when it is loaded; the only one loaded; else the most
 // recently updated of those loaded. Never one the server has not loaded, which resuming would start.
 func (c *Conn) choose(ctx context.Context, loaded []string, rollout, prefer string) (string, error) {
@@ -171,8 +170,8 @@ func (c *Conn) choose(ctx context.Context, loaded []string, rollout, prefer stri
 	if prefer != "" && has(prefer) {
 		return prefer, nil
 	}
-	if m := rolloutThread.FindStringSubmatch(filepath.Base(rollout)); m != nil && has(m[1]) {
-		return m[1], nil
+	if id, ok := transcriptfs.CodexThreadID(rollout); ok && has(id) {
+		return id, nil
 	}
 	if len(loaded) == 1 {
 		return loaded[0], nil
