@@ -66,8 +66,12 @@ func TestCrew_LaunchUnderAutopilot(t *testing.T) {
 		}
 	})
 
-	t.Run("only claude launches", func(t *testing.T) {
+	t.Run("without accepted risks only claude launches", func(t *testing.T) {
 		w := w.sub(t)
+		cship := w.launch(w.order("work", "codex", "bravo", noSkill, "go"))
+		for _, h := range []string{"codex", "copilot"} {
+			w.withdrawRisks("work", h)
+		}
 		before := crewWindows(w)
 		for _, h := range []string{"codex", "copilot"} {
 			r := launch(w, true, "--name", "other-"+h, "--harness", h, "--", "hi")
@@ -82,7 +86,6 @@ func TestCrew_LaunchUnderAutopilot(t *testing.T) {
 		w.expectExit(launch(w, true, "--name", "cl", "--", "hi"), 0, "autopilot claude")
 
 		// A codex ship with no --harness resolves to codex and is refused.
-		cship := w.launch(w.order("work", "codex", "bravo", noSkill, "go"))
 		r := w.admiralWith(cliOpts{env: []string{"ADMIRAL_SHIP=" + cship.Session, "ADMIRAL_AUTOPILOT=1"}},
 			"crew", "launch", "--dir", dir, "--name", "from-codex", "--", "hi")
 		w.expectExit(r, 1, "autopilot on a codex ship without --harness")

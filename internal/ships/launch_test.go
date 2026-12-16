@@ -149,6 +149,7 @@ func TestAutopilotLaunchOverTheCapIsRefusedButAHandLaunchIsNot(t *testing.T) {
 func TestAutopilotLaunchWithoutAProvenGuardIsRefusedAndNoticed(t *testing.T) {
 	t.Parallel()
 	fl := fleets(t)
+	fl = append(fl, config.Fleet{Key: "lab", Name: "Lab", Harnesses: fl[1].Harnesses})
 	home := guardedHome(t) // proven in work only
 	s := &Service{
 		RiskAccepted: acceptAll,
@@ -171,7 +172,7 @@ func TestAutopilotLaunchWithoutAProvenGuardIsRefusedAndNoticed(t *testing.T) {
 
 	for _, tc := range []struct{ fleet, harness, why string }{
 		{"home", "claude", "proven in work, not in home"},
-		{"work", "codex", "codex was never probed"},
+		{"lab", "claude", "proven in work, not in lab"},
 	} {
 		rec := launchPost(t, s, body(tc.fleet, tc.harness))
 		if rec.Code != http.StatusBadRequest {
@@ -182,9 +183,9 @@ func TestAutopilotLaunchWithoutAProvenGuardIsRefusedAndNoticed(t *testing.T) {
 		}
 	}
 	if got := len(notices()); got != 2 {
-		t.Fatalf("two refusals for two harnesses in two fleets left %d notices, want 2", got)
+		t.Fatalf("two refusals in two fleets left %d notices, want 2", got)
 	}
-	launchPost(t, s, body("work", "codex"))
+	launchPost(t, s, body("lab", "claude"))
 	if got := len(notices()); got != 2 {
 		t.Errorf("a repeated refusal stacked a notice: %d notices, want 2", got)
 	}

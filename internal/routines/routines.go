@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
-	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/repofinder"
@@ -278,11 +277,8 @@ func (s *Store) validateLaunch(f config.Fleet, l Launch, on *On) error {
 	if !ok {
 		return invalidf("fleet %s has no %s dock", f.Key, l.Harness)
 	}
-	if !autopilotgate.Proven(s.Home, f.Key, l.Harness) {
-		return invalidf("autopilot is not proven on %s in fleet %s: its guard has not passed", l.Harness, f.Key)
-	}
-	if ok, reason := autopilotgate.Advisor(f, capabilities.Open(s.Home)); !ok {
-		return invalidf("autopilot is not proven on %s in fleet %s: its advisor is not proven (%s)", l.Harness, f.Key, reason)
+	if err := autopilotgate.CheckQuiet(s.Home, f, l.Harness); err != nil {
+		return invalidf("%v", err)
 	}
 	if err := launcher.AutopilotArgs(l.Harness, dock.Args, l.Args); err != nil {
 		return invalidf("args: %v", err)

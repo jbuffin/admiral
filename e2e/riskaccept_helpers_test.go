@@ -38,3 +38,10 @@ func acceptRisks(t *testing.T, home string) {
 		}
 	}
 }
+
+func (w *world) withdrawRisks(fleet, harness string) {
+	w.t.Helper()
+	if err := (&riskaccept.Store{Home: w.home}).Withdraw(fleet, harness, runtime.GOOS); err != nil {
+		w.t.Fatalf("withdrawing %s's risks in %s: %v", harness, fleet, err)
+	}
+}

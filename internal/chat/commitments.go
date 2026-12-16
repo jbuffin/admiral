@@ -13,7 +13,6 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/campaigns"
-	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/ledger"
@@ -215,11 +214,8 @@ func (s *Service) checkLaunch(cfg *config.Config, f config.Fleet, raw json.RawMe
 		return nil, lerr
 	}
 	// Check would post an Inbox notice; a refusal at record time only answers the chat.
-	if !autopilotgate.Proven(s.Home, f.Key, req.Harness) {
-		return nil, bad("autopilot is not proven on %s in fleet %s: its guard has not passed", req.Harness, f.Name)
-	}
-	if ok, reason := autopilotgate.Advisor(f, capabilities.Open(s.Home)); !ok {
-		return nil, bad("autopilot is not proven on %s in fleet %s: its advisor is not proven (%s)", req.Harness, f.Name, reason)
+	if err := autopilotgate.CheckQuiet(s.Home, f, req.Harness); err != nil {
+		return nil, bad("%v", err)
 	}
 	spec, err := json.Marshal(chk.Req)
 	if err != nil {

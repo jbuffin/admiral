@@ -30,7 +30,7 @@ func TestAQuietGateRefusesAnUnprovenHarnessWithoutAnInboxNotice(t *testing.T) {
 		names, _ := filepath.Glob(filepath.Join(home, "inbox", "_admiral", "notice-*.json"))
 		return len(names)
 	}
-	req := launcher.Request{Fleet: "work", Harness: "codex", Dir: t.TempDir(), Skill: launcher.Skill{Kind: "none"}, Autopilot: true, QuietGate: true}
+	req := launcher.Request{Fleet: "home", Harness: "claude", Dir: t.TempDir(), Skill: launcher.Skill{Kind: "none"}, Autopilot: true, QuietGate: true}
 
 	_, lerr := s.Launch(context.Background(), req)
 	if lerr == nil || lerr.Status != http.StatusBadRequest {
