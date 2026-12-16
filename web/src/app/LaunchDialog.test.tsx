@@ -524,12 +524,13 @@ test('a campaign child launched with its skill is recorded as used', async () =>
   await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'wayfinder' } }]));
 });
 
-test('neither a Commodore launch nor a Just launch is recorded as a skill use', async () => {
+test('neither a Commodore launch, typed or picked, nor a Just launch is recorded as a skill use', async () => {
   const posts = serve({ skills: () => json({ ...commodore, skills: [installed('commodore'), installed('review')] }) });
-  // The last launch is a skill one: its record shows the channel is live and the earlier two sent nothing.
+  // The last launch is a skill one: its record shows the channel is live and the earlier ones sent nothing.
   const launches: [() => void, string][] = [
     [() => fireEvent.click(launch()), 'commodore'],
     [() => fireEvent.click(screen.getByRole('button', { name: 'Just launch' })), 'none'],
+    [() => (type('commodore'), fireEvent.click(option(/^.commodore/)), fireEvent.click(launch())), 'skill'],
     [() => (pickReview(), fireEvent.click(launch())), 'skill'],
   ];
   for (const [start] of launches) {
@@ -544,20 +545,6 @@ test('neither a Commodore launch nor a Just launch is recorded as a skill use', 
 
   expect(posts.map((p) => (p.skill as { kind: string }).kind)).toEqual(launches.map(([, kind]) => kind));
   await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'review' } }]));
-});
-
-test('the Commodore skill typed by name is launched and not recorded as a skill use', async () => {
-  const posts = serve({ skills: () => json({ ...commodore, skills: [installed('commodore'), installed('review')] }) });
-  const { onClose } = open();
-  await ready();
-
-  type('commodore');
-  fireEvent.click(option(/^.commodore/));
-  fireEvent.click(launch());
-
-  await waitFor(() => expect(onClose).toHaveBeenCalled());
-  expect(posts[0]).toMatchObject({ skill: { kind: 'skill', name: 'commodore' } });
-  expect(recorded).toEqual([]);
 });
 
 test('a launch that was refused is not recorded as a skill use', async () => {

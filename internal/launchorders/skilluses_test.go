@@ -216,6 +216,11 @@ func TestSkillUsesAreNotRecordedForAPairedStation(t *testing.T) {
 	if got := getUses(t, srv.URL); len(got) != 0 {
 		t.Errorf("uses after a paired station's post = %v, want none", got)
 	}
+	// The engineer's own post passes the same guard.
+	(&fixture{t: t, srv: srv}).use("review")
+	if got := getUses(t, srv.URL); got["review"].Count != 1 {
+		t.Errorf("uses after the engineer's post = %v, want review once", got)
+	}
 }
 
 func TestSkillUsesRefuseABadName(t *testing.T) {
