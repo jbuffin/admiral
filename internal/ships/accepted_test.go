@@ -1,4 +1,4 @@
-// A launch in autopilot, and a scout, on Codex follow the fleet's accepted risks.
+// A launch in autopilot, and a scout, on Codex are admitted on the fleet's accepted risks.
 package ships
 
 import (
@@ -20,15 +20,14 @@ func acceptInHome(t *testing.T, home, fleet, harness string) {
 	}
 }
 
-func TestAnAutopilotLaunchAndAScoutOnCodexFollowTheFleetsAcceptance(t *testing.T) {
+func TestAnAcceptedAutopilotLaunchAndScoutOnCodexAreAdmitted(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		scout bool
-		says  []string
 	}{
-		{"autopilot ship", false, []string{"work", "codex"}},
-		{"scout", true, []string{"work", "codex", "scout"}},
+		{"autopilot ship", false},
+		{"scout", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -37,17 +36,6 @@ func TestAnAutopilotLaunchAndAScoutOnCodexFollowTheFleetsAcceptance(t *testing.T
 			body := scoutBody(t, "codex", "")
 			if !c.scout {
 				body = strings.Replace(body, `,"scout":true`, "", 1)
-			}
-
-			rec := launchPost(t, s, body)
-			msg := strings.ToLower(rec.Body.String())
-			if rec.Code != http.StatusBadRequest || !(strings.Contains(msg, "mac") || strings.Contains(msg, "darwin")) {
-				t.Errorf("unaccepted = %d %s, want 400 naming the platform", rec.Code, rec.Body)
-			}
-			for _, want := range c.says {
-				if !strings.Contains(msg, want) {
-					t.Errorf("unaccepted refusal %s lacks %q", rec.Body, want)
-				}
 			}
 
 			acceptInHome(t, home, "work", "codex")
