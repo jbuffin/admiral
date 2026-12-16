@@ -1084,14 +1084,20 @@ export async function longOrderFitsTheLaunchForm(page: Page, a: Admiral, press: 
   await expectListPinned(page, 'above', 'on a short screen');
   // The arrows keep the active row in view by scrolling the list alone.
   const beforeArrows = await formScroll();
-  for (let i = 0; i < 8; i++) await picker.box.press('ArrowDown');
-  await effectsRan(page);
-  const hidden = await picker.list.evaluate((l) => {
-    const row = l.querySelector('.active')!.getBoundingClientRect();
-    const box = l.getBoundingClientRect();
-    return Math.max(box.top - row.top, row.bottom - box.bottom);
-  });
-  expect(hidden, 'the active row is inside the list').toBeLessThanOrEqual(0.5);
+  const arrowTo = async (key: 'ArrowDown' | 'ArrowUp') => {
+    for (let i = 0; i < 8; i++) await picker.box.press(key);
+    await effectsRan(page);
+    const [hidden, scrolled] = await picker.list.evaluate((l) => {
+      const row = l.querySelector('.active')!.getBoundingClientRect();
+      const box = l.getBoundingClientRect();
+      return [Math.max(box.top - row.top, row.bottom - box.bottom), l.scrollTop];
+    });
+    expect(hidden, `the active row is inside the list after ${key}`).toBeLessThanOrEqual(0.5);
+    return scrolled;
+  };
+  const down = await arrowTo('ArrowDown');
+  expect(down, 'the list scrolled to the active row').toBeGreaterThan(0);
+  expect(await arrowTo('ArrowUp'), 'the list scrolled back up').toBeLessThan(down);
   expect(await formScroll(), 'the arrows left the form where it was').toBe(beforeArrows);
   // Reopened after showing above, with the box now at the head of the form.
   await picker.box.press('Escape');
