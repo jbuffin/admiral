@@ -782,7 +782,9 @@ func (s *Scheduler) gates(fleet string, l Launch) (launcher.Skill, error) {
 	if !ok {
 		return launcher.Skill{}, errors.New("the fleet is gone")
 	}
-	if err := autopilotgate.Check(s.Store.Home, f, l.Harness); err != nil {
+	// The ship service holds an unaccepted launch with its Accept item, so the run goes on to there.
+	var unaccepted *autopilotgate.AcceptanceRefusal
+	if err := autopilotgate.Check(s.Store.Home, f, l.Harness); err != nil && !errors.As(err, &unaccepted) {
 		return launcher.Skill{}, err
 	}
 	dock, ok := f.Harness(l.Harness)

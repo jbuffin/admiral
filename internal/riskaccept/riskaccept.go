@@ -15,9 +15,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/probes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -98,7 +98,7 @@ type State struct {
 	New    []string `json:"new"`
 }
 
-// Store is the record under Home, read fresh on every call. A nil Now is time.Now; a nil Proven is autopilotgate.Proven.
+// Store is the record under Home, read fresh on every call. A nil Now is time.Now; a nil Proven reads the guard probe's result under Home.
 type Store struct {
 	Home   string
 	Now    func() time.Time
@@ -138,7 +138,10 @@ func (s *Store) current(fleet, harness, platform string) []Risk {
 	risks := Risks(harness, platform)
 	proven := s.Proven
 	if proven == nil {
-		proven = func(fleet, harness string) bool { return autopilotgate.Proven(s.Home, fleet, harness) }
+		// Not autopilotgate.Proven: that package imports this one.
+		proven = func(fleet, harness string) bool {
+			return slices.Contains(probes.GuardHarnesses(), harness) && capabilities.Open(s.Home).Proven(fleet, harness, capabilities.AutopilotGuard)
+		}
 	}
 	if len(risks) > 0 && proven(fleet, harness) {
 		risks = slices.DeleteFunc(risks, func(r Risk) bool { return r.ID == guardRisk })
