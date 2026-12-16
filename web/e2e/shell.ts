@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,8 +86,10 @@ export const LAUNCH_MODELS = 'opus,sonnet,fable,haiku,claude-opus-4-8';
 /** `models` is what the fake claude lists for the dock (FAKE_MODELS, comma-separated); unset, the dock serves the built-in list. */
 const withModels = <D extends { env: Record<string, string> }>(d: D, models?: string): D => (models ? { ...d, env: { ...d.env, FAKE_MODELS: models } } : d);
 
+const withEnv = <D extends { env: Record<string, string> }>(d: D, env?: Record<string, string>): D => ({ ...d, env: { ...d.env, ...env } });
+
 /** Zulu (Westwind) comes first, alpha (Homeport) second; `live` makes the docks launchable and gives zulu the orders; `claude` replaces zulu's claude dock. */
-export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean; chat?: boolean; versioned?: boolean; holdChat?: ChatFleet; turnChat?: ChatFleet; mcpChat?: ChatFleet; claude?: { executable: string; env: Record<string, string> }; models?: string } = {}) {
+export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean; chat?: boolean; versioned?: boolean; holdChat?: ChatFleet; turnChat?: ChatFleet; mcpChat?: ChatFleet; claude?: { executable: string; env: Record<string, string> }; models?: string; codexEnv?: Record<string, string> } = {}) {
   const live = !!opts.live;
   // A version the server can detect, which Check again needs to keep a seeded probe result.
   const codexDock = (fleet: string, harness: Harness) => {
@@ -98,7 +100,7 @@ export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean
   const config: Record<string, unknown> = {
     version: 1,
     fleets: {
-      zulu: { name: WORK, search_roots: [a.home], claude: opts.claude ?? withModels(dock(a, 'zulu', 'claude', live), opts.models), codex: codexDock('zulu', 'codex') },
+      zulu: { name: WORK, search_roots: [a.home], claude: opts.claude ?? withModels(dock(a, 'zulu', 'claude', live), opts.models), codex: withEnv(codexDock('zulu', 'codex'), opts.codexEnv) },
       alpha: { name: HOME, search_roots: [a.home], codex: codexDock('alpha', 'codex'), copilot: codexDock('alpha', 'copilot') },
     },
   };
@@ -646,11 +648,11 @@ export async function expectChipTone(page: Page, chip: Locator, tone: 'ok' | 'er
  * Launches a crew boat for the ship, which counts in its `crew_live`. `role` is the boat's `--role`. With no cues it idles;
  * `cues` are the boat's cue lines, which share the ship's cue file, so launch it after the ship's own cues are read.
  */
-export async function launchCrew(a: Admiral, ship: LaunchedShip, name: string, role?: string, cues?: string[]) {
+export async function launchCrew(a: Admiral, ship: LaunchedShip, name: string, role?: string, cues?: string[], opts: { harness?: Harness } = {}) {
   const cue = join(a.home, 'cue');
   if (cues) writeFileSync(cue, cues.join('\n') + '\n');
   const env = { ...cleanEnv(), ADMIRAL_HOME: a.home, ADMIRAL_SHIP: ship.session, FAKE_RECORD_DIR: join(a.home, 'rec'), FAKE_CUE: cue };
-  const args = ['crew', 'launch', '--name', name, ...(role ? ['--role', role] : []), '--harness', 'claude', '--dir', join(a.home, 'proj'), '--', 'go'];
+  const args = ['crew', 'launch', '--name', name, ...(role ? ['--role', role] : []), '--harness', opts.harness ?? 'claude', '--dir', join(a.home, 'proj'), '--', 'go'];
   const r = spawnSync(BIN, args, { env, encoding: 'utf8' });
   expect(r.status, r.stderr).toBe(0);
   // The harness reads its cue file once, so the file stays until it is ready.
@@ -1221,10 +1223,43 @@ function boatPane(a: Admiral, ship: LaunchedShip, name: string): string {
 export async function seedBoatTranscript(a: Admiral, ship: LaunchedShip, name: string, lines: TranscriptLine[]) {
   const file = boatTranscript(a, ship, name);
   writeFileSync(file, lines.map((l) => JSON.stringify(l) + '\n').join(''));
+  await recordBoatTranscript(a, ship, name, file);
+}
+
+async function recordBoatTranscript(a: Admiral, ship: LaunchedShip, name: string, file: string) {
   const r = tmux(a, ship.session, 'set', '-p', '-t', boatPane(a, ship, name), '@admiral-crew-transcript', file);
   expect(r.status, r.stderr).toBe(0);
   await expect.poll(async () => (await boatOf(a, ship, name))?.conversation).toBe(true);
 }
+
+/** The one thread the fake app-server holds under `FAKE_APP_SERVER=protocol`, which the Codex boat's rollout names. */
+export const FAKE_CODEX_THREAD = '0199c0de-0000-7000-8000-000000000001';
+
+/** `seedBoatTranscript` for a Codex boat under zulu: a rollout under the Codex home's `sessions/`. */
+export async function seedCodexBoatTranscript(a: Admiral, ship: LaunchedShip, name: string) {
+  const dir = join(realpathSync(a.home), 'identity', 'zulu-codex', 'sessions', '2026', '12', '16');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `rollout-2026-12-16T00-00-00-${FAKE_CODEX_THREAD}.jsonl`);
+  const timestamp = '2026-12-16T00:00:00.000Z';
+  writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { id: FAKE_CODEX_THREAD, cwd: join(realpathSync(a.home), 'proj'), timestamp } }) + '\n');
+  await recordBoatTranscript(a, ship, name, file);
+}
+
+/** How many `thread/resume` calls the boat's fake app-server has answered: one line each in `app-server-resumed`. */
+export const boatResumes = (a: Admiral, ship: LaunchedShip, name: string) => {
+  const f = join(boatDir(a, ship, name), 'app-server-resumed');
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').length - 1 : 0;
+};
+
+/** Has the boat's fake app-server ask these questions, as Codex's `request_user_input` does. */
+export function askBoat(a: Admiral, ship: LaunchedShip, name: string, questions: Record<string, unknown>[]) {
+  const f = join(boatDir(a, ship, name), 'ask.json');
+  writeFileSync(`${f}.tmp`, JSON.stringify(questions));
+  renameSync(`${f}.tmp`, f);
+}
+
+/** Whether the boat's fake app-server has told its clients the question is resolved. */
+export const boatAskResolved = (a: Admiral, ship: LaunchedShip, name: string) => existsSync(join(boatDir(a, ship, name), 'app-server-resolved'));
 
 /** Appends lines to the boat's transcript, which becomes its conversation tail. */
 export const boatSays = (a: Admiral, ship: LaunchedShip, name: string, lines: TranscriptLine[]) =>

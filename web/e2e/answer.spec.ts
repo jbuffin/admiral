@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
-import { boatReceived, chip, launchCrew, launchShip, line, appendLines, received, rowLink, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
+import { spawnSync } from 'node:child_process';
+import { askBoat, boatAskResolved, boatOf, boatReceived, boatResumes, chip, launchCrew, launchShip, line, appendLines, received, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
 
 const button = (page: Page, name: string) => viewPanel(page).getByRole('button', { name, exact: true });
 const terminalCard = (page: Page) => viewPanel(page).getByText('Answer this in the terminal');
@@ -136,5 +137,37 @@ test('a ship that needs you only for its crew has no card, and the asking boat\'
   await button(page, 'Allow once').tap();
   await expect.poll(() => boatReceived(admiral, ship, 'mate')).toBe('1');
   await expect(button(page, 'Allow once')).toHaveCount(0);
+  expect(received(admiral, ship)).toBe('');
+});
+
+test('a Codex crew boat\'s question reaches an answer card for that boat, through its own app-server', async ({ page, admiral }) => {
+  // The launch wrapper waits a fixed time for the fake app-server's socket; a cold python3 start must not spend it.
+  const python = spawnSync('python3', ['-c', 'import os, socket'], { encoding: 'utf8' });
+  expect(python.status, python.stderr).toBe(0);
+  seedFleets(admiral, { live: true, codexEnv: { FAKE_APP_SERVER: 'protocol' } });
+  await admiral.start({ env: withFakeGh(admiral) });
+  const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste'] });
+  setState(admiral, ship, 'working');
+  await launchCrew(admiral, ship, 'scout', 'reviewer', ['bracketedpaste'], { harness: 'codex' });
+
+  // Recording the rollout makes the server attach again, so the question waits for that second attach.
+  await expect.poll(() => boatResumes(admiral, ship, 'scout')).toBeGreaterThanOrEqual(1);
+  await seedCodexBoatTranscript(admiral, ship, 'scout');
+  await expect.poll(() => boatResumes(admiral, ship, 'scout')).toBeGreaterThanOrEqual(2);
+  askBoat(admiral, ship, 'scout', [{ id: 'harbor', header: 'Harbor', question: 'Which harbor?', isSecret: false, options: [{ label: 'Lisbon', description: '' }, { label: 'Bergen', description: '' }] }]);
+  await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('needs_you');
+  await open(page, admiral, ship);
+
+  await expect(chip(page, /reviewer/)).toBeVisible();
+  await expect(button(page, 'Lisbon')).toHaveCount(0);
+  await expect(terminalCard(page)).toHaveCount(0);
+
+  await chip(page, /reviewer/).tap();
+  await expect(button(page, 'Bergen')).toBeVisible();
+  await button(page, 'Lisbon').tap();
+  await expect.poll(() => boatReceived(admiral, ship, 'scout')).toBe('1');
+  await expect.poll(() => boatAskResolved(admiral, ship, 'scout')).toBe(true);
+  await expect(button(page, 'Lisbon')).toHaveCount(0);
+  await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('underway');
   expect(received(admiral, ship)).toBe('');
 });
