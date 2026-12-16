@@ -17,17 +17,21 @@ type CodexSource struct {
 	Ships    func() []Ship                                 // every ship with a session
 }
 
-// CodexShipOf is what binds a Codex rollout to sh. An unread rollouts list gives the zero value, which binds nothing.
+// CodexShipOf is what binds a Codex rollout to sh. With no recorded thread, an unread rollouts list gives the zero value, which binds nothing.
 func CodexShipOf(sh Ship, src CodexSource) transcriptfs.CodexShip {
-	rollouts, err := src.Rollouts(sh)
-	if err != nil {
-		return transcriptfs.CodexShip{}
-	}
-	c := transcriptfs.CodexShip{Dir: CheckoutOf(sh), Rollouts: sessionhost.ParseRollouts(rollouts)}
+	c := transcriptfs.CodexShip{Dir: CheckoutOf(sh)}
 	c.Launched, _ = time.Parse(time.RFC3339, sh.Launched)
 	if src.Thread != nil {
 		c.Thread, _ = src.Thread(sh.Session, sh.Launched)
 	}
+	if c.Thread != "" { // only the fallback reads the rest
+		return c
+	}
+	rollouts, err := src.Rollouts(sh)
+	if err != nil {
+		return transcriptfs.CodexShip{}
+	}
+	c.Rollouts = sessionhost.ParseRollouts(rollouts)
 	// Another Codex in the same checkout writes rollouts a search cannot tell from this ship's.
 	c.Shared = slices.ContainsFunc(sh.Crew, func(b CrewBoat) bool {
 		return b.Harness == "codex" && transcriptfs.SameDir(b.Dir, c.Dir)

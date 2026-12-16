@@ -167,7 +167,7 @@ func TestLiveKeepsTheObserverWhenTheThreadMovesAheadOfTheHook(t *testing.T) {
 		t.Errorf("after the hook caught up, the view binds %q %q, want the new thread's rollout", w.path, w.id)
 	}
 
-	fake.push(startedFrame("00000000-0000-4000-8000-0000000000c3", `,"source":{"subAgent":{"thread_spawn":{}}}`))
+	fake.push(startedFrame("00000000-0000-4000-8000-0000000000c3", `,"source":{"subAgent":"review"}`))
 	fake.push(`{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg-after","text":"after the sub-agent","phase":"final_answer"},"threadId":"` + otherThread + `","turnId":"t2"}}`)
 	v.next("the message after the sub-agent's frame")
 	f.wantThread(otherThread)
