@@ -20,13 +20,7 @@ func (s *Service) riskGate(req launcher.Request) *launcher.Error {
 	} else if _, ok := fleet.Harness(req.Harness); !ok {
 		return nil
 	}
-	platform, counts, err := runtime.GOOS, req.Harness != "codex" && req.Harness != "copilot", error(nil)
-	if s.RiskAccepted != nil {
-		platform, counts, err = s.RiskAccepted(req.Fleet, req.Harness)
-		if platform == "" {
-			platform = runtime.GOOS
-		}
-	}
+	platform, counts, err := s.riskAccepted(req)
 	if err != nil {
 		fmt.Fprintf(s.log(), "admiral: reading the risk acceptance of %s on %s: %v\n", req.Harness, req.Fleet, err)
 	}
@@ -43,12 +37,38 @@ func (s *Service) riskGate(req launcher.Request) *launcher.Error {
 		}
 		return nil
 	}
-	msg := "Nobody has accepted " + config.HarnessName(req.Harness) + "'s risks on " + riskPlace(platform) + " in this fleet"
+	lerr := riskUnaccepted(req, platform)
 	if unattendedRisk(req) && home != "" {
-		if perr := s.holdLaunch(req, platform, msg); perr != nil {
+		if perr := s.holdLaunch(req, platform, lerr.Msg); perr != nil {
 			fmt.Fprintf(s.log(), "admiral: posting the risk acceptance item of %s on %s: %v\n", req.Harness, req.Fleet, perr)
 		}
 	}
+	return lerr
+}
+
+// riskRefusal is riskGate's answer without its side effects, for a caller that has something to stop first.
+func (s *Service) riskRefusal(req launcher.Request) *launcher.Error {
+	platform, counts, err := s.riskAccepted(req)
+	if counts && err == nil {
+		return nil
+	}
+	return riskUnaccepted(req, platform)
+}
+
+// With no RiskAccepted, Codex and Copilot are refused.
+func (s *Service) riskAccepted(req launcher.Request) (platform string, counts bool, err error) {
+	if s.RiskAccepted == nil {
+		return runtime.GOOS, req.Harness != "codex" && req.Harness != "copilot", nil
+	}
+	platform, counts, err = s.RiskAccepted(req.Fleet, req.Harness)
+	if platform == "" {
+		platform = runtime.GOOS
+	}
+	return platform, counts, err
+}
+
+func riskUnaccepted(req launcher.Request, platform string) *launcher.Error {
+	msg := "Nobody has accepted " + config.HarnessName(req.Harness) + "'s risks on " + riskPlace(platform) + " in this fleet"
 	return &launcher.Error{Status: http.StatusConflict, Msg: msg, Cause: launcher.CauseRiskUnaccepted, Fleet: req.Fleet, Harness: req.Harness, Platform: platform}
 }
 

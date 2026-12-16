@@ -2,6 +2,7 @@ package transcriptfs
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -88,9 +89,40 @@ func StartFlag(cmd, name string) (value string, present bool) {
 
 var sessionUUID = regexp.MustCompile(`^[0-9a-f-]{36}$`)
 
+// startedThread is the thread a Codex launch resumed: "resume <id>" right after the executable that codex-pane runs.
+func startedThread(cmd string) (string, bool) {
+	args := splitStart(cmd)
+	pane := slices.Index(args, "codex-pane")
+	if pane < 0 {
+		return "", false
+	}
+	args = args[pane+1:]
+	end := slices.Index(args, "--")
+	if end < 0 || end+2 > len(args) {
+		return "", false
+	}
+	args = args[end+2:] // past codex-pane's "--" and the executable
+	for len(args) > 0 {
+		if args[0] == "--no-daemon" {
+			args = args[1:]
+		} else if args[0] == "--remote" && len(args) > 1 {
+			args = args[2:]
+		} else {
+			break
+		}
+	}
+	if len(args) < 2 || args[0] != "resume" || !IsSessionID(args[1]) {
+		return "", false
+	}
+	return args[1], true
+}
+
 // StartedSession is the session id the launch gave the harness, read from the start command the pane cannot rewrite.
-// A resumed Claude or Copilot ship keeps its conversation id, so --resume names it as --session-id does.
+// A resumed ship keeps its conversation id; a new Codex ship is given none.
 func StartedSession(harness, startCmd string) (id string, ok bool) {
+	if harness == "codex" {
+		return startedThread(startCmd)
+	}
 	flags := []string{"--session-id"}
 	if harness == "claude" || harness == "copilot" {
 		flags = append(flags, "--resume")

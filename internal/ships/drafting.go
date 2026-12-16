@@ -284,7 +284,7 @@ func (s *Service) mooredDraftEnd(session, first string) *draftEnd {
 func (s *Service) dropDrafting(session, first string) { s.drafters.Delete(draftKey(session, first)) }
 
 // conversationBinding is the ship's transcript option and start command, only when the start command binds the option to the conversation it gave the harness.
-// A Codex launch gives no id, so its rollout binds as BindCodex says and the option returned names the bound one.
+// A new Codex ship is given no id, so its rollout binds as BindCodex says and the option returned names the bound one.
 func (s *Service) conversationBinding(sess sessionhost.Session, harness string) (raw, startCmd, id string, ok bool) {
 	if sess.PaneID == "" {
 		return "", "", "", false
@@ -300,7 +300,7 @@ func (s *Service) conversationBinding(sess sessionhost.Session, harness string) 
 	if harness == "codex" {
 		src := s.codexSource(func(Ship) (string, error) { return s.readPaneOption(ctx, pane, "rollouts") })
 		hook := transcriptfs.HookPath(raw)
-		path, id, ok := transcriptfs.BindCodex(s.dockConfig(sess.Options["fleet"], harness), hook, CodexShipOf(s.placed(sess), src))
+		path, id, ok := transcriptfs.BindCodex(s.dockConfig(sess.Options["fleet"], harness), hook, CodexShipOf(s.placed(sess), cmd, src))
 		if ok && path != hook {
 			raw = "0 bound " + path
 		}

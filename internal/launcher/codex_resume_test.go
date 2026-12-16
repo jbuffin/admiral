@@ -102,7 +102,8 @@ func TestACodexResumeAndAnAlreadyChosenSession(t *testing.T) {
 		{"fork leads the launch's args", nil, []string{"fork", "x"}, true},
 		{"--last in the dock's args", []string{"-m", "gpt-test", "--last"}, nil, true},
 		{"--last in the launch's args", nil, []string{"--last"}, true},
-		{"a profile named resume", []string{"-p", "resume"}, nil, false},
+		{"resume leads the launch's args after dock args", []string{"-m", "gpt-test"}, []string{"resume", codexThread}, true},
+		{"a profile named resume", nil, []string{"-p", "resume"}, false},
 		{"a feature named fork", nil, []string{"--enable", "fork"}, false},
 		{"--last after -- is a prompt", nil, []string{"--", "--last"}, false},
 	} {

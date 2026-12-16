@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { call, type Ship } from './api';
 import { Actions, Button } from './Button';
+import { riskStation, useRiskGate } from './RiskSheet';
 import { Sheet, useCancelFocus } from './Sheet';
 import { handAction, handBody } from './hand';
 import { shipApi, shipKey } from './shipAddress';
@@ -15,13 +16,15 @@ export function useHandToCommodore(ship: Ship) {
   const [error, setError] = useState('');
   const [kind, setKind] = useState<'issue' | 'other'>('issue');
   const [text, setText] = useState('');
+  const gate = useRiskGate();
   const key = ['ship', shipKey(ship), 'commodore'] as const;
   useCancelFocus(asking);
   const submit = async () => {
     setSending(true);
     setError('');
-    const r = await call('POST', shipApi(ship, '/commodore'), handBody(kind, text));
+    const r = await gate.guard(() => call('POST', shipApi(ship, '/commodore'), handBody(kind, text)), { station: riskStation(ship) });
     setSending(false);
+    if (!r) return;
     if (!r.ok) return setError(r.error);
     setAsking(false);
   };
@@ -68,7 +71,17 @@ export function useHandToCommodore(ship: Ship) {
       </Actions>
     </Sheet>
   ) : null;
-  return { act, ask, key, sheet };
+  return {
+    act,
+    ask,
+    key,
+    sheet: (
+      <>
+        {sheet}
+        {gate.sheet}
+      </>
+    ),
+  };
 }
 
 export function HandToCommodore({ ship }: { ship: Ship }) {

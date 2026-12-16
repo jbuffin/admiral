@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -134,12 +135,21 @@ func Run(o Options) int {
 		args := o.Args
 		// A Codex with no app-server predates --no-daemon and would reject it.
 		if HasNoDaemon(o.Exe) {
-			args = append([]string{"--no-daemon"}, args...)
+			args = withFlags(args, "--no-daemon")
 		}
 		return runTUI(o, args, sigs)
 	}
 	defer srv.stop(o)
-	return runTUI(o, append([]string{"--remote", "unix://" + o.Socket}, o.Args...), sigs)
+	return runTUI(o, withFlags(o.Args, "--remote", "unix://"+o.Socket), sigs)
+}
+
+// withFlags puts flags ahead of args, but after a leading "resume <id>", which has to stay Codex's subcommand.
+func withFlags(args []string, flags ...string) []string {
+	at := 0
+	if len(args) > 1 && args[0] == "resume" {
+		at = 2
+	}
+	return slices.Concat(args[:at], flags, args[at:])
 }
 
 type server struct {

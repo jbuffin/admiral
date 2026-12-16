@@ -136,7 +136,15 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	}
 	id, bound := s.conversationOf(sess)
 	if !bound {
-		writeError(w, http.StatusConflict, "ship "+session+" has no conversation Admiral can resume: its session id does not match its start command")
+		why := "has no conversation Admiral can resume: its session id does not match its start command"
+		if o["harness"] == "codex" {
+			why = "has no conversation to resume yet: Codex keeps none before its first prompt"
+		}
+		writeError(w, http.StatusConflict, "ship "+session+" "+why)
+		return
+	}
+	if lerr := s.riskRefusal(launcher.Request{Fleet: o["fleet"], Harness: o["harness"]}); lerr != nil {
+		writeJSON(w, lerr.Status, lerr.Body())
 		return
 	}
 	dir, ok := s.handDir(session)
@@ -171,10 +179,10 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 
 // handHarnessRefusal is why a ship cannot be handed because of its harness, or "".
 func handHarnessRefusal(session, harness string) string {
-	if harness == "claude" || harness == "copilot" {
+	if harness == "claude" || harness == "copilot" || harness == "codex" {
 		return ""
 	}
-	return "ship " + session + " runs on " + harness + ": only a Claude or Copilot ship can be handed to Commodore"
+	return "ship " + session + " runs on " + harness + ": only a Claude, Copilot or Codex ship can be handed to Commodore"
 }
 
 // handNoCommodore is why a ship cannot be handed because its dock has no Commodore a relaunch could use, or "".
