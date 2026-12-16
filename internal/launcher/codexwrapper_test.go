@@ -122,23 +122,162 @@ func TestClaudeAndCopilotShipsAreNotWrapped(t *testing.T) {
 	}
 }
 
-func TestCodexCrewBoatKeepsItsOwnArgv(t *testing.T) {
-	t.Parallel()
-	r := newCrewDirRig(t, nil)
-	installFakeWrapper(t, r.home)
-	ship := r.launch(t)
-	r.recorded(t, "claude")
-	if err := r.l.LaunchCrew(CrewRequest{Session: ship.Session, Name: "boat", Harness: "codex", Dir: r.work, Prompt: "go"}); err != nil {
+// boatOption reads an option of a crew boat's pane, failing if there is no such pane.
+func boatOption(t *testing.T, l *Launcher, session, boat, name string) string {
+	t.Helper()
+	pane := "=" + session + ":" + boat
+	if cmd, err := l.server().ReadPaneStartCommand(context.Background(), pane); err != nil || cmd == "" {
+		t.Fatalf("no pane for the boat %s: %q, %v", boat, cmd, err)
+	}
+	v, err := l.server().ReadPaneOption(context.Background(), pane, name)
+	if err != nil {
 		t.Fatal(err)
 	}
-	r.recorded(t, "codex")
-	argv := readNul(t, filepath.Join(r.rec, "codex.argv"))
-	if slices.Contains(argv, "--remote") || slices.Contains(argv, "codex-pane") {
-		t.Errorf("a Codex crew boat ran with %q, want the plain exe's args", argv)
+	return v
+}
+
+func launchBoat(t *testing.T, r *crewDirRig, session, name, harness string) {
+	t.Helper()
+	if err := r.l.LaunchCrew(CrewRequest{Session: session, Name: name, Harness: harness, Dir: r.work, Prompt: "go"}); err != nil {
+		t.Fatalf("LaunchCrew %s on %s: %v", name, harness, err)
+	}
+}
+
+func TestCodexCrewBoatRunsBehindThePaneWrapper(t *testing.T) {
+	t.Parallel()
+	r := newCrewDirRig(t, nil)
+	wrapperArgv := installFakeWrapper(t, r.home)
+	ship := r.launch(t)
+	r.recorded(t, "claude")
+	launchBoat(t, r, ship.Session, "boat", "codex")
+	sock := boatOption(t, r.l, ship.Session, "boat", "codex-socket")
+	if !socketShape.MatchString(sock) || len(sock) >= 104 {
+		t.Fatalf("the boat pane's @admiral-codex-socket = %q, want /tmp/admiral-<uid>/<hash>.sock under 104 bytes", sock)
+	}
+	got := readNul(t, wrapperArgv)
+	if len(got) < 5 || got[0] != "codex-pane" || got[1] != "--socket" || got[2] != sock || got[3] != "--" {
+		t.Fatalf("the boat ran admiral with %q, want codex-pane --socket %s -- <exe> <args…>", got, sock)
+	}
+	if want := r.l.Config().Fleets[0].Harnesses[1].Executable; got[4] != want {
+		t.Errorf("the wrapper was given %q as the exe, want the dock's %q", got[4], want)
+	}
+	if !slices.Contains(got[5:], "-c") || !slices.Equal(got[len(got)-2:], []string{"--", "go"}) {
+		t.Errorf("the dock exe's args %q lost the hook flags or the prompt", got[5:])
 	}
 	pane := "=" + ship.Session + ":boat"
-	if opt, _ := r.l.server().ReadPaneOption(context.Background(), pane, "codex-socket"); opt != "" {
-		t.Errorf("a crew boat has @admiral-codex-socket = %q", opt)
+	if cmd, err := r.l.server().ReadPaneStartCommand(context.Background(), pane); err != nil || !strings.Contains(cmd, sock) || !strings.Contains(cmd, filepath.Join(r.home, "bin", "admiral")) {
+		t.Errorf("pane_start_command = %q, %v; want it to name the wrapper binary and the socket", cmd, err)
+	}
+	if opt, err := r.l.server().ReadPaneOption(context.Background(), "="+ship.Session+":", "codex-socket"); err != nil || opt != "" {
+		t.Errorf("the ship's pane has @admiral-codex-socket = %q, %v; want the boat's on its own pane only", opt, err)
+	}
+}
+
+func TestEachCodexCrewBoatGetsItsOwnSocket(t *testing.T) {
+	t.Parallel()
+	r := newCrewDirRig(t, nil)
+	wrapperArgv := installFakeWrapper(t, r.home)
+	ship := r.launch(t)
+	r.recorded(t, "claude")
+	var socks []string
+	for _, name := range []string{"one", "two"} {
+		launchBoat(t, r, ship.Session, name, "codex")
+		sock := boatOption(t, r.l, ship.Session, name, "codex-socket")
+		if sock == "" {
+			t.Fatalf("the boat %s has no @admiral-codex-socket", name)
+		}
+		if got := readNul(t, wrapperArgv); len(got) < 3 || got[2] != sock {
+			t.Fatalf("the boat %s ran admiral with %q, want its own socket %s", name, got, sock)
+		}
+		socks = append(socks, sock)
+		if err := os.Remove(wrapperArgv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if socks[0] == socks[1] {
+		t.Errorf("two boats share the socket %s", socks[0])
+	}
+}
+
+func TestCodexCrewBoatWithDockArgsThatWouldBreakTheWrapperIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"--remote", "unix:///x"}, {"--remote=unix:///x"}, {"app-server"}, {"exec"}, {"--"},
+		{"-c", "hooks.Stop=[]"}, {"--config", "hooks.x=1"}, {"--config=hooks.x=1"}, {"-chooks.x=1"}, {"--disable", "hooks"}, {"-c", "features.codex_hooks=false"}, {"-c", ` "hooks" . x=1`},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			r := newCrewDirRig(t, nil)
+			ship := r.launch(t)
+			r.recorded(t, "claude")
+			r.l.Config().Fleets[0].Harnesses[1].Args = append([]string{"--model", "x"}, args...)
+			err := r.l.LaunchCrew(CrewRequest{Session: ship.Session, Name: "boat", Harness: "codex", Dir: r.work, Prompt: "go"})
+			if err == nil || !strings.Contains(err.Error(), "the codex dock of fleet") || !strings.Contains(err.Error(), args[0]) || strings.Contains(err.Error(), "--arg") {
+				t.Errorf("LaunchCrew = %v, want a refusal worded for the dock that names %q", err, args[0])
+			}
+			got, rerr := r.l.Ops.ReadSession(context.Background(), ship.Session)
+			if rerr != nil || len(got.Crew) != 0 {
+				t.Errorf("a refused boat left crew behind: %v, %v", got.Crew, rerr)
+			}
+		})
+	}
+}
+
+func TestOnlyCodexBoatsAreWrappedUnderACodexShip(t *testing.T) {
+	t.Parallel()
+	r := newCrewDirRig(t, nil)
+	ship, err := r.l.Launch(Request{Fleet: "work", Harness: "codex", Dir: r.work, Skill: Skill{Kind: "none"}})
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	r.recorded(t, "codex")
+	ctx := context.Background()
+	shipPane := "=" + ship.Session + ":"
+	shipSock, err := r.l.server().ReadPaneOption(ctx, shipPane, "codex-socket")
+	if err != nil || !socketShape.MatchString(shipSock) {
+		t.Fatalf("the ship's @admiral-codex-socket = %q, %v", shipSock, err)
+	}
+	for _, harness := range []string{"claude", "copilot"} {
+		name := "boat-" + harness
+		launchBoat(t, r, ship.Session, name, harness)
+		r.recorded(t, harness)
+		cmd, err := r.l.server().ReadPaneStartCommand(ctx, "="+ship.Session+":"+name)
+		if err != nil || cmd == "" || strings.Contains(cmd, "codex-pane") || strings.Contains(cmd, filepath.Join(r.home, "bin", "admiral")) {
+			t.Errorf("a %s boat's pane_start_command = %q, %v; want it unwrapped", harness, cmd, err)
+		}
+		// An unset pane option reads through to the window and session, never to the ship's pane.
+		if opt := boatOption(t, r.l, ship.Session, name, "codex-socket"); opt != "" {
+			t.Errorf("a %s boat has @admiral-codex-socket = %q", harness, opt)
+		}
+	}
+	launchBoat(t, r, ship.Session, "boat-codex", "codex")
+	r.recorded(t, "codex")
+	if after, err := r.l.server().ReadPaneOption(ctx, shipPane, "codex-socket"); err != nil || after != shipSock {
+		t.Errorf("the ship's @admiral-codex-socket = %q, %v after its boats launched; want %q", after, err, shipSock)
+	}
+}
+
+func TestCodexCrewBoatHarnessKeepsItsArgsAndClearedEnv(t *testing.T) {
+	t.Parallel()
+	r := newCrewDirRig(t, nil)
+	r.l.Config().Fleets[0].Harnesses[0].Env["SHIP_ONLY"] = "from-the-ship-dock"
+	ship := r.launch(t)
+	cleared := []string{"SHIP_ONLY", "ADMIRAL_SHIP", "ADMIRAL_REPORT", "ADMIRAL_INBOX"}
+	shipEnv := r.recorded(t, "claude")
+	for _, k := range cleared {
+		if shipEnv[k] == "" {
+			t.Fatalf("the ship has no %s, so its absence from the boat would show nothing", k)
+		}
+	}
+	launchBoat(t, r, ship.Session, "boat", "codex")
+	env := r.recorded(t, "codex")
+	for _, k := range cleared {
+		if v, ok := env[k]; ok {
+			t.Errorf("the boat's harness has %s = %q, want it cleared", k, v)
+		}
+	}
+	argv := readNul(t, filepath.Join(r.rec, "codex.argv"))
+	if argv[0] == "codex-pane" || !slices.Contains(argv, "-c") || !slices.Equal(argv[len(argv)-2:], []string{"--", "go"}) {
+		t.Errorf("the boat's harness got %q, want its hook flags and the prompt", argv)
 	}
 }
 
