@@ -12,7 +12,10 @@ export interface SourceView {
   station?: string;
 }
 export type SkillChoice = { kind: 'commodore' | 'none' } | { kind: 'skill'; name: string };
-export type CommodoreState = 'missing' | 'ok' | 'outdated' | 'unknown-version';
+export type CommodoreState = 'missing' | 'ok' | 'outdated' | 'unknown-version' | 'update-available';
+
+/** A dock that is only behind the latest version has nothing that needs fixing. */
+export const commodoreReady = (state: CommodoreState) => state === 'ok' || state === 'update-available';
 export interface SkillsAnswer {
   /** What the dock's harness types before a skill name: / for Claude Code and Copilot, $ for Codex. */
   mark: string;

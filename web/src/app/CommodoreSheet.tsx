@@ -8,7 +8,7 @@ import { fleetRef } from './fleetAddress';
 import { Flag } from './Flag';
 import { MarkdownView } from './MarkdownView';
 import { usePollUntil } from './hooks/poll';
-import { commodoreAction } from './launchForm';
+import { commodoreAction, commodoreReady } from './launchForm';
 import { CommodoreOutcomeNote, CommodoreRunNotes } from './LaunchCommodoreOffer';
 import { MessageSheet } from './ModuleActions';
 import { go } from './router';
@@ -35,7 +35,7 @@ function names(docks: CommodoreDock[]): string {
 type Issue = 'missing' | 'outdated' | 'loose' | 'unknown';
 
 function issueOf(d: CommodoreDock): Issue | null {
-  if (d.state === 'ok') return null;
+  if (commodoreReady(d.state)) return null;
   if (d.state === 'missing' || d.state === 'outdated') return d.state;
   return d.loose ? 'loose' : 'unknown';
 }
@@ -81,7 +81,7 @@ interface Confirm {
 export function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDock[]; reload: () => Promise<void>; onClose: () => void }) {
   // A row that had an issue since the sheet opened stays, so what became of it can be read.
   const shown = useRef(new Set<string>());
-  for (const d of docks) if (d.state !== 'ok' || running(d)) shown.current.add(dockKey(d));
+  for (const d of docks) if (!commodoreReady(d.state) || running(d)) shown.current.add(dockKey(d));
   const rows = docks.filter((d) => shown.current.has(dockKey(d)));
   const fleets = [...new Set(rows.map((d) => d.fleet))];
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -105,7 +105,7 @@ export function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDoc
         {fleets.map((fleet) => (
           <FleetSection key={fleet} rows={rows.filter((d) => d.fleet === fleet)} all={docks.filter((d) => d.fleet === fleet)} reload={reload} confirm={setConfirm} />
         ))}
-        {docks.every((d) => d.state === 'ok') ? <p class="sheet-sub">Commodore is ready. It is now the default skill in the launch dialog.</p> : null}
+        {docks.every((d) => commodoreReady(d.state)) ? <p class="sheet-sub">Commodore is ready. It is now the default skill in the launch dialog.</p> : null}
         <div class="launch-foot">
           <Button label="Close" variant="primary" onClick={onClose} />
         </div>
@@ -129,7 +129,7 @@ export function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDoc
 
 function FleetSection({ rows, all, reload, confirm }: { rows: CommodoreDock[]; all: CommodoreDock[]; reload: () => Promise<void>; confirm: (c: Confirm) => void }) {
   const id = useId();
-  const issues = rows.filter((d) => d.state !== 'ok');
+  const issues = rows.filter((d) => !commodoreReady(d.state));
   const kinds = [...new Set(issues.map((d) => issueOf(d)!))];
   return (
     <section class="commodore-fleet" aria-labelledby={id}>
@@ -271,7 +271,7 @@ function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<
   let button: ComponentChildren = null;
   if (action) {
     button = <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating Commodore…'} busy={busy} disabled={fixing} onClick={() => void start(action)} />;
-  } else if (dock.loose && dock.state !== 'ok') {
+  } else if (dock.loose && !commodoreReady(dock.state)) {
     button = <Button label="Switch to plugin" disabled={fixing} onClick={switchToPlugin} />;
   }
 
@@ -288,8 +288,8 @@ function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<
           <span>{fix!.by === 'AdmiralBot' ? 'Fixing… (started by AdmiralBot)' : 'Fixing…'}</span>
         </p>
       ) : null}
-      {fix?.state === 'done' && dock.state === 'ok' ? <FixDone dock={dock} /> : null}
-      {fix?.state === 'failed' && dock.state !== 'ok' && !run && !note ? <FixFailed dock={dock} /> : null}
+      {fix?.state === 'done' && commodoreReady(dock.state) ? <FixDone dock={dock} /> : null}
+      {fix?.state === 'failed' && !commodoreReady(dock.state) && !run && !note ? <FixFailed dock={dock} /> : null}
       {button}
       {refused && !fixing && refused.before === fix?.started ? <CommodoreOutcomeNote outcome={refused.outcome} /> : null}
       <CommodoreRunNotes run={run} note={note} />

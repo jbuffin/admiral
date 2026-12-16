@@ -39,6 +39,8 @@ type Service struct {
 	Resources func() []resources.State
 	// Installer runs Commodore's install and update; nil means the dock's own CLI.
 	Installer commodore.Installer
+	// Latest is the newest known version of the Commodore plugin, "" for none; nil means none.
+	Latest func() string
 	// FixDone is told each time a dock's fix has ended and the dock is free again.
 	FixDone func(fleet, harness string)
 
@@ -337,7 +339,7 @@ type answerState struct {
 }
 
 func detectAnswer(d config.Harness) answerState {
-	l := detectLoose(d)
+	l := detectLoose(d, "")
 	if l.State.State != commodore.StateUnknownVersion {
 		l.Path = ""
 	}
@@ -363,17 +365,21 @@ type looseState struct {
 	Path  string `json:"path,omitempty"`
 }
 
-func detectLoose(d config.Harness) looseState {
+func detectLoose(d config.Harness, latest string) looseState {
 	c, detected := skillindex.LookupCommodore(d.Name, d.Environ(), "")
-	return looseState{State: commodore.StateOf(c, detected), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
+	return looseState{State: commodore.StateOf(c, detected, latest), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
 }
 
 func (s *Service) dockState(f config.Fleet, d config.Harness) dockState {
 	// The record is read first, so a fix reported done never carries the state from before it.
 	fix := s.fix(f.Key, d.Name)
+	var latest string
+	if s.Latest != nil {
+		latest = s.Latest()
+	}
 	return dockState{
 		Fleet: f.Key, FleetName: f.Name, Harness: d.Name, Found: d.Found,
-		looseState: detectLoose(d),
+		looseState: detectLoose(d, latest),
 		Fix:        fix,
 	}
 }

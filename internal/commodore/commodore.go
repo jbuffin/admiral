@@ -38,6 +38,8 @@ const (
 	StateOK             = "ok"
 	StateOutdated       = "outdated"
 	StateUnknownVersion = "unknown-version"
+	// StateUpdateAvailable is a plugin that is new enough and behind the latest version.
+	StateUpdateAvailable = "update-available"
 )
 
 // ErrAutoUpdate wraps the failure to turn on auto-update after an install that otherwise worked.
@@ -67,29 +69,35 @@ func (e *RunError) Error() string {
 
 func (e *RunError) Unwrap() error { return e.Err }
 
-// State is what the dock shows about Commodore: missing, ok, outdated or unknown-version.
+// State is what the dock shows about Commodore.
 type State struct {
 	State     string `json:"state"`
 	Installed string `json:"installed,omitempty"`
 	Minimum   string `json:"minimum,omitempty"`
+	Latest    string `json:"latest,omitempty"`
 }
 
 // StateOf classifies the Commodore a detected lookup found; detected is false when it found none.
-func StateOf(c skillindex.Commodore, detected bool) State {
+// latest is the newest version known, or "" when none is.
+func StateOf(c skillindex.Commodore, detected bool, latest string) State {
+	s := State{State: StateOK, Latest: latest}
 	switch {
 	case !detected:
-		return State{State: StateMissing}
+		s.State = StateMissing
 	case c.Plugin == "" || c.Version == "":
-		return State{State: StateUnknownVersion}
+		s.State = StateUnknownVersion
 	case skillindex.VersionLess(c.Version, MinVersion):
-		return State{State: StateOutdated, Installed: c.Version, Minimum: MinVersion}
+		s.State, s.Installed, s.Minimum = StateOutdated, c.Version, MinVersion
+	case behind(c.Version, latest):
+		s.State, s.Installed = StateUpdateAvailable, c.Version
 	}
-	return State{State: StateOK}
+	return s
 }
 
 // Detect reads the dock's identity with no checkout, so a project copy never counts.
 func Detect(dock config.Harness) State {
-	return StateOf(skillindex.LookupCommodore(dock.Name, dock.Environ(), ""))
+	c, detected := skillindex.LookupCommodore(dock.Name, dock.Environ(), "")
+	return StateOf(c, detected, "")
 }
 
 // Version is the version of the Commodore plugin in the dock's identity, or "" when there is none or it names none.
