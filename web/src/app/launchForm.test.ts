@@ -13,20 +13,25 @@ describe('sourcesForFleet', () => {
   });
 });
 
+// A skill use as the home station answers it; a later day is a more recent use.
+const used = (name: string, count: number, day: number) => ({ name, count, last_used: `2026-12-${String(day).padStart(2, '0')}T12:00:00Z` });
+
 describe('defaultSkill', () => {
-  const skills = (found: boolean, favorites: string[]) => ({
+  const skills = (found: boolean) => ({
     commodore: { found, name: found ? 'commodore' : '', state: found ? ('ok' as const) : ('missing' as const) },
-    skills: [{ name: 'other', favorite: false }, ...favorites.map((name) => ({ name, favorite: true }))],
+    skills: [{ name: 'other' }, { name: 'grill' }, { name: 'tdd' }],
   });
 
   it('is Commodore when it is installed', () => {
-    expect(defaultSkill(skills(true, ['grill']))).toEqual({ kind: 'commodore' });
+    expect(defaultSkill(skills(true), [used('grill', 9, 1)])).toEqual({ kind: 'commodore' });
   });
-  it('is the first favorite when Commodore is missing', () => {
-    expect(defaultSkill(skills(false, ['grill', 'tdd']))).toEqual({ kind: 'skill', name: 'grill' });
+  it('is the most used of the recent skills the dock offers when Commodore is missing', () => {
+    const uses = [used('gone', 50, 9), used('tdd', 1, 8), used('grill', 4, 2)];
+    expect(defaultSkill(skills(false), uses)).toEqual({ kind: 'skill', name: 'grill' });
   });
-  it('is Just launch when Commodore is missing and nothing is a favorite', () => {
-    expect(defaultSkill(skills(false, []))).toEqual({ kind: 'none' });
+  it('is Just launch when Commodore is missing and no used skill is offered', () => {
+    expect(defaultSkill(skills(false), [])).toEqual({ kind: 'none' });
+    expect(defaultSkill(skills(false), [used('gone', 3, 1)])).toEqual({ kind: 'none' });
   });
 });
 
@@ -299,59 +304,80 @@ describe('the launch skill picker', () => {
     mark: '/',
     commodore: { found: true, name: 'commodore', state: 'ok' },
     skills: [
-      { name: 'grill', description: 'Grill the plan', favorite: true },
-      { name: 'tdd', description: 'Test-driven development', favorite: false },
-      { name: 'diagnose', description: 'Find the bug', favorite: false },
-      { name: 'wayfinder', description: 'Map the work', favorite: true },
+      { name: 'grill', description: 'Grill the plan' },
+      { name: 'tdd', description: 'Test-driven development' },
+      { name: 'diagnose', description: 'Find the bug' },
+      { name: 'wayfinder', description: 'Map the work' },
     ],
     ...over,
   });
   const names = (rows: ReturnType<typeof skillOptions>) => rows.map((r) => (r.choice.kind === 'skill' ? r.choice.name : r.choice.kind));
+  const uses = [used('wayfinder', 1, 5), used('grill', 3, 1)];
+  const noCommodore = { commodore: { found: false, name: '', state: 'missing' as const } };
+  const offering = (...skills: string[]) => answer({ skills: skills.map((name) => ({ name, description: '' })) as SkillsAnswer['skills'] });
+  const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
   describe('skillOptions', () => {
-    it('offers Commodore, then the favorites, then Just launch before anything is typed', () => {
-      expect(names(skillOptions(answer(), ''))).toEqual(['commodore', 'grill', 'wayfinder', 'none']);
+    it('offers Commodore, then the used skills with the most used first, then Just launch', () => {
+      expect(names(skillOptions(answer(), '', uses))).toEqual(['commodore', 'grill', 'wayfinder', 'none']);
+    });
+    it('puts the more recently used first among skills used equally often', () => {
+      const tied = [used('grill', 2, 3), used('tdd', 2, 7), used('diagnose', 2, 5)];
+      expect(names(skillOptions(answer(), '', tied))).toEqual(['commodore', 'tdd', 'diagnose', 'grill', 'none']);
+    });
+    it('keeps the eight most recently used, however often an older one was used', () => {
+      const history = [used('old', 99, 1), ...eight.map((n, i) => used(n, 1, i + 2))];
+      expect(names(skillOptions(offering('old', ...eight), '', history))).toEqual(['commodore', ...[...eight].reverse(), 'none']);
+    });
+    it('gives no place among the eight to a used skill the dock no longer offers', () => {
+      const history = [used('gone', 9, 20), used('removed', 9, 21), ...eight.map((n, i) => used(n, 1, i + 2))];
+      expect(names(skillOptions(offering(...eight), '', history))).toEqual(['commodore', ...[...eight].reverse(), 'none']);
+    });
+    it('lists Commodore once: its own skill takes no place among the used ones', () => {
+      const commodore = { found: true, name: 'jasonbuffin:commodore', state: 'ok' as const };
+      const history = [used('jasonbuffin:commodore', 99, 20), ...eight.map((n, i) => used(n, 1, i + 2))];
+      const dock = { ...offering('jasonbuffin:commodore', ...eight), commodore };
+      expect(names(skillOptions(dock, '', history))).toEqual(['commodore', ...[...eight].reverse(), 'none']);
     });
     it('treats a lone mark as nothing typed', () => {
-      expect(names(skillOptions(answer(), '/'))).toEqual(['commodore', 'grill', 'wayfinder', 'none']);
-      expect(names(skillOptions(answer({ mark: '$' }), '$'))).toEqual(['commodore', 'grill', 'wayfinder', 'none']);
+      expect(names(skillOptions(answer(), '/', uses))).toEqual(['commodore', 'grill', 'wayfinder', 'none']);
+      expect(names(skillOptions(answer({ mark: '$' }), '$', uses))).toEqual(['commodore', 'grill', 'wayfinder', 'none']);
     });
-    it('shows Commodore as not found, and not pickable, when the dock has none', () => {
-      const rows = skillOptions(answer({ commodore: { found: false, name: '', state: 'missing' } }), '');
-      const commodore = rows.find((r) => r.choice.kind === 'commodore');
-      expect(commodore).toMatchObject({ disabled: true });
-      expect(commodore?.description).toMatch(/not found/i);
-      expect(rows.filter((r) => r.choice.kind !== 'commodore').every((r) => !r.disabled)).toBe(true);
+    it('keeps Commodore first, grayed out as not installed, when the dock has none', () => {
+      const rows = skillOptions(answer(noCommodore), '', uses);
+      expect(names(rows)).toEqual(['commodore', 'grill', 'wayfinder', 'none']);
+      expect(rows[0]).toMatchObject({ disabled: true, description: 'not installed' });
+      expect(rows.slice(1).every((r) => !r.disabled)).toBe(true);
     });
     it('filters the installed skills with matchSkills ranking once something is typed', () => {
       // A name that starts with the text comes before one that only holds it.
       const many = answer({
         skills: [
-          { name: 'my-tdd', description: '', favorite: false },
-          { name: 'tdd', description: 'Test-driven development', favorite: false },
-          { name: 'grill', description: '', favorite: true },
-        ],
+          { name: 'my-tdd', description: '' },
+          { name: 'tdd', description: 'Test-driven development' },
+          { name: 'grill', description: '' },
+        ] as SkillsAnswer['skills'],
       });
-      expect(names(skillOptions(many, 'td'))).toEqual(['tdd', 'my-tdd']);
+      expect(names(skillOptions(many, 'td', [used('my-tdd', 9, 1)]))).toEqual(['tdd', 'my-tdd']);
     });
     it('lists only matching skills while typing: no Commodore, no Just launch', () => {
-      expect(names(skillOptions(answer(), 'di'))).toEqual(['diagnose']);
+      expect(names(skillOptions(answer(), 'di', uses))).toEqual(['diagnose']);
     });
     it('ignores one leading mark the engineer typed', () => {
-      expect(names(skillOptions(answer(), '/tdd'))).toEqual(['tdd']);
-      expect(names(skillOptions(answer({ mark: '$' }), '$tdd'))).toEqual(['tdd']);
+      expect(names(skillOptions(answer(), '/tdd', uses))).toEqual(['tdd']);
+      expect(names(skillOptions(answer({ mark: '$' }), '$tdd', uses))).toEqual(['tdd']);
     });
     it('gives each skill row its mark, name and description', () => {
-      const [row] = skillOptions(answer(), 'tdd');
+      const [row] = skillOptions(answer(), 'tdd', uses);
       expect(row).toMatchObject({ mark: '/', label: 'tdd', description: 'Test-driven development', choice: { kind: 'skill', name: 'tdd' } });
-      const [codex] = skillOptions(answer({ mark: '$' }), 'tdd');
+      const [codex] = skillOptions(answer({ mark: '$' }), 'tdd', uses);
       expect(codex?.mark).toBe('$');
     });
     it('answers no rows when nothing matches', () => {
-      expect(skillOptions(answer(), 'zzz')).toEqual([]);
+      expect(skillOptions(answer(), 'zzz', uses)).toEqual([]);
     });
     it('answers no skill rows for a dock with no skills, and still offers Commodore and Just launch', () => {
-      expect(names(skillOptions(answer({ skills: [] }), ''))).toEqual(['commodore', 'none']);
+      expect(names(skillOptions(answer({ skills: [] }), '', uses))).toEqual(['commodore', 'none']);
     });
   });
 
@@ -376,37 +402,35 @@ describe('the launch skill picker', () => {
   });
 
   describe('keepSkill: the pick after the dock or checkout changes', () => {
-    it('keeps an installed skill that is not a favorite', () => {
-      expect(keepSkill(answer(), { kind: 'skill', name: 'tdd' })).toEqual({ kind: 'skill', name: 'tdd' });
-    });
-    it('keeps a favorite', () => {
-      expect(keepSkill(answer(), { kind: 'skill', name: 'grill' })).toEqual({ kind: 'skill', name: 'grill' });
+    it('keeps an installed skill that was never used', () => {
+      expect(keepSkill(answer(), { kind: 'skill', name: 'tdd' }, uses)).toEqual({ kind: 'skill', name: 'tdd' });
     });
     it('falls back to the default when the skill is not installed for the new dock', () => {
-      expect(keepSkill(answer(), { kind: 'skill', name: 'gone' })).toEqual({ kind: 'commodore' });
-      expect(keepSkill(answer({ commodore: { found: false, name: '', state: 'missing' } }), { kind: 'skill', name: 'gone' })).toEqual({ kind: 'skill', name: 'grill' });
+      expect(keepSkill(answer(), { kind: 'skill', name: 'gone' }, uses)).toEqual({ kind: 'commodore' });
+      expect(keepSkill(answer(noCommodore), { kind: 'skill', name: 'gone' }, uses)).toEqual({ kind: 'skill', name: 'grill' });
     });
     it('falls back to the default when Commodore is not on the new dock', () => {
-      expect(keepSkill(answer({ commodore: { found: false, name: '', state: 'missing' } }), { kind: 'commodore' })).toEqual({ kind: 'skill', name: 'grill' });
+      expect(keepSkill(answer(noCommodore), { kind: 'commodore' }, uses)).toEqual({ kind: 'skill', name: 'grill' });
     });
     it('keeps Just launch and a found Commodore', () => {
-      expect(keepSkill(answer(), { kind: 'none' })).toEqual({ kind: 'none' });
-      expect(keepSkill(answer(), { kind: 'commodore' })).toEqual({ kind: 'commodore' });
+      expect(keepSkill(answer(), { kind: 'none' }, uses)).toEqual({ kind: 'none' });
+      expect(keepSkill(answer(), { kind: 'commodore' }, uses)).toEqual({ kind: 'commodore' });
     });
   });
 
   describe('startSkill: where a campaign child\'s picker starts', () => {
     it('starts at the child\'s resolved skill when it is installed', () => {
-      expect(startSkill(answer(), { kind: 'skill', name: 'wayfinder', args: 'map 12' })).toEqual({ kind: 'skill', name: 'wayfinder' });
-      expect(startSkill(answer(), { kind: 'commodore', name: '', args: '' })).toEqual({ kind: 'commodore' });
-      expect(startSkill(answer(), { kind: 'none', name: '', args: '' })).toEqual({ kind: 'none' });
+      expect(startSkill(answer(), { kind: 'skill', name: 'wayfinder', args: 'map 12' }, uses)).toEqual({ kind: 'skill', name: 'wayfinder' });
+      expect(startSkill(answer(), { kind: 'commodore', name: '', args: '' }, uses)).toEqual({ kind: 'commodore' });
+      expect(startSkill(answer(), { kind: 'none', name: '', args: '' }, uses)).toEqual({ kind: 'none' });
     });
     it('starts at the default when the skill has no kind', () => {
-      expect(startSkill(answer(), { kind: '', name: '', args: '' })).toEqual({ kind: 'commodore' });
-      expect(startSkill(answer(), undefined)).toEqual({ kind: 'commodore' });
+      expect(startSkill(answer(), { kind: '', name: '', args: '' }, uses)).toEqual({ kind: 'commodore' });
+      expect(startSkill(answer(), undefined, uses)).toEqual({ kind: 'commodore' });
+      expect(startSkill(answer(noCommodore), undefined, uses)).toEqual({ kind: 'skill', name: 'grill' });
     });
     it('starts at the resolved skill even when the dock does not offer it, so the form can warn', () => {
-      expect(startSkill(answer(), { kind: 'skill', name: 'gone', args: '' })).toEqual({ kind: 'skill', name: 'gone' });
+      expect(startSkill(answer(), { kind: 'skill', name: 'gone', args: '' }, uses)).toEqual({ kind: 'skill', name: 'gone' });
     });
   });
 

@@ -54,6 +54,7 @@ func TestHomeStationSetAndClearedKeepsEveryOtherKey(t *testing.T) {
 	m, dir := openView(t, strings.Replace(richConfig, `"favorite_skills"`, `"default_fleet": "nope", "favorite_skills"`, 1))
 	path := filepath.Join(dir, "config.json")
 	before := decode(t, path)
+	delete(before, "favorite_skills") // retired: a write drops it
 	if _, ok := before["default_fleet"]; !ok {
 		t.Fatal("the fixture lost its default_fleet key")
 	}

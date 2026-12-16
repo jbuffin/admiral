@@ -81,7 +81,10 @@ func TestMigrateGivesEverySourceTheFirstFleetAndDropsFreeform(t *testing.T) {
 	if cfg["autopilot"] != nil || string(cfg["max_ships"]) != "2" {
 		t.Errorf("autopilot = %s, max_ships = %s, want the object gone and max_ships 2", cfg["autopilot"], cfg["max_ships"])
 	}
-	for _, k := range []string{"x_future", "favorite_skills", "fleets"} {
+	if raw, ok := cfg["favorite_skills"]; ok {
+		t.Errorf("favorite_skills = %s, want the retired key dropped", raw)
+	}
+	for _, k := range []string{"x_future", "fleets"} {
 		if cfg[k] == nil {
 			t.Errorf("%s was dropped", k)
 		}

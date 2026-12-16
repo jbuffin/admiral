@@ -73,16 +73,6 @@ func (m *Manager) Current() *Config {
 	return m.cur.clone()
 }
 
-// SetFavoriteSkills reloads before it returns, so the next View and the pushed
-// config already carry the change.
-func (m *Manager) SetFavoriteSkills(skills []string) error {
-	if err := SetFavoriteSkills(filepath.Dir(m.path), skills); err != nil {
-		return err
-	}
-	m.reload()
-	return nil
-}
-
 // SetDefaultFleet reloads before it returns.
 func (m *Manager) SetDefaultFleet(key string) error {
 	if err := SetDefaultFleet(filepath.Dir(m.path), key); err != nil {

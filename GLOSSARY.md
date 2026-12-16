@@ -267,12 +267,12 @@ The model names a dock's harness offers, which Admiral asks the harness for at s
 _Avoid_: model probe, model catalog
 
 **Launch orders**:
-The dialog that opens on a dock, with an order dropped on it or with none. With an order, the engineer chooses what the session starts with: Commodore (the default, a task force), a favorite skill, a custom skill typed in with type-ahead over installed skills, or no skill at all, which sends the order's text to the harness as it is. Without an order there is no skill to choose: the engineer may type the text the harness starts with, or leave it empty to start the harness idle, and the ship has no order.
+The dialog that opens on a dock, with an order dropped on it or with none. With an order, the engineer chooses what the session starts with: Commodore (the default, a task force), a used skill, a custom skill typed in with type-ahead over installed skills, or no skill at all, which sends the order's text to the harness as it is. Without an order there is no skill to choose: the engineer may type the text the harness starts with, or leave it empty to start the harness idle, and the ship has no order.
 _Avoid_: launch menu, modal
 
-**Favorite skill**:
-A skill the engineer starred, up to five, shown in launch orders after Commodore on every dock where it is installed.
-_Avoid_: configured skill, skill list
+**Skill use**:
+A ship the engineer launched from launch orders with a named skill; Commodore and Just launch don't count. Launch orders lists **used skills** after Commodore: of those a dock offers, the eight used most recently, the most used first. It is not a recent launch station.
+_Avoid_: recent skill, skill history, configured skill
 
 **Installed skill**:
 A skill a harness on this Mac can load for a fleet's dock, from the harness's own skills folder or its plugins. A skill inside a repo counts only for that repo. The same skill can be installed on several harnesses, under its plain name on one and a plugin's name on another, and is still one skill.

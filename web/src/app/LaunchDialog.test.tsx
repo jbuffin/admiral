@@ -21,7 +21,9 @@ const order: OrderRef = { source: 'orders', id: 'ord-api', title: 'Tighten the a
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const entry = { path: proj, name: 'proj', kind: 'checkout', ships_here: 0 };
 const dirsOf = (over: object = {}) => json({ entries: [entry], selected: proj, clone: null, ...over });
-const installed = (name: string, description = '') => ({ name, description, favorite: false });
+const installed = (name: string, description = '') => ({ name, description }) as SkillsAnswer['skills'][number];
+// A skill use as the home station answers it.
+const used = (name: string, count = 1) => ({ name, count, last_used: '2026-12-01T12:00:00Z' });
 const answers: Record<string, SkillsAnswer> = {
   claude: { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('review', 'Review the diff before it merges.'), installed('tdd', 'Test first, then the code.'), installed('fable-claude'), installed('fable-both')] },
   codex: { mark: '$', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('review'), installed('tdd'), installed('fable-codex'), installed('fable-both')] },
@@ -38,6 +40,8 @@ let launchPaths: string[] = [];
 let accepted: { path: string; token: string | null; body: unknown }[] = [];
 let riskReads = 0;
 let relayed: { station: string; route: string; query: URLSearchParams; body?: Record<string, unknown> }[] = [];
+// Every skill use recorded on this station since the last serve().
+let recorded: { path: string; body: unknown }[] = [];
 
 interface Remote {
   station?: () => Response | Promise<Response>;
@@ -60,6 +64,8 @@ interface Routes {
   commodore?: (body: Record<string, unknown>) => Response | Promise<Response>;
   risks?: () => Response;
   accept?: () => Response;
+  uses?: ReturnType<typeof used>[];
+  record?: () => Response | Promise<Response>;
 }
 
 const idle = () => json({ cpuPercent: 1, ramPercent: 2, memoryPressure: 1, ssdPercent: 3 });
@@ -72,6 +78,7 @@ function serve(routes: Routes = {}) {
   accepted = [];
   riskReads = 0;
   relayed = [];
+  recorded = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init: RequestInit = {}) => {
@@ -103,6 +110,11 @@ function serve(routes: Routes = {}) {
         if ((!remote || remote.hang) && list === 'skills') return json(answers[url.searchParams.get('harness')!]);
         if ((!remote || remote.hang) && list === 'crew') return json(noCrew);
       }
+      if (route === '/skill-uses' && init.method === 'POST') {
+        recorded.push({ path: url.pathname, body: JSON.parse(init.body as string) });
+        return (routes.record ?? (() => json({})))();
+      }
+      if (route === '/skill-uses') return json({ uses: routes.uses ?? [] });
       if (route === '/launch-orders/dirs') return (routes.dirs ?? dirsOf)();
       if (route === '/launch-orders/skills') return (routes.skills ?? ((h) => json(answers[h])))(url.searchParams.get('harness')!);
       if (route === '/launch-orders/crew') return (routes.crew ?? (() => json(noCrew)))();
@@ -185,7 +197,7 @@ test('an order opens with its text and checkout, offers the skills as the dock h
   expect(screen.getByRole('dialog').textContent).not.toContain('Clone ');
 
   fireEvent.click(box());
-  expect(option(/^Commodore/).textContent).toContain('not found');
+  expect(option(/^Commodore/).textContent).toContain('not installed');
   expect(option(/^Commodore/).getAttribute('aria-disabled')).toBe('true');
   expect(option(/^Just launch/)).toBeTruthy();
 
@@ -460,15 +472,108 @@ test('the autopilot box is sent with the launch', async () => {
 const commodore: SkillsAnswer = { ...answers.claude!, commodore: { found: true, name: 'commodore', state: 'ok' } };
 const scout = { name: 'scout', role: 'scribe', layer: 'built-in', harness: null, 'pick-me-when': 'Pick scout.' };
 
-test('Commodore is the default when found, listed first, then the favorites, then Just launch', async () => {
-  serve({ skills: () => json({ ...commodore, skills: [{ ...installed('review'), favorite: true }, { ...installed('tdd'), favorite: true }, installed('other')] }) });
+test('Commodore is the default when found, listed first, then the used skills with the most used first, then Just launch', async () => {
+  serve({ skills: () => json({ ...commodore, skills: [installed('review'), installed('tdd'), installed('other')] }), uses: [used('review', 2), used('tdd', 5)] });
   open();
   await ready();
 
   expect(box().value).toMatch(/commodore/i);
   fireEvent.click(box());
-  expect(listed()).toEqual([expect.stringMatching(/^Commodore/), expect.stringMatching(/^\/review/), expect.stringMatching(/^\/tdd/), expect.stringMatching(/^Just launch/)]);
+  await waitFor(() => expect(listed()).toEqual([expect.stringMatching(/^Commodore/), expect.stringMatching(/^\/tdd/), expect.stringMatching(/^\/review/), expect.stringMatching(/^Just launch/)]));
   expect(option(/^Commodore/).getAttribute('aria-disabled')).toBeNull();
+});
+
+test('without Commodore the dialog starts on the most used skill', async () => {
+  const posts = serve({ uses: [used('review', 2), used('tdd', 5)] });
+  open();
+  await ready();
+
+  await waitFor(() => expect(box().value).toBe('/tdd'));
+  await send(posts);
+  expect(posts[0]).toMatchObject({ skill: { kind: 'skill', name: 'tdd' } });
+});
+
+const pickReview = () => {
+  type('review');
+  fireEvent.click(option(/^.review/));
+};
+
+test.each(['claude', 'codex'])('a skill launched on the %s dock is recorded as used, by its name alone', async (harness) => {
+  serve();
+  const { onClose } = open();
+  await ready();
+  if (harness !== 'claude') {
+    choose(new RegExp(harness, 'i'));
+    await ready(harness);
+  }
+
+  pickReview();
+  fireEvent.click(launch());
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'review' } }]));
+});
+
+test('a campaign child launched with its skill is recorded as used', async () => {
+  const posts = serve({ skills: () => json(withSkills('wayfinder')) });
+  openChild();
+  await ready();
+
+  await send(posts);
+
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'wayfinder' } }]));
+});
+
+test('neither a Commodore launch, typed or picked, nor a Just launch is recorded as a skill use', async () => {
+  const posts = serve({ skills: () => json({ ...commodore, skills: [installed('commodore'), installed('review')] }) });
+  // The last launch is a skill one: its record shows the channel is live and the earlier ones sent nothing.
+  const launches: [() => void, string][] = [
+    [() => fireEvent.click(launch()), 'commodore'],
+    [() => fireEvent.click(screen.getByRole('button', { name: 'Just launch' })), 'none'],
+    [() => (type('commodore'), fireEvent.click(option(/^.commodore/)), fireEvent.click(launch())), 'skill'],
+    [() => (pickReview(), fireEvent.click(launch())), 'skill'],
+  ];
+  for (const [start] of launches) {
+    const { onClose } = open();
+    await ready();
+    await waitFor(() => expect(box().value).toMatch(/commodore/i));
+    await waitFor(() => expect(launch().disabled).toBe(false));
+    start();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    cleanup();
+  }
+
+  expect(posts.map((p) => (p.skill as { kind: string }).kind)).toEqual(launches.map(([, kind]) => kind));
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'review' } }]));
+});
+
+test('a launch that was refused is not recorded as a skill use', async () => {
+  serve({ ships: () => json({ error: 'no room for another ship' }, 409) });
+  open();
+  await ready();
+
+  pickReview();
+  fireEvent.click(launch());
+
+  expect(await screen.findByText(/no room for another ship/)).toBeTruthy();
+  expect(recorded).toEqual([]);
+});
+
+test.each([
+  ['fails', () => json({ error: 'disk full' }, 500)],
+  ['is never answered', () => new Promise<Response>(() => undefined)],
+])('a record of the skill use that %s does not hold up or fail the launch', async (_, record) => {
+  serve({ record });
+  const { onClose, onLaunched } = open();
+  await ready();
+
+  pickReview();
+  fireEvent.click(launch());
+
+  await waitFor(() => expect(recorded).toHaveLength(1));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(onLaunched).toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('a pinned crew member goes with a Commodore launch, the control goes with Just launch, and the Just launch button sends no skill and no pins', async () => {
@@ -684,7 +789,7 @@ test('an install that worked but could not turn on auto-update shows the warning
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-test('a failed install shows the error, the last output as preformatted text and each manual command on its own selectable line, keeps Commodore not found, and can be pressed again', async () => {
+test('a failed install shows the error, the last output as preformatted text and each manual command on its own selectable line, keeps Commodore unavailable, and can be pressed again', async () => {
   serve({ skills: () => json(missing), commodore: () => json(failedInstall, 502) });
   open();
   await ready();
@@ -1048,14 +1153,14 @@ const view = (fleets = [farFleet('work')]) => () => json({ fleets, resources: [{
 
 const farProj = '/Users/me/widget';
 const farDirs = () => json({ entries: [{ path: farProj, name: 'widget', kind: 'checkout', ships_here: 1 }], selected: farProj, clone: null });
-const farSkills: SkillsAnswer = { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [{ name: 'studio-only', description: '', favorite: true }] };
+const farSkills: SkillsAnswer = { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('studio-only')] };
 const studio = (over: Remote = {}): Remote => ({ station: view(), dirs: farDirs, skills: () => json(farSkills), crew: () => json(noCrew), ...over });
 
 const acme = { ...fleet, name: 'Zulu', owners: ['acme'] } as Fleet;
 
 // This station and Studio, with the two launching fleets linked unless `links` says otherwise.
 function across(remote: Remote = {}, routes: Routes = {}, links = [linked]) {
-  return serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], links)), remote: { [STUDIO]: studio(remote) }, ...routes });
+  return serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], links)), remote: { [STUDIO]: studio(remote) }, uses: [used('studio-only')], ...routes });
 }
 
 const stationGroup = () => screen.findByRole('group', { name: 'Station' });
@@ -1233,6 +1338,23 @@ test.each([
   await waitFor(async () => expect((await stationRadio(/^Studio/)).checked).toBe(true));
 });
 
+test("another station's picker lists the skills used from this one that it offers, and its launch is recorded here", async () => {
+  const posts = across({}, { uses: [used('review', 9), used('studio-only')] });
+  const { onClose } = open(undefined, acme);
+  await ready();
+  await onStudio();
+  await waitFor(() => expect(box().placeholder).toBe(''));
+
+  await waitFor(() => expect(box().value).toBe('/studio-only'));
+  fireEvent.click(box());
+  expect(listed()).toEqual([expect.stringMatching(/^Commodore/), '/studio-only', 'Just launch']);
+  fireEvent.keyDown(box(), { key: 'Escape' });
+  await send(posts);
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'studio-only' } }]));
+});
+
 test('a second station shows the picker, and one station does not', async () => {
   across();
   open();
@@ -1300,8 +1422,8 @@ test('a pinned crew member the chosen station lacks is dropped with one line nam
 });
 
 test('a Launch as member the chosen station lacks is dropped with one line naming it, and is not sent', async () => {
-  const noFavorites: SkillsAnswer = { ...farSkills, skills: [] };
-  const posts = across({ skills: () => json(noFavorites), crew: crewOf(mate('bo', 'reviewer')) }, { crew: crewOf(mate('ann', 'scribe')) });
+  const noSkills: SkillsAnswer = { ...farSkills, skills: [] };
+  const posts = across({ skills: () => json(noSkills), crew: crewOf(mate('bo', 'reviewer')) }, { crew: crewOf(mate('ann', 'scribe')) });
   open();
   await ready();
   fireEvent.change(await screen.findByLabelText('Launch as'), { target: { value: 'ann' } });

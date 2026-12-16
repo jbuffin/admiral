@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { bareSkillName, sameChoice, skillOptions, type SkillChoice, type SkillsAnswer } from './launchForm';
+import { bareSkillName, sameChoice, skillOptions, type SkillChoice, type SkillsAnswer, type SkillUse } from './launchForm';
 
 const LIST_MAX = 264;
 // About four rows: a list this tall stays below the box though there is more room above.
@@ -33,6 +33,7 @@ export const choiceLabel = (c: SkillChoice, mark: string) => (c.kind === 'skill'
 
 interface Props {
   answer: SkillsAnswer | null;
+  uses: SkillUse[];
   /** The box has no pick to show yet. */
   blank?: boolean;
   value: SkillChoice;
@@ -44,13 +45,13 @@ interface Props {
   onPick: (choice: SkillChoice) => void;
 }
 
-export function LaunchSkillPicker({ answer, value, blank, typed, warning, failure, onType, onPick }: Props) {
+export function LaunchSkillPicker({ answer, uses, value, blank, typed, warning, failure, onType, onPick }: Props) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [at, setAt] = useState<Placement | null>(null);
-  const rows = answer ? skillOptions(answer, typed ?? '') : [];
+  const rows = answer ? skillOptions(answer, typed ?? '', uses) : [];
   const shown = open && rows.length > 0;
   const rowKeys = rows.map((r) => `${r.choice.kind}:${r.label}`).join();
   const listId = `${id}-list`;

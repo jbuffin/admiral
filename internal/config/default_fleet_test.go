@@ -70,6 +70,7 @@ func TestSetDefaultFleetKeepsEveryOtherKey(t *testing.T) {
 	m, dir := openView(t, withRemote)
 	path := filepath.Join(dir, "config.json")
 	before := decode(t, path)
+	delete(before, "favorite_skills") // retired: a write drops it
 	if _, ok := before["remote"]; !ok {
 		t.Fatal("the fixture lost its remote key")
 	}

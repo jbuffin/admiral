@@ -19,17 +19,14 @@ import (
 
 const Version = 1
 
-const MaxFavoriteSkills = 5
-
 type Config struct {
 	Fleets []Fleet // file order is marina order
 	// DefaultFleetKey is the top-level default_fleet as stored; DefaultFleet resolves it.
 	DefaultFleetKey string
 	// HomeStation mirrors the group's home station, which auth owns; "" when unset.
-	HomeStation    string
-	FavoriteSkills []string
-	Sources        json.RawMessage // as in the file; nil when there is no sources key
-	SourceList     []Source        // Sources, in panel order
+	HomeStation string
+	Sources     json.RawMessage // as in the file; nil when there is no sources key
+	SourceList  []Source        // Sources, in panel order
 	// MaxShips counts every ship underway or needing you, hand launches included.
 	MaxShips int
 	// CampaignMaxShips is how many of one campaign's ships run at once unless the campaign sets its own.
@@ -91,7 +88,6 @@ type CrewSharing struct {
 
 func (c *Config) clone() *Config {
 	out := *c
-	out.FavoriteSkills = slices.Clone(c.FavoriteSkills)
 	out.Sources = slices.Clone(c.Sources)
 	out.Resources = c.cloneResources()
 	out.Remote.AllowedLogins = slices.Clone(c.Remote.AllowedLogins)
@@ -169,7 +165,7 @@ func ValidLogin(l string) bool {
 
 // defaultConfig is what a config.json that sets no top-level key means; Open starts from it too, so a missing or invalid file gets the same defaults.
 func defaultConfig() *Config {
-	return &Config{FavoriteSkills: []string{}, MaxShips: DefaultMaxShips, CampaignMaxShips: DefaultCampaignMaxShips, UpdateCheck: true}
+	return &Config{MaxShips: DefaultMaxShips, CampaignMaxShips: DefaultCampaignMaxShips, UpdateCheck: true}
 }
 
 // Parse errors name the path of the bad value, without the file name.
@@ -190,13 +186,6 @@ func Parse(data []byte) (*Config, error) {
 			}
 		case "fleets":
 			fleetsRaw = m.raw
-		case "favorite_skills":
-			if cfg.FavoriteSkills, err = stringList("favorite_skills", m.raw); err != nil {
-				return nil, err
-			}
-			if len(cfg.FavoriteSkills) > MaxFavoriteSkills {
-				return nil, fmt.Errorf("favorite_skills: at most %d allowed, got %d", MaxFavoriteSkills, len(cfg.FavoriteSkills))
-			}
 		case "default_fleet":
 			if err := json.Unmarshal(m.raw, &cfg.DefaultFleetKey); err != nil {
 				return nil, fmt.Errorf("default_fleet: must be a fleet key string, got %s", m.raw)
