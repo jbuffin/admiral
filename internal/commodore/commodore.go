@@ -120,11 +120,15 @@ const (
 func argv(harness string, a Action) [][]string {
 	add := []string{"plugin", "marketplace", "add", marketplaceRepo}
 	install := []string{"plugin", "install", pluginKey}
+	// Update refreshes the marketplace first: a plugin update reads the harness's local copy of it.
+	refresh := []string{"plugin", "marketplace", "update", marketplaceName}
 	update := []string{"plugin", "update", pluginKey}
 	switch harness {
 	case "codex":
 		install = []string{"plugin", "add", pluginKey}
-		update = []string{"plugin", "marketplace", "upgrade", marketplaceName}
+		refresh = []string{"plugin", "marketplace", "upgrade", marketplaceName}
+		// upgrade skips a stale installed plugin when the marketplace copy is current, so it is added again.
+		update = install
 	case "claude", "copilot":
 	default:
 		return nil
@@ -133,7 +137,7 @@ func argv(harness string, a Action) [][]string {
 	case Install:
 		return [][]string{add, install}
 	case Update:
-		return [][]string{update}
+		return [][]string{refresh, update}
 	}
 	return nil
 }

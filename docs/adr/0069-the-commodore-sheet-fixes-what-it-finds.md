@@ -12,7 +12,7 @@ The Commodore badge could Install and Update, but a **Loose copy** only got advi
 
 ### The route
 
-- `POST /api/fleets/<fleet>/commodore/fix` starts a fix on each of the fleet's docks that needs one, or on the one harness named. `missing` is installed and `outdated` is updated with the commands ADR 0040 already runs. A loose copy is switched to the harness plugin. A dock whose executable is not on this machine is skipped.
+- `POST /api/fleets/<fleet>/commodore/fix` starts a fix on each of the fleet's docks that needs one, or on the one harness named. `missing` is installed and `outdated` or `update-available` is updated with the commands ADR 0040 already runs. A loose copy is switched to the harness plugin. A dock whose executable is not on this machine is skipped.
 - The fix runs in the background and the route answers at once, because a run can take longer than a harness waits for a tool call. Each dock's last fix is held in memory and shown by both status routes.
 - It holds the same lock per harness and configuration directory as Install and Update until the fix ends.
 - A **loose copy** is its own fact, not the `unknown-version` state: a harness plugin whose manifest has no version is also `unknown-version`, and Admiral doesn't touch it.

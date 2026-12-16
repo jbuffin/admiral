@@ -66,7 +66,7 @@ func fixAction(d dockState, named bool) string {
 	switch {
 	case d.State.State == commodore.StateMissing:
 		return string(commodore.Install)
-	case d.State.State == commodore.StateOutdated:
+	case d.State.State == commodore.StateOutdated, d.State.State == commodore.StateUpdateAvailable:
 		return string(commodore.Update)
 	case d.Loose:
 		return actionSwitch
@@ -217,12 +217,17 @@ func (s *Service) runFix(ctx context.Context, rec fixRecord, sw commodore.Switch
 	} else if err != nil {
 		return failed(commodore.RunFailure(sw.Dock, action, out, err))
 	}
-	if after := commodore.Detect(sw.Dock); after.State != commodore.StateOK {
+	// Only an Update promises the latest; an Install is done once Commodore is new enough.
+	var latest string
+	if action == commodore.Update {
+		latest = before.Latest
+	}
+	if after := detectLoose(sw.Dock, latest); after.State.State != commodore.StateOK {
 		var steps []string
 		for _, c := range commodore.ByHand(sw.Dock, action) {
 			steps = append(steps, "`"+c+"`")
 		}
-		return failed(codeInternal, "The "+rec.Action+" ran, but Commodore is still "+after.State+" here.", steps)
+		return failed(codeInternal, "The "+rec.Action+" ran, but Commodore is still "+after.State.State+" here.", steps)
 	}
 	return rec
 }

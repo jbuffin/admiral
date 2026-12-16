@@ -325,7 +325,7 @@ func (s *Service) serveSkills(w http.ResponseWriter, r *http.Request) {
 		Found bool   `json:"found"`
 		Name  string `json:"name"`
 		answerState
-	}{answerState: detectAnswer(dock)}
+	}{answerState: detectAnswer(dock, "")} // no latest: the launch dialog never offers an update for being behind
 	cmd.Name, cmd.Found = skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
 	// FindCommodore answers "" when it finds nothing, so Name needs no reset.
 	writeJSON(w, http.StatusOK, map[string]any{"mark": skillindex.Mark(dock.Name), "skills": list, "commodore": cmd})
@@ -338,8 +338,8 @@ type answerState struct {
 	Path  string `json:"path,omitempty"`
 }
 
-func detectAnswer(d config.Harness) answerState {
-	l := detectLoose(d, "")
+func detectAnswer(d config.Harness, latest string) answerState {
+	l := detectLoose(d, latest)
 	if l.State.State != commodore.StateUnknownVersion {
 		l.Path = ""
 	}
@@ -370,16 +370,19 @@ func detectLoose(d config.Harness, latest string) looseState {
 	return looseState{State: commodore.StateOf(c, detected, latest), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
 }
 
+func (s *Service) latest() string {
+	if s.Latest == nil {
+		return ""
+	}
+	return s.Latest()
+}
+
 func (s *Service) dockState(f config.Fleet, d config.Harness) dockState {
 	// The record is read first, so a fix reported done never carries the state from before it.
 	fix := s.fix(f.Key, d.Name)
-	var latest string
-	if s.Latest != nil {
-		latest = s.Latest()
-	}
 	return dockState{
 		Fleet: f.Key, FleetName: f.Name, Harness: d.Name, Found: d.Found,
-		looseState: detectLoose(d, latest),
+		looseState: detectLoose(d, s.latest()),
 		Fix:        fix,
 	}
 }
@@ -494,12 +497,14 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 
-	before := commodore.Detect(dock)
-	if action == commodore.Update && before.State != commodore.StateOutdated {
+	// Read once, so every answer to this request is judged against the same version.
+	latest := s.latest()
+	before := detectAnswer(dock, latest)
+	if action == commodore.Update && before.State.State != commodore.StateOutdated && before.State.State != commodore.StateUpdateAvailable {
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "Commodore is " + before.State + " here, so there is nothing to update",
+			"error": "Commodore is " + before.State.State + " here, so there is nothing to update",
 			"code":  codeNothingToUpdate,
-			"state": detectAnswer(dock),
+			"state": before,
 		})
 		return
 	}
@@ -510,7 +515,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	}
 	// The run finishes even if the client goes away, so a half-done install is not left behind.
 	out, err := installer.Run(context.WithoutCancel(r.Context()), dock, action)
-	done := commodoreDone{answerState: detectAnswer(dock), Version: commodore.Version(dock)}
+	done := commodoreDone{answerState: detectAnswer(dock, latest), Version: commodore.Version(dock)}
 	if errors.Is(err, commodore.ErrAutoUpdate) {
 		log.Printf("admiral: Commodore installed on %s/%s: %v", fleet.Key, dock.Name, err)
 		done.Warning = err.Error()
