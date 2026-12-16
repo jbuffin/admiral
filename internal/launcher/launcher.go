@@ -501,8 +501,8 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 		return Checked{}, refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s", req.Harness, dock.Executable, fleet.Name)
 	}
 	if req.Harness == "codex" {
-		if bad, why := codexDockArgRefused(dock.Args); bad != "" {
-			return Checked{}, refuse(http.StatusBadRequest, "the %s dock of fleet %s has %q in its args, which Admiral refuses because %s", req.Harness, fleet.Name, bad, why)
+		if err := codexDockRefusal(fleet, dock); err != nil {
+			return Checked{}, refuse(http.StatusBadRequest, "%v", err)
 		}
 	}
 	if req.Restricted != "" {
@@ -511,6 +511,23 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 		}
 	}
 	return Checked{Req: req, Fleet: fleet, Dock: dock, Skill: skill, Opts: opts, Exe: exe, Pins: pins, MemberArgs: memberArgs, MemberPrompt: memberPrompt, Warnings: warnings}, nil
+}
+
+// wrapCodex runs a Codex argv behind its own app-server, and gives the pane option that names the socket.
+func (l *Launcher) wrapCodex(argv []string) ([]string, [2]string, error) {
+	sock, err := codexpane.SocketPath(os.Getuid())
+	if err != nil {
+		return nil, [2]string{}, fmt.Errorf("could not name the Codex socket: %w", err)
+	}
+	wrapper := []string{filepath.Join(l.Home, "bin", "admiral"), "codex-pane", "--socket", sock, "--"}
+	return append(wrapper, argv...), [2]string{"codex-socket", sock}, nil
+}
+
+func codexDockRefusal(fleet config.Fleet, dock config.Harness) error {
+	if bad, why := codexDockArgRefused(dock.Args); bad != "" {
+		return fmt.Errorf("the codex dock of fleet %s has %q in its args, which Admiral refuses because %s", fleet.Name, bad, why)
+	}
+	return nil
 }
 
 func asError(err error) *Error {
@@ -604,12 +621,12 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		argv = append(argv, flags...)
 	}
 	if req.Harness == "codex" {
-		sock, err := codexpane.SocketPath(os.Getuid())
+		wrapped, opt, err := l.wrapCodex(argv)
 		if err != nil {
-			return nil, refuse(http.StatusInternalServerError, "could not name the Codex socket: %v", err)
+			return nil, refuse(http.StatusInternalServerError, "%v", err)
 		}
-		argv = append([]string{filepath.Join(l.Home, "bin", "admiral"), "codex-pane", "--socket", sock, "--"}, argv...)
-		paneOpts = append(paneOpts, [2]string{"codex-socket", sock})
+		argv = wrapped
+		paneOpts = append(paneOpts, opt)
 	}
 	env := l.shipEnv(dock)
 	tooLong := func() error {

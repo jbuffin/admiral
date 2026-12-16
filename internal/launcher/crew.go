@@ -155,6 +155,11 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if !found {
 		return fmt.Errorf("%s executable %s not found for fleet %s", req.Harness, dock.Executable, fleet.Name)
 	}
+	if req.Harness == "codex" {
+		if err := codexDockRefusal(fleet, dock); err != nil {
+			return err
+		}
+	}
 	argv := append(append([]string{exe}, dock.Args...), flags...)
 	argv = append(argv, req.Args...)
 	if req.Harness == "copilot" {
@@ -163,6 +168,14 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		}
 	} else {
 		argv = appendPrompt(argv, req.Prompt, true)
+	}
+	var paneOpts [][2]string
+	if req.Harness == "codex" {
+		wrapped, opt, err := l.wrapCodex(argv)
+		if err != nil {
+			return err
+		}
+		argv, paneOpts = wrapped, [][2]string{opt}
 	}
 
 	// The window inherits the ship's session environment, so -e carries only what
@@ -222,7 +235,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		return fmt.Errorf("%w: %q is already a crew boat of this ship", ErrCrewNameTaken, req.Name)
 	}
 	_, err = ops.StartPane(ctx, req.Session, sessionhost.PaneSpec{Name: req.Name, Harness: req.Harness, Dir: dir,
-		Role: req.Role, Env: env, Command: command})
+		Role: req.Role, Env: env, Command: command, PaneOptions: paneOpts})
 	return err
 }
 

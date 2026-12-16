@@ -124,7 +124,7 @@ func (o serverOps) StartPane(ctx context.Context, session string, spec PaneSpec)
 		return "", errors.New("sessionhost: StartPane needs Env[\"PATH\"], the spawning client's PATH")
 	}
 	pane, err := o.srv.startCrew(CrewSpec{Session: session, Name: spec.Name, Harness: spec.Harness, Dir: spec.Dir,
-		Role: spec.Role, Env: spec.Env, Command: spec.Command, ClientPath: spec.Env["PATH"]})
+		Role: spec.Role, Env: spec.Env, Command: spec.Command, ClientPath: spec.Env["PATH"], PaneOptions: spec.PaneOptions})
 	return PaneID(pane), classify(err, false)
 }
 

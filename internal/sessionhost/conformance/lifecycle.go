@@ -54,12 +54,15 @@ func lifecycle(t *testing.T, factory Factory, bot string) {
 		s := r.startShip("lead", false)
 		gate := r.t.TempDir() + "/boat-gate"
 		boat, err := r.h.StartPane(r.ctx, s.name, sessionhost.PaneSpec{Name: "scout", Harness: "codex", Dir: r.t.TempDir(), Env: clientEnv(), Role: "builder",
-			Command: []string{r.bot, gate}})
+			PaneOptions: [][2]string{{"codex-socket", "boat.sock"}}, Command: []string{r.bot, gate}})
 		if err != nil {
 			t.Fatalf("StartPane: %v", err)
 		}
 		if boat == "" || boat == s.pane {
 			t.Fatalf("StartPane gave pane %q beside the ship's %q", boat, s.pane)
+		}
+		if got, ship := r.own(boat, "codex-socket"), r.own(s.pane, "codex-socket"); got != "boat.sock" || ship != "" {
+			t.Errorf("codex-socket = %q on the boat, %q on the ship; want it on the boat's pane only", got, ship)
 		}
 		crew := func() (sessionhost.Crew, bool) {
 			for _, c := range r.mustSession(s.name).Crew {

@@ -347,6 +347,9 @@ func (h *Host) StartPane(ctx context.Context, name string, spec sessionhost.Pane
 	if spec.Role != "" {
 		p.window["role"] = spec.Role
 	}
+	for _, o := range spec.PaneOptions {
+		p.opts[o[0]] = o[1]
+	}
 	s.panes = append(s.panes, p)
 	h.publish()
 	return p.id, nil
