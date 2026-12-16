@@ -508,6 +508,17 @@ test.each([
   expect(work.textContent).not.toContain(KEEP);
 });
 
+test('a done Update on a dock that a later release has left behind offers Update again, with no success to contradict it', async () => {
+  docks = [dock('work', 'codex', 'update-available', { installed: '3.8.1', latest: '3.8.2', fix: { state: 'done', action: 'update', by: 'AdmiralBot', started: '2026-12-09T23:00:00Z', finished: '2026-12-09T23:01:00Z' } })];
+  render(<CommodoreBadge />);
+  const work = await section(await openSheet(), 'Work');
+  expect(within(work).getByText('Update available: 3.8.1 → 3.8.2')).toBeTruthy();
+  expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
+  expect(within(work).queryByText('Fixed')).toBeNull();
+  expect(work.textContent).not.toContain('Commodore is updated');
+  expect(work.textContent).not.toContain(KEEP);
+});
+
 test('a finished switch says where the loose copies are and how to undo it', async () => {
   const backup = '/home/fake-engineer/.admiral/commodore-backup/home-claude/20261209T231500Z';
   const undo = [`mv ${backup}/identity-skills/commodore /home/fake-engineer/.claude/skills/`, 'claude plugin uninstall jasonbuffin@jbuffinskills'];

@@ -1420,7 +1420,6 @@ test('the update badges sit on their own row above the version, which keeps the 
   });
 });
 
-// A releases server that always names 99.0.0 as the newest, for the update-button journeys below.
 test('the Commodore badge offers the newer release, and Update on the dock clears it', async ({ page, admiral }) => {
   const contents = '/repos/jbuffin/skills/contents/';
   const marketplace: Server = createServer((req, res) => {
@@ -1466,6 +1465,7 @@ test('the Commodore badge offers the newer release, and Update on the dock clear
   }
 });
 
+// A releases server that always names 99.0.0 as the newest, for the update-button journeys below.
 async function withReleases(body: (url: string) => Promise<void>) {
   const releases: Server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'application/json');
