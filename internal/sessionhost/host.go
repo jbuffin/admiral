@@ -444,6 +444,7 @@ func (h *Host) connect(ctx context.Context) error {
 		args = append([]string{"-N"}, args...)
 	}
 	cmd := exec.CommandContext(ctx, h.tmux, append(args, "-C", "new-session", "-A", "-s", Internal, "tail", "-f", "/dev/null")...)
+	cmd.Dir = filepath.Dir(h.sock)
 	cmd.Env = h.env
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
