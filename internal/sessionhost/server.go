@@ -11,7 +11,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -111,7 +110,6 @@ func (s Server) run(c call) (string, error) {
 		argv = append([]string{"-N"}, argv...)
 	}
 	cmd := exec.CommandContext(c.ctx, s.tmux, append(argv, c.args...)...)
-	cmd.Dir = filepath.Dir(s.socket)
 	if c.ctx.Done() != nil {
 		// A client hands its output to the server, so a hung server holds the pipe open after the client is killed.
 		cmd.WaitDelay = cmp.Or(s.waitDelay, time.Second)
