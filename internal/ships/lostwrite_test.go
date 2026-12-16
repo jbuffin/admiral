@@ -96,7 +96,9 @@ func TestClosingAFleetShipsCrewKeepsItsTranscriptWhileTheStationIsLost(t *testin
 		t.Fatalf("CloseCrew: %v", err)
 	}
 
-	if got := f.tmuxOn(t, sock, "show-options", "-qv", "-t", "=alpha:", sessionhost.Prefix+sessionhost.OptClosedCrew); !strings.Contains(got, boat.Transcript) {
+	got := f.tmuxOn(t, sock, "show-options", "-qv", "-t", "=alpha:", sessionhost.Prefix+sessionhost.OptClosedCrew)
+	closed := sessionhost.ParseClosed(strings.TrimSpace(got))
+	if len(closed) != 1 || closed[0].Path != boat.Transcript {
 		t.Errorf("closed crew = %q, want the boat's transcript kept on its ship's session", got)
 	}
 }

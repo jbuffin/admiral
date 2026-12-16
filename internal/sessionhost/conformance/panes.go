@@ -79,6 +79,39 @@ func panes(t *testing.T, factory Factory, bot string) {
 		}
 	})
 
+	sub(t, "transcript paths with spaces or a Windows form are kept", factory, bot, func(t *testing.T, r *rig) {
+		s := r.startShip("paths", false)
+		boat := r.crewBoat(s, "scout", "codex")
+		const windows = `C:\Users\First Last\.codex\sessions\rollout-x.jsonl`
+		err := r.h.SetPaneBatches(r.ctx, []sessionhost.PaneBatch{
+			{Pane: boat.pane, CrewOnly: true, Options: []sessionhost.Option{set("crew-transcript", windows)}},
+		})
+		if err != nil {
+			t.Fatalf("SetPaneBatches: %v", err)
+		}
+		if got := r.own(boat.pane, "crew-transcript"); got != windows {
+			t.Errorf("the crew boat's crew-transcript = %q, want %q", got, windows)
+		}
+
+		paths := []string{"/h/First Last/a.jsonl", "/h/First Last/b.jsonl"}
+		r.set(sessionhost.PaneTarget(s.pane), set("rollouts", sessionhost.AppendRollout(sessionhost.AppendRollout("", paths[0]), paths[1])))
+		raw, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(s.pane), "rollouts")
+		if got := sessionhost.ParseRollouts(raw); err != nil || !slices.Equal(got, paths) {
+			t.Errorf("rollouts read back = %q, %v; want %q", got, err, paths)
+		}
+
+		boats := []sessionhost.ClosedBoat{{Name: "scout", Harness: "codex", Path: paths[0]}, {Name: "codey", Harness: "codex", Path: "/h/100% %20/c.jsonl"}}
+		r.set(sessionhost.SessionTarget(s.name), set(sessionhost.OptClosedCrew, sessionhost.AppendClosed("", boats)))
+		sessions, err := r.h.ReadSessions(r.ctx)
+		i := slices.IndexFunc(sessions, func(ss sessionhost.Session) bool { return ss.Name == s.name })
+		if err != nil || i < 0 {
+			t.Fatalf("ReadSessions = %v, want the ship %q", err, s.name)
+		}
+		if got := sessionhost.ParseClosed(sessions[i].Options[sessionhost.OptClosedCrew]); !slices.Equal(got, boats) {
+			t.Errorf("closed crew read back = %+v, want %+v", got, boats)
+		}
+	})
+
 	sub(t, "ReadOwnOption never inherits the window's or the session's value", factory, bot, func(t *testing.T, r *rig) {
 		s := r.startShip("own", false)
 		r.set(sessionhost.SessionTarget(s.name), set("title", "the session's"))
