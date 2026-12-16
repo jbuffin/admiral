@@ -41,6 +41,7 @@ func Hook(args []string, std IO) error {
 			_, _ = io.WriteString(std.Out, context)
 		}
 	}
+	writeShipNote(args[0], std.Out)
 	if pane == "" {
 		return nil
 	}
@@ -716,6 +717,26 @@ func chatContext(event, home, fleet string) string {
 		return ""
 	}
 	return string(raw) + "\n"
+}
+
+// writeShipNote gives a Codex or Copilot ship its ship note at its existing SessionStart command, so Codex's hook trust holds.
+func writeShipNote(event string, w io.Writer) {
+	// Both chat variables, since a chat that inherits a ship's ADMIRAL_SHIP is still a chat.
+	if os.Getenv("ADMIRAL_CHAT_HARNESS") != "" || os.Getenv("ADMIRAL_CHAT_FLEET") != "" ||
+		(event != "sessionStart" && event != "SessionStart") {
+		return
+	}
+	note := shipNoteText()
+	switch {
+	case note == "":
+	case event == "SessionStart":
+		writeSessionStartContext(w, note)
+	default:
+		// Only Copilot spells the event this way, and it reads a top-level key.
+		if raw, err := json.Marshal(map[string]string{"additionalContext": note}); err == nil {
+			_, _ = fmt.Fprintln(w, string(raw))
+		}
+	}
 }
 
 // preCompactText asks a compaction to keep the instructions, open commitments and open notes; "" when the files are missing or unreadable.
