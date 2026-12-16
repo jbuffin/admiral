@@ -1,3 +1,4 @@
+import { CrewAccessPrototype } from './CrewAccessPrototype';
 import { computed } from '@preact/signals';
 import { useWatch } from './hooks/watch';
 import { InstallSheet, installSheetOpen } from './InstallPrompts';
@@ -17,6 +18,7 @@ export function ShellOverlays() {
   useWatch(() => watchInboxViewed(covered));
   return (
     <>
+      {import.meta.env.DEV && new URLSearchParams(location.search).has('variant') ? <CrewAccessPrototype /> : null}
       {gate.value === 'unreachable' ? <Unreachable /> : null}
       {gate.value === 'pair' ? <PairScreen /> : null}
       {shipsLink.value === 'open' ? <InstallSheet /> : null}
