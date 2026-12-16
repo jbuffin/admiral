@@ -1062,15 +1062,40 @@ export async function longOrderFitsTheLaunchForm(page: Page, a: Admiral, press: 
   // A short screen with the box at its foot: the list flips above and stays pinned there.
   const full = page.viewportSize()!;
   await picker.box.press('Escape');
-  await page.setViewportSize({ width: full.width, height: 600 });
-  await picker.box.evaluate((e) => e.scrollIntoView({ block: 'end' }));
-  // The side is chosen as the list opens.
-  await picker.box.press('ArrowDown');
+  await page.setViewportSize({ width: full.width, height: 500 });
+  const formScroll = () => picker.box.evaluate((e) => e.closest('.launch-body')!.scrollTop);
+  // The side is chosen as the list opens, so opening must not scroll the form out from under it.
+  const opensInPlace = async (block: 'start' | 'end', when: string) => {
+    const from = await picker.box.evaluate((e, block) => {
+      e.scrollIntoView({ block });
+      return e.closest('.launch-body')!.scrollTop;
+    }, block);
+    await picker.box.press('ArrowDown');
+    await expect(picker.list).toBeVisible();
+    await effectsRan(page);
+    expect(await formScroll(), `opening left the form where it was ${when}`).toBe(from);
+    await expectListInForm(picker.list, when);
+  };
+  await opensInPlace('end', 'with the box at the foot');
   const flipped = () => picker.list.evaluate((l) => document.querySelector('[role="combobox"][aria-expanded="true"]')!.getBoundingClientRect().top - l.getBoundingClientRect().bottom);
   await expect.poll(flipped, { message: 'the list flips 4px above the box on a short screen' }).toBeCloseTo(4, 0);
   await expectListInViewport(picker.list, 'on a short screen');
   await expectListInForm(picker.list, 'on a short screen');
   await expectListPinned(page, 'above', 'on a short screen');
+  // The arrows keep the active row in view by scrolling the list alone.
+  const beforeArrows = await formScroll();
+  for (let i = 0; i < 8; i++) await picker.box.press('ArrowDown');
+  await effectsRan(page);
+  const hidden = await picker.list.evaluate((l) => {
+    const row = l.querySelector('.active')!.getBoundingClientRect();
+    const box = l.getBoundingClientRect();
+    return Math.max(box.top - row.top, row.bottom - box.bottom);
+  });
+  expect(hidden, 'the active row is inside the list').toBeLessThanOrEqual(0.5);
+  expect(await formScroll(), 'the arrows left the form where it was').toBe(beforeArrows);
+  // Reopened after showing above, with the box now at the head of the form.
+  await picker.box.press('Escape');
+  await opensInPlace('start', 'with the box at the head');
   await page.setViewportSize(full);
   await picker.box.press('Escape');
   // Tab and Shift+Tab ring through the dialog's controls and never reach the page behind it.

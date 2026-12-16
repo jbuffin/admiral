@@ -78,9 +78,15 @@ export function LaunchSkillPicker({ answer, value, blank, typed, warning, failur
   }, [shown, rowKeys]);
 
   useEffect(() => {
-    if (!shown) return;
-    document.getElementById(`${id}-${active}`)?.scrollIntoView?.({ block: 'nearest' });
-  }, [shown, active]);
+    // Before placement the list has no height to scroll within.
+    if (!shown || !at) return;
+    const row = document.getElementById(`${id}-${active}`);
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    // Only the list scrolls: scrollIntoView would also move the form, away from the side just measured.
+    const atEnd = row.offsetTop + row.offsetHeight - list.clientHeight;
+    list.scrollTop = Math.min(row.offsetTop, Math.max(list.scrollTop, atEnd));
+  }, [shown, active, at]);
 
   const take = (i: number) => {
     const row = rows[i];
