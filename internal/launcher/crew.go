@@ -140,12 +140,12 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 			return errors.New("a scout cannot launch crew: no scout gate is configured")
 		}
 		if err := l.ScoutGate(fleet, req.Harness); err != nil {
-			return fmt.Errorf("a caller with ADMIRAL_SCOUT set can launch only on a harness whose scout guard is proven: %w", err)
+			return crewRefusal("a caller with ADMIRAL_SCOUT set can launch only on a harness whose scout guard is proven", err)
 		}
 	}
 	if req.Autopilot {
 		if err := l.autopilotGate(fleet, req.Harness); err != nil {
-			return fmt.Errorf("a caller with ADMIRAL_AUTOPILOT=1 can launch only on a harness whose guard and advisor are proven: %w", err)
+			return crewRefusal("a caller with ADMIRAL_AUTOPILOT=1 can launch only on a harness whose guard and advisor are proven", err)
 		}
 		if err := AutopilotArgs(req.Harness, dock.Args, req.Args); err != nil {
 			return err
@@ -224,6 +224,16 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	_, err = ops.StartPane(ctx, req.Session, sessionhost.PaneSpec{Name: req.Name, Harness: req.Harness, Dir: dir,
 		Role: req.Role, Env: env, Command: command})
 	return err
+}
+
+// crewRefusal tells a lead refused for a missing acceptance to stop, and any other what the gate asks of it.
+func crewRefusal(asks string, err error) error {
+	// The gate package imports this one, so its refusal is told apart by method.
+	var missing interface{ MissingAcceptance() bool }
+	if errors.As(err, &missing) && missing.MissingAcceptance() {
+		return fmt.Errorf("%w. Stop your run and say why; don't relaunch on another harness or without autopilot", err)
+	}
+	return fmt.Errorf("%s: %w", asks, err)
 }
 
 // CloseCrew keeps the boat's transcript paths on its ship's session before the window goes, so the ship's

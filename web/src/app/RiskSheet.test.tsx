@@ -215,3 +215,18 @@ test('opened from Settings the button reads "Accept", the lead is the first-time
   expect(accepts(sent)).toHaveLength(1);
   expect(screen.queryByText(/held launch runs/)).toBeNull();
 });
+
+test('an Inbox item that names nothing held or waiting is a refused crew boat: the lead says nothing relaunches and the button reads "Accept"', async () => {
+  const sent = serve();
+  const { onAccepted } = open({ what: 'a crew boat', inbox: { at: '2026-12-15T12:00:00Z' } });
+  await screen.findByRole('list');
+  const lead = screen.getByRole('dialog').querySelector('.hr-lead')?.textContent ?? '';
+  expect(lead).toMatch(/^A crew boat was refused, not held, on Dec 15(?!\d)/);
+  expect(lead).toContain("nobody has accepted Copilot's risks on the Mac in this fleet");
+  expect(lead).toContain("Accepting lets the next crew boat launch. It doesn't relaunch this one.");
+  expect(lead).not.toContain('can go ahead');
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Accept']);
+  fireEvent.click(accept());
+  await waitFor(() => expect(onAccepted).toHaveBeenCalledTimes(1));
+  expect(accepts(sent)[0].body).toEqual({ ids: ALL_IDS });
+});

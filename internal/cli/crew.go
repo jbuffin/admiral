@@ -16,6 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/home"
+	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -185,7 +186,30 @@ func crewLaunch(args []string, std IO) error {
 	if errors.Is(err, launcher.ErrCrewNameTaken) {
 		return &ExitError{Code: crewExitTaken, Msg: err.Error()}
 	}
+	if perr := publishBoatRefusal(c.l.Home, err); perr != nil {
+		// The refusal stands whether or not the item lands.
+		c.l.Warn("could not post the risk acceptance item: " + perr.Error())
+	}
 	return err
+}
+
+// publishBoatRefusal posts the Inbox item that offers Accept for a boat refused for a missing acceptance.
+// The refused boat is not held, so accepting launches nothing.
+func publishBoatRefusal(home string, err error) error {
+	r := inbox.RiskUnaccepted{What: "a crew boat", At: time.Now()}
+	var gate *autopilotgate.AcceptanceRefusal
+	var scout *autopilotgate.ScoutRefusal
+	var said error
+	switch {
+	case errors.As(err, &gate):
+		r.Fleet, r.Harness, r.Platform, said = gate.Fleet, gate.Harness, gate.Platform, gate
+	case errors.As(err, &scout) && scout.MissingAcceptance():
+		r.Fleet, r.Harness, r.Platform, said = scout.Fleet, scout.Harness, scout.Platform, scout
+	default:
+		return nil
+	}
+	_, perr := inbox.PublishRiskUnaccepted(home, r, said.Error()+". Accepting doesn't launch the refused boat again.")
+	return perr
 }
 
 // parseInterleaved accepts flags after the positionals (`crew send <name> --ship x`).
