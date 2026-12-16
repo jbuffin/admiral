@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -210,7 +211,7 @@ func (f *fixture) liveShip(fake *liveFake, withRollout bool) {
 		defer fake.mu.Unlock()
 		return fake.running
 	}
-	f.svc.liveSocket = func(ships.Ship) (string, string) {
+	f.svc.liveSocket = func(ships.Ship, string) (string, string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return fake.sock, f.starts["s"]
@@ -434,7 +435,7 @@ func TestLiveRestartsOnAnotherSocketWhenTheShipsAnswerChanges(t *testing.T) {
 	f.mu.Lock()
 	f.starts["s"] = "'/bin/admiral' 'codex-pane' '--socket' '" + second.sock + "' '--' '/bin/codex' '--fa-codex'"
 	f.mu.Unlock()
-	f.svc.liveSocket = func(ships.Ship) (string, string) {
+	f.svc.liveSocket = func(ships.Ship, string) (string, string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return second.sock, f.starts["s"]
@@ -473,7 +474,7 @@ func TestLiveQuestionPendingOnTheServerTellsTheShipItAsksAndSettles(t *testing.T
 	f.liveShip(fake, false)
 	var mu sync.Mutex
 	var told []bool
-	f.svc.Asking = func(session string, asking bool) {
+	f.svc.Asking = func(_, _ string, asking bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		told = append(told, asking)
@@ -491,6 +492,37 @@ func TestLiveQuestionPendingOnTheServerTellsTheShipItAsksAndSettles(t *testing.T
 	eventually(t, "the ship to be told it asks", func() bool { g := got(); return len(g) == 1 && g[0] })
 	fake.push(`{"method":"serverRequest/resolved","params":{"threadId":"` + liveThread + `","requestId":0}}`)
 	eventually(t, "the ship to be told it does not", func() bool { g := got(); return len(g) == 2 && !g[1] })
+}
+
+func TestLiveQuestionAnsweredWhileTheObserverIsReplacedSettles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	fake := newLiveFake(t)
+	f.liveShip(fake, false)
+	var mu sync.Mutex
+	var told []bool
+	f.svc.Asking = func(_, _ string, asking bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, asking)
+	}
+	f.startLive()
+	f.serving(fake)
+	got := func() []bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]bool(nil), told...)
+	}
+	fake.push(`{"method":"item/tool/requestUserInput","id":0,"params":{"threadId":"` + liveThread + `","turnId":"t1","itemId":"call_q1","questions":[{"id":"colour","header":"Colour","question":"Pick a colour","isSecret":false,"options":[{"label":"Red","description":""}]}]}}`)
+	eventually(t, "the ship to be told it asks", func() bool { return slices.Equal(got(), []bool{true}) })
+
+	// The rollout binding replaces the observer, and the new server connection has nothing pending.
+	path := f.codexRollout("s")
+	f.writeRollout(path, codexLines(1, 1))
+	fake.setLoaded(liveThread, rolloutID.FindStringSubmatch(path)[1])
+	f.setOption("s", "launch", path)
+
+	eventually(t, "the ship to be told it does not", func() bool { return slices.Equal(got(), []bool{true, false}) })
 }
 
 // Every frame an observer gets also reaches the live usage sink, whoever is watching.

@@ -164,11 +164,20 @@ func sumPaths(ctx context.Context, harness, dir string, paths []string) *usage.F
 
 // Login is the identity dir of the harness login a ship runs under; "" when the ship or its dock is unknown.
 func (s *Service) Login(name string) string {
-	sh, ok := s.Get(name)
+	session, crew := sessionhost.SplitCrewKey(name)
+	sh, ok := s.Get(session)
 	if !ok {
 		return ""
 	}
-	return s.dockConfig(sh.Fleet, sh.Harness)
+	harness := sh.Harness
+	if crew != "" {
+		i := slices.IndexFunc(sh.Crew, func(b CrewBoat) bool { return b.Name == crew })
+		if i < 0 {
+			return ""
+		}
+		harness = sh.Crew[i].Harness
+	}
+	return s.dockConfig(sh.Fleet, harness)
 }
 
 func (s *Service) dockConfig(fleet, harness string) string {

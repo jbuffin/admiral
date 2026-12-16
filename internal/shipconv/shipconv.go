@@ -58,13 +58,13 @@ type Service struct {
 	owns   func(sh ships.Ship, port int) bool                                // whether the ship's own Copilot listens on port
 	crew   func(sh ships.Ship, name string) (sessionhost.Crew, string, bool) // the boat and its fleet's config dir for the boat's harness
 
-	// Asking is told when a Codex ship's server starts or stops waiting on a question the observer holds.
-	Asking func(session string, asking bool)
+	// Asking is told when a Codex server starts or stops waiting on a question the observer holds; crew is empty for the ship.
+	Asking func(session, crew string, asking bool)
 
-	// LiveFrame gets every frame an observer reads, for the live usage store; it must not block.
-	LiveFrame func(session string, frame []byte)
+	// LiveFrame gets every frame an observer reads under the ship's or boat's key, for the live usage store; it must not block.
+	LiveFrame func(key string, frame []byte)
 
-	// Permissions gets the permission log events a Codex ship's app-server tells of.
+	// Permissions gets the permission log events the app-server of a Codex ship or its boats tells of.
 	Permissions func(session string, evs []permlog.Event)
 
 	// Tests replace these lookups of a ship's rounds.
@@ -73,14 +73,14 @@ type Service struct {
 	fleetDir  func(fleet, harness string) (string, bool) // a fleet's config dir for a harness
 	liveRound func(sh ships.Ship) int                    // the round a live ship is in
 
-	// Tests replace these for the live observers: the running Codex ships, a ship's pane socket and start command,
+	// Tests replace these for the live observers: the listed ships, a ship's or boat's pane socket and start command,
 	// Codex's socket directory, and the timings.
 	liveShips   func() []ships.Ship
-	liveSocket  func(ships.Ship) (sock, startCmd string)
+	liveSocket  func(sh ships.Ship, crew string) (sock, startCmd string)
 	liveDir     string
 	liveTimeout time.Duration
 	liveBackoff func(failures int) time.Duration
-	// liveReadEvery is how often a running Codex ship's pane options are read again when its panes have not changed.
+	// liveReadEvery is how often a running Codex ship's or boat's pane options are read again when its panes have not changed.
 	liveReadEvery time.Duration
 	observers     map[string]*observer
 
@@ -135,12 +135,7 @@ type where struct {
 }
 
 // key names a ship's conversation, or a crew boat's, in the maps below.
-func key(session, crew string) string {
-	if crew == "" {
-		return session
-	}
-	return session + "/crew/" + crew
-}
+func key(session, crew string) string { return sessionhost.CrewKey(session, crew) }
 
 func (s *Service) shipOf(session string, sync bool) (ships.Ship, bool) {
 	if s.ship != nil {
@@ -424,11 +419,9 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, stitched)
 		return
 	}
-	if crew == "" {
-		if all, up := s.liveItems(session); up {
-			s.serveLive(w, all, before)
-			return
-		}
+	if all, up := s.liveItems(k); up {
+		s.serveLive(w, all, before)
+		return
 	}
 	if none {
 		writeJSON(w, http.StatusOK, page)
@@ -598,7 +591,7 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 			return
 		}
 	}
-	if !ok || none && (m.Crew != "" || !s.liveUp(m.Ship)) {
+	if !ok || none && !s.liveUp(k) {
 		return // an unknown ship or boat, or one with no conversation, is ignored
 	}
 	w := &watch{session: m.Ship, crew: m.Crew, launched: loc.ship.Launched + "|" + loc.boatLaunched, loc: loc, svc: s, reader: conversation.NewReader(conversation.Options{Harness: loc.harness}),
@@ -644,7 +637,7 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 		}
 	}
 	w.subs[c] = struct{}{}
-	if s.liveObserver(m.Ship) != nil && m.Crew == "" {
+	if s.liveObserver(k) != nil {
 		w.wasLive = true // so a drop is noticed even before the next poll
 	}
 	s.clients[c] = append(s.clients[c], k)
@@ -790,21 +783,19 @@ func (s *Service) poll(w *watch) {
 		return
 	}
 	fell := false // the observer was serving and is not now
-	if w.crew == "" {
-		s.mu.Lock()
-		up, was := s.liveObserver(w.session) != nil, w.wasLive
-		if !up {
-			w.wasLive = false
-		}
-		s.mu.Unlock()
-		if up {
-			return // the observer pushes; one source per view between resets
-		}
-		if was {
-			fell = true
-			w.reset, w.path = true, ""
-			w.reader = conversation.NewReader(conversation.Options{Harness: w.loc.harness})
-		}
+	s.mu.Lock()
+	up, was := s.liveObserver(w.key()) != nil, w.wasLive
+	if !up {
+		w.wasLive = false
+	}
+	s.mu.Unlock()
+	if up {
+		return // the observer pushes; one source per view between resets
+	}
+	if was {
+		fell = true
+		w.reset, w.path = true, ""
+		w.reader = conversation.NewReader(conversation.Options{Harness: w.loc.harness})
 	}
 	items, reset := w.fileItems()
 	if w.server != nil {
@@ -828,7 +819,7 @@ func (s *Service) poll(w *watch) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if w.crew == "" && s.liveObserver(w.session) != nil {
+	if s.liveObserver(w.key()) != nil {
 		return // the observer came back while the file was read: its reset is the view's, and this one would land after it
 	}
 	for c := range w.subs {
@@ -963,10 +954,8 @@ func (s *Service) inLiveRound(session string, items []conversation.Item) []conve
 }
 
 func (s *Service) pendingQuestions(session, crew string) []conversation.Item {
-	if crew == "" {
-		if q, up := s.livePending(session); up {
-			return q
-		}
+	if q, up := s.livePending(key(session, crew)); up {
+		return q
 	}
 	loc, ok, none := s.locateBoat(session, crew)
 	if !ok || none {

@@ -186,9 +186,64 @@ func TestCodexQuestionSignalPutsTheShipAtNeedsYouWithTheBellsReason(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			s, _ := tailService(t)
 			set(t, s, c.harness, c.state, c.reason)
-			s.Asking("alpha", c.asking)
+			s.Asking("alpha", "", c.asking)
 			if st, rs := paneOf(s); st != c.wantState || rs != c.wantReason {
 				t.Errorf("pane = %s/%q, want %s/%q", st, rs, c.wantState, c.wantReason)
+			}
+		})
+	}
+}
+
+func TestAskingForACrewBoatMarksTheBoatsOwnPane(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		lead, state, reason   string
+		asking                bool
+		wantState, wantReason string
+	}{
+		"a question starts, under a Codex ship":              {"codex", "working", "", true, "needs_you", "bell"},
+		"a question starts, under a Claude ship":             {"claude", "working", "", true, "needs_you", "bell"},
+		"a question ends, under a Codex ship":                {"codex", "needs_you", "bell", false, "underway", ""},
+		"a question ends, under a Claude ship":               {"claude", "needs_you", "bell", false, "underway", ""},
+		"a question ends and a permission waits: left alone": {"codex", "needs_you", "permission:Bash", false, "needs_you", "permission:Bash"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := tailService(t)
+			ctx := context.Background()
+			tmux := func(args ...string) {
+				t.Helper()
+				if out, err := exec.Command("tmux", append([]string{"-S", filepath.Join(s.Launcher.Home, "tmux.sock")}, args...)...).CombinedOutput(); err != nil {
+					t.Fatalf("tmux %v: %v: %s", args, err, out)
+				}
+			}
+			tmux("set-option", "-t", "alpha", "@admiral-harness", c.lead)
+			tmux("new-window", "-d", "-t", "=alpha:", "-n", "mate", "sleep 300")
+			tmux("set-option", "-w", "-t", "=alpha:mate", "@admiral-crew-name", "mate")
+			tmux("set-option", "-p", "-t", "=alpha:mate", "@admiral-harness", "codex")
+			boat := func() sessionhost.Crew {
+				t.Helper()
+				if err := s.Host.Sync(ctx); err != nil {
+					t.Fatal(err)
+				}
+				boats, _ := s.Crew("alpha")
+				if len(boats) != 1 {
+					t.Fatalf("crew = %+v, want the one boat", boats)
+				}
+				return boats[0]
+			}
+			if err := s.setPaneState(ctx, boat().PaneID, c.state, c.reason); err != nil {
+				t.Fatal(err)
+			}
+			boat()
+			ship, _ := s.find("alpha")
+
+			s.Asking("alpha", "mate", c.asking)
+
+			if b := boat(); b.State != c.wantState || b.Reason != c.wantReason {
+				t.Errorf("boat = %s/%q, want %s/%q", b.State, b.Reason, c.wantState, c.wantReason)
+			}
+			if now, _ := s.find("alpha"); now.State != ship.State || now.Reason != ship.Reason {
+				t.Errorf("ship's pane = %s/%q, want it left at %s/%q", now.State, now.Reason, ship.State, ship.Reason)
 			}
 		})
 	}

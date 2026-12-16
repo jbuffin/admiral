@@ -35,6 +35,22 @@ const (
 	CrewUnderway = "underway"
 )
 
+const crewKeyMark = "/crew/"
+
+// CrewKey names a ship's crew boat where ships are named too; an empty crew is the ship itself.
+func CrewKey(session, crew string) string {
+	if crew == "" {
+		return session
+	}
+	return session + crewKeyMark + crew
+}
+
+// SplitCrewKey is the reverse of CrewKey.
+func SplitCrewKey(key string) (session, crew string) {
+	session, crew, _ = strings.Cut(key, crewKeyMark)
+	return session, crew
+}
+
 type Crew struct {
 	Session      string
 	Name         string
@@ -183,10 +199,11 @@ func crewFrom(run func(args ...string) ([]string, error), session string, reap f
 }
 
 // The server's bell handling only flags ships, so a Codex crew boat that rang is marked
-// needs you on its own pane here. The script's first argument is the socket and its third the window.
+// needs you on its own pane here, unless a hook or observer says it already asks or rests. The script's first argument is the socket and its third the window.
 func crewBell(tmux string) string {
 	t := shQuote(tmux) + ` -S "$1"`
 	return `crew=$(` + t + ` show-options -wqv -t "$3" @admiral-crew-name)` + "\n" +
 		`harness=$(` + t + ` show-options -wqv -t "$3" @admiral-harness)` + "\n" +
-		`if [ -n "$crew" ] && [ "$harness" = codex ]; then ` + t + ` set-option -p -t "$3" @admiral-reason bell \; set-option -p -t "$3" @admiral-state needs_you; fi` + "\n"
+		`state=$(` + t + ` show-options -pqv -t "$3" @admiral-state)` + "\n" +
+		`if [ -n "$crew" ] && [ "$harness" = codex ] && [ "$state" != needs_you ] && [ "$state" != ` + CrewIdle + ` ]; then ` + t + ` set-option -p -t "$3" @admiral-reason bell \; set-option -p -t "$3" @admiral-state needs_you; fi` + "\n"
 }

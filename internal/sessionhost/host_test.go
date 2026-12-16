@@ -328,6 +328,40 @@ func TestShipWithCrewWindow(t *testing.T) {
 	}
 }
 
+func TestACodexCrewBellLeavesWhatAHookWrote(t *testing.T) {
+	t.Parallel()
+	h, _ := testHost(t)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command(h.tmux, append([]string{"-S", h.sock}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("new-session", "-d", "-s", "ship", "sleep", "60")
+	window := run("new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=ship:", "-n", "mate", "sleep", "60")
+	run("set-option", "-w", "-t", window, "@admiral-crew-name", "mate")
+	run("set-option", "-w", "-t", window, "@admiral-harness", "codex")
+
+	for name, c := range map[string]struct{ state, reason, want string }{
+		"a boat that asked for approval": {"needs_you", "permission:Bash", "needs_you permission:Bash"},
+		"a boat whose turn ended":        {"idle", "", "idle "},
+		"a boat no hook says rests":      {"working", "", "needs_you bell"},
+	} {
+		run("set-option", "-p", "-t", window, "@admiral-state", c.state)
+		run("set-option", "-p", "-t", window, "@admiral-reason", c.reason)
+		// Run here rather than by the hook, which runs it in the background with nothing to wait on.
+		if out, err := exec.Command(filepath.Join(filepath.Dir(h.sock), "harness", "bell.sh"), h.sock, "ship", window).CombinedOutput(); err != nil {
+			t.Fatalf("bell.sh: %v\n%s", err, out)
+		}
+		got := run("display-message", "-p", "-t", window, "#{@admiral-state} #{@admiral-reason}")
+		if got != strings.TrimSpace(c.want) {
+			t.Errorf("%s: state and reason = %q, want %q", name, got, strings.TrimSpace(c.want))
+		}
+	}
+}
+
 // A key sent to a boat that never ran a hook must leave it started, or it would read as not started again.
 func TestStampPaneActivityMakesABoatStarted(t *testing.T) {
 	t.Parallel()
