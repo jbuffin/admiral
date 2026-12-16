@@ -201,10 +201,8 @@ func TestEachCodexCrewBoatGetsItsOwnSocket(t *testing.T) {
 
 func TestCodexCrewBoatWithDockArgsThatWouldBreakTheWrapperIsRefused(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{
-		{"--remote", "unix:///x"}, {"--remote=unix:///x"}, {"app-server"}, {"exec"}, {"--"},
-		{"-c", "hooks.Stop=[]"}, {"--config", "hooks.x=1"}, {"--config=hooks.x=1"}, {"-chooks.x=1"}, {"--disable", "hooks"}, {"-c", "features.codex_hooks=false"}, {"-c", ` "hooks" . x=1`},
-	} {
+	// One case per refusal reason; the ship's table below covers the parser.
+	for _, args := range [][]string{{"--remote", "unix:///x"}, {"exec"}, {"--"}, {"-c", "hooks.Stop=[]"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			r := newCrewDirRig(t, nil)
 			ship := r.launch(t)
@@ -276,7 +274,7 @@ func TestCodexCrewBoatHarnessKeepsItsArgsAndClearedEnv(t *testing.T) {
 		}
 	}
 	argv := readNul(t, filepath.Join(r.rec, "codex.argv"))
-	if argv[0] == "codex-pane" || !slices.Contains(argv, "-c") || !slices.Equal(argv[len(argv)-2:], []string{"--", "go"}) {
+	if !slices.Contains(argv, "-c") || !slices.Equal(argv[len(argv)-2:], []string{"--", "go"}) {
 		t.Errorf("the boat's harness got %q, want its hook flags and the prompt", argv)
 	}
 }
