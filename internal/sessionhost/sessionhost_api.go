@@ -55,6 +55,8 @@ type PaneSpec struct {
 	Role    string
 	Env     map[string]string
 	Command []string
+	// PaneOptions are set before the harness starts, so no reader races it.
+	PaneOptions [][2]string
 }
 
 // Size is a pane's window in character cells.

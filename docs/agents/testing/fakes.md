@@ -101,7 +101,7 @@ A Copilot chat on the fake: `copilot -p … --output-format json` is a fenced pr
 
 A permission prompt on the fake: a Claude ship's or crew boat's prompt is an `event PermissionRequest` cue run in its pane, answered by a later `event PostToolUse` with the same `tool_input` or refused by an `event Stop`, as in `e2e/permlog_test.go`; `hookAt` runs the hook outside the pane's environment, so it logs nothing. A Copilot prompt is the `permission <decisionSource> <command>` cue, which writes the call and both permission events to `events.jsonl`, followed by a `copilothook agentStop` cue, which the fake gives the session's id.
 
-A Codex ship's pane runs `admiral codex-pane`, which starts the fake `codex` as `app-server --listen unix://<path>` first.
+A Codex ship's or crew boat's pane runs `admiral codex-pane`, which starts the fake `codex` as `app-server --listen unix://<path>` first.
 
 - The fake answers `codex --help` (the wrapper's `--no-daemon` probe) with a line listing `--no-daemon`, unrecorded, and exits 1 at once for that (it records nothing and runs no cues), so the wrapper falls back and the recorded argv may start with `--no-daemon` (`record.codexTUIArgv` strips it).
 - In `internal/codexpane` the fake lists `--no-daemon` in `--help` only with `FAKE_NO_DAEMON=1` and rejects it otherwise, as an old Codex does; `expectPlain` takes whether it was advertised.

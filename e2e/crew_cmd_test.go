@@ -177,9 +177,10 @@ func TestCrew_LaunchSendListCloseAndRestart(t *testing.T) {
 		if _, ok := mate.env["FAKE_CALLER_ONLY"]; ok {
 			t.Errorf("mate has FAKE_CALLER_ONLY: a teammate must not inherit the caller's environment")
 		}
-		if mate.harness != "codex" || len(mate.argv) < 3 || mate.argv[0] != "--fa-codex" ||
-			mate.argv[len(mate.argv)-2] != "--" || mate.argv[len(mate.argv)-1] != "-- second job" ||
-			!has(mate.argv, `tui.notification_method="bel"`) {
+		tui := mate.codexTUIArgv()
+		if mate.harness != "codex" || len(tui) < 3 || tui[0] != "--fa-codex" ||
+			tui[len(tui)-2] != "--" || tui[len(tui)-1] != "-- second job" ||
+			!has(tui, `tui.notification_method="bel"`) {
 			t.Errorf("mate = %s %q, want codex with its dock args, Admiral's -c hook flags, then -- and the prompt", mate.harness, mate.argv)
 		}
 

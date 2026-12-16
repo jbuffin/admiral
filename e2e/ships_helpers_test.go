@@ -609,7 +609,7 @@ func (r record) sessionArgvBase() []string {
 	return r.argv
 }
 
-// codexTUIArgv is a Codex ship's argv past what `admiral codex-pane` puts first: `--remote
+// codexTUIArgv is a Codex ship's or crew boat's argv past what `admiral codex-pane` puts first: `--remote
 // unix://<socket>` when its server came up, `--no-daemon` when it fell back to the plain TUI
 // (the fake's app-server exits at once unless FAKE_APP_SERVER=listen).
 func (r record) codexTUIArgv() []string {

@@ -344,6 +344,8 @@ type CrewSpec struct {
 	Env        map[string]string
 	Command    []string
 	ClientPath string
+	// PaneOptions are set before the harness replaces the placeholder.
+	PaneOptions [][2]string
 }
 
 // StartCrew kills the window when it cannot be started.
@@ -374,6 +376,9 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 	}
 	for _, o := range opts {
 		cmds = append(cmds, []string{"set-option", "-w", "-t", w, Prefix + o[0], o[1]})
+	}
+	for _, o := range spec.PaneOptions {
+		cmds = append(cmds, []string{"set-option", "-p", "-t", pane, Prefix + o[0], o[1]})
 	}
 	paneEnv, err := s.paneEnvArgs(spec.Session, pane)
 	if err != nil {
