@@ -112,6 +112,32 @@ var updateClaude = map[string]any{"fleet": "work", "harness": "claude", "action"
 
 var claudeUpdate = []string{"claude plugin marketplace update jbuffinskills", "claude plugin update jasonbuffin@jbuffinskills"}
 
+func TestAnInstallAnswersAgainstTheLatest(t *testing.T) {
+	install := map[string]any{"fleet": "work", "harness": "claude", "action": "install"}
+	for _, c := range []struct {
+		landed, state string
+		commands      []string
+	}{
+		{"3.8.1", "ok", nil},
+		{"3.8.0", "update-available", []string{"claude plugin marketplace add jbuffin/skills", "claude plugin install jasonbuffin@jbuffinskills"}},
+	} {
+		r := newCmdRig(t, nil, nil)
+		r = newCmdRigWith(t, r, r.installerWriting(c.landed))
+		r.knows("3.8.1")
+		code, body := r.post(install)
+		if code != http.StatusOK || body["state"] != c.state || body["latest"] != "3.8.1" {
+			t.Errorf("install landing %s = %d %v, want 200, %s with latest 3.8.1", c.landed, code, body, c.state)
+		}
+		var want any
+		if c.commands != nil {
+			want = r.byHand("claude", c.commands...)
+		}
+		if !reflect.DeepEqual(body["commands"], want) {
+			t.Errorf("install landing %s: commands = %v, want %v", c.landed, body["commands"], want)
+		}
+	}
+}
+
 func TestUpdateOnAPluginBehindTheLatestBringsItUpToDate(t *testing.T) {
 	r := behind(t)
 	inst := r.installerWriting("3.8.1")

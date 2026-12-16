@@ -369,6 +369,19 @@ func TestAFixThatLeavesThePluginBehindTheLatestFails(t *testing.T) {
 	}
 }
 
+// An install is judged by the minimum version too.
+func TestAFixInstallThatLandsBehindTheLatestIsDone(t *testing.T) {
+	r := newFixRig(t, func(r *cmdrig) commodore.Installer { return r.installerWriting("3.8.0") }, nil)
+	r.knows("3.8.1")
+
+	r.mustStart(`{"harness":"claude"}`)
+	r.finished(1)
+
+	if f := r.record("claude"); f.State != "done" || f.Action != "install" {
+		t.Errorf("fix = %+v, want a done install", f)
+	}
+}
+
 // A switch is judged by the minimum version: landing behind the latest is not a failure.
 func TestASwitchThatLandsBehindTheLatestIsDone(t *testing.T) {
 	r := newFixRig(t, func(r *cmdrig) commodore.Installer { return r.installerWriting("3.8.0") }, nil)

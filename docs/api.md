@@ -257,7 +257,7 @@ A switch installs the harness plugin, then moves the package's loose skill folde
 - `still-loose`: a loose copy still wins after the move, and everything was put back;
 - `unknown-version`: the dock was named, but its Commodore's version can't be read and it is not a loose copy;
 - `command-failed`, `timed-out`, `no-executable` or `unsupported-harness`: a harness command failed, as in the route below. When it is the update that follows a switch, the loose copies stay in `backup` and `steps` end with the commands that undo the switch;
-- `internal`: anything else.
+- `internal`: anything else. That includes an install or update whose commands exited 0 but left the dock not `ok` (for an update, also still behind the latest version); `steps` are the commands to run by hand.
 
 ### `POST /api/launch-orders/commodore` (alias `POST /api/v1/launch-orders/commodore`)
 
