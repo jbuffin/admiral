@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -10,7 +11,7 @@ type arity int
 const (
 	arityOne  arity = iota // exactly one, even if it starts with "-" (the harness does the same)
 	arityMany              // one or more: the following args up to the next that starts with "-"
-	arityAny               // zero or more, the same way
+	arityNone              // a switch
 )
 
 // A single-dash name also takes its value joined (-cKEY=V, -c=KEY=V), a double-dash one after
@@ -20,10 +21,10 @@ type flagRule struct {
 	arity     arity
 	valueFits func(value string, dock []string) bool
 	dockUnset bool
+	// A directory the harness may then write, held to ArgsContext.mayAdd.
+	addsDir bool
 }
 
-// Codex's and copilot's are unreachable until a guard probe passes for them. Copilot's --add-dir
-// and --available-tools can loosen the dock, so settle them before copilot is covered.
 var autopilotRules = map[string][]flagRule{
 	"claude": {
 		{names: []string{"--model"}, arity: arityOne, valueFits: notDashLed},
@@ -33,21 +34,124 @@ var autopilotRules = map[string][]flagRule{
 		{names: []string{"--disallowedTools", "--disallowed-tools"}, arity: arityMany, dockUnset: true},
 		{names: []string{"--permission-mode"}, arity: arityOne, valueFits: noLooserMode},
 	},
+	// Codex refuses a repeated -m, -s or -a.
 	"codex": {
-		{names: []string{"-m", "--model"}, arity: arityOne},
-		{names: []string{"-s", "--sandbox"}, arity: arityOne, valueFits: func(v string, _ []string) bool { return v == "read-only" }},
-		{names: []string{"-c", "--config"}, arity: arityOne, valueFits: func(v string, _ []string) bool {
-			key, _, _ := strings.Cut(v, "=")
-			return configKey(key) == "model_reasoning_effort"
-		}},
+		{names: []string{"-m", "--model"}, arity: arityOne, valueFits: notDashLed, dockUnset: true},
+		{names: []string{"-s", "--sandbox"}, arity: arityOne, valueFits: codexSandbox, dockUnset: true},
+		{names: []string{"-a", "--ask-for-approval"}, arity: arityOne, valueFits: codexApproval, dockUnset: true},
+		{names: []string{"-c", "--config"}, arity: arityOne, valueFits: codexSetting},
+		{names: []string{"--add-dir"}, arity: arityOne, valueFits: notDashLed, addsDir: true},
 	},
 	"copilot": {
-		{names: []string{"--model"}, arity: arityOne},
-		{names: []string{"--reasoning-effort"}, arity: arityOne},
-		{names: []string{"--add-dir"}, arity: arityOne},
-		{names: []string{"--available-tools"}, arity: arityAny},
-		{names: []string{"--deny-tool"}, arity: arityAny},
+		{names: []string{"--model"}, arity: arityOne, valueFits: notDashLed},
+		{names: []string{"--reasoning-effort"}, arity: arityOne, valueFits: notDashLed},
+		{names: []string{"--no-ask-user"}, arity: arityNone},
+		{names: []string{"--allow-all-tools"}, arity: arityNone},
+		{names: []string{"--add-dir"}, arity: arityOne, valueFits: notDashLed, addsDir: true},
+		{names: []string{"--available-tools"}, arity: arityMany, valueFits: copilotTool},
+		{names: []string{"--deny-tool"}, arity: arityMany, valueFits: notDashLed},
 	},
+}
+
+// codexDock is what a codex dock's args say that a boat's must not loosen.
+type codexDock struct {
+	// A profile layers a config file this can't read.
+	profile bool
+	config  map[string]string
+}
+
+func readCodexDock(args []string) codexDock {
+	d := codexDock{config: map[string]string{}}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		var kv string
+		switch {
+		case strings.HasPrefix(a, "-p"), a == "--profile", strings.HasPrefix(a, "--profile="):
+			d.profile = true
+			continue
+		case (a == "-c" || a == "--config") && i+1 < len(args):
+			i++
+			kv = args[i]
+		case strings.HasPrefix(a, "--config="):
+			kv = strings.TrimPrefix(a, "--config=")
+		case strings.HasPrefix(a, "-c"):
+			kv = strings.TrimPrefix(strings.TrimPrefix(a, "-c"), "=")
+		default:
+			continue
+		}
+		key, value, _ := strings.Cut(kv, "=")
+		key = configKey(key)
+		if key == "profile" {
+			d.profile = true
+		}
+		d.config[key] = strings.Trim(strings.TrimSpace(value), `"'`)
+		if key == "sandbox_workspace_write" {
+			if v, set := inlineNetwork(value); set {
+				d.config[codexNetworkKey] = v
+			}
+		}
+	}
+	return d
+}
+
+// allows says whether the dock leaves key unset or sets it to one of values.
+func (d codexDock) allows(key string, values ...string) bool {
+	v, set := d.config[key]
+	return !set || slices.Contains(values, v)
+}
+
+func codexSandbox(v string, dock []string) bool {
+	d := readCodexDock(dock)
+	return v == "read-only" || v == "workspace-write" && !d.profile && d.allows("sandbox_mode", "workspace-write", "danger-full-access")
+}
+
+func codexApproval(v string, dock []string) bool {
+	d := readCodexDock(dock)
+	switch v {
+	case "never":
+		return !d.profile && d.allows("approval_policy")
+	case "on-request":
+		return !d.profile && d.allows("approval_policy", "on-request", "never")
+	}
+	return false
+}
+
+const codexNetworkKey = "sandbox_workspace_write.network_access"
+
+func codexSetting(kv string, dock []string) bool {
+	key, value, _ := strings.Cut(kv, "=")
+	switch configKey(key) {
+	case "model_reasoning_effort", "shell_environment_policy.set.AGENT_TEAM_SECRET_BACKEND":
+		return true
+	case codexNetworkKey:
+		d := readCodexDock(dock)
+		value = strings.TrimSpace(value)
+		return value == "false" || value == "true" && !d.profile && d.allows(codexNetworkKey, "true")
+	}
+	return false
+}
+
+var copilotTools = []string{"bash", "view", "edit", "create", "glob", "grep"}
+
+func copilotTool(v string, dock []string) bool {
+	listed, set := dockTools(dock)
+	return slices.Contains(copilotTools, v) && (!set || slices.Contains(listed, v))
+}
+
+// dockTools is the dock's own --available-tools, spaced or joined with commas.
+func dockTools(dock []string) (tools []string, set bool) {
+	for i := 0; i < len(dock); i++ {
+		if v, ok := strings.CutPrefix(dock[i], "--available-tools="); ok {
+			tools, set = append(tools, strings.Split(v, ",")...), true
+		} else if dock[i] == "--available-tools" {
+			set = true
+			for i+1 < len(dock) && !strings.HasPrefix(dock[i+1], "-") {
+				i++
+				tools = append(tools, dock[i])
+			}
+		}
+	}
+	return tools, set
 }
 
 // A value that starts with "-" would read as a flag if claude's parsing ever changed.
@@ -92,10 +196,17 @@ func dockMode(dock []string) string {
 }
 
 // AutopilotArgs vets `admiral crew launch --arg` for a caller with ADMIRAL_AUTOPILOT=1.
-func AutopilotArgs(harness string, dockArgs []string, args []string) error {
+func AutopilotArgs(ctx ArgsContext, harness string, dockArgs, args []string) error {
 	rules, ok := autopilotRules[harness]
 	if !ok {
 		return fmt.Errorf("--arg is refused: there is no autopilot args allowlist for %s", harness)
+	}
+	// The boat's flags override codex's config.toml, so its settings count as the dock's.
+	unread := ""
+	if harness == "codex" {
+		var fileArgs []string
+		fileArgs, unread = ctx.codexFileArgs()
+		dockArgs = append(fileArgs, dockArgs...)
 	}
 	for i := 0; i < len(args); {
 		a := args[i]
@@ -104,14 +215,15 @@ func AutopilotArgs(harness string, dockArgs []string, args []string) error {
 			return refuseArg(a, "it is not on the autopilot args allowlist")
 		}
 		i++
-		if rule.dockUnset && dockSets(dockArgs, rule.names) {
-			return refuseArg(a, "the dock already sets it")
-		}
 		var values []string
 		if joined {
+			if rule.arity == arityNone {
+				return refuseArg(a, "it takes no value")
+			}
 			values = []string{value}
 		} else {
 			switch rule.arity {
+			case arityNone:
 			case arityOne:
 				if i == len(args) {
 					return refuseArg(a, "it has no value")
@@ -123,17 +235,28 @@ func AutopilotArgs(harness string, dockArgs []string, args []string) error {
 					i++
 				}
 				values = args[start:i]
-				if rule.arity == arityMany && len(values) == 0 {
+				if len(values) == 0 {
 					return refuseArg(a, "it has no value")
 				}
 			}
 		}
 		for _, v := range values {
+			named := a + " " + v
+			if joined {
+				named = a
+			}
+			if rule.dockUnset && dockSets(dockArgs, rule.names) {
+				return refuseArg(named, "the dock already sets it")
+			}
 			if rule.valueFits != nil && !rule.valueFits(v, dockArgs) {
-				if joined {
-					return refuseArg(a, "that value is not allowed")
+				why := "that value is not allowed"
+				if unread != "" {
+					why += " while " + unread + " can't be read"
 				}
-				return refuseArg(a+" "+v, "that value is not allowed")
+				return refuseArg(named, why)
+			}
+			if rule.addsDir && !ctx.mayAdd(harness, v) {
+				return refuseArg(named, "a teammate can't be given that directory")
 			}
 		}
 	}
@@ -163,7 +286,7 @@ func refuseArg(arg, why string) error {
 func dockSets(dock, names []string) bool {
 	for _, a := range dock {
 		for _, n := range names {
-			if a == n || strings.HasPrefix(a, n+"=") {
+			if a == n || strings.HasPrefix(a, n+"=") || !strings.HasPrefix(n, "--") && strings.HasPrefix(a, n) {
 				return true
 			}
 		}

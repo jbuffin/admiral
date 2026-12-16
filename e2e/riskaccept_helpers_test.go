@@ -39,6 +39,17 @@ func acceptRisks(t *testing.T, home string) {
 	}
 }
 
+func (w *world) acceptRisk(fleet, harness string) {
+	w.t.Helper()
+	var ids []string
+	for _, r := range riskaccept.Risks(harness, runtime.GOOS) {
+		ids = append(ids, r.ID)
+	}
+	if _, err := (&riskaccept.Store{Home: w.home}).Accept(fleet, harness, runtime.GOOS, ids, "e2e"); err != nil {
+		w.t.Fatalf("accepting %s's risks in %s: %v", harness, fleet, err)
+	}
+}
+
 func (w *world) withdrawRisks(fleet, harness string) {
 	w.t.Helper()
 	if err := (&riskaccept.Store{Home: w.home}).Withdraw(fleet, harness, runtime.GOOS); err != nil {

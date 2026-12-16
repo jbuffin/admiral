@@ -4,8 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/riskaccept"
 )
 
 func TestCrew_LaunchUnderAutopilot(t *testing.T) {
@@ -96,6 +100,68 @@ func TestCrew_LaunchUnderAutopilot(t *testing.T) {
 		// Without autopilot, the same launches succeed.
 		for _, h := range []string{"codex", "copilot"} {
 			w.expectExit(launch(w, false, "--name", "free-"+h, "--harness", h, "--", "hi"), 0, "--harness "+h+" without autopilot")
+		}
+	})
+
+	t.Run("an accepted copilot boat launches with the teammate flags until the acceptance is withdrawn", func(t *testing.T) {
+		w := w.sub(t)
+		if len(riskaccept.Risks("copilot", runtime.GOOS)) == 0 {
+			t.Skip("copilot has no risks to accept here")
+		}
+		found, err := (&riskaccept.Store{Home: w.home}).State("work", "copilot", runtime.GOOS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if found.Counts {
+				w.acceptRisk("work", "copilot")
+			} else {
+				w.withdrawRisks("work", "copilot")
+			}
+		})
+		w.acceptRisk("work", "copilot")
+
+		team := filepath.Join(w.userHom, ".claude-personal", "teams", "run")
+		scripts := filepath.Join(w.userHom, ".claude-personal", "plugins", "scripts")
+		for _, d := range []string{team, scripts} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		flags := slices.Concat(
+			[]string{"--no-ask-user", "--allow-all-tools", "--available-tools", "bash", "view", "edit", "create", "glob", "grep"},
+			[]string{"--deny-tool", "shell(git push:*)", "shell(gh pr merge:*)", "shell(gh pr create:*)", "shell(gh api:*)", "shell(gh issue:*)"},
+			[]string{"--reasoning-effort", "high", "--add-dir", team, "--add-dir", scripts, "--model", "gpt-5"})
+		boat := func(name string) cliResult {
+			args := []string{"--name", name, "--harness", "copilot"}
+			for _, f := range flags {
+				args = append(args, "--arg", f)
+			}
+			return launch(w, true, append(args, "--", "do it")...)
+		}
+
+		w.expectExit(boat("acc"), 0, "autopilot copilot with the teammate flags")
+		got := w.record(sess + "/crew/acc").argv
+		want := slices.Concat([]string{"--fa-copilot", "--plugin-dir", filepath.Join(w.home, "harness", "copilot")}, flags, []string{"--interactive=do it"})
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("copilot argv = %q, want %q", got, want)
+		}
+
+		live := w.paneOf(sess, "acc")
+		w.withdrawRisks("work", "copilot")
+		before := crewWindows(w)
+		r := boat("acc2")
+		w.expectExit(r, 1, "autopilot copilot after the withdrawal")
+		for _, s := range []string{"copilot", "work", "accepted"} {
+			if !strings.Contains(r.stderr, s) {
+				t.Errorf("stderr = %q, want it to name the missing acceptance (%q)", r.stderr, s)
+			}
+		}
+		if after := crewWindows(w); after != before {
+			t.Errorf("a refused launch left %d new crew windows", after-before)
+		}
+		if now := w.paneOf(sess, "acc"); now != live || now.dead == "1" {
+			t.Errorf("the earlier boat's pane = %+v, want it still live as %+v", now, live)
 		}
 	})
 }

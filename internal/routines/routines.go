@@ -89,7 +89,9 @@ type Routine struct {
 type Store struct {
 	Home   string
 	Fleets func(key string) (config.Fleet, bool)
-	Now    func() time.Time
+	// AllFleets lists every fleet; unset, a routine's --add-dir is refused.
+	AllFleets func() []config.Fleet
+	Now       func() time.Time
 	// ResourceKnown says whether the config names a resource; a Launch naming an unknown one is refused on save.
 	ResourceKnown func(name string) bool
 	// Events lists the kinds a fleet's source can emit; ok is false when the fleet has no such source.
@@ -98,6 +100,13 @@ type Store struct {
 	SourcePlugin func(fleet, source string) (plugin string, ok bool)
 
 	mu sync.Mutex
+}
+
+func (s *Store) allFleets() []config.Fleet {
+	if s.AllFleets == nil {
+		return nil
+	}
+	return s.AllFleets()
 }
 
 func (s *Store) now() time.Time {
@@ -280,7 +289,7 @@ func (s *Store) validateLaunch(f config.Fleet, l Launch, on *On) error {
 	if err := autopilotgate.CheckQuiet(s.Home, f, l.Harness); err != nil {
 		return invalidf("%v", err)
 	}
-	if err := launcher.AutopilotArgs(l.Harness, dock.Args, l.Args); err != nil {
+	if err := launcher.RoutineArgs(s.Home, s.allFleets(), f, dock, l.Args); err != nil {
 		return invalidf("args: %v", err)
 	}
 	if l.Skill != (launcher.Skill{}) {
