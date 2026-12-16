@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, homeSocks, test, type Admiral } from './fixtures';
-import { HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
+import { installSkill, HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
 import { STATION_B, test as twoStations } from './stations';
 import { seedProvenScout } from './crew';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
@@ -797,9 +797,7 @@ test('Hand to Commodore asks a Claude ship for an issue and relaunches it as Com
   await expect(handSheet.getByRole('alert')).toContainText('already being handed');
   await expect(handSheet).toBeVisible();
 
-  const codexCommodore = join(admiral.home, 'identity', 'zulu-codex', 'skills', 'commodore');
-  mkdirSync(codexCommodore, { recursive: true });
-  writeFileSync(join(codexCommodore, 'SKILL.md'), '---\nname: commodore\ndescription: a fake skill\n---\n');
+  installSkill(admiral, 'zulu', 'codex', 'commodore', 'a fake skill');
   const other = await launchShip(admiral, { fleet: 'zulu', harness: 'codex', cues: ['bracketedpaste'] });
   setState(admiral, other, 'working');
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
