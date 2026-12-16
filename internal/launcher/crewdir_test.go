@@ -54,6 +54,10 @@ func newCrewDirRig(t *testing.T, fleetEnv map[string]string) *crewDirRig {
 	exe := writeRecorder(t)
 	dock := func(name string, env map[string]string) config.Harness {
 		e := map[string]string{"REC_FILE": filepath.Join(r.rec, name)}
+		if name == "copilot" {
+			// An empty home, or a Commodore plugin installed on this machine renames a launch's skill.
+			e["COPILOT_HOME"] = t.TempDir()
+		}
 		for k, v := range fleetEnv {
 			e[k] = v
 		}
