@@ -23,7 +23,8 @@ describe('a run that answered 200', () => {
     says(o);
     expect(o).toMatchObject({ tone: 'done', what: 'Commodore is updated to 3.6.0.', worry: 'Nothing to worry about.' });
     expect(o.next).toMatch(/^No action needed\./);
-    expect(o.next).toMatch(/restart/);
+    expect(o.next).toContain('keep the Commodore they started with');
+  expect(o.next).toContain('woken or resumed');
   });
 
   test('an update to ok with no version still reads whole', () => {

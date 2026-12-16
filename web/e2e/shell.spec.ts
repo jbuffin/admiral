@@ -1421,6 +1421,51 @@ test('the update badges sit on their own row above the version, which keeps the 
 });
 
 // A releases server that always names 99.0.0 as the newest, for the update-button journeys below.
+test('the Commodore badge offers the newer release, and Update on the dock clears it', async ({ page, admiral }) => {
+  const contents = '/repos/jbuffin/skills/contents/';
+  const marketplace: Server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === `${contents}.claude-plugin/marketplace.json`) return res.end(JSON.stringify({ plugins: [{ name: 'jasonbuffin', source: './skills' }] }));
+    if (req.url === `${contents}skills/.claude-plugin/plugin.json`) return res.end(JSON.stringify({ version: '3.8.1' }));
+    res.statusCode = 404;
+    return res.end('{}');
+  });
+  await new Promise<void>((done) => marketplace.listen(0, '127.0.0.1', done));
+  try {
+    // One dock only: a second fake dock would have no Commodore, which outranks an update on the badge.
+    const fake = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'e2e', 'fakeharness', 'claude');
+    const userHome = join(admiral.home, 'user-home');
+    const identity = join(admiral.home, 'identity', 'zulu-claude');
+    mkdirSync(userHome, { recursive: true });
+    mkdirSync(join(admiral.home, 'logos'), { recursive: true });
+    writeFileSync(join(admiral.home, 'logos', 'claude.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>');
+    const env = { CLAUDE_CONFIG_DIR: identity, HOME: userHome, FAKE_RECORD_DIR: join(admiral.home, 'rec'), FAKE_CUE: join(admiral.home, 'cue'), FAKE_MARKETPLACE_VERSION: '3.8.1' };
+    admiral.writeConfig({ version: 1, fleets: { zulu: { name: WORK, search_roots: [admiral.home], claude: { executable: fake, env } } } });
+    // The dock starts with 3.8.0, installed before 3.8.1 was published. Only these variables, so no real config home is in reach.
+    for (const args of [['plugin', 'marketplace', 'add', 'jbuffin/skills'], ['plugin', 'install', 'jasonbuffin@jbuffinskills']]) {
+      const seeded = spawnSync(fake, args, { env: { ...env, PATH: process.env.PATH, FAKE_RECORD_DIR: join(admiral.home, 'seed-rec'), FAKE_MARKETPLACE_VERSION: '3.8.0' }, encoding: 'utf8' });
+      expect(seeded.status, seeded.stderr).toBe(0);
+    }
+    await admiral.start({ env: { HOME: userHome, ADMIRAL_COMMODORE_TEST_URL: `http://127.0.0.1:${(marketplace.address() as AddressInfo).port}`, ADMIRAL_COMMODORE_FIRST_CHECK: '200ms' } });
+    // The badge reads once as the page loads, so the check has to have landed first.
+    await expect
+      .poll(async () => ((await (await fetch(`${admiral.url}api/commodore/status`)).json()) as { docks: { latest?: string }[] }).docks[0])
+      .toMatchObject({ installed: '3.8.0', latest: '3.8.1' });
+
+    await page.goto(admiral.url + 'app/');
+    const badge = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Commodore update', exact: true });
+    await badge.tap();
+    const dialog = page.getByRole('dialog', { name: 'Set up Commodore' });
+    await expect(dialog.getByText('Update available: 3.8.0 → 3.8.1', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Update', exact: true }).tap();
+    await expect(dialog.getByText('Up to date', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(badge).toHaveCount(0);
+  } finally {
+    await new Promise((done) => marketplace.close(done));
+  }
+});
+
 async function withReleases(body: (url: string) => Promise<void>) {
   const releases: Server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'application/json');
