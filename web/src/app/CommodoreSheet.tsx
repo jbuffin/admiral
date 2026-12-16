@@ -8,7 +8,7 @@ import { fleetRef } from './fleetAddress';
 import { Flag } from './Flag';
 import { MarkdownView } from './MarkdownView';
 import { usePollUntil } from './hooks/poll';
-import { commodoreAction, commodoreReady } from './launchForm';
+import { commodoreAction } from './launchForm';
 import { CommodoreOutcomeNote, CommodoreRunNotes } from './LaunchCommodoreOffer';
 import { MessageSheet } from './ModuleActions';
 import { go } from './router';
@@ -32,10 +32,11 @@ function names(docks: CommodoreDock[]): string {
   return all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 }
 
-type Issue = 'missing' | 'outdated' | 'loose' | 'unknown';
+type Issue = 'missing' | 'outdated' | 'behind' | 'loose' | 'unknown';
 
 function issueOf(d: CommodoreDock): Issue | null {
-  if (commodoreReady(d.state)) return null;
+  if (d.state === 'ok') return null;
+  if (d.state === 'update-available') return 'behind';
   if (d.state === 'missing' || d.state === 'outdated') return d.state;
   return d.loose ? 'loose' : 'unknown';
 }
@@ -43,6 +44,7 @@ function issueOf(d: CommodoreDock): Issue | null {
 const EXPLAIN: Record<Issue, (docks: CommodoreDock[]) => string> = {
   missing: (docks) => `${names(docks)} ${docks.length > 1 ? "don't" : "doesn't"} have Commodore. Install adds the harness plugin.`,
   outdated: (docks) => `${names(docks)} ${docks.length > 1 ? 'run' : 'runs'} a Commodore older than this Admiral needs, so launches still get the old one. Update brings in the new release.`,
+  behind: (docks) => `A newer Commodore, ${docks[0]!.latest}, is available for ${names(docks)}. Update brings it in; nothing is broken.`,
   loose: (docks) =>
     `${names(docks)} ${docks.length > 1 ? 'load' : 'loads'} Commodore as loose skills, so Admiral can't tell which version runs. Switch to plugin installs the harness plugin and moves the loose skills into a backup.`,
   unknown: (docks) => `Admiral can't read which Commodore version ${names(docks)} ${docks.length > 1 ? 'use' : 'uses'}, so it can't tell what to fix.`,
@@ -54,6 +56,8 @@ function shortState(d: CommodoreDock): string {
       return 'Not installed';
     case 'outdated':
       return `Out of date: ${d.installed}, needs ${d.minimum}`;
+    case 'behind':
+      return `Update available: ${d.installed} → ${d.latest}`;
     case 'loose':
       return 'Loose skills';
     case 'unknown':
@@ -66,6 +70,7 @@ function shortState(d: CommodoreDock): string {
 const IN_MESSAGE: Record<Issue, (d: CommodoreDock) => string> = {
   missing: () => 'is not installed',
   outdated: (d) => `is out of date (${d.installed}, needs ${d.minimum})`,
+  behind: (d) => `is behind the latest version (${d.installed}, latest ${d.latest})`,
   loose: () => 'is loose skills',
   unknown: () => 'is a version Admiral cannot read',
 };
@@ -81,7 +86,7 @@ interface Confirm {
 export function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDock[]; reload: () => Promise<void>; onClose: () => void }) {
   // A row that had an issue since the sheet opened stays, so what became of it can be read.
   const shown = useRef(new Set<string>());
-  for (const d of docks) if (!commodoreReady(d.state) || running(d)) shown.current.add(dockKey(d));
+  for (const d of docks) if (issueOf(d) || running(d)) shown.current.add(dockKey(d));
   const rows = docks.filter((d) => shown.current.has(dockKey(d)));
   const fleets = [...new Set(rows.map((d) => d.fleet))];
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -105,7 +110,7 @@ export function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDoc
         {fleets.map((fleet) => (
           <FleetSection key={fleet} rows={rows.filter((d) => d.fleet === fleet)} all={docks.filter((d) => d.fleet === fleet)} reload={reload} confirm={setConfirm} />
         ))}
-        {docks.every((d) => commodoreReady(d.state)) ? <p class="sheet-sub">Commodore is ready. It is now the default skill in the launch dialog.</p> : null}
+        {docks.every((d) => !issueOf(d)) ? <p class="sheet-sub">Commodore is ready. It is now the default skill in the launch dialog.</p> : null}
         <div class="launch-foot">
           <Button label="Close" variant="primary" onClick={onClose} />
         </div>
@@ -129,7 +134,7 @@ export function CommodoreSheet({ docks, reload, onClose }: { docks: CommodoreDoc
 
 function FleetSection({ rows, all, reload, confirm }: { rows: CommodoreDock[]; all: CommodoreDock[]; reload: () => Promise<void>; confirm: (c: Confirm) => void }) {
   const id = useId();
-  const issues = rows.filter((d) => !commodoreReady(d.state));
+  const issues = rows.filter(issueOf);
   const kinds = [...new Set(issues.map((d) => issueOf(d)!))];
   return (
     <section class="commodore-fleet" aria-labelledby={id}>
@@ -239,7 +244,8 @@ function AskAdmiralBot({ fleet, issues, all, reload, confirm }: { fleet: string;
 }
 
 function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<void> }) {
-  const action = commodoreAction(dock.state);
+  // Only the sheet offers an update to a dock that is merely behind; the launch dialog does not.
+  const action = dock.state === 'update-available' ? 'update' : commodoreAction(dock.state);
   const label = action === 'install' ? 'Install' : 'Update';
   const { run, note, start, read } = useCommodoreRun({ key: dock.fleet }, dock.harness, label);
   // A refusal holds only until the dock has a record it did not have at the press.
@@ -271,7 +277,7 @@ function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<
   let button: ComponentChildren = null;
   if (action) {
     button = <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating Commodore…'} busy={busy} disabled={fixing} onClick={() => void start(action)} />;
-  } else if (dock.loose && !commodoreReady(dock.state)) {
+  } else if (issueOf(dock) === 'loose') {
     button = <Button label="Switch to plugin" disabled={fixing} onClick={switchToPlugin} />;
   }
 
@@ -288,8 +294,9 @@ function DockRow({ dock, reload }: { dock: CommodoreDock; reload: () => Promise<
           <span>{fix!.by === 'AdmiralBot' ? 'Fixing… (started by AdmiralBot)' : 'Fixing…'}</span>
         </p>
       ) : null}
-      {fix?.state === 'done' && commodoreReady(dock.state) ? <FixDone dock={dock} /> : null}
-      {fix?.state === 'failed' && !commodoreReady(dock.state) && !run && !note ? <FixFailed dock={dock} /> : null}
+      {/* A record lasts until Admiral restarts, so a done Update can predate the release the dock is now behind. */}
+      {fix?.state === 'done' && (dock.state === 'ok' || (dock.state === 'update-available' && (fix.action === 'install' || fix.action === 'switch'))) ? <FixDone dock={dock} /> : null}
+      {fix?.state === 'failed' && issueOf(dock) && !run && !note ? <FixFailed dock={dock} /> : null}
       {button}
       {refused && !fixing && refused.before === fix?.started ? <CommodoreOutcomeNote outcome={refused.outcome} /> : null}
       <CommodoreRunNotes run={run} note={note} />

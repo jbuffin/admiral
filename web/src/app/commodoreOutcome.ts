@@ -74,7 +74,7 @@ export function commodoreSucceeded(ask: CommodoreAsk, done: CommodoreDone): Comm
           tone: 'done',
           what: done.version ? `Commodore is updated to ${done.version}.` : 'Commodore is updated.',
           worry: 'Nothing to worry about.',
-          next: 'No action needed. New ships use it; ships already running may keep the version they started with until they restart.',
+          next: 'No action needed. Ships already running keep the Commodore they started with; new launches, and ships woken or resumed, get the new version. Nothing is restarted.',
         };
   }
   const byHand = done.commands?.length ? { commandsLabel: BY_HAND, commands: done.commands } : {};

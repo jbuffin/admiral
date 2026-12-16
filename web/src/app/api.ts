@@ -883,6 +883,8 @@ export interface CommodoreDock {
   state: CommodoreState;
   installed?: string;
   minimum?: string;
+  /** The latest released version, while the station knows one. */
+  latest?: string;
   /** Commodore loads from skill folders, not from the harness plugin. */
   loose?: boolean;
   path?: string;
