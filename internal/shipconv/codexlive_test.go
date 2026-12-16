@@ -210,7 +210,7 @@ func (f *fixture) liveShip(fake *liveFake, withRollout bool) {
 		defer fake.mu.Unlock()
 		return fake.running
 	}
-	f.svc.liveSocket = func(ships.Ship) (string, string) {
+	f.svc.liveSocket = func(ships.Ship, string) (string, string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return fake.sock, f.starts["s"]
@@ -434,7 +434,7 @@ func TestLiveRestartsOnAnotherSocketWhenTheShipsAnswerChanges(t *testing.T) {
 	f.mu.Lock()
 	f.starts["s"] = "'/bin/admiral' 'codex-pane' '--socket' '" + second.sock + "' '--' '/bin/codex' '--fa-codex'"
 	f.mu.Unlock()
-	f.svc.liveSocket = func(ships.Ship) (string, string) {
+	f.svc.liveSocket = func(ships.Ship, string) (string, string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return second.sock, f.starts["s"]
@@ -473,7 +473,7 @@ func TestLiveQuestionPendingOnTheServerTellsTheShipItAsksAndSettles(t *testing.T
 	f.liveShip(fake, false)
 	var mu sync.Mutex
 	var told []bool
-	f.svc.Asking = func(session string, asking bool) {
+	f.svc.Asking = func(_, _ string, asking bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		told = append(told, asking)
