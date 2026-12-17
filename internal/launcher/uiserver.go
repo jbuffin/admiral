@@ -17,7 +17,7 @@ import (
 // Flags that make Copilot a server, or choose how it listens, or are refused beside --ui-server.
 var uiServerConflicts = []string{"--ui-server", "--server", "--headless", "--stdio", "--connect", "--host", "--port"}
 
-// uiServerFlags is what a Copilot ship's observer needs: the server on a loopback port Admiral chose.
+// uiServerFlags is what a Copilot ship's or boat's observer needs: the server on a loopback port Admiral chose.
 // It is nil when the order or the dock already picks a session, a port or a server mode.
 func uiServerFlags(req Request, dock config.Harness, port int) []string {
 	if req.Harness != "copilot" || port <= 0 || choosesSession("copilot", dock.Args) || choosesSession("copilot", req.ExtraArgs) {
@@ -98,7 +98,7 @@ func freeLoopbackPort() (int, bool) {
 	return ln.Addr().(*net.TCPAddr).Port, true
 }
 
-// uiServerLaunchFlags is the flags for a ship launch, or none when the binary does not accept them.
+// uiServerLaunchFlags is the flags for a ship or boat launch, or none when the binary does not accept them.
 func uiServerLaunchFlags(req Request, dock config.Harness, exe string) []string {
 	port, ok := freeLoopbackPort()
 	if !ok {

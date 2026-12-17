@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -162,14 +163,25 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	}
 	argv := append(append([]string{exe}, dock.Args...), flags...)
 	argv = append(argv, req.Args...)
+	var paneOpts [][2]string
 	if req.Harness == "copilot" {
+		// A Request of the boat's own harness and args, so a ship's rules decide what Admiral adds.
+		own := Request{Harness: req.Harness, Dir: dir, ExtraArgs: req.Args}
+		sessionFlags, opts, lerr := anchorLaunch(own, dock, time.Now())
+		if lerr != nil {
+			return lerr
+		}
+		argv = append(argv, sessionFlags...)
+		if len(sessionFlags) > 0 {
+			argv = append(argv, uiServerLaunchFlags(own, dock, exe)...)
+		}
+		paneOpts = opts
 		if req.Prompt != "" {
 			argv = append(argv, "--interactive="+req.Prompt)
 		}
 	} else {
 		argv = appendPrompt(argv, req.Prompt, true)
 	}
-	var paneOpts [][2]string
 	if req.Harness == "codex" {
 		wrapped, opt, err := l.wrapCodex(argv)
 		if err != nil {
