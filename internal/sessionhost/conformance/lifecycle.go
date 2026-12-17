@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,6 +101,30 @@ func lifecycle(t *testing.T, factory Factory, bot string) {
 		}
 		if _, ok := r.cached(s.name); !ok {
 			t.Error("KillPane on the boat took the session with it")
+		}
+	})
+
+	sub(t, "a crew boat's access and launch args are read back unchanged, unknown when none was recorded", factory, bot, func(t *testing.T, r *rig) {
+		s := r.startShip("lead", false)
+		args := []string{"--disallowedTools", "Bash(git *),Edit", "--note", "two\nlines\tand \"quotes\" #{pid}; ';'"}
+		for _, spec := range []sessionhost.PaneSpec{
+			{Name: "recorded", Harness: "claude", Access: "readonly-tools", LaunchArgs: args},
+			{Name: "bare", Harness: "claude"},
+		} {
+			spec.Dir, spec.Env, spec.Command = r.t.TempDir(), clientEnv(), []string{r.bot, r.t.TempDir() + "/gate"}
+			if _, err := r.h.StartPane(r.ctx, s.name, spec); err != nil {
+				t.Fatalf("StartPane(%s): %v", spec.Name, err)
+			}
+		}
+		got := map[string]sessionhost.Crew{}
+		for _, c := range r.mustSession(s.name).Crew {
+			got[c.Name] = c
+		}
+		if c := got["recorded"]; c.Access != "readonly-tools" || !slices.Equal(c.LaunchArgs, args) {
+			t.Errorf("recorded boat = access %q args %q, want readonly-tools %q", c.Access, c.LaunchArgs, args)
+		}
+		if c := got["bare"]; c.Access != "unknown" || len(c.LaunchArgs) != 0 {
+			t.Errorf("bare boat = access %q args %q, want unknown and none", c.Access, c.LaunchArgs)
 		}
 	})
 
