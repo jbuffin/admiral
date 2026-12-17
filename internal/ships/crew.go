@@ -110,7 +110,7 @@ func (s *Service) launchOf(ctx context.Context, session string, b CrewBoat) laun
 	}
 	startCmd, err := s.Host.ReadPaneStartCommand(ctx, b.pane)
 	if err != nil {
-		return launchNone
+		return launchUnbound // as the endpoint binds nothing without it; not kept
 	}
 	read := launchUnbound
 	if _, _, ok := transcriptfs.LaunchRecord(b.Harness, raw, startCmd); ok {
