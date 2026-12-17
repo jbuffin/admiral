@@ -47,6 +47,10 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		{name: "config.toml read-only", harness: "codex", config: `sandbox_mode = "read-only"`, want: ro},
 		{name: "a flag after config.toml", harness: "codex", config: `sandbox_mode = "read-only"`, args: f("-s", "workspace-write"), want: writer},
 		{name: "a read-only flag after config.toml", harness: "codex", config: `sandbox_mode = "workspace-write"`, args: f("-s", "read-only"), want: ro},
+		{name: "-s beats a later -c", harness: "codex", args: f("-c", `sandbox_mode="read-only"`, "-s", "workspace-write"), want: writer},
+		{name: "-s beats an earlier -c", harness: "codex", args: f("-s", "read-only", "-c", `sandbox_mode="workspace-write"`), want: ro},
+		{name: "attached -s", harness: "codex", args: f("-sread-only"), want: ro},
+		{name: "--approve-for-me", harness: "codex", config: `sandbox_mode = "read-only"`, args: f("--approve-for-me"), want: writer},
 		{name: "config.toml profile", harness: "codex", config: `profile = "ro"`, want: unknown},
 		{name: "unreadable config.toml", harness: "codex", config: "not = = toml", want: unknown},
 

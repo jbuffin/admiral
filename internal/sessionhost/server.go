@@ -341,6 +341,8 @@ type CrewSpec struct {
 	Harness    string
 	Dir        string // absolute
 	Role       string // "" when none
+	Access     string // "" when not known
+	LaunchArgs []string
 	Env        map[string]string
 	Command    []string
 	ClientPath string
@@ -373,6 +375,12 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 		{"launched", time.Now().UTC().Format(time.RFC3339)}}
 	if spec.Role != "" {
 		opts = append(opts, [2]string{"role", spec.Role})
+	}
+	if spec.Access != "" {
+		opts = append(opts, [2]string{"access", spec.Access})
+	}
+	if len(spec.LaunchArgs) > 0 {
+		opts = append(opts, [2]string{"launch-args", EncodeLaunchArgs(spec.LaunchArgs)})
 	}
 	for _, o := range opts {
 		cmds = append(cmds, []string{"set-option", "-w", "-t", w, Prefix + o[0], o[1]})

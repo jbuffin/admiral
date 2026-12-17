@@ -360,6 +360,7 @@ func (h *Host) StartPane(ctx context.Context, name string, spec sessionhost.Pane
 	if spec.Role != "" {
 		p.window["role"] = spec.Role
 	}
+	p.window["access"], p.window["launch-args"] = spec.Access, sessionhost.EncodeLaunchArgs(spec.LaunchArgs)
 	for _, o := range spec.PaneOptions {
 		p.opts[o[0]] = o[1]
 	}

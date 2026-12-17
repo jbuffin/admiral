@@ -1,4 +1,5 @@
 import { computed, effect, signal } from '@preact/signals';
+import type { CrewAccess } from './app/api';
 import { config, type HarnessName } from './config';
 import { connectionState, onMessage } from './connection';
 import { FOOTPRINT, INSET, KEEP_OUT, REACH, placeShip, type PlacedShip } from './placement';
@@ -10,6 +11,8 @@ export interface WireCrew {
   dir: string;
   status: 'underway' | 'idle' | 'needs_you' | 'anchored';
   reason?: string;
+  access?: CrewAccess;
+  launch_args?: string[];
   launched: string;
   last_activity?: string;
   exit_code?: number;

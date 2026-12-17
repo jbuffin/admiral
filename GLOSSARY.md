@@ -356,6 +356,10 @@ _Avoid_: brief (that is AdmiralBot's own page), prompt, instructions
 A smaller boat rafted beside a ship: a teammate the ship's skill started with `admiral crew`, in its own window on the session host, which the engineer can board. It may carry a **role** the skill gave it, such as `test-writer`. A crew boat that ended its turn is idle: it waits for its lead, not the engineer.
 _Avoid_: child, worker, sub-ship
 
+**Access**:
+What a crew boat may write, read from the flags it launched with and never from its role: read-only by the OS sandbox, read-only by its tool list alone, writer, or unknown when the flags don't settle it.
+_Avoid_: profile (an avoided word for Fleet), permissions, mode
+
 **Crew member**:
 A named, reusable teammate definition in a fleet or repo: its role, skills, instructions, model, optional harness lock, and when to pick it. A fleet's own crew members live in its crew directory, `$ADMIRAL_HOME/fleets/<fleet key>/crew/`, which every ship of the fleet sees as `ADMIRAL_CREW_DIR`. A crew boat is a crew member at work, and a ship can also be launched as one. The engineer adds a crew member to a ship with **Add crew**, which asks the ship's lead to bring the member on.
 _Avoid_: agent, persona, crew type
