@@ -1,4 +1,5 @@
-import { render, within } from '@testing-library/preact';
+import { fireEvent, render, within } from '@testing-library/preact';
+import type { OrderRef } from './LaunchDialog';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Order, Source } from './api';
 import { OrderPane } from './OrderPane';
@@ -51,10 +52,10 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const calls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
 const ghSources = [{ key: 'gh', plugin: 'github', views: [] }] as unknown as Source[];
 
-const prPane = (over: Partial<OrderRow> = {}, sources: Source[] = ghSources, order: Partial<Order> = {}) => {
+const prPane = (over: Partial<OrderRow> = {}, sources: Source[] = ghSources, order: Partial<Order> = {}, onLaunch: (ref: OrderRef) => void = () => undefined) => {
   const o = { id: 'acme/api#7', title: 'Fix it', url: PR_URL, pr: { state: 'OPEN', review: '', checks: '', mergeable: '', conflicts: false }, ...order } as Order;
   const row = { key: 'gh:acme/api#7', source: 'gh', order: o, reason: '', state: '', needsYou: false, inView: true, launchable: true, ...over } as OrderRow;
-  return render(<OrderPane row={row} sources={sources} now={Date.now()} heading={false} onLaunch={() => undefined} />);
+  return render(<OrderPane row={row} sources={sources} now={Date.now()} heading={false} onLaunch={onLaunch} />);
 };
 const serve = (res: () => Response) => vi.stubGlobal('fetch', vi.fn(async () => res()));
 
@@ -175,13 +176,13 @@ describe('the ships on an order', () => {
     await loadStations();
   });
 
-  async function entry(name: string, on: Ship) {
+  async function entry(name: string, on: Ship, onLaunch?: (ref: OrderRef) => void) {
     stubStations();
     await loadStations();
     expect(hasPairedStation()).toBe(true);
     thisStation.value = SELF;
     ships.value = [on];
-    const view = prPane({}, []);
+    const view = prPane({}, [], {}, onLaunch);
     const link = within(view.getByRole('list', { name: 'Ships on this order' })).getByRole('link', { name: new RegExp(`^${name}`) });
     return { view, link, li: link.closest('li')! };
   }
@@ -197,5 +198,27 @@ describe('the ships on an order', () => {
     expect(li.querySelector('.station-pill')!.textContent).toContain('Studio');
     expect(link.getAttribute('href')).toBe(`/app/stations/${STUDIO}/ships/r-1`);
     expect(view.queryByRole('button', { name: /merge/i })).toBeNull();
+  });
+
+  test.each([
+    ["only another station's own ship", false, STUDIO],
+    ["this station's ship", true, SELF],
+  ])('Launch with %s on the order skips the claim confirm: %s', async (_who, skips, station) => {
+    const onLaunch = vi.fn<(ref: OrderRef) => void>();
+    const { view } = await entry('Holder', ship(station, 's-1', 'Holder', { url: PR_URL }), onLaunch);
+    fireEvent.click(view.getByRole('button', { name: 'Launch another ship' }));
+    expect(!!onLaunch.mock.calls[0]![0].anyway).toBe(skips);
+  });
+
+  test("Launch on a stack with only another station's own ship keeps the claim confirm", () => {
+    const layer = (n: number) => ({ id: `acme/api#${n}`, title: `Layer ${n}`, url: `https://github.com/acme/api/pull/${n}` }) as Order;
+    const rowOf = (order: Order, stackRow: boolean) => ({ key: `gh:${order.id}`, source: 'gh', order, reason: '', state: '', needsYou: false, inView: true, launchable: true, stackRow }) as OrderRow;
+    thisStation.value = SELF;
+    ships.value = [ship(STUDIO, 'r-1', 'Faraway', { url: layer(8).url })];
+    const group = { row: rowOf(layer(7), true), children: [rowOf(layer(8), false)] } as unknown as ViewGroup;
+    const onLaunch = vi.fn<(ref: OrderRef) => void>();
+    const view = render(<OrderPane row={group.row} group={group} sources={[]} now={Date.now()} heading={false} onLaunch={onLaunch} />);
+    fireEvent.click(view.getByRole('button', { name: 'Launch another ship' }));
+    expect(onLaunch.mock.calls[0]![0].anyway).toBeFalsy();
   });
 });
