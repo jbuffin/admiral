@@ -10,7 +10,7 @@ import (
 	"github.com/jbuffin/admiral/internal/conversation"
 )
 
-// nextCall reads past the client's other calls to its next one of method.
+// nextCall returns the client's next call of method, giving an empty result to any recovery call ahead of it.
 func (p *wirePeer) nextCall(method string) map[string]any {
 	p.t.Helper()
 	for {
@@ -18,8 +18,13 @@ func (p *wirePeer) nextCall(method string) map[string]any {
 		if m == nil {
 			p.t.Fatalf("the client never sent %s", method)
 		}
-		if m["method"] == method {
+		switch m["method"] {
+		case method:
 			return m
+		case "session.ui.snapshot", "session.permissions.pendingRequests":
+			p.send(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{}})
+		default:
+			p.t.Fatalf("the client sent %v, want %s", m, method)
 		}
 	}
 }
