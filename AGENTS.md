@@ -62,6 +62,7 @@ A pull request's checks are the gate: every one is green on its head commit befo
 | `playwright-1`, `playwright-2`, `playwright-3` | every Playwright journey, in three shards |
 | `macos-test` | build, lint and every unit test |
 | `macos-e2e` | `make e2e-critical`: the Go e2e, the packaging checks and the `@critical` journeys |
+| `windows` | `go build ./...` and the `internal/fsguard` tests on `windows-2025`: a first step toward Windows PR CI, not all of it |
 
 A red check is a bug. Fix it at its cause, in this PR or in one that merges first. A rerun is never the fix, and "pre-existing" or "unrelated" doesn't make it mergeable.
 
