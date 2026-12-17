@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { call as request, conversationUrl, shipUrl, SLOW_TIMEOUT_MS, type ConversationPage, type Item } from './api';
+import { call as request, conversationUrl, relayBudget, shipUrl, SLOW_TIMEOUT_MS, type ConversationPage, type Item } from './api';
 import type { AnswerCard } from './answerCard';
 import { usePollUntil } from './hooks/poll';
 import { hasConversationAdapter } from './conversationGate';
@@ -8,7 +8,7 @@ import { Icon } from './Icon';
 import type { Conversation } from './conversation';
 import { MarkdownView } from './MarkdownView';
 import { QuestionCall } from './QuestionCall';
-import { otherStation, shipKey, type ShipAddress } from './shipAddress';
+import { shipKey, type ShipAddress } from './shipAddress';
 import { resetLabel, timedBubbles } from './chat';
 import { MessageTime } from './MessageTime';
 import { blocksOf, capOutput, roundLabel, roundNote, toolRowLabel, workingLabel } from './turns';
@@ -188,8 +188,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
     sending.current = true;
     setTapped(choice);
     setError('');
-    // Above the relay's wait, so its station-named error arrives first.
-    const res = await request('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, { timeoutMs: otherStation(ship) ? SLOW_TIMEOUT_MS + 30_000 : SLOW_TIMEOUT_MS });
+    const res = await request('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }));
     if (res.ok) return;
     // A 409 says the pane has left this prompt; after any other failure it may still be waiting.
     if (res.status === 409) return setGone(key);
