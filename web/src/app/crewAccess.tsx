@@ -1,17 +1,35 @@
-import type { ComponentChildren } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import type { CrewAccess, CrewBoat } from './api';
 import { chipState, killedWords } from './flotilla';
 import { reasonWords } from './inboxRow';
 
-export const ACCESS: Record<CrewAccess, { word: string; how: string; line: string }> = {
-  'readonly-sandbox': { word: 'Read-only', how: 'OS sandbox', line: 'Read-only: the OS sandbox stops it writing files.' },
-  'readonly-tools': { word: 'Read-only', how: 'tool list only', line: 'Read-only by its tool list. No OS sandbox.' },
-  writer: { word: 'Writes', how: 'can edit files and run commands', line: 'Can edit files and run commands.' },
-  unknown: { word: 'Unknown', how: 'Admiral can’t tell from its flags', line: 'Admiral can’t tell its access from its flags.' },
+const ACCESS: Record<CrewAccess, { word: string; how: string; line: string; readOnly: boolean }> = {
+  'readonly-sandbox': { word: 'Read-only', how: 'OS sandbox', line: 'Read-only: the OS sandbox stops it writing files.', readOnly: true },
+  'readonly-tools': { word: 'Read-only', how: 'tool list only', line: 'Read-only by its tool list. No OS sandbox.', readOnly: true },
+  writer: { word: 'Writes', how: 'can edit files and run commands', line: 'Can edit files and run commands.', readOnly: false },
+  unknown: { word: 'Unknown', how: 'Admiral can’t tell from its flags', line: 'Admiral can’t tell its access from its flags.', readOnly: false },
 };
 
+const READING_ROLES = new Set(['reviewer', 'security-reviewer', 'brief-checker', 'triager', 'fix-checker']);
+
 // A peer station's value arrives unchecked, and an older one sends none.
-export const accessOf = (b: Pick<CrewBoat, 'access'>): CrewAccess => (b.access && Object.hasOwn(ACCESS, b.access) ? b.access : 'unknown');
+const accessOf = (b: Pick<CrewBoat, 'access'>): CrewAccess => (b.access && Object.hasOwn(ACCESS, b.access) ? b.access : 'unknown');
+
+/** How a boat's access reads. A flagged boat is a role that only reads, launched so that it can write. */
+export function accessView(b: Pick<CrewBoat, 'role' | 'access'>) {
+  const access = accessOf(b);
+  const view = { ...ACCESS[access], flagged: access === 'writer' && READING_ROLES.has(b.role ?? '') };
+  if (!view.flagged) return view;
+  return { ...view, how: `a ${b.role} launched as a writer`, line: `Can write: launched without read-only flags, though its role is ${b.role}.` };
+}
+
+export function accessSummary(crew: CrewBoat[]): string {
+  const readOnly = crew.filter((b) => accessView(b).readOnly).length;
+  const unknown = crew.filter((b) => accessOf(b) === 'unknown').length;
+  const parts = [`${crew.length} crew ${crew.length === 1 ? 'boat' : 'boats'}`, `${readOnly} read-only`, `${crew.length - readOnly - unknown} can write`];
+  if (unknown) parts.push(`${unknown} unknown`);
+  return parts.join(' · ');
+}
 
 type StateFields = Pick<CrewBoat, 'status' | 'reason' | 'exit_code' | 'exit_signal'>;
 
@@ -49,7 +67,17 @@ export function LaunchDetail({ boat }: { boat: LaunchFields }) {
   const open = gaps(boat);
   return (
     <>
-      {boat.launch_args?.length ? <code class="crew-flags">{boat.launch_args.join(' ')}</code> : null}
+      {boat.launch_args?.length ? (
+        // One element per argument, so a value holding a space still reads as one.
+        <p class="crew-flags">
+          {boat.launch_args.map((a, i) => (
+            <Fragment key={i}>
+              {i > 0 ? ' ' : null}
+              <code>{a}</code>
+            </Fragment>
+          ))}
+        </p>
+      ) : null}
       {open.length ? (
         <ul class="crew-gaps">
           {open.map((g, i) => (

@@ -1,5 +1,5 @@
 import type { Ship } from './api';
-import { agentRows } from './agents';
+import { agentRows, crewInOrder } from './agents';
 import { clockTime } from './chat';
 import { CrewRoster } from './CrewRoster';
 
@@ -11,8 +11,8 @@ const Stamp = ({ at }: { at: string }) => (
 export function AgentsTab({ ship }: { ship: Ship }) {
   const rows = agentRows(ship);
   if (rows.length === 0) return <p class="agents-empty">No crew, subagents or background tasks yet</p>;
-  const others = rows.filter((r) => !r.key.startsWith('boat:'));
-  const boats = rows.flatMap((r) => ship.crew?.find((b) => r.key === `boat:${b.name}`) ?? []);
+  const others = rows.filter((r) => !r.boat);
+  const boats = crewInOrder(ship);
   return (
     <div class="agents-tab">
       {boats.length ? <CrewRoster crew={boats} /> : null}

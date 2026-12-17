@@ -1185,9 +1185,11 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .crew-dot.working { background: var(--color-ok); }
 .crew-dot.needs { background: var(--color-needs); }
 .crew-dot.error { background: var(--color-err); }
-.crew-flags { display: block; font-family: var(--font-mono); font-size: var(--font-size-mono); overflow-wrap: anywhere; }
+.crew-flags { margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
+.crew-flags code { padding: 1px 4px; border-radius: 4px; background: var(--color-sel); font-family: var(--font-mono); font-size: var(--font-size-mono); white-space: pre-wrap; }
 .crew-gaps { margin: 6px 0 0; padding-left: 18px; font-size: var(--font-size-meta); color: var(--color-text2); }
 .access-strip { display: flex; flex: none; align-items: flex-start; gap: 10px; max-height: 40%; overflow-y: auto; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); background: var(--color-panel); }
+.access-strip.readonly { border-color: var(--color-ok); }
 .access-strip.flagged { border-color: var(--color-needs-line); background: var(--color-needs-bg); }
 .access-text { flex: 1; min-width: 0; }
 .access-text p { margin: 0; overflow-wrap: anywhere; }

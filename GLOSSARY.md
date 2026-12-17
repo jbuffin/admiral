@@ -509,7 +509,7 @@ What a ship, crew boat or AdmiralBot and the engineer said and did in a harness 
 _Avoid_: transcript (the harness's file), log, chat (AdmiralBot's), history
 
 **Agents tab**:
-A ship's fourth tab beside Conversation, Terminal and PR: the list of its crew boats, subagents, agent-team teammates and background tasks, running first, then finished newest first, labeled with the running count. "Agents" is the product's name for the tab and doesn't make "agent" a synonym for Crew member. Finished entries stay for the life of the ship's lead session.
+A ship's fourth tab beside Conversation, Terminal and PR: a roster of its crew boats, each with its harness, access and state, then the list of its subagents, agent-team teammates and background tasks, each part running first, then finished newest first, labeled with the running count. "Agents" is the product's name for the tab and doesn't make "agent" a synonym for Crew member. Finished entries stay for the life of the ship's lead session.
 _Avoid_: using "agent" for a crew member
 
 **Background task**:

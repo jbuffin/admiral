@@ -426,7 +426,6 @@ test('a ship launched in a checkout names its folder as its repo, and a flotilla
   const agents = viewPanel(page);
   await expect(agents.getByRole('row').filter({ hasText: 'reviewer' })).toHaveCount(1);
   await expect(agents.getByRole('row').filter({ hasText: 'Teammate' })).toHaveCount(1);
-  await expect(agents.getByRole('listitem').filter({ hasText: 'Crew boat' })).toHaveCount(0);
   await expect(agents.getByRole('listitem').filter({ hasText: 'Plan' })).toContainText(/running/i);
   await expect(agents.getByRole('listitem').filter({ hasText: 'Explore' })).toContainText(/finished/i);
   await expect(agents.getByRole('listitem').filter({ hasText: 'bdevsrv1' })).toContainText('Background shell');

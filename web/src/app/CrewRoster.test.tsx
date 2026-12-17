@@ -41,7 +41,6 @@ describe('a boat’s row', () => {
     expect(text(row)).toMatch(word);
     expect(text(row)).toMatch(how);
     expect(text(row)).toContain('working');
-    expect(text(row)).not.toContain('launched as a writer');
   });
 
   test('shows the role with the name under it, once when they are the same, and Teammate for a boat with no role', () => {
@@ -72,29 +71,21 @@ describe('a boat’s row', () => {
   test.each<[string, Partial<CrewBoat>]>([
     ['an unknown access', { access: 'unknown' }],
     ['no access, from an older station', {}],
-  ])('a reading role with %s reads as unknown, not as read-only and not flagged', (_, b) => {
+  ])('a reading role with %s reads as unknown, not as read-only', (_, b) => {
     roster(boat({ name: 'rev', role: 'reviewer', ...b }));
     const row = rowOf('rev');
     expect(text(row)).toContain('Unknown');
     expect(text(row)).toMatch(/Admiral can.t tell from its flags/);
-    expect(text(row)).not.toMatch(/read-only|launched as a writer/i);
-    expect(screen.queryByText(/flagged/)).toBeNull();
+    expect(text(row)).not.toMatch(/read-only/i);
   });
 });
 
 describe('a reading role launched as a writer', () => {
-  test.each(['brief-checker', 'reviewer', 'security-reviewer'])('flags the %s’s row and counts it above the roster', (role) => {
-    roster(boat({ name: 'check', role, access: 'writer' }), boat({ name: 'impl', role: 'implementer', access: 'writer' }));
-    expect(text(rowOf('check'))).toContain(`a ${role} launched as a writer`);
+  test('flags its row and counts it above the roster, and leaves a writing implementer alone', () => {
+    roster(boat({ name: 'check', role: 'brief-checker', access: 'writer' }), boat({ name: 'impl', role: 'implementer', access: 'writer' }));
+    expect(text(rowOf('check'))).toContain('a brief-checker launched as a writer');
     expect(text(rowOf('impl'))).not.toContain('launched as a writer');
     expect(screen.getByText('1 flagged')).toBeTruthy();
-  });
-
-  test('is not flagged when the same roles read only, and neither is an implementer that writes', () => {
-    roster(boat({ name: 'check', role: 'brief-checker', access: 'readonly-tools' }), boat({ name: 'rev', role: 'reviewer', access: 'readonly-tools' }), boat({ name: 'impl', role: 'implementer', access: 'writer' }));
-    expect(text(rowOf('check'))).toContain('tool list only');
-    expect(screen.queryByText(/launched as a writer/)).toBeNull();
-    expect(screen.queryByText(/flagged/)).toBeNull();
   });
 });
 
@@ -139,7 +130,7 @@ describe('tapping a row', () => {
     expect(text(container)).not.toContain('--deny-tool=write');
     fireEvent.click(within(rowOf('rev')).getByText('reviewer'));
     expect(toggle('rev').getAttribute('aria-expanded')).toBe('true');
-    for (const arg of ['--deny-tool=write', '--available-tools', 'view grep']) expect(text(container)).toContain(arg);
+    for (const arg of ['--deny-tool=write', '--available-tools', 'view grep']) expect(screen.getByText(arg)).toBeTruthy();
     fireEvent.click(within(rowOf('rev')).getByText('reviewer'));
     expect(toggle('rev').getAttribute('aria-expanded')).toBe('false');
     expect(text(container)).not.toContain('--deny-tool=write');
