@@ -15,7 +15,7 @@ export function AccessStrip({ boat }: { boat: CrewBoat }) {
         <p>
           <strong>{chipLabel(boat)}</strong>
           {` on ${harnessName(boat.harness)} · `}
-          <span class={`crew-dot ${state.tone}`} />
+          <span class={`roster-dot ${state.tone}`} />
           {state.words}
         </p>
         <p class="access-line">{access.line}</p>

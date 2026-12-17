@@ -16,49 +16,49 @@ function BoatRow({ boat, now, open, toggle }: { boat: CrewBoat; now: number; ope
   const who = (
     <>
       <strong>{label}</strong>
-      {boat.name !== label ? <span class="crew-sub">{boat.name}</span> : null}
+      {boat.name !== label ? <span class="roster-sub">{boat.name}</span> : null}
     </>
   );
   // The roles are explicit because Safari drops table semantics once the rows are stacked on a phone.
   return (
     <>
-      <tr role="row" class={`crew-row${access.flagged ? ' flagged' : ''}${expandable ? ' expandable' : ''}`} onClick={expandable ? toggle : undefined}>
+      <tr role="row" class={`roster-row${access.flagged ? ' flagged' : ''}${expandable ? ' expandable' : ''}`} onClick={expandable ? toggle : undefined}>
         <td role="cell">
           {expandable ? (
-            <button type="button" class="crew-who" aria-expanded={open}>
+            <button type="button" class="roster-who" aria-expanded={open}>
               <span class={`fold-chevron${open ? ' open' : ''}`}>
                 <Icon name="chevron" size={14} />
               </span>
               <span>{who}</span>
             </button>
           ) : (
-            <div class="crew-who">
+            <div class="roster-who">
               <span>{who}</span>
             </div>
           )}
         </td>
         <td role="cell">
-          <span class="crew-harness">
+          <span class="roster-harness">
             <Flag harness={boat.harness} size="row" />
             {harnessName(boat.harness)}
           </span>
         </td>
         <td role="cell">
-          <span class="crew-access">{access.word}</span>
-          <span class="crew-sub">{access.how}</span>
+          <span class={`roster-access${access.readOnly ? ' readonly' : ''}`}>{access.word}</span>
+          <span class="roster-sub">{access.how}</span>
         </td>
         <td role="cell">
-          <span class={`crew-dot ${state.tone}`} />
+          <span class={`roster-dot ${state.tone}`} />
           {state.words}
           {boat.last_activity ? (
-            <time class="crew-sub" dateTime={boat.last_activity}>
+            <time class="roster-sub" dateTime={boat.last_activity}>
               {relativeTime(boat.last_activity, now)}
             </time>
           ) : null}
         </td>
       </tr>
       {open && expandable ? (
-        <tr role="row" class="crew-detail">
+        <tr role="row" class="roster-detail">
           <td role="cell" colSpan={4}>
             <LaunchDetail boat={boat} />
           </td>
@@ -74,12 +74,12 @@ export function CrewRoster({ crew }: { crew: CrewBoat[] }) {
   const now = useNow();
   const warnings = crew.filter((b) => accessView(b).flagged).length;
   return (
-    <div class="crew-roster">
-      <p class="crew-summary">
+    <div class="roster">
+      <p class="roster-summary">
         {accessSummary(crew)}
-        {warnings ? <span class="crew-pill">{`${warnings} flagged`}</span> : null}
+        {warnings ? <span class="roster-pill">{`${warnings} flagged`}</span> : null}
       </p>
-      <table role="table" class="crew-table" aria-label="Crew boats">
+      <table role="table" class="roster-table" aria-label="Crew boats">
         <thead role="rowgroup">
           <tr role="row">
             {['Boat', 'Harness', 'Access', 'State'].map((h) => (

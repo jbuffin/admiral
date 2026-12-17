@@ -69,7 +69,7 @@ export function LaunchDetail({ boat }: { boat: LaunchFields }) {
     <>
       {boat.launch_args?.length ? (
         // One element per argument, so a value holding a space still reads as one.
-        <p class="crew-flags">
+        <p class="roster-flags">
           {boat.launch_args.map((a, i) => (
             <Fragment key={i}>
               {i > 0 ? ' ' : null}
@@ -79,7 +79,7 @@ export function LaunchDetail({ boat }: { boat: LaunchFields }) {
         </p>
       ) : null}
       {open.length ? (
-        <ul class="crew-gaps">
+        <ul class="roster-gaps">
           {open.map((g, i) => (
             <li key={i}>{g}</li>
           ))}
