@@ -124,9 +124,10 @@ function Card({ title, children }: { title: string; children?: preact.ComponentC
 const cardKey = (c: AnswerCard) => (c.kind === 'permission' ? `p:${c.reason}:${c.call?.id ?? ''}` : c.kind === 'question' ? `q:${c.reason}:${c.item}` : c.kind);
 
 export function AnswerCardView({ card, ship, crew, openTerminal }: { card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void }) {
-  // Which button was tapped; it stays busy until the card goes.
+  // Which button was tapped; it stays busy until the card goes or the answer fails.
   const [tapped, setTapped] = useState<string | null>(null);
   const [gone, setGone] = useState<string | null>(null);
+  const [error, setError] = useState('');
   // Set before the first re-render, so a double tap sends once.
   const sending = useRef(false);
   const key = cardKey(card);
@@ -135,6 +136,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
     sending.current = false;
     setTapped(null);
     setGone(null);
+    setError('');
   }, [key]);
   if (card.kind === 'none' || gone === key) return null;
   if (card.kind === 'not_started')
@@ -156,8 +158,14 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
     if (sending.current) return;
     sending.current = true;
     setTapped(choice);
+    setError('');
     const res = await post('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
-    if (!res.ok) setGone(key);
+    if (res.ok) return;
+    // A 409 says the pane has left this prompt; after any other failure it may still be waiting.
+    if (res.status === 409) return setGone(key);
+    sending.current = false;
+    setTapped(null);
+    setError(res.error);
   };
   if (card.kind === 'permission') {
     const tool = card.call?.tool;
@@ -166,6 +174,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
       <Card title={`${card.tool} needs your permission`}>
         {input ? <pre class="approve-input">{input}</pre> : null}
         {tool && (input ? tool.summary && tool.summary !== input : true) ? <p class="muted approve-note">{tool.summary ?? tool.name}</p> : null}
+        {error ? <p class="alert" role="alert">{error}</p> : null}
         <Actions class="card-actions">
           <Button label="Allow once" busy={tapped === 'allow'} pending={['ship', shipKey(ship), 'allow', crew ?? '']} onClick={() => send('allow', { card: 'permission', reason: card.reason, choice: 'allow' })} />
           <Button label="Deny" busy={tapped === 'deny'} pending={['ship', shipKey(ship), 'deny', crew ?? '']} onClick={() => send('deny', { card: 'permission', reason: card.reason, choice: 'deny' })} />
