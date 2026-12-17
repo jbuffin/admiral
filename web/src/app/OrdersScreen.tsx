@@ -20,8 +20,8 @@ import { sheetIssues } from './makeCampaign';
 import { Sheet } from './Sheet';
 import { LaunchForm, type OrderRef } from './LaunchDialog';
 import { sourcesForFleet } from './launchForm';
-import { boxState, type BoxState, chainGroupCanStack, chainGroupLine, checkedUrls, FOR_YOU, forYou, headerTime, groupRowActions, isIssueTab, issuesLabel, launchRef, newCampaignRefs, newCampaignSearch, selectableRows, selectAfterChoose, selection, orderRef, parentNote, refreshBusy, refreshedLine, refreshTarget, repoOptions, sourceName, stackGroupLine, stackLaunchRef, tabs, viewErrors, viewGroups, viewRows, type OrderRow, type SelectState, type ViewGroup } from './ordersView';
-import { linkSourceStack, refreshSource, sourceAddress } from './api';
+import { boxState, type BoxState, chainGroupCanStack, chainGroupLine, checkedUrls, defaultTab, defaultTarget, FOR_YOU, forYou, headerTime, groupRowActions, isIssueTab, issuesLabel, launchRef, newCampaignRefs, newCampaignSearch, openTab, selectableRows, selectAfterChoose, selection, orderRef, parentNote, refreshBusy, refreshedLine, refreshTarget, repoOptions, sourceName, stackGroupLine, stackLaunchRef, tabs, viewErrors, viewGroups, viewRows, type OrderRow, type SelectState, type ViewGroup } from './ordersView';
+import { linkSourceStack, refreshSource, setDefaultTab, sourceAddress } from './api';
 import { StackSheet } from './StackSheet';
 import { go, loc } from './router';
 import { emptyLine, surfaceById } from './surfaces';
@@ -240,7 +240,7 @@ function Group({ id, title, rows, phone, muted, chosen, onOpen, onLaunch, onAgai
   );
 }
 
-const tabOf = () => new URLSearchParams(loc.value.search).get('tab') ?? FOR_YOU;
+const tabOf = () => new URLSearchParams(loc.value.search).get('tab');
 
 export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }) {
   const now = useNow();
@@ -255,15 +255,24 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
   const [again, setAgain] = useState<{ ship: Ship; kind: 'rereview'; url: string } | { ship: Ship; kind: 'fix' } | { ship: Ship; kind: 'wake'; pr?: MooredPR; stack?: string } | null>(null);
   const list = fleet ? sourcesForFleet(fleetSources.value, activeFleetAddress.value) : [];
   const all = tabs(list);
-  const id = all.some((t) => t.id === tabOf()) ? tabOf() : (all[0]?.id ?? FOR_YOU);
+  const home = defaultTab(list, all);
+  const id = openTab(list, all, tabOf());
   const choose = (next: string) => {
     const q = new URLSearchParams(fleetSearch.value);
-    if (next !== FOR_YOU) q.set('tab', next);
+    if (next !== home) q.set('tab', next);
     setQuery('');
     setRepo('');
     setError('');
     setPick(selectAfterChoose(pick, next, activeFleetRef.value ?? ''));
     go('/app/orders', q.size ? `?${q}` : '', true);
+  };
+  const homeTarget = id === home ? null : defaultTarget(list, id);
+  const makeDefault = async () => {
+    const source = homeTarget ? sourceAddress(list, homeTarget.source, activeFleetAddress.value) : null;
+    if (!source || !homeTarget) return;
+    setError('');
+    const r = await setDefaultTab(source, homeTarget.tab);
+    if (!r.ok) setError(r.error);
   };
   const time = headerTime(list, id);
   const target = refreshTarget(list, id);
@@ -362,6 +371,11 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
               {target ? (
                 <Button variant="quiet" icon class="orders-refresh" label="Refresh now" busyLabel="Refreshing" busy={refreshBusy(list, id, busy)} onClick={refresh}>
                   <Icon name="refresh" size={16} />
+                </Button>
+              ) : null}
+              {homeTarget ? (
+                <Button variant="quiet" class="orders-default" label="Make default" onClick={makeDefault}>
+                  Make default
                 </Button>
               ) : null}
               {issueTab ? (

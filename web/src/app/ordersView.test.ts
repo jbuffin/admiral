@@ -6,7 +6,7 @@ import type { RowAction } from './moored';
 import { stackBarLine } from './prTab';
 import { selectedRow, withSelectedOrder } from './orderDetail';
 import { parseExpanded } from './expandedParents';
-import { boxState, chainGroupCanStack, chainGroupLine, checkedUrls, filterRows, forYou, groupRowActions, headerTime, isIssueTab, issuesLabel, keepChecked, launchRef, newCampaignRefs, newCampaignSearch, orderRef, parentNote, refreshedLine, refreshTarget, repoName, repoOptions, selectableRows, selectAfterChoose, selection, stackGroupLine, stackLaunchLines, tabs, viewGroups, viewRows, withoutParentNote } from './ordersView';
+import { boxState, chainGroupCanStack, chainGroupLine, checkedUrls, defaultTab, defaultTarget, filterRows, forYou, groupRowActions, headerTime, isIssueTab, issuesLabel, keepChecked, launchRef, newCampaignRefs, newCampaignSearch, openTab, orderRef, parentNote, refreshedLine, refreshTarget, repoName, repoOptions, selectableRows, selectAfterChoose, selection, stackGroupLine, stackLaunchLines, tabs, viewGroups, viewRows, withoutParentNote } from './ordersView';
 import type { OrderRow, SelectState } from './ordersView';
 
 const NOW = Date.parse('2026-11-14T12:00:00Z');
@@ -1411,5 +1411,56 @@ describe('chain groups in a view tab', () => {
     const rows = forYou([gh([view('my-prs', 'My PRs', mine.map((o) => ({ ...o, pr: pr({ conflicts: true }) })))])], NOW).needsYou;
     expect(rows.map((r) => r.order.id)).toEqual(['acme/api#41', 'acme/api#42', 'acme/api#43']);
     expect(rows.some((r) => r.chainRow)).toBe(false);
+  });
+});
+
+describe('the tab Orders opens on', () => {
+  const lin = (over: Partial<Source> = {}) => plugin('lin', 'Linear', [view('triage', 'Triage', []), view('mine', 'Mine', [])], over);
+  const ghSrc = (over: Partial<Source> = {}) => gh([view('assigned-to-me', 'Assigned to me', []), view('my-prs', 'My PRs', [])], over);
+  const open = (srcs: Source[], fromUrl: string | null = null) => openTab(srcs, tabs(srcs), fromUrl);
+
+  it('is For you when no source saved a default', () => {
+    expect(open([ghSrc(), lin()])).toBe('for-you');
+  });
+
+  it('is the saved default of a GitHub source or a plugin source', () => {
+    expect(open([ghSrc({ default_tab: 'my-prs' }), lin()])).toBe('gh/my-prs');
+    expect(open([ghSrc(), lin({ default_tab: 'mine' })])).toBe('lin/mine');
+    expect(open([lin({ default_tab: 'triage' })])).toBe('lin/triage');
+  });
+
+  it('takes GitHub\'s explicit For you over a plugin\'s default', () => {
+    expect(open([lin({ default_tab: 'mine' }), ghSrc({ default_tab: 'for-you' })])).toBe('for-you');
+  });
+
+  it('falls back to For you when the saved tab is gone', () => {
+    expect(open([ghSrc({ default_tab: 'deleted-view' })])).toBe('for-you');
+    const hidden = ghSrc({ default_tab: 'my-prs', tabs: [{ id: 'for-you', title: 'For you' }, { id: 'assigned-to-me', title: 'Assigned to me' }] });
+    expect(open([hidden])).toBe('for-you');
+  });
+
+  it('falls back to the first tab when For you is hidden too', () => {
+    const src = ghSrc({ default_tab: 'gone', tabs: [{ id: 'my-prs', title: 'My PRs' }, { id: 'assigned-to-me', title: 'Assigned to me' }] });
+    expect(open([src])).toBe('gh/my-prs');
+  });
+
+  it('is the URL\'s tab when it names one, whatever the default', () => {
+    const srcs = [ghSrc({ default_tab: 'my-prs' }), lin()];
+    expect(open(srcs, 'lin/triage')).toBe('lin/triage');
+    expect(open(srcs, 'for-you')).toBe('for-you');
+    expect(open(srcs, 'lin/nope')).toBe('gh/my-prs');
+    expect(defaultTab(srcs, tabs(srcs))).toBe('gh/my-prs');
+  });
+
+  it('is saved on the source that owns the tab', () => {
+    const srcs = [ghSrc(), lin()];
+    expect(defaultTarget(srcs, 'lin/mine')).toEqual({ source: 'lin', tab: 'mine' });
+    expect(defaultTarget(srcs, 'gh/my-prs')).toEqual({ source: 'gh', tab: 'my-prs' });
+    expect(defaultTarget(srcs, 'for-you')).toEqual({ source: 'gh', tab: 'for-you' });
+  });
+
+  it('goes back to For you without a GitHub source by clearing the source that holds the default', () => {
+    expect(defaultTarget([lin({ default_tab: 'mine' })], 'for-you')).toEqual({ source: 'lin', tab: '' });
+    expect(defaultTarget([lin()], 'for-you')).toBeNull();
   });
 });

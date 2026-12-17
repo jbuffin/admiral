@@ -600,6 +600,8 @@ export const fetchSettings = (key: string) => call<{ name: string; settings: Rec
 export const saveSource = (key: string, body: { name?: string; fleet?: string; settings?: Record<string, unknown> }) => call<Source>('PUT', ownSrc(key), body);
 export const restartSource = (key: string) => call<unknown>('POST', `${ownSrc(key)}/restart`);
 /** Asks the source to search again now; the new answer arrives with the usual stream. */
+/** Makes a view the tab Orders opens on; the server clears the fleet's other sources' default, and an empty tab clears this one's. */
+export const setDefaultTab = (s: SourceAddress, tab: string) => call<{ tab: string }>('PUT', src(s, '/default-tab'), { tab });
 export const refreshSource = (s: SourceAddress) => call<unknown>('POST', src(s, '/refresh'));
 /** Asks the plugin to rebuild its page now; the new page arrives as a page version bump. */
 export const refreshModulePage = (s: SourceAddress) => call<unknown>('POST', src(s, '/page/refresh'));
@@ -1140,6 +1142,8 @@ export interface Source {
   views: OrderView[];
   /** A GitHub source's visible views in tab order, For you included. */
   tabs?: { id: string; title: string }[];
+  /** The view id Orders opens on when its URL names no tab; absent when the source sets none. */
+  default_tab?: string;
 }
 export interface Resource {
   name: string;

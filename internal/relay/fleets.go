@@ -91,6 +91,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "sources/{key}/page/refresh"},
 	{method: http.MethodPost, name: "sources/{key}/search-count"},
 	{method: http.MethodPost, name: "sources/{key}/connection/check"},
+	{method: http.MethodPut, name: "sources/{key}/default-tab"},
 	{method: http.MethodPut, name: "sources/{key}/orders/{id}"},
 	{method: http.MethodDelete, name: "sources/{key}/orders/{id}"},
 	{method: http.MethodGet, name: "plugins/{name}/icon", icon: true},
