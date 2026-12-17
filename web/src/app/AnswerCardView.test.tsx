@@ -48,7 +48,7 @@ test.each([
 ])('an answer that gets %i from another station says why and keeps the card to try again', async (status, error) => {
   const calls = stub(status, error);
   const station = 'b'.repeat(32);
-  render(<AnswerCardView card={permission(`unreached-${status}`)} ship={{ station, session: 'card-away' }} openTerminal={() => undefined} />);
+  render(<AnswerCardView card={permission(`unreached-${status}`)} ship={{ station, session: `card-away-${status}` }} openTerminal={() => undefined} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
 
@@ -58,7 +58,7 @@ test.each([
   await waitFor(() => expect(again.getAttribute('aria-busy')).not.toBe('true'));
   fireEvent.click(again);
   await waitFor(() => expect(calls).toHaveLength(2));
-  expect(calls[1].path).toBe(`/api/v1/stations/${station}/ships/card-away/answer`);
+  expect(calls[1].path).toBe(`/api/v1/stations/${station}/ships/card-away-${status}/answer`);
 });
 
 test('a prompt Admiral cannot answer shows the terminal card, and its button opens the terminal', () => {
