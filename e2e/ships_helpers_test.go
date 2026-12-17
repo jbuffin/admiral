@@ -609,6 +609,16 @@ func (r record) sessionArgvBase() []string {
 	return r.argv
 }
 
+// boatArgvBase is a Copilot crew boat's argv without the --session-id Admiral puts right before the prompt.
+func (r record) boatArgvBase(t *testing.T) []string {
+	t.Helper()
+	n := len(r.argv)
+	if n < 3 || r.argv[n-3] != "--session-id" || !uuidRe.MatchString(r.argv[n-2]) {
+		t.Fatalf("copilot argv = %q, want --session-id <uuid> right before the prompt", r.argv)
+	}
+	return slices.Concat(r.argv[:n-3], r.argv[n-1:])
+}
+
 // codexTUIArgv is a Codex ship's or crew boat's argv past what `admiral codex-pane` puts first: `--remote
 // unix://<socket>` when its server came up, `--no-daemon` when it fell back to the plain TUI
 // (the fake's app-server exits at once unless FAKE_APP_SERVER=listen).

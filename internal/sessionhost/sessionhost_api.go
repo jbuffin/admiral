@@ -164,6 +164,8 @@ type Ops interface {
 	Paste(ctx context.Context, pane PaneID, text string, keepLF bool) error
 	// ReadSessionOption is the session's own value, "" when unset, whatever a pane of it holds.
 	ReadSessionOption(ctx context.Context, session, name string) (string, error)
+	// ReadSessionEnv is the variable's value in a window the session opens now, "" when that window has none.
+	ReadSessionEnv(ctx context.Context, session, name string) (string, error)
 	// PasteMessage pastes text as one bracketed paste, then presses Enter.
 	PasteMessage(ctx context.Context, pane PaneID, text string) error
 	// SendBytes puts raw into the pane input byte for byte, as a terminal sends it.

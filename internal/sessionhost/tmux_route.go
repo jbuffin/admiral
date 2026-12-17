@@ -518,6 +518,15 @@ func (o tmuxOps) ReadSessionOption(ctx context.Context, session, name string) (s
 	return value, o.whileLost(socket, err)
 }
 
+func (o tmuxOps) ReadSessionEnv(ctx context.Context, session, name string) (string, error) {
+	socket, err := o.holder(ctx, session)
+	if err != nil {
+		return "", err
+	}
+	value, err := o.server(socket).ReadSessionEnv(ctx, session, name)
+	return value, o.whileLost(socket, err)
+}
+
 func (o tmuxOps) PasteMessage(ctx context.Context, id PaneID, text string) error {
 	server, socket, pane, err := o.at(ctx, id)
 	if err != nil {

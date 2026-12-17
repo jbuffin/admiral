@@ -215,6 +215,19 @@ func (h *Host) ReadSessionOption(ctx context.Context, name, option string) (stri
 	return strings.TrimSpace(s.opts[option]), nil
 }
 
+func (h *Host) ReadSessionEnv(ctx context.Context, name, variable string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.usable(ctx); err != nil {
+		return "", err
+	}
+	s, err := h.named(name)
+	if err != nil {
+		return "", err
+	}
+	return s.env[variable], nil
+}
+
 func (h *Host) ReadPaneSession(ctx context.Context, id sessionhost.PaneID) (found sessionhost.PaneSession, err error) {
 	err = h.onPaneTarget(ctx, id, func(s *session, asked *pane) {
 		found.Session, _, _, _ = h.find(id)
@@ -311,7 +324,7 @@ func (h *Host) StartSession(ctx context.Context, spec sessionhost.SessionSpec) (
 		}
 	}
 	p := h.newPane(spec.Dir, slices.Clone(spec.Argv))
-	s := &session{opts: map[string]string{}, anchored: spec.Anchor, panes: []*pane{p}}
+	s := &session{opts: map[string]string{}, env: maps.Clone(spec.Env), anchored: spec.Anchor, panes: []*pane{p}}
 	for _, o := range spec.Options {
 		s.opts[o[0]] = o[1]
 	}

@@ -33,6 +33,10 @@ func (o *shipOps) ReadSessionOption(_ context.Context, _, name string) (string, 
 	return o.options[name], nil
 }
 
+func (o *shipOps) ReadSessionEnv(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
 func (o *shipOps) ReadSession(context.Context, string) (sessionhost.Session, error) {
 	return sessionhost.Session{}, nil
 }

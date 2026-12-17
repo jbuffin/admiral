@@ -2,6 +2,8 @@ package conformance
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -106,6 +108,22 @@ func ops(t *testing.T, factory Factory, bot string) {
 		r.until("cat printed the one line abcd, echoed and printed", func() bool { return r.lines(s.pane, "abcd") == 2 })
 		if got := r.lines(s.pane, "ab") + r.lines(s.pane, "cd"); got != 0 {
 			t.Errorf("%d lines read ab or cd alone: the first paste pressed Enter", got)
+		}
+	})
+
+	sub(t, "ReadSessionEnv reads what a window of the session would start with", factory, bot, func(t *testing.T, r *rig) {
+		if _, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: "senv", Dir: t.TempDir(),
+			Env: map[string]string{"CONF_SET": "a b=c", "PATH": os.Getenv("PATH")}, Unset: []string{"CONF_UNSET"},
+			Argv: []string{r.bot, filepath.Join(t.TempDir(), "gate")}}); err != nil {
+			t.Fatalf("StartSession: %v", err)
+		}
+		for name, want := range map[string]string{"CONF_SET": "a b=c", "CONF_UNSET": "", "CONF_ABSENT": ""} {
+			if got, err := r.h.ReadSessionEnv(r.ctx, "senv", name); err != nil || got != want {
+				t.Errorf("ReadSessionEnv(%q) = %q, %v; want %q", name, got, err, want)
+			}
+		}
+		if _, err := r.h.ReadSessionEnv(r.ctx, "nobody", "CONF_SET"); !errors.Is(err, sessionhost.ErrNoSession) {
+			t.Errorf("ReadSessionEnv on a missing session = %v, want ErrNoSession", err)
 		}
 	})
 
