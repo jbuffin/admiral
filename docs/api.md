@@ -1050,7 +1050,7 @@ Each boat in a ship's `crew` list carries `role` (the `--role` it was launched w
 
 ### `GET /api/v1/ships/<ship>/crew/<name>/conversation[?before=<id>]`
 
-The same body, states and paging as a ship's conversation. The file is the transcript path the boat's hooks recorded (ADR 0021), read fresh from its pane on each request. A Claude Code, Codex or Copilot boat with no path recorded yet (a Copilot boat's is recorded at its first `agentStop`) reads `none`. An anchored (exited) boat stays readable until it is closed. An unknown ship or boat is `404`, and so is a boat that was closed.
+The same body, states and paging as a ship's conversation. A Copilot boat's file is the one its launch recorded on its pane, held to the session in its start command as a ship's is, so it is read before the first turn ends. Otherwise the file is the transcript path the boat's hooks recorded (ADR 0021). Both are read fresh from the pane on each request. A boat with neither yet reads `none`. An anchored (exited) boat stays readable until it is closed. An unknown ship or boat is `404`, and so is a boat that was closed.
 
 A boat has no `--session-id` of ours to check the path against, and a boat writes the path itself, so the only limit is the one every transcript read has (ADR 0019): the file must be a regular file under the boat's fleet's `<config dir>/projects/` (Copilot: `<copilot home>/session-state/<id>/events.jsonl`; Codex: `<Codex home>/sessions/`) with no symlink on the way, else `unreadable`. A boat may therefore show any transcript in its fleet's `projects/` or `session-state/`, including another session's. Binding a boat to its own session is follow-up issue #357.
 
