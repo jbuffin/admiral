@@ -200,3 +200,17 @@ func TestAFleetsAdmiralBotListsTheCrossedShipsItLaunchedOnAnotherStationAndNoOth
 		t.Errorf("fleet work's AdmiralBot lists %v, want none: key alone doesn't match across stations", got)
 	}
 }
+
+func TestAnOlderStationsCrewBoatReadsUnknownAccess(t *testing.T) {
+	got := Decode([]json.RawMessage{json.RawMessage(`{"crew":[{"name":"mate"}]}`)})
+
+	out, err := json.Marshal(got[0].Crew[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"access":"unknown"`, `"launch_args":[]`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("boat = %s, want %s", out, want)
+		}
+	}
+}

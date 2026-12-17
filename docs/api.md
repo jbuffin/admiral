@@ -1051,7 +1051,7 @@ Each boat in a ship's `crew` list carries `role` (the `--role` it was launched w
 It also always carries `access`, what the boat may write, and `launch_args`, the flags it was read from: the dock's `args` then the `--arg` values (with a member's model flag), up to a bare `--`, as a JSON array of strings (`[]` when none). Neither holds the prompt, env values or Admiral's own hook flags. `access` comes from those flags, never from `role`, and for Codex also from the boat's `config.toml`:
 
 - `readonly-sandbox`: Codex with a `read-only` sandbox (`-s`, or `sandbox_mode`).
-- `readonly-tools`: Claude Code with `Edit` in `--disallowedTools`, or Copilot with `--deny-tool=write` and an `--available-tools` list without `write`, `edit` and `create`.
+- `readonly-tools`: Claude Code with an `Edit` rule, bare or with a path pattern, in `--disallowedTools`, or Copilot with `--deny-tool=write` and an `--available-tools` list without `write`, `edit` and `create`.
 - `writer`: anything else the rule can read.
 - `unknown`: flags it can't settle (Claude `--settings`, a Codex profile or unreadable `config.toml`), a harness with no rule, or a boat launched before access was recorded.
 

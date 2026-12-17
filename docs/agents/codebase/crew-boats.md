@@ -17,7 +17,7 @@ Crew boats (teammates): the CLI, tmux options, the lead rule, subagent marks, op
   - A held `Stop` is never re-evaluated: that lead shows underway until its own next hook. A dead pane keeps its state and never counts.
   - Each tmux read the hook makes has a 2 s deadline; a crew pane whose state read fails counts as having no state, so it falls to the launch-window check.
   - Claude's `background_tasks` rule runs first and the crew is read only when `Stop` would otherwise write `needs_you`; a failed crew read writes `needs_you` `stop`.
-  - `@admiral-role` is a crew tail field of the row (before the subagents, which stay last), and `parseCrew` reads it only if it matches `launcher.CrewName`.
+  - `@admiral-role` is a crew tail field of the row (before the subagents), and `parseCrew` reads it only if it matches `launcher.CrewName`.
   - `@admiral-crew-transcript` (ADR 0021) is the next tail field, a **pane** option (the other crew record fields are window options): `crewTranscriptCall` (`internal/cli/hook.go`) appends `if -F -t <pane> '#{!=:#{@admiral-crew-name},}' "set -p …"` last (`sessionhost.CrewGateFormat`: a bare name format would read a boat named `0` as false; the call is skipped unless the pane matches `^%[0-9]+$`) in the event's one tmux call, Claude Code and Codex from `transcript_path` on any event, Copilot from `transcriptPath` on a lead `agentStop`.
   - `parseCrew` re-checks it with `sessionhost.ValidCrewTranscriptPath` (`ValidTranscriptPath` plus valid UTF-8, no control (C0/C1), bidi or line/paragraph separator character, and none of `'`, `"`, `\`, `` ` ``, `$`, `#`, `;`, `{`, `}`) and `Crew.Transcript` feeds `crew list --json`'s `transcript`.
     - Admiral never reads the file.
