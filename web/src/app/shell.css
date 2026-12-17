@@ -1165,6 +1165,34 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .agent-row.running .agent-state { color: var(--color-ok); }
 .agent-row.finished .agent-state { color: var(--color-muted); }
 .agents-empty { margin: 0; color: var(--color-muted); }
+.agents-tab { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; overflow-y: auto; }
+.agents-tab > * { flex: none; }
+
+/* ---- crew roster and access strip ---- */
+.crew-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 4px; color: var(--color-text2); }
+.crew-pill { padding: 1px 10px; border: 1px solid var(--color-needs-line); border-radius: 999px; background: var(--color-needs-bg); color: var(--color-needs); font-size: var(--font-size-meta); font-weight: 600; }
+.crew-table { width: 100%; border-collapse: collapse; }
+.crew-table th { padding: 4px 8px; border-bottom: 1px solid var(--color-line2); text-align: left; font-size: var(--font-size-meta); font-weight: 600; color: var(--color-muted); }
+.crew-table td { padding: 8px; border-bottom: 1px solid var(--color-line2); vertical-align: top; overflow-wrap: break-word; }
+.crew-row.expandable { cursor: pointer; }
+.crew-row.flagged { background: var(--color-needs-bg); }
+.crew-row.flagged .crew-access, .crew-row.flagged .crew-access + .crew-sub { color: var(--color-needs); }
+.crew-who { display: flex; align-items: center; gap: 6px; min-height: var(--shape-min-touch-target); padding: 0; text-align: left; }
+.crew-sub { display: block; font-size: var(--font-size-meta); font-weight: 400; color: var(--color-muted); }
+.crew-harness { display: inline-flex; align-items: center; gap: 8px; }
+.crew-access { font-weight: 600; }
+.crew-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--color-muted); }
+.crew-dot.working { background: var(--color-ok); }
+.crew-dot.needs { background: var(--color-needs); }
+.crew-dot.error { background: var(--color-err); }
+.crew-flags { display: block; font-family: var(--font-mono); font-size: var(--font-size-mono); overflow-wrap: anywhere; }
+.crew-gaps { margin: 6px 0 0; padding-left: 18px; font-size: var(--font-size-meta); color: var(--color-text2); }
+.access-strip { display: flex; flex: none; align-items: flex-start; gap: 10px; max-height: 40%; overflow-y: auto; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); background: var(--color-panel); }
+.access-strip.flagged { border-color: var(--color-needs-line); background: var(--color-needs-bg); }
+.access-text { flex: 1; min-width: 0; }
+.access-text p { margin: 0; overflow-wrap: anywhere; }
+.access-line { font-size: var(--font-size-meta); color: var(--color-text2); }
+.access-strip summary { min-height: var(--shape-min-touch-target); line-height: var(--shape-min-touch-target); font-size: var(--font-size-meta); color: var(--color-accent); cursor: pointer; }
 
 /* ---- stack bar and per-PR sub-tabs ---- */
 .pr-tab { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -1534,6 +1562,10 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
 .phone .ship-usage { margin: 0; }
 .phone .flotilla { padding-bottom: 6px; }
 .phone .view-panel { padding-top: 8px; }
+.phone .crew-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.phone .crew-table, .phone .crew-table tbody, .phone .crew-detail, .phone .crew-detail td { display: block; }
+.phone .crew-row { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--color-line2); }
+.phone .crew-row td { border-bottom: 0; }
 
 /* On the phone a message box sits on the tab bar, which already clears the home indicator. */
 .phone :is(.chat-panel, .peek-panel) { padding-bottom: 6px; }

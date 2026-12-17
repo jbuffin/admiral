@@ -1,4 +1,4 @@
-import type { Ship } from './api';
+import type { CrewBoat, Ship } from './api';
 
 export interface AgentRow {
   key: string;
@@ -16,6 +16,11 @@ const KIND_LABEL: Record<string, string> = {
   shell: 'Background shell',
   monitor: 'Background monitor',
 };
+
+const READING_ROLES = new Set(['reviewer', 'security-reviewer', 'brief-checker', 'triager', 'fix-checker']);
+
+/** A role that only reads, launched so that it can write. */
+export const flagged = (b: Pick<CrewBoat, 'role' | 'access'>): boolean => b.access === 'writer' && READING_ROLES.has(b.role ?? '');
 
 // A finished boat has no end time, so its last activity (else its launch) stands in for it.
 const finishedAt = (r: AgentRow & { at: string }): number => Date.parse(r.at) || 0;

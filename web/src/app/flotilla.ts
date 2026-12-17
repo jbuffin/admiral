@@ -25,12 +25,14 @@ export function flotilla(ship: Pick<Ship, 'name' | 'crew'>): Chip[] {
   return [{ crew: null, label: ship.name, state: 'ship' }, ...ship.crew.map((b): Chip => ({ crew: b.name, label: chipLabel(b), state: chipState(b) }))];
 }
 
+export const killedWords = (signal: string): string => `Killed (${signal})`;
+
 export function boatBoxState(b: Pick<CrewBoat, 'status' | 'exit_code' | 'exit_signal' | 'reason'>): BoxState {
   if (b.status === 'needs_you' && b.reason === 'not_started') return { enabled: false, note: NOT_STARTED_BOX_NOTE };
   const state = chipState(b);
   if (state === 'running') return { enabled: true };
   if (state === 'finished') return { enabled: false, note: 'Finished, read only' };
-  if (b.exit_code === null && b.exit_signal) return { enabled: false, note: `Killed (${b.exit_signal}), read only` };
+  if (b.exit_code === null && b.exit_signal) return { enabled: false, note: `${killedWords(b.exit_signal)}, read only` };
   return { enabled: false, note: 'Exited with error, read only' };
 }
 

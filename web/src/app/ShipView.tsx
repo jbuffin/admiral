@@ -11,6 +11,9 @@ import { ShipInboxCue, ShipInboxRail } from './ShipInboxRail';
 import { DraftingLine } from './DraftingLine';
 import { Composer, InterruptButton, useComposer, type Target } from './Composer';
 import { boatBoxState, chipState, flotilla } from './flotilla';
+import { AccessStrip } from './AccessStrip';
+import { Flag } from './Flag';
+import { harnessName } from './harnessName';
 import { Icon } from './Icon';
 import { PRTab } from './ShipPRs';
 import { AgentsTab } from './AgentsTab';
@@ -175,7 +178,7 @@ export function UsageRow({ ship }: { ship: ShipAddress }) {
 }
 
 /** One chip for the ship and one per boat. A boat's chip stays after it exits and says how it ended. */
-function Flotilla({ ship, picked, pick }: { ship: Ship; picked: string | null; pick: (crew: string | null) => void }) {
+export function Flotilla({ ship, picked, pick }: { ship: Ship; picked: string | null; pick: (crew: string | null) => void }) {
   const chips = flotilla(ship);
   const group = useRef<HTMLDivElement>(null);
   // The picked chip's "finished" or "error" word, which appears after the pick, must not sit cut off at the row's edge.
@@ -192,14 +195,17 @@ function Flotilla({ ship, picked, pick }: { ship: Ship; picked: string | null; p
   };
   return (
     <div role="radiogroup" aria-label="Flotilla" class="flotilla" ref={group}>
-      {chips.map((c, i) => (
-        <button key={c.crew ?? ''} type="button" role="radio" aria-checked={c.crew === picked} tabIndex={c.crew === picked ? 0 : -1} class={`chip ${c.state}`} onClick={() => pick(c.crew)} onKeyDown={(e) => move(e, i)}>
-          <Icon name={c.crew === null ? 'ships' : 'crew'} size={16} />
-          <span class="chip-label">{c.label}</span>
-          {c.crew !== null ? <span class="chip-name">{c.crew}</span> : null}
-          {c.state === 'finished' ? <span class="chip-state">finished</span> : c.state === 'error' ? <span class="chip-state">error</span> : null}
-        </button>
-      ))}
+      {chips.map((c, i) => {
+        const harness = ship.crew.find((b) => b.name === c.crew)?.harness;
+        return (
+          <button key={c.crew ?? ''} type="button" role="radio" aria-checked={c.crew === picked} tabIndex={c.crew === picked ? 0 : -1} class={`chip ${c.state}`} onClick={() => pick(c.crew)} onKeyDown={(e) => move(e, i)}>
+            {harness === undefined ? <Icon name="ships" size={16} /> : <Flag harness={harness} size="row" label={harnessName(harness)} />}
+            <span class="chip-label">{c.label}</span>
+            {c.crew !== null ? <span class="chip-name">{c.crew}</span> : null}
+            {c.state === 'finished' ? <span class="chip-state">finished</span> : c.state === 'error' ? <span class="chip-state">error</span> : null}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -344,6 +350,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
       <div role="tabpanel" id="view-panel" aria-labelledby={`tab-${tab}`} class={`view-panel${tab === 'Terminal' ? ' terminal' : ''}`}>
         {tab === 'Conversation' ? (
           <>
+            {boat ? <AccessStrip boat={boat} /> : null}
             <div class="convo-area">
               {moored && !(conv.state === 'ok' && conv.items.length > 0) ? (
                 mooredCard
