@@ -411,5 +411,5 @@ test('on the phone, the New view card fits the screen, its controls are tall eno
   await add.scrollIntoViewIfNeeded();
   await expectReachable(page, add);
   await touchTap(page, add);
-  await expect.poll(() => stored().at(-1)).toEqual({ title: 'Assigned issues', query: 'is:open is:issue assignee:@me' });
+  await expect.poll(() => stored().at(-1)).toEqual({ id: 'assigned-issues', title: 'Assigned issues', query: 'is:open is:issue assignee:@me' });
 });

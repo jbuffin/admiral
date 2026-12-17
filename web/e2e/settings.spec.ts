@@ -374,7 +374,7 @@ test('a new view from the builder saves the search it shows, and its count match
 
   await card.getByRole('button', { name: 'Add view', exact: true }).click();
   await expect(card).toHaveCount(0);
-  await expect.poll(() => storedViews(admiral, 'gh').at(-1)).toEqual({ title: 'Approved and ready to merge', query: 'is:open is:pr author:@me review:approved' });
+  await expect.poll(() => storedViews(admiral, 'gh').at(-1)).toEqual({ id: 'approved-and-ready-to-merge', title: 'Approved and ready to merge', query: 'is:open is:pr author:@me review:approved' });
   await expect(viewRows(page).last()).toContainText('Approved and ready to merge');
   await expect(viewRows(page).last()).toContainText('Open PRs you wrote');
 
@@ -395,7 +395,7 @@ test('a new view from the builder saves the search it shows, and its count match
   await newViewCard(page).getByRole('button', { name: 'Add view', exact: true }).click();
   const hideNew = viewRows(page).last().getByRole('switch');
   await hideNew.click();
-  await expect.poll(() => storedViews(admiral, 'gh').at(-1)).toEqual({ title: 'Mentions me', query: 'is:open mentions:@me', hidden: true });
+  await expect.poll(() => storedViews(admiral, 'gh').at(-1)).toEqual({ id: 'mentions-me', title: 'Mentions me', query: 'is:open mentions:@me', hidden: true });
   await expect(hideNew).toHaveAttribute('aria-checked', 'false');
   await page.reload();
   await expect(viewRows(page)).toHaveCount(6);
@@ -455,7 +455,7 @@ test('the New view card shows a failed search count and still saves it, and a ha
   await field.fill('is:open is:pr label:"by hand"');
   await add.click();
   await expect(card).toHaveCount(0);
-  await expect.poll(() => storedViews(admiral, 'gh').at(-1)).toEqual({ title: 'Broken but mine', query: 'is:open is:pr label:"by hand"' });
+  await expect.poll(() => storedViews(admiral, 'gh').at(-1)).toEqual({ id: 'broken-but-mine', title: 'Broken but mine', query: 'is:open is:pr label:"by hand"' });
 
   // A search that fails to count still saves.
   await views.getByRole('button', { name: '+ New view', exact: true }).click();
