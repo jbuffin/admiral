@@ -122,8 +122,11 @@ func readsButCannotReply(t *testing.T, set func(codexlive.Config) codexlive.Conf
 	if id := nextID(ctx, t, c); string(id) != `"req-2"` {
 		t.Errorf("next request id = %s, want the stream to go on after a refused reply", id)
 	}
-	if got := f.responses(t, c); len(got) != 0 {
-		t.Errorf("server got %v, want nothing written for a refused reply", got)
+	got := f.responses(t, c)
+	methods, _ := f.seen()
+	handshake := []string{"initialize", "initialized", "thread/loaded/list", "thread/resume"}
+	if !reflect.DeepEqual(methods, handshake) {
+		t.Errorf("client sent %v (responses %v), want only the handshake", methods, got)
 	}
 }
 
