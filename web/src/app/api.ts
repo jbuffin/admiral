@@ -250,9 +250,14 @@ export interface Agent {
   end?: string;
 }
 
+export type CrewAccess = 'readonly-sandbox' | 'readonly-tools' | 'writer' | 'unknown';
+
 export interface CrewBoat {
   name: string;
   role?: string;
+  /** What it may write, from its launch flags; a station that doesn't say leaves it out, which reads as unknown. */
+  access?: CrewAccess;
+  launch_args?: string[];
   conversation: boolean;
   harness: string;
   dir?: string;

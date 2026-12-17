@@ -2,6 +2,7 @@ package sessionhost
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -62,11 +63,62 @@ type Crew struct {
 	LastActivity time.Time // zero before the boat's first hook
 	Transcript   string    // the pane's @admiral-crew-transcript when valid (ADR 0021), else empty
 	Role         string    // the @admiral-role the launcher gave it, empty when none or not a valid role
+	Access       string    // what it may write, one of the Access values; AccessUnknown when none was recorded
+	LaunchArgs   []string  // the dock's and the caller's flags it launched with
 	PaneID       string
 	WindowID     string
 	ExitStatus   int    // valid when State is CrewAnchored and Signal is empty
 	Signal       string // the signal that killed the pane, e.g. "kill"; then there is no exit status
 }
+
+// What a crew boat may write, as the launcher read it from the boat's flags.
+const (
+	AccessReadonlySandbox = "readonly-sandbox"
+	AccessReadonlyTools   = "readonly-tools"
+	AccessWriter          = "writer"
+	AccessUnknown         = "unknown"
+)
+
+// CrewAccessValue is a recorded access as read back: option text is untrusted.
+func CrewAccessValue(recorded string) string {
+	switch recorded {
+	case AccessReadonlySandbox, AccessReadonlyTools, AccessWriter:
+		return recorded
+	}
+	return AccessUnknown
+}
+
+// EncodeLaunchArgs is JSON, which holds no tab or newline to split a row; "" when there are none.
+func EncodeLaunchArgs(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(args) // a string slice always marshals
+	return string(b)
+}
+
+// DecodeLaunchArgs is nil for anything EncodeLaunchArgs did not write.
+func DecodeLaunchArgs(recorded string) []string {
+	var args []string
+	if json.Unmarshal([]byte(recorded), &args) != nil {
+		return nil
+	}
+	return args
+}
+
+// LaunchArgsFit says whether one tmux command can record args on a boat.
+func LaunchArgsFit(args []string) bool {
+	return CommandSize(windowOption("@4294967295", launchArgsOption, EncodeLaunchArgs(args))) <= maxCommand
+}
+
+func windowOption(window, option, value string) []string {
+	return []string{"set-option", "-w", "-t", window, option, value}
+}
+
+const (
+	accessOption     = Prefix + "access"
+	launchArgsOption = Prefix + "launch-args"
+)
 
 func CrewState(paneDead bool, paneState string) string {
 	switch {
@@ -126,6 +178,7 @@ func readCrew(rows []string, known map[string]bool) (map[string][]Crew, []string
 		if ValidCrewTranscriptPath(tail[5]) { // option text is untrusted
 			c.Transcript = tail[5]
 		}
+		c.Access, c.LaunchArgs = CrewAccessValue(tail[8]), DecodeLaunchArgs(tail[9])
 		if c.State == CrewNeedsYou {
 			c.Reason = "unknown"
 			if SafeToken.MatchString(f[7]) {

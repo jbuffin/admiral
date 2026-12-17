@@ -162,6 +162,13 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 			return err
 		}
 	}
+	// Read from the boat's own flags, never Admiral's, and before Codex is wrapped.
+	access := CrewAccess(ArgsContextFor(l.Home, l.Config().Fleets, fleet, req.Harness), req.Harness, dir, dock.Args, req.Args)
+	// Redacted apart, as Admiral's flags keep a dock's last flag from taking the caller's args.
+	launchArgs := boatFlags(RedactLaunchArgs(req.Harness, dock.Args), RedactLaunchArgs(req.Harness, req.Args))
+	if !sessionhost.LaunchArgsFit(launchArgs) {
+		return errors.New("the launch flags, from the dock's args and --arg, are too long to record on the crew boat")
+	}
 	argv := append(append([]string{exe}, dock.Args...), flags...)
 	argv = append(argv, req.Args...)
 	// What the session holds that this boat must not have: the ship's own
@@ -253,7 +260,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		return fmt.Errorf("%w: %q is already a crew boat of this ship", ErrCrewNameTaken, req.Name)
 	}
 	_, err = ops.StartPane(ctx, req.Session, sessionhost.PaneSpec{Name: req.Name, Harness: req.Harness, Dir: dir,
-		Role: req.Role, Env: env, Command: command, PaneOptions: paneOpts})
+		Role: req.Role, Access: access, LaunchArgs: launchArgs, Env: env, Command: command, PaneOptions: paneOpts})
 	return err
 }
 

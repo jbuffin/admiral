@@ -304,6 +304,7 @@ type crewRow struct {
 	Launched     string  `json:"launched"`
 	LastActivity *string `json:"last_activity"`
 	Role         *string `json:"role"`
+	Access       string  `json:"access"`
 	Transcript   *string `json:"transcript"`
 }
 
@@ -327,7 +328,7 @@ func crewList(args []string, std IO) error {
 	}
 	rows := make([]crewRow, 0, len(boats))
 	for _, b := range boats {
-		r := crewRow{Name: b.Name, Harness: b.Harness, Dir: b.Dir, State: crewState(b), Launched: b.Launched}
+		r := crewRow{Name: b.Name, Harness: b.Harness, Dir: b.Dir, State: crewState(b), Launched: b.Launched, Access: b.Access}
 		if b.Role != "" {
 			role := b.Role
 			r.Role = &role

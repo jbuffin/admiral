@@ -53,11 +53,15 @@ var autopilotRules = map[string][]flagRule{
 	},
 }
 
-// codexDock is what a codex dock's args say that a boat's must not loosen.
+// codexDock is what codex args say about what they loosen.
 type codexDock struct {
 	// A profile layers a config file this can't read.
 	profile bool
 	config  map[string]string
+	// sandbox is the last -s, which codex puts above sandbox_mode.
+	sandbox string
+	// writes is a flag that lifts the sandbox whatever else is set.
+	writes bool
 }
 
 func readCodexDock(args []string) codexDock {
@@ -66,6 +70,21 @@ func readCodexDock(args []string) codexDock {
 		a := args[i]
 		var kv string
 		switch {
+		case a == "--":
+			return d
+		case a == "--dangerously-bypass-approvals-and-sandbox", a == "--yolo", a == "--approve-for-me":
+			d.writes = true
+			continue
+		case (a == "-s" || a == "--sandbox") && i+1 < len(args):
+			i++
+			d.sandbox = args[i]
+			continue
+		case strings.HasPrefix(a, "--sandbox="):
+			d.sandbox = strings.TrimPrefix(a, "--sandbox=")
+			continue
+		case strings.HasPrefix(a, "-s"):
+			d.sandbox = strings.TrimPrefix(strings.TrimPrefix(a, "-s"), "=")
+			continue
 		case strings.HasPrefix(a, "-p"), a == "--profile", strings.HasPrefix(a, "--profile="):
 			d.profile = true
 			continue

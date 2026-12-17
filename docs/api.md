@@ -102,7 +102,7 @@ Reads one PR the ship carries, fresh from GitHub through the ship's fleet, with 
 
 Asks GitHub to request another review from someone who already reviewed a PR the ship carries (the PR tab's Re-request review). Body: `{"pr": "<PR URL>", "login": "<GitHub reviewer's login>"}`. The server reads the PR fresh from GitHub and offers the request only where GitHub's PR page does: the login has a submitted review (approved, changes requested, commented or dismissed; an unsubmitted `PENDING` draft does not count), is not in the PR's `requested` now, and is not the PR's author. The request keeps the requests already there. Answers `200 {"requested": "<login>"}`. `404`: no such ship, a ship that carries nothing, or a PR the ship does not carry. `400`: the body is not JSON. `409`: the rule above does not offer it (an empty login included); GitHub is not called. `502`: the fleet has no GitHub access, the fresh read failed, or GitHub refused the request; `error` is GitHub's own message. The whole request (the fresh read, the lookup of the node ids and the mutation) has a 45 second budget, and the web client waits 60 seconds; a request that outlives the budget answers `502` with a message that says the result is unknown, so look at the PR on GitHub before asking again. A refusal found while looking up the ids (a reviewer GitHub's API cannot request, which is neither a User nor a Bot, or a login whose review is outside the last 20 the lookup reads) also answers `502`, with a message that names the login. A login of `ghost`, the placeholder for a deleted user, is refused with `409` like an empty one. Engineer only: AdmiralBot gets `403`.
 
-Each boat in a ship's `crew` also carries `role` and `conversation` (see "A crew boat's conversation").
+Each boat in a ship's `crew` also carries `role`, `access`, `launch_args` and `conversation` (see "A crew boat's conversation").
 
 `subagents` and `agents` are always present (`[]` when empty) and come from the harness's hooks, kept on the ship's pane. `subagents` lists only the running subagents and agent-team teammates, which is what the classic view shows as deck crew. `agents` lists every stored entry, running or finished, for the new shell's Agents tab: `{id, type, start, kind, end}`.
 
@@ -1047,6 +1047,15 @@ A campaign ends when the parent and every issue under it, nested parents include
 ## A crew boat's conversation
 
 Each boat in a ship's `crew` list carries `role` (the `--role` it was launched with, left out when none) and `conversation` (always present: `true` only for a Claude Code, Codex or Copilot boat with a recorded transcript). A Claude Code or Codex boat's hooks record it; a Copilot boat's launch does too, so it reads `true` before its first turn ends when that record names the session in its start command. A Copilot boat whose launch record does not name that session reads `false`, whatever its hooks report. The recorded transcript path itself is not on the API.
+
+It also always carries `access`, what the boat may write, and `launch_args`, the flags it was read from: the dock's `args` then the `--arg` values (with a member's model flag), up to a bare `--`, as a JSON array of strings (`[]` when none). It never holds the prompt, env values or Admiral's own hook flags. A dock's `args` may hold secrets, so every flag name is listed but a value is shown only if it decides access or the model (Claude `--model`, `--permission-mode`, `--tools`, `--allowedTools`, `--disallowedTools`; Codex `-m`, `-s`, `-a`, `-p`, and `-c sandbox_mode` or `profile`; Copilot `--model`, `--available-tools`, `--deny-tool`, `--allow-tool`, with their long spellings); any other value reads `…`, and so does every value of a linked station's boat whose harness has no such list. Masking happens before the flags are recorded on the boat.
+
+`access` comes from those flags, never from `role`, and for Codex also from the boat's `config.toml`. It is what Admiral recorded at launch, not a guarantee: a process in the boat's tmux session can change the window option.
+
+- `readonly-sandbox`: Codex with a `read-only` sandbox (`-s`, or `sandbox_mode`).
+- `readonly-tools`: Claude Code with an `Edit` rule in the last `--disallowedTools`, bare or with a path that covers the boat's folder, or Copilot with `--deny-tool=write` and an `--available-tools` list without `write`, `edit` and `create`.
+- `writer`: anything else the rule can read.
+- `unknown`: flags it can't settle (Claude `--settings`, a Codex profile or unreadable `config.toml`), a harness with no rule, or a boat launched before access was recorded.
 
 ### `GET /api/v1/ships/<ship>/crew/<name>/conversation[?before=<id>]`
 

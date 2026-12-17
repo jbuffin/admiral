@@ -18,14 +18,17 @@ const ReasonCrew = "crew"
 // CrewBoat's Status is what `admiral crew list --json` calls state. Reason is set
 // only while needs_you, LastActivity only after the boat's first hook.
 type CrewBoat struct {
-	Name         string `json:"name"`
-	Harness      string `json:"harness"`
-	Dir          string `json:"dir"`
-	Status       string `json:"status"`
-	Reason       string `json:"reason,omitempty"`
-	Role         string `json:"role,omitempty"`
-	Launched     string `json:"launched"`
-	LastActivity string `json:"last_activity,omitempty"`
+	Name    string `json:"name"`
+	Harness string `json:"harness"`
+	Dir     string `json:"dir"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+	Role    string `json:"role,omitempty"`
+	// Access is what the boat may write; LaunchArgs, never nil, is what it was read from.
+	Access       string   `json:"access"`
+	LaunchArgs   []string `json:"launch_args"`
+	Launched     string   `json:"launched"`
+	LastActivity string   `json:"last_activity,omitempty"`
 	// Conversation: a Claude Code, Codex or Copilot boat with a recorded transcript, a Copilot one also from its launch. The path itself stays off the API.
 	Conversation bool `json:"conversation"`
 	pane         sessionhost.PaneID
@@ -56,6 +59,7 @@ func crewBoats(l []sessionhost.Crew, now time.Time) []CrewBoat {
 	for _, c := range l {
 		st, reason := crewStatus(c, now)
 		b := CrewBoat{Name: c.Name, Harness: c.Harness, Dir: c.Dir, Status: st, Reason: reason, Role: c.Role, Launched: c.Launched,
+			Access: c.Access, LaunchArgs: append([]string{}, c.LaunchArgs...),
 			Conversation: HasConversation(c.Harness) && c.Transcript != "", pane: sessionhost.PaneID(c.PaneID)}
 		b.ExitCode, b.ExitSignal = CrewExit(c)
 		if !c.LastActivity.IsZero() {

@@ -53,8 +53,11 @@ type PaneSpec struct {
 	Harness string
 	Dir     string
 	Role    string
-	Env     map[string]string
-	Command []string
+	// Access and LaunchArgs are recorded on the boat as its Role is.
+	Access     string
+	LaunchArgs []string
+	Env        map[string]string
+	Command    []string
 	// PaneOptions are set before the harness starts, so no reader races it.
 	PaneOptions [][2]string
 }
