@@ -717,6 +717,18 @@ twoStations('a ship launched from the header on another station is boarded and l
   expectCleanTraffic(watch);
 });
 
+twoStations("Stop ship on another station's ship ends it on that station", async ({ page, admiral, stations }) => {
+  const watch = watchPage(page, admiral.url);
+  const ship = await launchShip(stations.b, { fleet: 'zulu', harness: 'claude' });
+  await page.goto(`${admiral.url}app/stations/${stations.id}/ships/${ship.session}?fleet=zulu`);
+  await stopShipButton(page).tap();
+  await stopDialog(page).getByRole('button', { name: 'Stop ship' }).tap();
+  await expect(surface(page, 'Ships')).toBeVisible();
+  await expect.poll(() => outcomeEvents(stations.b, ship)).toEqual(['launched', 'ended', 'stopped']);
+  await expect(row(page, ship)).toHaveCount(0);
+  expectCleanTraffic(watch);
+});
+
 // The user line the fake harness appends to the transcript after its reply delay: the record the sent bubble waits for.
 function recordedInTranscript(a: Admiral, ship: { session: string }, text: string): boolean {
   // The fake writes argv only once its pane has started, after the launch call returned.

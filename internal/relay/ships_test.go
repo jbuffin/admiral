@@ -483,6 +483,8 @@ func TestASlowStationsShipRouteTimesOutOnce(t *testing.T) {
 			func(r *relay.Relay) { r.Timeout = picked }},
 		"answer": {relayed{http.MethodPost, "answer", `{"card":"permission"}`},
 			func(r *relay.Relay) { r.AnswerTimeout = picked }},
+		"stop, which may moor": {relayed{http.MethodPost, "stop", `{"moor":true}`},
+			func(r *relay.Relay) { r.AnswerTimeout = picked }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

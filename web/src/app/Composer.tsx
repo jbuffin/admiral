@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { call } from './api';
+import { call, relayBudget } from './api';
 import { Button } from './Button';
 import type { Conversation } from './conversation';
 import { boatRoutes } from './flotilla';
@@ -82,7 +82,7 @@ export function useComposer(target: Target, conv: Conversation) {
     const t = target;
     const k = key;
     patch(k, () => ({ waking: true, error: '', ...(body === undefined ? {} : { sending: true }) }));
-    const r = await gate.guard(() => call('POST', shipApi(t, '/wake'), body === undefined ? undefined : { text: body }), { station: riskStation(t) });
+    const r = await gate.guard(() => call('POST', shipApi(t, '/wake'), body === undefined ? undefined : { text: body }, undefined, relayBudget(t)), { station: riskStation(t) });
     if (r?.ok) return patch(k, () => (body === undefined ? {} : { sending: false, text: '' }));
     patch(k, () => ({ waking: false, sending: false, error: r ? r.error : '' }));
   };

@@ -38,13 +38,13 @@ afterEach(() => {
 });
 
 const boat = { name: 'scout', conversation: true, harness: 'claude', status: 'underway', exit_code: null, exit_signal: null, launched: '2026-11-01T10:00:00Z' };
-const twins = (session: string, station = STUDIO): Ship[] => [
+const twins = (session: string, faraway: Partial<Ship> = {}): Ship[] => [
   ship(SELF, session, 'Nearby', { crew: [boat], crew_live: 1 }),
-  ship(station, session, 'Faraway', { crew: [boat], crew_live: 1 }),
+  ship(STUDIO, session, 'Faraway', { crew: [boat], crew_live: 1, ...faraway }),
 ];
 
 // The station list is this test's own, so a session's skills are never answered from another test's cache.
-async function board(session: string, crew?: string, search = '') {
+async function board(session: string, crew?: string, search = '', { faraway = {} as Partial<Ship>, routes = {} as Record<string, unknown> } = {}) {
   const at = `/api/v1/stations/${STUDIO}/ships/${session}${crew ? `/crew/${crew}` : ''}`;
   const server = stubStations(undefined, {
     // A terminal's reconnect check asks the opened station, which must answer.
@@ -53,13 +53,17 @@ async function board(session: string, crew?: string, search = '') {
     [`${at}/messages`]: {},
     [`${at}/interrupt`]: {},
     [`${at}/skills`]: { mark: '/', skills: [{ name: 'tdd', description: 'Test first' }] },
+    [`${at}/stop`]: {},
+    [`${at}/return`]: {},
+    [`${at}/wake`]: {},
+    ...routes,
   });
   await loadStation();
   await loadStations();
   stopShips = watchShips();
   const socket = FakeSocket.ships()[0];
   socket.onopen?.();
-  ships.value = twins(session);
+  ships.value = twins(session, faraway);
   shipsLoaded.value = true;
   shipsFresh.value = true;
   go(`/app/stations/${STUDIO}/ships/${session}`, `?fleet=zulu${search}`);
@@ -135,4 +139,60 @@ test.each([
   });
   expect(joined()).toHaveLength(2);
   expect(FakeSocket.bridges().filter((s) => new URL(s.url).pathname.startsWith('/ws/v1/bridge/'))).toEqual([]);
+});
+
+const button = (name: string) => screen.getByRole('button', { name });
+const confirm = async (sheet: string, choice = sheet) => fireEvent.click(within(await screen.findByRole('dialog', { name: sheet })).getByRole('button', { name: choice }));
+const under = (session: string) => `/api/v1/stations/${STUDIO}/ships/${session}`;
+
+test("another station's ship offers Return to port, Hand to Commodore and Stop ship, and no Open in VS Code", async () => {
+  await board('a-1', undefined, '', { faraway: { dir: '/Users/far/repo' } });
+  for (const name of ['Return to port', 'Hand to Commodore', 'Stop ship']) expect(button(name)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Open in VS Code' })).toBeNull();
+});
+
+test.each([
+  ['Stop ship', 'a-2', 'stop'],
+  ['Return to port', 'a-3', 'return'],
+])("%s on another station's ship goes to its station once confirmed", async (name, session, action) => {
+  const { server, local } = await board(session);
+  fireEvent.click(button(name));
+  await confirm(name);
+  await vi.waitFor(() => expect(server.sent).toContain(`POST ${under(session)}/${action}`));
+  expect(local()).toEqual([]);
+});
+
+test("another station's ship with open PRs is offered Moor from the stop sheet, at its station", async () => {
+  const { server, local } = await board('a-4', undefined, '', { faraway: { open_prs: ['https://github.com/acme/api/pull/7'] } });
+  fireEvent.click(button('Stop ship'));
+  await confirm('Stop ship', 'Moor');
+  await vi.waitFor(() => expect(server.sent).toContain(`POST ${under('a-4')}/stop`));
+  expect(local()).toEqual([]);
+});
+
+test("another station's moored ship is woken at its station", async () => {
+  const { server, local } = await board('a-5', undefined, '', { faraway: { status: 'moored' } });
+  fireEvent.click(button('Wake'));
+  await vi.waitFor(() => expect(server.sent).toContain(`POST ${under('a-5')}/wake`));
+  expect(local()).toEqual([]);
+});
+
+test("a Stop the ship's station can't be reached for says so in the sheet and leaves the ship up", async () => {
+  const offline = new Response(JSON.stringify({ error: 'Studio is offline' }), { status: 502 });
+  await board('a-6', undefined, '', { routes: { [`${under('a-6')}/stop`]: offline } });
+  fireEvent.click(button('Stop ship'));
+  await confirm('Stop ship');
+  const sheet = screen.getByRole('dialog', { name: 'Stop ship' });
+  expect((await within(sheet).findByRole('alert')).textContent).toBe('Studio is offline');
+  expect(loc.value.path).toBe(`/app/stations/${STUDIO}/ships/a-6`);
+  expect(screen.getByRole('tablist', { name: 'Faraway views' })).toBeTruthy();
+});
+
+test("on the phone another station's ship has Stop ship in its More actions menu", async () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 640px)', addEventListener() {}, removeEventListener() {} }));
+  const { server } = await board('a-7');
+  fireEvent.click(button('More actions'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Stop ship' }));
+  await confirm('Stop ship');
+  await vi.waitFor(() => expect(server.sent).toContain(`POST ${under('a-7')}/stop`));
 });

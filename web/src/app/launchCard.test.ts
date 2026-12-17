@@ -7,7 +7,7 @@ vi.hoisted(() => {
   vi.stubGlobal('history', { replaceState: () => {} });
 });
 
-import type { Ship } from './api';
+import { SLOW_TIMEOUT_MS, type Ship } from './api';
 import { threadOf, type ChatSnapshot, type LaunchCard } from './chat';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
 import { shipPath } from './shipAddress';
@@ -28,7 +28,10 @@ const record = (status = 200, body: unknown = {}) => {
   });
   return calls;
 };
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('the launch card in the thread', () => {
   it('comes from a launch_card entry as a launch item that keeps its fields', () => {
@@ -53,6 +56,17 @@ describe('the launch card view', () => {
     expect(v.shipHref).toBe(shipPath({ session: 'calm-otter' }));
     expect(v.status).toBe('needs_you');
     expect(v.text).toBe('Alice asks for a review.');
+  });
+
+  it("on another station's chat takes that station's ship, not this one's of the same name", () => {
+    const far = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+    const nearby = ship({ status: 'anchored' });
+    const v = launchCardView(item(), { ships: [nearby, ship({ station: far, status: 'needs_you' })], station: far, undone: false });
+    expect(v.status).toBe('needs_you');
+    expect(v.actions.stop).toBe(true);
+    const gone = launchCardView(item(), { ships: [nearby], station: far, undone: false });
+    expect(gone.status).toBe('');
+    expect(gone.actions.stop).toBe(false);
   });
 
   it('offers no Stop for a ship the host no longer lists, and keeps Undo and Mute rule', () => {
@@ -147,6 +161,20 @@ describe('the launch card’s calls', () => {
     const calls = record();
     expect((await stopShip({ session: 'calm-otter' })).ok).toBe(true);
     expect(calls).toEqual([{ url: '/api/v1/ships/calm-otter/stop', method: 'POST' }]);
+  });
+
+  it("Stop on another station's ship outwaits the relay, so a station that hangs is named", async () => {
+    vi.useFakeTimers();
+    // The relay's own 3 min starts after the page's, so its answer lands a little later.
+    vi.stubGlobal('fetch', (_: string, init: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        setTimeout(() => resolve(new Response(JSON.stringify({ error: 'Studio did not answer in time' }), { status: 504 })), SLOW_TIMEOUT_MS + 1_000);
+      }),
+    );
+    const pending = stopShip({ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', session: 'calm-otter' });
+    await vi.advanceTimersByTimeAsync(SLOW_TIMEOUT_MS + 1_000);
+    expect(await pending).toMatchObject({ ok: false, error: 'Studio did not answer in time' });
   });
 
   it('Undo posts to the trigger record’s undo route and passes a refusal on', async () => {

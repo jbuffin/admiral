@@ -360,6 +360,8 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
 /** Above the server's 45 s budget for a re-request, so its timeout message reaches the page. */
 const REREQUEST_TIMEOUT_MS = 60_000;
+/** Above the relay's 3 min for another station's slow routes, so its station-named 504 reaches the page. */
+const RELAYED_SLOW_TIMEOUT_MS = SLOW_TIMEOUT_MS + 30_000;
 export const LAUNCH_TIMEOUT_MS = 10 * 60_000;
 
 /** One full scope of a 409, or nothing when it isn't shaped like one. */
@@ -383,6 +385,9 @@ export interface CallOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
 }
+
+/** The wait for a ship's Wake, Stop or Return to port; `local` is what this station's ship gets. */
+export const relayBudget = (a: { station?: string }, local?: CallOptions): CallOptions | undefined => (otherStation(a) ? { timeoutMs: RELAYED_SLOW_TIMEOUT_MS } : local);
 
 export async function call<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>, opts: CallOptions = {}): Promise<Result<T>> {
   const limit = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;

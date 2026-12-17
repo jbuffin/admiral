@@ -39,7 +39,7 @@ import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
 import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, canTellLocal, isLocal, localShip } from './shipAddress';
 import { StationPill } from './StationPill';
-import { offlineDetail, offlineReason, stationName } from './stations';
+import { offlineDetail, offlineReason } from './stations';
 import { MooredPRs } from './MooredPRs';
 import { reasonWords } from './inboxRow';
 import { relativeTime } from './prSections';
@@ -294,7 +294,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
   const mooredCard = (
     <div class="convo-card">
       <p class="convo-card-title">{reviews(ship) ? 'Moored, waiting on the author' : 'Moored, waiting on review'}</p>
-      <p class="line">{remote ? `This ship is moored on ${stationName(ship.station!)}. Wake it there.` : 'Send a message or tap Wake to start the next round.'}</p>
+      <p class="line">Send a message or tap Wake to start the next round.</p>
     </div>
   );
   const anchored = boat ? chipState(boat) !== 'running' : ship.status === 'anchored';
@@ -307,11 +307,11 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
         <ShipRepo ship={ship} />
         <ShipOrder ship={ship} />
         <RunningClock ship={ship} />
-        {remote ? null : <ShipHeadActions ship={ship} editors={editors} phone={phone} wake={() => box.wake()} waking={box.waking} />}
+        <ShipHeadActions ship={ship} editors={editors} phone={phone} wake={() => box.wake()} waking={box.waking} />
         {phone || remote ? null : <OpenInVSCodeNote ship={ship} editors={editors} />}
         <DraftingLine ship={ship} />
-        {!remote && !moored && handAction(ship).show && ship.hand_refusal ? <p class="note hand-note">{ship.hand_refusal}</p> : null}
-        {!remote && !moored && handFailure(ship) ? (
+        {!moored && handAction(ship).show && ship.hand_refusal ? <p class="note hand-note">{ship.hand_refusal}</p> : null}
+        {!moored && handFailure(ship) ? (
           <p class="note warn hand-note">{`Not handed to Commodore: ${handFailure(ship)}`}</p>
         ) : null}
       </div>
@@ -371,8 +371,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
               )}
             </div>
             {remote ? null : <ShipInboxCue ship={ship} phone={phone} />}
-            {/* A message to a moored ship wakes it, which only its own station can do. */}
-            {remote && moored ? null : <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />}
+            <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />
           </>
         ) : tab === 'Terminal' ? (
           <TerminalTab ship={ship} boat={boat} remote={remote} />

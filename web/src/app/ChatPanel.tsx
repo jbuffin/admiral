@@ -270,7 +270,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
       live = false;
     };
   }, [fleet.station, fleet.key, c.routine, item.id]);
-  const v = launchCardView(item, { ships: station ? [] : ships.value, undone, promotedShip });
+  const v = launchCardView(item, { ships: ships.value, station, undone, promotedShip });
   const shipHref = station ? shipPath({ station, session: c.ship }) : v.shipHref;
   const promotedHref = station && v.promotedShip ? shipPath({ station, session: v.promotedShip }) : v.promotedHref;
   const run = async <T,>(act: () => Promise<Result<T>>, then?: (data: T | null) => void) => {

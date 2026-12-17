@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { call, type Ship } from './api';
+import { call, relayBudget, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { reviews, rowButtons } from './moored';
 import { shipApi, shipKey } from './shipAddress';
@@ -12,7 +12,7 @@ export function MooredActions({ ship, onError, tab = false, locked = false, onBu
   const act = async (route: string) => {
     onBusy?.(true);
     onError('');
-    const res = await call('POST', shipApi(ship, `/${route}`));
+    const res = await call('POST', shipApi(ship, `/${route}`), undefined, undefined, route === 'wake' ? relayBudget(ship) : undefined);
     if (res.ok) return setSent(route);
     onError(res.error);
     onBusy?.(false);
