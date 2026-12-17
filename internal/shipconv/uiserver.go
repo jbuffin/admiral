@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/conversation"
+	"github.com/jbuffin/admiral/internal/proctree"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
@@ -87,33 +88,5 @@ func listenerBelongsTo(port, panePID int) bool {
 			pids = append(pids, n)
 		}
 	}
-	return descendsFrom(pids, panePID, func(pid int) (int, bool) {
-		out, err := exec.CommandContext(ctx, "ps", "-o", "ppid=", "-p", strconv.Itoa(pid)).Output()
-		n, perr := strconv.Atoi(strings.TrimSpace(string(out)))
-		return n, err == nil && perr == nil
-	})
-}
-
-// descendsFrom is true when pids is not empty and each is root or has it among its ancestors.
-func descendsFrom(pids []int, root int, parent func(int) (int, bool)) bool {
-	if len(pids) == 0 || root <= 1 {
-		return false
-	}
-	for _, pid := range pids {
-		ok := false
-		for hops := 0; hops < 64 && pid > 1; hops++ {
-			if pid == root {
-				ok = true
-				break
-			}
-			var found bool
-			if pid, found = parent(pid); !found {
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
-	}
-	return true
+	return proctree.DescendsFrom(pids, panePID, proctree.Parent(ctx))
 }

@@ -1,8 +1,8 @@
 // Package codexlive is the client Admiral keeps on a Codex ship's own app-server: it connects over the pane
 // wrapper's Unix socket, attaches to the TUI's thread and hands on what the server sends.
 //
-// The client only listens. It registers no handlers and never answers a server request (an approval, a
-// question or a turn), because the TUI is the human's: an answer from here would decide for them.
+// An answer from here decides for the human at the TUI, so the client may Reply to a server request only when the
+// socket's peer process is the pane's or descends from it. Nothing calls Reply yet, and nothing is answered unasked.
 package codexlive
 
 import (
@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -67,8 +67,9 @@ type Conn struct {
 	Resume []byte
 	Info   ThreadInfo
 
-	ws     *websocket.Conn
-	cancel context.CancelFunc
+	ws        *websocket.Conn
+	cancel    context.CancelFunc
+	mayAnswer bool // set by Connect before it returns
 
 	mu      sync.Mutex
 	queue   [][]byte
@@ -89,9 +90,14 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
+	var dialed atomic.Pointer[net.Conn] // the transport dials on its own goroutine
 	ws, _, err := websocket.Dial(ctx, "ws://localhost/", &websocket.DialOptions{HTTPClient: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", target)
+			nc, err := (&net.Dialer{}).DialContext(ctx, "unix", target)
+			if err == nil {
+				dialed.Store(&nc)
+			}
+			return nc, err
 		},
 	}}})
 	if err != nil {
@@ -105,6 +111,10 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 	if err := c.handshake(ctx, cfg); err != nil {
 		c.Close()
 		return nil, err
+	}
+	// After the handshake, so reading the process table spends none of its timeout.
+	if nc := dialed.Load(); nc != nil {
+		c.mayAnswer = inPane(*nc, cfg)
 	}
 	return c, nil
 }
@@ -386,7 +396,7 @@ func dialTarget(cfg Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); fi.Mode()&os.ModeSocket == 0 || !ok || int(st.Uid) != os.Getuid() {
+	if fi.Mode()&os.ModeSocket == 0 || !ownedByUser(fi) {
 		return "", errors.New("the socket is not a socket of this user's")
 	}
 	return target, nil
