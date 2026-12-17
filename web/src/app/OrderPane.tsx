@@ -6,7 +6,7 @@ import { MarkdownView } from './MarkdownView';
 import { descriptionSource } from './prSections';
 import { refIn } from './fleetAddress';
 import { campaignList, followReference } from './campaignsLink';
-import { mooredShipOn, reviewChip, reviews, shipsOnOrder } from './moored';
+import { actionableShipsOn, mooredShipOn, reviewChip, reviews, shipsOnOrder } from './moored';
 import { campaignAction, openedLine, topLine, whyItsHere } from './orderDetail';
 import { launchRef, orderRef, stackLaunchRef, type OrderRow, type ViewGroup } from './ordersView';
 import { Failure } from './PeekItem';
@@ -17,6 +17,7 @@ import { ShipMerge } from './PeekMerge';
 import { campaignPath, go } from './router';
 import { fleetSearch } from './fleets';
 import { offlineStation, ships } from './shipsLink';
+import { StationPill } from './StationPill';
 import { webUrl } from './ShipOrder';
 import type { OrderRef } from './LaunchDialog';
 import { shipPath, shipKey, otherStation } from './shipAddress';
@@ -70,6 +71,8 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
   const station = source && otherStation(source);
   const action = campaignAction(o, campaignList.value, station);
   const onOrder = stack ? [...new Map([o, ...stack.children.map((c) => c.order)].flatMap((l) => shipsOnOrder(ships.value, l, station)).map((s) => [shipKey(s), s])).values()] : shipsOnOrder(ships.value, o, station);
+  // Narrower than onOrder: a ship this station only shows must not skip another station's claim confirm.
+  const anyway = (stack ? [o, ...stack.children.map((c) => c.order)] : [o]).some((l) => actionableShipsOn(ships.value, l, station).length > 0);
   const ship = stack ? undefined : mooredShipOn(ships.value, o, station);
   const prUrl = o.pr && o.url && !row.stackRow && !row.chainRow && source?.plugin === 'github' ? o.url : null;
   const isMerged = merged.value.has(row.key);
@@ -176,7 +179,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
       {onOrder.length > 0 ? (
         <ul class="odetail-ships" aria-label={stack ? 'Ships on this stack' : 'Ships on this order'}>
           {onOrder.map((s) => (
-            <li key={shipKey(s)}>
+            <li key={shipKey(s)} class={offlineStation(s.station) ? 'offline' : undefined}>
               <a
                 class="odetail-ship"
                 href={`${shipPath(s)}${fleetSearch.value}`}
@@ -188,6 +191,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
               >
                 {s.name}
               </a>
+              {otherStation(s) ? <StationPill ship={s} /> : null}
               <span class="orow-state">{GROUP_TITLES[s.status as keyof typeof GROUP_TITLES]}</span>
             </li>
           ))}
@@ -202,7 +206,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
             variant="primary"
             class="odetail-launch"
             label={onOrder.length > 0 ? 'Launch another ship' : stack ? 'Launch ship on stack' : 'Launch ship'}
-            onClick={() => onLaunch(stack ? { ...stackLaunchRef(stack, ships.value, viewer, station), ...(onOrder.length > 0 && { anyway: true }) } : { ...launchRef(row), anyway: onOrder.length > 0 })}
+            onClick={() => onLaunch(stack ? { ...stackLaunchRef(stack, ships.value, viewer, station), ...(anyway && { anyway }) } : { ...launchRef(row), anyway })}
           />
         ) : null}
       </div>

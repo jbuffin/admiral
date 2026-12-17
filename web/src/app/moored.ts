@@ -1,7 +1,7 @@
 import type { MooredPR, Order, Ship } from './api';
 import { feedbackBarText, prSummary } from './prTab';
 import { GROUP_TITLES, shipAge } from './shipList';
-import { worksOrderOf } from './shipAddress';
+import { worksOrderOf, worksUrl } from './shipAddress';
 
 export type ChipTone = 'ok' | 'err' | 'muted';
 export interface Chip {
@@ -138,8 +138,6 @@ export function nextStep(ship: Ship): { ready: boolean; text: string } {
   return { ready: false, text: rowButtons(ship, false).note || prStep(ship.prs ?? []) };
 }
 
-const ON_ORDER: Ship['status'][] = ['underway', 'needs_you', 'moored'];
-
 const requestedAgain = (o: Order): boolean => !!o.review_requested_at && o.reviewed_since_push !== true;
 
 /** The own open PR a moored ship wakes on: the order's own when it has feedback, else the first with feedback. */
@@ -185,19 +183,26 @@ function stackAgainOf(ship: Ship, layers: Order[], viewer: string | undefined): 
   return mine && stack && ownOpenPRs(ship).some((p) => feedbackBarText(p) !== '') ? { kind: 'wake', stack } : null;
 }
 
-/** The live or moored ships on an order, the one its row shows first: a moored ship whose PR needs you again, then needs_you, underway, moored; newest launch first within each. `station` is the one the order's source is on. */
+/** What a ship's row asks of it; only a ship that works the shown station's order is asked anything. */
+const actionOf = (ship: Ship, order: Order, station?: string): RowAgain => (worksOrderOf(ship, station) ? againOf(ship, order) : null);
+
+/** Row order: ships that work the station's order before those only shown on it; in each, a moored ship whose PR needs you again, then needs_you, underway, moored. */
+const rankOf = (s: Ship, again: RowAgain | undefined, station?: string): number => (again ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored'] + (worksOrderOf(s, station) ? 0 : 3));
+
+/** The live or moored ships of any station on an order, the one its row shows first; newest launch first within a rank. `station` is the one the order's source is on. */
 export function shipsOnOrder(ships: Ship[], order: Order, station?: string): Ship[] {
   if (!order.url) return [];
-  const key = prKey(order.url);
-  const stackKey = order.stack ? prKey(order.stack.url) : '';
-  const hits = ships.filter((s) => worksOrderOf(s, station) && ON_ORDER.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && (prKey(u) === key || prKey(u) === stackKey)));
-  const rank = (s: Ship) => (againOf(s, order) ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored']);
+  const hits = ships.filter((s) => worksUrl(s, [order.url, order.stack?.url]));
+  const rank = (s: Ship) => rankOf(s, actionOf(s, order, station), station);
   const at = (s: Ship) => Date.parse(s.launched) || 0;
   return hits.sort((a, b) => rank(a) - rank(b) || at(b) - at(a));
 }
 
+/** The ships on an order that can be acted on from it. */
+export const actionableShipsOn = (ships: Ship[], order: Order, station?: string): Ship[] => shipsOnOrder(ships, order, station).filter((s) => worksOrderOf(s, station));
+
 /** The moored ship on the order, wherever it ranks, so Merge doesn't hide behind a live ship. */
-export const mooredShipOn = (ships: Ship[], order: Order, station?: string): Ship | undefined => shipsOnOrder(ships, order, station).find((s) => s.status === 'moored');
+export const mooredShipOn = (ships: Ship[], order: Order, station?: string): Ship | undefined => actionableShipsOn(ships, order, station).find((s) => s.status === 'moored');
 
 /** The Re-review sheet's line when the order asks for the review and no PR of the ship is responded; `url` is what Re-review sends. */
 export function askedAgainLine(url: string): string {
@@ -211,7 +216,7 @@ export type RowAction = { kind: 'launch' } | { kind: 'ship'; ship: Ship; word: s
 export function orderRowAction(ships: Ship[], order: Order, station?: string): RowAction {
   const ship = shipsOnOrder(ships, order, station)[0];
   if (!ship) return { kind: 'launch' };
-  return { kind: 'ship', ship, word: GROUP_TITLES[ship.status as keyof typeof GROUP_TITLES], needsYou: ship.status === 'needs_you', again: againOf(ship, order) };
+  return { kind: 'ship', ship, word: GROUP_TITLES[ship.status as keyof typeof GROUP_TITLES], needsYou: ship.status === 'needs_you', again: actionOf(ship, order, station) };
 }
 
 /** Whether a moored ship on the order has its PR needing you again, which puts the order in Needs you. */
@@ -223,9 +228,9 @@ export const needsYouAgain = (ships: Ship[], order: Order, station?: string): bo
 /** A GitHub stack row's action: the pill of the one ship that holds every open layer, else the launch arrow. A layer's own action goes null where the ship's again moved to the stack row. */
 export function stackRowActions(ships: Ship[], layers: Order[], viewer: string | undefined, station?: string): { row: RowAction; children: RowAction[] } {
   const open = layers.filter(openLayer);
-  const holders = open.length === 0 ? [] : ships.filter((s) => ON_ORDER.includes(s.status) && open.every((l) => shipsOnOrder([s], l, station).length > 0));
-  const again = new Map(holders.map((s) => [s, stackAgainOf(s, open, viewer)]));
-  const rank = (s: Ship) => (again.get(s) ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored']);
+  const holders = open.length === 0 ? [] : ships.filter((s) => open.every((l) => shipsOnOrder([s], l, station).length > 0));
+  const again = new Map(holders.map((s) => [s, worksOrderOf(s, station) ? stackAgainOf(s, open, viewer) : null]));
+  const rank = (s: Ship) => rankOf(s, again.get(s), station);
   const at = (s: Ship) => Date.parse(s.launched) || 0;
   const ship = holders.sort((a, b) => rank(a) - rank(b) || at(b) - at(a))[0];
   const children = layers.map((l) => orderRowAction(ships, l, station));

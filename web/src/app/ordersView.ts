@@ -1,9 +1,9 @@
 import type { Order, OrderView, Ship, Source } from './api';
 import type { OrderRef } from './LaunchDialog';
-import { isStackUrl, needsYouAgain, orderRowAction, shipsOnOrder, stackRowActions, type RowAction } from './moored';
+import { actionableShipsOn, isStackUrl, needsYouAgain, orderRowAction, stackRowActions, type RowAction } from './moored';
 import { stackBarLine } from './prTab';
 import { shipAge } from './shipList';
-import { worksOrderOf } from './shipAddress';
+import { worksUrl } from './shipAddress';
 
 export const FOR_YOU = 'for-you';
 const DEFAULT_VIEWS = ['review-requested', 'my-prs', 'assigned-to-me'];
@@ -256,13 +256,9 @@ export interface ViewGroup {
   ships: number;
 }
 
-const urlKey = (u: string) => u.replace(/\/+$/, '').toLowerCase();
-const CARRYING = ['underway', 'needs_you', 'moored'];
-
-function shipCount(ships: Ship[], children: OrderRow[], groupUrl?: string, station?: string): number {
-  const urls = new Set([...children.map((c) => c.order.url), groupUrl].filter((u): u is string => !!u).map(urlKey));
-  if (urls.size === 0) return 0;
-  return ships.filter((s) => worksOrderOf(s, station) && CARRYING.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && urls.has(urlKey(u)))).length;
+function shipCount(ships: Ship[], children: OrderRow[], groupUrl?: string): number {
+  const urls = [...children.map((c) => c.order.url), groupUrl];
+  return ships.filter((s) => worksUrl(s, urls)).length;
 }
 
 function parentRow(src: Source, p: NonNullable<Order['parent']>): OrderRow {
@@ -349,7 +345,7 @@ export function viewGroups(sources: Source[], id: string, now: number, ships: Sh
       const bottom = g.children.find((c) => open(c.order));
       g.row = { ...g.row, launchable: !!bottom, stackLayer: bottom?.order.id };
     }
-    g.ships = shipCount(ships, g.children, g.row.stackRow ? g.row.order.url : undefined, hit.src.station);
+    g.ships = shipCount(ships, g.children, g.row.stackRow ? g.row.order.url : undefined);
   }
   return out;
 }
@@ -449,7 +445,7 @@ export function stackLaunchLines(g: ViewGroup, ships: Ship[], viewer: string | u
 
 const heldLayers = (g: ViewGroup, ships: Ship[], station?: string): { c: OrderRow; held: Ship }[] =>
   g.children.filter((c) => open(c.order)).flatMap((c) => {
-    const held = shipsOnOrder(ships, c.order, station)[0];
+    const held = actionableShipsOn(ships, c.order, station)[0];
     return held ? [{ c, held }] : [];
   });
 

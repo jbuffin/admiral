@@ -1,7 +1,8 @@
 import { Fragment } from 'preact';
 import { fleetAddress } from './fleetAddress';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { relayReason } from './stations';
+import { hasPairedStation, relayReason, stationName } from './stations';
+import { StationPill } from './StationPill';
 import { Button } from './Button';
 import { isExpanded, toggleExpanded } from './expandedParents';
 import { activeFleet, activeFleetAddress, activeFleetRef, fleetSearch, fleetSources } from './fleets';
@@ -27,7 +28,7 @@ import { go, loc } from './router';
 import { emptyLine, surfaceById } from './surfaces';
 import { offlineStation, ships } from './shipsLink';
 import { useNow } from './useNow';
-import { shipPath } from './shipAddress';
+import { otherStation, shipPath } from './shipAddress';
 import type { SourceAddress } from './fleetAddress';
 
 /** The Needs you count the nav carries; zero for no fleet or no GitHub source. */
@@ -115,6 +116,9 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
   const folded = !!g && !parentGroup.open;
   const here = g ? `${plural(g.children.length, row.stackRow ? 'PR' : 'sub-issue')} here` : '';
   const whole = g ? stackGroupLine(g, phone) : null;
+  // Every ship carries a station once paired, so only another one is named.
+  const away = act?.kind === 'ship' && hasPairedStation() ? otherStation(act.ship) : undefined;
+  const gone = act?.kind === 'ship' && !!offlineStation(act.ship.station);
   const state = row.state ? <span class={`orow-state${row.needsYou ? ' needs' : ''}`}>{row.state}</span> : null;
   // A collapsed parent carries what its hidden children would show.
   const summary = folded ? (
@@ -152,9 +156,10 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
         {act.again && !offlineStation(act.ship.station) ? (
           <Button class="orow-again" label={act.again.kind === 'rereview' ? (row.stackRow ? 'Re-review stack' : 'Re-review') : act.again.kind === 'fix' ? fixLabel(act.ship) : 'Wake'} reason={relayReason(act.ship.station)} onClick={() => onAgain(act.ship, act.again!)} />
         ) : null}
-        <button type="button" class={`orow-pill${act.needsYou ? ' needs' : ''}`} aria-label={`${act.ship.name}, ${act.word}. Open ship`} onClick={() => go(shipPath(act.ship), fleetSearch.value)}>
+        <button type="button" class={`orow-pill${act.needsYou ? ' needs' : ''}`} aria-label={`${act.ship.name}, ${act.word}${away ? `, on ${stationName(away)}${gone ? ', offline' : ''}` : ''}. Open ship`} onClick={() => go(shipPath(act.ship), fleetSearch.value)}>
           <span class="orow-pill-name">{act.ship.name}</span>
           <span class="orow-pill-word">{act.word}</span>
+          {away ? <StationPill ship={act.ship} /> : null}
         </button>
       </>
     );
@@ -162,7 +167,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
   const openName = `Open ${o.title}${prState ? `, ${prState}` : ''}`;
   if (phone) {
     return (
-      <li class={`orow-phone${child ? ' child' : ''}${selected ? ' selected' : ''}`}>
+      <li class={`orow-phone${child ? ' child' : ''}${selected ? ' selected' : ''}${gone ? ' offline' : ''}`}>
         {tick}
         {toggle ?? spacer}
         <button type="button" class="orow-open" aria-label={openName} aria-pressed={selected} onClick={() => onOpen(row)}>
@@ -185,7 +190,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
     );
   }
   return (
-    <li class={`orow${muted ? ' waiting' : ''}${child ? ' child' : ''}${selected ? ' selected' : ''}`}>
+    <li class={`orow${muted ? ' waiting' : ''}${child ? ' child' : ''}${selected ? ' selected' : ''}${gone ? ' offline' : ''}`}>
       {tick}
       {toggle ?? spacer}
       <button type="button" class="orow-open" aria-label={openName} aria-pressed={selected} onClick={() => onOpen(row)}>

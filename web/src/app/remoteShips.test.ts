@@ -8,7 +8,6 @@ import { commitmentCardView, launchLineView, shipCardView } from './chat';
 import { triggerWords } from './chatSettings';
 import { createInboxQueue, sharedInboxQueue, type InboxItem } from './inbox';
 import { launchCardView } from './launchCard';
-import { shipsOnOrder } from './moored';
 import { shipAt, shipPath, thisStation } from './shipAddress';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { staleNotices } from './staleNotices';
@@ -120,10 +119,9 @@ describe('a lookup by session', () => {
     expect(triggerWords({ kind: 'ship_sailed', subject: 's1' } as never, [remote()]).text).toBe('When s1 sails off');
   });
 
-  it('finds no ship on an order or a campaign child among remote ships', () => {
+  it('finds no ship on a campaign child among remote ships', () => {
     const url = 'https://github.com/acme/api/issues/1';
     const ships = [remote({ url, source: 'campaign' })];
-    expect(shipsOnOrder(ships, { id: 'acme/api#1', title: '', url } as never)).toEqual([]);
     expect(shipOfChild({ url }, ships)).toBeUndefined();
     expect(childShipsKey([{ url }], ships)).toBe('');
   });
