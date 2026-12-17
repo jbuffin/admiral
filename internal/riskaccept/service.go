@@ -20,7 +20,7 @@ type Service struct {
 	Config     func() *config.Config
 	Platform   string
 	MergeGuard func(http.Handler) http.Handler
-	// StationOf names the paired station a request comes from, or ""; a station is never let past the guard.
+	// StationOf names the paired station a request comes from, or "".
 	StationOf func(*http.Request) string
 	// Accepted is told after an acceptance is written, so a held launch's Inbox item can close.
 	Accepted func(fleet, harness, platform string)
@@ -79,15 +79,18 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"platform": s.platform(), "entries": entries})
 }
 
-// guarded lets only the engineer's own page write. It looks the guard up per request, since main wires it after
-// the routes are registered, and a paired station never passes: each station's record is made on that station.
+// A paired station applied its own merge guard before forwarding, so it passes; everyone else needs this page's.
+// The guard is looked up per request, since main wires it after the routes are registered.
 func (s *Service) guarded(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.MergeGuard == nil || s.StationOf != nil && s.StationOf(r) != "" {
-			writeError(w, http.StatusForbidden, "risks are accepted and withdrawn only in this Admiral's own page")
-			return
+		switch {
+		case s.MergeGuard == nil:
+			writeError(w, http.StatusForbidden, "accepting and withdrawing risks is not available")
+		case s.StationOf != nil && s.StationOf(r) != "":
+			h(w, r)
+		default:
+			s.MergeGuard(h).ServeHTTP(w, r)
 		}
-		s.MergeGuard(h).ServeHTTP(w, r)
 	})
 }
 
@@ -131,7 +134,8 @@ func (s *Service) accept(w http.ResponseWriter, r *http.Request) {
 		// The replay runs before Accepted closes the item, which keeps any launch that is refused again named on it.
 		var held []HeldResult
 		if req.LaunchHeld && s.LaunchHeld != nil {
-			held = s.LaunchHeld(r.Context(), fleet.Key, harness, platform)
+			// A relay's timeout or a closed page must not cut the replay short.
+			held = s.LaunchHeld(context.WithoutCancel(r.Context()), fleet.Key, harness, platform)
 		}
 		if s.Accepted != nil {
 			s.Accepted(fleet.Key, harness, platform)

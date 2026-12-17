@@ -164,24 +164,6 @@ test('a 400 because the list changed under the sheet refetches and shows the new
   expect(onAccepted).not.toHaveBeenCalled();
 });
 
-test('a fleet on another station shows the list read-only, says where to accept it, and has no Accept button', async () => {
-  const sent = serve({ lists: [[riskEntry({ fleet: 'other', record: { ids: ALL_IDS.slice(0, 3), version: '1.0.120', date: '2026-12-01T09:00:00Z' }, new: ALL_IDS.slice(3) })]] });
-  open({ refusal: { fleet: 'studio-work', harness: 'copilot', platform: 'darwin' }, stationName: 'Studio' });
-  await screen.findByRole('list');
-  expect(screen.queryByText('New')).toBeNull();
-  expect(screen.queryByText(/you already accepted/)).toBeNull();
-  expect(screen.getAllByRole('listitem')).toHaveLength(COPILOT_RISKS.length);
-  expect(screen.getByText("Accept these on Studio's own Admiral page")).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /accept/i })).toBeNull();
-  expect(accepts(sent)).toEqual([]);
-});
-
-test('a remote fleet with no local entry for that harness and platform says there is no risk list', async () => {
-  serve({ lists: [[riskEntry({ harness: 'codex' })]] });
-  open({ refusal: { fleet: 'studio-work', harness: 'copilot', platform: 'darwin' }, stationName: 'Studio' });
-  expect(await screen.findByText(/no risk list for Copilot/)).toBeTruthy();
-});
-
 test('a refusal for another platform than this station\'s is read-only too', async () => {
   serve({ lists: [[riskEntry({ platform: 'windows' })]], platform: 'darwin' });
   open({ refusal: { fleet: 'zulu', harness: 'copilot', platform: 'windows' } });

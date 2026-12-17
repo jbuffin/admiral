@@ -364,7 +364,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     const timeoutMs = away ? SLOW_TIMEOUT_MS : cloning ? LAUNCH_TIMEOUT_MS : undefined;
     const opts = timeoutMs ? { timeoutMs } : undefined;
     type Launched = { ship: { session: string }; link_error?: string };
-    const r = await gate.guard(() => (sent.path ? launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : launchInFleet<Launched>(address, sent.body, opts)), { what: order?.title, station: away?.name ?? riskStation(address) });
+    const r = await gate.guard(() => (sent.path ? launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : launchInFleet<Launched>(address, sent.body, opts)), { what: order?.title, station: away?.id ?? riskStation(address) });
     setBusy(false);
     // Cancel on the Accept sheet leaves the form as it was, with no error line.
     if (!r) return;

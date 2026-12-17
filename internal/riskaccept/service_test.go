@@ -249,23 +249,24 @@ func TestWritesForAnotherPlatformAre409AndSayWhereToAccept(t *testing.T) {
 	}
 }
 
-func TestOnlyTheShellsMergeTokenMayWrite(t *testing.T) {
+func TestOnlyThisPagesMergeTokenOrAPairedStationMayWrite(t *testing.T) {
 	home := t.TempDir()
 	decode[entry](t, write(service(home, "darwin"), "POST", codexPath, codexBody))
 	guarded := service(home, "darwin")
 	guarded.MergeGuard = onlyToken
-	guarded.StationOf = func(r *http.Request) string { return r.Header.Get("X-Test-Station") }
+	guarded.StationOf = stationOf
 	unwired := service(home, "darwin")
 	unwired.MergeGuard = nil
+	unwired.StationOf = stationOf
 	for name, c := range map[string]struct {
 		s      *riskaccept.Service
 		header []string
 	}{
-		"no token":                       {guarded, nil},
-		"a wrong token":                  {guarded, []string{server.MergeTokenHeader, "fake-token-1"}},
-		"a paired station, even a token": {guarded, []string{"X-Test-Station", "station-a", server.MergeTokenHeader, token}},
-		"AdmiralBot's actor token":       {guarded, []string{actor.Header, "fake-actor-token"}},
-		"no guard wired, even a token":   {unwired, []string{server.MergeTokenHeader, token}},
+		"no token":                     {guarded, nil},
+		"a wrong token":                {guarded, []string{server.MergeTokenHeader, "fake-token-1"}},
+		"AdmiralBot's actor token":     {guarded, []string{actor.Header, "fake-actor-token"}},
+		"no guard wired, even a token": {unwired, []string{server.MergeTokenHeader, token}},
+		"no guard wired, a station":    {unwired, []string{stationHeader, "station-a"}},
 	} {
 		for method, path := range map[string]string{"POST": coPath, "DELETE": codexPath} {
 			t.Run(name+" "+method, func(t *testing.T) {
@@ -279,6 +280,73 @@ func TestOnlyTheShellsMergeTokenMayWrite(t *testing.T) {
 	}
 	if e := find(t, s, "work", "codex", "darwin"); !e.Counts {
 		t.Errorf("a refused DELETE withdrew: %+v", e)
+	}
+}
+
+const stationHeader = "X-Test-Station"
+
+func stationOf(r *http.Request) string { return r.Header.Get(stationHeader) }
+
+// stationWrite is a write as the relay forwards it: from a paired station, with no merge token.
+func stationWrite(s *riskaccept.Service, method, path, body string) *httptest.ResponseRecorder {
+	return send(s, method, path, body, stationHeader, "station-a")
+}
+
+func TestAPairedStationAcceptsAndWithdrawsWithoutAMergeToken(t *testing.T) {
+	home := t.TempDir()
+	decode[entry](t, write(service(home, "darwin"), "POST", codexPath, codexBody))
+	s := service(home, "darwin")
+	s.StationOf = stationOf
+
+	if e := decode[entry](t, stationWrite(s, "POST", coPath, coBody)); !e.Counts {
+		t.Errorf("accepted entry = %+v", e)
+	}
+	decode[entry](t, stationWrite(s, "DELETE", codexPath, ""))
+
+	after := service(home, "darwin")
+	if e := find(t, after, "work", "copilot", "darwin"); e.Record == nil || !e.Counts {
+		t.Errorf("copilot after the station accepted = %+v", e)
+	}
+	if e := find(t, after, "work", "codex", "darwin"); e.Record != nil {
+		t.Errorf("codex after the station withdrew = %+v", e.Record)
+	}
+}
+
+func TestAPairedStationGetsTheSameTargetRefusalsAsThisPage(t *testing.T) {
+	s := service(t.TempDir(), "darwin")
+	s.StationOf = stationOf
+	for path, status := range map[string]int{
+		"/api/fleets/nobody/risk-acceptance/copilot/darwin": http.StatusNotFound,
+		"/api/fleets/work/risk-acceptance/claude/darwin":    http.StatusNotFound,
+		"/api/fleets/work/risk-acceptance/copilot/windows":  http.StatusConflict,
+	} {
+		for _, method := range []string{"POST", "DELETE"} {
+			t.Run(method+" "+path, func(t *testing.T) { refused(t, stationWrite(s, method, path, coBody), status) })
+		}
+	}
+}
+
+func TestTheReplayOfHeldLaunchesOutlivesTheRequestThatAskedForIt(t *testing.T) {
+	s := service(t.TempDir(), "darwin")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	replayed := false
+	s.LaunchHeld = func(replay context.Context, _, _, _ string) []riskaccept.HeldResult {
+		replayed = true
+		cancel()
+		if err := replay.Err(); err != nil {
+			t.Errorf("the replay was cut off with the request: %v", err)
+		}
+		return nil
+	}
+	mux := http.NewServeMux()
+	s.Routes(mux)
+	body := strings.TrimSuffix(coBody, "}") + `,"launch_held":true}`
+	req := httptest.NewRequestWithContext(ctx, "POST", coPath, strings.NewReader(body))
+	req.Header.Set(server.MergeTokenHeader, token)
+	mux.ServeHTTP(httptest.NewRecorder(), req)
+	if !replayed {
+		t.Fatal("the held launches were not replayed")
 	}
 }
 

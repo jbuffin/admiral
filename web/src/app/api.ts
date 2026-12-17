@@ -726,8 +726,8 @@ export interface RiskAcceptanceEntry {
   version?: string;
 }
 
-/** Every fleet's risk acceptances, and the platform of this station, the only one it writes. */
-export const fetchRiskAcceptance = (fleet?: string) => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', fleet ? `/risk-acceptance?fleet=${encodeURIComponent(fleet)}` : '/risk-acceptance');
+/** Every fleet's risk acceptances on a station, and its platform, the only one it writes. */
+export const fetchRiskAcceptance = (fleet?: string, station?: string) => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', onStation(station, fleet ? `/risk-acceptance?fleet=${encodeURIComponent(fleet)}` : '/risk-acceptance'));
 
 const riskPath = (a: FleetAddress, harness: string, platform: string) => fleetPath(a, `/risk-acceptance/${encodeURIComponent(harness)}/${encodeURIComponent(platform)}`);
 
@@ -742,7 +742,8 @@ export interface HeldResult {
 
 /** Records the engineer's risk acceptance, and with launchHeld replays the held launches. Sends the merge token. */
 export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[], opts: { launchHeld?: boolean } = {}): Promise<Result<RiskAcceptanceEntry & { held?: HeldResult[] }>> {
-  return call('POST', riskPath(a, harness, platform), { ids, ...(opts.launchHeld && { launch_held: true }) }, mergeToken());
+  // A replay launches each held ship in turn, so it gets the launch wait.
+  return call('POST', riskPath(a, harness, platform), { ids, ...(opts.launchHeld && { launch_held: true }) }, mergeToken(), opts.launchHeld ? relayBudget(a, { timeoutMs: LAUNCH_TIMEOUT_MS }) : {});
 }
 
 /** Withdraws it. Sends the merge token. */
