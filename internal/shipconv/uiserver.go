@@ -1,6 +1,6 @@
 package shipconv
 
-// A Copilot ship's live conversation from its --ui-server, and the file when the server is not there.
+// A Copilot ship's or crew boat's live conversation from its --ui-server, and the file when the server is not there.
 
 import (
 	"context"
@@ -11,11 +11,10 @@ import (
 
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/sessionhost"
-	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
-// uiServerPort is the loopback port Admiral gave the ship's Copilot with --ui-server --port, read from the start
+// uiServerPort is the loopback port Admiral gave a ship's or boat's Copilot with --ui-server --port, read from the start
 // command, which the pane cannot rewrite.
 func uiServerPort(startCmd string) (int, bool) {
 	if _, on := transcriptfs.StartFlag(startCmd, "--ui-server"); !on {
@@ -29,16 +28,16 @@ func uiServerPort(startCmd string) (int, bool) {
 	return n, true
 }
 
-// observe follows the ship's server until ctx ends. A missing or refusing server is the ordinary case, so it
+// observe follows the pane's server until ctx ends. A missing or refusing server is the ordinary case, so it
 // retries slowly and the file serves meanwhile.
 func (s *Service) observe(ctx context.Context, w *watch, port int) {
 	first, most := orDefault(s.uiRetry, time.Second), 15*time.Second
 	wait := first
 	for ctx.Err() == nil {
-		if s.ownsPort(w.loc.ship, port) {
+		if s.ownsPort(w.loc.pane, port) {
 			began := time.Now()
 			// The listener is checked again after connect, before the session id goes out.
-			_ = conversation.ObserveUIServerChecked(ctx, port, w.loc.id, w.server, func() bool { return s.ownsPort(w.loc.ship, port) })
+			_ = conversation.ObserveUIServerChecked(ctx, port, w.loc.id, w.server, func() bool { return s.ownsPort(w.loc.pane, port) })
 			if time.Since(began) > 10*time.Second {
 				wait = first
 			}
@@ -52,21 +51,21 @@ func (s *Service) observe(ctx context.Context, w *watch, port int) {
 	}
 }
 
-func (s *Service) panePID(sh ships.Ship) (int, bool) {
-	if sess, ok := s.rowOf(sh.Session); ok && sess.PaneID != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		pid, err := s.Ships.Host.ReadPanePID(ctx, sessionhost.PaneID(sess.PaneID))
-		return pid, err == nil
+func (s *Service) panePID(pane string) (int, bool) {
+	if pane == "" || s.Ships == nil || s.Ships.Host == nil {
+		return 0, false
 	}
-	return 0, false
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	pid, err := s.Ships.Host.ReadPanePID(ctx, sessionhost.PaneID(pane))
+	return pid, err == nil
 }
 
-func (s *Service) ownsPort(sh ships.Ship, port int) bool {
+func (s *Service) ownsPort(pane string, port int) bool {
 	if s.owns != nil {
-		return s.owns(sh, port)
+		return s.owns(pane, port)
 	}
-	pid, ok := s.panePID(sh)
+	pid, ok := s.panePID(pane)
 	return ok && listenerBelongsTo(port, pid)
 }
 

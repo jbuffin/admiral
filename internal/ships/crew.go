@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 // ReasonCrew: the ship needs you only because one of its crew boats does.
@@ -25,8 +26,9 @@ type CrewBoat struct {
 	Role         string `json:"role,omitempty"`
 	Launched     string `json:"launched"`
 	LastActivity string `json:"last_activity,omitempty"`
-	// Conversation: a Claude Code, Codex or Copilot boat with a recorded transcript. The path itself stays off the API.
+	// Conversation: a Claude Code, Codex or Copilot boat with a recorded transcript, a Copilot one also from its launch. The path itself stays off the API.
 	Conversation bool `json:"conversation"`
+	pane         sessionhost.PaneID
 	// ExitCode and ExitSignal are set only on an anchored boat (a signal wins).
 	ExitCode   *int    `json:"exit_code,omitempty"`
 	ExitSignal *string `json:"exit_signal,omitempty"`
@@ -54,7 +56,7 @@ func crewBoats(l []sessionhost.Crew, now time.Time) []CrewBoat {
 	for _, c := range l {
 		st, reason := crewStatus(c, now)
 		b := CrewBoat{Name: c.Name, Harness: c.Harness, Dir: c.Dir, Status: st, Reason: reason, Role: c.Role, Launched: c.Launched,
-			Conversation: HasConversation(c.Harness) && c.Transcript != ""}
+			Conversation: HasConversation(c.Harness) && c.Transcript != "", pane: sessionhost.PaneID(c.PaneID)}
 		b.ExitCode, b.ExitSignal = CrewExit(c)
 		if !c.LastActivity.IsZero() {
 			b.LastActivity = c.LastActivity.UTC().Format(time.RFC3339)
@@ -62,6 +64,63 @@ func crewBoats(l []sessionhost.Crew, now time.Time) []CrewBoat {
 		out = append(out, b)
 	}
 	return out
+}
+
+// launchRead is what a Copilot boat pane's own launch option says about its conversation.
+type launchRead int
+
+const (
+	launchNone    launchRead = iota // no option: the hook transcript decides
+	launchBound                     // the option names the session the launch gave
+	launchUnbound                   // it does not, so no hook transcript is read either
+)
+
+// launchedConversations holds a Copilot boat's conversation to its launch record, as the conversation endpoint does.
+func (s *Service) launchedConversations(session string, boats []CrewBoat) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for i, b := range boats {
+		if b.Harness != "copilot" || b.pane == "" || s.Host == nil {
+			continue
+		}
+		switch s.launchOf(ctx, session, b) {
+		case launchBound:
+			boats[i].Conversation = true
+		case launchUnbound:
+			boats[i].Conversation = false
+		}
+	}
+}
+
+// launchOf remembers an answer once it can no longer change; anything else is read again on the next list.
+func (s *Service) launchOf(ctx context.Context, session string, b CrewBoat) launchRead {
+	boat := session + " " + string(b.pane) + " " + b.Launched
+	if known, ok := s.boatReads.Load(boat); ok {
+		return known.(launchRead)
+	}
+	raw, err := s.Host.ReadOwnOption(ctx, b.pane, "transcript")
+	if err != nil {
+		return launchNone
+	}
+	if raw == "" {
+		if b.Conversation { // a hook ran, so the launch is over and set no option
+			s.boatReads.Store(boat, launchNone)
+		}
+		return launchNone
+	}
+	startCmd, err := s.Host.ReadPaneStartCommand(ctx, b.pane)
+	if err != nil {
+		return launchUnbound // as the endpoint binds nothing without it; not kept
+	}
+	read := launchUnbound
+	if _, _, ok := transcriptfs.LaunchRecord(b.Harness, raw, startCmd); ok {
+		read = launchBound
+	}
+	// During the launch the pane has its option before its harness's start command, which names no session.
+	if _, started := transcriptfs.StartedSession(b.Harness, startCmd); started {
+		s.boatReads.Store(boat, read)
+	}
+	return read
 }
 
 // CrewExit reports 0 too: a crew boat anchors whatever its exit code.

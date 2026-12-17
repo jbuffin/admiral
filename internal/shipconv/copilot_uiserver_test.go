@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jbuffin/admiral/internal/ships"
 )
 
 func TestUIServerPortIsReadFromTheStartCommand(t *testing.T) {
@@ -334,7 +332,7 @@ func TestCopilotOnlyAShipStartedWithAUIServerIsObserved(t *testing.T) {
 
 func TestCopilotUIServerOfAnotherProcessIsNeverDialed(t *testing.T) {
 	f := newFixture(t)
-	f.svc.owns = func(ships.Ship, int) bool { return false }
+	f.svc.owns = func(string, int) bool { return false }
 	path := f.seedCopilot()
 	srv := newFakeUIServer(t)
 	f.uiServerShip("pilot", path, srv.port())

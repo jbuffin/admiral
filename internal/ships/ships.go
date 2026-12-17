@@ -195,6 +195,8 @@ type Service struct {
 	PostLaunchLine func(fleet string, l LaunchLine) error
 	// PostStallLine puts the line for a stalled ship Admiral gave up on in its fleet's chat; nil posts nothing.
 	PostStallLine func(fleet string, l StallLine) error
+	// boatReads holds each boat's settled launchRead, since the list is rebuilt on every host event.
+	boatReads sync.Map
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
 	// returning holds the ships a Return to port step is running for.
@@ -405,6 +407,7 @@ const NotKnownMsg = "ships are not known yet"
 
 func (s *Service) ship(sess sessionhost.Session) Ship {
 	sh := FromSession(sess, time.Now())
+	s.launchedConversations(sess.Name, sh.Crew)
 	sh.Station = s.StationID
 	sh.AutoMerge = s.State.AutoMerge(sess.Name)
 	if s.Launcher != nil {

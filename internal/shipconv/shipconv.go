@@ -55,7 +55,7 @@ type Service struct {
 	ship   func(session string) (ships.Ship, bool)
 	option func(sh ships.Ship) (raw, startCmd, configDir string, ok bool)
 	home   func(fleet, harness string) (string, bool)                        // a fleet's config dir for a harness
-	owns   func(sh ships.Ship, port int) bool                                // whether the ship's own Copilot listens on port
+	owns   func(pane string, port int) bool                                  // whether the pane's own Copilot listens on port
 	crew   func(sh ships.Ship, name string) (sessionhost.Crew, string, bool) // the boat and its fleet's config dir for the boat's harness
 
 	// Asking is told when a Codex server starts or stops waiting on a question the observer holds; crew is empty for the ship.
@@ -131,7 +131,8 @@ type where struct {
 	id           string // the session id
 	configDir    string
 	harness      string // of the ship, or of the boat
-	port         int    // of the ship's --ui-server, zero when it has none
+	port         int    // of the pane's --ui-server, zero when it has none
+	pane         string // the ship's own pane, or the boat's
 }
 
 // key names a ship's conversation, or a crew boat's, in the maps below.
@@ -263,6 +264,8 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 		codex = s.codexShip(sh, startCmd)
 	}
 	bound, none := bindRecorded(sh.Harness, raw, startCmd, configDir, codex)
+	row, _ := s.rowOf(sh.Session)
+	w.pane = row.PaneID
 	w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
 	return w, true, none
 }
@@ -279,23 +282,14 @@ func bindRecorded(harness, raw, startCmd, configDir string, codex transcriptfs.C
 		w.raw, w.path, w.id, w.configDir = path, path, id, configDir
 		return w, false
 	}
-	// "<unix ns> <source> <path>"; a Claude or Copilot ship's is recorded by its launch.
-	parts := strings.SplitN(raw, " ", 3)
-	if len(parts) != 3 || !sessionhost.ValidTranscriptPath(parts[2]) {
-		return w, true
-	}
-	if parts[1] != "launch" {
-		return w, true
-	}
-	id, valid := transcriptfs.SessionIDFor(harness, parts[2])
-	// The option is writable from the pane and the start command is not, so the id the launch gave the harness decides.
-	if started, found := transcriptfs.StartedSession(harness, startCmd); !valid || !found || started != id {
+	path, id, ok := transcriptfs.LaunchRecord(harness, raw, startCmd)
+	if !ok {
 		return w, true
 	}
 	if harness == "copilot" {
 		w.port, _ = uiServerPort(startCmd)
 	}
-	w.raw, w.path, w.id, w.configDir = raw, parts[2], id, configDir
+	w.raw, w.path, w.id, w.configDir = raw, path, id, configDir
 	return w, false
 }
 
@@ -325,15 +319,26 @@ func (s *Service) threadStore() codexThreads {
 	return s.threads
 }
 
-// locateCrew has no start command to bind the boat's path to, since the path comes from a hook payload
-// the boat controls; transcriptfs confines it to the fleet's transcript dir and nothing more.
+// locateCrew binds a Copilot boat's launch option as a ship's. Without one, the path comes from a hook
+// payload the boat controls, and transcriptfs confines it to the fleet's transcript dir and nothing more.
 func (s *Service) locateCrew(w where, name string) (where, bool, bool) {
 	boat, configDir, ok := s.crewOf(w.ship, name)
 	if !ok {
 		return where{}, false, false
 	}
-	w.crew, w.boatLaunched, w.harness = name, boat.Launched, boat.Harness
-	if !ships.HasConversation(boat.Harness) || configDir == "" || !sessionhost.ValidCrewTranscriptPath(boat.Transcript) {
+	w.crew, w.boatLaunched, w.harness, w.pane = name, boat.Launched, boat.Harness, boat.PaneID
+	if !ships.HasConversation(boat.Harness) || configDir == "" {
+		return w, true, true
+	}
+	// Only Copilot: a Claude or Codex boat's hooks write this option too.
+	if boat.Harness == "copilot" {
+		if raw, startCmd, ok := s.boatLaunch(boat.PaneID); ok {
+			bound, none := bindRecorded(boat.Harness, raw, startCmd, configDir, transcriptfs.CodexShip{})
+			w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
+			return w, true, none
+		}
+	}
+	if !sessionhost.ValidCrewTranscriptPath(boat.Transcript) {
 		return w, true, true
 	}
 	var id string
@@ -342,6 +347,22 @@ func (s *Service) locateCrew(w where, name string) (where, bool, bool) {
 	}
 	w.raw, w.path, w.id, w.configDir = boat.Transcript, boat.Transcript, id, configDir
 	return w, true, false
+}
+
+// boatLaunch reads the boat pane's own transcript option and start command; ok is false when it has no option.
+func (s *Service) boatLaunch(pane string) (raw, startCmd string, ok bool) {
+	if pane == "" || s.Ships == nil || s.Ships.Host == nil {
+		return "", "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	raw, err := s.Ships.Host.ReadOwnOption(ctx, sessionhost.PaneID(pane), "transcript")
+	if err != nil || raw == "" {
+		return "", "", false
+	}
+	// A failed read leaves no start command, which binds nothing.
+	startCmd, _ = s.Ships.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(pane))
+	return raw, startCmd, true
 }
 
 // open tries the recorded path, then (find) any project dir holding the session id.
@@ -629,7 +650,7 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 			cur.close()
 		}
 		s.watches[k] = w
-		if loc.port > 0 && m.Crew == "" {
+		if loc.port > 0 {
 			var obs context.Context
 			w.server = conversation.NewServerReader(conversation.Options{Harness: "copilot"})
 			obs, w.stop = context.WithCancel(context.Background())
