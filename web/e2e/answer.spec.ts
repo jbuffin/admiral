@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { askBoat, boatAskResolved, boatOf, boatReceived, chip, launchCrew, launchShip, line, appendLines, received, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
+import { askBoat, boatAskResolved, boatOf, boatReceived, boatSessionId, boatUIServerCalls, chip, launchCrew, launchShip, line, appendLines, received, releaseBoat, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
 
 const button = (page: Page, name: string) => viewPanel(page).getByRole('button', { name, exact: true });
 const terminalCard = (page: Page) => viewPanel(page).getByText('Answer this in the terminal');
@@ -167,4 +167,40 @@ test('a Codex crew boat\'s question reaches an answer card for that boat, throug
   await expect(button(page, 'Lisbon')).toHaveCount(0);
   await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('underway');
   expect(received(admiral, ship)).toBe('');
+});
+
+test('a Copilot crew boat\'s question reaches an answer card for that boat, and it runs behind its own ui-server', async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true, copilotEnv: { FAKE_UI_SERVER: 'protocol' } });
+  await admiral.start({ env: withFakeGh(admiral) });
+  const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste'] });
+  setState(admiral, ship, 'working');
+  const hook = (event: string, extra: object) => `copilothook ${event} ${JSON.stringify({ cwd: '.', hook_event_name: event, ...extra })}`;
+  const askUser = { toolName: 'ask_user', toolCallId: 'fake-ask-call', toolArgs: {} };
+  await launchCrew(admiral, ship, 'scout', 'reviewer', [
+    'record',
+    'ask Which harbor?|Lisbon|Bergen',
+    hook('preToolUse', askUser),
+    hook('notification', { notification_type: 'elicitation_dialog', title: 'Input needed', message: 'Information requested' }),
+    'wait done',
+    hook('postToolUse', askUser),
+  ], { harness: 'copilot' });
+  await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('needs_you');
+  await open(page, admiral, ship);
+
+  await expect(chip(page, /reviewer/)).toBeVisible();
+  await expect(button(page, 'Lisbon')).toHaveCount(0);
+  await expect(terminalCard(page)).toHaveCount(0);
+
+  await chip(page, /reviewer/).tap();
+  await expect(button(page, 'Lisbon')).toBeVisible();
+  await button(page, 'Bergen').tap();
+  await expect.poll(() => boatReceived(admiral, ship, 'scout')).toBe('\x1b[B\r');
+  releaseBoat(admiral, ship, 'scout');
+  await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('underway');
+  await expect(button(page, 'Lisbon')).toHaveCount(0);
+  expect(received(admiral, ship)).toBe('');
+
+  // The boat's observer attached to the boat's own server, for the boat's own session.
+  const sid = boatSessionId(admiral, ship, 'scout');
+  await expect.poll(() => boatUIServerCalls(admiral, ship, 'scout')).toEqual(expect.arrayContaining(['connect', `session.resume ${sid}`]));
 });

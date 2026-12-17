@@ -88,8 +88,8 @@ const withModels = <D extends { env: Record<string, string> }>(d: D, models?: st
 
 const withEnv = <D extends { env: Record<string, string> }>(d: D, env?: Record<string, string>): D => ({ ...d, env: { ...d.env, ...env } });
 
-/** Zulu (Westwind) comes first, alpha (Homeport) second; `live` makes the docks launchable and gives zulu the orders; `claude` replaces zulu's claude dock. */
-export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean; chat?: boolean; versioned?: boolean; holdChat?: ChatFleet; turnChat?: ChatFleet; mcpChat?: ChatFleet; claude?: { executable: string; env: Record<string, string> }; models?: string; codexEnv?: Record<string, string> } = {}) {
+/** Zulu (Westwind) comes first, alpha (Homeport) second; `live` makes the docks launchable and gives zulu the orders; `claude` replaces zulu's claude dock; `copilotEnv` adds zulu a copilot dock with it. */
+export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean; chat?: boolean; versioned?: boolean; holdChat?: ChatFleet; turnChat?: ChatFleet; mcpChat?: ChatFleet; claude?: { executable: string; env: Record<string, string> }; models?: string; codexEnv?: Record<string, string>; copilotEnv?: Record<string, string> } = {}) {
   const live = !!opts.live;
   // A version the server can detect, which Check again needs to keep a seeded probe result.
   const codexDock = (fleet: string, harness: Harness) => {
@@ -100,7 +100,7 @@ export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean
   const config: Record<string, unknown> = {
     version: 1,
     fleets: {
-      zulu: { name: WORK, search_roots: [a.home], claude: opts.claude ?? withModels(dock(a, 'zulu', 'claude', live), opts.models), codex: withEnv(codexDock('zulu', 'codex'), opts.codexEnv) },
+      zulu: { name: WORK, search_roots: [a.home], claude: opts.claude ?? withModels(dock(a, 'zulu', 'claude', live), opts.models), codex: withEnv(codexDock('zulu', 'codex'), opts.codexEnv), ...(opts.copilotEnv && { copilot: withEnv(codexDock('zulu', 'copilot'), opts.copilotEnv) }) },
       alpha: { name: HOME, search_roots: [a.home], codex: codexDock('alpha', 'codex'), copilot: codexDock('alpha', 'copilot') },
     },
   };
@@ -1192,6 +1192,20 @@ export const boatReceived = (a: Admiral, ship: LaunchedShip, name: string) => {
 
 /** Lets a boat whose cues hold `wait done` go on to its next cue. */
 export const releaseBoat = (a: Admiral, ship: LaunchedShip, name: string) => writeFileSync(join(boatDir(a, ship, name), 'done'), '');
+
+/** The `--session-id` the boat's harness was launched with. */
+export function boatSessionId(a: Admiral, ship: LaunchedShip, name: string): string {
+  const args = readFileSync(join(boatDir(a, ship, name), 'argv'), 'utf8').split('\0');
+  const i = args.indexOf('--session-id');
+  expect(i, `no --session-id in ${args.join(' ')}`).toBeGreaterThanOrEqual(0);
+  return args[i + 1];
+}
+
+/** What the boat's fake ui-server (`FAKE_UI_SERVER=protocol`) was asked, a line each in `ui-server-calls`: the method, and the session id of `session.resume`. */
+export const boatUIServerCalls = (a: Admiral, ship: LaunchedShip, name: string) => {
+  const f = join(boatDir(a, ship, name), 'ui-server-calls');
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
+};
 
 type BoatJSON = { name: string; status: string; conversation: boolean; role?: string; exit_code: number | null };
 

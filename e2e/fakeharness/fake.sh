@@ -2,8 +2,11 @@
 # Fake coding-agent harness for Admiral's server tests. `claude`, `codex` and
 # `copilot` are symlinks to this script; $0 says which one ran.
 #
-# Three things come before any tmux call and need no pane:
+# Four things come before any tmux call and need no pane:
 #
+#   --ui-server --port <digits> --version
+#                  exits 0, as a Copilot that knows the flag does, so Admiral launches every fake Copilot ship and boat
+#                  with it. Whatever the name: Admiral probes the resolved fake.sh, in its own env.
 #   --version      (first argument) prints the content of the file $FAKE_VERSION_FILE if it
 #                  exists, else $FAKE_VERSION, else "2.1.300 (fake)", and exits 0. The
 #                  content FAIL prints "boom" to stderr and exits 1.
@@ -286,6 +289,9 @@
 
 # Before anything touches tmux, so the server's version check and a headless probe
 # run never need a pane.
+if [ $# -eq 4 ] && [ "$1" = --ui-server ] && [ "$2" = --port ] && [ "$4" = --version ]; then
+  case $3 in *[!0-9]*|"") ;; *) exit 0 ;; esac
+fi
 if [ "$1" = "--version" ]; then
   v=${FAKE_VERSION:-2.1.300 (fake)}
   [ -n "$FAKE_VERSION_FILE" ] && [ -f "$FAKE_VERSION_FILE" ] && v=$(cat "$FAKE_VERSION_FILE")
@@ -491,7 +497,7 @@ fi
 # wrapper falls back to the plain TUI. FAKE_APP_SERVER=listen (a fleet env value) listens on the
 # --listen unix socket instead, until it is killed, for the journey that wants the live path: it refuses the
 # WebSocket handshake. FAKE_APP_SERVER=protocol speaks the protocol with one loaded thread and asks the question
-# a test writes (the hand-off files are in docs/agents/testing/fakes.md).
+# a test writes (the hand-off files are in docs/agents/testing/fake-servers.md).
 # The wrapper asks codex --help whether --no-daemon exists; answer without recording.
 if [ "$(basename "$0")" = codex ] && [ "$1" = --help ] && [ $# -eq 1 ]; then
   echo "Usage: codex [OPTIONS]"
@@ -1076,6 +1082,22 @@ printf '%s\n' "$first" >"$d/options"
 printf '%s\n' "$firstw" >"$d/window-options"
 printf '%s\n' "$dirs" >"$d/dirs"
 : >"$d/recorded"
+
+# The pane's --ui-server: a child of this shell, so Admiral's check that the listener is the pane's own passes.
+# Listening before the first cue keeps the observer out of its backoff.
+if [ "$me" = copilot ] && [ "$FAKE_UI_SERVER" = protocol ]; then
+	port="" ui="" prev=""
+	for a in "$@"; do
+		[ "$a" = --ui-server ] && ui=1
+		[ "$prev" = --port ] && port=$a
+		prev=$a
+	done
+	if [ -n "$ui" ] && [ -n "$port" ]; then
+		python3 "$(dirname "$0")/uiserver.py" "$port" "$d" "$$" </dev/null >"$d/ui-server.log" 2>&1 &
+		uipid=$!
+		while [ ! -e "$d/ui-server-listening" ] && kill -0 "$uipid" 2>/dev/null; do sleep 0.1; done
+	fi
+fi
 
 # claude_sid prints the conversation id of a Claude launch: its --session-id, else the id a resumed one was given.
 claude_sid() {

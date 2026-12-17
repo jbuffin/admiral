@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -600,7 +601,7 @@ type record struct {
 	dir     string
 }
 
-// sessionArgvBase is a Claude Code or Copilot ship's argv without the `--session-id <uuid>` Admiral puts right after the fleet's own
+// sessionArgvBase is a Claude Code ship's argv without the `--session-id <uuid>` Admiral puts right after the fleet's own
 // args. The pair is stripped only there and only for a uuid, so one after `--` or one that is not a uuid still fails the exact match.
 func (r record) sessionArgvBase() []string {
 	if len(r.argv) > 2 && r.argv[1] == "--session-id" && uuidRe.MatchString(r.argv[2]) {
@@ -609,14 +610,29 @@ func (r record) sessionArgvBase() []string {
 	return r.argv
 }
 
-// boatArgvBase is a Copilot crew boat's argv without the --session-id Admiral puts right before the prompt.
+// copilotArgvBase is a Copilot ship's argv without the `--session-id <uuid> --ui-server --port <n>` Admiral puts right after the
+// fleet's own first arg, all of which must be there.
+func (r record) copilotArgvBase(t *testing.T) []string {
+	t.Helper()
+	if len(r.argv) < 6 || !isObservedSession(r.argv[1:6]) {
+		t.Fatalf("copilot argv = %q, want --session-id <uuid> --ui-server --port <n> after the fleet's own args", r.argv)
+	}
+	return slices.Concat(r.argv[:1], r.argv[6:])
+}
+
+// boatArgvBase is a Copilot crew boat's argv without the --session-id and --ui-server Admiral puts right before the prompt.
 func (r record) boatArgvBase(t *testing.T) []string {
 	t.Helper()
 	n := len(r.argv)
-	if n < 3 || r.argv[n-3] != "--session-id" || !uuidRe.MatchString(r.argv[n-2]) {
-		t.Fatalf("copilot argv = %q, want --session-id <uuid> right before the prompt", r.argv)
+	if n < 7 || !isObservedSession(r.argv[n-6:n-1]) {
+		t.Fatalf("copilot argv = %q, want --session-id <uuid> --ui-server --port <n> right before the prompt", r.argv)
 	}
-	return slices.Concat(r.argv[:n-3], r.argv[n-1:])
+	return slices.Concat(r.argv[:n-6], r.argv[n-1:])
+}
+
+func isObservedSession(f []string) bool {
+	port, err := strconv.Atoi(f[4])
+	return f[0] == "--session-id" && uuidRe.MatchString(f[1]) && f[2] == "--ui-server" && f[3] == "--port" && err == nil && port > 0 && port <= 65535
 }
 
 // codexTUIArgv is a Codex ship's or crew boat's argv past what `admiral codex-pane` puts first: `--remote
