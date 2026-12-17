@@ -18,11 +18,8 @@ export interface RiskRefusal {
   platform: string;
 }
 
-/** The name of the station that owns a ship or fleet, or undefined when it is this one's: its risks are accepted on that station's own page. */
-export const riskStation = (a: { station?: string }): string | undefined => {
-  const id = thisStation.value ? otherStation(a) : undefined;
-  return id ? nameOf(id) : undefined;
-};
+/** The ID of the station that owns a ship or fleet, or undefined when it is this one's. */
+export const riskStation = (a: { station?: string }): string | undefined => (thisStation.value ? otherStation(a) : undefined);
 
 /** The refusal a result carries, or null for any other answer. */
 export const riskRefusal = (r: Result<unknown>): RiskRefusal | null => (!r.ok && r.cause === 'risk_unaccepted' && r.fleet && r.harness && r.platform ? { fleet: r.fleet, harness: r.harness, platform: r.platform } : null);
@@ -37,8 +34,8 @@ export interface RiskSheetProps {
   inbox?: { at?: string; held?: string[]; held_more?: number; waiting?: string[]; not_retried?: string[] };
   /** Opened from Settings with no held launch: button "Accept", the first-time lead. */
   from?: 'settings';
-  /** The station that owns a remote fleet: the sheet is read-only. */
-  stationName?: string;
+  /** The ID of the other station that owns the fleet, which holds its record. */
+  station?: string;
   /** Runs after the risks are recorded; the sheet stays up until it settles. */
   onAccepted: (held?: HeldResult[]) => void | Promise<void>;
   onClose: () => void;
@@ -71,7 +68,7 @@ export const day = (iso: string | undefined) => {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
 };
 
-function Lead({ entry, name, what, inbox, from }: { entry: RiskAcceptanceEntry | undefined; name: string; what?: string; inbox?: RiskSheetProps['inbox']; from?: 'settings' }) {
+function Lead({ entry, name, what, inbox, from, station }: { entry: RiskAcceptanceEntry | undefined; name: string; what?: string; inbox?: RiskSheetProps['inbox']; from?: 'settings'; station?: string }) {
   const h = harnessName(entry?.harness ?? '');
   const p = place(entry?.platform ?? '');
   const grew = !!entry?.record && entry.new.length > 0;
@@ -107,7 +104,7 @@ function Lead({ entry, name, what, inbox, from }: { entry: RiskAcceptanceEntry |
   }
   return (
     <p class="hr-lead">
-      {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats here, on autopilot too, without asking again.{from === 'settings' ? null : ' You can withdraw this in Settings.'}
+      {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats here, on autopilot too, without asking again.{from === 'settings' ? null : station ? ` You can withdraw this in Settings on ${nameOf(station)}.` : ' You can withdraw this in Settings.'}
       {what ? (
         <>
           {' '}
@@ -119,7 +116,7 @@ function Lead({ entry, name, what, inbox, from }: { entry: RiskAcceptanceEntry |
 }
 
 /** The Accept sheet: one numbered list of a harness's risks on a platform, and the button that records them. */
-export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, onAccepted, onClose }: RiskSheetProps) {
+export function RiskSheet({ refusal, fleetName, what, inbox, from, station, onAccepted, onClose }: RiskSheetProps) {
   const [list, setList] = useState<{
     platform: string;
     entries: RiskAcceptanceEntry[];
@@ -130,7 +127,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
   const here = useRef(true);
 
   const load = async () => {
-    const r = await fetchRiskAcceptance(stationName ? undefined : refusal.fleet);
+    const r = await fetchRiskAcceptance(refusal.fleet, station);
     if (!here.current) return;
     if (r.ok) setList(r.data);
     else setError(r.error);
@@ -141,13 +138,11 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
     return () => void (here.current = false);
   });
 
-  // A remote fleet has no record here: the risk list is per harness and platform, so any local entry shows it.
-  const found = list?.entries.find((e) => (stationName || e.fleet === refusal.fleet) && e.harness === refusal.harness && e.platform === refusal.platform);
-  const entry = found && stationName ? { ...found, record: null, new: [], version: undefined } : found;
+  const entry = list?.entries.find((e) => e.fleet === refusal.fleet && e.harness === refusal.harness && e.platform === refusal.platform);
   const name = fleets.value.find((f) => f.key === refusal.fleet)?.name ?? fleetName ?? refusal.fleet;
   const h = harnessName(refusal.harness);
   const grew = !!entry?.record && entry.new.length > 0;
-  const readOnly = !!stationName || (!!list && list.platform !== refusal.platform);
+  const readOnly = !!list && list.platform !== refusal.platform;
   const title = grew ? `${h} on ${place(refusal.platform)} has ${entry!.new.length === 1 ? 'a new risk' : 'new risks'}` : `Accept ${h}'s risks on ${place(refusal.platform)}?`;
   const shown = entry ? (grew ? entry.risks.filter((r) => entry.new.includes(r.id)) : entry.risks) : [];
   const folded = entry && grew ? entry.risks.filter((r) => !entry.new.includes(r.id)) : [];
@@ -159,7 +154,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
     setBusy(true);
     setError('');
     const r = await acceptRisks(
-      { key: refusal.fleet },
+      { key: refusal.fleet, station },
       refusal.harness,
       refusal.platform,
       entry.risks.map((x) => x.id),
@@ -217,6 +212,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
             what={what}
             inbox={inbox}
             from={from}
+            station={station}
           />
           {shown.length ? (
             <ol class="hr-list">
@@ -250,7 +246,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, stationName, 
               </ul>
             </details>
           ) : null}
-          {readOnly ? <p class="line">{stationName ? `Accept these on ${stationName}'s own Admiral page` : "Accept these on that station's own Admiral page"}</p> : null}
+          {readOnly ? <p class="line">Accept these on that station's own Admiral page</p> : null}
         </>
       )}
       {error ? (
@@ -303,6 +299,6 @@ export function useRiskGate(): {
     asking?.settle(r);
     setAsking(null);
   };
-  const sheet = asking ? <RiskSheet refusal={asking.refusal} what={asking.what} stationName={asking.station} onAccepted={async () => close(await asking.resend())} onClose={() => close(null)} /> : null;
+  const sheet = asking ? <RiskSheet refusal={asking.refusal} what={asking.what} station={asking.station} onAccepted={async () => close(await asking.resend())} onClose={() => close(null)} /> : null;
   return { guard, sheet };
 }

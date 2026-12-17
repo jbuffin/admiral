@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { expect } from './fixtures';
 import { STATION_B, test, type Stations } from './stations';
 
-test.use({ copilotEnvB: {} });
+// Admiral has no risk list on Linux, where CI runs this.
+test.use({ copilotEnvB: {}, riskPlatformB: 'darwin' });
 
 const copilotCounts = async (b: Stations['b']) => {
   const listed = (await (await fetch(`${b.url}api/risk-acceptance?fleet=zulu`)).json()) as { entries?: { fleet: string; harness: string; counts: boolean }[] };

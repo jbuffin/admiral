@@ -52,7 +52,7 @@ function serve(opts: { platform?: string; accept?: () => Response; other?: (path
       const u = new URL(url, 'http://admiral.test');
       const path = u.pathname.replace('/api/v1', '');
       sent.push({ method, path, query: u.search, token: new Headers(init.headers).get('X-Admiral-Merge-Token'), body: init.body ? JSON.parse(init.body as string) : undefined });
-      if (method === 'GET' && path.startsWith(`/stations/${STUDIO}/`) && path.includes('risk-acceptance')) return jsonOf({ platform, entries: [riskEntry({ platform })] });
+      if (method === 'GET' && path.startsWith(`/stations/${STUDIO}/`) && path.includes('risk-acceptance')) return jsonOf({ platform, entries: ['darwin', 'windows'].map((p) => riskEntry({ platform: p })) });
       if (method === 'POST' && path.startsWith(`/stations/${STUDIO}/`) && path.includes('risk-acceptance')) return (opts.accept ?? (() => jsonOf(riskEntry({ platform, counts: true }))))();
       if (method === 'GET' && path === '/risk-acceptance') return jsonOf({ platform: 'darwin', entries: [] });
       const other = opts.other?.(path);

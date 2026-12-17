@@ -98,6 +98,10 @@ var fleetRoutes = []stationRoute{
 
 	{method: http.MethodGet, name: "config"},
 	{method: http.MethodGet, name: "fleets/{key}/repos"},
+
+	{method: http.MethodGet, name: "risk-acceptance"},
+	{method: http.MethodPost, name: "fleets/{key}/risk-acceptance/{harness}/{platform}", slow: true, merges: true},
+	{method: http.MethodDelete, name: "fleets/{key}/risk-acceptance/{harness}/{platform}", merges: true},
 }
 
 // The body cap is what the station's own dirs route reads.

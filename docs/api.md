@@ -1399,7 +1399,7 @@ Body `{"fleet":"work","harness":"claude"}`. Runs the probes for that harness and
 
 ## Risk acceptance
 
-What the engineer has accepted about running a fleet's Codex or Copilot (ADR 0074). There is one record per fleet, harness and platform (`darwin`, `windows`); Claude Code and Linux have no list. A station writes only its own platform's records, to `$ADMIRAL_HOME/risk-acceptance.json`. Every route is also served under `/api/v1/`. Errors are `{"error": "…"}`.
+What the engineer has accepted about running a fleet's Codex or Copilot (ADR 0074). There is one record per fleet, harness and platform (`darwin`, `windows`); Claude Code and Linux have no list. A station writes only its own platform's records, to `$ADMIRAL_HOME/risk-acceptance.json`, for its own page or for [another paired station's](#a-fleets-routes-on-another-station-apiv1stationsidroute) (ADR 0075). Every route is also served under `/api/v1/`. Errors are `{"error": "…"}`.
 
 ### `GET /api/risk-acceptance[?fleet=<key>]`
 
@@ -1416,7 +1416,7 @@ What the engineer has accepted about running a fleet's Codex or Copilot (ADR 007
 
 ### `POST` and `DELETE /api/fleets/{key}/risk-acceptance/{harness}/{platform}`
 
-`POST` takes `{"ids":[…]}` and records them, replacing any earlier record. `DELETE` withdraws the record. Both answer `200` with the entry, and both are the engineer's own page's only: they need the merge token in `X-Admiral-Merge-Token`, and a paired station or AdmiralBot is refused. Errors: `403` no or wrong token, or not the engineer's page; `404` unknown fleet, harness or platform; `409` the platform is not this station's; `400` (`POST`) the body is not JSON, or `ids` names an id off the list or leaves out a current one.
+`POST` takes `{"ids":[…]}` and records them, replacing any earlier record. `DELETE` withdraws the record. Both answer `200` with the entry, and both are for the engineer's own page only: they need the merge token in `X-Admiral-Merge-Token`, and AdmiralBot is refused. A paired station passes without the token, having checked its own page's before forwarding. Errors: `403` no or wrong token, or not the engineer's page; `404` unknown fleet, harness or platform; `409` the platform is not this station's; `400` (`POST`) the body is not JSON, or `ids` names an id off the list or leaves out a current one.
 
 ### The launch and resume gate
 
@@ -1677,7 +1677,7 @@ POST /api/v1/stations/<id>/ships/saltpaw/crew/lookout/messages   {"text": "ahoy"
 
 For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`; the station's `Cache-Control` is passed through. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
 
-The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The token is not forwarded: the owning station lets a paired station past its merge guard on those five ship routes, [two fleet routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and a [fleet launch](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) with `auto_merge`, and nowhere else.
+The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The token is not forwarded: the owning station lets a paired station past its merge guard on those five ship routes, [four fleet routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and a [fleet launch](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) with `auto_merge`, and nowhere else.
 
 | Status | When |
 | --- | --- |
@@ -1794,7 +1794,7 @@ A client uses a fleet of a paired station through the station it opened. `<id>` 
 | `fleets/<key>/` | `routines`, `routines/<id>/runs`, `routines/<id>/runs/<trigger>`, `routine-drafts/<id>`, `hold-fire`, `standing-orders`, `campaigns/search`, `repos` | `POST` `routines`, `routines/draft`, `routines/<id>/{on,off,mute}`, `routines/<id>/runs/<trigger>/{promote,undo}`, `hold-fire/{on,off}`, `standing-orders/{draft,copy}`, `campaigns/draft`; `PUT` `routines/<id>`, `standing-orders`; `DELETE` `routines/<id>` |
 | `campaigns` | `campaigns`, `campaigns/<id>` | `POST` `campaigns`, `campaigns/create`, `campaigns/<id>/{launch,unfollow}`; `PUT` `campaigns/<id>/{max-ships,override,work-repo}` |
 | `sources` | `sources`, `sources/<key>/{page,schema,repos,pr}`, `sources/<key>/rows/<id>`, `.../rows/<id>/actions/<action>/{launch,message}` | `POST` `.../rows/<id>/actions/<action>/{form,run,message}`, `sources/<key>/notices/<id>/actions/<action>/{form,run}`, `sources/<key>/{orders,refresh,page/refresh,search-count,connection/check}`, `sources/<key>/stack` (merge-guarded); `PUT` `sources/<key>/default-tab`; `PUT` and `DELETE` `sources/<key>/orders/<id>` |
-| other | `plugins/<name>/icon`, `config` | none |
+| other | `plugins/<name>/icon`, `config`, [`risk-acceptance`](#risk-acceptance) | `POST` and `DELETE` `fleets/<key>/risk-acceptance/<harness>/<platform>` (merge-guarded) |
 
 No other route is relayed. Among those left out: the routes only AdmiralBot calls, fleet and source configuration, the default fleet, campaign order and global Hold fire.
 
@@ -1806,18 +1806,18 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | --- | --- |
 | Request body cap | 1 MiB; `GET` sends no body |
 | Answer cap | 128 MiB for `chat/<fleet>/session` and `sources/<key>/page`; 8 MiB for the `campaigns` routes that answer a campaign, `sources/<key>/pr` and `sources/<key>/rows/<id>`; 1 MiB otherwise |
-| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft`, `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run` and `sources/<key>/stack`; 20 seconds otherwise |
+| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft`, `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `sources/<key>/stack` and the risk acceptance `POST`; 20 seconds otherwise |
 
 | Status | When |
 | --- | --- |
 | 403 | A paired station called, reads included; or a merge-guarded route failed the merge check |
 | 404 | `<id>` is neither this station nor a paired one; a path value is `.` or `..`; or the route is not listed (405 when only the method is not) |
 | 413 | The body for a paired station is over the cap or could not be read |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, answered over the route's cap, answered `plugins/<name>/icon` with anything but those images or a JSON error, or answered a merge-guarded route with its own merge-guard 403 (`<name> refused this merge; it may need an update`) |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, answered over the route's cap, answered `plugins/<name>/icon` with anything but those images or a JSON error, or answered a merge-guarded route with its own merge-guard 403 (`<name> refused this merge; it may need an update`, or `refused this change to its risk acceptance` from a station too old to take one) |
 | 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve its fleets yet |
 | 504 | No answer in time |
 
-These are `{"error"}`. A call is made once: after a 502 or 504 on a write, the station may still have acted, so read before sending again.
+These are `{"error"}`. A call is made once: after a 502 or 504 on a write, the station may still have acted, so read before sending again. A risk acceptance with `launch_held` keeps replaying the held launches there even when the call is cut off.
 
 ### Launching in another station's fleet: `POST /api/v1/stations/<id>/fleet-launch`
 

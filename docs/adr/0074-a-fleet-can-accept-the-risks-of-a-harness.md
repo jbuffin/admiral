@@ -1,6 +1,6 @@
 # 74. A fleet can accept the risks of a harness
 
-Status: accepted. Amends [ADR 0034](0034-autopilot-is-a-launch-mode-not-a-view-setting.md), [ADR 0035](0035-harness-features-follow-probed-capabilities.md), [ADR 0041](0041-admiralbot-sends-scouts-quick-ships-and-commodore-ships.md) and [ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md) (the autopilot, crew-boat and scout gates also pass on a fleet's accepted risks), and ADR 0063 again for any future Codex or Copilot hook that denies a call, which has three constraints.
+Status: accepted, amended by [ADR 0075](0075-a-risk-acceptance-can-be-recorded-from-any-station-in-the-group.md) (the engineer can record an acceptance from any station in the paired group). Amends [ADR 0034](0034-autopilot-is-a-launch-mode-not-a-view-setting.md), [ADR 0035](0035-harness-features-follow-probed-capabilities.md), [ADR 0041](0041-admiralbot-sends-scouts-quick-ships-and-commodore-ships.md) and [ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md) (the autopilot, crew-boat and scout gates also pass on a fleet's accepted risks), and ADR 0063 again for any future Codex or Copilot hook that denies a call, which has three constraints.
 
 ## Context
 
