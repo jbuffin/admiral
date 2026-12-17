@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/state"
 )
@@ -46,7 +47,7 @@ func readReportFile(home, session string) []byte {
 		return nil
 	}
 	defer reports.Close()
-	f, err := reports.OpenFile(session+".json", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollowIn(reports, session+".json", os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil
 	}

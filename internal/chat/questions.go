@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -206,7 +207,7 @@ func readAnswer(dir *os.Root, id string) json.RawMessage {
 	if err != nil || !fi.Mode().IsRegular() {
 		return nil
 	}
-	f, err := dir.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollowIn(dir, name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil
 	}

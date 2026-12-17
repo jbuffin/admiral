@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
@@ -66,7 +67,7 @@ func checkDir(dir string, fi os.FileInfo, owner int) error {
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return fmt.Errorf("%s is not a plain directory", dir)
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != owner {
+	if !fsguard.OwnedBy(fi, owner) {
 		return fmt.Errorf("%s is not owned by uid %d", dir, owner)
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
@@ -247,7 +248,7 @@ func removeSocket(o Options) {
 		if err != nil || fi.Mode()&os.ModeType != p.mode {
 			continue
 		}
-		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) == o.Owner {
+		if fsguard.OwnedBy(fi, o.Owner) {
 			_ = os.Remove(p.path)
 		}
 	}

@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -480,7 +481,7 @@ func (s *Service) waitGone(name string) bool {
 func readRefLine(file string) (line, why string) {
 	defer os.Remove(file)
 	// O_NOFOLLOW and Fstat on the open file, so a link swapped in after a check is not followed; O_NONBLOCK so a pipe cannot hang the read.
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollow(file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", noRefFile
 	}

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -143,7 +142,7 @@ func TestAFileThatIsASymlinkOrAPipeIsNotKeptAndKeepReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	fifo := filepath.Join(r.home, "reports", "pipe.md")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+	if err := mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for name, path := range map[string]string{"symlink": link, "FIFO": fifo} {

@@ -32,6 +32,8 @@ type observer struct {
 	asking         *atomic.Bool // the pane was told a question waits; an observer's replacement shares it
 	cancel         context.CancelFunc
 	live           *conversation.Live    // set while connected; guarded by Service.mu
+	conn           *codexlive.Conn       // the client behind live, nil once it ends; guarded by Service.mu
+	panePID        func() int            // the pane's process, 0 when unknown
 	perms          *permlog.CodexTracker // only the observer's goroutine touches it
 }
 
@@ -71,18 +73,22 @@ func (s *Service) codexPanes() map[string]codexPane {
 	return out
 }
 
+// paneOf is the ship's or crew boat's pane, "" when it has none.
+func (s *Service) paneOf(sh ships.Ship, crew string) string {
+	if crew == "" {
+		row, _ := s.rowOf(sh.Session)
+		return row.PaneID
+	}
+	boat, _, _ := s.crewOf(sh, crew)
+	return boat.PaneID
+}
+
 // socketOf is the socket the pane recorded and the command it started with.
 func (s *Service) socketOf(sh ships.Ship, crew string) (sock, startCmd string) {
 	if s.liveSocket != nil {
 		return s.liveSocket(sh, crew)
 	}
-	var pane string
-	if crew == "" {
-		row, _ := s.rowOf(sh.Session)
-		pane = row.PaneID
-	} else if boat, _, ok := s.crewOf(sh, crew); ok {
-		pane = boat.PaneID
-	}
+	pane := s.paneOf(sh, crew)
 	if pane == "" {
 		return "", ""
 	}
@@ -203,6 +209,10 @@ func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
 		}
 		octx, cancel := context.WithCancel(ctx)
 		o := &observer{session: p.sh.Session, crew: p.crew, launched: p.launched, dir: ships.CheckoutOf(p.sh), sock: r.sock, startCmd: r.startCmd, rollout: r.rollout, cancel: cancel, asking: asking, perms: permlog.NewCodexTracker()}
+		o.panePID = func() int {
+			pid, _ := s.panePID(s.paneOf(p.sh, p.crew))
+			return pid
+		}
 		s.mu.Lock()
 		s.observers[k] = o
 		s.mu.Unlock()
@@ -236,7 +246,7 @@ func (s *Service) backoff(failures int) time.Duration {
 // told of is attached to at once.
 func (s *Service) observeLive(ctx context.Context, o *observer) {
 	for failures := 0; ctx.Err() == nil; failures++ {
-		conn, err := codexlive.Connect(ctx, codexlive.Config{Socket: o.sock, StartCmd: o.startCmd, DaemonDir: s.dir(), Rollout: o.rollout, Prefer: o.prefer, Timeout: s.timeout()})
+		conn, err := codexlive.Connect(ctx, codexlive.Config{Socket: o.sock, StartCmd: o.startCmd, DaemonDir: s.dir(), Rollout: o.rollout, Prefer: o.prefer, Timeout: s.timeout(), PanePID: o.panePID()})
 		if err == nil {
 			failures = 0
 			if s.serveObserved(ctx, o, conn) {
@@ -285,7 +295,7 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 	live := conversation.NewLive(conversation.Options{}, conn.Thread)
 	live.Apply(conn.Resume)
 	s.mu.Lock()
-	o.live = live
+	o.live, o.conn = live, conn
 	// A view that was on the rollout, or on another thread, starts over from the server's history.
 	s.sendLocked(o, map[string]any{"items": live.Items(), "reset": true})
 	if w := s.watches[o.key()]; w != nil {
@@ -293,12 +303,12 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 	}
 	s.mu.Unlock()
 	defer func() {
-		if switched {
-			return // the next connection replaces it without a gap the rollout could fill
-		}
 		s.mu.Lock()
-		o.live = nil
-		s.mu.Unlock()
+		defer s.mu.Unlock()
+		o.conn = nil
+		if !switched { // the next connection replaces it without a gap the rollout could fill
+			o.live = nil
+		}
 	}()
 	s.signal(o, live)
 	for {
@@ -407,6 +417,17 @@ func (s *Service) ApprovalPending(session, crew string) bool {
 	defer s.mu.Unlock()
 	o := s.liveObserver(key(session, crew))
 	return o != nil && o.live.Approving()
+}
+
+// MayAnswer is whether the client of a Codex ship or boat may answer its app-server; live is false with none connected.
+func (s *Service) MayAnswer(session, crew string) (may, live bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.observers[key(session, crew)]
+	if o == nil || o.conn == nil {
+		return false, false
+	}
+	return o.conn.MayAnswer(), true
 }
 
 // serveLive pages the server's conversation the way the rollout's is paged.

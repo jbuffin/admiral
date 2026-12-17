@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -165,7 +164,7 @@ func TestAScoutThatLeavesNoFindingsOrAnEmptyFileEndsFailedWithItsReportUntouched
 func TestAFindingsFileThatIsAPipeDoesNotHangAdmiralAndTheShipStillSailsOff(t *testing.T) {
 	t.Parallel()
 	r := scoutRig(t, false)
-	if err := syscall.Mkfifo(r.findingsPath(), 0o600); err != nil {
+	if err := mkfifo(r.findingsPath(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r.sailClean(t)

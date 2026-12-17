@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/standing"
 	"io/fs"
 	"log"
@@ -17,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode"
 
@@ -1325,7 +1325,7 @@ func (l *Launcher) writeContext(env map[string]string, session, text string) err
 		return refuse(http.StatusInternalServerError, "%q is not a name a ship can have", session)
 	}
 	// Fresh and no-follow: the ship can write in reports/ too.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	f, err := fsguard.OpenNoFollow(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return refuse(http.StatusInternalServerError, "could not write the ship's context %s: %v", path, err)
 	}

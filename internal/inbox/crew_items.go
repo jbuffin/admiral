@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/crewapi"
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 // The crew kinds live only in the AdmiralSession directory: Admiral writes them from a run's report, and only an answer writes to the fleet's crew.
@@ -451,7 +452,7 @@ func readAdHocDefinition(home, fleetKey, member string) (text, runID string, ok 
 	if fi, err := dir.Lstat(name); err != nil || !fi.Mode().IsRegular() {
 		return "", "", false
 	}
-	f, err := dir.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollowIn(dir, name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", "", false
 	}
