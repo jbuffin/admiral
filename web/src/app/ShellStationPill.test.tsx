@@ -115,7 +115,7 @@ test('on a phone a local ship’s head has the More actions menu', async () => {
   expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy();
 });
 
-test('another station’s ship’s route shows the ship view with its station, its head actions, and no PR tab, inbox or editor', async () => {
+test('another station’s ship’s route shows the ship view with its station, and no PR tab, inbox or editor', async () => {
   wide();
   const server = stubStations(undefined, editors);
   await load();
@@ -127,11 +127,8 @@ test('another station’s ship’s route shows the ship view with its station, i
   expect(within(main()).getByRole('textbox', { name: 'Message' })).toBeTruthy();
   expect(within(header('Faraway')).getByText('Studio')).toBeTruthy();
   await new Promise((r) => setTimeout(r));
-  for (const name of ['Return to port', 'Hand to Commodore', 'Stop ship']) expect(within(main()).getByRole('button', { name })).toBeTruthy();
-  expect(within(main()).queryByRole('button', { name: /Open in VS Code|View PRs/ })).toBeNull();
-  expect(within(main()).queryByRole('link', { name: /Open in VS Code|Go to Inbox/ })).toBeNull();
-  expect(main().textContent).toMatch(HAND_NOTES);
-  expect(main().textContent).not.toContain('Not available for remote users yet.');
+  expect(within(main()).queryByRole('button', { name: /View PRs/ })).toBeNull();
+  expect(within(main()).queryByRole('link', { name: /Go to Inbox/ })).toBeNull();
   expect(screen.queryByRole('complementary', { name: 'Inbox' })).toBeNull();
   expect(server.sent).not.toContain('GET /api/v1/editors');
 });

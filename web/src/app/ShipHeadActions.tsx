@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { call, SLOW_TIMEOUT_MS, type Ship } from './api';
+import { call, relayBudget, SLOW_TIMEOUT_MS, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { isPending, runPending } from './busy';
 import { HAND_LABEL, HandToCommodore, useHandToCommodore } from './HandAction';
@@ -44,9 +44,7 @@ function useShipAction({ ship, label, variant, action, question, done, moor }: S
   const run = async (moored = false) => {
     setSending(true);
     setError('');
-    // Another station gets as long as the relay gives it, so one that hangs is named.
-    const slow = moored || !!otherStation(ship);
-    const r = await call('POST', shipApi(ship, `/${action}`), moored ? { moor: true } : undefined, undefined, slow ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
+    const r = await call('POST', shipApi(ship, `/${action}`), moored ? { moor: true } : undefined, undefined, relayBudget(ship, moored ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined));
     setSending(false);
     if (!r.ok) return setError(r.error);
     setAsking(false);

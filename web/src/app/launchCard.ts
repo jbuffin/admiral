@@ -1,8 +1,8 @@
-import { call, type Ship, fetchRoutineRun, promoteRoutineRun, SLOW_TIMEOUT_MS, undoRoutineRun } from './api';
+import { call, relayBudget, type Ship, fetchRoutineRun, promoteRoutineRun, undoRoutineRun } from './api';
 import type { LaunchCard } from './chat';
 import { wallClockNote } from './messageBox';
 import type { FleetAddress } from './fleetAddress';
-import { otherStation, shipAt, shipPath, shipApi, type ShipAddress } from './shipAddress';
+import { shipAt, shipPath, shipApi, type ShipAddress } from './shipAddress';
 
 export interface LaunchCardView {
   eyebrow: string;
@@ -47,8 +47,7 @@ export function launchCardView(item: { text: string; card: LaunchCard }, o: { sh
   };
 }
 
-// The page waits as long as the relay does, so a station that hangs is named.
-export const stopShip = (a: ShipAddress) => call<unknown>('POST', shipApi(a, '/stop'), undefined, undefined, otherStation(a) ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
+export const stopShip = (a: ShipAddress) => call<unknown>('POST', shipApi(a, '/stop'), undefined, undefined, relayBudget(a));
 
 export const undoLaunch = (fleet: FleetAddress, routine: string, trigger: string) => undoRoutineRun(fleet, routine, trigger);
 

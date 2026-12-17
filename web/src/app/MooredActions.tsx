@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks';
-import { call, SLOW_TIMEOUT_MS, type Ship } from './api';
+import { call, relayBudget, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { reviews, rowButtons } from './moored';
-import { otherStation, shipApi, shipKey } from './shipAddress';
+import { shipApi, shipKey } from './shipAddress';
 import { relayReason } from './stations';
 
 /** A moored ship's buttons. On the Ships row that is Wake, Dismiss and Don't follow reviews; in the PR tab (`tab`) only Don't follow reviews, since the view's head holds Wake. */
@@ -12,8 +12,7 @@ export function MooredActions({ ship, onError, tab = false, locked = false, onBu
   const act = async (route: string) => {
     onBusy?.(true);
     onError('');
-    const slow = route === 'wake' && !!otherStation(ship);
-    const res = await call('POST', shipApi(ship, `/${route}`), undefined, undefined, slow ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
+    const res = await call('POST', shipApi(ship, `/${route}`), undefined, undefined, route === 'wake' ? relayBudget(ship) : undefined);
     if (res.ok) return setSent(route);
     onError(res.error);
     onBusy?.(false);
