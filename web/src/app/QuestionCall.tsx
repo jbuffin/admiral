@@ -7,7 +7,7 @@ import { MarkdownView } from "./MarkdownView";
 import { copyOutcome } from "./remoteTailscale";
 import { selectText } from "./selectText";
 import { questionCallView, type QuestionView } from "./questionView";
-import { shipKey, type ShipAddress } from "./shipAddress";
+import { otherStation, shipKey, type ShipAddress } from "./shipAddress";
 
 function Header({ view }: { view: QuestionView }) {
   return (
@@ -264,12 +264,13 @@ function Answering({
     sending.current = true;
     setBusy(true);
     setFrom(button);
+    // Above the relay's wait, so its station-named error arrives first.
     const res = await post(
       "POST",
       `${shipUrl(ship, crew)}/answer`,
       { card: "question", reason: card.reason, item: card.item, ...body },
       undefined,
-      { timeoutMs: SLOW_TIMEOUT_MS },
+      { timeoutMs: otherStation(ship) ? SLOW_TIMEOUT_MS + 30_000 : SLOW_TIMEOUT_MS },
     );
     if (res.ok) {
       drafts.delete(dk);

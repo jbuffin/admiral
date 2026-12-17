@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { AnswerCard } from './answerCard';
+import { SLOW_TIMEOUT_MS } from './api';
+import { silentStation } from './testRelay';
 import { AnswerCardView } from './ConversationView';
 
 afterEach(() => {
@@ -107,6 +109,18 @@ test.each([
   await tick(0);
 
   expect(posts).toHaveLength(disabled ? 1 : 2);
+});
+
+test("an answer to another station's approval outwaits the relay, and names the station that did not answer", async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const relayGivesUp = silentStation();
+  render(<AnswerCardView card={asking()} ship={{ station, session: 'card-slow' }} />);
+
+  fireEvent.click(allowOnce());
+  await tick(SLOW_TIMEOUT_MS);
+  relayGivesUp('Outpost did not answer in time');
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Outpost did not answer in time');
 });
 
 test('a call that stops asking before the failure comes back is not offered again', async () => {
