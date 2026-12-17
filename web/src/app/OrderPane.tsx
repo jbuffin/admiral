@@ -17,6 +17,7 @@ import { ShipMerge } from './PeekMerge';
 import { campaignPath, go } from './router';
 import { fleetSearch } from './fleets';
 import { offlineStation, ships } from './shipsLink';
+import { StationPill } from './StationPill';
 import { webUrl } from './ShipOrder';
 import type { OrderRef } from './LaunchDialog';
 import { shipPath, shipKey, otherStation } from './shipAddress';
@@ -176,7 +177,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
       {onOrder.length > 0 ? (
         <ul class="odetail-ships" aria-label={stack ? 'Ships on this stack' : 'Ships on this order'}>
           {onOrder.map((s) => (
-            <li key={shipKey(s)}>
+            <li key={shipKey(s)} class={offlineStation(s.station) ? 'offline' : undefined}>
               <a
                 class="odetail-ship"
                 href={`${shipPath(s)}${fleetSearch.value}`}
@@ -188,6 +189,7 @@ export function OrderPane({ row, group, viewer, sources, now, heading, onLaunch,
               >
                 {s.name}
               </a>
+              {otherStation(s) ? <StationPill ship={s} /> : null}
               <span class="orow-state">{GROUP_TITLES[s.status as keyof typeof GROUP_TITLES]}</span>
             </li>
           ))}

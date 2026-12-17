@@ -1,6 +1,6 @@
 // The one place the shell spells a ship's routes, API paths and client-state keys.
 import { signal } from '@preact/signals';
-import { call } from './api';
+import { call, type Ship } from './api';
 
 /** A ship: a missing station, or one equal to `thisStation`, means this station. */
 export interface ShipAddress {
@@ -41,6 +41,15 @@ export const worksOwnOrder = (a: { station?: string; order_station?: string }): 
 export const worksOrderOf = (a: { station?: string; order_station?: string }, station?: string): boolean => {
   const shown = otherStation({ station });
   return shown ? (a.order_station || a.station) === shown : worksOwnOrder(a);
+};
+
+const ON_ORDER: Ship['status'][] = ['underway', 'needs_you', 'moored'];
+const urlKey = (u: string) => u.replace(/\/+$/, '').toLowerCase();
+
+/** Whether a ship of any station is working one of these URLs. This only shows a ship; acting on it also takes `worksOrderOf`. */
+export const worksUrl = (s: Ship, urls: readonly (string | undefined)[]): boolean => {
+  const keys = new Set(urls.flatMap((u) => (u ? [urlKey(u)] : [])));
+  return ON_ORDER.includes(s.status) && [s.url, s.link, ...(s.issues ?? []), ...(s.prs ?? []).map((p) => p.url)].some((u) => !!u && keys.has(urlKey(u)));
 };
 
 /** False while `isLocal` may still be wrong: hold anything that can't be undone. */
