@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/testexe"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 // uiServerRig is a crewDirRig whose Copilot answers the --ui-server --version check with gateExit.
@@ -89,6 +90,18 @@ func (r *crewDirRig) wantSession(t *testing.T, name string, b launchedBoat) stri
 	return id
 }
 
+// wantBound checks the boat pane's recorded transcript binds to the session its start command names.
+func (r *crewDirRig) wantBound(t *testing.T, session, boat, transcript, id string) {
+	t.Helper()
+	cmd, err := r.l.server().ReadPaneStartCommand(context.Background(), "="+session+":"+boat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, got, ok := transcriptfs.BindFor("copilot", transcript, cmd); !ok || got != id {
+		t.Errorf("%s: the transcript %q binds to %q (%t) under %q, want %s", boat, transcript, got, ok, cmd, id)
+	}
+}
+
 // wantServer checks Admiral added --ui-server --port N ahead of the prompt, which stays last.
 func wantServer(t *testing.T, name string, argv []string) {
 	t.Helper()
@@ -117,7 +130,7 @@ func wantNoServerAdded(t *testing.T, name string, argv []string, given ...string
 
 func TestCopilotCrewBoatRunsBehindItsOwnUIServer(t *testing.T) {
 	t.Parallel()
-	for _, shipHarness := range []string{"claude", "copilot"} {
+	for _, shipHarness := range []string{"claude", "copilot", "codex"} {
 		t.Run("under a "+shipHarness+" ship", func(t *testing.T) {
 			r := uiServerRig(t, 0)
 			ship := r.shipOn(t, shipHarness)
@@ -130,7 +143,9 @@ func TestCopilotCrewBoatRunsBehindItsOwnUIServer(t *testing.T) {
 			for _, name := range []string{"one", "two"} {
 				b := r.copilotBoat(t, ship.Session, name)
 				wantServer(t, name, b.argv)
-				ids = append(ids, r.wantSession(t, name, b))
+				id := r.wantSession(t, name, b)
+				r.wantBound(t, ship.Session, name, b.transcript, id)
+				ids = append(ids, id)
 			}
 			if ids[0] != "" && ids[0] == ids[1] {
 				t.Errorf("two boats share the session %s", ids[0])
@@ -186,7 +201,7 @@ func TestCopilotCrewBoatWhoseArgsChooseAPortOrServerModeGetsNoServer(t *testing.
 		b := r.copilotBoat(t, ship.Session, "boat"+strconv.Itoa(i), c.extra...)
 		wantNoServerAdded(t, c.name, b.argv, append(slices.Clone(c.dock), c.extra...)...)
 		// As a ship: these choose no session, so Admiral still names one.
-		r.wantSession(t, c.name, b)
+		r.wantBound(t, ship.Session, "boat"+strconv.Itoa(i), b.transcript, r.wantSession(t, c.name, b))
 	}
 }
 
@@ -242,5 +257,5 @@ func TestCopilotCrewBoatOnABinaryWithoutUIServerStillNamesItsSession(t *testing.
 	ship := r.shipOn(t, "claude")
 	b := r.copilotBoat(t, ship.Session, "boat")
 	wantNoServerAdded(t, "a binary that fails the check", b.argv)
-	r.wantSession(t, "a binary that fails the check", b)
+	r.wantBound(t, ship.Session, "boat", b.transcript, r.wantSession(t, "a binary that fails the check", b))
 }
