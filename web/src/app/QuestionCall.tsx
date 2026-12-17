@@ -1,6 +1,6 @@
 import type { ComponentChildren as ReactNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { call as post, shipUrl, SLOW_TIMEOUT_MS, type Item } from "./api";
+import { call as post, relayBudget, shipUrl, SLOW_TIMEOUT_MS, type Item } from "./api";
 import type { AnswerCard, CardQuestion } from "./answerCard";
 import { Actions, Button } from "./Button";
 import { MarkdownView } from "./MarkdownView";
@@ -269,7 +269,7 @@ function Answering({
       `${shipUrl(ship, crew)}/answer`,
       { card: "question", reason: card.reason, item: card.item, ...body },
       undefined,
-      { timeoutMs: SLOW_TIMEOUT_MS },
+      relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }),
     );
     if (res.ok) {
       drafts.delete(dk);

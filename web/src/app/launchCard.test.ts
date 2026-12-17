@@ -11,6 +11,7 @@ import { SLOW_TIMEOUT_MS, type Ship } from './api';
 import { threadOf, type ChatSnapshot, type LaunchCard } from './chat';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
 import { shipPath } from './shipAddress';
+import { silentStation } from './testRelay';
 
 const base: LaunchCard = {
   routine: 'r1', routine_name: 'Review watch', tier: 'T1', sender: 'alice', dedupe_key: 'gh:acme/api#7', mute_by: ['sender', 'dedupe_key'],
@@ -165,15 +166,11 @@ describe('the launch card’s calls', () => {
 
   it("Stop on another station's ship outwaits the relay, so a station that hangs is named", async () => {
     vi.useFakeTimers();
-    // The relay's own 3 min starts after the page's, so its answer lands a little later.
-    vi.stubGlobal('fetch', (_: string, init: RequestInit) =>
-      new Promise<Response>((resolve, reject) => {
-        init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
-        setTimeout(() => resolve(new Response(JSON.stringify({ error: 'Studio did not answer in time' }), { status: 504 })), SLOW_TIMEOUT_MS + 1_000);
-      }),
-    );
+    const relayGivesUp = silentStation();
     const pending = stopShip({ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', session: 'calm-otter' });
+    // The relay's own 3 min starts after the page's, so its answer lands a little later.
     await vi.advanceTimersByTimeAsync(SLOW_TIMEOUT_MS + 1_000);
+    relayGivesUp('Studio did not answer in time');
     expect(await pending).toMatchObject({ ok: false, error: 'Studio did not answer in time' });
   });
 
