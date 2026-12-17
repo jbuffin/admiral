@@ -115,7 +115,7 @@ test('on a phone a local ship’s head has the More actions menu', async () => {
   expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy();
 });
 
-test('a remote ship’s route shows the ship view with its station, its head actions, and no PR tab, inbox or editor', async () => {
+test('another station’s ship’s route shows the ship view with its station, its head actions, and no PR tab, inbox or editor', async () => {
   wide();
   const server = stubStations(undefined, editors);
   await load();
@@ -150,7 +150,7 @@ test('a remote ship’s route asked to open on PR opens on Conversation', async 
 test.each([
   ['with nothing recorded', []],
   ['with a conversation to show', [{ id: 'a1', kind: 'assistant', text: 'Opened the PR.', at: '2026-11-01T10:00:00Z' }]],
-])('a moored remote ship %s offers Wake, Stop ship and a message box', async (_, items) => {
+])('another station’s moored ship %s offers Wake, Stop ship and a message box', async (_, items) => {
   const page = { state: items.length ? 'ok' : 'none', items, more: false };
   stubStations(undefined, { [`/api/v1/stations/${STUDIO}/ships/r-4/conversation`]: page });
   await load();
