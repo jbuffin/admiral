@@ -20,7 +20,7 @@ import (
 
 const (
 	forwardTimeout = 20 * time.Second
-	// For slow routes: an answer captures the pane per question, a merge or review gives gh minutes, and a wake launches a ship.
+	// For slow routes: an answer captures the pane per question, a merge, review or moor gives gh minutes, and a wake launches a ship.
 	answerTimeout = 3 * time.Minute
 
 	maxAnswer = 64 << 10
@@ -65,7 +65,7 @@ var shipRoutes = []stationRoute{
 	{method: http.MethodPost, name: "next", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "rereview", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "pr/rerequest", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "stop", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "stop", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "return", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "commodore", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodGet, name: "findings", maxAnswer: maxPR},

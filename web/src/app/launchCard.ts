@@ -1,8 +1,8 @@
-import { call, type Ship, fetchRoutineRun, promoteRoutineRun, undoRoutineRun } from './api';
+import { call, type Ship, fetchRoutineRun, promoteRoutineRun, SLOW_TIMEOUT_MS, undoRoutineRun } from './api';
 import type { LaunchCard } from './chat';
 import { wallClockNote } from './messageBox';
 import type { FleetAddress } from './fleetAddress';
-import { shipPath, shipApi, type ShipAddress, localShip } from './shipAddress';
+import { otherStation, shipAt, shipPath, shipApi, type ShipAddress } from './shipAddress';
 
 export interface LaunchCardView {
   eyebrow: string;
@@ -25,9 +25,9 @@ export interface LaunchState { undone: boolean; promotedShip: string }
 
 const PROFILE = { investigate: 'Investigate', draft_fix: 'Draft fix' } as const;
 
-export function launchCardView(item: { text: string; card: LaunchCard }, o: { ships: Ship[]; undone: boolean; promotedShip?: string }): LaunchCardView {
+export function launchCardView(item: { text: string; card: LaunchCard }, o: { ships: Ship[]; undone: boolean; promotedShip?: string; station?: string }): LaunchCardView {
   const c = item.card;
-  const live = localShip(o.ships, c.ship);
+  const live = shipAt(o.ships, { station: o.station, session: c.ship });
   const promoted = o.promotedShip ?? '';
   const profile = c.restricted ? ` · Restricted · ${PROFILE[c.restricted]}` : '';
   const stays = c.level === 'A3' ? '' : ' Anything the ship already pushed, and any PR it opened, stays.';
@@ -47,7 +47,8 @@ export function launchCardView(item: { text: string; card: LaunchCard }, o: { sh
   };
 }
 
-export const stopShip = (a: ShipAddress) => call<unknown>('POST', shipApi(a, '/stop'));
+// The page waits as long as the relay does, so a station that hangs is named.
+export const stopShip = (a: ShipAddress) => call<unknown>('POST', shipApi(a, '/stop'), undefined, undefined, otherStation(a) ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
 
 export const undoLaunch = (fleet: FleetAddress, routine: string, trigger: string) => undoRoutineRun(fleet, routine, trigger);
 
