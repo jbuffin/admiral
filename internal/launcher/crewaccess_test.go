@@ -86,6 +86,11 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		{name: "--settings= on the dock", harness: "claude", dock: f(`--settings={}`), args: f("--disallowedTools", "Edit"), want: unknown},
 		{name: "Edit on the dock alone", harness: "claude", dock: f("--disallowedTools", "Edit"), want: tools},
 		{name: "Edit only after --", harness: "claude", args: f("--", "--disallowedTools", "Edit"), want: writer},
+		{name: "the dock's list stops at the caller's args", harness: "claude", dock: f("--disallowedTools", "NotebookEdit"), args: f("Edit"), want: writer},
+		{name: "a repeated list, only the last", harness: "claude", args: f("--disallowedTools", "Edit", "--disallowed-tools=Bash"), want: writer},
+		{name: "a repeated list, Edit last", harness: "claude", dock: f("--disallowedTools", "Bash"), args: f("--disallowedTools", "Edit", "Write"), want: tools},
+		{name: "copilot's tool list stops at the caller's args", harness: "copilot", dock: f("--deny-tool=write", "--available-tools", "view"), args: f("edit"), want: tools},
+		{name: "copilot's deny list stops at the caller's args", harness: "copilot", dock: f("--available-tools=view", "--deny-tool", "shell"), args: f("write"), want: writer},
 
 		{name: "a harness Admiral has no rule for", harness: "opencode", args: f("-s", "read-only"), want: unknown},
 	} {
@@ -100,6 +105,10 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 			}
 			if got := CrewAccess(ctx, c.harness, c.dock, c.args); got != c.want {
 				t.Errorf("CrewAccess(%s, dock %q, args %q) = %q, want %q", c.harness, c.dock, c.args, got, c.want)
+			}
+			dock, args := RedactLaunchArgs(c.harness, c.dock), RedactLaunchArgs(c.harness, c.args)
+			if got := CrewAccess(ctx, c.harness, dock, args); got != c.want {
+				t.Errorf("redacted to dock %q, args %q: %q, want %q", dock, args, got, c.want)
 			}
 		})
 	}

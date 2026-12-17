@@ -116,12 +116,26 @@ func TestABoatsRoleAndPromptNeverChangeItsAccess(t *testing.T) {
 	}
 }
 
+func TestACrewLaunchRecordsNoSecretFromTheFlags(t *testing.T) {
+	r, ops := newPaneRig(t)
+	r.l.Config().Fleets[0].Harnesses[0].Args = []string{"--mcp-config", `{"k":"fake-token-work-2"}`, "--disallowedTools"}
+	req := r.boat("claude")
+	req.Autopilot = false
+	req.Args = []string{"fake-token-work-2"}
+	if err := r.l.LaunchCrew(req); err != nil {
+		t.Fatalf("LaunchCrew: %v", err)
+	}
+	if want := []string{"--mcp-config", "\u2026", "--disallowedTools", "\u2026"}; !slices.Equal(ops.spec.LaunchArgs, want) {
+		t.Errorf("launch args = %q, want %q", ops.spec.LaunchArgs, want)
+	}
+}
+
 // Over what one tmux command holds once recorded, but under what the launch command may be.
 func TestACrewLaunchRefusesFlagsTooLongToRecord(t *testing.T) {
 	r, ops := newPaneRig(t)
 	req := r.boat("claude")
 	req.Autopilot = false
-	req.Args = []string{"--append-system-prompt", strings.Repeat("a", 12500)}
+	req.Args = []string{"--allowedTools", strings.Repeat("a", 12500)}
 
 	err := r.l.LaunchCrew(req)
 

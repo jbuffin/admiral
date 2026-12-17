@@ -17,9 +17,12 @@ func boatFlags(dock, args []string) []string {
 	return all
 }
 
+// admiralFlags stands where Admiral's own flags go on the command line, which ends the dock's last list of values.
+const admiralFlags = "--admiral-flags"
+
 // CrewAccess is what a boat launched with dock's args and then args may write.
 func CrewAccess(ctx ArgsContext, harness string, dock, args []string) string {
-	flags := boatFlags(dock, args)
+	flags := boatFlags(append(slices.Clip(dock), admiralFlags), args)
 	switch harness {
 	case "claude":
 		return claudeAccess(flags)
@@ -72,7 +75,18 @@ func claudeAccess(flags []string) string {
 	if slices.ContainsFunc(flags, func(a string) bool { return a == "--settings" || strings.HasPrefix(a, "--settings=") }) {
 		return sessionhost.AccessUnknown
 	}
-	for _, v := range valuesOf(flags, "--disallowedTools", "--disallowed-tools") {
+	names := []string{"--disallowedTools", "--disallowed-tools"}
+	// Whether a repeat adds to the list or replaces it is unverified, so only the last can call a boat read-only.
+	last := -1
+	for i, a := range flags {
+		if name, _, _ := strings.Cut(a, "="); slices.Contains(names, name) {
+			last = i
+		}
+	}
+	if last < 0 {
+		return sessionhost.AccessWriter
+	}
+	for _, v := range valuesOf(flags[last:], names...) {
 		// An Edit rule covers every built-in tool that edits files.
 		if slices.ContainsFunc(permissionRules(v), func(r string) bool { return r == "Edit" || strings.HasPrefix(r, "Edit(") }) {
 			return sessionhost.AccessReadonlyTools

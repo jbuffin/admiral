@@ -383,7 +383,7 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 		opts = append(opts, [2]string{"launch-args", EncodeLaunchArgs(spec.LaunchArgs)})
 	}
 	for _, o := range opts {
-		cmds = append(cmds, []string{"set-option", "-w", "-t", w, Prefix + o[0], o[1]})
+		cmds = append(cmds, windowOption(w, Prefix+o[0], o[1]))
 	}
 	for _, o := range spec.PaneOptions {
 		cmds = append(cmds, []string{"set-option", "-p", "-t", pane, Prefix + o[0], o[1]})

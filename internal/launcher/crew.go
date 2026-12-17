@@ -164,7 +164,8 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	}
 	// Read from the boat's own flags, never Admiral's, and before Codex is wrapped.
 	access := CrewAccess(ArgsContextFor(l.Home, l.Config().Fleets, fleet, req.Harness), req.Harness, dock.Args, req.Args)
-	launchArgs := boatFlags(dock.Args, req.Args)
+	// Redacted apart, as Admiral's flags keep a dock's last flag from taking the caller's args.
+	launchArgs := boatFlags(RedactLaunchArgs(req.Harness, dock.Args), RedactLaunchArgs(req.Harness, req.Args))
 	if !sessionhost.LaunchArgsFit(launchArgs) {
 		return errors.New("the launch flags, from the dock's args and --arg, are too long to record on the crew boat")
 	}

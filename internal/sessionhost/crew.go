@@ -108,7 +108,11 @@ func DecodeLaunchArgs(recorded string) []string {
 
 // LaunchArgsFit says whether one tmux command can record args on a boat.
 func LaunchArgsFit(args []string) bool {
-	return CommandSize([]string{"set-option", "-w", "-t", "@4294967295", launchArgsOption, EncodeLaunchArgs(args)}) <= maxCommand
+	return CommandSize(windowOption("@4294967295", launchArgsOption, EncodeLaunchArgs(args))) <= maxCommand
+}
+
+func windowOption(window, option, value string) []string {
+	return []string{"set-option", "-w", "-t", window, option, value}
 }
 
 const (

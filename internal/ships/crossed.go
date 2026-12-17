@@ -3,6 +3,7 @@ package ships
 import (
 	"encoding/json"
 
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -48,7 +49,8 @@ func Decode(raw []json.RawMessage) []Ship {
 			// An older station sends neither field, and this list is encoded again.
 			for i := range sh.Crew {
 				sh.Crew[i].Access = sessionhost.CrewAccessValue(sh.Crew[i].Access)
-				sh.Crew[i].LaunchArgs = append([]string{}, sh.Crew[i].LaunchArgs...)
+				// A peer may be older or changed, so its args are redacted here too.
+				sh.Crew[i].LaunchArgs = launcher.RedactLaunchArgs(sh.Crew[i].Harness, sh.Crew[i].LaunchArgs)
 			}
 			out = append(out, sh)
 		}

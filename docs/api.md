@@ -1048,10 +1048,12 @@ A campaign ends when the parent and every issue under it, nested parents include
 
 Each boat in a ship's `crew` list carries `role` (the `--role` it was launched with, left out when none) and `conversation` (always present: `true` only for a Claude Code, Codex or Copilot boat with a recorded transcript). A Claude Code or Codex boat's hooks record it; a Copilot boat's launch does too, so it reads `true` before its first turn ends when that record names the session in its start command. A Copilot boat whose launch record does not name that session reads `false`, whatever its hooks report. The recorded transcript path itself is not on the API.
 
-It also always carries `access`, what the boat may write, and `launch_args`, the flags it was read from: the dock's `args` then the `--arg` values (with a member's model flag), up to a bare `--`, as a JSON array of strings (`[]` when none). Neither holds the prompt, env values or Admiral's own hook flags. `access` comes from those flags, never from `role`, and for Codex also from the boat's `config.toml`:
+It also always carries `access`, what the boat may write, and `launch_args`, the flags it was read from: the dock's `args` then the `--arg` values (with a member's model flag), up to a bare `--`, as a JSON array of strings (`[]` when none). It never holds the prompt, env values or Admiral's own hook flags. A dock's `args` may hold secrets, so every flag name is listed but a value is shown only if it decides access or the model (Claude `--model`, `--permission-mode`, `--tools`, `--allowedTools`, `--disallowedTools`; Codex `-m`, `-s`, `-a`, `-p`, and `-c sandbox_mode` or `profile`; Copilot `--model`, `--available-tools`, `--deny-tool`, `--allow-tool`, with their long spellings); any other value reads `…`, and so does every value of a linked station's boat whose harness has no such list. Masking happens before the flags are recorded on the boat.
+
+`access` comes from those flags, never from `role`, and for Codex also from the boat's `config.toml`. It is what Admiral recorded at launch, not a guarantee: a process in the boat's tmux session can change the window option.
 
 - `readonly-sandbox`: Codex with a `read-only` sandbox (`-s`, or `sandbox_mode`).
-- `readonly-tools`: Claude Code with an `Edit` rule, bare or with a path pattern, in `--disallowedTools`, or Copilot with `--deny-tool=write` and an `--available-tools` list without `write`, `edit` and `create`.
+- `readonly-tools`: Claude Code with an `Edit` rule, bare or with a path pattern, in the last `--disallowedTools`, or Copilot with `--deny-tool=write` and an `--available-tools` list without `write`, `edit` and `create`.
 - `writer`: anything else the rule can read.
 - `unknown`: flags it can't settle (Claude `--settings`, a Codex profile or unreadable `config.toml`), a harness with no rule, or a boat launched before access was recorded.
 

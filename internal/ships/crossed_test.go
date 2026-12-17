@@ -214,3 +214,14 @@ func TestAnOlderStationsCrewBoatReadsUnknownAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestAPeersRawLaunchArgsComeOutRedacted(t *testing.T) {
+	got := Decode([]json.RawMessage{json.RawMessage(`{"crew":[{"name":"a","harness":"claude","launch_args":["--model","opus","--mcp-config","fake-token-work-2"]},{"name":"b","launch_args":["--model","fake-token-work-2"]}]}`)})
+
+	if want := []string{"--model", "opus", "--mcp-config", "\u2026"}; !slices.Equal(got[0].Crew[0].LaunchArgs, want) {
+		t.Errorf("launch args = %q, want %q", got[0].Crew[0].LaunchArgs, want)
+	}
+	if want := []string{"--model", "\u2026"}; !slices.Equal(got[0].Crew[1].LaunchArgs, want) {
+		t.Errorf("an unnamed harness's launch args = %q, want %q", got[0].Crew[1].LaunchArgs, want)
+	}
+}
