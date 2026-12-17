@@ -44,8 +44,8 @@ function useShipAction({ ship, label, variant, action, question, done, moor }: S
   const run = async (moored = false) => {
     setSending(true);
     setError('');
-    // A Stop on another station waits as long as the relay does, so a station that hangs is named.
-    const slow = moored || (action === 'stop' && !!otherStation(ship));
+    // Another station gets as long as the relay gives it, so one that hangs is named.
+    const slow = moored || !!otherStation(ship);
     const r = await call('POST', shipApi(ship, `/${action}`), moored ? { moor: true } : undefined, undefined, slow ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
     setSending(false);
     if (!r.ok) return setError(r.error);

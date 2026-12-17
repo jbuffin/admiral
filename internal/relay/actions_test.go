@@ -340,7 +340,7 @@ func TestOnlyASlowActionOutlastsTheOtherRoutesTimeout(t *testing.T) {
 	t.Parallel()
 	slow := map[route]bool{}
 	for _, rest := range []string{"ships/saltpaw/commodore", "ships/saltpaw/answer-review", "ships/saltpaw/fix",
-		"ships/saltpaw/rereview", "ships/saltpaw/stop", "inbox/saltpaw/q-1/submit", "inbox/saltpaw/q-1/discard"} {
+		"ships/saltpaw/rereview", "ships/saltpaw/stop", "ships/saltpaw/return", "ships/saltpaw/wake", "inbox/saltpaw/q-1/submit", "inbox/saltpaw/q-1/discard"} {
 		slow[route{http.MethodPost, rest}] = true
 	}
 	for _, r := range mergeGuarded {

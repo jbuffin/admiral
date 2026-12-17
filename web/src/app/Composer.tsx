@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { call } from './api';
+import { call, SLOW_TIMEOUT_MS } from './api';
 import { Button } from './Button';
 import type { Conversation } from './conversation';
 import { boatRoutes } from './flotilla';
@@ -9,7 +9,7 @@ import { touchKeyboard } from '../keys';
 import { useReleaseFocusWhen } from './hooks/focus';
 import { editable, usePrimaryPaste } from './hooks/primaryPaste';
 import { acceptSkill, matchSkills, skillQuery, type SkillList } from './skillMenu';
-import { shipApi, shipKey, type ShipAddress } from './shipAddress';
+import { otherStation, shipApi, shipKey, type ShipAddress } from './shipAddress';
 import { riskStation, useRiskGate } from './RiskSheet';
 import { relayReason } from './stations';
 
@@ -82,7 +82,7 @@ export function useComposer(target: Target, conv: Conversation) {
     const t = target;
     const k = key;
     patch(k, () => ({ waking: true, error: '', ...(body === undefined ? {} : { sending: true }) }));
-    const r = await gate.guard(() => call('POST', shipApi(t, '/wake'), body === undefined ? undefined : { text: body }), { station: riskStation(t) });
+    const r = await gate.guard(() => call('POST', shipApi(t, '/wake'), body === undefined ? undefined : { text: body }, undefined, otherStation(t) ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined), { station: riskStation(t) });
     if (r?.ok) return patch(k, () => (body === undefined ? {} : { sending: false, text: '' }));
     patch(k, () => ({ waking: false, sending: false, error: r ? r.error : '' }));
   };
