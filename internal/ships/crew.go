@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 // ReasonCrew: the ship needs you only because one of its crew boats does.
@@ -25,7 +26,7 @@ type CrewBoat struct {
 	Role         string `json:"role,omitempty"`
 	Launched     string `json:"launched"`
 	LastActivity string `json:"last_activity,omitempty"`
-	// Conversation: a Claude Code, Codex or Copilot boat with a recorded transcript. The path itself stays off the API.
+	// Conversation: a Claude Code, Codex or Copilot boat with a recorded transcript, a Copilot one also from its launch. The path itself stays off the API.
 	Conversation bool `json:"conversation"`
 	// ExitCode and ExitSignal are set only on an anchored boat (a signal wins).
 	ExitCode   *int    `json:"exit_code,omitempty"`
@@ -62,6 +63,23 @@ func crewBoats(l []sessionhost.Crew, now time.Time) []CrewBoat {
 		out = append(out, b)
 	}
 	return out
+}
+
+// launchedConversations gives a Copilot boat the conversation its launch recorded, before its hooks report a transcript.
+func (s *Service) launchedConversations(rows []sessionhost.Crew, boats []CrewBoat) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for i, c := range rows {
+		if boats[i].Conversation || c.Harness != "copilot" || c.PaneID == "" || s.Host == nil {
+			continue
+		}
+		raw, err := s.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(c.PaneID)), "transcript")
+		if err != nil || raw == "" {
+			continue
+		}
+		startCmd, _ := s.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(c.PaneID)) // a failed read binds nothing
+		_, _, boats[i].Conversation = transcriptfs.LaunchRecord(c.Harness, raw, startCmd)
+	}
 }
 
 // CrewExit reports 0 too: a crew boat anchors whatever its exit code.

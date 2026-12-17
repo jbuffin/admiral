@@ -282,23 +282,14 @@ func bindRecorded(harness, raw, startCmd, configDir string, codex transcriptfs.C
 		w.raw, w.path, w.id, w.configDir = path, path, id, configDir
 		return w, false
 	}
-	// "<unix ns> <source> <path>"; a Claude or Copilot ship's is recorded by its launch.
-	parts := strings.SplitN(raw, " ", 3)
-	if len(parts) != 3 || !sessionhost.ValidTranscriptPath(parts[2]) {
-		return w, true
-	}
-	if parts[1] != "launch" {
-		return w, true
-	}
-	id, valid := transcriptfs.SessionIDFor(harness, parts[2])
-	// The option is writable from the pane and the start command is not, so the id the launch gave the harness decides.
-	if started, found := transcriptfs.StartedSession(harness, startCmd); !valid || !found || started != id {
+	path, id, ok := transcriptfs.LaunchRecord(harness, raw, startCmd)
+	if !ok {
 		return w, true
 	}
 	if harness == "copilot" {
 		w.port, _ = uiServerPort(startCmd)
 	}
-	w.raw, w.path, w.id, w.configDir = raw, parts[2], id, configDir
+	w.raw, w.path, w.id, w.configDir = raw, path, id, configDir
 	return w, false
 }
 

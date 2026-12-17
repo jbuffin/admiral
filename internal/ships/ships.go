@@ -405,6 +405,7 @@ const NotKnownMsg = "ships are not known yet"
 
 func (s *Service) ship(sess sessionhost.Session) Ship {
 	sh := FromSession(sess, time.Now())
+	s.launchedConversations(sess.Crew, sh.Crew)
 	sh.Station = s.StationID
 	sh.AutoMerge = s.State.AutoMerge(sess.Name)
 	if s.Launcher != nil {
