@@ -30,13 +30,16 @@ func TestACopilotBoatHasAConversationFromItsLaunchRecord(t *testing.T) {
 	record := "1700000000000000000 launch /x/session-state/" + own + "/events.jsonl"
 	boats := []struct {
 		name, harness, record, started string
+		hook                           string
 		want                           bool
 	}{
-		{"bound", "copilot", record, own, true},
-		{"strayed", "copilot", record, other, false},
-		{"unrecorded", "copilot", "", own, false},
-		{"hooked", "copilot", "1700000000000000000 startup /x/session-state/" + own + "/events.jsonl", own, false},
-		{"claude", "claude", record, own, false},
+		{"bound", "copilot", record, own, "", true},
+		{"strayed", "copilot", record, other, "", false},
+		{"strayed-hooked", "copilot", record, other, "/x/session-state/" + own + "/events.jsonl", false},
+		{"unrecorded", "copilot", "", own, "", false},
+		{"unrecorded-hooked", "copilot", "", own, "/x/session-state/" + own + "/events.jsonl", true},
+		{"startup", "copilot", "1700000000000000000 startup /x/session-state/" + own + "/events.jsonl", own, "", false},
+		{"claude", "claude", record, own, "", false},
 	}
 	for _, b := range boats {
 		spec := sessionhost.PaneSpec{Name: b.name, Harness: b.harness, Dir: dir, Env: map[string]string{"PATH": "/bin"},
@@ -44,9 +47,21 @@ func TestACopilotBoatHasAConversationFromItsLaunchRecord(t *testing.T) {
 		if b.record != "" {
 			spec.PaneOptions = [][2]string{{"transcript", b.record}}
 		}
+		if b.hook != "" {
+			spec.PaneOptions = append(spec.PaneOptions, [2]string{"crew-transcript", b.hook})
+		}
 		if _, err := h.StartPane(ctx, "pilot", spec); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// An option set above the boat's pane is not the boat's.
+	if _, err := h.StartSession(ctx, sessionhost.SessionSpec{Name: "tender", Dir: dir, Argv: []string{"copilot"}, Options: [][2]string{{"name", "tender"}, {"transcript", record}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.StartPane(ctx, "tender", sessionhost.PaneSpec{Name: "bare", Harness: "copilot", Dir: dir, Env: map[string]string{"PATH": "/bin"},
+		Command: []string{"/bin/copilot", "--session-id", own}}); err != nil {
+		t.Fatal(err)
 	}
 
 	st, err := state.Open(t.TempDir())
@@ -56,12 +71,17 @@ func TestACopilotBoatHasAConversationFromItsLaunchRecord(t *testing.T) {
 
 	list := (&ships.Service{Host: h, State: st, Launcher: &launcher.Launcher{Home: t.TempDir(), Config: func() *config.Config { return &config.Config{} }}}).List()
 
-	if len(list) != 1 || len(list[0].Crew) != len(boats) {
-		t.Fatalf("list = %+v, want the ship with %d boats", list, len(boats))
+	got, seen := map[string]bool{}, 0
+	for _, sh := range list {
+		for _, b := range sh.Crew {
+			got[b.Name], seen = b.Conversation, seen+1
+		}
 	}
-	got := map[string]bool{}
-	for _, b := range list[0].Crew {
-		got[b.Name] = b.Conversation
+	if seen != len(boats)+1 {
+		t.Fatalf("list = %+v, want %d boats", list, len(boats)+1)
+	}
+	if got["bare"] {
+		t.Error("boat bare took its session's launch option as its own")
 	}
 	for _, b := range boats {
 		if got[b.name] != b.want {

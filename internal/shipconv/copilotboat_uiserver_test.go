@@ -216,13 +216,25 @@ func TestCopilotBoatIsObservedOnlyWhenItsPaneBindsItsSessionAndPort(t *testing.T
 	plainPath := f.seedSession("55555555-2222-4333-8444-555555555555")
 	f.copilotBoat(h, "plain", plainPath, plainPath,
 		"/bin/copilot", "--session-id", "55555555-2222-4333-8444-555555555555", "--port", fmt.Sprint(plain.port()), "--", "go")
+	// A launch option set above a boat's pane is not the boat's: "unrecorded" still reads its hook's file.
+	record := sessionhost.Option{Name: "transcript", Value: "1700000000000000000 launch " + hookedPath}
+	if err := h.SetOptions(context.Background(), sessionhost.SessionTarget("pilot"), []sessionhost.Option{record}); err != nil {
+		t.Fatal(err)
+	}
 	base := serve(t, f)
 
 	dial(t, base).sendOpenBoat("bound")
 	if _, ok := bound.accepted(5 * time.Second); !ok {
 		t.Fatal("a boat whose pane binds its session and port was never dialed")
 	}
-	dial(t, base).sendOpenBoat("mismatched")
+	mis := dial(t, base)
+	mis.sendOpenBoat("mismatched")
+	// A boat with no conversation gets no answer; one socket's messages are handled in order, so the next ack covers it.
+	mis.sendOpenBoat("plain")
+	mis.opened("pilot")
+	if _, p, _ := f.get("pilot/crew/mismatched", ""); p.State != "none" {
+		t.Errorf("the mismatched boat's conversation state = %q, want none", p.State)
+	}
 	for name, path := range map[string]string{"unrecorded": hookedPath, "plain": plainPath} {
 		sub := dial(t, base)
 		sub.sendOpenBoat(name)

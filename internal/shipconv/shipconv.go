@@ -349,14 +349,14 @@ func (s *Service) locateCrew(w where, name string) (where, bool, bool) {
 	return w, true, false
 }
 
-// boatLaunch reads the boat pane's transcript option and start command; ok is false when it has no option.
+// boatLaunch reads the boat pane's own transcript option and start command; ok is false when it has no option.
 func (s *Service) boatLaunch(pane string) (raw, startCmd string, ok bool) {
 	if pane == "" || s.Ships == nil || s.Ships.Host == nil {
 		return "", "", false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	raw, err := s.Ships.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), "transcript")
+	raw, err := s.Ships.Host.ReadOwnOption(ctx, sessionhost.PaneID(pane), "transcript")
 	if err != nil || raw == "" {
 		return "", "", false
 	}
