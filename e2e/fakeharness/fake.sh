@@ -1093,7 +1093,7 @@ if [ "$me" = copilot ] && [ "$FAKE_UI_SERVER" = protocol ]; then
 		prev=$a
 	done
 	if [ -n "$ui" ] && [ -n "$port" ]; then
-		python3 "$(dirname "$0")/uiserver.py" "$port" "$d" </dev/null >"$d/ui-server.log" 2>&1 &
+		python3 "$(dirname "$0")/uiserver.py" "$port" "$d" "$$" </dev/null >"$d/ui-server.log" 2>&1 &
 		uipid=$!
 		while [ ! -e "$d/ui-server-listening" ] && kill -0 "$uipid" 2>/dev/null; do sleep 0.1; done
 	fi

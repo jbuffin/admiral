@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The --ui-server of the fake Copilot under FAKE_UI_SERVER=protocol: argv is the port and the recording directory."""
+"""The --ui-server of the fake Copilot under FAKE_UI_SERVER=protocol: argv is the port, the recording directory and the shell's pid."""
 import json, os, signal, socket, sys, threading, time
 
-port, d = int(sys.argv[1]), sys.argv[2]
+port, d, parent = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 log = threading.Lock()
 
 
@@ -55,6 +55,6 @@ signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
 server = socket.create_server(("127.0.0.1", port))
 threading.Thread(target=accept_all, args=(server,), daemon=True).start()
 open(os.path.join(d, "ui-server-listening"), "w").close()
-parent = os.getppid()
+# The pid is passed in: a shell killed during startup has already reparented this process.
 while os.getppid() == parent:
     time.sleep(0.05)
