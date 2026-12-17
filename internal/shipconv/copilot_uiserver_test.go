@@ -377,7 +377,11 @@ func TestCopilotUIServerObserverDetachesAndClosesWhenTheWatchEnds(t *testing.T) 
 			sub.opened("pilot")
 
 			c.end(f, sub)
-			if m := peer.read(); m == nil || m["method"] != "session.detach" {
+			m := peer.read()
+			for m != nil && (m["method"] == "session.ui.snapshot" || m["method"] == "session.permissions.pendingRequests") {
+				m = peer.read()
+			}
+			if m == nil || m["method"] != "session.detach" {
 				t.Fatalf("observer sent %v, want session.detach", m)
 			}
 			if m := peer.read(); m != nil {
