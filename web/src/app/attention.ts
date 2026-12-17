@@ -1,4 +1,4 @@
-import { effect, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import type { Ship } from './api';
 import { sharedInboxQueue, type InboxItem } from './inbox';
 import { inboxItems, servedAttention, servedBadge, ships } from './shipsLink';
@@ -8,6 +8,9 @@ export interface AttentionTarget {
   document: { title: string; querySelector(sel: string): { href: string } | null };
   navigator: { setAppBadge?(n?: number): Promise<void>; clearAppBadge?(): Promise<void> };
 }
+
+/** What the tab's dot, title and app badge show: the server's badge count, or its count when it serves no badge; null until one is served. */
+export const attentionCount = computed(() => servedBadge.value ?? servedAttention.value);
 
 const PLAIN_ICON = '/favicon.svg';
 // The favicon's own markup with a dot in the corner (the redesign's needs-you red), so the logo itself stays as drawn.
@@ -55,7 +58,7 @@ export function watchAttention(target: AttentionTarget = { document, navigator }
   const stop = effect(() => {
     syncSharedQueue(inboxItems.value, ships.value);
     // Nothing is written until the server has served a count, so a page that knows nothing yet never shows 0.
-    const served = servedBadge.value ?? servedAttention.value;
+    const served = attentionCount.value;
     if (served !== null) apply(served);
   });
   const timer = setInterval(() => {

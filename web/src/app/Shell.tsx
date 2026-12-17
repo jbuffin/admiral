@@ -28,6 +28,7 @@ import { campaignOf, crewOf, go, loc, moduleOf, modulePath, routineCreating, rou
 import { resolveModule } from './modules';
 import { ModulePage, ModuleSkeleton } from './ModulePage';
 import { WaitingBadge } from './WaitingBadge';
+import { InboxBadge } from './InboxBadge';
 import { CampaignPage, CampaignsList, CampaignsNav } from './CampaignPage';
 import { Link } from './NavLink';
 import { ChatPanel } from './ChatPanel';
@@ -287,7 +288,7 @@ function PhoneShell({ surface, mod }: { surface: Surface; mod: ModuleView | null
           <Link key={id} surface={surfaceById(id)} class="tab">
             <Icon name={id} size={20} />
             {surfaceById(id).title}
-            {id === 'orders' ? <NeedsYouBadge /> : null}
+            {id === 'orders' ? <NeedsYouBadge /> : id === 'inbox' ? <InboxBadge /> : null}
           </Link>
         ))}
         <button ref={moreBtn} type="button" class="tab" aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(true)}>
@@ -340,7 +341,7 @@ function DesktopShell({ surface, mod }: { surface: Surface; mod: ModuleView | nu
                 <Link surface={s} class="nav-link">
                   <Icon name={s.id} />
                   {s.title}
-                  {s.id === 'orders' ? <NeedsYouBadge /> : null}
+                  {s.id === 'orders' ? <NeedsYouBadge /> : s.id === 'inbox' ? <InboxBadge /> : null}
                 </Link>
               )}
             </Fragment>
