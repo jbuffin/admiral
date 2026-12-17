@@ -58,6 +58,17 @@ describe('For you groups', () => {
     expect(g.waiting).toEqual([]);
   });
 
+  it("leaves it out of Needs you when only another station's own ship asks again", () => {
+    thisStation.value = SELF;
+    const o = reviewPR('acme/api#1', { reviewed_since_push: true });
+    const theirs = { session: 's1', name: 'theirs', station: STUDIO, status: 'moored', launched: '', url: o.url, prs: [{ url: o.url, state: 'OPEN', reviewing: true, responded: true }] } as unknown as Ship;
+    try {
+      expect(forYou([gh([view('review-requested', 'Review requested', [o])])], NOW, [theirs]).needsYou).toEqual([]);
+    } finally {
+      thisStation.value = '';
+    }
+  });
+
   it('puts it in Waiting on others once you reviewed since the push', () => {
     const g = asGroups([view('review-requested', 'Review requested', [reviewPR('acme/api#1', { reviewed_since_push: true })])]);
     expect(g.needsYou).toEqual([]);
@@ -638,17 +649,17 @@ describe('parent groups in a view tab', () => {
     describe('across stations', () => {
       afterEach(() => void (thisStation.value = ''));
 
-      it("counts another station's ship only when it works this station's order", () => {
+      it("counts another station's ship, whether or not it was launched from this station's order", () => {
         thisStation.value = SELF;
-        expect(count([live({ session: 'a', station: STUDIO, order_station: SELF }), live({ session: 'b', station: STUDIO })])).toBe(1);
+        expect(count([live({ session: 'a', station: STUDIO, order_station: SELF }), live({ session: 'b', station: STUDIO })])).toBe(2);
       });
 
-      it("leaves out a ship of this station that works another station's order", () => {
+      it("counts a ship of this station launched from another station's order", () => {
         thisStation.value = STUDIO;
-        expect(count([live({ session: 'a', station: STUDIO, order_station: SELF }), live({ session: 'b', station: STUDIO })])).toBe(1);
+        expect(count([live({ session: 'a', station: STUDIO, order_station: SELF }), live({ session: 'b', station: STUDIO })])).toBe(2);
       });
 
-      it("counts, for another station's source, the ships working that station's order", () => {
+      it("counts, for another station's source, every station's ships on the order", () => {
         thisStation.value = SELF;
         const far = assigned([kid(31, 30), kid(32, 30)]).map((s) => ({ ...s, station: STUDIO }));
         const ships = [
@@ -658,7 +669,7 @@ describe('parent groups in a view tab', () => {
           live({ session: 'ours', station: SELF }),
           live({ session: 'sent-here', station: STUDIO, order_station: SELF }),
         ];
-        expect(viewGroups(far, 'gh/assigned-to-me', NOW, ships, {})[0].ships).toBe(3);
+        expect(viewGroups(far, 'gh/assigned-to-me', NOW, ships, {})[0].ships).toBe(5);
       });
     });
 
@@ -970,17 +981,26 @@ describe('launching and showing ships on a GitHub stack', () => {
     describe('across stations', () => {
       afterEach(() => void (thisStation.value = ''));
 
-      it("is another station's ship only when it works this station's order", () => {
+      const asking = (over: Partial<Ship>) => ship({ url: S, prs: prs([41], { reviewing: true, responded: true }), ...over });
+
+      it("is another station's own ship, with no action", () => {
         thisStation.value = SELF;
-        // The older launch would lose on rank to the newer one, were both counted.
-        const ships = [ship({ name: 'sent', url: S, station: STUDIO, order_station: SELF, launched: ago(2 * H) }), ship({ name: 'theirs', url: S, station: STUDIO })];
-        expect(pill(rowOf(ships).row).ship.name).toBe('sent');
+        const a = pill(rowOf([asking({ name: 'theirs', station: STUDIO })]).row);
+        expect(a.ship.name).toBe('theirs');
+        expect(a.again).toBeNull();
       });
 
-      it("is never a ship of this station that works another station's order", () => {
+      it("is a ship of this station that works another station's order, with no action", () => {
         thisStation.value = STUDIO;
-        const ships = [ship({ name: 'borrowed', url: S, station: STUDIO, order_station: SELF }), ship({ name: 'own', url: S, station: STUDIO, launched: ago(2 * H) })];
-        expect(pill(rowOf(ships).row).ship.name).toBe('own');
+        const a = pill(rowOf([asking({ name: 'borrowed', station: STUDIO, order_station: SELF })]).row);
+        expect(a.ship.name).toBe('borrowed');
+        expect(a.again).toBeNull();
+      });
+
+      it("has no launch line for a layer only another station's own ship holds", () => {
+        thisStation.value = SELF;
+        const ships = [ship({ name: 'theirs', url: prUrl(42), station: STUDIO, status: 'underway' })];
+        expect(stackLaunchLines(groupOf(three, ships), ships, 'fake-viewer')).toEqual(['Reviewing stack #7 · 3 PRs']);
       });
     });
 

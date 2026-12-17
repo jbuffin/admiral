@@ -1,12 +1,13 @@
 import { render, within } from '@testing-library/preact';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Order, Source } from './api';
 import { OrderPane } from './OrderPane';
 import type { OrderRow, ViewGroup } from './ordersView';
 import { thisStation } from './shipAddress';
 import { ships } from './shipsLink';
 import type { Ship } from './api';
-import { SELF, STUDIO } from './testStations';
+import { hasPairedStation, loadStations } from './stations';
+import { SELF, ship, STUDIO, stubStations } from './testStations';
 
 beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => new Response('{}'))));
 afterEach(() => vi.unstubAllGlobals());
@@ -163,4 +164,38 @@ test("a stack lists this station's ship and another station's ship that share a 
     ships.value = [];
     thisStation.value = '';
   }
+});
+
+describe('the ships on an order', () => {
+  afterEach(async () => {
+    thisStation.value = '';
+    ships.value = [];
+    // The paired stations outlive a test, so unpair for the next one.
+    stubStations({});
+    await loadStations();
+  });
+
+  async function entry(name: string, on: Ship) {
+    stubStations();
+    await loadStations();
+    expect(hasPairedStation()).toBe(true);
+    thisStation.value = SELF;
+    ships.value = [on];
+    const view = prPane({}, []);
+    const link = within(view.getByRole('list', { name: 'Ships on this order' })).getByRole('link', { name: new RegExp(`^${name}`) });
+    return { view, link, li: link.closest('li')! };
+  }
+  const readyToMerge = { url: PR_URL, status: 'moored', stack_ready: true, merge_method: 'squash' } as const;
+
+  test("lists this station's ship with no station pill", async () => {
+    const { li } = await entry('Nearby', ship(SELF, 's-1', 'Nearby', { url: PR_URL }));
+    expect(li.querySelector('.station-pill')).toBeNull();
+  });
+
+  test("lists another station's own ship with its station, linked there, with no Merge", async () => {
+    const { view, link, li } = await entry('Faraway', ship(STUDIO, 'r-1', 'Faraway', readyToMerge));
+    expect(li.querySelector('.station-pill')!.textContent).toContain('Studio');
+    expect(link.getAttribute('href')).toBe(`/app/stations/${STUDIO}/ships/r-1`);
+    expect(view.queryByRole('button', { name: /merge/i })).toBeNull();
+  });
 });

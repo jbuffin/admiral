@@ -207,3 +207,21 @@ test('an order worked by an offline station’s moored ship offers no Fix or Mer
   await receive(list);
   await waitFor(() => expect(offered()).toEqual([true, true]));
 });
+
+test('an order worked by an offline station’s own ship shows it dimmed as offline and offers no Launch', async () => {
+  const { receive } = await connect();
+  const order = { id: 'acme/api#5', title: 'Fix the limits', url: 'https://github.com/acme/api/issues/5', repo: 'acme/api' } as Order;
+  sources.value = [{ key: 'gh', name: 'GitHub', plugin: 'github', fleet: 'zulu', state: 'running', warnings: [], capabilities: [], views: [{ id: 'assigned', title: 'Assigned', orders: [order] }] } as unknown as Source];
+  const list = [ship(STUDIO, 'r-1', 'Faraway', { url: order.url })];
+  await receive(list, away);
+  go('/app/orders', '?fleet=zulu&tab=gh%2Fassigned');
+  render(<OrdersPanel phone={false} title={false} />);
+  const orderRow = () => screen.getByRole('button', { name: /Faraway.*Open ship$/ }).closest('li')!;
+  expect(pillIn(orderRow()).textContent).toContain('offline');
+  expect(orderRow().classList.contains('offline')).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Launch Fix the limits' })).toBeNull();
+
+  await receive(list);
+  await waitFor(() => expect(orderRow().classList.contains('offline')).toBe(false));
+  expect(pillIn(orderRow()).textContent).not.toContain('offline');
+});

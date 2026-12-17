@@ -214,16 +214,46 @@ describe('shipsOnOrder', () => {
   describe('across stations', () => {
     afterEach(() => void (thisStation.value = ''));
 
-    it("counts another station's ship only when it works this station's order", () => {
+    const askingAgain = (over: Partial<Ship> = {}) => on('theirs', { url: issue, station: STUDIO, status: 'moored', stack_ready: true, prs: [pr({ reviewing: true, responded: true })], fix: { pr: url } as Ship['fix'], ...over });
+
+    it("counts another station's ship, whether or not it was launched from this station's order", () => {
       thisStation.value = SELF;
       const ships = [on('sent', { url: issue, station: STUDIO, order_station: SELF }), on('theirs', { url: issue, station: STUDIO })];
-      expect(names(shipsOnOrder(ships, order({ url: issue })))).toEqual(['sent']);
+      expect(names(shipsOnOrder(ships, order({ url: issue }))).sort()).toEqual(['sent', 'theirs']);
     });
 
-    it("leaves out a ship of this station that works another station's order", () => {
+    it("counts a ship of this station launched from another station's order", () => {
       thisStation.value = STUDIO;
-      const ships = [on('borrowed', { url: issue, station: STUDIO, order_station: SELF }), on('own', { url: issue, station: STUDIO })];
-      expect(names(shipsOnOrder(ships, order({ url: issue })))).toEqual(['own']);
+      expect(names(shipsOnOrder([on('borrowed', { url: issue, station: STUDIO, order_station: SELF })], order({ url: issue })))).toEqual(['borrowed']);
+    });
+
+    it("counts this station's ship on the same URL when another station's orders are shown", () => {
+      thisStation.value = SELF;
+      expect(names(shipsOnOrder([on('ours', { url: issue, station: SELF })], order({ url: issue }), STUDIO))).toEqual(['ours']);
+    });
+
+    it("counts another station's ship before this station's ID is known", () => {
+      expect(names(shipsOnOrder([on('theirs', { url: issue, station: STUDIO })], order({ url: issue })))).toEqual(['theirs']);
+    });
+
+    it("shows another station's own ship on the row with no action", () => {
+      thisStation.value = SELF;
+      const theirs = askingAgain();
+      expect(orderRowAction([theirs], order({ url: issue }))).toMatchObject({ kind: 'ship', ship: theirs, word: 'Moored', again: null });
+    });
+
+    it("never merges or puts in Needs you through another station's own ship", () => {
+      thisStation.value = SELF;
+      const o = order({ url: issue, review_requested_at: '2026-11-14T10:00:00Z', reviewed_since_push: false });
+      expect(mooredShipOn([askingAgain()], o)).toBeUndefined();
+      expect(needsYouAgain([askingAgain()], o)).toBe(false);
+    });
+
+    it("keeps this station's Re-review when a newer ship of another station also asks", () => {
+      thisStation.value = SELF;
+      const ours = askingAgain({ name: 'ours', session: 's-ours', station: SELF, launched: '2026-11-14T08:00:00Z' });
+      const theirs = askingAgain({ launched: '2026-11-14T09:00:00Z' });
+      expect(orderRowAction([theirs, ours], order({ url: issue }))).toMatchObject({ ship: ours, again: { kind: 'rereview' } });
     });
   });
 
