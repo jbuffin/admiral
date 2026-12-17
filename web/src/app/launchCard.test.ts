@@ -55,6 +55,17 @@ describe('the launch card view', () => {
     expect(v.text).toBe('Alice asks for a review.');
   });
 
+  it("on another station's chat takes that station's ship, not this one's of the same name", () => {
+    const far = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+    const nearby = ship({ status: 'anchored' });
+    const v = launchCardView(item(), { ships: [nearby, ship({ station: far, status: 'needs_you' })], station: far, undone: false });
+    expect(v.status).toBe('needs_you');
+    expect(v.actions.stop).toBe(true);
+    const gone = launchCardView(item(), { ships: [nearby], station: far, undone: false });
+    expect(gone.status).toBe('');
+    expect(gone.actions.stop).toBe(false);
+  });
+
   it('offers no Stop for a ship the host no longer lists, and keeps Undo and Mute rule', () => {
     const v = launchCardView(item(), { ships: [ship({ session: 'brisk-heron' })], undone: false });
     expect(v.actions).toEqual({ stop: false, undo: true, mute: true, promote: true });

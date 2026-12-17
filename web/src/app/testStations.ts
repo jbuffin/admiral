@@ -38,7 +38,10 @@ export function stubStations(paired: Record<string, string | { name: string; onl
     server.sent.push(`${init.method ?? 'GET'} ${path}`);
     if (path === '/api/v1/version') return json({ station: self });
     if (path === '/api/v1/stations') return json({ self, stations: Object.entries(server.paired).map(([id, s]) => (typeof s === 'string' ? { id, name: s } : { id, ...s })) });
-    return path in routes ? json(routes[path]) : json({}, 404);
+    const answer = routes[path];
+    // A route given as a Response answers with its own status.
+    if (answer instanceof Response) return answer.clone();
+    return path in routes ? json(answer) : json({}, 404);
   });
   return server;
 }
