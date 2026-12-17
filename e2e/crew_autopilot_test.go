@@ -141,7 +141,7 @@ func TestCrew_LaunchUnderAutopilot(t *testing.T) {
 		}
 
 		w.expectExit(boat("acc"), 0, "autopilot copilot with the teammate flags")
-		got := w.record(sess + "/crew/acc").argv
+		got := w.record(sess + "/crew/acc").boatArgvBase(w.t)
 		want := slices.Concat([]string{"--fa-copilot", "--plugin-dir", filepath.Join(w.home, "harness", "copilot")}, flags, []string{"--interactive=do it"})
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("copilot argv = %q, want %q", got, want)
