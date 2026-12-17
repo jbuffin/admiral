@@ -6,7 +6,7 @@ A Copilot ship or crew boat on the fake always launches with `--ui-server --port
 
 - The check cannot be switched per test: Admiral runs it in its own process, without the dock's env, on the resolved `fake.sh`.
 - By default nothing listens on that port. A dock env `FAKE_UI_SERVER=protocol` makes the pane's fake serve it (`e2e/fakeharness/uiserver.py`, on 127.0.0.1), listening before the first cue, for a test that needs the live observer.
-- It answers `connect`, `session.resume` and `session.detach` and pushes no `session.event`. It appends each request to `ui-server-calls` in the pane's recording directory, one line each: the method, then for `session.resume` a space and the session id (`boatUIServerCalls` in `web/e2e/shell.ts`).
+- It answers `connect`, `session.resume` and `session.detach` and pushes no `session.event`. In the pane's recording directory it writes `ui-server-listening` once it listens and its own output to `ui-server.log` (read it when nothing attaches), and appends each request to `ui-server-calls`, one line each: the method, then for `session.resume` a space and the session id (`boatUIServerCalls` in `web/e2e/shell.ts`).
 
 A Codex ship's or crew boat's pane runs `admiral codex-pane`, which starts the fake `codex` as `app-server --listen unix://<path>` first.
 
