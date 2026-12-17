@@ -212,7 +212,7 @@ test('a signed-out fleet says how to sign in with its views grayed, and turns Co
   await connection.getByRole('button', { name: 'Switch account', exact: true }).click();
   await expect(connection.getByRole('group', { name: 'gh auth switch -h github.com' })).toBeVisible();
 
-  // The views come alive: plain words, a count each, and the failing search's error with Edit search.
+  // The views come alive: plain words, a count each, and the failing search's error; a custom view has Edit, a built-in none.
   await expect(viewRow(page, 'For you')).toContainText('Everything below that needs you now');
   await expect(viewRow(page, 'For you')).not.toContainText(/\d+ open/);
   await expect(viewRow(page, 'Review requested')).toContainText('Open PRs where you are a requested reviewer');
@@ -221,8 +221,8 @@ test('a signed-out fleet says how to sign in with its views grayed, and turns Co
   await expect(viewRow(page, 'My PRs')).toContainText('9 open');
   await expect(viewRow(page, 'Broken')).toContainText('is:open reviews:approved');
   await expect(viewRow(page, 'Broken')).toContainText('Search failed: GitHub does not know the qualifier reviews:approved');
-  await expect(viewRow(page, 'Broken').getByRole('button', { name: 'Edit search', exact: true })).toBeVisible();
-  await expect(viewRow(page, 'My PRs').getByRole('button', { name: 'Edit search', exact: true })).toHaveCount(0);
+  await expect(viewRow(page, 'Broken').getByRole('button', { name: 'Edit view Broken', exact: true })).toBeVisible();
+  await expect(viewRow(page, 'My PRs').getByRole('button', { name: /^Edit view/ })).toHaveCount(0);
   await expect(viewRows(page).getByRole('switch').first()).toBeEnabled();
 
   // Repos: what routes to this fleet, read-only, with the way to edit it.

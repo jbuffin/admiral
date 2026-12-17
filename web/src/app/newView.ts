@@ -1,4 +1,4 @@
-import type { ViewEntry } from './githubViews';
+import { newViewId, type ViewEntry } from './githubViews';
 
 export const MAX_SEARCH_BYTES = 1024;
 
@@ -98,4 +98,30 @@ export function completeSearch(d: Draft, presetId?: string): boolean {
 
 export const canAdd = (d: Draft, presetId: string | undefined, name: string): boolean => !!name.trim() && completeSearch(d, presetId);
 
-export const addView = (list: ViewEntry[], title: string, query: string): ViewEntry[] => [...list, { title: title.trim(), query: query.trim() }];
+export const addView = (list: ViewEntry[], title: string, query: string): ViewEntry[] => [...list, { id: newViewId(list, title), title: title.trim(), query: query.trim() }];
+
+const UNWHERE: Record<string, Where> = Object.fromEntries(Object.entries(WHERE).map(([w, q]) => [q, w as Where]));
+const LEFT_OUT = /^-label:"([^"]*)"$/;
+
+/** The builder state that makes this search, or undefined when the controls can't make it. */
+function stateOf(search: string): BuilderState | undefined {
+  const tokens: string[] = search.trim().match(/(?:[^\s"]|"[^"]*")+/g) ?? [];
+  const has = (t: string) => tokens.includes(t);
+  const show: Show = has('is:pr') ? 'pr' : has('is:issue') ? 'issue' : 'both';
+  const where = tokens.map((t) => UNWHERE[t]).find(Boolean);
+  const without = tokens.flatMap((t) => LEFT_OUT.exec(t)?.[1] ?? []);
+  const known = new Set(['is:open', SHOW[show], 'involves:@me', 'draft:false', '-review:approved', ...(where ? [WHERE[where]] : [])]);
+  const rest = tokens.filter((t) => !known.has(t) && !LEFT_OUT.test(t));
+  if (rest.length > 1) return undefined;
+  const state: BuilderState = { show, where, drafts: has('draft:false'), approved: has('-review:approved'), without, extra: rest[0] };
+  return buildSearch(state) === tokens.join(' ') ? state : undefined;
+}
+
+/** A saved view's search as the builder shows it: on its controls when they make it, else as a hand edit over the defaults. */
+export function draftOf(search: string): Draft {
+  const state = stateOf(search);
+  return state ? { state } : { state: { show: 'both', drafts: false, approved: false, without: [] }, hand: search.trim() };
+}
+
+/** The preset whose controls are these, so its chip shows pressed; Has label… is never one, since its label is what the person gave. */
+export const presetOf = (d: Draft): string | undefined => (d.hand === undefined ? PRESETS.find((p) => !p.needsLabel && buildSearch(p.state()) === buildSearch(d.state))?.id : undefined);

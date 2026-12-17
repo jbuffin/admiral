@@ -1,6 +1,6 @@
 import { shipAge } from './shipList';
 
-/** A GitHub source's stored view entry: a built-in is {id, hidden, title?}; a custom view is {title, query, hidden?}. The settings GET adds each view's id and marks a built-in with `builtin`; neither is saved back for a custom view. */
+/** A GitHub source's stored view entry: a built-in is {id, hidden, title?}; a custom view is {id?, title, query, hidden?}. The settings GET adds each view's id and marks a built-in with `builtin`, which is never saved back; a custom view keeps its id through an edit. */
 export interface ViewEntry {
   id?: string;
   builtin?: boolean;
@@ -127,19 +127,32 @@ export const removeView = (list: ViewEntry[], i: number): ViewEntry[] => (isRemo
 
 export function forSave(list: ViewEntry[]): ViewEntry[] {
   return list.map((e) => {
-    const { builtin: _b, ...rest } = e;
+    const { builtin: _b, fresh: _f, ...rest } = e;
     if (isBuiltin(e)) {
       const { query: _q, ...entry } = rest;
       return entry;
     }
-    const { id: _id, fresh: _f, ...entry } = rest;
-    return entry;
+    return rest;
   });
 }
 
-/** A view's query and title changed together, as Edit search saves them; an empty field keeps what the view had. */
-export const editSearch = (list: ViewEntry[], i: number, title: string, query: string): ViewEntry[] =>
-  list.map((e, j) => (j === i ? { ...e, title: title.trim() || e.title, query: query.trim() || e.query } : e));
+/** A view's title and search replaced in place; its id stays, so its Orders tab and anything else that names it still find it. */
+export const editView = (list: ViewEntry[], i: number, title: string, query: string): ViewEntry[] => list.map((e, j) => (j === i ? { ...e, title: title.trim(), query: query.trim() } : e));
+
+const slug = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'panel';
+
+/** The id a new view is saved under, the way the server names one: its title's slug, with -2, -3 ... after the ids taken. */
+export function newViewId(list: ViewEntry[], title: string): string {
+  const used = new Set([...BUILTIN_VIEWS.map((b) => b.id), ...list.map((e) => e.id).filter((id): id is string => !!id)]);
+  const base = slug(title.trim());
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
 
 export const HOT_LABEL_DEFAULTS = ['priority: high', 'P0', 'P1', 'urgent'];
 

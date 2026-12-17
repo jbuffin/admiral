@@ -548,8 +548,8 @@ func TestAMissingBuiltInIsAddedAfterTheEntriesPresentAndAnUnknownOneIsSkipped(t 
 	}
 }
 
-func TestAnEntryWithAnUnknownIDAndATitleAndQueryIsACustomViewNumberedByItsTitle(t *testing.T) {
-	s := settings(t, `{"views":[{"id":"x","title":"Bugs","query":"q1"},{"title":"Bugs","query":"q2"}]}`)
+func TestAnEntryWithAnIDThatIsNoSlugAndATitleAndQueryIsACustomViewNumberedByItsTitle(t *testing.T) {
+	s := settings(t, `{"views":[{"id":"Not a slug","title":"Bugs","query":"q1"},{"title":"Bugs","query":"q2"}]}`)
 	var customs []string
 	for _, v := range s.Views {
 		if !v.Builtin {

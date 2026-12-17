@@ -292,11 +292,6 @@
       "count": 3
     }
   },
-  "src/app/NewViewCard.tsx": {
-    "admiral/no-raw-effect": {
-      "count": 1
-    }
-  },
   "src/app/NotificationsPage.tsx": {
     "admiral/no-raw-effect": {
       "count": 1
@@ -452,6 +447,11 @@
     }
   },
   "src/app/UsagePage.tsx": {
+    "admiral/no-raw-effect": {
+      "count": 1
+    }
+  },
+  "src/app/ViewCard.tsx": {
     "admiral/no-raw-effect": {
       "count": 1
     }

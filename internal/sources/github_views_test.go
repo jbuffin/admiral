@@ -148,7 +148,7 @@ func TestSettingsReturnTheViewsListUnmaskedAndASaveRoundTripsIt(t *testing.T) {
 	if !reflect.DeepEqual(got.Settings.Views, want) {
 		t.Fatalf("views = %v, want %v: the custom views carry the id the server gives them and the built-ins say so", got.Settings.Views, want)
 	}
-	// The page sends back the entries without a custom view's id.
+	// A client that drops a custom view's id stores the entries as they were, and the ids come from the titles again.
 	var back map[string]any
 	_ = json.Unmarshal([]byte(body), &back)
 	for _, v := range back["settings"].(map[string]any)["views"].([]any) {
@@ -228,4 +228,41 @@ func TestHidingRenamingAndReorderingViewsSurvivesARestart(t *testing.T) {
 	}
 	b, _ := json.Marshal(after)
 	sameJSON(t, "views after the restart", string(b), mixedViews)
+}
+
+// An edit to a custom view's title and search, saved with the id the page read, keeps that id: the Orders tab
+// and the default tab that name it still find it, under its new title.
+func TestAnEditedCustomViewKeepsItsIDAndWhatNamesIt(t *testing.T) {
+	g := newFakeGH(t)
+	g.token("", "fake-token-default-1")
+	f := newServiceFixture(t, ghConfig(`"alpha":{"name":"Alpha","claude":{}}`,
+		`"gh":{"plugin":"github","fleet":"alpha","default_tab":"bugs","settings":{"views":[`+builtinViewEntries+`,{"title":"Bugs","query":"is:open label:bug"}]}}`))
+	f.startSources()
+	code, body := f.do(http.MethodGet, "/gh/settings", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET settings = %d %s", code, body)
+	}
+	var read map[string]any
+	_ = json.Unmarshal([]byte(body), &read)
+	settings := read["settings"].(map[string]any)
+	bugs := settings["views"].([]any)[4].(map[string]any)
+	if bugs["id"] != "bugs" {
+		t.Fatalf("the custom view is served as %v, want bugs", bugs)
+	}
+	bugs["title"], bugs["query"] = "Defects", "is:open label:defect"
+	if code, b := f.do(http.MethodPut, "/gh", map[string]any{"settings": settings}); code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", code, b)
+	}
+	s := f.waitView("gh", "the edited tab", func(s SourceView) bool {
+		return s.Tabs != nil && len(*s.Tabs) == 5 && (*s.Tabs)[4].Title == "Defects"
+	})
+	if tab := (*s.Tabs)[4]; tab.ID != "bugs" {
+		t.Errorf("the edited view's tab = %+v, want id bugs", tab)
+	}
+	if s.DefaultTab != "bugs" {
+		t.Errorf("default tab = %q, want bugs", s.DefaultTab)
+	}
+	if _, body := f.do(http.MethodGet, "/gh/settings", nil); !strings.Contains(body, `"id":"bugs","query":"is:open label:defect","title":"Defects"`) {
+		t.Errorf("GET settings after the edit = %s, want the view under id bugs with its new title and search", body)
+	}
 }
