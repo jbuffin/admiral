@@ -186,11 +186,14 @@ function stackAgainOf(ship: Ship, layers: Order[], viewer: string | undefined): 
 /** What a ship's row asks of it; only a ship that works the shown station's order is asked anything. */
 const actionOf = (ship: Ship, order: Order, station?: string): RowAgain => (worksOrderOf(ship, station) ? againOf(ship, order) : null);
 
-/** The live or moored ships of any station on an order, the one its row shows first: a moored ship whose PR needs you again, then needs_you, underway, moored; newest launch first within each. `station` is the one the order's source is on. */
+/** Row order: ships that work the station's order before those only shown on it; in each, a moored ship whose PR needs you again, then needs_you, underway, moored. */
+const rankOf = (s: Ship, again: RowAgain | undefined, station?: string): number => (again ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored'] + (worksOrderOf(s, station) ? 0 : 3));
+
+/** The live or moored ships of any station on an order, the one its row shows first; newest launch first within a rank. `station` is the one the order's source is on. */
 export function shipsOnOrder(ships: Ship[], order: Order, station?: string): Ship[] {
   if (!order.url) return [];
   const hits = ships.filter((s) => worksUrl(s, [order.url, order.stack?.url]));
-  const rank = (s: Ship) => (actionOf(s, order, station) ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored']);
+  const rank = (s: Ship) => rankOf(s, actionOf(s, order, station), station);
   const at = (s: Ship) => Date.parse(s.launched) || 0;
   return hits.sort((a, b) => rank(a) - rank(b) || at(b) - at(a));
 }
@@ -227,7 +230,7 @@ export function stackRowActions(ships: Ship[], layers: Order[], viewer: string |
   const open = layers.filter(openLayer);
   const holders = open.length === 0 ? [] : ships.filter((s) => open.every((l) => shipsOnOrder([s], l, station).length > 0));
   const again = new Map(holders.map((s) => [s, worksOrderOf(s, station) ? stackAgainOf(s, open, viewer) : null]));
-  const rank = (s: Ship) => (again.get(s) ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored']);
+  const rank = (s: Ship) => rankOf(s, again.get(s), station);
   const at = (s: Ship) => Date.parse(s.launched) || 0;
   const ship = holders.sort((a, b) => rank(a) - rank(b) || at(b) - at(a))[0];
   const children = layers.map((l) => orderRowAction(ships, l, station));
