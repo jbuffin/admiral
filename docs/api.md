@@ -1053,7 +1053,7 @@ It also always carries `access`, what the boat may write, and `launch_args`, the
 `access` comes from those flags, never from `role`, and for Codex also from the boat's `config.toml`. It is what Admiral recorded at launch, not a guarantee: a process in the boat's tmux session can change the window option.
 
 - `readonly-sandbox`: Codex with a `read-only` sandbox (`-s`, or `sandbox_mode`).
-- `readonly-tools`: Claude Code with an `Edit` rule, bare or with a path pattern, in the last `--disallowedTools`, or Copilot with `--deny-tool=write` and an `--available-tools` list without `write`, `edit` and `create`.
+- `readonly-tools`: Claude Code with an `Edit` rule in the last `--disallowedTools`, bare or with a path that covers the boat's folder, or Copilot with `--deny-tool=write` and an `--available-tools` list without `write`, `edit` and `create`.
 - `writer`: anything else the rule can read.
 - `unknown`: flags it can't settle (Claude `--settings`, a Codex profile or unreadable `config.toml`), a harness with no rule, or a boat launched before access was recorded.
 

@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -20,12 +21,16 @@ func boatFlags(dock, args []string) []string {
 // admiralFlags stands where Admiral's own flags go on the command line, which ends the dock's last list of values.
 const admiralFlags = "--admiral-flags"
 
-// CrewAccess is what a boat launched with dock's args and then args may write.
-func CrewAccess(ctx ArgsContext, harness string, dock, args []string) string {
+// CrewAccess is what a boat working in dir, launched with dock's args and then args, may write.
+func CrewAccess(ctx ArgsContext, harness, dir string, dock, args []string) string {
 	flags := boatFlags(append(slices.Clip(dock), admiralFlags), args)
 	switch harness {
 	case "claude":
-		return claudeAccess(flags)
+		home, set := ctx.DockEnv["HOME"]
+		if !set {
+			home = ctx.Home
+		}
+		return claudeAccess(flags, dir, home)
 	case "codex":
 		// An unreadable config.toml comes back as a profile.
 		file, _ := ctx.codexFileArgs()
@@ -70,7 +75,7 @@ func copilotAccess(flags []string) string {
 	return sessionhost.AccessWriter
 }
 
-func claudeAccess(flags []string) string {
+func claudeAccess(flags []string, dir, home string) string {
 	// A settings file can grant or deny anything.
 	if slices.ContainsFunc(flags, func(a string) bool { return a == "--settings" || strings.HasPrefix(a, "--settings=") }) {
 		return sessionhost.AccessUnknown
@@ -86,13 +91,58 @@ func claudeAccess(flags []string) string {
 	if last < 0 {
 		return sessionhost.AccessWriter
 	}
+	var rules []string
 	for _, v := range valuesOf(flags[last:], names...) {
-		// An Edit rule covers every built-in tool that edits files.
-		if slices.ContainsFunc(permissionRules(v), func(r string) bool { return r == "Edit" || strings.HasPrefix(r, "Edit(") }) {
-			return sessionhost.AccessReadonlyTools
+		rules = append(rules, permissionRules(v)...)
+	}
+	// A "!" rule carves paths back out of the relative rules before it.
+	carved := slices.ContainsFunc(rules, func(r string) bool { return strings.HasPrefix(r, "Edit(!") })
+	// An Edit rule covers every built-in tool that edits files.
+	if slices.ContainsFunc(rules, func(r string) bool {
+		if r == "Edit" {
+			return true
 		}
+		pattern, open := strings.CutPrefix(r, "Edit(")
+		pattern, closed := strings.CutSuffix(pattern, ")")
+		return open && closed && !carved && patternCovers(pattern, dir, home)
+	}) {
+		return sessionhost.AccessReadonlyTools
 	}
 	return sessionhost.AccessWriter
+}
+
+// patternCovers is whether a Claude path pattern takes in all of dir. Any form it cannot settle does not.
+func patternCovers(pattern, dir, home string) bool {
+	root, rest := dir, pattern
+	if after, ok := strings.CutPrefix(pattern, "//"); ok {
+		root, rest = "/", after
+	} else if after, ok := strings.CutPrefix(pattern, "~/"); ok {
+		if !filepath.IsAbs(home) {
+			return false
+		}
+		root, rest = home, after
+	} else if after, ok := strings.CutPrefix(pattern, "/"); ok {
+		rest = after
+	} else if after, ok := strings.CutPrefix(pattern, "./"); ok {
+		rest = after
+	}
+	if rest != "**" {
+		var ok bool
+		if rest, ok = strings.CutSuffix(rest, "/**"); !ok {
+			return false
+		}
+		for _, s := range strings.Split(rest, "/") {
+			if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `*?[\`) {
+				return false
+			}
+		}
+		root = filepath.Join(root, rest)
+	}
+	if !filepath.IsAbs(root) || !filepath.IsAbs(dir) {
+		return false
+	}
+	rel, err := filepath.Rel(root, dir)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // valuesOf is every value the flag takes: after "=", or the args up to the next that starts with "-".

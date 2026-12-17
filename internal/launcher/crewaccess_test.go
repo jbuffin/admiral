@@ -15,11 +15,20 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		writer  = "writer"
 		unknown = "unknown"
 	)
+	const folder = "/Users/me/w" // where every boat here works, under the home /Users/me
 	f := func(a ...string) []string { return a }
+	deny := func(pattern ...string) []string {
+		out := []string{"--disallowedTools"}
+		for _, p := range pattern {
+			out = append(out, "Edit("+p+")")
+		}
+		return out
+	}
 	for _, c := range []struct {
 		name, harness string
 		config        string // the Codex config.toml, if any
 		dock, args    []string
+		dockHome      string // the HOME the dock sets, if any
 		want          string
 	}{
 		{name: "-s read-only", harness: "codex", args: f("-s", "read-only"), want: ro},
@@ -70,7 +79,7 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		{name: "deny only after --", harness: "copilot", args: f("--available-tools", "view", "--", "--deny-tool=write"), want: writer},
 
 		{name: "Edit", harness: "claude", args: f("--disallowedTools", "Edit"), want: tools},
-		{name: "Edit under a path", harness: "claude", args: f("--disallowedTools", "Edit(/w/**)"), want: tools},
+		{name: "Edit under a path", harness: "claude", args: f("--disallowedTools", "Edit(/w/**)"), want: writer},
 		{name: "Commodore's shape", harness: "claude", args: f("--disallowedTools", "Edit(//Users/me/w/**)", "NotebookEdit(//Users/me/w/**)"), want: tools},
 		{name: "Edit as a later value", harness: "claude", args: f("--disallowedTools", "NotebookEdit", "Edit"), want: tools},
 		{name: "kebab spelling", harness: "claude", args: f("--disallowed-tools", "Edit"), want: tools},
@@ -92,22 +101,54 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		{name: "copilot's tool list stops at the caller's args", harness: "copilot", dock: f("--deny-tool=write", "--available-tools", "view"), args: f("edit"), want: tools},
 		{name: "copilot's deny list stops at the caller's args", harness: "copilot", dock: f("--available-tools=view", "--deny-tool", "shell"), args: f("write"), want: writer},
 
+		{name: "Edit on the boat's folder", harness: "claude", args: deny("//Users/me/w/**"), want: tools},
+		{name: "Edit above the folder", harness: "claude", args: deny("//Users/me/**"), want: tools},
+		{name: "Edit on the filesystem root", harness: "claude", args: deny("//**"), want: tools},
+		{name: "Edit on a subfolder", harness: "claude", args: deny("//Users/me/w/secrets/**"), want: writer},
+		{name: "Edit under the project root", harness: "claude", args: deny("/repo/secrets/**"), want: writer},
+		{name: "Edit elsewhere", harness: "claude", args: deny("//other/place/**"), want: writer},
+		{name: "Edit on a folder sharing a prefix", harness: "claude", args: deny("//Users/me/wx/**"), want: writer},
+		{name: "Edit **", harness: "claude", args: deny("**"), want: tools},
+		{name: "Edit ./**", harness: "claude", args: deny("./**"), want: tools},
+		{name: "Edit /**", harness: "claude", args: deny("/**"), want: tools},
+		{name: "Edit ~/** above the folder", harness: "claude", args: deny("~/**"), want: tools},
+		{name: "Edit ~/w/**", harness: "claude", args: deny("~/w/**"), want: tools},
+		{name: "~ follows the dock's HOME", harness: "claude", args: deny("~/w/**"), dockHome: "/other", want: writer},
+		{name: "~ with a relative HOME", harness: "claude", args: deny("~/**"), dockHome: "rel", want: writer},
+		{name: "another user's ~", harness: "claude", args: deny("~me/**"), want: writer},
+		{name: "a glob of files", harness: "claude", args: deny("*.md"), want: writer},
+		{name: "a single star", harness: "claude", args: deny("*"), want: writer},
+		{name: "files at any depth", harness: "claude", args: deny("**/*.go"), want: writer},
+		{name: "a glob above the folder", harness: "claude", args: deny("//Users/*/**"), want: writer},
+		{name: "a .. that leaves the folder", harness: "claude", args: deny("//Users/me/w/../other/**"), want: writer},
+		{name: "a leading ..", harness: "claude", args: deny("../**"), want: writer},
+		{name: "a . inside the path", harness: "claude", args: deny("//Users/me/./w/**"), want: writer},
+		{name: "a doubled slash inside the path", harness: "claude", args: deny("//Users//me/**"), want: writer},
+		{name: "the folder without /**", harness: "claude", args: deny("//Users/me/w"), want: writer},
+		{name: "a trailing slash", harness: "claude", args: deny("//Users/me/w/**/"), want: writer},
+		{name: "a narrow rule beside a covering one", harness: "claude", args: deny("//other/**", "//Users/me/w/**"), want: tools},
+		{name: "a carve-out from a relative rule", harness: "claude", args: deny("**", "!src/**"), want: writer},
+		{name: "a carve-out beside a bare Edit", harness: "claude", args: f("--disallowedTools", "Edit", "Edit(!src/**)"), want: tools},
+
 		{name: "a harness Admiral has no rule for", harness: "opencode", args: f("-s", "read-only"), want: unknown},
 	} {
 		t.Run(c.harness+" "+c.name, func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
-			ctx := ArgsContext{Home: home, AdmiralHome: filepath.Join(home, ".admiral"), DockEnv: map[string]string{"CODEX_HOME": home}}
+			ctx := ArgsContext{Home: "/Users/me", AdmiralHome: filepath.Join(home, ".admiral"), DockEnv: map[string]string{"CODEX_HOME": home}}
+			if c.dockHome != "" {
+				ctx.DockEnv["HOME"] = c.dockHome
+			}
 			if c.config != "" {
 				if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(c.config+"\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if got := CrewAccess(ctx, c.harness, c.dock, c.args); got != c.want {
+			if got := CrewAccess(ctx, c.harness, folder, c.dock, c.args); got != c.want {
 				t.Errorf("CrewAccess(%s, dock %q, args %q) = %q, want %q", c.harness, c.dock, c.args, got, c.want)
 			}
 			dock, args := RedactLaunchArgs(c.harness, c.dock), RedactLaunchArgs(c.harness, c.args)
-			if got := CrewAccess(ctx, c.harness, dock, args); got != c.want {
+			if got := CrewAccess(ctx, c.harness, folder, dock, args); got != c.want {
 				t.Errorf("redacted to dock %q, args %q: %q, want %q", dock, args, got, c.want)
 			}
 		})

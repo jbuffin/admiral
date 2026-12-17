@@ -46,6 +46,7 @@ func TestACrewLaunchRecordsTheDocksFlagsThenTheCallers(t *testing.T) {
 	}{
 		{"read-only from the dock", "claude", deny, model, "readonly-tools"},
 		{"read-only from the caller", "claude", model, deny, "readonly-tools"},
+		{"a rule on the boat's own folder", "claude", model, []string{"--disallowedTools", "Edit(/{dir}/**)"}, "readonly-tools"},
 		// Read before Codex is wrapped, which moves the flags behind a "--".
 		{"a Codex caller's sandbox", "codex", []string{"--model", "gpt"}, []string{"-s", "read-only"}, "readonly-sandbox"},
 	} {
@@ -58,6 +59,10 @@ func TestACrewLaunchRecordsTheDocksFlagsThenTheCallers(t *testing.T) {
 			}
 			req := r.boat(c.harness)
 			req.Autopilot = false
+			// The rows that name the boat's folder can only know it here.
+			for i, a := range c.args {
+				c.args[i] = strings.ReplaceAll(a, "{dir}", req.Dir)
+			}
 			req.Args = slices.Clone(c.args)
 			if err := r.l.LaunchCrew(req); err != nil {
 				t.Fatalf("LaunchCrew: %v", err)
