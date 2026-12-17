@@ -7,11 +7,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 const permission = (reason: string): AnswerCard => ({ kind: 'permission', tool: 'Bash', reason });
 
-function stub(status: number) {
+function stub(status: number, error = 'refused') {
   const calls: { path: string; body: string }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit = {}) => {
     calls.push({ path, body: String(init.body ?? '') });
-    return new Response(status < 300 ? '{}' : JSON.stringify({ error: 'refused' }), { status });
+    return new Response(status < 300 ? '{}' : JSON.stringify({ error }), { status });
   }));
   return calls;
 }
@@ -40,6 +40,25 @@ test('an answer the server refuses clears the card, and the next prompt shows it
 
   rerender(<AnswerCardView card={permission('refused-2')} ship={{ session: 'card-refused' }} openTerminal={() => undefined} />);
   expect(screen.getByText('Bash needs your permission')).toBeTruthy();
+});
+
+test.each([
+  [502, 'Outpost is offline'],
+  [504, 'Outpost did not answer in time'],
+])('an answer that gets %i from another station says why and keeps the card to try again', async (status, error) => {
+  const calls = stub(status, error);
+  const station = 'b'.repeat(32);
+  render(<AnswerCardView card={permission(`unreached-${status}`)} ship={{ station, session: 'card-away' }} openTerminal={() => undefined} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+
+  expect((await screen.findByRole('alert')).textContent).toBe(error);
+  expect(screen.getByText('Bash needs your permission')).toBeTruthy();
+  const again = screen.getByRole('button', { name: 'Allow once' });
+  await waitFor(() => expect(again.getAttribute('aria-busy')).not.toBe('true'));
+  fireEvent.click(again);
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1].path).toBe(`/api/v1/stations/${station}/ships/card-away/answer`);
 });
 
 test('a prompt Admiral cannot answer shows the terminal card, and its button opens the terminal', () => {

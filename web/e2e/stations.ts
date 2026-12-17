@@ -76,7 +76,7 @@ const json = async <T>(url: string, body?: unknown, method = body === undefined 
   return (text ? JSON.parse(text) : undefined) as T;
 };
 
-async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: Stations) => Promise<void>) {
+async function pairStations(a: Admiral, b: Instance, copilotEnv: Record<string, string> | undefined, info: TestInfo, use: (s: Stations) => Promise<void>) {
   const nodeA: TailnetNode = { dns: 'station-a.tailnet-fake.ts.net', ip: '100.64.0.11', peers: [] };
   const nodeB: TailnetNode = { dns: 'station-b.tailnet-fake.ts.net', ip: '100.64.0.12', peers: [] };
   nodeA.peers.push(nodeB);
@@ -93,7 +93,7 @@ async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: St
     const toA = await front(a, nodeB);
     const toB = await front(b, nodeA);
     seedFleets(a, { live: true });
-    seedFleets(b, { live: true });
+    seedFleets(b, { live: true, copilotEnv });
     // One launchable fleet on B, so the launch form has its fleet chosen with no question to answer.
     const config = JSON.parse(readFileSync(join(b.home, 'config.json'), 'utf8'));
     delete config.fleets.alpha;
@@ -126,10 +126,12 @@ async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: St
   if (b.died) throw new Error(`station B: ${b.died}. Its output is attached as "station B server log":\n${b.log.slice(-4000)}`);
 }
 
-export const test = base.extend<{ stations: Stations }>({
-  stations: async ({ admiral, context }, use, info) => {
+export const test = base.extend<{ stations: Stations; copilotEnvB: Record<string, string> | undefined }>({
+  // Set with test.use to give B's zulu fleet a Copilot dock with this env.
+  copilotEnvB: [undefined, { option: true }],
+  stations: async ({ admiral, context, copilotEnvB }, use, info) => {
     const b = new Instance();
     b.onDeath = () => void context.close().catch(() => {});
-    await pairStations(admiral, b, info, use);
+    await pairStations(admiral, b, copilotEnvB, info, use);
   },
 });
