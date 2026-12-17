@@ -1303,9 +1303,9 @@ EOF5
 			mkdir -p "$COPILOT_HOME/session-state/$sid"
 			n=$(($(cat "$d/.events-n" 2>/dev/null || echo 0) + 1))
 			echo "$n" >"$d/.events-n"
-			jq -cn --arg c "$cmd" --arg src "$src" --arg n "$n" '
+			jq -cn --arg c "$cmd" --arg src "$src" --arg n "$n" --arg sid "$sid" '
 			  def line($type; $data): {type: $type, id: ("fake-" + $type + "-" + $n), parentId: null, timestamp: (now | todate), data: $data};
-			  ("toolu_fake" + $n) as $call | ("req-" + $n) as $req |
+			  ("toolu_fake" + $n) as $call | ("req-" + $sid + "-" + $n) as $req |
 			  ($c | split(" ")[0]) as $id |
 			  line("tool.execution_start"; {toolCallId: $call, toolName: "bash", arguments: {command: $c}}),
 			  line("permission.requested"; {requestId: $req, permissionRequest: {kind: "shell", toolCallId: $call, fullCommandText: $c,

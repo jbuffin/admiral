@@ -96,7 +96,7 @@ func newFixture(t *testing.T) *fixture {
 	f.dir, f.threads = codexShipState(t)
 	f.svc = &Service{
 		home: func(_, harness string) (string, bool) { return f.homeOf(harness), true },
-		owns: func(ships.Ship, int) bool { return true }, // the fakes listen in this process, not under a pane
+		owns: func(string, int) bool { return true }, // the fakes listen in this process, not under a pane
 		ship: func(session string) (ships.Ship, bool) {
 			f.mu.Lock()
 			defer f.mu.Unlock()

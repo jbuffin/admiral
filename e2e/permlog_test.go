@@ -175,6 +175,20 @@ func TestPermissionLog_RecordsEachPromptOfAShipAndItsCrewWithWhoAnswered(t *test
 		if ids := recs[0].Call.Identifiers; len(ids) != 1 || ids[0] != "gh" {
 			t.Errorf("the person's prompt has identifiers %v", ids)
 		}
+
+		// A Copilot boat plays the same prompts, and each names its answerer and the boat.
+		// Two fleet servers each have a pane of that number.
+		w.on(co.Session).crewBoat(co.Session, "hand", "copilot")
+		boat := w.waitPrompts(co.Session, 2*len(want))[len(want):]
+		if len(boat) != len(want) {
+			t.Fatalf("the boat's prompts: %+v", boat)
+		}
+		for i, c := range want {
+			r := boat[i]
+			if r.Crew != "hand" || r.Call.Command != c.cmd || r.Answer != c.ans || r.By != c.by || r.Harness != "copilot" {
+				t.Errorf("the boat's prompt %d: %+v, want %q %s by %s", i, r, c.cmd, c.ans, c.by)
+			}
+		}
 	})
 }
 
