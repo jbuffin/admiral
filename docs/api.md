@@ -1046,7 +1046,7 @@ A campaign ends when the parent and every issue under it, nested parents include
 
 ## A crew boat's conversation
 
-Each boat in a ship's `crew` list carries `role` (the `--role` it was launched with, left out when none) and `conversation` (always present: `true` only for a Claude Code, Codex or Copilot boat with a recorded transcript). The recorded transcript path itself is not on the API.
+Each boat in a ship's `crew` list carries `role` (the `--role` it was launched with, left out when none) and `conversation` (always present: `true` only for a Claude Code, Codex or Copilot boat whose hooks have recorded a transcript). A Copilot boat reads `false` until its first `agentStop`, though the endpoint below already serves the file its launch recorded. The recorded transcript path itself is not on the API.
 
 ### `GET /api/v1/ships/<ship>/crew/<name>/conversation[?before=<id>]`
 
