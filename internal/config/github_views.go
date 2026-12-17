@@ -83,8 +83,10 @@ type ViewEntry struct{ ID, Title, Query string }
 
 // ViewEntryIDs is the id each views entry is served under, "" for one that is no view: a built-in
 // entry repeats one already seen, or a custom entry lacks a title or a query. A known built-in id
-// names the built-in; any other entry with a title and a query is a custom view, whatever id it
-// carries, and takes the slug of its title with -2, -3 ... after the ids taken, built-ins included.
+// names the built-in; any other entry with a title and a query is a custom view. A custom view keeps
+// the id it carries when that id is a slug no earlier entry holds, so an edit to its title leaves
+// what names it pointing at it; one without takes the slug of its title with -2, -3 ... after the
+// ids taken, built-ins included.
 func ViewEntryIDs(entries []ViewEntry) []string {
 	ids := make([]string, len(entries))
 	used := map[string]bool{}
@@ -92,6 +94,7 @@ func ViewEntryIDs(entries []ViewEntry) []string {
 		used[id] = true
 	}
 	seen := map[string]bool{}
+	var unnamed []int
 	for i, e := range entries {
 		if slices.Contains(GitHubBuiltinViews, e.ID) {
 			if !seen[e.ID] {
@@ -99,11 +102,17 @@ func ViewEntryIDs(entries []ViewEntry) []string {
 			}
 			continue
 		}
-		title, query := strings.TrimSpace(e.Title), strings.TrimSpace(e.Query)
-		if title == "" || query == "" {
+		if strings.TrimSpace(e.Title) == "" || strings.TrimSpace(e.Query) == "" {
 			continue
 		}
-		base := ViewSlug(title)
+		if e.ID != "" && ViewSlug(e.ID) == e.ID && !used[e.ID] {
+			used[e.ID], ids[i] = true, e.ID
+			continue
+		}
+		unnamed = append(unnamed, i)
+	}
+	for _, i := range unnamed {
+		base := ViewSlug(strings.TrimSpace(entries[i].Title))
 		id := base
 		for n := 2; used[id]; n++ {
 			id = base + "-" + strconv.Itoa(n)

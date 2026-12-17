@@ -5,7 +5,7 @@ import { ViewsSection } from './GitHubPage';
 const BUILTIN = [{ id: 'my-prs', builtin: true, hidden: false }];
 
 function page(onAdd: (title: string, query: string) => Promise<boolean>) {
-  render(<ViewsSection sourceKey="github-1" views={BUILTIN} inert={false} counts={{}} errors={{}} edit={() => {}} reorder={() => {}} onAdd={onAdd} />);
+  render(<ViewsSection sourceKey="github-1" views={BUILTIN} inert={false} counts={{}} errors={{}} edit={() => {}} reorder={() => {}} onAdd={onAdd} onEdit={async () => true} />);
   const opener = screen.getByRole('button', { name: '+ New view' });
   fireEvent.click(opener);
   return opener;

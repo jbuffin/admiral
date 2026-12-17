@@ -2,14 +2,14 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { checkConnection, countSearch, fetchRepos, fetchSettings, saveSource, type Connection, type Fleet, type Repos, type Source } from './api';
 import { Actions, Button } from './Button';
-import { addLabel, BUILTIN_VIEWS, checkedWords, countOutcome, type Count, editSearch, forSave, HOT_LABEL_DEFAULTS, inOrder, intervalLabel, intervalOptions, isBuiltin, isRemovable, needsSignIn, onKey, plainWords, removeLabel, removeView, renameView, searchOf, setHidden, titleOf, viewKey, type ViewEntry } from './githubViews';
+import { addLabel, BUILTIN_VIEWS, checkedWords, countOutcome, type Count, editView, forSave, HOT_LABEL_DEFAULTS, inOrder, intervalLabel, intervalOptions, isBuiltin, isRemovable, needsSignIn, onKey, plainWords, removeLabel, removeView, renameView, searchOf, setHidden, titleOf, viewKey, type ViewEntry } from './githubViews';
 import { useFocusOnOpen } from './hooks/focus';
 import { arranged, gripKey, pressGrip } from './gripReorder';
-import { NewViewCard } from './NewViewCard';
 import { addView } from './newView';
 import { fleetPath, go } from './router';
 import { CopyCommand } from './CopyCommand';
 import { sources } from './shipsLink';
+import { ViewCard } from './ViewCard';
 
 const gitHubOf = (fleetKey: string): Source | undefined => sources.value.find((s) => s.fleet === fleetKey && s.plugin === 'github');
 
@@ -182,22 +182,13 @@ function ReposSection({ fleet, src }: { fleet: Fleet; src: Source }) {
   );
 }
 
-function ViewRow({ entry, k, keys, inert, count, error, edit, reorder }: { entry: ViewEntry; k: string; keys: string[]; inert: boolean; count?: Count; error?: string; edit: (key: string, change: (list: ViewEntry[], i: number) => ViewEntry[]) => void; reorder: (order: string[]) => void }) {
+function ViewRow({ entry, k, keys, inert, count, error, editing, edit, reorder, onEdit }: { entry: ViewEntry; k: string; keys: string[]; inert: boolean; count?: Count; error?: string; editing: boolean; edit: (key: string, change: (list: ViewEntry[], i: number) => ViewEntry[]) => void; reorder: (order: string[]) => void; onEdit: () => void }) {
   const [renaming, setRenaming] = useState(false);
-  const [editingSearch, setEditingSearch] = useState(false);
   const cancelled = useRef(false);
   const title = titleOf(entry);
   const query = searchOf(entry);
   const builtin = isBuiltin(entry);
   const plain = BUILTIN_VIEWS.find((b) => b.id === entry.id);
-  const titleField = useRef<HTMLInputElement>(null);
-  const queryField = useRef<HTMLInputElement>(null);
-  const saveSearch = () => {
-    setEditingSearch(false);
-    const t = titleField.current?.value ?? '';
-    const q = queryField.current?.value ?? '';
-    if ((t.trim() && t.trim() !== title) || (q.trim() && q.trim() !== query)) edit(k, (list, i) => editSearch(list, i, t, q));
-  };
   return (
     <li class={inert ? 'vrow inert' : 'vrow'} data-reorder="views" data-key={k}>
       <button type="button" class="grip" aria-label={`Move ${title}`} disabled={inert} onPointerDown={(e) => pressGrip(e, 'views', k, keys, reorder)} onKeyDown={(e) => gripKey(e, k, keys, reorder)}>
@@ -234,21 +225,7 @@ function ViewRow({ entry, k, keys, inert, count, error, edit, reorder }: { entry
           </span>
         )}
         <span class="note">{plain && builtin && entry.query === undefined ? plain.plain : plainWords(query ?? '')}</span>
-        {editingSearch ? (
-          <div
-            class="vedit"
-            onFocusOut={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) saveSearch();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') saveSearch();
-              else if (e.key === 'Escape') setEditingSearch(false);
-            }}
-          >
-            <input ref={titleField} class="vname" type="text" aria-label={`Title of ${title}`} defaultValue={title} autoFocus />
-            <input ref={queryField} class="vname" type="text" aria-label={`Search of ${title}`} defaultValue={query} />
-          </div>
-        ) : !builtin && query ? (
+        {!builtin && query ? (
           <code class="vquery">{query}</code>
         ) : null}
         {count && 'error' in count ? (
@@ -263,7 +240,11 @@ function ViewRow({ entry, k, keys, inert, count, error, edit, reorder }: { entry
         ) : null}
       </div>
       <span class="vcount note">{entry.hidden ? '' : inert ? '—' : builtin && !query ? '' : count && 'n' in count ? `${count.n} open` : '—'}</span>
-      {!builtin && !editingSearch && count && 'error' in count ? <Button label="Edit search" disabled={inert} onClick={() => setEditingSearch(true)} /> : null}
+      {!builtin ? (
+        <Button label={`Edit view ${title}`} variant="quiet" disabled={inert} expanded={editing} onClick={onEdit}>
+          Edit
+        </Button>
+      ) : null}
       {isRemovable(entry) ? (
         <Button label={`Remove view ${title}`} variant="quiet" disabled={inert} onClick={() => edit(k, (list, i) => removeView(list, i))}>
           Remove
@@ -276,14 +257,28 @@ function ViewRow({ entry, k, keys, inert, count, error, edit, reorder }: { entry
   );
 }
 
-export function ViewsSection({ sourceKey, views, inert, counts, errors, edit, reorder, onAdd }: { sourceKey: string; views: ViewEntry[]; inert: boolean; counts: Record<string, Count>; errors: Record<string, string>; edit: (key: string, change: (list: ViewEntry[], i: number) => ViewEntry[]) => void; reorder: (order: string[]) => void; onAdd: (title: string, query: string) => Promise<boolean> }) {
+export function ViewsSection({ sourceKey, views, inert, counts, errors, edit, reorder, onAdd, onEdit }: { sourceKey: string; views: ViewEntry[]; inert: boolean; counts: Record<string, Count>; errors: Record<string, string>; edit: (key: string, change: (list: ViewEntry[], i: number) => ViewEntry[]) => void; reorder: (order: string[]) => void; onAdd: (title: string, query: string) => Promise<boolean>; onEdit: (key: string, title: string, query: string) => Promise<boolean> }) {
   const keys = views.map(viewKey);
   const shown = arranged('views', keys, (k) => k);
-  const [adding, setAdding] = useState(false);
+  // The open card: NEW_VIEW_AREA for New view, else the key of the view being edited.
+  const [card, setCard] = useState<string | null>(null);
+  const adding = card === NEW_VIEW_AREA;
+  const editing = card !== null && !adding ? views[keys.indexOf(card)] : undefined;
   const openButton = useRef<HTMLButtonElement>(null);
-  // Only a cancel returns focus to the opener; a successful add leaves it where it is.
-  const [returnFocus, setReturnFocus] = useState(false);
-  useFocusOnOpen(returnFocus, openButton);
+  const list = useRef<HTMLUListElement>(null);
+  // Only a cancel returns focus to the button that opened the card; a save leaves it where it is.
+  const [returnFocus, setReturnFocus] = useState<string | null>(null);
+  useFocusOnOpen(returnFocus !== null, () =>
+    returnFocus === NEW_VIEW_AREA ? openButton.current : [...(list.current?.querySelectorAll<HTMLElement>('.vrow') ?? [])].find((r) => r.dataset.key === returnFocus)?.querySelector<HTMLElement>('button[aria-expanded]'),
+  );
+  const open = (which: string) => {
+    setReturnFocus(null);
+    setCard(which);
+  };
+  const cancel = () => {
+    setReturnFocus(card);
+    setCard(null);
+  };
   return (
     <>
       <section class="gh-section" aria-labelledby="gh-views">
@@ -294,37 +289,45 @@ export function ViewsSection({ sourceKey, views, inert, counts, errors, edit, re
             </h2>
             <p class="note">The tabs across the top of Orders, in this order. Drag to reorder, switch off to hide.</p>
           </div>
-          <button ref={openButton} type="button" class="btn" disabled={inert} aria-expanded={adding} onClick={() => {
-              setReturnFocus(false);
-              setAdding(true);
-            }}
-          >
+          <button ref={openButton} type="button" class="btn" disabled={inert} aria-expanded={adding} onClick={() => open(NEW_VIEW_AREA)}>
             + New view
           </button>
         </div>
         {inert ? <p class="note">They run once GitHub is connected.</p> : null}
-        <ul class="box list gh-views" aria-label="Views">
+        <ul ref={list} class="box list gh-views" aria-label="Views">
           {shown.map((k) => {
             const i = keys.indexOf(k);
             const entry = views[i];
             const q = searchOf(entry);
-            return <ViewRow key={k} entry={entry} k={k} keys={keys} inert={inert} count={q ? counts[q] : undefined} error={errors[k]} edit={edit} reorder={reorder} />;
+            return <ViewRow key={k} entry={entry} k={k} keys={keys} inert={inert} count={q ? counts[q] : undefined} error={errors[k]} editing={card === k} edit={edit} reorder={reorder} onEdit={() => open(k)} />;
           })}
         </ul>
       </section>
       {adding ? (
-        <NewViewCard
+        <ViewCard
+          key={NEW_VIEW_AREA}
           sourceKey={sourceKey}
           error={errors[NEW_VIEW_AREA]}
-          onAdd={async (title, query) => {
+          onSave={async (title, query) => {
             const ok = await onAdd(title, query);
-            if (ok) setAdding(false);
+            if (ok) setCard(null);
             return ok;
           }}
-          onCancel={() => {
-            setAdding(false);
-            setReturnFocus(true);
+          onCancel={cancel}
+        />
+      ) : null}
+      {editing && card ? (
+        <ViewCard
+          key={card}
+          sourceKey={sourceKey}
+          view={{ title: titleOf(editing), query: searchOf(editing) ?? '' }}
+          error={errors[card]}
+          onSave={async (title, query) => {
+            const ok = await onEdit(card, title, query);
+            if (ok) setCard(null);
+            return ok;
           }}
+          onCancel={cancel}
         />
       ) : null}
     </>
@@ -458,8 +461,9 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
     return run;
   };
   const put = (area: string) => (patch: Record<string, unknown>) => enqueue(area, (s) => ({ ...s, settings: { ...s.settings, ...patch } }));
-  const editView = (k: string, change: (list: ViewEntry[], i: number) => ViewEntry[]) => void enqueue(k, (s) => ({ ...s, views: onKey(s.views, k, (i) => change(s.views, i)) }));
+  const changeView = (k: string, change: (list: ViewEntry[], i: number) => ViewEntry[]) => void enqueue(k, (s) => ({ ...s, views: onKey(s.views, k, (i) => change(s.views, i)) }));
   const reorder = (order: string[]) => void enqueue('views', (s) => ({ ...s, views: inOrder(s.views, order) }));
+  const editWhole = (k: string, title: string, query: string): Promise<boolean> => enqueue(k, (s) => ({ ...s, views: onKey(s.views, k, (i) => editView(s.views, i, title, query)) }));
   // The row keeps a key of its own until the page is reloaded, so a change queued on it before the save lands still finds it.
   const addNewView = (title: string, query: string): Promise<boolean> => {
     const fresh = `+new-${++seq.current}`;
@@ -510,7 +514,7 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
           <ReposSection fleet={fleet} src={src} />
           {shown ? (
             <>
-              <ViewsSection sourceKey={src.key} views={views} inert={inert} counts={counts} errors={errors} edit={editView} reorder={reorder} onAdd={addNewView} />
+              <ViewsSection sourceKey={src.key} views={views} inert={inert} counts={counts} errors={errors} edit={changeView} reorder={reorder} onAdd={addNewView} onEdit={editWhole} />
               {errors.views ? (
                 <p class="note error" role="alert">
                   {errors.views}

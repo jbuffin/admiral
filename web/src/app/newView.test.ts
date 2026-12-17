@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { forSave, type ViewEntry } from './githubViews';
-import { MAX_SEARCH_BYTES, VIEW_PRESETS, addView, buildSearch, canAdd, completeSearch, labelProblem, searchBytes, shownSearch, viewPreset, withHandEdit, withLabel, withState, type BuilderState } from './newView';
+import { MAX_SEARCH_BYTES, VIEW_PRESETS, addView, buildSearch, canAdd, completeSearch, draftOf, presetOf, labelProblem, searchBytes, shownSearch, viewPreset, withHandEdit, withLabel, withState, type BuilderState } from './newView';
 
 const base: BuilderState = { show: 'pr', where: 'reviewer', drafts: true, approved: true, without: [] };
 const search = (patch: Partial<BuilderState>) => buildSearch({ ...base, ...patch });
@@ -135,17 +135,22 @@ describe('Add view', () => {
   it('appends the trimmed name and search at the end of the list', () => {
     const next = addView(list(), '  Mine  ', ' is:open is:pr author:@me ');
     expect(next.slice(0, 2)).toEqual(list());
-    expect(next[2]).toEqual({ title: 'Mine', query: 'is:open is:pr author:@me' });
+    expect(next[2]).toEqual({ id: 'mine', title: 'Mine', query: 'is:open is:pr author:@me' });
     expect(next).toHaveLength(3);
   });
 
-  it('is kept by forSave as a custom entry, with no id', () => {
-    expect(forSave(addView(list(), 'Mine', 'is:open')).at(-1)).toEqual({ title: 'Mine', query: 'is:open' });
+  it('is kept by forSave as a custom entry under the id it was given, so a later edit keeps it', () => {
+    expect(forSave(addView(list(), 'Mine', 'is:open')).at(-1)).toEqual({ id: 'mine', title: 'Mine', query: 'is:open' });
   });
 
-  it('allows a name another view already has', () => {
+  it('allows a name another view already has, under its own id', () => {
     const twice = addView(addView(list(), 'Mine', 'is:open'), 'Mine', 'is:open is:pr');
-    expect(twice.filter((e) => e.title === 'Mine')).toHaveLength(2);
+    expect(twice.filter((e) => e.title === 'Mine').map((e) => e.id)).toEqual(['mine', 'mine-2']);
+  });
+
+  it('never takes a built-in\'s id', () => {
+    expect(addView([], 'My PRs', 'is:open').at(-1)?.id).toBe('my-prs-2');
+    expect(addView([], '!!!', 'is:open').at(-1)?.id).toBe('panel');
   });
 });
 
@@ -193,5 +198,29 @@ describe('what can be added', () => {
 
   it('refuses a search over the length GitHub accepts', () => {
     expect(completeSearch(withHandEdit(draft, `is:open ${'x'.repeat(MAX_SEARCH_BYTES)}`))).toBe(false);
+  });
+});
+
+describe('Edit view', () => {
+  it('opens a search the controls make on the controls, with its preset pressed', () => {
+    const d = draftOf('is:open is:pr author:@me draft:false -review:approved');
+    expect(d.hand).toBeUndefined();
+    expect(d.state).toMatchObject({ show: 'pr', where: 'author', drafts: true, approved: true });
+    expect(presetOf(d)).toBe('my-prs-awaiting-review');
+  });
+
+  it('opens a labeled search on the controls, with no preset pressed', () => {
+    const d = draftOf('is:open is:issue assignee:@me -label:"wontfix" label:"bug"');
+    expect(d).toEqual({ state: { show: 'issue', where: 'assignee', drafts: false, approved: false, without: ['wontfix'], extra: 'label:"bug"' } });
+    expect(presetOf(d)).toBeUndefined();
+  });
+
+  it('opens any other search as typed, so saving it unchanged keeps it', () => {
+    for (const q of ['repo:acme/widgets is:open', 'is:open reviews:approved sort:updated']) {
+      const d = draftOf(q);
+      expect(shownSearch(d)).toBe(q);
+      expect(d.hand).toBe(q);
+      expect(presetOf(d)).toBeUndefined();
+    }
   });
 });
