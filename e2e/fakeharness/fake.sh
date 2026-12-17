@@ -497,7 +497,7 @@ fi
 # wrapper falls back to the plain TUI. FAKE_APP_SERVER=listen (a fleet env value) listens on the
 # --listen unix socket instead, until it is killed, for the journey that wants the live path: it refuses the
 # WebSocket handshake. FAKE_APP_SERVER=protocol speaks the protocol with one loaded thread and asks the question
-# a test writes (the hand-off files are in docs/agents/testing/fakes.md).
+# a test writes (the hand-off files are in docs/agents/testing/fake-servers.md).
 # The wrapper asks codex --help whether --no-daemon exists; answer without recording.
 if [ "$(basename "$0")" = codex ] && [ "$1" = --help ] && [ $# -eq 1 ]; then
   echo "Usage: codex [OPTIONS]"
