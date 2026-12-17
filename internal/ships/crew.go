@@ -73,12 +73,21 @@ func (s *Service) launchedConversations(rows []sessionhost.Crew, boats []CrewBoa
 		if boats[i].Conversation || c.Harness != "copilot" || c.PaneID == "" || s.Host == nil {
 			continue
 		}
+		boat := c.Session + " " + c.PaneID + " " + c.Launched
+		if _, known := s.launchBound.Load(boat); known {
+			boats[i].Conversation = true
+			continue
+		}
 		raw, err := s.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(c.PaneID)), "transcript")
 		if err != nil || raw == "" {
 			continue
 		}
 		startCmd, _ := s.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(c.PaneID)) // a failed read binds nothing
-		_, _, boats[i].Conversation = transcriptfs.LaunchRecord(c.Harness, raw, startCmd)
+		// Only a bound record is kept: a read during the launch can see the pane before its harness's start command.
+		if _, _, ok := transcriptfs.LaunchRecord(c.Harness, raw, startCmd); ok {
+			s.launchBound.Store(boat, nil)
+			boats[i].Conversation = true
+		}
 	}
 }
 

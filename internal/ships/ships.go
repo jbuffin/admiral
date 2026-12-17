@@ -195,6 +195,8 @@ type Service struct {
 	PostLaunchLine func(fleet string, l LaunchLine) error
 	// PostStallLine puts the line for a stalled ship Admiral gave up on in its fleet's chat; nil posts nothing.
 	PostStallLine func(fleet string, l StallLine) error
+	// launchBound holds the boats whose launch record was found bound, since the list is rebuilt on every host event.
+	launchBound sync.Map
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
 	// returning holds the ships a Return to port step is running for.
