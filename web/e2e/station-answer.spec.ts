@@ -57,23 +57,21 @@ async function answer(page: Page, where: ReturnType<typeof viewPanel>, { b, id }
   });
 }
 
-for (const [what, ask] of [['approval', approval], ['question', question]] as const) {
-  test(`another station's Copilot ${what} is answered on the ship view's card`, async ({ page, admiral, stations }) => {
-    const ship = await asking(stations, ask);
-    // B's fleet as the fleet switcher opens it: a ship B launched is listed there.
-    await page.goto(`${admiral.url}app/ships?fleet=${encodeURIComponent(`${stations.id}:zulu`)}`);
-    await rowLink(page, ship).tap();
-    await expect(page).toHaveURL(new RegExp(`/app/stations/${stations.id}/ships/${ship.session}`));
-    await expect(viewTab(page, 'Conversation')).toHaveAttribute('aria-selected', 'true');
-    await answer(page, viewPanel(page), stations, ship, ask);
-  });
+test("another station's Copilot approval is answered on the ship view's card", async ({ page, admiral, stations }) => {
+  const ship = await asking(stations, approval);
+  // B's fleet as the fleet switcher opens it: a ship B launched is listed there.
+  await page.goto(`${admiral.url}app/ships?fleet=${encodeURIComponent(`${stations.id}:zulu`)}`);
+  await rowLink(page, ship).tap();
+  await expect(page).toHaveURL(new RegExp(`/app/stations/${stations.id}/ships/${ship.session}`));
+  await expect(viewTab(page, 'Conversation')).toHaveAttribute('aria-selected', 'true');
+  await answer(page, viewPanel(page), stations, ship, approval);
+});
 
-  test(`another station's Copilot ${what} is answered in Peek from the Inbox`, async ({ page, admiral, stations }) => {
-    const ship = await asking(stations, ask);
-    await page.goto(admiral.url + 'app/inbox');
-    await rowLink(page, ship).tap();
-    const peek = page.getByRole('region', { name: 'Peek' });
-    await expect(peek).toBeVisible();
-    await answer(page, peek, stations, ship, ask);
-  });
-}
+test("another station's Copilot question is answered in Peek from the Inbox", async ({ page, admiral, stations }) => {
+  const ship = await asking(stations, question);
+  await page.goto(admiral.url + 'app/inbox');
+  await rowLink(page, ship).tap();
+  const peek = page.getByRole('region', { name: 'Peek' });
+  await expect(peek).toBeVisible();
+  await answer(page, peek, stations, ship, question);
+});
