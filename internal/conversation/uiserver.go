@@ -22,6 +22,13 @@ type ServerReader struct {
 	h    *held
 	dec  *copilotDecoder
 	live map[string]*liveText // messageId -> the reply's text so far
+
+	conn        *uiConn                 // set only while a connection that passed its ownership check is up
+	handles     map[string]AnswerHandle // by requestId
+	handleCalls map[string]string       // toolCallId -> requestId
+	ends        map[string]HandleEnd    // by requestId
+	endCalls    map[string]string
+	applied     chan struct{}
 }
 
 type liveText struct {
@@ -61,6 +68,7 @@ func (r *ServerReader) feed(session string, msg []byte) {
 	ev := m.Params.Event
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.promptEvent(ev.Type, ev.Data)
 	switch ev.Type {
 	case "assistant.message_delta":
 		var d copilotData
@@ -125,14 +133,16 @@ const (
 )
 
 // ObserveUIServer reads the events of one session from the Copilot --ui-server on loopback port into r, until
-// the server goes away (an error) or ctx ends (nil). It is read-only: it sends connect, session.resume without
-// a resume event, and session.detach, and nothing in reply to what the server sends. It has no code that answers.
+// the server goes away (an error) or ctx ends (nil). It sends connect, session.resume without a resume event,
+// the two calls that list open prompts, and session.detach, and nothing in reply to what the server sends.
+// Its connection has no ownership check, so it can never answer.
 func ObserveUIServer(ctx context.Context, port int, sessionID string, r *ServerReader) error {
 	return ObserveUIServerChecked(ctx, port, sessionID, r, nil)
 }
 
 // ObserveUIServerChecked is ObserveUIServer with verify run once connect has succeeded and before the session id
-// is sent. If it says no, the connection is dropped and the error is returned.
+// is sent. If it says no, the connection is dropped and the error is returned. If it says yes, r.Answer sends
+// over this connection when, and only when, it is called.
 func ObserveUIServerChecked(ctx context.Context, port int, sessionID string, r *ServerReader, verify func() bool) error {
 	return observeUIServer(ctx, port, sessionID, r, verify, handshakeWait)
 }
@@ -145,28 +155,42 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 	}
 	defer conn.Close()
 	br := bufio.NewReader(conn)
+	c := &uiConn{conn: conn, session: sessionID, done: make(chan struct{}), replies: map[int]chan rpcReply{}}
+	defer r.detach(c)
 
 	_ = conn.SetDeadline(time.Now().Add(wait))
 	// The server accepts connect with no token and ignores a wrong one, so none is sent.
-	if err := call(conn, br, 1, "connect", map[string]any{}, sessionID, r); err != nil {
+	if err := c.call(br, "connect", map[string]any{}, r, wait); err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
 	if verify != nil && !verify() {
 		return errors.New("the listener is not the ship's own")
 	}
 	// disableResume keeps the server from recording a resume of a session the engineer is in.
-	if err := call(conn, br, 2, "session.resume", map[string]any{"sessionId": sessionID, "disableResume": true}, sessionID, r); err != nil {
+	if err := c.call(br, "session.resume", map[string]any{"sessionId": sessionID, "disableResume": true}, r, wait); err != nil {
 		return fmt.Errorf("session.resume: %w", err)
 	}
 	_ = conn.SetDeadline(time.Time{})
+
+	// Their replies are applied by the read loop: a server that never sends them holds nothing up.
+	recovery := map[int]bool{}
+	for _, method := range []string{"session.ui.snapshot", "session.permissions.pendingRequests"} {
+		id := c.id()
+		recovery[id] = true
+		if err := c.send(id, method, map[string]any{"sessionId": sessionID}, wait); err != nil {
+			return fmt.Errorf("%s: %w", method, err)
+		}
+	}
+	if verify != nil {
+		r.attach(c)
+	}
 
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
-			_ = writeFrame(conn, map[string]any{"jsonrpc": "2.0", "id": 3, "method": "session.detach", "params": map[string]any{"sessionId": sessionID}})
+			_ = c.send(c.id(), "session.detach", map[string]any{"sessionId": sessionID}, time.Second)
 			conn.Close()
 		case <-stop:
 		}
@@ -179,13 +203,128 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 			}
 			return err
 		}
-		r.feed(sessionID, body)
+		var m rpcReply
+		if json.Unmarshal(body, &m) == nil && m.ID != nil && m.Method == "" {
+			switch {
+			case !recovery[*m.ID]:
+				c.deliver(m)
+			case !m.failed():
+				r.recovered(m.Result)
+			}
+		} else {
+			r.feed(sessionID, body)
+		}
+		r.frameApplied()
 	}
 }
 
-// call sends one request and reads until its response, feeding the events that arrive meanwhile.
-func call(conn net.Conn, br *bufio.Reader, id int, method string, params map[string]any, session string, r *ServerReader) error {
-	if err := writeFrame(conn, map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
+func (r *ServerReader) attach(c *uiConn) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.conn = c
+}
+
+// detach drops every handle with the connection: the next one asks the server what is still open.
+func (r *ServerReader) detach(c *uiConn) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.conn == c {
+		r.conn = nil
+	}
+	r.dropHandles()
+	close(c.done)
+}
+
+// nextApplied is closed once the reader has applied the next frame from the server.
+func (r *ServerReader) nextApplied() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.applied == nil {
+		r.applied = make(chan struct{})
+	}
+	return r.applied
+}
+
+func (r *ServerReader) frameApplied() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.applied != nil {
+		close(r.applied)
+		r.applied = nil
+	}
+}
+
+// rpcReply is a JSON-RPC response; one with a method is the server's own request or notification.
+type rpcReply struct {
+	ID     *int            `json:"id"`
+	Method string          `json:"method"`
+	Result json.RawMessage `json:"result"`
+	Error  json.RawMessage `json:"error"`
+}
+
+func (m rpcReply) failed() bool { return len(m.Error) > 0 && !bytes.Equal(m.Error, []byte("null")) }
+
+// uiConn is one connection's writing side: its request ids and who waits for which reply.
+type uiConn struct {
+	conn    net.Conn
+	session string
+	done    chan struct{} // closed when the connection is over
+
+	write sync.Mutex // one frame at a time
+
+	mu      sync.Mutex
+	last    int
+	replies map[int]chan rpcReply
+}
+
+func (c *uiConn) id() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.last++
+	return c.last
+}
+
+// expect takes an id whose reply will be delivered on the channel.
+func (c *uiConn) expect() (int, <-chan rpcReply) {
+	id, ch := c.id(), make(chan rpcReply, 1)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.replies[id] = ch
+	return id, ch
+}
+
+func (c *uiConn) forget(id int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.replies, id)
+}
+
+// deliver never blocks the read loop.
+func (c *uiConn) deliver(m rpcReply) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ch := c.replies[*m.ID]; ch != nil {
+		delete(c.replies, *m.ID)
+		ch <- m
+	}
+}
+
+func (c *uiConn) send(id int, method string, params map[string]any, within time.Duration) error {
+	c.write.Lock()
+	defer c.write.Unlock()
+	_ = c.conn.SetWriteDeadline(time.Now().Add(within))
+	err := writeFrame(c.conn, map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+	if err != nil {
+		c.conn.Close() // part of a frame may be out
+	}
+	return err
+}
+
+// call sends one request and reads until its response, feeding the events that arrive meanwhile. It is for
+// the handshake, before the read loop runs.
+func (c *uiConn) call(br *bufio.Reader, method string, params map[string]any, r *ServerReader, wait time.Duration) error {
+	id := c.id()
+	if err := c.send(id, method, params, wait); err != nil {
 		return err
 	}
 	for {
@@ -193,21 +332,18 @@ func call(conn net.Conn, br *bufio.Reader, id int, method string, params map[str
 		if err != nil {
 			return err
 		}
-		var m struct {
-			ID     *int            `json:"id"`
-			Method string          `json:"method"`
-			Error  json.RawMessage `json:"error"`
-		}
+		var m rpcReply
 		if json.Unmarshal(body, &m) != nil {
 			continue
 		}
 		if m.ID != nil && m.Method == "" && *m.ID == id {
-			if len(m.Error) > 0 && !bytes.Equal(m.Error, []byte("null")) {
+			if m.failed() {
 				return errors.New(string(m.Error))
 			}
 			return nil
 		}
-		r.feed(session, body)
+		r.feed(c.session, body)
+		r.frameApplied()
 	}
 }
 

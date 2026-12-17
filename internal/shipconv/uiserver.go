@@ -51,6 +51,33 @@ func (s *Service) observe(ctx context.Context, w *watch, port int) {
 	}
 }
 
+// OpenHandle is the open answer handle for a ship's tool call. A ship has one only while its conversation is open.
+func (s *Service) OpenHandle(session, toolCallID string) (conversation.AnswerHandle, bool) {
+	r := s.serverOf(session)
+	if r == nil {
+		return conversation.AnswerHandle{}, false
+	}
+	return r.Handle(toolCallID)
+}
+
+// Answer sends the engineer's answer to a ship's open request.
+func (s *Service) Answer(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome {
+	r := s.serverOf(session)
+	if r == nil {
+		return conversation.AnswerOutcome{Status: conversation.CannotAnswer, Reason: "the ship has no server connection"}
+	}
+	return r.Answer(ctx, requestID, a)
+}
+
+func (s *Service) serverOf(session string) *conversation.ServerReader {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w := s.watches[key(session, "")]; w != nil {
+		return w.server
+	}
+	return nil
+}
+
 func (s *Service) panePID(pane string) (int, bool) {
 	if pane == "" || s.Ships == nil || s.Ships.Host == nil {
 		return 0, false
