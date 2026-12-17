@@ -48,8 +48,10 @@ function BoatRow({ boat, now, open, toggle }: { boat: CrewBoat; now: number; ope
           <span class="roster-sub">{access.how}</span>
         </td>
         <td role="cell">
-          <span class={`roster-dot ${state.tone}`} />
-          {state.words}
+          <span class="roster-state">
+            <span class={`roster-dot ${state.tone}`} />
+            <span>{state.words}</span>
+          </span>
           {boat.last_activity ? (
             <time class="roster-sub" dateTime={boat.last_activity}>
               {relativeTime(boat.last_activity, now)}

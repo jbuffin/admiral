@@ -1174,8 +1174,6 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .roster-table { width: 100%; border-collapse: collapse; }
 .roster-table th { padding: 4px 8px; border-bottom: 1px solid var(--color-line2); text-align: left; font-size: var(--font-size-meta); font-weight: 600; color: var(--color-muted); }
 .roster-table td { padding: 8px; border-bottom: 1px solid var(--color-line2); vertical-align: top; overflow-wrap: break-word; }
-/* Wide enough that a dot never wraps above its state word. */
-.roster-table th:last-child { width: 100px; }
 .roster-row.expandable { cursor: pointer; }
 .roster-row.flagged { background: var(--color-needs-bg); }
 .roster-row.flagged .roster-access { color: var(--color-needs); }
@@ -1188,6 +1186,11 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .roster-dot.working { background: var(--color-ok); }
 .roster-dot.needs { background: var(--color-needs); }
 .roster-dot.error { background: var(--color-err); }
+/* Beside the words, so it never wraps onto a line of its own. */
+.roster-state { display: flex; align-items: baseline; }
+.roster-state .roster-dot { flex: none; }
+/* The open row's launch detail takes the table's width and never sets its columns. */
+.roster-detail td > * { box-sizing: border-box; width: 0; min-width: 100%; }
 .roster-flags { margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
 .roster-flags code { padding: 1px 4px; border-radius: 4px; background: var(--color-sel); font-family: var(--font-mono); font-size: var(--font-size-mono); white-space: pre-wrap; }
 .roster-gaps { margin: 6px 0 0; padding-left: 18px; font-size: var(--font-size-meta); color: var(--color-text2); }
@@ -1198,8 +1201,6 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .access-text p { margin: 0; overflow-wrap: anywhere; }
 .access-line { font-size: var(--font-size-meta); color: var(--color-text2); }
 .access-strip summary { min-height: var(--shape-min-touch-target); line-height: var(--shape-min-touch-target); font-size: var(--font-size-meta); color: var(--color-muted); cursor: pointer; }
-/* The closed summary keeps its touch height and reaches into the strip's padding. */
-.access-strip details:not([open]) { margin-bottom: -8px; }
 
 /* ---- stack bar and per-PR sub-tabs ---- */
 .pr-tab { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
