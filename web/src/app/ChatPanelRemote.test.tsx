@@ -107,7 +107,7 @@ test.each([
   expect(page.router.loc.value.path).toBe('/app/chat');
 });
 
-test("Stop on a launch card of a remote fleet's chat stops that station's ship", async () => {
+test("Stop on a launch card in another station's chat stops that station's ship", async () => {
   const card = { routine: 'r1', routine_name: 'Review watch', tier: 'T1', sender: 'alice', dedupe_key: 'k', mute_by: [], link: '', ship: 'calm-otter', level: 'A4' };
   const page = await show(remote, {
     setup: (server) => {
