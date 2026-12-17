@@ -13,12 +13,15 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 )
 
-var guardedFleetActions = []route{
-	{http.MethodPut, "chat/their-work/commitments/c1/auto-merge"},
-	{http.MethodPost, "sources/gh/stack"},
+var riskActions = []route{
 	{http.MethodPost, "fleets/their-work/risk-acceptance/copilot/darwin"},
 	{http.MethodDelete, "fleets/their-work/risk-acceptance/copilot/darwin"},
 }
+
+var guardedFleetActions = append([]route{
+	{http.MethodPut, "chat/their-work/commitments/c1/auto-merge"},
+	{http.MethodPost, "sources/gh/stack"},
+}, riskActions...)
 
 func TestAMergingFleetActionPassesThisStationsMergeGuardAndForwardsNoMergeToken(t *testing.T) {
 	t.Parallel()
@@ -78,7 +81,7 @@ func TestAcceptingAnotherStationsRisksDoesNotUseTheShortTimeout(t *testing.T) {
 // An Admiral from before a paired station could accept refuses with this exact text.
 func TestAnOlderOwnersRefusedAcceptanceSaysItMayNeedAnUpdate(t *testing.T) {
 	t.Parallel()
-	for _, r := range guardedFleetActions[2:] {
+	for _, r := range riskActions {
 		t.Run(r.method, func(t *testing.T) {
 			t.Parallel()
 			p := newPeer(t, http.StatusForbidden, errorBody(t, "risks are accepted and withdrawn only in this Admiral's own page"))

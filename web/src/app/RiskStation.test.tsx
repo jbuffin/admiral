@@ -1,7 +1,7 @@
 // The Accept screen for another station's fleet reads that station's list and records the acceptance there.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Fleet } from './api';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { type Fleet, LAUNCH_TIMEOUT_MS } from './api';
 import { Composer, useComposer, type Target } from './Composer';
 import type { Conversation } from './conversation';
 import { fleets } from './fleets';
@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 /** Studio's list and accept route, beside this station's own list, which holds nothing of Studio's fleet. */
-function serve(opts: { platform?: string; accept?: () => Response; other?: (path: string) => Response | undefined } = {}) {
+function serve(opts: { platform?: string; list?: () => Response; accept?: (signal: AbortSignal) => Response | Promise<Response>; other?: (path: string) => Response | undefined } = {}) {
   const sent: Sent[] = [];
   const platform = opts.platform ?? 'darwin';
   vi.stubGlobal(
@@ -52,8 +52,8 @@ function serve(opts: { platform?: string; accept?: () => Response; other?: (path
       const u = new URL(url, 'http://admiral.test');
       const path = u.pathname.replace('/api/v1', '');
       sent.push({ method, path, query: u.search, token: new Headers(init.headers).get('X-Admiral-Merge-Token'), body: init.body ? JSON.parse(init.body as string) : undefined });
-      if (method === 'GET' && path.startsWith(`/stations/${STUDIO}/`) && path.includes('risk-acceptance')) return jsonOf({ platform, entries: ['darwin', 'windows'].map((p) => riskEntry({ platform: p })) });
-      if (method === 'POST' && path.startsWith(`/stations/${STUDIO}/`) && path.includes('risk-acceptance')) return (opts.accept ?? (() => jsonOf(riskEntry({ platform, counts: true }))))();
+      if (method === 'GET' && path.startsWith(`/stations/${STUDIO}/`) && path.includes('risk-acceptance')) return (opts.list ?? (() => jsonOf({ platform, entries: ['darwin', 'windows'].map((p) => riskEntry({ platform: p })) })))();
+      if (method === 'POST' && path.startsWith(`/stations/${STUDIO}/`) && path.includes('risk-acceptance')) return (opts.accept ?? (() => jsonOf(riskEntry({ platform, counts: true }))))(init.signal!);
       if (method === 'GET' && path === '/risk-acceptance') return jsonOf({ platform: 'darwin', entries: [] });
       const other = opts.other?.(path);
       if (other) return other;
@@ -121,7 +121,60 @@ test("another station's list for a platform other than the refusal's stays read-
   const dialog = await openFromInbox();
   await within(dialog).findByRole('list');
   expect(within(dialog).queryByRole('button', { name: /^Accept/ })).toBeNull();
+  within(dialog).getByText('No station in this group can accept these from here: Studio records risks for Windows only.');
   expect(posts(sent)).toEqual([]);
+});
+
+const recorded = (date: string) => ({ ids: ALL_IDS, version: '1.0.126', date });
+/** Studio's list, one read per record, the last one repeating. */
+const lists =
+  (...records: (ReturnType<typeof recorded> | null)[]) =>
+  () => {
+    const record = records.length > 1 ? records.shift()! : records[0]!;
+    return jsonOf({ platform: 'darwin', entries: [riskEntry({ record, counts: !!record })] });
+  };
+const timedOut = () => jsonOf({ error: 'Studio did not answer in time' }, 504);
+
+test('an accept that times out after the other station recorded it says it is accepted and still launching there', async () => {
+  const sent = serve({ list: lists(null, recorded('2026-12-17T10:00:00Z')), accept: timedOut });
+  const dialog = await openFromInbox();
+  fireEvent.click(await launchHeld());
+  await within(dialog).findByText('Accepted on Studio. The held ship is still launching there.');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(within(dialog).queryByRole('button', { name: /^Accept/ })).toBeNull();
+  expect(posts(sent)).toHaveLength(1);
+});
+
+test('an accept that times out with nothing recorded there keeps the error', async () => {
+  const sent = serve({ list: lists(null), accept: timedOut });
+  await openFromInbox();
+  fireEvent.click(await launchHeld());
+  expect((await screen.findByRole('alert')).textContent).toBe('Studio did not answer in time');
+  expect(screen.queryByText(/Accepted on/)).toBeNull();
+  expect(sent.filter((s) => s.method === 'GET' && s.path.startsWith(`/stations/${STUDIO}/`))).toHaveLength(2);
+});
+
+test('an accept that times out, and whose list cannot be read again, keeps the error naming the station', async () => {
+  let reads = 0;
+  serve({ list: () => (++reads === 1 ? lists(null)() : offline()), accept: timedOut });
+  await openFromInbox();
+  fireEvent.click(await launchHeld());
+  expect((await screen.findByRole('alert')).textContent).toBe('Studio did not answer in time');
+  expect(reads).toBe(2);
+  expect(screen.getByRole('button', { name: 'Accept and launch the held ship' })).toBeTruthy();
+});
+
+test('an accept the page gives up on keeps an error naming the station', async () => {
+  serve({ list: lists(null), accept: (signal) => new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))) });
+  await openFromInbox();
+  const accept = await launchHeld();
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  fireEvent.click(accept);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(LAUNCH_TIMEOUT_MS);
+  });
+  expect(screen.getByRole('alert').textContent).toBe('Studio did not answer in time');
 });
 
 const ship: Target = { session: 's1', station: STUDIO, state: { enabled: true }, interruptible: false, hasConversation: true, subject: 'This ship', wake: true };
@@ -138,7 +191,9 @@ test("waking another station's ship: Accept records on that station and sends th
   fireEvent.input(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Carry on' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   const dialog = await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
-  fireEvent.click(await within(dialog).findByRole('button', { name: /^Accept/ }));
+  const accept = await within(dialog).findByRole('button', { name: /^Accept/ });
+  expect(dialog.textContent).toContain('launches Copilot ships and crew boats on Studio,');
+  fireEvent.click(accept);
   await waitFor(() => expect(wakes).toBe(2));
   expect(posts(sent).map((p) => p.path)).toEqual([`/stations/${STUDIO}/ships/s1/wake`, ACCEPT, `/stations/${STUDIO}/ships/s1/wake`]);
   expect(posts(sent)[1]).toMatchObject({ token: 'fake-merge-token', body: { ids: ALL_IDS } });

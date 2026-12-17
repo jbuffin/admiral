@@ -104,7 +104,7 @@ function Lead({ entry, name, what, inbox, from, station }: { entry: RiskAcceptan
   }
   return (
     <p class="hr-lead">
-      {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats here, on autopilot too, without asking again.{from === 'settings' ? null : station ? ` You can withdraw this in Settings on ${nameOf(station)}.` : ' You can withdraw this in Settings.'}
+      {h} is less safe than Claude in the ways below. Accept them once for the {name} fleet on {p}, and Admiral launches {h} ships and crew boats {station ? `on ${nameOf(station)}` : 'here'}, on autopilot too, without asking again.{from === 'settings' ? null : station ? ` You can withdraw this in Settings on ${nameOf(station)}.` : ' You can withdraw this in Settings.'}
       {what ? (
         <>
           {' '}
@@ -123,7 +123,8 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, station, onAc
   } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<HeldResult[] | null>(null);
+  // The held launches' results, or how many the other station was still launching when the wait ran out.
+  const [done, setDone] = useState<HeldResult[] | { stillLaunching: number } | null>(null);
   const here = useRef(true);
 
   const load = async () => {
@@ -160,16 +161,24 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, station, onAc
       entry.risks.map((x) => x.id),
       { launchHeld: held > 0 },
     );
-    if (!r.ok) {
+    const slow = !r.ok && !!station && (r.status === 504 || !!r.timedOut);
+    // The other station records first and launches after, so a timeout says nothing about the record.
+    const recorded = slow && (await recordedThere());
+    if (!r.ok && !recorded) {
       if (r.status === 400) await load();
       if (!here.current) return;
-      setError(r.error);
+      setError(slow ? `${nameOf(station!)} did not answer in time` : r.error);
       return setBusy(false);
     }
-    await onAccepted(r.data.held);
+    await onAccepted(r.ok ? r.data.held : undefined);
     if (!here.current) return;
     setBusy(false);
-    if (inbox) setDone(r.data.held ?? []);
+    if (inbox) setDone(r.ok ? (r.data.held ?? []) : { stillLaunching: held });
+  };
+
+  const recordedThere = async () => {
+    const r = await fetchRiskAcceptance(refusal.fleet, station);
+    return r.ok && r.data.entries.some((e) => e.fleet === refusal.fleet && e.harness === refusal.harness && e.platform === refusal.platform && e.counts);
   };
 
   // Waiting for the list keeps the title from changing under the engineer and Accept from meaning nothing.
@@ -184,11 +193,15 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, station, onAc
       {done ? (
         <>
           <p class="hr-lead">
-            {done.length ? 'Accepted.' : 'Accepted. Admiral launches nothing now.'}
+            {Array.isArray(done)
+              ? done.length
+                ? 'Accepted.'
+                : 'Accepted. Admiral launches nothing now.'
+              : `Accepted on ${nameOf(station!)}.${done.stillLaunching ? ` The held ship${done.stillLaunching > 1 ? 's are' : ' is'} still launching there.` : ''}`}
             {inbox?.waiting?.length ? ` ${inbox.waiting.join(', ')} ${inbox.waiting.length > 1 ? 'run' : 'runs'} on ${inbox.waiting.length > 1 ? 'their' : 'its'} own at the next check.` : ''}
             {inbox?.not_retried?.length ? ` ${inbox.not_retried.join(', ')} ${inbox.not_retried.length > 1 ? 'are' : 'is'} not retried; wake ${inbox.not_retried.length > 1 ? 'them' : 'it'} again after accepting.` : ''}
           </p>
-          {done.length ? (
+          {Array.isArray(done) && done.length ? (
             <ul class="hr-results">
               {done.map((r) => (
                 <li key={r.key}>{outcomeLine(r)}</li>
@@ -246,7 +259,9 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, station, onAc
               </ul>
             </details>
           ) : null}
-          {readOnly ? <p class="line">Accept these on that station's own Admiral page</p> : null}
+          {readOnly ? (
+            <p class="line">{station ? `No station in this group can accept these from here: ${nameOf(station)} records risks for ${place(list!.platform)} only.` : "Accept these on that station's own Admiral page"}</p>
+          ) : null}
         </>
       )}
       {error ? (

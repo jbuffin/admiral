@@ -1403,7 +1403,7 @@ What the engineer has accepted about running a fleet's Codex or Copilot (ADR 007
 
 ### `GET /api/risk-acceptance[?fleet=<key>]`
 
-`{"platform":"darwin","entries":[<entry>, …]}`, where `platform` is this station's and there is an entry for every fleet, harness and platform, or only the named fleet's (`404` for an unknown one). An entry:
+`{"platform":"darwin","entries":[<entry>, …]}`, where `platform` is this station's and there is an entry for every fleet, harness and platform, or only the named fleet's (`404` for an unknown one). [Relayed to a paired station](#a-fleets-routes-on-another-station-apiv1stationsidroute), `?fleet=` passes through and `platform` and the entries are the owning station's. An entry:
 
 ```json
 {"fleet":"work","harness":"codex","platform":"darwin",
@@ -1416,7 +1416,7 @@ What the engineer has accepted about running a fleet's Codex or Copilot (ADR 007
 
 ### `POST` and `DELETE /api/fleets/{key}/risk-acceptance/{harness}/{platform}`
 
-`POST` takes `{"ids":[…]}` and records them, replacing any earlier record. `DELETE` withdraws the record. Both answer `200` with the entry, and both are for the engineer's own page only: they need the merge token in `X-Admiral-Merge-Token`, and AdmiralBot is refused. A paired station passes without the token, having checked its own page's before forwarding. Errors: `403` no or wrong token, or not the engineer's page; `404` unknown fleet, harness or platform; `409` the platform is not this station's; `400` (`POST`) the body is not JSON, or `ids` names an id off the list or leaves out a current one.
+`POST` takes `{"ids":[…]}` and records them, replacing any earlier record. `DELETE` withdraws the record. Both answer `200` with the entry. Each needs this page's merge token in `X-Admiral-Merge-Token`, or a paired station's token (that station checked its own page's merge token before forwarding); AdmiralBot is refused. Errors: `403` no or wrong merge token, not the engineer's page, or `accepting and withdrawing risks is not available` on a station with no merge guard; `404` unknown fleet, harness or platform; `409` the platform is not this station's; `400` (`POST`) the body is not JSON, or `ids` names an id off the list or leaves out a current one.
 
 ### The launch and resume gate
 

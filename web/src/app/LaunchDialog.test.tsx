@@ -2610,6 +2610,17 @@ test('a campaign child launch gets the same sheet and launches again after Accep
   expect(launchPaths).toEqual(['/campaigns/camp-1/launch', '/campaigns/camp-1/launch']);
 });
 
+test("a refused launch in another station's fleet accepts on that station, by its id", async () => {
+  onTestFinished(putMergeToken());
+  across({ ships: refusedThenLaunched() });
+  const { onLaunched } = open(undefined, { ...copilotFleet, station: STUDIO } as Fleet);
+  await ready('copilot');
+  fireEvent.click(launch());
+  fireEvent.click(within(await sheet()).getByRole('button', { name: 'Accept and launch' }));
+  await waitFor(() => expect(onLaunched).toHaveBeenCalled());
+  expect(accepted.map((a) => a.path)).toEqual([`/stations/${STUDIO}/fleets/zulu/risk-acceptance/copilot/darwin`]);
+});
+
 test('a refusal for another platform than this station\'s lists the risks with no Accept button', async () => {
   serve({ ships: () => refused({ platform: 'windows' }), risks: () => json({ platform: 'darwin', entries: [riskEntry({ platform: 'windows' })] }) });
   open(undefined, copilotFleet);

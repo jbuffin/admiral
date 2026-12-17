@@ -742,7 +742,7 @@ export interface HeldResult {
 
 /** Records the engineer's risk acceptance, and with launchHeld replays the held launches. Sends the merge token. */
 export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[], opts: { launchHeld?: boolean } = {}): Promise<Result<RiskAcceptanceEntry & { held?: HeldResult[] }>> {
-  // A replay launches each held ship in turn, so it needs more than the relay's own limit.
+  // A replay launches each held ship in turn; the longer wait helps only on this station, as the relay still cuts another station's call at its own limit.
   return call('POST', riskPath(a, harness, platform), { ids, ...(opts.launchHeld && { launch_held: true }) }, mergeToken(), opts.launchHeld ? { timeoutMs: LAUNCH_TIMEOUT_MS } : {});
 }
 
