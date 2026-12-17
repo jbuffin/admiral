@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -186,7 +185,7 @@ func TestCodexConversationEndpoint_RefusesWhatIsNotARegularRolloutUnderSessions(
 	f.wantState("dir", "none") // a directory where the file should be
 
 	fifo := f.codexRollout("fifo")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+	if err := mkfifo(fifo, 0o600); err != nil {
 		t.Skipf("no fifo here: %v", err)
 	}
 	f.codexShip("fifo", "startup", fifo)

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 const maxFile = 65536
@@ -62,7 +64,7 @@ func readRegular(path string) (raw []byte, found bool, err error) {
 	case !fi.Mode().IsRegular():
 		return nil, false, errUnreadable
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollow(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) {
 			return nil, false, errLink

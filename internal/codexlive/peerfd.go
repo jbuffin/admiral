@@ -1,18 +1,12 @@
-//go:build unix
+//go:build darwin || linux
 
 package codexlive
 
 import (
 	"errors"
 	"net"
-	"os"
 	"syscall"
 )
-
-func ownedByUser(fi os.FileInfo) bool {
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && int(st.Uid) == os.Getuid()
-}
 
 // onSocket runs read on the connection's file descriptor.
 func onSocket(nc net.Conn, read func(fd int) (int, error)) (n int, err error) {

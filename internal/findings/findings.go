@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 // MaxBytes is the largest findings file Admiral keeps.
@@ -94,7 +96,7 @@ func (s *Store) Keep(ship, firstLaunched, fleet, p string) (kept bool, err error
 		return false, nil
 	}
 	// The ship wrote the file: never follow a link, never wait on a pipe.
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollow(p, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false, nil
 	}

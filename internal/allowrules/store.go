@@ -11,8 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 // FileName is the store in $ADMIRAL_HOME.
@@ -199,10 +200,11 @@ func (s *Store) update(change func(*file) bool) (bool, error) {
 		return false, err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+	unlock, err := fsguard.Lock(lock)
+	if err != nil {
 		return false, err
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	defer unlock()
 	f, err := s.load()
 	if err != nil {
 		return false, err

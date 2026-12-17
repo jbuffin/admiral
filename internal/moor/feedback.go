@@ -7,7 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"syscall"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 // WriteFeedback puts a round's feedback text in <checkout>/.admiral/untrusted/feedback-<round>.md and returns its path.
@@ -88,7 +89,7 @@ func writeUntrusted(checkout, name, text string) (string, error) {
 			return "", err
 		}
 	}
-	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	f, err := fsguard.OpenNoFollowIn(root, rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}

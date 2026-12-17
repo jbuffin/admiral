@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 // A ship writes the item file, so a larger one is skipped.
@@ -104,7 +105,7 @@ func readItem(dir *os.Root, session, id string) (Item, error) {
 	if !fi.Mode().IsRegular() {
 		return Item{}, errSkip
 	}
-	f, err := dir.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollowIn(dir, name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return Item{}, errSkip
 	}

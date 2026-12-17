@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
@@ -396,7 +397,7 @@ func dialTarget(cfg Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if fi.Mode()&os.ModeSocket == 0 || !ownedByUser(fi) {
+	if fi.Mode()&os.ModeSocket == 0 || !fsguard.OwnedBy(fi, os.Getuid()) {
 		return "", errors.New("the socket is not a socket of this user's")
 	}
 	return target, nil

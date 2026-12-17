@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -86,7 +85,7 @@ func TestDetectVersionTimeoutIsAnError(t *testing.T) {
 
 func TestDetectVersionTimeoutKillsDescendants(t *testing.T) {
 	fifo := filepath.Join(t.TempDir(), "child.pid")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+	if err := mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// The script and its child both hold fd 3, so the FIFO reaches EOF only once both are dead.

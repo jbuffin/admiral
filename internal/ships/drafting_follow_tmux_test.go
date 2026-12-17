@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -228,7 +227,7 @@ func TestAnUnsafeRefIsNotReadAndTheNextValidOneIs(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := syscall.Mkfifo(path, 0o600); err != nil {
+			if err := mkfifo(path, 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}},

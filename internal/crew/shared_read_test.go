@@ -2,14 +2,13 @@ package crew
 
 import (
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 )
 
 func TestReadSidecarRefusesAFifoWithoutBlocking(t *testing.T) {
 	dir := t.TempDir()
-	if err := syscall.Mkfifo(filepath.Join(dir, "a"+SidecarSuffix), 0o600); err != nil {
+	if err := mkfifo(filepath.Join(dir, "a"+SidecarSuffix), 0o600); err != nil {
 		t.Skip("no fifo here:", err)
 	}
 	done := make(chan error, 1)
