@@ -54,7 +54,7 @@ func rawPromptOf(t *testing.T, w *world, r record) string {
 		}
 		return last
 	case "copilot":
-		argv = r.sessionArgvBase()
+		argv = r.copilotArgvBase(t)
 		want := []string{"--fa-copilot", "--plugin-dir", filepath.Join(w.home, "harness", "copilot")}
 		if got := argv[:len(argv)-1]; !reflect.DeepEqual(got, want) {
 			t.Fatalf("copilot argv before the prompt = %q, want %q", got, want)
