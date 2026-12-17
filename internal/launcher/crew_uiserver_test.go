@@ -4,6 +4,7 @@ package launcher
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -40,6 +41,7 @@ func (r *crewDirRig) shipOn(t *testing.T, harness string) *Launched {
 
 type launchedBoat struct {
 	argv          []string
+	env           map[string]string
 	transcript    string // the boat pane's @admiral-transcript
 	before, after time.Time
 }
@@ -52,7 +54,12 @@ func (r *crewDirRig) copilotBoat(t *testing.T, session, name string, extra ...st
 		t.Fatalf("LaunchCrew %s: %v", name, err)
 	}
 	b.after = time.Now()
-	b.argv = r.argv(t, "copilot")
+	b.env = r.recorded(t, "copilot")
+	raw, err := os.ReadFile(filepath.Join(r.rec, "copilot.argv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.argv = strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
 	b.transcript = boatOption(t, r.l, session, name, "transcript")
 	return b
 }
@@ -258,4 +265,45 @@ func TestCopilotCrewBoatOnABinaryWithoutUIServerStillNamesItsSession(t *testing.
 	b := r.copilotBoat(t, ship.Session, "boat")
 	wantNoServerAdded(t, "a binary that fails the check", b.argv)
 	r.wantBound(t, ship.Session, "boat", b.transcript, r.wantSession(t, "a binary that fails the check", b))
+}
+
+// Not parallel: it sets HOME, where the boat's default Copilot home is.
+func TestCopilotCrewBoatRecordsTheDefaultHomeWhenTheShipDocksIsCleared(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	r := uiServerRig(t, 0)
+	docks := r.l.Config().Fleets[0].Harnesses
+	docks[0].Env["COPILOT_HOME"] = t.TempDir()
+	delete(docks[2].Env, "COPILOT_HOME")
+	ship := r.shipOn(t, "claude")
+	b := r.copilotBoat(t, ship.Session, "boat")
+	if got, set := b.env["COPILOT_HOME"]; set {
+		t.Fatalf("the boat ran with COPILOT_HOME=%q, want none", got)
+	}
+	want := filepath.Join(home, ".copilot", "session-state") + string(filepath.Separator)
+	if m := launchOption.FindStringSubmatch(b.transcript); m == nil || !strings.HasPrefix(m[2], want) {
+		t.Errorf("@admiral-transcript = %q, want a path under %s", b.transcript, want)
+	}
+}
+
+// Not parallel: the ship's launcher and the boat's caller differ only in this process's environment.
+func TestCopilotCrewBoatRecordsTheHomeItsShipSessionGivesIt(t *testing.T) {
+	r := uiServerRig(t, 0)
+	delete(r.l.Config().Fleets[0].Harnesses[2].Env, "COPILOT_HOME")
+	shipHome, callerHome := t.TempDir(), t.TempDir()
+	t.Setenv("COPILOT_HOME", shipHome)
+	ship := r.shipOn(t, "claude")
+	t.Setenv("COPILOT_HOME", callerHome)
+	b := r.copilotBoat(t, ship.Session, "boat")
+	if got := b.env["COPILOT_HOME"]; got != shipHome {
+		t.Fatalf("the boat ran with COPILOT_HOME=%q, want the ship session's %q", got, shipHome)
+	}
+	i := slices.Index(b.argv, "--session-id")
+	if i < 0 || i+1 >= len(b.argv) {
+		t.Fatalf("argv %q, want --session-id", b.argv)
+	}
+	want := filepath.Join(shipHome, "session-state", b.argv[i+1], "events.jsonl")
+	if m := launchOption.FindStringSubmatch(b.transcript); m == nil || m[2] != want {
+		t.Errorf("@admiral-transcript = %q, want \"<unix ns> launch %s\"", b.transcript, want)
+	}
 }

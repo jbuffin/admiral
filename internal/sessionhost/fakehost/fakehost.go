@@ -31,6 +31,7 @@ type Host struct {
 
 type session struct {
 	opts     map[string]string
+	env      map[string]string // what StartSession set; the fake has no server environment behind it
 	anchored bool
 	panes    []*pane // the ship's first, then each crew boat's
 }

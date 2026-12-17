@@ -472,6 +472,36 @@ func (o serverOps) ReadSessionOption(ctx context.Context, session, name string) 
 	return strings.TrimSpace(out), nil
 }
 
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func (o serverOps) ReadSessionEnv(ctx context.Context, session, name string) (string, error) {
+	if !envName.MatchString(name) {
+		return "", fmt.Errorf("sessionhost: %q is not a variable name", name)
+	}
+	if err := o.ready(ctx); err != nil {
+		return "", err
+	}
+	if _, err := o.reading().run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + session}}); err != nil {
+		return "", classify(err, false)
+	}
+	// The session's own entry wins, a removal ("-NAME") included; the server's holds for the rest.
+	for _, scope := range [][]string{{"-t", "=" + session}, {"-g"}} {
+		out, err := o.reading().run(call{ctx: ctx, args: append(append([]string{"show-environment"}, scope...), name)})
+		if err != nil {
+			if strings.Contains(err.Error(), "unknown variable") {
+				continue
+			}
+			return "", classify(err, false)
+		}
+		value, _ := strings.CutPrefix(strings.TrimSuffix(out, "\n"), name+"=")
+		if value == "-"+name {
+			return "", nil
+		}
+		return value, nil
+	}
+	return "", nil
+}
+
 func (o serverOps) Capture(ctx context.Context, pane PaneID) (string, error) {
 	if err := needPane(pane); err != nil {
 		return "", err

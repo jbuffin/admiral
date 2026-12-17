@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -163,11 +164,28 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	}
 	argv := append(append([]string{exe}, dock.Args...), flags...)
 	argv = append(argv, req.Args...)
+	// What the session holds that this boat must not have: the ship's own
+	// variables, and the keys the ship's dock sets that this dock doesn't. env -u
+	// clears them for this process without touching the ship's session.
+	clear := append([]string(nil), shipEnvNames...)
+	if shipDock, ok := fleet.Harness(shipHarness); ok {
+		for k := range shipDock.Env {
+			if _, set := dock.Env[k]; !set && k != "PATH" && k != "ADMIRAL_CREW_DIR" && k != "ADMIRAL_MISSIONS_DIR" && k != "ADMIRAL_RUN_CREW" && k != SearchRootsEnv && k != CloneRootEnv && k != ScoutEnv && !slices.Contains(clear, k) {
+				clear = append(clear, k)
+			}
+		}
+	}
+	sort.Strings(clear)
+
 	var paneOpts [][2]string
 	if req.Harness == "copilot" {
 		// A Request of the boat's own harness and args, so a ship's rules decide what Admiral adds.
 		own := Request{Harness: req.Harness, Dir: dir, ExtraArgs: req.Args}
-		sessionFlags, opts, lerr := anchorLaunch(own, dock, time.Now())
+		boat, err := copilotBoatDock(ctx, ops, req.Session, dock, clear)
+		if err != nil {
+			return err
+		}
+		sessionFlags, opts, lerr := anchorLaunch(own, boat, time.Now())
 		if lerr != nil {
 			return lerr
 		}
@@ -215,18 +233,6 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	}
 	// StartPane takes the spawning client's PATH from the env, so the boat's hooks find what a ship's do first.
 	env["PATH"] = l.shipEnv(dock)["PATH"]
-	// What the session holds that this boat must not have: the ship's own
-	// variables, and the keys the ship's dock sets that this dock doesn't. env -u
-	// clears them for this process without touching the ship's session.
-	clear := append([]string(nil), shipEnvNames...)
-	if shipDock, ok := fleet.Harness(shipHarness); ok {
-		for k := range shipDock.Env {
-			if _, set := dock.Env[k]; !set && k != "PATH" && k != "ADMIRAL_CREW_DIR" && k != "ADMIRAL_MISSIONS_DIR" && k != "ADMIRAL_RUN_CREW" && k != SearchRootsEnv && k != CloneRootEnv && k != ScoutEnv && !slices.Contains(clear, k) {
-				clear = append(clear, k)
-			}
-		}
-	}
-	sort.Strings(clear)
 	command := []string{"env"}
 	for _, k := range clear {
 		command = append(command, "-u", k)
@@ -249,6 +255,29 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	_, err = ops.StartPane(ctx, req.Session, sessionhost.PaneSpec{Name: req.Name, Harness: req.Harness, Dir: dir,
 		Role: req.Role, Env: env, Command: command, PaneOptions: paneOpts})
 	return err
+}
+
+// copilotBoatDock is dock with the Copilot home the boat's window will have: a launch runs in the
+// caller's process, whose environment the boat never gets.
+func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, dock config.Harness, cleared []string) (config.Harness, error) {
+	env := map[string]string{}
+	maps.Copy(env, dock.Env)
+	for _, k := range []string{"HOME", "COPILOT_HOME"} {
+		if _, own := env[k]; own || slices.Contains(cleared, k) {
+			continue
+		}
+		v, err := ops.ReadSessionEnv(ctx, session, k)
+		if err != nil {
+			return dock, err
+		}
+		env[k] = v
+	}
+	// config.IdentityDir takes an empty value from this process's environment.
+	if env["COPILOT_HOME"] == "" {
+		env["COPILOT_HOME"] = "~/.copilot"
+	}
+	dock.Env = env
+	return dock, nil
 }
 
 // crewRefusal tells a lead refused for a missing acceptance to stop, and any other what the gate asks of it.
