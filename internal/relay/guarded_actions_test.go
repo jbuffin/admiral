@@ -1,6 +1,6 @@
 package relay_test
 
-// Turning on auto-merge or linking a stack on another station passes this station's merge guard first.
+// Turning on auto-merge, linking a stack or changing a risk acceptance on another station passes this station's merge guard first.
 
 import (
 	"encoding/json"
@@ -16,6 +16,8 @@ import (
 var guardedFleetActions = []route{
 	{http.MethodPut, "chat/their-work/commitments/c1/auto-merge"},
 	{http.MethodPost, "sources/gh/stack"},
+	{http.MethodPost, "fleets/their-work/risk-acceptance/copilot/darwin"},
+	{http.MethodDelete, "fleets/their-work/risk-acceptance/copilot/darwin"},
 }
 
 func TestAMergingFleetActionPassesThisStationsMergeGuardAndForwardsNoMergeToken(t *testing.T) {
@@ -59,6 +61,36 @@ func TestLinkingASourcesStackOnAnotherStationDoesNotUseTheShortTimeout(t *testin
 	})
 	if rec := bd.send(t, http.MethodPost, fleetPath(bID, "sources/gh/stack"), `{}`); rec.Code != http.StatusOK {
 		t.Errorf("answered %d %.200s, want the station's 200", rec.Code, rec.Body)
+	}
+}
+
+func TestAcceptingAnotherStationsRisksDoesNotUseTheShortTimeout(t *testing.T) {
+	t.Parallel()
+	bd := newBoard(t, okStation(t), func(r *relay.Relay) {
+		r.Timeout = time.Nanosecond
+		r.MergeGuard = func(next http.Handler) http.Handler { return next }
+	})
+	if rec := bd.send(t, http.MethodPost, fleetPath(bID, "fleets/their-work/risk-acceptance/copilot/darwin"), `{"launch_held":true}`); rec.Code != http.StatusOK {
+		t.Errorf("answered %d %.200s, want the station's 200", rec.Code, rec.Body)
+	}
+}
+
+// An Admiral from before a paired station could accept refuses with this exact text.
+func TestAnOlderOwnersRefusedAcceptanceSaysItMayNeedAnUpdate(t *testing.T) {
+	t.Parallel()
+	for _, r := range guardedFleetActions[2:] {
+		t.Run(r.method, func(t *testing.T) {
+			t.Parallel()
+			p := newPeer(t, http.StatusForbidden, errorBody(t, "risks are accepted and withdrawn only in this Admiral's own page"))
+			got := act(t, p.url, sent{method: r.method, path: under(aID, r.rest), body: `{}`, token: mergeToken})
+			var body struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(got.body), &body); err != nil || got.code != http.StatusBadGateway ||
+				!strings.HasPrefix(body.Error, "Station ") || !strings.Contains(body.Error, "may need an update") {
+				t.Errorf("answered %d %.200s, want a 502 saying Station may need an update", got.code, got.body)
+			}
+		})
 	}
 }
 
