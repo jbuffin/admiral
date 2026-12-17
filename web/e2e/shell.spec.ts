@@ -424,7 +424,22 @@ test('a ship launched in a checkout names its folder as its repo, and a flotilla
   await expect(page.getByRole('tab', { name: /^Agents\s*4$/ })).toBeVisible();
   await viewTab(page, 'Agents').tap();
   const agents = viewPanel(page);
-  await expect(agents.getByRole('listitem').filter({ hasText: 'Crew boat' })).toHaveCount(2);
+  await expect(agents.getByRole('row').filter({ hasText: 'reviewer' })).toHaveCount(1);
+  await expect(agents.getByRole('row').filter({ hasText: 'Teammate' })).toHaveCount(1);
+  // The roster's cells sit under their headers and the table stays inside its panel.
+  const layout = await agents.evaluate((panel) => {
+    const table = panel.querySelector('table')!;
+    const state = table.querySelector('th:last-child')!.getBoundingClientRect().left;
+    const edge = panel.getBoundingClientRect().right;
+    const parts = [table, ...table.querySelectorAll('tbody tr, tbody td')];
+    return {
+      offState: [...table.querySelectorAll('tbody td:last-child')].map((td) => Math.round(Math.abs(td.getBoundingClientRect().left - state))),
+      pastPanel: Math.round(Math.max(...parts.map((el) => el.getBoundingClientRect().right)) - edge),
+    };
+  });
+  expect(layout.offState).toHaveLength(2);
+  expect(Math.max(...layout.offState)).toBeLessThanOrEqual(2);
+  expect(layout.pastPanel).toBeLessThanOrEqual(1);
   await expect(agents.getByRole('listitem').filter({ hasText: 'Plan' })).toContainText(/running/i);
   await expect(agents.getByRole('listitem').filter({ hasText: 'Explore' })).toContainText(/finished/i);
   await expect(agents.getByRole('listitem').filter({ hasText: 'bdevsrv1' })).toContainText('Background shell');

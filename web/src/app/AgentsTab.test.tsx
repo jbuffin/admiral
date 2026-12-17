@@ -17,15 +17,14 @@ test('an empty ship says there is nothing yet', () => {
 
 test('a ship whose server sends no agents lists its crew and does not fail', () => {
   render(<AgentsTab ship={{ session: 's', name: 'S', crew: [boat({ name: 'mate' })] } as unknown as Ship} />);
-  expect(rows()).toHaveLength(1);
-  expect(within(rows()[0]).getByText('mate')).toBeTruthy();
+  expect(screen.getByText('mate')).toBeTruthy();
 });
 
-test('each row names its kind, its name and whether it runs or has finished', () => {
+test('each entry names its kind, its id and whether it runs or has finished', () => {
   render(
     <AgentsTab
       ship={shipOf(
-        [boat({ name: 'mate' }), boat({ name: 'gone', status: 'anchored', exit_code: 0 })],
+        [],
         [
           { id: 'a1', type: 'Explore', start: T('10:00'), kind: 'subagent' },
           { id: 'a2', type: 'Plan', start: T('10:00'), kind: 'teammate', end: T('10:20') },
@@ -36,11 +35,8 @@ test('each row names its kind, its name and whether it runs or has finished', ()
     />,
   );
   const text = rows().map((r) => r.textContent ?? '');
-  expect(text).toHaveLength(6);
+  expect(text).toHaveLength(4);
   const row = (name: string) => text.find((t) => t.includes(name)) ?? '';
-  expect(row('mate')).toMatch(/Crew boat/);
-  expect(row('mate')).toMatch(/running/i);
-  expect(row('gone')).toMatch(/finished/i);
   expect(row('a1')).toMatch(/Subagent/);
   expect(row('a1')).toMatch(/Explore/);
   expect(row('a2')).toMatch(/Agent-team teammate/);

@@ -100,6 +100,14 @@ test.each([
   expect(local()).toEqual([]);
 });
 
+test.each([
+  ['a picked crew boat', 'p-1', 'scout', true],
+  ['the ship itself', 'p-2', undefined, false],
+])('whether %s has an access strip above its conversation', async (_, session, crew, shown) => {
+  await board(session, crew);
+  expect(screen.queryByText(/on Claude ·/) !== null).toBe(shown);
+});
+
 test('every request for a boarded remote ship goes under its station', async () => {
   const { server, acknowledge, local } = await board('m-3');
   await acknowledge();

@@ -1165,6 +1165,42 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .agent-row.running .agent-state { color: var(--color-ok); }
 .agent-row.finished .agent-state { color: var(--color-muted); }
 .agents-empty { margin: 0; color: var(--color-muted); }
+.agents-tab { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; overflow-y: auto; }
+.agents-tab > * { flex: none; }
+
+/* ---- crew roster and access strip ---- */
+.roster-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 4px; color: var(--color-text2); }
+.roster-pill { padding: 1px 10px; border: 1px solid var(--color-needs-line); border-radius: 999px; background: var(--color-needs-bg); color: var(--color-needs); font-size: var(--font-size-meta); font-weight: 600; }
+.roster-table { width: 100%; border-collapse: collapse; }
+.roster-table th { padding: 4px 8px; border-bottom: 1px solid var(--color-line2); text-align: left; font-size: var(--font-size-meta); font-weight: 600; color: var(--color-muted); }
+.roster-table td { padding: 8px; border-bottom: 1px solid var(--color-line2); vertical-align: top; overflow-wrap: break-word; }
+.roster-row.expandable { cursor: pointer; }
+.roster-row.flagged { background: var(--color-needs-bg); }
+.roster-row.flagged .roster-access { color: var(--color-needs); }
+.roster-who { display: flex; align-items: center; gap: 6px; min-height: var(--shape-min-touch-target); padding: 0; text-align: left; }
+.roster-sub { display: block; font-size: var(--font-size-meta); font-weight: 400; color: var(--color-muted); }
+.roster-harness { display: inline-flex; align-items: center; gap: 8px; }
+.roster-access { font-weight: 600; }
+.roster-access.readonly { color: var(--color-ok); }
+.roster-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--color-muted); }
+.roster-dot.working { background: var(--color-ok); }
+.roster-dot.needs { background: var(--color-needs); }
+.roster-dot.error { background: var(--color-err); }
+/* Beside the words, so it never wraps onto a line of its own. */
+.roster-state { display: flex; align-items: baseline; }
+.roster-state .roster-dot { flex: none; }
+/* The open row's launch detail takes the table's width and never sets its columns. */
+.roster-detail td > * { box-sizing: border-box; width: 0; min-width: 100%; }
+.roster-flags { margin: 0; line-height: 1.8; overflow-wrap: anywhere; }
+.roster-flags code { padding: 1px 4px; border-radius: 4px; background: var(--color-sel); font-family: var(--font-mono); font-size: var(--font-size-mono); white-space: pre-wrap; }
+.roster-gaps { margin: 6px 0 0; padding-left: 18px; font-size: var(--font-size-meta); color: var(--color-text2); }
+.access-strip { display: flex; flex: none; align-items: flex-start; gap: 10px; max-height: 40%; overflow-y: auto; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); background: var(--color-panel); }
+.access-strip.readonly { border-color: var(--color-ok); }
+.access-strip.flagged { border-color: var(--color-needs-line); background: var(--color-needs-bg); }
+.access-text { flex: 1; min-width: 0; }
+.access-text p { margin: 0; overflow-wrap: anywhere; }
+.access-line { font-size: var(--font-size-meta); color: var(--color-text2); }
+.access-strip summary { min-height: var(--shape-min-touch-target); line-height: var(--shape-min-touch-target); font-size: var(--font-size-meta); color: var(--color-muted); cursor: pointer; }
 
 /* ---- stack bar and per-PR sub-tabs ---- */
 .pr-tab { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -1534,6 +1570,10 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
 .phone .ship-usage { margin: 0; }
 .phone .flotilla { padding-bottom: 6px; }
 .phone .view-panel { padding-top: 8px; }
+.phone .roster-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.phone .roster-table, .phone .roster-table tbody, .phone .roster-detail, .phone .roster-detail td { display: block; }
+.phone .roster-row { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--color-line2); }
+.phone .roster-row td { border-bottom: 0; }
 
 /* On the phone a message box sits on the tab bar, which already clears the home indicator. */
 .phone :is(.chat-panel, .peek-panel) { padding-bottom: 6px; }
