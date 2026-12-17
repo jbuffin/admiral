@@ -188,6 +188,32 @@ export function tabs(sources: Source[]): Tab[] {
   return out;
 }
 
+/** The tab a source's stored default names: GitHub's For you is the shared tab, any other view is the source's own. */
+const defaultOf = (s: Source): string | undefined => (!s.default_tab ? undefined : isGitHub(s) && s.default_tab === FOR_YOU ? FOR_YOU : `${s.key}/${s.default_tab}`);
+
+/** The tab Orders opens on when the URL names none: the first source's default that is still a tab, else For you, else the first tab. */
+export function defaultTab(sources: Source[], all: Tab[]): string {
+  const ordered = [...sources.filter(isGitHub), ...sources.filter((s) => !isGitHub(s))];
+  const has = (id: string | undefined): id is string => !!id && all.some((t) => t.id === id);
+  const saved = ordered.map(defaultOf).find(has);
+  return saved ?? (has(FOR_YOU) ? FOR_YOU : (all[0]?.id ?? FOR_YOU));
+}
+
+/** The tab shown: the URL's when it is a tab, else the default. */
+export const openTab = (sources: Source[], all: Tab[], fromUrl: string | null): string => (fromUrl && all.some((t) => t.id === fromUrl) ? fromUrl : defaultTab(sources, all));
+
+/** Where making a tab the default is saved: the source that owns it and its view id; For you with no GitHub source clears the source that holds the default. */
+export function defaultTarget(sources: Source[], id: string): { source: string; tab: string } | null {
+  if (id === FOR_YOU) {
+    const gh = sources.find(isGitHub);
+    if (gh) return { source: gh.key, tab: FOR_YOU };
+    const holder = sources.find((s) => s.default_tab);
+    return holder ? { source: holder.key, tab: '' } : null;
+  }
+  const hit = find(sources, id);
+  return hit ? { source: hit.src.key, tab: hit.view.id } : null;
+}
+
 function find(sources: Source[], id: string): { src: Source; view: OrderView } | undefined {
   for (const src of sources) {
     const view = src.views.find((v) => tabId(src, v) === id);

@@ -93,6 +93,7 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - `/app/inbox/<session>/crew/<name>` and `/app/inbox/<session>/item/<id>` and `/app/inbox/<session>/merge` (a session or crew name holding `/` is no Peek).
   - `/app/ships` (a ship opens on Terminal with `?tab=terminal` or on its PR tab with `?tab=pr`; the ship view drops the query from the URL once read, and any other value opens Conversation).
   - `/app/chat`, `/app/campaigns`, `/app/routines`.
+  - `/app/orders` opens on `?tab=<tab id>` when it names a tab, else on the fleet's saved default (`defaultTab` in `ordersView.ts`: the first source, GitHub first, whose `default_tab` is still a tab), else For you, else the first tab. Make default in the header saves the shown tab on the source that owns it (`defaultTarget`).
   - `/app/crew`, `/app/<source key>` and `/app/<source key>/<row id>` (a module's page, `ModulePage.tsx`; kept until the first `sources` message, then the inbox if no module of that key exists).
   - `/app/preferences/<fleet key>/github` (`GitHubPage.tsx` over the pure `githubViews.ts`: each change saves the whole settings through `PUT /api/sources/<key>`; the nav item shows a dot while gh is signed out).
   - `/sources` (Plugin sources, no GitHub card).

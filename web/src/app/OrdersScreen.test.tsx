@@ -55,6 +55,7 @@ beforeEach(() => {
       if (path.endsWith('/launch-orders/skills')) return json(skills);
       if (path.endsWith('/launch-orders/crew')) return json(crew);
       if (path === `/stations/${STUDIO}/ships` && init.method === 'POST') return json({ ship: { session: 'work-1' } }, 201);
+      if (path === '/sources/gh/default-tab' && init.method === 'PUT') return json(JSON.parse(String(init.body)));
       return json({}, 404);
     }),
   );
@@ -78,4 +79,18 @@ test('an order launched on another station opens the ship on that station', asyn
   fireEvent.click(launch);
 
   await waitFor(() => expect(location.pathname).toBe(`/app/stations/${STUDIO}/ships/work-1`));
+});
+
+test('opens on the saved default tab when the URL names none, and offers Make default on another tab', async () => {
+  sources.value = [{ ...gh, default_tab: 'assigned' } as Source];
+  go('/app/orders', '?fleet=zulu', true);
+  render(<OrdersPanel phone={false} title={false} />);
+  expect(screen.getByRole('tab', { name: /^Assigned/ }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByRole('button', { name: 'Make default' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('tab', { name: /^For you/ }));
+  expect(new URLSearchParams(location.search).get('tab')).toBe('for-you');
+  fireEvent.click(screen.getByRole('button', { name: 'Make default' }));
+
+  await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/sources/gh/default-tab'), expect.objectContaining({ method: 'PUT', body: JSON.stringify({ tab: 'for-you' }) })));
 });

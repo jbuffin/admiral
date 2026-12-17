@@ -114,6 +114,8 @@ type SourceView struct {
 	Connection *Connection `json:"connection,omitempty"`
 	// Tabs are a GitHub source's visible views in stored order, For you included; omitted for any other source.
 	Tabs *[]Tab `json:"tabs,omitempty"`
+	// DefaultTab is the view ID the Orders screen opens on when its URL names no tab; omitted when the source sets none.
+	DefaultTab string `json:"default_tab,omitempty"`
 	// Page is a page source's live block; omitted for a source that declares no page.
 	Page *PageLive `json:"page,omitempty"`
 	// Events is the source's event catalog, omitted until it has one.
@@ -142,7 +144,7 @@ func (s *Service) View() []SourceView {
 	out := []SourceView{}
 	for _, st := range s.Sup.snapshot() {
 		v := SourceView{Key: st.def.Key, Name: st.def.Name, Plugin: st.def.Plugin, Fleet: st.def.Fleet, Capabilities: st.caps, HasSchema: st.hasSchema,
-			State: st.state, ReadOnly: st.readOnly, Auth: st.auth, Viewer: st.viewer, Refreshing: st.refreshing, Views: []Panel{}, Warnings: []string{}, Page: st.page}
+			State: st.state, ReadOnly: st.readOnly, Auth: st.auth, Viewer: st.viewer, Refreshing: st.refreshing, Views: []Panel{}, Warnings: []string{}, Page: st.page, DefaultTab: st.def.DefaultTab}
 		v.Warnings = append(v.Warnings, st.warnings...)
 		v.Connection = connectionOf(st)
 		if st.def.Plugin == builtinGitHub {
@@ -237,6 +239,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sources", s.serveAdd)
 	mux.HandleFunc("PUT /api/source-order", s.serveSourceOrder)
 	mux.HandleFunc("PUT /api/sources/{key}/panel-order", s.servePanelOrder)
+	mux.HandleFunc("PUT /api/sources/{key}/default-tab", s.serveDefaultTab)
 	mux.HandleFunc("PUT /api/sources/{key}", s.serveSave)
 	mux.HandleFunc("DELETE /api/sources/{key}", s.serveDelete)
 	mux.HandleFunc("POST /api/sources/{key}/restart", s.serveRestart)
@@ -932,6 +935,45 @@ func (s *Service) servePanelOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sup.Reconcile()
 	writeJSON(w, http.StatusOK, map[string][]string{"panels": req.Panels})
+}
+
+// serveDefaultTab sets the view the Orders screen opens on. A fleet's Orders screen has one default, so setting
+// one clears it on the fleet's other sources; an empty tab clears this source's.
+func (s *Service) serveDefaultTab(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	var req struct {
+		Tab string `json:"tab"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if hasControl(req.Tab) || len(req.Tab) > 200 {
+		writeError(w, http.StatusBadRequest, "tab must be a view ID")
+		return
+	}
+	s.mu.Lock()
+	list := slices.Clone(s.Config.Current().SourceList)
+	i := slices.IndexFunc(list, func(d config.Source) bool { return d.Key == key })
+	if i < 0 {
+		s.mu.Unlock()
+		writeError(w, http.StatusNotFound, "source "+key+" not found")
+		return
+	}
+	for j := range list {
+		if j == i {
+			list[j].DefaultTab = req.Tab
+		} else if req.Tab != "" && list[j].Fleet == list[i].Fleet {
+			list[j].DefaultTab = ""
+		}
+	}
+	err := s.write(list)
+	s.mu.Unlock()
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.Sup.Reconcile()
+	writeJSON(w, http.StatusOK, map[string]string{"tab": req.Tab})
 }
 
 func (s *Service) serveRestart(w http.ResponseWriter, r *http.Request) {
