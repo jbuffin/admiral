@@ -32,6 +32,7 @@ type fakeServer struct {
 	hang      string // a method it never answers
 	push      []string
 	conns     []*websocket.Conn
+	gone      chan struct{} // a connection's messages are all read
 }
 
 func newFake(t *testing.T, loaded ...string) *fakeServer {
@@ -43,7 +44,7 @@ func newFake(t *testing.T, loaded ...string) *fakeServer {
 	}
 	dir, _ = filepath.EvalSymlinks(dir)
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	f := &fakeServer{dir: dir, sock: filepath.Join(dir, "s.sock"), loaded: loaded, params: map[string]json.RawMessage{}}
+	f := &fakeServer{dir: dir, sock: filepath.Join(dir, "s.sock"), loaded: loaded, params: map[string]json.RawMessage{}, gone: make(chan struct{}, 16)}
 	ln, err := net.Listen("unix", f.sock)
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +64,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	f.accepted++
 	f.conns = append(f.conns, c)
 	f.mu.Unlock()
+	defer func() { f.gone <- struct{}{} }()
 	defer c.CloseNow()
 	c.SetReadLimit(1 << 24)
 	ctx := r.Context()

@@ -46,6 +46,10 @@ type Config struct {
 	Prefer string
 	// Timeout bounds the connect and the handshake together.
 	Timeout time.Duration
+	// PanePID is the pane's process; 0 is unknown.
+	PanePID int
+	// peerPID replaces the read of the socket's peer process in tests.
+	peerPID func(net.Conn) (int, error)
 }
 
 // ThreadInfo is what the thread/resume answer says of the thread; Parent is set on a sub-agent's.
