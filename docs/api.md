@@ -1686,7 +1686,7 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | 413 | The body for a paired station is over the route's cap or could not be read |
 | 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap. A merge-guarded route the station answered with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, so there is no token to call it with; or `<id>` is this station and it cannot serve the route yet (the `error` says which) |
-| 504 | No answer within 20 seconds, or within 3 minutes for a ship's `answer`, `answer-review`, `fix`, `rereview` and `commodore`, an item's `submit` and `discard`, and the merge-guarded routes |
+| 504 | No answer within 20 seconds, or within 3 minutes for a ship's `answer`, `answer-review`, `fix`, `rereview`, `commodore` and `stop`, an item's `submit` and `discard`, and the merge-guarded routes |
 
 These are `{"error"}`. A call is made once: after a 502 or 504 on a `POST` or `PUT`, the station may still have acted, so read the ship before sending again.
 
