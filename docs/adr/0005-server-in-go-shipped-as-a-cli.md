@@ -1,6 +1,6 @@
 # 5. The server is written in Go and shipped as a CLI
 
-Status: accepted, amended 2026-12-03 for Windows 11 (targets, install channels, the service, signing)
+Status: accepted, amended 2026-12-03 for Windows 11 (targets, install channels, the service, signing), amended 2026-12-17 for Linux
 
 ## Context
 
@@ -38,3 +38,11 @@ Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issue
 - **Releases.** Windows builds share the Mac's tags and trail it, published by hand ([ADR 0064](0064-windows-builds-are-published-by-hand-after-the-mac-release.md)).
 
 Amended 2026-12-09 (Homebrew update button): on a Homebrew install on the Mac, Admiral now runs `brew update` and `brew upgrade admiral` itself when the engineer clicks Update, and re-executes itself from the stable Homebrew path when they click Restart Admiral, keeping its process ID and its ships. Script and source installs, and Windows, still have no self-replacing upgrade: the banner prints the commands.
+
+Amended 2026-12-17 ([Linux port spec](https://github.com/jbuffin/admiral/issues/1512)): Admiral also targets **Linux on amd64 and arm64**, at full parity with the Mac.
+
+- **Targets.** Any glibc Linux with systemd; it is tested on Ubuntu 24.04, and the docs say so rather than list distros.
+- **Install channels on Linux.** The same Homebrew tap (Homebrew on Linux), which brings `tmux` and `python3`, and `install.sh`, which never uses `sudo` and warns with the command for a missing `tmux`, `python3` or `bubblewrap`. No distro packages.
+- **`admiral service` on Linux** writes a systemd user unit (`Restart=on-failure`), the twin of the LaunchAgent, and `start`, `stop` and `restart` use `systemctl --user`. It prints the `loginctl enable-linger` note for a machine nobody logs in to and never runs it.
+- **Upgrades.** A Linuxbrew install upgrades and restarts from the Update button as on the Mac; a script install's banner prints the commands.
+- **Releases.** Linux ships in the Mac's release run ([ADR 0064](0064-windows-builds-are-published-by-hand-after-the-mac-release.md)).

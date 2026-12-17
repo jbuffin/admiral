@@ -79,3 +79,5 @@ The same applies whether there never was an acceptance or it stopped counting. I
 
 - On an accepted harness with no proven guard, an autopilot ship and a scout run with no guard that checks their calls. What a scout may not change, and that an autopilot ship never merges, rest on the prompt.
 - Adding a risk to a list stops every acceptance that doesn't cover it, so the next launch in each of those fleets asks again.
+
+Amended 2026-12-17 ([Linux port spec](https://github.com/jbuffin/admiral/issues/1512)): risk acceptance gains a **`linux`** platform with its own Codex and Copilot lists, each risk backed by what the probes prove on Linux. With no list, a Linux station would let those harnesses launch ungated. Claude Code stays ungated on every platform.

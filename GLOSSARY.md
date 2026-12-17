@@ -19,7 +19,7 @@ Something a harness has been proven to do on this machine, which a feature needs
 _Avoid_: support, feature flag
 
 **Risk acceptance**:
-The engineer's recorded acceptance of a **Harness**'s risks, for one **Fleet** on one platform (Mac or Windows), which lets Admiral run the harness where it would refuse it as less safe. It holds the ids of the accepted risks, the harness version and the date, and counts until the engineer withdraws it or the risk list gains a risk it doesn't cover. It lifts safety refusals only: what needs a missing **Capability** to work at all stays off.
+The engineer's recorded acceptance of a **Harness**'s risks, for one **Fleet** on one platform (Mac, Windows or Linux), which lets Admiral run the harness where it would refuse it as less safe. It holds the ids of the accepted risks, the harness version and the date, and counts until the engineer withdraws it or the risk list gains a risk it doesn't cover. It lifts safety refusals only: what needs a missing **Capability** to work at all stays off.
 _Avoid_: consent, waiver, opt-in
 
 **Station capability**:
@@ -219,7 +219,7 @@ The fleet the engineer picks (the first in the configuration until they do), whi
 The color that identifies a fleet everywhere: its marina sign, the stripe on each of its ships and crew boats, and the launch orders header.
 
 **Station**:
-A computer running Admiral, a Mac or a Windows PC, that ships can run on. Stations pair into one group, which may mix Macs and PCs: a computer that pairs with any station joins them all, and every station's dashboard shows the ships of every station, each marked with the short name of the station it runs on. A station's name is one the engineer can edit, starting as the computer's name. The station you opened calls itself This Mac or This PC.
+A computer running Admiral, a Mac, a Windows PC or a Linux machine, that ships can run on. Stations pair into one group, which may mix them: a computer that pairs with any station joins them all, and every station's dashboard shows the ships of every station, each marked with the short name of the station it runs on. A station's name is one the engineer can edit, starting as the computer's name. The station you opened calls itself This Mac, This PC or This computer (on Linux).
 _Avoid_: paired server, server, target, host, node, port, machine, box
 
 **Home station**:

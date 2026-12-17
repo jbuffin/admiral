@@ -1,6 +1,6 @@
 # 64. Windows builds are published by hand after the Mac release
 
-Status: accepted
+Status: accepted, amended 2026-12-17 (Linux ships in the Mac's release run)
 
 ## Context
 
@@ -25,3 +25,5 @@ The Release workflow builds, tests and publishes the Mac binary from a tag (`doc
 - A release can carry a Mac binary and no Windows zip for a while. Each platform's install and update see the release only once it has their file.
 - The Windows release needs the engineer's two machines for every version, until a Windows e2e suite exists.
 - PR CI cross-compiles for Windows and runs `go test -short` and the session host conformance suite on a Windows runner, so the build breaks on a PR, not at release.
+
+Amended 2026-12-17 ([Linux port spec](https://github.com/jbuffin/admiral/issues/1512)): **Linux builds ship in the Mac's own release run, not by hand.** Unlike Windows, Linux has a full e2e job in the merge gate, which is what the hand gate stood in for. The run builds `admiral-<v>-linux-{amd64,arm64}.tar.gz` with checksums, smoke-checks the arm64 tarball on an arm64 runner, and fails as a whole if any platform fails, so a tag publishes the Mac and Linux builds together or nothing. The Linux installer and update check also count only releases that carry their own platform.

@@ -1,6 +1,6 @@
 # 53. Stations are peers in one paired group
 
-Status: accepted, amended 2026-12-03 (a Windows PC can be a station)
+Status: accepted, amended 2026-12-03 (a Windows PC can be a station), amended 2026-12-17 (a Linux machine can be a station)
 
 ## Context
 
@@ -25,3 +25,5 @@ The engineer wants to run Admiral on more than one Mac on the same tailnet (say 
 - Amends ADRs 0002 and 0012 only in reach: tmux stays the record of a ship on its own station, and ships are known by (station, session).
 
 Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issues/1150)), from [#1144](https://github.com/jbuffin/admiral/issues/1144)): **a station is a computer running Admiral, a Mac or a Windows PC, and groups may mix them.** A Windows station pairs with the same checks as a Mac, and can be the home station and either end of a fleet link. Windows parity exceptions are missing capabilities, computed live per station and shown disabled with a reason (ADR 0061). The station's own row reads This PC on Windows. Its default name is the PC's computer name, except a generated `DESKTOP-…` or `LAPTOP-…` name, which becomes PC. Its load line has no load averages. The terminal relay is byte-for-byte whichever host runs the ship.
+
+Amended 2026-12-17 ([Linux port spec](https://github.com/jbuffin/admiral/issues/1512)): **a Linux machine running Admiral is a station too**, with the same checks and roles as a Mac or a PC. Its own row reads This computer, and its default name is the machine's pretty hostname, else its hostname.
