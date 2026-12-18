@@ -185,8 +185,9 @@ func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	case t.harness != "claude":
 		writeError(w, http.StatusConflict, t.what+" does not run Claude Code: paste images in the Terminal tab")
 		return
-	case t.needsYou && (t.reason == "question" || strings.HasPrefix(t.reason, "permission:")):
-		writeError(w, http.StatusConflict, t.what+" is showing a menu: answer it before you paste an image")
+	// Only a finished turn leaves Claude Code at its prompt; every other needs-you reason is a menu, a form or unknown.
+	case t.needsYou && t.reason != "stop":
+		writeError(w, http.StatusConflict, t.what+" is waiting on an answer: give it before you paste an image")
 		return
 	}
 	// The pane's answer lock: a paste must not land between the steps of an answer, and two pastes must not read the same count.
@@ -210,7 +211,7 @@ func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	attached, err := pane.waitFor(ctx, func(screen string) bool { images = inputImages(screen); return images > before }, imageWait)
 	switch {
 	case err != nil:
-		writeError(w, http.StatusBadGateway, t.what+" could not be read after the paste. Check the Terminal tab before you paste again: "+err.Error())
+		writeError(w, http.StatusBadGateway, t.what+" could not be read after the paste ("+err.Error()+"). Check the Terminal tab before you paste again")
 	case !attached:
 		writeError(w, http.StatusBadGateway, t.what+" did not show an image in time: the clipboard may hold none. Check the Terminal tab before you paste again")
 	default:

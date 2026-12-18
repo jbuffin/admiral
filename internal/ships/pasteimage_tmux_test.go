@@ -71,7 +71,7 @@ func TestPasteImagePressesCtrlVAndAnswersOnceTheInputShowsTheImage(t *testing.T)
 	for i := 1; i <= 2; i++ {
 		want := `"images":` + strconv.Itoa(i)
 		if w := r.pasteImage(true, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
-			t.Fatalf("paste %d from this Mac: %d %s, want 200 with %s", i, w.Code, w.Body, want)
+			t.Fatalf("paste %d from this computer: %d %s, want 200 with %s", i, w.Code, w.Body, want)
 		}
 	}
 }
@@ -86,19 +86,20 @@ func TestPasteImageAnswers502WhenOnlyTheTranscriptShowsAnImage(t *testing.T) {
 	}
 }
 
-func TestPasteImageIsRefusedWhileThePaneShowsAMenu(t *testing.T) {
+func TestPasteImageIsRefusedWhileThePaneWaitsOnAnAnswer(t *testing.T) {
 	t.Parallel()
 	r := newStuckRig(t)
 	fakeClaudeImages(t, r, true)
-	for _, opt := range [][]string{{"@admiral-state", "needs_you"}, {"@admiral-reason", "permission:Bash"}} {
-		if out, err := exec.Command(r.tmux, append([]string{"-S", r.sock, "set-option", "-p", "-t", "=stuck:0"}, opt...)...).CombinedOutput(); err != nil {
-			t.Fatalf("set-option: %v\n%s", err, out)
+	for _, reason := range []string{"question", "permission:Bash", "permission", "notification:permission_prompt", "notification:elicitation_dialog"} {
+		for _, opt := range [][]string{{"@admiral-state", "needs_you"}, {"@admiral-reason", reason}} {
+			if out, err := exec.Command(r.tmux, append([]string{"-S", r.sock, "set-option", "-p", "-t", "=stuck:0"}, opt...)...).CombinedOutput(); err != nil {
+				t.Fatalf("set-option: %v\n%s", err, out)
+			}
 		}
-	}
-	r.freshLaunch(t, "=stuck:", "-t")
-
-	if w := r.pasteImage(true, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "showing a menu") {
-		t.Errorf("paste while a permission menu shows: %d %s, want 409 saying it shows a menu", w.Code, w.Body)
+		r.freshLaunch(t, "=stuck:", "-t")
+		if w := r.pasteImage(true, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "waiting on an answer") {
+			t.Errorf("paste while the pane needs you for %s: %d %s, want 409 saying it waits on an answer", reason, w.Code, w.Body)
+		}
 	}
 }
 
