@@ -1,8 +1,9 @@
 name: CI
 
-# The Ubuntu half of a pull request's gate: make check (build, lint, and the
-# unit tests that need neither tmux nor macOS) and every Playwright journey.
-# macos.yml runs everything that needs macOS. See AGENTS.md.
+# The Ubuntu and Windows halves of a pull request's gate: make check (build,
+# lint, and the unit tests that need neither tmux nor macOS), every Playwright
+# journey, and the Windows build with the fsguard tests. macos.yml runs
+# everything that needs macOS. See AGENTS.md.
 on:
   pull_request:
   push:
@@ -34,6 +35,17 @@ jobs:
       - run: npm ci
         working-directory: web
       - run: make check
+
+  windows:
+    # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go test -count=1 -v ./internal/fsguard/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.
