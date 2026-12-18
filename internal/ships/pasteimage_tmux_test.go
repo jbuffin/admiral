@@ -86,6 +86,22 @@ func TestPasteImageAnswers502WhenOnlyTheTranscriptShowsAnImage(t *testing.T) {
 	}
 }
 
+func TestPasteImageIsRefusedWhileThePaneShowsAMenu(t *testing.T) {
+	t.Parallel()
+	r := newStuckRig(t)
+	fakeClaudeImages(t, r, true)
+	for _, opt := range [][]string{{"@admiral-state", "needs_you"}, {"@admiral-reason", "permission:Bash"}} {
+		if out, err := exec.Command(r.tmux, append([]string{"-S", r.sock, "set-option", "-p", "-t", "=stuck:0"}, opt...)...).CombinedOutput(); err != nil {
+			t.Fatalf("set-option: %v\n%s", err, out)
+		}
+	}
+	r.freshLaunch(t, "=stuck:", "-t")
+
+	if w := r.pasteImage(true, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "showing a menu") {
+		t.Errorf("paste while a permission menu shows: %d %s, want 409 saying it shows a menu", w.Code, w.Body)
+	}
+}
+
 func TestPasteImageIsRefusedFromAnotherDeviceAndForAnotherHarness(t *testing.T) {
 	t.Parallel()
 	r := newStuckRig(t)
@@ -105,7 +121,7 @@ func TestPasteImageIsRefusedFromAnotherDeviceAndForAnotherHarness(t *testing.T) 
 		t.Fatalf("set-option: %v\n%s", err, out)
 	}
 	r.freshLaunch(t, "=stuck:", "-t")
-	if w := r.pasteImage(true, ""); w.Code != http.StatusConflict {
-		t.Errorf("paste into a ship with no harness: %d %s, want 409", w.Code, w.Body)
+	if w := r.pasteImage(true, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "does not run Claude Code") {
+		t.Errorf("paste into a ship with no harness: %d %s, want 409 saying it does not run Claude Code", w.Code, w.Body)
 	}
 }

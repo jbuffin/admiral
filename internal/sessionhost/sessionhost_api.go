@@ -78,7 +78,7 @@ type Key string
 const (
 	KeyEnter  Key = "Enter"
 	KeyEscape Key = "Escape"
-	// KeyCtrlV is Ctrl-V, which Claude Code on macOS reads as "attach the image on the clipboard".
+	// KeyCtrlV is Ctrl-V, which Claude Code on macOS and Linux reads as "attach the image on the clipboard". On Windows that key is Alt+V.
 	KeyCtrlV Key = "C-v"
 )
 

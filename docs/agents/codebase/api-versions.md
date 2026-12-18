@@ -13,7 +13,7 @@ The `/api/v1` and `/ws/v1` aliases, the version route and the logo route. Read i
   - `setup`: the setup terminal's routes.
   - `resources`: the resource units and their locks.
   - `chat`: the chat session.
-  - `ship-input`: send a message to, interrupt and stop a ship, and send to or interrupt a crew boat (`POST /api/ships/<session>/{messages,interrupt,stop}` and `/crew/<name>/{messages,interrupt}`; see `docs/api.md`).
+  - `ship-input`: send a message to, interrupt and stop a ship, and send to or interrupt a crew boat (`POST /api/ships/<session>/{messages,interrupt,stop}` and `/crew/<name>/{messages,interrupt}`; see `docs/api.md`). `paste-image` answers only a browser on the station itself, so it has no capability and isn't relayed.
   - `chat-interrupt`: interrupt a fleet's chat turn (`POST /api/chat/<fleet>/interrupt`, which presses Escape and withdraws the chat's questions; see `docs/api.md`) and the `interrupted` entry in the chat's messages and in conversations.
   - `stations`: station pairing (`POST /api/v1/stations/pair`), `GET /api/stations` and `DELETE /api/stations/<id>`, and the token-free version.
   - `station-groups`: pairing with one station joins its whole group (`members` on the pair route and the `station-join` changes; see `docs/api.md`). Adding a station requires it.
