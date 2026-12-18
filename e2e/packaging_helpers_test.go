@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -34,15 +35,57 @@ var repoRoot = func() string {
 	return p
 }()
 
+// releaseTarget is one tarball make release writes.
+type releaseTarget struct {
+	goos, goarch string
+	topDir       string // admiral-<v>-<goos>-<goarch>
+	tarball      string
+	sha          string // the checksum file
+	extract      string // the tarball unpacked here; <extract>/<topDir>/...
+	err          string // non-empty when the tarball is missing or won't unpack
+}
+
+// runnable reports whether the test process can execute this target's binary.
+func (g releaseTarget) runnable() bool { return g.goos == runtime.GOOS && g.goarch == runtime.GOARCH }
+
+// must fails the test when this target's tarball is missing or won't unpack.
+func (g releaseTarget) must(t *testing.T) {
+	t.Helper()
+	if g.err != "" {
+		t.Fatalf("%s: %s", g, g.err)
+	}
+}
+
+func (g releaseTarget) String() string { return g.goos + "/" + g.goarch }
+
+// releaseSet is what make release builds on this machine: a Mac builds darwin/arm64
+// and both Linux targets, Linux builds only its two.
+func releaseSet() []releaseTarget {
+	var set []releaseTarget
+	if runtime.GOOS == "darwin" {
+		set = append(set, releaseTarget{goos: "darwin", goarch: "arm64"})
+	}
+	return append(set, releaseTarget{goos: "linux", goarch: "amd64"}, releaseTarget{goos: "linux", goarch: "arm64"})
+}
+
+// nativeTarget is the build machine's own target, the one BIN holds.
+func nativeTarget() releaseTarget {
+	if runtime.GOOS == "darwin" {
+		return releaseTarget{goos: "darwin", goarch: "arm64"}
+	}
+	return releaseTarget{goos: "linux", goarch: runtime.GOARCH}
+}
+
 type release struct {
-	root     string // the temp dir holding everything below; removed after the run
-	err      string // non-empty when make release failed: every dependent test fails with it
-	dir      string // DIST
-	bin      string // the built binary (BIN)
-	tarball  string
-	sha      string // the checksum file
-	topDir   string // admiral-<v>-darwin-arm64
-	extract  string // the tarball unpacked here; <extract>/<topDir>/...
+	root     string          // the temp dir holding everything below; removed after the run
+	err      string          // non-empty when make release failed: every dependent test fails with it
+	dir      string          // DIST
+	bin      string          // the built binary (BIN): the build machine's own
+	tarball  string          // the build machine's own tarball, as below
+	sha      string          // the checksum file
+	topDir   string          // admiral-<v>-<goos>-<goarch>
+	extract  string          // the tarball unpacked here; <extract>/<topDir>/...
+	targets  []releaseTarget // every tarball the build machine's make release writes
 	skipWhy  string
 	makeText string
 }
@@ -96,16 +139,19 @@ func theRelease(t *testing.T) release {
 			rel.err = "make release VERSION=" + releaseVer + ": " + err.Error() + "\n" + tail(string(out), 1500)
 			return
 		}
-		rel.topDir = "admiral-" + releaseVer + "-darwin-arm64"
-		rel.tarball = filepath.Join(rel.dir, rel.topDir+".tar.gz")
-		rel.sha = rel.tarball + ".sha256"
-		rel.extract = filepath.Join(tmp, "unpacked")
-		if err := os.MkdirAll(rel.extract, 0o755); err != nil {
-			rel.err = err.Error()
+		rel.targets = unpackTargets(tmp, rel.dir, releaseVer, &rel.err)
+		if rel.err != "" {
 			return
 		}
-		if out, err := exec.Command("tar", "-xzf", rel.tarball, "-C", rel.extract).CombinedOutput(); err != nil {
-			rel.err = "unpack " + rel.tarball + ": " + err.Error() + " " + string(out)
+		native := nativeTarget()
+		for _, g := range rel.targets {
+			if g.goos == native.goos && g.goarch == native.goarch {
+				if g.err != "" {
+					rel.err = g.String() + ": " + g.err
+					return
+				}
+				rel.topDir, rel.tarball, rel.sha, rel.extract = g.topDir, g.tarball, g.sha, g.extract
+			}
 		}
 	})
 	if rel.skipWhy != "" {
@@ -115,6 +161,27 @@ func theRelease(t *testing.T) release {
 		t.Fatal(rel.err)
 	}
 	return rel
+}
+
+// unpackTargets names every tarball of this machine's release set under dist and
+// unpacks each below root, or sets *errText.
+func unpackTargets(root, dist, version string, errText *string) []releaseTarget {
+	var out []releaseTarget
+	for _, g := range releaseSet() {
+		g.topDir = "admiral-" + version + "-" + g.goos + "-" + g.goarch
+		g.tarball = filepath.Join(dist, g.topDir+".tar.gz")
+		g.sha = g.tarball + ".sha256"
+		g.extract = filepath.Join(root, "unpacked", g.goos+"-"+g.goarch)
+		if err := os.MkdirAll(g.extract, 0o755); err != nil {
+			*errText = err.Error()
+			return nil
+		}
+		if o, err := exec.Command("tar", "-xzf", g.tarball, "-C", g.extract).CombinedOutput(); err != nil {
+			g.err = "unpack " + g.tarball + ": " + err.Error() + " " + string(o)
+		}
+		out = append(out, g)
+	}
+	return out
 }
 
 func tail(s string, n int) string {
