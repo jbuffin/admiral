@@ -50,8 +50,7 @@ func TestReturnToPortWaitsForTheTurnThenStopsAfterTheCleanUpTurn(t *testing.T) {
 	r.turn(t, "needs_you", "stop")
 	r.s.advanceReturns()
 	waitUntil(t, "the ship to be stopped", func() bool { return !r.afloat() })
-	// The stopped record is queued to the outcomes writer, which may still be writing it after the session is gone.
-	waitUntil(t, "the stopped record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "stopped")) > 0 })
+	r.s.settleWG.Wait() // the stop may still be recording after the session is gone
 	if got := outcomeLines(t, r.home, "saltpaw", "stopped"); len(got) != 1 || got[0]["returned"] != true {
 		t.Errorf("stopped records = %v, want one marked returned", got)
 	}
@@ -118,6 +117,8 @@ func TestAMooredShipWhosePRsAreMergedIsWokenToCleanUpAndStoppedAfterThatTurn(t *
 	r.s.settleWG.Wait()
 	if got := r.logged(t, "unmoored"); len(got) != 1 || got[0]["reason"] != "merged" {
 		t.Errorf("unmoored events = %v, want one for the merged PR", got)
+	} else if got[0]["returning"] != true {
+		t.Errorf("unmoored record = %v, want it to say the ship is returning to port", got[0])
 	}
 	if got := r.logged(t, "round"); len(got) != 1 || got[0]["end"] != "sailed" {
 		t.Errorf("round events = %v, want the round ended sailed", got)

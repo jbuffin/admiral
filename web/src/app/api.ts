@@ -132,7 +132,7 @@ export interface MooredPR {
   // Merge problems besides a conflict, on an open PR the ship opened.
   behind?: boolean;
   failing_checks?: string[];
-  /** Every reason GitHub would refuse a merge now, by code, in the server's order. */
+  /** Every reason Admiral won't merge it now, by code, in the server's order. */
   merge_reasons?: string[];
 }
 /** What keeps one open PR from merging that its ship can fix. */
@@ -250,9 +250,14 @@ export interface Agent {
   end?: string;
 }
 
+export type CrewAccess = 'readonly-sandbox' | 'readonly-tools' | 'writer' | 'unknown';
+
 export interface CrewBoat {
   name: string;
   role?: string;
+  /** What it may write, from its launch flags; a station that doesn't say leaves it out, which reads as unknown. */
+  access?: CrewAccess;
+  launch_args?: string[];
   conversation: boolean;
   harness: string;
   dir?: string;
@@ -349,12 +354,14 @@ export interface OverScope {
   over: number;
 }
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
 /** Above the server's 45 s budget for a re-request, so its timeout message reaches the page. */
 const REREQUEST_TIMEOUT_MS = 60_000;
+/** Above the relay's 3 min for another station's slow routes, so its station-named 504 reaches the page. */
+const RELAYED_SLOW_TIMEOUT_MS = SLOW_TIMEOUT_MS + 30_000;
 export const LAUNCH_TIMEOUT_MS = 10 * 60_000;
 
 /** One full scope of a 409, or nothing when it isn't shaped like one. */
@@ -378,6 +385,9 @@ export interface CallOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
 }
+
+/** The wait for a ship's Wake, Stop, Return to port or answer; `local` is what this station's ship gets. */
+export const relayBudget = (a: { station?: string }, local?: CallOptions): CallOptions | undefined => (otherStation(a) ? { timeoutMs: RELAYED_SLOW_TIMEOUT_MS } : local);
 
 export async function call<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>, opts: CallOptions = {}): Promise<Result<T>> {
   const limit = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -406,13 +416,16 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     }
     if (res.status === 401) signedOut.value = true;
     if (!res.ok) {
-      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; kind?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
+      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
       return {
         ok: false,
         status: res.status,
         error: body?.error ?? `${method} ${path}: ${res.status}`,
         ...(typeof body?.code === 'string' && { code: body.code }),
         ...(typeof body?.cause === 'string' && { cause: body.cause }),
+        ...(typeof body?.fleet === 'string' && { fleet: body.fleet }),
+        ...(typeof body?.harness === 'string' && { harness: body.harness }),
+        ...(typeof body?.platform === 'string' && { platform: body.platform }),
         ...(typeof body?.held_by === 'string' && { held_by: body.held_by }),
         ...(typeof body?.held_station === 'string' && { held_station: body.held_station }),
         ...(typeof body?.held_station_id === 'string' && { held_station_id: body.held_station_id }),
@@ -592,6 +605,8 @@ export const fetchSettings = (key: string) => call<{ name: string; settings: Rec
 export const saveSource = (key: string, body: { name?: string; fleet?: string; settings?: Record<string, unknown> }) => call<Source>('PUT', ownSrc(key), body);
 export const restartSource = (key: string) => call<unknown>('POST', `${ownSrc(key)}/restart`);
 /** Asks the source to search again now; the new answer arrives with the usual stream. */
+/** Makes a view the tab Orders opens on; the server clears the fleet's other sources' default, and an empty tab clears this one's. */
+export const setDefaultTab = (s: SourceAddress, tab: string) => call<{ tab: string }>('PUT', src(s, '/default-tab'), { tab });
 export const refreshSource = (s: SourceAddress) => call<unknown>('POST', src(s, '/refresh'));
 /** Asks the plugin to rebuild its page now; the new page arrives as a page version bump. */
 export const refreshModulePage = (s: SourceAddress) => call<unknown>('POST', src(s, '/page/refresh'));
@@ -697,6 +712,44 @@ export const fetchRoutineDraft = <T>(a: FleetAddress, id: string) => call<T>('GE
 
 export const fetchFleetHoldFire = <T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/hold-fire'));
 export const setFleetHoldFire = (a: FleetAddress, on: boolean) => call<unknown>('POST', fleetPath(a, `/hold-fire/${on ? 'on' : 'off'}`));
+
+export interface RiskAcceptanceEntry {
+  fleet: string;
+  harness: string;
+  platform: string;
+  /** The current list. */
+  risks: { id: string; title: string; wording: string }[];
+  record: { ids: string[]; version: string; date: string } | null;
+  counts: boolean;
+  new: string[];
+  /** The harness version this fleet runs now. */
+  version?: string;
+}
+
+/** Every fleet's risk acceptances on a station, and its platform, the only one it writes. */
+export const fetchRiskAcceptance = (fleet?: string, station?: string) => call<{ platform: string; entries: RiskAcceptanceEntry[] }>('GET', onStation(station, fleet ? `/risk-acceptance?fleet=${encodeURIComponent(fleet)}` : '/risk-acceptance'));
+
+const riskPath = (a: FleetAddress, harness: string, platform: string) => fleetPath(a, `/risk-acceptance/${encodeURIComponent(harness)}/${encodeURIComponent(platform)}`);
+
+/** What became of one launch held for the accepted risks. */
+export interface HeldResult {
+  key: string;
+  what: string;
+  outcome: 'started' | 'already_started' | 'dropped' | 'refused';
+  ship?: string;
+  message?: string;
+}
+
+/** Records the engineer's risk acceptance, and with launchHeld replays the held launches. Sends the merge token. */
+export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[], opts: { launchHeld?: boolean } = {}): Promise<Result<RiskAcceptanceEntry & { held?: HeldResult[] }>> {
+  // A replay launches each held ship in turn, so it gets the launch wait.
+  return call('POST', riskPath(a, harness, platform), { ids, ...(opts.launchHeld && { launch_held: true }) }, mergeToken(), opts.launchHeld ? relayBudget(a, { timeoutMs: LAUNCH_TIMEOUT_MS }) : {});
+}
+
+/** Withdraws it. Sends the merge token. */
+export function withdrawRisks(a: FleetAddress, harness: string, platform: string): Promise<Result<RiskAcceptanceEntry>> {
+  return call('DELETE', riskPath(a, harness, platform), undefined, mergeToken());
+}
 
 export const fetchStandingOrders = <T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/standing-orders'));
 export const saveStandingOrders = <T>(a: FleetAddress, body: { checks?: string[]; guidance?: string }) => call<T>('PUT', fleetPath(a, '/standing-orders'), body);
@@ -843,6 +896,8 @@ export interface CommodoreDock {
   state: CommodoreState;
   installed?: string;
   minimum?: string;
+  /** The latest released version, while the station knows one. */
+  latest?: string;
   /** Commodore loads from skill folders, not from the harness plugin. */
   loose?: boolean;
   path?: string;
@@ -1093,6 +1148,8 @@ export interface Source {
   views: OrderView[];
   /** A GitHub source's visible views in tab order, For you included. */
   tabs?: { id: string; title: string }[];
+  /** The view id Orders opens on when its URL names no tab; absent when the source sets none. */
+  default_tab?: string;
 }
 export interface Resource {
   name: string;

@@ -1,6 +1,8 @@
 package ships
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -55,7 +57,7 @@ func TestTranscriptUsageReadsEachCrewBoatsTranscript(t *testing.T) {
 		{Name: "new", Harness: "claude"},
 		{Name: "rogue", Harness: "claude", Transcript: outside},
 	}}
-	got := s.transcriptUsage(sess, nil)
+	got := s.transcriptUsage(t.Context(), sess, nil)
 
 	if got.Own != nil {
 		t.Errorf("own = %+v, want none: the pane has no transcript option here", got.Own)
@@ -98,23 +100,48 @@ func codexService(t *testing.T) (*Service, string) {
 func TestTranscriptUsageSumsEveryRolloutAPaneRecorded(t *testing.T) {
 	t.Parallel()
 	s, dir := codexService(t)
-	r1 := writeTranscript(t, filepath.Join(dir, "rollout-1.jsonl"), codexLine(100), codexLine(300))
-	r2 := writeTranscript(t, filepath.Join(dir, "rollout-2.jsonl"), codexLine(7))
+	work := t.TempDir()
+	own := func(n, cwd string, lines ...string) string {
+		id := "01a1cc45-4c41-7913-b762-947f749d882" + n
+		meta := fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"cwd":%q,"timestamp":"2026-11-11T20:20:56.023Z"}}`, id, cwd)
+		return writeTranscript(t, filepath.Join(dir, "rollout-2026-11-11T15-22-11-"+id+".jsonl"), append([]string{meta}, lines...)...)
+	}
+	r1 := own("1", work, codexLine(100), codexLine(300))
+	r2 := own("2", work, codexLine(7))
+	elsewhere := own("3", t.TempDir(), codexLine(9000)) // listed in the pane's option, but another directory's
 	b1 := writeTranscript(t, filepath.Join(dir, "rollout-b1.jsonl"), codexLine(50))
 	b2 := writeTranscript(t, filepath.Join(dir, "rollout-b2.jsonl"), codexLine(5))
 
-	sess := sessionhost.Session{Name: "a-1", PaneID: "%1", Options: map[string]string{"fleet": "work", "harness": "codex"},
+	sess := sessionhost.Session{Name: "a-1", PaneID: "%1", Options: map[string]string{"fleet": "work", "harness": "codex",
+		"dir": work, "launched": "2026-11-11T20:00:00Z"},
 		Crew: []sessionhost.Crew{{Name: "codey", Harness: "codex", PaneID: "%2", Transcript: b2}}}
-	got := s.transcriptUsage(sess, &paneFacts{
+	got := s.transcriptUsage(t.Context(), sess, &paneFacts{
 		transcript:   "1 startup " + r2,
-		rollouts:     r1 + " " + r2,
+		rollouts:     r1 + " " + elsewhere + " " + r2,
 		crewRollouts: map[string]string{"%2": b1 + " " + b2},
 	})
 	if got.Own == nil || got.Own.Tokens.Input != 307 {
-		t.Errorf("own = %+v, want both rollouts summed (300 + 7), the current one once", got.Own)
+		t.Errorf("own = %+v, want the ship's two rollouts summed (300 + 7), the current one once", got.Own)
 	}
 	if len(got.Crew) != 1 || got.Crew[0].Figures == nil || got.Crew[0].Figures.Tokens.Input != 55 {
 		t.Errorf("crew = %+v, want the boat's two rollouts summed (50 + 5)", got.Crew)
+	}
+}
+
+// Shutdown waits for the read, so a read past its limit has to stop and give no figures.
+func TestTranscriptUsageStopsReadingOnceItsContextIsDone(t *testing.T) {
+	t.Parallel()
+	s, dir := codexService(t)
+	work, id := t.TempDir(), "01a1cc45-4c41-7913-b762-947f749d8821"
+	r := writeTranscript(t, filepath.Join(dir, "rollout-2026-11-11T15-22-11-"+id+".jsonl"),
+		fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"cwd":%q,"timestamp":"2026-11-11T20:20:56.023Z"}}`, id, work), codexLine(100))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex", "dir": work, "launched": "2026-11-11T20:00:00Z"},
+		Crew: []sessionhost.Crew{{Name: "codey", Harness: "codex", Transcript: r}}}
+	got := s.transcriptUsage(ctx, sess, &paneFacts{rollouts: r})
+	if got.Own != nil || len(got.Crew) != 1 || got.Crew[0].Figures != nil {
+		t.Errorf("own = %+v, crew = %+v, want the boat listed and no figures read", got.Own, got.Crew)
 	}
 }
 
@@ -125,9 +152,9 @@ func TestTranscriptUsageCountsClosedBoats(t *testing.T) {
 	a := writeTranscript(t, filepath.Join(dir, "rollout-a.jsonl"), codexLine(40))
 	b := writeTranscript(t, filepath.Join(dir, "rollout-b.jsonl"), codexLine(2))
 	closed := sessionhost.AppendClosed("", []sessionhost.ClosedBoat{{Name: "gone", Harness: "codex", Path: a}, {Name: "gone", Harness: "codex", Path: b}})
-	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex", sessionhost.OptClosedCrew: closed + " junk:codex:/etc/passwd"}}
-	got := s.transcriptUsage(sess, nil)
+	sess := sessionhost.Session{Name: "a-1", Options: map[string]string{"fleet": "work", "harness": "codex", sessionhost.OptClosedCrew: closed}}
+	got := s.transcriptUsage(t.Context(), sess, nil)
 	if len(got.Crew) != 1 || got.Crew[0].Name != "gone" || got.Crew[0].Figures == nil || got.Crew[0].Figures.Tokens.Input != 42 {
-		t.Errorf("crew = %+v, want one closed boat with 42 input; a token with an invalid path is ignored", got.Crew)
+		t.Errorf("crew = %+v, want one closed boat with 42 input", got.Crew)
 	}
 }

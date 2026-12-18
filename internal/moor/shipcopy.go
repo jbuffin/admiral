@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 // maxCopiedFile skips, never truncates, a report or inbox file larger than this.
@@ -136,7 +138,7 @@ func copyFrom(root *os.Root, rel, srcDir, name string) error {
 // file or one over the cap, even one that grew past it while being read. Any other error refuses the wake.
 func copyItem(root *os.Root, rel string, src *os.Root, name string) error {
 	// O_NONBLOCK so a FIFO swapped in after the plan cannot hang the launch lock.
-	in, err := src.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	in, err := fsguard.OpenNoFollowIn(src, name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ELOOP), errors.Is(err, syscall.EISDIR):
 		return nil
@@ -154,7 +156,7 @@ func copyItem(root *os.Root, rel string, src *os.Root, name string) error {
 	if len(b) > maxCopiedFile {
 		return nil
 	}
-	out, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	out, err := fsguard.OpenNoFollowIn(root, rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}

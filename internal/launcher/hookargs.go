@@ -121,7 +121,7 @@ func codexDockArgRefused(args []string) (arg, why string) {
 		}
 		switch {
 		case a == "--remote" || strings.HasPrefix(a, "--remote="):
-			return a, "the ship's TUI is attached to its own app-server"
+			return a, "the TUI is attached to its own app-server"
 		case a == "--":
 			return a, "it would end the flags before Admiral's prompt"
 		case slices.Contains(subcommands["codex"], a):

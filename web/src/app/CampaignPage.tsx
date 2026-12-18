@@ -513,7 +513,7 @@ function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: FleetAddress
           <span id={labelId} class="label">
             Auto-merge
           </span>
-          <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it.</span>
+          <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it and checks pass.</span>
         </div>
         <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} onClick={() => void toggle()}>
           <span class="track" aria-hidden="true" />
@@ -618,7 +618,7 @@ function WorkOnThis({ campaign, workRef, again, onSent }: { campaign: Campaign; 
           <span id={labelId} class="label">
             Auto-merge
           </span>
-          <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it.</span>
+          <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it and checks pass.</span>
         </div>
         <button type="button" class="switch" role="switch" aria-checked={autoMerge} aria-labelledby={labelId} aria-describedby={hintId} onClick={() => setAutoMerge(!autoMerge)}>
           <span class="track" aria-hidden="true" />

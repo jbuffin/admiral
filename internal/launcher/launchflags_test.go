@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // recordingLauncher launches into a real tmux whose harness writes its argv, one argument per
@@ -33,9 +34,7 @@ func recordingLauncher(t *testing.T, harness string) (*Launcher, string, func() 
 	exe := filepath.Join(tmp, "harness")
 	// It refuses Copilot's --ui-server gate at once, as a build without the flag does, instead of sleeping through it.
 	script := "#!/bin/sh\nfor a; do [ \"$a\" = --version ] && exit 1; done\nprintf '%s\\0' \"$@\" > " + out + ".part\nmv " + out + ".part " + out + "\nsleep 30\n"
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, script)
 	work := t.TempDir()
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
 		Harnesses: []config.Harness{{Name: harness, Executable: exe, Found: true}}}}}

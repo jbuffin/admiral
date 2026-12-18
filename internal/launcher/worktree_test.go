@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // originWorld gives work a local bare origin whose default branch is trunk and one commit ahead of work's HEAD, with
@@ -499,10 +500,7 @@ func TestALaunchWhoseFetchHangsIsRefusedAsTimedOutAndPutsNoShipToSea(t *testing.
 		t.Fatal(err)
 	}
 	shim := t.TempDir()
-	writeFile(t, filepath.Join(shim, "git"), "#!/bin/sh\ncase \"$*\" in *ls-remote*) exec sleep 60 ;; esac\nexec "+real+" \"$@\"\n")
-	if err := os.Chmod(filepath.Join(shim, "git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(shim, "git"), "#!/bin/sh\ncase \"$*\" in *ls-remote*) exec sleep 60 ;; esac\nexec "+real+" \"$@\"\n")
 	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	_, err = p.l.Launch(p.noSkill())

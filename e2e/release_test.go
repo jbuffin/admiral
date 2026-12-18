@@ -4,12 +4,14 @@ package e2e
 
 import (
 	"bytes"
+	"debug/elf"
 	"debug/macho"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -28,38 +30,75 @@ func TestPackagingVersionFlag(t *testing.T) {
 func TestPackagingS1_ReleaseTarball(t *testing.T) {
 	r := theRelease(t)
 
-	sumFile, err := os.ReadFile(r.sha)
-	if err != nil {
-		t.Fatalf("no checksum file next to the tarball: %v", err)
+	var want []string
+	for _, g := range r.targets {
+		want = append(want, filepath.Base(g.tarball))
 	}
-	want := sha256Hex(t, r.tarball) + "  " + filepath.Base(r.tarball) + "\n"
-	if string(sumFile) != want {
-		t.Fatalf("checksum file is %q, want %q", sumFile, want)
+	want = append(want, "install.sh")
+	for _, g := range r.targets {
+		want = append(want, filepath.Base(g.sha))
+	}
+	got, _ := filepath.Glob(filepath.Join(r.dir, "*"))
+	for i := range got {
+		got[i] = filepath.Base(got[i])
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("DIST holds %v, want exactly %v on %s", got, want, runtime.GOOS)
 	}
 
-	entries := tarEntries(t, r.tarball)
-	for _, name := range []string{"admiral", "LICENSE", "THIRD_PARTY_NOTICES"} {
-		if entries[r.topDir+"/"+name] == nil {
-			t.Errorf("tarball has no %s/%s; entries: %v", r.topDir, name, keys(entries))
-		}
+	for _, g := range r.targets {
+		t.Run(g.goos+"-"+g.goarch, func(t *testing.T) {
+			sumFile, err := os.ReadFile(g.sha)
+			if err != nil {
+				t.Fatalf("no checksum file next to the tarball: %v", err)
+			}
+			want := sha256Hex(t, g.tarball) + "  " + filepath.Base(g.tarball) + "\n"
+			if string(sumFile) != want {
+				t.Fatalf("checksum file is %q, want %q", sumFile, want)
+			}
+			if _, err := exec.LookPath("sha256sum"); err == nil {
+				check := exec.Command("sha256sum", "-c", filepath.Base(g.sha))
+				check.Dir = r.dir
+				if out, err := check.CombinedOutput(); err != nil {
+					t.Errorf("sha256sum -c %s: %v\n%s", filepath.Base(g.sha), err, out)
+				}
+			}
+		})
 	}
-	for name := range entries {
-		if strings.Contains(name, "/plugins/") {
-			t.Errorf("tarball still ships %s: no plugin ships with Admiral", name)
+	for _, g := range r.targets {
+		if g.err != "" {
+			t.Errorf("%s: %s", g, g.err)
+			continue
 		}
-	}
-	if h := entries[r.topDir+"/admiral"]; h != nil && h.Mode&0o111 != 0o111 {
-		t.Errorf("tarball binary mode is %o, want executable", h.Mode)
-	}
-	for name, h := range entries {
-		if h.Uid != 0 || h.Gid != 0 || h.Uname != "" || h.Gname != "" {
-			t.Errorf("entry %q carries the builder's owner (%d:%d %q:%q)", name, h.Uid, h.Gid, h.Uname, h.Gname)
+		entries := tarEntries(t, g.tarball)
+		for _, name := range []string{"admiral", "LICENSE", "THIRD_PARTY_NOTICES"} {
+			if entries[g.topDir+"/"+name] == nil {
+				t.Errorf("%s tarball has no %s/%s; entries: %v", g, g.topDir, name, keys(entries))
+			}
 		}
-		if !strings.HasPrefix(name, r.topDir) {
-			t.Errorf("entry %q is outside %s/", name, r.topDir)
+		if len(entries) != 4 {
+			t.Errorf("%s tarball has %d entries, want the directory and three files: %v", g, len(entries), keys(entries))
 		}
-		if strings.Contains(name, "logos/official") || strings.Contains(name, "node_modules") {
-			t.Errorf("entry %q must not be in a shared release", name)
+		for name := range entries {
+			if strings.Contains(name, "/plugins/") {
+				t.Errorf("tarball still ships %s: no plugin ships with Admiral", name)
+			}
+		}
+		if h := entries[g.topDir+"/admiral"]; h != nil && h.Mode&0o111 != 0o111 {
+			t.Errorf("%s tarball binary mode is %o, want executable", g, h.Mode)
+		}
+		for name, h := range entries {
+			if h.Uid != 0 || h.Gid != 0 || h.Uname != "" || h.Gname != "" {
+				t.Errorf("%s entry %q carries the builder's owner (%d:%d %q:%q)", g, name, h.Uid, h.Gid, h.Uname, h.Gname)
+			}
+			if !strings.HasPrefix(name, g.topDir) {
+				t.Errorf("%s entry %q is outside %s/", g, name, g.topDir)
+			}
+			if strings.Contains(name, "logos/official") || strings.Contains(name, "node_modules") {
+				t.Errorf("entry %q must not be in a shared release", name)
+			}
 		}
 	}
 
@@ -69,39 +108,90 @@ func TestPackagingS1_ReleaseTarball(t *testing.T) {
 	}
 }
 
-func TestPackagingS1_BinaryIsStampedSignedAndArm64(t *testing.T) {
+// checkBinaryFormat reports the binary's machine as a problem string, or "".
+func checkBinaryFormat(g releaseTarget, bin string) string {
+	switch g.goos {
+	case "darwin":
+		f, err := macho.Open(bin)
+		if err != nil {
+			return "not Mach-O: " + err.Error()
+		}
+		defer f.Close()
+		if f.Cpu != macho.CpuArm64 {
+			return "is " + f.Cpu.String() + ", want arm64"
+		}
+	case "linux":
+		f, err := elf.Open(bin)
+		if err != nil {
+			return "not ELF: " + err.Error()
+		}
+		defer f.Close()
+		want := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[g.goarch]
+		if f.Machine != want {
+			return "is " + f.Machine.String() + ", want " + want.String()
+		}
+	}
+	return ""
+}
+
+func TestPackagingS1_BinariesAreStampedAndBuiltForTheirTarget(t *testing.T) {
 	r := theRelease(t)
 	head, _, _ := run(t, runOpts{dir: repoRoot}, "git", "rev-parse", "HEAD")
 	head = strings.TrimSpace(head)
 
-	for name, bin := range map[string]string{
-		"tarball": filepath.Join(r.extract, r.topDir, "admiral"),
-		"BIN":     r.bin,
-	} {
+	checkStamp := func(t *testing.T, g releaseTarget, bin string) {
+		t.Helper()
+		if !g.runnable() {
+			b, err := os.ReadFile(bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(b, []byte(releaseVer)) {
+				t.Errorf("%s binary does not contain the version %q", g, releaseVer)
+			}
+			return
+		}
 		out, errOut, code := run(t, runOpts{env: hermeticEnv(t)}, bin, "--version")
 		m := versionLine.FindStringSubmatch(out)
 		if code != 0 || m == nil {
-			t.Fatalf("%s binary: --version exit %d, stdout %q, stderr %q; want \"admiral %s (<commit>)\"", name, code, out, errOut, releaseVer)
+			t.Fatalf("%s binary: --version exit %d, stdout %q, stderr %q; want \"admiral %s (<commit>)\"", g, code, out, errOut, releaseVer)
 		}
 		if m[1] != releaseVer {
-			t.Errorf("%s binary reports version %q, want %q", name, m[1], releaseVer)
+			t.Errorf("%s binary reports version %q, want %q", g, m[1], releaseVer)
 		}
 		if !strings.HasPrefix(head, m[2]) {
-			t.Errorf("%s binary reports commit %q, which is not a prefix of HEAD %s", name, m[2], head)
+			t.Errorf("%s binary reports commit %q, which is not a prefix of HEAD %s", g, m[2], head)
 		}
-		if _, errOut, code := run(t, runOpts{}, "codesign", "-v", bin); code != 0 {
-			t.Errorf("codesign -v %s: exit %d: %s", name, code, errOut)
-		}
-		f, err := macho.Open(bin)
-		if err != nil {
-			t.Errorf("%s binary is not Mach-O: %v", name, err)
-			continue
-		}
-		if f.Cpu != macho.CpuArm64 {
-			t.Errorf("%s binary is %v, want arm64", name, f.Cpu)
-		}
-		f.Close()
 	}
+
+	for _, g := range r.targets {
+		t.Run(g.goos+"-"+g.goarch, func(t *testing.T) {
+			g.must(t)
+			bin := filepath.Join(g.extract, g.topDir, "admiral")
+			if why := checkBinaryFormat(g, bin); why != "" {
+				t.Errorf("%s tarball binary %s", g, why)
+			}
+			checkStamp(t, g, bin)
+			if g.goos == "darwin" {
+				if _, errOut, code := run(t, runOpts{}, "codesign", "-v", bin); code != 0 {
+					t.Errorf("codesign -v the %s tarball binary: exit %d: %s", g, code, errOut)
+				}
+			}
+		})
+	}
+
+	t.Run("BIN", func(t *testing.T) {
+		g := nativeTarget()
+		if why := checkBinaryFormat(g, r.bin); why != "" {
+			t.Errorf("BIN %s", why)
+		}
+		checkStamp(t, g, r.bin)
+		if g.goos == "darwin" {
+			if _, errOut, code := run(t, runOpts{}, "codesign", "-v", r.bin); code != 0 {
+				t.Errorf("codesign -v BIN: exit %d: %s", code, errOut)
+			}
+		}
+	})
 }
 
 func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
@@ -111,9 +201,10 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// -trimpath: no build path, and so no user name, in a shared binary.
+	// -trimpath: no build path, and so no user name, in a shared binary. home+"/" because
+	// a root home (/root) is a prefix of Go's own os/root.go.
 	home, _ := os.UserHomeDir()
-	if bytes.Contains(bin, []byte("/Users/")) || (home != "" && bytes.Contains(bin, []byte(home))) {
+	if bytes.Contains(bin, []byte("/Users/")) || (home != "" && bytes.Contains(bin, []byte(home+"/"))) {
 		t.Errorf("the release binary contains a local path (/Users/ or %s)", home)
 	}
 	for _, letters := range []string{"Cl", "Co", "Cx"} {
@@ -126,14 +217,11 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 		t.Errorf("the embedded UI has no logo symbol ids")
 	}
 
-	notices, err := os.ReadFile(filepath.Join(r.extract, r.topDir, "THIRD_PARTY_NOTICES"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var wants []string
 	gomod, _ := os.ReadFile(filepath.Join(repoRoot, "go.mod"))
+	var goMods []string
 	for _, m := range regexp.MustCompile(`(?m)^\s*(?:require\s+)?([a-z0-9.-]+\.[a-z]+/\S+)\s+v`).FindAllStringSubmatch(string(gomod), -1) {
-		wants = append(wants, m[1])
+		goMods = append(goMods, m[1])
 	}
 	// Every production package in the lockfile, transitive ones included.
 	lockData, err := os.ReadFile(filepath.Join(repoRoot, "web", "package-lock.json"))
@@ -169,18 +257,42 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 	if len(wants) < 8 {
 		t.Fatalf("expected at least 8 notice subjects, derived %v", wants)
 	}
-	for _, w := range wants {
-		if !strings.Contains(string(notices), w) {
-			t.Errorf("THIRD_PARTY_NOTICES does not mention %q", w)
-		}
+	// Each tarball lists the modules its own binary links: purego is darwin-only.
+	const purego = "github.com/ebitengine/purego"
+	if !slices.Contains(goMods, purego) {
+		t.Fatalf("go.mod should require %s; derived %v", purego, goMods)
 	}
-	for _, sec := range strings.Split("\n"+string(notices), "\n-- ")[1:] {
-		header, body, _ := strings.Cut(sec, "\n")
-		if i := strings.Index(body, "\n== "); i >= 0 {
-			body = body[:i]
+	for _, g := range r.targets {
+		if g.err != "" {
+			t.Errorf("%s: %s", g, g.err)
+			continue
 		}
-		if len(strings.TrimSpace(body)) < 40 {
-			t.Errorf("THIRD_PARTY_NOTICES entry %q has no license text", header)
+		notices, err := os.ReadFile(filepath.Join(g.extract, g.topDir, "THIRD_PARTY_NOTICES"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(notices)
+		for _, w := range wants {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s THIRD_PARTY_NOTICES does not mention %q", g, w)
+			}
+		}
+		for _, m := range goMods {
+			if m != purego && !strings.Contains(text, m) {
+				t.Errorf("%s THIRD_PARTY_NOTICES does not mention %q", g, m)
+			}
+		}
+		if has := strings.Contains(text, purego); has != (g.goos == "darwin") {
+			t.Errorf("%s THIRD_PARTY_NOTICES mentions purego = %v, want %v: a tarball lists the modules its own binary links", g, has, g.goos == "darwin")
+		}
+		for _, sec := range strings.Split("\n"+text, "\n-- ")[1:] {
+			header, body, _ := strings.Cut(sec, "\n")
+			if i := strings.Index(body, "\n== "); i >= 0 {
+				body = body[:i]
+			}
+			if len(strings.TrimSpace(body)) < 40 {
+				t.Errorf("%s THIRD_PARTY_NOTICES entry %q has no license text", g, header)
+			}
 		}
 	}
 }
@@ -259,9 +371,12 @@ func TestPackagingS1_ALeadingVIsDropped(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("make release VERSION=v9.8.7-test: %v\n%s", err, tail(string(out), 1200))
 	}
-	if _, err := os.Stat(filepath.Join(dist, "admiral-9.8.7-test-darwin-arm64.tar.gz")); err != nil {
-		got, _ := filepath.Glob(filepath.Join(dist, "*"))
-		t.Errorf("no admiral-9.8.7-test-darwin-arm64.tar.gz; DIST holds %v", got)
+	for _, g := range releaseSet() {
+		name := "admiral-9.8.7-test-" + g.goos + "-" + g.goarch + ".tar.gz"
+		if _, err := os.Stat(filepath.Join(dist, name)); err != nil {
+			got, _ := filepath.Glob(filepath.Join(dist, "*"))
+			t.Errorf("no %s; DIST holds %v", name, got)
+		}
 	}
 	out, _, code := run(t, runOpts{env: hermeticEnv(t)}, bin, "--version")
 	if m := versionLine.FindStringSubmatch(out); code != 0 || m == nil || m[1] != "9.8.7-test" {

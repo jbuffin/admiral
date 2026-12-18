@@ -20,18 +20,13 @@ import (
 
 var writeMu sync.Mutex
 
-func SetFavoriteSkills(dir string, skills []string) error {
-	if len(skills) > MaxFavoriteSkills {
-		return fmt.Errorf("favorite_skills: at most %d allowed, got %d", MaxFavoriteSkills, len(skills))
+// retiredKeys are settings older versions wrote; a write drops them rather than carrying them forward.
+var retiredKeys = []string{"favorite_skills"}
+
+func dropRetiredKeys(top *Object) {
+	for _, key := range retiredKeys {
+		top.Delete(key)
 	}
-	if skills == nil {
-		skills = []string{}
-	}
-	raw, err := json.Marshal(skills)
-	if err != nil {
-		return err
-	}
-	return setKey(dir, "favorite_skills", raw)
 }
 
 // testBeforeDefaultFleetWrite lets a test change the file between SetDefaultFleet's render and its write.
@@ -100,6 +95,7 @@ func SetHomeStation(dir, stationID string) error {
 			return nil
 		}
 		top.Delete("home_station")
+		dropRetiredKeys(top)
 		out, err = indent(top.JSON())
 	}
 	if err != nil {
@@ -854,6 +850,9 @@ func renderKeys(path string, set ...keyValue) (before, after []byte, err error) 
 		out.Write(raw)
 	}
 	for _, m := range top {
+		if slices.Contains(retiredKeys, m.key) {
+			continue
+		}
 		replaced := false
 		for _, kv := range set {
 			if m.key == kv.key {

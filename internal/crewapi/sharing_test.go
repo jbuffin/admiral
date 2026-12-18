@@ -11,6 +11,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/crewapi"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const commit40 = "0123456789abcdef0123456789abcdef01234567"
@@ -250,10 +251,7 @@ func TestMakeMineCallsNoGhAndWorksWithSharingOff(t *testing.T) {
 	f := newFixture(t)
 	bin := t.TempDir()
 	log := filepath.Join(bin, "gh.log")
-	writeFile(t, filepath.Join(bin, "gh"), "#!/bin/sh\necho called >> "+log+"\nexit 1\n")
-	if err := os.Chmod(filepath.Join(bin, "gh"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "gh"), "#!/bin/sh\necho called >> "+log+"\nexit 1\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	f.shared("bosun")
 	if status, out := f.makeMine("bosun"); status != 200 && status != 204 {

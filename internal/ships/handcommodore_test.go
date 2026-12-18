@@ -67,7 +67,6 @@ func TestACommodoreThatGoesAwayDuringAHandFailsTheHandAndLeavesTheShipLive(t *te
 	r.removeCommodore(t)
 	r.endTurn(t)
 
-	waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 	got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
 	if len(got) != 1 || !strings.Contains(fmt.Sprint(got[0]["reason"]), "Commodore") {
 		t.Errorf("handing_failed records = %v, want one whose reason names Commodore", got)
@@ -91,7 +90,9 @@ func TestADockRemovedDuringAHandFailsTheHandAndLeavesTheShipLive(t *testing.T) {
 	r.s.Launcher.Config().Fleets[0].Harnesses = nil
 	r.endTurn(t)
 
-	waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
+	if len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) == 0 {
+		t.Error("the failed hand has no record")
+	}
 	if !r.afloat() {
 		t.Fatal("the ship was stopped for a relaunch that could not happen")
 	}

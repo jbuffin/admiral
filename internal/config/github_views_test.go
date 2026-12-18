@@ -37,9 +37,9 @@ func TestMigrateReadsAnOldPanelOrderThroughTheIDsThatMoved(t *testing.T) {
 
 // The ids a views list is served under and the ids a drag names come from one rule.
 func TestADragNamesTheIDsTheListIsServedUnder(t *testing.T) {
-	// An entry with an unknown id but a title and a query is a custom view: its id is the title's slug.
-	const settings = `{"views":[{"id":"x","title":"Bugs","query":"q1"},{"title":"Bugs","query":"q2"}]}`
-	ids := config.ViewEntryIDs([]config.ViewEntry{{ID: "x", Title: "Bugs", Query: "q1"}, {Title: "Bugs", Query: "q2"}})
+	// An entry whose id is no slug but that has a title and a query is a custom view: its id is the title's slug.
+	const settings = `{"views":[{"id":"Not a slug","title":"Bugs","query":"q1"},{"title":"Bugs","query":"q2"}]}`
+	ids := config.ViewEntryIDs([]config.ViewEntry{{ID: "Not a slug", Title: "Bugs", Query: "q1"}, {Title: "Bugs", Query: "q2"}})
 	if !reflect.DeepEqual(ids, []string{"bugs", "bugs-2"}) {
 		t.Fatalf("ViewEntryIDs = %v, want [bugs bugs-2]", ids)
 	}
@@ -49,5 +49,19 @@ func TestADragNamesTheIDsTheListIsServedUnder(t *testing.T) {
 	}
 	if len(out.Views) != 2 || out.Views[0].Query != "q2" || out.Views[1].Query != "q1" {
 		t.Errorf("a drag naming bugs-2 first gave %+v, want q2 then q1", out.Views)
+	}
+}
+
+// An edited custom view keeps the id it was served under, so a default tab or a routine that names it still does.
+func TestACustomViewKeepsItsIDWhenItsTitleChanges(t *testing.T) {
+	ids := config.ViewEntryIDs([]config.ViewEntry{
+		{Title: "Defects", Query: "is:open label:defect"},
+		{ID: "bugs", Title: "Defects", Query: "is:open label:bug"},
+		{ID: "bugs", Title: "Bugs", Query: "is:open label:bug2"},
+		{ID: "my-prs-2", Title: "Mine", Query: "author:@me"},
+	})
+	// The kept ids are claimed first: the first view slugs to defects, and a repeat of a kept id slugs its own title.
+	if want := []string{"defects", "bugs", "bugs-2", "my-prs-2"}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("ViewEntryIDs = %v, want %v", ids, want)
 	}
 }

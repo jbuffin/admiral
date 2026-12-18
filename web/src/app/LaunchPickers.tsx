@@ -1,14 +1,14 @@
 import type { DirsAnswer, Dock } from './api';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { Flag } from './Flag';
-import { effortsFor, type SkillChoice, type SkillsAnswer } from './launchForm';
+import { effortsFor, usedSkills, type SkillChoice, type SkillsAnswer, type SkillUse } from './launchForm';
 import { resources } from './shipsLink';
 
 export const CLONE = 'clone';
 export const NO_DIR = '';
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Skill select values: 'commodore', 'none', 'custom' or `skill:<favorite>`.
+// Skill select values: 'commodore', 'none', 'custom' or `skill:<used skill>`.
 export const skillValue = (c: SkillChoice) => (c.kind === 'skill' ? `skill:${c.name}` : c.kind);
 export const skillOfValue = (v: string): SkillChoice | null => (v === 'commodore' || v === 'none' ? { kind: v } : v.startsWith('skill:') ? { kind: 'skill', name: v.slice(6) } : null);
 
@@ -49,16 +49,15 @@ export function CheckoutSelect({ dir, dirs, allowClone, onChange }: { dir: strin
   );
 }
 
-export function SkillSelect({ value, skills, onChange }: { value: string; skills: SkillsAnswer | null; onChange: (v: string) => void }) {
-  const favorites = (skills?.skills ?? []).filter((s) => s.favorite);
+export function SkillSelect({ value, skills, uses, onChange }: { value: string; skills: SkillsAnswer | null; uses: SkillUse[]; onChange: (v: string) => void }) {
   return (
     <label class="field">
       <span>Skill</span>
       <select value={value} onChange={(e) => onChange(target(e).value)}>
         <option value="commodore" disabled={!skills?.commodore.found}>
-          {skills && !skills.commodore.found ? 'Commodore (not found)' : 'Commodore'}
+          {skills && !skills.commodore.found ? 'Commodore (not installed)' : 'Commodore'}
         </option>
-        {favorites.map((s) => (
+        {(skills ? usedSkills(skills, uses) : []).map((s) => (
           <option key={s.name} value={`skill:${s.name}`}>
             {s.name}
           </option>

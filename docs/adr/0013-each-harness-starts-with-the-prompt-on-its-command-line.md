@@ -4,7 +4,7 @@ Status: accepted, amended by [ADR 0026](0026-untrusted-work-runs-on-a-restricted
 
 ## Context
 
-Admiral starts each ship's harness itself (ADR 0003) as an argument list, with no shell, from the fleet's executable, `args` and `env` (ADR 0010), in the checkout picked in launch orders (ADR 0009). Launch orders picks Commodore, a favorite skill, a custom skill or no skill ("Just launch"), and the order is freeform text. ADR 0007 adds Admiral's needs-you hooks to every launch. Commodore Launcher verified that all three harnesses submit a prompt given at launch and run a skill named in it. A probe against Claude Code 2.1.302, Codex CLI 0.162.1 and Copilot CLI 1.0.98 checked how each one parses that prompt, stores folder trust and keys Codex's hook trust ([Launch command line per harness](https://github.com/jbuffin/admiral/issues/37)).
+Admiral starts each ship's harness itself (ADR 0003) as an argument list, with no shell, from the fleet's executable, `args` and `env` (ADR 0010), in the checkout picked in launch orders (ADR 0009). Launch orders picks Commodore, a used skill, a custom skill or no skill ("Just launch"), and the order is freeform text. ADR 0007 adds Admiral's needs-you hooks to every launch. Commodore Launcher verified that all three harnesses submit a prompt given at launch and run a skill named in it. A probe against Claude Code 2.1.302, Codex CLI 0.162.1 and Copilot CLI 1.0.98 checked how each one parses that prompt, stores folder trust and keys Codex's hook trust ([Launch command line per harness](https://github.com/jbuffin/admiral/issues/37)).
 
 ## Decision
 
@@ -18,7 +18,7 @@ copilot <args> --plugin-dir ~/.admiral/harness/copilot --interactive='<prompt>'
 
 `--` lets a prompt start with `-` on Claude Code and Codex, and Copilot only takes such a prompt in the `--interactive=` form.
 
-**The prompt** is `/<skill> <order text>` on Claude Code and Copilot and `$<skill> <order text>` on Codex, for Commodore, favorites and custom skills alike. The order text is one argument, newlines kept, with only leading and trailing whitespace trimmed. "Just launch" sends the order text exactly as written. Just launch can also take optional text typed in launch orders; it goes first, trimmed, then a blank line and the order text as written.
+**The prompt** is `/<skill> <order text>` on Claude Code and Copilot and `$<skill> <order text>` on Codex, for Commodore, used skills and custom skills alike. The order text is one argument, newlines kept, with only leading and trailing whitespace trimmed. "Just launch" sends the order text exactly as written. Just launch can also take optional text typed in launch orders; it goes first, trimmed, then a blank line and the order text as written.
 
 **A custom skill name** is used as typed, except that one leading `/` or `$` is stripped. A name containing whitespace is refused in the field ("Skill names have no spaces").
 

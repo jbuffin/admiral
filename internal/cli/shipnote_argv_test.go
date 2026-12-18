@@ -7,15 +7,15 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The whole argv is pinned: without -S the stamp would go to tmux's default server.
 func TestShipNoteWritesItsStampOnTheNamedServer(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(bin, "calls")
-	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '"+log+"'; done\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "tmux"), "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '"+log+"'; done\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("TMUX", "/ships/tmux.sock,4242,0")
 	t.Setenv("TMUX_PANE", "%7")

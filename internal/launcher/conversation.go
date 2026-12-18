@@ -12,6 +12,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 // A ship launched with one of these has a session Admiral did not name, so it has no conversation.
@@ -21,6 +22,9 @@ var claudeSessionFlags = []string{"--session-id", "--resume", "-r", "--continue"
 var copilotSessionFlags = []string{"--session-id", "--resume", "-r", "--continue", "--connect"}
 
 func choosesSession(harness string, args []string) bool {
+	if harness == "codex" {
+		return choosesThread(args)
+	}
 	flags := claudeSessionFlags
 	if harness == "copilot" {
 		flags = copilotSessionFlags
@@ -34,6 +38,22 @@ func choosesSession(harness string, args []string) bool {
 			if name == f {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// Codex chooses a thread with a subcommand, which has to come first, or --last; its -c sets config.
+func choosesThread(args []string) bool {
+	if len(args) > 0 && (args[0] == "resume" || args[0] == "fork") {
+		return true
+	}
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if name, _, _ := strings.Cut(a, "="); name == "--last" {
+			return true
 		}
 	}
 	return false
@@ -65,10 +85,15 @@ func checkResume(req Request, dock config.Harness) *Error {
 	if req.ResumeConversation == "" {
 		return nil
 	}
-	if req.Harness != "claude" {
-		return refuse(http.StatusBadRequest, "only a claude ship can resume its conversation")
+	valid := conversationID.MatchString
+	switch req.Harness {
+	case "claude", "copilot":
+	case "codex": // its thread ids are version 7
+		valid = transcriptfs.IsSessionID
+	default:
+		return refuse(http.StatusBadRequest, "a %s ship cannot resume its conversation", req.Harness)
 	}
-	if !conversationID.MatchString(req.ResumeConversation) {
+	if !valid(req.ResumeConversation) {
 		return refuse(http.StatusBadRequest, "the conversation to resume is not a session id")
 	}
 	if choosesSession(req.Harness, dock.Args) || choosesSession(req.Harness, req.ExtraArgs) {
@@ -84,23 +109,54 @@ func checkResume(req Request, dock config.Harness) *Error {
 	if req.Restricted != "" || req.eventShip() || req.StartFrom != nil {
 		return refuse(http.StatusBadRequest, "a restricted, event or promoted launch works in its own checkout, so it cannot resume a conversation")
 	}
-	if !sessionhost.ValidTranscriptPath(claudeTranscript(req, dock, req.ResumeConversation)) {
-		return refuse(http.StatusBadRequest, "the conversation to resume has no usable transcript path under the dock's Claude config")
+	path := transcriptPath(req, dock, req.ResumeConversation)
+	if req.Harness == "codex" && path == "" {
+		return noRollout()
+	}
+	if !sessionhost.ValidTranscriptPath(path) {
+		return refuse(http.StatusBadRequest, "the conversation to resume has no usable transcript path under the dock's %s config dir", req.Harness)
 	}
 	return nil
 }
 
-func claudeTranscript(req Request, dock config.Harness, id string) string {
-	return filepath.Join(config.IdentityDir("claude", dock.Env), "projects", ProjectSlug(req.Dir), id+".jsonl")
+func noRollout() *Error {
+	return refuse(http.StatusBadRequest, "the conversation to resume has no rollout yet under the dock's Codex home")
 }
 
-// conversationAnchor names a new Claude Code or Copilot session so the transcript is known before the first hook.
+// anchorLaunch is conversationAnchor, refusing a resume whose rollout went away since the check: it would start a new conversation.
+func anchorLaunch(req Request, dock config.Harness, now time.Time) (flags []string, pane [][2]string, lerr *Error) {
+	flags, pane = conversationAnchor(req, dock, now)
+	if req.Harness == "codex" && req.ResumeConversation != "" && len(flags) == 0 {
+		return nil, nil, noRollout()
+	}
+	return flags, pane, nil
+}
+
+// The resume check and the launch anchor share this, so what passes is what gets bound.
+func transcriptPath(req Request, dock config.Harness, id string) string {
+	home := config.IdentityDir(req.Harness, dock.Env)
+	if req.Harness == "codex" {
+		path, _ := transcriptfs.FindCodexRollout(home, id)
+		return path
+	}
+	if req.Harness == "copilot" {
+		return filepath.Join(home, "session-state", id, "events.jsonl")
+	}
+	return filepath.Join(home, "projects", ProjectSlug(req.Dir), id+".jsonl")
+}
+
+// conversationAnchor names a new Claude Code or Copilot session, or the one a ship resumes, so the transcript is
+// known before the first hook. A new Codex ship cannot be told its thread id.
 func conversationAnchor(req Request, dock config.Harness, now time.Time) (flags []string, pane [][2]string) {
-	if (req.Harness != "claude" && req.Harness != "copilot") ||
+	codex := req.Harness == "codex"
+	if (req.Harness != "claude" && req.Harness != "copilot" && !codex) || (codex && req.ResumeConversation == "") ||
 		choosesSession(req.Harness, dock.Args) || choosesSession(req.Harness, req.ExtraArgs) {
 		return nil, nil
 	}
 	id, flag := req.ResumeConversation, "--resume"
+	if codex {
+		flag = "resume"
+	}
 	if id == "" {
 		var err error
 		if id, err = newUUID(); err != nil {
@@ -108,13 +164,13 @@ func conversationAnchor(req Request, dock config.Harness, now time.Time) (flags 
 		}
 		flag = "--session-id"
 	}
-	path := claudeTranscript(req, dock, id)
-	if req.Harness == "copilot" {
-		path = filepath.Join(config.IdentityDir("copilot", dock.Env), "session-state", id, "events.jsonl")
-	}
+	path := transcriptPath(req, dock, id)
 	if !sessionhost.ValidTranscriptPath(path) {
 		return nil, nil
 	}
-	return []string{flag, id},
-		[][2]string{{"transcript", strconv.FormatInt(now.UnixNano(), 10) + " launch " + path}}
+	flags = []string{flag, id}
+	if codex { // Codex would otherwise ask which directory to resume in
+		flags = append(flags, "-c", `tui.resume_cwd="session"`)
+	}
+	return flags, [][2]string{{"transcript", strconv.FormatInt(now.UnixNano(), 10) + " launch " + path}}
 }

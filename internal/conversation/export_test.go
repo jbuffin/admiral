@@ -9,6 +9,9 @@ var ObserveUIServerWithin = func(ctx context.Context, port int, sessionID string
 	return observeUIServer(ctx, port, sessionID, r, nil, wait)
 }
 
+// NextApplied is closed once the reader has applied the next frame from the server.
+var NextApplied = (*ServerReader).nextApplied
+
 var (
 	ReadClaudeCode = readClaudeCode
 	ReadCopilot    = readCopilot

@@ -257,7 +257,9 @@ func TestCrewConversation_ReadStreamExitAndClose(t *testing.T) {
 	}
 
 	// Closing the boat ends the subscription: a later line is not pushed.
-	c.expectExit(crewCall(c.world, c.sess, "", "close", "rev"), 0, "crew close rev")
+	// The port sends the close through the server.
+	closed := c.admiralWith(cliOpts{env: []string{"ADMIRAL_SHIP=" + c.sess, "ADMIRAL_PORT=" + c.in.Port}}, "crew", "close", "rev")
+	c.expectExit(closed, 0, "crew close rev")
 	holdFor(t, "the closed boat's conversation to be 404", func() bool {
 		code, _ := c.page("rev")
 		return code == http.StatusNotFound

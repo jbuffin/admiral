@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // sizelessTmux logs each run; once it has resized a window it can no longer give the size, and it warns on stderr while reading options.
@@ -23,9 +24,7 @@ case "$*" in
 *window_width*) if [ -e ` + resized + ` ]; then echo "lost the size" >&2; exit 1; fi; echo '%1|80x24' ;;
 esac
 `
-	if err := os.WriteFile(tmux, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, script)
 	return sessionhost.OpenAt(tmux, "unused"), func() string {
 		b, err := os.ReadFile(log)
 		if err != nil {

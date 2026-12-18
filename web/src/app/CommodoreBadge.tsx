@@ -3,7 +3,7 @@ import { fetchCommodoreStatus, type CommodoreDock } from './api';
 import { CommodoreSheet, REFRESH_MS } from './CommodoreSheet';
 import { usePollUntil } from './hooks/poll';
 
-/** Beside the build version: shown while a dock of this station has no Commodore, or an old one. */
+/** Beside the build version: shown while a dock of this station has no Commodore, an old one, or a newer one to get. */
 export function CommodoreBadge() {
   const [docks, setDocks] = useState<CommodoreDock[] | null>(null);
   const [open, setOpen] = useState(false);

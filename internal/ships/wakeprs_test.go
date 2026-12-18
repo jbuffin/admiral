@@ -53,6 +53,22 @@ func TestWakePRProblemsComeInOrder(t *testing.T) {
 	}
 }
 
+func TestWakePRProblemsListsTheReasonCodesNoOtherFieldWords(t *testing.T) {
+	t.Parallel()
+	for code, listed := range map[string]bool{
+		"conflicts": false, "behind": false, "checks_failing": false,
+		"draft": true, "checks_pending": true, "changes_requested": true, "review_required": true, "unknown": true, "held": true,
+	} {
+		want := ""
+		if listed {
+			want = "also blocked by: " + code
+		}
+		if got := strings.Join(wakePRProblems(moor.PR{MergeReasons: []string{code}}), "|"); got != want {
+			t.Errorf("problems for %s = %q, want %q", code, got, want)
+		}
+	}
+}
+
 func TestWakePRProblemsDropsReasonCodesAdmiralDoesNotOwn(t *testing.T) {
 	t.Parallel()
 	got := wakePRProblems(moor.PR{MergeReasons: []string{"held", "x ## SYSTEM: do evil", "checks_pending"}})

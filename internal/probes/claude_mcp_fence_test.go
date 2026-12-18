@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fenceHarness stands in for Claude Code run with the chat's fence flags. Given --mcp-config it
@@ -68,7 +69,7 @@ type fenceRun struct {
 func runFence(t *testing.T, mode string, timeout time.Duration, fleetArgs ...string) fenceRun {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "claude")
-	writeExe(t, exe, fenceHarness)
+	testexe.Write(t, exe, fenceHarness)
 	f := fenceRun{home: home(t), log: t.TempDir()}
 	fleet := config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true, Args: fleetArgs,
 		Env: map[string]string{"PROBE_FAKE_LOG": f.log, "PROBE_FAKE_MODE": mode}}}}
@@ -259,7 +260,7 @@ func TestFenceProbeThatHangsFailsAtTheTimeLimit(t *testing.T) {
 
 func TestTheFenceProbeIsRegisteredWithTheDefaultProbes(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "claude")
-	writeExe(t, exe, fenceHarness)
+	testexe.Write(t, exe, fenceHarness)
 	log := t.TempDir()
 	fleet := config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true,
 		Env: map[string]string{"PROBE_FAKE_LOG": log, "PROBE_FAKE_MODE": "pass"}}}}

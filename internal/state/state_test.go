@@ -135,3 +135,43 @@ func TestWhatAShipWasLaunchedOnIsForgottenWithTheShip(t *testing.T) {
 	wantLaunchedOn(t, s, "gone")
 	wantLaunchedOn(t, s, "dismissed")
 }
+
+func TestAShipsCodexThreadSurvivesARestartAndGoesWithTheShip(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *Store {
+		t.Helper()
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	want := func(s *Store, session, launched, thread string) {
+		t.Helper()
+		if got, ok := s.CodexThread(session, launched); got != thread || ok != (thread != "") {
+			t.Errorf("CodexThread(%s, %s) = %q, %v, want %q", session, launched, got, ok, thread)
+		}
+	}
+	s := open()
+	for _, name := range []string{"forgotten", "pruned", "kept"} {
+		if err := s.SetCodexThread(name, "L1", "thread-"+name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+
+	s = open()
+	want(s, "kept", "L1", "thread-kept")
+	want(s, "kept", "L2", "") // a ship relaunched under the name never reads the old thread
+	s.ForgetShip("forgotten")
+	want(s, "forgotten", "L1", "")
+	s.KeepShips(map[string]bool{"kept": true})
+	want(s, "pruned", "L1", "")
+	s.Close()
+
+	s = open()
+	defer s.Close()
+	want(s, "forgotten", "L1", "")
+	want(s, "pruned", "L1", "")
+	want(s, "kept", "L1", "thread-kept")
+}

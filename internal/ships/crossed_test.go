@@ -200,3 +200,28 @@ func TestAFleetsAdmiralBotListsTheCrossedShipsItLaunchedOnAnotherStationAndNoOth
 		t.Errorf("fleet work's AdmiralBot lists %v, want none: key alone doesn't match across stations", got)
 	}
 }
+
+func TestAnOlderStationsCrewBoatReadsUnknownAccess(t *testing.T) {
+	got := Decode([]json.RawMessage{json.RawMessage(`{"crew":[{"name":"mate"}]}`)})
+
+	out, err := json.Marshal(got[0].Crew[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"access":"unknown"`, `"launch_args":[]`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("boat = %s, want %s", out, want)
+		}
+	}
+}
+
+func TestAPeersRawLaunchArgsComeOutRedacted(t *testing.T) {
+	got := Decode([]json.RawMessage{json.RawMessage(`{"crew":[{"name":"a","harness":"claude","launch_args":["--model","opus","--mcp-config","fake-token-work-2"]},{"name":"b","launch_args":["--model","fake-token-work-2"]}]}`)})
+
+	if want := []string{"--model", "opus", "--mcp-config", "\u2026"}; !slices.Equal(got[0].Crew[0].LaunchArgs, want) {
+		t.Errorf("launch args = %q, want %q", got[0].Crew[0].LaunchArgs, want)
+	}
+	if want := []string{"--model", "\u2026"}; !slices.Equal(got[0].Crew[1].LaunchArgs, want) {
+		t.Errorf("an unnamed harness's launch args = %q, want %q", got[0].Crew[1].LaunchArgs, want)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -104,7 +105,10 @@ func OpenFor(harness, configDir, p string) (*os.File, os.FileInfo, error) {
 	return f, info, nil
 }
 
-var sessionFile = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var sessionFile = regexp.MustCompile(`^` + uuidForm + `$`)
+
+// IsSessionID reports whether s is a UUID of any version: Codex's thread ids are version 7.
+func IsSessionID(s string) bool { return sessionFile.MatchString(s) }
 
 func SessionID(p string) (string, bool) {
 	return SessionIDFor("claude", p)
@@ -116,9 +120,28 @@ func SessionIDFor(harness, p string) (string, bool) {
 		id := filepath.Base(filepath.Dir(p))
 		return id, filepath.Base(p) == "events.jsonl" && sessionFile.MatchString(id)
 	}
+	if harness == "codex" {
+		if id, ok := CodexThreadID(p); ok {
+			return id, true
+		}
+	}
 	name := filepath.Base(p)
 	id := name[:max(0, len(name)-len(".jsonl"))]
-	return id, filepath.Ext(name) == ".jsonl" && sessionFile.MatchString(id)
+	return id, harness != "codex" && filepath.Ext(name) == ".jsonl" && sessionFile.MatchString(id)
+}
+
+const uuidForm = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
+
+// A thread/revert rollout names the thread first and its own rollout id after "_".
+var codexRollout = regexp.MustCompile(`^rollout-.+-(` + uuidForm + `)(?:_` + uuidForm + `)?\.jsonl$`)
+
+// CodexThreadID is the thread a Codex rollout path names, under either path flavor.
+func CodexThreadID(p string) (string, bool) {
+	m := codexRollout.FindStringSubmatch(p[strings.LastIndexAny(p, `/\`)+1:])
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 // Find searches the directories in projects/ for a session stored under a name other than the computed one. ErrRefused means the entry holding the file was refused.

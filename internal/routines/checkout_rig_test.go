@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/autopilotgate"
 )
 
 // sharedCheckout is the checkout every launchRoutine uses: its origin is https://github.com/acme/api.git.
@@ -21,6 +23,8 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// Linux has no risk lists, so the autopilot gate could accept nothing on a CI runner.
+	autopilotgate.SetPlatform("darwin")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

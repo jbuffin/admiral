@@ -49,13 +49,13 @@ func TestCrew_LaunchArgsAndRole(t *testing.T) {
 		}
 
 		w.expectExit(launch(w, "--name", "cx", "--harness", "codex", "--arg", "-m", "--arg", "x", "--", "do it"), 0, "codex with --arg")
-		cx := w.record(sess + "/crew/cx").argv
+		cx := w.record(sess + "/crew/cx").codexTUIArgv()
 		if n := len(cx); n < 5 || !reflect.DeepEqual(cx[n-4:], []string{"-m", "x", "--", "do it"}) || cx[0] != "--fa-codex" || cx[n-5] != `tui.notification_method="bel"` {
 			t.Errorf("codex argv = %q, want its dock args and hook flags, then -m x, then -- and the prompt", cx)
 		}
 
 		w.expectExit(launch(w, "--name", "cp", "--harness", "copilot", "--arg", "--model", "--arg", "x", "--", "do it"), 0, "copilot with --arg")
-		cp := w.record(sess + "/crew/cp").argv
+		cp := w.record(sess + "/crew/cp").boatArgvBase(w.t)
 		if n := len(cp); n < 6 || !reflect.DeepEqual(cp[n-3:], []string{"--model", "x", "--interactive=do it"}) || cp[0] != "--fa-copilot" || cp[n-5] != "--plugin-dir" || !strings.HasSuffix(cp[n-4], "/harness/copilot") {
 			t.Errorf("copilot argv = %q, want its dock args and hook flags, then --model x, then --interactive=<prompt>", cp)
 		}

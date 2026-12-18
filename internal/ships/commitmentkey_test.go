@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The quiet gate refuses an unproven autopilot launch the way the normal gate does, but leaves the Inbox alone.
@@ -21,14 +22,15 @@ func TestAQuietGateRefusesAnUnprovenHarnessWithoutAnInboxNotice(t *testing.T) {
 	fl := fleets(t)
 	home := guardedHome(t) // proven for claude in work only
 	s := &Service{
-		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got through would be a 503
-		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
+		RiskAccepted: acceptAll,
+		Host:         newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: a launch that got through would be a 503
+		Launcher:     &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{Fleets: fl} }},
 	}
 	notices := func() int {
 		names, _ := filepath.Glob(filepath.Join(home, "inbox", "_admiral", "notice-*.json"))
 		return len(names)
 	}
-	req := launcher.Request{Fleet: "work", Harness: "codex", Dir: t.TempDir(), Skill: launcher.Skill{Kind: "none"}, Autopilot: true, QuietGate: true}
+	req := launcher.Request{Fleet: "home", Harness: "claude", Dir: t.TempDir(), Skill: launcher.Skill{Kind: "none"}, Autopilot: true, QuietGate: true}
 
 	_, lerr := s.Launch(context.Background(), req)
 	if lerr == nil || lerr.Status != http.StatusBadRequest {
@@ -74,22 +76,9 @@ func TestTheLaunchedOutcomeRecordCarriesTheShipsLaunchStamp(t *testing.T) {
 	if sh.Launched == "" {
 		t.Fatal("the launched ship has no launch stamp")
 	}
-	want := `"launched":"` + sh.Launched + `"`
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		files, _ := filepath.Glob(filepath.Join(r.home, "outcomes", "*.jsonl"))
-		for _, f := range files {
-			b, _ := os.ReadFile(f)
-			for _, line := range strings.Split(string(b), "\n") {
-				if strings.Contains(line, `"event":"launched"`) && strings.Contains(line, `"ship":"`+sh.Session+`"`) && strings.Contains(line, want) {
-					return
-				}
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no launched record of %s carries %s", sh.Session, want)
-		}
-		time.Sleep(50 * time.Millisecond)
+	got := outcomeLines(t, r.home, sh.Session, "launched")
+	if len(got) != 1 || got[0]["launched"] != sh.Launched {
+		t.Errorf("launched records = %v, want one carrying %s", got, sh.Launched)
 	}
 }
 
@@ -98,9 +87,7 @@ func TestACommitmentCloneLaunchAtTheCapWaitsWithoutCloning(t *testing.T) {
 	r := newWakeRig(t, 0)
 	ran := filepath.Join(r.rec, "gh-ran")
 	gh := "#!/bin/sh\ntouch " + ran + "\nmkdir -p \"$4/.git\"\n"
-	if err := os.WriteFile(filepath.Join(r.rec, "gh"), []byte(gh), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(r.rec, "gh"), gh)
 	t.Setenv("PATH", r.rec+string(os.PathListSeparator)+os.Getenv("PATH"))
 	req := r.keyReq(func(q *launcher.Request) {
 		q.Dir, q.Clone, q.Autopilot, q.QuietGate, q.CommitmentKey = "", true, true, true, "commitment:c1"
@@ -132,9 +119,7 @@ func TestACommitmentCloneThatMeetsTheCapAfterCloningLaunchesIntoItOnTheRetry(t *
 	r := newWakeRig(t, 5)
 	runs, gate := filepath.Join(r.rec, "gh-runs"), filepath.Join(r.rec, "gh-go")
 	gh := "#!/bin/sh\necho x >> " + runs + "\nwhile [ ! -f " + gate + " ]; do sleep 0.05; done\nmkdir -p \"$4/.git\"\n"
-	if err := os.WriteFile(filepath.Join(r.rec, "gh"), []byte(gh), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(r.rec, "gh"), gh)
 	t.Setenv("PATH", r.rec+string(os.PathListSeparator)+os.Getenv("PATH"))
 	req := r.keyReq(func(q *launcher.Request) {
 		q.Dir, q.Clone, q.Autopilot, q.QuietGate, q.CommitmentKey = "", true, true, true, "commitment:c1"

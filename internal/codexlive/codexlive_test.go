@@ -32,6 +32,7 @@ type fakeServer struct {
 	hang      string // a method it never answers
 	push      []string
 	conns     []*websocket.Conn
+	gone      chan struct{} // a connection's messages are all read
 }
 
 func newFake(t *testing.T, loaded ...string) *fakeServer {
@@ -43,7 +44,7 @@ func newFake(t *testing.T, loaded ...string) *fakeServer {
 	}
 	dir, _ = filepath.EvalSymlinks(dir)
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	f := &fakeServer{dir: dir, sock: filepath.Join(dir, "s.sock"), loaded: loaded, params: map[string]json.RawMessage{}}
+	f := &fakeServer{dir: dir, sock: filepath.Join(dir, "s.sock"), loaded: loaded, params: map[string]json.RawMessage{}, gone: make(chan struct{}, 16)}
 	ln, err := net.Listen("unix", f.sock)
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +64,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	f.accepted++
 	f.conns = append(f.conns, c)
 	f.mu.Unlock()
+	defer func() { f.gone <- struct{}{} }()
 	defer c.CloseNow()
 	c.SetReadLimit(1 << 24)
 	ctx := r.Context()
@@ -227,6 +229,16 @@ func TestThreadComesFromTheRolloutNameWhenSeveralAreLoaded(t *testing.T) {
 	}
 	if c.Thread != threadB {
 		t.Errorf("thread = %q, want %q from the rollout file name", c.Thread, threadB)
+	}
+}
+
+func TestThreadComesFromAWindowsRolloutPath(t *testing.T) {
+	f := newFake(t, threadA, threadB)
+	cfg := f.cfg()
+	cfg.Rollout = `C:\Users\First Last\.codex\sessions\2026\11\11\rollout-2026-11-11T16-35-51-` + threadB + ".jsonl"
+	c, err := connect(t, cfg)
+	if err != nil || c.Thread != threadB {
+		t.Fatalf("connect = %v, %v, want thread %s from the rollout file name", c, err, threadB)
 	}
 }
 

@@ -62,7 +62,7 @@ func (s Switch) Run(ctx context.Context) SwitchResult {
 	} else if err != nil {
 		return s.failedRun(err, out, Install)
 	}
-	names, err := skillindex.PluginSkills(s.Dock.Name, s.Dock.Environ(), pluginKey)
+	names, err := skillindex.PluginSkills(s.Dock.Name, s.Dock.Environ(), PluginKey(s.Dock))
 	if err != nil {
 		return s.failed(FailInternal, "Admiral installed the harness plugin but couldn't read its skill names, so it moved nothing: "+err.Error(), nil)
 	}
@@ -115,7 +115,7 @@ func (s Switch) Run(ctx context.Context) SwitchResult {
 		for _, m := range moves {
 			res.Steps = append(res.Steps, "mv "+quote(m.to)+" "+quote(m.dir.Dir)+"/")
 		}
-		res.Steps = append(res.Steps, inDock(s.Dock, uninstallCommand(s.Dock.Name)))
+		res.Steps = append(res.Steps, inDock(s.Dock, uninstallCommand(s.Dock)))
 	}
 	if state.State == StateOutdated {
 		if out, err := s.Installer.Run(ctx, s.Dock, Update); err != nil {
@@ -311,9 +311,9 @@ func quote(p string) string {
 
 func singleQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-func uninstallCommand(harness string) string {
-	if harness == "codex" {
-		return "codex plugin remove " + pluginKey
+func uninstallCommand(dock config.Harness) string {
+	if dock.Name == "codex" {
+		return "codex plugin remove " + PluginKey(dock)
 	}
-	return harness + " plugin uninstall " + pluginKey
+	return dock.Name + " plugin uninstall " + PluginKey(dock)
 }

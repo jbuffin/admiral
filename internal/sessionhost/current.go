@@ -20,11 +20,15 @@ const (
 	LaunchedOption = Prefix + "launched"
 	// CrewHeldOption marks a lead pane whose Stop waits on working crew.
 	CrewHeldOption = Prefix + "crew-held"
+	// CrewDoneOption marks a lead pane flagged when its last crew boat went idle.
+	CrewDoneOption = Prefix + "crew-done"
 	// MonitorsOption holds the space-separated task ids of the Monitors a Claude session
 	// armed that may still run.
 	MonitorsOption = Prefix + "monitors"
 	// StatuslineOption holds the compact JSON `admiral statusline` keeps from Claude's status line.
 	StatuslineOption = Prefix + "statusline"
+	// CopilotVersionOption holds the COPILOT_CLI_BINARY_VERSION a Copilot ship's hook saw.
+	CopilotVersionOption = Prefix + "copilot-cli-version"
 )
 
 // joinCalls skips an empty call.
@@ -76,8 +80,8 @@ func stateCall(pane, reason string, ifUnset bool, state string) []string {
 
 // sessionPanesCall rows: pane id, pane_dead, crew name, launched, activity, crew-held.
 func sessionPanesCall(pane string) []string {
-	return []string{"list-panes", "-s", "-t", pane, "-F", strings.Join([]string{"#{pane_id}", "#{pane_dead}", CrewNameFormat,
-		"#{" + LaunchedOption + "}", "#{" + ActivityOption + "}", "#{" + CrewHeldOption + "}"}, RowSeparator)}
+	return []string{"list-panes", "-s", "-t", pane, "-F", strings.Join([]string{"#{pane_id}", "#{pane_dead}", unprintable(CrewNameFormat),
+		unprintable("#{" + LaunchedOption + "}"), unprintable("#{" + ActivityOption + "}"), "#{" + CrewHeldOption + "}"}, RowSeparator)}
 }
 
 const RowSeparator = sep

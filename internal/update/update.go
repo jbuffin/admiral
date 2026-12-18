@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jbuffin/admiral/internal/delay"
+	"github.com/jbuffin/admiral/internal/cadence"
 )
 
 const (
@@ -19,22 +19,11 @@ const (
 	releasesPrefix = "https://github.com/jbuffin/admiral/releases/"
 	releasePage    = releasesPrefix + "latest"
 	// A release's JSON is a few KB; anything near this size is not one.
-	maxBody       = 1 << 20
-	interval      = 12 * time.Hour
-	firstCheck    = time.Minute
-	afterTurnedOn = 10 * time.Second
+	maxBody = 1 << 20
 )
 
 // Clock is the checker's source of time; tests drive it by hand.
-type Clock interface {
-	Now() time.Time
-	After(d time.Duration) <-chan time.Time
-}
-
-type realClock struct{}
-
-func (realClock) Now() time.Time                         { return time.Now() }
-func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) }
+type Clock = cadence.Clock
 
 type Options struct {
 	BaseURL string       // the releases API's origin; default https://api.github.com
@@ -65,7 +54,7 @@ func New(o Options) *Checker {
 		o.Client = &http.Client{Timeout: 15 * time.Second}
 	}
 	if o.Clock == nil {
-		o.Clock = realClock{}
+		o.Clock = cadence.Real{}
 	}
 	if o.Enabled == nil {
 		o.Enabled = func() bool { return true }
@@ -75,38 +64,10 @@ func New(o Options) *Checker {
 
 // Run blocks until ctx ends.
 func (c *Checker) Run(ctx context.Context) {
-	var timer <-chan time.Time
-	on := c.opts.Enabled()
-	if on {
-		timer = c.opts.Clock.After(delay.From("ADMIRAL_UPDATE_FIRST_CHECK", firstCheck))
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer:
-			if !c.opts.Enabled() {
-				on, timer = false, nil
-				c.forget()
-				continue
-			}
-			c.check(ctx)
-			timer = c.opts.Clock.After(interval)
-		case <-c.opts.Changed:
-			now := c.opts.Enabled()
-			switch {
-			case now && !on:
-				timer = c.opts.Clock.After(afterTurnedOn)
-			case !now:
-				timer = nil
-				c.forget()
-			}
-			on = now
-		}
-	}
+	cadence.Schedule{Clock: c.opts.Clock, FirstCheckEnv: "ADMIRAL_UPDATE_FIRST_CHECK", Enabled: c.opts.Enabled, Changed: c.opts.Changed,
+		Check: c.check, Forget: c.forget}.Run(ctx)
 }
 
-// forget drops the last result so turning the check back on never serves a stale one.
 func (c *Checker) forget() {
 	c.mu.Lock()
 	c.latest, c.releaseURL, c.checkedAt = "", "", time.Time{}

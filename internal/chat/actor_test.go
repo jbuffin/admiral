@@ -11,6 +11,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
@@ -33,9 +34,7 @@ func chatRig(t *testing.T) (*launcher.Launcher, string, string) {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(root, "claude")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexec sleep 60\n")
 	raw, _ := json.Marshal(map[string]any{"version": 1, "fleets": map[string]any{"work": map[string]any{
 		"name": "Work", "search_roots": []string{root},
 		"claude": map[string]any{"executable": exe},

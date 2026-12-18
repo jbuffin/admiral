@@ -76,7 +76,7 @@ const json = async <T>(url: string, body?: unknown, method = body === undefined 
   return (text ? JSON.parse(text) : undefined) as T;
 };
 
-async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: Stations) => Promise<void>) {
+async function pairStations(a: Admiral, b: Instance, copilotEnv: Record<string, string> | undefined, envB: Record<string, string>, info: TestInfo, use: (s: Stations) => Promise<void>) {
   const nodeA: TailnetNode = { dns: 'station-a.tailnet-fake.ts.net', ip: '100.64.0.11', peers: [] };
   const nodeB: TailnetNode = { dns: 'station-b.tailnet-fake.ts.net', ip: '100.64.0.12', peers: [] };
   nodeA.peers.push(nodeB);
@@ -93,22 +93,22 @@ async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: St
     const toA = await front(a, nodeB);
     const toB = await front(b, nodeA);
     seedFleets(a, { live: true });
-    seedFleets(b, { live: true });
+    seedFleets(b, { live: true, copilotEnv });
     // One launchable fleet on B, so the launch form has its fleet chosen with no question to answer.
     const config = JSON.parse(readFileSync(join(b.home, 'config.json'), 'utf8'));
     delete config.fleets.alpha;
     config.fleets.zulu.claude = withChat(b, 'zulu', config.fleets.zulu.claude);
     b.writeConfig(config);
-    const joinTailnet = async (x: Admiral, node: TailnetNode, peer: TailnetNode, front: string) => {
+    const joinTailnet = async (x: Admiral, node: TailnetNode, peer: TailnetNode, front: string, env: Record<string, string> = {}) => {
       setRemote(x, { tailscale: true, allowedLogins: [TS_LOGIN] });
       const ts = fakeTailscale(x, node);
       const gh = withFakeGh(x);
       const PATH = [join(testdata, 'faketailscale'), join(testdata, 'fakegh'), process.env.PATH].join(':');
-      await x.start({ env: { ...gh, ...ts.env, PATH, ADMIRAL_STATION_TEST_PEERS: `${peer.dns}=${front}` } });
+      await x.start({ env: { ...gh, ...ts.env, PATH, ADMIRAL_STATION_TEST_PEERS: `${peer.dns}=${front}`, ...env } });
       ts.serve(portOf(x)());
       await expect.poll(async () => (await json<{ url?: string }>(`${x.url}api/remote`)).url).toBe(`https://${node.dns}/`);
     };
-    await Promise.all([joinTailnet(a, nodeA, nodeB, toB), joinTailnet(b, nodeB, nodeA, toA)]);
+    await Promise.all([joinTailnet(a, nodeA, nodeB, toB), joinTailnet(b, nodeB, nodeA, toA, envB)]);
     const { id } = (await json<{ station: { id: string } }>(`${b.url}api/version`)).station;
     await json(`${b.url}api/v1/stations/${id}`, { name: STATION_B }, 'PATCH');
     const { code } = await json<{ code: string }>(`${a.url}api/v1/pairing-codes`, undefined, 'POST');
@@ -126,10 +126,14 @@ async function pairStations(a: Admiral, b: Instance, info: TestInfo, use: (s: St
   if (b.died) throw new Error(`station B: ${b.died}. Its output is attached as "station B server log":\n${b.log.slice(-4000)}`);
 }
 
-export const test = base.extend<{ stations: Stations }>({
-  stations: async ({ admiral, context }, use, info) => {
+export const test = base.extend<{ stations: Stations; copilotEnvB: Record<string, string> | undefined; riskPlatformB: string | undefined }>({
+  // Set with test.use to give B's zulu fleet a Copilot dock with this env.
+  copilotEnvB: [undefined, { option: true }],
+  // Set with test.use to have B's risk acceptance read as another platform's.
+  riskPlatformB: [undefined, { option: true }],
+  stations: async ({ admiral, context, copilotEnvB, riskPlatformB }, use, info) => {
     const b = new Instance();
     b.onDeath = () => void context.close().catch(() => {});
-    await pairStations(admiral, b, info, use);
+    await pairStations(admiral, b, copilotEnvB, riskPlatformB ? { ADMIRAL_RISK_TEST_PLATFORM: riskPlatformB } : {}, info, use);
   },
 });

@@ -5,8 +5,9 @@ import { fleets } from './fleets';
 import { OrdersPanel } from './OrdersScreen';
 import { go } from './router';
 import { thisStation } from './shipAddress';
-import { sources } from './shipsLink';
-import { SELF, STUDIO } from './testStations';
+import { ships, sources } from './shipsLink';
+import { hasPairedStation, loadStations } from './stations';
+import { SELF, ship, STUDIO, stubStations } from './testStations';
 
 const zulu = { key: 'zulu', name: 'Zulu', docks: [{ harness: 'claude', models: [], models_source: 'listed' }], limits: {}, sentences: [] } as unknown as Fleet;
 const gh = {
@@ -55,15 +56,20 @@ beforeEach(() => {
       if (path.endsWith('/launch-orders/skills')) return json(skills);
       if (path.endsWith('/launch-orders/crew')) return json(crew);
       if (path === `/stations/${STUDIO}/ships` && init.method === 'POST') return json({ ship: { session: 'work-1' } }, 201);
+      if (path === '/sources/gh/default-tab' && init.method === 'PUT') return json(JSON.parse(String(init.body)));
       return json({}, 404);
     }),
   );
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   thisStation.value = '';
   sources.value = [];
   fleets.value = [];
+  ships.value = [];
+  // The paired stations outlive a test, so unpair for the next one.
+  stubStations({});
+  await loadStations();
   vi.unstubAllGlobals();
 });
 
@@ -78,4 +84,68 @@ test('an order launched on another station opens the ship on that station', asyn
   fireEvent.click(launch);
 
   await waitFor(() => expect(location.pathname).toBe(`/app/stations/${STUDIO}/ships/work-1`));
+});
+
+test('opens on the saved default tab when the URL names none, and offers Make default on another tab', async () => {
+  sources.value = [{ ...gh, default_tab: 'assigned' } as Source];
+  go('/app/orders', '?fleet=zulu', true);
+  render(<OrdersPanel phone={false} title={false} />);
+  expect(screen.getByRole('tab', { name: /^Assigned/ }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.queryByRole('button', { name: 'Make default' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('tab', { name: /^For you/ }));
+  expect(new URLSearchParams(location.search).get('tab')).toBe('for-you');
+  fireEvent.click(screen.getByRole('button', { name: 'Make default' }));
+
+  await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/sources/gh/default-tab'), expect.objectContaining({ method: 'PUT', body: JSON.stringify({ tab: 'for-you' }) })));
+});
+
+const ISSUE = 'https://github.com/acme/api/issues/5';
+const rowPill = (...says: string[]) => screen.getByRole('button', { name: (name) => says.every((s) => name.includes(s)) && name.includes('Open ship') });
+const launchArrow = () => screen.queryByRole('button', { name: 'Launch Fix the limits' });
+
+async function paired(list: typeof ships.value) {
+  await loadStations();
+  expect(hasPairedStation()).toBe(true);
+  ships.value = list;
+  render(<OrdersPanel phone={false} title={false} />);
+}
+
+test("an order this station's ship works shows the ship with no station pill", async () => {
+  await paired([ship(SELF, 's-1', 'Nearby', { url: ISSUE })]);
+  expect(rowPill('Nearby').closest('li')!.querySelector('.station-pill')).toBeNull();
+  expect(launchArrow()).toBeNull();
+});
+
+test.each([
+  ["another station's own source", undefined],
+  ["this station's order", SELF],
+])('an order a ship on another station works, launched from %s, names that station and opens the ship there', async (_from, order_station) => {
+  await paired([ship(STUDIO, 'r-1', 'Faraway', { url: ISSUE, order_station })]);
+  const pill = rowPill('Faraway', 'Studio');
+  expect(pill.closest('li')!.querySelector('.station-pill')!.textContent).toContain('Studio');
+  expect(launchArrow()).toBeNull();
+
+  fireEvent.click(pill);
+  expect(location.pathname).toBe(`/app/stations/${STUDIO}/ships/r-1`);
+});
+
+test("another station's own moored ship offers no action on the order's row", async () => {
+  const prs = [{ url: 'https://github.com/acme/api/pull/7', state: 'OPEN', review: '', checks: '', mergeable: '', conflicts: false, reviewing: true, responded: true }];
+  await paired([ship(STUDIO, 'r-1', 'Faraway', { url: ISSUE, status: 'moored', stack_ready: true, prs })]);
+  expect(rowPill('Faraway')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^(Wake|Re-review|Fix|Merge)/ })).toBeNull();
+});
+
+test.each([
+  ['leaves the list', []],
+  ['is anchored', [ship(STUDIO, 'r-1', 'Faraway', { url: ISSUE, status: 'anchored' })]],
+])("an order offers Launch again once another station's ship %s", async (_how, after) => {
+  await paired([ship(STUDIO, 'r-1', 'Faraway', { url: ISSUE })]);
+  expect(rowPill('Faraway')).toBeTruthy();
+  expect(launchArrow()).toBeNull();
+
+  ships.value = after;
+  await waitFor(() => expect(launchArrow()).toBeTruthy());
+  expect(screen.queryByRole('button', { name: /Faraway/ })).toBeNull();
 });

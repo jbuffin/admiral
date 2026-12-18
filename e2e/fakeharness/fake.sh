@@ -2,8 +2,11 @@
 # Fake coding-agent harness for Admiral's server tests. `claude`, `codex` and
 # `copilot` are symlinks to this script; $0 says which one ran.
 #
-# Three things come before any tmux call and need no pane:
+# Four things come before any tmux call and need no pane:
 #
+#   --ui-server --port <digits> --version
+#                  exits 0, as a Copilot that knows the flag does, so Admiral launches every fake Copilot ship and boat
+#                  with it. Whatever the name: Admiral probes the resolved fake.sh, in its own env.
 #   --version      (first argument) prints the content of the file $FAKE_VERSION_FILE if it
 #                  exists, else $FAKE_VERSION, else "2.1.300 (fake)", and exits 0. The
 #                  content FAIL prints "boom" to stderr and exits 1.
@@ -17,8 +20,10 @@
 #                  line to $FAKE_RECORD_DIR/plugin-runs and the run's PATH to plugin-path, then acts on $FAKE_PLUGIN
 #                  (a process variable, not a cue): ok (default) or unset writes inside the identity directory
 #                  ($CLAUDE_CONFIG_DIR, $CODEX_HOME or $COPILOT_HOME, else the HOME default): `plugin marketplace
-#                  add` registers the jbuffinskills marketplace (a settings.json entry already there is left alone;
-#                  Codex gets [marketplaces.jbuffinskills] in config.toml), and `plugin install|add|update` and
+#                  add` registers jbuffin/skills as the marketplace $FAKE_MARKETPLACE_NAME (default jbuffinskills; a
+#                  settings.json entry already there is left alone; Codex gets [marketplaces.<name>] in config.toml).
+#                  A command that names a marketplace fails, as the real CLI does, when the identity registers
+#                  jbuffin/skills under other names only. `plugin install|add|update <plugin>@<marketplace>` and
 #                  `plugin marketplace upgrade` write the jasonbuffin plugin at version $FAKE_PLUGIN_VERSION (default
 #                  3.5.0) with the real CLI's layout and registry entry for that harness, each with
 #                  .claude-plugin/plugin.json, skills/engineering/commodore/SKILL.md and
@@ -273,8 +278,6 @@
 #                  Claude's `[Request interrupted by user]` user line to the transcript in the pane's
 #                  @admiral-transcript, as Claude Code does on an Escape. With no transcript bound it writes why to
 #                  `interrupted-error` and exits 1.
-#   replydelay <n> sleep n seconds before each message's lines are appended, so a test sees the
-#                  message sent and not yet recorded. Put it before `reply`.
 #
 # With no cue file, or once the cues run out, it puts the terminal in raw mode
 # (stty raw -echo: no echo, no line editing, ^C and CR arrive as bytes, and no
@@ -286,6 +289,9 @@
 
 # Before anything touches tmux, so the server's version check and a headless probe
 # run never need a pane.
+if [ $# -eq 4 ] && [ "$1" = --ui-server ] && [ "$2" = --port ] && [ "$4" = --version ]; then
+  case $3 in *[!0-9]*|"") ;; *) exit 0 ;; esac
+fi
 if [ "$1" = "--version" ]; then
   v=${FAKE_VERSION:-2.1.300 (fake)}
   [ -n "$FAKE_VERSION_FILE" ] && [ -f "$FAKE_VERSION_FILE" ] && v=$(cat "$FAKE_VERSION_FILE")
@@ -385,7 +391,12 @@ if [ "$1" = plugin ]; then
   esac
   mkdir -p "$idir"
   ver=${FAKE_PLUGIN_VERSION:-3.5.0}
-  key=jasonbuffin@jbuffinskills
+  case "$2|$3" in
+  marketplace\|add) mk=${FAKE_MARKETPLACE_NAME:-jbuffinskills} ;;
+  marketplace\|*) mk=${4:-jbuffinskills} ;;
+  *) mk=${3#*@} ;;
+  esac
+  key=jasonbuffin@$mk
   # jq edits one JSON file in place; a file that is not there starts as {}.
   jedit() {
     f=$1
@@ -396,17 +407,28 @@ if [ "$1" = plugin ]; then
   addmarket() {
     case "$me" in
     codex)
-      grep -q '^\[marketplaces.jbuffinskills\]' "$idir/config.toml" 2>/dev/null ||
-        printf '[marketplaces.jbuffinskills]\nsource_type = "git"\nsource = "https://github.com/jbuffin/skills.git"\n' >>"$idir/config.toml"
+      grep -q "^\\[marketplaces.$mk\\]" "$idir/config.toml" 2>/dev/null ||
+        printf '[marketplaces.%s]\nsource_type = "git"\nsource = "https://github.com/jbuffin/skills.git"\n' "$mk" >>"$idir/config.toml"
       ;;
-    *) jedit "$idir/settings.json" '.extraKnownMarketplaces.jbuffinskills //= {source: {source: "github", repo: "jbuffin/skills"}}' ;;
+    *) jedit "$idir/settings.json" --arg m "$mk" '.extraKnownMarketplaces[$m] //= {source: {source: "github", repo: "jbuffin/skills"}}' ;;
     esac
   }
+  # registered lists the names the identity gives jbuffin/skills, one a line.
+  registered() {
+    case "$me" in
+    codex) awk '/^\[marketplaces\./ { n = substr($0, 15, length($0) - 15) } /^source = .*jbuffin\/skills/ { print n }' "$idir/config.toml" 2>/dev/null ;;
+    *) [ ! -f "$idir/settings.json" ] || jq -r '.extraKnownMarketplaces // {} | to_entries[] | select(.value.source.repo == "jbuffin/skills") | .key' "$idir/settings.json" ;;
+    esac
+  }
+  if [ "$2|$3" != "marketplace|add" ] && [ -n "$(registered)" ] && ! registered | grep -qx "$mk"; then
+    echo "Failed to update marketplace(s): Marketplace '$mk' not found. Available marketplaces: $(registered | paste -sd, -)" >&2
+    exit 1
+  fi
   writeplugin() {
     case "$me" in
-    claude) root=$idir/plugins/cache/jbuffinskills/jasonbuffin/$ver ;;
-    codex) root=$idir/plugins/cache/jbuffinskills/jasonbuffin/$ver ;;
-    copilot) root=$idir/installed-plugins/jbuffinskills/jasonbuffin ;;
+    claude) root=$idir/plugins/cache/$mk/jasonbuffin/$ver ;;
+    codex) root=$idir/plugins/cache/$mk/jasonbuffin/$ver ;;
+    copilot) root=$idir/installed-plugins/$mk/jasonbuffin ;;
     esac
     mkdir -p "$root/.claude-plugin" "$root/skills/engineering/commodore" "$root/skills/engineering/agent-teammates"
     printf '{"name":"jasonbuffin","version":"%s","skills":["./skills/engineering/"]}\n' "$ver" >"$root/.claude-plugin/plugin.json"
@@ -420,33 +442,62 @@ if [ "$1" = plugin ]; then
       jedit "$idir/settings.json" --arg k "$key" '.enabledPlugins[$k] = true'
       ;;
     codex)
-      grep -q '^\[plugins\."jasonbuffin@jbuffinskills"\]' "$idir/config.toml" 2>/dev/null ||
-        printf '\n[plugins."jasonbuffin@jbuffinskills"]\nenabled = true\n' >>"$idir/config.toml"
+      grep -qF "[plugins.\"$key\"]" "$idir/config.toml" 2>/dev/null ||
+        printf '\n[plugins."%s"]\nenabled = true\n' "$key" >>"$idir/config.toml"
       ;;
     copilot)
       {
         printf '// User settings belong in settings.json.\n// This file is managed automatically.\n'
-        jq -n -c --arg p "$root" --arg v "$ver" '{installedPlugins: [{name: "jasonbuffin", marketplace: "jbuffinskills", version: $v, cache_path: $p, enabled: true}]}'
+        jq -n -c --arg p "$root" --arg v "$ver" --arg m "$mk" '{installedPlugins: [{name: "jasonbuffin", marketplace: $m, version: $v, cache_path: $p, enabled: true, installed_source: {source: "github", repo: "jbuffin/skills"}}]}'
       } >"$idir/config.json"
       jedit "$idir/settings.json" --arg k "$key" '.enabledPlugins[$k] = true'
       ;;
     esac
   }
+  # With FAKE_MARKETPLACE_VERSION the identity keeps its own copy of the marketplace: add, update and upgrade
+  # refresh it, and install, add and update install what that copy holds.
+  snapshot=$idir/fake-marketplace-version
+  refresh() {
+    [ -z "${FAKE_MARKETPLACE_VERSION:-}" ] || echo "$FAKE_MARKETPLACE_VERSION" >"$snapshot"
+  }
+  from_snapshot() {
+    [ ! -f "$snapshot" ] || ver=$(cat "$snapshot")
+  }
   case "$2" in
   marketplace)
     case "$3" in
-    add) addmarket ;;
-    upgrade) writeplugin ;;
+    add)
+      addmarket
+      refresh
+      ;;
+    update) refresh ;;
+    upgrade)
+      if [ -z "${FAKE_MARKETPLACE_VERSION:-}" ]; then
+        writeplugin
+      elif [ "$(cat "$snapshot" 2>/dev/null)" != "$FAKE_MARKETPLACE_VERSION" ]; then
+        # Codex moves an installed plugin only when its marketplace copy changed.
+        refresh
+        if [ -d "$idir/plugins/cache/$mk/jasonbuffin" ]; then
+          from_snapshot
+          writeplugin
+        fi
+      fi
+      ;;
     esac
     ;;
-  install | add | update) writeplugin ;;
+  install | add | update)
+    from_snapshot
+    writeplugin
+    ;;
   esac
   exit 0
 fi
 # codex as a ship's app-server, started by `admiral codex-pane` in the pane: it must neither
 # record nor run cues, or the ship would run them twice. By default it exits 1 at once, so the
 # wrapper falls back to the plain TUI. FAKE_APP_SERVER=listen (a fleet env value) listens on the
-# --listen unix socket instead, until it is killed, for the journey that wants the live path.
+# --listen unix socket instead, until it is killed, for the journey that wants the live path: it refuses the
+# WebSocket handshake. FAKE_APP_SERVER=protocol speaks the protocol with one loaded thread and asks the question
+# a test writes (the hand-off files are in docs/agents/testing/fake-servers.md).
 # The wrapper asks codex --help whether --no-daemon exists; answer without recording.
 if [ "$(basename "$0")" = codex ] && [ "$1" = --help ] && [ $# -eq 1 ]; then
   echo "Usage: codex [OPTIONS]"
@@ -454,13 +505,14 @@ if [ "$(basename "$0")" = codex ] && [ "$1" = --help ] && [ $# -eq 1 ]; then
   exit 0
 fi
 if [ "$(basename "$0")" = codex ] && [ "$1" = app-server ]; then
+  path=""
+  prev=""
+  for a in "$@"; do
+    [ "$prev" = "--listen" ] && path=${a#unix://}
+    prev=$a
+  done
+  [ "$FAKE_APP_SERVER" = protocol ] && exec python3 "$(dirname "$0")/appserver.py" "$path"
   if [ "$FAKE_APP_SERVER" = listen ]; then
-    path=""
-    prev=""
-    for a in "$@"; do
-      [ "$prev" = "--listen" ] && path=${a#unix://}
-      prev=$a
-    done
     exec python3 -c 'import os, socket, sys
 p = sys.argv[1]
 s = socket.socket(socket.AF_UNIX)
@@ -1015,6 +1067,8 @@ first=$(tm show-options -t "$pane" 2>&1)
 firstw=$(tm show-options -w -t "$pane" 2>&1)
 me=$(basename "$0")
 sess=$(tm display-message -p -t "$pane" '#{session_name}')
+# A checkout under the name stops a later ship taking it and finding this one's markers.
+[ -n "$ADMIRAL_HOME" ] && (umask 077; mkdir -p "$ADMIRAL_HOME/checkouts/$sess")
 d="$FAKE_RECORD_DIR/$sess"
 crew=$(tm show-options -wqv -t "$pane" @admiral-crew-name)
 [ -n "$crew" ] && d="$d/crew/$crew"
@@ -1028,6 +1082,22 @@ printf '%s\n' "$first" >"$d/options"
 printf '%s\n' "$firstw" >"$d/window-options"
 printf '%s\n' "$dirs" >"$d/dirs"
 : >"$d/recorded"
+
+# The pane's --ui-server: a child of this shell, so Admiral's check that the listener is the pane's own passes.
+# Listening before the first cue keeps the observer out of its backoff.
+if [ "$me" = copilot ] && [ "$FAKE_UI_SERVER" = protocol ]; then
+	port="" ui="" prev=""
+	for a in "$@"; do
+		[ "$a" = --ui-server ] && ui=1
+		[ "$prev" = --port ] && port=$a
+		prev=$a
+	done
+	if [ -n "$ui" ] && [ -n "$port" ]; then
+		python3 "$(dirname "$0")/uiserver.py" "$port" "$d" "$$" </dev/null >"$d/ui-server.log" 2>&1 &
+		uipid=$!
+		while [ ! -e "$d/ui-server-listening" ] && kill -0 "$uipid" 2>/dev/null; do sleep 0.1; done
+	fi
+fi
 
 # claude_sid prints the conversation id of a Claude launch: its --session-id, else the id a resumed one was given.
 claude_sid() {
@@ -1167,7 +1237,7 @@ if [ -n "$FAKE_CUE" ] && [ -f "$FAKE_CUE" ]; then
 			# Like the real CLI: the first prompt of a session binds its transcript (sessionStart, source new), and /clear
 			# ends the session at once and starts a new one that binds again only at the next prompt.
 			cat >"$d/.append" <<'EOF5'
-sleep "${FAKE_REPLY_DELAY:-0}"
+while [ -e "${0%/*}/reply.hold" ]; do sleep 0.05; done
 st="$FAKE_STATE"
 sid=$(cat "$st/sid")
 path="$COPILOT_HOME/session-state/$sid/events.jsonl"
@@ -1195,7 +1265,7 @@ EOF5
 			printf '%s\n' '❯' ' ← open sidebar · Interactive · Manual Approval · / commands · ? help · tab next tab    GPT-5.6 Luna'
 			stty raw -echo <&3 2>/dev/null
 			: >"$d/cues-done"
-			export FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_PLUGIN="$plugin" FAKE_STATE="$d/.copilot-state" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
+			export FAKE_REPLY=$arg FAKE_PLUGIN="$plugin" FAKE_STATE="$d/.copilot-state" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
 			cat -u <&3 | tee -a "$d/stdin" | awk 'BEGIN { RS = "\r" }
 				{
 					gsub("\033\\[[0-9;?]*[ -/]*[@-~]", ""); gsub(/\033/, "")
@@ -1214,7 +1284,6 @@ EOF5
 			printf '%s\n' '› Ask Codex to do anything' '  ← for agents · ? for shortcuts'
 			stty raw -echo <&3 2>/dev/null
 			;;
-		replydelay) FAKE_REPLY_DELAY=$arg ;;
 		events)
 			sid=""
 			prev=""
@@ -1256,9 +1325,9 @@ EOF5
 			mkdir -p "$COPILOT_HOME/session-state/$sid"
 			n=$(($(cat "$d/.events-n" 2>/dev/null || echo 0) + 1))
 			echo "$n" >"$d/.events-n"
-			jq -cn --arg c "$cmd" --arg src "$src" --arg n "$n" '
+			jq -cn --arg c "$cmd" --arg src "$src" --arg n "$n" --arg sid "$sid" '
 			  def line($type; $data): {type: $type, id: ("fake-" + $type + "-" + $n), parentId: null, timestamp: (now | todate), data: $data};
-			  ("toolu_fake" + $n) as $call | ("req-" + $n) as $req |
+			  ("toolu_fake" + $n) as $call | ("req-" + $sid + "-" + $n) as $req |
 			  ($c | split(" ")[0]) as $id |
 			  line("tool.execution_start"; {toolCallId: $call, toolName: "bash", arguments: {command: $c}}),
 			  line("permission.requested"; {requestId: $req, permissionRequest: {kind: "shell", toolCallId: $call, fullCommandText: $c,
@@ -1371,14 +1440,14 @@ EOF5
 			fi
 			mkdir -p "$CLAUDE_CONFIG_DIR/projects/zz"
 			cat >"$d/.append" <<'EOF3'
-sleep "${FAKE_REPLY_DELAY:-0}"
+while [ -e "${0%/*}/reply.hold" ]; do sleep 0.05; done
 jq -cn --rawfile t "$FAKE_MSG" --arg r "$FAKE_REPLY" --arg n "$1" '
   {uuid: ("fake-user-" + $n), type: "user", timestamp: (now | todate), message: {role: "user", content: $t}},
   {uuid: ("fake-reply-" + $n), type: "assistant", timestamp: (now | todate), message: {role: "assistant", content: [{type: "text", text: $r}]}}' >>"$FAKE_TRANSCRIPT"
 EOF3
 			stty raw -echo <&3 2>/dev/null
 			: >"$d/cues-done"
-			export FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_TRANSCRIPT="$CLAUDE_CONFIG_DIR/projects/zz/$sid.jsonl" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
+			export FAKE_REPLY=$arg FAKE_TRANSCRIPT="$CLAUDE_CONFIG_DIR/projects/zz/$sid.jsonl" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
 			# awk splits at CR, the byte Enter sends in raw mode; the message goes to a file so jq reads it verbatim.
 			cat -u <&3 | tee -a "$d/stdin" | awk 'BEGIN { RS = "\r" }
 				{
@@ -1402,7 +1471,7 @@ EOF3
 			mkdir -p "$CODEX_HOME"
 			grep -qs ':session_start:' "$CODEX_HOME/config.toml" || printf '%s\n' "[hooks.state.\"$CODEX_HOME/config.toml:session_start:0:0\"]" 'trusted_hash = "sha256:fake"' >>"$CODEX_HOME/config.toml"
 			cat >"$d/.append" <<'EOF4'
-sleep "${FAKE_REPLY_DELAY:-0}"
+while [ -e "${0%/*}/reply.hold" ]; do sleep 0.05; done
 if [ "$1" = 1 ]; then
   mkdir -p "$(dirname "$FAKE_TRANSCRIPT")"
   printf '%s\n' '{"timestamp":"2026-11-12T10:00:00.000Z","ordinal":0,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":200,"cache_write_input_tokens":0,"output_tokens":60,"reasoning_output_tokens":20,"total_tokens":560}}}}' >>"$FAKE_TRANSCRIPT"
@@ -1415,7 +1484,7 @@ EOF4
 			printf '%s\n' '› Ask Codex to do anything' '  ← for agents · ? for shortcuts'
 			stty raw -echo <&3 2>/dev/null
 			: >"$d/cues-done"
-			export FAKE_SOCK="$sock" FAKE_PANE="$pane" FAKE_REPLY_DELAY FAKE_REPLY=$arg FAKE_TRANSCRIPT="$path" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
+			export FAKE_SOCK="$sock" FAKE_PANE="$pane" FAKE_REPLY=$arg FAKE_TRANSCRIPT="$path" FAKE_MSG="$d/.msg" FAKE_APPEND="$d/.append"
 			cat -u <&3 | tee -a "$d/stdin" | awk 'BEGIN { RS = "\r" }
 				{
 					gsub("\033\\[[0-9;?]*[ -/]*[@-~]", ""); gsub(/\033/, "")
@@ -1431,8 +1500,11 @@ EOF4
 			raw=$(tm show-options -pqv -t "$pane" @admiral-transcript)
 			case "$me" in
 			codex)
-				path="${CODEX_HOME:-$HOME/.codex}/sessions/2026/11/11/rollout-2026-11-11T15-22-11-$sess.jsonl"
+				# Admiral counts a rollout only when its name carries a thread id and its first line names the ship's directory.
+				thread=$(printf '00000000-0000-4000-8000-%012d' "$(printf %s "$sess" | cksum | cut -d' ' -f1)")
+				path="${CODEX_HOME:-$HOME/.codex}/sessions/2026/11/11/rollout-2026-11-11T15-22-11-$thread.jsonl"
 				mkdir -p "$(dirname "$path")"
+				[ -s "$path" ] || printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","timestamp":"2026-11-11T20:20:00.000Z"}}\n' "$thread" "$(pwd -P)" >>"$path"
 				printf '%s\n' '{"timestamp":"2026-11-11T20:20:00.000Z","ordinal":1,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":200,"cache_write_input_tokens":0,"output_tokens":60,"reasoning_output_tokens":20,"total_tokens":560}}}}' >>"$path"
 				tm set -p -t "$pane" @admiral-transcript "1700000000000000000 startup $path"
 				;;

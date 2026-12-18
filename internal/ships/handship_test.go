@@ -33,16 +33,14 @@ func (r *handRig) saltpaw(t *testing.T) map[string]any {
 	return nil
 }
 
-func TestACodexShipCarriesWhyItCannotBeHandedAndAClaudeShipDoesNot(t *testing.T) {
+func TestNoShipCarriesAHandRefusalForItsHarness(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)
-	codex := shipJSON(t, FromSession(sessionhost.Session{Name: "c", Options: map[string]string{"harness": "codex"}}, now))
-	if got, _ := codex["hand_refusal"].(string); got != "ship c runs on codex: only a Claude ship can be handed to Commodore" {
-		t.Errorf("a Codex ship's hand_refusal = %q, want the route's 409 words", got)
-	}
-	claude := shipJSON(t, FromSession(sessionhost.Session{Name: "c", Options: map[string]string{"harness": "claude"}}, now))
-	if v, ok := claude["hand_refusal"]; ok {
-		t.Errorf("a Claude ship carries hand_refusal = %v", v)
+	for _, harness := range []string{"claude", "codex", "copilot"} {
+		sh := shipJSON(t, FromSession(sessionhost.Session{Name: "c", Options: map[string]string{"harness": harness}}, now))
+		if v, ok := sh["hand_refusal"]; ok {
+			t.Errorf("a %s ship carries hand_refusal = %v", harness, v)
+		}
 	}
 }
 

@@ -53,8 +53,13 @@ type PaneSpec struct {
 	Harness string
 	Dir     string
 	Role    string
-	Env     map[string]string
-	Command []string
+	// Access and LaunchArgs are recorded on the boat as its Role is.
+	Access     string
+	LaunchArgs []string
+	Env        map[string]string
+	Command    []string
+	// PaneOptions are set before the harness starts, so no reader races it.
+	PaneOptions [][2]string
 }
 
 // Size is a pane's window in character cells.
@@ -164,6 +169,8 @@ type Ops interface {
 	Paste(ctx context.Context, pane PaneID, text string, keepLF bool) error
 	// ReadSessionOption is the session's own value, "" when unset, whatever a pane of it holds.
 	ReadSessionOption(ctx context.Context, session, name string) (string, error)
+	// ReadSessionEnv is the variable's value in a window the session opens now, "" when that window has none.
+	ReadSessionEnv(ctx context.Context, session, name string) (string, error)
 	// PasteMessage pastes text as one bracketed paste, then presses Enter.
 	PasteMessage(ctx context.Context, pane PaneID, text string) error
 	// SendBytes puts raw into the pane input byte for byte, as a terminal sends it.
@@ -206,6 +213,8 @@ type SessionHost interface {
 	Sync(ctx context.Context) error
 	// SyncSession is Sync for the server holding the session, so a hung server holds no other session's writes.
 	SyncSession(ctx context.Context, name string) error
+	// SyncSocket is Sync for one server.
+	SyncSocket(ctx context.Context, socket string) error
 	Unreadable() []string
 	Run(ctx context.Context)
 }

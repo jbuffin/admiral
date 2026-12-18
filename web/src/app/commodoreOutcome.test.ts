@@ -23,7 +23,8 @@ describe('a run that answered 200', () => {
     says(o);
     expect(o).toMatchObject({ tone: 'done', what: 'Commodore is updated to 3.6.0.', worry: 'Nothing to worry about.' });
     expect(o.next).toMatch(/^No action needed\./);
-    expect(o.next).toMatch(/restart/);
+    expect(o.next).toContain('keep the Commodore they started with');
+  expect(o.next).toContain('woken or resumed');
   });
 
   test('an update to ok with no version still reads whole', () => {
@@ -43,7 +44,7 @@ describe('a run that answered 200', () => {
     expect(o.tone).toBe('fine');
     expect(o.what).toBe("Commodore 3.6.0 is installed, but Admiral couldn't turn on auto-update for it.");
     expect(o.worry).toMatch(/^Not urgent/);
-    expect(o.next).toContain('extraKnownMarketplaces.jbuffinskills.autoUpdate');
+    expect(o.next).toContain('autoUpdate to true on the jbuffin/skills marketplace');
     expect(o.detail).toBe('could not turn on auto-update: settings.json is not JSON');
   });
 
@@ -55,6 +56,26 @@ describe('a run that answered 200', () => {
     expect(o.worry).toMatch(/real problem/);
     expect(o.next).toMatch(/marketplace/);
     expect(o.commands).toEqual(updateCmd);
+  });
+
+  const behind = { state: 'update-available', version: '3.8.0', installed: '3.8.0', latest: '3.8.1' };
+
+  test('an install that worked but is behind the latest version is not a problem', () => {
+    const o = commodoreSucceeded(install, behind);
+    says(o);
+    expect(o).toMatchObject({ tone: 'fine', what: 'Commodore 3.8.0 is installed and works.', worry: 'Nothing to worry about: a newer version, 3.8.1, is available.' });
+    expect(`${o.what} ${o.worry} ${o.next}`).not.toMatch(/can't find/);
+  });
+
+  test('an update that ran but is still behind the latest version is a problem with the commands to run by hand', () => {
+    const commands = ['claude plugin marketplace update jbuffinskills', ...updateCmd];
+    const o = commodoreSucceeded(update, { ...behind, commands });
+    says(o);
+    expect(o.tone).toBe('problem');
+    expect(o.what).toBe('The update ran, but Commodore is still 3.8.0, behind the latest version, 3.8.1.');
+    expect(o.next).toMatch(/marketplace may not have the new release yet/);
+    expect(o.commandsLabel).toBeDefined();
+    expect(o.commands).toEqual(commands);
   });
 
   test('a run that left the plugin missing is a real problem with the commands', () => {

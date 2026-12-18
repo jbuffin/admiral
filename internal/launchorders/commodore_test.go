@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +36,7 @@ type cmdrig struct {
 	record string
 	srv    *httptest.Server
 	env    map[string]string
+	latest atomic.Pointer[string]
 }
 
 func fakeExe(t *testing.T, harness string) string {
@@ -87,10 +89,17 @@ func newCmdRig(t *testing.T, installer commodore.Installer, dockEnv map[string]s
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	mux := http.NewServeMux()
-	(&launchorders.Service{Home: r.home, Config: cm, State: st, Ships: func() []ships.Ship { return nil }, Installer: installer}).Routes(mux)
+	(&launchorders.Service{Home: r.home, Config: cm, State: st, Ships: func() []ships.Ship { return nil }, Installer: installer, Latest: r.latestKnown}).Routes(mux)
 	r.srv = httptest.NewServer(mux)
 	t.Cleanup(r.srv.Close)
 	return r
+}
+
+func (r *cmdrig) latestKnown() string {
+	if v := r.latest.Load(); v != nil {
+		return *v
+	}
+	return ""
 }
 
 func (r *cmdrig) identity(fleet, harness string) string {
@@ -340,7 +349,7 @@ func newCmdRigWith(t *testing.T, r *cmdrig, inst commodore.Installer) *cmdrig {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	mux := http.NewServeMux()
-	(&launchorders.Service{Home: r.home, Config: cm, State: st, Ships: func() []ships.Ship { return nil }, Installer: inst}).Routes(mux)
+	(&launchorders.Service{Home: r.home, Config: cm, State: st, Ships: func() []ships.Ship { return nil }, Installer: inst, Latest: r.latestKnown}).Routes(mux)
 	r.srv = httptest.NewServer(mux)
 	t.Cleanup(r.srv.Close)
 	return r
@@ -463,8 +472,8 @@ func TestAFailedUpdateKeepsTheOutdatedState(t *testing.T) {
 	if !reflect.DeepEqual(body["state"], want) {
 		t.Errorf("state = %v, want %v", body["state"], want)
 	}
-	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin update jasonbuffin@jbuffinskills")) {
-		t.Errorf("commands = %v, want the update command", body["commands"])
+	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin marketplace update jbuffinskills", "claude plugin update jasonbuffin@jbuffinskills")) {
+		t.Errorf("commands = %v, want the refresh and update commands", body["commands"])
 	}
 }
 
@@ -749,8 +758,8 @@ func TestAnUpdateThatRanButLeftCommodoreOutdatedAnswersTheCommandsToRunByHand(t 
 	if code != http.StatusOK || body["state"] != "outdated" || body["installed"] != "3.2.0" || body["version"] != "3.2.0" {
 		t.Fatalf("update = %d %v, want 200, still outdated at 3.2.0", code, body)
 	}
-	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin update jasonbuffin@jbuffinskills")) {
-		t.Errorf("commands = %v, want the update command", body["commands"])
+	if !reflect.DeepEqual(body["commands"], r.byHand("claude", "claude plugin marketplace update jbuffinskills", "claude plugin update jasonbuffin@jbuffinskills")) {
+		t.Errorf("commands = %v, want the refresh and update commands", body["commands"])
 	}
 }
 

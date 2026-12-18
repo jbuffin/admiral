@@ -270,7 +270,7 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
       live = false;
     };
   }, [fleet.station, fleet.key, c.routine, item.id]);
-  const v = launchCardView(item, { ships: station ? [] : ships.value, undone, promotedShip });
+  const v = launchCardView(item, { ships: ships.value, station, undone, promotedShip });
   const shipHref = station ? shipPath({ station, session: c.ship }) : v.shipHref;
   const promotedHref = station && v.promotedShip ? shipPath({ station, session: v.promotedShip }) : v.promotedHref;
   const run = async <T,>(act: () => Promise<Result<T>>, then?: (data: T | null) => void) => {
@@ -435,6 +435,11 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
         i.kind === 'reset' || i.kind === 'interrupted' ? (
           <div key={i.id} class="compaction" role="separator">
             <span>{resetLabel(i.text, i.at)}</span>
+          </div>
+        ) : i.kind === 'stall' ? (
+          <div key={i.id} class="convo-card chat-card" role="note">
+            <span class="chat-card-eyebrow">Ship stalled</span>
+            <p class="line">{i.text}</p>
           </div>
         ) : i.kind === 'question' ? (
           <QuestionCard key={i.id} item={i} chat={chat} />

@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // adviseHarness stands in for claude on a judge call: it logs its argv and prompt under
@@ -59,9 +60,7 @@ func newAdviseRig(t *testing.T, mode string, passes []capabilities.ID, env map[s
 	t.Helper()
 	r := &adviseRig{home: t.TempDir(), log: filepath.Join(t.TempDir(), "log"), ship: "saltpaw-ii"}
 	exe := filepath.Join(t.TempDir(), "claude")
-	if err := os.WriteFile(exe, []byte(adviseHarness), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, adviseHarness)
 	e := map[string]string{"ADVISE_LOG": r.log, "ADVISE_MODE": mode, "ADVISE_MARKER": adviseMarker, "ADVISE_REASON": `"stays on the ship's branch"`}
 	for k, v := range env {
 		e[k] = v

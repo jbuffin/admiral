@@ -15,6 +15,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
@@ -259,8 +260,9 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	f.s.tracks["alpha"], f.s.tracks["beta"] = trA, trB
 	f.s.mu.Unlock()
 	ctx, stop := context.WithCancel(f.ctx)
-	defer stop()
-	go f.s.Run(ctx)
+	ran := make(chan struct{})
+	defer func() { stop(); <-ran }()
+	go func() { defer close(ran); f.s.Run(ctx) }()
 
 	_ = exec.Command(f.tmux, "-f", "/dev/null", "-S", a, "kill-server").Run()
 	waitUntil(t, "A's member to be gone", func() bool { return f.set.State(a) == sessionhost.MemberGone })
@@ -353,9 +355,7 @@ func TestSetShipOptionsWritesAFleetShipWhileTheStationIsLost(t *testing.T) {
 		}
 		fake := filepath.Join(short, "faketmux")
 		script := "#!/bin/sh\ncase \"$*\" in *\"" + filepath.Join(short, "tmux.sock") + "\"*) if [ -e \"" + deaf + "\" ]; then echo deaf >&2; exit 1; fi;; esac\nexec \"" + tmux + "\" \"$@\"\n"
-		if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testexe.Write(t, fake, script)
 		return fake
 	})
 	f.ship(t, f.fleetSock("a"), "alpha")

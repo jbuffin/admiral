@@ -119,23 +119,28 @@ func TestAScoutLaunchedThroughTheAPIIsGuardedAndSailsAtItsStop(t *testing.T) {
 	}
 }
 
-// The scout guard has no proof for codex, so a scout on a codex dock is refused at the door.
-func TestAScoutOnACodexDockIsRefusedAndNamesCodex(t *testing.T) {
+// Codex has no scout guard proof, so only the fleet's acceptance of its risks lets a scout launch on it.
+func TestAScoutOnACodexDockNeedsCodexsRisksAccepted(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.proveGuard()
 	w.seedScoutGuard(defaultFleets...)
 	w.writeCue("hook working")
 	w.start()
+	w.withdrawRisks("work", "codex")
 	code, body := w.post(w.scoutLaunch("codex", "scoutrepo"))
-	if code != http.StatusBadRequest || !strings.Contains(strings.ToLower(body), "codex") || !strings.Contains(strings.ToLower(body), "scout") {
-		t.Errorf("POST /api/ships scout on codex = %d %s, want 400 naming codex and the scout", code, body)
+	if code != http.StatusConflict || !strings.Contains(strings.ToLower(body), "codex") {
+		t.Errorf("POST /api/ships scout on codex = %d %s, want 409 naming codex", code, body)
+	}
+	acceptRisks(t, w.home)
+	if ship := w.launch(w.scoutLaunch("codex", "scoutrepo")); w.record(ship.Session).env["ADMIRAL_SCOUT"] == "" {
+		t.Error("the accepted codex scout has no ADMIRAL_SCOUT")
 	}
 }
 
-// admiral crew launch reads ADMIRAL_SCOUT from the scout ship's environment: a boat on a harness with no proven scout guard is
-// refused and a boat on claude is launched.
-func TestACrewBoatFromAScoutNeedsTheScoutGuardOfItsHarness(t *testing.T) {
+// admiral crew launch reads ADMIRAL_SCOUT from the scout ship's environment: a codex boat, with no proven scout guard, needs
+// the fleet's acceptance of codex's risks, and a claude boat does not.
+func TestACrewBoatFromAScoutNeedsTheScoutGuardOrAcceptedRisks(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.proveGuard()
@@ -151,11 +156,15 @@ func TestACrewBoatFromAScoutNeedsTheScoutGuardOfItsHarness(t *testing.T) {
 	dir := w.checkout("boatdir")
 	env := []string{"ADMIRAL_SHIP=" + ship.Session, "ADMIRAL_AUTOPILOT=1", "ADMIRAL_SCOUT=" + scoutDir}
 
-	r := w.admiralWith(cliOpts{env: env}, "crew", "launch", "--dir", dir, "--name", "other", "--harness", "codex", "--", "hi")
+	w.withdrawRisks("work", "codex")
+	codex := []string{"crew", "launch", "--dir", dir, "--name", "other", "--harness", "codex", "--", "hi"}
+	r := w.admiralWith(cliOpts{env: env}, codex...)
 	w.expectExit(r, 1, "a scout's crew boat on codex")
-	if !strings.Contains(strings.ToLower(r.stderr), "scout") {
-		t.Errorf("stderr = %q, want it to say the scout guard is not proven for codex", r.stderr)
+	if msg := strings.ToLower(r.stderr); !strings.Contains(msg, "scout") || !strings.Contains(msg, "codex") {
+		t.Errorf("stderr = %q, want it to refuse the scout's codex boat", r.stderr)
 	}
+	acceptRisks(t, w.home)
+	w.expectExit(w.admiralWith(cliOpts{env: env}, codex...), 0, "a scout's crew boat on an accepted codex")
 	w.expectExit(w.admiralWith(cliOpts{env: env}, "crew", "launch", "--dir", dir, "--name", "mate", "--", "hi"), 0, "a scout's crew boat on claude")
 }
 

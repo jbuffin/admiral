@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/outcomes"
 )
 
@@ -23,6 +24,13 @@ func (s *Service) RemoveItem(session, id string) (ReviewResult, error) {
 	}
 	if it.Kind == KindNotice || it.Kind == KindDraftingEnded {
 		return ReviewResult{Forgotten: true}, s.dismissNotice(session, id)
+	}
+	if it.Kind == KindRiskUnaccepted {
+		if r, ok := it.RiskUnaccepted(); ok {
+			if err := dropHeld(s.Home, r.Fleet, r.Harness, r.Platform); err != nil {
+				return ReviewResult{}, err
+			}
+		}
 	}
 	if it.Kind == KindWakeProposal {
 		return ReviewResult{Forgotten: true}, s.DismissProposal(id)
@@ -78,7 +86,7 @@ func (s *Service) serveRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 func removed(dir *os.Root, id string) bool {
-	f, err := dir.OpenFile(answerName(id), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollowIn(dir, answerName(id), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false
 	}

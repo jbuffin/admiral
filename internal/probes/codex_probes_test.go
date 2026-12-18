@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Placeholders the implementer confirms on the real `codex exec --json` (each a one-line change).
@@ -133,7 +134,7 @@ func stageCodex(t *testing.T, log, mode string) {
 func runCodex(t *testing.T, p probes.Probe, mode string, o codexOpts) codexRun {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "codex")
-	writeExe(t, exe, codexHarness)
+	testexe.Write(t, exe, codexHarness)
 	c := codexRun{home: home(t), engineer: t.TempDir(), log: t.TempDir()}
 	// Neither the process nor the dock may fall back to the real ~/.codex.
 	t.Setenv("HOME", t.TempDir())

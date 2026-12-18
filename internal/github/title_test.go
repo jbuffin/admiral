@@ -5,15 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func scriptGH(t *testing.T, answer string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "gh")
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo fake-token-work-2; exit 0; fi\nprintf '%s' '" + answer + "'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, script)
 	return bin
 }
 
@@ -22,9 +22,7 @@ func scriptGHExit(t *testing.T, answer string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "gh")
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo fake-token-work-2; exit 0; fi\nprintf '%s' '" + answer + "'\nexit 1\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, script)
 	return bin
 }
 

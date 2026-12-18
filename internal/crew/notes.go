@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 const noteCap = 30
@@ -75,7 +77,7 @@ func readNoteFile(path, rel string) ([]string, *memoryProblem) {
 	if !info.Mode().IsRegular() {
 		return nil, &memoryProblem{"memory-unreadable", rel + " is not a regular file, skipped"}
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollow(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	var raw []byte
 	if err == nil {
 		defer f.Close()

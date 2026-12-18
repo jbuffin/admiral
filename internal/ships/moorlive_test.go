@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -173,6 +174,7 @@ func (r *liveRig) mooredFile() string { return filepath.Join(r.home, "moored", "
 // events is every outcome line of the ship, in the order written.
 func (r *liveRig) events(t *testing.T) []map[string]any {
 	t.Helper()
+	r.s.Outcomes.Flush()
 	files, _ := filepath.Glob(filepath.Join(r.home, "outcomes", "*.jsonl"))
 	var out []map[string]any
 	for _, p := range files {
@@ -245,7 +247,7 @@ func (r *liveRig) wantMooredLog(t *testing.T) {
 func TestOpenPRsListsTheReportPRsThatGitHubConfirmsOpenAndAsksOnlyWhenTheReportChanges(t *testing.T) {
 	t.Parallel()
 	r := newLiveRig(t, false)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	if s, raw, ok := r.wire(t); !ok || s.OpenPRs != nil || raw["open_prs"] != nil {
 		t.Fatalf("ship before any report = %+v, want no open_prs", raw)
 	}
@@ -289,7 +291,7 @@ func TestListingShipsNeverAsksGitHubForTheOpenPRs(t *testing.T) {
 func TestAShipMoorsWhenItsTurnEndsWithADoneReportAndAnOpenPR(t *testing.T) {
 	t.Parallel()
 	r := newLiveRig(t, false)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done", livePR7)
 	waitUntil(t, "GitHub to confirm the PR", func() bool { s, _, _ := r.wire(t); return len(s.OpenPRs) == 1 })
@@ -321,7 +323,7 @@ func TestAShipThatIsNotDoneWithOpenPRsStaysLive(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := newLiveRig(t, false)
 			r.gh.set(c.open, nil)
-			go r.s.Run(r.ctx)
+			tmuxtest.Go(t, r.s.Run)
 			r.writeReport(t, c.result, c.prs...)
 			if c.wantOpen {
 				waitUntil(t, "GitHub to confirm the PR", func() bool { s, _, _ := r.wire(t); return len(s.OpenPRs) == 1 })
@@ -350,7 +352,7 @@ func contains(l []string, s string) bool {
 func TestAReturningShipIsStoppedNotMooredWhenItsCleanUpTurnEnds(t *testing.T) {
 	t.Parallel()
 	r := newLiveRig(t, false)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done", livePR7)
 	waitUntil(t, "GitHub to confirm the PR", func() bool { s, _, _ := r.wire(t); return len(s.OpenPRs) == 1 })
@@ -378,7 +380,7 @@ func TestAWokenShipThatMoorsLogsItsRoundMooredNotAnchored(t *testing.T) {
 		moors func(t *testing.T, r *liveRig)
 	}{
 		{"a done report at the end of its turn", func(t *testing.T, r *liveRig) {
-			go r.s.Run(r.ctx)
+			tmuxtest.Go(t, r.s.Run)
 			r.writeReport(t, "done", livePR7)
 			r.turn(t, "needs_you", "stop")
 		}},
@@ -508,7 +510,7 @@ func TestADoneShipWhoseRecordCannotBeWrittenStaysLive(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(r.home, "moored"), []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.writeReport(t, "done", livePR7)
 	waitUntil(t, "GitHub to confirm the PR", func() bool { s, _, _ := r.wire(t); return len(s.OpenPRs) == 1 })
 	r.turn(t, "needs_you", "stop")
@@ -553,7 +555,7 @@ func TestADoneShipWhoseGitHubCheckFailedMoorsOnceGitHubAnswersWithTheReportUncha
 	r := newLiveRig(t, false)
 	r.s.MoorRetry, r.s.OpenRetryFirst = 200*time.Millisecond, 100*time.Millisecond
 	r.gh.set(nil, errors.New("gh is down"))
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.writeReport(t, "done", livePR7)
 	waitUntil(t, "GitHub to be asked", func() bool { return r.gh.asked() > 0 })
 	r.turn(t, "needs_you", "stop")

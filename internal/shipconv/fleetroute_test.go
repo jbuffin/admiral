@@ -79,6 +79,7 @@ func newFleetRig(t *testing.T) *fleetRig {
 	r.tmuxRun(t, "set", "-p", "-t", r.shipPane, "@admiral-transcript", "/x/a.jsonl")
 	r.tmuxRun(t, "set", "-p", "-t", r.shipPane, "@admiral-codex-socket", "/x/codex.sock")
 	r.tmuxRun(t, "set", "-p", "-t", r.crewPane, "@admiral-crew-transcript", "/x/scout.jsonl")
+	r.tmuxRun(t, "set", "-p", "-t", r.crewPane, "@admiral-codex-socket", "/x/scout.sock")
 
 	row := sessionhost.Session{Name: "alpha", Socket: r.sock, PaneID: r.shipPane, Options: map[string]string{"name": "alpha", "fleet": "work", "harness": "codex"},
 		Crew: []sessionhost.Crew{{Session: "alpha", Name: "scout", Harness: "claude", PaneID: r.crewPane}}}
@@ -109,10 +110,21 @@ func TestAFleetCodexShipsLiveSocketIsReadFromItsOwnServer(t *testing.T) {
 	t.Parallel()
 	r := newFleetRig(t)
 
-	sock, startCmd := r.svc.socketOf(ships.Ship{Session: "alpha", Harness: "codex"})
+	sock, startCmd := r.svc.socketOf(ships.Ship{Session: "alpha", Harness: "codex"}, "")
 
 	if sock != "/x/codex.sock" || startCmd == "" {
 		t.Errorf("socketOf = %q, %q; want the pane's codex socket and start command read on the fleet server", sock, startCmd)
+	}
+}
+
+func TestACrewBoatsLiveSocketIsReadFromItsOwnPane(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+
+	sock, startCmd := r.svc.socketOf(ships.Ship{Session: "alpha", Fleet: "work", Harness: "codex"}, "scout")
+
+	if sock != "/x/scout.sock" || startCmd == "" {
+		t.Errorf("socketOf = %q, %q; want the boat pane's codex socket and start command, not the ship's", sock, startCmd)
 	}
 }
 

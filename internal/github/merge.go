@@ -56,9 +56,13 @@ func (c *Client) DefaultMergeMethod(ctx context.Context, nameWithOwner string) (
 	return "", fmt.Errorf("default merge method lookup failed: GitHub answered %q", body.Data.Repository.Method)
 }
 
-// MergePR runs `gh pr merge URL --METHOD`: no --admin and no --auto, so it merges only what GitHub lets through now.
-func (c *Client) MergePR(ctx context.Context, url, method string) error {
-	return c.merge(ctx, "", nil, []string{"pr", "merge", url, "--" + method}, method)
+// MergePR runs `gh pr merge URL --METHOD --match-head-commit HEAD`: no --admin and no --auto, so GitHub merges only what it
+// lets through now, and only the head that was checked.
+func (c *Client) MergePR(ctx context.Context, url, method, head string) error {
+	if head == "" { // dropping the flag would merge whatever the head has become
+		return errors.New("GitHub gave no head commit for the pull request, so it is not merged")
+	}
+	return c.merge(ctx, "", nil, []string{"pr", "merge", url, "--" + method, "--match-head-commit", head}, method)
 }
 
 // UpdateBranch runs `gh pr update-branch URL`: the merge method, no --rebase, so the head keeps its commits.

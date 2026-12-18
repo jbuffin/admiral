@@ -125,7 +125,7 @@ type Ship struct {
 	Round int `json:"-"`
 	// Scout is set on a scout: an autopilot ship that changes nothing and ends by itself.
 	Scout bool `json:"scout,omitempty"`
-	// AutoMerge says Admiral merges the ship's pull request once GitHub allows it.
+	// AutoMerge says Admiral merges the ship's pull request once GitHub allows it and no check is failing or running.
 	AutoMerge bool `json:"auto_merge"`
 	// SkillKind is `commodore` on a Commodore ship, `skill` on one running a named skill and `none` on one with no skill; a moored ship carries its record's. It is omitted when the ship has none.
 	SkillKind string `json:"skill_kind,omitempty"`
@@ -179,12 +179,24 @@ type FollowingCard struct {
 type Service struct {
 	// StationID is this Admiral's station ID; empty when it has no station identity.
 	StationID string
+	// SeeShips, when set, gets this station's sessions on each observe pass.
+	SeeShips func([]sessionhost.Session)
+	// RiskAccepted says whether this station's acceptance counts for the fleet's harness, and on which platform; nil refuses Codex and Copilot.
+	RiskAccepted func(fleet, harness string) (platform string, counts bool, err error)
+	// HeldWanted says a held launch's campaign child or commitment is still open; nil means every one is.
+	HeldWanted func(req launcher.Request) bool
+	// riskNow is the clock a held launch is stamped by; nil is time.Now.
+	riskNow func() time.Time
 	// StationOf is the paired station making a request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
 	PostFollowingCard func(fleet string, c FollowingCard) error
 	// PostLaunchLine puts a chat launch's line in its fleet's chat; nil posts nothing.
 	PostLaunchLine func(fleet string, l LaunchLine) error
+	// PostStallLine puts the line for a stalled ship Admiral gave up on in its fleet's chat; nil posts nothing.
+	PostStallLine func(fleet string, l StallLine) error
+	// boatReads holds each boat's settled launchRead, since the list is rebuilt on every host event.
+	boatReads sync.Map
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
 	// returning holds the ships a Return to port step is running for.
@@ -197,10 +209,12 @@ type Service struct {
 	drafters sync.Map
 	// FollowDrafted follows the campaign a drafting ship of the fleet filed and returns its id and the title Admiral read; its error is the reason it was refused and is shown on the ship.
 	FollowDrafted func(fleet, ref string) (id, title string, err error)
-	Host          sessionhost.SessionHost
-	Launcher      *launcher.Launcher
-	State         *state.Store
-	Hub           *server.Hub
+	// Ended is told of a ship, or with a boat's name of a crew boat, that a request ended, before the response; nil tells nobody.
+	Ended    func(session, crew string)
+	Host     sessionhost.SessionHost
+	Launcher *launcher.Launcher
+	State    *state.Store
+	Hub      *server.Hub
 	// MergeGuard wraps the Merge route with its token check; with none the route refuses everything.
 	MergeGuard func(http.Handler) http.Handler
 	// CampaignAutoMerge gives the ids of a fleet's open campaign commitments with auto-merge on; nil means none.
@@ -231,6 +245,7 @@ type Service struct {
 	msgMu      sync.Mutex             // orders the check of a message's limits with its record
 	unposted   sync.Map               // ids of AdmiralBot's messages the chat doesn't have yet
 	msgSent    map[string][]time.Time // by fleet and session: AdmiralBot's messages of the last hour; under msgMu
+	stalls     map[string]*stall      // by session; only Run touches it
 	// delivering holds the ships a message is being typed into; deliverErrs each one's last logged failure.
 	delivering  sync.Map
 	deliverErrs sync.Map
@@ -313,9 +328,11 @@ type Service struct {
 	// admitMu is held from an autopilot launch's cap check until its ship is launched,
 	// so two cannot both see the last free slot. Interactive launches never take it.
 	admitMu sync.Mutex
-	pass    sync.Mutex        // one observe at a time
-	mu      sync.Mutex        // guards tracks and what they point to
-	tracks  map[string]*track // the ships the log follows, by session
+	// replayMu lets one Accept at a time replay held launches, so each starts at most once.
+	replayMu sync.Mutex
+	pass     sync.Mutex        // one observe at a time
+	mu       sync.Mutex        // guards tracks and what they point to
+	tracks   map[string]*track // the ships the log follows, by session
 	// launching: a name is not known before Launch returns, so removeShipFiles
 	// keeps the files while any launch is under way.
 	launching   int
@@ -390,6 +407,7 @@ const NotKnownMsg = "ships are not known yet"
 
 func (s *Service) ship(sess sessionhost.Session) Ship {
 	sh := FromSession(sess, time.Now())
+	s.launchedConversations(sess.Name, sh.Crew)
 	sh.Station = s.StationID
 	sh.AutoMerge = s.State.AutoMerge(sess.Name)
 	if s.Launcher != nil {
@@ -399,7 +417,7 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if sh.HandRefusal == "" && sh.SkillKind != "commodore" && sh.Status != StatusAnchored && sh.Status != StatusSailingOff {
 		sh.HandRefusal = s.handNoCommodore(sh.Fleet, sh.Harness, sh.Dir)
 	}
-	sh.OriginRepo = s.originRepo(checkoutOf(sh))
+	sh.OriginRepo = s.originRepo(CheckoutOf(sh))
 	s.showDrafting(&sh)
 	if sh.Status == StatusNeedsYou {
 		// The track's Since is set in the same pass as its status; before that
@@ -462,7 +480,7 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 	sh := Ship{Session: session, Name: o["name"], Fleet: o["fleet"], FleetName: o["fleet-name"],
 		FleetColor: o["fleet-color"], Harness: o["harness"], Dir: o["dir"], Repo: filepath.Base(o["dir"]),
 		Source: o["source"], Panel: o["panel"], Title: o["title"], URL: o["url"], Link: o["link"], Titled: o["titled"] != "", OrderID: o["order"], Launched: o["launched"], FirstLaunched: firstLaunched(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"], Scout: o["scout"] != "", PromptKey: o["prompt-key"], Round: roundOf(o), Status: status(sess, now), Returning: o[sessionhost.OptReturning] != "",
-		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"], HandRefusal: handNotClaude(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
+		Handing: o[sessionhost.OptHanding] != "", OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"], HandRefusal: handHarnessRefusal(session, o["harness"]), HandFailed: o[sessionhost.OptHandFailed], SkillKind: o["skill-kind"]}
 	if o["local-only"] != "" {
 		// The option only says the ship has a worktree: the name is Admiral's own, never text a ship could set.
 		sh.LocalOnly = true
@@ -688,6 +706,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.finishLocal(ctx)
 		s.sailOff(ctx, sailing)
 		s.advanceMessages() // after the steps that moor or finish a ship, which win over a message
+		s.advanceStalls()
 		if gone {
 			s.keep()
 		}
@@ -736,25 +755,44 @@ func (s *Service) bell(ctx context.Context, ev sessionhost.Event) {
 	}
 }
 
-// Asking puts a Codex ship at needs_you with the bell's reason while its server waits on a question, and back to
-// working once it does not. Only a pane the hooks have not put at needs_you for something else is written, and only
-// the observer's own mark is cleared.
-func (s *Service) Asking(session string, asking bool) {
+// Asking puts a Codex ship or crew boat (crew empty for the ship) at needs_you with the bell's reason while its server
+// waits on a question, and back to working once it does not. Only a pane the hooks have not put at needs_you for
+// something else is written, and only the observer's own mark is cleared.
+func (s *Service) Asking(session, crew string, asking bool) {
 	sess, ok := s.find(session)
-	if !ok || sess.Options["harness"] != "codex" || sess.PaneDead {
+	if !ok {
+		return
+	}
+	harness, dead, state, reason, boatPane := sess.Options["harness"], sess.PaneDead, sess.State, sess.Reason, ""
+	if crew != "" {
+		i := slices.IndexFunc(sess.Crew, func(c sessionhost.Crew) bool { return c.Name == crew })
+		if i < 0 {
+			return
+		}
+		b := sess.Crew[i]
+		harness, dead, state, reason, boatPane = b.Harness, b.State == sessionhost.CrewAnchored, b.State, b.Reason, b.PaneID
+	}
+	if harness != "codex" || dead {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	mark := func(state, reason string) {
+		var err error
+		if crew == "" {
+			err = s.setShipState(ctx, session, state, reason)
+		} else {
+			err = s.setPaneState(ctx, boatPane, state, reason)
+		}
+		if err == nil {
+			_ = s.Host.SyncSession(ctx, session)
+		}
+	}
 	switch {
-	case asking && sess.State != "needs_you":
-		if s.setShipNeedsYou(ctx, session, "bell") == nil {
-			_ = s.Host.SyncSession(ctx, session)
-		}
-	case !asking && sess.State == "needs_you" && sess.Reason == "bell":
-		if s.setShipWorking(ctx, session) == nil {
-			_ = s.Host.SyncSession(ctx, session)
-		}
+	case asking && state != "needs_you":
+		mark("needs_you", "bell")
+	case !asking && state == "needs_you" && reason == "bell":
+		mark("working", "")
 	}
 }
 
@@ -854,6 +892,16 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// writeRefusal answers a refused launch or resume with its body, so a client can act on the cause.
+func writeRefusal(w http.ResponseWriter, r *http.Request, lerr *launcher.Error) {
+	body := lerr.Body()
+	// The session would name a ship AdmiralBot is told only the fleet of.
+	if _, ok := actor.FleetOf(r.Context()); ok {
+		delete(body, "held_by")
+	}
+	writeJSON(w, lerr.Status, body)
+}
+
 func (s *Service) serveList(w http.ResponseWriter, r *http.Request) {
 	// home says whose ships these are, for the commands that find a server by port.
 	list := s.List()
@@ -920,6 +968,9 @@ func (s *Service) scoutGate(fleet config.Fleet, req launcher.Request) error {
 // for an autopilot launch until LaunchOrder returns.
 func (s *Service) admit(req launcher.Request) (release func(), lerr *launcher.Error) {
 	release = func() {}
+	if lerr := s.riskGate(req); lerr != nil {
+		return release, lerr
+	}
 	cfg := s.Launcher.Config()
 	if req.Unattended {
 		if hold, held := s.QuotaHold(req.Fleet, req.Harness); held {
@@ -986,6 +1037,14 @@ func needsHost(req launcher.Request) bool {
 // LaunchOrder serves hand launches and autopilot alike, so the refusal rules
 // cannot drift. A source's order launches with the source's text, whatever the request holds.
 func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
+	got, lerr := s.launchOrder(req)
+	if lerr == nil {
+		s.settleHeld(req)
+	}
+	return got, lerr
+}
+
+func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	// Another station's order arrives resolved, and its holds are that station's.
 	theirs := req.OrderStation != ""
 	if theirs && req.Order != nil {
@@ -1216,11 +1275,11 @@ func routineHeld(holder string) *launcher.Error {
 }
 
 func commitmentHeld(holder string) *launcher.Error {
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this commitment's ship is still here (" + holder + ")"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this commitment's ship is still here (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 }
 
 func chatHeld(holder string) *launcher.Error {
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this chat message already has a ship (" + holder + ")"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this chat message already has a ship (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 }
 
 // orderRefused is the 409 for an order that already has a ship; a slice's refusal names the ship holding its issues.
@@ -1237,13 +1296,13 @@ func (s *Service) orderRefused(req launcher.Request, key OrderKey) *launcher.Err
 	}
 	for _, sh := range all {
 		if sh.Source == key.Source && sh.OrderID == key.OrderID && sh.OrderStation == "" {
-			return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holderOf(req, sh) + ")"}
+			return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holderOf(req, sh) + ")", Cause: launcher.CauseAlreadyLaunched}
 		}
 	}
 	if holder, held := s.orderElsewhere(key); held {
-		return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holder + ")"}
+		return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (" + holder + ")", Cause: launcher.CauseAlreadyLaunched}
 	}
-	return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (a launch in flight)"}
+	return &launcher.Error{Status: http.StatusConflict, Msg: "this order already has a ship (a launch in flight)", Cause: launcher.CauseAlreadyLaunched}
 }
 
 // lockChat takes the in-flight hold on a chat key; when another launch has it, ok is false and holder names it.
@@ -1533,7 +1592,14 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 	_ = s.Host.Sync(ctx)
 	s.keep()
 	s.broadcast()
+	s.tellEnded(session, "")
 	writeJSON(w, http.StatusOK, map[string]any{"dismissed": session})
+}
+
+func (s *Service) tellEnded(session, crew string) {
+	if s.Ended != nil {
+		s.Ended(session, crew)
+	}
 }
 
 // No other record of a ship comes before `launched`.

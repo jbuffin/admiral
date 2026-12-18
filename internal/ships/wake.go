@@ -407,7 +407,7 @@ func (s *Service) serveWake(w http.ResponseWriter, r *http.Request) {
 	}
 	got, lerr := s.Wake(r.Context(), r.PathValue("session"), body.Text)
 	if lerr != nil {
-		writeError(w, lerr.Status, lerr.Msg)
+		writeRefusal(w, r, lerr)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
@@ -592,7 +592,7 @@ func (s *Service) serveAnswerAll(w http.ResponseWriter, r *http.Request, rec moo
 	}
 	got, lerr := s.answerAll(r.Context(), rec.Session, st)
 	if lerr != nil {
-		writeError(w, lerr.Status, lerr.Msg)
+		writeRefusal(w, r, lerr)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
@@ -628,7 +628,7 @@ func (s *Service) serveAnswerReview(w http.ResponseWriter, r *http.Request) {
 	}
 	got, lerr := s.answerReview(r.Context(), session, body.PR)
 	if lerr != nil {
-		writeError(w, lerr.Status, lerr.Msg)
+		writeRefusal(w, r, lerr)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
@@ -664,7 +664,7 @@ func (s *Service) serveRereview(w http.ResponseWriter, r *http.Request) {
 	}
 	got, lerr := s.Rereview(r.Context(), r.PathValue("session"), body.URL)
 	if lerr != nil {
-		writeError(w, lerr.Status, lerr.Msg)
+		writeRefusal(w, r, lerr)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})

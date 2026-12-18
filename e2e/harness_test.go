@@ -277,26 +277,37 @@ func init() {
 	}
 }
 
-// hermeticEnv is the test process's environment with the engineer's HOME
-// replaced by a temp directory and their harness identity variables dropped.
-// A value a test set itself (t.Setenv) passes through.
+// hermeticEnv is the test process's environment with the engineer's HOME replaced by a temp directory, and their
+// harness identity variables and every ADMIRAL_ variable dropped. A HOME or identity variable a test set itself
+// (t.Setenv) passes through.
 func hermeticEnv(t *testing.T) []string {
 	t.Helper()
-	drop := map[string]bool{}
+	return hermeticEnvFrom(t, os.Environ())
+}
+
+// hermeticEnvFrom is hermeticEnv over a host environment of the caller's.
+func hermeticEnvFrom(t *testing.T, host []string) []string {
+	t.Helper()
+	had := map[string]string{}
+	for _, kv := range host {
+		k, v, _ := strings.Cut(kv, "=")
+		had[k] = v
+	}
+	drop := map[string]bool{"HOME": had["HOME"] == userHome || had["HOME"] == ""}
 	for _, k := range identityVars {
-		if os.Getenv(k) == userIdentity[k] {
+		if had[k] == userIdentity[k] {
 			drop[k] = true
 		}
 	}
 	var env []string
-	for _, kv := range os.Environ() {
+	for _, kv := range host {
 		k, _, _ := strings.Cut(kv, "=")
-		if drop[k] || (k == "HOME" && os.Getenv("HOME") == userHome) {
+		if drop[k] || strings.HasPrefix(k, "ADMIRAL_") {
 			continue
 		}
 		env = append(env, kv)
 	}
-	if os.Getenv("HOME") == userHome {
+	if drop["HOME"] {
 		env = append(env, "HOME="+t.TempDir())
 	}
 	return append(env, fastDelays...)
@@ -305,6 +316,7 @@ func hermeticEnv(t *testing.T) []string {
 func startAdmiral(t *testing.T, home, listen string, env ...string) *instance {
 	t.Helper()
 	expectNoMigration(t, home)
+	acceptRisks(t, home)
 	return startWithRetry(t, listen, func(listen string) (*instance, bool) { return startAdmiralOnce(t, home, listen, env) })
 }
 

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -196,7 +197,7 @@ func TestAShipOnAStackOfOnlyTheViewersLayersMoorsCarryingThemWhenItsReportListsN
 	r.gh.stacks = map[string][]string{"acme/widgets/12": {stackL1, stackL2}}
 	r.mine(stackL1)
 	r.mine(stackL2)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done")
 	waitUntil(t, "the poll to carry both layers", func() bool { r.poll(); return len(r.prs(t)) == 2 })
@@ -221,7 +222,7 @@ func TestAShipOnAMixedStackMoorsCarryingEveryLayerAndReviewingOnlyTheOthers(t *t
 	r.others(stackL1)
 	r.mine(stackL2)
 	r.others(stackL3)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done")
 	waitUntil(t, "the poll to carry all three layers", func() bool { r.poll(); return len(r.prs(t)) == 3 })
@@ -292,7 +293,7 @@ func TestAReviewingShipMoorsWhenItsTurnEndsDoneWithAReportThatListsNoPRs(t *test
 	t.Parallel()
 	r := newReviewingRig(t, livePR7)
 	r.others(livePR7)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done")
 	waitUntil(t, "the poll to carry the reviewed PR", func() bool { r.poll(); return len(r.prs(t)) == 1 })
@@ -313,7 +314,7 @@ func TestAReviewingShipMoorsItsReviewedPRsBeforeTheOnesItsReportListsWithoutDupl
 	t.Parallel()
 	r := newReviewingRig(t, livePR7)
 	r.others(livePR7)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done", livePR9, livePR7)
 	waitUntil(t, "the poll to carry the reviewed PR", func() bool { r.poll(); return len(r.prs(t)) >= 1 })
@@ -331,7 +332,7 @@ func TestAFreeTextShipWithADoneReportThatListsNoPRsStaysLive(t *testing.T) {
 	t.Parallel()
 	r := newReviewingRig(t, "")
 	r.others(livePR7)
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done")
 	r.turn(t, "needs_you", "stop")
@@ -359,7 +360,7 @@ func TestAShipCarryingAPrintedOwnPRWithADoneReportThatListsNoPRsIsNotMoored(t *t
 				t.Fatal(err)
 			}
 			r.gh.pollGitHub.set(livePR7, moor.Status{State: "OPEN", Author: viewer, Viewer: viewer, CreatedAt: launched.Add(time.Minute)})
-			go r.s.Run(r.ctx)
+			tmuxtest.Go(t, r.s.Run)
 			r.turn(t, "working", "")
 			waitUntil(t, "the poll to carry the printed PR", func() bool { r.poll(); return len(r.prs(t)) == 1 })
 			r.writeReport(t, "done")

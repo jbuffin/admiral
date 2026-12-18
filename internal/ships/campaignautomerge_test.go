@@ -149,6 +149,30 @@ func TestAutoMergeCampaignLandsNoPullRequestTheChildDidNotOpen(t *testing.T) {
 	wantMerges(t, g, "pr "+eight+" squash")
 }
 
+func TestAutoMergeCampaignHoldsAChildWhoseChecksAreNotPassed(t *testing.T) {
+	t.Parallel()
+	for name, held := range map[string]moor.Status{
+		"a check failing":       withChecks("FAILURE", "UNSTABLE"),
+		"a check still running": withChecks("PENDING", "CLEAN"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, g, _ := campaignRig(t, onCommitment)
+			g.set(prSeven, held)
+			g.set(prNine, ownStatus())
+			f.moorFor(t, "Nelson", campaignChild(onCommitment), prSeven)
+			f.moorFor(t, "Control", campaignChild(onCommitment), prNine)
+
+			f.poll()
+			wantMerges(t, g, "pr "+prNine+" squash")
+
+			g.set(prSeven, ownStatus())
+			g.set(prNine, ownPending()) // the fake leaves a merged PR open
+			f.poll()
+			wantMerges(t, g, "pr "+prNine+" squash", "pr "+prSeven+" squash")
+		})
+	}
+}
+
 // The record's key comes from a session option the ship itself can set.
 func TestAutoMergeCampaignIgnoresAKeyTheShipClaimsForItself(t *testing.T) {
 	t.Parallel()

@@ -83,7 +83,7 @@ func TestTheTabsPlaceAndRenameForYou(t *testing.T) {
 func TestSettingsGiveEachViewEntryItsEffectiveID(t *testing.T) {
 	f := newServiceFixture(t, viewsConfig(`[`+builtinViewEntries+`,{"title":"Bugs","query":"is:open label:bug"},`+
 		`{"title":"bugs","query":"is:open label:bug is:pr"},{"title":"Review requested","query":"is:open"},`+
-		`{"id":"stale-id","title":"Docs","query":"is:open label:docs"},{"title":"No query"}]`))
+		`{"id":"kept-id","title":"Docs","query":"is:open label:docs"},{"id":"Not a slug","title":"Guides","query":"is:open label:guide"},{"title":"No query"}]`))
 	code, body := f.do(http.MethodGet, "/gh/settings", nil)
 	if code != http.StatusOK {
 		t.Fatalf("GET settings = %d %s", code, body)
@@ -100,11 +100,11 @@ func TestSettingsGiveEachViewEntryItsEffectiveID(t *testing.T) {
 	for _, v := range got.Settings.Views {
 		ids = append(ids, v["id"])
 	}
-	want := []any{"for-you", "assigned-to-me", "review-requested", "my-prs", "bugs", "bugs-2", "review-requested-2", "docs", nil}
+	want := []any{"for-you", "assigned-to-me", "review-requested", "my-prs", "bugs", "bugs-2", "review-requested-2", "kept-id", "guides", nil}
 	if !reflect.DeepEqual(ids, want) {
-		t.Errorf("ids = %v, want %v: a custom view's slug takes -2 after a built-in's or an earlier id, a stored id is ignored, and an entry that is no view has none", ids, want)
+		t.Errorf("ids = %v, want %v: a custom view's slug takes -2 after a built-in's or an earlier id, a stored id that is a slug is kept and one that is not is ignored, and an entry that is no view has none", ids, want)
 	}
-	sameJSON(t, "stored settings", f.stored("gh"), `{"views":[`+builtinViewEntries+`,{"title":"Bugs","query":"is:open label:bug"},{"title":"bugs","query":"is:open label:bug is:pr"},{"title":"Review requested","query":"is:open"},{"id":"stale-id","title":"Docs","query":"is:open label:docs"},{"title":"No query"}]}`)
+	sameJSON(t, "stored settings", f.stored("gh"), `{"views":[`+builtinViewEntries+`,{"title":"Bugs","query":"is:open label:bug"},{"title":"bugs","query":"is:open label:bug is:pr"},{"title":"Review requested","query":"is:open"},{"id":"kept-id","title":"Docs","query":"is:open label:docs"},{"id":"Not a slug","title":"Guides","query":"is:open label:guide"},{"title":"No query"}]}`)
 }
 
 func TestTheReposRouteListsWhatRoutesToTheSourcesFleet(t *testing.T) {

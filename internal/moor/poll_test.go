@@ -47,7 +47,7 @@ func TestViewServesTheChipsOfAnOpenPR(t *testing.T) {
 		"approved and green with no merge state yet": {Status{State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE"}, true,
 			PR{URL: url, State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeReasons: []string{"unknown"}}},
 		"mergeable unknown is no conflict": {Status{State: "OPEN", Review: "APPROVED", Checks: "PENDING", Mergeable: "UNKNOWN"}, true,
-			PR{URL: url, State: "OPEN", Review: "APPROVED", Checks: "PENDING", Mergeable: "UNKNOWN", MergeReasons: []string{"unknown"}}},
+			PR{URL: url, State: "OPEN", Review: "APPROVED", Checks: "PENDING", Mergeable: "UNKNOWN", MergeReasons: []string{"checks_pending", "unknown"}}},
 		"a merged PR serves no conflicts": {Status{State: "MERGED", Mergeable: "CONFLICTING"}, true,
 			PR{URL: url, State: "MERGED", Mergeable: "CONFLICTING"}},
 		"a closed PR serves no conflicts": {Status{State: "CLOSED", Mergeable: "CONFLICTING"}, true,
@@ -109,14 +109,13 @@ func TestEndReasonSaysWhyEveryPRIsDone(t *testing.T) {
 	}
 }
 
-func TestViewReadsAPRReadyExactlyWhenGitHubWouldLetItMerge(t *testing.T) {
+func TestViewReadsAPRReadyExactlyWhenItMeetsAdmiralsMergeBar(t *testing.T) {
 	const url = "https://github.com/acme/widgets/pull/7"
 	for name, st := range map[string]Status{
-		"clean and approved":                    {State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeState: "CLEAN"},
-		"clean with no review asked for":        {State: "OPEN", Review: "", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeState: "CLEAN"},
-		"clean with no checks":                  {State: "OPEN", Mergeable: "MERGEABLE", MergeState: "CLEAN"},
-		"a check the base does not require red": {State: "OPEN", Checks: "FAILURE", Mergeable: "MERGEABLE", MergeState: "UNSTABLE"},
-		"pre-receive hooks":                     {State: "OPEN", Mergeable: "MERGEABLE", MergeState: "HAS_HOOKS"},
+		"clean and approved":             {State: "OPEN", Review: "APPROVED", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeState: "CLEAN"},
+		"clean with no review asked for": {State: "OPEN", Review: "", Checks: "SUCCESS", Mergeable: "MERGEABLE", MergeState: "CLEAN"},
+		"clean with no checks":           {State: "OPEN", Mergeable: "MERGEABLE", MergeState: "CLEAN"},
+		"pre-receive hooks":              {State: "OPEN", Mergeable: "MERGEABLE", MergeState: "HAS_HOOKS"},
 	} {
 		t.Run("ready: "+name, func(t *testing.T) {
 			if got := View(url, st, true); !got.Ready {
@@ -126,16 +125,18 @@ func TestViewReadsAPRReadyExactlyWhenGitHubWouldLetItMerge(t *testing.T) {
 	}
 	clean := Status{State: "OPEN", Mergeable: "MERGEABLE", MergeState: "CLEAN"}
 	for name, mod := range map[string]func(*Status){
-		"merged":                      func(s *Status) { s.State = "MERGED" },
-		"closed":                      func(s *Status) { s.State = "CLOSED" },
-		"mergeable unknown":           func(s *Status) { s.Mergeable = "UNKNOWN" },
-		"conflicting":                 func(s *Status) { s.Mergeable = "CONFLICTING" },
-		"blocked by a required rule":  func(s *Status) { s.MergeState = "BLOCKED" },
-		"behind a base that needs it": func(s *Status) { s.MergeState = "BEHIND" },
-		"dirty":                       func(s *Status) { s.MergeState = "DIRTY" },
-		"draft":                       func(s *Status) { s.MergeState = "DRAFT" },
-		"merge state unknown":         func(s *Status) { s.MergeState = "UNKNOWN" },
-		"no merge state":              func(s *Status) { s.MergeState = "" },
+		"merged":                                func(s *Status) { s.State = "MERGED" },
+		"closed":                                func(s *Status) { s.State = "CLOSED" },
+		"mergeable unknown":                     func(s *Status) { s.Mergeable = "UNKNOWN" },
+		"conflicting":                           func(s *Status) { s.Mergeable = "CONFLICTING" },
+		"blocked by a required rule":            func(s *Status) { s.MergeState = "BLOCKED" },
+		"behind a base that needs it":           func(s *Status) { s.MergeState = "BEHIND" },
+		"dirty":                                 func(s *Status) { s.MergeState = "DIRTY" },
+		"draft":                                 func(s *Status) { s.MergeState = "DRAFT" },
+		"merge state unknown":                   func(s *Status) { s.MergeState = "UNKNOWN" },
+		"no merge state":                        func(s *Status) { s.MergeState = "" },
+		"a check the base does not require red": func(s *Status) { s.Checks, s.MergeState = "FAILURE", "UNSTABLE" },
+		"unstable with a green rollup":          func(s *Status) { s.Checks, s.MergeState = "SUCCESS", "UNSTABLE" },
 	} {
 		t.Run("not ready: "+name, func(t *testing.T) {
 			st := clean

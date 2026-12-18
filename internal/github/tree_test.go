@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // treeGH is a gh that answers each tree or search call from a file named by its variables, and records argv.
@@ -49,9 +51,7 @@ func newTreeGH(t *testing.T, resp map[string]string) *treeGH {
 		t.Fatal(err)
 	}
 	gh := filepath.Join(dir, "gh")
-	if err := os.WriteFile(gh, []byte(treeGHScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, gh, treeGHScript)
 	for name, body := range resp {
 		if err := os.WriteFile(filepath.Join(dir, "resp", name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -656,9 +656,7 @@ func TestTreeStopsDescendingAtTheDepthLimit(t *testing.T) {
 func TestTreeTimeoutReadsAsSlow(t *testing.T) {
 	dir := t.TempDir()
 	gh := filepath.Join(dir, "gh")
-	if err := os.WriteFile(gh, []byte("#!/bin/sh\nexec sleep 5\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, gh, "#!/bin/sh\nexec sleep 5\n")
 	c := NewClient("github.com", "", nil, os.Environ())
 	c.Gh = gh
 	c.Timeout = 300 * time.Millisecond

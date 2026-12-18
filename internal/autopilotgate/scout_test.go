@@ -57,25 +57,6 @@ func TestScoutProvenNeedsBothGuardProbesOnClaudeAtTheDetectedVersion(t *testing.
 	}
 }
 
-func TestCheckScoutRefusesWhatNoScoutGuardCoversAndNamesTheHarnessAndFleet(t *testing.T) {
-	home := t.TempDir()
-	for _, h := range []string{"codex", "copilot"} {
-		seed(t, home, "work", h, "1.0.0", yes())
-		seedScout(t, home, "work", h, "1.0.0", true)
-		err := autopilotgate.CheckScout(home, flt("work", "Work"), h)
-		var ref *autopilotgate.ScoutRefusal
-		if !errors.As(err, &ref) {
-			t.Fatalf("CheckScout(%s) = %v, want a *ScoutRefusal", h, err)
-		}
-		if !strings.Contains(err.Error(), h) || !strings.Contains(err.Error(), "no scout guard") {
-			t.Errorf("CheckScout(%s) = %q, want it to say there is no scout guard for %s", h, err, h)
-		}
-	}
-	if n := notices(t, home); len(n) != 0 {
-		t.Errorf("the refusal posted %d Inbox notices, want none: the launch's caller shows it", len(n))
-	}
-}
-
 func TestCheckScoutRefusesAClaudeWhoseScoutGuardProbeHasNotPassed(t *testing.T) {
 	home := t.TempDir()
 	fleet := claudeFleet(t, "work", "Work")

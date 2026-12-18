@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // claimRig is a service whose host is known and lists no session, with no tmux; it can refuse launches, not start them.
@@ -26,9 +26,7 @@ func claimRig(t *testing.T) *mooredFixture {
 	tmux := filepath.Join(dir, "tmux")
 	// Answers every control-mode command with an empty reply.
 	script := "#!/bin/sh\nwhile read -r line; do printf '%%begin 1 1 1\\n%%end 1 1 1\\n'; done\n"
-	if err := os.WriteFile(tmux, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, script)
 	f.s.Host = newTestHost(tmux, filepath.Join(dir, "tmux.sock"))
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})

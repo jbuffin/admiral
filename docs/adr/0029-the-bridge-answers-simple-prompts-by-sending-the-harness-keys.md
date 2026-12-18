@@ -1,6 +1,6 @@
 # 29. The bridge answers simple prompts by sending the harness's keys
 
-Status: accepted, amended 2026-11-14 (the Changes tab is removed; see below), amended by [ADR 0048](0048-a-ships-agents-tab-keeps-finished-subagents-and-background-tasks.md) (an Agents tab joins the tabs; subagents still get no chip)
+Status: accepted, amended 2026-11-14 (the Changes tab is removed; see below), amended by [ADR 0048](0048-a-ships-agents-tab-keeps-finished-subagents-and-background-tasks.md) (an Agents tab joins the tabs; subagents still get no chip), amended by [ADR 0072](0072-admiral-answers-copilot-prompts-through-its-ui-server.md) (Copilot answers go through its --ui-server first, keys are the fallback), amended by [ADR 0073](0073-admiral-answers-codex-prompts-over-its-app-server.md) (Codex answers go over its app-server first, keys are the fallback)
 
 ## Context
 

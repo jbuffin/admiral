@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fleetRig is a station and Fleet tmux servers on private sockets under one short temp home.
@@ -438,7 +439,7 @@ func TestADirectoryOthersCanWriteJoinsNothing(t *testing.T) {
 	r.mkTmuxDir()
 	a := r.fleetSock("a")
 	r.serve(a, "a1")
-	if err := os.Chmod(filepath.Dir(a), 0o755); err != nil {
+	if err := testexe.ChmodDir(filepath.Dir(a), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

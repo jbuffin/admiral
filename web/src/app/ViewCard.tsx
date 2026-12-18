@@ -3,7 +3,7 @@ import { countSearch } from './api';
 import { Actions, Button } from './Button';
 import { countOutcome, type Count } from './githubViews';
 import { useFocusOnOpen } from './hooks/focus';
-import { canAdd as canAddView, completeSearch, labelProblem, MAX_SEARCH_BYTES, searchBytes, shownSearch, viewPreset, VIEW_PRESETS, withHandEdit, withLabel, withState, type BuilderState, type Draft, type Show, type Where } from './newView';
+import { canAdd as canAddView, completeSearch, draftOf, labelProblem, MAX_SEARCH_BYTES, searchBytes, presetOf, shownSearch, viewPreset, VIEW_PRESETS, withHandEdit, withLabel, withState, type BuilderState, type Draft, type Show, type Where } from './newView';
 
 const SHOWS: { show: Show; label: string }[] = [
   { show: 'pr', label: 'Pull requests' },
@@ -81,17 +81,25 @@ function LabelField({ name, addName, onCommit, autoFocus }: { name: string; addN
   );
 }
 
-export function NewViewCard({ sourceKey, error, onAdd, onCancel }: { sourceKey: string; error?: string; onAdd: (title: string, query: string) => Promise<boolean>; onCancel: () => void }) {
-  const [presetId, setPresetId] = useState<string | undefined>('needs-my-review');
-  const [draft, setDraft] = useState<Draft>({ state: viewPreset('needs-my-review').state });
-  const [name, setName] = useState(viewPreset('needs-my-review').name);
+/** The card that makes a view, or with `view` edits that one: the same fields and checks, filled from the view. */
+export function ViewCard({ sourceKey, view, error, onSave, onCancel }: { sourceKey: string; view?: { title: string; query: string }; error?: string; onSave: (title: string, query: string) => Promise<boolean>; onCancel: () => void }) {
+  const [start] = useState(() => {
+    if (!view) return { presetId: 'needs-my-review', draft: { state: viewPreset('needs-my-review').state } as Draft, name: viewPreset('needs-my-review').name };
+    const d = draftOf(view.query);
+    return { presetId: presetOf(d), draft: d, name: view.title };
+  });
+  const [presetId, setPresetId] = useState<string | undefined>(start.presetId);
+  const [draft, setDraft] = useState<Draft>(start.draft);
+  const [name, setName] = useState(start.name);
   const [adding, setAdding] = useState(false);
   const [withoutOpen, setWithoutOpen] = useState(false);
   const first = useRef<HTMLButtonElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
   const saving = useRef(false);
   // Layout, not passive: a passive effect can land after the person has started typing in Name and pull focus off it.
-  useFocusOnOpen(true, first, { layout: true });
+  useFocusOnOpen(true, view ? nameField : first, { layout: true });
 
+  const headingId = view ? 'gh-editview' : 'gh-newview';
   const state = draft.state;
   const pr = state.show === 'pr';
   const search = shownSearch(draft).trim();
@@ -117,18 +125,18 @@ export function NewViewCard({ sourceKey, error, onAdd, onCancel }: { sourceKey: 
     if (!canAdd || saving.current) return;
     saving.current = true;
     setAdding(true);
-    await onAdd(name, search);
+    await onSave(name, search);
     saving.current = false;
     setAdding(false);
   };
 
   return (
-    <section class="box gh-newview" aria-labelledby="gh-newview">
+    <section class="box gh-newview" aria-labelledby={headingId}>
       <div class="nv-head">
-        <h2 class="h2" id="gh-newview">
-          New view
+        <h2 class="h2" id={headingId}>
+          {view ? `Edit ${view.title}` : 'New view'}
         </h2>
-        <p class="note">Start from a preset or build one. No search syntax needed.</p>
+        <p class="note">{view ? 'Change it here. Its tab in Orders stays where it is.' : 'Start from a preset or build one. No search syntax needed.'}</p>
       </div>
       <div class="nv-chips">
         {VIEW_PRESETS.map((p, i) => (
@@ -151,6 +159,7 @@ export function NewViewCard({ sourceKey, error, onAdd, onCancel }: { sourceKey: 
         <span class="nv-key">Name</span>
         <input
           type="text"
+          ref={nameField}
           class="vname nv-name"
           value={name}
           onInput={(e) => setName((e.target as HTMLInputElement).value)}
@@ -214,7 +223,7 @@ export function NewViewCard({ sourceKey, error, onAdd, onCancel }: { sourceKey: 
         </div>
         {withoutOpen ? <LabelField name="Label to leave out" addName="Leave this label out" autoFocus onCommit={leaveOut} /> : null}
       </div>
-      <details class="nv-hand">
+      <details class="nv-hand" open={start.draft.hand !== undefined}>
         <summary>Edit as a GitHub search</summary>
         <input type="text" class="vname nv-search" aria-label="GitHub search" value={shownSearch(draft)} onInput={(e) => setDraft((d) => withHandEdit(d, (e.target as HTMLInputElement).value))} />
         {draft.hand !== undefined ? <p class="note">Changing an option above rebuilds the search.</p> : null}
@@ -232,7 +241,7 @@ export function NewViewCard({ sourceKey, error, onAdd, onCancel }: { sourceKey: 
       ) : null}
       <Actions class="nv-actions">
         <Button label="Cancel" onClick={onCancel} />
-        <Button label="Add view" variant="primary" disabled={!canAdd || adding} onClick={submit} />
+        <Button label={view ? 'Save view' : 'Add view'} variant="primary" disabled={!canAdd || adding} onClick={submit} />
       </Actions>
     </section>
   );

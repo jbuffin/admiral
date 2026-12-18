@@ -14,11 +14,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 type Options struct {
@@ -64,7 +67,7 @@ func checkDir(dir string, fi os.FileInfo, owner int) error {
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return fmt.Errorf("%s is not a plain directory", dir)
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != owner {
+	if !fsguard.OwnedBy(fi, owner) {
 		return fmt.Errorf("%s is not owned by uid %d", dir, owner)
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
@@ -134,12 +137,21 @@ func Run(o Options) int {
 		args := o.Args
 		// A Codex with no app-server predates --no-daemon and would reject it.
 		if HasNoDaemon(o.Exe) {
-			args = append([]string{"--no-daemon"}, args...)
+			args = withFlags(args, "--no-daemon")
 		}
 		return runTUI(o, args, sigs)
 	}
 	defer srv.stop(o)
-	return runTUI(o, append([]string{"--remote", "unix://" + o.Socket}, o.Args...), sigs)
+	return runTUI(o, withFlags(o.Args, "--remote", "unix://"+o.Socket), sigs)
+}
+
+// withFlags puts flags ahead of args, but after a leading "resume <id>", which has to stay Codex's subcommand.
+func withFlags(args []string, flags ...string) []string {
+	at := 0
+	if len(args) > 1 && args[0] == "resume" && transcriptfs.IsSessionID(args[1]) {
+		at = 2
+	}
+	return slices.Concat(args[:at], flags, args[at:])
 }
 
 type server struct {
@@ -236,7 +248,7 @@ func removeSocket(o Options) {
 		if err != nil || fi.Mode()&os.ModeType != p.mode {
 			continue
 		}
-		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) == o.Owner {
+		if fsguard.OwnedBy(fi, o.Owner) {
 			_ = os.Remove(p.path)
 		}
 	}

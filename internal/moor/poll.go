@@ -67,7 +67,7 @@ func View(url string, st Status, found bool) PR {
 		Conflicts: p.Conflicts, Behind: p.Behind, FailingChecks: p.FailingChecks, Ready: st.Ready(), MergeReasons: st.MergeReasons()}
 }
 
-// MergeReasons are the stable codes for why GitHub would refuse a merge of this open PR now, in display order; none when it is ready or not open.
+// MergeReasons are the stable codes for why Admiral won't merge this open PR now, in display order; none when it is ready or not open.
 func (st Status) MergeReasons() []string {
 	if st.State != "OPEN" || st.Ready() {
 		return nil
@@ -87,9 +87,7 @@ func (st Status) MergeReasons() []string {
 	case "FAILURE", "ERROR":
 		out = append(out, "checks_failing")
 	case "PENDING", "EXPECTED":
-		if blocked {
-			out = append(out, "checks_pending")
-		}
+		out = append(out, "checks_pending")
 	}
 	switch st.Review {
 	case "CHANGES_REQUESTED":
@@ -101,8 +99,8 @@ func (st Status) MergeReasons() []string {
 		out = append(out, "unknown")
 	}
 	if len(out) == 0 {
-		// Not ready with no cause named: GitHub has not said yet, or the state is one this list does not know.
-		if blocked {
+		// No cause named: UNSTABLE must not read unknown, which keeps a seen Ready to merge entry as still ready.
+		if blocked || st.MergeState == "UNSTABLE" {
 			out = append(out, "held")
 		} else {
 			out = append(out, "unknown")
@@ -111,14 +109,14 @@ func (st Status) MergeReasons() []string {
 	return out
 }
 
-// Ready says GitHub would let the engineer press Merge now: GitHub's mergeStateStatus already holds the base's
-// rules (required reviews, required checks, up to date), and UNSTABLE is a failing check the base does not require.
+// Ready is Admiral's merge bar, stricter than GitHub's: the base's rules pass (mergeStateStatus) and no check on
+// the head is failing or running, required or not, since one that is not required can still break the base.
 func (st Status) Ready() bool {
-	if st.State != "OPEN" || st.Mergeable != "MERGEABLE" {
+	if st.State != "OPEN" || st.Mergeable != "MERGEABLE" || (st.Checks != "" && st.Checks != "SUCCESS") {
 		return false
 	}
 	switch st.MergeState {
-	case "CLEAN", "HAS_HOOKS", "UNSTABLE":
+	case "CLEAN", "HAS_HOOKS":
 		return true
 	}
 	return false

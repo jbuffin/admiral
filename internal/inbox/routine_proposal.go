@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/outcomes"
 )
 
@@ -181,7 +182,7 @@ func (s *Service) MovedOn(session, id string) (moved, launching bool) {
 	if !Answered(dir, id) {
 		return p.expired(s.now()), false
 	}
-	f, err := dir.OpenFile(answerName(id), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollowIn(dir, answerName(id), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return false, false
 	}

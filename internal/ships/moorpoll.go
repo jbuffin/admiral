@@ -498,6 +498,7 @@ func (s *Service) endByRequest(w http.ResponseWriter, r *http.Request, session, 
 	case !ended:
 		writeError(w, http.StatusNotFound, "ship "+session+" not found")
 	default:
+		s.tellEnded(session, "")
 		writeJSON(w, http.StatusOK, map[string]any{key: session})
 	}
 	return err == nil && ended

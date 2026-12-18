@@ -7,6 +7,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // A tmux server can still hold a client's output just after the client exits.
@@ -18,9 +20,7 @@ func TestAWriteWhoseClientSucceededIsNotFailedByAHeldPipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmux := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(tmux, []byte("#!/bin/sh\ncat '"+hold+"' &\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, "#!/bin/sh\ncat '"+hold+"' &\nexit 0\n")
 	t.Cleanup(func() {
 		// Opening the other end lets the child that holds the pipe reach its end of file.
 		if f, err := os.OpenFile(hold, os.O_WRONLY, 0); err == nil {

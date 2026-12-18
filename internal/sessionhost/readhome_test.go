@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestReadHomeListsTheStationAndEveryFleetServer(t *testing.T) {
@@ -58,7 +60,7 @@ func TestReadHomeSkipsFleetServersInAnUnsafeDirectory(t *testing.T) {
 	a := r.fleetSock("a")
 	r.serve(r.stationSock, "st")
 	r.serve(a, "a1")
-	if err := os.Chmod(filepath.Join(r.home, "tmux"), 0o777); err != nil {
+	if err := testexe.ChmodDir(filepath.Join(r.home, "tmux"), 0o777); err != nil {
 		t.Fatal(err)
 	}
 

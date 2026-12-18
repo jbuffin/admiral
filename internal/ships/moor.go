@@ -145,14 +145,14 @@ func (s *Service) recordRound(ctx context.Context, sess sessionhost.Session, rec
 	o := sess.Options
 	r := moor.Round{Round: rec.Round, Fleet: rec.Fleet, Ended: ended}
 	r.Started, _ = time.Parse(time.RFC3339, o["launched"])
-	if sess.PaneID != "" && o["harness"] == "claude" {
+	if sess.PaneID != "" && (o["harness"] == "claude" || o["harness"] == "copilot") {
 		c, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		pane := sessionhost.PaneID(sess.PaneID)
 		raw, rerr := s.readPaneOption(c, pane, "transcript")
 		cmd, cerr := s.Host.ReadPaneStartCommand(c, pane)
 		if rerr == nil && cerr == nil {
-			if path, id, ok := transcriptfs.Bind(raw, cmd); ok {
+			if path, id, ok := transcriptfs.BindFor(o["harness"], raw, cmd); ok {
 				r.Transcript, r.SessionID = path, id
 			}
 		}
@@ -263,7 +263,7 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 			Station: s.StationID, Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, OrderStation: r.OrderStation, LaunchingStation: r.LaunchingStation, LaunchingFleet: r.LaunchingFleet, URL: r.URL, Issues: r.Issues, Title: r.Title, Link: r.Link, Titled: true, Via: r.Via, Chat: r.Chat, Routine: r.Routine, Commitment: r.Commitment, Round: r.Round, Launched: r.Launched, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched), PRs: prs[i], MooredAt: mooringID(r), ReadySeen: seen[i], Stale: polls[i].stale, Waiting: polls[i].waiting, NoResume: !moor.ValidResume(r.Resume), AutoMerge: r.AutoMerge,
 			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}}
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, r.Session)
-		sh.OriginRepo = s.originRepo(checkoutOf(sh))
+		sh.OriginRepo = s.originRepo(CheckoutOf(sh))
 		sh.Fix = polls[i].fix
 		if sh.OpenDir = sh.Worktree; sh.OpenDir == "" {
 			var open []string

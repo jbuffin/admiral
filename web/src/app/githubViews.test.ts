@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_VIEWS, HOT_LABEL_DEFAULTS, addLabel, checkedWords, editSearch, forSave, inOrder, intervalLabel, intervalOptions, isRemovable, moveView, needsSignIn, onKey, plainWords, removeLabel, removeView, renameView, setHidden, viewKey, type ViewEntry } from './githubViews';
+import { BUILTIN_VIEWS, HOT_LABEL_DEFAULTS, addLabel, checkedWords, editView, forSave, inOrder, intervalLabel, intervalOptions, isRemovable, moveView, needsSignIn, onKey, plainWords, removeLabel, removeView, renameView, setHidden, viewKey, type ViewEntry } from './githubViews';
 
 const goSettings = readFileSync(fileURLToPath(new URL('../../../internal/github/settings.go', import.meta.url)), 'utf8');
 
@@ -91,18 +91,18 @@ describe('the views list', () => {
     expect(before).toEqual(frozen);
   });
 
-  it('saves without the ids and marks the server added, and without a search on a built-in', () => {
+  it('saves a custom view with its id but without the marks the server added, and without a search on a built-in', () => {
     const saved = forSave(list());
     expect(saved).toEqual([
       { id: 'for-you', hidden: false },
       { id: 'assigned-to-me', hidden: false, title: 'My plate' },
       { id: 'review-requested', hidden: true },
       { id: 'my-prs', hidden: false },
-      { title: 'Bugs', query: 'is:open label:bug' },
-      { title: 'Docs', query: 'is:open label:docs', hidden: true },
+      { id: 'bugs', title: 'Bugs', query: 'is:open label:bug' },
+      { id: 'docs', title: 'Docs', query: 'is:open label:docs', hidden: true },
     ]);
     for (const e of saved.slice(0, 4)) expect('query' in e).toBe(false);
-    for (const e of saved.slice(4)) expect('id' in e).toBe(false);
+    expect(forSave([{ id: 'mine', fresh: '+new-1', title: 'Mine', query: 'is:open' }])).toEqual([{ id: 'mine', title: 'Mine', query: 'is:open' }]);
     for (const e of saved) expect('builtin' in e).toBe(false);
   });
 
@@ -118,9 +118,12 @@ describe('the views list', () => {
     expect(inOrder(list(), ['my-prs', 'for-you']).map((e) => e.id)).toEqual(['my-prs', 'for-you', 'assigned-to-me', 'review-requested', 'bugs', 'docs']);
   });
 
-  it('edits a custom view\'s title and search together, keeping what an empty field had', () => {
-    expect(editSearch(list(), 4, ' Defects ', ' is:open label:defect ')[4]).toMatchObject({ title: 'Defects', query: 'is:open label:defect' });
-    expect(editSearch(list(), 4, '', '')[4]).toMatchObject({ title: 'Bugs', query: 'is:open label:bug' });
+  it('edits a custom view in place: new title and search, the same id, place and hidden', () => {
+    const edited = editView(list(), 5, ' Guides ', ' is:open label:guide ');
+    expect(edited).toHaveLength(list().length);
+    expect(edited[5]).toEqual({ id: 'docs', title: 'Guides', query: 'is:open label:guide', hidden: true });
+    expect(forSave(edited)[5]).toEqual({ id: 'docs', title: 'Guides', query: 'is:open label:guide', hidden: true });
+    expect(edited.filter((_, i) => i !== 5)).toEqual(list().filter((_, i) => i !== 5));
   });
 });
 

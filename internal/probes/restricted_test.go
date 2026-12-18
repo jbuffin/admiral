@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // restrictedWrapper stands between the probe and e2e/fakeharness/claude: it logs what a restricted
@@ -68,7 +69,7 @@ type restrictedRun struct {
 func restrictedFleet(t *testing.T, mode, wrapMode, log, rec string) config.Fleet {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "claude")
-	writeExe(t, exe, restrictedWrapper)
+	testexe.Write(t, exe, restrictedWrapper)
 	env := map[string]string{"WRAP_FAKE": realFake(t, "claude"), "WRAP_LOG": log, "WRAP_MODE": wrapMode, "FAKE_RECORD_DIR": rec,
 		"FAKE_RESTRICTED_PROBE": mode, "GH_TOKEN": "fake-token-work-2", "GITHUB_TOKEN": "fake-token-work-3", "GH_ENTERPRISE_TOKEN": "fake-token-work-4"}
 	return config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true, Env: env}}}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fakeGH drives e2e/testdata/fakegh/gh through $FAKEGH_DIR.
@@ -158,9 +159,7 @@ func TestTokenErrors(t *testing.T) {
 func hangingGH(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\nexec sleep 5\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, "gh"), "#!/bin/sh\nexec sleep 5\n")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return dir
 }
@@ -549,8 +548,8 @@ func TestAMissingBuiltInIsAddedAfterTheEntriesPresentAndAnUnknownOneIsSkipped(t 
 	}
 }
 
-func TestAnEntryWithAnUnknownIDAndATitleAndQueryIsACustomViewNumberedByItsTitle(t *testing.T) {
-	s := settings(t, `{"views":[{"id":"x","title":"Bugs","query":"q1"},{"title":"Bugs","query":"q2"}]}`)
+func TestAnEntryWithAnIDThatIsNoSlugAndATitleAndQueryIsACustomViewNumberedByItsTitle(t *testing.T) {
+	s := settings(t, `{"views":[{"id":"Not a slug","title":"Bugs","query":"q1"},{"title":"Bugs","query":"q2"}]}`)
 	var customs []string
 	for _, v := range s.Views {
 		if !v.Builtin {
@@ -607,17 +606,31 @@ func sorted(in []string) []string {
 func TestMergePRThatRunsPastItsLimitIsAnUnknownResult(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo fake-token-work-2; exit 0; fi\nexec sleep 5\n"
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, "gh"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := MergeTimeout
 	MergeTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { MergeTimeout = old })
 	cl := NewClient("github.com", "", nil, os.Environ())
-	err := cl.MergePR(context.Background(), "https://github.com/acme/widgets/pull/7", "squash")
+	err := cl.MergePR(context.Background(), "https://github.com/acme/widgets/pull/7", "squash", "abc123")
 	if !errors.Is(err, moor.ErrMergeTimeout) {
 		t.Fatalf("MergePR = %v, want moor.ErrMergeTimeout", err)
+	}
+}
+
+func TestMergePRPinsTheHeadAndRunsNothingWithoutOne(t *testing.T) {
+	f := newFake(t)
+	f.write(t, "token", "fake-token-work-2\n")
+	cl := NewClient("github.com", "", nil, f.env)
+	url := "https://github.com/acme/widgets/pull/7"
+	if err := cl.MergePR(context.Background(), url, "squash", ""); err == nil {
+		t.Error("MergePR with no head = nil, want an error")
+	}
+	if err := cl.MergePR(context.Background(), url, "squash", "abc123"); err != nil {
+		t.Fatal(err)
+	}
+	if want, got := []string{"pr", "merge", url, "--squash", "--match-head-commit", "abc123"}, f.only(t, "pr").argv; !slices.Equal(got, want) {
+		t.Errorf("argv = %q, want %q", got, want)
 	}
 }
 
@@ -724,9 +737,7 @@ func TestLinkStackReturnsGhsMessageWhenGhFails(t *testing.T) {
 func TestLinkStackThatRunsPastItsLimitIsAnUnknownResult(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then echo fake-token-work-2; exit 0; fi\nexec sleep 5\n"
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, "gh"), script)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := MergeTimeout
 	MergeTimeout = 300 * time.Millisecond
@@ -765,7 +776,7 @@ func TestSearchGivesAPullRequestTheStateThePollGivesForTheSameAnswer(t *testing.
 		{"review required", "OPEN", "REVIEW_REQUIRED", "SUCCESS", "MERGEABLE", "BLOCKED", false, false},
 		{"no review asked for", "OPEN", "", "SUCCESS", "MERGEABLE", "CLEAN", true, false},
 		{"a required check failing", "OPEN", "APPROVED", "FAILURE", "MERGEABLE", "BLOCKED", false, false},
-		{"a check the base does not require failing", "OPEN", "APPROVED", "FAILURE", "MERGEABLE", "UNSTABLE", true, false},
+		{"a check the base does not require failing", "OPEN", "APPROVED", "FAILURE", "MERGEABLE", "UNSTABLE", false, false},
 		{"conflicting", "OPEN", "APPROVED", "SUCCESS", "CONFLICTING", "DIRTY", false, true},
 		{"approved and green but blocked by its base", "OPEN", "APPROVED", "SUCCESS", "MERGEABLE", "BLOCKED", false, false},
 		{"merged", "MERGED", "APPROVED", "SUCCESS", "CONFLICTING", "CLEAN", false, false},

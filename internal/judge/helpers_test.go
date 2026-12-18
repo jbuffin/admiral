@@ -11,6 +11,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/judge"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // fakeHarness stands in for claude, codex and copilot: it logs what it was given under
@@ -56,9 +57,7 @@ type rig struct {
 func newRig(t *testing.T, harness string, proven ...capabilities.ID) *rig {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), harness)
-	if err := os.WriteFile(exe, []byte(fakeHarness), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, fakeHarness)
 	r := &rig{t: t, name: harness, store: capabilities.Open(t.TempDir()), log: t.TempDir()}
 	r.fleet = config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: harness, Executable: exe, Found: true,
 		Env: map[string]string{"FAKE_LOG": r.log, "FAKE_MODE": "ok"}}}}

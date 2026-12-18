@@ -200,13 +200,13 @@ var placeholder = []string{"tail", "-f", "/dev/null"}
 
 // SessionRows are (name, @admiral-name) pairs. A server that is not running has none.
 func (s Server) SessionRows() ([][2]string, error) {
-	out, err := s.run(call{args: []string{"list-sessions", "-F", "#{session_name}\x1f#{" + Prefix + "name}"}})
+	out, err := s.run(call{args: []string{"list-sessions", "-F", "#{session_name}" + sep + "#{" + Prefix + "name}"}})
 	if err != nil && !strings.Contains(out, "no server running") && !strings.Contains(out, "error connecting") {
 		return nil, errors.New(strings.TrimSpace(out))
 	}
 	var rows [][2]string
 	for _, row := range strings.Split(out, "\n") {
-		if a, b, ok := strings.Cut(row, "\x1f"); ok {
+		if a, b, ok := strings.Cut(row, sep); ok {
 			rows = append(rows, [2]string{a, b})
 		}
 	}
@@ -281,7 +281,7 @@ func (s Server) StartSession(spec SessionSpec) error {
 		_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
 		return fmt.Errorf("could not make the ship's private tmux directory: %w", err)
 	}
-	cmds = append(cmds, respawnIsolated(pane, cdir, nil, paneEnv, spec.Argv))
+	cmds = append(cmds, respawnIsolated(pane, cdir, spec.Dir, nil, paneEnv, spec.Argv))
 	// A pane's PATH is the one of the tmux client that spawns it, whatever the
 	// session environment says, so that client runs with the ship's PATH.
 	for _, batch := range batches(cmds) {
@@ -341,9 +341,13 @@ type CrewSpec struct {
 	Harness    string
 	Dir        string // absolute
 	Role       string // "" when none
+	Access     string // "" when not known
+	LaunchArgs []string
 	Env        map[string]string
 	Command    []string
 	ClientPath string
+	// PaneOptions are set before the harness replaces the placeholder.
+	PaneOptions [][2]string
 }
 
 // StartCrew kills the window when it cannot be started.
@@ -372,8 +376,17 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 	if spec.Role != "" {
 		opts = append(opts, [2]string{"role", spec.Role})
 	}
+	if spec.Access != "" {
+		opts = append(opts, [2]string{"access", spec.Access})
+	}
+	if len(spec.LaunchArgs) > 0 {
+		opts = append(opts, [2]string{"launch-args", EncodeLaunchArgs(spec.LaunchArgs)})
+	}
 	for _, o := range opts {
-		cmds = append(cmds, []string{"set-option", "-w", "-t", w, Prefix + o[0], o[1]})
+		cmds = append(cmds, windowOption(w, Prefix+o[0], o[1]))
+	}
+	for _, o := range spec.PaneOptions {
+		cmds = append(cmds, []string{"set-option", "-p", "-t", pane, Prefix + o[0], o[1]})
 	}
 	paneEnv, err := s.paneEnvArgs(spec.Session, pane)
 	if err != nil {
@@ -396,7 +409,7 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 		}
 		envKVs = append(envKVs, kv)
 	}
-	cmds = append(cmds, respawnIsolated(w, cdir, envKVs, paneEnv, spec.Command))
+	cmds = append(cmds, respawnIsolated(w, cdir, spec.Dir, envKVs, paneEnv, spec.Command))
 	for _, batch := range batches(cmds) {
 		if out, err := s.runSpawn(call{args: batch, path: spec.ClientPath}); err != nil {
 			kill()
@@ -492,7 +505,7 @@ func (s Server) StartDetached(name string, cols, rows int, env, argv []string) e
 		kill()
 		return fmt.Errorf("could not make the setup terminal's private tmux directory: %w", err)
 	}
-	if _, err := s.runSpawn(call{args: respawnIsolated(target, "", env, paneEnv, argv)}); err != nil {
+	if _, err := s.runSpawn(call{args: respawnIsolated(target, "", "", env, paneEnv, argv)}); err != nil {
 		kill()
 		return errors.Unwrap(err)
 	}
@@ -512,9 +525,9 @@ func (s Server) ReadChatOptions(ctx context.Context, pane string) (ChatOptions, 
 	if err := refuseEncoded(pane); err != nil {
 		return ChatOptions{}, err
 	}
-	format := strings.Join([]string{"#{" + ChatModelOption + "}", "#{" + ChatEffortOption + "}",
-		"#{" + ChatFleetOption + "}", "#{" + ChatHarnessOption + "}",
-		"#{" + ChatBuildOption + "}", "#{" + TranscriptOption + "}"}, sep)
+	format := strings.Join([]string{unprintable("#{" + ChatModelOption + "}"), unprintable("#{" + ChatEffortOption + "}"),
+		unprintable("#{" + ChatFleetOption + "}"), unprintable("#{" + ChatHarnessOption + "}"),
+		unprintable("#{" + ChatBuildOption + "}"), "#{" + TranscriptOption + "}"}, sep)
 	out, err := s.run(call{ctx: ctx, utf8After: true, args: []string{"display-message", "-p", "-t", pane, format}})
 	if err != nil {
 		return ChatOptions{}, err

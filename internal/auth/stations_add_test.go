@@ -16,6 +16,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/station"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Add station on the Mac that types the code: its checks, the redeem at the other station and the record it keeps.
@@ -469,10 +470,10 @@ func TestAddStationFollowsNoRedirectToAnotherHost(t *testing.T) {
 
 func TestAddStationSaysWhatToUndoWhenOnlyTheOtherSideSaved(t *testing.T) {
 	b := newAdder(t)
-	if err := os.Chmod(b.home, 0o500); err != nil {
+	if err := testexe.ChmodDir(b.home, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(b.home, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(b.home, 0o700) })
 	if _, err := os.Create(filepath.Join(b.home, "probe")); err == nil {
 		t.Skip("the directory is writable despite 0500 (running as root?)")
 	}

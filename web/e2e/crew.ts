@@ -101,11 +101,19 @@ const LIVE_FAKE_CLAUDE_VERSION = '2.1.300 (fake)';
  * seconds on an idle Mac. Call before `start`, so the server's own writes to the store never race this one.
  */
 export function seedProvenJudge(a: Admiral) {
+  seedClaudePasses(a, 'zulu', ['judge.no_tools', 'judge.no_network', 'judge.json_schema', 'judge.call_cap']);
+}
+
+/** Stores the passes a scout or autopilot launch needs on the fleet's live claude dock: both guards, and a judge for its advisor. Call before `start`. */
+export function seedProvenScout(a: Admiral, fleet: string) {
+  seedClaudePasses(a, fleet, ['scout.guard_hook', 'autopilot.guard_hook', 'judge.no_tools', 'judge.no_network', 'judge.json_schema', 'judge.call_cap']);
+}
+
+function seedClaudePasses(a: Admiral, fleet: string, ids: string[]) {
   const at = new Date().toISOString();
-  const passed = { passed: true, at };
-  const judge = { 'judge.no_tools': passed, 'judge.no_network': passed, 'judge.json_schema': passed, 'judge.call_cap': passed };
-  const record = { version: LIVE_FAKE_CLAUDE_VERSION, detected_at: at, versions: { [LIVE_FAKE_CLAUDE_VERSION]: judge }, probed_version: LIVE_FAKE_CLAUDE_VERSION, probed_at: at };
-  write(join(a.home, 'capabilities.json'), JSON.stringify({ fleets: { zulu: { claude: record } } }));
+  const passes = Object.fromEntries(ids.map((id) => [id, { passed: true, at }]));
+  const record = { version: LIVE_FAKE_CLAUDE_VERSION, detected_at: at, versions: { [LIVE_FAKE_CLAUDE_VERSION]: passes }, probed_version: LIVE_FAKE_CLAUDE_VERSION, probed_at: at };
+  write(join(a.home, 'capabilities.json'), JSON.stringify({ fleets: { [fleet]: { claude: record } } }));
 }
 
 /** zulu's judge harness is claude. */

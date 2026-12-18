@@ -3,9 +3,11 @@ package shipconv
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/codexlive"
@@ -14,49 +16,79 @@ import (
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 const reconcileEvery = 500 * time.Millisecond
 
-// observer is the one connection to a running Codex ship's app-server, shared by every view of the ship.
+// observer is the one connection to the app-server of a running Codex ship or crew boat, shared by its views.
 type observer struct {
-	session, launched string
-	sock, startCmd    string
-	rollout           string // the recorded rollout this observer picked its thread by; a new one means the TUI moved on
-	prefer            string // the thread the server last told of, kept across reconnects; only observe reads it
-	asking            bool   // the pane was told a question waits; only the observer's goroutine touches it
-	cancel            context.CancelFunc
-	live              *conversation.Live    // set while connected; guarded by Service.mu
-	perms             *permlog.CodexTracker // only the observer's goroutine touches it
+	session, crew  string // crew is the boat's name, empty for the ship
+	launched       string
+	dir            string // the ship's directory
+	sock, startCmd string
+	rollout        string       // the recorded rollout this observer picked its thread by; a new one means the TUI moved on
+	prefer         string       // the thread the server last told of, kept across reconnects; only observe reads it
+	asking         *atomic.Bool // the pane was told a question waits; an observer's replacement shares it
+	cancel         context.CancelFunc
+	live           *conversation.Live    // set while connected; guarded by Service.mu
+	conn           *codexlive.Conn       // the client behind live, nil once it ends; guarded by Service.mu
+	panePID        func() int            // the pane's process, 0 when unknown
+	perms          *permlog.CodexTracker // only the observer's goroutine touches it
 }
 
-// liveRead is what the panes said about a ship at, so the tmux reads are not repeated every tick.
+func (o *observer) key() string { return key(o.session, o.crew) }
+
+// codexPane is one that runs a Codex app-server: a ship's, or a crew boat's under any ship.
+type codexPane struct {
+	sh             ships.Ship
+	crew, launched string
+}
+
+// liveRead is what the panes said about a ship or boat at, so the tmux reads are not repeated every tick.
 type liveRead struct {
 	sock, startCmd, rollout string
 	at                      time.Time
 	panes                   string
 }
 
-func (s *Service) runningCodex() []ships.Ship {
-	if s.liveShips != nil {
-		return s.liveShips()
+// codexPanes is the running Codex ships and boats by key; a boat outlives its ship's anchoring.
+func (s *Service) codexPanes() map[string]codexPane {
+	list := s.liveShips
+	if list == nil {
+		list = s.Ships.List
 	}
-	var out []ships.Ship
-	for _, sh := range s.Ships.List() {
-		if sh.Harness == "codex" && (sh.Status == ships.StatusUnderway || sh.Status == ships.StatusNeedsYou) {
-			out = append(out, sh)
+	out := map[string]codexPane{}
+	for _, sh := range list() {
+		ended := sh.Status == ships.StatusAnchored || sh.Status == ships.StatusSailingOff || sh.Status == ships.StatusMoored
+		if sh.Harness == "codex" && !ended {
+			out[sh.Session] = codexPane{sh: sh, launched: sh.Launched}
+		}
+		for _, b := range sh.Crew {
+			if b.Harness == "codex" && b.Status != sessionhost.CrewAnchored {
+				out[key(sh.Session, b.Name)] = codexPane{sh: sh, crew: b.Name, launched: b.Launched}
+			}
 		}
 	}
 	return out
 }
 
-// socketOf is the socket the pane recorded and the command it started with.
-func (s *Service) socketOf(sh ships.Ship) (sock, startCmd string) {
-	if s.liveSocket != nil {
-		return s.liveSocket(sh)
+// paneOf is the ship's or crew boat's pane, "" when it has none.
+func (s *Service) paneOf(sh ships.Ship, crew string) string {
+	if crew == "" {
+		row, _ := s.rowOf(sh.Session)
+		return row.PaneID
 	}
-	row, _ := s.rowOf(sh.Session)
-	pane := row.PaneID
+	boat, _, _ := s.crewOf(sh, crew)
+	return boat.PaneID
+}
+
+// socketOf is the socket the pane recorded and the command it started with.
+func (s *Service) socketOf(sh ships.Ship, crew string) (sock, startCmd string) {
+	if s.liveSocket != nil {
+		return s.liveSocket(sh, crew)
+	}
+	pane := s.paneOf(sh, crew)
 	if pane == "" {
 		return "", ""
 	}
@@ -73,7 +105,7 @@ func (s *Service) socketOf(sh ships.Ship) (sock, startCmd string) {
 	return sock, startCmd
 }
 
-// StartLive keeps an observer on each running Codex ship until ctx ends.
+// StartLive keeps an observer on each running Codex ship and crew boat until ctx ends.
 func (s *Service) StartLive(ctx context.Context) {
 	go func() {
 		t := time.NewTicker(orDefault(s.reconcileEvery, reconcileEvery))
@@ -96,17 +128,23 @@ func (s *Service) StartLive(ctx context.Context) {
 	}()
 }
 
-// paneSig changes when a running Codex ship gains, loses or replaces a pane, which is when its options are read again.
-func (s *Service) paneSig(want map[string]ships.Ship) string {
+// paneSig changes when a running Codex ship or boat gains, loses or replaces a pane, which is when options are read again.
+func (s *Service) paneSig(want map[string]codexPane) string {
 	var parts []string
-	for k, sh := range want {
-		parts = append(parts, k+"|"+sh.Launched)
+	sessions := map[string]bool{}
+	for k, p := range want {
+		parts = append(parts, k+"|"+p.launched)
+		sessions[p.sh.Session] = true
 	}
 	if s.liveSocket == nil && s.Ships != nil && s.Ships.Host != nil {
 		rows, _ := s.Ships.Host.Snapshot()
 		for _, sess := range rows {
-			if _, ok := want[sess.Name]; ok {
-				parts = append(parts, sess.Name+"="+sess.Socket+sess.PaneID)
+			if !sessions[sess.Name] {
+				continue
+			}
+			parts = append(parts, sess.Name+"="+sess.Socket+sess.PaneID)
+			for _, b := range sess.Crew {
+				parts = append(parts, sess.Name+"/"+b.Name+"="+b.PaneID)
 			}
 		}
 	}
@@ -122,10 +160,7 @@ func (s *Service) readEvery() time.Duration {
 }
 
 func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
-	want := map[string]ships.Ship{}
-	for _, sh := range s.runningCodex() {
-		want[sh.Session] = sh
-	}
+	want := s.codexPanes()
 	sig := s.paneSig(want)
 	for k := range reads {
 		if _, ok := want[k]; !ok {
@@ -137,7 +172,7 @@ func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
 		s.observers = map[string]*observer{}
 	}
 	for k, o := range s.observers {
-		if sh, ok := want[k]; !ok || sh.Launched != o.launched {
+		if p, ok := want[k]; !ok || p.launched != o.launched {
 			o.cancel()
 			delete(s.observers, k)
 		}
@@ -147,20 +182,23 @@ func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
 		have[k] = o
 	}
 	s.mu.Unlock()
-	for k, sh := range want {
+	for k, p := range want {
 		r, known := reads[k]
 		if !known || r.panes != sig || time.Since(r.at) >= s.readEvery() {
 			r = liveRead{panes: sig, at: time.Now()}
-			r.sock, r.startCmd = s.socketOf(sh)
-			if loc, ok, none := s.locateBoat(sh.Session, ""); ok && !none {
+			r.sock, r.startCmd = s.socketOf(p.sh, p.crew)
+			if loc, ok, none := s.locateBoat(p.sh.Session, p.crew); ok && !none {
 				r.rollout = loc.path
 			}
 			reads[k] = r
 		}
+		asking := new(atomic.Bool)
 		if o := have[k]; o != nil {
-			if o.sock == r.sock && o.startCmd == r.startCmd && o.rollout == r.rollout {
+			// No rollout bound is the recorded thread having moved ahead of the hook: the observer keeps what it was told.
+			if o.sock == r.sock && o.startCmd == r.startCmd && (o.rollout == r.rollout || r.rollout == "") {
 				continue
 			}
+			asking = o.asking
 			s.mu.Lock()
 			o.cancel()
 			delete(s.observers, k)
@@ -170,7 +208,11 @@ func (s *Service) reconcile(ctx context.Context, reads map[string]liveRead) {
 			continue
 		}
 		octx, cancel := context.WithCancel(ctx)
-		o := &observer{session: sh.Session, launched: sh.Launched, sock: r.sock, startCmd: r.startCmd, rollout: r.rollout, cancel: cancel, perms: permlog.NewCodexTracker()}
+		o := &observer{session: p.sh.Session, crew: p.crew, launched: p.launched, dir: ships.CheckoutOf(p.sh), sock: r.sock, startCmd: r.startCmd, rollout: r.rollout, cancel: cancel, asking: asking, perms: permlog.NewCodexTracker()}
+		o.panePID = func() int {
+			pid, _ := s.panePID(s.paneOf(p.sh, p.crew))
+			return pid
+		}
 		s.mu.Lock()
 		s.observers[k] = o
 		s.mu.Unlock()
@@ -204,7 +246,7 @@ func (s *Service) backoff(failures int) time.Duration {
 // told of is attached to at once.
 func (s *Service) observeLive(ctx context.Context, o *observer) {
 	for failures := 0; ctx.Err() == nil; failures++ {
-		conn, err := codexlive.Connect(ctx, codexlive.Config{Socket: o.sock, StartCmd: o.startCmd, DaemonDir: s.dir(), Rollout: o.rollout, Prefer: o.prefer, Timeout: s.timeout()})
+		conn, err := codexlive.Connect(ctx, codexlive.Config{Socket: o.sock, StartCmd: o.startCmd, DaemonDir: s.dir(), Rollout: o.rollout, Prefer: o.prefer, Timeout: s.timeout(), PanePID: o.panePID()})
 		if err == nil {
 			failures = 0
 			if s.serveObserved(ctx, o, conn) {
@@ -249,23 +291,24 @@ func moved(frame []byte, current string) string {
 // serveObserved serves one connection; it reports whether it ended to follow the TUI to another thread.
 func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexlive.Conn) (switched bool) {
 	defer conn.Close()
+	s.recordThread(o, conn)
 	live := conversation.NewLive(conversation.Options{}, conn.Thread)
 	live.Apply(conn.Resume)
 	s.mu.Lock()
-	o.live = live
+	o.live, o.conn = live, conn
 	// A view that was on the rollout, or on another thread, starts over from the server's history.
-	s.sendLocked(o.session, map[string]any{"items": live.Items(), "reset": true})
-	if w := s.watches[o.session]; w != nil {
+	s.sendLocked(o, map[string]any{"items": live.Items(), "reset": true})
+	if w := s.watches[o.key()]; w != nil {
 		w.wasLive = true
 	}
 	s.mu.Unlock()
 	defer func() {
-		if switched {
-			return // the next connection replaces it without a gap the rollout could fill
-		}
 		s.mu.Lock()
-		o.live = nil
-		s.mu.Unlock()
+		defer s.mu.Unlock()
+		o.conn = nil
+		if !switched { // the next connection replaces it without a gap the rollout could fill
+			o.live = nil
+		}
 	}()
 	s.signal(o, live)
 	for {
@@ -274,9 +317,15 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 			return false
 		}
 		if s.LiveFrame != nil {
-			s.LiveFrame(o.session, frame)
+			s.LiveFrame(o.key(), frame)
 		}
 		if evs := o.perms.Frame(frame); len(evs) > 0 && s.Permissions != nil {
+			for i := range evs {
+				evs[i].Crew = o.crew
+				if evs[i].Ev == "ask" { // the launch line names the ship's harness, which a boat's may not be
+					evs[i].Harness = "codex"
+				}
+			}
 			s.Permissions(o.session, evs)
 		}
 		if id := moved(frame, conn.Thread); id != "" {
@@ -286,80 +335,99 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 		}
 		s.mu.Lock()
 		if items := live.Apply(frame); len(items) > 0 {
-			s.sendLocked(o.session, map[string]any{"items": items})
+			s.sendLocked(o, map[string]any{"items": items})
 		}
 		s.mu.Unlock()
 		s.signal(o, live)
 	}
 }
 
-// signal tells the ship when a question starts or stops waiting on the server. Codex's TUI rings no bell for a
+// recordThread keeps the thread the ship's own server attached to, unless it is a sub-agent's or runs elsewhere.
+// A boat's thread is not kept: the record is the ship's.
+func (s *Service) recordThread(o *observer, conn *codexlive.Conn) {
+	threads := s.threadStore()
+	if o.crew != "" || threads == nil || conn.Info.ID != conn.Thread || conn.Info.Parent != "" || !transcriptfs.SameDir(o.dir, conn.Info.Cwd) {
+		return
+	}
+	if err := threads.SetCodexThread(o.session, o.launched, conn.Thread); err != nil {
+		log.Printf("admiral: ship %s: its Codex thread cannot be recorded: %v", o.session, err)
+	}
+}
+
+// signal tells the ship or boat when a question starts or stops waiting on the server. Codex's TUI rings no bell for a
 // question in a pane it thinks is focused, and no hook fires for one, so the pending request is the signal. A drop
 // leaves the pane as it is.
 func (s *Service) signal(o *observer, live *conversation.Live) {
 	asking := len(live.Pending()) > 0
-	if asking == o.asking {
+	if o.asking.Swap(asking) == asking {
 		return
 	}
-	o.asking = asking
 	if s.Asking != nil {
-		s.Asking(o.session, asking)
+		s.Asking(o.session, o.crew, asking)
 	}
 }
 
-// sendLocked sends a conversation message to the views of a ship.
-func (s *Service) sendLocked(session string, msg map[string]any) {
-	w := s.watches[session]
+// sendLocked sends a conversation message to the views of the observer's ship or boat.
+func (s *Service) sendLocked(o *observer, msg map[string]any) {
+	w := s.watches[o.key()]
 	if w == nil {
 		return
 	}
-	msg["type"], msg["ship"] = "conversation", session
+	msg["type"], msg["ship"] = "conversation", o.session
 	for c := range w.subs {
-		s.enqueueLocked(c, msg)
+		s.enqueueLocked(c, tagged(msg, o.crew))
 	}
 }
 
-func (s *Service) liveObserver(session string) *observer {
-	o := s.observers[session]
+func (s *Service) liveObserver(k string) *observer {
+	o := s.observers[k]
 	if o == nil || o.live == nil {
 		return nil
 	}
 	return o
 }
 
-func (s *Service) liveUp(session string) bool {
+func (s *Service) liveUp(k string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.liveObserver(session) != nil
+	return s.liveObserver(k) != nil
 }
 
-func (s *Service) liveItems(session string) ([]conversation.Item, bool) {
+func (s *Service) liveItems(k string) ([]conversation.Item, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if o := s.liveObserver(session); o != nil {
+	if o := s.liveObserver(k); o != nil {
 		return o.live.Items(), true
 	}
 	return nil, false
 }
 
-func (s *Service) livePending(session string) ([]conversation.Item, bool) {
+func (s *Service) livePending(k string) ([]conversation.Item, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if o := s.liveObserver(session); o != nil {
+	if o := s.liveObserver(k); o != nil {
 		return o.live.Pending(), true
 	}
 	return nil, false
 }
 
-// ApprovalPending is whether the app-server of a Codex ship waits on an approval.
+// ApprovalPending is whether the app-server of a Codex ship or boat waits on an approval.
 func (s *Service) ApprovalPending(session, crew string) bool {
-	if crew != "" {
-		return false
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	o := s.liveObserver(session)
+	o := s.liveObserver(key(session, crew))
 	return o != nil && o.live.Approving()
+}
+
+// MayAnswer is whether the client of a Codex ship or boat may answer its app-server; live is false with none connected.
+func (s *Service) MayAnswer(session, crew string) (may, live bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.observers[key(session, crew)]
+	if o == nil || o.conn == nil {
+		return false, false
+	}
+	return o.conn.MayAnswer(), true
 }
 
 // serveLive pages the server's conversation the way the rollout's is paged.

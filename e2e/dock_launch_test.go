@@ -110,7 +110,7 @@ func TestDockLaunchWithoutText(t *testing.T) {
 					}
 				case "copilot":
 					want := []string{"--fa-copilot", "--plugin-dir", filepath.Join(w.home, "harness", "copilot")}
-					if !reflect.DeepEqual(r.sessionArgvBase(), want) {
+					if !reflect.DeepEqual(r.copilotArgvBase(t), want) {
 						t.Errorf("copilot argv = %q, want exactly %q", r.argv, want)
 					}
 					// Admiral names the session, so the transcript is known before the first hook.

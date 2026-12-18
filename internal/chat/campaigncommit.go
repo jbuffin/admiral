@@ -3,14 +3,12 @@ package chat
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/autopilotgate"
-	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/ledger"
 )
 
@@ -71,12 +69,8 @@ func (s *Service) serveCampaignCommitment(w http.ResponseWriter, r *http.Request
 		}
 	}
 	// A refusal at record time only answers the chat; the gate's own notice would post to the Inbox.
-	if !autopilotgate.Proven(s.Home, f.Key, harness) {
-		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("autopilot is not proven on %s in fleet %s: its guard has not passed", harness, f.Name))
-		return
-	}
-	if ok, reason := autopilotgate.Advisor(f, capabilities.Open(s.Home)); !ok {
-		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("autopilot is not proven on %s in fleet %s: its advisor is not proven (%s)", harness, f.Name, reason))
+	if err := autopilotgate.CheckQuiet(s.Home, f, harness); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	followed, _, lerr := s.FollowCampaign(r.Context(), body.Reference)

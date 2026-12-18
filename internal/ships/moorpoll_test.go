@@ -20,9 +20,9 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const (
@@ -74,12 +74,15 @@ type pollGitHub struct {
 	reRequested   []string // each ReRequestReview as "PR URL login"
 	reRequestErr  error    // what ReRequestReview answers
 	reRequestWait bool     // ReRequestReview blocks until its context ends
+
+	pushAfterRead map[string]string // a head pushed to the URL right after the next PullRequests answer
+	pinned        []string          // the head each MergePR was pinned to
 }
 
 func (g *pollGitHub) Host() string { return "github.com" }
 
 // OpenPRs is what mooring at exit asks; it answers from status only once a test sets exitCheck.
-func (g *pollGitHub) OpenPRs(_ context.Context, urls []string) (map[string]bool, map[string]string, error) {
+func (g *pollGitHub) OpenPRs(ctx context.Context, urls []string) (map[string]bool, map[string]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.exitCheck {
@@ -116,7 +119,7 @@ func (g *pollGitHub) detailLog() []string {
 	return append([]string(nil), g.detailCalls...)
 }
 
-func (g *pollGitHub) PullRequests(_ context.Context, urls []string) (map[string]moor.Status, error) {
+func (g *pollGitHub) PullRequests(ctx context.Context, urls []string) (map[string]moor.Status, error) {
 	g.mu.Lock()
 	g.calls = append(g.calls, append([]string(nil), urls...))
 	g.active++
@@ -124,7 +127,10 @@ func (g *pollGitHub) PullRequests(_ context.Context, urls []string) (map[string]
 	block, err := g.block, g.err
 	g.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -140,6 +146,12 @@ func (g *pollGitHub) PullRequests(_ context.Context, urls []string) (map[string]
 		if st, ok := g.status[u]; ok {
 			out[u] = st
 		}
+		if head, ok := g.pushAfterRead[u]; ok {
+			st := g.status[u]
+			st.Head = head
+			g.status[u] = st
+			delete(g.pushAfterRead, u)
+		}
 	}
 	if len(g.un) > 0 {
 		return out, &moor.Unanswered{URLs: g.un}
@@ -154,13 +166,22 @@ func (g *pollGitHub) DefaultMergeMethod(context.Context, string) (string, error)
 	return "merge", nil
 }
 
-func (g *pollGitHub) MergePR(_ context.Context, url, method string) error {
+// MergePR merges only the head it is pinned to, as GitHub does for --match-head-commit.
+func (g *pollGitHub) MergePR(ctx context.Context, url, method, head string) error {
 	g.mu.Lock()
+	g.pinned = append(g.pinned, head)
+	if head != g.status[url].Head {
+		g.mu.Unlock()
+		return errors.New("Head branch was modified. Review and try the merge again.")
+	}
 	g.merged = append(g.merged, "pr "+url+" "+method)
 	block, err := g.mergeBlock, g.mergeErr
 	g.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
 	}
 	return err
 }
@@ -171,7 +192,7 @@ func (g *pollGitHub) mergeLog() []string {
 	return append([]string(nil), g.merged...)
 }
 
-func (g *pollGitHub) StackOpenPRs(_ context.Context, owner, repo string, number int) ([]string, bool, error) {
+func (g *pollGitHub) StackOpenPRs(ctx context.Context, owner, repo string, number int) ([]string, bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	key := owner + "/" + repo + "/" + strconv.Itoa(number)
@@ -189,14 +210,14 @@ func (g *pollGitHub) stackLog() []string {
 	return append([]string(nil), g.stackCalls...)
 }
 
-func (g *pollGitHub) MergeStack(_ context.Context, _ string, number int, method string) error {
+func (g *pollGitHub) MergeStack(ctx context.Context, _ string, number int, method string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.merged = append(g.merged, "stack "+strconv.Itoa(number)+" "+method)
 	return g.stackMerr
 }
 
-func (g *pollGitHub) LinkStack(_ context.Context, repo, base string, numbers []int) error {
+func (g *pollGitHub) LinkStack(ctx context.Context, repo, base string, numbers []int) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.linked = append(g.linked, slices.Clone(numbers))
@@ -205,19 +226,25 @@ func (g *pollGitHub) LinkStack(_ context.Context, repo, base string, numbers []i
 	block := g.linkBlock
 	g.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
 	}
 	g.mu.Lock()
 	return g.linkErr
 }
 
-func (g *pollGitHub) UpdateBranch(_ context.Context, url string) error {
+func (g *pollGitHub) UpdateBranch(ctx context.Context, url string) error {
 	g.mu.Lock()
 	g.updated = append(g.updated, url)
 	block, err := g.updateBlock, g.updateErr
 	g.mu.Unlock()
 	if block != nil {
-		<-block
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
 	}
 	return err
 }
@@ -228,7 +255,7 @@ func (g *pollGitHub) updateLog() []string {
 	return append([]string(nil), g.updated...)
 }
 
-func (g *pollGitHub) MarkReadyForReview(_ context.Context, url string) error {
+func (g *pollGitHub) MarkReadyForReview(ctx context.Context, url string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.readied = append(g.readied, url)
@@ -291,13 +318,13 @@ func mooredService(t *testing.T, gh map[string]*pollGitHub) *mooredFixture {
 	}
 	t.Cleanup(func() { _ = st.Close() }) // its settle timer must not write after the test
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work"}, {Key: "home", Name: "Home"}}}
-	w := outcomes.New(filepath.Join(home, "outcomes"), t.Logf)
-	t.Cleanup(w.Close)
+	w := newOutcomes(t, home)
 	s := &Service{
 		Host:     newTestHost("no-such-tmux", filepath.Join(home, "tmux.sock")),
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return cfg }},
 		State:    st, Hub: server.NewHub(), Outcomes: w,
-		MergeGuard: func(h http.Handler) http.Handler { return h },
+		RiskAccepted: acceptAll,
+		MergeGuard:   func(h http.Handler) http.Handler { return h },
 		GitHub: func(fleet string) moor.GitHub {
 			if g := gh[fleet]; g != nil {
 				return g
@@ -349,7 +376,7 @@ func (f *mooredFixture) records(t *testing.T) []moor.Record {
 // events flushes the log and returns the records of one event for a ship.
 func (f *mooredFixture) events(t *testing.T, session, event string) []map[string]any {
 	t.Helper()
-	f.s.Outcomes.Close()
+	f.s.Outcomes.Flush()
 	files, _ := filepath.Glob(filepath.Join(f.home, "outcomes", "*.jsonl"))
 	var out []map[string]any
 	for _, file := range files {
@@ -766,10 +793,10 @@ func TestAMooredRecordThatCannotBeRemovedAnswers500AndStaysMoored(t *testing.T) 
 	session := f.moor(t, "Nelson", "work", prSeven)
 	f.s.List()
 	dir := filepath.Join(f.home, "moored")
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := testexe.ChmodDir(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
 	if os.Remove(filepath.Join(dir, "no-such")) == nil || os.Geteuid() == 0 {
 		t.Skip("a read-only directory does not stop this user")
 	}
@@ -851,14 +878,17 @@ func TestAMooredStackServesWhetherItIsReadyAndUpToWhichLayer(t *testing.T) {
 	t.Parallel()
 	notReady := readyStatus()
 	notReady.Checks, notReady.MergeState = "PENDING", "BLOCKED"
+	unstable := readyStatus()
+	unstable.Checks, unstable.MergeState = "PENDING", "UNSTABLE"
 	for name, c := range map[string]struct {
 		layers [3]moor.Status
 		ready  bool
 		upTo   string
 	}{
-		"every layer ready":     {[3]moor.Status{readyStatus(), readyStatus(), readyStatus()}, true, prEleven},
-		"the top layer pending": {[3]moor.Status{readyStatus(), readyStatus(), notReady}, false, prNine},
-		"the lowest not ready":  {[3]moor.Status{notReady, readyStatus(), readyStatus()}, false, ""},
+		"the top layer unstable": {[3]moor.Status{readyStatus(), readyStatus(), unstable}, false, prNine},
+		"every layer ready":      {[3]moor.Status{readyStatus(), readyStatus(), readyStatus()}, true, prEleven},
+		"the top layer pending":  {[3]moor.Status{readyStatus(), readyStatus(), notReady}, false, prNine},
+		"the lowest not ready":   {[3]moor.Status{notReady, readyStatus(), readyStatus()}, false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := &pollGitHub{}

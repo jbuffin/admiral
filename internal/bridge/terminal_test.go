@@ -19,6 +19,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type rig struct {
@@ -66,9 +67,7 @@ func (r *rig) script(name, body string) string {
 	r.t.Helper()
 	path := filepath.Join(r.dir, name)
 	body = "#!/bin/sh\nT=\"" + r.tmux + " -f /dev/null -S " + r.sock + "\"\n" + body
-	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
-		r.t.Fatal(err)
-	}
+	testexe.Write(r.t, path, body)
 	return path
 }
 

@@ -2,12 +2,12 @@ package ships
 
 import (
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -164,7 +164,7 @@ func TestAScoutThatLeavesNoFindingsOrAnEmptyFileEndsFailedWithItsReportUntouched
 func TestAFindingsFileThatIsAPipeDoesNotHangAdmiralAndTheShipStillSailsOff(t *testing.T) {
 	t.Parallel()
 	r := scoutRig(t, false)
-	if err := syscall.Mkfifo(r.findingsPath(), 0o600); err != nil {
+	if err := mkfifo(r.findingsPath(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r.sailClean(t)
@@ -189,7 +189,7 @@ func voyageRig(t *testing.T, first string) *liveRig {
 	l := &liveRig{nextRig: &nextRig{wakeRig: r, mux: mux}, gh: &openGH{open: map[string]bool{}}, stamp: time.Now()}
 	r.s.GitHub = func(string) moor.GitHub { return l.gh }
 	r.s.baselineAll()
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	return l
 }
 

@@ -25,6 +25,7 @@ import {
 } from './launchForm';
 import { IssueLabels } from './IssueLabels';
 import { cap, CheckoutSelect, CLONE, DockPicker, ModelEffortPair, NO_DIR, ResourcesPicker } from './LaunchPickers';
+import { useSkillUses } from './hooks/skillUses';
 import { LaunchSkillPicker } from './LaunchSkillPicker';
 import { LaunchCommodoreOffer } from './LaunchCommodoreOffer';
 import { useCommodoreRun } from './useCommodoreRun';
@@ -33,6 +34,7 @@ import { useLaunchStation, useStationResources, namedBy } from './useLaunchStati
 import { showResult } from './ToastRegion';
 import { stationApi } from './shipAddress';
 import { useCrewCheck } from './useCrewCheck';
+import { riskStation, useRiskGate } from './RiskSheet';
 
 export interface OrderRef {
   source: string;
@@ -79,6 +81,13 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // What the engineer typed in the skill box, or null while it shows the pick.
   const [typed, setTyped] = useState<string | null>(null);
   const skillPicked = useRef(false);
+  // The uses can arrive after the skills, and the start depends on both.
+  const uses = useSkillUses((arrived) => {
+    usesNow.current = arrived;
+    if (skills && !skillPicked.current) setSkill(startOf(skills));
+  });
+  const usesNow = useRef(uses);
+  usesNow.current = uses;
   const [models, setModels] = useState<Record<string, string>>({});
   const [effort, setEffort] = useState('');
   const [crewAnswer, setCrewAnswer] = useState<CrewAnswer | null>(null);
@@ -94,6 +103,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // Another station's claim on the issue or pull request, which Launch anyway may pass.
   const [claim, setClaim] = useState<{ by: string; station: string; just: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const gate = useRiskGate();
   // Which control started the launch in flight, so only it spins.
   const [via, setVia] = useState<'form' | 'just' | 'anyway'>('form');
   const box = useRef<HTMLDivElement>(null);
@@ -134,6 +144,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
   const target = `${lists('dirs')}\n${fleetKey}`;
+  // Preact cleans an effect up a frame after the render, so `live` alone lets in the answer of a station just left.
+  const shown = useRef(target);
+  shown.current = target;
   const docks = away ? away.docks : fleet.docks;
   // A station without the picked dock shows its first one, and never borrows this station's.
   const harness = docks.some((d) => d.harness === dockPick) ? dockPick : (docks[0]?.harness ?? (away ? '' : dockPick));
@@ -147,7 +160,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     const t = setTimeout(
       async () => {
         const r = await call<DirsAnswer>('POST', lists('dirs'), order ? { fleet: fleetKey, harness, source: order.source, order_id: order.id } : { fleet: fleetKey, harness, text });
-        if (!live) return;
+        if (!live || shown.current !== target) return;
         if (!r.ok) {
           dirsError.current = named(r.error);
           return setError(named(r.error));
@@ -176,12 +189,13 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const commodoreRun = useCommodoreRun(localFleet(address), harness);
   const readNow = useRef(read);
   readNow.current = read;
+  const startOf = (answer: SkillsAnswer) => (campaign ? startSkill(answer, campaign.skill, usesNow.current) : defaultSkill(answer, usesNow.current));
   useEffect(() => {
     if (!fleetKey || !dirForSkills || campaign?.issues) return;
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, dir: dirForSkills });
     void call<SkillsAnswer>('GET', `${lists('skills')}?${q}`).then((r) => {
-      if (!live) return;
+      if (!live || shown.current !== target) return;
       if (!away) commodoreRun.read();
       if (!r.ok) return setRead({ key: readKey, error: named(r.error) });
       // Text that named a skill of the last list is that pick, which this list may keep or replace; other text stays and is still refused.
@@ -189,9 +203,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       if (typedNow.current !== null && was && 'choice' in typedSkill(was, typedNow.current, harness)) setTyped(null);
       setRead({ key: readKey, answer: r.data });
       // A pick this dock doesn't offer falls back to the start, so the box shows what is sent.
-      const start = campaign ? startSkill(r.data, campaign.skill) : defaultSkill(r.data);
+      const start = startOf(r.data);
       const cur = skillNow.current;
-      const kept = skillPicked.current ? keepSkill(r.data, cur) : start;
+      const kept = skillPicked.current ? keepSkill(r.data, cur, usesNow.current) : start;
       if (skillPicked.current && kept !== cur) skillPicked.current = false;
       setSkill(skillPicked.current ? kept : start);
     });
@@ -208,7 +222,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) });
     void call<CrewAnswer>('GET', `${lists('crew')}?${q}`).then((r) => {
-      if (!live) return;
+      if (!live || shown.current !== target) return;
       setCrewFailed(!r.ok);
       setCrewAnswer(r.ok ? r.data : null);
     });
@@ -224,7 +238,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, ...(crewDir && { dir: crewDir }) });
     void call<CrewAnswer>('GET', `${lists('crew')}?${q}`).then((r) => {
-      if (!live) return;
+      if (!live || shown.current !== target) return;
       setMembersFailed(!r.ok);
       setMembersAnswer(r.ok ? r.data : null);
     });
@@ -350,10 +364,16 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     const timeoutMs = away ? SLOW_TIMEOUT_MS : cloning ? LAUNCH_TIMEOUT_MS : undefined;
     const opts = timeoutMs ? { timeoutMs } : undefined;
     type Launched = { ship: { session: string }; link_error?: string };
-    const r = sent.path ? await launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : await launchInFleet<Launched>(address, sent.body, opts);
+    const r = await gate.guard(() => (sent.path ? launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : launchInFleet<Launched>(address, sent.body, opts)), { what: order?.title, station: away?.id ?? riskStation(address) });
     setBusy(false);
+    // Cancel on the Accept sheet leaves the form as it was, with no error line.
+    if (!r) return;
     setClaim(!r.ok && r.held_by && r.held_station ? { by: r.held_by, station: r.held_station, just: s.kind === 'none' } : null);
     if (!r.ok) return setError(r.error);
+    // Not awaited: a use that can't be recorded must not hold up or fail the launch. A slice's skill is the server's pick, and so is a child's sent before the skills answer.
+    if (s.kind === 'skill' && s.name !== skills?.commodore.name && !campaign?.issues && (!campaign || skills)) {
+      void call('POST', '/skill-uses', { name: s.name }).then((u) => u.ok || console.warn(`Couldn't record the skill use: ${u.error}`));
+    }
     if (away && r.data.link_error) showResult({ tag: `link-${away.id}`, name: `Launched on ${away.name}`, line: `The fleets weren't linked with ${away.name}: ${r.data.link_error}`, error: true });
     const on = away?.id ?? elsewhere;
     if (on) onLaunched?.(r.data.ship.session, on);
@@ -428,7 +448,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
               <IssueLabels labels={campaign.labels} />
             </>
           ) : null}
-          {campaign?.issues ? null : <LaunchSkillPicker answer={skills} value={skill} blank={!skills && !!campaign && !viewChoice(campaign.skill)} typed={typed} warning={warning} failure={skillsError ? `Couldn't load skills: ${skillsError}` : null} onType={type} onPick={pick} />}
+          {campaign?.issues ? null : <LaunchSkillPicker answer={skills} uses={uses} value={skill} blank={!skills && !!campaign && !viewChoice(campaign.skill)} typed={typed} warning={warning} failure={skillsError ? `Couldn't load skills: ${skillsError}` : null} onType={type} onPick={pick} />}
 
           {campaign?.issues || !skills || away ? null : <LaunchCommodoreOffer station={elsewhere} commodore={skills.commodore} run={commodoreRun.run} note={commodoreRun.note} onRun={(a) => void commodoreRun.start(a)} />}
 
@@ -499,7 +519,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
             <label class="check">
               <input type="checkbox" checked={autoMerge} disabled={!autopilot} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
               <span>
-                Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it</span>
+                Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it and checks pass</span>
               </span>
             </label>
           )}
@@ -521,6 +541,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
         </Actions>
       </form>
       </div>
+      {gate.sheet}
     </div>
   );
 }

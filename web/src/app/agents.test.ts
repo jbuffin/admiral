@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ship } from './api';
-import { agentRows, runningAgents } from './agents';
+import { agentRows, flagged, runningAgents } from './agents';
 
 const boat = (b: Record<string, unknown> & { name: string }) => ({ conversation: false, harness: 'claude', status: 'working', exit_code: null, exit_signal: null, launched: '2026-10-24T10:00:00Z', ...b });
 const shipOf = (crew: unknown[] = [], agents: unknown[] = []) => ({ crew, agents }) as unknown as Ship;
@@ -101,5 +101,21 @@ describe('runningAgents', () => {
   it('is 0 when everything has finished or there is nothing', () => {
     expect(runningAgents(shipOf())).toBe(0);
     expect(runningAgents(shipOf([boat({ name: 'c', status: 'anchored' })], [{ id: 'y', type: '', start: T('10:00'), kind: 'shell', end: T('10:05') }]))).toBe(0);
+  });
+});
+
+describe('flagged', () => {
+  const reading = ['reviewer', 'security-reviewer', 'brief-checker', 'triager', 'fix-checker'];
+
+  it.each(reading)('flags a %s launched as a writer', (role) => {
+    expect(flagged({ role, access: 'writer' })).toBe(true);
+  });
+
+  it.each(reading)('does not flag a %s whose access is anything but writer', (role) => {
+    for (const access of ['readonly-sandbox', 'readonly-tools', 'unknown', undefined] as const) expect(flagged({ role, access }), String(access)).toBe(false);
+  });
+
+  it.each(['implementer', 'test-writer', 'scribe', undefined])('does not flag a writer whose role is %s', (role) => {
+    expect(flagged({ role, access: 'writer' })).toBe(false);
   });
 });

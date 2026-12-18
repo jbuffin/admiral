@@ -1,6 +1,6 @@
 # 5. The server is written in Go and shipped as a CLI
 
-Status: accepted, amended 2026-12-03 for Windows 11 (targets, install channels, the service, signing)
+Status: accepted, amended 2026-12-03 for Windows 11 (targets, install channels, the service, signing), amended 2026-12-17 for Linux (targets, install channels, the service, upgrades, signing)
 
 ## Context
 
@@ -38,3 +38,13 @@ Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issue
 - **Releases.** Windows builds share the Mac's tags and trail it, published by hand ([ADR 0064](0064-windows-builds-are-published-by-hand-after-the-mac-release.md)).
 
 Amended 2026-12-09 (Homebrew update button): on a Homebrew install on the Mac, Admiral now runs `brew update` and `brew upgrade admiral` itself when the engineer clicks Update, and re-executes itself from the stable Homebrew path when they click Restart Admiral, keeping its process ID and its ships. Script and source installs, and Windows, still have no self-replacing upgrade: the banner prints the commands.
+
+Amended 2026-12-17 ([Linux port spec](https://github.com/jbuffin/admiral/issues/1512)): Admiral also targets **Linux on amd64 and arm64**, natively. This supersedes the macOS-only binary and "The binary is ad-hoc signed" in the Decision, the LaunchAgent as the only service, "Linux is not a target" in the Consequences and the Windows amendment, start, stop and restart "on both platforms", and "no self-replacing upgrade" outside the Mac's Homebrew.
+
+- **Targets.** `linux/amd64` and `linux/arm64`, on any glibc distro with systemd, tested on Ubuntu 24.04. The docs say what it is tested on and never list distros.
+- **Install channels on Linux.** The Homebrew tap leads: Homebrew on Linux brings `tmux` and `python3`. `install.sh` is the other channel, and works on both architectures. There is no .deb, .rpm or apt repository. The installer resolves the newest release that carries a tarball for its own platform. It never uses `sudo`; it only warns, with the command to run, when `tmux`, `python3` or bubblewrap is missing. On Linux Claude's sandbox needs bubblewrap; without it Claude ships run unsandboxed. A missing bubblewrap is only a warning, from the installer and from `admiral doctor`, and Admiral doesn't refuse.
+- **`admiral service` on Linux** writes a systemd user unit with `Restart=on-failure`, so the server starts at login and restarts after a crash, the twin of the LaunchAgent. `start`, `stop`, `restart`, `status` and `uninstall` go through `systemctl --user`, and `start`, `stop` and `restart` now exist on all three platforms. The docs lead with Admiral on the engineer's own desktop; `loginctl enable-linger`, for a machine nobody logs in to, is a footnote in the docs, and `admiral service install` mentions it too.
+- **Upgrades.** On a Linuxbrew install the Update button upgrades and restarts Admiral, as on the Mac. On a script install the banner prints the Linux commands.
+- **Logins.** Each harness keeps its login in its own Linux store, as on the Mac. Admiral never stores one.
+- **Unsigned on Linux.** There is no code signing.
+- **Releases.** Linux builds ship in the Mac's own release run ([ADR 0064](0064-windows-builds-are-published-by-hand-after-the-mac-release.md)).

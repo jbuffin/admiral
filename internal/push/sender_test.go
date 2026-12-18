@@ -219,7 +219,19 @@ func TestDeliverNeverBlocksOnASlowPushService(t *testing.T) {
 
 func TestARequestThatHangsTimesOutAndLaterPushesStillGo(t *testing.T) {
 	t.Parallel()
-	r := newSendRig(t, 8, 300*time.Millisecond)
+	// Each request's timer goes to the test, which fires the hanging one's. No real
+	// timer runs, so a healthy request on a slow runner can't time out too.
+	timers := make(chan func(), 8)
+	svc := pushtest.NewService(t)
+	key, err := push.LoadKey(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := &fakeDevices{}
+	send := push.NewSender(push.SenderConfig{Key: key, Client: svc.Client(), Devices: dev, Queue: 8, Timeout: time.Minute,
+		AfterFunc: func(_ time.Duration, f func()) func() { timers <- f; return func() {} }})
+	t.Cleanup(send.Close)
+	r := &sendRig{svc: svc, dev: dev, key: key, send: send}
 	r.subscribe(t, "d", "/ep/hang")
 	release := r.svc.Block("/ep/hang")
 	t.Cleanup(release)
@@ -227,15 +239,18 @@ func TestARequestThatHangsTimesOutAndLaterPushesStillGo(t *testing.T) {
 	if _, ok := r.svc.Next(5 * time.Second); !ok {
 		t.Fatal("the hanging request never arrived")
 	}
+	(<-timers)() // the hanging request's timeout ends it
 	r.subscribe(t, "d2", "/ep/ok")
 	r.send.Deliver(question("n", "second"))
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if got, ok := r.svc.Next(100 * time.Millisecond); ok && got.Path == "/ep/ok" {
+	for {
+		got, ok := r.svc.Next(5 * time.Second)
+		if !ok {
+			t.Fatal("the sender stayed stuck on a request that never answered")
+		}
+		if got.Path == "/ep/ok" {
 			return
 		}
 	}
-	t.Fatal("the sender stayed stuck on a request that never answered")
 }
 
 func TestAPanicInTheSenderIsRecoveredAndItKeepsSending(t *testing.T) {

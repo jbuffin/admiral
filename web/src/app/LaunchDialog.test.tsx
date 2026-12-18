@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { options } from 'preact';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { setFleetsView } from './fleets';
@@ -7,6 +8,7 @@ import { LaunchForm, type CampaignChildRef, type OrderRef } from './LaunchDialog
 import { thisStation } from './shipAddress';
 import { offline, resources, ships, shipsFresh, shipsLoaded, watchShips } from './shipsLink';
 import { FakeSocket, SELF, STUDIO } from './testStations';
+import { jsonOf, putMergeToken, refused, riskEntry, ALL_IDS } from './riskFixtures';
 import { ToastRegion } from './ToastRegion';
 
 const home = (id: string) => setFleetsView({ fleets: [], default_fleet: '', default_fleet_fallback: true, home_station: id });
@@ -19,10 +21,13 @@ const order: OrderRef = { source: 'orders', id: 'ord-api', title: 'Tighten the a
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const entry = { path: proj, name: 'proj', kind: 'checkout', ships_here: 0 };
 const dirsOf = (over: object = {}) => json({ entries: [entry], selected: proj, clone: null, ...over });
-const installed = (name: string, description = '') => ({ name, description, favorite: false });
+const installed = (name: string, description = '') => ({ name, description }) as SkillsAnswer['skills'][number];
+// A skill use as the home station answers it.
+const used = (name: string, count = 1) => ({ name, count, last_used: '2026-12-01T12:00:00Z' });
 const answers: Record<string, SkillsAnswer> = {
   claude: { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('review', 'Review the diff before it merges.'), installed('tdd', 'Test first, then the code.'), installed('fable-claude'), installed('fable-both')] },
   codex: { mark: '$', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('review'), installed('tdd'), installed('fable-codex'), installed('fable-both')] },
+  copilot: { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('review'), installed('wayfinder')] },
 };
 const noCrew: CrewAnswer = { members: [], warnings: [], errors: [] };
 
@@ -31,7 +36,12 @@ let commodorePosts: Record<string, unknown>[] = [];
 
 // The path of every launch posted, and every call relayed to another station, since the last serve().
 let launchPaths: string[] = [];
+// Every risk acceptance recorded since the last serve(), and every GET of the list.
+let accepted: { path: string; token: string | null; body: unknown }[] = [];
+let riskReads = 0;
 let relayed: { station: string; route: string; query: URLSearchParams; body?: Record<string, unknown> }[] = [];
+// Every skill use recorded on this station since the last serve().
+let recorded: { path: string; body: unknown }[] = [];
 
 interface Remote {
   station?: () => Response | Promise<Response>;
@@ -52,6 +62,10 @@ interface Routes {
   crew?: () => Response;
   ships?: () => Response;
   commodore?: (body: Record<string, unknown>) => Response | Promise<Response>;
+  risks?: () => Response;
+  accept?: () => Response;
+  uses?: ReturnType<typeof used>[];
+  record?: () => Response | Promise<Response>;
 }
 
 const idle = () => json({ cpuPercent: 1, ramPercent: 2, memoryPressure: 1, ssdPercent: 3 });
@@ -61,7 +75,10 @@ function serve(routes: Routes = {}) {
   const posts: Record<string, unknown>[] = [];
   commodorePosts = [];
   launchPaths = [];
+  accepted = [];
+  riskReads = 0;
   relayed = [];
+  recorded = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init: RequestInit = {}) => {
@@ -93,6 +110,11 @@ function serve(routes: Routes = {}) {
         if ((!remote || remote.hang) && list === 'skills') return json(answers[url.searchParams.get('harness')!]);
         if ((!remote || remote.hang) && list === 'crew') return json(noCrew);
       }
+      if (route === '/skill-uses' && init.method === 'POST') {
+        recorded.push({ path: url.pathname, body: JSON.parse(init.body as string) });
+        return (routes.record ?? (() => json({})))();
+      }
+      if (route === '/skill-uses') return json({ uses: routes.uses ?? [] });
       if (route === '/launch-orders/dirs') return (routes.dirs ?? dirsOf)();
       if (route === '/launch-orders/skills') return (routes.skills ?? ((h) => json(answers[h])))(url.searchParams.get('harness')!);
       if (route === '/launch-orders/crew') return (routes.crew ?? (() => json(noCrew)))();
@@ -110,6 +132,14 @@ function serve(routes: Routes = {}) {
         posts.push(JSON.parse(init.body as string));
         launchPaths.push(route);
         return (routes.ships ?? (() => json({ ship: { session: 'zulu-1' } }, 201)))();
+      }
+      if (/\/risk-acceptance(\?|$)/.test(route) && init.method === 'GET') {
+        riskReads++;
+        return (routes.risks ?? (() => json({ platform: 'darwin', entries: [riskEntry()] })))();
+      }
+      if (/\/fleets\/zulu\/risk-acceptance\/copilot\/[a-z]+$/.test(route) && init.method === 'POST') {
+        accepted.push({ path: route, token: new Headers(init.headers).get('X-Admiral-Merge-Token'), body: JSON.parse(init.body as string) });
+        return (routes.accept ?? (() => json(riskEntry({ record: { ids: ALL_IDS, version: '1.0.126', date: '2026-12-15T10:00:00Z' }, counts: true }))))();
       }
       throw new Error(`unstubbed ${init.method ?? 'GET'} ${path}`);
     }),
@@ -167,7 +197,7 @@ test('an order opens with its text and checkout, offers the skills as the dock h
   expect(screen.getByRole('dialog').textContent).not.toContain('Clone ');
 
   fireEvent.click(box());
-  expect(option(/^Commodore/).textContent).toContain('not found');
+  expect(option(/^Commodore/).textContent).toContain('not installed');
   expect(option(/^Commodore/).getAttribute('aria-disabled')).toBe('true');
   expect(option(/^Just launch/)).toBeTruthy();
 
@@ -442,15 +472,108 @@ test('the autopilot box is sent with the launch', async () => {
 const commodore: SkillsAnswer = { ...answers.claude!, commodore: { found: true, name: 'commodore', state: 'ok' } };
 const scout = { name: 'scout', role: 'scribe', layer: 'built-in', harness: null, 'pick-me-when': 'Pick scout.' };
 
-test('Commodore is the default when found, listed first, then the favorites, then Just launch', async () => {
-  serve({ skills: () => json({ ...commodore, skills: [{ ...installed('review'), favorite: true }, { ...installed('tdd'), favorite: true }, installed('other')] }) });
+test('Commodore is the default when found, listed first, then the used skills with the most used first, then Just launch', async () => {
+  serve({ skills: () => json({ ...commodore, skills: [installed('review'), installed('tdd'), installed('other')] }), uses: [used('review', 2), used('tdd', 5)] });
   open();
   await ready();
 
   expect(box().value).toMatch(/commodore/i);
   fireEvent.click(box());
-  expect(listed()).toEqual([expect.stringMatching(/^Commodore/), expect.stringMatching(/^\/review/), expect.stringMatching(/^\/tdd/), expect.stringMatching(/^Just launch/)]);
+  await waitFor(() => expect(listed()).toEqual([expect.stringMatching(/^Commodore/), expect.stringMatching(/^\/tdd/), expect.stringMatching(/^\/review/), expect.stringMatching(/^Just launch/)]));
   expect(option(/^Commodore/).getAttribute('aria-disabled')).toBeNull();
+});
+
+test('without Commodore the dialog starts on the most used skill', async () => {
+  const posts = serve({ uses: [used('review', 2), used('tdd', 5)] });
+  open();
+  await ready();
+
+  await waitFor(() => expect(box().value).toBe('/tdd'));
+  await send(posts);
+  expect(posts[0]).toMatchObject({ skill: { kind: 'skill', name: 'tdd' } });
+});
+
+const pickReview = () => {
+  type('review');
+  fireEvent.click(option(/^.review/));
+};
+
+test.each(['claude', 'codex'])('a skill launched on the %s dock is recorded as used, by its name alone', async (harness) => {
+  serve();
+  const { onClose } = open();
+  await ready();
+  if (harness !== 'claude') {
+    choose(new RegExp(harness, 'i'));
+    await ready(harness);
+  }
+
+  pickReview();
+  fireEvent.click(launch());
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'review' } }]));
+});
+
+test('a campaign child launched with its skill is recorded as used', async () => {
+  const posts = serve({ skills: () => json(withSkills('wayfinder')) });
+  openChild();
+  await ready();
+
+  await send(posts);
+
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'wayfinder' } }]));
+});
+
+test('neither a Commodore launch, typed or picked, nor a Just launch is recorded as a skill use', async () => {
+  const posts = serve({ skills: () => json({ ...commodore, skills: [installed('commodore'), installed('review')] }) });
+  // The last launch is a skill one: its record shows the channel is live and the earlier ones sent nothing.
+  const launches: [() => void, string][] = [
+    [() => fireEvent.click(launch()), 'commodore'],
+    [() => fireEvent.click(screen.getByRole('button', { name: 'Just launch' })), 'none'],
+    [() => (type('commodore'), fireEvent.click(option(/^.commodore/)), fireEvent.click(launch())), 'skill'],
+    [() => (pickReview(), fireEvent.click(launch())), 'skill'],
+  ];
+  for (const [start] of launches) {
+    const { onClose } = open();
+    await ready();
+    await waitFor(() => expect(box().value).toMatch(/commodore/i));
+    await waitFor(() => expect(launch().disabled).toBe(false));
+    start();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    cleanup();
+  }
+
+  expect(posts.map((p) => (p.skill as { kind: string }).kind)).toEqual(launches.map(([, kind]) => kind));
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'review' } }]));
+});
+
+test('a launch that was refused is not recorded as a skill use', async () => {
+  serve({ ships: () => json({ error: 'no room for another ship' }, 409) });
+  open();
+  await ready();
+
+  pickReview();
+  fireEvent.click(launch());
+
+  expect(await screen.findByText(/no room for another ship/)).toBeTruthy();
+  expect(recorded).toEqual([]);
+});
+
+test.each([
+  ['fails', () => json({ error: 'disk full' }, 500)],
+  ['is never answered', () => new Promise<Response>(() => undefined)],
+])('a record of the skill use that %s does not hold up or fail the launch', async (_, record) => {
+  serve({ record });
+  const { onClose, onLaunched } = open();
+  await ready();
+
+  pickReview();
+  fireEvent.click(launch());
+
+  await waitFor(() => expect(recorded).toHaveLength(1));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(onLaunched).toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('a pinned crew member goes with a Commodore launch, the control goes with Just launch, and the Just launch button sends no skill and no pins', async () => {
@@ -666,7 +789,7 @@ test('an install that worked but could not turn on auto-update shows the warning
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-test('a failed install shows the error, the last output as preformatted text and each manual command on its own selectable line, keeps Commodore not found, and can be pressed again', async () => {
+test('a failed install shows the error, the last output as preformatted text and each manual command on its own selectable line, keeps Commodore unavailable, and can be pressed again', async () => {
   serve({ skills: () => json(missing), commodore: () => json(failedInstall, 502) });
   open();
   await ready();
@@ -1030,14 +1153,14 @@ const view = (fleets = [farFleet('work')]) => () => json({ fleets, resources: [{
 
 const farProj = '/Users/me/widget';
 const farDirs = () => json({ entries: [{ path: farProj, name: 'widget', kind: 'checkout', ships_here: 1 }], selected: farProj, clone: null });
-const farSkills: SkillsAnswer = { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [{ name: 'studio-only', description: '', favorite: true }] };
+const farSkills: SkillsAnswer = { mark: '/', commodore: { found: false, name: 'commodore', state: 'missing' }, skills: [installed('studio-only')] };
 const studio = (over: Remote = {}): Remote => ({ station: view(), dirs: farDirs, skills: () => json(farSkills), crew: () => json(noCrew), ...over });
 
 const acme = { ...fleet, name: 'Zulu', owners: ['acme'] } as Fleet;
 
 // This station and Studio, with the two launching fleets linked unless `links` says otherwise.
 function across(remote: Remote = {}, routes: Routes = {}, links = [linked]) {
-  return serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], links)), remote: { [STUDIO]: studio(remote) }, ...routes });
+  return serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], links)), remote: { [STUDIO]: studio(remote) }, uses: [used('studio-only')], ...routes });
 }
 
 const stationGroup = () => screen.findByRole('group', { name: 'Station' });
@@ -1215,6 +1338,23 @@ test.each([
   await waitFor(async () => expect((await stationRadio(/^Studio/)).checked).toBe(true));
 });
 
+test("another station's picker lists the skills used from this one that it offers, and its launch is recorded here", async () => {
+  const posts = across({}, { uses: [used('review', 9), used('studio-only')] });
+  const { onClose } = open(undefined, acme);
+  await ready();
+  await onStudio();
+  await waitFor(() => expect(box().placeholder).toBe(''));
+
+  await waitFor(() => expect(box().value).toBe('/studio-only'));
+  fireEvent.click(box());
+  expect(listed()).toEqual([expect.stringMatching(/^Commodore/), '/studio-only', 'Just launch']);
+  fireEvent.keyDown(box(), { key: 'Escape' });
+  await send(posts);
+
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  await waitFor(() => expect(recorded).toEqual([{ path: '/api/v1/skill-uses', body: { name: 'studio-only' } }]));
+});
+
 test('a second station shows the picker, and one station does not', async () => {
   across();
   open();
@@ -1282,8 +1422,8 @@ test('a pinned crew member the chosen station lacks is dropped with one line nam
 });
 
 test('a Launch as member the chosen station lacks is dropped with one line naming it, and is not sent', async () => {
-  const noFavorites: SkillsAnswer = { ...farSkills, skills: [] };
-  const posts = across({ skills: () => json(noFavorites), crew: crewOf(mate('bo', 'reviewer')) }, { crew: crewOf(mate('ann', 'scribe')) });
+  const noSkills: SkillsAnswer = { ...farSkills, skills: [] };
+  const posts = across({ skills: () => json(noSkills), crew: crewOf(mate('bo', 'reviewer')) }, { crew: crewOf(mate('ann', 'scribe')) });
   open();
   await ready();
   fireEvent.change(await screen.findByLabelText('Launch as'), { target: { value: 'ann' } });
@@ -1697,6 +1837,52 @@ test('the sheet opens on the home station with no tap: first, checked, its fleet
   expect(homeLines()).toEqual([]);
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+});
+
+const askedStudioAboutProj = () => relayed.filter((r) => r.station === STUDIO && r.query.get('dir') === proj);
+// An answer the test gives when it chooses.
+function gate() {
+  let give!: (r: Response) => void;
+  return { answer: new Promise<Response>((resolve) => (give = resolve)), give: (r: Response) => give(r) };
+}
+
+test('a sheet whose home is another station reads nothing from this one, and never asks Studio about its checkout', async () => {
+  home(STUDIO);
+  const here = gate();
+  across({}, { dirs: () => here.answer });
+  open();
+  await waitFor(() => expect(relayed.some((r) => r.station === STUDIO && r.route === 'station')).toBe(true));
+  await act(async () => here.give(dirsOf()));
+
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  expect(localReads()).toBe(0);
+  expect(askedStudioAboutProj()).toEqual([]);
+});
+
+test('a checkout list that answers after the station has changed is dropped, before the old read is cleaned up', async () => {
+  const here = gate();
+  across({}, { dirs: () => here.answer });
+  open();
+  const studioCard = await stationRadio(/^Studio/);
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([p]) => String(p).endsWith('/launch-orders/dirs'))).toBe(true));
+
+  // Preact cleans an effect up a frame after the render, so the frame is held while the old answer lands.
+  const frames: (() => void)[] = [];
+  const scheduled = options.requestAnimationFrame;
+  options.requestAnimationFrame = (run) => void frames.push(run);
+  onTestFinished(() => void (options.requestAnimationFrame = scheduled));
+  const answer = dirsOf();
+  const parsed = vi.spyOn(answer, 'text');
+  studioCard.click();
+  await new Promise((r) => setTimeout(r));
+  here.give(answer);
+  await waitFor(() => expect(parsed).toHaveBeenCalled());
+  await parsed.mock.results[0]!.value;
+  options.requestAnimationFrame = scheduled;
+  await act(async () => frames.forEach((run) => run()));
+
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  expect(askedStudioAboutProj()).toEqual([]);
 });
 
 test('a home station that arrives or changes while the sheet is open moves the pick, this Mac and unset included', async () => {
@@ -2330,4 +2516,130 @@ test('a campaign slice another station holds shows the refusal text and offers n
   expect(anywayButton()).toBeNull();
   expect(posts).toHaveLength(1);
   expect(onLaunched).not.toHaveBeenCalled();
+});
+
+// The risk acceptance gate on a hand launch.
+const copilotFleet = { ...fleetOf([listedDock('copilot', ['gpt-5.4', 'gpt-5.4-mini'])]), name: 'Zulu' } as Fleet;
+const refusedThenLaunched = () => {
+  let n = 0;
+  return () => (++n === 1 ? refused() : json({ ship: { session: 'zulu-1' } }, 201));
+};
+const sheet = () => screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
+
+test('a Copilot launch answered risk_unaccepted opens the Accept sheet over the form; Accept posts the ids with the merge token and launches again, closing the dialog', async () => {
+  const off = putMergeToken();
+  onTestFinished(off);
+  const posts = serve({ ships: refusedThenLaunched() });
+  const { onClose, onLaunched } = open(undefined, copilotFleet);
+  await ready('copilot');
+  fireEvent.click(launch());
+
+  const dialog = await sheet();
+  expect(within(dialog).getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.queryByText(/Nobody has accepted/)).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(posts).toHaveLength(1);
+
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Accept and launch' }));
+  await waitFor(() => expect(onLaunched).toHaveBeenCalledWith('zulu-1'));
+  expect(accepted).toEqual([{ path: '/fleets/zulu/risk-acceptance/copilot/darwin', token: 'fake-merge-token', body: { ids: ALL_IDS } }]);
+  expect(posts).toHaveLength(2);
+  expect(posts[1]).toEqual(posts[0]);
+  expect(onClose).toHaveBeenCalled();
+  expect(screen.queryByRole('dialog', { name: /Accept/ })).toBeNull();
+});
+
+test('a launch refused again after Accept shows that error and does not post a third time', async () => {
+  const off = putMergeToken();
+  onTestFinished(off);
+  let n = 0;
+  const posts = serve({ ships: () => (++n === 1 ? refused() : json({ error: 'Autopilot ships cannot launch Copilot yet.' }, 400)) });
+  const { onClose, onLaunched } = open(undefined, copilotFleet);
+  await ready('copilot');
+  fireEvent.click(launch());
+  fireEvent.click(within(await sheet()).getByRole('button', { name: 'Accept and launch' }));
+
+  await waitFor(() => expect(screen.getByText('Autopilot ships cannot launch Copilot yet.')).toBeTruthy());
+  expect(posts).toHaveLength(2);
+  expect(accepted).toHaveLength(1);
+  expect(onLaunched).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog', { name: /Accept/ })).toBeNull();
+});
+
+test('an accept the server refuses with 403 shows the error in the sheet and posts no launch', async () => {
+  const off = putMergeToken();
+  onTestFinished(off);
+  const posts = serve({ ships: () => refused(), accept: () => json({ error: "accepted and withdrawn only in this Admiral's own page" }, 403) });
+  const { onLaunched } = open(undefined, copilotFleet);
+  await ready('copilot');
+  fireEvent.click(launch());
+  fireEvent.click(within(await sheet()).getByRole('button', { name: 'Accept and launch' }));
+
+  await waitFor(() => expect(within(screen.getByRole('dialog', { name: /Accept/ })).getByRole('alert').textContent).toBe("accepted and withdrawn only in this Admiral's own page"));
+  expect(posts).toHaveLength(1);
+  expect(onLaunched).not.toHaveBeenCalled();
+});
+
+test('Cancel on the sheet leaves the form as it was: the text kept, no error line, nothing recorded or relaunched', async () => {
+  const posts = serve({ ships: () => refused() });
+  const { onClose } = open(undefined, copilotFleet);
+  await ready('copilot');
+  fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'Map the parser' } });
+  fireEvent.click(launch());
+  fireEvent.click(within(await sheet()).getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.queryByRole('dialog', { name: /Accept/ })).toBeNull();
+  expect((screen.getByLabelText('Text') as HTMLTextAreaElement).value).toBe('Map the parser');
+  expect(screen.queryByText(/Nobody has accepted/)).toBeNull();
+  expect(launch().disabled).toBe(false);
+  expect(accepted).toEqual([]);
+  expect(posts).toHaveLength(1);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test('a campaign child launch gets the same sheet and launches again after Accept', async () => {
+  const off = putMergeToken();
+  onTestFinished(off);
+  const posts = serve({ ships: refusedThenLaunched() });
+  render(<LaunchForm fleet={copilotFleet} campaign={child} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  await ready('copilot');
+  fireEvent.click(launch());
+  fireEvent.click(within(await sheet()).getByRole('button', { name: 'Accept and launch' }));
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect(launchPaths).toEqual(['/campaigns/camp-1/launch', '/campaigns/camp-1/launch']);
+});
+
+test("a refused launch in another station's fleet accepts on that station, by its id", async () => {
+  onTestFinished(putMergeToken());
+  across({ ships: refusedThenLaunched() });
+  const { onLaunched } = open(undefined, { ...copilotFleet, station: STUDIO } as Fleet);
+  await ready('copilot');
+  fireEvent.click(launch());
+  fireEvent.click(within(await sheet()).getByRole('button', { name: 'Accept and launch' }));
+  await waitFor(() => expect(onLaunched).toHaveBeenCalled());
+  expect(accepted.map((a) => a.path)).toEqual([`/stations/${STUDIO}/fleets/zulu/risk-acceptance/copilot/darwin`]);
+});
+
+test('a refusal for another platform than this station\'s lists the risks with no Accept button', async () => {
+  serve({ ships: () => refused({ platform: 'windows' }), risks: () => json({ platform: 'darwin', entries: [riskEntry({ platform: 'windows' })] }) });
+  open(undefined, copilotFleet);
+  await ready('copilot');
+  fireEvent.click(launch());
+
+  expect(await screen.findByRole('dialog', { name: "Accept Copilot's risks on Windows?" })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /accept/i })).toBeNull();
+  expect(screen.getByText(/Admiral page/)).toBeTruthy();
+  expect(accepted).toEqual([]);
+});
+
+test('Claude launches never open the sheet or read the risk lists', async () => {
+  const posts = serve();
+  const { onLaunched } = open();
+  await ready();
+  fireEvent.click(launch());
+  await waitFor(() => expect(onLaunched).toHaveBeenCalledWith('zulu-1'));
+  expect(posts).toHaveLength(1);
+  expect(riskReads).toBe(0);
+  expect(screen.queryByRole('dialog', { name: /Accept/ })).toBeNull();
 });

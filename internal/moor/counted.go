@@ -25,9 +25,9 @@ type GitHub interface {
 	PullRequestDetail(ctx context.Context, url string) (Detail, error)
 	// DefaultMergeMethod is the repository's default merge method: merge, squash or rebase.
 	DefaultMergeMethod(ctx context.Context, nameWithOwner string) (string, error)
-	// MergePR merges one pull request with the method. Only the engineer's Merge act calls it. An error is gh's
-	// message; ErrMergeTimeout says gh ran past its limit, so the merge may have happened.
-	MergePR(ctx context.Context, url, method string) error
+	// MergePR merges one pull request with the method, only while its head is still head. Only the engineer's Merge act and
+	// auto-merge call it. An error is gh's message; ErrMergeTimeout says gh ran past its limit, so the merge may have happened.
+	MergePR(ctx context.Context, url, method, head string) error
 	// StackOpenPRs is the open layers of GitHub's stack number in owner/repo, bottom first, as PR URLs on this client's host;
 	// found is false when GitHub answers 404 for the stack, and an error is any other failed call.
 	StackOpenPRs(ctx context.Context, owner, repo string, number int) (urls []string, found bool, err error)

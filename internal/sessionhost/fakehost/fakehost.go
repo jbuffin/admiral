@@ -31,6 +31,7 @@ type Host struct {
 
 type session struct {
 	opts     map[string]string
+	env      map[string]string // what StartSession set; the fake has no server environment behind it
 	anchored bool
 	panes    []*pane // the ship's first, then each crew boat's
 }
@@ -68,8 +69,8 @@ func (h *Host) Bell(id sessionhost.PaneID) error {
 	return h.onPane(id, func(_ *session, p *pane) {
 		h.bells++
 		p.opts["bell"] = strconv.Itoa(h.bells)
-		// A Codex boat's bell is its only sign that it needs you.
-		if p.window["crew-name"] != "" && p.window["harness"] == "codex" {
+		// The tmux host's rule: a Codex boat's bell marks it unless it already asks or rests.
+		if p.window["crew-name"] != "" && p.window["harness"] == "codex" && p.opts["state"] != "needs_you" && p.opts["state"] != sessionhost.CrewIdle {
 			p.opts["reason"], p.opts["state"] = "bell", "needs_you"
 		}
 	})
@@ -257,6 +258,11 @@ func (h *Host) Sync(ctx context.Context) error {
 		return sessionhost.ErrHostUnavailable
 	}
 	return h.usable(ctx)
+}
+
+// SyncSocket is Sync: the fake is one server, whatever socket the caller names.
+func (h *Host) SyncSocket(ctx context.Context, _ string) error {
+	return h.Sync(ctx)
 }
 
 func (h *Host) SyncSession(ctx context.Context, name string) error {

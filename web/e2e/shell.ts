@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,8 +86,10 @@ export const LAUNCH_MODELS = 'opus,sonnet,fable,haiku,claude-opus-4-8';
 /** `models` is what the fake claude lists for the dock (FAKE_MODELS, comma-separated); unset, the dock serves the built-in list. */
 const withModels = <D extends { env: Record<string, string> }>(d: D, models?: string): D => (models ? { ...d, env: { ...d.env, FAKE_MODELS: models } } : d);
 
-/** Zulu (Westwind) comes first, alpha (Homeport) second; `live` makes the docks launchable and gives zulu the orders; `claude` replaces zulu's claude dock. */
-export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean; chat?: boolean; versioned?: boolean; holdChat?: ChatFleet; turnChat?: ChatFleet; mcpChat?: ChatFleet; claude?: { executable: string; env: Record<string, string> }; models?: string } = {}) {
+const withEnv = <D extends { env: Record<string, string> }>(d: D, env?: Record<string, string>): D => ({ ...d, env: { ...d.env, ...env } });
+
+/** Zulu (Westwind) comes first, alpha (Homeport) second; `live` makes the docks launchable and gives zulu the orders; `claude` replaces zulu's claude dock; `copilotEnv` adds zulu a copilot dock with it. */
+export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean; chat?: boolean; versioned?: boolean; holdChat?: ChatFleet; turnChat?: ChatFleet; mcpChat?: ChatFleet; claude?: { executable: string; env: Record<string, string> }; models?: string; codexEnv?: Record<string, string>; copilotEnv?: Record<string, string> } = {}) {
   const live = !!opts.live;
   // A version the server can detect, which Check again needs to keep a seeded probe result.
   const codexDock = (fleet: string, harness: Harness) => {
@@ -98,7 +100,7 @@ export function seedFleets(a: Admiral, opts: { userHome?: string; live?: boolean
   const config: Record<string, unknown> = {
     version: 1,
     fleets: {
-      zulu: { name: WORK, search_roots: [a.home], claude: opts.claude ?? withModels(dock(a, 'zulu', 'claude', live), opts.models), codex: codexDock('zulu', 'codex') },
+      zulu: { name: WORK, search_roots: [a.home], claude: opts.claude ?? withModels(dock(a, 'zulu', 'claude', live), opts.models), codex: withEnv(codexDock('zulu', 'codex'), opts.codexEnv), ...(opts.copilotEnv && { copilot: withEnv(codexDock('zulu', 'copilot'), opts.copilotEnv) }) },
       alpha: { name: HOME, search_roots: [a.home], codex: codexDock('alpha', 'codex'), copilot: codexDock('alpha', 'copilot') },
     },
   };
@@ -465,7 +467,8 @@ export async function launchAsAdmiralBot(a: Admiral, fleet: ChatFleet, text = 'L
   await expect.poll(() => existsSync(join(a.home, 'rec', ship.session, 'cues-done'))).toBe(true);
   writeFileSync(cue, chatCue);
   // The next launch from the same chat message is refused while this ship still holds it.
-  if (sailOff) await expect.poll(async () => (await listShips(a)).some((s) => s.session === ship.session), { message: 'the ship has sailed off' }).toBe(false);
+  // A short fixed interval: the default backoff waits up to a second past the sail-off.
+  if (sailOff) await expect.poll(async () => (await listShips(a)).some((s) => s.session === ship.session), { message: 'the ship has sailed off', intervals: [100] }).toBe(false);
   if (!sailOff) await expect.poll(async () => (await listShips(a)).find((s) => s.session === ship.session) !== undefined).toBe(true);
   return ship;
 }
@@ -550,9 +553,11 @@ export function seedMergeMethod(a: Admiral, method: 'merge' | 'squash' | 'rebase
   writeFileSync(join(a.home, 'fakegh', 'default_merge_method'), method.toUpperCase() + '\n');
 }
 
-/** The fake gh sleeps this many seconds inside `gh pr merge`, so the button stays busy while a test looks. */
-export function ghMergeSlow(a: Admiral, seconds: number) {
-  writeFileSync(join(a.home, 'fakegh', 'pr_merge.sleep'), `${seconds}\n`);
+/** The fake gh holds every `gh pr merge` until the returned call releases it. */
+export function ghMergeHold(a: Admiral) {
+  const gate = join(a.home, 'fakegh', 'pr_merge.hold');
+  writeFileSync(gate, '');
+  return () => rmSync(gate);
 }
 
 /** The argv (after `gh`) of every merge call the fake gh recorded: `pr merge` and `stack merge`. */
@@ -643,11 +648,11 @@ export async function expectChipTone(page: Page, chip: Locator, tone: 'ok' | 'er
  * Launches a crew boat for the ship, which counts in its `crew_live`. `role` is the boat's `--role`. With no cues it idles;
  * `cues` are the boat's cue lines, which share the ship's cue file, so launch it after the ship's own cues are read.
  */
-export async function launchCrew(a: Admiral, ship: LaunchedShip, name: string, role?: string, cues?: string[]) {
+export async function launchCrew(a: Admiral, ship: LaunchedShip, name: string, role?: string, cues?: string[], opts: { harness?: Harness } = {}) {
   const cue = join(a.home, 'cue');
   if (cues) writeFileSync(cue, cues.join('\n') + '\n');
   const env = { ...cleanEnv(), ADMIRAL_HOME: a.home, ADMIRAL_SHIP: ship.session, FAKE_RECORD_DIR: join(a.home, 'rec'), FAKE_CUE: cue };
-  const args = ['crew', 'launch', '--name', name, ...(role ? ['--role', role] : []), '--harness', 'claude', '--dir', join(a.home, 'proj'), '--', 'go'];
+  const args = ['crew', 'launch', '--name', name, ...(role ? ['--role', role] : []), '--harness', opts.harness ?? 'claude', '--dir', join(a.home, 'proj'), '--', 'go'];
   const r = spawnSync(BIN, args, { env, encoding: 'utf8' });
   expect(r.status, r.stderr).toBe(0);
   // The harness reads its cue file once, so the file stays until it is ready.
@@ -761,13 +766,12 @@ export const paneSize = (a: Admiral, ship: LaunchedShip) => tmux(a, ship.session
 /** How long the inbox keeps an answered row before it leaves (`HOLD_MS` in web/src/app/inbox.ts); a test that installs the page clock fast-forwards it instead of waiting. */
 export const INBOX_HOLD_MS = 5_000;
 
-/** Asserts that `ok` stays true for `ms`: the way to show that something does not happen. */
-export async function holds(ok: () => boolean | Promise<boolean>, what: string, ms = 1500) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    expect(await ok(), what).toBe(true);
-    await new Promise((r) => setTimeout(r, 100));
-  }
+/** A button that spun stays busy at least this long (web/src/app/busy.ts); a test fast-forwards the page clock past it. */
+export const SPINNER_MIN_MS = 300;
+
+/** Returns once the effects of the last render have run: the app's UI library runs them after the next frame, so what one of them would have done is done. */
+export async function effectsRan(page: Page) {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
 }
 
 /** The ship view's tabs, and the link that opens the view from the ship's row. */
@@ -839,7 +843,7 @@ export function skillPicker(page: Page, form: Locator, press: (l: Locator) => Pr
       await press(option(name));
       await expect(list).toBeHidden();
     },
-    /** Clears the box so the list offers Commodore, the favorites and Just launch, and taps one. */
+    /** Clears the box so the list offers Commodore, the used skills and Just launch, and taps one. */
     pickListed: async (name: 'Commodore' | 'Just launch' | string) => {
       await box.fill('');
       await open();
@@ -849,12 +853,14 @@ export function skillPicker(page: Page, form: Locator, press: (l: Locator) => Pr
   };
 }
 
+type Press = (l: Locator) => Promise<void>;
+
 /**
- * The launch journey on the Ships screen of the active fleet (Westwind): launching from an order and from the header with
- * freeform text, a skill, a model, an effort and a resource, and the layout of the form on a long order. The form's own
- * behavior is in LaunchDialog.test.tsx and the server's refusals are in the Go tests. `press` is the click or tap of the device.
+ * The launch form on the Ships screen of the active fleet (Westwind), as the journeys below drive it: each is its own test,
+ * on a server seeded with `seedFleets(a, { live: true, models: LAUNCH_MODELS })`. The form's own behavior is in
+ * LaunchDialog.test.tsx and the server's refusals are in the Go tests. `press` is the click or tap of the device.
  */
-export async function launchFromTheShell(page: Page, a: Admiral, press: (l: Locator) => Promise<void>, opts: { phone: boolean }) {
+function launchForm(page: Page, a: Admiral, press: Press) {
   const main = page.getByRole('main');
   const form = page.getByRole('dialog', { name: 'Launch', exact: true });
   // The form is fixed, so only its own boxes show an overflow: the dialog and the body that scrolls inside it.
@@ -892,7 +898,9 @@ export async function launchFromTheShell(page: Page, a: Admiral, press: (l: Loca
     if (opts.waitsOnMessage) {
       // A new ship with no conversation yet waits on the engineer's first message, and no card stands over the box. These are touch devices, so boarding leaves the keyboard down.
       await expect(messageBox(page)).toBeEnabled();
-      await holds(() => messageBox(page).evaluate((el) => el !== document.activeElement), 'the message box stays unfocused');
+      // An effect takes focus after the box enables.
+      await effectsRan(page);
+      await expect(messageBox(page), 'the message box stays unfocused').not.toBeFocused();
       await expect(viewPanel(page).locator('.convo-card')).toHaveCount(0);
     }
     await press(page.getByRole('link', { name: 'Back', exact: true }));
@@ -907,7 +915,16 @@ export async function launchFromTheShell(page: Page, a: Admiral, press: (l: Loca
   installSkill(a, 'zulu', 'claude', 'review', 'Review the diff before it merges.');
   installSkill(a, 'zulu', 'claude', 'fable-claude', 'Only Claude Code has this.');
 
-  // From an order: its text and the checkout of its repo are preselected, and the skill picked is what boards.
+  return { main, form, fits, orderLaunch, onOrders, send, launched, boarded, cancel, proj, picker };
+}
+
+interface LaunchOpts {
+  phone: boolean;
+}
+
+/** From an order: its text and the checkout of its repo are preselected, and the skill picked is what boards. */
+export async function launchFromAnOrder(page: Page, a: Admiral, press: Press, opts: LaunchOpts) {
+  const { main, form, fits, orderLaunch, onOrders, send, launched, boarded, proj, picker } = launchForm(page, a, press);
   await onOrders();
   await press(orderLaunch('Tighten the api limits'));
   await expect(form).toBeVisible();
@@ -921,9 +938,12 @@ export async function launchFromTheShell(page: Page, a: Admiral, press: (l: Loca
   const apiShip = await launched(fromOrder);
   await boarded(apiShip, { waitsOnMessage: true });
   await expect(main.getByRole('listitem').filter({ hasText: apiShip.name })).toBeVisible();
-  setState(a, apiShip, 'working');
+}
 
-  // Freeform from the header, with a typed skill, a model, an effort and a resource.
+/** Freeform from the header, with a typed skill, a model, an effort and a resource. */
+export async function launchFreeform(page: Page, a: Admiral, press: Press, opts: LaunchOpts) {
+  const { main, form, fits, send, launched, boarded, proj, picker } = launchForm(page, a, press);
+  await page.goto(a.url + 'app/ships?fleet=zulu');
   await press(main.getByRole('button', { name: 'Launch', exact: true }));
   await expect(form).toBeVisible();
   await form.getByLabel('Checkout').selectOption(proj);
@@ -953,55 +973,161 @@ export async function launchFromTheShell(page: Page, a: Admiral, press: (l: Loca
   const reviewer = await launched(freeform);
   await boarded(reviewer);
   await expect(main.getByRole('listitem').filter({ hasText: reviewer.name })).toBeVisible();
-  setState(a, reviewer, 'working');
+}
 
-  // Long content: the form neither pans sideways nor shrinks a select under the touch target.
+/** The titles of the orders whose long content could widen the form. */
+export const LONG_ORDERS = ['Supercalifragilistic', 'Port the long repo'];
+
+async function expectListInViewport(list: Locator, when: string) {
+  const inside = await list.evaluate((l) => {
+    const r = l.getBoundingClientRect();
+    const v = window.visualViewport!;
+    return { top: r.top - v.offsetTop, left: r.left - v.offsetLeft, bottom: v.offsetTop + v.height - r.bottom, right: v.offsetLeft + v.width - r.right };
+  });
+  for (const [side, gap] of Object.entries(inside)) expect(gap, `list ${side} edge inside the visual viewport ${when}`).toBeGreaterThanOrEqual(0);
+}
+
+/** The form clips what runs past it, which a list's own rect never shows. */
+async function expectListInForm(list: Locator, when: string) {
+  const inside = await list.evaluate((l) => {
+    const r = l.getBoundingClientRect();
+    const f = l.closest('.launch-body')!.getBoundingClientRect();
+    return { top: r.top - f.top, left: r.left - f.left, bottom: f.bottom - r.bottom, right: f.right - r.right };
+  });
+  for (const [side, gap] of Object.entries(inside)) expect(gap, `list ${side} edge inside the form ${when}`).toBeGreaterThanOrEqual(0);
+}
+
+/** The open skill list sits 4px from its box, stays there in the same task as a scroll of the form, and keeps its side and height after it. */
+async function expectListPinned(page: Page, side: 'below' | 'above', when: string) {
+  // Both rects are read in the scroll's own task: a list that only catches up on the scroll event still lags the box on iOS.
+  const moved = await page.evaluate(async () => {
+    const box = document.querySelector('[role="combobox"][aria-expanded="true"]')!;
+    const list = document.getElementById(box.getAttribute('aria-controls')!)!;
+    const body = document.querySelector('.launch-body')!;
+    const read = () => {
+      const b = box.getBoundingClientRect();
+      const l = list.getBoundingClientRect();
+      return { top: b.top, below: l.top - b.bottom, above: b.top - l.bottom };
+    };
+    const shape = () => ({ above: list.classList.contains('above'), maxHeight: list.style.maxHeight });
+    const from = body.scrollTop;
+    const opened = shape();
+    const before = read();
+    body.scrollTop = from + 30;
+    if (body.scrollTop - from < 8) body.scrollTop = from - 30;
+    const after = read();
+    // The scroll event has fired by the next frame, so anything that re-measures on it has done so.
+    await new Promise((frame) => requestAnimationFrame(frame));
+    const scrolled = shape();
+    body.scrollTop = from;
+    return { before, after, opened, scrolled };
+  });
+  expect(Math.abs(moved.after.top - moved.before.top), `the box moved with the form ${when}`).toBeGreaterThanOrEqual(8);
+  expect(moved.before[side], `list 4px ${side} the box ${when}`).toBeCloseTo(4, 0);
+  expect(moved.after[side], `list 4px ${side} the box as the form scrolls ${when}`).toBeCloseTo(4, 0);
+  expect(moved.scrolled, `list keeps its side and height as the form scrolls ${when}`).toEqual(moved.opened);
+}
+
+/** Long content: the form neither pans sideways nor shrinks a select under the touch target. */
+export async function longOrderFitsTheLaunchForm(page: Page, a: Admiral, press: Press, title: string) {
+  const { form, fits, orderLaunch, onOrders, cancel, picker } = launchForm(page, a, press);
   // Enough skills that the open list outgrows the screen and scrolls.
   for (let i = 1; i <= 12; i++) installSkill(a, 'zulu', 'claude', `filler-${i}`, 'A skill that only fills the list.');
   await onOrders();
-  for (const title of ['Supercalifragilistic', 'Port the long repo']) {
-    await press(orderLaunch(title));
-    await expect(form).toBeVisible();
-    // The checkout list is in: its longest entry is what can widen the form.
-    await expect(form.getByLabel('Checkout').locator('option')).not.toHaveCount(1);
-    expect(await fits()).toBe(true);
-    for (const name of ['Checkout', 'Model', 'Effort']) {
-      expect((await form.getByLabel(name, { exact: name === 'Model' }).boundingBox())!.height, `${name} select height`).toBeGreaterThanOrEqual(44);
-    }
-    expect((await picker.box.boundingBox())!.height, 'Skill height').toBeGreaterThanOrEqual(44);
-    // Skill keeps its place in the Tab order: right after Checkout.
-    await form.getByLabel('Checkout').focus();
-    await page.keyboard.press('Tab');
-    await expect(picker.box).toBeFocused();
-    // The open list: every row is 44px or taller and the list lies inside the visual viewport, with few rows and with many.
-    for (const typed of ['', 'e', 'filler']) {
-      await picker.box.fill(typed);
-      await expect(picker.list).toBeVisible();
-      const rows = picker.list.getByRole('option');
-      expect(await rows.count(), `rows for "${typed}"`).toBeGreaterThan(0);
-      for (const [i, row] of (await rows.all()).entries()) {
-        await row.scrollIntoViewIfNeeded();
-        expect((await row.boundingBox())!.height, `row ${i} for "${typed}"`).toBeGreaterThanOrEqual(44);
-      }
-      const inside = await picker.list.evaluate((l) => {
-        const r = l.getBoundingClientRect();
-        const v = window.visualViewport!;
-        return { top: r.top - v.offsetTop, left: r.left - v.offsetLeft, bottom: v.offsetTop + v.height - r.bottom, right: v.offsetLeft + v.width - r.right };
-      });
-      for (const [side, gap] of Object.entries(inside)) expect(gap, `list ${side} edge inside the visual viewport for "${typed}"`).toBeGreaterThanOrEqual(0);
-    }
-    await picker.box.press('Escape');
-    // Tab and Shift+Tab ring through the dialog's controls and never reach the page behind it.
-    for (const key of ['Tab', 'Shift+Tab']) {
-      for (let i = 0; i < 30; i++) {
-        await page.keyboard.press(key);
-        expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"].launch-form')), `${key} #${i} stays in the dialog`).toBe(true);
-      }
-    }
-    await cancel();
+  await press(orderLaunch(title));
+  await expect(form).toBeVisible();
+  // The checkout list is in: its longest entry is what can widen the form.
+  await expect(form.getByLabel('Checkout').locator('option')).not.toHaveCount(1);
+  expect(await fits()).toBe(true);
+  for (const name of ['Checkout', 'Model', 'Effort']) {
+    expect((await form.getByLabel(name, { exact: name === 'Model' }).boundingBox())!.height, `${name} select height`).toBeGreaterThanOrEqual(44);
   }
+  expect((await picker.box.boundingBox())!.height, 'Skill height').toBeGreaterThanOrEqual(44);
+  // Skill keeps its place in the Tab order: right after Checkout.
+  await form.getByLabel('Checkout').focus();
+  await page.keyboard.press('Tab');
+  await expect(picker.box).toBeFocused();
+  // The open list: every row is 44px or taller and the list lies inside the visual viewport, with few rows and with many.
+  for (const typed of ['', 'e', 'filler']) {
+    await picker.box.fill(typed);
+    await expect(picker.list).toBeVisible();
+    await expectListInViewport(picker.list, `for "${typed}"`);
+    await expectListInForm(picker.list, `for "${typed}"`);
+    const rows = picker.list.getByRole('option');
+    expect(await rows.count(), `rows for "${typed}"`).toBeGreaterThan(0);
+    for (const [i, row] of (await rows.all()).entries()) {
+      await row.scrollIntoViewIfNeeded();
+      expect((await row.boundingBox())!.height, `row ${i} for "${typed}"`).toBeGreaterThanOrEqual(44);
+    }
+    await expectListPinned(page, 'below', `for "${typed}"`);
+  }
+  // A short screen with the box at its foot: the list flips above and stays pinned there.
+  const full = page.viewportSize()!;
+  await picker.box.press('Escape');
+  await page.setViewportSize({ width: full.width, height: 500 });
+  const formScroll = () => picker.box.evaluate((e) => e.closest('.launch-body')!.scrollTop);
+  // The side is chosen as the list opens, so opening must not scroll the form out from under it.
+  const opensInPlace = async (block: 'start' | 'end', when: string) => {
+    const from = await picker.box.evaluate((e, block) => {
+      e.scrollIntoView({ block });
+      return e.closest('.launch-body')!.scrollTop;
+    }, block);
+    await picker.box.press('ArrowDown');
+    await expect(picker.list).toBeVisible();
+    await effectsRan(page);
+    expect(await formScroll(), `opening left the form where it was ${when}`).toBe(from);
+    await expectListInForm(picker.list, when);
+  };
+  await opensInPlace('end', 'with the box at the foot');
+  const flipped = () => picker.list.evaluate((l) => document.querySelector('[role="combobox"][aria-expanded="true"]')!.getBoundingClientRect().top - l.getBoundingClientRect().bottom);
+  await expect.poll(flipped, { message: 'the list flips 4px above the box on a short screen' }).toBeCloseTo(4, 0);
+  await expectListInViewport(picker.list, 'on a short screen');
+  await expectListInForm(picker.list, 'on a short screen');
+  await expectListPinned(page, 'above', 'on a short screen');
+  // The arrows keep the active row in view by scrolling the list alone.
+  const beforeArrows = await formScroll();
+  const arrowTo = async (key: 'ArrowDown' | 'ArrowUp') => {
+    for (let i = 0; i < 8; i++) await picker.box.press(key);
+    await effectsRan(page);
+    const [hidden, scrolled] = await picker.list.evaluate((l) => {
+      const row = l.querySelector('.active')!.getBoundingClientRect();
+      const box = l.getBoundingClientRect();
+      return [Math.max(box.top - row.top, row.bottom - box.bottom), l.scrollTop];
+    });
+    expect(hidden, `the active row is inside the list after ${key}`).toBeLessThanOrEqual(0.5);
+    return scrolled;
+  };
+  const down = await arrowTo('ArrowDown');
+  expect(down, 'the list scrolled to the active row').toBeGreaterThan(0);
+  expect(await arrowTo('ArrowUp'), 'the list scrolled back up').toBeLessThan(down);
+  expect(await formScroll(), 'the arrows left the form where it was').toBe(beforeArrows);
+  // Reopened after showing above, with the box now at the head of the form.
+  await picker.box.press('Escape');
+  await opensInPlace('start', 'with the box at the head');
+  // A viewport change that resizes the open list leaves it where the engineer scrolled it.
+  const listState = () => picker.list.evaluate((l) => ({ top: l.scrollTop, maxHeight: (l as HTMLElement).style.maxHeight }));
+  await picker.list.evaluate((l) => (l.scrollTop = l.scrollHeight));
+  const atEnd = await listState();
+  await page.setViewportSize({ width: full.width, height: 460 });
+  await expect.poll(async () => (await listState()).maxHeight, { message: 'the shorter viewport resizes the list' }).not.toBe(atEnd.maxHeight);
+  await effectsRan(page);
+  expect((await listState()).top, 'the resize kept the list where it was scrolled').toBe(atEnd.top);
+  await page.setViewportSize(full);
+  await picker.box.press('Escape');
+  // Tab and Shift+Tab ring through the dialog's controls and never reach the page behind it.
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.press(key);
+      expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"].launch-form')), `${key} #${i} stays in the dialog`).toBe(true);
+    }
+  }
+  await cancel();
+}
 
-  // Last, so the steps above ran with no Commodore on zulu's Claude dock. The fake installer writes the plugin into the dock's identity, and the dialog then offers Commodore with no reload.
+/** With no Commodore on zulu's Claude dock, the form offers to install it. */
+export async function installCommodoreFromTheForm(page: Page, a: Admiral, press: Press, opts: LaunchOpts) {
+  const { main, form, fits, cancel, picker } = launchForm(page, a, press);
+  // The fake installer writes the plugin into the dock's identity, and the dialog then offers Commodore with no reload.
   await page.goto(a.url + 'app/ships?fleet=zulu');
   await press(main.getByRole('button', { name: 'Launch', exact: true }));
   await expect(form).toBeVisible();
@@ -1025,6 +1151,13 @@ export const stopShipButton = (page: Page) => page.getByRole('button', { name: '
 /** The dimmed bubble that shows a message from the moment it is sent until the conversation shows it. */
 export const sentBubble = (page: Page, text: string) => viewPanel(page).getByRole('status').filter({ hasText: text });
 export const stopDialog = (page: Page) => page.getByRole('dialog', { name: 'Stop ship' });
+
+/** The fake harness records no message until the returned call releases it. */
+export function holdReply(a: Admiral, ship: LaunchedShip) {
+  const gate = join(a.home, 'rec', ship.session, 'reply.hold');
+  writeFileSync(gate, '');
+  return () => rmSync(gate);
+}
 
 /** What the fake harness's pane received, without the bracketed-paste markers a paste wraps around the text. */
 export const received = (a: Admiral, ship: LaunchedShip) => readFileSync(join(a.home, 'rec', ship.session, 'stdin'), 'utf8').replaceAll('\x1b[200~', '').replaceAll('\x1b[201~', '');
@@ -1060,6 +1193,20 @@ export const boatReceived = (a: Admiral, ship: LaunchedShip, name: string) => {
 /** Lets a boat whose cues hold `wait done` go on to its next cue. */
 export const releaseBoat = (a: Admiral, ship: LaunchedShip, name: string) => writeFileSync(join(boatDir(a, ship, name), 'done'), '');
 
+/** The `--session-id` the boat's harness was launched with. */
+export function boatSessionId(a: Admiral, ship: LaunchedShip, name: string): string {
+  const args = readFileSync(join(boatDir(a, ship, name), 'argv'), 'utf8').split('\0');
+  const i = args.indexOf('--session-id');
+  expect(i, `no --session-id in ${args.join(' ')}`).toBeGreaterThanOrEqual(0);
+  return args[i + 1];
+}
+
+/** What the boat's fake ui-server (`FAKE_UI_SERVER=protocol`) was asked, a line each in `ui-server-calls`: the method, and the session id of `session.resume`. */
+export const boatUIServerCalls = (a: Admiral, ship: LaunchedShip, name: string) => {
+  const f = join(boatDir(a, ship, name), 'ui-server-calls');
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
+};
+
 type BoatJSON = { name: string; status: string; conversation: boolean; role?: string; exit_code: number | null };
 
 /** The boat's row on the ships API. */
@@ -1090,10 +1237,46 @@ function boatPane(a: Admiral, ship: LaunchedShip, name: string): string {
 export async function seedBoatTranscript(a: Admiral, ship: LaunchedShip, name: string, lines: TranscriptLine[]) {
   const file = boatTranscript(a, ship, name);
   writeFileSync(file, lines.map((l) => JSON.stringify(l) + '\n').join(''));
+  await recordBoatTranscript(a, ship, name, file);
+}
+
+async function recordBoatTranscript(a: Admiral, ship: LaunchedShip, name: string, file: string) {
   const r = tmux(a, ship.session, 'set', '-p', '-t', boatPane(a, ship, name), '@admiral-crew-transcript', file);
   expect(r.status, r.stderr).toBe(0);
   await expect.poll(async () => (await boatOf(a, ship, name))?.conversation).toBe(true);
 }
+
+/** The one thread the fake app-server holds under `FAKE_APP_SERVER=protocol`, which the Codex boat's rollout names. */
+export const FAKE_CODEX_THREAD = '0199c0de-0000-7000-8000-000000000001';
+
+/** `seedBoatTranscript` for a Codex boat under zulu; a rollout restarts its observer, so this returns once the new one has resumed. */
+export async function seedCodexBoatTranscript(a: Admiral, ship: LaunchedShip, name: string) {
+  const dir = join(realpathSync(a.home), 'identity', 'zulu-codex', 'sessions', '2026', '12', '16');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `rollout-2026-12-16T00-00-00-${FAKE_CODEX_THREAD}.jsonl`);
+  const timestamp = '2026-12-16T00:00:00.000Z';
+  writeFileSync(file, JSON.stringify({ type: 'session_meta', payload: { id: FAKE_CODEX_THREAD, cwd: join(realpathSync(a.home), 'proj'), timestamp } }) + '\n');
+  await expect.poll(() => boatResumes(a, ship, name)).toBeGreaterThanOrEqual(1);
+  const before = boatResumes(a, ship, name);
+  await recordBoatTranscript(a, ship, name, file);
+  await expect.poll(() => boatResumes(a, ship, name)).toBeGreaterThan(before);
+}
+
+/** How many `thread/resume` calls the boat's fake app-server has answered: one line each in `app-server-resumed`. */
+const boatResumes = (a: Admiral, ship: LaunchedShip, name: string) => {
+  const f = join(boatDir(a, ship, name), 'app-server-resumed');
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').length - 1 : 0;
+};
+
+/** Has the boat's fake app-server ask these questions, as Codex's `request_user_input` does. */
+export function askBoat(a: Admiral, ship: LaunchedShip, name: string, questions: Record<string, unknown>[]) {
+  const f = join(boatDir(a, ship, name), 'ask.json');
+  writeFileSync(`${f}.tmp`, JSON.stringify(questions));
+  renameSync(`${f}.tmp`, f);
+}
+
+/** Whether the boat's fake app-server has told its clients the question is resolved. */
+export const boatAskResolved = (a: Admiral, ship: LaunchedShip, name: string) => existsSync(join(boatDir(a, ship, name), 'app-server-resolved'));
 
 /** Appends lines to the boat's transcript, which becomes its conversation tail. */
 export const boatSays = (a: Admiral, ship: LaunchedShip, name: string, lines: TranscriptLine[]) =>

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // A test run inside a ship must not inherit that ship's server and pane.
@@ -21,9 +23,7 @@ func admiralPane(t *testing.T) (calls func() string) {
 	t.Helper()
 	bin := t.TempDir()
 	log := filepath.Join(bin, "calls")
-	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "tmux"), "#!/bin/sh\necho \"$*\" >> '"+log+"'\n")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("ADMIRAL_TMUX_SOCKET", "/admiral/tmux.sock")
 	t.Setenv("ADMIRAL_PANE", "%5")

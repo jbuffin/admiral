@@ -3,6 +3,7 @@ package ships
 
 import (
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func conflictingStatus() moor.Status {
@@ -57,7 +59,7 @@ func (r *liveRig) anotherTurn(t *testing.T) {
 // done runs the service over a working ship whose done report lists prs, and returns once GitHub confirmed them.
 func (r *liveRig) done(t *testing.T, prs ...string) {
 	t.Helper()
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done", prs...)
 	r.confirmed(t, len(prs))
@@ -318,9 +320,7 @@ func (r *liveRig) failTmux(t *testing.T, subcommand string) {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "tmux")
 	body := "#!/bin/sh\ncase \"$*\" in *" + subcommand + "*) exit 1 ;; esac\nexec '" + r.s.Launcher.Tmux + "' \"$@\"\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, script, body)
 	r.s.Launcher.Tmux = script
 	ops, _ := sessionhost.StartAt(script, r.s.Launcher.Socket) // never run: its calls by pane id need no read
 	r.s.Host = typingVia{SessionHost: r.s.Host, ops: ops}

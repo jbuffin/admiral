@@ -91,12 +91,17 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "sources/{key}/page/refresh"},
 	{method: http.MethodPost, name: "sources/{key}/search-count"},
 	{method: http.MethodPost, name: "sources/{key}/connection/check"},
+	{method: http.MethodPut, name: "sources/{key}/default-tab"},
 	{method: http.MethodPut, name: "sources/{key}/orders/{id}"},
 	{method: http.MethodDelete, name: "sources/{key}/orders/{id}"},
 	{method: http.MethodGet, name: "plugins/{name}/icon", icon: true},
 
 	{method: http.MethodGet, name: "config"},
 	{method: http.MethodGet, name: "fleets/{key}/repos"},
+
+	{method: http.MethodGet, name: "risk-acceptance"},
+	{method: http.MethodPost, name: "fleets/{key}/risk-acceptance/{harness}/{platform}", slow: true, merges: true},
+	{method: http.MethodDelete, name: "fleets/{key}/risk-acceptance/{harness}/{platform}", merges: true},
 }
 
 // The body cap is what the station's own dirs route reads.

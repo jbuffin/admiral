@@ -1,6 +1,11 @@
 package ships
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+)
 
 // OwnerFleet is the fleet whose automation (ship cards, need cards, the brief, commitments, routines, report turns)
 // owns sh as seen from the station with this ID; it takes this station's own listing, not another station's. A ship another station's fleet launched across a link belongs to that
@@ -41,6 +46,12 @@ func Decode(raw []json.RawMessage) []Ship {
 	for _, r := range raw {
 		var sh Ship
 		if json.Unmarshal(r, &sh) == nil {
+			// An older station sends neither field, and this list is encoded again.
+			for i := range sh.Crew {
+				sh.Crew[i].Access = sessionhost.CrewAccessValue(sh.Crew[i].Access)
+				// A peer may be older or changed, so its args are redacted here too.
+				sh.Crew[i].LaunchArgs = launcher.RedactLaunchArgs(sh.Crew[i].Harness, sh.Crew[i].LaunchArgs)
+			}
 			out = append(out, sh)
 		}
 	}

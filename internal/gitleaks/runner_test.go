@@ -12,6 +12,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/gitleaks"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const decoy = "decoy-secret-0a1b2c3d"
@@ -181,9 +182,7 @@ func TestAScanThatRunsOutOfTimeFailsAndIsStopped(t *testing.T) {
 func TestAnEndedScanKillsTheProcessesAWrapperForked(t *testing.T) {
 	bin, pidFile := t.TempDir(), filepath.Join(t.TempDir(), "pid")
 	script := "#!/bin/sh\n[ \"$1\" = version ] && echo 8.21.2 && exit 0\nsleep 600 &\necho $! > \"$PIDFILE\"\nwait\n"
-	if err := os.WriteFile(filepath.Join(bin, "gitleaks"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "gitleaks"), script)
 	// The scan ends when the test cancels it, after the wrapper has forked, so the shell's start-up speed can't matter.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -219,9 +218,7 @@ func TestAnEndedScanKillsTheProcessesAWrapperForked(t *testing.T) {
 
 func TestARelativePathEntryIsNotSearched(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gitleaks"), []byte("#!/bin/sh\necho 8.21.2\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "gitleaks"), "#!/bin/sh\necho 8.21.2\n")
 	t.Chdir(bin)
 	got := gitleaks.Runner{Env: []string{"PATH=.:"}}.Scan(context.Background(), []byte("a\n"))
 	if got.State != gitleaks.Missing {

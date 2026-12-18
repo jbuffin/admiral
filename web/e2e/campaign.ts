@@ -178,6 +178,13 @@ export async function githubReady(a: Admiral) {
 
 export const campaignIdOf = (page: Page) => new URL(page.url()).pathname.replace(/\/$/, '').split('/').pop()!;
 
+/** Follows the issue through the API and answers the campaign's id. */
+export async function followBehindThePage(a: Admiral, issue: number): Promise<string> {
+  const res = await fetch(`${a.url}api/v1/campaigns`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference: `acme/widgets#${issue}` }) });
+  expect(res.status, await res.clone().text()).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+}
+
 /** Launches a child of the campaign through the API, as a second window would, and answers the ship's name. */
 export async function launchBehindThePage(a: Admiral, campaign: string, child: number): Promise<string> {
   const res = await fetch(`${a.url}api/v1/campaigns/${campaign}/launch`, {
@@ -231,9 +238,7 @@ export function workOnCampaign(a: Admiral, fleet: string, campaign: string) {
 /** The journey on any screen: Admiral asks in the chat whether to start the ready With-you child, Yes launches it, and the card's ship link opens the ship; the campaign's page then turns Auto-merge on, and it stays on. */
 export async function proposalJourney(page: Page, a: Admiral, tap: (l: Locator) => Promise<void>) {
   await githubReady(a);
-  const followed = await fetch(`${a.url}api/v1/campaigns`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference: 'acme/widgets#20' }) });
-  expect(followed.status, await followed.clone().text()).toBe(201);
-  const campaign = ((await followed.json()) as { id: string }).id;
+  const campaign = await followBehindThePage(a, MAP);
   workOnCampaign(a, 'harbor', campaign);
   // A hand-written ledger line wakes nothing, and the follow's reread may land before it. Canceling a throwaway commitment through the API writes the ledger and wakes the runner.
   appendFileSync(join(a.home, 'chat', 'harbor', 'ledger.jsonl'), JSON.stringify({ v: 1, ts: new Date().toISOString(), event: 'added', id: 'cw0', kind: 'commitment', text: 'a throwaway', via: 'admiralbot', trigger: { kind: 'none' }, action: 'remind' }) + '\n');

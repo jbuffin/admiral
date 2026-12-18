@@ -8,7 +8,7 @@ The `/api/v1` and `/ws/v1` aliases, the version route and the logo route. Read i
   - `ships`: launch, list, move, dismiss and close crew boats on ships.
   - `sources`: order sources and their views.
   - `inbox`: the inbox items and their answers.
-  - `launch-orders`: launch orders, favorites and the launch dock's directory and skill lists.
+  - `launch-orders`: launch orders, skill uses and the launch dock's directory and skill lists.
   - `bridge`: the bridge sockets on ships and crew boats.
   - `setup`: the setup terminal's routes.
   - `resources`: the resource units and their locks.
@@ -23,7 +23,7 @@ The `/api/v1` and `/ws/v1` aliases, the version route and the logo route. Read i
   - `campaigns`: following, creating and launching from campaigns (`/api/campaigns`; see `docs/api.md`).
   - `usage`: `GET /api/usage` and `GET /api/ships/<session>/usage` (see `docs/api.md`).
   - `conversation`: a Claude Code, Codex or Copilot ship's conversation (`GET /api/ships/<session>/conversation` and the WebSocket `conversation` messages; see `docs/api.md`).
-    - It also covers a crew boat's (`GET /api/ships/{session}/crew/{name}/conversation` and the `crew` field of the WebSocket messages): `internal/shipconv` keys a subscription by session or by `{session}/crew/{name}`, and reads the boat's path fresh from its pane option (`@admiral-crew-transcript`), confined by `transcriptfs` and `ValidCrewTranscriptPath` only.
+    - It also covers a crew boat's (`GET /api/ships/{session}/crew/{name}/conversation` and the `crew` field of the WebSocket messages): `internal/shipconv` keys a subscription by session or by `{session}/crew/{name}`, and reads the boat's path fresh from its pane: a Copilot boat's launch option (`@admiral-transcript`), bound as a ship's is; otherwise the hook-written `@admiral-crew-transcript`, confined by `transcriptfs` and `ValidCrewTranscriptPath` only.
     - A Codex ship or boat is read the same way through the rollout adapter (`internal/conversation/codex.go`, selected by `Options.Format`) with `transcriptfs.OpenIn` on `<Codex home>/sessions/`; the hook's `SessionStart` records the path, and a watch re-reads the option about once a second to follow a new rollout.
 - Bodies stay byte-identical, so a URL inside a body stays unversioned (`icon_url` in `/api/sources` and `/api/plugins` is `/api/plugins/<name>/icon`). The server does not rewrite them: the shell does, with `iconSrc` in `web/src/app/api.ts`, which turns a leading `/api/` into `/api/v1/`.
 - The bridge socket's `join` carries an optional `api` version; see `docs/bridge-protocol.md`. v1 changes are additive only. The unversioned paths stay because the frozen old UI, which `internal/server` still serves outside `/app/`, calls them.

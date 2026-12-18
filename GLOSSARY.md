@@ -15,8 +15,12 @@ A program or service that serves models through an open API, such as Ollama, LM 
 _Avoid_: model source, provider, endpoint
 
 **Capability**:
-Something a harness has been proven to do on this machine, which a feature needs before it turns on. A capability counts only once its probe passes, whatever the harness claims.
+Something a harness has been proven to do on this machine, which a feature needs before it turns on. A capability counts only once its probe passes, whatever the harness claims. A feature held back for safety can also turn on under a **Risk acceptance**, which proves no capability.
 _Avoid_: support, feature flag
+
+**Risk acceptance**:
+The engineer's recorded acceptance of a **Harness**'s risks, for one **Fleet** on one platform (Mac, Windows or Linux), which lets Admiral run the harness where it would refuse it as less safe. It holds the ids of the accepted risks, the harness version and the date, and counts until the engineer withdraws it or the risk list gains a risk it doesn't cover. It lifts safety refusals only: what needs a missing **Capability** to work at all stays off.
+_Avoid_: consent, waiver, opt-in
 
 **Station capability**:
 A name a station's build advertises in `GET /api/version`, such as `fleet-relay`, which another station checks before it turns a feature on. It tells what the build can do, never its version, and is distinct from a harness **Capability**.
@@ -45,11 +49,11 @@ A tag the order's tracker puts on it, such as `bug` or `P0`, shown on the order'
 _Avoid_: tag
 
 **Autopilot**:
-The mode a ship is launched in when nobody is watching: low-stakes calls take the recommended default, high-stakes ones become Inbox questions, the guard holds, and the ship never merges (Admiral does, with **Auto-merge** on). Every unattended launch uses it; a hand launch uses it only when the engineer ticks it.
+The mode a ship is launched in when nobody is watching: low-stakes calls take the recommended default, high-stakes ones become Inbox questions, the guard holds (on a harness running on a **Risk acceptance** with no guard, nothing checks its calls), and the ship never merges (Admiral does, with **Auto-merge** on). Every unattended launch uses it; a hand launch uses it only when the engineer ticks it.
 _Avoid_: auto-launch, bot
 
 **Auto-merge**:
-A switch the engineer turns on for a ship or for a campaign's **Commitment** (then it covers each child ship): Admiral merges the ship's PR once GitHub reports it ready, by the same path as the Merge act, and never a PR the ship only reviews. It never gets past the repository's merge requirements, and a PR that can't merge waits for the engineer. It is not GitHub's own auto-merge.
+A switch the engineer turns on for a ship or for a campaign's **Commitment** (then it covers each child ship): Admiral merges the ship's PR once GitHub allows it and no check is failing or running, required or not, by the same path as the Merge act, and never a PR the ship only reviews. It never gets past the repository's merge requirements, and a PR that can't merge waits for the engineer. It is not GitHub's own auto-merge.
 _Avoid_: autopilot (a launch mode)
 
 **Resource**:
@@ -88,10 +92,14 @@ _Avoid_: permission, auto-approve, allowlist (that is a Limit's word)
 A ship's record of every permission prompt it and its crew boats hit, and how each was answered: by a person in the terminal or from a card, by the harness's reviewer, or refused. Allow rule proposals are built from it.
 
 **Allow rule proposal**:
-An Inbox item offering an allow rule, built from a prompt a person allowed by hand on a ship. Add keeps the rule; Skip keeps it from being proposed again.
+An Inbox item offering allow rules, either built from prompts a person allowed by hand on a ship, or sent by a run's preflight before any prompt. Add keeps the rule; Skip keeps it from being proposed again.
 
 **Never list**:
 The calls that can never become an allow rule, however often they were allowed by hand, such as a push, a merge, a delete or a secret read. Admiral fixes it; the engineer can only add to it.
+
+**Sandbox-escape list**:
+The calls that can never become a Codex allow rule, because a Codex allow rule runs its call outside the sandbox and these can be made to run code the ship controls, such as git, a package manager or a build. Admiral fixes it; the engineer can only add to it.
+_Avoid_: never list (that one holds calls no harness may run without a person)
 
 **Before acting**:
 A routine's setting for how far it may go on its own: Report only, Ask first or Act. It can only lower what the trigger tier and the fleet allow.
@@ -211,7 +219,7 @@ The fleet the engineer picks (the first in the configuration until they do), whi
 The color that identifies a fleet everywhere: its marina sign, the stripe on each of its ships and crew boats, and the launch orders header.
 
 **Station**:
-A computer running Admiral, a Mac or a Windows PC, that ships can run on. Stations pair into one group, which may mix Macs and PCs: a computer that pairs with any station joins them all, and every station's dashboard shows the ships of every station, each marked with the short name of the station it runs on. A station's name is one the engineer can edit, starting as the computer's name. The station you opened calls itself This Mac or This PC.
+A computer running Admiral, a Mac, a Windows PC or a Linux computer, that ships can run on. Stations pair into one group, which may mix all three: a computer that pairs with any station joins them all, and every station's dashboard shows the ships of every station, each marked with the short name of the station it runs on. A station's name is one the engineer can edit, starting as the computer's name (on Linux, its pretty hostname). The station you opened calls itself This Mac, This PC or This computer.
 _Avoid_: paired server, server, target, host, node, port, machine, box
 
 **Home station**:
@@ -259,12 +267,12 @@ The model names a dock's harness offers, which Admiral asks the harness for at s
 _Avoid_: model probe, model catalog
 
 **Launch orders**:
-The dialog that opens on a dock, with an order dropped on it or with none. With an order, the engineer chooses what the session starts with: Commodore (the default, a task force), a favorite skill, a custom skill typed in with type-ahead over installed skills, or no skill at all, which sends the order's text to the harness as it is. Without an order there is no skill to choose: the engineer may type the text the harness starts with, or leave it empty to start the harness idle, and the ship has no order.
+The dialog that opens on a dock, with an order dropped on it or with none. With an order, the engineer chooses what the session starts with: Commodore (the default, a task force), a used skill, a custom skill typed in with type-ahead over installed skills, or no skill at all, which sends the order's text to the harness as it is. Without an order there is no skill to choose: the engineer may type the text the harness starts with, or leave it empty to start the harness idle, and the ship has no order.
 _Avoid_: launch menu, modal
 
-**Favorite skill**:
-A skill the engineer starred, up to five, shown in launch orders after Commodore on every dock where it is installed.
-_Avoid_: configured skill, skill list
+**Skill use**:
+A ship the engineer launched from launch orders with a named skill; Commodore and Just launch don't count. Launch orders lists **used skills** after Commodore: of those a dock offers, the eight used most recently, the most used first. It is not a recent launch station.
+_Avoid_: recent skill, skill history, configured skill
 
 **Installed skill**:
 A skill a harness on this Mac can load for a fleet's dock, from the harness's own skills folder or its plugins. A skill inside a repo counts only for that repo. The same skill can be installed on several harnesses, under its plain name on one and a plugin's name on another, and is still one skill.
@@ -325,7 +333,7 @@ The tmux server on `<home>/tmux.sock`. It holds `_admiral`, `_setup` and the shi
 _Avoid_: station server, the tmux server (when this one is meant), shared server
 
 **Scout**:
-A ship that looks at something (a repo, logs, the web, an issue) and reports back, changing nothing and opening no PR. It runs to the end, leaves its findings and sails off on its own; AdmiralBot sends it and brings its findings to the engineer.
+A ship that looks at something (a repo, logs, the web, an issue) and reports back, changing nothing and opening no PR. On a harness that runs it on a **Risk acceptance** with no guard, only its prompt holds it to that. It runs to the end, leaves its findings and sails off on its own; AdmiralBot sends it and brings its findings to the engineer.
 _Avoid_: probe, research ship, investigator
 
 **Quick ship**:
@@ -347,6 +355,10 @@ _Avoid_: brief (that is AdmiralBot's own page), prompt, instructions
 **Crew boat**:
 A smaller boat rafted beside a ship: a teammate the ship's skill started with `admiral crew`, in its own window on the session host, which the engineer can board. It may carry a **role** the skill gave it, such as `test-writer`. A crew boat that ended its turn is idle: it waits for its lead, not the engineer.
 _Avoid_: child, worker, sub-ship
+
+**Access**:
+What a crew boat may write, read from the flags it launched with and never from its role: read-only by the OS sandbox, read-only by its tool list alone, writer, or unknown when the flags don't settle it.
+_Avoid_: profile (an avoided word for Fleet), permissions, mode
 
 **Crew member**:
 A named, reusable teammate definition in a fleet or repo: its role, skills, instructions, model, optional harness lock, and when to pick it. A fleet's own crew members live in its crew directory, `$ADMIRAL_HOME/fleets/<fleet key>/crew/`, which every ship of the fleet sees as `ADMIRAL_CREW_DIR`. A crew boat is a crew member at work, and a ship can also be launched as one. The engineer adds a crew member to a ship with **Add crew**, which asks the ship's lead to bring the member on.
@@ -398,7 +410,7 @@ A ship ending once it is done, after it cleans up: Admiral tells it to clean up 
 _Avoid_: clean up (for the action), dock, finish
 
 **Hand to Commodore**:
-An action on a live Claude ship that carries its settled design to Commodore. The engineer picks a GitHub issue (the default) or Other, free text. Once the ship's turn ends Admiral asks it to file the design as an issue in its repo, or to follow the Other text, and to write the issue URL or a file's path to the **ref file** Admiral names. When the next turn ends Admiral checks the ref, stops the ship and relaunches the same conversation under the same name and checkout as Commodore, with the ref as its order. A bad or missing ref leaves the ship running. The shell shows the action disabled, with the reason, on a Codex or Copilot ship and on a ship whose dock has no Commodore, and doesn't offer it on a Commodore ship; a restricted ship or one an outside event launched refuses it in the sheet. It counts toward the cap like a hand Wake and is never blocked by it.
+An action on a live Claude, Copilot or Codex ship that carries its settled design to Commodore. The engineer picks a GitHub issue (the default) or Other, free text. Once the ship's turn ends Admiral asks it to file the design as an issue in its repo, or to follow the Other text, and to write the issue URL or a file's path to the **ref file** Admiral names. When the next turn ends Admiral checks the ref, stops the ship and relaunches the same conversation under the same name and checkout as Commodore, with the ref as its order. A bad or missing ref leaves the ship running. A Codex ship has no conversation to resume before its first prompt, so a hand is refused until then. When the fleet has not accepted its harness's risks, Admiral asks for that acceptance first and leaves the ship running. The shell shows the action disabled, with the reason, on a ship whose dock has no Commodore, and doesn't offer it on a Commodore ship; a restricted ship or one an outside event launched refuses it in the sheet. It counts toward the cap like a hand Wake and is never blocked by it.
 _Avoid_: promote (the order-to-ship action), transfer, handoff (AdmiralBot's word)
 
 **Subagent**:
@@ -466,8 +478,16 @@ Text a **ship** sends to its fleet's AdmiralBot with `admiral message admiralbot
 _Avoid_: notification, callback, chat message, queued, message queue
 
 **AdmiralBot message to a ship**:
-Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next needs-you stop that a finished turn raised, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
+Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. A **Nudge** is such a message that Admiral writes itself. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next needs-you stop that a finished turn raised, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
 _Avoid_: notification, callback, chat message, queued, message queue
+
+**Stall**:
+A **ship** that waits at an ended turn for longer than the stall wait (10 min) with a sign that it will not carry on by itself: it is in autopilot with no **Admiral report** filed, its last crew boat went idle, or it has an open task (a background shell not reported ended). Such a ship is **stalled**. `ADMIRAL_STALL_WAIT` sets the wait. A ship waiting on a question, a permission or a notification is not stalled: it waits on the engineer.
+_Avoid_: wake, hang, stuck
+
+**Nudge**:
+The message Admiral types into a **stalled** ship, naming the sign and telling it to carry on. The ship sees it as an AdmiralBot message to a ship. It is typed only at the stop it was written for. A stall gets at most two; after that, or when one is refused, the fleet's chat says the ship needs the engineer.
+_Avoid_: wake (a moored ship's), notification, reminder, ping
 
 **Need card**:
 A card the server posts in a fleet's chat when one of its ships needs the engineer: an Inbox item or a needs-you stop, or Ready to merge. It is that item itself, so a tap answers it, and a reply under it goes to AdmiralBot, which answers only with the engineer's choice. Once the need is answered anywhere, moves on or is removed, the card says so and collapses. A Ready to merge card stays when its Inbox entry is seen.
@@ -489,7 +509,7 @@ What a ship, crew boat or AdmiralBot and the engineer said and did in a harness 
 _Avoid_: transcript (the harness's file), log, chat (AdmiralBot's), history
 
 **Agents tab**:
-A ship's fourth tab beside Conversation, Terminal and PR: the list of its crew boats, subagents, agent-team teammates and background tasks, running first, then finished newest first, labeled with the running count. "Agents" is the product's name for the tab and doesn't make "agent" a synonym for Crew member. Finished entries stay for the life of the ship's lead session.
+A ship's fourth tab beside Conversation, Terminal and PR: a roster of its crew boats, each with its harness, access and state, then the list of its subagents, agent-team teammates and background tasks, each part running first, then finished newest first, labeled with the running count. "Agents" is the product's name for the tab and doesn't make "agent" a synonym for Crew member. Finished entries stay for the life of the ship's lead session.
 _Avoid_: using "agent" for a crew member
 
 **Background task**:

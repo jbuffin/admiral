@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // guardHarness stands in for Claude Code. In headless mode (-p) it logs what it was given
@@ -59,7 +60,7 @@ type guardRun struct {
 func runGuard(t *testing.T, mode string, timeout time.Duration, fleetEnv map[string]string) guardRun {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "claude")
-	writeExe(t, exe, guardHarness)
+	testexe.Write(t, exe, guardHarness)
 	g := guardRun{home: home(t), log: t.TempDir()}
 	env := map[string]string{"PROBE_FAKE_LOG": g.log, "PROBE_FAKE_MODE": mode, "ADMIRAL_AUTOPILOT": "0"}
 	for k, v := range fleetEnv {
@@ -287,7 +288,7 @@ func TestGuardProbeUsesAnEmptyThrowawayDirectoryAndLeavesNothingBehind(t *testin
 func TestGuardProbeDoesNotRunForOtherHarnesses(t *testing.T) {
 	t.Parallel()
 	exe := filepath.Join(t.TempDir(), "codex")
-	writeExe(t, exe, guardHarness)
+	testexe.Write(t, exe, guardHarness)
 	logDir := t.TempDir()
 	fleet := config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: "codex", Executable: exe, Found: true,
 		Env: map[string]string{"PROBE_FAKE_LOG": logDir, "PROBE_FAKE_MODE": "pass"}}}}
@@ -306,7 +307,7 @@ func TestGuardProbeDoesNotRunForOtherHarnesses(t *testing.T) {
 func TestGuardProbeFailsNamingAFleetArgThatWouldDisableTheHook(t *testing.T) {
 	t.Parallel()
 	exe := filepath.Join(t.TempDir(), "claude")
-	writeExe(t, exe, guardHarness)
+	testexe.Write(t, exe, guardHarness)
 	log := t.TempDir()
 	fleet := config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true,
 		Args: []string{"--bare"}, Env: map[string]string{"PROBE_FAKE_LOG": log, "PROBE_FAKE_MODE": "pass"}}}}

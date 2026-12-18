@@ -3,12 +3,15 @@ package ships
 import (
 	"context"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -119,6 +122,44 @@ func (r *handRig) setPaneOption(t *testing.T, name, value string) {
 	_ = r.s.Host.Sync(context.Background())
 }
 
+// onCopilot makes saltpaw a Copilot ship in a fleet with Commodore installed for Copilot, and answers the events file its launch recorded.
+func (r *wakeRig) onCopilot(t *testing.T) (id, events string) {
+	t.Helper()
+	argv, _ := r.started(t, 1)
+	id = sessionIDOf(t, argv)
+	home := claudeEnv(t)["CLAUDE_CONFIG_DIR"] // a skills/commodore there is where Copilot looks too
+	fleet := &r.s.Launcher.Config().Fleets[0]
+	fleet.Harnesses = append(fleet.Harnesses, config.Harness{Name: "copilot", Executable: fleet.Harnesses[0].Executable, Found: true,
+		Env: map[string]string{"COPILOT_HOME": home}})
+	events = filepath.Join(home, "session-state", id, "events.jsonl")
+	for name, value := range map[string]string{"@admiral-harness": "copilot", "@admiral-transcript": "1 launch " + events} {
+		if out, err := exec.Command(r.s.Launcher.Tmux, "-S", r.s.Launcher.Socket, "set-option", "-p", "-t", "saltpaw", name, value).CombinedOutput(); err != nil {
+			t.Fatalf("set-option %s: %v: %s", name, err, out)
+		}
+	}
+	return id, events
+}
+
+func TestHandToCommodoreRelaunchesACopilotShipResumingItsConversation(t *testing.T) {
+	t.Parallel()
+	r := newHandRig(t)
+	id, _ := r.onCopilot(t)
+	writeRef(t, r.queue(t, `{"kind":"issue"}`), "https://github.com/Acme/Widgets/issues/9\n")
+	r.endTurn(t)
+
+	argv, _ := r.started(t, 3) // the second start is the --version probe
+	if i := slices.Index(argv, "--resume"); i < 0 || i+1 >= len(argv) || argv[i+1] != id {
+		t.Errorf("relaunch argv = %q, want --resume %s", argv, id)
+	}
+	if want := "--interactive=/commodore https://github.com/Acme/Widgets/issues/9"; !slices.Contains(argv, want) {
+		t.Errorf("relaunch argv = %q, want %q", argv, want)
+	}
+	waitUntil(t, "the ship relaunched as Commodore", func() bool { return r.options(t, "saltpaw")["skill-kind"] == "commodore" })
+	if o := r.options(t, "saltpaw"); o["harness"] != "copilot" {
+		t.Errorf("relaunched options = %v, want a Copilot ship", o)
+	}
+}
+
 // wantRefusedBeforeAnySideEffect asserts the status, a JSON error and that nothing was queued, typed or logged.
 func (r *handRig) wantRefusedBeforeAnySideEffect(t *testing.T, rec *httptest.ResponseRecorder, status int) string {
 	t.Helper()
@@ -209,13 +250,6 @@ func TestHandToCommodoreRefusesWhatCannotBeHanded(t *testing.T) {
 		w.s.Routes(mux)
 		r := &handRig{&nextRig{wakeRig: w, mux: mux}}
 		note(t, "moored", wantError(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict, "a moored ship"))
-	})
-
-	t.Run("a ship that is not on Claude", func(t *testing.T) {
-		r := newHandRig(t)
-		r.turn(t, "needs_you", "stop")
-		r.setPaneOption(t, "@admiral-harness", "codex")
-		note(t, "harness", r.wantRefusedBeforeAnySideEffect(t, r.hand("saltpaw", `{"kind":"issue"}`), http.StatusConflict))
 	})
 
 	t.Run("a ship whose conversation id is not the one it was started with", func(t *testing.T) {
@@ -323,7 +357,6 @@ func TestHandToCommodoreAcceptsAnOtherBriefUnderTheShipsRefDirectory(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the handed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handed")) > 0 })
 	if got := outcomeLines(t, r.home, "saltpaw", "handed"); len(got) != 1 || got[0]["ref"] != want {
 		t.Errorf("handed records = %v, want one naming %s", got, want)
 	}
@@ -371,7 +404,6 @@ func TestHandToCommodoreLeavesTheShipRunningOnABadRef(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(r.rec, "argv-2")); err == nil {
 				t.Error("the ship was relaunched on a bad ref")
 			}
-			waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 			got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
 			if len(got) != 1 || got[0]["reason"] == nil || got[0]["reason"] == "" {
 				t.Errorf("handing_failed records = %v, want one with a reason", got)
@@ -404,9 +436,10 @@ func TestHandToCommodoreRecordsWhyAndLeavesTheShipStoppedWhenTheRelaunchFails(t 
 	r.endTurn(t)
 
 	waitUntil(t, "the ship to be stopped", func() bool { return !r.afloat() })
-	var got []map[string]any
-	waitUntil(t, "the failure to be recorded", func() bool { got = outcomeLines(t, r.home, "saltpaw", "handing_failed"); return len(got) > 0 })
-	waitUntil(t, "the stopped ship's usage record, which would otherwise outlive the test", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "usage")) > 0 })
+	got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
+	if len(outcomeLines(t, r.home, "saltpaw", "usage")) == 0 {
+		t.Error("the stopped ship has no usage record")
+	}
 	if len(got) != 1 || !strings.Contains(fmt.Sprint(got[0]["reason"]), "phone") || got[0]["conversation"] != sessionID {
 		t.Errorf("handing_failed records = %v, want the reason and conversation %s", got, sessionID)
 	}
@@ -434,9 +467,8 @@ func TestHandToCommodoreFailsWhenAPaneOptionChangesDuringThePromptedTurn(t *test
 			writeRef(t, ref, handIssue+"\n")
 			r.endTurn(t)
 
-			waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 			got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
-			if reason, _ := got[0]["reason"].(string); len(got) != 1 || !strings.Contains(reason, c.field) {
+			if len(got) != 1 || !strings.Contains(fmt.Sprint(got[0]["reason"]), c.field) {
 				t.Errorf("handing_failed records = %v, want one naming %q", got, c.field)
 			}
 			if !r.afloat() {
@@ -457,9 +489,8 @@ func TestAHandingMarkAdmiralHoldsNoEntryForIsClearedAndFails(t *testing.T) {
 	r.s.advanceHands()
 	r.s.settleWG.Wait()
 
-	waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 	got := outcomeLines(t, r.home, "saltpaw", "handing_failed")
-	if reason, _ := got[0]["reason"].(string); len(got) != 1 || !strings.Contains(reason, "lost track") {
+	if len(got) != 1 || !strings.Contains(fmt.Sprint(got[0]["reason"]), "lost track") {
 		t.Errorf("handing_failed records = %v, want one saying Admiral lost track", got)
 	}
 	if mark := r.options(t, "saltpaw")["handing"]; mark != "" {
@@ -479,7 +510,6 @@ func TestStoppingAShipDuringAHandFailsTheHandAndLeavesNoHandedRecord(t *testing.
 	}
 	r.stopShip(t, "saltpaw")
 
-	waitUntil(t, "the handing_failed record", func() bool { return len(outcomeLines(t, r.home, "saltpaw", "handing_failed")) > 0 })
 	if got := outcomeLines(t, r.home, "saltpaw", "handing_failed"); len(got) != 1 {
 		t.Errorf("handing_failed records = %v, want one", got)
 	}
@@ -514,7 +544,7 @@ func TestAShipBeingHandedIsNotMooredAtTheEndOfItsTurnForADoneReportWithAnOpenPR(
 	r := &liveRig{nextRig: h.nextRig, gh: &openGH{open: map[string]bool{livePR7: true}}, stamp: time.Now()}
 	r.s.GitHub = func(string) moor.GitHub { return r.gh }
 	r.s.baselineAll()
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	r.turn(t, "working", "")
 	r.writeReport(t, "done", livePR7)
 	waitUntil(t, "GitHub to confirm the PR", func() bool { s, _, _ := r.wire(t); return len(s.OpenPRs) == 1 })

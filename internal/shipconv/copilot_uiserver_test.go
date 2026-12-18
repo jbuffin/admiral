@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jbuffin/admiral/internal/ships"
 )
 
 func TestUIServerPortIsReadFromTheStartCommand(t *testing.T) {
@@ -334,7 +332,7 @@ func TestCopilotOnlyAShipStartedWithAUIServerIsObserved(t *testing.T) {
 
 func TestCopilotUIServerOfAnotherProcessIsNeverDialed(t *testing.T) {
 	f := newFixture(t)
-	f.svc.owns = func(ships.Ship, int) bool { return false }
+	f.svc.owns = func(string, int) bool { return false }
 	path := f.seedCopilot()
 	srv := newFakeUIServer(t)
 	f.uiServerShip("pilot", path, srv.port())
@@ -379,7 +377,11 @@ func TestCopilotUIServerObserverDetachesAndClosesWhenTheWatchEnds(t *testing.T) 
 			sub.opened("pilot")
 
 			c.end(f, sub)
-			if m := peer.read(); m == nil || m["method"] != "session.detach" {
+			m := peer.read()
+			for m != nil && (m["method"] == "session.ui.snapshot" || m["method"] == "session.permissions.pendingRequests") {
+				m = peer.read()
+			}
+			if m == nil || m["method"] != "session.detach" {
 				t.Fatalf("observer sent %v, want session.detach", m)
 			}
 			if m := peer.read(); m != nil {

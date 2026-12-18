@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Event and log shapes as the real Copilot 1.0.109 prints them (an MCP tool is toolName "<server>-<tool>" with mcpServerName and mcpToolName).
@@ -163,7 +164,7 @@ func stageCopilotProbe(t *testing.T, log, mode string) {
 func runCopilotProbe(t *testing.T, p probes.Probe, mode string, o copilotProbeOpts) copilotProbeRun {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "copilot")
-	writeExe(t, exe, copilotFake)
+	testexe.Write(t, exe, copilotFake)
 	c := copilotProbeRun{home: home(t), engineer: t.TempDir(), log: t.TempDir()}
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("COPILOT_HOME", c.engineer)

@@ -79,7 +79,7 @@ func TestWriteFeedbackDoesNotFollowALinkPlantedInTheCheckout(t *testing.T) {
 			checkout := t.TempDir()
 			target := filepath.Join(checkout, ".git", "hooks")
 			mustMkdir(t, target)
-			if err := os.WriteFile(filepath.Join(target, "hook"), []byte("original"), 0o700); err != nil {
+			if err := os.WriteFile(filepath.Join(target, "hook"), []byte("original"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			c.plant(checkout, target)

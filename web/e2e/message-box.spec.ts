@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { holds, launchShip, messageBox, received, rowLink, seedFleets, seedTurn, setState, viewPanel, viewTab, withFakeGh } from './shell';
+import { effectsRan, launchShip, messageBox, received, rowLink, seedFleets, seedTurn, setState, viewPanel, viewTab, withFakeGh } from './shell';
 
 test('Shift+Enter adds a line to the message and Enter sends it whole', async ({ page, admiral }) => {
   seedFleets(admiral, { live: true });
@@ -36,6 +36,8 @@ test.describe('with a mouse', () => {
     await viewTab(page, 'Terminal').click();
     await viewTab(page, 'Conversation').click();
     await expect(messageBox(page)).toBeEnabled();
-    await holds(() => messageBox(page).evaluate((el) => el !== document.activeElement), 'coming back to Conversation does not refocus the message box');
+    // An effect takes focus after the box enables.
+    await effectsRan(page);
+    await expect(messageBox(page), 'coming back to Conversation does not refocus the message box').not.toBeFocused();
   });
 });

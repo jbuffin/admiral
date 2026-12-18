@@ -76,7 +76,7 @@ type GuardDenied struct{ Rule, Reason string }
 func (e *GuardDenied) Error() string { return e.Reason }
 
 // Guard keeps an autopilot ship from submitting an APPROVE or REQUEST_CHANGES
-// review and from merging other than with `gh pr merge --auto`, and a scout ship
+// review and from merging at all, `gh pr merge --auto` included, and a scout ship
 // (ADMIRAL_SCOUT names its checkout) from changing anything.
 func Guard(args []string, std IO) error {
 	if len(args) == 0 || args[0] != "pretooluse" {

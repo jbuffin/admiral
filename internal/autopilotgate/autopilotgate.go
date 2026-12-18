@@ -1,10 +1,11 @@
 // Package autopilotgate decides whether a harness may carry autopilot mode in a fleet:
-// only when its guard probe passed there.
+// when its guard probe passed there, or the fleet's acceptance of its risks counts.
 package autopilotgate
 
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/riskaccept"
 )
 
 // Refusal is the error Check returns for a harness whose guard is not proven.
@@ -24,6 +26,59 @@ type Refusal struct {
 
 func (e *Refusal) Error() string {
 	return fmt.Sprintf("autopilot is not proven on %s in fleet %s: its guard probe has not passed", e.Harness, e.Fleet)
+}
+
+// AcceptanceRefusal is the error Check returns for a harness that has risks to accept and no acceptance that counts.
+type AcceptanceRefusal struct {
+	Fleet    string // the fleet's key
+	Harness  string
+	Platform string // a GOOS value
+}
+
+// The message starts with "autopilot" so the routine form puts it under what the routine does.
+func (e *AcceptanceRefusal) Error() string {
+	return fmt.Sprintf("autopilot is not allowed on %s in fleet %s: %s", e.Harness, e.Fleet, unaccepted(e.Harness, e.Platform))
+}
+
+// MissingAcceptance marks a refusal the fleet's acceptance would lift, for the launcher, which cannot import this package.
+func (e *AcceptanceRefusal) MissingAcceptance() bool { return true }
+
+func unaccepted(harness, platform string) string {
+	place := "the Mac"
+	if platform == "windows" {
+		place = "Windows"
+	}
+	return fmt.Sprintf("nobody has accepted %s's risks on %s", harness, place)
+}
+
+var platform = runtime.GOOS
+
+// SetPlatform makes the gates read another platform's acceptance, and returns the undo. Only tests call it.
+func SetPlatform(goos string) (restore func()) {
+	prev := platform
+	platform = goos
+	return func() { platform = prev }
+}
+
+// accepted reports whether the fleet's acceptance stands in for harness's guards. A harness with no risk list has
+// nothing to accept, though an empty list counts as accepted to riskaccept.
+func accepted(home, fleetKey, harness string) bool {
+	if len(riskaccept.Risks(harness, platform)) == 0 {
+		return false
+	}
+	st, err := (&riskaccept.Store{Home: home}).State(fleetKey, harness, platform)
+	return err == nil && st.Counts
+}
+
+// guard returns nil when the guard is Proven or acceptance stands in for it.
+func guard(home, fleetKey, harness string) error {
+	switch {
+	case Proven(home, fleetKey, harness) || accepted(home, fleetKey, harness):
+		return nil
+	case len(riskaccept.Risks(harness, platform)) > 0:
+		return &AcceptanceRefusal{Fleet: fleetKey, Harness: harness, Platform: platform}
+	}
+	return &Refusal{Fleet: fleetKey, Harness: harness}
 }
 
 // Proven reports whether the guard probe passed for harness in the fleet, against the
@@ -101,30 +156,31 @@ func AdvisorStatus(fleet config.Fleet, store *capabilities.Store) (capabilities.
 	return capabilities.NotChecked, ""
 }
 
-// Check returns nil when the guard is Proven and the fleet has an advisor. Otherwise it
-// returns a *Refusal (guard first) or an *AdvisorRefusal and posts one Inbox notice,
-// unless an open one already says the same.
+// Check returns nil when the guard is Proven, or accepted risks stand in for it, and the fleet has an advisor.
+// Otherwise it returns a *Refusal or *AcceptanceRefusal (guard first) or an *AdvisorRefusal. It posts one Inbox
+// notice for a *Refusal or *AdvisorRefusal, unless an open one already says the same; a missing acceptance has its
+// own Inbox item, which the launch posts.
 func Check(home string, fleet config.Fleet, harness string) error {
-	if !Proven(home, fleet.Key, harness) {
+	err := CheckQuiet(home, fleet, harness)
+	var unproven *Refusal
+	var advisor *AdvisorRefusal
+	switch {
+	case errors.As(err, &unproven):
 		title := fmt.Sprintf("Couldn't launch unattended on %s: guard not proven", titleCase(harness))
 		body := fmt.Sprintf("Fleet %s (%s): the guard probe has not passed for %s, so autopilot is not allowed there. Run the capability check for it, then launch again.", fleet.Name, fleet.Key, harness)
 		postOnce(home, title, body)
-		return &Refusal{Fleet: fleet.Key, Harness: harness}
+	case errors.As(err, &advisor):
+		title := fmt.Sprintf("Couldn't launch unattended on %s: advisor not proven", titleCase(harness))
+		body := fmt.Sprintf("Fleet %s (%s): no harness in the fleet is proven for judge calls, so the advisor has nothing to run on and autopilot is not allowed. %s. Run the capability check, then launch again.", fleet.Name, fleet.Key, advisor.Reason)
+		postOnce(home, title, body)
 	}
-	ok, reason := Advisor(fleet, capabilities.Open(home))
-	if ok {
-		return nil
-	}
-	title := fmt.Sprintf("Couldn't launch unattended on %s: advisor not proven", titleCase(harness))
-	body := fmt.Sprintf("Fleet %s (%s): no harness in the fleet is proven for judge calls, so the advisor has nothing to run on and autopilot is not allowed. %s. Run the capability check, then launch again.", fleet.Name, fleet.Key, reason)
-	postOnce(home, title, body)
-	return &AdvisorRefusal{Fleet: fleet.Key, Harness: harness, Reason: reason}
+	return err
 }
 
 // CheckQuiet is Check without the Inbox notice, for a launch whose refusal is shown another way.
 func CheckQuiet(home string, fleet config.Fleet, harness string) error {
-	if !Proven(home, fleet.Key, harness) {
-		return &Refusal{Fleet: fleet.Key, Harness: harness}
+	if err := guard(home, fleet.Key, harness); err != nil {
+		return err
 	}
 	if ok, reason := Advisor(fleet, capabilities.Open(home)); !ok {
 		return &AdvisorRefusal{Fleet: fleet.Key, Harness: harness, Reason: reason}
@@ -160,34 +216,48 @@ func titleCase(s string) string {
 	return strings.ToUpper(string(r)) + s[n:]
 }
 
-// ScoutRefusal is the error CheckScout returns for a harness whose scout guard is not proven.
+// ScoutRefusal is the error CheckScout returns for a harness that neither its guards nor acceptance let scout.
 type ScoutRefusal struct {
 	Fleet   string // the fleet's key
 	Name    string // the fleet's name
 	Harness string
 	Reason  string
+	// Platform is the GOOS whose acceptance is missing, and empty when there is nothing to accept.
+	Platform string
 }
+
+// MissingAcceptance is AcceptanceRefusal's, for a scout.
+func (e *ScoutRefusal) MissingAcceptance() bool { return e.Platform != "" }
 
 func (e *ScoutRefusal) Error() string {
 	return fmt.Sprintf("a scout cannot run on %s in fleet %s (%s): %s", e.Harness, e.Name, e.Fleet, e.Reason)
 }
 
 // ScoutProven reports whether a scout may run on harness in the fleet: the scout guard probe and the autopilot
-// guard probe both passed against the last version detected there, since a scout runs in autopilot.
+// guard probe both passed against the last version detected there, since a scout runs in autopilot, or the fleet's
+// accepted risks stand in for both.
 func ScoutProven(home, fleetKey, harness string) bool {
 	return CheckScout(home, config.Fleet{Key: fleetKey}, harness) == nil
 }
 
-// CheckScout returns nil when ScoutProven, and a *ScoutRefusal saying which proof is missing otherwise.
+// CheckScout returns nil when ScoutProven, and a *ScoutRefusal saying what is missing otherwise.
 // It posts no Inbox notice: the caller that asked for the scout shows the refusal.
 func CheckScout(home string, fleet config.Fleet, harness string) error {
+	var reason string
 	switch {
 	case !slices.Contains(probes.ScoutGuardHarnesses(), harness):
-		return &ScoutRefusal{Fleet: fleet.Key, Name: fleet.Name, Harness: harness, Reason: "no scout guard for " + harness}
+		reason = "no scout guard for " + harness
 	case !capabilities.Open(home).Proven(fleet.Key, harness, capabilities.ScoutGuard):
-		return &ScoutRefusal{Fleet: fleet.Key, Name: fleet.Name, Harness: harness, Reason: "the scout guard probe has not passed"}
+		reason = "the scout guard probe has not passed"
 	case !Proven(home, fleet.Key, harness):
-		return &ScoutRefusal{Fleet: fleet.Key, Name: fleet.Name, Harness: harness, Reason: "the autopilot guard probe has not passed"}
+		reason = "the autopilot guard probe has not passed"
 	}
-	return nil
+	if reason == "" || accepted(home, fleet.Key, harness) {
+		return nil
+	}
+	refusal := &ScoutRefusal{Fleet: fleet.Key, Name: fleet.Name, Harness: harness, Reason: reason}
+	if len(riskaccept.Risks(harness, platform)) > 0 {
+		refusal.Reason, refusal.Platform = unaccepted(harness, platform), platform
+	}
+	return refusal
 }

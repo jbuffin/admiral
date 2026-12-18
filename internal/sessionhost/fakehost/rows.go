@@ -73,6 +73,8 @@ func crewRow(ship, name string, s *session, p *pane) sessionhost.Crew {
 	if role := value(s, p, "role"); sessionhost.CrewName.MatchString(role) {
 		c.Role = role
 	}
+	c.Access = sessionhost.CrewAccessValue(value(s, p, "access"))
+	c.LaunchArgs = sessionhost.DecodeLaunchArgs(value(s, p, "launch-args"))
 	if path := value(s, p, unprefixed(sessionhost.CrewTranscriptOption)); sessionhost.ValidCrewTranscriptPath(path) {
 		c.Transcript = path
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // recordingTmux writes a tmux into dir that records each call and then runs the real one.
@@ -21,9 +22,7 @@ func recordingTmux(t *testing.T, dir, real string) (string, func() string) {
 		t.Fatal(err)
 	}
 	bin, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\nexec '"+real+"' \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, "#!/bin/sh\necho \"$*\" >> '"+log+"'\nexec '"+real+"' \"$@\"\n")
 	return bin, func() string {
 		b, _ := os.ReadFile(log)
 		return string(b)
@@ -41,9 +40,7 @@ func TestCrewLaunchRunsTheTmuxOfThePanesLocatorNotTheFirstOnPath(t *testing.T) {
 	home := tmuxtest.Dir(t, "cl")
 	sock := filepath.Join(home, "tmux.sock")
 	harness := filepath.Join(home, "claude")
-	if err := os.WriteFile(harness, []byte("#!/bin/sh\nexec cat\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, harness, "#!/bin/sh\nexec cat\n")
 	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":"` + harness + `"}}}}`
 	if err := os.WriteFile(filepath.Join(home, config.FileName), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)

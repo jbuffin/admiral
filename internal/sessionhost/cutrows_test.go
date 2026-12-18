@@ -9,10 +9,12 @@ import (
 
 // fakeTmux answers the Host's control connection, one scripted list-panes reply per read.
 type fakeTmux struct {
-	h     *Host
-	names []string
-	panes []func(row paneRow) []string // the last one repeats
-	reads int
+	h        *Host
+	names    []string
+	panes    []func(row paneRow) []string // the last one repeats
+	reads    int
+	signaled []int // the pids the Host's reap was given
+	sent     []string
 }
 
 // paneRow renders a ship's row as tmux would for the format the Host asked for.
@@ -20,6 +22,7 @@ type paneRow func(name, title string) string
 
 func (f *fakeTmux) Write(p []byte) (int, error) {
 	line := strings.TrimSuffix(string(p), "\n")
+	f.sent = append(f.sent, line)
 	if strings.HasPrefix(line, "list-sessions") {
 		f.h.rep <- reply{lines: f.names}
 		return len(p), nil
@@ -62,6 +65,10 @@ func knownShip(t *testing.T, panes ...func(paneRow) []string) (*Host, *fakeTmux,
 	h := New("tmux", "unused")
 	f := &fakeTmux{h: h, names: []string{"ship"}, panes: []func(paneRow) []string{whole("old")}}
 	h.stdin, h.rep = f, make(chan reply, 1)
+	h.reap = func(pid int) error {
+		f.signaled = append(f.signaled, pid)
+		return nil
+	}
 	if err := h.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}

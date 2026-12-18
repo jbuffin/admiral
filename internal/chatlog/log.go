@@ -25,6 +25,8 @@ const (
 	KindReset    = "reset"
 	// KindInterrupted marks where the engineer interrupted a turn.
 	KindInterrupted = "interrupted"
+	// KindStall says a stalled ship needs the engineer; AdmiralBot never reads it.
+	KindStall = "stall"
 	// KindCommitment is a card the commitment runner posted: a promise kept, or why it was not.
 	KindCommitment = "commitment"
 	// KindEventCard is an A0 card for an outside event, shown to the engineer and never read by AdmiralBot.

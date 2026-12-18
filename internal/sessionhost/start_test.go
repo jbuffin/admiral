@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // A ship's directory and arguments reach the harness as written, though tmux
@@ -100,9 +101,7 @@ case " $* " in
 esac
 exec ` + tmux + ` "$@"
 `
-	if err := os.WriteFile(flaky, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, flaky, script)
 	s := NewServer(flaky, sock)
 	ran := func(name string) string { return filepath.Join(tmp, name) }
 	touch := func(name string) []string { return []string{"/bin/sh", "-c", `: > "$0"`, ran(name)} }
@@ -131,9 +130,7 @@ func wrapperRig(t *testing.T, wrapper func(tmux string) string) (Server, string)
 	sock := filepath.Join(tmp, "tmux.sock")
 	t.Setenv("TMUX_TMPDIR", tmp)
 	bin := filepath.Join(tmp, "wrapped-tmux")
-	if err := os.WriteFile(bin, []byte(wrapper(tmux)), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, wrapper(tmux))
 	return NewServer(bin, sock), sock
 }
 

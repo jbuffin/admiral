@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/resources"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type stationFixture struct {
@@ -40,9 +41,7 @@ func newStationFixture(t *testing.T) *stationFixture {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(f.exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, f.exe, "#!/bin/sh\n")
 	found, gone := quote(f.exe), quote(filepath.Join(root, "bin", "gone"))
 	cfg := `{"version":1,"resources":{"simulator":{"capacity":2}},"fleets":{
 	  "work":{"name":"Work","color":"#123456","owners":["acme"],"search_roots":[` + quote(f.work) + `],

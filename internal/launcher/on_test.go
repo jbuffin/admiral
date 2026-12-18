@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -92,8 +93,12 @@ func TestTwoCrewClosesOnOneShipBothKeepTheirTranscripts(t *testing.T) {
 	wg.Wait()
 
 	kept := run("show-options", "-v", "-t", "=alpha:", sessionhost.Prefix+sessionhost.OptClosedCrew)
+	var paths []string
+	for _, b := range sessionhost.ParseClosed(kept) {
+		paths = append(paths, b.Path)
+	}
 	for _, name := range boats {
-		if !strings.Contains(kept, "/t/"+name+".jsonl") {
+		if !slices.Contains(paths, "/t/"+name+".jsonl") {
 			t.Errorf("closed crew = %q, want boat %s's transcript too", kept, name)
 		}
 	}

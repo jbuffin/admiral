@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // prReadyGH is a gh that records the argv of every call but auth and fails with the content of $FAKEGH_REST/fail.
@@ -21,9 +23,7 @@ if [ -e "$d/fail" ]; then cat "$d/fail" >&2; exit 1; fi
 
 func TestMarkReadyForReviewRunsGhPrReadyWithTheURLAndNothingElse(t *testing.T) {
 	g := newRestGH(t, "")
-	if err := os.WriteFile(g.gh, []byte(prReadyGH), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, g.gh, prReadyGH)
 	if err := g.client("github.com", "").MarkReadyForReview(context.Background(), prA); err != nil {
 		t.Fatal(err)
 	}
@@ -39,9 +39,7 @@ func TestMarkReadyForReviewRunsGhPrReadyWithTheURLAndNothingElse(t *testing.T) {
 
 func TestMarkReadyForReviewReturnsGhsMessageWhenGhFails(t *testing.T) {
 	g := newRestGH(t, "")
-	if err := os.WriteFile(g.gh, []byte(prReadyGH), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, g.gh, prReadyGH)
 	if err := os.WriteFile(filepath.Join(g.dir, "fail"), []byte("gh: Pull request #7 is not a draft\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

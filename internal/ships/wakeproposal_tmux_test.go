@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // A stranger's feedback on a moored ship's PR becomes an Inbox proposal, never a wake by itself.
@@ -412,10 +413,10 @@ func TestAProposalThatCannotBeWrittenHoldsTheWakeBackAndTheNextPollProposesThenW
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := testexe.ChmodDir(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
 	if f, err := os.Create(filepath.Join(dir, "probe")); err == nil {
 		f.Close()
 		t.Skip("the directory is writable despite its mode (running as root?)")
@@ -433,7 +434,7 @@ func TestAProposalThatCannotBeWrittenHoldsTheWakeBackAndTheNextPollProposesThenW
 		t.Errorf("wake state = %+v, want it unchanged", st)
 	}
 
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := testexe.ChmodDir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r.s.PollMoored(context.Background())

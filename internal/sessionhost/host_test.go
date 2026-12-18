@@ -187,7 +187,7 @@ func TestAShortRowIsReadAgainAndKeepsItsSession(t *testing.T) {
 		}
 		return []string{nonce + sep + strings.Join(f, sep) + sep + nonce}, nil
 	}
-	got, err := readSessions(run)
+	got, err := readSessions(run, reapServer)
 	if err != nil || len(got) != 1 || got[0].Name != "zinc" {
 		t.Errorf("sessions = %+v, %v; want zinc", got, err)
 	}
@@ -198,6 +198,9 @@ func TestParseRowsFoldsCrewWithoutLeaking(t *testing.T) {
 	row := func(name, crew, state, dead string, opts string) string {
 		f := make([]string, fixedFields+len(optionNames)+tailFields)
 		f[0], f[1], f[6] = name, dead, state
+		if dead == "1" {
+			f[2] = "0"
+		}
 		for i, n := range optionNames {
 			f[fixedFields+i] = opts
 			if n == "name" {
@@ -321,6 +324,40 @@ func TestShipWithCrewWindow(t *testing.T) {
 	for _, s := range h.Sessions() {
 		if s.Name == "ship" && s.BellStamp != "" {
 			t.Errorf("ship BellStamp = %q; the crew boat's bell must not flag the ship", s.BellStamp)
+		}
+	}
+}
+
+func TestACodexCrewBellLeavesWhatAHookWrote(t *testing.T) {
+	t.Parallel()
+	h, _ := testHost(t)
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command(h.tmux, append([]string{"-S", h.sock}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("new-session", "-d", "-s", "ship", "sleep", "60")
+	window := run("new-window", "-d", "-P", "-F", "#{window_id}", "-t", "=ship:", "-n", "mate", "sleep", "60")
+	run("set-option", "-w", "-t", window, "@admiral-crew-name", "mate")
+	run("set-option", "-w", "-t", window, "@admiral-harness", "codex")
+
+	for name, c := range map[string]struct{ state, reason, want string }{
+		"a boat that asked for approval": {"needs_you", "permission:Bash", "needs_you permission:Bash"},
+		"a boat whose turn ended":        {"idle", "", "idle "},
+		"a boat no hook says rests":      {"working", "", "needs_you bell"},
+	} {
+		run("set-option", "-p", "-t", window, "@admiral-state", c.state)
+		run("set-option", "-p", "-t", window, "@admiral-reason", c.reason)
+		// Run here rather than by the hook, which runs it in the background with nothing to wait on.
+		if out, err := exec.Command(filepath.Join(filepath.Dir(h.sock), "harness", "bell.sh"), h.sock, "ship", window).CombinedOutput(); err != nil {
+			t.Fatalf("bell.sh: %v\n%s", err, out)
+		}
+		got := run("display-message", "-p", "-t", window, "#{@admiral-state} #{@admiral-reason}")
+		if got != strings.TrimSpace(c.want) {
+			t.Errorf("%s: state and reason = %q, want %q", name, got, strings.TrimSpace(c.want))
 		}
 	}
 }

@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	toml "github.com/pelletier/go-toml/v2"
-
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/skillindex"
@@ -25,8 +23,8 @@ const MinVersion = "3.5.0"
 
 const (
 	marketplaceRepo = "jbuffin/skills"
+	// marketplaceName is the name jbuffin/skills's marketplace gives itself; a dock may have registered it under another.
 	marketplaceName = "jbuffinskills"
-	pluginKey       = "jasonbuffin@jbuffinskills"
 )
 
 // InstallTimeout is how long one install or update may run; a Runner with no timeout fails every command at once.
@@ -38,6 +36,8 @@ const (
 	StateOK             = "ok"
 	StateOutdated       = "outdated"
 	StateUnknownVersion = "unknown-version"
+	// StateUpdateAvailable is a plugin that is new enough and behind the latest version.
+	StateUpdateAvailable = "update-available"
 )
 
 // ErrAutoUpdate wraps the failure to turn on auto-update after an install that otherwise worked.
@@ -67,29 +67,35 @@ func (e *RunError) Error() string {
 
 func (e *RunError) Unwrap() error { return e.Err }
 
-// State is what the dock shows about Commodore: missing, ok, outdated or unknown-version.
+// State is what the dock shows about Commodore.
 type State struct {
 	State     string `json:"state"`
 	Installed string `json:"installed,omitempty"`
 	Minimum   string `json:"minimum,omitempty"`
+	Latest    string `json:"latest,omitempty"`
 }
 
 // StateOf classifies the Commodore a detected lookup found; detected is false when it found none.
-func StateOf(c skillindex.Commodore, detected bool) State {
+// latest is the newest version known, or "" when none is.
+func StateOf(c skillindex.Commodore, detected bool, latest string) State {
+	s := State{State: StateOK, Latest: latest}
 	switch {
 	case !detected:
-		return State{State: StateMissing}
+		s.State = StateMissing
 	case c.Plugin == "" || c.Version == "":
-		return State{State: StateUnknownVersion}
+		s.State = StateUnknownVersion
 	case skillindex.VersionLess(c.Version, MinVersion):
-		return State{State: StateOutdated, Installed: c.Version, Minimum: MinVersion}
+		s.State, s.Installed, s.Minimum = StateOutdated, c.Version, MinVersion
+	case behind(c.Version, latest):
+		s.State, s.Installed = StateUpdateAvailable, c.Version
 	}
-	return State{State: StateOK}
+	return s
 }
 
 // Detect reads the dock's identity with no checkout, so a project copy never counts.
 func Detect(dock config.Harness) State {
-	return StateOf(skillindex.LookupCommodore(dock.Name, dock.Environ(), ""))
+	c, detected := skillindex.LookupCommodore(dock.Name, dock.Environ(), "")
+	return StateOf(c, detected, "")
 }
 
 // Version is the version of the Commodore plugin in the dock's identity, or "" when there is none or it names none.
@@ -108,15 +114,21 @@ const (
 	Update  Action = "update"
 )
 
-// argv returns each command's arguments after the harness executable; nil for an unknown harness or action.
-func argv(harness string, a Action) [][]string {
+// argv returns each command's arguments after the harness executable, for the marketplace registered as market;
+// nil for an unknown harness or action.
+func argv(harness, market string, a Action) [][]string {
+	pluginKey := pluginName + "@" + market
 	add := []string{"plugin", "marketplace", "add", marketplaceRepo}
 	install := []string{"plugin", "install", pluginKey}
+	// Update refreshes the marketplace first: a plugin update reads the harness's local copy of it.
+	refresh := []string{"plugin", "marketplace", "update", market}
 	update := []string{"plugin", "update", pluginKey}
 	switch harness {
 	case "codex":
 		install = []string{"plugin", "add", pluginKey}
-		update = []string{"plugin", "marketplace", "upgrade", marketplaceName}
+		refresh = []string{"plugin", "marketplace", "upgrade", market}
+		// upgrade skips a stale installed plugin when the marketplace copy is current, so it is added again.
+		update = install
 	case "claude", "copilot":
 	default:
 		return nil
@@ -125,15 +137,19 @@ func argv(harness string, a Action) [][]string {
 	case Install:
 		return [][]string{add, install}
 	case Update:
-		return [][]string{update}
+		return [][]string{refresh, update}
 	}
 	return nil
 }
 
-// Commands are the exact commands to run by hand, in order.
-func Commands(harness string, a Action) []string {
+// Commands are the exact commands to run by hand on the dock, in order.
+func Commands(dock config.Harness, a Action) []string {
+	return commandLines(dock.Name, argv(dock.Name, Marketplace(dock), a))
+}
+
+func commandLines(harness string, cmds [][]string) []string {
 	var out []string
-	for _, args := range argv(harness, a) {
+	for _, args := range cmds {
 		out = append(out, harness+" "+strings.Join(args, " "))
 	}
 	return out
@@ -142,7 +158,7 @@ func Commands(harness string, a Action) []string {
 // ByHand is Commands as typed in a plain terminal, which doesn't have the dock's configuration directory.
 func ByHand(dock config.Harness, a Action) []string {
 	var out []string
-	for _, c := range Commands(dock.Name, a) {
+	for _, c := range Commands(dock, a) {
 		out = append(out, inDock(dock, c))
 	}
 	return out
@@ -178,7 +194,8 @@ type Runner struct {
 }
 
 func (r *Runner) Run(ctx context.Context, dock config.Harness, a Action) (string, error) {
-	cmds := argv(dock.Name, a)
+	market := Marketplace(dock)
+	cmds := argv(dock.Name, market, a)
 	if cmds == nil {
 		return "", &RunError{Code: FailUnsupported, Err: fmt.Errorf("cannot %s Commodore on %q", a, dock.Name)}
 	}
@@ -188,7 +205,8 @@ func (r *Runner) Run(ctx context.Context, dock config.Harness, a Action) (string
 	environ := dock.Environ()
 	identity := Identity(dock)
 	_, hadPlugin := detectedPlugin(dock)
-	registered := hasMarketplace(dock.Name, identity)
+	registered := len(registeredMarketplaces(dock.Name, envMap(environ))) > 0
+	lines := commandLines(dock.Name, cmds)
 
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
@@ -203,7 +221,7 @@ func (r *Runner) Run(ctx context.Context, dock config.Harness, a Action) (string
 		// The CLI's own git and ssh children die with it, so a retry never races them.
 		cmd.WaitDelay = 2 * time.Second
 		if err := childproc.New(cmd).Run(); err != nil {
-			command := Commands(dock.Name, a)[i]
+			command := lines[i]
 			if ctx.Err() != nil {
 				return out.String(), &RunError{Code: FailTimedOut, Command: command, Err: fmt.Errorf("timed out after %s", r.Timeout)}
 			}
@@ -211,7 +229,7 @@ func (r *Runner) Run(ctx context.Context, dock config.Harness, a Action) (string
 		}
 	}
 	if a == Install && !registered && !hadPlugin && dock.Name != "codex" {
-		if err := setAutoUpdate(identity); err != nil {
+		if err := setAutoUpdate(identity, market); err != nil {
 			return out.String(), fmt.Errorf("%w: %v", ErrAutoUpdate, err)
 		}
 	}
@@ -254,31 +272,6 @@ func withShipPath(environ []string, bin string) []string {
 	return append(out, "PATH="+path)
 }
 
-// hasMarketplace says whether the identity already registers the jbuffinskills marketplace.
-func hasMarketplace(harness, identity string) bool {
-	if harness == "codex" {
-		data, err := os.ReadFile(filepath.Join(identity, "config.toml"))
-		if err != nil {
-			return false
-		}
-		var cfg struct {
-			Marketplaces map[string]any `toml:"marketplaces"`
-		}
-		if toml.Unmarshal(data, &cfg) != nil {
-			return false
-		}
-		_, ok := cfg.Marketplaces[marketplaceName]
-		return ok
-	}
-	settings, _, err := readSettings(identity)
-	if err != nil {
-		return false
-	}
-	ms, _ := settings["extraKnownMarketplaces"].(map[string]any)
-	_, ok := ms[marketplaceName]
-	return ok
-}
-
 // readSettings returns settings.json and the leading // lines Copilot may put before its JSON.
 func readSettings(identity string) (settings map[string]any, comments []byte, err error) {
 	data, err := os.ReadFile(filepath.Join(identity, "settings.json"))
@@ -303,7 +296,7 @@ func readSettings(identity string) (settings map[string]any, comments []byte, er
 
 // setAutoUpdate edits one key of settings.json and leaves the rest as it was. A symlinked
 // file keeps its link and its target gets the change.
-func setAutoUpdate(identity string) error {
+func setAutoUpdate(identity, market string) error {
 	settings, comments, err := readSettings(identity)
 	if err != nil {
 		return err
@@ -313,10 +306,10 @@ func setAutoUpdate(identity string) error {
 		ms = map[string]any{}
 		settings["extraKnownMarketplaces"] = ms
 	}
-	mk, _ := ms[marketplaceName].(map[string]any)
+	mk, _ := ms[market].(map[string]any)
 	if mk == nil {
 		mk = map[string]any{}
-		ms[marketplaceName] = mk
+		ms[market] = mk
 	}
 	mk["autoUpdate"] = true
 	var buf bytes.Buffer

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { call, SLOW_TIMEOUT_MS, type Ship } from './api';
+import { call, relayBudget, SLOW_TIMEOUT_MS, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { isPending, runPending } from './busy';
 import { HAND_LABEL, HandToCommodore, useHandToCommodore } from './HandAction';
@@ -11,7 +11,7 @@ import { go, surfacePath } from './router';
 import { fleetSearch } from './fleets';
 import { Sheet, useCancelFocus } from './Sheet';
 import { SURFACES } from './surfaces';
-import { shipApi, shipKey } from './shipAddress';
+import { otherStation, shipApi, shipKey } from './shipAddress';
 
 const shipsSurface = SURFACES.find((s) => s.id === 'ships')!;
 const back = () => go(surfacePath(shipsSurface), fleetSearch.value);
@@ -44,7 +44,7 @@ function useShipAction({ ship, label, variant, action, question, done, moor }: S
   const run = async (moored = false) => {
     setSending(true);
     setError('');
-    const r = await call('POST', shipApi(ship, `/${action}`), moored ? { moor: true } : undefined, undefined, moored ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined);
+    const r = await call('POST', shipApi(ship, `/${action}`), moored ? { moor: true } : undefined, undefined, relayBudget(ship, moored ? { timeoutMs: SLOW_TIMEOUT_MS } : undefined));
     setSending(false);
     if (!r.ok) return setError(r.error);
     setAsking(false);
@@ -142,17 +142,19 @@ const noReturn = (ship: Ship) => ship.status === 'anchored' || ship.status === '
 export function ShipHeadActions({ ship, editors, phone, wake, waking }: { ship: Ship; editors: Editors | null; phone: boolean; wake: () => unknown; waking: boolean }) {
   const moored = ship.status === 'moored';
   if (phone) return <ShipHeadMenu ship={ship} editors={editors} wake={wake} waking={waking} />;
+  // VS Code would open on this Mac, where another station's folder isn't.
+  const vscode = otherStation(ship) ? null : <OpenInVSCode ship={ship} editors={editors} />;
   return moored ? (
     <div class="ship-actions">
       <Button label="Wake" variant="primary" class="stop-ship" busyLabel="Waking" busy={waking} pending={['ship', shipKey(ship), 'wake']} onClick={() => wake()} />
-      <OpenInVSCode ship={ship} editors={editors} />
+      {vscode}
       <StopShip ship={ship} />
     </div>
   ) : (
     <div class="ship-actions">
       {noReturn(ship) ? null : <ReturnToPort ship={ship} />}
       <HandToCommodore ship={ship} />
-      <OpenInVSCode ship={ship} editors={editors} />
+      {vscode}
       <StopShip ship={ship} />
     </div>
   );
@@ -174,7 +176,7 @@ function ShipHeadMenu({ ship, editors, wake, waking }: { ship: Ship; editors: Ed
             {moored ? <MenuItem label="Wake" onSelect={() => void runPending(wakeKey, () => wake())} disabled={waking || isPending(wakeKey)} /> : null}
             {showReturn ? <MenuItem label="Return to port" onSelect={ret.ask} disabled={!!ship.returning || isPending(ret.key)} /> : null}
             {hand.act.show ? <MenuItem label={HAND_LABEL} onSelect={hand.ask} disabled={!!hand.act.refusal || !!hand.act.busy || isPending(hand.key)} reason={hand.act.refusal} /> : null}
-            <OpenInVSCode ship={ship} editors={editors} phone />
+            {otherStation(ship) ? null : <OpenInVSCode ship={ship} editors={editors} phone />}
             <MenuItem label="Stop ship" onSelect={stop.ask} />
           </>
         )}

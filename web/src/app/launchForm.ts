@@ -12,12 +12,19 @@ export interface SourceView {
   station?: string;
 }
 export type SkillChoice = { kind: 'commodore' | 'none' } | { kind: 'skill'; name: string };
-export type CommodoreState = 'missing' | 'ok' | 'outdated' | 'unknown-version';
+export type CommodoreState = 'missing' | 'ok' | 'outdated' | 'unknown-version' | 'update-available';
+
 export interface SkillsAnswer {
   /** What the dock's harness types before a skill name: / for Claude Code and Copilot, $ for Codex. */
   mark: string;
   commodore: { found: boolean; name: string; state: CommodoreState; installed?: string; minimum?: string; loose?: boolean; path?: string };
-  skills: { name: string; description: string; favorite: boolean }[];
+  skills: { name: string; description: string }[];
+}
+/** One skill the engineer has launched ships with, as the home station keeps it. */
+export interface SkillUse {
+  name: string;
+  count: number;
+  last_used: string;
 }
 export interface LaunchFormState {
   fleet: string;
@@ -107,10 +114,24 @@ export function commodoreNote(c: SkillsAnswer['commodore']): string | null {
   return null;
 }
 
-export function defaultSkill(answer: Pick<SkillsAnswer, 'commodore'> & { skills: { name: string; favorite: boolean }[] }): SkillChoice {
+/** The used skills this dock still offers: the eight most recently used, the most used first. Commodore has its own row. */
+export function usedSkills<T extends { name: string }>({ skills, commodore }: { skills: T[]; commodore: { name: string } }, uses: SkillUse[]): T[] {
+  const others = skills.filter((s) => s.name !== commodore.name);
+  return (
+    uses
+      .flatMap((use) => others.filter((s) => s.name === use.name).map((skill) => ({ skill, count: use.count, at: Date.parse(use.last_used) })))
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 8)
+      // A stable sort, so equal counts stay most recent first.
+      .sort((a, b) => b.count - a.count)
+      .map((u) => u.skill)
+  );
+}
+
+export function defaultSkill(answer: Pick<SkillsAnswer, 'commodore'> & { skills: { name: string }[] }, uses: SkillUse[]): SkillChoice {
   if (answer.commodore.found) return { kind: 'commodore' };
-  const favorite = answer.skills.find((s) => s.favorite);
-  return favorite ? { kind: 'skill', name: favorite.name } : { kind: 'none' };
+  const [first] = usedSkills(answer, uses);
+  return first ? { kind: 'skill', name: first.name } : { kind: 'none' };
 }
 
 export function launchBody(form: LaunchFormState): Record<string, unknown> {
@@ -206,15 +227,15 @@ export interface SkillOption {
 
 export const sameChoice = (a: SkillChoice, b: SkillChoice) => a.kind === b.kind && (a.kind !== 'skill' || (b.kind === 'skill' && a.name === b.name));
 
-/** The rows of the picker's list: Commodore, the favorites and Just launch until something is typed, then the installed skills that match. */
-export function skillOptions(answer: SkillsAnswer, typed: string): SkillOption[] {
+/** The rows of the picker's list: Commodore, the used skills and Just launch until something is typed, then the installed skills that match. */
+export function skillOptions(answer: SkillsAnswer, typed: string, uses: SkillUse[]): SkillOption[] {
   const query = bareSkillName(typed);
   const row = (s: SkillsAnswer['skills'][number]): SkillOption => ({ choice: { kind: 'skill', name: s.name }, label: s.name, description: s.description, mark: answer.mark });
   if (query) return matchSkills(answer.skills, query).map(row);
   const { found } = answer.commodore;
   return [
-    { choice: { kind: 'commodore' }, label: 'Commodore', description: found ? '' : 'not found', mark: '', ...(!found && { disabled: true }) },
-    ...answer.skills.filter((s) => s.favorite).map(row),
+    { choice: { kind: 'commodore' }, label: 'Commodore', description: found ? '' : 'not installed', mark: '', ...(!found && { disabled: true }) },
+    ...usedSkills(answer, uses).map(row),
     { choice: { kind: 'none' }, label: 'Just launch', description: '', mark: '' },
   ];
 }
@@ -227,15 +248,15 @@ export function typedSkill(answer: SkillsAnswer, typed: string, harness: string)
 }
 
 /** The pick after the dock or checkout changes: kept when this dock still offers it, else the default. */
-export function keepSkill(answer: SkillsAnswer, current: SkillChoice): SkillChoice {
+export function keepSkill(answer: SkillsAnswer, current: SkillChoice, uses: SkillUse[]): SkillChoice {
   const offered = current.kind === 'commodore' ? answer.commodore.found : current.kind === 'skill' ? answer.skills.some((s) => s.name === current.name) : true;
-  return offered ? current : defaultSkill(answer);
+  return offered ? current : defaultSkill(answer, uses);
 }
 
 /** Where a campaign child's picker starts: its resolved skill whether or not this dock offers it (the form then warns), a bare name filled as the one installed plugin skill that owns it, else the default. */
-export function startSkill(answer: SkillsAnswer, view: SkillView | undefined): SkillChoice {
+export function startSkill(answer: SkillsAnswer, view: SkillView | undefined, uses: SkillUse[]): SkillChoice {
   const choice = viewChoice(view);
-  if (choice?.kind !== 'skill') return choice ?? defaultSkill(answer);
+  if (choice?.kind !== 'skill') return choice ?? defaultSkill(answer, uses);
   if (answer.skills.some((s) => s.name === choice.name)) return choice;
   const own = answer.skills.filter((s) => s.name.slice(s.name.lastIndexOf(':') + 1) === choice.name && s.name.includes(':'));
   return own.length === 1 ? { kind: 'skill', name: own[0].name } : choice;

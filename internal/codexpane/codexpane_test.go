@@ -1,3 +1,5 @@
+//go:build !windows
+
 package codexpane
 
 import (
@@ -11,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The test binary plays three parts, chosen by CODEXPANE_ROLE: the wrapper under test, a fake
@@ -130,8 +134,8 @@ func fakeTUI(dir string, args []string) int {
 	writeFile(dir, "tui.argv", nul(args))
 	writeFile(dir, "tui.env", strings.Join(os.Environ(), "\n"))
 	writeFile(dir, "tui.pid", strconv.Itoa(os.Getpid()))
-	if len(args) > 1 && args[0] == "--remote" {
-		if c, err := net.Dial("unix", strings.TrimPrefix(args[1], "unix://")); err == nil {
+	if i := slices.Index(args, "--remote"); i >= 0 && i+1 < len(args) {
+		if c, err := net.Dial("unix", strings.TrimPrefix(args[i+1], "unix://")); err == nil {
 			_ = c.Close()
 			writeFile(dir, "tui.connected", "")
 		}
@@ -190,6 +194,7 @@ type setup struct {
 	socketDir   string // a name under the temp dir; "d" when empty
 	stdin       bool   // give the wrapper a pipe for stdin, held open
 	noDaemon    bool   // the fake codex lists --no-daemon in --help, as 0.167.1 does
+	args        []string
 }
 
 type rig struct {
@@ -227,17 +232,13 @@ func start(t *testing.T, s setup) *rig {
 	}
 	r.socket = filepath.Join(tmp, name, "s.sock")
 	shim := filepath.Join(tmp, "codex")
-	if err := os.WriteFile(shim, []byte("#!/bin/sh\nCODEXPANE_ROLE=fake exec '"+os.Args[0]+"' \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, shim, "#!/bin/sh\nCODEXPANE_ROLE=fake exec '"+os.Args[0]+"' \"$@\"\n")
 	// A codex on PATH is one the wrapper must never run: the dock's exe is given by path.
 	decoy := filepath.Join(tmp, "path")
 	if err := os.Mkdir(decoy, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(decoy, "codex"), []byte("#!/bin/sh\n: > '"+filepath.Join(r.dir, "decoy-ran")+"'\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(decoy, "codex"), "#!/bin/sh\n: > '"+filepath.Join(r.dir, "decoy-ran")+"'\n")
 	var env []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "CODEXPANE_") && !strings.HasPrefix(kv, "FAKE_") && !strings.HasPrefix(kv, "PATH=") {
@@ -255,7 +256,11 @@ func start(t *testing.T, s setup) *rig {
 	if s.noDaemon {
 		env = append(env, "FAKE_NO_DAEMON=1")
 	}
-	r.cmd = exec.Command(os.Args[0], shipArgs...)
+	args := s.args
+	if args == nil {
+		args = shipArgs
+	}
+	r.cmd = exec.Command(os.Args[0], args...)
 	r.cmd.Env = env
 	r.cmd.Stdout, r.cmd.Stderr = r.out, r.errb
 	tree := childproc.New(r.cmd)
@@ -393,6 +398,39 @@ func TestTUIRunsRemoteBehindTheServerThatCameUp(t *testing.T) {
 	}
 	if _, ok := r.read("decoy-ran"); ok {
 		t.Error("the wrapper ran codex from PATH, not the exe it was given")
+	}
+}
+
+var resumeArgs = []string{"resume", "01a1cc45-4c41-7913-b762-947f749d8821"}
+
+func TestAResumedThreadStaysAheadOfRemote(t *testing.T) {
+	r := start(t, setup{tui: "exit:0", args: slices.Concat(resumeArgs, shipArgs)})
+	r.exit()
+	want := slices.Concat(resumeArgs, []string{"--remote", "unix://" + r.socket}, shipArgs)
+	if got := r.argv("tui.argv"); !reflect.DeepEqual(got, want) {
+		t.Errorf("the TUI ran with %q, want %q", got, want)
+	}
+	if got := r.argv("server.argv"); slices.Contains(got, resumeArgs[0]) || slices.Contains(got, resumeArgs[1]) {
+		t.Errorf("the server ran with %q, want it given no thread to resume", got)
+	}
+}
+
+func TestAResumedThreadStaysAheadOfNoDaemonOnFallback(t *testing.T) {
+	r := start(t, setup{server: "exit-early", tui: "exit:0", noDaemon: true, args: slices.Concat(resumeArgs, shipArgs)})
+	r.exit()
+	want := slices.Concat(resumeArgs, []string{"--no-daemon"}, shipArgs)
+	if got := r.argv("tui.argv"); !reflect.DeepEqual(got, want) {
+		t.Errorf("the fallback ran with %q, want %q", got, want)
+	}
+}
+
+func TestAResumeThatNamesNoThreadDoesNotMoveRemote(t *testing.T) {
+	args := []string{"resume", "-c", "k=v"}
+	r := start(t, setup{tui: "exit:0", args: args})
+	r.exit()
+	want := slices.Concat([]string{"--remote", "unix://" + r.socket}, args)
+	if got := r.argv("tui.argv"); !reflect.DeepEqual(got, want) {
+		t.Errorf("the TUI ran with %q, want %q", got, want)
 	}
 }
 
@@ -663,7 +701,7 @@ func TestSocketDirIsPrivateAndOurs(t *testing.T) {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(dir, 0o755); err != nil {
+		if err := testexe.ChmodDir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := EnsureSocketDir(dir, me); err == nil {
@@ -757,7 +795,7 @@ func TestUncleanServerExitLeavesNeitherTheLinkNorItsTarget(t *testing.T) {
 
 func TestDaemonDirThatIsOpenToOthersIsLeftAlone(t *testing.T) {
 	root := shortTemp(t)
-	if err := os.Chmod(root, 0o755); err != nil {
+	if err := testexe.ChmodDir(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	daemonDir = func(int) string { return root }

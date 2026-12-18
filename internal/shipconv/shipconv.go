@@ -41,6 +41,12 @@ const (
 	StateGone       = "gone"
 )
 
+// codexThreads is the part of the state store that keeps each Codex ship's thread.
+type codexThreads interface {
+	CodexThread(session, launched string) (string, bool)
+	SetCodexThread(session, launched, thread string) error
+}
+
 type Service struct {
 	Ships  *ships.Service
 	Config func() *config.Config
@@ -49,34 +55,38 @@ type Service struct {
 	ship   func(session string) (ships.Ship, bool)
 	option func(sh ships.Ship) (raw, startCmd, configDir string, ok bool)
 	home   func(fleet, harness string) (string, bool)                        // a fleet's config dir for a harness
-	owns   func(sh ships.Ship, port int) bool                                // whether the ship's own Copilot listens on port
+	owns   func(pane string, port int) bool                                  // whether the pane's own Copilot listens on port
 	crew   func(sh ships.Ship, name string) (sessionhost.Crew, string, bool) // the boat and its fleet's config dir for the boat's harness
 
-	// Asking is told when a Codex ship's server starts or stops waiting on a question the observer holds.
-	Asking func(session string, asking bool)
+	// Asking is told when a Codex server starts or stops waiting on a question the observer holds; crew is empty for the ship.
+	Asking func(session, crew string, asking bool)
 
-	// LiveFrame gets every frame an observer reads, for the live usage store; it must not block.
-	LiveFrame func(session string, frame []byte)
+	// LiveFrame gets every frame an observer reads under the ship's or boat's key, for the live usage store; it must not block.
+	LiveFrame func(key string, frame []byte)
 
-	// Permissions gets the permission log events a Codex ship's app-server tells of.
+	// Permissions gets the permission log events the app-server of a Codex ship or its boats tells of.
 	Permissions func(session string, evs []permlog.Event)
 
 	// Tests replace these lookups of a ship's rounds.
-	moored    func(session string) (ships.Ship, bool)   // a ship with no live session but a moored record
-	rounds    func(sh ships.Ship) ([]moor.Round, error) // the ship's recorded rounds
-	fleetDir  func(fleet string) (string, bool)         // a fleet's Claude config dir
-	liveRound func(sh ships.Ship) int                   // the round a live ship is in
+	moored    func(session string) (ships.Ship, bool)    // a ship with no live session but a moored record
+	rounds    func(sh ships.Ship) ([]moor.Round, error)  // the ship's recorded rounds
+	fleetDir  func(fleet, harness string) (string, bool) // a fleet's config dir for a harness
+	liveRound func(sh ships.Ship) int                    // the round a live ship is in
 
-	// Tests replace these for the live observers: the running Codex ships, a ship's pane socket and start command,
+	// Tests replace these for the live observers: the listed ships, a ship's or boat's pane socket and start command,
 	// Codex's socket directory, and the timings.
 	liveShips   func() []ships.Ship
-	liveSocket  func(ships.Ship) (sock, startCmd string)
+	liveSocket  func(sh ships.Ship, crew string) (sock, startCmd string)
 	liveDir     string
 	liveTimeout time.Duration
 	liveBackoff func(failures int) time.Duration
-	// liveReadEvery is how often a running Codex ship's pane options are read again when its panes have not changed.
+	// liveReadEvery is how often a running Codex ship's or boat's pane options are read again when its panes have not changed.
 	liveReadEvery time.Duration
 	observers     map[string]*observer
+
+	threads  codexThreads                     // where each Codex ship's thread is recorded
+	rollouts func(ships.Ship) (string, error) // tests replace the pane's rollouts list, which needs a live tmux
+	peers    func() []ships.Ship              // tests replace the ships with a session, which needs the host
 
 	// Tests set these delays short; zero keeps the production value.
 	pollEvery, findEvery, relocateEvery, reconcileEvery, uiRetry time.Duration
@@ -88,7 +98,14 @@ type Service struct {
 	clients map[*server.Client][]string
 	outbox  map[*server.Client]chan map[string]any // one sender per client, so a stalled one holds up no other
 	watches map[string]*watch
+	opens   map[*opening]struct{} // the opens in flight, so End can refuse one that looked before it
 	running bool
+}
+
+// opening is a conversation_open that has not stored its watch yet.
+type opening struct {
+	session, crew string
+	ended         bool
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
@@ -114,16 +131,12 @@ type where struct {
 	id           string // the session id
 	configDir    string
 	harness      string // of the ship, or of the boat
-	port         int    // of the ship's --ui-server, zero when it has none
+	port         int    // of the pane's --ui-server, zero when it has none
+	pane         string // the ship's own pane, or the boat's
 }
 
 // key names a ship's conversation, or a crew boat's, in the maps below.
-func key(session, crew string) string {
-	if crew == "" {
-		return session
-	}
-	return session + "/crew/" + crew
-}
+func key(session, crew string) string { return sessionhost.CrewKey(session, crew) }
 
 func (s *Service) shipOf(session string, sync bool) (ships.Ship, bool) {
 	if s.ship != nil {
@@ -246,49 +259,86 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 	if !has {
 		return w, true, true
 	}
-	bound, none := bindRecorded(sh.Harness, raw, startCmd, configDir)
+	var codex transcriptfs.CodexShip
+	if sh.Harness == "codex" {
+		codex = s.codexShip(sh, startCmd)
+	}
+	bound, none := bindRecorded(sh.Harness, raw, startCmd, configDir, codex)
+	row, _ := s.rowOf(sh.Session)
+	w.pane = row.PaneID
 	w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
 	return w, true, none
 }
 
 // bindRecorded is ADR 0019's check of a ship's transcript option against its start command; none when the option
-// does not bind to the conversation the launch gave the harness.
-func bindRecorded(harness, raw, startCmd, configDir string) (w where, none bool) {
-	// "<unix ns> <source> <path>"; a Claude ship's is recorded by its launch.
-	parts := strings.SplitN(raw, " ", 3)
-	if len(parts) != 3 || !sessionhost.ValidTranscriptPath(parts[2]) {
-		return w, true
-	}
+// does not bind to the conversation the launch gave the harness. A Codex launch may give no id, so BindCodex decides.
+func bindRecorded(harness, raw, startCmd, configDir string, codex transcriptfs.CodexShip) (w where, none bool) {
 	if harness == "codex" {
-		// Nothing binds a Codex ship's path to its launch, so any hook-written source is taken; a pane can point it at
-		// another rollout under the same sessions/, the trust locateCrew already accepts.
-		w.raw, w.path, w.configDir = raw, parts[2], configDir
+		path, id, ok := transcriptfs.BindCodex(configDir, transcriptfs.HookPath(raw), codex)
+		if !ok {
+			return w, true
+		}
+		// The bound path is what was seen: it may be from the rollouts list or a search, not the option.
+		w.raw, w.path, w.id, w.configDir = path, path, id, configDir
 		return w, false
 	}
-	if parts[1] != "launch" {
-		return w, true
-	}
-	id, valid := transcriptfs.SessionIDFor(harness, parts[2])
-	// The option is writable from the pane and the start command is not, so the id the launch gave the harness decides.
-	if started, found := transcriptfs.StartedSession(harness, startCmd); !valid || !found || started != id {
+	path, id, ok := transcriptfs.LaunchRecord(harness, raw, startCmd)
+	if !ok {
 		return w, true
 	}
 	if harness == "copilot" {
 		w.port, _ = uiServerPort(startCmd)
 	}
-	w.raw, w.path, w.id, w.configDir = raw, parts[2], id, configDir
+	w.raw, w.path, w.id, w.configDir = raw, path, id, configDir
 	return w, false
 }
 
-// locateCrew has no start command to bind the boat's path to, since the path comes from a hook payload
-// the boat controls; transcriptfs confines it to the fleet's transcript dir and nothing more.
+// codexShip is what binds a Codex rollout to the ship.
+func (s *Service) codexShip(sh ships.Ship, startCmd string) transcriptfs.CodexShip {
+	src := ships.CodexSource{Rollouts: s.rollouts, Ships: s.peers}
+	if src.Rollouts == nil {
+		src.Rollouts = func(sh ships.Ship) (string, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			return s.Ships.Rollouts(ctx, sh.Session)
+		}
+	}
+	if src.Ships == nil {
+		src.Ships = s.Ships.SessionShips
+	}
+	if threads := s.threadStore(); threads != nil {
+		src.Thread = threads.CodexThread
+	}
+	return ships.CodexShipOf(sh, startCmd, src)
+}
+
+func (s *Service) threadStore() codexThreads {
+	if s.threads == nil && s.Ships != nil && s.Ships.State != nil {
+		return s.Ships.State
+	}
+	return s.threads
+}
+
+// locateCrew binds a Copilot boat's launch option as a ship's. Without one, the path comes from a hook
+// payload the boat controls, and transcriptfs confines it to the fleet's transcript dir and nothing more.
 func (s *Service) locateCrew(w where, name string) (where, bool, bool) {
 	boat, configDir, ok := s.crewOf(w.ship, name)
 	if !ok {
 		return where{}, false, false
 	}
-	w.crew, w.boatLaunched, w.harness = name, boat.Launched, boat.Harness
-	if !ships.HasConversation(boat.Harness) || configDir == "" || !sessionhost.ValidCrewTranscriptPath(boat.Transcript) {
+	w.crew, w.boatLaunched, w.harness, w.pane = name, boat.Launched, boat.Harness, boat.PaneID
+	if !ships.HasConversation(boat.Harness) || configDir == "" {
+		return w, true, true
+	}
+	// Only Copilot: a Claude or Codex boat's hooks write this option too.
+	if boat.Harness == "copilot" {
+		if raw, startCmd, ok := s.boatLaunch(boat.PaneID); ok {
+			bound, none := bindRecorded(boat.Harness, raw, startCmd, configDir, transcriptfs.CodexShip{})
+			w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
+			return w, true, none
+		}
+	}
+	if !sessionhost.ValidCrewTranscriptPath(boat.Transcript) {
 		return w, true, true
 	}
 	var id string
@@ -297,6 +347,22 @@ func (s *Service) locateCrew(w where, name string) (where, bool, bool) {
 	}
 	w.raw, w.path, w.id, w.configDir = boat.Transcript, boat.Transcript, id, configDir
 	return w, true, false
+}
+
+// boatLaunch reads the boat pane's own transcript option and start command; ok is false when it has no option.
+func (s *Service) boatLaunch(pane string) (raw, startCmd string, ok bool) {
+	if pane == "" || s.Ships == nil || s.Ships.Host == nil {
+		return "", "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	raw, err := s.Ships.Host.ReadOwnOption(ctx, sessionhost.PaneID(pane), "transcript")
+	if err != nil || raw == "" {
+		return "", "", false
+	}
+	// A failed read leaves no start command, which binds nothing.
+	startCmd, _ = s.Ships.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(pane))
+	return raw, startCmd, true
 }
 
 // open tries the recorded path, then (find) any project dir holding the session id.
@@ -309,7 +375,7 @@ func (w where) open(find bool) (*os.File, os.FileInfo, string, error) {
 	if !errors.Is(err, fs.ErrNotExist) || !find {
 		return nil, nil, "", err
 	}
-	if w.id == "" || w.harness == "copilot" { // Copilot's path is fixed by its session id
+	if w.id == "" || w.harness == "copilot" || w.harness == "codex" { // only Claude's file moves between project dirs
 		return nil, nil, "", err
 	}
 	p, err := transcriptfs.Find(w.configDir, w.id)
@@ -374,11 +440,9 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, stitched)
 		return
 	}
-	if crew == "" {
-		if all, up := s.liveItems(session); up {
-			s.serveLive(w, all, before)
-			return
-		}
+	if all, up := s.liveItems(k); up {
+		s.serveLive(w, all, before)
+		return
 	}
 	if none {
 		writeJSON(w, http.StatusOK, page)
@@ -439,7 +503,7 @@ func beforeOf(q url.Values) (before string, ok bool) {
 // RecordedConversation reads the conversation a ship ended with, through the binding recorded then and the checks a
 // live ship's gets (ADR 0019): an option that fails them gives the no-conversation page. The config dir comes from the
 // fleet's current config, never from the record.
-func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, query string) (int, []byte) {
+func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, thread, dir, query string) (int, []byte) {
 	q, _ := url.ParseQuery(query)
 	before, ok := beforeOf(q)
 	if !ok {
@@ -453,7 +517,11 @@ func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, query stri
 	if !found {
 		return encodePage(http.StatusOK, page)
 	}
-	loc, none := bindRecorded(harness, raw, startCmd, configDir)
+	codex := transcriptfs.CodexShip{Thread: thread, Dir: dir, Legacy: thread == "" && dir == ""}
+	if thread == "" { // an item with no recorded thread: its own path, checked against its first line
+		codex.Rollouts = []string{transcriptfs.HookPath(raw)}
+	}
+	loc, none := bindRecorded(harness, raw, startCmd, configDir, codex)
 	if none {
 		return encodePage(http.StatusOK, page)
 	}
@@ -525,7 +593,17 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 			return
 		}
 	}
+	o := &opening{session: m.Ship, crew: m.Crew}
+	if s.opens == nil {
+		s.opens = map[*opening]struct{}{}
+	}
+	s.opens[o] = struct{}{}
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.opens, o)
+	}()
 
 	loc, ok, none := s.locateBoat(m.Ship, m.Crew)
 	if !ok && m.Crew == "" {
@@ -534,7 +612,7 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 			return
 		}
 	}
-	if !ok || none && (m.Crew != "" || !s.liveUp(m.Ship)) {
+	if !ok || none && !s.liveUp(k) {
 		return // an unknown ship or boat, or one with no conversation, is ignored
 	}
 	w := &watch{session: m.Ship, crew: m.Crew, launched: loc.ship.Launched + "|" + loc.boatLaunched, loc: loc, svc: s, reader: conversation.NewReader(conversation.Options{Harness: loc.harness}),
@@ -553,6 +631,9 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if o.ended {
+		return // the ship or boat ended after it was looked up
+	}
 	if s.clients == nil {
 		s.clients, s.watches, s.outbox = map[*server.Client][]string{}, map[string]*watch{}, map[*server.Client]chan map[string]any{}
 	}
@@ -569,7 +650,7 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 			cur.close()
 		}
 		s.watches[k] = w
-		if loc.port > 0 && m.Crew == "" {
+		if loc.port > 0 {
 			var obs context.Context
 			w.server = conversation.NewServerReader(conversation.Options{Harness: "copilot"})
 			obs, w.stop = context.WithCancel(context.Background())
@@ -577,7 +658,7 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 		}
 	}
 	w.subs[c] = struct{}{}
-	if s.liveObserver(m.Ship) != nil && m.Crew == "" {
+	if s.liveObserver(k) != nil {
 		w.wasLive = true // so a drop is noticed even before the next poll
 	}
 	s.clients[c] = append(s.clients[c], k)
@@ -723,21 +804,19 @@ func (s *Service) poll(w *watch) {
 		return
 	}
 	fell := false // the observer was serving and is not now
-	if w.crew == "" {
-		s.mu.Lock()
-		up, was := s.liveObserver(w.session) != nil, w.wasLive
-		if !up {
-			w.wasLive = false
-		}
-		s.mu.Unlock()
-		if up {
-			return // the observer pushes; one source per view between resets
-		}
-		if was {
-			fell = true
-			w.reset, w.path = true, ""
-			w.reader = conversation.NewReader(conversation.Options{Harness: w.loc.harness})
-		}
+	s.mu.Lock()
+	up, was := s.liveObserver(w.key()) != nil, w.wasLive
+	if !up {
+		w.wasLive = false
+	}
+	s.mu.Unlock()
+	if up {
+		return // the observer pushes; one source per view between resets
+	}
+	if was {
+		fell = true
+		w.reset, w.path = true, ""
+		w.reader = conversation.NewReader(conversation.Options{Harness: w.loc.harness})
 	}
 	items, reset := w.fileItems()
 	if w.server != nil {
@@ -761,7 +840,7 @@ func (s *Service) poll(w *watch) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if w.crew == "" && s.liveObserver(w.session) != nil {
+	if s.liveObserver(w.key()) != nil {
 		return // the observer came back while the file was read: its reset is the view's, and this one would land after it
 	}
 	for c := range w.subs {
@@ -824,12 +903,30 @@ func mergeLive(live, file []conversation.Item) []conversation.Item {
 	return out
 }
 
+// End unsubscribes a dismissed ship's views, or one closed boat's, under mu: a poll or open in flight then reaches no one, so End waits for neither.
+func (s *Service) End(session, crew string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ends := func(of, boat string) bool { return of == session && (crew == "" || boat == crew) }
+	for o := range s.opens {
+		o.ended = o.ended || ends(o.session, o.crew)
+	}
+	for _, w := range s.watches {
+		if ends(w.session, w.crew) {
+			s.endLocked(w)
+		}
+	}
+}
+
 func (s *Service) endWatch(w *watch) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.watches[w.key()] != w {
-		return
+	if s.watches[w.key()] == w {
+		s.endLocked(w)
 	}
+}
+
+func (s *Service) endLocked(w *watch) {
 	for c := range w.subs {
 		s.unsubscribeLocked(c, w.key())
 	}
@@ -878,10 +975,8 @@ func (s *Service) inLiveRound(session string, items []conversation.Item) []conve
 }
 
 func (s *Service) pendingQuestions(session, crew string) []conversation.Item {
-	if crew == "" {
-		if q, up := s.livePending(session); up {
-			return q
-		}
+	if q, up := s.livePending(key(session, crew)); up {
+		return q
 	}
 	loc, ok, none := s.locateBoat(session, crew)
 	if !ok || none {

@@ -19,6 +19,8 @@ type Source struct {
 	// PanelOrder lists panel IDs in the order the sidebar shows them; panels
 	// it does not name follow in the plugin's order.
 	PanelOrder []string
+	// DefaultTab is the view ID the Orders screen opens on when its URL names no tab; empty means For you.
+	DefaultTab string
 }
 
 func (s Source) clone() Source {
@@ -113,6 +115,10 @@ func parseSource(path, key string, raw json.RawMessage) (Source, error) {
 			if s.PanelOrder, err = stringList(p, m.raw); err != nil {
 				return Source{}, err
 			}
+		case "default_tab":
+			if s.DefaultTab, err = str(p, m.raw); err != nil {
+				return Source{}, err
+			}
 		default:
 			return Source{}, fmt.Errorf("%s: unknown key", p)
 		}
@@ -154,6 +160,11 @@ func SourcesJSON(list []Source) (json.RawMessage, error) {
 			o, _ := json.Marshal(s.PanelOrder)
 			b.WriteString(`,"panel_order":`)
 			b.Write(o)
+		}
+		if s.DefaultTab != "" {
+			t, _ := json.Marshal(s.DefaultTab)
+			b.WriteString(`,"default_tab":`)
+			b.Write(t)
 		}
 		b.WriteByte('}')
 	}

@@ -70,7 +70,7 @@ type Commitment struct {
 	ChildEvents int    `json:"-"`
 	// Proposal is the question open about a With-you child, if any.
 	Proposal *Proposal `json:"proposal,omitempty"`
-	// AutoMerge has Admiral merge the campaign children's pull requests once GitHub allows it.
+	// AutoMerge has Admiral merge the campaign children's pull requests once GitHub allows it and no check is failing or running.
 	AutoMerge bool `json:"auto_merge,omitempty"`
 }
 

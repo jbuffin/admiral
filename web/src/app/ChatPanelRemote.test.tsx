@@ -4,6 +4,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Surface } from './surfaces';
 import { askedStudio, AWAY, boot, FakeSocket, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
+import { SELF, ship } from './testStations';
 
 afterEach(stopAll);
 
@@ -104,6 +105,21 @@ test.each([
   fireEvent.click(el);
   await reason();
   expect(page.router.loc.value.path).toBe('/app/chat');
+});
+
+test("Stop on a launch card in another station's chat stops that station's ship", async () => {
+  const card = { routine: 'r1', routine_name: 'Review watch', tier: 'T1', sender: 'alice', dedupe_key: 'k', mute_by: [], link: '', ship: 'calm-otter', level: 'A4' };
+  const page = await show(remote, {
+    setup: (server) => {
+      server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session({ id: 'trig-1', kind: 'launch_card', text: 'Alice asks for a review.', at, card });
+    },
+  });
+  await screen.findByText('Alice asks for a review.');
+  act(() => {
+    page.link.ships.value = [ship(SELF, 'calm-otter', 'Nearby'), ship(STUDIO, 'calm-otter', 'Faraway')];
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+  await vi.waitFor(() => expect(page.server.sent.filter((r) => r.startsWith('POST ') && r.endsWith('/stop'))).toEqual([`POST /api/v1/stations/${STUDIO}/ships/calm-otter/stop`]));
 });
 
 const posted = (server: ReturnType<typeof stubServer>) => server.sent.filter((r) => r.startsWith('POST ') && r.includes('/chat/') && !r.endsWith('/start'));

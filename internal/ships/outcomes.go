@@ -18,6 +18,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/crewapi"
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -222,6 +223,9 @@ func (s *Service) observe(ctx context.Context) {
 		}
 	}
 	s.mu.Unlock()
+	if s.SeeShips != nil {
+		s.SeeShips(sessions)
+	}
 	for _, e := range endings { // the report is read outside the lock
 		s.queueEnded(e)
 	}
@@ -419,7 +423,7 @@ func (s *Service) loadReport(session string) (raw json.RawMessage, problem strin
 		return nil, ""
 	}
 	// The ship wrote it: never follow a link, never wait on a pipe.
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollow(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			return nil, fmt.Sprintf("its report file cannot be read: %v", err)

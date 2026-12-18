@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/home"
+	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -29,7 +31,7 @@ const (
 // which drops an Enter that arrives with the paste (research: crew-boats).
 const codexEnterPause = 300 * time.Millisecond
 
-// Crew talks to tmux on $ADMIRAL_HOME/tmux.sock directly and needs no server.
+// Crew talks to the ship's tmux server directly and needs no Admiral server; close asks a running one first.
 func Crew(args []string, std IO) error {
 	if len(args) == 0 {
 		return usagef("%s", Usage("crew"))
@@ -184,7 +186,30 @@ func crewLaunch(args []string, std IO) error {
 	if errors.Is(err, launcher.ErrCrewNameTaken) {
 		return &ExitError{Code: crewExitTaken, Msg: err.Error()}
 	}
+	if perr := publishBoatRefusal(c.l.Home, err); perr != nil {
+		// The refusal stands whether or not the item lands.
+		c.l.Warn("could not post the risk acceptance item: " + perr.Error())
+	}
 	return err
+}
+
+// publishBoatRefusal posts the Inbox item that offers Accept for a boat refused for a missing acceptance.
+// The refused boat is not held, so accepting launches nothing.
+func publishBoatRefusal(home string, err error) error {
+	r := inbox.RiskUnaccepted{What: "a crew boat", At: time.Now()}
+	var gate *autopilotgate.AcceptanceRefusal
+	var scout *autopilotgate.ScoutRefusal
+	var said error
+	switch {
+	case errors.As(err, &gate):
+		r.Fleet, r.Harness, r.Platform, said = gate.Fleet, gate.Harness, gate.Platform, gate
+	case errors.As(err, &scout) && scout.MissingAcceptance():
+		r.Fleet, r.Harness, r.Platform, said = scout.Fleet, scout.Harness, scout.Platform, scout
+	default:
+		return nil
+	}
+	_, perr := inbox.PublishRiskUnaccepted(home, r, said.Error()+". Accepting doesn't launch the refused boat again.")
+	return perr
 }
 
 // parseInterleaved accepts flags after the positionals (`crew send <name> --ship x`).
@@ -279,6 +304,7 @@ type crewRow struct {
 	Launched     string  `json:"launched"`
 	LastActivity *string `json:"last_activity"`
 	Role         *string `json:"role"`
+	Access       string  `json:"access"`
 	Transcript   *string `json:"transcript"`
 }
 
@@ -302,7 +328,7 @@ func crewList(args []string, std IO) error {
 	}
 	rows := make([]crewRow, 0, len(boats))
 	for _, b := range boats {
-		r := crewRow{Name: b.Name, Harness: b.Harness, Dir: b.Dir, State: crewState(b), Launched: b.Launched}
+		r := crewRow{Name: b.Name, Harness: b.Harness, Dir: b.Dir, State: crewState(b), Launched: b.Launched, Access: b.Access}
 		if b.Role != "" {
 			role := b.Role
 			r.Role = &role
@@ -343,6 +369,11 @@ func crewClose(args []string, std IO) error {
 	}
 	boat, err := c.find(rest[0])
 	if err != nil {
+		return err
+	}
+	// A running Admiral stops pushing the boat's conversation only when it does the close itself.
+	if base, _, err := serverFor(defaultPort(), c.l.Home); err == nil {
+		_, err = sendJSON("POST", base, "/api/ships/"+url.PathEscape(c.session)+"/crew/"+url.PathEscape(boat.Name)+"/close", nil)
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

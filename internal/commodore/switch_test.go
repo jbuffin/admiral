@@ -367,11 +367,11 @@ func TestAFailedUpdateAfterASwitchStillSaysHowToUndoIt(t *testing.T) {
 
 func TestStepsNameTheDocksOwnConfigurationDirectory(t *testing.T) {
 	cases := map[string]struct {
-		harness, variable, update, uninstall string
+		harness, variable, refresh, update, uninstall string
 	}{
-		"claude":  {"claude", "CLAUDE_CONFIG_DIR", "claude plugin update jasonbuffin@jbuffinskills", "claude plugin uninstall jasonbuffin@jbuffinskills"},
-		"codex":   {"codex", "CODEX_HOME", "codex plugin marketplace upgrade jbuffinskills", "codex plugin remove jasonbuffin@jbuffinskills"},
-		"copilot": {"copilot", "COPILOT_HOME", "copilot plugin update jasonbuffin@jbuffinskills", "copilot plugin uninstall jasonbuffin@jbuffinskills"},
+		"claude":  {"claude", "CLAUDE_CONFIG_DIR", "claude plugin marketplace update jbuffinskills", "claude plugin update jasonbuffin@jbuffinskills", "claude plugin uninstall jasonbuffin@jbuffinskills"},
+		"codex":   {"codex", "CODEX_HOME", "codex plugin marketplace upgrade jbuffinskills", "codex plugin add jasonbuffin@jbuffinskills", "codex plugin remove jasonbuffin@jbuffinskills"},
+		"copilot": {"copilot", "COPILOT_HOME", "copilot plugin marketplace update jbuffinskills", "copilot plugin update jasonbuffin@jbuffinskills", "copilot plugin uninstall jasonbuffin@jbuffinskills"},
 	}
 	for name, c := range cases {
 		for _, set := range []bool{true, false} {
@@ -400,6 +400,7 @@ func TestStepsNameTheDocksOwnConfigurationDirectory(t *testing.T) {
 
 				backup := filepath.Join(r.backupRoot(), "home-"+c.harness, "20261209T231500Z")
 				want := []string{
+					"`" + prefix + c.refresh + "`",
 					"`" + prefix + c.update + "`",
 					"To undo the switch: `mv " + quoted(backup+"/identity-skills/commodore") + " " + quoted(r.identitySkills()) + "/`",
 					"To undo the switch: `" + prefix + c.uninstall + "`",

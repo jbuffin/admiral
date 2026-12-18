@@ -153,7 +153,79 @@ func fixedTimeoutBad() map[string]string {
 	return files
 }
 
+// executableWriteShapes is one call per shape test-executable-write must flag. The modes are split so the rule passes this file.
+var executableWriteShapes = []string{
+	"os.WriteFile(p, b, 0o7" + "55)",
+	"os.WriteFile(p, b, 07" + "55)",
+	"os.WriteFile(p, []byte(s), 0o7" + "00)",
+	"os.WriteFile(p, b, 0o5" + "00)",
+	"os.WriteFile(p, b, 0o6" + "10)",
+	"os.WriteFile(p, b, 0o6" + "01)",
+	"os.WriteFile(p, b, os.FileMode(0o7" + "55))",
+	"os.WriteFile(p, b, os.Mode" + "Perm)",
+	"os.WriteFile(p, b, fs.Mode" + "Perm)",
+	"os.OpenFile(p, os.O_CREATE, 0o7" + "00)",
+	"os.OpenFile(p, os.O_CREATE, 07" + "55)",
+	"os.Chmod(filepath.Join(dir, \"gh\"), 0o7" + "55)",
+	"os.Chmod(p, 07" + "77)",
+}
+
+// executableWriteBad puts each shape in its own file, in packages across the repo.
+func executableWriteBad() map[string]string {
+	files := map[string]string{}
+	for i, call := range executableWriteShapes {
+		dir := []string{"cmd", "e2e", "internal/ships", "internal/probes"}[i%4]
+		files[fmt.Sprintf("%s/s%02d_test.go", dir, i+1)] = "package a\n\nvar _ = " + call + "\n"
+	}
+	return files
+}
+
+// executableWriteClean holds what test-executable-write must leave alone.
+var executableWriteClean = map[string]string{
+	"internal/a/a_test.go": strings.Join([]string{
+		"package a",
+		"var _ = os.WriteFile(p, b, 0o644)",
+		"var _ = os.WriteFile(p, b, 0600)",
+		"var _, _ = os.OpenFile(p, os.O_WRONLY, 0)",
+		"var _ = os.Chmod(p, 0)",
+		"var _ = os.Chmod(p, 0o200)",
+		"var _ = os.MkdirAll(d, 0o755)",
+		"var _ = testexe.ChmodDir(d, 0o755)",
+		"",
+	}, "\n"),
+	"internal/a/a.go": "package a\n\nvar _ = os.WriteFile(p, b, 0o7" + "55)\n",
+}
+
+func TestExecutableWriteNamesEveryShape(t *testing.T) {
+	bad := executableWriteBad()
+	res := run(t, fixtureRepo(t, bad), "scripts/checks/test-executable-write.sh")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr: %s", res.code, res.stderr)
+	}
+	for path := range bad {
+		if !strings.Contains(res.stderr, path+":3:") {
+			t.Errorf("stderr lacks %s:3:\n%s", path, res.stderr)
+		}
+	}
+}
+
 var checkCases = []check{
+	{
+		name: "unit-test-sleep",
+		hint: "wait on a channel, a gate or an injected clock, not time.Sleep (docs/agents/testing.md); lower scripts/checks/unit-test-sleep.baseline when a count drops",
+		bad: map[string]string{
+			"scripts/checks/unit-test-sleep.baseline": "internal/a/a_test.go 1\n",
+			"internal/a/a_test.go":                    "time.Sleep(1)\ntime.Sleep(2)\n",
+		},
+		want: "internal/a/a_test.go: 2 time.Sleep, 1 allowed",
+		clean: map[string]string{
+			"scripts/checks/unit-test-sleep.baseline": "internal/a/a_test.go 1\n",
+			"internal/a/a_test.go":                    "time.Sleep(1)\n",
+			"internal/a/a.go":                         "time.Sleep(1)\n", // not a test
+			"e2e/b_test.go":                           "time.Sleep(1)\n", // e2e has its own checks
+			"internal/c/c_test.go":                    "clock.Sleep(1)\n",
+		},
+	},
 	{
 		name: "issue-number-in-comment",
 		hint: "issue numbers belong in the commit or PR, not a comment",
@@ -205,6 +277,22 @@ var checkCases = []check{
 		},
 	},
 	{
+		name: "fake-reserves-name",
+		hint: "mkdir the ship's $ADMIRAL_HOME/checkouts/$sess before recording under its name, or a later ship that takes the name finds these markers",
+		bad: map[string]string{"e2e/fakeharness/fake.sh": "# mkdir -p \"$ADMIRAL_HOME/checkouts/$sess\"\n" +
+			"d=\"$FAKE_RECORD_DIR/$sess\"\n" +
+			"mkdir -p \"$ADMIRAL_HOME/checkouts/$sess\"\n"},
+		want:  "e2e/fakeharness/fake.sh:2:",
+		clean: map[string]string{"e2e/fakeharness/fake.sh": "(umask 077; mkdir -p \"$ADMIRAL_HOME/checkouts/$sess\")\nd=\"$FAKE_RECORD_DIR/$sess\"\n"},
+	},
+	{
+		name:  "playwright-webkit-floor",
+		hint:  "keep @playwright/test at 1.64.1 or newer; older Linux WebKit builds crash their network process (libsoup use-after-free)",
+		bad:   map[string]string{"web/package.json": "{\n  \"devDependencies\": {\n    \"@playwright/test\": \"1.63.0\"\n  }\n}\n"},
+		want:  "web/package.json:3:",
+		clean: map[string]string{"web/package.json": "{\n  \"devDependencies\": {\n    \"@playwright/test\": \"1.64.1\"\n  }\n}\n"},
+	},
+	{
 		name:  "e2e-whole-second-sleep",
 		hint:  "poll for the change instead of sleeping whole seconds",
 		bad:   map[string]string{"e2e/a_test.go": "package e2e\n\nfunc f() { time.Sleep(2 * time.Second) }\n"},
@@ -212,22 +300,11 @@ var checkCases = []check{
 		clean: map[string]string{"e2e/a_test.go": "package e2e\n\nfunc f() { time.Sleep(50 * time.Millisecond) }\n", "internal/x.go": "package x\n\nfunc f() { time.Sleep(time.Second) }\n"},
 	},
 	{
-		name: "probes-executable-write",
-		hint: "write an executable fake with writeExe (exe_test.go); an in-process write fd makes the exec fail with text file busy on Linux",
-		bad: map[string]string{
-			"internal/probes/a_test.go": "package probes_test\n\nvar _ = os.WriteFile(p, b, 0o755)\n",
-			"internal/probes/b_test.go": "package probes_test\n\nvar _ = os.WriteFile(p, b, 0755)\n",
-			"internal/probes/c_test.go": "package probes_test\n\nvar _, _ = os.OpenFile(p, os.O_CREATE, 0o700)\n",
-			"internal/probes/d_test.go": "package probes_test\n\nvar _, _ = os.OpenFile(p, os.O_CREATE, 0755)\n",
-			"internal/probes/e_test.go": "package probes_test\n\nvar _ = os.Chmod(p, 0o755)\n",
-			"internal/probes/f_test.go": "package probes_test\n\nvar _ = os.Chmod(p, 0755)\n",
-		},
-		want: "internal/probes/a_test.go:3:",
-		clean: map[string]string{
-			"internal/probes/a_test.go": "package probes_test\n\nvar _ = os.WriteFile(p, b, 0o644)\n",
-			"internal/probes/b_test.go": "package probes_test\n\nvar _ = os.WriteFile(p, b, 0644)\n",
-			"internal/ships/a_test.go":  "package ships\n\nvar _ = os.WriteFile(p, b, 0o755)\n",
-		},
+		name:  "test-executable-write",
+		hint:  "write an executable fake with testexe.Write (internal/testexe) and chmod a directory with testexe.ChmodDir; an in-process write fd makes the exec fail with text file busy on Linux",
+		bad:   executableWriteBad(),
+		want:  "cmd/s01_test.go:3:",
+		clean: executableWriteClean,
 	},
 	{
 		name: "e2e-own-clock",
@@ -262,6 +339,19 @@ var checkCases = []check{
 		clean: map[string]string{
 			"internal/a.go": "package a\n\nfunc f() {}\n",
 			"web/notes.txt": "func f( ) {}\n",
+		},
+	},
+	{
+		name: "e2e-host-env",
+		hint: "build a child's environment with baseEnv, hermeticEnv or cleanEnv, which drop the host's ADMIRAL_* variables",
+		bad:  map[string]string{"e2e/a_test.go": "package e2e\n\nfunc f() { cmd.Env = append(os.Environ(), \"A=1\") }\n"},
+		want: "e2e/a_test.go:3:",
+		clean: map[string]string{
+			"e2e/a_test.go":   "package e2e\n\nfunc f() { cmd.Env = append(w.baseEnv(), \"PATH=\"+os.Getenv(\"PATH\")) }\n",
+			"internal/x.go":   "package x\n\nfunc f() { cmd.Env = os.Environ() }\n",
+			"web/src/x.ts":    "const env = { ...process.env };\n",
+			"web/e2e/a.ts":    "const PATH = `${dir}:${process.env.PATH ?? ''}`;\nconst ci = process.env.CI;\nconst env = { ...cleanEnv(), ...LIVE_ENV };\n",
+			"web/e2e/half.ts": "const limit = Number(process.env.ADMIRAL_E2E_HALF_TIMEOUT_MS) || 1;\n",
 		},
 	},
 }
@@ -548,6 +638,112 @@ func TestHistoryPrintsNothingWithoutCheckCommits(t *testing.T) {
 	commitAt(t, dir, midday, map[string]string{"web/x.txt": "x\n"})
 	res := run(t, dir, "scripts/checks-history.sh")
 	if res.code != 0 || res.stdout != "" {
+		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+// hostEnvBad is every way a file can hand a child the raw host environment; line 3 of each is the hit.
+var hostEnvBad = map[string]string{
+	"e2e/append_test.go":          "package e2e\n\nfunc f() { cmd.Env = append(os.Environ(), \"A=1\") }\n",
+	"e2e/range_test.go":           "package e2e\n\nfunc f() { for _, kv := range os.Environ() {} }\n",
+	"e2e/sub/nested_test.go":      "package sub\n\nfunc f() { cmd.Env = os.Environ() }\n",
+	"web/e2e/spread.ts":           "const a = 1;\nconst b = 2;\nspawnSync(BIN, [], { env: { ...process.env, A: '1' } });\n",
+	"web/e2e/sub/entries.spec.ts": "const a = 1;\nconst b = 2;\nconst env = Object.fromEntries(Object.entries(process.env));\n",
+}
+
+func checkHostEnvHits(t *testing.T, res result, hits ...string) {
+	t.Helper()
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr: %s", res.code, res.stderr)
+	}
+	for _, hit := range hits {
+		if !strings.Contains(res.stderr, hit) {
+			t.Errorf("stderr lacks the hit %q:\n%s", hit, res.stderr)
+		}
+	}
+}
+
+func TestE2EHostEnvNamesEveryShape(t *testing.T) {
+	var hits []string
+	for path := range hostEnvBad {
+		hits = append(hits, path+":3:")
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, hostEnvBad), "scripts/checks/e2e-host-env.sh"), hits...)
+}
+
+// hostEnvCleaners is each shared cleaner reading the host environment, in its own file.
+var hostEnvCleaners = map[string]string{
+	"e2e/ships_helpers_test.go": "package e2e\n\nfunc (w *world) baseEnv() []string {\n\tfor _, kv := range os.Environ() {\n\t}\n\treturn nil\n}\n",
+	"e2e/harness_test.go":       "package e2e\n\nfunc hermeticEnv(t *testing.T) []string {\n\treturn hermeticEnvFrom(t, os.Environ())\n}\n",
+	"web/e2e/shipEnv.ts":        "export function cleanEnv(): NodeJS.ProcessEnv {\n  return Object.fromEntries(Object.entries(process.env).filter(keep));\n}\n",
+	"e2e/deadline_test.go":      "package e2e\n\nfunc scrubHostAdmiralVars() {\n\tfor _, kv := range os.Environ() {\n\t}\n}\n",
+}
+
+func TestE2EHostEnvSkipsOnlyComments(t *testing.T) {
+	files := map[string]string{
+		"e2e/deref_test.go": "package e2e\n\n*env = os.Environ()\n",
+		"e2e/doc_test.go":   "package e2e\n\n/*\n * not os.Environ()\n */\n// nor os.Environ()\n",
+	}
+	res := run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh")
+	checkHostEnvHits(t, res, "e2e/deref_test.go:3:")
+	if strings.Contains(res.stderr, "e2e/doc_test.go") {
+		t.Errorf("stderr names a comment:\n%s", res.stderr)
+	}
+}
+
+// A file name must not pass itself off as a line inside a cleaner.
+func TestE2EHostEnvReadsAColonInAPath(t *testing.T) {
+	files := map[string]string{
+		"e2e/ships_helpers_test.go":              hostEnvCleaners["e2e/ships_helpers_test.go"],
+		"e2e/ships_helpers_test.go:4:/a_test.go": "package e2e\n\nfunc f() { cmd.Env = os.Environ() }\n",
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh"),
+		"e2e/ships_helpers_test.go:4:/a_test.go:3:")
+}
+
+func TestE2EHostEnvAllowsTheCleaners(t *testing.T) {
+	res := run(t, fixtureRepo(t, hostEnvCleaners), "scripts/checks/e2e-host-env.sh")
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
+		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+func TestE2EHostEnvFlagsAUseBesideACleaner(t *testing.T) {
+	files := map[string]string{
+		"e2e/ships_helpers_test.go": hostEnvCleaners["e2e/ships_helpers_test.go"] + "\nfunc other() {\n\tcmd.Env = os.Environ()\n}\n",
+		"web/e2e/shipEnv.ts":        hostEnvCleaners["web/e2e/shipEnv.ts"] + "\nexport function other() {\n  return { ...process.env };\n}\n",
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh"),
+		"e2e/ships_helpers_test.go:10:", "web/e2e/shipEnv.ts:6:")
+}
+
+const gitEnvTS = "      env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' },\n"
+
+// The git and fake-tailscale environments in the tree, which never run admiral.
+func TestE2EHostEnvAllowsItsListedExceptions(t *testing.T) {
+	res := run(t, fixtureRepo(t, map[string]string{
+		"e2e/launchdata_helpers_test.go":  "package e2e\n\nfunc (w *world) git() {\n\tfor _, kv := range os.Environ() {\n\t}\n}\n",
+		"e2e/faketailscale_whois_test.go": "package e2e\n\nfunc f() {\n\tcmd.Env = append(os.Environ(), \"FAKETS_DIR=\"+dir)\n}\n",
+		"web/e2e/shell.ts":                gitEnvTS,
+		"web/e2e/peek.spec.ts":            gitEnvTS,
+	}), "scripts/checks/e2e-host-env.sh")
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
+		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	}
+}
+
+func TestE2EHostEnvExceptionsAreNotForOtherFiles(t *testing.T) {
+	files := map[string]string{
+		"e2e/other_test.go": "package e2e\n\nfunc f() {\n\tcmd.Env = append(os.Environ(), \"FAKETS_DIR=\"+dir)\n}\n",
+		"web/e2e/other.ts":  gitEnvTS,
+	}
+	checkHostEnvHits(t, run(t, fixtureRepo(t, files), "scripts/checks/e2e-host-env.sh"),
+		"e2e/other_test.go:4:", "web/e2e/other.ts:1:")
+}
+
+func TestE2EHostEnvPassesOnTheTree(t *testing.T) {
+	res := run(t, repoRoot(t), "scripts/checks/e2e-host-env.sh")
+	if res.code != 0 || res.stdout != "" || res.stderr != "" {
 		t.Fatalf("exit %d, want 0 and no output\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 }

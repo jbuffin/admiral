@@ -1,6 +1,6 @@
 # 30. Ship conversations come from a first-party adapter per harness
 
-Status: accepted
+Status: accepted, amended by [ADR 0072](0072-admiral-answers-copilot-prompts-through-its-ui-server.md) (Copilot's client may reply with the engineer's answer), amended by [ADR 0073](0073-admiral-answers-codex-prompts-over-its-app-server.md) (Codex's client may reply with the engineer's answer)
 
 ## Context
 
@@ -19,7 +19,7 @@ Research for [#231](https://github.com/jbuffin/admiral/issues/231) found that ev
   - A small `admiral` wrapper in the ship's pane starts `codex app-server` as its child, waits about 5 s for the socket, then runs `codex --remote unix://…` in the foreground. Admiral connects an observing client that registers no handlers and never answers over the protocol.
   - **Per ship, not per fleet.** With `--remote` the agent runs in the app-server process, so its commands and hooks run there, with the server's environment. Admiral's hooks find their ship through `$TMUX_PANE` and `ADMIRAL_SHIP`, and ships carry `ADMIRAL_AUTOPILOT`, `ADMIRAL_REPORT` and others. A server started inside the pane inherits all of that; one shared by a fleet would lose it.
   - **Fallback.** If the server doesn't come up, or the installed `codex` has no `app-server`, the wrapper runs plain `codex`. If Admiral's client can't complete `initialize` and `thread/resume`, the adapter reads the rollout through the hook's `transcript_path`. A ship always launches; a broken app-server only costs live text.
-  - **Socket.** `/tmp/admiral-<uid>/<short-hash>.sock`, in a directory with mode 0700, which keeps the path under macOS's 104-byte limit. Its path is in the pane option `@admiral-codex-socket`.
+  - **Socket.** `/tmp/admiral-<uid>/<short-hash>.sock`, in a directory with mode 0700, which keeps the path under macOS's 104-byte limit. Its path is in the pane option `@admiral-codex-socket`. Windows uses another directory ([ADR 0073](0073-admiral-answers-codex-prompts-over-its-app-server.md)).
   - **Lifetime.** The server lives exactly as long as the TUI. When the TUI exits, the wrapper kills the server and deletes the socket. Each feedback round of a moored ship gets a new wrapper and server. Nothing resumes an old server.
   - **The engineer's own `--remote` stays refused** by the launcher. Admiral adds its own after that check.
   - `item/tool/requestUserInput` brings a pending Codex question and its options. The app-server's `requestApproval` only adds the details shown with an approval.
@@ -64,3 +64,5 @@ Run on Copilot 1.0.109 with `--ui-server --port N` in tmux. The unverified point
 - **Gate expiry.** The `--ui-server` gate's answer is cached per resolved binary path, size and mtime for 30 minutes. Copilot's launcher updates the real build in its own cache without changing the file Admiral resolves, so a build that dropped the flag could fail a launch for up to 30 minutes. Accepted: the gate is a `--version` run, and a version read from the probes store would need a seam into the launcher.
 
 Amended 2026-12-09 ([ADR 0067](0067-a-ships-pane-cannot-reach-the-session-hosts-tmux-server-by-accident.md)): a ship's hooks find their pane through `ADMIRAL_PANE`, not `TMUX_PANE`, which a pane's process no longer has.
+
+Amended 2026-12-16: a Codex ship's thread comes from its own app-server (the `thread/resume` answer) and is kept in Admiral's state file, not in a pane option. The hook's `transcript_path` binds only when it agrees: under the Codex home's `sessions/`, its name ending in that thread id, and a `session_meta` first line naming the thread and the ship's checkout. With no thread recorded, Admiral binds from the ship's rollouts list, else from the single top-level thread started in the checkout since the launch. The ship's checkout is read from the `@admiral-dir` option, which a pane can write.

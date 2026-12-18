@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestReadHomeReportsAServerItCouldNotRead(t *testing.T) {
@@ -78,9 +79,7 @@ func TestAHungCallReturnsWithinTheInjectedWaitDelay(t *testing.T) {
 	dir := t.TempDir()
 	hung, tmux := filepath.Join(dir, "hung"), filepath.Join(dir, "tmux")
 	script := "#!/bin/sh\n(while [ -d '" + dir + "' ]; do sleep 0.05; done) &\n: >'" + hung + "'\nwait\n"
-	if err := os.WriteFile(tmux, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, tmux, script)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)

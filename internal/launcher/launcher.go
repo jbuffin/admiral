@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/standing"
 	"io/fs"
 	"log"
@@ -17,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode"
 
@@ -110,7 +110,7 @@ type Request struct {
 	ByFleet string `json:"-"`
 	// Autopilot runs the ship under the guard with ADMIRAL_LOW_STAKES=advisor, counted against the global cap.
 	Autopilot bool `json:"autopilot"`
-	// AutoMerge has Admiral merge the ship's pull request once GitHub allows it; only the merge token may set it.
+	// AutoMerge has Admiral merge the ship's pull request once GitHub allows it and no check is failing or running; only the merge token may set it.
 	AutoMerge bool `json:"auto_merge"`
 	// Scout is an autopilot ship that reads and reports back, changing nothing: its guard is in scout mode.
 	Scout bool `json:"scout"`
@@ -126,7 +126,7 @@ type Request struct {
 	Name    string `json:"-"`
 	Session string `json:"-"`
 	Round   int    `json:"-"`
-	// ResumeConversation is the Claude conversation id the launch resumes in place of starting a new one.
+	// ResumeConversation is the conversation id (Codex's thread id) the launch resumes in place of starting a new one.
 	ResumeConversation string `json:"-"`
 	// Prompt, when set, is the harness's prompt verbatim: a wake's resume text already carries its skill invocation.
 	Prompt string `json:"-"`
@@ -226,15 +226,23 @@ type Error struct {
 	HeldBy string
 	// HeldStation and HeldStationID are the name and ID of the other station holding it; empty for this station's own claim.
 	HeldStation, HeldStationID string
+	// Fleet, Harness and Platform name the record a CauseRiskUnaccepted refusal asks the engineer to accept.
+	Fleet, Harness, Platform string
 }
 
-// Body is the refusal's JSON body: the holder goes with a held issue, and any other refusal is its error alone.
+// Body is the refusal's JSON body: the holder goes with a held issue, the record to accept with a risk refusal, and any other refusal is its error alone.
 func (e *Error) Body() map[string]string {
 	body := map[string]string{"error": e.Msg}
-	if e.Cause != CauseIssueHeld {
+	var extra map[string]string
+	switch e.Cause {
+	case CauseIssueHeld:
+		extra = map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID}
+	case CauseRiskUnaccepted:
+		extra = map[string]string{"cause": e.Cause, "fleet": e.Fleet, "harness": e.Harness, "platform": e.Platform}
+	default:
 		return body
 	}
-	for k, v := range map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID} {
+	for k, v := range extra {
 		if v != "" {
 			body[k] = v
 		}
@@ -250,6 +258,10 @@ const (
 	CauseHost        = "host_unknown"
 	CauseRoutineHeld = "routine_busy"
 	CauseIssueHeld   = "issue_held"
+	// CauseAlreadyLaunched: the commitment, chat message or order already has a ship, so a held copy of it has nothing left to start.
+	CauseAlreadyLaunched = "already_launched"
+	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
+	CauseRiskUnaccepted = "risk_unaccepted"
 )
 
 func (e *Error) Error() string { return e.Msg }
@@ -269,6 +281,10 @@ type Fleets interface {
 	// AwaitRead waits for the fleet's server, and only up to a bound for the others.
 	AwaitRead(ctx context.Context, fleet string) error
 	Snapshot() (sessions []sessionhost.Session, lost map[string]bool)
+	// Unreadable is the sessions a server holds whose rows it could not read.
+	Unreadable() []string
+	// SyncSocket reads one server's view again.
+	SyncSocket(ctx context.Context, socket string) error
 }
 
 var _ Fleets = sessionhost.SessionHost(nil)
@@ -409,7 +425,7 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 	opts := [][2]string{{"name", ""}, {"fleet", fleet.Key}, {"fleet-name", fleet.Name}, {"fleet-color", fleet.Color},
 		{"harness", req.Harness}, {"dir", req.Dir}, {"skill", skill}, {"source", req.Source},
 		{"order", req.OrderID}, {"order_station", req.OrderStation}, {"launching-station", req.LaunchingStation}, {"launching-fleet", req.LaunchingFleet}, {"launched", launched}, {"first-launched", firstLaunched}, {"title", orderTitle(req)}, {"url", cmp.Or(req.URL, req.EventURL)}, {"link", req.Link}, {"titled", titledOption(req)}, {"issues", strings.Join(req.Issues, ",")}, {"panel", req.Panel}, {"resources", strings.Join(req.Resources, ",")}, {"prs", strings.Join(req.PRs, ",")}, {"launch-prs", strings.Join(req.LaunchPRs, ",")},
-		{"model", req.Model}, {"skill-kind", req.Skill.Kind}, {"round", roundOption(req.Round)}, {"via", req.Via}, {"chat", req.ChatOption()}, {"routine", req.RoutineKey}, {"commitment", req.CommitmentKey}, {"scout", scoutOption(req.Scout)}, {"drafting", scoutOption(req.Drafting)}, {"prompt-key", req.PromptKey}}
+		{"model", req.Model}, {"skill-kind", req.Skill.Kind}, {"round", roundOption(req.Round)}, {"via", req.Via}, {"chat", req.ChatOption()}, {"routine", req.RoutineKey}, {"commitment", req.CommitmentKey}, {"scout", scoutOption(req.Scout)}, {sessionhost.OptAutopilot, scoutOption(req.Autopilot)}, {"drafting", scoutOption(req.Drafting)}, {"prompt-key", req.PromptKey}}
 	for _, o := range opts {
 		if hasControl(o[1]) {
 			return Checked{}, refuse(http.StatusBadRequest, "%s contains a control character", o[0])
@@ -485,8 +501,8 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 		return Checked{}, refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s", req.Harness, dock.Executable, fleet.Name)
 	}
 	if req.Harness == "codex" {
-		if bad, why := codexDockArgRefused(dock.Args); bad != "" {
-			return Checked{}, refuse(http.StatusBadRequest, "the %s dock of fleet %s has %q in its args, which Admiral refuses because %s", req.Harness, fleet.Name, bad, why)
+		if err := codexDockRefusal(fleet, dock); err != nil {
+			return Checked{}, refuse(http.StatusBadRequest, "%v", err)
 		}
 	}
 	if req.Restricted != "" {
@@ -495,6 +511,23 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 		}
 	}
 	return Checked{Req: req, Fleet: fleet, Dock: dock, Skill: skill, Opts: opts, Exe: exe, Pins: pins, MemberArgs: memberArgs, MemberPrompt: memberPrompt, Warnings: warnings}, nil
+}
+
+// wrapCodex runs a Codex argv behind its own app-server, and gives the pane option that names the socket.
+func (l *Launcher) wrapCodex(argv []string) ([]string, [2]string, error) {
+	sock, err := codexpane.SocketPath(os.Getuid())
+	if err != nil {
+		return nil, [2]string{}, fmt.Errorf("could not name the Codex socket: %w", err)
+	}
+	wrapper := []string{filepath.Join(l.Home, "bin", "admiral"), "codex-pane", "--socket", sock, "--"}
+	return append(wrapper, argv...), [2]string{"codex-socket", sock}, nil
+}
+
+func codexDockRefusal(fleet config.Fleet, dock config.Harness) error {
+	if bad, why := codexDockArgRefused(dock.Args); bad != "" {
+		return fmt.Errorf("the codex dock of fleet %s has %q in its args, which Admiral refuses because %s", fleet.Name, bad, why)
+	}
+	return nil
 }
 
 func asError(err error) *Error {
@@ -529,7 +562,15 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	// The member rule, not modelFlags' list, has judged a member's model.
 	argv = append(argv, memberArgs...)
 	argv = append(argv, req.ExtraArgs...)
-	sessionFlags, paneOpts := conversationAnchor(req, dock, time.Now())
+	sessionFlags, paneOpts, lerr := anchorLaunch(req, dock, time.Now())
+	if lerr != nil {
+		return nil, lerr
+	}
+	if req.Harness == "codex" && len(sessionFlags) > 0 {
+		// "resume <id>" is a subcommand, so it goes ahead of every flag.
+		argv = slices.Insert(argv, 1, sessionFlags[:2]...)
+		sessionFlags = sessionFlags[2:]
+	}
 	argv = append(argv, sessionFlags...)
 	if len(sessionFlags) > 0 && req.Harness == "copilot" {
 		// Only a session Admiral named is observed, so the server rides with the session id.
@@ -580,12 +621,12 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		argv = append(argv, flags...)
 	}
 	if req.Harness == "codex" {
-		sock, err := codexpane.SocketPath(os.Getuid())
+		wrapped, opt, err := l.wrapCodex(argv)
 		if err != nil {
-			return nil, refuse(http.StatusInternalServerError, "could not name the Codex socket: %v", err)
+			return nil, refuse(http.StatusInternalServerError, "%v", err)
 		}
-		argv = append([]string{filepath.Join(l.Home, "bin", "admiral"), "codex-pane", "--socket", sock, "--"}, argv...)
-		paneOpts = append(paneOpts, [2]string{"codex-socket", sock})
+		argv = wrapped
+		paneOpts = append(paneOpts, opt)
 	}
 	env := l.shipEnv(dock)
 	tooLong := func() error {
@@ -899,6 +940,36 @@ func (l *Launcher) socketsOf(session string) []string {
 	return out
 }
 
+// serversRunning is the sockets whose tmux has the session now: the view lags tmux and can cut a row, so each server
+// that lists it, or could be the one with the unread row, is asked. No yes and a server unanswered is an error.
+func (l *Launcher) serversRunning(session, own string) ([]string, error) {
+	asked := l.socketsOf(session)
+	if slices.Contains(l.Fleets.Unreadable(), session) {
+		for _, sock := range []string{own, l.Socket} {
+			if sock != "" && !slices.Contains(asked, sock) {
+				asked = append(asked, sock)
+			}
+		}
+	}
+	var running []string
+	var unanswered error
+	for _, sock := range asked {
+		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+		has, err := sessionhost.OpenAt(l.Tmux, sock).HasSession(ctx, session)
+		cancel()
+		switch {
+		case err != nil:
+			unanswered = err
+		case has:
+			running = append(running, sock)
+		}
+	}
+	if len(running) > 0 {
+		return running, nil
+	}
+	return nil, unanswered
+}
+
 // releaseName gives the name back once the live names show its session, or the launch made none. A view that does not
 // show it yet keeps the name until a later pick sees it there, or finds the session ended on its server.
 func (l *Launcher) releaseName(session, sock string, created bool) {
@@ -922,13 +993,12 @@ func (l *Launcher) listedOn(sock, session string) bool {
 
 // syncOn reads one server's view again, so what was just started there is listed; it never waits on another server.
 func (l *Launcher) syncOn(sock string) {
-	if s, ok := l.Fleets.(interface {
-		SyncSocket(context.Context, string) error
-	}); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		defer cancel()
-		_ = s.SyncSocket(ctx, sock)
+	if l.Fleets == nil {
+		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
+	defer cancel()
+	_ = l.Fleets.SyncSocket(ctx, sock)
 }
 
 // liveNames is the live sessions and ship names: of every server when Fleets is set, a lost one's held rows
@@ -949,10 +1019,8 @@ func (l *Launcher) liveNames() (sessions, shipNames map[string]bool, err error) 
 	for _, r := range rows {
 		sessions[r.Name], shipNames[r.Options["name"]] = true, true
 	}
-	if u, ok := l.Fleets.(interface{ Unreadable() []string }); ok {
-		for _, n := range u.Unreadable() {
-			sessions[n] = true
-		}
+	for _, n := range l.Fleets.Unreadable() {
+		sessions[n] = true
 	}
 	return sessions, shipNames, nil
 }
@@ -1257,7 +1325,7 @@ func (l *Launcher) writeContext(env map[string]string, session, text string) err
 		return refuse(http.StatusInternalServerError, "%q is not a name a ship can have", session)
 	}
 	// Fresh and no-follow: the ship can write in reports/ too.
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	f, err := fsguard.OpenNoFollow(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return refuse(http.StatusInternalServerError, "could not write the ship's context %s: %v", path, err)
 	}

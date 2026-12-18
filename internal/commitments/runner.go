@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -208,6 +209,10 @@ func (r *Runner) tick(ctx context.Context) time.Time {
 			switch {
 			case c.Trigger.Kind == ledger.TriggerCampaign:
 				r.workCampaign(ctx, fleet, c, now, earlier)
+			case c.Waiting && c.WaitReason == riskWait:
+				// Only the held replay starts it; the tick just notices the ship it started and closes the commitment.
+				_, fire = r.Ships.Holder("commitment:" + c.ID)
+				earlier(now.Add(pollEvery))
 			case c.Waiting:
 				fire = true
 				earlier(now.Add(pollEvery))
@@ -284,6 +289,9 @@ func (r *Runner) cantRun(fleet string, c ledger.Commitment, why string) {
 	}
 }
 
+// riskWait is the wait reason of a commitment the risk gate refused: nothing refires it until the held replay starts its ship.
+const riskWait = "waiting for the risks to be accepted"
+
 func (r *Runner) fire(ctx context.Context, fleet string, c ledger.Commitment) {
 	if c.Action != ledger.ActionLaunch {
 		if r.post(fleet, c, OutcomeReminded, "", "") == nil {
@@ -332,6 +340,11 @@ func (r *Runner) fire(ctx context.Context, fleet string, c ledger.Commitment) {
 		if why := waitReason(lerr); !c.Waiting || !sameWait(c.WaitReason, why) {
 			_ = r.Ledger.MarkFired(fleet, c.ID, why)
 		}
+	case lerr != nil && lerr.Cause == launcher.CauseRiskUnaccepted:
+		// The commitment stays open for the held replay and is not retried until a ship holds it: the gate's Inbox item is the notice.
+		if !c.Waiting || c.WaitReason != riskWait {
+			_ = r.Ledger.MarkFired(fleet, c.ID, riskWait)
+		}
 	case lerr != nil:
 		r.cantRun(fleet, c, lerr.Msg)
 	default:
@@ -345,6 +358,34 @@ var usedPercent = regexp.MustCompile(` is at \d+%`)
 // sameWait says two wait reasons differ only in a quota figure, so the ledger keeps the first rather than logging each refresh.
 func sameWait(stored, now string) bool {
 	return usedPercent.ReplaceAllString(stored, " is at N%") == usedPercent.ReplaceAllString(now, " is at N%")
+}
+
+// Wanted says a held launch still has work to do: its commitment is open and, for a campaign child, the child has not launched or failed. Any other launch is wanted.
+func (r *Runner) Wanted(req launcher.Request) bool {
+	key, ok := strings.CutPrefix(req.CommitmentKey, "commitment:")
+	if !ok {
+		return true
+	}
+	id, url, child := strings.Cut(key, ":")
+	list, err := r.Ledger.Commitments(req.Fleet)
+	if err != nil {
+		return false
+	}
+	for _, c := range list {
+		if c.ID != id {
+			continue
+		}
+		if !child {
+			return true
+		}
+		for _, ch := range c.Children {
+			if ch.URL == url {
+				return ch.State != ledger.ChildLaunched && ch.State != ledger.ChildFailed && ch.State != ledger.ChildDeclined && ch.State != ledger.ChildWithdrawn
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (r *Runner) open(fleet, id string) bool {

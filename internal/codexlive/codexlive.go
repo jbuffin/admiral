@@ -1,8 +1,8 @@
 // Package codexlive is the client Admiral keeps on a Codex ship's own app-server: it connects over the pane
 // wrapper's Unix socket, attaches to the TUI's thread and hands on what the server sends.
 //
-// The client only listens. It registers no handlers and never answers a server request (an approval, a
-// question or a turn), because the TUI is the human's: an answer from here would decide for them.
+// An answer from here decides for the human at the TUI, so the client may Reply to a server request only when the
+// socket's peer process is the pane's or descends from it. Nothing calls Reply yet, and nothing is answered unasked.
 package codexlive
 
 import (
@@ -14,13 +14,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
-	"syscall"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 // maxFrame bounds one message: a resumed thread carries its whole history.
@@ -45,6 +47,18 @@ type Config struct {
 	Prefer string
 	// Timeout bounds the connect and the handshake together.
 	Timeout time.Duration
+	// PanePID is the pane's process; 0 is unknown.
+	PanePID int
+	// peerPID replaces the read of the socket's peer process in tests.
+	peerPID func(net.Conn) (int, error)
+}
+
+// ThreadInfo is what the thread/resume answer says of the thread; Parent is set on a sub-agent's.
+type ThreadInfo struct {
+	ID     string `json:"id"`
+	Path   string `json:"path"`
+	Cwd    string `json:"cwd"`
+	Parent string `json:"parentThreadId"`
 }
 
 // Conn is a connection past its handshake.
@@ -52,9 +66,11 @@ type Conn struct {
 	// Thread is the thread the client attached to and Resume the thread/resume answer, with the history.
 	Thread string
 	Resume []byte
+	Info   ThreadInfo
 
-	ws     *websocket.Conn
-	cancel context.CancelFunc
+	ws        *websocket.Conn
+	cancel    context.CancelFunc
+	mayAnswer bool // set by Connect before it returns
 
 	mu      sync.Mutex
 	queue   [][]byte
@@ -75,9 +91,14 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout)
 	defer cancel()
+	var dialed atomic.Pointer[net.Conn] // the transport dials on its own goroutine
 	ws, _, err := websocket.Dial(ctx, "ws://localhost/", &websocket.DialOptions{HTTPClient: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", target)
+			nc, err := (&net.Dialer{}).DialContext(ctx, "unix", target)
+			if err == nil {
+				dialed.Store(&nc)
+			}
+			return nc, err
 		},
 	}}})
 	if err != nil {
@@ -91,6 +112,10 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 	if err := c.handshake(ctx, cfg); err != nil {
 		c.Close()
 		return nil, err
+	}
+	// After the handshake, so reading the process table spends none of its timeout.
+	if nc := dialed.Load(); nc != nil {
+		c.mayAnswer = inPane(*nc, cfg)
 	}
 	return c, nil
 }
@@ -119,6 +144,14 @@ func (c *Conn) handshake(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("thread/resume: %w", err)
 	}
 	c.Thread, c.Resume = thread, res
+	var answer struct {
+		Result struct {
+			Thread ThreadInfo `json:"thread"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(res, &answer) == nil { // an answer of another shape records no thread
+		c.Info = answer.Result.Thread
+	}
 	return nil
 }
 
@@ -155,8 +188,6 @@ func (c *Conn) loaded(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-var rolloutThread = regexp.MustCompile(`([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$`)
-
 // choose picks the thread the TUI shows: the one the server last told of, the rollout's, when it is loaded; the only one loaded; else the most
 // recently updated of those loaded. Never one the server has not loaded, which resuming would start.
 func (c *Conn) choose(ctx context.Context, loaded []string, rollout, prefer string) (string, error) {
@@ -171,8 +202,8 @@ func (c *Conn) choose(ctx context.Context, loaded []string, rollout, prefer stri
 	if prefer != "" && has(prefer) {
 		return prefer, nil
 	}
-	if m := rolloutThread.FindStringSubmatch(filepath.Base(rollout)); m != nil && has(m[1]) {
-		return m[1], nil
+	if id, ok := transcriptfs.CodexThreadID(rollout); ok && has(id) {
+		return id, nil
 	}
 	if len(loaded) == 1 {
 		return loaded[0], nil
@@ -366,7 +397,7 @@ func dialTarget(cfg Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); fi.Mode()&os.ModeSocket == 0 || !ok || int(st.Uid) != os.Getuid() {
+	if fi.Mode()&os.ModeSocket == 0 || !fsguard.OwnedBy(fi, os.Getuid()) {
 		return "", errors.New("the socket is not a socket of this user's")
 	}
 	return target, nil

@@ -12,11 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 
 	"github.com/jbuffin/admiral/internal/campaigns"
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -207,8 +207,16 @@ func ShipNote(args []string, std IO) error {
 	} else {
 		warnLocator(std.Err, err)
 	}
+	if note := shipNoteText(); note != "" {
+		writeSessionStartContext(std.Out, note)
+	}
+	return nil
+}
+
+// shipNoteText is shared with Hook, which gives Codex and Copilot ships the same ship note; "" for a scout or outside a ship.
+func shipNoteText() string {
 	if os.Getenv("ADMIRAL_SHIP") == "" || os.Getenv("ADMIRAL_SCOUT") != "" {
-		return nil
+		return ""
 	}
 	note := shipNote
 	if os.Getenv(launcher.EventShipEnv) == "" {
@@ -217,12 +225,16 @@ func ShipNote(args []string, std IO) error {
 	if c := shipContext(); c != "" {
 		note += "\n\n" + c
 	}
-	raw, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "SessionStart", "additionalContext": note}})
+	return note
+}
+
+// writeSessionStartContext prints the shape Claude Code and Codex share; Codex fails the hook on any other key.
+func writeSessionStartContext(w io.Writer, context string) {
+	raw, err := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "SessionStart", "additionalContext": context}})
 	if err != nil {
-		return nil
+		return
 	}
-	_, _ = fmt.Fprintln(std.Out, string(raw))
-	return nil
+	_, _ = fmt.Fprintln(w, string(raw))
 }
 
 // shipContextCap bounds what a woken ship's context file adds to its session; Admiral's own document is far smaller.
@@ -237,7 +249,7 @@ func shipContext() string {
 	if path == "" || report == "" || path != strings.TrimSuffix(report, ".json")+".context.md" {
 		return ""
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := fsguard.OpenNoFollow(path, os.O_RDONLY, 0)
 	if err != nil {
 		return ""
 	}

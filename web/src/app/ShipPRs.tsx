@@ -18,6 +18,7 @@ import { PRSections } from './PRDetailSections';
 import { MarkReadyButton, MarkReadySheet, type ReadyLine } from './ReadyForReview';
 import { isLocal, shipApi, shipKey, type ShipAddress } from './shipAddress';
 import { OnlyThere } from './OnlyThere';
+import { riskStation, useRiskGate } from './RiskSheet';
 
 const REFRESH_MS = 30_000;
 
@@ -183,21 +184,22 @@ function FeedbackBar({ ship, pr, locked, onBusy }: { ship: Ship; pr: MooredPR; l
 }
 
 /** Answer all reviews in the stack bar: the sheet shows the server's command and posts the stack's URL on confirm. */
-function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: Ship; stackUrl: string; command: string; locked: boolean; onBusy: (busy: boolean) => void }) {
+export function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: Ship; stackUrl: string; command: string; locked: boolean; onBusy: (busy: boolean) => void }) {
   const [asking, setAsking] = useState(false);
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   useCancelFocus(asking);
+  const gate = useRiskGate();
   const run = async () => {
     setSending(true);
     onBusy(true);
     setError('');
-    const r = await call('POST', shipApi(ship, '/answer-review'), { stack: stackUrl });
+    const r = await gate.guard(() => call('POST', shipApi(ship, '/answer-review'), { stack: stackUrl }), { station: riskStation(ship) });
     setSending(false);
-    if (!r.ok) {
+    if (!r?.ok) {
       onBusy(false);
-      return setError(r.error);
+      return r ? setError(r.error) : undefined;
     }
     setSent(true);
     setAsking(false);
@@ -229,6 +231,7 @@ function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: Ship; st
           </Actions>
         </Sheet>
       ) : null}
+      {gate.sheet}
     </>
   );
 }
@@ -319,7 +322,7 @@ function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; o
           <span id={labelId} class="label">
             Auto-merge
           </span>
-          <span id={hintId}>Merges PRs this ship opened, once GitHub allows it.</span>
+          <span id={hintId}>Merges PRs this ship opened, once GitHub allows it and checks pass.</span>
         </div>
         <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} disabled={locked} onClick={() => void toggle()}>
           <span class="track" aria-hidden="true" />

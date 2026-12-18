@@ -1,0 +1,10 @@
+#!/bin/sh
+# Answers any call with its last argument (#{l:x} read as x), escaped as tmux 3.4 and 3.5a print a
+# command's output: tab and newline stay, every other control byte reads as \ooo.
+for last; do :; done
+printf '%s\n' "$last" | sed 's/#{l:\([^}]*\)}/\1/g' | LC_ALL=C awk '{
+	for (i = 1; i < 128; i++)
+		if (i != 9 && i != 10 && (i < 32 || i == 127))
+			gsub(sprintf("%c", i), sprintf("\\%03o", i))
+	print
+}'

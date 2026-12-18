@@ -129,7 +129,8 @@ func observe(t *testing.T, port int, r *conversation.ServerReader) (done <-chan 
 	return ch, cancel
 }
 
-var allowedOut = map[string]bool{"connect": true, "session.resume": true, "session.detach": true, "ping": true}
+var allowedOut = map[string]bool{"connect": true, "session.resume": true, "session.detach": true, "ping": true,
+	"session.ui.snapshot": true, "session.permissions.pendingRequests": true}
 
 func TestObserverAttachesWithoutATokenOrAResumeEvent(t *testing.T) {
 	p := listen(t)
@@ -150,7 +151,7 @@ func TestObserverAttachesWithoutATokenOrAResumeEvent(t *testing.T) {
 func TestObserverNeverAnswersWhatTheServerAsks(t *testing.T) {
 	p := listen(t)
 	r := conversation.NewServerReader(conversation.Options{Harness: "copilot"})
-	observe(t, p.port(), r)
+	observeOwned(t, p.port(), r) // it could answer, and still must not unasked
 	p.handshake()
 
 	// Notifications the recording showed, then the requests the protocol also defines.

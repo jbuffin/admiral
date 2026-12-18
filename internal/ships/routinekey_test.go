@@ -51,7 +51,7 @@ func TestTheLaunchedOutcomePointsAtItsTriggerRecord(t *testing.T) {
 
 func TestARoutineLaunchBeforeShipsAreKnownIsAWaitNotARefusal(t *testing.T) {
 	t.Parallel()
-	s := &Service{
+	s := &Service{RiskAccepted: acceptAll,
 		Host:     newTestHost("tmux", t.TempDir()+"/tmux.sock"), // never run: not ready
 		Launcher: &launcher.Launcher{Config: func() *config.Config { return &config.Config{} }},
 	}

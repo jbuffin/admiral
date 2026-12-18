@@ -85,6 +85,35 @@ export function homeSocks(home: string) {
   return [join(home, 'tmux.sock'), ...fleets.map((n) => join(dir, n))];
 }
 
+// Every risk id of internal/riskaccept's table; an id a harness has no list for is harmless in the record.
+const riskIds = ['guard-unchecked', 'writer-no-sandbox', 'readonly-git-output', 'readonly-codex-rules', 'advisor-not-consulted', 'role-is-label'];
+
+// Records the risk acceptance of every fleet in the home's config for Codex and Copilot, so a journey that is not about the gate launches those ships.
+function acceptRisks(home: string) {
+  const platform = { darwin: 'darwin', win32: 'windows' }[process.platform as string];
+  if (!platform) return;
+  let fleets: string[];
+  try {
+    fleets = Object.keys((JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')) as { fleets?: object }).fleets ?? {});
+  } catch {
+    return;
+  }
+  const path = join(home, 'risk-acceptance.json');
+  let record: { records?: unknown[] } = {};
+  try {
+    record = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    // no record yet
+  }
+  const date = new Date().toISOString();
+  const kept = (record.records ?? []) as { fleet: string; harness: string; platform: string }[];
+  const added = fleets.flatMap((fleet) => ['codex', 'copilot'].map((harness) => ({ fleet, harness, platform, ids: riskIds, version: 'e2e', date })));
+  const rest = kept.filter((r) => !added.some((a) => a.fleet === r.fleet && a.harness === r.harness && a.platform === r.platform));
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ ...record, records: [...rest, ...added] }), { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
 // One Admiral per test, so scenarios can each start from a different config.
 export interface Admiral {
   home: string;
@@ -139,6 +168,7 @@ export class Instance implements Admiral {
     const tmp = join(this.home, 'config.json.tmp');
     writeFileSync(tmp, text, { mode: 0o600 });
     renameSync(tmp, join(this.home, 'config.json'));
+    acceptRisks(this.home);
   }
 
   writeConfig(config: unknown) {
@@ -247,8 +277,9 @@ export class Instance implements Admiral {
     this.gates.push(gate);
     const made = spawnSync('mkfifo', [gate]);
     if (made.status !== 0) throw new Error(`mkfifo: ${made.stderr}`);
-    // tmux and git are the only host tools Admiral needs; the PATH below holds no Homebrew directory.
-    for (const tool of ['tmux', 'git']) {
+    // The PATH below holds no Homebrew directory, so link what Admiral and the test plugin run. Without the python3 link the
+    // plugin gets macOS's /usr/bin/python3 shim, whose first run on a machine takes many seconds.
+    for (const tool of ['tmux', 'git', 'python3']) {
       const found = (process.env.PATH ?? '').split(':').map((d) => join(d, tool)).find((p) => existsSync(p));
       if (found) symlinkSync(found, join(tools, tool));
     }
@@ -305,6 +336,7 @@ export class Instance implements Admiral {
     return new Promise<void>((done, fail) => {
       // cleanEnv drops the ship and harness variables of the shell the tests run in.
       // The test build's LAN needs no network: while on 0.0.0.0, Admiral also serves 127.0.0.1:<lanPort> as a LAN peer (cmd/admiral/listen_tcp_e2e.go).
+      acceptRisks(this.home);
       const lan = this.lan ? { ADMIRAL_LAN_IP: '192.0.2.10', ADMIRAL_E2E_LAN_PORT: this.lanPort } : {};
       const env: NodeJS.ProcessEnv = { ...cleanEnv(), ...lan, ...this.extraEnv, ADMIRAL_HOME: this.home };
       const proc = spawn(this.binary, ['--listen', this.listen], {

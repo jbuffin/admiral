@@ -88,36 +88,6 @@ func fleetKeyOrder(t *testing.T, path string) []string {
 	return keys
 }
 
-func TestS9_SetFavoriteSkillsKeepsEverythingElse(t *testing.T) {
-	dir := t.TempDir()
-	path := writeFile(t, dir, richConfig)
-	before := decode(t, path)
-
-	if err := config.SetFavoriteSkills(dir, []string{"commodore", "review"}); err != nil {
-		t.Fatalf("SetFavoriteSkills: %v", err)
-	}
-
-	after := decode(t, path)
-	if !jsonEqual(t, after["favorite_skills"], json.RawMessage(`["commodore","review"]`)) {
-		t.Fatalf("favorite_skills = %s, want [commodore review]", after["favorite_skills"])
-	}
-	for _, k := range []string{"version", "future_setting", "sources", "fleets"} {
-		if !jsonEqual(t, before[k], after[k]) {
-			t.Errorf("%q changed: before %s, after %s", k, before[k], after[k])
-		}
-	}
-	if len(after) != len(before) {
-		t.Errorf("top-level keys changed: before %d, after %d", len(before), len(after))
-	}
-	if got, want := fleetKeyOrder(t, path), []string{"zeta", "alpha"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("fleet order = %v, want %v (file order is marina order)", got, want)
-	}
-	entries, _ := os.ReadDir(dir)
-	if len(entries) != 1 {
-		t.Errorf("the write must leave only config.json in %s (temp file renamed away), found %d entries", dir, len(entries))
-	}
-}
-
 func TestS9_SetSourcesKeepsEverythingElse(t *testing.T) {
 	dir := t.TempDir()
 	path := writeFile(t, dir, richConfig)
@@ -132,7 +102,7 @@ func TestS9_SetSourcesKeepsEverythingElse(t *testing.T) {
 	if !jsonEqual(t, after["sources"], newSources) {
 		t.Fatalf("sources = %s, want %s", after["sources"], newSources)
 	}
-	for _, k := range []string{"version", "future_setting", "favorite_skills", "fleets"} {
+	for _, k := range []string{"version", "future_setting", "fleets"} {
 		if !jsonEqual(t, before[k], after[k]) {
 			t.Errorf("%q changed: before %s, after %s", k, before[k], after[k])
 		}
@@ -142,31 +112,11 @@ func TestS9_SetSourcesKeepsEverythingElse(t *testing.T) {
 	}
 }
 
-func TestS9_SixFavoritesRefused(t *testing.T) {
-	dir := t.TempDir()
-	path := writeFile(t, dir, richConfig)
-
-	err := config.SetFavoriteSkills(dir, []string{"a", "b", "c", "d", "e", "f"})
-	if err == nil {
-		t.Fatal("six favorites must be refused (at most five)")
-	}
-	got, _ := os.ReadFile(path)
-	if string(got) != richConfig {
-		t.Fatalf("a refused write must leave the file untouched, got:\n%s", got)
-	}
-	if err := config.SetFavoriteSkills(dir, []string{"a", "b", "c", "d", "e"}); err != nil {
-		t.Fatalf("five favorites are allowed: %v", err)
-	}
-}
-
 func TestS9_WriteRefusedWhileFileInvalid(t *testing.T) {
 	invalid := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"evn":{}}}}}`
 	dir := t.TempDir()
 	path := writeFile(t, dir, invalid)
 
-	if err := config.SetFavoriteSkills(dir, []string{"a"}); err == nil {
-		t.Error("SetFavoriteSkills must refuse while the file is invalid")
-	}
 	if err := config.SetSources(dir, json.RawMessage(`{}`)); err == nil {
 		t.Error("SetSources must refuse while the file is invalid")
 	}
@@ -190,5 +140,32 @@ func TestS9_WriteCreatesFileWhenMissing(t *testing.T) {
 	}
 	if !jsonEqual(t, m["sources"], json.RawMessage(`{}`)) {
 		t.Errorf("sources = %s", m["sources"])
+	}
+}
+
+func TestEveryWriteDropsTheRetiredFavoriteSkills(t *testing.T) {
+	const old = `{"version":1,"home_station":"0123456789abcdef0123456789abcdef","favorite_skills":["a","b"],"future_setting":true,"fleets":{"work":{"name":"Work","claude":{}}}}`
+	for name, write := range map[string]func(dir string) error{
+		"sources":       func(dir string) error { return config.SetSources(dir, json.RawMessage(`{}`)) },
+		"default fleet": func(dir string) error { return config.SetDefaultFleet(dir, "work") },
+		"ship caps":     func(dir string) error { return config.SetShipCaps(dir, 3, 2) },
+		"clearing the home station": func(dir string) error {
+			return config.SetHomeStation(dir, "")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := writeFile(t, dir, old)
+			if err := write(dir); err != nil {
+				t.Fatal(err)
+			}
+			after := decode(t, path)
+			if raw, ok := after["favorite_skills"]; ok {
+				t.Errorf("favorite_skills = %s, want the key dropped", raw)
+			}
+			if string(after["future_setting"]) != "true" {
+				t.Errorf("future_setting = %s, want an unknown key kept", after["future_setting"])
+			}
+		})
 	}
 }

@@ -57,10 +57,14 @@ func lock(t *testing.T, path string) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads files whatever their mode")
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(path, info.Mode().Perm()) })
 }
 
 func members(t *testing.T, got map[string]any) []string {

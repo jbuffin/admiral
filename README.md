@@ -109,7 +109,7 @@ bin/admiral --listen 127.0.0.1:7420
 
 For UI work, keep that server running and start Vite with `npm --prefix web run dev`.
 
-Before you open a pull request, run `make check` (build, lint and unit tests; what PR CI runs) and `make e2e` (the server and browser tests, which CI doesn't run), and paste the `make e2e` result into the PR's `## E2E evidence` section. [`AGENTS.md`](AGENTS.md) covers the rest: the glossary, the code map, which tests to write and how to run them.
+A pull request's checks build, lint and test it on Ubuntu and macOS, including the server and browser tests, and all of them must pass before it merges. Locally, run `make lint` and the tests you changed. [`AGENTS.md`](AGENTS.md) covers the rest: the glossary, the code map, which tests to write and how to run them.
 
 ## More
 

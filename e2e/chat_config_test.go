@@ -71,8 +71,7 @@ func TestChatConfigSaveLeavesTheRestOfTheFileAndThereIsNoChatRoute(t *testing.T)
 
 	putFleetChat(t, in, "work", map[string]any{"model": "opus"})
 	want := map[string]any{
-		"version":         float64(1),
-		"favorite_skills": []any{"review"},
+		"version": float64(1),
 		"fleets": map[string]any{
 			"work": map[string]any{"name": "Work Fleet", "claude": map[string]any{}, "chat": map[string]any{"model": "opus"}},
 			"away": map[string]any{"name": "Away", "codex": map[string]any{}},

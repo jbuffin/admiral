@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/outcomes"
 )
 
 func (f *mooredFixture) asActor(t *testing.T, fleet, method, path string) *httptest.ResponseRecorder {
@@ -53,8 +55,25 @@ func TestAnActorsShipListHoldsOnlyItsFleetsShipsMooredOnesIncluded(t *testing.T)
 	}
 }
 
+// outcomeWriters is the outcome log of each rig's home, so that outcomeLines can flush it before it reads.
+var outcomeWriters sync.Map
+
+// newOutcomes opens the outcome log of a rig's home and closes it with the test.
+func newOutcomes(t *testing.T, home string) *outcomes.Writer {
+	t.Helper()
+	w := outcomes.New(filepath.Join(home, "outcomes"), t.Logf)
+	t.Cleanup(w.Close)
+	outcomeWriters.Store(home, w)
+	return w
+}
+
 func outcomeLines(t *testing.T, home, ship, event string) []map[string]any {
 	t.Helper()
+	w, ok := outcomeWriters.Load(home)
+	if !ok {
+		t.Fatalf("no outcome log was opened for %s: open it with newOutcomes", home)
+	}
+	w.(*outcomes.Writer).Flush()
 	files, _ := filepath.Glob(filepath.Join(home, "outcomes", "*.jsonl"))
 	var out []map[string]any
 	for _, p := range files {

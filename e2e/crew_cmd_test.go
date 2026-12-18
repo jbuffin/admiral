@@ -177,9 +177,10 @@ func TestCrew_LaunchSendListCloseAndRestart(t *testing.T) {
 		if _, ok := mate.env["FAKE_CALLER_ONLY"]; ok {
 			t.Errorf("mate has FAKE_CALLER_ONLY: a teammate must not inherit the caller's environment")
 		}
-		if mate.harness != "codex" || len(mate.argv) < 3 || mate.argv[0] != "--fa-codex" ||
-			mate.argv[len(mate.argv)-2] != "--" || mate.argv[len(mate.argv)-1] != "-- second job" ||
-			!has(mate.argv, `tui.notification_method="bel"`) {
+		tui := mate.codexTUIArgv()
+		if mate.harness != "codex" || len(tui) < 3 || tui[0] != "--fa-codex" ||
+			tui[len(tui)-2] != "--" || tui[len(tui)-1] != "-- second job" ||
+			!has(tui, `tui.notification_method="bel"`) {
 			t.Errorf("mate = %s %q, want codex with its dock args, Admiral's -c hook flags, then -- and the prompt", mate.harness, mate.argv)
 		}
 
@@ -421,14 +422,16 @@ func TestCrew_LaunchSendListCloseAndRestart(t *testing.T) {
 			t.Errorf("ada2 was launched despite the refusal")
 		}
 
+		w.withdrawRisks("work", "codex")
 		auto := w.admiralWith(cliOpts{env: []string{"ADMIRAL_SHIP=" + sess, "ADMIRAL_AUTOPILOT=1"}}, "crew", "launch", "--member", "ada", "--name", "ada3", "--dir", other, "--", "unattended")
-		w.expectExit(auto, 1, "an autopilot ship launching a member locked to a harness whose guard is unproven")
-		if !strings.Contains(auto.stderr, "guard") {
-			t.Errorf("autopilot refusal stderr = %q, want it to name the guard gate", auto.stderr)
+		w.expectExit(auto, 1, "an autopilot ship launching a member locked to a harness whose risks are not accepted")
+		if !strings.Contains(auto.stderr, "codex") {
+			t.Errorf("autopilot refusal stderr = %q, want it to name codex", auto.stderr)
 		}
 		if _, ok := crewList(w, sess)["ada3"]; ok {
-			t.Errorf("ada3 was launched without a proven guard")
+			t.Errorf("ada3 was launched without accepted risks")
 		}
+		acceptRisks(t, w.home)
 		w.expectExit(crewCall(w, sess, "", "close", "ada"), 0, "close ada")
 	})
 }

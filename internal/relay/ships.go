@@ -20,7 +20,7 @@ import (
 
 const (
 	forwardTimeout = 20 * time.Second
-	// For slow routes: an answer captures the pane per question, a merge or review gives gh minutes, and a wake launches a ship.
+	// For slow routes: an answer captures the pane per question, a merge, review or moor gives gh minutes, and a wake launches a ship.
 	answerTimeout = 3 * time.Minute
 
 	maxAnswer = 64 << 10
@@ -59,14 +59,14 @@ var shipRoutes = []stationRoute{
 	{method: http.MethodPost, name: "seen", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "dismiss", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "unfollow", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "wake", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "wake", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "answer-review", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "fix", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "next", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "rereview", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "pr/rerequest", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "stop", maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "return", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "stop", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "return", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "commodore", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodGet, name: "findings", maxAnswer: maxPR},
 	{method: http.MethodGet, name: "pr", maxAnswer: maxPR},
@@ -322,8 +322,8 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 		fail(err)
 		return 0, nil, nil, false
 	}
-	if route.merges && resp.StatusCode == http.StatusForbidden && refusedMerge(answer) {
-		writeError(w, http.StatusBadGateway, station.Name+" refused this merge; it may need an update")
+	if what := olderRefusal(answer); route.merges && resp.StatusCode == http.StatusForbidden && what != "" {
+		writeError(w, http.StatusBadGateway, station.Name+" refused this "+what+"; it may need an update")
 		return resp.StatusCode, nil, nil, false
 	}
 	// A 401 passed on would tell the browser it is signed out of this Admiral.
@@ -363,12 +363,24 @@ func refusedToken(status int) bool {
 	return status == http.StatusUnauthorized || status == http.StatusForbidden
 }
 
-// An owner that does not yet let a station past its merge guard answers with that guard's refusal.
-func refusedMerge(answer []byte) bool {
+// An owner from before a paired station could accept risks refuses with exactly this.
+const olderRiskRefusal = "risks are accepted and withdrawn only in this Admiral's own page"
+
+// An owner that does not yet let a station past a guard answers with that guard's refusal; this names what it refused.
+func olderRefusal(answer []byte) string {
 	var refusal struct {
 		Error string `json:"error"`
 	}
-	return json.Unmarshal(answer, &refusal) == nil && refusal.Error == server.MergeRefusedMessage
+	if json.Unmarshal(answer, &refusal) != nil {
+		return ""
+	}
+	switch refusal.Error {
+	case server.MergeRefusedMessage:
+		return "merge"
+	case olderRiskRefusal:
+		return "change to its risk acceptance"
+	}
+	return ""
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {

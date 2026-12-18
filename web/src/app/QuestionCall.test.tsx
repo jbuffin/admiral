@@ -7,11 +7,13 @@ import {
   within,
 } from "@testing-library/preact";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Item } from "./api";
+import { SLOW_TIMEOUT_MS, type Item } from "./api";
+import { silentStation } from "./testRelay";
 import type { AnswerCard } from "./answerCard";
 import { QuestionCall } from "./QuestionCall";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -576,4 +578,23 @@ test("a lone single-choice option that is tapped and refused shows as picked", a
   expect(
     screen.getByRole("radio", { name: /^Large/ }).getAttribute("aria-checked"),
   ).toBe("true");
+});
+
+test("an answer to another station's question outwaits the relay, and names the station that did not answer", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const relayGivesUp = silentStation();
+  render(
+    <QuestionCall
+      items={items.slice(0, 1)}
+      card={{ ...card, questions: card.questions.slice(0, 1) }}
+      ship={{ station: "b".repeat(32), session: "asked-away" }}
+      openTerminal={() => undefined}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Green" }));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(SLOW_TIMEOUT_MS)));
+  relayGivesUp("Outpost did not answer in time");
+
+  expect((await screen.findByRole("alert")).textContent).toContain("Outpost did not answer in time");
 });

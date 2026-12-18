@@ -38,6 +38,23 @@ func TestAScoutsEnvironmentNamesItsResolvedCheckoutAndRunsInAutopilot(t *testing
 	}
 }
 
+func TestASessionOptionMarksAnAutopilotShipAndOnlyOne(t *testing.T) {
+	t.Parallel()
+	p := newPinRig(t, nil)
+	autopilot, err := p.l.Launch(Request{Fleet: "work", Harness: "claude", Dir: p.work, Skill: Skill{Kind: "none"}, Autopilot: true})
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	p.recorded(t, "claude")
+	plain := p.ship(t)
+	for _, c := range []struct{ session, want string }{{autopilot.Session, "1"}, {plain.Session, ""}} {
+		got, err := p.l.server().ShipOption(c.session, "autopilot")
+		if err != nil || got != c.want {
+			t.Errorf("session %s: autopilot option = %q, %v; want %q", c.session, got, err, c.want)
+		}
+	}
+}
+
 func TestASessionOptionMarksAScoutAndOnlyAScout(t *testing.T) {
 	t.Parallel()
 	p := newPinRig(t, nil)

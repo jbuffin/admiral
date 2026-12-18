@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func hashed(home, key string) string {
@@ -113,7 +115,7 @@ func TestEnsureTmuxDirRefusesWhatIsNotAPrivateDirectory(t *testing.T) {
 			if err := os.Mkdir(path, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Chmod(path, 0o755); err != nil {
+			if err := testexe.ChmodDir(path, 0o755); err != nil {
 				t.Fatal(err)
 			}
 		},

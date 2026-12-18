@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { CommodoreBadge } from './CommodoreBadge';
 
 type Fix = { state: 'running' | 'done' | 'failed'; action: 'update' | 'switch' | 'install' | 'none'; by: 'engineer' | 'AdmiralBot'; started: string; finished?: string; code?: string; message?: string; backup?: string; steps?: string[] };
-type Dock = { executable_found: boolean; fleet: string; fleet_name: string; harness: string; state: string; installed?: string; minimum?: string; loose?: boolean; path?: string; fix?: Fix };
+type Dock = { executable_found: boolean; fleet: string; fleet_name: string; harness: string; state: string; installed?: string; minimum?: string; latest?: string; loose?: boolean; path?: string; fix?: Fix };
 
 const FLEET_NAMES: Record<string, string> = { work: 'Work', home: 'Home', away: 'Away' };
 const dock = (fleet: string, harness: string, state: string, extra: Partial<Dock> = {}): Dock => ({ executable_found: true, fleet, fleet_name: FLEET_NAMES[fleet]!, harness, state, ...extra });
@@ -12,6 +12,7 @@ const outdated = dock('work', 'codex', 'outdated', { installed: '3.1.0', minimum
 const looseDock = (fleet: string, harness: string) => dock(fleet, harness, 'unknown-version', { loose: true, path: `/home/fake-engineer/.${harness}/skills/commodore` });
 const loose = looseDock('home', 'claude');
 const ok = (fleet = 'work', harness = 'claude') => dock(fleet, harness, 'ok');
+const behind = (fleet = 'work', harness = 'codex') => dock(fleet, harness, 'update-available', { installed: '3.8.0', latest: '3.8.1' });
 
 let docks: Dock[];
 let statusReply: () => Response | Promise<Response>;
@@ -116,6 +117,7 @@ test('the missing label wins over the update label', async () => {
 test.each([
   ['outdated', outdated],
   ['unknown-version', loose],
+  ['update-available', behind()],
 ])('offers a Commodore update for a dock that is %s', async (_name, d) => {
   docks = [ok(), d];
   render(<CommodoreBadge />);
@@ -198,6 +200,109 @@ test('the sheet lists only docks with an issue, grouped under their fleet', asyn
   expect(within(away).getByText('Not installed')).toBeTruthy();
   expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
   expect(within(away).getByRole('button', { name: 'Install' })).toBeTruthy();
+});
+
+const AVAILABLE = 'Update available: 3.8.0 → 3.8.1';
+const KEEP = 'keep the Commodore they started with';
+const LATER = 'woken or resumed';
+const times = (el: HTMLElement, words: string) => (el.textContent ?? '').split(words).length - 1;
+
+test('a dock behind the latest version has a row with both versions, Update, and a line that asks for no fix', async () => {
+  docks = [behind()];
+  render(<CommodoreBadge />);
+  const work = await section(await openSheet(), 'Work');
+  expect(within(work).getByText(AVAILABLE)).toBeTruthy();
+  expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
+  expect(switchButtons()).toHaveLength(0);
+  expect(install()).toHaveLength(0);
+  const explanation = paragraphs(work, /3\.8\.1/);
+  expect(explanation).toHaveLength(1);
+  expect(explanation[0]!.textContent).not.toMatch(/\bfix/i);
+});
+
+test('the sheet does not say Commodore is ready while a dock is behind the latest version', async () => {
+  docks = [dock('home', 'claude', 'missing'), behind()];
+  installReply = () => {
+    docks = [ok('home', 'claude'), behind()];
+    return json({ state: 'ok' });
+  };
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  const home = await section(dialog, 'Home');
+  fireEvent.click(within(home).getByRole('button', { name: 'Install' }));
+  await waitFor(() => expect(within(home).getByText('Up to date')).toBeTruthy());
+  expect(dialog.textContent).not.toContain('Commodore is ready.');
+});
+
+test('a missing dock and a dock behind the latest version each get their own explanation and button', async () => {
+  docks = [dock('work', 'claude', 'missing'), behind()];
+  render(<CommodoreBadge />);
+  expect(await screen.findByRole('button', { name: /commodore not installed/i })).toBeTruthy();
+  const work = await section(await openSheet(), 'Work');
+  expect(paragraphs(work, /Claude Code/, /Install/)).toHaveLength(1);
+  expect(paragraphs(work, /3\.8\.1/)).toHaveLength(1);
+  expect(install()).toHaveLength(1);
+  expect(updateButtons()).toHaveLength(1);
+});
+
+test('Update on a dock behind the latest version says once what running ships keep, then the dock is up to date and the badge goes', async () => {
+  docks = [behind()];
+  installReply = () => {
+    docks = [ok('work', 'codex')];
+    return json({ state: 'ok', version: '3.8.1' });
+  };
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'Update' }));
+  await waitFor(() => expect(posts).toEqual([{ fleet: 'work', harness: 'codex', action: 'update' }]));
+  await waitFor(() => expect(times(dialog, KEEP)).toBe(1));
+  expect(times(dialog, LATER)).toBe(1);
+  expect(within(dialog).getByText('Up to date')).toBeTruthy();
+  expect(updateButtons()).toHaveLength(0);
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  await waitFor(() => expect(update()).toBeNull());
+});
+
+test('a loose copy gets Switch to plugin and no version arrow, even beside a dock that is behind the same latest version', async () => {
+  docks = [{ ...looseDock('home', 'claude'), latest: '3.8.1' }, behind()];
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  const home = await section(dialog, 'Home');
+  const work = await section(dialog, 'Work');
+  expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
+  expect(within(home).getByRole('button', { name: 'Switch to plugin' })).toBeTruthy();
+  expect(within(home).queryByRole('button', { name: 'Update' })).toBeNull();
+  expect(home.textContent).not.toMatch(/→|3\.8\.1/);
+});
+
+test('an Update that leaves the dock behind shows the commands to run by hand, and says nothing about running ships or being up to date', async () => {
+  const command = 'codex plugin marketplace upgrade jbuffinskills';
+  docks = [behind()];
+  installReply = () => json({ state: 'update-available', installed: '3.8.0', latest: '3.8.1', commands: [command] });
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'Update' }));
+  expect(await within(dialog).findByText(command, { selector: 'code.commodore-command' })).toBeTruthy();
+  expect(dialog.textContent).toContain('behind the latest version, 3.8.1');
+  expect(dialog.textContent).not.toContain(KEEP);
+  expect(within(dialog).queryByText('Up to date')).toBeNull();
+  expect(updateButtons()).toHaveLength(1);
+});
+
+test('version strings with markup in them show as text', async () => {
+  docks = [dock('work', 'codex', 'update-available', { installed: '3.8.0<b>old</b>', latest: '3.8.1<b>new</b>' })];
+  render(<CommodoreBadge />);
+  const dialog = await openSheet();
+  expect(await within(dialog).findByText('Update available: 3.8.0<b>old</b> → 3.8.1<b>new</b>')).toBeTruthy();
+  expect(dialog.querySelector('b')).toBeNull();
+});
+
+test('the message to AdmiralBot names a dock that is behind the latest version', async () => {
+  docks = [outdated, behind('work', 'claude')];
+  render(<CommodoreBadge />);
+  const { text } = await askTheBot();
+  expect(text).toMatch(/^Fix Commodore on this fleet:/);
+  expect(text).toContain('Claude Code');
 });
 
 test('loose docks are explained once per fleet, however many docks the explanation covers', async () => {
@@ -363,6 +468,68 @@ test('while a fix runs the status is read every few seconds, and the finished ro
     expect(screen.getByRole('region', { name: 'Home' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Work' })).toBeNull();
   }));
+
+test("only AdmiralBot's clean Update says what running ships keep, not one with a warning and not an Install", () =>
+  withClock(async () => {
+    const started = '2026-12-09T23:00:00Z';
+    const fix = (action: Fix['action'], extra: Partial<Fix> = {}): Fix => ({ state: 'running', action, by: 'AdmiralBot', started, ...extra });
+    const done = (action: Fix['action'], extra: Partial<Fix> = {}) => fix(action, { state: 'done', finished: '2026-12-09T23:01:00Z', ...extra });
+    docks = [
+      { ...behind('work', 'codex'), fix: fix('update') },
+      { ...outdated, harness: 'claude', fix: fix('update') },
+      { ...dock('work', 'copilot', 'missing'), fix: fix('install') },
+    ];
+    render(<CommodoreBadge />);
+    await vi.advanceTimersByTimeAsync(100);
+    fireEvent.click(screen.getByRole('button', { name: /commodore not installed/i }));
+    await vi.advanceTimersByTimeAsync(100);
+    docks = [
+      { ...ok('work', 'codex'), fix: done('update') },
+      { ...ok('work', 'claude'), fix: done('update', { message: 'auto-update could not be turned on' }) },
+      { ...ok('work', 'copilot'), fix: done('install') },
+    ];
+    await vi.advanceTimersByTimeAsync(10_000);
+    const work = screen.getByRole('region', { name: 'Work' });
+    expect(within(work).getAllByText('Fixed')).toHaveLength(3);
+    expect(times(work, KEEP)).toBe(1);
+    expect(times(work, LATER)).toBe(1);
+  }));
+
+test.each([
+  ['done', 'install', 'Fixed'],
+  ['failed', 'update', "AdmiralBot couldn't fix this"],
+] as const)('a %s %s by AdmiralBot that leaves the dock behind still shows how it went', async (state, action, lead) => {
+  const fix: Fix = { state, action, by: 'AdmiralBot', started: '2026-12-09T23:00:00Z', finished: '2026-12-09T23:01:00Z', code: state === 'failed' ? 'command-failed' : undefined, message: state === 'failed' ? 'codex plugin add: exit status 1' : undefined };
+  docks = [{ ...behind(), fix }];
+  render(<CommodoreBadge />);
+  const work = await section(await openSheet(), 'Work');
+  expect(within(work).getByText(lead)).toBeTruthy();
+  expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
+  expect(work.textContent).not.toContain(KEEP);
+});
+
+test('a done Update on a dock that a later release has left behind offers Update again, with no success to contradict it', async () => {
+  docks = [dock('work', 'codex', 'update-available', { installed: '3.8.1', latest: '3.8.2', fix: { state: 'done', action: 'update', by: 'AdmiralBot', started: '2026-12-09T23:00:00Z', finished: '2026-12-09T23:01:00Z' } })];
+  render(<CommodoreBadge />);
+  const work = await section(await openSheet(), 'Work');
+  expect(within(work).getByText('Update available: 3.8.1 → 3.8.2')).toBeTruthy();
+  expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
+  expect(within(work).queryByText('Fixed')).toBeNull();
+  expect(work.textContent).not.toContain('Commodore is updated');
+  expect(work.textContent).not.toContain(KEEP);
+});
+
+test('a finished switch on a dock that is behind still says where the loose copies are and how to undo it, beside Update', async () => {
+  const backup = '/home/fake-engineer/.admiral/commodore-backup/work-codex/20261209T231500Z';
+  const undo = `mv ${backup}/identity-skills/commodore /home/fake-engineer/.codex/skills/`;
+  docks = [{ ...behind(), fix: { state: 'done', action: 'switch', by: 'engineer', started: '2026-12-09T23:00:00Z', finished: '2026-12-09T23:01:00Z', backup, steps: [undo] } }];
+  render(<CommodoreBadge />);
+  const work = await section(await openSheet(), 'Work');
+  expect(within(work).getByText('Fixed')).toBeTruthy();
+  expect(within(work).getByText(backup)).toBeTruthy();
+  expect(within(work).getByText(undo)).toBeTruthy();
+  expect(within(work).getByRole('button', { name: 'Update' })).toBeTruthy();
+});
 
 test('a finished switch says where the loose copies are and how to undo it', async () => {
   const backup = '/home/fake-engineer/.admiral/commodore-backup/home-claude/20261209T231500Z';

@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
-import { boatReceived, chip, launchCrew, launchShip, line, appendLines, received, rowLink, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
+import { spawnSync } from 'node:child_process';
+import { askBoat, boatAskResolved, boatOf, boatReceived, boatSessionId, boatUIServerCalls, chip, launchCrew, launchShip, line, appendLines, received, releaseBoat, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
 
 const button = (page: Page, name: string) => viewPanel(page).getByRole('button', { name, exact: true });
 const terminalCard = (page: Page) => viewPanel(page).getByText('Answer this in the terminal');
@@ -137,4 +138,69 @@ test('a ship that needs you only for its crew has no card, and the asking boat\'
   await expect.poll(() => boatReceived(admiral, ship, 'mate')).toBe('1');
   await expect(button(page, 'Allow once')).toHaveCount(0);
   expect(received(admiral, ship)).toBe('');
+});
+
+test('a Codex crew boat\'s question reaches an answer card for that boat, through its own app-server', async ({ page, admiral }) => {
+  // The launch wrapper waits a fixed time for the fake app-server's socket; a cold python3 start must not spend it.
+  const python = spawnSync('python3', ['-c', 'import os, socket'], { encoding: 'utf8' });
+  expect(python.status, python.stderr).toBe(0);
+  seedFleets(admiral, { live: true, codexEnv: { FAKE_APP_SERVER: 'protocol' } });
+  await admiral.start({ env: withFakeGh(admiral) });
+  const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste'] });
+  setState(admiral, ship, 'working');
+  await launchCrew(admiral, ship, 'scout', 'reviewer', ['bracketedpaste'], { harness: 'codex' });
+
+  await seedCodexBoatTranscript(admiral, ship, 'scout');
+  askBoat(admiral, ship, 'scout', [{ id: 'harbor', header: 'Harbor', question: 'Which harbor?', isSecret: false, options: [{ label: 'Lisbon', description: '' }, { label: 'Bergen', description: '' }] }]);
+  await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('needs_you');
+  await open(page, admiral, ship);
+
+  await expect(chip(page, /reviewer/)).toBeVisible();
+  await expect(button(page, 'Lisbon')).toHaveCount(0);
+  await expect(terminalCard(page)).toHaveCount(0);
+
+  await chip(page, /reviewer/).tap();
+  await expect(button(page, 'Bergen')).toBeVisible();
+  await button(page, 'Lisbon').tap();
+  await expect.poll(() => boatReceived(admiral, ship, 'scout')).toBe('1');
+  await expect.poll(() => boatAskResolved(admiral, ship, 'scout')).toBe(true);
+  await expect(button(page, 'Lisbon')).toHaveCount(0);
+  await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('underway');
+  expect(received(admiral, ship)).toBe('');
+});
+
+test('a Copilot crew boat\'s question reaches an answer card for that boat, and it runs behind its own ui-server', async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true, copilotEnv: { FAKE_UI_SERVER: 'protocol' } });
+  await admiral.start({ env: withFakeGh(admiral) });
+  const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste'] });
+  setState(admiral, ship, 'working');
+  const hook = (event: string, extra: object) => `copilothook ${event} ${JSON.stringify({ cwd: '.', hook_event_name: event, ...extra })}`;
+  const askUser = { toolName: 'ask_user', toolCallId: 'fake-ask-call', toolArgs: {} };
+  await launchCrew(admiral, ship, 'scout', 'reviewer', [
+    'record',
+    'ask Which harbor?|Lisbon|Bergen',
+    hook('preToolUse', askUser),
+    hook('notification', { notification_type: 'elicitation_dialog', title: 'Input needed', message: 'Information requested' }),
+    'wait done',
+    hook('postToolUse', askUser),
+  ], { harness: 'copilot' });
+  await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('needs_you');
+  await open(page, admiral, ship);
+
+  await expect(chip(page, /reviewer/)).toBeVisible();
+  await expect(button(page, 'Lisbon')).toHaveCount(0);
+  await expect(terminalCard(page)).toHaveCount(0);
+
+  await chip(page, /reviewer/).tap();
+  await expect(button(page, 'Lisbon')).toBeVisible();
+  await button(page, 'Bergen').tap();
+  await expect.poll(() => boatReceived(admiral, ship, 'scout')).toBe('\x1b[B\r');
+  releaseBoat(admiral, ship, 'scout');
+  await expect.poll(async () => (await boatOf(admiral, ship, 'scout'))?.status).toBe('underway');
+  await expect(button(page, 'Lisbon')).toHaveCount(0);
+  expect(received(admiral, ship)).toBe('');
+
+  // The boat's observer attached to the boat's own server, for the boat's own session.
+  const sid = boatSessionId(admiral, ship, 'scout');
+  await expect.poll(() => boatUIServerCalls(admiral, ship, 'scout')).toEqual(expect.arrayContaining(['connect', `session.resume ${sid}`]));
 });

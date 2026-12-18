@@ -16,10 +16,10 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
@@ -42,6 +42,19 @@ type wakeRig struct {
 	resources             []string // the moored record's resources
 }
 
+// wakeClaudeScript is the fake claude of a wakeRig, recording each start under rec.
+func wakeClaudeScript(rec string) string {
+	// It waits for content in "exit": a writer creates the file empty first, and an empty status is not a clean exit.
+	return `#!/bin/sh
+case "$1" in --version) echo "2.1.300 (Claude Code)"; exit 0;; esac
+n=1; while ! mkdir "` + rec + `/slot-$n" 2>/dev/null; do n=$((n+1)); done
+env > "` + rec + `/env-$n.tmp" && mv "` + rec + `/env-$n.tmp" "` + rec + `/env-$n"
+printf '%s\0' "$@" > "` + rec + `/argv-$n.tmp" && mv "` + rec + `/argv-$n.tmp" "` + rec + `/argv-$n"
+while [ ! -s "` + rec + `/exit" ]; do sleep 0.1; done
+exit "$(cat "` + rec + `/exit")"
+`
+}
+
 func newWakeRig(t *testing.T, maxShips int) *wakeRig {
 	t.Helper()
 	if testing.Short() {
@@ -58,18 +71,7 @@ func newWakeRig(t *testing.T, maxShips int) *wakeRig {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(rec, "fake-claude")
-	// It waits for content in "exit": a writer creates the file empty first, and an empty status is not a clean exit.
-	script := `#!/bin/sh
-case "$1" in --version) echo "2.1.300 (Claude Code)"; exit 0;; esac
-n=1; while [ -e "` + rec + `/argv-$n" ]; do n=$((n+1)); done
-env > "` + rec + `/env-$n.tmp" && mv "` + rec + `/env-$n.tmp" "` + rec + `/env-$n"
-printf '%s\0' "$@" > "` + rec + `/argv-$n.tmp" && mv "` + rec + `/argv-$n.tmp" "` + rec + `/argv-$n"
-while [ ! -s "` + rec + `/exit" ]; do sleep 0.1; done
-exit "$(cat "` + rec + `/exit")"
-`
-	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, wakeClaudeScript(rec))
 	root := t.TempDir()
 	checkout := filepath.Join(root, "widgets")
 	if err := os.MkdirAll(filepath.Join(checkout, ".git"), 0o755); err != nil {
@@ -103,10 +105,9 @@ exit "$(cat "` + rec + `/exit")"
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() }) // its settle timer must not write after the test
-	w := outcomes.New(filepath.Join(home, "outcomes"), t.Logf)
-	t.Cleanup(w.Close)
+	w := newOutcomes(t, home)
 	r = &wakeRig{home: home, checkout: checkout, rec: rec, entered: make(chan struct{}), ctx: ctx, resources: []string{"phone"}}
-	r.s = &Service{Host: h, State: st, Hub: server.NewHub(), Outcomes: w,
+	r.s = &Service{RiskAccepted: acceptAll, Host: h, State: st, Hub: server.NewHub(), Outcomes: w,
 		Launcher: &launcher.Launcher{Home: home, Tmux: tmux, Socket: sock, Ops: sessionhost.OpenAt(tmux, sock), Config: func() *config.Config { return cfg }},
 		Orders:   stubOrder{},
 		Reserve: func(names []string) (func(), string, string) {
@@ -356,7 +357,7 @@ func TestASecondWakeWhileOneIsInProgressAnswers409(t *testing.T) {
 // exit lets the woken harness end with the status; the Service's own loop then observes it.
 func (r *wakeRig) exit(t *testing.T, status string) {
 	t.Helper()
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte(status), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +397,7 @@ func TestAWokenShipThatEndsWithNoPRLeavesNoRecordAndLogsHowTheRoundEnded(t *test
 				}
 			}
 			r.exit(t, c.status)
-			// logged closes the outcome log, so wait for the ship's end first: the sail-off is the ship leaving tmux,
+			// logged sees only what is queued, so wait for the ship's end first: the sail-off is the ship leaving tmux,
 			// an anchor the `ended` marker, which the log writes after the round's record.
 			waitUntil(t, "the ship's end", func() bool {
 				_ = r.s.Host.Sync(context.Background())

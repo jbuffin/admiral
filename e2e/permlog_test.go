@@ -19,28 +19,36 @@ const (
 	permStop2 = `{"hook_event_name":"Stop","background_tasks":[]}`
 )
 
-// permWorld has fleet "cl" playing, once released, a Claude prompt allowed and then one refused, and fleet "co" playing three
-// Copilot prompts answered by a person, the assisted reviewer and the unattended fallback.
+// permWorld has fleet "cl" playing, once released, a Claude prompt allowed and then one refused (its Codex boats instead run one
+// prompt's hook), and fleet "co" playing three Copilot prompts answered by a person, the assisted reviewer and the unattended fallback.
 func permWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
 	cues := map[string][]string{
 		"cl": {"hook working", "wait go0", "event PermissionRequest " + permAsk, "wait go1", "event PostToolUse " + permRan,
 			"event PermissionRequest " + permAsk2, "wait go2", "event Stop " + permStop2},
+		// Codex takes its hooks on its command line, where the fake's event cue does not read them, so the hook runs itself.
+		"codex": {"hook working", "wait go0", "sh printf '%s' '" + permAsk + "' | admiral hook PermissionRequest"},
 		"co": {"hook working", "permission human_response gh pr checks 12", "permission assisted_approval ls -la",
 			"permission unattended_fallback git push origin main", `copilothook agentStop {"hook_event_name":"agentStop"}`},
 	}
-	fleets := map[string]any{}
-	for key, lines := range cues {
+	cue := func(key string) string {
 		path := filepath.Join(w.root, "cue-"+key)
-		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(strings.Join(cues[key], "\n")+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		return path
+	}
+	codexEnv := w.harnessEnv()
+	codexEnv["FAKE_CUE"], codexEnv["CODEX_HOME"] = cue("codex"), filepath.Join(w.root, "codex-home")
+	fleets := map[string]any{}
+	for _, key := range []string{"cl", "co"} {
 		env := w.harnessEnv()
-		env["FAKE_CUE"] = path
+		env["FAKE_CUE"] = cue(key)
 		env["COPILOT_HOME"] = filepath.Join(w.root, "copilot-"+key)
 		dock := func(h string) map[string]any { return map[string]any{"executable": w.fakeExe(h), "env": env} }
-		fleets[key] = map[string]any{"name": key, "search_roots": []string{w.work}, "claude": dock("claude"), "copilot": dock("copilot")}
+		fleets[key] = map[string]any{"name": key, "search_roots": []string{w.work}, "claude": dock("claude"), "copilot": dock("copilot"),
+			"codex": map[string]any{"executable": w.fakeExe("codex"), "env": codexEnv}}
 	}
 	b, err := json.Marshal(map[string]any{"version": 1, "fleets": fleets})
 	if err != nil {
@@ -80,6 +88,7 @@ func TestPermissionLog_RecordsEachPromptOfAShipAndItsCrewWithWhoAnswered(t *test
 	w.waitFile(ship.Session, "recorded")
 	w.waitPaneWorking(shipPaneOf(w, ship.Session))
 	w.crewBoat(ship.Session, "scout", "claude")
+	w.crewBoat(ship.Session, "mate", "codex")
 	for _, d := range []string{ship.Session, ship.Session + "/crew/scout"} {
 		touch(t, filepath.Join(w.rec, d, "go0"))
 	}
@@ -96,6 +105,12 @@ func TestPermissionLog_RecordsEachPromptOfAShipAndItsCrewWithWhoAnswered(t *test
 	w.waitPrompts(ship.Session, 2)
 	for _, d := range []string{ship.Session, ship.Session + "/crew/scout"} {
 		touch(t, filepath.Join(w.rec, d, "go2"))
+	}
+	// Admiral's server logs a Codex boat's asks, with who answered, so its hook must add none of its own.
+	touch(t, filepath.Join(w.rec, ship.Session, "crew", "mate", "go0"))
+	w.waitFile(ship.Session+"/crew/mate", "sh-done")
+	if out := w.waitFile(ship.Session+"/crew/mate", "sh-status"); strings.TrimSpace(out) != "0" {
+		t.Fatalf("the Codex boat's permission hook exited %q: %s", out, w.waitFile(ship.Session+"/crew/mate", "sh-out"))
 	}
 	recs := w.waitPrompts(ship.Session, 4)
 
@@ -123,6 +138,11 @@ func TestPermissionLog_RecordsEachPromptOfAShipAndItsCrewWithWhoAnswered(t *test
 		}
 		if r.Ship != ship.Session || r.Harness != "claude" || r.Fleet != "cl" || r.Repo != w.repoKeyOf("perms") || r.Call.Kind != "shell" {
 			t.Errorf("%q: %+v", c.key, r)
+		}
+	}
+	for _, r := range recs {
+		if r.Crew == "mate" {
+			t.Errorf("the Codex boat's hook logged %+v", r)
 		}
 	}
 	if s := byKey["|gh pr view 7"].Call.Suggestions; !strings.Contains(string(s), "gh pr view:*") {
@@ -154,6 +174,20 @@ func TestPermissionLog_RecordsEachPromptOfAShipAndItsCrewWithWhoAnswered(t *test
 		}
 		if ids := recs[0].Call.Identifiers; len(ids) != 1 || ids[0] != "gh" {
 			t.Errorf("the person's prompt has identifiers %v", ids)
+		}
+
+		// A Copilot boat plays the same prompts, and each names its answerer and the boat.
+		// Two fleet servers each have a pane of that number.
+		w.on(co.Session).crewBoat(co.Session, "hand", "copilot")
+		boat := w.waitPrompts(co.Session, 2*len(want))[len(want):]
+		if len(boat) != len(want) {
+			t.Fatalf("the boat's prompts: %+v", boat)
+		}
+		for i, c := range want {
+			r := boat[i]
+			if r.Crew != "hand" || r.Call.Command != c.cmd || r.Answer != c.ans || r.By != c.by || r.Harness != "copilot" {
+				t.Errorf("the boat's prompt %d: %+v, want %q %s by %s", i, r, c.cmd, c.ans, c.by)
+			}
 		}
 	})
 }

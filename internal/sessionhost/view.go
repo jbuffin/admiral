@@ -353,11 +353,11 @@ func (h *tmuxHost) Join(ctx context.Context, id PaneID) (View, error) {
 	if err != nil {
 		return nil, err
 	}
-	found, err := server.display(ctx, PaneTarget(pane), "#{window_id}|#{session_id}|#{session_name}")
+	found, err := server.display(ctx, PaneTarget(pane), "#{window_id}"+sep+"#{session_id}"+sep+"#{session_name}")
 	if err != nil {
 		return nil, h.whileLost(socket, err)
 	}
-	f := strings.SplitN(found, "|", 3)
+	f := strings.SplitN(found, sep, 3)
 	if len(f) != 3 {
 		return nil, fmt.Errorf("sessionhost: tmux said %q of pane %s", found, pane)
 	}

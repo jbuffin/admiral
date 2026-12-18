@@ -19,6 +19,7 @@ import (
 	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/ships"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const ghScript = `[ -z "$FAKEGH_ALIVE" ] || exec 3>"$FAKEGH_ALIVE"
@@ -83,7 +84,7 @@ func TestMain(m *testing.M) {
 	if _, err := os.Stat(shell); err != nil {
 		shell = "/bin/sh"
 	}
-	if err := os.WriteFile(ghPath, []byte("#!"+shell+"\n"+ghScript), 0o755); err != nil {
+	if err := testexe.WriteFile(ghPath, "#!"+shell+"\n"+ghScript); err != nil {
 		log.Fatal(err)
 	}
 	code := m.Run()

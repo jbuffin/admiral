@@ -103,7 +103,7 @@ func (r *sender) restarted(t *testing.T) *sender {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	again := &sender{mooredFixture: &mooredFixture{home: r.home, s: &Service{Host: r.s.Host, Launcher: r.s.Launcher,
+	again := &sender{mooredFixture: &mooredFixture{home: r.home, s: &Service{RiskAccepted: acceptAll, Host: r.s.Host, Launcher: r.s.Launcher,
 		State: st, Hub: r.s.Hub, Outcomes: r.s.Outcomes, MergeGuard: r.s.MergeGuard, GitHub: r.s.GitHub}}, orders: r.orders, there: r.there}
 	again.wire()
 	return again

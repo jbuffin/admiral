@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -117,8 +118,8 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	case o[sessionhost.OptReturning] != "":
 		writeError(w, http.StatusConflict, "ship "+session+" is returning to port: it cannot also be handed to Commodore")
 		return
-	case handNotClaude(session, o["harness"]) != "":
-		writeError(w, http.StatusConflict, handNotClaude(session, o["harness"]))
+	case handHarnessRefusal(session, o["harness"]) != "":
+		writeError(w, http.StatusConflict, handHarnessRefusal(session, o["harness"]))
 		return
 	case s.handNoCommodore(o["fleet"], o["harness"], o["dir"]) != "":
 		writeError(w, http.StatusConflict, s.handNoCommodore(o["fleet"], o["harness"], o["dir"]))
@@ -136,7 +137,18 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	}
 	id, bound := s.conversationOf(sess)
 	if !bound {
-		writeError(w, http.StatusConflict, "ship "+session+" has no conversation Admiral can resume: its session id does not match its start command")
+		why := "has no conversation Admiral can resume: its session id does not match its start command"
+		if o["harness"] == "codex" {
+			why = "cannot be resumed: Admiral can't tell which conversation is its own"
+			if s.codexUnprompted(sess) {
+				why = "has no conversation to resume yet: Codex keeps none before its first prompt"
+			}
+		}
+		writeError(w, http.StatusConflict, "ship "+session+" "+why)
+		return
+	}
+	if lerr := s.riskRefusal(launcher.Request{Fleet: o["fleet"], Harness: o["harness"]}); lerr != nil {
+		writeJSON(w, lerr.Status, lerr.Body())
 		return
 	}
 	dir, ok := s.handDir(session)
@@ -169,12 +181,12 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{"handing": true})
 }
 
-// handNotClaude is why a ship cannot be handed because of its harness, or "".
-func handNotClaude(session, harness string) string {
-	if harness == "claude" {
+// handHarnessRefusal is why a ship cannot be handed because of its harness, or "".
+func handHarnessRefusal(session, harness string) string {
+	if harness == "claude" || harness == "copilot" || harness == "codex" {
 		return ""
 	}
-	return "ship " + session + " runs on " + harness + ": only a Claude ship can be handed to Commodore"
+	return "ship " + session + " runs on " + harness + ": only a Claude, Copilot or Codex ship can be handed to Commodore"
 }
 
 // handNoCommodore is why a ship cannot be handed because its dock has no Commodore a relaunch could use, or "".
@@ -229,10 +241,10 @@ func checkHandText(text string) string {
 	return ""
 }
 
-// conversationOf is the id of the Claude conversation the ship's start command gave it; the pane's transcript option
+// conversationOf is the id of the conversation the ship's start command gave it; the pane's transcript option
 // alone is not trusted, since the pane can write it.
 func (s *Service) conversationOf(sess sessionhost.Session) (string, bool) {
-	_, _, id, ok := s.conversationBinding(sess, "claude")
+	_, _, id, ok := s.conversationBinding(sess, sess.Options["harness"])
 	return id, ok
 }
 
@@ -469,7 +481,7 @@ func (s *Service) waitGone(name string) bool {
 func readRefLine(file string) (line, why string) {
 	defer os.Remove(file)
 	// O_NOFOLLOW and Fstat on the open file, so a link swapped in after a check is not followed; O_NONBLOCK so a pipe cannot hang the read.
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := fsguard.OpenNoFollow(file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", noRefFile
 	}

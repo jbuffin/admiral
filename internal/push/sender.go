@@ -35,12 +35,17 @@ type SenderConfig struct {
 	// Timeout bounds each request to a push service.
 	Timeout time.Duration
 	Now     func() time.Time
+	// AfterFunc starts the timer that ends a request after Timeout; nil means time.AfterFunc.
+	AfterFunc func(time.Duration, func()) (stop func())
 	// CloseGrace bounds how long Close waits for sends before it cancels them.
 	CloseGrace time.Duration
 }
 
 // pushTTL is how long a push service holds a message for an offline device: a stale question is noise.
 const pushTTL = 3600
+
+// errTimedOut ends a request that ran past the sender's Timeout.
+var errTimedOut = errors.New("no answer within the timeout")
 
 // Sender is the Sink for the Push outcome: it encrypts each event for every subscription and posts it, off the caller's goroutine.
 type Sender struct {
@@ -66,6 +71,12 @@ func NewSender(cfg SenderConfig) *Sender {
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
+	}
+	if cfg.AfterFunc == nil {
+		cfg.AfterFunc = func(d time.Duration, f func()) func() {
+			t := time.AfterFunc(d, f)
+			return func() { t.Stop() }
+		}
 	}
 	s := &Sender{cfg: cfg, queue: make(chan Decided, cfg.Queue)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
@@ -174,8 +185,10 @@ func (s *Sender) send(t Target, payload []byte) {
 		log.Printf("push: not sent to %s: %v", host, bare(err))
 		return
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, s.cfg.Timeout)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(s.ctx)
+	defer cancel(nil)
+	stop := s.cfg.AfterFunc(s.cfg.Timeout, func() { cancel(errTimedOut) })
+	defer stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.Endpoint, bytes.NewReader(sealed))
 	if err != nil {
 		log.Printf("push: not sent to %s: %v", host, bare(err))
@@ -188,6 +201,9 @@ func (s *Sender) send(t Target, payload []byte) {
 	req.Header.Set("Urgency", "high")
 	resp, err := s.cfg.Client.Do(req)
 	if err != nil {
+		if errors.Is(context.Cause(ctx), errTimedOut) {
+			err = errTimedOut
+		}
 		log.Printf("push: not sent to %s: %v", host, bare(err))
 		return
 	}

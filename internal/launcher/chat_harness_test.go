@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // A chat on a harness that is offered but has no launch of its own is refused at launch, creating nothing.
@@ -19,9 +20,7 @@ func TestStartChatRefusesAnOfferedHarnessWithNoLaunchOfItsOwn(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	exe := filepath.Join(root, unlaunchableHarness)
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, exe, "#!/bin/sh\nexit 0\n")
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{root},
 		Chat:      config.ChatSettings{Harness: unlaunchableHarness},
 		Harnesses: []config.Harness{{Name: unlaunchableHarness, Executable: exe, Found: true}}}}}

@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/brief"
 	"github.com/jbuffin/admiral/internal/chatlog"
 	"github.com/jbuffin/admiral/internal/ledger"
+	"github.com/jbuffin/admiral/internal/riskaccept"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -40,6 +41,7 @@ func Hook(args []string, std IO) error {
 			_, _ = io.WriteString(std.Out, context)
 		}
 	}
+	writeShipNote(args[0], std.Out)
 	if pane == "" {
 		return nil
 	}
@@ -49,6 +51,10 @@ func Hook(args []string, std IO) error {
 	now := time.Now().UTC()
 	own := sessionhost.ActivityOptions(now)
 	var later []sessionhost.PaneBatch
+	// Only Copilot names this event and sets the variable; a risk acceptance records the version.
+	if v := riskaccept.Semver(os.Getenv("COPILOT_CLI_BINARY_VERSION")); v != "" && args[0] == "sessionStart" {
+		own = append(own, set(sessionhost.CopilotVersionOption, v)...)
+	}
 	if valid {
 		w := hookDecision(args[0], p)
 		mon, held := monitorCall(pane, args[0], p)
@@ -64,13 +70,14 @@ func Hook(args []string, std IO) error {
 		if w.state != "" {
 			own = append(own, sessionhost.StateOptions(w.reason, w.ifUnset, w.state)...)
 			own = append(own, unset(crewHeldOption)...)
+			own = append(own, unset(sessionhost.CrewDoneOption)...)
 		}
 		if w.crewHeld {
 			own = append(own, set(crewHeldOption, "1")...)
 		}
 		if w.flagLead != "" {
 			later = append(later, sessionhost.PaneBatch{Pane: sessionhost.PaneID(w.flagLead),
-				Options: append(sessionhost.StateOptions(stopWrite.reason, stopWrite.ifUnset, stopWrite.state), unset(crewHeldOption)...)})
+				Options: slices.Concat(sessionhost.StateOptions(stopWrite.reason, stopWrite.ifUnset, stopWrite.state), unset(crewHeldOption), set(sessionhost.CrewDoneOption, "1"))})
 		}
 		later = append(later, sessionhost.PaneBatch{Pane: id, Options: slices.Concat(mon,
 			subagentCall(pane, args[0], p, now),
@@ -710,6 +717,26 @@ func chatContext(event, home, fleet string) string {
 		return ""
 	}
 	return string(raw) + "\n"
+}
+
+// writeShipNote gives a Codex or Copilot ship its ship note at its existing SessionStart command, so Codex's hook trust holds.
+func writeShipNote(event string, w io.Writer) {
+	// Both chat variables, since a chat that inherits a ship's ADMIRAL_SHIP is still a chat.
+	if os.Getenv("ADMIRAL_CHAT_HARNESS") != "" || os.Getenv("ADMIRAL_CHAT_FLEET") != "" ||
+		(event != "sessionStart" && event != "SessionStart") {
+		return
+	}
+	note := shipNoteText()
+	switch {
+	case note == "":
+	case event == "SessionStart":
+		writeSessionStartContext(w, note)
+	default:
+		// Only Copilot spells the event this way, and it reads a top-level key.
+		if raw, err := json.Marshal(map[string]string{"additionalContext": note}); err == nil {
+			_, _ = fmt.Fprintln(w, string(raw))
+		}
+	}
 }
 
 // preCompactText asks a compaction to keep the instructions, open commitments and open notes; "" when the files are missing or unreadable.

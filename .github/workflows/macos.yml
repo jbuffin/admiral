@@ -1,21 +1,26 @@
 name: macOS
 
-# The full check on macOS: build, lint, every unit test and the e2e suites
-# (Go e2e with the packaging checks, and the @critical browser flows). It runs
-# on every push to main, alongside CI, so a test that leans on the engineer's
-# Mac fails on the commit that brought it in; the release calls it before
-# building, and it can be started from the Actions tab.
+# Everything that needs macOS, in two parallel jobs: build, lint and every unit
+# test, and the e2e suites (Go e2e with the packaging checks, and the @critical
+# browser journeys). It runs on every pull request and push to main; the release
+# calls it before building, and it can be started from the Actions tab.
 on:
+  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
   workflow_call:
 
+# A newer push to a PR cancels its run. Every other run, a release's included, goes to its end.
+concurrency:
+  group: macos-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  check:
+  macos-test:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,12 +38,45 @@ jobs:
       - run: make build
       - run: make lint
       - run: make test
+
+  macos-e2e:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: brew install tmux
+      - run: npm ci
+        working-directory: web
       - run: npx playwright install webkit
         working-directory: web
       - run: make e2e-critical
+      # A test that failed, then passed on a retry, gets a GitHub issue labeled flaky (docs/agents/testing.md).
+      # A fork's PR token cannot write issues. Filing never fails the job: the run's result is the tests'.
+      - if: always() && !github.event.pull_request.head.repo.fork
+        continue-on-error: true
+        run: sh scripts/flaky-issues.sh web/test-results/flaky.json macos
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-traces
           path: web/test-results/
+          if-no-files-found: ignore
+      # A passing run keeps only the slow-test list, for the near misses.
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: slow-tests-macos
+          path: web/test-results/slow-tests.txt
           if-no-files-found: ignore

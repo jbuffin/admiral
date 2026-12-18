@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/neutralgit"
 	"github.com/jbuffin/admiral/internal/promote"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const session = "calm-otter"
@@ -36,9 +37,7 @@ func write(t *testing.T, path, content string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, path, content)
 }
 
 func commit(t *testing.T, dir, file, content string) string {

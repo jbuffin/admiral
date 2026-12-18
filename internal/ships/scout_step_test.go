@@ -2,6 +2,7 @@ package ships
 
 import (
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,7 +29,7 @@ func scoutRig(t *testing.T, scout bool) *liveRig {
 	l := &liveRig{nextRig: &nextRig{wakeRig: r, mux: mux}, gh: &openGH{open: map[string]bool{livePR7: true}}, stamp: time.Now()}
 	r.s.GitHub = func(string) moor.GitHub { return l.gh }
 	r.s.baselineAll()
-	go r.s.Run(r.ctx)
+	tmuxtest.Go(t, r.s.Run)
 	return l
 }
 

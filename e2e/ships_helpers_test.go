@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ type world struct {
 	cue     string // FAKE_CUE
 	server  string // FAKE_APP_SERVER for the docks' env, when set
 	extra   []string
+	hostEnv []string // the host environment baseEnv starts from; nil means the test process's own
 	in      *fleetInst
 	// cloneRoot is the clone_root of the fleet a station world gets.
 	cloneRoot string
@@ -134,15 +136,22 @@ func (w *world) defaultSocket() string {
 
 func (w *world) sock() string { return filepath.Join(w.home, "tmux.sock") }
 
-// baseEnv's dropped list has a twin in web/e2e/shipEnv.ts; change both together.
+// baseEnv passes on no ADMIRAL_ variable of the host, only those set here or in extra. Its twin for Playwright is
+// cleanEnv in web/e2e/shipEnv.ts; change both together.
 func (w *world) baseEnv() []string {
+	host := w.hostEnv
+	if host == nil {
+		host = os.Environ()
+	}
 	env := []string{}
-	for _, kv := range os.Environ() {
+	for _, kv := range host {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "ADMIRAL_HOME", "ADMIRAL_SHIP", "ADMIRAL_REPORT", "ADMIRAL_SCOUT", "ADMIRAL_INBOX", "ADMIRAL_TMUX_SOCKET", "ADMIRAL_PANE", "ADMIRAL_SESSION_HOST", "HOME", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "XDG_CONFIG_HOME",
-			"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-			"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE":
+		case "HOME", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", "XDG_CONFIG_HOME",
+			"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_AUTO_COMPACT_WINDOW":
+			continue
+		}
+		if strings.HasPrefix(k, "ADMIRAL_") {
 			continue
 		}
 		env = append(env, kv)
@@ -242,6 +251,7 @@ func (w *world) restart() *fleetInst {
 func launchAdmiral(t *testing.T, home, listen string, env []string) *fleetInst {
 	t.Helper()
 	expectNoMigration(t, home)
+	acceptRisks(t, home)
 	return startWithRetry(t, listen, func(listen string) (*fleetInst, bool) { return launchAdmiralOnce(t, home, listen, env) })
 }
 
@@ -591,7 +601,7 @@ type record struct {
 	dir     string
 }
 
-// sessionArgvBase is a Claude Code or Copilot ship's argv without the `--session-id <uuid>` Admiral puts right after the fleet's own
+// sessionArgvBase is a Claude Code ship's argv without the `--session-id <uuid>` Admiral puts right after the fleet's own
 // args. The pair is stripped only there and only for a uuid, so one after `--` or one that is not a uuid still fails the exact match.
 func (r record) sessionArgvBase() []string {
 	if len(r.argv) > 2 && r.argv[1] == "--session-id" && uuidRe.MatchString(r.argv[2]) {
@@ -600,7 +610,32 @@ func (r record) sessionArgvBase() []string {
 	return r.argv
 }
 
-// codexTUIArgv is a Codex ship's argv past what `admiral codex-pane` puts first: `--remote
+// copilotArgvBase is a Copilot ship's argv without the `--session-id <uuid> --ui-server --port <n>` Admiral puts right after the
+// fleet's own first arg, all of which must be there.
+func (r record) copilotArgvBase(t *testing.T) []string {
+	t.Helper()
+	if len(r.argv) < 6 || !isObservedSession(r.argv[1:6]) {
+		t.Fatalf("copilot argv = %q, want --session-id <uuid> --ui-server --port <n> after the fleet's own args", r.argv)
+	}
+	return slices.Concat(r.argv[:1], r.argv[6:])
+}
+
+// boatArgvBase is a Copilot crew boat's argv without the --session-id and --ui-server Admiral puts right before the prompt.
+func (r record) boatArgvBase(t *testing.T) []string {
+	t.Helper()
+	n := len(r.argv)
+	if n < 7 || !isObservedSession(r.argv[n-6:n-1]) {
+		t.Fatalf("copilot argv = %q, want --session-id <uuid> --ui-server --port <n> right before the prompt", r.argv)
+	}
+	return slices.Concat(r.argv[:n-6], r.argv[n-1:])
+}
+
+func isObservedSession(f []string) bool {
+	port, err := strconv.Atoi(f[4])
+	return f[0] == "--session-id" && uuidRe.MatchString(f[1]) && f[2] == "--ui-server" && f[3] == "--port" && err == nil && port > 0 && port <= 65535
+}
+
+// codexTUIArgv is a Codex ship's or crew boat's argv past what `admiral codex-pane` puts first: `--remote
 // unix://<socket>` when its server came up, `--no-daemon` when it fell back to the plain TUI
 // (the fake's app-server exits at once unless FAKE_APP_SERVER=listen).
 func (r record) codexTUIArgv() []string {

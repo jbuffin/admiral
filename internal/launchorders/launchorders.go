@@ -11,8 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -39,13 +37,18 @@ type Service struct {
 	Resources func() []resources.State
 	// Installer runs Commodore's install and update; nil means the dock's own CLI.
 	Installer commodore.Installer
+	// Latest is the newest known version of the Commodore plugin, "" for none; nil means none.
+	Latest func() string
 	// FixDone is told each time a dock's fix has ended and the dock is free again.
 	FixDone func(fleet, harness string)
+	// StationOf is the paired station making a request, empty for any other caller.
+	StationOf func(*http.Request) string
 
 	installing sync.Mutex
 	running    map[string]bool       // harness and identity pairs with an install, update or fix in flight
 	fixes      map[string]*fixRecord // by fleet and harness: the last fix since Admiral started
 	switching  sync.Mutex            // docks share loose skill folders, so one switch moves at a time
+	using      sync.Mutex            // skill uses are read, changed and written whole
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
@@ -59,7 +62,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/launch-orders/commodore", s.serveCommodore)
 	mux.HandleFunc("GET /api/ships/{session}/skills", s.serveShipSkills)
 	mux.HandleFunc("GET /api/ships/{session}/crew/{name}/skills", s.serveShipSkills)
-	mux.HandleFunc("PUT /api/favorites", s.serveFavorites)
+	mux.HandleFunc("GET /api/skill-uses", s.serveSkillUses)
+	mux.HandleFunc("POST /api/skill-uses", s.serveRecordSkillUse)
 }
 
 // Connected sends nothing: the dialog asks when it opens.
@@ -313,17 +317,16 @@ func (s *Service) serveSkills(w http.ResponseWriter, r *http.Request) {
 	type skill struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
-		Favorite    bool   `json:"favorite"`
 	}
 	list := make([]skill, len(found))
 	for i, sk := range found {
-		list[i] = skill{sk.Name, sk.Description, slices.Contains(cfg.FavoriteSkills, sk.Name)}
+		list[i] = skill{sk.Name, sk.Description}
 	}
 	cmd := struct {
 		Found bool   `json:"found"`
 		Name  string `json:"name"`
 		answerState
-	}{answerState: detectAnswer(dock)}
+	}{answerState: detectAnswer(dock, "")} // no latest: the launch dialog never offers an update for being behind
 	cmd.Name, cmd.Found = skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
 	// FindCommodore answers "" when it finds nothing, so Name needs no reset.
 	writeJSON(w, http.StatusOK, map[string]any{"mark": skillindex.Mark(dock.Name), "skills": list, "commodore": cmd})
@@ -336,8 +339,8 @@ type answerState struct {
 	Path  string `json:"path,omitempty"`
 }
 
-func detectAnswer(d config.Harness) answerState {
-	l := detectLoose(d)
+func detectAnswer(d config.Harness, latest string) answerState {
+	l := detectLoose(d, latest)
 	if l.State.State != commodore.StateUnknownVersion {
 		l.Path = ""
 	}
@@ -363,9 +366,16 @@ type looseState struct {
 	Path  string `json:"path,omitempty"`
 }
 
-func detectLoose(d config.Harness) looseState {
+func detectLoose(d config.Harness, latest string) looseState {
 	c, detected := skillindex.LookupCommodore(d.Name, d.Environ(), "")
-	return looseState{State: commodore.StateOf(c, detected), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
+	return looseState{State: commodore.StateOf(c, detected, latest), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
+}
+
+func (s *Service) latest() string {
+	if s.Latest == nil {
+		return ""
+	}
+	return s.Latest()
 }
 
 func (s *Service) dockState(f config.Fleet, d config.Harness) dockState {
@@ -373,7 +383,7 @@ func (s *Service) dockState(f config.Fleet, d config.Harness) dockState {
 	fix := s.fix(f.Key, d.Name)
 	return dockState{
 		Fleet: f.Key, FleetName: f.Name, Harness: d.Name, Found: d.Found,
-		looseState: detectLoose(d),
+		looseState: detectLoose(d, s.latest()),
 		Fix:        fix,
 	}
 }
@@ -488,12 +498,14 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 
-	before := commodore.Detect(dock)
-	if action == commodore.Update && before.State != commodore.StateOutdated {
+	// Read once, so every answer to this request is judged against the same version.
+	latest := s.latest()
+	before := detectAnswer(dock, latest)
+	if action == commodore.Update && before.State.State != commodore.StateOutdated && before.State.State != commodore.StateUpdateAvailable {
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "Commodore is " + before.State + " here, so there is nothing to update",
+			"error": "Commodore is " + before.State.State + " here, so there is nothing to update",
 			"code":  codeNothingToUpdate,
-			"state": detectAnswer(dock),
+			"state": before,
 		})
 		return
 	}
@@ -504,7 +516,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	}
 	// The run finishes even if the client goes away, so a half-done install is not left behind.
 	out, err := installer.Run(context.WithoutCancel(r.Context()), dock, action)
-	done := commodoreDone{answerState: detectAnswer(dock), Version: commodore.Version(dock)}
+	done := commodoreDone{answerState: detectAnswer(dock, latest), Version: commodore.Version(dock)}
 	if errors.Is(err, commodore.ErrAutoUpdate) {
 		log.Printf("admiral: Commodore installed on %s/%s: %v", fleet.Key, dock.Name, err)
 		done.Warning = err.Error()
@@ -628,33 +640,6 @@ func (s *Service) serveCrew(w http.ResponseWriter, r *http.Request) {
 		return d
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"members": members, "warnings": orEmpty(res.Warnings), "errors": orEmpty(res.Errors)})
-}
-
-// The five-star limit is checked here so the refusal can say what to do.
-func (s *Service) serveFavorites(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Skills []string `json:"skills"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
-		return
-	}
-	skills := req.Skills
-	for i, n := range skills {
-		if n == "" || n != strings.TrimSpace(n) || slices.Contains(skills[:i], n) {
-			writeError(w, http.StatusBadRequest, "favorite skill names must be non-empty, trimmed and listed once, got "+strconv.Quote(n))
-			return
-		}
-	}
-	if len(skills) > config.MaxFavoriteSkills {
-		writeError(w, http.StatusBadRequest, "Unstar one first")
-		return
-	}
-	if err := s.Config.SetFavoriteSkills(skills); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"favorite_skills": s.Config.Current().FavoriteSkills})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

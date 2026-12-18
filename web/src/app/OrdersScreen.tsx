@@ -1,7 +1,8 @@
 import { Fragment } from 'preact';
 import { fleetAddress } from './fleetAddress';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { relayReason } from './stations';
+import { hasPairedStation, relayReason, stationName } from './stations';
+import { StationPill } from './StationPill';
 import { Button } from './Button';
 import { isExpanded, toggleExpanded } from './expandedParents';
 import { activeFleet, activeFleetAddress, activeFleetRef, fleetSearch, fleetSources } from './fleets';
@@ -20,14 +21,14 @@ import { sheetIssues } from './makeCampaign';
 import { Sheet } from './Sheet';
 import { LaunchForm, type OrderRef } from './LaunchDialog';
 import { sourcesForFleet } from './launchForm';
-import { boxState, type BoxState, chainGroupCanStack, chainGroupLine, checkedUrls, FOR_YOU, forYou, headerTime, groupRowActions, isIssueTab, issuesLabel, launchRef, newCampaignRefs, newCampaignSearch, selectableRows, selectAfterChoose, selection, orderRef, parentNote, refreshBusy, refreshedLine, refreshTarget, repoOptions, sourceName, stackGroupLine, stackLaunchRef, tabs, viewErrors, viewGroups, viewRows, type OrderRow, type SelectState, type ViewGroup } from './ordersView';
-import { linkSourceStack, refreshSource, sourceAddress } from './api';
+import { boxState, type BoxState, chainGroupCanStack, chainGroupLine, checkedUrls, defaultTab, defaultTarget, FOR_YOU, forYou, headerTime, groupRowActions, isIssueTab, issuesLabel, launchRef, newCampaignRefs, newCampaignSearch, openTab, selectableRows, selectAfterChoose, selection, orderRef, parentNote, refreshBusy, refreshedLine, refreshTarget, repoOptions, sourceName, stackGroupLine, stackLaunchRef, tabs, viewErrors, viewGroups, viewRows, type OrderRow, type SelectState, type ViewGroup } from './ordersView';
+import { linkSourceStack, refreshSource, setDefaultTab, sourceAddress } from './api';
 import { StackSheet } from './StackSheet';
 import { go, loc } from './router';
 import { emptyLine, surfaceById } from './surfaces';
 import { offlineStation, ships } from './shipsLink';
 import { useNow } from './useNow';
-import { shipPath } from './shipAddress';
+import { otherStation, shipPath } from './shipAddress';
 import type { SourceAddress } from './fleetAddress';
 
 /** The Needs you count the nav carries; zero for no fleet or no GitHub source. */
@@ -115,6 +116,9 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
   const folded = !!g && !parentGroup.open;
   const here = g ? `${plural(g.children.length, row.stackRow ? 'PR' : 'sub-issue')} here` : '';
   const whole = g ? stackGroupLine(g, phone) : null;
+  // Every ship carries a station once paired, so only another one is named.
+  const away = act?.kind === 'ship' && hasPairedStation() ? otherStation(act.ship) : undefined;
+  const gone = act?.kind === 'ship' && !!offlineStation(act.ship.station);
   const state = row.state ? <span class={`orow-state${row.needsYou ? ' needs' : ''}`}>{row.state}</span> : null;
   // A collapsed parent carries what its hidden children would show.
   const summary = folded ? (
@@ -152,9 +156,10 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
         {act.again && !offlineStation(act.ship.station) ? (
           <Button class="orow-again" label={act.again.kind === 'rereview' ? (row.stackRow ? 'Re-review stack' : 'Re-review') : act.again.kind === 'fix' ? fixLabel(act.ship) : 'Wake'} reason={relayReason(act.ship.station)} onClick={() => onAgain(act.ship, act.again!)} />
         ) : null}
-        <button type="button" class={`orow-pill${act.needsYou ? ' needs' : ''}`} aria-label={`${act.ship.name}, ${act.word}. Open ship`} onClick={() => go(shipPath(act.ship), fleetSearch.value)}>
+        <button type="button" class={`orow-pill${act.needsYou ? ' needs' : ''}`} aria-label={`${act.ship.name}, ${act.word}${away ? `, on ${stationName(away)}${gone ? ', offline' : ''}` : ''}. Open ship`} onClick={() => go(shipPath(act.ship), fleetSearch.value)}>
           <span class="orow-pill-name">{act.ship.name}</span>
           <span class="orow-pill-word">{act.word}</span>
+          {away ? <StationPill ship={act.ship} /> : null}
         </button>
       </>
     );
@@ -162,7 +167,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
   const openName = `Open ${o.title}${prState ? `, ${prState}` : ''}`;
   if (phone) {
     return (
-      <li class={`orow-phone${child ? ' child' : ''}${selected ? ' selected' : ''}`}>
+      <li class={`orow-phone${child ? ' child' : ''}${selected ? ' selected' : ''}${gone ? ' offline' : ''}`}>
         {tick}
         {toggle ?? spacer}
         <button type="button" class="orow-open" aria-label={openName} aria-pressed={selected} onClick={() => onOpen(row)}>
@@ -185,7 +190,7 @@ function Row({ row, phone, muted, selected, onOpen, onLaunch, onAgain, action, v
     );
   }
   return (
-    <li class={`orow${muted ? ' waiting' : ''}${child ? ' child' : ''}${selected ? ' selected' : ''}`}>
+    <li class={`orow${muted ? ' waiting' : ''}${child ? ' child' : ''}${selected ? ' selected' : ''}${gone ? ' offline' : ''}`}>
       {tick}
       {toggle ?? spacer}
       <button type="button" class="orow-open" aria-label={openName} aria-pressed={selected} onClick={() => onOpen(row)}>
@@ -240,7 +245,7 @@ function Group({ id, title, rows, phone, muted, chosen, onOpen, onLaunch, onAgai
   );
 }
 
-const tabOf = () => new URLSearchParams(loc.value.search).get('tab') ?? FOR_YOU;
+const tabOf = () => new URLSearchParams(loc.value.search).get('tab');
 
 export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }) {
   const now = useNow();
@@ -255,15 +260,24 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
   const [again, setAgain] = useState<{ ship: Ship; kind: 'rereview'; url: string } | { ship: Ship; kind: 'fix' } | { ship: Ship; kind: 'wake'; pr?: MooredPR; stack?: string } | null>(null);
   const list = fleet ? sourcesForFleet(fleetSources.value, activeFleetAddress.value) : [];
   const all = tabs(list);
-  const id = all.some((t) => t.id === tabOf()) ? tabOf() : (all[0]?.id ?? FOR_YOU);
+  const home = defaultTab(list, all);
+  const id = openTab(list, all, tabOf());
   const choose = (next: string) => {
     const q = new URLSearchParams(fleetSearch.value);
-    if (next !== FOR_YOU) q.set('tab', next);
+    if (next !== home) q.set('tab', next);
     setQuery('');
     setRepo('');
     setError('');
     setPick(selectAfterChoose(pick, next, activeFleetRef.value ?? ''));
     go('/app/orders', q.size ? `?${q}` : '', true);
+  };
+  const homeTarget = id === home ? null : defaultTarget(list, id);
+  const makeDefault = async () => {
+    const source = homeTarget ? sourceAddress(list, homeTarget.source, activeFleetAddress.value) : null;
+    if (!source || !homeTarget) return;
+    setError('');
+    const r = await setDefaultTab(source, homeTarget.tab);
+    if (!r.ok) setError(r.error);
   };
   const time = headerTime(list, id);
   const target = refreshTarget(list, id);
@@ -362,6 +376,11 @@ export function OrdersPanel({ phone, title }: { phone: boolean; title: boolean }
               {target ? (
                 <Button variant="quiet" icon class="orders-refresh" label="Refresh now" busyLabel="Refreshing" busy={refreshBusy(list, id, busy)} onClick={refresh}>
                   <Icon name="refresh" size={16} />
+                </Button>
+              ) : null}
+              {homeTarget ? (
+                <Button variant="quiet" class="orders-default" label="Make default" onClick={makeDefault}>
+                  Make default
                 </Button>
               ) : null}
               {issueTab ? (

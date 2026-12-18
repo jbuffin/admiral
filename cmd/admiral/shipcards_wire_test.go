@@ -26,7 +26,7 @@ func TestTheShipCardRunnerReadsTheOutcomeLogsRealRecordShapes(t *testing.T) {
 		{Ship: "reported", Event: "ended", Fields: map[string]any{"exit_code": zero, "report": json.RawMessage(`{"version":2,"prs":[],"result":"done"}`)}},
 		{Ship: "killed", Event: "ended", Fields: map[string]any{"signal": kill}},
 		{Ship: "failed", Event: "ended", Fields: map[string]any{"exit_code": 1}},
-		{Ship: "merged", Event: "unmoored", Fields: map[string]any{"reason": "merged", "prs": []map[string]string{{"url": "u", "state": "MERGED"}}}},
+		{Ship: "merged", Event: "unmoored", Fields: map[string]any{"reason": "merged", "returning": true, "prs": []map[string]string{{"url": "u", "state": "MERGED"}}}},
 		{Ship: "back", Event: "stopped", Fields: map[string]any{"returned": true}},
 		{Ship: "scouted", Event: "stopped", Fields: map[string]any{"scout": true}},
 		{Ship: "halted", Event: "stopped"},
@@ -42,13 +42,38 @@ func TestTheShipCardRunnerReadsTheOutcomeLogsRealRecordShapes(t *testing.T) {
 		{At: at, Ship: "reported", Event: "ended", Clean: true, ReportResult: "done"},
 		{At: at, Ship: "killed", Event: "ended"},
 		{At: at, Ship: "failed", Event: "ended"},
-		{At: at, Ship: "merged", Event: "unmoored", Reason: "merged"},
+		{At: at, Ship: "merged", Event: "unmoored", Reason: "merged", Returning: true},
 		{At: at, Ship: "back", Event: "stopped", Returned: true},
 		{At: at, Ship: "scouted", Event: "stopped", Scout: true},
 		{At: at, Ship: "halted", Event: "stopped"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("records = %+v, want %+v", got, want)
+	}
+}
+
+// A pass is asked for as soon as a record is queued, so it must wait for the writer or it reads a log without it.
+func TestAShipCardPassReadsTheRecordsQueuedBeforeIt(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
+	snap := []ships.Ship{{Session: "calm-otter", Fleet: "work", FirstLaunched: at.Format(time.RFC3339), Status: ships.StatusMoored}}
+	var got []string
+	r := newShipCardRunner(dir, func(_ string, c chat.ShipCard) error {
+		got = append(got, c.Result)
+		return nil
+	}, func() []ships.Ship { return snap }, nil)
+	r.now = func() time.Time { return at.Add(time.Minute) }
+	r.pass() // seeds
+	snap = nil
+	r.flush = func() {
+		w := outcomes.New(filepath.Join(dir, "outcomes"), func(string, ...any) {})
+		w.Now = func() time.Time { return at.Add(time.Minute) }
+		w.Enqueue(outcomes.Record{Ship: "calm-otter", Event: "unmoored", Fields: map[string]any{"reason": "closed"}}, nil)
+		w.Close()
+	}
+	r.pass()
+	if !slices.Equal(got, []string{"sailed_off"}) {
+		t.Errorf("cards = %v, want [sailed_off]", got)
 	}
 }
 

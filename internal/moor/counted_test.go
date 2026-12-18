@@ -27,7 +27,7 @@ func (f *fakeGitHub) PullRequestDetail(context.Context, string) (Detail, error) 
 
 func (f *fakeGitHub) DefaultMergeMethod(context.Context, string) (string, error) { return "merge", nil }
 
-func (f *fakeGitHub) MergePR(context.Context, string, string) error { return nil }
+func (f *fakeGitHub) MergePR(context.Context, string, string, string) error { return nil }
 
 func (f *fakeGitHub) StackOpenPRs(context.Context, string, string, int) ([]string, bool, error) {
 	return nil, false, nil

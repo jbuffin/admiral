@@ -115,7 +115,7 @@ test('on a phone a local ship’s head has the More actions menu', async () => {
   expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy();
 });
 
-test('a remote ship’s route shows the ship view with its station, without the PR tab or what only its station can do', async () => {
+test('another station’s ship’s route shows the ship view with its station, and no PR tab, inbox or editor', async () => {
   wide();
   const server = stubStations(undefined, editors);
   await load();
@@ -127,10 +127,8 @@ test('a remote ship’s route shows the ship view with its station, without the 
   expect(within(main()).getByRole('textbox', { name: 'Message' })).toBeTruthy();
   expect(within(header('Faraway')).getByText('Studio')).toBeTruthy();
   await new Promise((r) => setTimeout(r));
-  expect(within(main()).queryByRole('button', { name: /Wake|Return to port|Stop ship|Hand to Commodore|Open in VS Code|View PRs/ })).toBeNull();
-  expect(within(main()).queryByRole('link', { name: /Open in VS Code|Go to Inbox/ })).toBeNull();
-  expect(main().textContent).not.toMatch(HAND_NOTES);
-  expect(main().textContent).not.toContain('Not available for remote users yet.');
+  expect(within(main()).queryByRole('button', { name: /View PRs/ })).toBeNull();
+  expect(within(main()).queryByRole('link', { name: /Go to Inbox/ })).toBeNull();
   expect(screen.queryByRole('complementary', { name: 'Inbox' })).toBeNull();
   expect(server.sent).not.toContain('GET /api/v1/editors');
 });
@@ -146,19 +144,10 @@ test('a remote ship’s route asked to open on PR opens on Conversation', async 
   expect(within(list).getByRole('tab', { selected: true }).textContent).toBe('Conversation');
 });
 
-test('on a phone a remote ship’s head has no More actions menu', async () => {
-  phone();
-  stubStations();
-  await load();
-  show(`/app/stations/${STUDIO}/ships/r-3`, [ship(STUDIO, 'r-3', 'Faraway', offering)]);
-  await boarded('Faraway');
-  expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
-});
-
 test.each([
   ['with nothing recorded', []],
   ['with a conversation to show', [{ id: 'a1', kind: 'assistant', text: 'Opened the PR.', at: '2026-11-01T10:00:00Z' }]],
-])('a moored remote ship %s says to wake it on its station and has no message box', async (_, items) => {
+])('another station’s moored ship %s offers Wake, Stop ship and a message box', async (_, items) => {
   const page = { state: items.length ? 'ok' : 'none', items, more: false };
   stubStations(undefined, { [`/api/v1/stations/${STUDIO}/ships/r-4/conversation`]: page });
   await load();
@@ -169,12 +158,11 @@ test.each([
   await boarded('Faraway');
   FakeSocket.ships()[0].receive({ type: 'conversation_opened', ship: 'r-4', station: STUDIO });
   if (items.length) await vi.waitFor(() => expect(main().textContent).toContain('Opened the PR.'));
-  expect(main().textContent).toContain('This ship is moored on Studio. Wake it there.');
+  expect(main().textContent).toContain('Send a message or tap Wake to start the next round.');
   expect(main().textContent).toContain('This ship is moored: its PRs are open');
   expect(main().textContent).toContain('Ready to merge');
-  expect(main().textContent).not.toContain('tap Wake');
-  expect(within(main()).queryByRole('textbox')).toBeNull();
-  expect(within(main()).queryByRole('button', { name: /Wake|Stop ship/ })).toBeNull();
+  expect(within(main()).getByRole('textbox', { name: 'Message' })).toBeTruthy();
+  for (const name of ['Wake', 'Stop ship']) expect(within(main()).getByRole('button', { name })).toBeTruthy();
 });
 
 test('before this station’s ID arrives, a route under it opens no station-addressed conversation', async () => {

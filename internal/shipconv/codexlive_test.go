@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,10 +33,12 @@ type liveFake struct {
 	conns    []*websocket.Conn
 	srv      *http.Server
 	closed   int
-	resumed  int          // thread/resume answers sent: the observer is ready after the first
-	running  []ships.Ship // what the server sees as running ships
-	loaded   []string     // the threads the server has loaded
-	resumeOf []string     // the thread of each thread/resume, in order
+	gone     chan struct{}     // gets a value as a client hangs up
+	resumed  int               // thread/resume answers sent: the observer is ready after the first
+	running  []ships.Ship      // what the server sees as running ships
+	loaded   []string          // the threads the server has loaded
+	resumeOf []string          // the thread of each thread/resume, in order
+	facts    map[string]string // more members of each thread's resume answer
 }
 
 func newLiveFake(t *testing.T) *liveFake {
@@ -52,7 +55,7 @@ func newLiveFake(t *testing.T) *liveFake {
 // newLiveFakeIn is another server in a directory that already holds one, as Codex keeps every socket in one.
 func newLiveFakeIn(t *testing.T, dir, name string) *liveFake {
 	t.Helper()
-	f := &liveFake{t: t, dir: dir, sock: filepath.Join(dir, name), loaded: []string{liveThread}}
+	f := &liveFake{t: t, dir: dir, sock: filepath.Join(dir, name), loaded: []string{liveThread}, gone: make(chan struct{}, 8)}
 	f.up()
 	t.Cleanup(f.down)
 	return f
@@ -94,6 +97,10 @@ func (f *liveFake) serve(w http.ResponseWriter, r *http.Request) {
 			f.mu.Lock()
 			f.closed++
 			f.mu.Unlock()
+			select {
+			case f.gone <- struct{}{}:
+			default:
+			}
 			return
 		}
 		var m struct {
@@ -134,7 +141,10 @@ func (f *liveFake) serve(w http.ResponseWriter, r *http.Request) {
 			if id != liveThread {
 				text = "hello from " + id
 			}
-			result = `{"thread":{"id":"` + id + `","turns":[{"id":"t1","items":[{"type":"userMessage","id":"um-1","content":[{"type":"text","text":"` + text + `"}]}]}]}}`
+			f.mu.Lock()
+			facts := f.facts[id]
+			f.mu.Unlock()
+			result = `{"thread":{"id":"` + id + `"` + facts + `,"turns":[{"id":"t1","items":[{"type":"userMessage","id":"um-1","content":[{"type":"text","text":"` + text + `"}]}]}]}}`
 		}
 		c.Write(ctx, websocket.MessageText, []byte(`{"id":`+string(*m.ID)+`,"result":`+result+`}`))
 	}
@@ -192,16 +202,16 @@ func (f *fixture) liveShip(fake *liveFake, withRollout bool) {
 	f.mu.Unlock()
 	if withRollout {
 		path := f.codexRollout("s")
-		appendTo(f.t, path, codexLines(1, 1))
+		f.writeRollout(path, codexLines(1, 1))
 		f.setOption("s", "launch", path)
 	}
-	fake.running = []ships.Ship{{Session: "s", Harness: "codex", Launched: "L1"}}
+	fake.running = []ships.Ship{{Session: "s", Harness: "codex", Launched: codexLaunched, Dir: f.dir}}
 	f.svc.liveShips = func() []ships.Ship {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
 		return fake.running
 	}
-	f.svc.liveSocket = func(ships.Ship) (string, string) {
+	f.svc.liveSocket = func(ships.Ship, string) (string, string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return fake.sock, f.starts["s"]
@@ -403,7 +413,7 @@ func TestLiveFollowsTheRolloutTheShipRecordsNext(t *testing.T) {
 	v.opened("s")
 
 	next := f.codexRollout("after /new")
-	appendTo(t, next, codexLines(1, 1))
+	f.writeRollout(next, codexLines(1, 1))
 	id := rolloutID.FindStringSubmatch(next)[1]
 	fake.setLoaded(liveThread, id)
 	f.setOption("s", "SessionStart", next)
@@ -425,7 +435,7 @@ func TestLiveRestartsOnAnotherSocketWhenTheShipsAnswerChanges(t *testing.T) {
 	f.mu.Lock()
 	f.starts["s"] = "'/bin/admiral' 'codex-pane' '--socket' '" + second.sock + "' '--' '/bin/codex' '--fa-codex'"
 	f.mu.Unlock()
-	f.svc.liveSocket = func(ships.Ship) (string, string) {
+	f.svc.liveSocket = func(ships.Ship, string) (string, string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		return second.sock, f.starts["s"]
@@ -464,7 +474,7 @@ func TestLiveQuestionPendingOnTheServerTellsTheShipItAsksAndSettles(t *testing.T
 	f.liveShip(fake, false)
 	var mu sync.Mutex
 	var told []bool
-	f.svc.Asking = func(session string, asking bool) {
+	f.svc.Asking = func(_, _ string, asking bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		told = append(told, asking)
@@ -482,6 +492,37 @@ func TestLiveQuestionPendingOnTheServerTellsTheShipItAsksAndSettles(t *testing.T
 	eventually(t, "the ship to be told it asks", func() bool { g := got(); return len(g) == 1 && g[0] })
 	fake.push(`{"method":"serverRequest/resolved","params":{"threadId":"` + liveThread + `","requestId":0}}`)
 	eventually(t, "the ship to be told it does not", func() bool { g := got(); return len(g) == 2 && !g[1] })
+}
+
+func TestLiveQuestionAnsweredWhileTheObserverIsReplacedSettles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	fake := newLiveFake(t)
+	f.liveShip(fake, false)
+	var mu sync.Mutex
+	var told []bool
+	f.svc.Asking = func(_, _ string, asking bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, asking)
+	}
+	f.startLive()
+	f.serving(fake)
+	got := func() []bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]bool(nil), told...)
+	}
+	fake.push(`{"method":"item/tool/requestUserInput","id":0,"params":{"threadId":"` + liveThread + `","turnId":"t1","itemId":"call_q1","questions":[{"id":"colour","header":"Colour","question":"Pick a colour","isSecret":false,"options":[{"label":"Red","description":""}]}]}}`)
+	eventually(t, "the ship to be told it asks", func() bool { return slices.Equal(got(), []bool{true}) })
+
+	// The rollout binding replaces the observer, and the new server connection has nothing pending.
+	path := f.codexRollout("s")
+	f.writeRollout(path, codexLines(1, 1))
+	fake.setLoaded(liveThread, rolloutID.FindStringSubmatch(path)[1])
+	f.setOption("s", "launch", path)
+
+	eventually(t, "the ship to be told it does not", func() bool { return slices.Equal(got(), []bool{true, false}) })
 }
 
 // Every frame an observer gets also reaches the live usage sink, whoever is watching.

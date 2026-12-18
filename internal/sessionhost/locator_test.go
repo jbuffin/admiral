@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestLocatorNamesTheBinaryAndTheSocket(t *testing.T) {
@@ -60,9 +62,7 @@ func shimTmux(t *testing.T, dir string) (string, func() string) {
 		t.Fatal(err)
 	}
 	bin, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$*\" >> '"+log+"'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, bin, "#!/bin/sh\necho \"$*\" >> '"+log+"'\n")
 	return bin, func() string {
 		b, _ := os.ReadFile(log)
 		return string(b)

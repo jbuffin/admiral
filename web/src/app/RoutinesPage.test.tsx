@@ -29,6 +29,8 @@ interface Call {
 let routines: Routine[];
 let zone: string | undefined;
 let calls: Call[];
+let skills: { name: string; description: string }[];
+let uses: { name: string; count: number; last_used: string }[];
 let draftReply: () => Response | Promise<Response>;
 const start = { value: loc.value };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -47,6 +49,8 @@ beforeEach(() => {
   routines = [];
   zone = 'America/Denver';
   calls = [];
+  skills = [];
+  uses = [];
   draftReply = () => json({ error: 'not found' }, 404);
   capabilities.value = [];
   capabilitiesLoaded.value = false;
@@ -60,7 +64,8 @@ beforeEach(() => {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
       if (path.endsWith('/harness-capabilities')) return json({ fleets: proven });
       if (path.endsWith('/launch-orders/dirs')) return json({ entries: [{ path: '/h/proj', name: 'proj', kind: 'checkout', ships_here: 0 }], selected: null, clone: null });
-      if (path.includes('/launch-orders/skills')) return json({ mark: '/', commodore: { found: false, name: '' }, skills: [] });
+      if (path.includes('/launch-orders/skills')) return json({ mark: '/', commodore: { found: false, name: '' }, skills });
+      if (method === 'GET' && path.endsWith('/skill-uses')) return json({ uses });
       if (path.endsWith('/runs')) return json({ runs: [] });
       if (method === 'GET' && path.endsWith('/routines')) return json({ routines, zone });
       calls.push({ method, path, body });
@@ -110,7 +115,7 @@ test('describing a routine opens the editor filled from the draft, and nothing i
 });
 
 test('with no proven judge the Routines tab hides Describe a routine, keeps New routine and says why', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => (path.endsWith('/harness-capabilities') ? json({ fleets: [{ key: 'zulu', name: 'Zulu', judge: { harness: null, reason: 'No harness is proven for judge calls' }, harnesses: [] }] }) : path.endsWith('/routines') ? json({ routines: [] }) : json({ runs: [], entries: [], skills: [] }))));
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => (path.endsWith('/harness-capabilities') ? json({ fleets: [{ key: 'zulu', name: 'Zulu', judge: { harness: null, reason: 'No harness is proven for judge calls' }, harnesses: [] }] }) : path.endsWith('/routines') ? json({ routines: [] }) : json({ runs: [], entries: [], skills: [], uses: [] }))));
   page();
   await screen.findByText(/Judge calls: off/);
   expect(screen.queryByRole('textbox', { name: 'Describe a routine' })).toBeNull();
@@ -134,6 +139,37 @@ test('a routine filled in through the form is created with what the form shows, 
   await waitFor(() => expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['POST /api/v1/fleets/zulu/routines']));
   expect(calls[0]!.body).toEqual({ name: 'Form sweep', enabled: true, when: '0 3 * * *', do: { launch: { harness: 'claude', dir: '/h/proj', text: 'go' } }, before_acting: 'act', notify: false });
   await waitFor(() => expect(location.pathname).toBe('/app/routines/r-new'));
+});
+
+const offered = ['review', 'tdd', 'other'].map((name) => ({ name, description: '' }));
+const usedTwo = [
+  { name: 'review', count: 1, last_used: '2026-12-01T12:00:00Z' },
+  { name: 'tdd', count: 5, last_used: '2026-11-01T12:00:00Z' },
+];
+const skillOptionsShown = (select: HTMLElement) => within(select).getAllByRole('option').map((o) => o.textContent);
+
+test("the Routine editor's Skill select offers Commodore, the used skills with the most used first, a custom name and Just launch", async () => {
+  skills = offered;
+  uses = usedTwo;
+  routines = [stored({ do: { launch: { harness: 'claude', dir: '/h/proj', text: 'go', skill: { kind: 'skill', name: 'review' } } } })];
+  page('r1');
+  const form = within(await screen.findByRole('form', { name: 'Routine' }));
+
+  await waitFor(() => expect(skillOptionsShown(form.getByLabelText('Skill'))).toEqual([expect.stringMatching(/^Commodore/), 'tdd', 'review', 'Custom', 'Just launch']));
+  expect((form.getByLabelText('Skill') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('review');
+  expect(form.queryByLabelText('Skill name')).toBeNull();
+});
+
+test("a routine's saved skill that was never used shows as a custom name", async () => {
+  skills = offered;
+  uses = usedTwo;
+  routines = [stored({ do: { launch: { harness: 'claude', dir: '/h/proj', text: 'go', skill: { kind: 'skill', name: 'other' } } } })];
+  page('r1');
+  const form = within(await screen.findByRole('form', { name: 'Routine' }));
+
+  await waitFor(() => expect(skillOptionsShown(form.getByLabelText('Skill'))).toContain('tdd'));
+  expect((form.getByLabelText('Skill') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('Custom');
+  expect((form.getByLabelText('Skill name') as HTMLInputElement).value).toBe('other');
 });
 
 test("the Routine editor's Model select offers the dock's list, and Other… saves the typed model", async () => {
