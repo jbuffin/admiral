@@ -4,19 +4,36 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-// fakeClaudeImages makes the rig's ship pane draw one more "[Image #" marker each time it reads Ctrl-V, as Claude Code does with an image on the clipboard.
-func fakeClaudeImages(t *testing.T, r *stuckRig) {
+// fakeClaudeImages makes the rig's ship pane a Claude Code pane that draws its input box once its tty is raw, and on each Ctrl-V adds
+// one "[Image #N]" to the box when attach is set, as Claude Code does with an image on the clipboard, or else one to the transcript above it.
+func fakeClaudeImages(t *testing.T, r *stuckRig, attach bool) {
 	t.Helper()
-	script := `stty raw -echo; while :; do c=$(dd bs=1 count=1 2>/dev/null | od -An -c | tr -d ' '); [ "$c" = "026" ] && printf '[Image #1] '; done`
+	grow := "t=$((t+1))"
+	if attach {
+		grow = "n=$((n+1))"
+	}
+	script := `stty raw -echo; n=0; t=0
+draw() { printf '\033[H\033[2J'; i=0; while [ $i -lt $t ]; do printf 'Read [Image #9]\r\n'; i=$((i+1)); done
+  printf '──────────\r\n> '; i=0; while [ $i -lt $n ]; do i=$((i+1)); printf '[Image #%d] ' $i; done; printf '\r\n──────────\r\n'; }
+draw; while :; do c=$(dd bs=1 count=1 2>/dev/null | od -An -c | tr -d ' '); [ "$c" = "026" ] && { ` + grow + `; draw; }; done`
 	if out, err := exec.Command(r.tmux, "-S", r.sock, "respawn-pane", "-k", "-t", "=stuck:0", "sh", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("respawn-pane: %v\n%s", err, out)
 	}
+	if out, err := exec.Command(r.tmux, "-S", r.sock, "set-option", "-t", "=stuck:", "@admiral-harness", "claude").CombinedOutput(); err != nil {
+		t.Fatalf("set-option: %v\n%s", err, out)
+	}
 	r.freshLaunch(t, "=stuck:", "-t")
+	// The box is drawn after stty: a Ctrl-V before raw mode would be the tty's literal-next and never reach the script.
+	waitUntil(t, "the fake's input box", func() bool {
+		out, _ := exec.Command(r.tmux, "-S", r.sock, "capture-pane", "-p", "-t", "=stuck:0").Output()
+		return strings.Count(string(out), "──────────") == 2
+	})
 }
 
 // freshLaunch stamps a pane launched just now, so it is not yet waiting on its first hook.
@@ -46,25 +63,36 @@ func (r *stuckRig) pasteImage(local bool, boat string) *httptest.ResponseRecorde
 	return w
 }
 
-func TestPasteImagePressesCtrlVAndAnswersOnceThePaneShowsTheImage(t *testing.T) {
+func TestPasteImagePressesCtrlVAndAnswersOnceTheInputShowsTheImage(t *testing.T) {
 	t.Parallel()
 	r := newStuckRig(t)
-	fakeClaudeImages(t, r)
+	fakeClaudeImages(t, r, true)
 
-	for i := range 2 {
-		if w := r.pasteImage(true, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"pasted":true`) {
-			t.Fatalf("paste %d from this Mac: %d %s, want 200 pasted", i+1, w.Code, w.Body)
+	for i := 1; i <= 2; i++ {
+		want := `"images":` + strconv.Itoa(i)
+		if w := r.pasteImage(true, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("paste %d from this Mac: %d %s, want 200 with %s", i, w.Code, w.Body, want)
 		}
+	}
+}
+
+func TestPasteImageAnswers502WhenOnlyTheTranscriptShowsAnImage(t *testing.T) {
+	t.Parallel()
+	r := newStuckRig(t)
+	fakeClaudeImages(t, r, false)
+
+	if w := r.pasteImage(true, ""); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "did not attach an image") {
+		t.Errorf("paste with an image only in the transcript: %d %s, want 502 did not attach", w.Code, w.Body)
 	}
 }
 
 func TestPasteImageIsRefusedFromAnotherDeviceAndForAnotherHarness(t *testing.T) {
 	t.Parallel()
 	r := newStuckRig(t)
-	fakeClaudeImages(t, r)
+	fakeClaudeImages(t, r, true)
 
-	if w := r.pasteImage(false, ""); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "clipboard") {
-		t.Errorf("paste from another device: %d %s, want 403 about the Mac's clipboard", w.Code, w.Body)
+	if w := r.pasteImage(false, ""); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "localhost") {
+		t.Errorf("paste from another device: %d %s, want 403 saying to open Admiral at localhost", w.Code, w.Body)
 	}
 	if out, err := exec.Command(r.tmux, "-S", r.sock, "set-option", "-w", "-t", "=stuck:mate", "@admiral-harness", "codex").CombinedOutput(); err != nil {
 		t.Fatalf("set-option: %v\n%s", err, out)
@@ -72,5 +100,12 @@ func TestPasteImageIsRefusedFromAnotherDeviceAndForAnotherHarness(t *testing.T) 
 	r.freshLaunch(t, "=stuck:mate", "-w", "-t")
 	if w := r.pasteImage(true, "mate"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Terminal tab") {
 		t.Errorf("paste into a Codex boat: %d %s, want 409 pointing at the Terminal tab", w.Code, w.Body)
+	}
+	if out, err := exec.Command(r.tmux, "-S", r.sock, "set-option", "-u", "-t", "=stuck:", "@admiral-harness").CombinedOutput(); err != nil {
+		t.Fatalf("set-option: %v\n%s", err, out)
+	}
+	r.freshLaunch(t, "=stuck:", "-t")
+	if w := r.pasteImage(true, ""); w.Code != http.StatusConflict {
+		t.Errorf("paste into a ship with no harness: %d %s, want 409", w.Code, w.Body)
 	}
 }

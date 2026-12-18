@@ -36,7 +36,7 @@ interface Box {
   // A send is out: the box keeps its text, read-only, until the answer.
   sending: boolean;
   waking: boolean;
-  // Images Claude Code holds in its input, which go with the next message.
+  // Images Claude Code holds in its input, as the pane showed them at the last paste; they go with the next message.
   images: number;
   attaching: boolean;
 }
@@ -101,10 +101,11 @@ export function useComposer(target: Target, conv: Conversation) {
   const pasteImage = async () => {
     const t = target;
     const k = key;
+    if (box.attaching) return;
     if (otherStation(t) || t.wake) return patch(k, () => ({ error: otherStation(t) ? 'Paste images on the Mac this ship runs on.' : 'Wake the ship before pasting an image.' }));
     patch(k, () => ({ error: '', attaching: true }));
-    const r = await call('POST', boatRoutes(t, t.crew).pasteImage);
-    patch(k, (b) => (r.ok ? { attaching: false, images: b.images + 1 } : { attaching: false, error: r.error }));
+    const r = await call<{ images: number }>('POST', boatRoutes(t, t.crew).pasteImage);
+    patch(k, () => (r.ok ? { attaching: false, images: r.data.images } : { attaching: false, error: r.error }));
   };
 
   const interrupt = async () => {

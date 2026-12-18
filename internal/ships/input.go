@@ -147,13 +147,28 @@ func (s *Service) serveInterrupt(w http.ResponseWriter, r *http.Request) {
 }
 
 // imageWait is how long Claude Code gets to read the clipboard and show the image in its input.
-var imageWait = 3 * time.Second
+const imageWait = 3 * time.Second
 
-// servePasteImage presses Ctrl-V in a Claude Code pane, as the engineer would in the Terminal tab, and answers once the pane shows one more image.
+// inputImages counts the images in Claude Code's input box, between the screen's last two rules, so images in the transcript above don't count.
+func inputImages(screen string) int {
+	lines := strings.Split(screen, "\n")
+	var rules []int
+	for i, l := range lines {
+		if strings.Contains(l, "───") && strings.Trim(l, "─ ") == "" {
+			rules = append(rules, i)
+		}
+	}
+	if len(rules) < 2 {
+		return 0
+	}
+	return strings.Count(strings.Join(lines[rules[len(rules)-2]:rules[len(rules)-1]], "\n"), "[Image #")
+}
+
+// servePasteImage presses Ctrl-V in a Claude Code pane, as the engineer would in the Terminal tab, and answers once its input shows one more image.
 // Claude Code reads the clipboard of the Mac it runs on, so only a browser on that Mac may ask: from anywhere else it would attach the wrong image.
 func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsLocal(r) {
-		writeError(w, http.StatusForbidden, "paste images on the Mac the ship runs on: Claude Code reads that Mac's clipboard")
+		writeError(w, http.StatusForbidden, "open Admiral at localhost on the Mac the ship runs on to paste images: Claude Code reads that Mac's clipboard")
 		return
 	}
 	t, ok := s.resolve(w, r.PathValue("session"), r.PathValue("name"))
@@ -167,31 +182,37 @@ func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	case t.notStarted():
 		writeError(w, http.StatusConflict, t.what+" has not started: answer it in the Terminal tab")
 		return
-	case t.harness != "" && t.harness != "claude":
-		writeError(w, http.StatusConflict, t.what+" runs "+t.harness+": paste images in the Terminal tab")
+	case t.harness != "claude":
+		writeError(w, http.StatusConflict, t.what+" does not run Claude Code: paste images in the Terminal tab")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), imageWait+2*time.Second)
+	// The pane's answer lock: a paste must not land between the steps of an answer, and two pastes must not read the same count.
+	mu, _ := s.answering.LoadOrStore(string(t.pane), new(sync.Mutex))
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	ctx, cancel := context.WithTimeout(r.Context(), imageWait+2*time.Second)
 	defer cancel()
-	images := func() int {
-		screen, err := s.Host.Capture(ctx, t.pane)
-		if err != nil {
-			return -1
-		}
-		return strings.Count(screen, "[Image #")
+	screen, err := s.Host.Capture(ctx, t.pane)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, t.what+" could not be read: "+err.Error())
+		return
 	}
-	before := images()
+	before := inputImages(screen)
 	if err := s.Host.SendKey(ctx, t.pane, sessionhost.KeyCtrlV); err != nil {
 		writeError(w, http.StatusBadGateway, "could not paste the image: "+err.Error())
 		return
 	}
-	for deadline := time.Now().Add(imageWait); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if n := images(); before >= 0 && n > before {
-			writeJSON(w, http.StatusOK, map[string]bool{"pasted": true})
-			return
-		}
+	images := before
+	pane := paneIO{capture: func(ctx context.Context) (string, error) { return s.Host.Capture(ctx, t.pane) }}
+	attached, err := pane.waitFor(ctx, func(screen string) bool { images = inputImages(screen); return images > before }, imageWait)
+	switch {
+	case err != nil:
+		writeError(w, http.StatusBadGateway, t.what+" could not be read after the paste: "+err.Error())
+	case !attached:
+		writeError(w, http.StatusBadGateway, t.what+" did not attach an image: the clipboard may hold none, or open the Terminal tab to see why")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"pasted": true, "images": images})
 	}
-	writeError(w, http.StatusBadGateway, t.what+" did not attach an image: the clipboard may hold none, or open the Terminal tab to see why")
 }
 
 // serveStop ends a ship, live or anchored.

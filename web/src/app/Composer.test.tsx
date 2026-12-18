@@ -341,12 +341,14 @@ test("Interrupt on a ship of a station without the fleet relay is off, says why 
 test('a pasted image is attached in the ship, held until the next message, and a refusal shows why', async () => {
   const calls: string[] = [];
   let refuse = false;
+  // One image is already in the input, pasted in the Terminal tab: the count is the pane's, not the box's.
+  let images = 1;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method} ${url}`);
-      if (url.endsWith('/paste-image') && refuse) return new Response('{"error":"paste images on the Mac the ship runs on"}', { status: 403 });
-      return new Response(url.endsWith('/paste-image') ? '{"pasted":true}' : '{"sent":true}');
+      if (url.endsWith('/paste-image') && refuse) return new Response('{"error":"open Admiral at localhost on the Mac the ship runs on to paste images"}', { status: 403 });
+      return new Response(url.endsWith('/paste-image') ? JSON.stringify({ pasted: true, images: ++images }) : '{"sent":true}');
     }),
   );
   render(<Sender />);
@@ -354,9 +356,10 @@ test('a pasted image is attached in the ship, held until the next message, and a
   const pasteImage = () => fireEvent.paste(box, { clipboardData: dropped({}, [{ type: 'image/png' }]) });
 
   expect(pasteImage()).toBe(false);
-  expect(await screen.findByText('1 image attached: sent with your next message')).toBeTruthy();
   pasteImage();
   expect(await screen.findByText('2 images attached: sent with your next message')).toBeTruthy();
+  pasteImage();
+  expect(await screen.findByText('3 images attached: sent with your next message')).toBeTruthy();
   expect(box.value).toBe('');
 
   fireEvent.input(box, { target: { value: 'What is wrong here?' } });
