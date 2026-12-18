@@ -97,12 +97,12 @@ export function useComposer(target: Target, conv: Conversation) {
     return post(target, box.text);
   };
 
-  /** Presses Ctrl-V in the pane, as the Terminal tab would: Claude Code attaches the image on the Mac's clipboard to the input the message joins. */
+  /** Presses Ctrl-V in the pane, as the Terminal tab would: Claude Code attaches the image on its computer's clipboard to the input the message joins. */
   const pasteImage = async () => {
     const t = target;
     const k = key;
     if (box.attaching) return;
-    if (otherStation(t) || t.wake) return patch(k, () => ({ error: otherStation(t) ? 'Paste images on the Mac this ship runs on.' : 'Wake the ship before pasting an image.' }));
+    if (otherStation(t) || t.wake) return patch(k, () => ({ error: otherStation(t) ? 'Paste images on the computer this ship runs on.' : 'Wake the ship before pasting an image.' }));
     patch(k, () => ({ error: '', attaching: true }));
     const r = await call<{ images: number }>('POST', boatRoutes(t, t.crew).pasteImage);
     patch(k, () => (r.ok ? { attaching: false, images: r.data.images } : { attaching: false, error: r.error }));

@@ -81,8 +81,8 @@ func TestPasteImageAnswers502WhenOnlyTheTranscriptShowsAnImage(t *testing.T) {
 	r := newStuckRig(t)
 	fakeClaudeImages(t, r, false)
 
-	if w := r.pasteImage(true, ""); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "did not attach an image") {
-		t.Errorf("paste with an image only in the transcript: %d %s, want 502 did not attach", w.Code, w.Body)
+	if w := r.pasteImage(true, ""); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "did not show an image") {
+		t.Errorf("paste with an image only in the transcript: %d %s, want 502 did not show an image", w.Code, w.Body)
 	}
 }
 
@@ -98,8 +98,8 @@ func TestPasteImageIsRefusedFromAnotherDeviceAndForAnotherHarness(t *testing.T) 
 		t.Fatalf("set-option: %v\n%s", err, out)
 	}
 	r.freshLaunch(t, "=stuck:mate", "-w", "-t")
-	if w := r.pasteImage(true, "mate"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Terminal tab") {
-		t.Errorf("paste into a Codex boat: %d %s, want 409 pointing at the Terminal tab", w.Code, w.Body)
+	if w := r.pasteImage(true, "mate"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "does not run Claude Code") {
+		t.Errorf("paste into a Codex boat: %d %s, want 409 saying it does not run Claude Code", w.Code, w.Body)
 	}
 	if out, err := exec.Command(r.tmux, "-S", r.sock, "set-option", "-u", "-t", "=stuck:", "@admiral-harness").CombinedOutput(); err != nil {
 		t.Fatalf("set-option: %v\n%s", err, out)

@@ -165,10 +165,10 @@ func inputImages(screen string) int {
 }
 
 // servePasteImage presses Ctrl-V in a Claude Code pane, as the engineer would in the Terminal tab, and answers once its input shows one more image.
-// Claude Code reads the clipboard of the Mac it runs on, so only a browser on that Mac may ask: from anywhere else it would attach the wrong image.
+// Claude Code reads the clipboard of the computer it runs on, so only a browser on that computer may ask: from anywhere else it would attach the wrong image.
 func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsLocal(r) {
-		writeError(w, http.StatusForbidden, "open Admiral at localhost on the Mac the ship runs on to paste images: Claude Code reads that Mac's clipboard")
+		writeError(w, http.StatusForbidden, "open Admiral at localhost on the computer the ship runs on to paste images: Claude Code reads that computer's clipboard")
 		return
 	}
 	t, ok := s.resolve(w, r.PathValue("session"), r.PathValue("name"))
@@ -209,7 +209,7 @@ func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusBadGateway, t.what+" could not be read after the paste: "+err.Error())
 	case !attached:
-		writeError(w, http.StatusBadGateway, t.what+" did not attach an image: the clipboard may hold none, or open the Terminal tab to see why")
+		writeError(w, http.StatusBadGateway, t.what+" did not show an image in time: the clipboard may hold none. Check the Terminal tab before you paste again")
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"pasted": true, "images": images})
 	}
