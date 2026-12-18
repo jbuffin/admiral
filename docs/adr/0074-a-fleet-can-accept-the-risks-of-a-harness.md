@@ -1,6 +1,6 @@
 # 74. A fleet can accept the risks of a harness
 
-Status: accepted, amended by [ADR 0075](0075-a-risk-acceptance-can-be-recorded-from-any-station-in-the-group.md) (the engineer can record an acceptance from any station in the paired group). Amends [ADR 0034](0034-autopilot-is-a-launch-mode-not-a-view-setting.md), [ADR 0035](0035-harness-features-follow-probed-capabilities.md), [ADR 0041](0041-admiralbot-sends-scouts-quick-ships-and-commodore-ships.md) and [ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md) (the autopilot, crew-boat and scout gates also pass on a fleet's accepted risks), and ADR 0063 again for any future Codex or Copilot hook that denies a call, which has three constraints.
+Status: accepted, amended by [ADR 0075](0075-a-risk-acceptance-can-be-recorded-from-any-station-in-the-group.md) (the engineer can record an acceptance from any station in the paired group), amended 2026-12-17 (a `linux` platform). Amends [ADR 0034](0034-autopilot-is-a-launch-mode-not-a-view-setting.md), [ADR 0035](0035-harness-features-follow-probed-capabilities.md), [ADR 0041](0041-admiralbot-sends-scouts-quick-ships-and-commodore-ships.md) and [ADR 0063](0063-claude-ships-on-windows-run-bash-only-and-the-guard-reads-only-bash.md) (the autopilot, crew-boat and scout gates also pass on a fleet's accepted risks), and ADR 0063 again for any future Codex or Copilot hook that denies a call, which has three constraints.
 
 ## Context
 
@@ -79,3 +79,5 @@ The same applies whether there never was an acceptance or it stopped counting. I
 
 - On an accepted harness with no proven guard, an autopilot ship and a scout run with no guard that checks their calls. What a scout may not change, and that an autopilot ship never merges, rest on the prompt.
 - Adding a risk to a list stops every acceptance that doesn't cover it, so the next launch in each of those fleets asks again.
+
+Amended 2026-12-17 ([Linux port spec](https://github.com/jbuffin/admiral/issues/1512)): **risk acceptance gains a `linux` platform.** Its id is the GOOS value, as `darwin` and `windows` are in code. It has its own Codex and Copilot lists, filled in from probes on Linux, so a risk goes on it only if it was observed there. Claude stays ungated. The table above has no Linux entries yet, because no list exists. This supersedes three lines above: "Mac and Windows each have their own" means each platform has its own, including Linux; "either list" means any platform's list; and "A Windows station joining doesn't" means no station joining asks, whatever its platform. The first hand launch of a harness on a new platform still asks.
