@@ -201,9 +201,10 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// -trimpath: no build path, and so no user name, in a shared binary.
+	// -trimpath: no build path, and so no user name, in a shared binary. home+"/" because
+	// a root home (/root) is a prefix of Go's own os/root.go.
 	home, _ := os.UserHomeDir()
-	if bytes.Contains(bin, []byte("/Users/")) || (home != "" && bytes.Contains(bin, []byte(home))) {
+	if bytes.Contains(bin, []byte("/Users/")) || (home != "" && bytes.Contains(bin, []byte(home+"/"))) {
 		t.Errorf("the release binary contains a local path (/Users/ or %s)", home)
 	}
 	for _, letters := range []string{"Cl", "Co", "Cx"} {

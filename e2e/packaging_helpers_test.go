@@ -146,6 +146,10 @@ func theRelease(t *testing.T) release {
 		native := nativeTarget()
 		for _, g := range rel.targets {
 			if g.goos == native.goos && g.goarch == native.goarch {
+				if g.err != "" {
+					rel.err = g.String() + ": " + g.err
+					return
+				}
 				rel.topDir, rel.tarball, rel.sha, rel.extract = g.topDir, g.tarball, g.sha, g.extract
 			}
 		}

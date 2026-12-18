@@ -105,6 +105,7 @@ endif
 
 release:
 	@test -n "$(VERSION)" || { echo "make release: VERSION is empty; give a version or build from a git checkout" >&2; exit 1; }
+	@case ' $(RELEASE_TARGETS) ' in *' $(BIN_TARGET) '*) ;; *) echo "make release: no release target for $(BUILD_OS)/$$(uname -m); it builds on x86_64 and aarch64 only" >&2; exit 1;; esac
 	@for d in '$(OFFICIAL_LOGOS)' web/logos/official; do \
 		if [ -n "$$(find -L "$$d" ! -type d ! -name '.*' 2>/dev/null)" ]; then \
 		echo "make release: $$d holds official logos; a shared build ships the placeholders. Move them away and run again." >&2; exit 1; fi; done
