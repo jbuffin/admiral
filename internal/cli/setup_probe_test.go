@@ -161,3 +161,19 @@ func TestSetupProbePrintsTheLoginHintForASignedOutClaudeDock(t *testing.T) {
 		t.Errorf("output %q must print the hint after the harness's probe lines and before the advisor", got)
 	}
 }
+
+func TestLoginHintDropsTheKeychainNoteOnLinux(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	signedOut := []probes.Line{{Status: capabilities.Failed, Detail: "Not logged in"}}
+	h := config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude")}}
+	for goos, wantNote := range map[string]bool{"darwin": true, "linux": false} {
+		prev := loginGOOS
+		loginGOOS = goos
+		got := loginHint(h, signedOut)
+		loginGOOS = prev
+		if has := strings.Contains(got, "has its own login"); has != wantNote {
+			t.Errorf("%s: note present = %v, want %v\n%s", goos, has, wantNote, got)
+		}
+	}
+}

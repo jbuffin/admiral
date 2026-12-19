@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -59,7 +60,7 @@ type copilotEvent struct {
 	} `json:"data"`
 }
 
-// runCopilot runs `copilot -p` in a throwaway COPILOT_HOME with nothing in it (the login is in the Keychain), hands what it
+// runCopilot runs `copilot -p` in a throwaway COPILOT_HOME with nothing in it (the login is in the Keychain or the Linux Secret Service keyring), hands what it
 // saw to judge before the home is removed, and fails on its own for a run that hangs.
 //
 // In the chat's configuration (chat true) the run also carries Admiral's plugin (--plugin-dir) and the chat's
@@ -124,6 +125,9 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 	run := copilotRun{events: readCopilotEvents(stdout.Bytes()), home: home, logs: logs, runErr: runErr}
 	if runErr != nil {
 		run.msg = copilotFailure(stderr.String(), runErr)
+		if hint := launcher.CopilotLoginHint(copilotGOOS, engineerCopilotHome(h.Environ())); hint != "" {
+			run.msg += ": " + hint
+		}
 	}
 	return judge(run, runDir)
 }
@@ -288,4 +292,20 @@ func runCopilotConfigHome(ctx context.Context, t Target) Outcome {
 		}
 		return Outcome{Passed: true, Detail: "copilot answered in a fresh home, installed no plugin and called no MCP server's tool"}
 	})
+}
+
+// copilotGOOS is runtime.GOOS; a test sets it to run the Linux path anywhere.
+var copilotGOOS = runtime.GOOS
+
+// engineerCopilotHome is the Copilot home the dock's own runs use: its COPILOT_HOME, else ~/.copilot.
+func engineerCopilotHome(env []string) string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "COPILOT_HOME="); ok && v != "" {
+			return v
+		}
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(h, ".copilot")
+	}
+	return ""
 }
