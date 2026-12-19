@@ -15,7 +15,7 @@ Options go between the pipe and `sh`, as in `curl … | PREFIX=<dir> ADMIRAL_VER
 - `PREFIX=<dir>` puts the binary at `<dir>/bin/admiral` (default `~/.local`).
 - `ADMIRAL_VERSION=<x.y.z>` picks a release (default the latest).
 
-The script checks the tarball against its SHA-256 file before unpacking it. It warns when `tmux` is missing (it doesn't install it) and when the install folder isn't on your `PATH`; add it in `~/.zshrc`, for example `export PATH="$HOME/.local/bin:$PATH"`.
+The script checks the tarball against its SHA-256 file before unpacking it. It runs on macOS (Apple silicon) and Linux (amd64 and arm64), and takes the newest release that carries a tarball for your platform. It warns when `tmux` is missing, and on Linux when `python3` or `bubblewrap` is, printing the command that installs each for your distro (it never runs it or `sudo`), and when the install folder isn't on your `PATH`; add it in `~/.zshrc`, for example `export PATH="$HOME/.local/bin:$PATH"`.
 
 To upgrade, run the script again with the same `PREFIX`, then restart the service:
 
