@@ -71,6 +71,7 @@ func TestSetupProbePrintsTheAdvisorOnceAfterEveryHarnessOfTheFleet(t *testing.T)
 }
 
 func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T) {
+	pinLoginGOOS(t, "darwin")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -94,6 +95,7 @@ func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T)
 }
 
 func TestSetupNamesAPlainClaudeLoginForASignedOutDockWithNoConfigDir(t *testing.T) {
+	pinLoginGOOS(t, "darwin")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -116,6 +118,7 @@ func TestSetupNamesAPlainClaudeLoginForASignedOutDockWithNoConfigDir(t *testing.
 }
 
 func TestSetupSpellsOutADocksOwnHomeInTheLoginCommand(t *testing.T) {
+	pinLoginGOOS(t, "darwin")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	dockHome := t.TempDir()
@@ -160,6 +163,14 @@ func TestSetupProbePrintsTheLoginHintForASignedOutClaudeDock(t *testing.T) {
 	if i := strings.Index(got, "not logged in for this fleet"); i < strings.LastIndex(got, "Not logged in ·") || i > strings.Index(got, "Advisor in fleet") {
 		t.Errorf("output %q must print the hint after the harness's probe lines and before the advisor", got)
 	}
+}
+
+// pinLoginGOOS makes loginHint read the hint of goos for the rest of the test.
+func pinLoginGOOS(t *testing.T, goos string) {
+	t.Helper()
+	prev := loginGOOS
+	loginGOOS = goos
+	t.Cleanup(func() { loginGOOS = prev })
 }
 
 func TestLoginHintDropsTheKeychainNoteOnLinux(t *testing.T) {
