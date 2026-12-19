@@ -242,7 +242,7 @@ func readCrewWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 }
 
 func crewFrom(run func(args ...string) ([]string, error), session string, reap func(pid int) error) ([]Crew, error) {
-	rows, _, err := readRows(func(nonce string) ([]string, error) { // a boat still cut is left out
+	rows, _, _, err := readRows(func(nonce string) ([]string, error) { // a boat still cut is left out
 		return run("list-panes", "-s", "-t", "="+session+":", "-F", rowFormat(nonce))
 	}, reap)
 	if err != nil {

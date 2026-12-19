@@ -397,3 +397,31 @@ func TestEndedShipsLiveFiguresAreForgottenEvenWhenTheTranscriptHadFigures(t *tes
 		t.Error("the ended ship's live figures stayed for the next ship of the name")
 	}
 }
+
+func TestAShipTmuxCollectedOnlyAfterAdmiralCameBackEndsAtItsLastSignOfLife(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		late     bool
+		activity time.Time
+		want     any
+	}{
+		"dated by tmux":             {false, time.Date(2026, 11, 11, 10, 0, 2, 0, time.UTC), 300.0},
+		"collected late":            {true, time.Date(2026, 11, 11, 10, 0, 2, 0, time.UTC), 2.0},
+		"collected late, no signs":  {true, time.Time{}, nil},
+		"activity after the signal": {true, time.Date(2026, 11, 11, 10, 9, 0, 0, time.UTC), 300.0},
+	} {
+		r := newUsageRig(t)
+		sess := exitedShip("a-1", nil)
+		sess.ReapedLate, sess.Activity = c.late, c.activity
+		r.s.queueEnded(ending1(sess))
+		var got any = "no ended record"
+		for _, m := range r.settledCount(t, "ended", 1) {
+			if m["event"] == "ended" {
+				got = m["duration_s"]
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: duration_s = %v, want %v", name, got, c.want)
+		}
+	}
+}

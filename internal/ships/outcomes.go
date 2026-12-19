@@ -196,8 +196,8 @@ func (s *Service) observe(ctx context.Context) {
 		tr.seen = true
 		tr.sock = sess.Socket
 		at := now
-		if sess.PaneDead && !sess.DeadTime.IsZero() {
-			at = sess.DeadTime
+		if sess.PaneDead && !endedAt(sess).IsZero() {
+			at = endedAt(sess)
 		}
 		next, recs := advance(tr.tally, status(sess, now), reasonOf(sess), at)
 		for _, r := range recs {
@@ -240,6 +240,21 @@ func (s *Service) observe(ctx context.Context) {
 	}
 }
 
+// endedAt is when the ship's process ended, zero when unknown. A death tmux collected only when Admiral signaled it
+// is dated at the signal, which counts the time Admiral was away as the ship's run, so the ship's last hook stands in.
+func endedAt(sess sessionhost.Session) time.Time {
+	if !sess.ReapedLate {
+		return sess.DeadTime
+	}
+	if sess.Activity.IsZero() || sess.Activity.After(sess.DeadTime) {
+		if sess.Activity.IsZero() {
+			return time.Time{}
+		}
+		return sess.DeadTime
+	}
+	return sess.Activity
+}
+
 // queueEnded marks the ship in tmux once `ended` is written, so no later start
 // writes it again. A failed write sets end.failed, which lets Dismiss queue it again.
 func (s *Service) queueEnded(e ending) {
@@ -252,8 +267,8 @@ func (s *Service) queueEnded(e ending) {
 		code = sess.ExitStatus
 	}
 	var duration any
-	if l, err := time.Parse(time.RFC3339, sess.Options["launched"]); err == nil && !sess.DeadTime.IsZero() {
-		duration = max(seconds(sess.DeadTime.Sub(l).Seconds()), 0)
+	if l, err := time.Parse(time.RFC3339, sess.Options["launched"]); err == nil && !endedAt(sess).IsZero() {
+		duration = max(seconds(endedAt(sess).Sub(l).Seconds()), 0)
 	}
 	if !exitedCleanly(sess) {
 		s.endRound(sess, "anchored")

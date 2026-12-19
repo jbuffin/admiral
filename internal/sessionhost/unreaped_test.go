@@ -202,3 +202,38 @@ func TestAOneShotReadSignalsTmuxToReapADeadPane(t *testing.T) {
 		t.Errorf("sessions %+v, want one dead ship with status 3", sessions)
 	}
 }
+
+func TestAPaneTmuxCollectedOnlyWhenSignaledIsMarkedSoItsDeadTimeIsNotTakenForTheDeath(t *testing.T) {
+	t.Parallel()
+	h, _, _ := knownShip(t, dead("", ""), dead("3", ""))
+	if err := h.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.Sessions()[0]; !s.ReapedLate {
+		t.Errorf("session %+v after a reap, want ReapedLate: tmux dated the death at the signal", s.Name)
+	}
+}
+
+func TestAPaneTmuxCollectedOnItsOwnIsNotMarked(t *testing.T) {
+	t.Parallel()
+	h, _, _ := knownShip(t, dead("3", ""))
+	if err := h.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s := h.Sessions()[0]; !s.PaneDead || s.ReapedLate {
+		t.Errorf("session dead %v ReapedLate %v, want dead and not late", s.PaneDead, s.ReapedLate)
+	}
+}
+
+func TestAPaneMarkedLateStaysMarkedOnTheNextRead(t *testing.T) {
+	t.Parallel()
+	h, _, _ := knownShip(t, dead("", ""), dead("3", ""), dead("3", ""))
+	for range 2 {
+		if err := h.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := h.Sessions()[0]; !s.ReapedLate {
+		t.Errorf("session %+v on the read after the reap, want ReapedLate still set", s.Name)
+	}
+}

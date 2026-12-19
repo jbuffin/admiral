@@ -110,20 +110,29 @@ func unreapedServer(row string) int {
 
 // readRows is readUncut, read once more if a pane's exit was not yet collected and reap signaled tmux to
 // collect it. The signal waits on nothing, so tmux may not have acted yet: that pane then reads as running.
-func readRows(read func(nonce string) ([]string, error), reap func(pid int) error) (whole, cut []string, err error) {
+//
+// reaped names the sessions whose exit that signal collected: tmux dates their death at the signal.
+func readRows(read func(nonce string) ([]string, error), reap func(pid int) error) (whole, cut, reaped []string, err error) {
 	whole, cut, err = readUncut(read)
 	if err != nil {
-		return whole, cut, err
+		return whole, cut, nil, err
 	}
 	for _, row := range whole {
 		if pid := unreapedServer(row); pid != 0 {
 			if reap(pid) != nil {
 				break
 			}
-			return readUncut(read)
+			for _, r := range whole {
+				if unreapedServer(r) != 0 {
+					name, _, _ := strings.Cut(r, sep)
+					reaped = append(reaped, name)
+				}
+			}
+			whole, cut, err = readUncut(read)
+			return whole, cut, reaped, err
 		}
 	}
-	return whole, cut, nil
+	return whole, cut, nil, nil
 }
 
 // readUncut calls read with a fresh nonce until no row is cut, rowReads times at most.
@@ -235,6 +244,8 @@ type Session struct {
 	ExitStatus int       // valid when PaneDead and Signal is empty
 	Signal     string    // the signal that killed the pane, e.g. "kill"; then there is no exit status
 	DeadTime   time.Time // when the pane died, at tmux's one-second resolution; zero while it lives
+	// ReapedLate says tmux collected the exit only when Admiral signaled it, so DeadTime is that moment and not the death.
+	ReapedLate bool
 	BellStamp  string    // changes on every bell
 	Activity   time.Time // the @admiral-activity stamp: SessionStart or any hook; zero before the first
 	PaneID     string    // the ship's own pane, so writes never land on a crew boat's
@@ -567,7 +578,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	h.pollMu.Lock()
 	defer h.pollMu.Unlock()
 	var known map[string]bool
-	rows, cut, err := readRows(func(nonce string) ([]string, error) {
+	rows, cut, reaped, err := readRows(func(nonce string) ([]string, error) {
 		names, err := h.command(ctx, "list-sessions -F '#{session_name}'")
 		if err != nil {
 			return nil, err
@@ -586,6 +597,16 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 		return false, err
 	}
 	next, unreadable, partial, cutKnown := parseRead(rows, cut, known)
+	h.mu.Lock()
+	for name, s := range next {
+		// The mark outlives the read that made it, for as long as the pane keeps that death time.
+		prev := h.sessions[name]
+		if s.PaneDead && (slices.Contains(reaped, name) || prev.ReapedLate && prev.DeadTime.Equal(s.DeadTime)) {
+			s.ReapedLate = true
+			next[name] = s
+		}
+	}
+	h.mu.Unlock()
 	h.noteClashes(crewClashes(rows, known))
 	if h.onFirst != nil && !closed(h.ready) {
 		h.onFirst(slices.Collect(maps.Keys(next)))
@@ -900,7 +921,7 @@ func readSessions(run func(args ...string) ([]string, error), reap func(pid int)
 	for _, n := range names {
 		known[n] = true
 	}
-	rows, cut, err := readRows(func(nonce string) ([]string, error) {
+	rows, cut, _, err := readRows(func(nonce string) ([]string, error) {
 		return run("list-panes", "-a", "-F", rowFormat(nonce))
 	}, reap)
 	if err != nil {
