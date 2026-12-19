@@ -61,6 +61,27 @@ func TestTheNeverListRefusesEachGroup(t *testing.T) {
 	}
 }
 
+func TestTheNeverListRefusesEachLinuxCommandLikeItsMacTwin(t *testing.T) {
+	cases := []struct{ group, cmd string }{
+		{NeverSecret, "secret-tool lookup service gh:github.com"},
+		{NeverWiring, "systemctl --user restart admiral"},
+		{NeverWiring, "systemd-run --user --on-active=1 true"},
+		{NeverNetwork, "xdg-open https://example.com"},
+		{NeverInterpreter, "setsid make build"},
+	}
+	for _, c := range cases {
+		t.Run(c.cmd, func(t *testing.T) {
+			got, refused := Candidates([]Prompt{codex("a", "1", c.cmd)}, nil, home)
+			if len(got) != 0 {
+				t.Fatalf("proposed %+v", got[0].Rule)
+			}
+			if len(refused) != 1 || !strings.Contains(refused[0].Reason, "never list ("+c.group+")") {
+				t.Fatalf("refusals %+v, want one from the %q group", refused, c.group)
+			}
+		})
+	}
+}
+
 func TestOnlyAPersonsAllowFromATrustedLaunchIsProposed(t *testing.T) {
 	ok := claude("a", "1", "Bash", "gh pr view:*")
 	denied := ok

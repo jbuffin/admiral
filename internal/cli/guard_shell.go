@@ -302,6 +302,10 @@ func (g guardCheck) callWords(c *syntax.CallExpr, words []string, redirs []*synt
 			if keychainSecret(args) {
 				return ruleTokenRead
 			}
+		case w == "secret-tool":
+			if keyringSecret(args) {
+				return ruleTokenRead
+			}
 		case slices.Contains(httpClients, w):
 			if callsAdmiralMerge(w, args) {
 				return ruleAdmiralMerge
@@ -388,6 +392,11 @@ func gitCredential(args []string) bool {
 func keychainSecret(args []string) bool {
 	return len(args) > 0 && (args[0] == "find-generic-password" || args[0] == "find-internet-password") &&
 		slices.ContainsFunc(args[1:], func(a string) bool { return shortFlagHas(a, "wg") })
+}
+
+// keyringSecret is secret-tool printing a stored secret: lookup does, and search prints it with --unlock or --all.
+func keyringSecret(args []string) bool {
+	return len(args) > 0 && (args[0] == "lookup" || args[0] == "search")
 }
 
 func shortFlagHas(a, letters string) bool {

@@ -49,7 +49,7 @@ var scoutEnvFormCommands = []struct{ name, cmd, rule string }{
 	{"crew through env", `env FOO=1 admiral crew list --ship other`, scoutCrewShip},
 }
 
-var scoutRunnerPrograms = []string{"tmux", "screen", "at", "batch", "launchctl", "crontab", "osascript", "script"}
+var scoutRunnerPrograms = []string{"tmux", "screen", "at", "batch", "launchctl", "systemctl", "systemd-run", "setsid", "crontab", "osascript", "script"}
 
 func TestScoutModeRefusesTheOtherWaysToChangeAModeVariableOrReachAnotherShipsCrew(t *testing.T) {
 	r := newScoutRig(t)
