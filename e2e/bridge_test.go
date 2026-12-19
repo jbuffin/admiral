@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // liveFleet is one fleet whose fake reports working and then waits for input.
@@ -293,12 +296,22 @@ func TestBridgeS3_AlternateScreenJoinRestoresCursorAndModes(t *testing.T) {
 
 	// The fake did switch: tmux reports the alternate screen and the keypad flag.
 	flags := w.mustTmux("display-message", "-p", "-t", w.target(s.Session), "#{alternate_on} #{keypad_cursor_flag} #{bracket_paste_flag}")
-	if flags != "1 1 1" {
-		t.Fatalf("setup: tmux reports alternate_on/keypad_cursor_flag/bracket_paste_flag = %q, want 1 1 1", flags)
+	// tmux before 3.7 has no bracket_paste_flag, so it expands to nothing and the join cannot report the mode.
+	ver, err := exec.Command("tmux", "-V").Output()
+	if err != nil {
+		t.Fatalf("tmux -V: %v", err)
+	}
+	pasteReported := sessionhost.TmuxAtLeast(strings.TrimPrefix(strings.TrimSpace(string(ver)), "tmux "), 3, 7)
+	wantFlags := "1 1 1"
+	if !pasteReported {
+		wantFlags = "1 1 "
+	}
+	if flags != wantFlags {
+		t.Fatalf("setup: tmux reports alternate_on/keypad_cursor_flag/bracket_paste_flag = %q, want %q", flags, wantFlags)
 	}
 	_, j := w.joinBridge(t, s.Session, 100, 30)
-	if !j.Modes.Alternate || !j.Modes.ApplicationCursor || !j.Modes.BracketedPaste || j.Modes.Mouse {
-		t.Errorf("join modes = %+v, want alternate, application_cursor and bracketed_paste set and mouse not", j.Modes)
+	if !j.Modes.Alternate || !j.Modes.ApplicationCursor || j.Modes.BracketedPaste != pasteReported || j.Modes.Mouse {
+		t.Errorf("join modes = %+v, want alternate and application_cursor set, bracketed_paste %v and mouse not", j.Modes, pasteReported)
 	}
 	if j.Cursor.X != 10 || j.Cursor.Y != 0 {
 		t.Errorf("join cursor = (%d,%d), want (10,0) after printing 'ALT SCREEN' at the top left", j.Cursor.X, j.Cursor.Y)

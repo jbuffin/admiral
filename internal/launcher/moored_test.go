@@ -16,7 +16,7 @@ func TestPickNameSkipsAMooredShip(t *testing.T) {
 	}
 	bin, err := exec.LookPath("tmux")
 	if err != nil {
-		t.Skip("no tmux on PATH")
+		t.Fatal("tmux is required:", err)
 	}
 	home := t.TempDir()
 	for i, n := range names {

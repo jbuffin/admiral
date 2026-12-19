@@ -352,24 +352,30 @@ func TestInboxReviewGhFailureKeepsTheItem(t *testing.T) {
 
 func TestInboxReviewMissingGh(t *testing.T) {
 	t.Parallel()
-	for _, d := range []string{"/usr/bin", "/bin"} {
-		if exists(filepath.Join(d, "gh")) {
-			t.Skipf("a gh at %s/gh would stay on the trimmed PATH", d)
-		}
-	}
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := newWorld(t)
+	// A runner image may ship gh in /usr/bin, so the trimmed PATH holds links to every tool there but gh.
 	bin := filepath.Join(w.root, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	for _, d := range []string{"/bin", "/usr/bin"} {
+		entries, _ := os.ReadDir(d)
+		for _, e := range entries {
+			if e.Name() == "gh" {
+				continue
+			}
+			_ = os.Symlink(filepath.Join(d, e.Name()), filepath.Join(bin, e.Name()))
+		}
+	}
+	_ = os.Remove(filepath.Join(bin, "tmux"))
 	if err := os.Symlink(tmux, filepath.Join(bin, "tmux")); err != nil {
 		t.Fatal(err)
 	}
-	w.extra = append(w.extra, "PATH="+bin+":/usr/bin:/bin")
+	w.extra = append(w.extra, "PATH="+bin)
 	w.ghFleets(map[string][]string{"f": {"hook working"}})
 	w.start()
 	ship, dir := w.ghShip("f", "rev4b")

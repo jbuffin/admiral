@@ -145,7 +145,7 @@ func (s Server) ReadSessionOption(ctx context.Context, session, name string) (st
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSuffix(out, "\n"), nil
+	return strings.TrimSuffix(readBack(s.tmux, out), "\n"), nil
 }
 
 func (s Server) SetSessionOption(ctx context.Context, session, name, value string) error {

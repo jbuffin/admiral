@@ -321,7 +321,7 @@ func (s Server) ShipOption(session, name string) (string, error) {
 	if err != nil {
 		return "", errors.New(strings.TrimSpace(out))
 	}
-	return strings.TrimSpace(out), nil
+	return strings.TrimSpace(readBack(s.tmux, out)), nil
 }
 
 // CrewNames gives "" for a window with no crew boat.

@@ -1,4 +1,4 @@
-.PHONY: build test test-short lint lint-web lint-docs lint-comments checks-history check e2e e2e-critical release
+.PHONY: build test test-short lint lint-web lint-docs lint-comments checks-history check e2e e2e-go e2e-critical release
 
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
 BIN ?= bin/admiral
@@ -65,12 +65,16 @@ e2e: build
 	go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) ./e2e/...
 	npm --prefix web run e2e
 
+# The Go e2e tests with the packaging checks, which `make e2e` leaves out: what the
+# linux-e2e job runs, and the first half of e2e-critical.
+e2e-go: build
+	go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) -tags packaging ./e2e/...
+
 # What macos-e2e runs, on pull requests and in the release: the Go e2e tests, the
 # packaging checks (build tag packaging, which make e2e leaves out) and the
 # @critical browser journeys. The macOS runner's virtual GPU resets under WebKit
 # about 40 times a minute, so the full browser suite runs on CI's ubuntu runners.
-e2e-critical: build
-	go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) -tags packaging ./e2e/...
+e2e-critical: e2e-go
 	npm --prefix web run e2e -- --grep @critical
 
 # The release: a clean UI build, then a tarball with its checksum in $(DIST) for

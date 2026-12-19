@@ -60,6 +60,7 @@ type paneRig struct {
 	url              string
 	s                *Service
 	asked            int
+	noFocus          bool // tmux cannot name the panes that want focus reports, so the bridge sends none
 }
 
 func newPaneRig(t *testing.T) *paneRig {
@@ -88,7 +89,7 @@ func newPaneRig(t *testing.T) *paneRig {
 		t.Fatal("the host was not ready by the deadline")
 	}
 
-	p := &paneRig{rig: r, h: h, commands: filepath.Join(r.dir, "commands"), report: filepath.Join(r.dir, "report")}
+	p := &paneRig{rig: r, noFocus: !sessionhost.FocusFormats(r.version), h: h, commands: filepath.Join(r.dir, "commands"), report: filepath.Join(r.dir, "report")}
 	if err := os.WriteFile(p.commands, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -178,8 +179,14 @@ func (p *paneRig) focus() string {
 	return out.String()
 }
 
+// awaitFocus waits for the focus sequences want. Where tmux cannot say which panes want focus reports, the pane is
+// never sent any, and the test checks that instead.
 func (p *paneRig) awaitFocus(want, what string) {
 	p.t.Helper()
+	if p.noFocus {
+		p.stillFocus("", what)
+		return
+	}
 	p.await(fmt.Sprintf("%s: want focus sequences %q, got %q", what, want, p.focus()),
 		func() bool { return len(p.focus()) >= len(want) })
 	if got := p.focus(); got != want {
@@ -190,6 +197,9 @@ func (p *paneRig) awaitFocus(want, what string) {
 // stillFocus sends a marker after the action under test, so anything that action sent has arrived once the marker has.
 func (p *paneRig) stillFocus(want, after string) {
 	p.t.Helper()
+	if p.noFocus {
+		want = ""
+	}
 	p.asked++
 	marker := fmt.Sprintf("<mark %d>", p.asked)
 	if err := p.h.SendText(p.ctx, p.pane, marker); err != nil {
@@ -343,7 +353,7 @@ func TestABrowserThatJoinsAgainStillSendsFocusOutWhenItLeaves(t *testing.T) {
 	}
 	p.await("the marker "+marker, func() bool { return strings.Contains(p.received(), marker) })
 	got := p.focus()
-	if got != "OI" && got != "OIOI" {
+	if p.noFocus && got != "" || !p.noFocus && got != "OI" && got != "OIOI" {
 		t.Fatalf("after a second join on the same socket: focus sequences = %q, want the pane left focused", got)
 	}
 	_ = c.c.CloseNow()
@@ -425,8 +435,8 @@ func TestASecondBrowserGetsItsOwnJoinAndTheStreamFromThere(t *testing.T) {
 	p.do("stop")
 	second.readUntil("the end of the counting", func(out string) bool { return strings.Contains(out, "<end>") })
 
-	if j.Modes["focus"] != true {
-		t.Errorf("the second browser's own join has modes %v, want focus true", j.Modes)
+	if j.Modes["focus"] != !p.noFocus {
+		t.Errorf("the second browser's own join has modes %v, want focus %v", j.Modes, !p.noFocus)
 	}
 	if at < 1000 {
 		t.Errorf("the second join's screen reaches only %d, want the pane as it was when this browser joined", at)
@@ -454,6 +464,9 @@ func TestJoinSaysWhetherThePaneAskedForFocusReporting(t *testing.T) {
 				p.askFocus()
 			}
 			got, present := p.browser().enter().Modes["focus"]
+			if want && p.noFocus {
+				want = false // tmux cannot say which panes asked
+			}
 			if !present || got != want {
 				t.Errorf("join's modes.focus = %v (present %v), want %v", got, present, want)
 			}

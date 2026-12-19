@@ -47,11 +47,15 @@ func parsePaneState(line string) (paneState, bool) {
 		focus: f[1] != "1" && slices.Contains(strings.Split(f[5], ","), "1004")}, true
 }
 
-func focusFormats(version string) bool {
+// TmuxAtLeast says whether a tmux version string is major.minor or later; one it cannot read counts as new enough.
+func TmuxAtLeast(version string, wantMajor, wantMinor int) bool {
 	var major, minor int
 	_, err := fmt.Sscanf(strings.TrimPrefix(version, "next-"), "%d.%d", &major, &minor)
-	return err != nil || major > 3 || major == 3 && minor >= 8
+	return err != nil || major > wantMajor || major == wantMajor && minor >= wantMinor
 }
+
+// FocusFormats says whether this tmux can name the panes that want focus reports.
+func FocusFormats(version string) bool { return TmuxAtLeast(version, 3, 8) }
 
 // focusMoves collects where tmux may have written focus itself, from the notifications every control client gets.
 type focusMoves struct {

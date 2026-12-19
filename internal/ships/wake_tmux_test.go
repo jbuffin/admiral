@@ -230,7 +230,7 @@ func TestAHandWakeLaunchesTheSameShipWithTheResumePromptAndNoAutopilot(t *testin
 	if o["round"] != "1" || o["source"] != "s" || o["order"] != "o1" || o["model"] != "opus" || o["resources"] != "phone" {
 		t.Errorf("options = %v, want round 1 and the order, model and resources of the record", o)
 	}
-	if _, err := os.Stat(filepath.Join(r.home, "moored", "saltpaw.json")); err == nil {
+	if _, err := os.Stat(filepath.Join(r.home, "moored", "Saltpaw.json")); err == nil {
 		t.Error("the moored record is still there once the woken session exists")
 	}
 	if got := r.logged(t, "woken"); len(got) != 1 || got[0]["by"] != "hand" || got[0]["round"] != float64(1) {

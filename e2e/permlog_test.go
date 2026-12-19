@@ -20,7 +20,7 @@ const (
 )
 
 // permWorld has fleet "cl" playing, once released, a Claude prompt allowed and then one refused (its Codex boats instead run one
-// prompt's hook), and fleet "co" playing three Copilot prompts answered by a person, the assisted reviewer and the unattended fallback.
+// prompt's hook), and fleet "co" playing, once released, three Copilot prompts answered by a person, the assisted reviewer and the unattended fallback.
 func permWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
@@ -29,7 +29,7 @@ func permWorld(t *testing.T) *world {
 			"event PermissionRequest " + permAsk2, "wait go2", "event Stop " + permStop2},
 		// Codex takes its hooks on its command line, where the fake's event cue does not read them, so the hook runs itself.
 		"codex": {"hook working", "wait go0", "sh printf '%s' '" + permAsk + "' | admiral hook PermissionRequest"},
-		"co": {"hook working", "permission human_response gh pr checks 12", "permission assisted_approval ls -la",
+		"co": {"hook working", "wait go0", "permission human_response gh pr checks 12", "permission assisted_approval ls -la",
 			"permission unattended_fallback git push origin main", `copilothook agentStop {"hook_event_name":"agentStop"}`},
 	}
 	cue := func(key string) string {
@@ -152,6 +152,10 @@ func TestPermissionLog_RecordsEachPromptOfAShipAndItsCrewWithWhoAnswered(t *test
 	t.Run("a Copilot ship's prompts say who answered", func(t *testing.T) {
 		w.checkoutOf(w.work, "perms2", "acme/perms2")
 		co := w.launch(map[string]any{"fleet": "co", "harness": "copilot", "dir": filepath.Join(w.work, "perms2"), "skill": noSkill, "order_id": "o-perms2", "text": "go"})
+		w.waitFile(co.Session, "recorded")
+		onCo := w.on(co.Session)
+		onCo.waitPaneWorking(shipPaneOf(onCo, co.Session))
+		touch(t, filepath.Join(w.rec, co.Session, "go0"))
 		recs := w.waitPrompts(co.Session, 3)
 		repo := w.repoKeyOf("perms2")
 		want := []struct {
@@ -178,7 +182,9 @@ func TestPermissionLog_RecordsEachPromptOfAShipAndItsCrewWithWhoAnswered(t *test
 
 		// A Copilot boat plays the same prompts, and each names its answerer and the boat.
 		// Two fleet servers each have a pane of that number.
+		// The boat holds at working until released: its cue otherwise runs to its Stop hook before the test looks.
 		w.on(co.Session).crewBoat(co.Session, "hand", "copilot")
+		touch(t, filepath.Join(w.rec, co.Session, "crew", "hand", "go0"))
 		boat := w.waitPrompts(co.Session, 2*len(want))[len(want):]
 		if len(boat) != len(want) {
 			t.Fatalf("the boat's prompts: %+v", boat)

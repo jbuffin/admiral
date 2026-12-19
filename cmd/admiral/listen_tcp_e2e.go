@@ -17,20 +17,25 @@ import (
 // It closes when Admiral moves to loopback, as a real LAN address stops answering. A release is built without this file.
 // ADMIRAL_E2E_LAN_PORT=0 lets the kernel pick the port, which Admiral reports on stderr and keeps through a rebind.
 func listenTCP(addr string) (net.Listener, error) {
-	wild, err := net.Listen("tcp", addr)
 	lanPort := os.Getenv("ADMIRAL_E2E_LAN_PORT")
 	host, _, _ := net.SplitHostPort(addr)
-	if err != nil || lanPort == "" || (host != "" && !net.ParseIP(host).IsUnspecified()) {
-		return wild, err
+	if lanPort == "" || (host != "" && !net.ParseIP(host).IsUnspecified()) {
+		return net.Listen("tcp", addr)
 	}
 	lanMu.Lock()
 	if lanPort == "0" && lanDrawn != "" {
 		lanPort = lanDrawn
 	}
+	// The LAN port first: a refusal here must not follow a wildcard bind, which on Linux overlaps a loopback listener on the same port and makes Admiral retire it.
 	lan, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", lanPort))
 	if err != nil {
 		lanMu.Unlock()
-		wild.Close()
+		return nil, err
+	}
+	wild, err := net.Listen("tcp", addr)
+	if err != nil {
+		lan.Close()
+		lanMu.Unlock()
 		return nil, err
 	}
 	if lanPort == "0" {

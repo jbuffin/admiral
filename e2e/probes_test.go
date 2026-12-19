@@ -265,7 +265,7 @@ func TestProbe_TheProbeCannotTouchAShipOrThePaneItRunsIn(t *testing.T) {
 	pw := newProbeWorld(t)
 	other := filepath.Join(pw.root, "other.sock")
 	if out, err := execTmux(other, "new-session", "-d", "-s", "x", "-n", "y", "sleep 600"); err != nil {
-		t.Skipf("no private tmux: %v %s", err, out)
+		t.Fatalf("no private tmux: %v %s", err, out)
 	}
 	t.Cleanup(func() { _, _ = execTmux(other, "kill-server") })
 	pane, _ := execTmux(other, "display", "-p", "-t", "x", "#{pane_id}")
