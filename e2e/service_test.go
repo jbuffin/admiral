@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,6 +29,9 @@ type svc struct {
 
 func newSvc(t *testing.T) *svc {
 	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("admiral service drives launchd only, and plutil exists only on a Mac")
+	}
 	s := &svc{t: t, home: t.TempDir(), fakes: t.TempDir(), printExit: "0", bootoutExit: "0", bootstrap: "0", binary: binaryPath(t)}
 	s.ah = filepath.Join(t.TempDir(), "admiral-home")
 	s.record = filepath.Join(s.fakes, "launchctl.log")

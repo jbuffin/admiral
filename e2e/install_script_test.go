@@ -5,6 +5,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,9 @@ type installRun struct {
 
 func (r installRun) run(t *testing.T) (stdout, stderr string, code int) {
 	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("install.sh refuses every platform but macOS")
+	}
 	env := []string{
 		"HOME=" + r.home,
 		"PATH=" + r.path,
