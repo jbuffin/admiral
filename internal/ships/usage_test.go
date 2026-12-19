@@ -397,3 +397,73 @@ func TestEndedShipsLiveFiguresAreForgottenEvenWhenTheTranscriptHadFigures(t *tes
 		t.Error("the ended ship's live figures stayed for the next ship of the name")
 	}
 }
+
+func TestAShipTmuxCollectedOnlyAfterAdmiralCameBackEndsAtItsLastSignOfLife(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		late     bool
+		activity time.Time
+		seen     string
+		want     any
+	}{
+		"dated by tmux":                   {false, time.Date(2026, 11, 11, 10, 0, 2, 0, time.UTC), "", 300.0},
+		"collected late":                  {true, time.Date(2026, 11, 11, 10, 0, 2, 0, time.UTC), "", 2.0},
+		"collected late, no signs":        {true, time.Time{}, "", nil},
+		"activity after the signal":       {true, time.Date(2026, 11, 11, 10, 9, 0, 0, time.UTC), "", 300.0},
+		"seen alive and no hook":          {true, time.Time{}, "2026-11-11T10:00:07.5Z", 7.5},
+		"seen alive after the last hook":  {true, time.Date(2026, 11, 11, 10, 0, 2, 0, time.UTC), "2026-11-11T10:00:07Z", 7.0},
+		"seen alive before the last hook": {true, time.Date(2026, 11, 11, 10, 0, 9, 0, time.UTC), "2026-11-11T10:00:07Z", 9.0},
+		"seen alive after the signal":     {true, time.Time{}, "2026-11-11T10:09:00Z", 300.0},
+		"a seen stamp that is no time":    {true, time.Time{}, "soon", nil},
+		"seen alive and tmux dated it":    {false, time.Time{}, "2026-11-11T10:00:07Z", 300.0},
+	} {
+		r := newUsageRig(t)
+		sess := exitedShip("a-1", map[string]string{sessionhost.OptSeenAlive: c.seen})
+		sess.ReapedLate, sess.Activity = c.late, c.activity
+		r.s.queueEnded(ending1(sess))
+		var got any = "no ended record"
+		for _, m := range r.settledCount(t, "ended", 1) {
+			if m["event"] == "ended" {
+				got = m["duration_s"]
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: duration_s = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestASeenAliveStampMovesOnlyWhenASecondHasPassedAndNeverOnADeadPane(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		prev time.Time
+		dead bool
+		now  time.Time
+		want time.Time
+	}{
+		"never stamped":             {time.Time{}, false, at, at},
+		"under a second later":      {at, false, at.Add(900 * time.Millisecond), at},
+		"a second later":            {at, false, at.Add(time.Second), at.Add(time.Second)},
+		"a dead pane keeps it":      {at, true, at.Add(time.Minute), at},
+		"a dead pane never stamped": {time.Time{}, true, at, time.Time{}},
+	} {
+		if got := seenAlive(c.prev, c.dead, c.now); !got.Equal(c.want) {
+			t.Errorf("%s: seenAlive = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestAPaneTmuxHasNotCollectedYetIsNotSeenRunning(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	running := sessionhost.Session{Name: "a-1", Options: map[string]string{"launched": "2026-11-11T10:00:00Z"}}
+	unreaped := running
+	unreaped.Unreaped = true
+	if got := baseline(running, at).Seen; !got.Equal(at) {
+		t.Errorf("a running pane's Seen = %v, want %v", got, at)
+	}
+	if got := baseline(unreaped, at).Seen; !got.IsZero() {
+		t.Errorf("an unreaped pane's Seen = %v, want none: it died before Admiral came back", got)
+	}
+}

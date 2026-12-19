@@ -169,7 +169,7 @@ func (r *liveRig) live(t *testing.T) bool {
 	return r.afloat()
 }
 
-func (r *liveRig) mooredFile() string { return filepath.Join(r.home, "moored", "saltpaw.json") }
+func (r *liveRig) mooredFile() string { return filepath.Join(r.home, "moored", "Saltpaw.json") }
 
 // events is every outcome line of the ship, in the order written.
 func (r *liveRig) events(t *testing.T) []map[string]any {

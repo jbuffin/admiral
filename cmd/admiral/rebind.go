@@ -24,12 +24,16 @@ type listener struct {
 	attempted string
 	retired   map[net.Listener]bool
 	conns     map[net.Conn]struct{}
+
+	// bind and hostIPs are seams: tests answer them to stand in for a system whose wildcard bind overlaps loopback.
+	bind    func(addr string) (net.Listener, error)
+	hostIPs func() []net.IP
 }
 
 // newListener is given its server later, once the routes that read it exist.
 func newListener(ln net.Listener, addr string, explicit bool) *listener {
 	return &listener{ln: ln, addr: addr, attempted: addr, explicit: explicit, fatal: make(chan error, 1),
-		retired: map[net.Listener]bool{}, conns: map[net.Conn]struct{}{}}
+		retired: map[net.Listener]bool{}, conns: map[net.Conn]struct{}{}, bind: listenTCP, hostIPs: nonLoopbackIPs}
 }
 
 func (l *listener) serveWith(srv *http.Server) {
@@ -101,7 +105,7 @@ func (l *listener) Move(want string) {
 	old, oldAddr := l.ln, l.addr
 	l.attempted = want
 	l.mu.Unlock()
-	nl, err := listenTCP(want)
+	nl, err := l.bind(want)
 	if err == nil {
 		l.swap(nl, want, old)
 		return
@@ -111,9 +115,18 @@ func (l *listener) Move(want string) {
 	retired := false
 	var op *net.OpError
 	if errors.Is(err, syscall.EADDRINUSE) && errors.As(err, &op) && op.Addr != nil && samePort(op.Addr.String(), want) && samePort(oldAddr, want) {
+		// The wildcard overlaps loopback only here; if another address holds the port, the bind would fail after loopback went dark.
+		if taken := l.heldElsewhere(want); taken != nil {
+			err = taken
+			log.Printf("admiral: could not listen on %s, keeping %s: %v", want, oldAddr, err)
+			l.mu.Lock()
+			l.err = fmt.Errorf("could not listen on %s: %w", want, err)
+			l.mu.Unlock()
+			return
+		}
 		l.retire(old)
 		retired = true
-		if nl, err = listenTCP(want); err == nil {
+		if nl, err = l.bind(want); err == nil {
 			l.swap(nl, want, nil)
 			return
 		}
@@ -137,7 +150,7 @@ func samePort(a, b string) bool {
 
 // restore binds the retired address once more; if that fails too, Admiral has no listener and ends.
 func (l *listener) restore(addr string) bool {
-	restored, err := listenTCP(addr)
+	restored, err := l.bind(addr)
 	if err != nil {
 		select {
 		case l.fatal <- fmt.Errorf("could not listen on %s again: %w", addr, err):
@@ -182,4 +195,39 @@ func (l *listener) DropOffLoopback() {
 	for _, c := range drop {
 		_ = c.Close()
 	}
+}
+
+// nonLoopbackIPs is every address of this computer's up interfaces that is not loopback.
+func nonLoopbackIPs() []net.IP {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var ips []net.IP
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() && !n.IP.IsLinkLocalUnicast() {
+			ips = append(ips, n.IP)
+		}
+	}
+	return ips
+}
+
+// heldElsewhere binds the wanted port on each non-loopback address of this computer, which a wildcard bind needs free
+// too, and returns the first refusal. It holds nothing afterward.
+func (l *listener) heldElsewhere(want string) error {
+	host, port, err := net.SplitHostPort(want)
+	if err != nil || (host != "" && !net.ParseIP(host).IsUnspecified()) {
+		return nil
+	}
+	for _, ip := range l.hostIPs() {
+		probe, err := l.bind(net.JoinHostPort(ip.String(), port))
+		if err != nil {
+			if errors.Is(err, syscall.EADDRINUSE) {
+				return err
+			}
+			continue
+		}
+		_ = probe.Close()
+	}
+	return nil
 }

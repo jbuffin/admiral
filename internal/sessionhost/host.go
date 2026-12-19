@@ -108,22 +108,68 @@ func unreapedServer(row string) int {
 	return 0
 }
 
+// markLateReaps sets ReapedLate on a dead pane this Host first met unreaped and never saw run: tmux collected it only
+// at a signal, so its death time is that signal. A pane seen running died while Admiral watched, within a poll of its time.
+// It runs under pollMu, which guards lifeSeen.
+func (h *Host) markLateReaps(sessions map[string]Session, unreaped []string) {
+	if h.lifeSeen == nil {
+		h.lifeSeen = map[string]*life{}
+	}
+	for name := range h.lifeSeen {
+		if _, ok := sessions[name]; !ok {
+			delete(h.lifeSeen, name)
+		}
+	}
+	for name, s := range sessions {
+		l := h.lifeSeen[name]
+		if l == nil {
+			l = &life{}
+			h.lifeSeen[name] = l
+		}
+		switch {
+		case slices.Contains(unreaped, name):
+			l.unreaped = true
+		case !s.PaneDead:
+			l.alive = true
+		}
+		if s.PaneDead && l.unreaped && !l.alive {
+			s.ReapedLate = true
+			sessions[name] = s
+		}
+		if !s.PaneDead && slices.Contains(unreaped, name) {
+			s.Unreaped = true
+			sessions[name] = s
+		}
+	}
+}
+
+type life struct{ alive, unreaped bool }
+
 // readRows is readUncut, read once more if a pane's exit was not yet collected and reap signaled tmux to
 // collect it. The signal waits on nothing, so tmux may not have acted yet: that pane then reads as running.
-func readRows(read func(nonce string) ([]string, error), reap func(pid int) error) (whole, cut []string, err error) {
+//
+// reaped names the sessions whose exit that signal collected: tmux dates their death at the signal.
+func readRows(read func(nonce string) ([]string, error), reap func(pid int) error) (whole, cut, reaped []string, err error) {
 	whole, cut, err = readUncut(read)
 	if err != nil {
-		return whole, cut, err
+		return whole, cut, nil, err
 	}
 	for _, row := range whole {
 		if pid := unreapedServer(row); pid != 0 {
 			if reap(pid) != nil {
 				break
 			}
-			return readUncut(read)
+			for _, r := range whole {
+				if unreapedServer(r) != 0 {
+					name, _, _ := strings.Cut(r, sep)
+					reaped = append(reaped, name)
+				}
+			}
+			whole, cut, err = readUncut(read)
+			return whole, cut, reaped, err
 		}
 	}
-	return whole, cut, nil
+	return whole, cut, nil, nil
 }
 
 // readUncut calls read with a fresh nonce until no row is cut, rowReads times at most.
@@ -188,7 +234,7 @@ const rawFormat = "#{session_name}" + sep + "#{pane_dead}" + sep + "#{pane_dead_
 	"#{@admiral-launched}" + sep + "#{@admiral-first-launched}" + sep + "#{@admiral-title}" + sep + "#{@admiral-url}" + sep + "#{@admiral-link}" + sep + "#{@admiral-titled}" + sep + "#{@admiral-issues}" + sep + "#{@admiral-panel}" + sep + "#{@admiral-resources}" + sep + "#{@admiral-prs}" + sep + "#{@admiral-reviewing}" + sep + "#{@admiral-launch-prs}" + sep +
 	"#{@admiral-origin-source}" + sep + "#{@admiral-origin-panel}" + sep + "#{@admiral-model}" + sep + "#{@admiral-skill-kind}" + sep + "#{@admiral-round}" + sep + "#{@admiral-via}" + sep + "#{@admiral-chat}" + sep + "#{@admiral-routine}" + sep + "#{@admiral-commitment}" + sep + "#{@admiral-scout}" + sep + "#{@admiral-drafting}" + sep + "#{@admiral-local-only}" + sep + "#{@admiral-branch}" + sep + "#{@admiral-prompt-key}" + sep +
 	"#{@admiral-" + OptEnded + "}" + sep + "#{@admiral-" + OptNeedsCount + "}" + sep +
-	"#{@admiral-" + OptNeedsSecs + "}" + sep + "#{@admiral-" + OptStopSince + "}" + sep + "#{@admiral-" + OptClosedCrew + "}" + sep + "#{@admiral-" + OptReturning + "}" + sep + "#{@admiral-" + OptStoppedBy + "}" + sep + "#{@admiral-" + OptHanding + "}" + sep + "#{@admiral-" + OptHandFailed + "}" + sep + "#{@admiral-" + OptStopID + "}" + sep + "#{@admiral-" + OptStopAnswered + "}" + sep + "#{@admiral-" + OptAutopilot + "}" + sep + "#{" + CrewDoneOption + "}" + sep + "#{" + CopilotVersionOption + "}" + sep +
+	"#{@admiral-" + OptNeedsSecs + "}" + sep + "#{@admiral-" + OptStopSince + "}" + sep + "#{@admiral-" + OptClosedCrew + "}" + sep + "#{@admiral-" + OptReturning + "}" + sep + "#{@admiral-" + OptStoppedBy + "}" + sep + "#{@admiral-" + OptHanding + "}" + sep + "#{@admiral-" + OptHandFailed + "}" + sep + "#{@admiral-" + OptStopID + "}" + sep + "#{@admiral-" + OptStopAnswered + "}" + sep + "#{@admiral-" + OptAutopilot + "}" + sep + "#{" + CrewDoneOption + "}" + sep + "#{" + CopilotVersionOption + "}" + sep + "#{@admiral-" + OptSeenAlive + "}" + sep +
 	CrewNameFormat + sep + "#{pane_id}" + sep + "#{window_id}" + sep + "#{" + ActivityOption + "}" + sep +
 	"#{@admiral-role}" + sep + "#{" + CrewTranscriptOption + "}" + sep + "#{" + SubagentsOption + "}" + sep + "#{pane_current_path}" + sep + "#{" + accessOption + "}" + sep + "#{" + launchArgsOption + "}" + sep + "#{pid}"
 
@@ -215,6 +261,8 @@ const (
 	OptCrewDone = "crew-done"
 	// OptCopilotVersion is CopilotVersionOption as a session's Options name it.
 	OptCopilotVersion = "copilot-cli-version"
+	// OptSeenAlive is the last time Admiral saw the ship's pane running (RFC 3339), written at most once a second.
+	OptSeenAlive = "seen-alive"
 )
 
 const fixedFields = 8
@@ -224,7 +272,7 @@ const tailFields = 11
 
 // optionNames are in the order format lists them.
 var optionNames = []string{"name", "fleet", "fleet-name", "fleet-color", "harness", "dir",
-	"skill", "source", "order", "order_station", "launching-station", "launching-fleet", "launched", "first-launched", "title", "url", "link", "titled", "issues", "panel", "resources", "prs", "reviewing", "launch-prs", "origin-source", "origin-panel", "model", "skill-kind", "round", "via", "chat", "routine", "commitment", "scout", "drafting", "local-only", "branch", "prompt-key", OptEnded, OptNeedsCount, OptNeedsSecs, OptStopSince, OptClosedCrew, OptReturning, OptStoppedBy, OptHanding, OptHandFailed, OptStopID, OptStopAnswered, OptAutopilot, OptCrewDone, OptCopilotVersion}
+	"skill", "source", "order", "order_station", "launching-station", "launching-fleet", "launched", "first-launched", "title", "url", "link", "titled", "issues", "panel", "resources", "prs", "reviewing", "launch-prs", "origin-source", "origin-panel", "model", "skill-kind", "round", "via", "chat", "routine", "commitment", "scout", "drafting", "local-only", "branch", "prompt-key", OptEnded, OptNeedsCount, OptNeedsSecs, OptStopSince, OptClosedCrew, OptReturning, OptStoppedBy, OptHanding, OptHandFailed, OptStopID, OptStopAnswered, OptAutopilot, OptCrewDone, OptCopilotVersion, OptSeenAlive}
 
 type Session struct {
 	Name       string
@@ -235,9 +283,13 @@ type Session struct {
 	ExitStatus int       // valid when PaneDead and Signal is empty
 	Signal     string    // the signal that killed the pane, e.g. "kill"; then there is no exit status
 	DeadTime   time.Time // when the pane died, at tmux's one-second resolution; zero while it lives
-	BellStamp  string    // changes on every bell
-	Activity   time.Time // the @admiral-activity stamp: SessionStart or any hook; zero before the first
-	PaneID     string    // the ship's own pane, so writes never land on a crew boat's
+	// ReapedLate says tmux collected the exit only when Admiral signaled it, so DeadTime is that moment and not the death.
+	ReapedLate bool
+	// Unreaped says the pane reads as running only because tmux has not collected its exit yet; the next poll reads it dead.
+	Unreaped  bool
+	BellStamp string    // changes on every bell
+	Activity  time.Time // the @admiral-activity stamp: SessionStart or any hook; zero before the first
+	PaneID    string    // the ship's own pane, so writes never land on a crew boat's
 	// Crew, Subagents and ClashedCrew are no part of set()'s event diff. Subagents is empty once the ship's pane is dead.
 	Crew      []Crew
 	Subagents []Subagent
@@ -306,6 +358,8 @@ type Host struct {
 	noFocusLog sync.Once
 	// reap signals the tmux server to collect its children; tests record it.
 	reap func(pid int) error
+	// lifeSeen is what markLateReaps has seen of each session; pollMu guards it.
+	lifeSeen map[string]*life
 	// onRead runs after each successful read.
 	onRead func()
 	// onFirst gets the first read's session names before anything can list them.
@@ -490,7 +544,7 @@ func (h *Host) connect(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if len(v) == 1 && !focusFormats(v[0]) {
+		if len(v) == 1 && !FocusFormats(v[0]) {
 			h.noFocusLog.Do(func() {
 				log.Printf("admiral: tmux %s at %s cannot say which panes want focus reports (3.8 can), so none are sent", v[0], h.sock)
 			})
@@ -554,7 +608,7 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // # is left for format expansion.
 func tmuxQuote(s string) string {
 	// A raw line break would end the control-mode command line and start another.
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "\n", `\n`, "\r", `\r`).Replace(s) + `"`
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `"'$'"`, "\n", `\n`, "\r", `\r`).Replace(s) + `"`
 }
 
 func (h *Host) poll(ctx context.Context) error {
@@ -567,7 +621,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	h.pollMu.Lock()
 	defer h.pollMu.Unlock()
 	var known map[string]bool
-	rows, cut, err := readRows(func(nonce string) ([]string, error) {
+	rows, cut, reaped, err := readRows(func(nonce string) ([]string, error) {
 		names, err := h.command(ctx, "list-sessions -F '#{session_name}'")
 		if err != nil {
 			return nil, err
@@ -576,12 +630,17 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 		for _, n := range names {
 			known[n] = true
 		}
-		return h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
+		lines, err := h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
+		for i := range lines {
+			lines[i] = readBack(h.tmux, lines[i])
+		}
+		return lines, err
 	}, h.reap) // a pane left unreaped reads as running, and the next poll asks again
 	if err != nil {
 		return false, err
 	}
 	next, unreadable, partial, cutKnown := parseRead(rows, cut, known)
+	h.markLateReaps(next, reaped)
 	h.noteClashes(crewClashes(rows, known))
 	if h.onFirst != nil && !closed(h.ready) {
 		h.onFirst(slices.Collect(maps.Keys(next)))
@@ -686,7 +745,7 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 		if f[fixedFields+len(optionNames)] != "" {
 			continue // a crew boat's pane: its window options shadow the ship's
 		}
-		s := Session{Name: name, PaneDead: paneEnded(f), Signal: f[3], BellStamp: f[5], State: f[6], Reason: f[7],
+		s := Session{Name: name, PaneDead: paneEnded(f), Signal: signalName(f[3]), BellStamp: f[5], State: f[6], Reason: f[7],
 			Options: map[string]string{}, PaneID: f[fixedFields+len(optionNames)+1]}
 		if !s.PaneDead {
 			s.Subagents = DecodeSubagents(f[fixedFields+len(optionNames)+6])
@@ -869,7 +928,7 @@ func readOnceWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 				}
 				return nil, &CallError{Command: args[0], Output: stderr, Err: err}
 			}
-			return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
+			return strings.Split(strings.TrimRight(readBack(tmux, string(out)), "\n"), "\n"), nil
 		}
 		rows, err := readSessions(run, reapServer)
 		// A killed call reads like any other failure, so the deadline is reported here.
@@ -896,7 +955,7 @@ func readSessions(run func(args ...string) ([]string, error), reap func(pid int)
 	for _, n := range names {
 		known[n] = true
 	}
-	rows, cut, err := readRows(func(nonce string) ([]string, error) {
+	rows, cut, _, err := readRows(func(nonce string) ([]string, error) {
 		return run("list-panes", "-a", "-F", rowFormat(nonce))
 	}, reap)
 	if err != nil {

@@ -186,7 +186,7 @@ func readCrew(rows []string, known map[string]bool) (map[string][]Crew, []string
 			}
 		}
 		if c.State == CrewAnchored {
-			c.Signal = f[3]
+			c.Signal = signalName(f[3])
 			c.ExitStatus, _ = strconv.Atoi(f[2])
 		}
 		if t, err := time.Parse(time.RFC3339, tail[3]); err == nil {
@@ -230,7 +230,7 @@ func readCrewWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 			if err != nil {
 				return nil, err
 			}
-			return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
+			return strings.Split(strings.TrimRight(readBack(tmux, string(out)), "\n"), "\n"), nil
 		}
 		crew, err := crewFrom(run, session, reapServer)
 		// A killed call reads like any other failure, so the deadline is reported here.
@@ -242,7 +242,7 @@ func readCrewWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 }
 
 func crewFrom(run func(args ...string) ([]string, error), session string, reap func(pid int) error) ([]Crew, error) {
-	rows, _, err := readRows(func(nonce string) ([]string, error) { // a boat still cut is left out
+	rows, _, _, err := readRows(func(nonce string) ([]string, error) { // a boat still cut is left out
 		return run("list-panes", "-s", "-t", "="+session+":", "-F", rowFormat(nonce))
 	}, reap)
 	if err != nil {
