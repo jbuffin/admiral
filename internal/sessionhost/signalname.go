@@ -13,7 +13,7 @@ var osSignals = map[string]map[int]string{
 	"darwin": {10: "bus", 12: "sys", 30: "usr1", 31: "usr2"},
 }
 
-// signalName is the lowercase name of the signal that killed a pane. tmux 3.4 prints the number where 3.8 prints the name.
+// signalName is the lowercase name of the signal that killed a pane. tmux prints the number on some builds (seen on Linux with 3.4) and the name on others (macOS with 3.8).
 func signalName(raw string) string { return signalNameFor(runtime.GOOS, raw) }
 
 func signalNameFor(goos, raw string) string {
