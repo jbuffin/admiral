@@ -7,12 +7,16 @@ class Admiral < Formula
   homepage "https://github.com/jbuffin/admiral"
   license "MIT"
 
+  depends_on "tmux"
+
   on_macos do
     depends_on arch: :arm64
     depends_on :macos
 
-    url "https://github.com/jbuffin/admiral/releases/download/vVERSION/admiral-VERSION-darwin-arm64.tar.gz"
-    sha256 "SHA256_DARWIN_ARM64"
+    on_arm do
+      url "https://github.com/jbuffin/admiral/releases/download/vVERSION/admiral-VERSION-darwin-arm64.tar.gz"
+      sha256 "SHA256_DARWIN_ARM64"
+    end
   end
 
   on_linux do
@@ -27,8 +31,6 @@ class Admiral < Formula
       sha256 "SHA256_LINUX_ARM64"
     end
   end
-
-  depends_on "tmux"
 
   def install
     bin.install "admiral"

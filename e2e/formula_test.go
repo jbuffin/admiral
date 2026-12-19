@@ -11,8 +11,6 @@ import (
 	"testing"
 )
 
-// brew style and brew audit are not run here: they need a tap and install gems
-// into Homebrew.
 func TestPackagingS2_FormulaParsesAndDeclaresItsDependencies(t *testing.T) {
 	ruby, err := exec.LookPath("ruby")
 	if err != nil {
@@ -90,4 +88,42 @@ func TestPackagingS2_RenderFillsInAllThreeTarballs(t *testing.T) {
 	if _, _, code := run(t, runOpts{}, "sh", filepath.Join(repoRoot, "packaging", "homebrew", "render.sh"), "1.2.3", sums[0]); code == 0 {
 		t.Error("render.sh accepted one checksum for three tarballs")
 	}
+}
+
+// The release runs brew style and audit on the rendered formula, so a PR must too.
+func TestPackagingS2_RenderedFormulaPassesBrewStyleAndAudit(t *testing.T) {
+	brew, err := exec.LookPath("brew")
+	if err != nil {
+		if testing.Short() {
+			t.Skip("brew is not on PATH")
+		}
+		t.Fatal("brew is not on PATH: the formula style and audit check must run, not skip")
+	}
+	sums := []string{strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)}
+	out, errOut, code := run(t, runOpts{}, "sh", append([]string{filepath.Join(repoRoot, "packaging", "homebrew", "render.sh"), "1.2.3"}, sums...)...)
+	if code != 0 {
+		t.Fatalf("render.sh exit %d: %s", code, errOut)
+	}
+	const tap = "jbuffin/admiral-check"
+	brewRun := func(args ...string) {
+		t.Helper()
+		if b, err := exec.Command(brew, args...).CombinedOutput(); err != nil {
+			t.Fatalf("brew %s: %v\n%s", strings.Join(args, " "), err, b)
+		}
+	}
+	// A leftover tap from a killed run would make tap-new fail.
+	_ = exec.Command(brew, "untap", tap).Run()
+	brewRun("tap-new", "--no-git", tap)
+	t.Cleanup(func() { _ = exec.Command(brew, "untap", tap).Run() })
+	repo, err := exec.Command(brew, "--repository").Output()
+	if err != nil {
+		t.Fatalf("brew --repository: %v", err)
+	}
+	formula := filepath.Join(strings.TrimSpace(string(repo)), "Library", "Taps", "jbuffin", "homebrew-admiral-check", "Formula", "admiral.rb")
+	if err := os.WriteFile(formula, []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	brewRun("style", tap+"/admiral")
+	brewRun("trust", "--formula", tap+"/admiral")
+	brewRun("audit", "--strict", tap+"/admiral")
 }
