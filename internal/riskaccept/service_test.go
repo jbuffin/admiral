@@ -514,9 +514,9 @@ func TestTheListAsksAHarnessNeverDetectedForItsVersion(t *testing.T) {
 
 func TestALinuxStationAcceptsItsOwnListAndAnotherPlatformCannot(t *testing.T) {
 	home := t.TempDir()
-	body := `{"ids":["guard-unchecked","advisor-not-consulted","role-is-label"]}`
-	if e := find(t, service(home, "linux"), "work", "codex", "linux"); e.Counts || len(e.Risks) != 3 {
-		t.Fatalf("a fresh linux entry = %+v, want 3 risks and nothing accepted", e)
+	body := `{"ids":["guard-unchecked","readonly-codex-rules","advisor-not-consulted","role-is-label"]}`
+	if e := find(t, service(home, "linux"), "work", "codex", "linux"); e.Counts || len(e.Risks) != 4 {
+		t.Fatalf("a fresh linux entry = %+v, want 4 risks and nothing accepted", e)
 	}
 	if e := decode[entry](t, write(service(home, "linux"), "POST", "/api/fleets/work/risk-acceptance/codex/linux", body)); !e.Counts {
 		t.Errorf("accepting the whole linux list left it unaccepted: %+v", e)

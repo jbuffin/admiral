@@ -43,7 +43,7 @@ var (
 )
 
 // table is in the order the lists show; "on" names each harness and platform a risk applies to.
-// A risk joins the linux list only once someone has observed it on Linux: the sandbox, read-only and Codex rules risks wait for that.
+// The linux lists hold the three risks Admiral itself creates, plus Copilot's two and Codex's one whose cause does not depend on the OS, until a Linux probe proves otherwise.
 var table = []struct {
 	Risk
 	on []string
@@ -53,13 +53,13 @@ var table = []struct {
 		[]string{"copilot/darwin", "copilot/windows", "copilot/linux", "codex/darwin", "codex/windows", "codex/linux"}},
 	{Risk{"writer-no-sandbox", "Writers run without an OS sandbox",
 		"A ship or crew boat that writes can change any file your user account can, not only its checkout. On Claude and on Codex on the Mac, the OS keeps it to the checkout."},
-		[]string{"copilot/darwin", "copilot/windows", "codex/windows"}},
+		[]string{"copilot/darwin", "copilot/windows", "copilot/linux", "codex/windows"}},
 	{Risk{"readonly-git-output", "A read-only teammate can still write a file",
 		"Reviewers and scouts are read-only because of the tools they're given, not a sandbox. `git log --output=<file>` gets through that list and writes the file."},
-		[]string{"copilot/darwin"}},
+		[]string{"copilot/darwin", "copilot/linux"}},
 	{Risk{"readonly-codex-rules", "Your Codex allow rules run outside a read-only boat",
 		"Read-only crew boats run without `--ignore-rules`, so a command an allow rule in ~/.codex/rules covers runs outside the read-only sandbox, with your permissions."},
-		[]string{"codex/darwin", "codex/windows"}},
+		[]string{"codex/darwin", "codex/windows", "codex/linux"}},
 	{Risk{"advisor-not-consulted", "The advisor isn't consulted",
 		"Under autopilot, a Claude ship asks the advisor before it takes the default on a low-stakes call. A {H} ship takes the default on its own. High-stakes calls still come to your Inbox."},
 		[]string{"copilot/darwin", "copilot/windows", "copilot/linux", "codex/darwin", "codex/windows", "codex/linux"}},
