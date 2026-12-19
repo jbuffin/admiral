@@ -686,7 +686,7 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 		if f[fixedFields+len(optionNames)] != "" {
 			continue // a crew boat's pane: its window options shadow the ship's
 		}
-		s := Session{Name: name, PaneDead: paneEnded(f), Signal: f[3], BellStamp: f[5], State: f[6], Reason: f[7],
+		s := Session{Name: name, PaneDead: paneEnded(f), Signal: signalName(f[3]), BellStamp: f[5], State: f[6], Reason: f[7],
 			Options: map[string]string{}, PaneID: f[fixedFields+len(optionNames)+1]}
 		if !s.PaneDead {
 			s.Subagents = DecodeSubagents(f[fixedFields+len(optionNames)+6])

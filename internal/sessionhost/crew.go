@@ -186,7 +186,7 @@ func readCrew(rows []string, known map[string]bool) (map[string][]Crew, []string
 			}
 		}
 		if c.State == CrewAnchored {
-			c.Signal = f[3]
+			c.Signal = signalName(f[3])
 			c.ExitStatus, _ = strconv.Atoi(f[2])
 		}
 		if t, err := time.Parse(time.RFC3339, tail[3]); err == nil {
