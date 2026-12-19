@@ -576,7 +576,11 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 		for _, n := range names {
 			known[n] = true
 		}
-		return h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
+		lines, err := h.command(ctx, "list-panes -a -F '"+rowFormat(nonce)+"'")
+		for i := range lines {
+			lines[i] = readBack(h.tmux, lines[i])
+		}
+		return lines, err
 	}, h.reap) // a pane left unreaped reads as running, and the next poll asks again
 	if err != nil {
 		return false, err

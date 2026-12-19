@@ -86,7 +86,7 @@ func (o serverOps) ReadOwnOption(ctx context.Context, pane PaneID, name string) 
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(out, "\n"), nil
+	return strings.TrimRight(readBack(o.srv.tmux, out), "\n"), nil
 }
 
 func (o serverOps) ReadOptions(ctx context.Context, t Target, names []string) (map[string]string, error) {
@@ -193,7 +193,7 @@ func (o serverOps) lines(ctx context.Context, srv Server, utf8After bool) func(a
 		if err != nil {
 			return nil, err
 		}
-		return strings.Split(strings.TrimRight(out, "\n"), "\n"), nil
+		return strings.Split(strings.TrimRight(readBack(srv.tmux, out), "\n"), "\n"), nil
 	}
 }
 

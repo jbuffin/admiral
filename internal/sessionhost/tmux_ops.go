@@ -475,7 +475,7 @@ func (o serverOps) ReadSessionOption(ctx context.Context, session, name string) 
 	if err != nil {
 		return "", classify(err, false)
 	}
-	return strings.TrimSpace(out), nil
+	return strings.TrimSpace(readBack(o.srv.tmux, out)), nil
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
