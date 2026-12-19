@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
 	"github.com/jbuffin/admiral/internal/update"
 )
 
@@ -28,9 +29,7 @@ func newLinuxService(t *testing.T) *linuxService {
 		if name == "systemctl" {
 			script += "[ \"$FAKE_ACTIVE\" = no ] && [ \"$2\" = is-active ] && exit 3\n"
 		}
-		if err := os.WriteFile(filepath.Join(s.bin, name), []byte(script+"exit 0\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testexe.Write(t, filepath.Join(s.bin, name), script+"exit 0\n")
 	}
 	prev := serviceOS
 	serviceOS = "linux"

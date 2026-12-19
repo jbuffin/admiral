@@ -611,8 +611,10 @@ func TestTheGuardIsWhatLetsAPostThrough(t *testing.T) {
 	r.wg.Wait()
 }
 
-func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocal(t *testing.T) {
+func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocalThenLinuxbrew(t *testing.T) {
+	t.Setenv("HOME", "/home/sam")
 	opt, usr := "/opt/homebrew/bin/brew", "/usr/local/bin/brew"
+	linux, own := "/home/linuxbrew/.linuxbrew/bin/brew", "/home/sam/.linuxbrew/bin/brew"
 	cases := []struct {
 		name     string
 		onPath   string
@@ -622,7 +624,9 @@ func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocal(t *testing.T) {
 	}{
 		{"path wins", "/custom/bin/brew", []string{opt, usr}, "/custom/bin/brew", true},
 		{"opt homebrew next", "", []string{opt, usr}, opt, true},
-		{"usr local last", "", []string{usr}, usr, true},
+		{"usr local next", "", []string{usr}, usr, true},
+		{"linuxbrew's shared prefix", "", []string{linux, own}, linux, true},
+		{"linuxbrew in the home directory", "", []string{own}, own, true},
 		{"none", "", nil, "", false},
 	}
 	for _, c := range cases {

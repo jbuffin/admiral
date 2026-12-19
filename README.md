@@ -91,7 +91,7 @@ Open <http://127.0.0.1:7420> on your Mac. To add an iPad or phone, run `admiral 
 
 ```sh
 brew upgrade admiral
-launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # restart the service on the new version
+launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # restart the service on the new version (Linux: systemctl --user restart admiral)
 ```
 
 To uninstall, see [Install, upgrade and uninstall](docs/install.md#uninstall).
