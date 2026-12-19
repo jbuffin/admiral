@@ -5,6 +5,7 @@ package e2e
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -15,13 +16,11 @@ import (
 type installRun struct {
 	home, prefix, tarball string
 	path                  string
+	env                   []string // extra variables: the test seams (ADMIRAL_OS_RELEASE, ADMIRAL_RELEASES_URL)
 }
 
 func (r installRun) run(t *testing.T) (stdout, stderr string, code int) {
 	t.Helper()
-	if runtime.GOOS != "darwin" {
-		t.Skip("install.sh refuses every platform but macOS")
-	}
 	env := []string{
 		"HOME=" + r.home,
 		"PATH=" + r.path,
@@ -29,6 +28,7 @@ func (r installRun) run(t *testing.T) (stdout, stderr string, code int) {
 		"ADMIRAL_TARBALL=" + r.tarball,
 		"SHELL=/bin/sh",
 	}
+	env = append(env, r.env...)
 	return run(t, runOpts{dir: r.home, env: env}, "/bin/sh", filepath.Join(repoRoot, "packaging", "install.sh"))
 }
 
@@ -41,7 +41,7 @@ func systemPath(t *testing.T, extra ...string) string {
 		ents, _ := os.ReadDir(src)
 		for _, e := range ents {
 			n := e.Name()
-			if strings.HasPrefix(n, "python") || n == "tmux" || n == "brew" || n == "sudo" {
+			if strings.HasPrefix(n, "python") || n == "tmux" || n == "brew" || n == "sudo" || n == "bwrap" {
 				continue
 			}
 			if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
@@ -74,7 +74,9 @@ func copyRelease(t *testing.T, r release) (tarball string) {
 func fakeDeps(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	writeExec(t, filepath.Join(dir, "tmux"), "#!/bin/sh\nexit 0\n")
+	for _, n := range []string{"tmux", "python3", "bwrap"} {
+		writeExec(t, filepath.Join(dir, n), "#!/bin/sh\nexit 0\n")
+	}
 	return dir
 }
 
@@ -84,7 +86,7 @@ func TestPackagingS3_InstallsFromATarball(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no install script: %v", err)
 	}
-	if strings.Contains(string(script), "sudo") {
+	if regexp.MustCompile(`(?m)^\s*sudo\b`).Match(script) {
 		t.Error("install.sh must never use sudo")
 	}
 
@@ -144,6 +146,9 @@ func TestPackagingS3_WarnsAboutMissingDependenciesAndPath(t *testing.T) {
 		t.Errorf("binary not installed: %v", err)
 	}
 	for _, want := range []string{"tmux", "brew install tmux", filepath.Join(prefix, "bin"), "PATH"} {
+		if runtime.GOOS == "linux" && want == "brew install tmux" {
+			want = "install tmux" // the distro's own command; covered per distro below
+		}
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, errOut)
 		}
@@ -153,6 +158,9 @@ func TestPackagingS3_WarnsAboutMissingDependenciesAndPath(t *testing.T) {
 // arm64 is decided by sysctl, not uname: Rosetta says x86_64 and installs;
 // an Intel Mac is refused.
 func TestPackagingS3_ChecksArm64WithSysctl(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("sysctl and Rosetta are a Mac's; the Linux architecture check is TestPackagingS3_LinuxRefusesAnArchitectureItHasNoTarballFor")
+	}
 	rel := theRelease(t)
 	for _, tc := range []struct {
 		name, sysctl string
@@ -173,5 +181,182 @@ func TestPackagingS3_ChecksArm64WithSysctl(t *testing.T) {
 				t.Errorf("an Intel Mac must be refused naming arm64: exit %d, stderr %q", code, errOut)
 			}
 		})
+	}
+}
+
+// linuxTarget is the linux/amd64 tarball make release builds on every host.
+func linuxTarget(t *testing.T, rel release) releaseTarget {
+	t.Helper()
+	for _, g := range rel.targets {
+		if g.goos == "linux" && g.goarch == "amd64" {
+			g.must(t)
+			return g
+		}
+	}
+	t.Fatal("make release built no linux/amd64 tarball")
+	return releaseTarget{}
+}
+
+func copyTarget(t *testing.T, g releaseTarget) string {
+	t.Helper()
+	dir := t.TempDir()
+	tarball := filepath.Join(dir, filepath.Base(g.tarball))
+	for _, p := range [][2]string{{g.tarball, tarball}, {g.sha, tarball + ".sha256"}} {
+		b, err := os.ReadFile(p[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p[1], b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return tarball
+}
+
+// asLinux is a PATH whose uname says Linux on the given machine type, so the
+// Linux half of the script runs on any host.
+func asLinux(t *testing.T, machine string, deps ...string) string {
+	t.Helper()
+	fake := t.TempDir()
+	writeExec(t, filepath.Join(fake, "uname"), "#!/bin/sh\ncase \"$1\" in -s) echo Linux;; -m) echo "+machine+";; *) exec /usr/bin/uname \"$@\";; esac\n")
+	return systemPath(t, append([]string{fake}, deps...)...)
+}
+
+func osRelease(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "os-release")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return "ADMIRAL_OS_RELEASE=" + p
+}
+
+func TestPackagingS3_LinuxInstallsFromATarballAndNeedsNoSudo(t *testing.T) {
+	g := linuxTarget(t, theRelease(t))
+	sudoLog := filepath.Join(t.TempDir(), "sudo.log")
+	fake := t.TempDir()
+	writeExec(t, filepath.Join(fake, "sudo"), "#!/bin/sh\necho \"$@\" >> "+sudoLog+"\n")
+	prefix := filepath.Join(t.TempDir(), "prefix")
+	r := installRun{home: t.TempDir(), prefix: prefix, tarball: copyTarget(t, g),
+		path: asLinux(t, "x86_64", fake, fakeDeps(t), filepath.Join(prefix, "bin"))}
+	out, errOut, code := r.run(t)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(prefix, "bin", "admiral")); err != nil {
+		t.Errorf("binary not installed: %v", err)
+	}
+	if strings.Contains(strings.ToLower(out+errOut), "warning") {
+		t.Errorf("an install with every dependency should be quiet, got:\n%s%s", out, errOut)
+	}
+	if _, err := os.Stat(sudoLog); err == nil {
+		t.Error("install.sh ran sudo")
+	}
+}
+
+func TestPackagingS3_LinuxPrintsTheInstallCommandForEachMissingDependency(t *testing.T) {
+	g := linuxTarget(t, theRelease(t))
+	distros := map[string]struct{ release, cmd string }{
+		"debian": {"ID=ubuntu\nID_LIKE=debian\n", "sudo apt install %s"},
+		"fedora": {"ID=fedora\n", "sudo dnf install %s"},
+		"arch":   {"ID=arch\n", "sudo pacman -S %s"},
+		"other":  {"ID=plan9\n", "package manager"},
+	}
+	pkgs := map[string]string{"tmux": "tmux", "python3": "python3", "bwrap": "bubblewrap"}
+	for dname, d := range distros {
+		for missing, pkg := range pkgs {
+			t.Run(dname+"/"+missing, func(t *testing.T) {
+				deps := t.TempDir()
+				for n := range pkgs {
+					if n != missing {
+						writeExec(t, filepath.Join(deps, n), "#!/bin/sh\nexit 0\n")
+					}
+				}
+				prefix := filepath.Join(t.TempDir(), "prefix")
+				r := installRun{home: t.TempDir(), prefix: prefix, tarball: copyTarget(t, g),
+					path: asLinux(t, "x86_64", deps, filepath.Join(prefix, "bin")), env: []string{osRelease(t, d.release)}}
+				_, errOut, code := r.run(t)
+				if code != 0 {
+					t.Fatalf("a missing dependency must warn, not fail: exit %d\n%s", code, errOut)
+				}
+				want := d.cmd
+				if strings.Contains(want, "%s") {
+					want = strings.Replace(want, "%s", pkg, 1)
+					if dname == "arch" && missing == "python3" {
+						want = "sudo pacman -S python"
+					}
+				}
+				if !strings.Contains(errOut, want) {
+					t.Errorf("stderr lacks %q:\n%s", want, errOut)
+				}
+				if strings.Count(errOut, "install ")+strings.Count(errOut, "pacman -S") != 1 {
+					t.Errorf("stderr should hold one install command:\n%s", errOut)
+				}
+			})
+		}
+	}
+}
+
+func TestPackagingS3_LinuxRefusesAnArchitectureItHasNoTarballFor(t *testing.T) {
+	g := linuxTarget(t, theRelease(t))
+	r := installRun{home: t.TempDir(), prefix: filepath.Join(t.TempDir(), "prefix"), tarball: copyTarget(t, g),
+		path: asLinux(t, "riscv64", fakeDeps(t))}
+	_, errOut, code := r.run(t)
+	if code == 0 || !strings.Contains(errOut, "riscv64") {
+		t.Errorf("exit %d, stderr %q, want a refusal naming riscv64", code, errOut)
+	}
+}
+
+// releasesJSON is the shape of GitHub's releases list, newest first, with one
+// asset URL per release.
+func releasesJSON(t *testing.T, urls ...string) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("[\n")
+	for i, u := range urls {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		b.WriteString(`  {"tag_name": "v` + strings.Repeat("9", len(urls)-i) + `.0.0", "assets": [
+    {
+      "name": "x",
+      "browser_download_url": "` + u + `"
+    }
+  ]}`)
+	}
+	b.WriteString("\n]\n")
+	p := filepath.Join(t.TempDir(), "releases.json")
+	if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return "ADMIRAL_RELEASES_URL=file://" + p
+}
+
+func TestPackagingS3_LinuxTakesTheNewestReleaseThatCarriesItsTarball(t *testing.T) {
+	g := linuxTarget(t, theRelease(t))
+	src := filepath.Dir(copyTarget(t, g))
+	tarball := "file://" + filepath.Join(src, filepath.Base(g.tarball))
+	prefix := filepath.Join(t.TempDir(), "prefix")
+	r := installRun{home: t.TempDir(), prefix: prefix,
+		path: asLinux(t, "x86_64", fakeDeps(t), filepath.Join(prefix, "bin")),
+		env: []string{releasesJSON(t,
+			"file:///nowhere/admiral-9.0.0-darwin-arm64.tar.gz", // the newest release has no Linux tarball
+			tarball)}}
+	out, errOut, code := r.run(t)
+	if code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(prefix, "bin", "admiral")); err != nil {
+		t.Errorf("binary not installed from the older release: %v", err)
+	}
+}
+
+func TestPackagingS3_LinuxSaysWhenNoReleaseCarriesItsTarball(t *testing.T) {
+	r := installRun{home: t.TempDir(), prefix: filepath.Join(t.TempDir(), "prefix"),
+		path: asLinux(t, "aarch64", fakeDeps(t)),
+		env:  []string{releasesJSON(t, "file:///nowhere/admiral-9.0.0-darwin-arm64.tar.gz", "file:///nowhere/admiral-8.0.0-linux-amd64.tar.gz")}}
+	_, errOut, code := r.run(t)
+	if code == 0 || !strings.Contains(errOut, "linux-arm64") {
+		t.Errorf("exit %d, stderr %q, want a failure naming linux-arm64", code, errOut)
 	}
 }

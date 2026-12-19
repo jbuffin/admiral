@@ -10,10 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/tailscale"
@@ -22,22 +24,45 @@ import (
 
 const ServiceLabel = "dev.jasonbuffin.admiral"
 
-// fallbackPath is what ships inherit when the login shell's PATH can't be read;
-// launchd's own is only /usr/bin:/bin:/usr/sbin:/sbin (ADR 0010).
-const fallbackPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+func runtimeGOOS() string { return runtime.GOOS }
 
-// Service runs launchctl from PATH, so tests can put a fake first.
+// fallbackPathFor is what ships inherit when the login shell's PATH can't be read;
+// launchd's own is only /usr/bin:/bin:/usr/sbin:/sbin (ADR 0010).
+func fallbackPathFor(goos string) string {
+	prefix := "/opt/homebrew"
+	if goos == "linux" {
+		prefix = "/home/linuxbrew/.linuxbrew"
+	}
+	return prefix + "/bin:" + prefix + "/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+}
+
+// Service runs launchctl on a Mac and systemctl --user on Linux, each from PATH, so tests can put a fake first.
 func Service(args []string, std IO) error {
 	if len(args) != 1 {
 		return usagef("%s", Usage("service"))
 	}
+	linux := serviceOS == "linux"
 	switch args[0] {
 	case "install":
+		if linux {
+			return systemdInstall(std)
+		}
 		return serviceInstall(std)
 	case "uninstall":
+		if linux {
+			return systemdUninstall(std)
+		}
 		return serviceUninstall(std)
 	case "status":
+		if linux {
+			return systemdStatus(std)
+		}
 		return serviceStatus(std)
+	case "start", "stop", "restart":
+		if !linux {
+			return usagef("service %s controls the systemd service on Linux; on a Mac, launchd keeps Admiral running (restart it with: launchctl kickstart -k %s/%s)", args[0], serviceDomain(), ServiceLabel)
+		}
+		return systemdControl(args[0], std)
 	}
 	return usagef("%s", Usage("service"))
 }
@@ -148,7 +173,7 @@ func printURL(std IO) error {
 		fmt.Fprintf(std.Out, "On other devices: http://%s/\n", net.JoinHostPort(ip, DefaultPort))
 		fmt.Fprintln(std.Out, "To pair a device, run: admiral pair")
 	} else {
-		fmt.Fprintf(std.Out, "On other devices: no network address found; this Mac is reachable only at http://127.0.0.1:%s/\n", DefaultPort)
+		fmt.Fprintln(std.Out, NoNetworkAddressLine(DefaultPort))
 	}
 	return nil
 }
@@ -173,7 +198,7 @@ func stableProgramPath() (string, error) {
 		return string(out), err
 	}
 	// When no brew on PATH names a link to this install, StablePath takes the usual prefix if that does.
-	if cand, ok := update.StablePath(resolved, brew, "/opt/homebrew/opt/admiral/bin/admiral"); ok {
+	if cand, ok := update.StablePath(resolved, brew, update.UsualStablePath(serviceOS)); ok {
 		return cand, nil
 	}
 	return exe, nil
@@ -183,7 +208,7 @@ func stableProgramPath() (string, error) {
 func loginShellPath() string {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
-		return fallbackPath
+		return fallbackPathFor(serviceOS)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -191,7 +216,7 @@ func loginShellPath() string {
 	if p := strings.TrimSpace(string(out)); err == nil && p != "" {
 		return p
 	}
-	return fallbackPath
+	return fallbackPathFor(serviceOS)
 }
 
 type plistSpec struct {
@@ -259,4 +284,9 @@ func printTailnetURL(std IO) error {
 	c, _ := rep.Failed()
 	fmt.Fprintf(std.Out, "On other devices: Tailscale mode is on, but %s\n", c.Detail)
 	return nil
+}
+
+// NoNetworkAddressLine is what the URL summary prints when the computer has no address but loopback.
+func NoNetworkAddressLine(port string) string {
+	return fmt.Sprintf("On other devices: no network address found; %s is reachable only at http://127.0.0.1:%s/", computer.Here(), port)
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -611,8 +612,10 @@ func TestTheGuardIsWhatLetsAPostThrough(t *testing.T) {
 	r.wg.Wait()
 }
 
-func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocal(t *testing.T) {
+func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocalThenLinuxbrew(t *testing.T) {
+	t.Setenv("HOME", "/home/sam")
 	opt, usr := "/opt/homebrew/bin/brew", "/usr/local/bin/brew"
+	linux, own := "/home/linuxbrew/.linuxbrew/bin/brew", "/home/sam/.linuxbrew/bin/brew"
 	cases := []struct {
 		name     string
 		onPath   string
@@ -622,7 +625,9 @@ func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocal(t *testing.T) {
 	}{
 		{"path wins", "/custom/bin/brew", []string{opt, usr}, "/custom/bin/brew", true},
 		{"opt homebrew next", "", []string{opt, usr}, opt, true},
-		{"usr local last", "", []string{usr}, usr, true},
+		{"usr local next", "", []string{usr}, usr, true},
+		{"linuxbrew's shared prefix", "", []string{linux, own}, linux, true},
+		{"linuxbrew in the home directory", "", []string{own}, own, true},
 		{"none", "", nil, "", false},
 	}
 	for _, c := range cases {
@@ -748,5 +753,18 @@ func TestStablePathIsNotFoundOutsideACellar(t *testing.T) {
 	testexe.Write(t, exe, "")
 	if got, ok := StablePath(exe, prefixIs(dir), ""); ok {
 		t.Fatalf("StablePath = %q, want none for a binary that is not a Homebrew keg's", got)
+	}
+}
+
+func TestBrewNotFoundNamesTheComputerTheServerRunsOn(t *testing.T) {
+	for goos, want := range map[string]string{"darwin": "Homebrew wasn't found on this Mac.", "linux": "Homebrew wasn't found on this computer."} {
+		t.Cleanup(computer.SetGOOS(goos))
+		r := newUpRig(t)
+		r.u.Brew = func() (string, bool) { return "", false }
+		r.start()
+		r.wg.Wait()
+		if got := r.status().str("error"); got != want {
+			t.Errorf("%s: error = %q, want %q", goos, got, want)
+		}
 	}
 }

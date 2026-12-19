@@ -36,7 +36,7 @@ func requireRestart(t *testing.T, in Install) {
 }
 
 func TestAHomebrewInstallUpgradesWithBrew(t *testing.T) {
-	in := InstallFor("0.9.1", "/opt/homebrew/Cellar/admiral/0.9.1/bin/admiral")
+	in := InstallForOS("darwin", "0.9.1", "/opt/homebrew/Cellar/admiral/0.9.1/bin/admiral")
 	if in.Method != "homebrew" {
 		t.Fatalf("method %q, want homebrew", in.Method)
 	}
@@ -48,7 +48,7 @@ func TestAHomebrewInstallUpgradesWithBrew(t *testing.T) {
 }
 
 func TestAScriptInstallRerunsTheInstallScriptWithTheSamePrefix(t *testing.T) {
-	in := InstallFor("0.9.1", "/Users/sam/.local/bin/admiral")
+	in := InstallForOS("darwin", "0.9.1", "/Users/sam/.local/bin/admiral")
 	if in.Method != "script" {
 		t.Fatalf("method %q, want script", in.Method)
 	}
@@ -60,7 +60,7 @@ func TestAScriptInstallRerunsTheInstallScriptWithTheSamePrefix(t *testing.T) {
 }
 
 func TestADevBuildInACheckoutPullsAndRebuilds(t *testing.T) {
-	in := InstallFor("dev", "/Users/sam/src/admiral/bin/admiral")
+	in := InstallForOS("darwin", "dev", "/Users/sam/src/admiral/bin/admiral")
 	if in.Method != "source" {
 		t.Fatalf("method %q, want source", in.Method)
 	}
@@ -72,7 +72,7 @@ func TestADevBuildInACheckoutPullsAndRebuilds(t *testing.T) {
 }
 
 func TestAGitDescribeVersionIsASourceInstall(t *testing.T) {
-	if in := InstallFor("0.9.1-12-gabc123-dirty", "/Users/sam/src/admiral/bin/admiral"); in.Method != "source" {
+	if in := InstallForOS("darwin", "0.9.1-12-gabc123-dirty", "/Users/sam/src/admiral/bin/admiral"); in.Method != "source" {
 		t.Errorf("method %q, want source", in.Method)
 	}
 }
@@ -83,7 +83,7 @@ func TestAReleaseVersionInsideAGitCheckoutIsASourceInstall(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: elsewhere\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	in := InstallFor("0.9.1", filepath.Join(dir, "bin", "admiral"))
+	in := InstallForOS("darwin", "0.9.1", filepath.Join(dir, "bin", "admiral"))
 	if in.Method != "source" {
 		t.Fatalf("method %q, want source", in.Method)
 	}
@@ -93,7 +93,7 @@ func TestAReleaseVersionInsideAGitCheckoutIsASourceInstall(t *testing.T) {
 }
 
 func TestAScriptInstallOutsideABinDirectoryDoesNotGuessAPrefix(t *testing.T) {
-	in := InstallFor("0.9.1", "/opt/admiral/admiral")
+	in := InstallForOS("darwin", "0.9.1", "/opt/admiral/admiral")
 	if in.Method != "script" {
 		t.Fatalf("method %q, want script", in.Method)
 	}
@@ -111,17 +111,17 @@ func TestAPathThatNeedsQuotingIsSingleQuotedInEveryCommand(t *testing.T) {
 		{"space", "/Users/sam/my apps/bin/admiral", "'/Users/sam/my apps'"},
 		{"apostrophe", "/Users/o'neil/bin/admiral", `'/Users/o'\''neil'`},
 	} {
-		if got := commandLines(InstallFor("0.9.1", c.exe))[0]; !strings.HasSuffix(got, "PREFIX="+c.quoted+" sh") {
+		if got := commandLines(InstallForOS("darwin", "0.9.1", c.exe))[0]; !strings.HasSuffix(got, "PREFIX="+c.quoted+" sh") {
 			t.Errorf("%s: script command %q, want PREFIX=%s", c.name, got, c.quoted)
 		}
-		if got := commandLines(InstallFor("dev", c.exe))[:2]; got[0] != "git -C "+c.quoted+" pull" || got[1] != "make -C "+c.quoted+" release" {
+		if got := commandLines(InstallForOS("darwin", "dev", c.exe))[:2]; got[0] != "git -C "+c.quoted+" pull" || got[1] != "make -C "+c.quoted+" release" {
 			t.Errorf("%s: source commands %q, want the path as %s", c.name, got, c.quoted)
 		}
 	}
 }
 
 func TestACellarPathIsHomebrewEvenForADevVersion(t *testing.T) {
-	if in := InstallFor("dev", "/opt/homebrew/Cellar/admiral/0.9.1/bin/admiral"); in.Method != "homebrew" {
+	if in := InstallForOS("darwin", "dev", "/opt/homebrew/Cellar/admiral/0.9.1/bin/admiral"); in.Method != "homebrew" {
 		t.Errorf("method %q, want homebrew", in.Method)
 	}
 }
@@ -136,4 +136,43 @@ func equal(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+const wantSystemdRestart = "systemctl --user restart admiral"
+
+func TestALinuxScriptInstallRestartsThroughSystemd(t *testing.T) {
+	in := InstallForOS("linux", "0.9.1", "/home/sam/.local/bin/admiral")
+	if in.Method != "script" {
+		t.Fatalf("method %q, want script", in.Method)
+	}
+	last := in.Commands[len(in.Commands)-1]
+	if last.Command != wantSystemdRestart {
+		t.Errorf("last command %q, want %q", last.Command, wantSystemdRestart)
+	}
+	if strings.Contains(strings.Join(commandLines(in), "\n"), "launchctl") {
+		t.Errorf("a Linux install shows launchctl: %q", commandLines(in))
+	}
+	if !regexp.MustCompile(`(?i)service`).MatchString(last.Label) || in.RestartNote == "" {
+		t.Errorf("restart label %q or note %q is missing", last.Label, in.RestartNote)
+	}
+}
+
+func TestALinuxbrewInstallUpgradesWithBrewThenRestartsThroughSystemd(t *testing.T) {
+	in := InstallForOS("linux", "0.9.1", "/home/linuxbrew/.linuxbrew/Cellar/admiral/0.9.1/bin/admiral")
+	want := []string{"brew upgrade admiral", wantSystemdRestart}
+	if in.Method != "homebrew" || !equal(commandLines(in), want) {
+		t.Errorf("method %q commands %q, want homebrew and %q", in.Method, commandLines(in), want)
+	}
+}
+
+func TestAMacInstallStillRestartsThroughLaunchd(t *testing.T) {
+	in := InstallForOS("darwin", "0.9.1", "/Users/sam/.local/bin/admiral")
+	requireRestart(t, in)
+}
+
+func TestALinuxSourceInstallRestartsThroughSystemd(t *testing.T) {
+	in := InstallForOS("linux", "dev", "/home/sam/src/admiral/bin/admiral")
+	if got := commandLines(in); got[len(got)-1] != wantSystemdRestart {
+		t.Errorf("commands %q, want the systemd restart last", got)
+	}
 }

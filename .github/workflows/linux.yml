@@ -1,0 +1,44 @@
+name: Linux
+
+# The Linux half of the merge gate that needs tmux: every unit test, the Go e2e
+# and the packaging checks. It runs on every pull request and push to main; the
+# release calls it before building, and it can be started from the Actions tab.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+# A newer push to a PR cancels its run. Every other run, a release's included, goes to its end.
+concurrency:
+  group: linux-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # What macos-test and macos-e2e run, minus the browser journeys (the playwright
+  # shards run those): every unit test with tmux, the Go e2e and the packaging checks.
+  linux-e2e:
+    # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The image's Microsoft apt source can answer 403, which fails apt-get update.
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+      - run: sudo apt-get update && sudo apt-get install -y tmux
+      - run: npm ci
+        working-directory: web
+      - run: make build
+      - run: make test
+      - run: make e2e-go
