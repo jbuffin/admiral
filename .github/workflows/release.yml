@@ -1,9 +1,10 @@
 name: Release
 
-# Cuts a release from main: picks the next version, builds and checks it, tags
-# it, publishes the GitHub release and pushes the formula to the tap. Nothing is
-# tagged or published until the build, the tests and the offline formula audit
-# pass. See docs/agents/releasing.md.
+# Cuts a release from main: picks the next version, builds the macOS and Linux
+# tarballs and checks them, tags the commit, publishes the GitHub release and
+# pushes the formula to the tap. Nothing is tagged or published until the macOS
+# and Linux tests, the offline formula audit and the Linux arm64 smoke job pass.
+# See docs/agents/releasing.md.
 
 on:
   workflow_dispatch:
@@ -44,9 +45,17 @@ jobs:
       contents: read
       issues: write
 
-  release:
-    needs: check
+  # The Linux checks every pull request runs (linux.yml), run again on the commit that ships.
+  check-linux:
+    uses: ./.github/workflows/linux.yml
+    permissions:
+      contents: read
+
+  build:
+    needs: [check, check-linux]
     runs-on: macos-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Refuse refs other than main
         if: github.ref != 'refs/heads/main'
@@ -54,22 +63,11 @@ jobs:
           echo "Releases run from main only, not $GITHUB_REF." >&2
           exit 1
 
-      # The tap is pushed over SSH with a write deploy key on the tap repo.
-      # github.com's host keys come from GitHub's API, so host checking stays on.
-      - name: Check the tap deploy key
+      - name: Check the tap deploy key is set
         if: ${{ !inputs.dry_run }}
         env:
-          GH_TOKEN: ${{ github.token }}
           TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
-        run: |
-          test -n "$TAP_KEY" || { echo "The HOMEBREW_TAP_DEPLOY_KEY secret is not set." >&2; exit 1; }
-          key=$RUNNER_TEMP/tap-key
-          hosts=$RUNNER_TEMP/tap-known-hosts
-          (umask 077 && printf '%s\n' "$TAP_KEY" > "$key")
-          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$hosts"
-          ssh="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
-          echo "TAP_SSH=$ssh" >> "$GITHUB_ENV"
-          GIT_SSH_COMMAND=$ssh git ls-remote "git@github.com:$TAP_REPO.git" >/dev/null
+        run: test -n "$TAP_KEY" || { echo "The HOMEBREW_TAP_DEPLOY_KEY secret is not set." >&2; exit 1; }
 
       - uses: actions/checkout@v4
         with:
@@ -111,19 +109,116 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sh packaging/homebrew/render.sh "$VERSION" "$sha256_darwin_arm64" "$sha256_linux_amd64" "$sha256_linux_arm64" > "$RUNNER_TEMP/admiral.rb"
+          sh packaging/homebrew/render.sh "$VERSION" "$sha256_darwin_arm64" "$sha256_linux_amd64" "$sha256_linux_arm64" > dist/admiral.rb
           brew tap-new --no-git jbuffin/admiral-check
-          cp "$RUNNER_TEMP/admiral.rb" "$(brew --repository)/Library/Taps/jbuffin/homebrew-admiral-check/Formula/admiral.rb"
+          cp dist/admiral.rb "$(brew --repository)/Library/Taps/jbuffin/homebrew-admiral-check/Formula/admiral.rb"
           brew style jbuffin/admiral-check/admiral
           brew trust --formula jbuffin/admiral-check/admiral
           brew audit --strict jbuffin/admiral-check/admiral
           brew untap jbuffin/admiral-check
 
-      - name: Tag and publish the GitHub release
-        if: ${{ !inputs.dry_run }}
+      # Every tarball, the formula and install.sh, for the smoke job and the publish job.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  # The arm64 tarball is the one no runner here builds natively: unpack it, run install.sh
+  # and the formula against it, and start the systemd service it installs. Nothing is
+  # published until this passes.
+  smoke-linux-arm64:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Check the tarball and run it
+        run: |
+          cd dist
+          sha256sum -c "admiral-$VERSION-linux-arm64.tar.gz.sha256"
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "admiral-$VERSION-linux-arm64.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/unpacked/admiral-$VERSION-linux-arm64/admiral" --version | grep -q "^admiral $VERSION "
+
+      # The release isn't published yet, so install.sh reads a releases list that points at the built files.
+      - name: Install with install.sh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux python3 bubblewrap
+          printf '[{"assets":[{"browser_download_url":"file://%s/dist/admiral-%s-linux-arm64.tar.gz"}]}]\n' "$PWD" "$VERSION" > "$RUNNER_TEMP/releases.json"
+          ADMIRAL_RELEASES_URL="file://$RUNNER_TEMP/releases.json" PREFIX="$RUNNER_TEMP/script-install" sh dist/install.sh
+          "$RUNNER_TEMP/script-install/bin/admiral" --version | grep -q "^admiral $VERSION "
+
+      # The formula's download URLs point at the files built here, not the not-yet-published release.
+      - name: Install with Homebrew
+        run: |
+          if ! command -v brew >/dev/null; then
+            test -x /home/linuxbrew/.linuxbrew/bin/brew || NONINTERACTIVE=1 /bin/bash -c "$(curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          fi
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew tap-new --no-git jbuffin/admiral-smoke
+          sed "s|https://github.com/jbuffin/admiral/releases/download/v$VERSION/|file://$PWD/dist/|" dist/admiral.rb \
+            > "$(brew --repository)/Library/Taps/jbuffin/homebrew-admiral-smoke/Formula/admiral.rb"
+          brew trust --formula jbuffin/admiral-smoke/admiral
+          brew install jbuffin/admiral-smoke/admiral
+          "$(brew --prefix)/bin/admiral" --version | grep -q "^admiral $VERSION "
+          echo "BREW_ADMIRAL=$(brew --prefix)/bin/admiral" >> "$GITHUB_ENV"
+
+      # The runner user has no login session, so lingering gives it the systemd user manager that admiral service needs.
+      - name: Start the systemd service
+        run: |
+          sudo loginctl enable-linger "$USER"
+          uid=$(id -u)
+          export XDG_RUNTIME_DIR=/run/user/$uid
+          export ADMIRAL_HOME=$RUNNER_TEMP/admiral-home
+          "$BREW_ADMIRAL" service install
+          systemctl --user is-active admiral
+          curl --fail --silent --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:7420/api/version
+          "$BREW_ADMIRAL" service uninstall
+
+  release:
+    needs: [build, smoke-linux-arm64]
+    if: ${{ !inputs.dry_run }}
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      # The tap is pushed over SSH with a write deploy key on the tap repo.
+      # github.com's host keys come from GitHub's API, so host checking stays on.
+      - name: Check the tap deploy key
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          test -n "$TAP_KEY" || { echo "The HOMEBREW_TAP_DEPLOY_KEY secret is not set." >&2; exit 1; }
+          key=$RUNNER_TEMP/tap-key
+          hosts=$RUNNER_TEMP/tap-known-hosts
+          (umask 077 && printf '%s\n' "$TAP_KEY" > "$key")
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$hosts"
+          ssh="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+          echo "TAP_SSH=$ssh" >> "$GITHUB_ENV"
+          GIT_SSH_COMMAND=$ssh git ls-remote "git@github.com:$TAP_REPO.git" >/dev/null
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Tag and publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -132,20 +227,21 @@ jobs:
           gh release create "v$VERSION" --verify-tag --title "Admiral $VERSION" --generate-notes \
             "dist/admiral-$VERSION-darwin-arm64.tar.gz" \
             "dist/admiral-$VERSION-darwin-arm64.tar.gz.sha256" \
+            "dist/admiral-$VERSION-linux-amd64.tar.gz" \
+            "dist/admiral-$VERSION-linux-amd64.tar.gz.sha256" \
+            "dist/admiral-$VERSION-linux-arm64.tar.gz" \
+            "dist/admiral-$VERSION-linux-arm64.tar.gz.sha256" \
             dist/install.sh
 
       # The formula is committed in a local clone and audited online from it
       # before anything reaches the tap.
       - name: Update the tap
-        if: ${{ !inputs.dry_run }}
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           export GIT_SSH_COMMAND=$TAP_SSH
           clone=$RUNNER_TEMP/tap
           git clone "git@github.com:$TAP_REPO.git" "$clone"
           mkdir -p "$clone/Formula"
-          cp "$RUNNER_TEMP/admiral.rb" "$clone/Formula/admiral.rb"
+          cp dist/admiral.rb "$clone/Formula/admiral.rb"
           git -C "$clone" add Formula/admiral.rb
           git -C "$clone" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "admiral $VERSION"
@@ -156,9 +252,6 @@ jobs:
           git -C "$clone" push origin HEAD:main
 
       - name: Smoke-check both install paths
-        if: ${{ !inputs.dry_run }}
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           brew tap "$TAP"
           brew install "$TAP/admiral"
