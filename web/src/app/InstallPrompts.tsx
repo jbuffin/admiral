@@ -6,13 +6,14 @@ import { acceptInstallOffer, installedHere, installOffer, installState } from '.
 import { installSheetDue, markInstallSheetShown } from './installSheet';
 import { Button } from './Button';
 import { Sheet } from './Sheet';
+import { platformNoun } from './platform';
 
 function HomeScreenSteps() {
   return (
     <>
       <ol class="install-steps">
         <li>Tap Share, then Add to Home Screen.</li>
-        <li>Open Admiral from the Home Screen. The installed app keeps its own sign-in, so it asks for a new code: run <code>admiral pair</code> on your Mac.</li>
+        <li>Open Admiral from the Home Screen. The installed app keeps its own sign-in, so it asks for a new code: run <code>admiral pair</code> on your {platformNoun()}.</li>
       </ol>
       <p class="install-why">The installed app is what push notifications need.</p>
     </>

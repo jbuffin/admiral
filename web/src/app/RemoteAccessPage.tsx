@@ -6,6 +6,7 @@ import { qrMatrix } from './qr';
 import { checkLogin, removingOwnLogin } from './remoteTailscale';
 import { CopyCommand } from './CopyCommand';
 import { expiryState, formatCode, routeOf, signedOutLine, thisDeviceMark } from './remoteAccess';
+import { platformNoun, thisOne } from './platform';
 
 const stamp = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
 
@@ -208,14 +209,14 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
                 To stop serving Admiral over Tailscale, run <code>{view.serveOff}</code>
               </p>
             ) : null}
-            {view.listenExplicit ? <ListenNote /> : !view.url ? <p class="note">Until tailscale serve is set up (the serve check above has the command), Admiral answers only on this Mac.</p> : null}
+            {view.listenExplicit ? <ListenNote /> : !view.url ? <p class="note">Until tailscale serve is set up (the serve check above has the command), Admiral answers only on {thisOne()}.</p> : null}
             {view.url ? (
               <CopyCommand command={view.url} class="box tailscale-url" codeClass="pair-url" selectHint="Select the address and copy it." />
             ) : null}
             {askingOff ? null : (
               <Button label="Turn off" disabled={!local} onClick={() => (setAskingOff(true), setError(null))} />
             )}
-            {remote ? <p class="note">Turn off runs on the Mac that runs Admiral.</p> : null}
+            {remote ? <p class="note">Turn off runs on the {platformNoun()} that runs Admiral.</p> : null}
           </>
         ) : (
           <>
@@ -230,7 +231,7 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
             {asking ? null : (
               <Button label="Set up" disabled={!local} onClick={() => (setAsking(true), setRows(null), setError(null))} />
             )}
-            {remote ? <p class="note">Run Set up on the Mac that runs Admiral, or run admiral setup there.</p> : null}
+            {remote ? <p class="note">Run Set up on the {platformNoun()} that runs Admiral, or run admiral setup there.</p> : null}
           </>
         )}
         {turnedOn ? <p class="note">Tailscale mode is on.</p> : null}
@@ -254,7 +255,7 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
       {asking ? (
         <div class="confirm" role="group" aria-label="Set up Tailscale mode">
           <span>
-            Set up checks Tailscale, runs one tailscale serve command and turns Tailscale mode on. The HTTPS certificate publishes this Mac's ts.net name in
+            Set up checks Tailscale, runs one tailscale serve command and turns Tailscale mode on. The HTTPS certificate publishes {thisOne()}'s ts.net name in
             public Certificate Transparency logs.
           </span>
           <Actions class="confirm-actions">

@@ -26,8 +26,10 @@ func isModeVar(name string) bool { return slices.Contains(scoutModeVars, name) }
 func namesModeVar(w string) bool { return isModeVar(w) || hasPlaceholder(w) }
 
 // scoutRunners start another program the guard does not parse, from a server, a schedule or a script: a scout
-// that may not change anything must not hand them a command. nohup is a parsed wrapper, so it is not here.
-var scoutRunners = []string{"tmux", "screen", "at", "batch", "launchctl", "crontab", "osascript", "script"}
+// that may not change anything must not hand them a command. nohup is a parsed wrapper, so it is not here; setsid is
+// one too, but it detaches its command from the scout's own process group, so it stays. busctl, gdbus, dbus-send and gio
+// reach the same services through the session bus.
+var scoutRunners = []string{"tmux", "screen", "at", "batch", "launchctl", "systemctl", "systemd-run", "setsid", "crontab", "osascript", "script", "busctl", "gdbus", "dbus-send", "gio"}
 
 // scoutEnvOverrideRule refuses a command that unsets, clears or reassigns a scout's mode variables, or reaches
 // another ship's crew, anywhere in it (a pipe, a subshell, bash -c, eval). A command it cannot parse is left to

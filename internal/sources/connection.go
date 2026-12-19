@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"errors"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"slices"
 	"strings"
@@ -70,7 +71,11 @@ func fixFor(state, host string) []string {
 	case ConnSignedOut:
 		return []string{"gh auth login -h " + host}
 	case ConnGHMissing:
-		return []string{"brew install gh", "gh auth login -h " + host}
+		var fix []string
+		if install := computer.InstallCommand(computer.GOOS(), "gh"); install != "" {
+			fix = append(fix, install)
+		}
+		return append(fix, "gh auth login -h "+host)
 	}
 	return []string{}
 }

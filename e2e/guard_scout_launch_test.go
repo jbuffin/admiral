@@ -5,14 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
-	"github.com/jbuffin/admiral/internal/riskaccept"
 )
 
 // seedScoutGuard stores a passed scout guard probe for claude in each fleet, beside proveGuard's autopilot proof.
@@ -124,9 +122,6 @@ func TestAScoutLaunchedThroughTheAPIIsGuardedAndSailsAtItsStop(t *testing.T) {
 // Codex has no scout guard proof, so only the fleet's acceptance of its risks lets a scout launch on it.
 func TestAScoutOnACodexDockNeedsCodexsRisksAccepted(t *testing.T) {
 	t.Parallel()
-	if len(riskaccept.Risks("codex", runtime.GOOS)) == 0 {
-		t.Skipf("codex has no risks to accept on %s, so no acceptance can stand in for its scout guard", runtime.GOOS)
-	}
 	w := newWorld(t)
 	w.proveGuard()
 	w.seedScoutGuard(defaultFleets...)
@@ -147,9 +142,6 @@ func TestAScoutOnACodexDockNeedsCodexsRisksAccepted(t *testing.T) {
 // the fleet's acceptance of codex's risks, and a claude boat does not.
 func TestACrewBoatFromAScoutNeedsTheScoutGuardOrAcceptedRisks(t *testing.T) {
 	t.Parallel()
-	if len(riskaccept.Risks("codex", runtime.GOOS)) == 0 {
-		t.Skipf("codex has no risks to accept on %s, so no acceptance can stand in for its scout guard", runtime.GOOS)
-	}
 	w := newWorld(t)
 	w.proveGuard()
 	w.seedScoutGuard(defaultFleets...)

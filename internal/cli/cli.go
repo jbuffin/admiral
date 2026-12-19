@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"os"
 	"strings"
@@ -35,6 +36,7 @@ var usages = map[string]string{
 	"crew":       "usage: admiral crew launch --dir <dir> [--name <name>] [--member <member>] [--harness <h>] [--ship <ship>] [--role <role>] [--arg <value>]... -- <prompt>\n       admiral crew send <name> [text] [--ship <ship>]   (text from stdin without an argument)\n       admiral crew list [--json] [--ship <ship>]\n       admiral crew close <name> [--ship <ship>]",
 	"lock":       "usage: admiral lock [--port <n>] [--wait] <resource> -- <command…>   (holds one unit of the resource while the command runs; exits 75 if busy)",
 	"completion": "usage: admiral completion zsh|bash",
+	"doctor":     "usage: admiral doctor   (warns about what this machine lacks for Admiral, such as bubblewrap on Linux; never fails on a warning)",
 	"service":    "usage: admiral service install | uninstall | status | start | stop | restart",
 	"hold":       "usage: admiral hold on|off --fleet <key> | --all [--port <n>]\n       admiral hold status [--fleet <key>] [--port <n>]   (Hold fire lowers every routine's Act to Ask first; status with no fleet reads the all-fleets switch)",
 	"risks":      "usage: admiral risks [--fleet <key>] [--json] [--port <n>]   (what each fleet's Codex and Copilot have had accepted; accepting is done in the UI)",
@@ -43,7 +45,6 @@ var usages = map[string]string{
 	"advise":     "usage: admiral advise   (a decision as JSON on stdin: {question, options, recommendation}; prints {stakes, reason, cost})",
 	"pair":       "usage: admiral pair [--port <n>] [--json]   (mints a single-use pairing code for a new device)",
 	"devices":    "usage: admiral devices [--port <n>] [--json]\n       admiral devices rename <name-or-id> <new-name> [--port <n>]\n       admiral devices revoke <name-or-id> | --all [--port <n>]",
-	"stations":   "usage: admiral stations [--port <n>] [--json]   (lists this Mac or PC, its paired stations and the linked fleets)\n       admiral stations add <name> [--port <n>]   (asks for the code the other Mac shows with `admiral pair`)\n       admiral stations remove <name-or-id> [--port <n>]   (removes the record on this Mac only)\n       admiral stations home [<name-or-id> | --clear] [--port <n>]   (shows, sets or clears the home station the group shares)",
 	"codex-pane": "usage: admiral codex-pane --socket <path> -- <codex> [args…]   (run by a Codex ship's or crew boat's pane: its own app-server, then the TUI on it)",
 	"mcp":        "usage: admiral mcp   (AdmiralBot's MCP server over stdio; needs ADMIRAL_ACTOR_TOKEN or ADMIRAL_ACTOR_TOKEN_FILE, and takes ADMIRAL_PORT, ADMIRAL_HOME and ADMIRAL_CHAT_FLEET)",
 	"mcp-probe":  "usage: admiral mcp-probe   (the fence probe's MCP server over stdio; run by the probe, not by people)",
@@ -55,10 +56,19 @@ var usages = map[string]string{
 // Usage of a subcommand ("fleet add") is its command's.
 func Usage(command string) string {
 	first, _, _ := strings.Cut(command, " ")
+	if first == "stations" {
+		return stationsUsage()
+	}
 	if u, ok := usages[first]; ok {
 		return u
 	}
 	return "usage: admiral [--listen host:port] | setup | fleet | config | ships | attach | crew | outcomes | inbox | orders | campaigns | hold | risks | pair | devices | stations | chat | message | advise | lock | completion | service | --version"
+}
+
+// stationsUsage is built per call: it names the platform, which a test or the
+// server sets after this package has loaded.
+func stationsUsage() string {
+	return "usage: admiral stations [--port <n>] [--json]   (lists " + computer.Here() + ", its paired stations and the linked fleets)\n       admiral stations add <name> [--port <n>]   (asks for the code the other " + computer.Local() + " shows with `admiral pair`)\n       admiral stations remove <name-or-id> [--port <n>]   (removes the record on " + computer.Here() + " only)\n       admiral stations home [<name-or-id> | --clear] [--port <n>]   (shows, sets or clears the home station the group shares)"
 }
 
 func usagef(format string, a ...any) error { return &UsageError{fmt.Sprintf(format, a...)} }

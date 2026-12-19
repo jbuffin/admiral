@@ -41,8 +41,8 @@ export interface RiskSheetProps {
   onClose: () => void;
 }
 
-const PLACE: Record<string, string> = { darwin: 'the Mac', windows: 'Windows' };
-const OS: Record<string, string> = { darwin: 'macOS', windows: 'Windows' };
+const PLACE: Record<string, string> = { darwin: 'the Mac', windows: 'Windows', linux: 'Linux' };
+const OS: Record<string, string> = { darwin: 'macOS', windows: 'Windows', linux: 'Linux' };
 export const place = (platform: string) => PLACE[platform] ?? platform;
 
 const heldCount = (inbox: RiskSheetProps['inbox']) => (inbox?.held?.length ?? 0) + (inbox?.held_more ?? 0);

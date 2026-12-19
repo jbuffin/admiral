@@ -2,7 +2,8 @@ import { cleanup, render } from '@testing-library/preact';
 import { h } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { act } from 'preact/test-utils';
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
+import { setPlatform } from './app/platform';
 
 const Flush = () => {
   useEffect(() => {});
@@ -18,3 +19,6 @@ afterEach(() => {
     cleanup();
   });
 });
+
+// The wording tests read Mac copy; the unknown-platform default is pinned in platform.test.ts.
+beforeEach(() => setPlatform('darwin'));

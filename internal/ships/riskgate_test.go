@@ -148,17 +148,21 @@ func TestAHandLaunchWithAcceptanceGetsPastTheGate(t *testing.T) {
 	wantRisk(t, r.launch("codex", false), "codex", "darwin", codexMac) // the acceptance is per harness
 }
 
-func TestClaudeAndAPlatformWithNoListAreNotGated(t *testing.T) {
+func TestClaudeIsNotGatedOnAnyPlatform(t *testing.T) {
 	t.Parallel()
-	r := riskFixture(t, "darwin")
-	notRisk(t, r.launch("claude", false))
-	linux := riskFixture(t, "linux")
-	notRisk(t, linux.launch("copilot", false))
-	notRisk(t, linux.launch("codex", false))
-	// The gate asks the check about every harness and lets the ones with no list through on its answer.
-	if got := strings.Join(append(r.asked, linux.asked...), " "); got != "work/claude work/copilot work/codex" {
-		t.Errorf("the gate asked %q, want work/claude, then work/copilot and work/codex on the platform with no list", got)
+	for _, platform := range []string{"darwin", "windows", "linux"} {
+		notRisk(t, riskFixture(t, platform).launch("claude", false))
 	}
+}
+
+func TestALinuxLaunchOfCopilotOrCodexIsRefusedUntilTheFleetAcceptsTheLinuxRisks(t *testing.T) {
+	t.Parallel()
+	r := riskFixture(t, "linux")
+	wantRisk(t, r.launch("copilot", false), "copilot", "linux", "Nobody has accepted Copilot's risks on this Linux machine in this fleet")
+	wantRisk(t, r.launch("codex", false), "codex", "linux", "Nobody has accepted Codex's risks on this Linux machine in this fleet")
+	r.accept(t, "work", "codex")
+	notRisk(t, r.launch("codex", false))
+	wantRisk(t, r.launch("copilot", false), "copilot", "linux", "Nobody has accepted Copilot's risks on this Linux machine in this fleet")
 }
 
 func TestWithNoCheckCopilotAndCodexAreRefusedAndClaudeIsNot(t *testing.T) {

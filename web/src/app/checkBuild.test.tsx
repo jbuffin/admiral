@@ -38,9 +38,8 @@ test("the shell stays when the server runs the shell's own build", async () => {
   expect(reload).not.toHaveBeenCalled();
 });
 
-test('a page with no stamp asks nothing of the server', async () => {
+test('a page with no stamp never reloads, though it still learns the server platform', async () => {
   serverRuns({ version: '1.5.0', commit: 'def5678' });
   await checkBuild();
-  expect(fetch).not.toHaveBeenCalled();
   expect(reload).not.toHaveBeenCalled();
 });

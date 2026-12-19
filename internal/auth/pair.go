@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"html"
 	"net/http"
 	"strings"
@@ -167,14 +168,14 @@ func writeEntryPage(w http.ResponseWriter, status int, msg string) {
 <title>Pair with Admiral</title></head>
 <body style="font-family: system-ui, sans-serif; margin: 3rem 1.5rem; max-width: 24rem">
 <h1 style="font-size: 1.25rem">Pair this device with Admiral</h1>
-<p>On the Mac, run <code>admiral pair</code> and type the code it shows.</p>
+<p>On %s, run <code>admiral pair</code> and type the code it shows.</p>
 %s
 <form method="post" action="/pair">
 <input name="code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX" required autofocus
  style="font-size: 1.5rem; width: 100%%; padding: .5rem; box-sizing: border-box; letter-spacing: .1em">
 <button type="submit" style="font-size: 1.1rem; margin-top: 1rem; padding: .6rem 1.2rem">Pair</button>
 </form></body></html>
-`, errLine)
+`, computer.The(computer.GOOS()), errLine)
 }
 
 func cleanName(name string) string {

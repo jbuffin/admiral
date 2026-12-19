@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 
 	"github.com/jbuffin/admiral/internal/config"
 )
@@ -47,6 +48,6 @@ func (s *session) offerJoin() error {
 		return nil
 	}
 	fmt.Fprintf(w, "Code:\n%s\n%s\n", printable(c.Code), c.expiryLine())
-	fmt.Fprintln(w, "Enter it on a station already in the group: Settings → Stations → Add a station, or admiral stations add with this Mac's tailnet name.")
+	fmt.Fprintln(w, "Enter it on a station already in the group: Settings → Stations → Add a station, or admiral stations add with "+computer.Here()+"'s tailnet name.")
 	return nil
 }

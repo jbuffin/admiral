@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { PairScreen } from './PairScreen';
+import { setPlatform } from './platform';
 
 const reply = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
 
@@ -30,4 +31,13 @@ test('a wrong code is refused in an alert and stays typed, and a device that pai
   localStorage.setItem('admiral.paired', '1');
   render(<PairScreen />);
   expect(screen.getByRole('heading', { name: 'This device was signed out' })).toBeTruthy();
+});
+
+test.each([
+  ['darwin', 'On your Mac, run'],
+  ['linux', 'On your computer, run'],
+])('the pairing screen names the machine for platform "%s"', (goos, line) => {
+  setPlatform(goos);
+  render(<PairScreen />);
+  expect(document.body.textContent).toContain(line);
 });

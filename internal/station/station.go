@@ -1,4 +1,4 @@
-// Package station holds this Mac's station identity.
+// Package station holds this computer's station identity.
 package station
 
 import (
@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -23,21 +24,67 @@ type Identity struct {
 	Name string `json:"name"`
 }
 
-// Lookup reads the Mac's names.
+// Lookup reads the computer's names.
 type Lookup struct {
 	ComputerName func() (string, error)
 	Hostname     func() (string, error)
 }
 
-// SystemLookup reads the names of the Mac Admiral runs on.
+// SystemLookup reads the names of the machine Admiral runs on.
 func SystemLookup() Lookup {
-	return Lookup{
-		ComputerName: func() (string, error) {
-			out, err := exec.Command("scutil", "--get", "ComputerName").Output()
-			return string(out), err
-		},
-		Hostname: os.Hostname,
+	run := func(name string, args ...string) ([]byte, error) { return exec.Command(name, args...).Output() }
+	return lookupFor(runtime.GOOS, run, os.ReadFile)
+}
+
+// lookupFor is SystemLookup for goos, with the commands and files it reads passed in.
+func lookupFor(goos string, run func(string, ...string) ([]byte, error), readFile func(string) ([]byte, error)) Lookup {
+	l := Lookup{Hostname: os.Hostname}
+	if goos == "linux" {
+		l.ComputerName = func() (string, error) { return prettyHostname(run, readFile) }
+		return l
 	}
+	l.ComputerName = func() (string, error) {
+		out, err := run("scutil", "--get", "ComputerName")
+		return string(out), err
+	}
+	return l
+}
+
+// prettyHostname is what systemd calls the machine's display name: hostnamectl says it, else /etc/machine-info holds it.
+func prettyHostname(run func(string, ...string) ([]byte, error), readFile func(string) ([]byte, error)) (string, error) {
+	if out, err := run("hostnamectl", "--pretty"); err == nil {
+		if name := strings.TrimSpace(string(out)); name != "" {
+			return name, nil
+		}
+	}
+	b, err := readFile("/etc/machine-info")
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "PRETTY_HOSTNAME="); ok {
+			if name := unquoteMachineInfo(v); name != "" {
+				return name, nil
+			}
+		}
+	}
+	return "", errors.New("no pretty hostname")
+}
+
+// unquoteMachineInfo reads a value the way os-release(5) writes it: bare, or in single or double quotes with backslash escapes.
+func unquoteMachineInfo(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		v = v[1 : len(v)-1]
+	}
+	var b strings.Builder
+	for i := 0; i < len(v); i++ {
+		if v[i] == '\\' && i+1 < len(v) {
+			i++
+		}
+		b.WriteByte(v[i])
+	}
+	return strings.TrimSpace(b.String())
 }
 
 var idShape = regexp.MustCompile(`^[0-9a-f]{32}$`)

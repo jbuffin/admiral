@@ -4,6 +4,7 @@ package lockroute
 import (
 	"encoding/json"
 	"errors"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
 	"strings"
@@ -46,7 +47,7 @@ func fail(w http.ResponseWriter, code int, msg string) {
 
 func (rt *Route) serve(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsLocal(r) {
-		fail(w, http.StatusForbidden, "locks are taken from this Mac only")
+		fail(w, http.StatusForbidden, "locks are taken from "+computer.Here()+" only")
 		return
 	}
 	// The context ends on a hang-up only once the body has been read.

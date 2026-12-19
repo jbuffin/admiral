@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,7 @@ import (
 // TestMain pins the platform: Linux has no risk lists, so nothing could be accepted there.
 func TestMain(m *testing.M) {
 	autopilotgate.SetPlatform("darwin")
+	computer.SetGOOS("darwin")
 	os.Exit(m.Run())
 }
 

@@ -1,3 +1,4 @@
+import { setPlatform } from './platform';
 export interface Build {
   version: string;
   commit: string;
@@ -24,16 +25,19 @@ const GUARD_KEY = 'admiral-reloaded-for';
 /** The build the server runs, or null on anything but a 200: /api/v1/version stays behind auth, so a 401 is no check. */
 export async function fetchServerBuild(): Promise<Build | null> {
   const res = await fetch('/api/v1/version', { cache: 'no-store' });
-  return res.status === 200 ? ((await res.json()) as Build) : null;
+  if (res.status !== 200) return null;
+  const body = (await res.json()) as Build & { platform?: string };
+  setPlatform(body.platform);
+  return body;
 }
 
 /** Asks the server which build it runs and reloads the shell once when it is not the shell's own. */
 export async function checkBuild(): Promise<void> {
   const stamp = parseBuildStamp(document.querySelector('meta[name="admiral-build"]')?.getAttribute('content') ?? null);
-  if (!stamp) return;
   try {
+    // Asked even without a stamp: the answer also names the platform the shell's wording needs.
     const server = await fetchServerBuild();
-    if (!server) return;
+    if (!server || !stamp) return;
     const d = reloadDecision(stamp, server, sessionStorage.getItem(GUARD_KEY));
     if (d.guard === null) sessionStorage.removeItem(GUARD_KEY);
     else sessionStorage.setItem(GUARD_KEY, d.guard);

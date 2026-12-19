@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as api from './api';
+import { setPlatform } from './platform';
 import { RemoteAccess } from './RemoteAccessPage';
 
 vi.mock('./api', async (orig) => ({
@@ -75,4 +76,15 @@ test('the address has a copy icon button, and a refused clipboard asks to select
   fireEvent.click(copy);
   expect(await screen.findByText('Select the address and copy it.')).toBeTruthy();
   expect(writeText.mock.calls).toEqual([['https://mac.example.ts.net/']]);
+});
+
+test.each([
+  ['darwin', 'Admiral answers only on this Mac.'],
+  ['linux', 'Admiral answers only on this computer.'],
+])('before tailscale serve is set up the page says where Admiral answers on %s', async (goos, tail) => {
+  setPlatform(goos);
+  vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, checks: [] } });
+  render(<RemoteAccess />);
+  expect((await screen.findByText(/Until tailscale serve is set up/)).textContent).toContain(tail);
 });

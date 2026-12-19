@@ -56,7 +56,7 @@ test.each([
   [5, 2, 'warn'],
   [5, 4, 'err'],
   [99, 3, null],
-  [99, undefined, null],
+  [99, undefined, 'err'],
 ])('RAM at %d%% with pressure %s has the tone %s', (ramPercent, memoryPressure, want) => {
   showLoad({ cpuPercent: 10, ramPercent, memoryPressure, ssdPercent: 10 });
   expect(value('RAM')).toBe(`${ramPercent}%`);
@@ -73,4 +73,18 @@ test('a station whose load failed shows dashes and nothing else', () => {
   const { container } = show({ state: 'failed' });
   expect(shown(container)).toBe('CPU—RAM—SSD—');
   expect(screen.queryByRole('status')).toBeNull();
+});
+
+test.each([
+  [79, null],
+  [80, 'warn'],
+  [95, 'err'],
+])('a RAM figure of %s%% with no memory pressure (Linux) reads %s from the used share', (ramPercent, want) => {
+  showLoad({ ramPercent });
+  expect(tone('RAM')).toBe(want);
+});
+
+test('a full RAM with calm memory pressure (a Mac) stays plain', () => {
+  showLoad({ ramPercent: 97, memoryPressure: 1 });
+  expect(tone('RAM')).toBe(null);
 });

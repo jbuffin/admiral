@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, homeSocks, test, type Admiral } from './fixtures';
+import { expect, homeSocks, machineNoun, test, type Admiral } from './fixtures';
 import { installSkill, HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipOption, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
 import { STATION_B, test as twoStations } from './stations';
 import { seedProvenScout } from './crew';
@@ -618,13 +618,14 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   // Each card's whole text: one that can't be chosen adds why, and fails here by saying it. CPU is blank until its second read.
   const figures = String.raw`\s*CPU\s*(\d+%)?\s*RAM\s*\d+%\s*SSD\s*\d+%$`;
-  const offered = [new RegExp(`^${STATION_B}${figures}`), new RegExp(`^This Mac${figures}`)];
+  const noun = await machineNoun(admiral);
+  const offered = [new RegExp(`^${STATION_B}${figures}`), new RegExp(`^This ${noun}${figures}`)];
   await expect(cards).toHaveText(offered);
   for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
   const bCard = cards.filter({ hasText: STATION_B });
   await expect(bCard.getByRole('radio')).toBeChecked();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
-  await cards.filter({ hasText: 'This Mac' }).tap();
+  await cards.filter({ hasText: new RegExp(`This ${noun}`) }).tap();
   // The e2e build fakes the load, and its default station name is Admiral.
   await expect(form.getByText('Admiral · load 1.00 1.00 1.00 · 8 cores · 0 ships', { exact: true })).toBeVisible();
   // Reopened: the home station again, not the last pick.
@@ -884,21 +885,23 @@ test.describe('installed app', () => {
     await page.reload();
     await expect.poll(() => controlled(page)).toBe(true);
 
+    const noun = await machineNoun(admiral);
+    const unreachable = new RegExp(`Can't reach your ${noun}`);
     await admiral.stopServer();
     await page.reload();
-    await expect(page.getByRole('heading', { name: "Can't reach your Mac" })).toBeVisible();
-    for (const check of ['Tailscale on here?', 'Mac awake?', 'Admiral running?']) await expect(page.getByText(check)).toBeVisible();
+    await expect(page.getByRole('heading', { name: unreachable })).toBeVisible();
+    for (const check of ['Tailscale on here?', new RegExp(`${noun[0].toUpperCase()}${noun.slice(1)} awake\\?`), 'Admiral running?']) await expect(page.getByText(check)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
     // The shell stays mounted under the screen, so a blip keeps what the person typed.
     await expect(surface(page, 'Inbox')).toBeAttached();
 
     await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(page.getByRole('heading', { name: "Can't reach your Mac" })).toBeVisible();
+    await expect(page.getByRole('heading', { name: unreachable })).toBeVisible();
 
     await admiral.resumeServer();
     await page.getByRole('button', { name: 'Retry' }).click();
     await expect(surface(page, 'Inbox')).toBeVisible();
-    await expect(page.getByRole('heading', { name: "Can't reach your Mac" })).toBeHidden();
+    await expect(page.getByRole('heading', { name: unreachable })).toBeHidden();
   });
 
   test('turning notifications on makes this Mac a push device: a watched stop only toasts, an unwatched one pushes a message that decrypts to the ship, and turning it off drops it', async ({ page, context, admiral }) => {
@@ -909,7 +912,8 @@ test.describe('installed app', () => {
       await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_PUSH_TEST_ROOTS: fake.rootsFile } });
       await context.addInitScript(pushStub, { endpoint: `${fake.url}/sub/mac`, p256dh: sub.p256dh, auth: sub.authB64 });
       const devices = async () => ((await (await fetch(`${admiral.url}api/v1/devices`)).json()) as { devices: { name: string; thisMac?: boolean; notifications: boolean }[] }).devices;
-      const macRow = () => page.getByRole('list', { name: 'Devices' }).getByRole('listitem').filter({ hasText: 'This Mac' });
+      const noun = await machineNoun(admiral);
+      const macRow = () => page.getByRole('list', { name: 'Devices' }).getByRole('listitem').filter({ hasText: new RegExp(`This ${noun}`) });
 
       const socketClosed = new Promise<void>((done) => page.on('websocket', (ws) => ws.on('close', () => done())));
 
