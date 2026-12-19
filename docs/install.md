@@ -13,7 +13,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://github.com/jbuffin/admiral/release
 Options go between the pipe and `sh`, as in `curl … | PREFIX=<dir> ADMIRAL_VERSION=<x.y.z> sh`:
 
 - `PREFIX=<dir>` puts the binary at `<dir>/bin/admiral` (default `~/.local`).
-- `ADMIRAL_VERSION=<x.y.z>` picks a release (default the latest).
+- `ADMIRAL_VERSION=<x.y.z>` picks a release (default the newest one that carries a tarball for your platform).
 
 The script checks the tarball against its SHA-256 file before unpacking it. It runs on macOS (Apple silicon) and Linux (amd64 and arm64), and takes the newest release that carries a tarball for your platform. It warns when `tmux` is missing, and on Linux when `python3` or `bubblewrap` is, printing the command that installs each for your distro (it never runs it or `sudo`), and when the install folder isn't on your `PATH`; add it in `~/.zshrc`, for example `export PATH="$HOME/.local/bin:$PATH"`.
 
@@ -26,7 +26,7 @@ systemctl --user restart admiral                          # Linux
 
 ## Linux
 
-Admiral is tested on Ubuntu 24.04, on amd64 and arm64. Nothing below has been run on other distros, and **these steps have not been run end to end on a real Linux machine by the author of this page**: each is taken from what the code does and its tests.
+Admiral runs on Linux on amd64 and arm64, with `tmux` installed. CI tests it on Ubuntu 24.04; other distros with systemd and a current `tmux` should work the same way.
 
 1. Install, either way:
    - Homebrew (Linuxbrew): `brew install jbuffin/admiral/admiral`. The formula also pulls in `tmux` and `python@3`.
@@ -41,16 +41,16 @@ To upgrade, `brew upgrade admiral` or run the script again, then `systemctl --us
 The script never runs a package manager or `sudo`. It warns, with the command for your distro, when these are missing:
 
 - `tmux`: ships are tmux sessions, so Admiral can't run ships without it.
-- `python3`: the installer and formula treat it as required on Linux. I did not trace which Admiral feature needs it.
+- `python3`: Admiral itself never runs it. Order-source plugins that name `python3` as their command need it (the examples in [plugins](plugins.md) do), and the installer and the Homebrew formula ask for it so those plugins run, on a Mac as well.
 - `bubblewrap` (`bwrap`): Claude's sandbox needs it. Without it Claude's ships run unsandboxed, and `admiral doctor` says so.
 
 ### Risks to accept on Linux
 
-Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks you to accept that once per fleet, harness and platform, as it does on a Mac. The Linux list holds only the risks Admiral itself knows of. A risk about an OS sandbox is added only once someone has run the sandbox probe on Linux, and nobody has yet, so the Linux list may be shorter than it should be. *Unchecked on real Linux.*
+Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks you to accept that once per fleet, harness and platform, as it does on a Mac. The Linux list holds only the risks Admiral itself knows of. The sandbox risks Codex and Copilot carry on a Mac aren't on the Linux list, because their sandbox probe hasn't been run on Linux; the list grows when it has.
 
 ### Where Linux differs
 
-- **tmux version.** tmux older than 3.7 doesn't replay a pane's bracketed-paste mode to a browser that joins, so a multi-line paste into such a pane isn't bracketed. tmux older than 3.8 sends no focus reports. Homebrew's tmux is current; Ubuntu 24.04's own package is 3.4.
+- **tmux version.** On tmux older than 3.7, a browser that joins a pane that already turned bracketed paste on misses that mode, so its multi-line pastes go in unbracketed. On tmux older than 3.8, no focus reports reach the pane. Admiral keeps working on older tmux with these two gaps. Homebrew's tmux avoids both; Ubuntu 24.04's own package is 3.4 and has both.
 - **Copilot sign-in on a headless machine.** Copilot keeps its login in the system keyring. With no keyring (a headless server), its plaintext fallback in `~/.copilot/config.json` is not carried into chats or probes, so a chat or probe can find Copilot signed out. Sign in to Copilot where Admiral runs.
 - **Starting at boot.** A user service runs while you're logged in. On a machine nobody logs in to, run `sudo loginctl enable-linger $USER` once; `admiral service install` prints this note and never runs it.
 - **Naming.** The app calls the machine a *computer* until the server has told it the platform.
@@ -61,7 +61,7 @@ On a Homebrew install the update sheet has an **Update** button. It runs `brew u
 
 - Restart only appears after an Update succeeded in this Admiral. If you already upgraded in a terminal, **Update** finds the new version installed and then offers the restart.
 - Before it restarts, Admiral runs `admiral --version` from the stable `brew --prefix` path. If that fails, the old Admiral keeps running and the sheet shows the error.
-- If the restart itself fails after that check, a launchd service is relaunched by `KeepAlive`, subject to launchd's throttle. An Admiral you started by hand stays down: start it again.
+- If the restart itself fails after that check, a launchd service is relaunched by `KeepAlive`, subject to launchd's throttle, and a systemd service by `Restart=on-failure`, subject to its start limit. An Admiral you started by hand stays down: start it again.
 - Script and source installs, and Windows, keep the manual steps.
 
 ## Gatekeeper
