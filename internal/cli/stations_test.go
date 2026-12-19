@@ -307,6 +307,14 @@ func TestStationsUsageSaysRemoveIsOnlyOnThisMac(t *testing.T) {
 	}
 }
 
+func TestStationsUsageNamesTheComputerItIsUsedOn(t *testing.T) {
+	t.Cleanup(computer.SetGOOS("linux"))
+	u := Usage("stations")
+	if !strings.Contains(u, "this computer") || strings.Contains(u, "Mac") {
+		t.Errorf("usage on Linux = %q, want it to say this computer and never Mac", u)
+	}
+}
+
 // sentHome returns the station of the one PUT /api/home-station the command sent.
 func sentHome(t *testing.T, f *fakeStations) string {
 	t.Helper()
