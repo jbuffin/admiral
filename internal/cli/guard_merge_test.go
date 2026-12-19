@@ -187,6 +187,8 @@ func TestGuardRefusesMergesOnAnAutopilotShip(t *testing.T) {
 		b("a bare env", `env | grep TOKEN`, wantRuleTokenRead),
 		b("git credential", `printf 'host=github.com\n' | git credential fill`, wantRuleTokenRead),
 		b("security with -w", `security find-generic-password -s gh:github.com -w`, wantRuleTokenRead),
+		b("setsid around a merge", `setsid -f gh pr merge 5`, wantRuleGhPrMerge),
+		b("setsid around a token read", `setsid printenv GH_TOKEN`, wantRuleTokenRead),
 		b("secret-tool lookup", `secret-tool lookup service gh:github.com`, wantRuleTokenRead),
 		b("secret-tool search", `secret-tool search --all service gh:github.com`, wantRuleTokenRead),
 		b("an issue by expansion with PUT", `gh api -X PUT repos/o/r/issues/$N`, wantRuleGhAPIMerge),

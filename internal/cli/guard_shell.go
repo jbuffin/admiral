@@ -189,6 +189,7 @@ var wrappers = map[string]wrapper{
 	"command":    {},
 	"exec":       {"a", nil, 0, ""},
 	"nohup":      {},
+	"setsid":     {}, // -c, -f and -w take no value
 	"time":       {"of", []string{"output", "format"}, 0, ""},
 	"timeout":    {"sk", []string{"signal", "kill-after"}, 1, ""},
 	"nice":       {"n", []string{"adjustment"}, 0, ""},
@@ -394,7 +395,7 @@ func keychainSecret(args []string) bool {
 		slices.ContainsFunc(args[1:], func(a string) bool { return shortFlagHas(a, "wg") })
 }
 
-// keyringSecret is secret-tool printing a stored secret: lookup does, and search prints it with --unlock or --all.
+// keyringSecret is secret-tool printing a stored secret: lookup does, and search prints the secret of an unlocked item.
 func keyringSecret(args []string) bool {
 	return len(args) > 0 && (args[0] == "lookup" || args[0] == "search")
 }
