@@ -116,7 +116,8 @@ func TestMessageBoxAndInterruptSendNoKeysToANotStartedShipOrBoat(t *testing.T) {
 			"send": func() *httptest.ResponseRecorder {
 				return r.post(r.s.serveSendInput, "/", `{"text":"start now"}`, tc.boat)
 			},
-			"interrupt": func() *httptest.ResponseRecorder { return r.post(r.s.serveInterrupt, "/", `{}`, tc.boat) },
+			"interrupt":   func() *httptest.ResponseRecorder { return r.post(r.s.serveInterrupt, "/", `{}`, tc.boat) },
+			"paste-image": func() *httptest.ResponseRecorder { return r.pasteImage(true, tc.boat) },
 		} {
 			w := call()
 			if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Terminal tab") {
