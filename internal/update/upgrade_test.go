@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -752,5 +753,18 @@ func TestStablePathIsNotFoundOutsideACellar(t *testing.T) {
 	testexe.Write(t, exe, "")
 	if got, ok := StablePath(exe, prefixIs(dir), ""); ok {
 		t.Fatalf("StablePath = %q, want none for a binary that is not a Homebrew keg's", got)
+	}
+}
+
+func TestBrewNotFoundNamesTheComputerTheServerRunsOn(t *testing.T) {
+	for goos, want := range map[string]string{"darwin": "Homebrew wasn't found on this Mac.", "linux": "Homebrew wasn't found on this computer."} {
+		t.Cleanup(computer.SetGOOS(goos))
+		r := newUpRig(t)
+		r.u.Brew = func() (string, bool) { return "", false }
+		r.start()
+		r.wg.Wait()
+		if got := r.status().str("error"); got != want {
+			t.Errorf("%s: error = %q, want %q", goos, got, want)
+		}
 	}
 }

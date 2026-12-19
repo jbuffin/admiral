@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"os"
 	"os/exec"
@@ -136,7 +137,7 @@ func (u *Upgrader) upgrade(ctx context.Context) {
 	}
 	brew, ok := u.Brew()
 	if !ok {
-		finish(Status{State: StateFailed, Kind: KindBrewMissing, Error: "Homebrew wasn't found on this machine."})
+		finish(Status{State: StateFailed, Kind: KindBrewMissing, Error: "Homebrew wasn't found on " + computer.Here() + "."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, upgradeTimeout)

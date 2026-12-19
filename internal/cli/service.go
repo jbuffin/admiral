@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/tailscale"
@@ -172,7 +173,7 @@ func printURL(std IO) error {
 		fmt.Fprintf(std.Out, "On other devices: http://%s/\n", net.JoinHostPort(ip, DefaultPort))
 		fmt.Fprintln(std.Out, "To pair a device, run: admiral pair")
 	} else {
-		fmt.Fprintf(std.Out, "On other devices: no network address found; this machine is reachable only at http://127.0.0.1:%s/\n", DefaultPort)
+		fmt.Fprintln(std.Out, NoNetworkAddressLine(DefaultPort))
 	}
 	return nil
 }
@@ -283,4 +284,9 @@ func printTailnetURL(std IO) error {
 	c, _ := rep.Failed()
 	fmt.Fprintf(std.Out, "On other devices: Tailscale mode is on, but %s\n", c.Detail)
 	return nil
+}
+
+// NoNetworkAddressLine is what the URL summary prints when the computer has no address but loopback.
+func NoNetworkAddressLine(port string) string {
+	return fmt.Sprintf("On other devices: no network address found; %s is reachable only at http://127.0.0.1:%s/", computer.Here(), port)
 }

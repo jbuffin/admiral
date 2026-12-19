@@ -1068,7 +1068,7 @@ func serve(args []string) error {
 		fmt.Printf("On other devices: http://%s:%s/\n", ip, port)
 		fmt.Println("To pair a device, run: admiral pair")
 	default:
-		fmt.Printf("On other devices: no network address found; this machine is reachable only at http://127.0.0.1:%s/\n", port)
+		fmt.Println(cli.NoNetworkAddressLine(port))
 	}
 
 	ctx, stop := signal.NotifyContext(restartCtx, os.Interrupt, syscall.SIGTERM)
