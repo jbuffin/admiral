@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -94,10 +95,10 @@ func TestPackagingS2_RenderFillsInAllThreeTarballs(t *testing.T) {
 func TestPackagingS2_RenderedFormulaPassesBrewStyleAndAudit(t *testing.T) {
 	brew, err := exec.LookPath("brew")
 	if err != nil {
-		if testing.Short() {
-			t.Skip("brew is not on PATH")
+		if testing.Short() || runtime.GOOS != "darwin" {
+			t.Skip("brew is not on PATH; the macOS runner is where the formula style and audit check runs")
 		}
-		t.Fatal("brew is not on PATH: the formula style and audit check must run, not skip")
+		t.Fatal("brew is not on PATH: the formula style and audit check must run on macOS, not skip")
 	}
 	sums := []string{strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)}
 	out, errOut, code := run(t, runOpts{}, "sh", append([]string{filepath.Join(repoRoot, "packaging", "homebrew", "render.sh"), "1.2.3"}, sums...)...)
