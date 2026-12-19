@@ -125,12 +125,14 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # The arm64 tarball is the one no runner here builds natively: unpack it, run install.sh
-  # and the formula against it, and start the systemd service it installs. Nothing is
+  # Both Linux tarballs are cross-built on the Mac runner, so none has run on its own CPU. This runs the arm64 one:
+  # unpack it, run install.sh and the formula against it, and start the systemd service it installs. Nothing is
   # published until this passes.
   smoke-linux-arm64:
     needs: build
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
