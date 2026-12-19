@@ -37,19 +37,20 @@ const guardRisk = "guard-unchecked"
 
 var (
 	harnesses     = []string{"codex", "copilot"}
-	platforms     = []string{"darwin", "windows"}
+	platforms     = []string{"darwin", "windows", "linux"}
 	harnessNames  = map[string]string{"codex": "Codex", "copilot": "Copilot"}
-	platformNames = map[string]string{"darwin": "Mac", "windows": "Windows"}
+	platformNames = map[string]string{"darwin": "Mac", "windows": "Windows", "linux": "Linux"}
 )
 
 // table is in the order the lists show; "on" names each harness and platform a risk applies to.
+// A risk about an OS sandbox joins the linux list only once a probe on Linux has proved it.
 var table = []struct {
 	Risk
 	on []string
 }{
 	{Risk{guardRisk, "Admiral's guard doesn't check its calls",
 		"On Claude a hook checks every command before it runs and stops the dangerous ones: force pushes, deletes outside the checkout, reading secrets. {H} runs its commands without that check, attended or on autopilot."},
-		[]string{"copilot/darwin", "copilot/windows", "codex/darwin", "codex/windows"}},
+		[]string{"copilot/darwin", "copilot/windows", "copilot/linux", "codex/darwin", "codex/windows", "codex/linux"}},
 	{Risk{"writer-no-sandbox", "Writers run without an OS sandbox",
 		"A ship or crew boat that writes can change any file your user account can, not only its checkout. On Claude and on Codex on the Mac, the OS keeps it to the checkout."},
 		[]string{"copilot/darwin", "copilot/windows", "codex/windows"}},
@@ -61,10 +62,10 @@ var table = []struct {
 		[]string{"codex/darwin", "codex/windows"}},
 	{Risk{"advisor-not-consulted", "The advisor isn't consulted",
 		"Under autopilot, a Claude ship asks the advisor before it takes the default on a low-stakes call. A {H} ship takes the default on its own. High-stakes calls still come to your Inbox."},
-		[]string{"copilot/darwin", "copilot/windows", "codex/darwin", "codex/windows"}},
+		[]string{"copilot/darwin", "copilot/windows", "copilot/linux", "codex/darwin", "codex/windows", "codex/linux"}},
 	{Risk{"role-is-label", "A crew member's role is only a label",
 		"Launching a boat as a reviewer doesn't make it read-only. Read-only comes only from the flags its launcher passes."},
-		[]string{"copilot/darwin", "copilot/windows", "codex/darwin", "codex/windows"}},
+		[]string{"copilot/darwin", "copilot/windows", "copilot/linux", "codex/darwin", "codex/windows", "codex/linux"}},
 }
 
 // Risks is the full list for a harness on a platform; none for a harness or platform that has no list.

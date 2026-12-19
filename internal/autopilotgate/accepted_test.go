@@ -15,7 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/riskaccept"
 )
 
-// TestMain pins the platform: Linux has no risk lists, so nothing could be accepted on a CI runner.
+// TestMain pins the platform, so a test reads the same lists on every runner.
 func TestMain(m *testing.M) {
 	autopilotgate.SetPlatform("darwin")
 	os.Exit(m.Run())
@@ -263,5 +263,21 @@ func TestAcceptanceNeitherProvesTheGuardNorMakesAFleetCapableOfRestrictedShips(t
 	}
 	if autopilotgate.RestrictedCapable(home, fleet) {
 		t.Error("RestrictedCapable = true on accepted Codex and Copilot with no restricted-proven Claude")
+	}
+}
+
+func TestOnLinuxTheRefusalNamesLinuxAndAcceptingItsListLiftsIt(t *testing.T) {
+	defer autopilotgate.SetPlatform("linux")()
+	for _, h := range []string{"codex", "copilot"} {
+		home := t.TempDir()
+		fleet := judgedFleet(t, home, "harbor-7")
+		err := autopilotgate.CheckQuiet(home, fleet, h)
+		if err == nil || !strings.Contains(err.Error(), "nobody has accepted "+h+"'s risks on Linux") {
+			t.Errorf("%s on linux with nothing accepted: err = %v, want a refusal naming Linux", h, err)
+		}
+		accept(t, home, "harbor-7", h, "linux")
+		if err := autopilotgate.CheckQuiet(home, fleet, h); err != nil {
+			t.Errorf("%s on linux after accepting its list: %v", h, err)
+		}
 	}
 }

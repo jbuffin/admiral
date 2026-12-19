@@ -90,7 +90,7 @@ const riskIds = ['guard-unchecked', 'writer-no-sandbox', 'readonly-git-output', 
 
 // Records the risk acceptance of every fleet in the home's config for Codex and Copilot, so a journey that is not about the gate launches those ships.
 function acceptRisks(home: string) {
-  const platform = { darwin: 'darwin', win32: 'windows' }[process.platform as string];
+  const platform = { darwin: 'darwin', win32: 'windows', linux: 'linux' }[process.platform as string];
   if (!platform) return;
   let fleets: string[];
   try {

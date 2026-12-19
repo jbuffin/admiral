@@ -120,8 +120,8 @@ func TestGetListsEveryFleetHarnessAndPlatformAndThisStationsPlatform(t *testing.
 		}
 	}
 	all := []string{
-		"home/codex/darwin", "home/codex/windows", "home/copilot/darwin", "home/copilot/windows",
-		"work/codex/darwin", "work/codex/windows", "work/copilot/darwin", "work/copilot/windows",
+		"home/codex/darwin", "home/codex/linux", "home/codex/windows", "home/copilot/darwin", "home/copilot/linux", "home/copilot/windows",
+		"work/codex/darwin", "work/codex/linux", "work/codex/windows", "work/copilot/darwin", "work/copilot/linux", "work/copilot/windows",
 	}
 	if !reflect.DeepEqual(sorted(have), all) {
 		t.Errorf("entries = %v, want %v", have, all)
@@ -134,8 +134,8 @@ func TestGetListsEveryFleetHarnessAndPlatformAndThisStationsPlatform(t *testing.
 
 func TestGetFiltersByFleet(t *testing.T) {
 	got := decode[listing](t, send(service(t.TempDir(), "darwin"), "GET", "/api/risk-acceptance?fleet=home", ""))
-	if len(got.Entries) != 4 {
-		t.Fatalf("entries = %+v, want home's four", got.Entries)
+	if len(got.Entries) != 6 {
+		t.Fatalf("entries = %+v, want home's six", got.Entries)
 	}
 	for _, e := range got.Entries {
 		if e.Fleet != "home" {
@@ -225,7 +225,7 @@ func TestWritesForAnUnknownFleetHarnessOrPlatformAre404(t *testing.T) {
 	for _, path := range []string{
 		"/api/fleets/nobody/risk-acceptance/codex/darwin",
 		"/api/fleets/work/risk-acceptance/claude/darwin",
-		"/api/fleets/work/risk-acceptance/codex/linux",
+		"/api/fleets/work/risk-acceptance/codex/freebsd",
 	} {
 		for _, method := range []string{"POST", "DELETE"} {
 			t.Run(method+" "+path, func(t *testing.T) { refused(t, write(s, method, path, codexBody), http.StatusNotFound) })
@@ -509,5 +509,20 @@ func TestTheListAsksAHarnessNeverDetectedForItsVersion(t *testing.T) {
 	s := service(t.TempDir(), "darwin", versionFleet("codex", exe))
 	if got := find(t, s, "work", "codex", "darwin").Version; got != "0.176.0" {
 		t.Errorf("version = %q, want 0.176.0", got)
+	}
+}
+
+func TestALinuxStationAcceptsItsOwnListAndAnotherPlatformCannot(t *testing.T) {
+	home := t.TempDir()
+	body := `{"ids":["guard-unchecked","advisor-not-consulted","role-is-label"]}`
+	if e := find(t, service(home, "linux"), "work", "codex", "linux"); e.Counts || len(e.Risks) != 3 {
+		t.Fatalf("a fresh linux entry = %+v, want 3 risks and nothing accepted", e)
+	}
+	if e := decode[entry](t, write(service(home, "linux"), "POST", "/api/fleets/work/risk-acceptance/codex/linux", body)); !e.Counts {
+		t.Errorf("accepting the whole linux list left it unaccepted: %+v", e)
+	}
+	msg := refused(t, write(service(home, "darwin"), "POST", "/api/fleets/work/risk-acceptance/codex/linux", body), http.StatusConflict)
+	if !strings.Contains(msg, "Linux") || !strings.Contains(msg, "station") {
+		t.Errorf("message = %q, want it to say it's done on a Linux station", msg)
 	}
 }

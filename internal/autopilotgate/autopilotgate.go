@@ -45,8 +45,11 @@ func (e *AcceptanceRefusal) MissingAcceptance() bool { return true }
 
 func unaccepted(harness, platform string) string {
 	place := "the Mac"
-	if platform == "windows" {
+	switch platform {
+	case "windows":
 		place = "Windows"
+	case "linux":
+		place = "Linux"
 	}
 	return fmt.Sprintf("nobody has accepted %s's risks on %s", harness, place)
 }

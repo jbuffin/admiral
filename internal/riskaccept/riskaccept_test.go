@@ -30,6 +30,9 @@ var lists = []struct {
 	{"copilot", "windows", []string{guard, writer, advisor, role}},
 	{"codex", "darwin", []string{guard, codexRu, advisor, role}},
 	{"codex", "windows", []string{guard, writer, codexRu, advisor, role}},
+	// Linux lists only the risks that come from Admiral and not from an OS sandbox; the sandbox ones wait for a probe on Linux.
+	{"copilot", "linux", []string{guard, advisor, role}},
+	{"codex", "linux", []string{guard, advisor, role}},
 }
 
 var accepted = time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
@@ -219,7 +222,7 @@ func TestWithdrawingAsksForEveryRiskAgain(t *testing.T) {
 }
 
 func TestAPlatformWithNoListHasNothingToAccept(t *testing.T) {
-	got := state(t, store(t.TempDir(), nil), "work", "codex", "linux")
+	got := state(t, store(t.TempDir(), nil), "work", "codex", "freebsd")
 	want(t, got, true)
 	if len(got.Risks) != 0 {
 		t.Errorf("risks on linux = %v", got.Risks)
