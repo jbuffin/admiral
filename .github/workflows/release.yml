@@ -150,6 +150,7 @@ jobs:
       # The release isn't published yet, so install.sh reads a releases list that points at the built files.
       - name: Install with install.sh
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update
           sudo apt-get install -y tmux python3 bubblewrap
           printf '[{"assets":[{"browser_download_url":"file://%s/dist/admiral-%s-linux-arm64.tar.gz"}]}]\n' "$PWD" "$VERSION" > "$RUNNER_TEMP/releases.json"
@@ -177,6 +178,7 @@ jobs:
         run: |
           sudo loginctl enable-linger "$USER"
           uid=$(id -u)
+          sudo systemctl start "user@$uid.service"
           export XDG_RUNTIME_DIR=/run/user/$uid
           export ADMIRAL_HOME=$RUNNER_TEMP/admiral-home
           "$BREW_ADMIRAL" service install
