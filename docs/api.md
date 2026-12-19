@@ -18,7 +18,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 }
 ```
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change); `fleet-relay` means it relays [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [launches](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) to the station that has the fleet, and gives its fleets' colors in its summary.
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS or Linux build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change); `fleet-relay` means it relays [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [launches](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) to the station that has the fleet, and gives its fleets' colors in its summary.
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the Mac's computer name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -1588,12 +1588,12 @@ This station's load. Behind the same auth as the other routes. Never cached.
 A figure that could not be read is left out.
 
 - `cpuPercent` is the busy share of CPU time since an earlier read, at least 2 seconds before. The first read, and a read more than a minute after the stored sample, has none.
-- `ramPercent` is the memory in use; app caches the system can drop do not count.
-- `memoryPressure` is macOS's level: 1 normal, 2 warning, 4 critical.
+- `ramPercent` is the memory in use; app caches the system can drop do not count (on Linux, what `MemAvailable` in `/proc/meminfo` does not cover).
+- `memoryPressure` is macOS's level: 1 normal, 2 warning, 4 critical. Linux leaves it out.
 - `ssdPercent` is the used share, purgeable space counted as free, of the fullest volume holding `$ADMIRAL_HOME` or a fleet's clone root.
 - `load` is the 1, 5 and 15 minute load averages, and `cores` the logical CPUs.
 
-A build that reads no load (not macOS) answers 501 `{"error"}`.
+A build that reads no load (neither macOS nor Linux) answers 501 `{"error"}`.
 
 ### `GET /api/v1/stations/<id>/load`
 
