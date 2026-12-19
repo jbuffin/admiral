@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
 	"net/url"
@@ -98,7 +99,7 @@ func Stations(args []string, std IO) error {
 		fmt.Fprintln(std.Out)
 		return nil
 	}
-	row(std.Out, l.Self.Name, "this Mac")
+	row(std.Out, l.Self.Name, computer.Here())
 	for _, s := range l.Stations {
 		row(std.Out, s.Name, s.Login, s.Node, clock(s.PairedAt), clock(s.LastSeen), s.ID)
 	}
@@ -207,7 +208,7 @@ func stationsHome(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	s, err := resolveStation(append([]stationRow{l.Self}, l.Stations...), pos[0], "%q is not this Mac or a paired station", "stations")
+	s, err := resolveStation(append([]stationRow{l.Self}, l.Stations...), pos[0], "%q is not "+computer.Here()+" or a paired station", "stations")
 	if err != nil {
 		return err
 	}
@@ -266,6 +267,6 @@ func stationsRemove(args []string, std IO) error {
 	if _, err := sendJSON(http.MethodDelete, base, "/api/stations/"+url.PathEscape(s.ID), nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(std.Out, "Removed %s from this Mac. %s still lists this Mac until you remove it there.\n", printable(s.Name), printable(s.Name))
+	fmt.Fprintf(std.Out, "Removed %s from "+computer.Here()+". %s still lists "+computer.Here()+" until you remove it there.\n", printable(s.Name), printable(s.Name))
 	return nil
 }

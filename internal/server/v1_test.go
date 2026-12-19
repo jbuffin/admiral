@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/server"
@@ -21,7 +22,8 @@ func TestVersionNamesTheStation(t *testing.T) {
 	}).Handler()
 	want := map[string]any{
 		"version": "dev-1", "commit": "abc123", "api_versions": []any{float64(1)}, "capabilities": []any{"things"},
-		"station": map[string]any{"id": "0123456789abcdef0123456789abcdef", "name": "Mac Studio"},
+		"station":  map[string]any{"id": "0123456789abcdef0123456789abcdef", "name": "Mac Studio"},
+		"platform": runtime.GOOS,
 	}
 	for _, path := range []string{"/api/version", "/api/v1/version"} {
 		code, _, body := do(t, h, "GET", path)

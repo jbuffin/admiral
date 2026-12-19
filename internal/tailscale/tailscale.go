@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net"
 	"net/url"
 	"os/exec"
@@ -206,7 +207,7 @@ func Evaluate(statusOut []byte, statusErr error, serveOut []byte, serveErr error
 	case st.BackendState != "Running":
 		rep.add(CheckRunning, false, fmt.Sprintf("tailscale is %s; start it and log in", describeState(st.BackendState)))
 	case name == "":
-		rep.add(CheckRunning, false, "tailscale reports no name for this Mac")
+		rep.add(CheckRunning, false, "tailscale reports no name for "+computer.Here())
 	default:
 		rep.Login = st.User[strconv.FormatInt(st.Self.UserID, 10)].LoginName
 		detail := "tailscale is running"

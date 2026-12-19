@@ -14,9 +14,12 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
   "commit": "abc1234",
   "api_versions": [1],
   "capabilities": ["ships", "sources"],
-  "station": {"id": "0123456789abcdef0123456789abcdef", "name": "Mac Studio"}
+  "station": {"id": "0123456789abcdef0123456789abcdef", "name": "Mac Studio"},
+  "platform": "darwin"
 }
 ```
+
+`platform` is the Go `GOOS` of the machine the server runs on (`darwin`, `linux`, `windows`). The UI uses it to say "this Mac", "this PC" or "this computer".
 
 - `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS or Linux build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change); `fleet-relay` means it relays [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [launches](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) to the station that has the fleet, and gives its fleets' colors in its summary.
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.

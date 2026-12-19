@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { call, type Ship } from './api';
 import { Button } from './Button';
 import { MenuItem } from './MoreMenu';
+import { thisOne } from './platform';
 
 export interface Editors {
   local: boolean;
@@ -45,7 +46,7 @@ export function OpenInVSCode({ ship, editors, phone = false }: { ship: Ship; edi
 function unavailable(editors: Editors | null): string | undefined {
   if (!editors) return undefined;
   if (!editors.local) return 'Not available for remote users yet.';
-  if (!editors.vscode.installed) return "VS Code isn't installed on this Mac.";
+  if (!editors.vscode.installed) return `VS Code isn't installed on ${thisOne()}.`;
   return undefined;
 }
 

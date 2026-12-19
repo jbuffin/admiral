@@ -7,6 +7,7 @@ import { orderStations } from './stationOrder';
 import { LAUNCH_NEEDS_UPDATE, offlineDetail } from './stations';
 import { greyed } from './useLaunchStation';
 import { useReportedFigures } from './useStationFigures';
+import { thisCap } from './platform';
 
 interface Props {
   /** Null when the stations list couldn't be read: this Mac is then the only card. */
@@ -70,7 +71,7 @@ export function LaunchStationPicker({ view: read, fleet, chosen, home, failed, o
   const cards = there
     ? view.stations.filter((s) => s.id === there).map((s) => ({ id: s.id, name: s.name, why: '', station: s as StationStatus }))
     : orderStations(
-        { id: view.self.id, name: 'This Mac', why: '', station: view.self },
+        { id: view.self.id, name: thisCap(), why: '', station: view.self },
         view.stations.map((s) => ({ id: s.id, name: s.name, why: failed[s.id] ?? greyed(view, fleet.key, s.id), station: s as StationStatus })),
         view.recent,
         home,

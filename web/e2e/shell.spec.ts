@@ -886,19 +886,19 @@ test.describe('installed app', () => {
 
     await admiral.stopServer();
     await page.reload();
-    await expect(page.getByRole('heading', { name: "Can't reach your Mac" })).toBeVisible();
-    for (const check of ['Tailscale on here?', 'Mac awake?', 'Admiral running?']) await expect(page.getByText(check)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Can't reach your (Mac|computer)/ })).toBeVisible();
+    for (const check of ['Tailscale on here?', /(Mac|Computer) awake\?/, 'Admiral running?']) await expect(page.getByText(check)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
     // The shell stays mounted under the screen, so a blip keeps what the person typed.
     await expect(surface(page, 'Inbox')).toBeAttached();
 
     await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(page.getByRole('heading', { name: "Can't reach your Mac" })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Can't reach your (Mac|computer)/ })).toBeVisible();
 
     await admiral.resumeServer();
     await page.getByRole('button', { name: 'Retry' }).click();
     await expect(surface(page, 'Inbox')).toBeVisible();
-    await expect(page.getByRole('heading', { name: "Can't reach your Mac" })).toBeHidden();
+    await expect(page.getByRole('heading', { name: /Can't reach your (Mac|computer)/ })).toBeHidden();
   });
 
   test('turning notifications on makes this Mac a push device: a watched stop only toasts, an unwatched one pushes a message that decrypts to the ship, and turning it off drops it', async ({ page, context, admiral }) => {

@@ -4,11 +4,14 @@ package auth
 
 import (
 	"context"
+	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"mime"
 	"net"
 	"net/http"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -377,11 +380,11 @@ func (a *Auth) setCookie(w http.ResponseWriter, r *http.Request, token string) {
 	})
 }
 
-const unauthorizedPage = `<!doctype html>
+const unauthorizedPageFormat = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admiral</title></head>
 <body style="font-family: system-ui, sans-serif; margin: 3rem 1.5rem"><p>This device isn't paired with Admiral.</p>
-<p>On the Mac, run <code>admiral pair</code> and open the address it prints, or <a href="/pair">enter the code</a>.</p></body></html>
+<p>On %s, run <code>admiral pair</code> and open the address it prints, or <a href="/pair">enter the code</a>.</p></body></html>
 `
 
 func unauthorized(w http.ResponseWriter, r *http.Request) {
@@ -393,7 +396,7 @@ func unauthorized(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusUnauthorized)
-	_, _ = w.Write([]byte(unauthorizedPage))
+	_, _ = w.Write([]byte(fmt.Sprintf(unauthorizedPageFormat, computer.The(runtime.GOOS))))
 }
 
 // hostAllowed guards loopback peers against DNS rebinding.

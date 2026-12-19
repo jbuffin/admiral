@@ -6,12 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"net/url"
 	"strings"
 )
 
-const thisMacName = "This Mac"
+var thisMacName = computer.Cap(computer.Here())
 
 // Subscription is a browser's push subscription, kept on the device that holds it.
 type Subscription struct {

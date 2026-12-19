@@ -10,6 +10,7 @@ import { fleetPath, go } from './router';
 import { CopyCommand } from './CopyCommand';
 import { sources } from './shipsLink';
 import { ViewCard } from './ViewCard';
+import { installCommand, the } from './platform';
 
 const gitHubOf = (fleetKey: string): Source | undefined => sources.value.find((s) => s.fleet === fleetKey && s.plugin === 'github');
 
@@ -62,14 +63,14 @@ function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { flee
               <span class="dot err" aria-hidden="true" /> Not signed in to {host}
             </p>
             <p class="note">Orders is empty for {fleet.name}.</p>
-            <p class="note">Run this in a terminal on the Mac, then check again.</p>
+            <p class="note">Run this in a terminal on {the()}, then check again.</p>
             {c.fix.map((cmd) => (
               <CopyCommand key={cmd} command={cmd} />
             ))}
             {c.state === 'signed_out' ? (
               <>
                 <p class="note">No gh yet? Install it first.</p>
-                <CopyCommand command="brew install gh" />
+                {installCommand('gh') ? <CopyCommand command={installCommand('gh')!} /> : <p class="note">See cli.github.com for how to install it.</p>}
               </>
             ) : null}
           </>

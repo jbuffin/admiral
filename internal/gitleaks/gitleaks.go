@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -74,7 +76,7 @@ func (r Runner) Scan(ctx context.Context, data []byte) Result {
 	}
 	bin, err := lookPath("gitleaks", r.Env)
 	if err != nil {
-		return Result{State: Missing, Findings: []Finding{}, Install: "brew install gitleaks (" + installDocs + ")"}
+		return Result{State: Missing, Findings: []Finding{}, Install: installHint()}
 	}
 
 	dir, err := os.MkdirTemp("", "admiral-gitleaks-")
@@ -215,4 +217,12 @@ func older(version string) bool {
 		}
 	}
 	return false
+}
+
+// installHint is the Homebrew command with the docs link where Homebrew is the Mac's way, else the docs link alone.
+func installHint() string {
+	if cmd := computer.InstallCommand(runtime.GOOS, "gitleaks"); cmd != "" {
+		return cmd + " (" + installDocs + ")"
+	}
+	return installDocs
 }

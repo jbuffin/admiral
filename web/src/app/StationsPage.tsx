@@ -10,6 +10,7 @@ import { go, remotePath } from './router';
 import { StationFigures } from './StationFigures';
 import { missingLabels, offlineDetail } from './stations';
 import { useStationFigures } from './useStationFigures';
+import { platformNoun, these, thisCap } from './platform';
 
 type OnResult = (r: Result<unknown>) => void;
 
@@ -82,7 +83,7 @@ function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, 
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
         <span class="station-facts">
-          {thisMac ? <strong>This Mac</strong> : null}
+          {thisMac ? <strong>{thisCap()}</strong> : null}
           {home ? <strong>Home</strong> : null}
           {tailnetName ? <span class="station-tailnet">{tailnetName}</span> : null}
         </span>
@@ -148,7 +149,7 @@ function HomeStationRow({ view, onResult }: { view: StationsView; onResult: OnRe
         </div>
         <select aria-label="Home station" value={id} disabled={busy} onChange={(e) => void choose(e.currentTarget.value)}>
           <option value="">None</option>
-          <option value={view.self.id}>This Mac</option>
+          <option value={view.self.id}>{thisCap()}</option>
           {view.stations.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -268,7 +269,7 @@ function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolea
     <div class="box station-panel" role="group" aria-label="Add a station">
       {!found ? (
         <p class="line" role="status">
-          Looking for Macs…
+          Looking for {these()}…
         </p>
       ) : !found.ok ? (
         <>
@@ -276,7 +277,7 @@ function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolea
           {tailscale ? null : <RemoteAccessLink />}
         </>
       ) : found.data.length === 0 ? (
-        <p class="line">No Macs were found. Type a tailnet name instead.</p>
+        <p class="line">No {these()} were found. Type a tailnet name instead.</p>
       ) : (
         <div class="station-picks">
           {found.data.map((m) => (
@@ -290,7 +291,7 @@ function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolea
       )}
       <form class="set-add station-add" onSubmit={(e) => void add(e)}>
         <input type="text" aria-label="Tailnet name" placeholder="Tailnet name" autocapitalize="none" autocorrect="off" spellcheck={false} value={name} onInput={(e) => setName(e.currentTarget.value)} />
-        <input type="text" aria-label="Code" placeholder="Code from that Mac" autocapitalize="characters" autocorrect="off" spellcheck={false} value={code} onInput={(e) => setCode(e.currentTarget.value)} />
+        <input type="text" aria-label="Code" placeholder={`Code from that ${platformNoun()}`} autocapitalize="characters" autocorrect="off" spellcheck={false} value={code} onInput={(e) => setCode(e.currentTarget.value)} />
         <Button label="Add station" type="submit" variant="primary" busy={adding} />
         <Button label="Cancel" disabled={adding} onClick={onClose} />
       </form>

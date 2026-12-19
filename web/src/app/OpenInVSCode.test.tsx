@@ -1,9 +1,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
+import { setPlatform } from './platform';
 import { OpenInVSCode, OpenInVSCodeNote, useEditors } from './OpenInVSCode';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setPlatform('darwin');
+});
 
 const REMOTE = 'Not available for remote users yet.';
 const MISSING = "VS Code isn't installed on this Mac.";
@@ -170,4 +174,14 @@ test('on the phone Enter and Space on the disabled item show the reason', async 
   await waitFor(() => expect(item.getAttribute('aria-disabled')).toBe('true'));
   fireEvent.keyDown(item, { key: 'Enter' });
   expect(screen.getByRole('tooltip').textContent).toBe(REMOTE);
+});
+
+test.each([
+  ['windows', "VS Code isn't installed on this PC."],
+  ['linux', "VS Code isn't installed on this computer."],
+])('the missing note on a %s station names its own machine', async (goos, note) => {
+  setPlatform(goos);
+  stub(editors(true, false));
+  view(ship());
+  await screen.findByText(note);
 });

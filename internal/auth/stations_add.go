@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
 	"slices"
@@ -64,7 +65,7 @@ func refuse(format string, args ...any) *addRefusal {
 // mayAddStations lets this Mac and paired devices through: a station must not send this Mac to another one.
 func mayAddStations(w http.ResponseWriter, r *http.Request) bool {
 	if _, device := DeviceID(r); !device && !IsLocal(r) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "add a station from this Mac or a paired device"})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "add a station from " + computer.Here() + " or a paired device"})
 		return false
 	}
 	return true
@@ -107,7 +108,7 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	}
 	// The other station chooses its ID, so it must not take over a record held for another node.
 	if s, taken := a.stationOnAnotherNode(other.ID, node.StableID); taken {
-		fail(http.StatusConflict, fmt.Sprintf("%s gave the station id of %s, paired from another node (%s); if they are the same Mac, run `admiral stations remove %s` here and add it again%s",
+		fail(http.StatusConflict, fmt.Sprintf("%s gave the station id of %s, paired from another node (%s); if they are the same "+computer.Local()+", run `admiral stations remove %s` here and add it again%s",
 			peer.DNSName, s.Name, s.NodeName, s.ID, a.mayHavePaired()))
 		return
 	}
@@ -116,7 +117,7 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken}); err != nil {
-		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on this Mac; run `admiral stations remove %q` on %s", other.Name, a.Self().Name, other.Name))
+		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on "+computer.Here()+"; run `admiral stations remove %q` on %s", other.Name, a.Self().Name, other.Name))
 		return
 	}
 	if err := a.spreadJoin(other, node, members, memberTokens); err != nil {
@@ -150,7 +151,7 @@ func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
 }
 
 func (a *Auth) mayHavePaired() string {
-	return fmt.Sprintf("; it may have paired: if `admiral stations` there lists this Mac, run `admiral stations remove %q` there", a.Self().Name)
+	return fmt.Sprintf("; it may have paired: if `admiral stations` there lists "+computer.Here()+", run `admiral stations remove %q` there", a.Self().Name)
 }
 
 // checkStation makes every check that needs no code, so a refusal never spends one.
@@ -180,14 +181,14 @@ func (a *Auth) checkStation(ctx context.Context, name string) (TailnetPeer, Tail
 	}
 	switch {
 	case len(found) == 0:
-		return no("no Mac named %s on your tailnet", name)
+		return no("no "+computer.Local()+" named %s on your tailnet", name)
 	case len(found) > 1:
 		names := make([]string, len(found))
 		for i, p := range found {
 			names[i] = p.DNSName
 		}
 		slices.Sort(names)
-		return no("more than one Mac named %s on your tailnet; use a full name: %s", name, strings.Join(names, ", "))
+		return no("more than one "+computer.Local()+" named %s on your tailnet; use a full name: %s", name, strings.Join(names, ", "))
 	}
 	peer := found[0]
 	node, err := a.whoisPeer(ctx, peer)
@@ -204,7 +205,7 @@ func (a *Auth) tailnet(ctx context.Context) ([]TailnetPeer, []string, *addRefusa
 		return nil, nil, refuse("%s; turn Tailscale mode on first", onlyTailscale)
 	}
 	if a.peers == nil || a.whois == nil {
-		return nil, nil, refuse("this Admiral cannot ask tailscale about other Macs")
+		return nil, nil, refuse("this Admiral cannot ask tailscale about other %ss", computer.Local())
 	}
 	peers, err := a.peers(ctx)
 	if err != nil {
@@ -236,7 +237,7 @@ func (a *Auth) checkPeer(ctx context.Context, name string, peer TailnetPeer, nod
 	case len(node.Tags) > 0:
 		return refuse("%s is a tagged node, which can't be a station", name)
 	case !slices.Contains(logins, node.Login):
-		return refuse("%s is logged in as %s, a Tailscale login this Mac does not allow", name, node.Login)
+		return refuse("%s is logged in as %s, a Tailscale login "+computer.Here()+" does not allow", name, node.Login)
 	}
 	return a.checkVersion(ctx, peer.DNSName)
 }
@@ -261,16 +262,18 @@ func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
 	case json.Unmarshal(raw, &v) != nil:
 		return notAdmiral("%s is not reachable as Admiral: its version answer is not JSON", dns)
 	case !slices.ContainsFunc(v.APIVersions, func(n int) bool { return slices.Contains(a.apiVersions, n) }):
-		return refuse("%s shares no API version with this Mac; update Admiral on the older one", dns)
+		return refuse("%s shares no API version with "+computer.Here()+"; update Admiral on the older one", dns)
 	case !slices.Contains(v.Capabilities, "stations"):
-		return refuse("that Mac must update Admiral: %s does not pair stations", dns)
+		return refuse("that "+computer.Local()+" must update Admiral: %s does not pair stations", dns)
 	case !slices.Contains(v.Capabilities, "station-groups"):
 		return refuse("that station must update Admiral: %s does not join a group of stations", dns)
 	}
 	return nil
 }
 
-func unusableAnswer(dns string) string { return dns + " gave an answer this Mac can't use" }
+func unusableAnswer(dns string) string {
+	return dns + " gave an answer " + computer.Here() + " can't use"
+}
 
 // redeemAt trades the code and the token made for the other station for its identity, its token
 // and the token it made for each member.

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { Button } from './Button';
 import { call } from './api';
 import { markPaired, pairHeading, wasPaired } from './pairing';
+import { platformNoun } from './platform';
 
 export function PairScreen() {
   const [code, setCode] = useState('');
@@ -30,7 +31,7 @@ export function PairScreen() {
       <form class="unreachable-card" onSubmit={submit}>
         <h1>{heading}</h1>
         <p class="pair-help">
-          On your Mac, run <code>admiral pair</code> and type the code it shows.
+          On your {platformNoun()}, run <code>admiral pair</code> and type the code it shows.
         </p>
         <label class="pair-label" for="pair-code">
           Pairing code

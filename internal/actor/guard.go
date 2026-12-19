@@ -3,6 +3,7 @@ package actor
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
 	"strings"
@@ -97,7 +98,7 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if !auth.IsLocal(r) {
-			refuse(w, http.StatusForbidden, "an actor token is honored only on this Mac")
+			refuse(w, http.StatusForbidden, "an actor token is honored only on "+computer.Here())
 			return
 		}
 		fleet, ok := g.Tokens(token)
