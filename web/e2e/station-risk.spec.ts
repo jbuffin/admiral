@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect } from './fixtures';
 import { STATION_B, test, type Stations } from './stations';
 
-// Admiral has no risk list on Linux, where CI runs this.
+// The Linux lists hold fewer risks than the Mac's, so this pins the Mac's list on a Linux runner.
 test.use({ copilotEnvB: {}, riskPlatformB: 'darwin' });
 
 const copilotCounts = async (b: Stations['b']) => {

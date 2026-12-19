@@ -43,7 +43,7 @@ var (
 )
 
 // table is in the order the lists show; "on" names each harness and platform a risk applies to.
-// A risk about an OS sandbox joins the linux list only once a probe on Linux has proved it.
+// A risk joins the linux list only once someone has observed it on Linux: the sandbox, read-only and Codex rules risks wait for that.
 var table = []struct {
 	Risk
 	on []string

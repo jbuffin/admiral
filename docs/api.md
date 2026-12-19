@@ -1403,7 +1403,7 @@ Body `{"fleet":"work","harness":"claude"}`. Runs the probes for that harness and
 
 ## Risk acceptance
 
-What the engineer has accepted about running a fleet's Codex or Copilot (ADR 0074). There is one record per fleet, harness and platform (`darwin`, `windows`, `linux`); Claude Code has no list. The `linux` list holds only the risks that come from Admiral (the unchecked guard, the advisor, a role being a label); the OS-sandbox risks join it when a probe on Linux proves them. A station writes only its own platform's records, to `$ADMIRAL_HOME/risk-acceptance.json`, for its own page or for [another paired station's](#a-fleets-routes-on-another-station-apiv1stationsidroute) (ADR 0075). Every route is also served under `/api/v1/`. Errors are `{"error": "…"}`.
+What the engineer has accepted about running a fleet's Codex or Copilot (ADR 0074). There is one record per fleet, harness and platform (`darwin`, `windows`, `linux`); Claude Code has no list. The `linux` list holds only the risks that come from Admiral (the unchecked guard, the advisor, a role being a label); the risks about the sandbox, the read-only teammates and Codex rules join it when someone has observed them on Linux. A station writes only its own platform's records, to `$ADMIRAL_HOME/risk-acceptance.json`, for its own page or for [another paired station's](#a-fleets-routes-on-another-station-apiv1stationsidroute) (ADR 0075). Every route is also served under `/api/v1/`. Errors are `{"error": "…"}`.
 
 ### `GET /api/risk-acceptance[?fleet=<key>]`
 

@@ -14,7 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/riskaccept"
 )
 
-// TestMain pins the platform: Linux has no risk lists, so nothing could be accepted on a CI runner.
+// TestMain pins the platform: the Linux lists are shorter than the Mac's, so a runner would accept a different set.
 func TestMain(m *testing.M) {
 	autopilotgate.SetPlatform("darwin")
 	os.Exit(m.Run())
