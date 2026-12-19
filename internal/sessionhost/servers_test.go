@@ -69,8 +69,9 @@ func TestALostMemberKeepsItsRowsAndItsUnreadableNames(t *testing.T) {
 	r.mkTmuxDir()
 	a := r.fleetSock("a")
 	r.serve(a, "a1", "u1")
-	// Invalid UTF-8 slips past the control-character filter, so its separator forges a field: alive but unreadable.
-	r.run(a, "set-option", "-t", "=u1:", "@admiral-name", "\xff\tx")
+	// A second pane that disagrees with the first about the ship's name leaves it alive but unreadable, on any tmux.
+	r.run(a, "split-window", "-d", "-t", "=u1:", "sleep 600")
+	r.run(a, "set-option", "-p", "-t", "=u1:.1", "@admiral-name", "other")
 	var hung atomic.Bool
 	real := r.set.probe
 	r.set.probe = func(ctx context.Context, sock string) (probeResult, error) {
