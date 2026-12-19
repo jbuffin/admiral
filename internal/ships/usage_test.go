@@ -453,3 +453,17 @@ func TestASeenAliveStampMovesOnlyWhenASecondHasPassedAndNeverOnADeadPane(t *test
 		}
 	}
 }
+
+func TestAPaneTmuxHasNotCollectedYetIsNotSeenRunning(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	running := sessionhost.Session{Name: "a-1", Options: map[string]string{"launched": "2026-11-11T10:00:00Z"}}
+	unreaped := running
+	unreaped.Unreaped = true
+	if got := baseline(running, at).Seen; !got.Equal(at) {
+		t.Errorf("a running pane's Seen = %v, want %v", got, at)
+	}
+	if got := baseline(unreaped, at).Seen; !got.IsZero() {
+		t.Errorf("an unreaped pane's Seen = %v, want none: it died before Admiral came back", got)
+	}
+}

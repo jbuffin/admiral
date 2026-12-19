@@ -76,7 +76,7 @@ func baseline(sess sessionhost.Session, now time.Time) tally {
 		t.Seconds = 0
 	}
 	t.Seen, _ = time.Parse(time.RFC3339Nano, sess.Options[sessionhost.OptSeenAlive])
-	t.Seen = seenAlive(t.Seen, sess.PaneDead, now)
+	t.Seen = seenAlive(t.Seen, !ranNow(sess), now)
 	if since, err := time.Parse(time.RFC3339Nano, sess.Options[sessionhost.OptStopSince]); err == nil {
 		t.Since = since
 		if t.Status != StatusNeedsYou {
@@ -210,7 +210,7 @@ func (s *Service) observe(ctx context.Context) {
 			r.Ship = sess.Name
 			s.record(r, nil)
 		}
-		next.Seen = seenAlive(next.Seen, sess.PaneDead, now)
+		next.Seen = seenAlive(next.Seen, !ranNow(sess), now)
 		tr.tally = next
 		if sess.PaneDead && tr.end == nil && sess.Options[sessionhost.OptEnded] == "" {
 			tr.end = &endState{}
@@ -246,6 +246,9 @@ func (s *Service) observe(ctx context.Context) {
 		}
 	}
 }
+
+// ranNow says the pane's process is running, not dead and not a death tmux has yet to collect.
+func ranNow(sess sessionhost.Session) bool { return !sess.PaneDead && !sess.Unreaped }
 
 // seenAlive moves the last-seen-running stamp to now once a second has passed since it was set, so a ship costs a
 // tmux write a second at most; a dead pane keeps its stamp.

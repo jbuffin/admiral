@@ -136,6 +136,10 @@ func (h *Host) markLateReaps(sessions map[string]Session, unreaped []string) {
 			s.ReapedLate = true
 			sessions[name] = s
 		}
+		if !s.PaneDead && slices.Contains(unreaped, name) {
+			s.Unreaped = true
+			sessions[name] = s
+		}
 	}
 }
 
@@ -281,9 +285,11 @@ type Session struct {
 	DeadTime   time.Time // when the pane died, at tmux's one-second resolution; zero while it lives
 	// ReapedLate says tmux collected the exit only when Admiral signaled it, so DeadTime is that moment and not the death.
 	ReapedLate bool
-	BellStamp  string    // changes on every bell
-	Activity   time.Time // the @admiral-activity stamp: SessionStart or any hook; zero before the first
-	PaneID     string    // the ship's own pane, so writes never land on a crew boat's
+	// Unreaped says the pane reads as running only because tmux has not collected its exit yet; the next poll reads it dead.
+	Unreaped  bool
+	BellStamp string    // changes on every bell
+	Activity  time.Time // the @admiral-activity stamp: SessionStart or any hook; zero before the first
+	PaneID    string    // the ship's own pane, so writes never land on a crew boat's
 	// Crew, Subagents and ClashedCrew are no part of set()'s event diff. Subagents is empty once the ship's pane is dead.
 	Crew      []Crew
 	Subagents []Subagent

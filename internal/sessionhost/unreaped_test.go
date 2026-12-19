@@ -259,3 +259,13 @@ func TestAShipMarkedLateStaysMarkedOnTheNextRead(t *testing.T) {
 		t.Errorf("session %+v on the read after the reap, want ReapedLate still set", s.Name)
 	}
 }
+
+func TestAPaneStillUnreapedAfterTheSignalReadsRunningButSaysItIsNot(t *testing.T) {
+	t.Parallel()
+	if s := syncs(t, unseenShip(t, dead("", ""), dead("", "")), 1); s.PaneDead || !s.Unreaped {
+		t.Errorf("dead %v Unreaped %v, want a running read flagged unreaped", s.PaneDead, s.Unreaped)
+	}
+	if s := syncs(t, unseenShip(t, whole("old")), 1); s.PaneDead || s.Unreaped {
+		t.Errorf("dead %v Unreaped %v, want a running pane not flagged", s.PaneDead, s.Unreaped)
+	}
+}
