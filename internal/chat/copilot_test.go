@@ -199,3 +199,27 @@ func TestACopilotChatWithNoTranscriptIsReadyOnceItsComposerShows(t *testing.T) {
 		t.Errorf("CopilotTrustFolder = %q, want a message that says what to do on the trust dialog", CopilotTrustFolder)
 	}
 }
+
+func TestASignedOutCopilotChatOnLinuxShowsTheProbesLoginHint(t *testing.T) {
+	t.Parallel()
+	engineer := t.TempDir()
+	if err := os.WriteFile(filepath.Join(engineer, "config.json"), []byte(`{"loggedInUsers":[{"login":"someone"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const signedOut = "You are not logged in. Run /login to log in.\n"
+	want := NotStarted + ": " + launcher.CopilotLoginHint("linux", engineer, signedOut)
+	if want == NotStarted+": " {
+		t.Fatal("the probe's hint is empty for this config, so the test would prove nothing")
+	}
+	for _, c := range []struct {
+		name, goos, screen, msg string
+	}{
+		{"signed out on Linux", "linux", signedOut, want},
+		{"signed out on a Mac", "darwin", signedOut, NotStarted},
+		{"composer on Linux", "linux", copilotComposerScreen, ""},
+	} {
+		if _, msg := copilotReady(c.screen, c.goos, engineer); msg != c.msg {
+			t.Errorf("%s: message = %q, want %q", c.name, msg, c.msg)
+		}
+	}
+}
