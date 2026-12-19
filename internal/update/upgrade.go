@@ -272,6 +272,15 @@ func FindBrew(lookPath func(string) (string, error), exists func(string) bool) (
 	return "", false
 }
 
+// UsualStablePath is where the Homebrew prefix links the admiral formula on goos: Linuxbrew's
+// prefix on Linux, Apple silicon's on a Mac.
+func UsualStablePath(goos string) string {
+	if goos == "linux" {
+		return "/home/linuxbrew/.linuxbrew/opt/admiral/bin/admiral"
+	}
+	return "/opt/homebrew/opt/admiral/bin/admiral"
+}
+
 // StablePath is the prefix symlink that resolves to the running Cellar binary exe, and false when there is none.
 // brew cleanup deletes old Cellar directories, so Homebrew installs get a link and never a Cellar path.
 func StablePath(exe string, prefix func(args ...string) (string, error), fixed string) (string, bool) {
