@@ -27,7 +27,7 @@ func fakeProc(t *testing.T) string {
 		"   2: 0100007F:1F90 0100007F:D000 01 00000000:00000000 00:00000000 00000000  1000        0 5003 1 0 100 0 0 10 0\n")
 	write("net/tcp6", head+
 		"   0: 00000000000000000000000001000000:1F92 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 5004 1 0 100 0 0 10 0\n")
-	for pid, inode := range map[string]string{"200": "5001", "300": "5002", "400": "5004"} {
+	for pid, inode := range map[string]string{"200": "5001", "300": "5002", "400": "5004", "500": "5003"} {
 		if err := os.MkdirAll(filepath.Join(root, pid, "fd"), 0o755); err != nil {
 			t.Fatal(err)
 		}
