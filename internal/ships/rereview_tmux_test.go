@@ -74,7 +74,7 @@ func (r *rereviewRig) nothingRelaunched(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.rec, "argv-1")); err == nil {
 		t.Error("a ship was started, want the Re-review refused before any side effect")
 	}
-	if _, err := os.Stat(filepath.Join(r.home, "moored", "saltpaw.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(r.home, "moored", "Saltpaw.json")); err != nil {
 		t.Errorf("the moored record is gone: %v", err)
 	}
 	if got := r.logged(t, "woken"); len(got) != 0 {

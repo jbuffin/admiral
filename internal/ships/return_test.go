@@ -123,7 +123,7 @@ func TestAMooredShipWhosePRsAreMergedIsWokenToCleanUpAndStoppedAfterThatTurn(t *
 	if got := r.logged(t, "round"); len(got) != 1 || got[0]["end"] != "sailed" {
 		t.Errorf("round events = %v, want the round ended sailed", got)
 	}
-	if _, err := os.Stat(filepath.Join(r.home, "moored", "saltpaw.json")); err == nil {
+	if _, err := os.Stat(filepath.Join(r.home, "moored", "Saltpaw.json")); err == nil {
 		t.Error("the ship was moored again")
 	}
 }
