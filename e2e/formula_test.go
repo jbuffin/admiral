@@ -16,6 +16,9 @@ import (
 func TestPackagingS2_FormulaParsesAndDeclaresItsDependencies(t *testing.T) {
 	ruby, err := exec.LookPath("ruby")
 	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("ruby is not on PATH: CI's formula syntax check must run, not skip")
+		}
 		t.Skip("ruby is not on PATH: the formula syntax check was skipped, not passed")
 	}
 	path := filepath.Join(repoRoot, "packaging", "homebrew", "admiral.rb")

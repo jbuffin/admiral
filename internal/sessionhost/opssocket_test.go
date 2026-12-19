@@ -16,9 +16,12 @@ import (
 // The Ops of one server must not write on it what a Target says is on another.
 func TestOpsOfOneServerRefusesATargetOnAnother(t *testing.T) {
 	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
-		t.Skip("no tmux")
+		t.Fatal("tmux is required:", err)
 	}
 	dir := tmuxtest.Dir(t, "sho")
 	sock := filepath.Join(dir, "one.sock")

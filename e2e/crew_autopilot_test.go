@@ -106,7 +106,7 @@ func TestCrew_LaunchUnderAutopilot(t *testing.T) {
 	t.Run("an accepted copilot boat launches with the teammate flags until the acceptance is withdrawn", func(t *testing.T) {
 		w := w.sub(t)
 		if len(riskaccept.Risks("copilot", runtime.GOOS)) == 0 {
-			t.Skip("copilot has no risks to accept here")
+			t.Skipf("copilot has no risks to accept on %s until its Linux risk list lands (Risk acceptance on Linux)", runtime.GOOS)
 		}
 		found, err := (&riskaccept.Store{Home: w.home}).State("work", "copilot", runtime.GOOS)
 		if err != nil {

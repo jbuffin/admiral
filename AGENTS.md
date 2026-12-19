@@ -59,6 +59,7 @@ A pull request's checks are the gate: every one is green on its head commit befo
 | Check | What it runs |
 | --- | --- |
 | `ubuntu` | `make check`: build, lint, and the unit tests that need neither tmux nor macOS |
+| `linux-e2e` | `make test` and `make e2e-go` on `ubuntu-24.04` with tmux: every unit test, the Go e2e and the packaging checks |
 | `playwright-1`, `playwright-2`, `playwright-3` | every Playwright journey, in three shards |
 | `macos-test` | build, lint and every unit test |
 | `macos-e2e` | `make e2e-critical`: the Go e2e, the packaging checks and the `@critical` journeys |
