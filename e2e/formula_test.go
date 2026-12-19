@@ -35,7 +35,9 @@ func TestPackagingS2_FormulaParsesAndDeclaresItsDependencies(t *testing.T) {
 		`depends_on "tmux"`,
 		`depends_on arch: :arm64`,
 		`depends_on :macos`,
+		`if OS.mac?`,
 		`launchctl kickstart -k gui/`,
+		`systemctl --user restart admiral`,
 		serviceLabel,
 		`admiral setup`,
 		`admiral service install`,
@@ -47,7 +49,45 @@ func TestPackagingS2_FormulaParsesAndDeclaresItsDependencies(t *testing.T) {
 	if !regexp.MustCompile(`(?s)test do.*admiral.*--version.*end`).MatchString(f) {
 		t.Errorf("formula has no test block running admiral --version")
 	}
-	if strings.Contains(f, "python") {
-		t.Errorf("the formula depends on python: no plugin Admiral ships needs it")
+	// Only Linux brings python3: on a Mac no plugin Admiral ships needs it.
+	linux := regexp.MustCompile(`(?s)on_linux do.*?\n  end\n`).FindString(f)
+	if !strings.Contains(linux, `depends_on "python@3"`) || strings.Contains(strings.Replace(f, linux, "", 1), "python") {
+		t.Errorf("python@3 must be a Linux-only dependency")
+	}
+	mac := regexp.MustCompile(`(?s)on_macos do.*?\n  end\n`).FindString(f)
+	for _, want := range []string{`depends_on arch: :arm64`, `depends_on :macos`, `darwin-arm64.tar.gz`} {
+		if !strings.Contains(mac, want) {
+			t.Errorf("the macOS block lacks %q", want)
+		}
+	}
+	for _, want := range []string{`on_intel do`, `linux-amd64.tar.gz`, `on_arm do`, `linux-arm64.tar.gz`} {
+		if !strings.Contains(linux, want) {
+			t.Errorf("the Linux block lacks %q", want)
+		}
+	}
+	if strings.Contains(linux, "macos") || strings.Contains(linux, "arch: :arm64") {
+		t.Errorf("the Linux block still carries the macOS-only requirements")
+	}
+}
+
+// render.sh writes one URL and checksum for each of the three tarballs.
+func TestPackagingS2_RenderFillsInAllThreeTarballs(t *testing.T) {
+	sums := []string{strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)}
+	out, errOut, code := run(t, runOpts{}, "sh", append([]string{filepath.Join(repoRoot, "packaging", "homebrew", "render.sh"), "1.2.3"}, sums...)...)
+	if code != 0 {
+		t.Fatalf("render.sh exit %d: %s", code, errOut)
+	}
+	for i, plat := range []string{"darwin-arm64", "linux-amd64", "linux-arm64"} {
+		url := "releases/download/v1.2.3/admiral-1.2.3-" + plat + ".tar.gz"
+		at := strings.Index(out, url)
+		if at < 0 || !strings.Contains(out[at:], `sha256 "`+sums[i]+`"`) {
+			t.Errorf("the formula lacks %s with its checksum:\n%s", url, out)
+		}
+	}
+	if regexp.MustCompile(`VERSION|SHA256_`).MatchString(out) {
+		t.Errorf("a placeholder is left in the formula:\n%s", out)
+	}
+	if _, _, code := run(t, runOpts{}, "sh", filepath.Join(repoRoot, "packaging", "homebrew", "render.sh"), "1.2.3", sums[0]); code == 0 {
+		t.Error("render.sh accepted one checksum for three tarballs")
 	}
 }

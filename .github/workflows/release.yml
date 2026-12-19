@@ -101,8 +101,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           make release VERSION="$VERSION"
-          tarball=dist/admiral-$VERSION-darwin-arm64.tar.gz
-          echo "sha256=$(cut -d ' ' -f 1 "$tarball.sha256")" >> "$GITHUB_ENV"
+          for target in darwin-arm64 linux-amd64 linux-arm64; do
+            echo "sha256_${target%%-*}_${target#*-}=$(cut -d ' ' -f 1 "dist/admiral-$VERSION-$target.tar.gz.sha256")" >> "$GITHUB_ENV"
+          done
 
       # The tarball isn't published yet, so this audit stays offline. The
       # online audit runs once the release exists.
@@ -110,7 +111,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sh packaging/homebrew/render.sh "$VERSION" "$sha256" > "$RUNNER_TEMP/admiral.rb"
+          sh packaging/homebrew/render.sh "$VERSION" "$sha256_darwin_arm64" "$sha256_linux_amd64" "$sha256_linux_arm64" > "$RUNNER_TEMP/admiral.rb"
           brew tap-new --no-git jbuffin/admiral-check
           cp "$RUNNER_TEMP/admiral.rb" "$(brew --repository)/Library/Taps/jbuffin/homebrew-admiral-check/Formula/admiral.rb"
           brew style jbuffin/admiral-check/admiral
