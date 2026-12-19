@@ -125,7 +125,7 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 	run := copilotRun{events: readCopilotEvents(stdout.Bytes()), home: home, logs: logs, runErr: runErr}
 	if runErr != nil {
 		run.msg = copilotFailure(stderr.String(), runErr)
-		if hint := launcher.CopilotLoginHint(copilotGOOS, engineerCopilotHome(h.Environ())); hint != "" {
+		if hint := launcher.CopilotLoginHint(copilotGOOS, engineerCopilotHome(h.Environ()), stderr.String()); hint != "" {
 			run.msg += ": " + hint
 		}
 	}

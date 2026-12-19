@@ -169,7 +169,7 @@ func copilotConfigRefusal(root *os.Root, rel string, keys map[string]bool) strin
 }
 
 // prepareCopilotChat sets up the chat's own COPILOT_HOME, its instructions and the token file, through
-// root. Nothing of the engineer's Copilot config, plugins, hooks or sessions goes in; the login stays in the Keychain or Secret Service keyring, which is keyed by service and not by home.
+// root. Nothing of the engineer's Copilot config, plugins, hooks or sessions goes in; the login stays in the Keychain or Secret Service keyring.
 func prepareCopilotChat(home, fleet, nonce string) *Error {
 	root, err := os.OpenRoot(home)
 	if err != nil {
