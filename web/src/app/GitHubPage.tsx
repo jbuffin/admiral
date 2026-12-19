@@ -67,7 +67,7 @@ function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { flee
             {c.fix.map((cmd) => (
               <CopyCommand key={cmd} command={cmd} />
             ))}
-            {c.state === 'signed_out' ? (
+            {c.state === 'signed_out' || !installCommand('gh') ? (
               <>
                 <p class="note">No gh yet? Install it first.</p>
                 {installCommand('gh') ? <CopyCommand command={installCommand('gh')!} /> : <p class="note">See cli.github.com for how to install it.</p>}

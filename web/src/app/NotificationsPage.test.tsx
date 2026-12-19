@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { muted } from '../chime';
 import * as api from './api';
 import { NotificationsPage } from './NotificationsPage';
+import { setPlatform } from './platform';
 
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
@@ -157,4 +158,14 @@ test('a first subscribe that fails and a second that succeeds still turns push o
   expect(api.savePushSubscription).toHaveBeenCalledWith({ endpoint: 'https://push.example/abc', keys: { p256dh: 'p', auth: 'a' } });
   expect(screen.queryByRole('alert')).toBeNull();
   await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+});
+
+test.each([
+  ['darwin', 'Push is off on the Mac, so there is nothing to subscribe to.'],
+  ['linux', 'Push is off on the computer, so there is nothing to subscribe to.'],
+])('when push is off on the machine running Admiral the page says so for %s', async (goos, line) => {
+  setPlatform(goos);
+  vi.mocked(api.fetchPushKey).mockResolvedValue({ ok: false, status: 503, error: 'off' });
+  render(<NotificationsPage />);
+  expect(await screen.findByText(line)).toBeTruthy();
 });

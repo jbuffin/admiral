@@ -488,4 +488,10 @@ export const test = base.extend<{ admiral: Admiral }, { browser: Browser }>({
   },
 });
 
+/** What the running server calls the machine it is on, from the platform it reports: "Mac", "PC" or "computer". */
+export async function machineNoun(admiral: Admiral): Promise<string> {
+  const v = (await (await fetch(`${admiral.url}api/v1/version`)).json()) as { platform?: string };
+  return v.platform === 'darwin' ? 'Mac' : v.platform === 'windows' ? 'PC' : 'computer';
+}
+
 export { expect };

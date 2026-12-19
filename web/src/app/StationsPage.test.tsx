@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as api from './api';
 import { setFleetsView } from './fleets';
 import { SIGNED_OUT_LINE } from './remoteAccess';
+import { setPlatform } from './platform';
 import { Stations } from './StationsPage';
 
 vi.mock('./api', async (orig) => ({
@@ -1126,4 +1127,25 @@ test('a station name holding markup shows as text on its row and in the select',
   expect((row(name).querySelector('input') as HTMLInputElement).value).toBe(name);
   expect(options()).toContainEqual(['s-dock', name]);
   expect(document.querySelector('img[src="x"]')).toBeNull();
+});
+
+test('on Linux the station is This computer, the add panel looks for computers and asks for a code from that computer', async () => {
+  setPlatform('linux');
+  vi.mocked(api.fetchDiscovered).mockResolvedValue(ok([]));
+  render(<Stations />);
+  const me = await findRow('Studio');
+  expect(text(me)).toContain('This computer');
+  expect(text(me)).not.toContain('Mac');
+  const panel = await openAdd();
+  await waitFor(() => expect(panel.getByText(/No computers were found/)).toBeTruthy());
+  expect(input(panel, 'Code').getAttribute('placeholder')).toBe('Code from that computer');
+  expect(document.body.textContent).not.toMatch(/Mac/);
+});
+
+test('on a Mac the add panel keeps its Mac words', async () => {
+  vi.mocked(api.fetchDiscovered).mockResolvedValue(ok([]));
+  render(<Stations />);
+  const panel = await openAdd();
+  await waitFor(() => expect(panel.getByText(/No Macs were found/)).toBeTruthy());
+  expect(input(panel, 'Code').getAttribute('placeholder')).toBe('Code from that Mac');
 });

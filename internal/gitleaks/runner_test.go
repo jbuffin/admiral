@@ -249,3 +249,13 @@ func TestAMissingGitleaksOnLinuxGivesTheDocsLinkNotBrew(t *testing.T) {
 		t.Errorf("result = %+v, want missing with the docs link and no brew command", got)
 	}
 }
+
+func TestATooOldGitleaksOnLinuxGivesTheDocsLinkNotBrew(t *testing.T) {
+	defer computer.SetGOOS("linux")()
+	r := newRig(t)
+	r.set("version", "8.18.4\n")
+	got := r.scan("a\n")
+	if got.State != gitleaks.TooOld || strings.Contains(got.Install, "brew") || !strings.Contains(got.Install, "github.com/gitleaks/gitleaks") {
+		t.Errorf("result = %+v, want too old with the docs link and no brew command", got)
+	}
+}
