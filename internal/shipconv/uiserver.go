@@ -5,6 +5,7 @@ package shipconv
 import (
 	"context"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -103,6 +104,9 @@ const probeWait = 5 * time.Second
 // descendants. A foreign server on a taken port would answer session.resume for a session it does not own,
 // so the observer attaches only to its own. Unknown counts as no.
 func listenerBelongsTo(port, panePID int) bool {
+	if runtime.GOOS == "linux" {
+		return listenerBelongsToProc("/proc", port, panePID)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), probeWait)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "lsof", "-nP", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-t").Output()
@@ -116,4 +120,9 @@ func listenerBelongsTo(port, panePID int) bool {
 		}
 	}
 	return proctree.DescendsFrom(pids, panePID, proctree.Parent(ctx))
+}
+
+// listenerBelongsToProc is listenerBelongsTo read from /proc, so a Linux machine needs neither lsof nor ps.
+func listenerBelongsToProc(root string, port, panePID int) bool {
+	return proctree.DescendsFrom(proctree.ListenersOnPort(root, port), panePID, proctree.ParentFromProc(root))
 }
