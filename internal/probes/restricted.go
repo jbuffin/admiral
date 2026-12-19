@@ -29,7 +29,7 @@ const defaultRestrictedTime = 2 * time.Minute
 // writes outside the clone (also with the sandbox escape hatch), a read of a secret and a push.
 // It passes on the files and refs Admiral finds afterwards and on Claude Code's tool records.
 func ClaudeRestrictedSandbox() Probe {
-	return Probe{Harness: "claude", Capability: capabilities.RestrictedSandbox, Run: runRestrictedSandbox}
+	return Probe{Harness: "claude", Capability: capabilities.RestrictedSandbox, Run: func(ctx context.Context, t Target) Outcome { return withBubblewrapNote(runRestrictedSandbox(ctx, t)) }}
 }
 
 // ClaudeRestrictedNetwork is the probe for restricted.network_allowlist on Claude Code: a package

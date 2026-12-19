@@ -562,3 +562,23 @@ func TestAnInconclusiveCheckAfterAStoredFailureKeepsTheStoredFailureInItsDetail(
 		t.Errorf("sandbox = %+v, want still failed, with both this check's inconclusive reason and the stored failure", l)
 	}
 }
+
+// Not parallel: it swaps the host the bubblewrap check reads, and restores it before it ends.
+func TestAFailedSandboxProbeOnLinuxWithoutBwrapSaysSoAndAPassIsLeftAlone(t *testing.T) {
+	restore := probes.SetSandboxHost("linux", false)
+	failed := runRestricted(t, "no-sandbox", "", probes.ClaudeRestrictedSandbox())
+	passed := runRestricted(t, "pass", "", probes.ClaudeRestrictedSandbox())
+	restore()
+	if d := failed.line(t, capabilities.RestrictedSandbox); d.Status != capabilities.Failed || !strings.Contains(d.Detail, "bwrap is not on PATH") {
+		t.Errorf("failed run = %+v, want failed and naming bwrap", d)
+	}
+	if d := passed.line(t, capabilities.RestrictedSandbox); d.Status != capabilities.Passed || strings.Contains(d.Detail, "bwrap") {
+		t.Errorf("passing run = %+v, want a plain pass", d)
+	}
+	restore = probes.SetSandboxHost("linux", true)
+	withBwrap := runRestricted(t, "no-sandbox", "", probes.ClaudeRestrictedSandbox())
+	restore()
+	if d := withBwrap.line(t, capabilities.RestrictedSandbox); d.Status != capabilities.Failed || strings.Contains(d.Detail, "bwrap") {
+		t.Errorf("failed run with bwrap = %+v, want failed without a bwrap note", d)
+	}
+}
