@@ -19,7 +19,7 @@ func CopilotLoginHint(goos, engineerHome, failure string) string {
 	if !copilotConfigNamesAUser(filepath.Join(engineerHome, "config.json")) {
 		return ""
 	}
-	return "if the login is stored in config.json, this run cannot read it: log in with a keyring running"
+	return "when the login is stored in config.json, this run cannot read it: log in with a keyring running"
 }
 
 func copilotConfigNamesAUser(file string) bool {
