@@ -79,9 +79,9 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   await expect(vscode).toHaveAttribute('aria-disabled', 'true');
   await vscode.tap({ force: true });
   const reason = page.getByRole('tooltip');
-  await expect(reason).toHaveText("VS Code isn't installed on this Mac.");
+  await expect(reason).toHaveText(/VS Code isn't installed on this (Mac|computer)\./);
   await expect(vscode).toHaveAttribute('aria-describedby', (await reason.getAttribute('id'))!);
-  await expect(page.getByText("VS Code isn't installed on this Mac.")).toHaveCount(1);
+  await expect(page.getByText(/VS Code isn't installed on this (Mac|computer)\./)).toHaveCount(1);
   await expect(page.getByRole('menu', { name: 'More actions' })).toBeVisible();
   await headMore.tap();
   await expect(page.getByRole('menu')).toHaveCount(0);

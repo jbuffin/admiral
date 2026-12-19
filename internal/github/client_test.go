@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -960,5 +961,14 @@ func TestMergeStackFailureWithNothingPrintedKeepsTheFallback(t *testing.T) {
 	cl := NewClient("github.com", "", nil, f.env)
 	if err := cl.MergeStack(context.Background(), "acme/widgets", 7, "squash"); err == nil || !strings.Contains(err.Error(), "gh could not merge the pull request") {
 		t.Errorf("MergeStack = %v, want Admiral's fallback when gh printed nothing", err)
+	}
+}
+
+func TestAMissingGhOnLinuxPointsAtTheDocsNotBrew(t *testing.T) {
+	defer computer.SetGOOS("linux")()
+	t.Setenv("PATH", t.TempDir())
+	_, err := NewClient("github.com", "", nil, os.Environ()).Token(context.Background())
+	if err == nil || strings.Contains(err.Error(), "brew") || !strings.Contains(err.Error(), "cli.github.com") {
+		t.Fatalf("err = %v, want install docs and no brew command", err)
 	}
 }

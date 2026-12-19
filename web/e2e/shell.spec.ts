@@ -618,13 +618,13 @@ twoStations('a ship launched from the header on another station is boarded and l
   await page.getByRole('main').getByRole('button', { name: 'Launch', exact: true }).tap();
   // Each card's whole text: one that can't be chosen adds why, and fails here by saying it. CPU is blank until its second read.
   const figures = String.raw`\s*CPU\s*(\d+%)?\s*RAM\s*\d+%\s*SSD\s*\d+%$`;
-  const offered = [new RegExp(`^${STATION_B}${figures}`), new RegExp(`^This Mac${figures}`)];
+  const offered = [new RegExp(`^${STATION_B}${figures}`), new RegExp(`^This (Mac|computer)${figures}`)];
   await expect(cards).toHaveText(offered);
   for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
   const bCard = cards.filter({ hasText: STATION_B });
   await expect(bCard.getByRole('radio')).toBeChecked();
   await expect(form.getByLabel(`Fleet on ${STATION_B}`)).toHaveValue('zulu');
-  await cards.filter({ hasText: 'This Mac' }).tap();
+  await cards.filter({ hasText: /This (Mac|computer)/ }).tap();
   // The e2e build fakes the load, and its default station name is Admiral.
   await expect(form.getByText('Admiral · load 1.00 1.00 1.00 · 8 cores · 0 ships', { exact: true })).toBeVisible();
   // Reopened: the home station again, not the last pick.
@@ -909,7 +909,7 @@ test.describe('installed app', () => {
       await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_PUSH_TEST_ROOTS: fake.rootsFile } });
       await context.addInitScript(pushStub, { endpoint: `${fake.url}/sub/mac`, p256dh: sub.p256dh, auth: sub.authB64 });
       const devices = async () => ((await (await fetch(`${admiral.url}api/v1/devices`)).json()) as { devices: { name: string; thisMac?: boolean; notifications: boolean }[] }).devices;
-      const macRow = () => page.getByRole('list', { name: 'Devices' }).getByRole('listitem').filter({ hasText: 'This Mac' });
+      const macRow = () => page.getByRole('list', { name: 'Devices' }).getByRole('listitem').filter({ hasText: /This (Mac|computer)/ });
 
       const socketClosed = new Promise<void>((done) => page.on('websocket', (ws) => ws.on('close', () => done())));
 

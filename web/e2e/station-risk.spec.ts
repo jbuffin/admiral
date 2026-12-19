@@ -27,7 +27,7 @@ test("a Copilot ship launched on another station's fleet asks for its risks here
   await form.getByLabel('Checkout').selectOption(join(stations.b.home, 'proj'));
   await form.getByRole('button', { name: 'Launch', exact: true }).tap();
 
-  const sheet = page.getByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
+  const sheet = page.getByRole('dialog', { name: /Accept Copilot's risks on (the Mac|Linux)\?/ });
   await sheet.getByRole('button', { name: 'Accept and launch', exact: true }).tap();
 
   await expect(page).toHaveURL(new RegExp(`/app/stations/${stations.id}/ships/[^/?]+`));

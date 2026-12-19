@@ -1,4 +1,6 @@
 // The server reports its GOOS on /api/v1/version; the shell remembers it so a page that cannot ask (sign-in, unreachable) still names the machine right.
+import { signal } from '@preact/signals';
+
 const KEY = 'admiral-platform';
 
 function remembered(): string {
@@ -9,11 +11,12 @@ function remembered(): string {
   }
 }
 
-let goos = remembered();
+// A signal, so a component that read the name re-renders when the server's answer changes it.
+const goos = signal(remembered());
 
 export function setPlatform(next: string | undefined): void {
   if (!next) return;
-  goos = next;
+  goos.value = next;
   try {
     globalThis.localStorage?.setItem(KEY, next);
   } catch {
@@ -21,14 +24,14 @@ export function setPlatform(next: string | undefined): void {
   }
 }
 
-export const platformNoun = (): string => (goos === 'darwin' ? 'Mac' : goos === 'windows' ? 'PC' : 'computer');
+export const platformNoun = (): string => (goos.value === 'darwin' ? 'Mac' : goos.value === 'windows' ? 'PC' : 'computer');
 export const thisOne = (): string => `this ${platformNoun()}`;
 export const the = (): string => `the ${platformNoun()}`;
 export const these = (): string => `${platformNoun()}s`;
 
 /** The shell command that installs a tool, or null where Admiral does not know the machine's package manager. */
 export function installCommand(brewFormula: string): string | null {
-  return goos === 'darwin' ? `brew install ${brewFormula}` : null;
+  return goos.value === 'darwin' ? `brew install ${brewFormula}` : null;
 }
 export const nounCap = (): string => {
   const n = platformNoun();

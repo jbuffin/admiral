@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -575,5 +576,17 @@ func TestASlowTokenCallKeepsTheConnectionAndShowsOnTheViews(t *testing.T) {
 	})
 	if n := f.connectionOf("gh"); n["state"] != "connected" || n["checked_at"] != c["checked_at"] {
 		t.Errorf("connection = %v after a slow token call, want it unchanged from %v", n, c)
+	}
+}
+
+func TestGhMissingOnLinuxShowsOnlyTheLoginCommand(t *testing.T) {
+	defer computer.SetGOOS("linux")()
+	newFakeGH(t)
+	t.Setenv("PATH", t.TempDir())
+	f := newServiceFixture(t, ghConfig(campaignFleet, connSource))
+	f.startSources()
+	c := f.waitConnection("gh", "gh missing", func(c map[string]any) bool { return c["state"] == "gh_missing" })
+	if want := []string{"gh auth login -h github.com"}; !reflect.DeepEqual(fixOf(c), want) {
+		t.Errorf("fix = %v, want %v: Admiral does not know a Linux machine's package manager", fixOf(c), want)
 	}
 }

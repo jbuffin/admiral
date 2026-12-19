@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -517,4 +518,10 @@ func TestAddStationSavesAfterItsCallerGivesUp(t *testing.T) {
 	if l, raw := b.stations(); len(l.Stations) != 1 {
 		t.Errorf("stations %s, want station A saved", raw)
 	}
+}
+
+func TestAddStationRefusalCallsALinuxMachineAComputer(t *testing.T) {
+	defer computer.SetGOOS("linux")()
+	b := newAdder(t)
+	b.wantRefusedAdd(b.add("nowhere"), "no computer named", "nowhere")
 }

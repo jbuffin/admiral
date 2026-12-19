@@ -3,6 +3,7 @@ package gitleaks_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -236,5 +237,15 @@ func TestACancelledContextFailsWithoutRunningGitleaks(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.state, "last")); err == nil {
 		t.Errorf("a scan ran although the context was already canceled")
+	}
+}
+
+func TestAMissingGitleaksOnLinuxGivesTheDocsLinkNotBrew(t *testing.T) {
+	defer computer.SetGOOS("linux")()
+	r := newRig(t)
+	r.runner.Env = []string{"PATH=" + t.TempDir()}
+	got := r.scan("a\n")
+	if got.State != gitleaks.Missing || strings.Contains(got.Install, "brew") || !strings.Contains(got.Install, "github.com/gitleaks/gitleaks") {
+		t.Errorf("result = %+v, want missing with the docs link and no brew command", got)
 	}
 }

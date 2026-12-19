@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -449,5 +450,17 @@ func TestStationsHomeFailsWhenTheConfigCannotBeRead(t *testing.T) {
 	}
 	if m := f.changes(); len(m) != 0 {
 		t.Errorf("sent %+v", m)
+	}
+}
+
+func TestStationsMarksThisStationAsThisComputerOnLinux(t *testing.T) {
+	defer computer.SetGOOS("linux")()
+	f := startStationsFake(t)
+	out, err := runStations("", "--port", f.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := lineWith(out, "Laptop"); !strings.Contains(strings.ToLower(l), "this computer") || strings.Contains(l, "Mac") {
+		t.Errorf("this station's line %q is not marked as this computer:\n%s", l, out)
 	}
 }

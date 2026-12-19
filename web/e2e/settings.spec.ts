@@ -177,8 +177,8 @@ test('a signed-out fleet says how to sign in with its views grayed, and turns Co
   // Signed out: what to run, with Copy, and the views grayed under the board's line.
   const connection = page.getByRole('region', { name: 'Connection', exact: true });
   await expect(connection).toContainText('Not signed in to github.com');
-  await expect(connection).toContainText('Run this in a terminal on the Mac, then check again');
-  await expect(connection).toContainText('brew install gh');
+  await expect(connection).toContainText(/Run this in a terminal on the (Mac|computer), then check again/);
+  await expect(connection).toContainText(/brew install gh|cli\.github\.com/);
   const login = connection.getByRole('group', { name: 'gh auth login -h github.com' });
   await expect(login).toBeVisible();
   await login.getByRole('button', { name: 'Copy', exact: true }).click();
@@ -931,7 +931,7 @@ test('Stations opens from Settings, This Mac keeps its new name and Join station
   ts.serve(new URL(admiral.url).port);
   const selfName = async () => ((await (await fetch(`${admiral.url}api/v1/stations`)).json()) as { self: { name: string } }).self.name;
   const watch = watchPage(page, admiral.url);
-  const me = page.getByRole('listitem').filter({ hasText: 'This Mac' });
+  const me = page.getByRole('listitem').filter({ hasText: /This (Mac|computer)/ });
   const name = me.getByRole('textbox', { name: 'Station name' });
 
   await page.goto(admiral.url + 'app/preferences/admiral/remote');

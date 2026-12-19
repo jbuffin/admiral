@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -179,8 +180,8 @@ func TestPushReachesEveryDeviceEncryptedAndDecryptsToAPayloadNamingTheShip(t *te
 	for _, d := range []string{"a", "b", "mac"} {
 		r.subscribe(d)
 	}
-	if got := r.notifications(""); !got["This Mac"] || !got["(current)"] {
-		t.Fatalf("This Mac on the Local route: %v, want a device with notifications on, marked current", got)
+	if got := r.notifications(""); !got[computer.Cap(computer.Here())] || !got["(current)"] {
+		t.Fatalf("%s on the Local route: %v, want a device with notifications on, marked current", computer.Cap(computer.Here()), got)
 	}
 	ship := r.launch("f")
 	got := r.collect(3)

@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"runtime"
 	"slices"
 	"strings"
 )
@@ -396,7 +395,7 @@ func unauthorized(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusUnauthorized)
-	_, _ = w.Write([]byte(fmt.Sprintf(unauthorizedPageFormat, computer.The(runtime.GOOS))))
+	_, _ = w.Write([]byte(fmt.Sprintf(unauthorizedPageFormat, computer.The(computer.GOOS()))))
 }
 
 // hostAllowed guards loopback peers against DNS rebinding.

@@ -8,7 +8,6 @@ import (
 	"github.com/jbuffin/admiral/internal/computer"
 	"html"
 	"net/http"
-	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -176,7 +175,7 @@ func writeEntryPage(w http.ResponseWriter, status int, msg string) {
  style="font-size: 1.5rem; width: 100%%; padding: .5rem; box-sizing: border-box; letter-spacing: .1em">
 <button type="submit" style="font-size: 1.1rem; margin-top: 1rem; padding: .6rem 1.2rem">Pair</button>
 </form></body></html>
-`, computer.The(runtime.GOOS), errLine)
+`, computer.The(computer.GOOS()), errLine)
 }
 
 func cleanName(name string) string {

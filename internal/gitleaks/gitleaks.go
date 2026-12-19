@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -221,7 +220,7 @@ func older(version string) bool {
 
 // installHint is the Homebrew command with the docs link where Homebrew is the Mac's way, else the docs link alone.
 func installHint() string {
-	if cmd := computer.InstallCommand(runtime.GOOS, "gitleaks"); cmd != "" {
+	if cmd := computer.InstallCommand(computer.GOOS(), "gitleaks"); cmd != "" {
 		return cmd + " (" + installDocs + ")"
 	}
 	return installDocs
