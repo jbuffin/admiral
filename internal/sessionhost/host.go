@@ -108,6 +108,39 @@ func unreapedServer(row string) int {
 	return 0
 }
 
+// markLateReaps sets ReapedLate on a dead pane this Host first met unreaped and never saw run: tmux collected it only
+// at a signal, so its death time is that signal. A pane seen running died while Admiral watched, within a poll of its time.
+// It runs under pollMu, which guards lifeSeen.
+func (h *Host) markLateReaps(sessions map[string]Session, unreaped []string) {
+	if h.lifeSeen == nil {
+		h.lifeSeen = map[string]*life{}
+	}
+	for name := range h.lifeSeen {
+		if _, ok := sessions[name]; !ok {
+			delete(h.lifeSeen, name)
+		}
+	}
+	for name, s := range sessions {
+		l := h.lifeSeen[name]
+		if l == nil {
+			l = &life{}
+			h.lifeSeen[name] = l
+		}
+		switch {
+		case slices.Contains(unreaped, name):
+			l.unreaped = true
+		case !s.PaneDead:
+			l.alive = true
+		}
+		if s.PaneDead && l.unreaped && !l.alive {
+			s.ReapedLate = true
+			sessions[name] = s
+		}
+	}
+}
+
+type life struct{ alive, unreaped bool }
+
 // readRows is readUncut, read once more if a pane's exit was not yet collected and reap signaled tmux to
 // collect it. The signal waits on nothing, so tmux may not have acted yet: that pane then reads as running.
 //
@@ -317,6 +350,8 @@ type Host struct {
 	noFocusLog sync.Once
 	// reap signals the tmux server to collect its children; tests record it.
 	reap func(pid int) error
+	// lifeSeen is what markLateReaps has seen of each session; pollMu guards it.
+	lifeSeen map[string]*life
 	// onRead runs after each successful read.
 	onRead func()
 	// onFirst gets the first read's session names before anything can list them.
@@ -597,16 +632,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 		return false, err
 	}
 	next, unreadable, partial, cutKnown := parseRead(rows, cut, known)
-	h.mu.Lock()
-	for name, s := range next {
-		// The mark outlives the read that made it, for as long as the pane keeps that death time.
-		prev := h.sessions[name]
-		if s.PaneDead && (slices.Contains(reaped, name) || prev.ReapedLate && prev.DeadTime.Equal(s.DeadTime)) {
-			s.ReapedLate = true
-			next[name] = s
-		}
-	}
-	h.mu.Unlock()
+	h.markLateReaps(next, reaped)
 	h.noteClashes(crewClashes(rows, known))
 	if h.onFirst != nil && !closed(h.ready) {
 		h.onFirst(slices.Collect(maps.Keys(next)))
@@ -894,7 +920,7 @@ func readOnceWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 				}
 				return nil, &CallError{Command: args[0], Output: stderr, Err: err}
 			}
-			return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
+			return strings.Split(strings.TrimRight(readBack(tmux, string(out)), "\n"), "\n"), nil
 		}
 		rows, err := readSessions(run, reapServer)
 		// A killed call reads like any other failure, so the deadline is reported here.

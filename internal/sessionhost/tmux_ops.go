@@ -248,7 +248,7 @@ func (o serverOps) display(ctx context.Context, t Target, format string) (string
 	id, value, _ := strings.Cut(strings.TrimSuffix(out, "\n"), "|")
 	switch {
 	case id != "":
-		return value, nil
+		return readBack(o.srv.tmux, value), nil
 	case pane:
 		return "", fmt.Errorf("%w: %s", ErrPaneGone, target)
 	}

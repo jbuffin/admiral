@@ -1,6 +1,7 @@
 package sessionhost
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -46,5 +47,20 @@ func TestAnOptionReadBackIsTheValueWhichevertmuxPrintedIt(t *testing.T) {
 		if err != nil || got != "$review it" {
 			t.Errorf("tmux %s: ShipOption = %q, %v; want %q", version, got, err, "$review it")
 		}
+	}
+}
+
+// The 3.4 server prints a title with a backslash before its dollar sign in the rows the host polls; a ship's title is what was stored.
+func TestTheHostsPolledRowsGiveTheTitleThatWasStoredOnATmuxThatEscapesADollar(t *testing.T) {
+	t.Parallel()
+	const fakeTmux34 = "/fake/tmux-3.4-for-the-host-test"
+	dollarEscapes.Store(fakeTmux34, true)
+	h, _, _ := knownShip(t, whole(`\$review it`))
+	h.tmux = fakeTmux34
+	if err := h.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(h)["ship"]; got != "$review it" {
+		t.Errorf("title = %q, want %q", got, "$review it")
 	}
 }

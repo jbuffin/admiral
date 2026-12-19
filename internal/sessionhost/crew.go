@@ -230,7 +230,7 @@ func readCrewWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 			if err != nil {
 				return nil, err
 			}
-			return strings.Split(strings.TrimRight(string(out), "\n"), "\n"), nil
+			return strings.Split(strings.TrimRight(readBack(tmux, string(out)), "\n"), "\n"), nil
 		}
 		crew, err := crewFrom(run, session, reapServer)
 		// A killed call reads like any other failure, so the deadline is reported here.

@@ -203,37 +203,59 @@ func TestAOneShotReadSignalsTmuxToReapADeadPane(t *testing.T) {
 	}
 }
 
-func TestAPaneTmuxCollectedOnlyWhenSignaledIsMarkedSoItsDeadTimeIsNotTakenForTheDeath(t *testing.T) {
-	t.Parallel()
-	h, _, _ := knownShip(t, dead("", ""), dead("3", ""))
-	if err := h.Sync(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if s := h.Sessions()[0]; !s.ReapedLate {
-		t.Errorf("session %+v after a reap, want ReapedLate: tmux dated the death at the signal", s.Name)
-	}
+// unseenShip is a Host that has read nothing: Admiral just came back to a ship that died while it was away.
+func unseenShip(t *testing.T, panes ...func(paneRow) []string) *Host {
+	t.Helper()
+	h := New("tmux", "unused")
+	f := &fakeTmux{h: h, names: []string{"ship"}, panes: panes}
+	h.stdin, h.rep = f, make(chan reply, 1)
+	h.reap = func(int) error { return nil }
+	return h
 }
 
-func TestAPaneTmuxCollectedOnItsOwnIsNotMarked(t *testing.T) {
-	t.Parallel()
-	h, _, _ := knownShip(t, dead("3", ""))
-	if err := h.Sync(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if s := h.Sessions()[0]; !s.PaneDead || s.ReapedLate {
-		t.Errorf("session dead %v ReapedLate %v, want dead and not late", s.PaneDead, s.ReapedLate)
-	}
-}
-
-func TestAPaneMarkedLateStaysMarkedOnTheNextRead(t *testing.T) {
-	t.Parallel()
-	h, _, _ := knownShip(t, dead("", ""), dead("3", ""), dead("3", ""))
-	for range 2 {
+func syncs(t *testing.T, h *Host, n int) Session {
+	t.Helper()
+	for range n {
 		if err := h.Sync(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if s := h.Sessions()[0]; !s.ReapedLate {
+	return h.Sessions()[0]
+}
+
+func TestAShipFoundUnreapedOnComingBackIsMarkedLateWhenTheSignalLandsAtOnce(t *testing.T) {
+	t.Parallel()
+	if s := syncs(t, unseenShip(t, dead("", ""), dead("3", "")), 1); !s.PaneDead || !s.ReapedLate {
+		t.Errorf("dead %v ReapedLate %v, want dead and late: tmux dated the death at the signal", s.PaneDead, s.ReapedLate)
+	}
+}
+
+func TestAShipFoundUnreapedOnComingBackIsMarkedLateWhenTheSignalLosesTheRace(t *testing.T) {
+	t.Parallel()
+	// The first read leaves it unreaped even after the signal; the next read finds it collected.
+	if s := syncs(t, unseenShip(t, dead("", ""), dead("", ""), dead("3", "")), 2); !s.PaneDead || !s.ReapedLate {
+		t.Errorf("dead %v ReapedLate %v, want dead and late", s.PaneDead, s.ReapedLate)
+	}
+}
+
+func TestAShipSeenRunningIsNotMarkedLateWhenItDiesUnderAdmiralsEyes(t *testing.T) {
+	t.Parallel()
+	h := unseenShip(t, whole("old"), dead("", ""), dead("3", ""))
+	if s := syncs(t, h, 2); !s.PaneDead || s.ReapedLate {
+		t.Errorf("dead %v ReapedLate %v, want dead and not late: its death time is within a poll of the death", s.PaneDead, s.ReapedLate)
+	}
+}
+
+func TestAShipFoundAlreadyCollectedIsNotMarkedLate(t *testing.T) {
+	t.Parallel()
+	if s := syncs(t, unseenShip(t, dead("3", "")), 1); !s.PaneDead || s.ReapedLate {
+		t.Errorf("dead %v ReapedLate %v, want dead and not late: tmux collected it on its own", s.PaneDead, s.ReapedLate)
+	}
+}
+
+func TestAShipMarkedLateStaysMarkedOnTheNextRead(t *testing.T) {
+	t.Parallel()
+	if s := syncs(t, unseenShip(t, dead("", ""), dead("3", ""), dead("3", "")), 2); !s.ReapedLate {
 		t.Errorf("session %+v on the read after the reap, want ReapedLate still set", s.Name)
 	}
 }
