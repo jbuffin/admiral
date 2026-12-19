@@ -33,8 +33,23 @@ func TestFocusMovesNotesWhereTmuxMayHaveWrittenFocus(t *testing.T) {
 
 func TestFocusFormatsNeedsTmux38(t *testing.T) {
 	for version, want := range map[string]bool{"3.8": true, "next-3.8": true, "4.0": true, "3.7b": false, "3.4": false, "openbsd-7.6": true} {
-		if got := focusFormats(version); got != want {
-			t.Errorf("focusFormats(%q) = %v, want %v", version, got, want)
+		if got := FocusFormats(version); got != want {
+			t.Errorf("FocusFormats(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
+
+func TestTmuxAtLeastReadsTheVersionsUbuntuAndHomebrewShip(t *testing.T) {
+	for _, c := range []struct {
+		version      string
+		major, minor int
+		want         bool
+	}{
+		{"3.4", 3, 7, false}, {"3.7", 3, 7, true}, {"3.7a", 3, 7, true}, {"3.8", 3, 7, true}, {"3.6b", 3, 7, false},
+		{"next-3.8", 3, 8, true}, {"4.0", 3, 8, true}, {"openbsd-7.6", 3, 8, true},
+	} {
+		if got := TmuxAtLeast(c.version, c.major, c.minor); got != c.want {
+			t.Errorf("TmuxAtLeast(%q, %d, %d) = %v, want %v", c.version, c.major, c.minor, got, c.want)
 		}
 	}
 }

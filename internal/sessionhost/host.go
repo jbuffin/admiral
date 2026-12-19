@@ -490,7 +490,7 @@ func (h *Host) connect(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if len(v) == 1 && !focusFormats(v[0]) {
+		if len(v) == 1 && !FocusFormats(v[0]) {
 			h.noFocusLog.Do(func() {
 				log.Printf("admiral: tmux %s at %s cannot say which panes want focus reports (3.8 can), so none are sent", v[0], h.sock)
 			})

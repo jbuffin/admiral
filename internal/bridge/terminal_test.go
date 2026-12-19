@@ -26,6 +26,7 @@ type rig struct {
 	t               *testing.T
 	ctx             context.Context // the one deadline every wait runs to
 	tmux, sock, dir string
+	version         string // what tmux -V says after "tmux ", e.g. "3.4"
 }
 
 func newRig(t *testing.T) *rig {
@@ -48,6 +49,11 @@ func newRig(t *testing.T) *rig {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	r := &rig{t: t, ctx: ctx, tmux: tmux, sock: filepath.Join(dir, "tmux.sock"), dir: dir}
+	v, err := exec.Command(tmux, "-V").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.version = strings.TrimSpace(strings.TrimPrefix(string(v), "tmux "))
 	return r
 }
 
@@ -223,8 +229,10 @@ exec cat
 	if j.Cursor.X != 0 || !j.Cursor.Visible || j.Cursor.Y < 1 || j.Cursor.Y >= len(screen) || screen[j.Cursor.Y-1] != "printed" {
 		t.Errorf("cursor = %+v, want visible at the start of the line after the last one printed", j.Cursor)
 	}
-	if j.Modes.Alternate || !j.Modes.ApplicationCursor || !j.Modes.BracketedPaste || !j.Modes.Mouse {
-		t.Errorf("modes = %+v, want application cursor, bracketed paste and mouse", j.Modes)
+	// Before 3.7 tmux has no bracket_paste_flag, so a join cannot say the pane turned bracketed paste on.
+	wantPaste := sessionhost.TmuxAtLeast(r.version, 3, 7)
+	if j.Modes.Alternate || !j.Modes.ApplicationCursor || j.Modes.BracketedPaste != wantPaste || !j.Modes.Mouse {
+		t.Errorf("modes = %+v on tmux %s, want application cursor and mouse, and bracketed paste %v", j.Modes, r.version, wantPaste)
 	}
 
 	w.send(`{"type":"resize","cols":101,"rows":31}`)
