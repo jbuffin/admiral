@@ -5,12 +5,13 @@ const KEY = 'admiral-platform';
 
 function remembered(): string {
   try {
-    return globalThis.localStorage?.getItem(KEY) || 'darwin';
+    return globalThis.localStorage?.getItem(KEY) || '';
   } catch {
-    return 'darwin';
+    return '';
   }
 }
 
+// Empty until the server has answered once: no platform is guessed, so the copy says "computer".
 // A signal, so a component that read the name re-renders when the server's answer changes it.
 const goos = signal(remembered());
 

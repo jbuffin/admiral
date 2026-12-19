@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { installCommand, platformNoun, setPlatform, the, these, thisOne } from './platform';
 
 afterEach(() => setPlatform('darwin'));
@@ -23,4 +23,18 @@ test('an install command exists only where Admiral knows the package manager', (
   expect(installCommand('gh')).toBe('brew install gh');
   setPlatform('linux');
   expect(installCommand('gh')).toBeNull();
+});
+
+test('before the server has named its platform the machine is a computer, and darwin once it is', async () => {
+  vi.resetModules();
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) });
+  const fresh = await import('./platform');
+  expect(fresh.thisOne()).toBe('this computer');
+  expect(fresh.installCommand('gh')).toBeNull();
+  fresh.setPlatform('darwin');
+  expect(fresh.thisOne()).toBe('this Mac');
+  vi.resetModules();
+  expect((await import('./platform')).thisOne()).toBe('this Mac');
+  vi.unstubAllGlobals();
 });
