@@ -6,7 +6,8 @@ export type Figures = { state: 'ok'; load: StationLoad } | { state: 'no-load' } 
 type Tone = 'warn' | 'err' | undefined;
 
 const toneAt = (percent: number): Tone => (percent >= 95 ? 'err' : percent >= 80 ? 'warn' : undefined);
-// macOS's memory pressure levels: a full RAM alone is not a problem.
+// macOS's memory pressure levels: a full RAM alone is not a problem. A station that reports none (Linux) counts memory
+// still available, so its used share is the signal.
 const pressureTone = (level: number | undefined): Tone => (level === 4 ? 'err' : level === 2 ? 'warn' : undefined);
 
 function Figure({ name, percent, tone, reading }: { name: string; percent: number | undefined; tone?: Tone; reading?: boolean }) {
@@ -34,7 +35,7 @@ export function StationFigures({ figures }: { figures: Figures }) {
   return (
     <div class="sl-minis">
       <Figure name="CPU" percent={cpu} tone={tone(cpu)} reading={figures.state === 'ok'} />
-      <Figure name="RAM" percent={ram} tone={pressureTone(load.memoryPressure)} />
+      <Figure name="RAM" percent={ram} tone={load.memoryPressure === undefined ? tone(ram) : pressureTone(load.memoryPressure)} />
       <Figure name="SSD" percent={ssd} tone={tone(ssd)} />
       {figures.state === 'no-load' ? <span class="note">update to show load</span> : null}
     </div>
