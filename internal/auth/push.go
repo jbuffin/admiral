@@ -6,12 +6,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"net/url"
 	"strings"
 )
 
-const thisMacName = "This Mac"
+func thisMacName() string { return computer.Cap(computer.Here()) }
 
 // Subscription is a browser's push subscription, kept on the device that holds it.
 type Subscription struct {
@@ -108,7 +109,7 @@ func (a *Auth) requester(r *http.Request, create bool) (*device, bool) {
 		return nil, true
 	}
 	now := a.now()
-	d := &device{ID: hex.EncodeToString(idRaw), Name: thisMacName, PairedAt: now, LastSeen: now, ThisMac: true}
+	d := &device{ID: hex.EncodeToString(idRaw), Name: thisMacName(), PairedAt: now, LastSeen: now, ThisMac: true}
 	a.devices = append(a.devices, d)
 	return d, true
 }

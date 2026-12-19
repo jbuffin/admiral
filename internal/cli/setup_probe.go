@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
@@ -51,6 +52,9 @@ func probeFleets(dir string, std IO) error {
 // it signed out. Claude Code keys its macOS Keychain login to an explicit
 // CLAUDE_CONFIG_DIR, so ~/.claude set on purpose is not the login of a bare claude, and
 // the hint decides from whether the variable is set, not from the directory it resolves to.
+// loginGOOS is runtime.GOOS; a test sets it to read the hint of another platform.
+var loginGOOS = runtime.GOOS
+
 func loginHint(h config.Harness, lines []probes.Line) string {
 	if h.Name != "claude" {
 		return ""
@@ -88,7 +92,8 @@ func loginHint(h config.Harness, lines []probes.Line) string {
 	}
 	cmd = append(cmd, "claude")
 	hint := fmt.Sprintf("\n  Claude Code is not logged in for this fleet. Run `%s`, type /login, then run admiral setup again.\n", strings.Join(cmd, " "))
-	if explicitDefault {
+	// Only the Mac keys its login to the variable; on Linux the login is the .credentials.json in the directory itself.
+	if explicitDefault && loginGOOS == "darwin" {
 		hint += "  CLAUDE_CONFIG_DIR set to ~/.claude has its own login, apart from the one claude uses when the variable is unset.\n"
 	}
 	return hint

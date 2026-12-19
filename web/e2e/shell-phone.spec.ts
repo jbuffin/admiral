@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test, type Admiral } from './fixtures';
+import { expect, machineNoun, test, type Admiral } from './fixtures';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { seedOrders } from './orders';
 import { join } from 'node:path';
@@ -79,9 +79,10 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   await expect(vscode).toHaveAttribute('aria-disabled', 'true');
   await vscode.tap({ force: true });
   const reason = page.getByRole('tooltip');
-  await expect(reason).toHaveText("VS Code isn't installed on this Mac.");
+  const installed = new RegExp(`VS Code isn't installed on this ${await machineNoun(admiral)}\\.`);
+  await expect(reason).toHaveText(installed);
   await expect(vscode).toHaveAttribute('aria-describedby', (await reason.getAttribute('id'))!);
-  await expect(page.getByText("VS Code isn't installed on this Mac.")).toHaveCount(1);
+  await expect(page.getByText(installed)).toHaveCount(1);
   await expect(page.getByRole('menu', { name: 'More actions' })).toBeVisible();
   await headMore.tap();
   await expect(page.getByRole('menu')).toHaveCount(0);

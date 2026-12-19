@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"log"
 	"net/http"
 	"slices"
@@ -75,7 +76,7 @@ func (rt *Route) writeViewOff(w http.ResponseWriter, r *http.Request, serveOff s
 // off writes the mode off and nothing else: the logins stay, and serve is left for the person to stop.
 func (rt *Route) off(w http.ResponseWriter, r *http.Request) {
 	if rt.Local == nil || !rt.Local(r) {
-		fail(w, http.StatusForbidden, "Turn off runs on this Mac: open Admiral here")
+		fail(w, http.StatusForbidden, "Turn off runs on "+computer.Here()+": open Admiral here")
 		return
 	}
 	var body struct {
@@ -167,7 +168,7 @@ func (rt *Route) logins(w http.ResponseWriter, r *http.Request) {
 // A failed step stops it before anything is written.
 func (rt *Route) setup(w http.ResponseWriter, r *http.Request) {
 	if rt.Local == nil || !rt.Local(r) {
-		fail(w, http.StatusForbidden, "Set up runs on this Mac: open Admiral here, or run admiral setup")
+		fail(w, http.StatusForbidden, "Set up runs on "+computer.Here()+": open Admiral here, or run admiral setup")
 		return
 	}
 	var body struct {

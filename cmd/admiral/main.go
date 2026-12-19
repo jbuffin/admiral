@@ -176,6 +176,8 @@ func run(args []string) error {
 		return cli.Inbox(args[1:], std)
 	case "hold":
 		return cli.Hold(args[1:], std)
+	case "doctor":
+		return cli.Doctor(args[1:], std)
 	case "risks":
 		return cli.Risks(args[1:], std)
 	case "orders":

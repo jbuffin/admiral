@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"slices"
 
@@ -93,9 +94,9 @@ func (s *session) tailscaleStep(yes, dry bool) (bool, error) {
 	}
 	s.remote.macLogin = pre.Login
 	if pre.Login == "" {
-		fmt.Fprintln(w, "tailscale did not name a login for this Mac, so allowedLogins gets none from it.")
+		fmt.Fprintln(w, "tailscale did not name a login for "+computer.Here()+", so allowedLogins gets none from it.")
 	}
-	fmt.Fprintln(w, "\nCertificate Transparency: the HTTPS certificate publishes this Mac's ts.net name in public Certificate Transparency logs.")
+	fmt.Fprintln(w, "\nCertificate Transparency: the HTTPS certificate publishes "+computer.Here()+"'s ts.net name in public Certificate Transparency logs.")
 	if dry {
 		if !pre.Serving {
 			fmt.Fprintf(w, "Would run: %s\n", tailscale.ServeHint(DefaultPort))

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { fleets } from './fleets';
 import { LimitsPage } from './LimitsPage';
+import { setPlatform } from './platform';
 
 const limits = {
   sender_allowlist: [],
@@ -122,4 +123,10 @@ test('editing one number and saving sends only that change', async () => {
   fireEvent.input(screen.getByRole('textbox', { name: 'Event ships at once' }), { target: { value: '3' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(puts).toEqual([{ limits: { rates: { concurrent: 3 } } }]));
+});
+
+test('on Linux the quiet hours are in this computer’s time zone', async () => {
+  setPlatform('linux');
+  render(<LimitsPage fleet={fleet} />);
+  expect(await screen.findByText(same('In this computer’s time zone. An event inside a window becomes a proposal. Scheduled runs still run.'))).toBeTruthy();
 });

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,7 +75,7 @@ func (r Runner) Scan(ctx context.Context, data []byte) Result {
 	}
 	bin, err := lookPath("gitleaks", r.Env)
 	if err != nil {
-		return Result{State: Missing, Findings: []Finding{}, Install: "brew install gitleaks (" + installDocs + ")"}
+		return Result{State: Missing, Findings: []Finding{}, Install: installHint()}
 	}
 
 	dir, err := os.MkdirTemp("", "admiral-gitleaks-")
@@ -88,7 +89,7 @@ func (r Runner) Scan(ctx context.Context, data []byte) Result {
 		return failed(version, err.Error())
 	}
 	if older(version) {
-		return Result{State: TooOld, Findings: []Finding{}, Version: version, Install: "brew upgrade gitleaks (" + installDocs + ")"}
+		return Result{State: TooOld, Findings: []Finding{}, Version: version, Install: upgradeHint()}
 	}
 
 	args := []string{"stdin", "--no-banner", "--redact", "--log-level", "error", "--report-format", "json", "--report-path", "-", "--exit-code", "3"}
@@ -215,4 +216,20 @@ func older(version string) bool {
 		}
 	}
 	return false
+}
+
+// installHint is the Homebrew command with the docs link where Homebrew is the Mac's way, else the docs link alone.
+func installHint() string {
+	if cmd := computer.InstallCommand(computer.GOOS(), "gitleaks"); cmd != "" {
+		return cmd + " (" + installDocs + ")"
+	}
+	return installDocs
+}
+
+// upgradeHint is the Homebrew command with the docs link where Homebrew is the Mac's way, else the docs link alone.
+func upgradeHint() string {
+	if computer.GOOS() == "darwin" {
+		return "brew upgrade gitleaks (" + installDocs + ")"
+	}
+	return installDocs
 }

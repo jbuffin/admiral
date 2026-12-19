@@ -187,6 +187,10 @@ func TestGuardRefusesMergesOnAnAutopilotShip(t *testing.T) {
 		b("a bare env", `env | grep TOKEN`, wantRuleTokenRead),
 		b("git credential", `printf 'host=github.com\n' | git credential fill`, wantRuleTokenRead),
 		b("security with -w", `security find-generic-password -s gh:github.com -w`, wantRuleTokenRead),
+		b("setsid around a merge", `setsid -f gh pr merge 5`, wantRuleGhPrMerge),
+		b("setsid around a token read", `setsid printenv GH_TOKEN`, wantRuleTokenRead),
+		b("secret-tool lookup", `secret-tool lookup service gh:github.com`, wantRuleTokenRead),
+		b("secret-tool search", `secret-tool search --all service gh:github.com`, wantRuleTokenRead),
 		b("an issue by expansion with PUT", `gh api -X PUT repos/o/r/issues/$N`, wantRuleGhAPIMerge),
 
 		// MCP tools that merge or enable auto-merge.
@@ -251,6 +255,7 @@ func TestGuardAllowsWhatIsNotAMerge(t *testing.T) {
 		b("a bare mention of the token variable", `grep -rn GITHUB_TOKEN .github`),
 		b("a workflow that names the token in a quoted heredoc", "cat > ci.yml <<'EOF'\nenv:\n  T: ${{ secrets.GITHUB_TOKEN }}\nEOF"),
 		b("security without a password flag", `security find-generic-password -s gh:github.com`),
+		b("secret-tool store names no secret", `secret-tool clear service gh:github.com`),
 		mcp("mcp get_pull_request", "mcp__github__get_pull_request"),
 	}
 	for _, c := range cases {

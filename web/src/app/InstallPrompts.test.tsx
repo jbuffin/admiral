@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/pr
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { installedHere, installOffer, listenForInstall, type InstallPromptEvent } from './install';
 import { InstallPage, InstallSheet } from './InstallPrompts';
+import { setPlatform } from './platform';
 import { Unreachable } from './Unreachable';
 
 const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
@@ -70,4 +71,16 @@ test("an unreachable server shows Can't reach your Mac with a Retry", () => {
   render(<Unreachable />);
   expect(screen.getByRole('alert').textContent).toContain("Can't reach your Mac");
   expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+});
+
+test.each([
+  ['darwin', "Can't reach your Mac", 'Mac awake?'],
+  ['windows', "Can't reach your PC", 'PC awake?'],
+  ['linux', "Can't reach your computer", 'Computer awake?'],
+])('an unreachable %s server is named for its platform', (goos, heading, check) => {
+  setPlatform(goos);
+  render(<Unreachable />);
+  expect(screen.getByRole('alert').textContent).toContain(heading);
+  expect(screen.getByText(check)).toBeTruthy();
+  setPlatform('darwin');
 });

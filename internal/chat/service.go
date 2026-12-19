@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/chatlog"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/delay"
@@ -1033,7 +1034,7 @@ func (s *fleetChat) notStartedLocked() (ready bool, msg string) {
 	switch s.readHarnessLocked() {
 	case "codex":
 	case "copilot":
-		return copilotReady(screen)
+		return copilotReady(screen, computer.GOOS(), s.loginDirFor("copilot"))
 	default:
 		return false, NotStarted
 	}
@@ -1054,12 +1055,15 @@ func (s *fleetChat) notStartedLocked() (ready bool, msg string) {
 
 // copilotReady: a Copilot chat's sessionStart fires on its first prompt, so a chat with no transcript is ready once its
 // composer shows. The trust dialog's list also uses the prompt mark, so the footer tells the two apart.
-func copilotReady(screen string) (bool, string) {
+func copilotReady(screen, goos, engineerHome string) (bool, string) {
 	switch {
 	case strings.Contains(screen, "Confirm folder trust") || strings.Contains(screen, "Do you trust the files in this folder"):
 		return false, CopilotTrustFolder
 	case strings.Contains(screen, "/ commands"):
 		return true, ""
+	}
+	if hint := launcher.CopilotLoginHint(goos, engineerHome, screen); hint != "" {
+		return false, NotStarted + ": " + hint
 	}
 	return false, NotStarted
 }

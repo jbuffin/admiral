@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -25,7 +26,13 @@ const statuslineTimeout = 10 * time.Second
 // kept values stay far below tmux's command size limit.
 const maxKeptStatusline = 4096
 
-const managedSettingsPath = "/Library/Application Support/ClaudeCode/managed-settings.json"
+// managedSettingsFor is where Claude Code reads managed settings: its settings docs name /etc/claude-code on Linux.
+func managedSettingsFor(goos string) string {
+	if goos == "linux" {
+		return "/etc/claude-code/managed-settings.json"
+	}
+	return "/Library/Application Support/ClaudeCode/managed-settings.json"
+}
 
 // statuslineMarker is set on the engineer's line, so a line that reaches `admiral statusline`
 // by any route (a script, `env`, a quoted path) ends the chain there.
@@ -46,7 +53,7 @@ func Statusline(args []string, std IO) error {
 	home, _ := os.UserHomeDir()
 	return runStatusline(args, std, statuslineEnv{
 		Pane: sessionhost.CurrentPane(), ConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), Home: home,
-		ManagedPath: managedSettingsPath, Timeout: statuslineTimeout,
+		ManagedPath: managedSettingsFor(runtime.GOOS), Timeout: statuslineTimeout,
 		Now: time.Now, Write: writeWithin,
 	})
 }

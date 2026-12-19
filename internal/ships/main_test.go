@@ -12,7 +12,7 @@ import (
 func TestMain(m *testing.M) {
 	tick = 25 * time.Millisecond
 	SailOffDelay = 200 * time.Millisecond
-	// Linux has no risk lists, so the autopilot gate could accept nothing on a CI runner.
+	// The Linux lists are shorter than the Mac's, so the gate would name different acceptances on a Linux runner.
 	autopilotgate.SetPlatform("darwin")
 	os.Exit(m.Run())
 }

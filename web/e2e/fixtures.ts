@@ -90,7 +90,7 @@ const riskIds = ['guard-unchecked', 'writer-no-sandbox', 'readonly-git-output', 
 
 // Records the risk acceptance of every fleet in the home's config for Codex and Copilot, so a journey that is not about the gate launches those ships.
 function acceptRisks(home: string) {
-  const platform = { darwin: 'darwin', win32: 'windows' }[process.platform as string];
+  const platform = { darwin: 'darwin', win32: 'windows', linux: 'linux' }[process.platform as string];
   if (!platform) return;
   let fleets: string[];
   try {
@@ -487,5 +487,11 @@ export const test = base.extend<{ admiral: Admiral }, { browser: Browser }>({
     if (a.died) throw new Error(`${a.died}. Its output is attached as "admiral server log":\n${a.log.slice(-4000)}`);
   },
 });
+
+/** What the running server calls the machine it is on, from the platform it reports: "Mac", "PC" or "computer". */
+export async function machineNoun(admiral: Admiral): Promise<string> {
+  const v = (await (await fetch(`${admiral.url}api/v1/version`)).json()) as { platform?: string };
+  return v.platform === 'darwin' ? 'Mac' : v.platform === 'windows' ? 'PC' : 'computer';
+}
 
 export { expect };

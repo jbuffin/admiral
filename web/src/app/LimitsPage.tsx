@@ -9,6 +9,7 @@ import { saveFailure } from './standingOrders';
 import { loc, limitsFieldOf } from './router';
 import { Switch } from './RoutinesPage';
 import type { Routine } from './routines';
+import { thisOne } from './platform';
 
 type Num = { id: string; label: string; hint: string; min: number; max: number; get: (l: Limits) => number; set: (l: Limits, v: number) => Limits };
 
@@ -391,7 +392,7 @@ export function LimitsPage({ fleet }: { fleet: Fleet }) {
 
       <h2 class="section-title">Quiet hours</h2>
       <div class="box">
-        {row('quiet_hours', 'Quiet hours', 'In this Mac’s time zone. An event inside a window becomes a proposal. Scheduled runs still run.', <QuietHours id="quiet_hours" windows={edited.quiet_hours} disabled={busy || isReset('quiet_hours')} onChange={(w) => change({ ...edited, quiet_hours: w })} />)}
+        {row('quiet_hours', 'Quiet hours', `In ${thisOne()}’s time zone. An event inside a window becomes a proposal. Scheduled runs still run.`, <QuietHours id="quiet_hours" windows={edited.quiet_hours} disabled={busy || isReset('quiet_hours')} onChange={(w) => change({ ...edited, quiet_hours: w })} />)}
       </div>
 
       <h2 class="section-title">Plan usage</h2>

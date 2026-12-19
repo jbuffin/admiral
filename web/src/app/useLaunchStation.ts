@@ -4,6 +4,7 @@ import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { homeStation } from './fleets';
 import { thisStation } from './shipAddress';
 import { lacks, LAUNCH_NEEDS_UPDATE } from './stations';
+import { thisCap, thisOne } from './platform';
 
 const OTHER_LINKS = 'All fleets linked';
 
@@ -91,10 +92,10 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
     if (list === undefined) target = undefined;
     else if (!view) {
       target = null;
-      line = "The stations couldn't be read, so the home station can't be checked. Pick This Mac to launch here.";
+      line = `The stations couldn't be read, so the home station can't be checked. Pick ${thisCap()} to launch here.`;
     } else if (!s) {
       target = null;
-      line = "The home station isn't one this Mac knows. Pick a station to launch.";
+      line = `The home station isn't one ${thisOne()} knows. Pick a station to launch.`;
     } else if (why) {
       target = null;
       line = homeLine(s.name, why);

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io/fs"
 	"net/http"
 	"os"
@@ -292,7 +293,7 @@ func checkPaths(lines []string, p PublishPaths) *Refusal {
 			named = "/" + base
 		}
 		if named != "" {
-			return &Refusal{CheckPaths, i + 1, fmt.Sprintf("a path on this Mac (%s) on line %d: use a path relative to the repo", named, i+1)}
+			return &Refusal{CheckPaths, i + 1, fmt.Sprintf("a path on "+computer.Here()+" (%s) on line %d: use a path relative to the repo", named, i+1)}
 		}
 	}
 	return nil

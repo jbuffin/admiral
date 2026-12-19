@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -197,7 +198,7 @@ func (s *Server) serveVersion(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"version": s.Version, "commit": s.Commit, "api_versions": APIVersions, "capabilities": caps,
-		"station": s.station(),
+		"station": s.station(), "platform": runtime.GOOS,
 	})
 }
 

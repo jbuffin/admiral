@@ -85,6 +85,8 @@ func riskPlace(platform string) string {
 		return "this Mac"
 	case "windows":
 		return "this Windows PC"
+	case "linux":
+		return "this Linux machine"
 	}
 	return "this computer"
 }

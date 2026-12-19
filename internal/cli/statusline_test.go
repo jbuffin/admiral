@@ -570,3 +570,14 @@ func TestStatuslineAHungTmuxDoesNotStopTheEngineersLine(t *testing.T) {
 		t.Errorf("stdout = %q after %s, want mine within the write's deadline", o.String(), time.Since(start))
 	}
 }
+
+func TestTheManagedSettingsFileIsWhereClaudeCodeReadsItOnEachPlatform(t *testing.T) {
+	for goos, want := range map[string]string{
+		"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json",
+		"linux":  "/etc/claude-code/managed-settings.json",
+	} {
+		if got := managedSettingsFor(goos); got != want {
+			t.Errorf("%s: managed settings path = %q, want %q", goos, got, want)
+		}
+	}
+}

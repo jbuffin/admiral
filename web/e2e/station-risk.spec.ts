@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect } from './fixtures';
 import { STATION_B, test, type Stations } from './stations';
 
-// Admiral has no risk list on Linux, where CI runs this.
+// The Linux lists hold fewer risks than the Mac's, so this pins the Mac's list on a Linux runner.
 test.use({ copilotEnvB: {}, riskPlatformB: 'darwin' });
 
 const copilotCounts = async (b: Stations['b']) => {
@@ -27,7 +27,7 @@ test("a Copilot ship launched on another station's fleet asks for its risks here
   await form.getByLabel('Checkout').selectOption(join(stations.b.home, 'proj'));
   await form.getByRole('button', { name: 'Launch', exact: true }).tap();
 
-  const sheet = page.getByRole('dialog', { name: "Accept Copilot's risks on the Mac?" });
+  const sheet = page.getByRole('dialog', { name: /Accept Copilot's risks on (the Mac|Linux)\?/ });
   await sheet.getByRole('button', { name: 'Accept and launch', exact: true }).tap();
 
   await expect(page).toHaveURL(new RegExp(`/app/stations/${stations.id}/ships/[^/?]+`));

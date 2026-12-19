@@ -5,6 +5,7 @@ import type { Fleet } from './api';
 import { setFleetsView } from './fleets';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
 import { LaunchForm, type CampaignChildRef, type OrderRef } from './LaunchDialog';
+import { setPlatform } from './platform';
 import { thisStation } from './shipAddress';
 import { offline, resources, ships, shipsFresh, shipsLoaded, watchShips } from './shipsLink';
 import { FakeSocket, SELF, STUDIO } from './testStations';
@@ -2049,6 +2050,28 @@ test('a refused read of a station the engineer tapped falls back to this Mac, no
   expect(homeLines()).toEqual([]);
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
+});
+
+test('on Linux an unknown home station says this computer, and the card for this station reads This computer', async () => {
+  setPlatform('linux');
+  fakeClock();
+  home(COVE);
+  const posts = across();
+  open();
+
+  await unusable("The home station isn't one this computer knows. Pick a station to launch.", posts);
+  expect((await cardNames())[0]).toBe('This computer');
+});
+
+test('on Linux an unreadable stations list says to pick This computer', async () => {
+  setPlatform('linux');
+  fakeClock();
+  home(STUDIO);
+  const posts = serve({ stations: () => json({ error: 'database is down' }, 500) });
+  open();
+
+  await unusable("The stations couldn't be read, so the home station can't be checked. Pick This computer to launch here.", posts);
+  expect(await cardNames()).toEqual(['This computer']);
 });
 
 test.each([

@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -245,7 +246,7 @@ func TestStationsPairFromTheCommandLine(t *testing.T) {
 	add := func(name string) cliResult {
 		return runAdmiralCLIInput(t, b.Home, b.Port, minted.Code+"\n", "stations", "add", name)
 	}
-	if res := add("no-such-mac"); res.code != 1 || !strings.Contains(res.stderr, "no Mac named no-such-mac") {
+	if res := add("no-such-mac"); res.code != 1 || !strings.Contains(res.stderr, "no "+computer.Local()+" named no-such-mac") {
 		t.Fatalf("adding a Mac not on the tailnet: exit %d %q, want 1 naming the check", res.code, res.stderr)
 	}
 	// The same code still works, so the failed check spent nothing.

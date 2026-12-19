@@ -816,3 +816,11 @@ func TestDaemonDirThatIsOpenToOthersIsLeftAlone(t *testing.T) {
 		t.Error("removed a socket from a daemon directory that group and others can write")
 	}
 }
+
+func TestTheDaemonDirIsUnderSlashTmpWhateverTMPDIRSays(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	want := fmt.Sprintf("/tmp/codex-daemon-%d", os.Getuid())
+	if got := DaemonDir(); got != want {
+		t.Errorf("DaemonDir = %q, want %q: Codex derives it from /tmp and the uid alone", got, want)
+	}
+}

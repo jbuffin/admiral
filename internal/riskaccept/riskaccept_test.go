@@ -30,6 +30,9 @@ var lists = []struct {
 	{"copilot", "windows", []string{guard, writer, advisor, role}},
 	{"codex", "darwin", []string{guard, codexRu, advisor, role}},
 	{"codex", "windows", []string{guard, writer, codexRu, advisor, role}},
+	// Linux adds the three risks whose cause does not depend on the OS, until a probe on Linux proves otherwise.
+	{"copilot", "linux", []string{guard, writer, gitOut, advisor, role}},
+	{"codex", "linux", []string{guard, codexRu, advisor, role}},
 }
 
 var accepted = time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
@@ -219,7 +222,7 @@ func TestWithdrawingAsksForEveryRiskAgain(t *testing.T) {
 }
 
 func TestAPlatformWithNoListHasNothingToAccept(t *testing.T) {
-	got := state(t, store(t.TempDir(), nil), "work", "codex", "linux")
+	got := state(t, store(t.TempDir(), nil), "work", "codex", "freebsd")
 	want(t, got, true)
 	if len(got.Risks) != 0 {
 		t.Errorf("risks on linux = %v", got.Risks)
@@ -253,4 +256,17 @@ func TestSemverIsTheBareVersionInAHarnessLine(t *testing.T) {
 			t.Errorf("Semver(%q) = %q, want %q", line, got, want)
 		}
 	}
+}
+
+func TestAFleetThatAcceptedTheEarlierLinuxListIsAskedAgainForTheRisksAddedToIt(t *testing.T) {
+	home := t.TempDir()
+	earlier := `{"records":[` +
+		`{"fleet":"work","harness":"copilot","platform":"linux","ids":["guard-unchecked","advisor-not-consulted","role-is-label"],"version":"","date":"2026-12-18T09:00:00Z"},` +
+		`{"fleet":"work","harness":"codex","platform":"linux","ids":["guard-unchecked","advisor-not-consulted","role-is-label"],"version":"","date":"2026-12-18T09:00:00Z"}]}`
+	if err := os.WriteFile(filepath.Join(home, riskaccept.FileName), []byte(earlier), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := store(home, nil)
+	want(t, state(t, s, "work", "copilot", "linux"), false, writer, gitOut)
+	want(t, state(t, s, "work", "codex", "linux"), false, codexRu)
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,7 +177,7 @@ func (c *Client) Token(ctx context.Context) (string, error) {
 	var token string
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
-		return "", &SignInError{Message: "Install the GitHub CLI (brew install gh), then run gh auth login", Kind: KindGHMissing}
+		return "", &SignInError{Message: computer.InstallHint(computer.GOOS(), "the GitHub CLI", "gh", "https://cli.github.com") + ", then run gh auth login", Kind: KindGHMissing}
 	case ctx.Err() != nil: // the caller gave up: neither a sign-out nor a failure
 		return "", ctx.Err()
 	case errors.Is(err, errTimeout): // a locked keychain, say: not a sign-out

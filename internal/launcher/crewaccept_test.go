@@ -16,7 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// TestMain pins the platform: Linux has no risk lists, so the real gates would name no missing acceptance there.
+// TestMain pins the platform: the Linux lists are shorter than the Mac's, so the real gates would name fewer missing acceptances there.
 func TestMain(m *testing.M) {
 	autopilotgate.SetPlatform("darwin")
 	os.Exit(m.Run())

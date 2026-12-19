@@ -127,6 +127,8 @@ type copilotProbeOpts struct {
 	timeout    time.Duration
 	dockArgs   []string
 	useDefault bool
+	// engineerConfig is written as config.json in the engineer's Copilot home.
+	engineerConfig string
 }
 
 func stageCopilotProbe(t *testing.T, log, mode string) {
@@ -172,6 +174,11 @@ func runCopilotProbe(t *testing.T, p probes.Probe, mode string, o copilotProbeOp
 	t.Setenv("COPILOT_PROVIDER_BASE_URL", "http://example.invalid/ambient")
 	if err := os.WriteFile(filepath.Join(c.engineer, "mcp-config.json"), []byte(`{"mcpServers":{"engineer_only":{"command":"/bin/false"}}}`), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if o.engineerConfig != "" {
+		if err := os.WriteFile(filepath.Join(c.engineer, "config.json"), []byte(o.engineerConfig), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	stageCopilotProbe(t, c.log, mode)
 	dockEnv := map[string]string{"PROBE_FAKE_LOG": c.log, "PROBE_FAKE_MODE": mode, "COPILOT_HOME": c.engineer, "ADMIRAL_SHIP": "stray-ship"}
@@ -436,5 +443,25 @@ func TestCopilotFenceProbeRunsWithEveryFlagOfTheSharedFenceTable(t *testing.T) {
 		if !slices.Contains(argv, a) {
 			t.Errorf("argv %q lacks %q from the shared fence table", argv, a)
 		}
+	}
+}
+
+func TestASignedOutCopilotProbeOnLinuxSaysWhereTheEngineersLoginIsAndCopiesNothing(t *testing.T) {
+	defer probes.SetCopilotGOOS("linux")()
+	c := runCopilotProbe(t, probes.CopilotMCPFence(), "error", copilotProbeOpts{engineerConfig: `{"loggedInUsers":[{"login":"octo"}]}`})
+	l := c.line(t, capabilities.BotMCPFence)
+	if !strings.Contains(l.Detail, "keyring") || !strings.Contains(l.Detail, "config.json") {
+		t.Errorf("detail = %q, want it to name the engineer's config.json and the keyring", l.Detail)
+	}
+	if strings.Contains(c.read(t, "home-listing"), "config.json") {
+		t.Error("the probe's home was given a config.json")
+	}
+}
+
+func TestASignedOutCopilotProbeOnAMacGetsNoLinuxHint(t *testing.T) {
+	defer probes.SetCopilotGOOS("darwin")()
+	c := runCopilotProbe(t, probes.CopilotMCPFence(), "error", copilotProbeOpts{engineerConfig: `{"loggedInUsers":[{"login":"octo"}]}`})
+	if l := c.line(t, capabilities.BotMCPFence); strings.Contains(l.Detail, "keyring") {
+		t.Errorf("detail = %q on darwin, want no keyring hint", l.Detail)
 	}
 }

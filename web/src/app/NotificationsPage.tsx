@@ -6,16 +6,17 @@ import { pushSwitchState, type PushSwitchKind } from './pushSwitch';
 import { remotePath, go } from './router';
 import { fleetSearch } from './fleets';
 import { thisDeviceMark } from './remoteAccess';
+import { the } from './platform';
 
 const stamp = (iso: string) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
-const HINTS: Partial<Record<PushSwitchKind, string>> = {
+const hints = (): Partial<Record<PushSwitchKind, string>> => ({
   off: 'Pushes reach this device when something needs you and no Admiral window is open.',
   on: 'Pushes reach this device when something needs you and no Admiral window is open.',
   'home-screen': 'Add Admiral to the Home Screen first. iPhone and iPad only allow pushes from the installed app.',
   blocked: 'Notifications are blocked for Admiral in this browser. Allow them in the browser’s settings, then come back.',
-  'mac-off': 'Push is off on the Mac, so there is nothing to subscribe to.',
-};
+  'mac-off': `Push is off on ${the()}, so there is nothing to subscribe to.`,
+});
 
 function DeviceLine({ device }: { device: Device }) {
   const mark = thisDeviceMark(device);
@@ -75,7 +76,7 @@ export function NotificationsPage() {
           <span id="push-label" class="label">
             Notifications on this device
           </span>
-          <span id="push-hint">{kind === null ? 'Checking this device…' : (device?.problem ?? HINTS[kind] ?? '')}</span>
+          <span id="push-hint">{kind === null ? 'Checking this device…' : (device?.problem ?? hints()[kind] ?? '')}</span>
           {kind === 'needs-https' ? (
             <span class="note">
               Pushes need Tailscale mode, which gives Admiral a secure address.{' '}

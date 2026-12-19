@@ -61,6 +61,43 @@ func TestTheNeverListRefusesEachGroup(t *testing.T) {
 	}
 }
 
+func TestTheNeverListRefusesEachLinuxCommandLikeItsMacTwin(t *testing.T) {
+	cases := []struct{ group, cmd string }{
+		{NeverSecret, "secret-tool lookup service gh:github.com"},
+		{NeverWiring, "systemctl --user restart admiral"},
+		{NeverWiring, "systemd-run --user --on-active=1 true"},
+		{NeverNetwork, "xdg-open https://example.com"},
+		{NeverInterpreter, "setsid make build"},
+		{NeverInterpreter, "pkexec make build"},
+		{NeverInterpreter, "runuser -u bob make build"},
+		{NeverInterpreter, "systemd-inhibit make build"},
+		{NeverInterpreter, "ionice -c3 make build"},
+		{NeverInterpreter, "chrt -i 0 make build"},
+		{NeverInterpreter, "taskset -c 0 make build"},
+		{NeverInterpreter, "setpriv --reuid=1 make build"},
+		{NeverInterpreter, "prlimit --nofile=4 make build"},
+		{NeverInterpreter, "unshare -r make build"},
+		{NeverInterpreter, "nsenter -t 1 make build"},
+		{NeverInterpreter, "firejail make build"},
+		{NeverWiring, "busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit"},
+		{NeverWiring, "gdbus call --session --dest org.example --object-path /o --method org.example.M"},
+		{NeverWiring, "dbus-send --session --dest=org.example /o org.example.M"},
+		{NeverWiring, "gio launch app.desktop"},
+		{NeverSecret, "kwallet-query kdewallet -r token"},
+	}
+	for _, c := range cases {
+		t.Run(c.cmd, func(t *testing.T) {
+			got, refused := Candidates([]Prompt{codex("a", "1", c.cmd)}, nil, home)
+			if len(got) != 0 {
+				t.Fatalf("proposed %+v", got[0].Rule)
+			}
+			if len(refused) != 1 || !strings.Contains(refused[0].Reason, "never list ("+c.group+")") {
+				t.Fatalf("refusals %+v, want one from the %q group", refused, c.group)
+			}
+		})
+	}
+}
+
 func TestOnlyAPersonsAllowFromATrustedLaunchIsProposed(t *testing.T) {
 	ok := claude("a", "1", "Bash", "gh pr view:*")
 	denied := ok

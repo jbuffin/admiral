@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -250,7 +251,7 @@ func TestCopilotBoatIsObservedOnlyWhenItsPaneBindsItsSessionAndPort(t *testing.T
 }
 
 func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
-	if _, err := exec.LookPath("lsof"); err != nil {
+	if _, err := exec.LookPath("lsof"); err != nil && runtime.GOOS != "linux" {
 		t.Skip("no lsof")
 	}
 	for _, c := range []struct {
@@ -295,7 +296,7 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 }
 
 func TestCopilotShipUIServerIsStillCheckedAgainstTheShipsPane(t *testing.T) {
-	if _, err := exec.LookPath("lsof"); err != nil {
+	if _, err := exec.LookPath("lsof"); err != nil && runtime.GOOS != "linux" {
 		t.Skip("no lsof")
 	}
 	f := newFixture(t)
