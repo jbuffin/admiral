@@ -24,6 +24,37 @@ launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS
 systemctl --user restart admiral                          # Linux
 ```
 
+## Linux
+
+Admiral is tested on Ubuntu 24.04, on amd64 and arm64. Nothing below has been run on other distros, and **these steps have not been run end to end on a real Linux machine by the author of this page**: each is taken from what the code does and its tests.
+
+1. Install, either way:
+   - Homebrew (Linuxbrew): `brew install jbuffin/admiral/admiral`. The formula also pulls in `tmux` and `python@3`.
+   - The script: the `curl … | sh` line under [Install script](#install-script). It installs to `~/.local/bin`, so that folder must be on your `PATH`.
+2. Run `admiral setup`, then `admiral service install`. That writes the systemd user unit `~/.config/systemd/user/admiral.service` (under `$XDG_CONFIG_HOME` when set) and runs `systemctl --user daemon-reload`, `enable` and `restart`. Check it with `admiral service status`, and read the log at `~/.admiral/logs/admiral.log`. Open <http://127.0.0.1:7420> on that machine.
+3. Run `admiral doctor`. It prints a warning for what the machine lacks (today: bubblewrap) and `no problems found` otherwise.
+
+To upgrade, `brew upgrade admiral` or run the script again, then `systemctl --user restart admiral`.
+
+### What the installer warns about
+
+The script never runs a package manager or `sudo`. It warns, with the command for your distro, when these are missing:
+
+- `tmux`: ships are tmux sessions, so Admiral can't run ships without it.
+- `python3`: the installer and formula treat it as required on Linux. I did not trace which Admiral feature needs it.
+- `bubblewrap` (`bwrap`): Claude's sandbox needs it. Without it Claude's ships run unsandboxed, and `admiral doctor` says so.
+
+### Risks to accept on Linux
+
+Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks you to accept that once per fleet, harness and platform, as it does on a Mac. The Linux list holds only the risks Admiral itself knows of. A risk about an OS sandbox is added only once someone has run the sandbox probe on Linux, and nobody has yet, so the Linux list may be shorter than it should be. *Unchecked on real Linux.*
+
+### Where Linux differs
+
+- **tmux version.** tmux older than 3.7 doesn't replay a pane's bracketed-paste mode to a browser that joins, so a multi-line paste into such a pane isn't bracketed. tmux older than 3.8 sends no focus reports. Homebrew's tmux is current; Ubuntu 24.04's own package is 3.4.
+- **Copilot sign-in on a headless machine.** Copilot keeps its login in the system keyring. With no keyring (a headless server), its plaintext fallback in `~/.copilot/config.json` is not carried into chats or probes, so a chat or probe can find Copilot signed out. Sign in to Copilot where Admiral runs.
+- **Starting at boot.** A user service runs while you're logged in. On a machine nobody logs in to, run `sudo loginctl enable-linger $USER` once; `admiral service install` prints this note and never runs it.
+- **Naming.** The app calls the machine a *computer* until the server has told it the platform.
+
 ## Upgrade a Homebrew install from the app
 
 On a Homebrew install the update sheet has an **Update** button. It runs `brew update` and then `brew upgrade admiral` on this machine, a Mac or Linuxbrew on Linux, and shows the progress and any error. If that leaves no newer Admiral (the Homebrew tap can lag behind the release), the sheet says so. When the upgrade has finished, **Restart Admiral** appears. Restarting runs the new binary under the same process ID, so a launchd or systemd service stays registered and your ships keep running (they are tmux sessions). The page reloads when the new Admiral answers.

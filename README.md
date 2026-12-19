@@ -64,7 +64,7 @@ A campaign follows a tracked issue and its sub-issues: it sorts them into ready,
 
 ## Requirements
 
-- An Apple silicon Mac with `tmux` (`brew install tmux`).
+- An Apple silicon Mac, or a Linux machine (amd64 or arm64, tested on Ubuntu 24.04), with `tmux`. On a Mac: `brew install tmux`. On Linux, [Homebrew](https://brew.sh) installs it, or use your distro's package.
 - At least one harness, installed and signed in: Claude Code, Codex CLI or GitHub Copilot CLI.
 - Optional: the [Commodore](https://github.com/jbuffin/skills) skill, the default skill for a launch. Admiral offers to install it in `admiral setup` and in the launch dialog. To do it yourself, run `npx skills add jbuffin/skills`, or in Claude Code install the `jasonbuffin@jbuffinskills` plugin. Without it, you launch with another skill or none.
 
@@ -74,7 +74,7 @@ A campaign follows a tracked issue and its sub-issues: it sorts them into ready,
 brew install jbuffin/admiral/admiral
 ```
 
-No Homebrew? Use the [install script](docs/install.md#install-script).
+Homebrew works on Linux too. No Homebrew? Use the [install script](docs/install.md#install-script). For Linux details (the systemd service, what the installer warns about, risks and `admiral doctor`), see [Install on Linux](docs/install.md#linux).
 
 ## Get started
 
@@ -83,7 +83,7 @@ admiral setup            # find your harnesses and add your first fleet
 admiral service install  # run Admiral at login and keep it running
 ```
 
-Open <http://127.0.0.1:7420> on your Mac. To add an iPad or phone, run `admiral pair` and open the pairing URL it prints on that device; the code lasts five minutes.
+Open <http://127.0.0.1:7420> on the machine that runs Admiral. To add an iPad or phone, run `admiral pair` and open the pairing URL it prints on that device; the code lasts five minutes.
 
 `admiral service status` says whether the service is running. Logs go to `~/.admiral/logs/admiral.log`.
 
@@ -91,7 +91,8 @@ Open <http://127.0.0.1:7420> on your Mac. To add an iPad or phone, run `admiral 
 
 ```sh
 brew upgrade admiral
-launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # restart the service on the new version (Linux: systemctl --user restart admiral)
+launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS: restart the service on the new version
+systemctl --user restart admiral                          # Linux
 ```
 
 To uninstall, see [Install, upgrade and uninstall](docs/install.md#uninstall).
