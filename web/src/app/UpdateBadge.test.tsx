@@ -317,7 +317,7 @@ test('a failed upgrade shows why and the tail of brew\'s output, and Update trie
 test('a start the server refuses shows its reason and keeps the Update button', () =>
   withClock(async () => {
     // The server accepts the start; the job then finds no brew.
-    const missing = { state: 'failed', kind: 'brew_missing', error: "Homebrew wasn't found on this Mac." };
+    const missing = { state: 'failed', kind: 'brew_missing', error: "Homebrew wasn't found on this machine." };
     upgradeStatus = () => json(posts(UPGRADE).length ? missing : idle);
     const dialog = await openSheet();
     fireEvent.click(present(updateButton(), 'Update'));

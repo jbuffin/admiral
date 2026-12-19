@@ -4,9 +4,12 @@
 #   curl --proto '=https' --tlsv1.2 -fsSL https://github.com/jbuffin/admiral/releases/latest/download/install.sh | sh
 #
 # PREFIX           where bin/admiral goes (default ~/.local)
-# ADMIRAL_VERSION  the release to download (default: the latest)
+# ADMIRAL_VERSION  the release to download (default: the newest that carries a
+#                  tarball for this machine)
 # ADMIRAL_TARBALL  a local tarball to install instead; its checksum is the
 #                  file next to it with ".sha256" appended
+# ADMIRAL_RELEASES_URL, ADMIRAL_OS_RELEASE  test seams: where to read the release
+#                  list, and the os-release file that names the distro
 set -eu
 
 repo=jbuffin/admiral
@@ -15,11 +18,73 @@ prefix=${PREFIX:-$HOME/.local}
 fail() { echo "install.sh: $*" >&2; exit 1; }
 warn() { echo "warning: $*" >&2; }
 
+# platform sets os and arch for this machine, or fails: Apple silicon Macs and
+# Linux on x86_64 and aarch64 are the machines a release carries a tarball for.
+platform() {
+	case "$(uname -s)" in
+	Darwin)
+		os=darwin
+		# uname -m says x86_64 for a shell running under Rosetta; sysctl knows the hardware.
+		sysctl=$(command -v sysctl || echo /usr/sbin/sysctl)
+		[ "$("$sysctl" -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ] || fail "Admiral needs an arm64 (Apple silicon) Mac"
+		arch=arm64
+		;;
+	Linux)
+		os=linux
+		case "$(uname -m)" in
+		x86_64 | amd64) arch=amd64 ;;
+		aarch64 | arm64) arch=arm64 ;;
+		*) fail "Admiral has no Linux tarball for $(uname -m): it runs on x86_64 and aarch64" ;;
+		esac
+		;;
+	*) fail "Admiral runs on macOS and Linux only" ;;
+	esac
+}
+
+# fetch downloads a URL to a file; only the test seam may name a file: URL.
+fetch() {
+	case "$1" in
+	file://*) [ -n "${ADMIRAL_RELEASES_URL:-}" ] || fail "refusing to download $1"; proto='=https,file' ;;
+	*) proto='=https' ;;
+	esac
+	curl --proto "$proto" --tlsv1.2 -fsSL -o "$2" "$1"
+}
+
+# newest_url prints the download URL of the newest release's tarball for this
+# platform. GitHub lists releases newest first; one that lacks the platform's
+# tarball is skipped.
+newest_url() {
+	fetch "${ADMIRAL_RELEASES_URL:-https://api.github.com/repos/$repo/releases?per_page=100}" "$work/releases.json" || return 1
+	grep -o "\"browser_download_url\": *\"[^\"]*/admiral-[^/\"]*-$os-$arch\.tar\.gz\"" "$work/releases.json" |
+		head -n 1 | sed 's/.*: *"//; s/"$//'
+}
+
+# missing_packages names the distro packages for the tools Admiral needs on Linux.
+missing_packages() {
+	command -v tmux >/dev/null 2>&1 || printf ' tmux'
+	command -v python3 >/dev/null 2>&1 || printf ' %s' "$python_pkg"
+	command -v bwrap >/dev/null 2>&1 || printf ' bubblewrap'
+}
+
+# install_hint prints the command that installs the missing packages, for the distro in os-release.
+install_hint() {
+	id= like=
+	if [ -r "${ADMIRAL_OS_RELEASE:-/etc/os-release}" ]; then
+		id=$(. "${ADMIRAL_OS_RELEASE:-/etc/os-release}" && echo "${ID:-}")
+		like=$(. "${ADMIRAL_OS_RELEASE:-/etc/os-release}" && echo "${ID_LIKE:-}")
+	fi
+	python_pkg=python3
+	case " $id $like " in
+	*" arch "*) python_pkg=python; echo "sudo pacman -S$(missing_packages)" ;;
+	*" debian "* | *" ubuntu "*) echo "sudo apt install$(missing_packages)" ;;
+	*" fedora "* | *" rhel "*) echo "sudo dnf install$(missing_packages)" ;;
+	*" suse "* | *" opensuse "*) echo "sudo zypper install$(missing_packages)" ;;
+	*) echo "install$(missing_packages) with your distro's package manager" ;;
+	esac
+}
+
 main() {
-	[ "$(uname -s)" = Darwin ] || fail "Admiral runs on macOS only"
-	# uname -m says x86_64 for a shell running under Rosetta; sysctl knows the hardware.
-	sysctl=$(command -v sysctl || echo /usr/sbin/sysctl)
-	[ "$("$sysctl" -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ] || fail "Admiral needs an arm64 (Apple silicon) Mac"
+	platform
 
 	work=$(mktemp -d "${TMPDIR:-/tmp}/admiral-install.XXXXXX")
 	trap 'rm -rf "$work"' EXIT INT TERM
@@ -32,27 +97,31 @@ main() {
 	else
 		if [ -n "${ADMIRAL_VERSION:-}" ]; then
 			version=${ADMIRAL_VERSION#v}
-			base=https://github.com/$repo/releases/download/v$version
+			name=admiral-$version-$os-$arch.tar.gz
+			url=https://github.com/$repo/releases/download/v$version/$name
 		else
-			base=https://github.com/$repo/releases/latest/download
-			version=$(curl --proto '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest" | sed 's|.*/tag/v||')
-			# Before the first release, /releases/latest redirects to /releases.
-			case "$version" in */* | '') fail "could not find the latest release" ;; esac
+			# Never releases/latest/download: the newest release may not carry this platform yet.
+			url=$(newest_url) || fail "could not read the release list"
+			[ -n "$url" ] || fail "no release carries a tarball for $os-$arch"
+			name=${url##*/}
 		fi
-		name=admiral-$version-darwin-arm64.tar.gz
 		# curl leaves no quarantine attribute, so Gatekeeper doesn't block the ad-hoc signed binary.
-		curl --proto '=https' --tlsv1.2 -fsSL -o "$work/$name" "$base/$name" || fail "could not download $base/$name"
-		curl --proto '=https' --tlsv1.2 -fsSL -o "$work/$name.sha256" "$base/$name.sha256" || fail "could not download $base/$name.sha256"
+		fetch "$url" "$work/$name" || fail "could not download $url"
+		fetch "$url.sha256" "$work/$name.sha256" || fail "could not download $url.sha256"
 		tarball=$work/$name
 		sumfile=$work/$name.sha256
 	fi
 
 	want=$(awk '{print $1}' "$sumfile")
-	got=$(shasum -a 256 "$tarball" | awk '{print $1}')
+	if command -v sha256sum >/dev/null 2>&1; then
+		got=$(sha256sum "$tarball" | awk '{print $1}')
+	else
+		got=$(shasum -a 256 "$tarball" | awk '{print $1}')
+	fi
 	[ -n "$want" ] && [ "$want" = "$got" ] || fail "checksum mismatch for $tarball: expected '$want', got '$got'"
 
 	tar -xzf "$tarball" -C "$work"
-	bin=$(ls "$work"/admiral-*-darwin-arm64/admiral 2>/dev/null | head -n 1)
+	bin=$(ls "$work"/admiral-*-$os-$arch/admiral 2>/dev/null | head -n 1)
 	[ -n "$bin" ] || fail "the tarball has no admiral binary"
 
 	mkdir -p "$prefix/bin"
@@ -65,9 +134,13 @@ main() {
 	*":$prefix/bin:"*) ;;
 	*) warn "$prefix/bin is not on your PATH. Add it, for example: export PATH=\"$prefix/bin:\$PATH\"" ;;
 	esac
-	missing=
-	command -v tmux >/dev/null 2>&1 || missing="$missing tmux"
-	[ -z "$missing" ] || warn "missing:$missing. Admiral needs it; run: brew install tmux"
+	if [ "$os" = linux ]; then
+		python_pkg=python3
+		need=$(missing_packages)
+		[ -z "$need" ] || warn "missing:$need. Admiral needs them; run: $(install_hint)"
+	else
+		command -v tmux >/dev/null 2>&1 || warn "missing: tmux. Admiral needs it; run: brew install tmux"
+	fi
 
 	echo "Next: admiral setup, then admiral service install to start it at login."
 }

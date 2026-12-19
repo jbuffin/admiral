@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"os"
 	"os/exec"
@@ -136,7 +137,7 @@ func (u *Upgrader) upgrade(ctx context.Context) {
 	}
 	brew, ok := u.Brew()
 	if !ok {
-		finish(Status{State: StateFailed, Kind: KindBrewMissing, Error: "Homebrew wasn't found on this Mac."})
+		finish(Status{State: StateFailed, Kind: KindBrewMissing, Error: "Homebrew wasn't found on " + computer.Here() + "."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, upgradeTimeout)
@@ -259,17 +260,30 @@ func ProbeVersion(ctx context.Context, path string) (string, error) {
 	return "", fmt.Errorf("%s --version reported no version", path)
 }
 
-// FindBrew looks brew up on the path, then at /opt/homebrew/bin/brew, then at /usr/local/bin/brew.
+// FindBrew looks brew up on the path, then at the usual prefixes: Apple silicon, Intel, then Linuxbrew's shared and per-user ones.
 func FindBrew(lookPath func(string) (string, error), exists func(string) bool) (string, bool) {
 	if p, err := lookPath("brew"); err == nil && p != "" {
 		return p, true
 	}
-	for _, p := range []string{"/opt/homebrew/bin/brew", "/usr/local/bin/brew"} {
+	candidates := []string{"/opt/homebrew/bin/brew", "/usr/local/bin/brew", "/home/linuxbrew/.linuxbrew/bin/brew"}
+	if home, err := os.UserHomeDir(); err == nil {
+		candidates = append(candidates, filepath.Join(home, ".linuxbrew", "bin", "brew"))
+	}
+	for _, p := range candidates {
 		if exists(p) {
 			return p, true
 		}
 	}
 	return "", false
+}
+
+// UsualStablePath is where the Homebrew prefix links the admiral formula on goos: Linuxbrew's
+// prefix on Linux, Apple silicon's on a Mac.
+func UsualStablePath(goos string) string {
+	if goos == "linux" {
+		return "/home/linuxbrew/.linuxbrew/opt/admiral/bin/admiral"
+	}
+	return "/opt/homebrew/opt/admiral/bin/admiral"
 }
 
 // StablePath is the prefix symlink that resolves to the running Cellar binary exe, and false when there is none.

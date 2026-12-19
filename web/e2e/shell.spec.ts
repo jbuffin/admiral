@@ -1406,7 +1406,7 @@ test('the side nav shows an update badge when the update check finds a newer rel
     await nav.getByRole('button', { name: /update available/i }).tap();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('99.0.0');
-    await expect(dialog).toContainText('launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral');
+    await expect(dialog).toContainText(await restartCommand(admiral));
     await expect(dialog.getByRole('link', { name: /release/i })).toHaveAttribute('href', 'https://github.com/jbuffin/admiral/releases/tag/v99.0.0');
     expect(asked[0]).toBe('GET /repos/jbuffin/admiral/releases/latest');
   } finally {
@@ -1513,6 +1513,13 @@ async function withReleases(body: (url: string) => Promise<void>) {
 const tmuxHas = (a: Admiral, session: string) => homeSocks(a.home).some((s) => spawnSync('tmux', ['-S', s, 'has-session', '-t', session]).status === 0);
 // Until the server's first check lands, the page asks again only every few seconds, so a journey opens it afterward.
 const updateChecked = (a: Admiral) => expect.poll(async () => ((await (await fetch(`${a.url}api/v1/update`)).json()) as { checked_at?: string }).checked_at).toBeTruthy();
+// The restart step the server offers for the platform it runs on: launchctl on a Mac, systemd on Linux.
+const restartCommand = async (a: Admiral) => {
+  const { upgrade_commands } = (await (await fetch(`${a.url}api/v1/update`)).json()) as { upgrade_commands: { label: string; command: string }[] };
+  const step = upgrade_commands.find((c) => c.label === 'Restart the service');
+  if (!step) throw new Error(`the update API offers no restart step: ${JSON.stringify(upgrade_commands)}`);
+  return step.command;
+};
 const runningVersion = async (a: Admiral) => ((await (await fetch(`${a.url}api/v1/update`)).json()) as { current_version: string }).current_version;
 
 test('on a Homebrew install the update dialog upgrades Admiral and restarts it onto the new version while its ships keep running', async ({ page, admiral }) => {

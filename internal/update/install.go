@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -22,6 +23,7 @@ type Install struct {
 
 const (
 	restartCommand = "launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral"
+	systemdRestart = "systemctl --user restart admiral"
 	restartNote    = "If Admiral did not start as a service, restart it the way you started it."
 	installScript  = "https://github.com/jbuffin/admiral/releases/latest/download/install.sh"
 )
@@ -36,7 +38,10 @@ func quote(s string) string {
 }
 
 // InstallFor derives the install method and upgrade commands from the running version and the resolved executable path.
-func InstallFor(version, exe string) Install {
+func InstallFor(version, exe string) Install { return InstallForOS(runtime.GOOS, version, exe) }
+
+// InstallForOS is InstallFor for goos, which picks how the service restarts.
+func InstallForOS(goos, version, exe string) Install {
 	root := filepath.Dir(filepath.Dir(exe))
 	var steps []Command
 	method := "script"
@@ -55,7 +60,11 @@ func InstallFor(version, exe string) Install {
 		}
 		steps = []Command{{"Upgrade with the install script", "curl --proto '=https' --tlsv1.2 -fsSL " + installScript + " | PREFIX=" + quote(root) + " sh"}}
 	}
-	steps = append(steps, Command{"Restart the service", restartCommand})
+	restart := restartCommand
+	if goos == "linux" {
+		restart = systemdRestart
+	}
+	steps = append(steps, Command{"Restart the service", restart})
 	return Install{Method: method, Commands: steps, RestartNote: restartNote}
 }
 

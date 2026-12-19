@@ -30,7 +30,7 @@ type svc struct {
 func newSvc(t *testing.T) *svc {
 	t.Helper()
 	if runtime.GOOS != "darwin" {
-		t.Skip("admiral service drives launchd only, and plutil exists only on a Mac")
+		t.Skip("launchd and plutil are a Mac's; TestServiceLinux_RunsSystemctlUserFromAUnitInTheXDGConfigPath covers the Linux service")
 	}
 	s := &svc{t: t, home: t.TempDir(), fakes: t.TempDir(), printExit: "0", bootoutExit: "0", bootstrap: "0", binary: binaryPath(t)}
 	s.ah = filepath.Join(t.TempDir(), "admiral-home")
@@ -321,5 +321,45 @@ func TestServiceS4_StatusUsesTheExitCodeNotTheOutput(t *testing.T) {
 	}
 	if !printed {
 		t.Errorf("status never ran launchctl print gui/<uid>/%s: %v", serviceLabel, s.calls())
+	}
+}
+
+// On Linux the binary drives systemctl --user from PATH; a fake one logs its calls.
+func TestServiceLinux_RunsSystemctlUserFromAUnitInTheXDGConfigPath(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the binary picks the systemd half only on Linux; internal/cli's unit tests run it on every platform")
+	}
+	home, fakes := t.TempDir(), t.TempDir()
+	record := filepath.Join(fakes, "calls.log")
+	writeExec(t, filepath.Join(fakes, "systemctl"), "#!/bin/sh\necho \"$*\" >> "+record+"\nexit 0\n")
+	writeExec(t, filepath.Join(fakes, "launchctl"), "#!/bin/sh\necho launchctl >> "+record+"\n")
+	env := []string{"HOME=" + home, "SHELL=/bin/false", "PATH=" + fakes + ":/usr/bin:/bin", "ADMIRAL_HOME=" + filepath.Join(t.TempDir(), "ah")}
+	admiral := func(args ...string) string {
+		t.Helper()
+		out, errOut, code := run(t, runOpts{dir: home, env: env}, binaryPath(t), append([]string{"service"}, args...)...)
+		if code != 0 {
+			t.Fatalf("service %v: exit %d\n%s%s", args, code, out, errOut)
+		}
+		return out
+	}
+	out := admiral("install")
+	if !strings.Contains(out, "loginctl enable-linger") {
+		t.Errorf("install output lacks the enable-linger note:\n%s", out)
+	}
+	unit, err := os.ReadFile(filepath.Join(home, ".config", "systemd", "user", "admiral.service"))
+	if err != nil || !strings.Contains(string(unit), "Restart=on-failure") {
+		t.Fatalf("unit: %v\n%s", err, unit)
+	}
+	for _, c := range []string{"start", "stop", "restart", "status", "uninstall"} {
+		admiral(c)
+	}
+	b, _ := os.ReadFile(record)
+	for _, want := range []string{"--user daemon-reload", "--user enable admiral.service", "--user start admiral.service", "--user stop admiral.service", "--user restart admiral.service", "--user is-active --quiet admiral.service", "--user disable --now admiral.service"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("systemctl calls lack %q:\n%s", want, b)
+		}
+	}
+	if strings.Contains(string(b), "launchctl") {
+		t.Errorf("launchctl ran on Linux:\n%s", b)
 	}
 }

@@ -35,7 +35,7 @@ var usages = map[string]string{
 	"crew":       "usage: admiral crew launch --dir <dir> [--name <name>] [--member <member>] [--harness <h>] [--ship <ship>] [--role <role>] [--arg <value>]... -- <prompt>\n       admiral crew send <name> [text] [--ship <ship>]   (text from stdin without an argument)\n       admiral crew list [--json] [--ship <ship>]\n       admiral crew close <name> [--ship <ship>]",
 	"lock":       "usage: admiral lock [--port <n>] [--wait] <resource> -- <command…>   (holds one unit of the resource while the command runs; exits 75 if busy)",
 	"completion": "usage: admiral completion zsh|bash",
-	"service":    "usage: admiral service install | uninstall | status",
+	"service":    "usage: admiral service install | uninstall | status | start | stop | restart",
 	"hold":       "usage: admiral hold on|off --fleet <key> | --all [--port <n>]\n       admiral hold status [--fleet <key>] [--port <n>]   (Hold fire lowers every routine's Act to Ask first; status with no fleet reads the all-fleets switch)",
 	"risks":      "usage: admiral risks [--fleet <key>] [--json] [--port <n>]   (what each fleet's Codex and Copilot have had accepted; accepting is done in the UI)",
 	"inbox":      "usage: admiral inbox [--port <n>] [--json]",

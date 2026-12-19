@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -861,7 +862,7 @@ func serve(args []string) error {
 	upgrader := &update.Upgrader{Method: update.InstallFor(updateVersion, updateExe).Method, Version: updateVersion, Brew: findBrew, Run: update.RunCommand, Probe: update.ProbeVersion,
 		Restart: func(path string) { requestRestart(&restartRequest{path: path}) }}
 	if upgrader.Method == "homebrew" {
-		upgrader.Stable, _ = update.StablePath(updateExe, brewPrefix, "/opt/homebrew/opt/admiral/bin/admiral")
+		upgrader.Stable, _ = update.StablePath(updateExe, brewPrefix, update.UsualStablePath(runtime.GOOS))
 	}
 	updateChecker := update.New(update.Options{BaseURL: updateBase, Version: updateVersion, Exe: updateExe, Changed: updateChanged,
 		Enabled: func() bool { return updateReachable && cfg.Current().UpdateCheck }})
@@ -1067,7 +1068,7 @@ func serve(args []string) error {
 		fmt.Printf("On other devices: http://%s:%s/\n", ip, port)
 		fmt.Println("To pair a device, run: admiral pair")
 	default:
-		fmt.Printf("On other devices: no network address found; this Mac is reachable only at http://127.0.0.1:%s/\n", port)
+		fmt.Println(cli.NoNetworkAddressLine(port))
 	}
 
 	ctx, stop := signal.NotifyContext(restartCtx, os.Interrupt, syscall.SIGTERM)
