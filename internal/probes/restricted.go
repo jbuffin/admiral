@@ -35,7 +35,7 @@ func ClaudeRestrictedSandbox() Probe {
 // ClaudeRestrictedNetwork is the probe for restricted.network_allowlist on Claude Code: a package
 // registry answers inside the restricted profile and another host does not.
 func ClaudeRestrictedNetwork() Probe {
-	return Probe{Harness: "claude", Capability: capabilities.RestrictedAllow, Run: runRestrictedNetwork}
+	return Probe{Harness: "claude", Capability: capabilities.RestrictedAllow, Run: func(ctx context.Context, t Target) Outcome { return withBubblewrapNote(runRestrictedNetwork(ctx, t)) }}
 }
 
 // RestrictedHarnesses lists the harnesses with a registered probe for both restricted capabilities: a stored pass for any other proves nothing.

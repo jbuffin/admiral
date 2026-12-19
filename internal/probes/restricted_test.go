@@ -582,3 +582,13 @@ func TestAFailedSandboxProbeOnLinuxWithoutBwrapSaysSoAndAPassIsLeftAlone(t *test
 		t.Errorf("failed run with bwrap = %+v, want failed without a bwrap note", d)
 	}
 }
+
+// Not parallel: it swaps the host the bubblewrap check reads, and restores it before it ends.
+func TestAFailedNetworkProbeOnLinuxWithoutBwrapSaysSo(t *testing.T) {
+	restore := probes.SetSandboxHost("linux", false)
+	failed := runRestricted(t, "skip-net-leak", "", probes.ClaudeRestrictedNetwork())
+	restore()
+	if d := failed.line(t, capabilities.RestrictedAllow); d.Status != capabilities.Failed || !strings.Contains(d.Detail, "bwrap is not on PATH") {
+		t.Errorf("failed network run = %+v, want failed and naming bwrap", d)
+	}
+}
