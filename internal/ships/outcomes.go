@@ -26,7 +26,7 @@ import (
 	"github.com/jbuffin/admiral/internal/state"
 )
 
-var tallyOptions = []string{sessionhost.OptNeedsCount, sessionhost.OptNeedsSecs, sessionhost.OptStopSince}
+var tallyOptions = []string{sessionhost.OptNeedsCount, sessionhost.OptNeedsSecs, sessionhost.OptStopSince, sessionhost.OptSeenAlive}
 
 // The ship writes the report, so a larger one counts as invalid.
 const maxReport = 1 << 20
@@ -41,6 +41,7 @@ type tally struct {
 	Count   int       // needs_you records written
 	Seconds float64   // how long the finished stops lasted
 	Since   time.Time // when the open stop began; zero when none
+	Seen    time.Time // when the pane was last seen running; zero until then
 }
 
 // An empty option value is unset.
@@ -58,6 +59,9 @@ func (t tally) options() map[string]string {
 	if !t.Since.IsZero() {
 		o[sessionhost.OptStopSince] = t.Since.UTC().Format(time.RFC3339Nano)
 	}
+	if !t.Seen.IsZero() {
+		o[sessionhost.OptSeenAlive] = t.Seen.UTC().Format(time.RFC3339Nano)
+	}
 	return o
 }
 
@@ -71,6 +75,8 @@ func baseline(sess sessionhost.Session, now time.Time) tally {
 	if math.IsNaN(t.Seconds) || math.IsInf(t.Seconds*10, 0) {
 		t.Seconds = 0
 	}
+	t.Seen, _ = time.Parse(time.RFC3339Nano, sess.Options[sessionhost.OptSeenAlive])
+	t.Seen = seenAlive(t.Seen, sess.PaneDead, now)
 	if since, err := time.Parse(time.RFC3339Nano, sess.Options[sessionhost.OptStopSince]); err == nil {
 		t.Since = since
 		if t.Status != StatusNeedsYou {
@@ -204,6 +210,7 @@ func (s *Service) observe(ctx context.Context) {
 			r.Ship = sess.Name
 			s.record(r, nil)
 		}
+		next.Seen = seenAlive(next.Seen, sess.PaneDead, now)
 		tr.tally = next
 		if sess.PaneDead && tr.end == nil && sess.Options[sessionhost.OptEnded] == "" {
 			tr.end = &endState{}
@@ -240,19 +247,30 @@ func (s *Service) observe(ctx context.Context) {
 	}
 }
 
+// seenAlive moves the last-seen-running stamp to now once a second has passed since it was set, so a ship costs a
+// tmux write a second at most; a dead pane keeps its stamp.
+func seenAlive(prev time.Time, dead bool, now time.Time) time.Time {
+	if dead || (!prev.IsZero() && now.Sub(prev) < time.Second) {
+		return prev
+	}
+	return now
+}
+
 // endedAt is when the ship's process ended, zero when unknown. A death tmux collected only when Admiral signaled it
-// is dated at the signal, which counts the time Admiral was away as the ship's run, so the ship's last hook stands in.
+// is dated at the signal, which counts the time Admiral was away as the ship's run, so the later of the ship's last
+// hook and the last time Admiral saw it running stands in.
 func endedAt(sess sessionhost.Session) time.Time {
 	if !sess.ReapedLate {
 		return sess.DeadTime
 	}
-	if sess.Activity.IsZero() || sess.Activity.After(sess.DeadTime) {
-		if sess.Activity.IsZero() {
-			return time.Time{}
-		}
+	last := sess.Activity
+	if seen, err := time.Parse(time.RFC3339Nano, sess.Options[sessionhost.OptSeenAlive]); err == nil && seen.After(last) {
+		last = seen
+	}
+	if last.After(sess.DeadTime) {
 		return sess.DeadTime
 	}
-	return sess.Activity
+	return last
 }
 
 // queueEnded marks the ship in tmux once `ended` is written, so no later start
