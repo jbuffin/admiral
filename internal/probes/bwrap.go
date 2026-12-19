@@ -25,10 +25,10 @@ func BubblewrapWarningFor(goos string, lookPath func(string) (string, error)) st
 	return "bwrap (bubblewrap) is not on PATH, so Claude's sandbox cannot run and its ships run unsandboxed. Install it: sudo apt install bubblewrap, sudo dnf install bubblewrap or sudo pacman -S bubblewrap"
 }
 
-// withBubblewrapNote adds the missing-bwrap cause to a sandbox probe that did not pass, so the engineer sees why;
+// withBubblewrapNote adds the missing-bwrap cause to a sandbox probe that did not pass and was not inconclusive, so the engineer sees why;
 // a pass is left as the run showed it.
 func withBubblewrapNote(o Outcome) Outcome {
-	if o.Passed {
+	if o.Passed || o.Inconclusive {
 		return o
 	}
 	if w := BubblewrapWarning(); w != "" {
