@@ -206,7 +206,8 @@ func HasNoDaemon(exe string) bool {
 	return bytes.Contains(out.Bytes(), []byte("--no-daemon"))
 }
 
-// daemonDir is where Codex puts the real socket behind the listen path; a var so tests can
+// daemonDir is where Codex puts the real socket behind the listen path: /tmp (canonicalized) joined with
+// codex-daemon-<euid> on every OS, with no HOME or TMPDIR in it (codex-rs/uds/src/daemon_directory.rs). A var so tests can
 // keep off the real one.
 var daemonDir = func(uid int) string { return fmt.Sprintf("/tmp/codex-daemon-%d", uid) }
 
@@ -214,7 +215,7 @@ var daemonDir = func(uid int) string { return fmt.Sprintf("/tmp/codex-daemon-%d"
 func DaemonDir() string { return daemonDir(os.Getuid()) }
 
 // removeSocket deletes the listen path. Codex makes it a symlink to a socket in its own
-// private directory (/private/tmp/codex-daemon-<uid>/<hash> on macOS, next to a <hash>.lock),
+// private directory (/tmp/codex-daemon-<uid>/<hash>, /private/tmp on macOS, next to a <hash>.lock),
 // which an unclean exit leaves behind. Those go only when the target's directory is the daemon
 // directory, which must be ours and private.
 func removeSocket(o Options) {
