@@ -10,8 +10,9 @@ import (
 
 const modeFormat = "#{cursor_x}|#{cursor_y}|#{cursor_flag}|#{keypad_cursor_flag}|#{alternate_on}|#{bracket_paste_flag}|#{mouse_any_flag}|#{window_width}|#{window_height}|#{history_size}"
 
+// A $ is closed out of the double quotes and single-quoted: tmux 3.4 keeps the backslash of \$, and a bare $ expands.
 func quoteArg(s string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`).Replace(s) + `"`
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `"'$'"`).Replace(s) + `"`
 }
 
 // tmuxBatch is the commands a tmuxClient sends in one write. Each add that has a reply to
