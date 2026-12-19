@@ -44,6 +44,12 @@ func deadServer(text string) bool {
 	return strings.Contains(text, "no server running") || noSocketAnswers(errors.New(text))
 }
 
+// serverWentWhileWaiting is what a client prints when the server died after it connected: a pane call cannot say its pane is
+// gone, but whether a session exists is then unknown, so a session lookup does not treat it as missing.
+func serverWentWhileWaiting(text string) bool {
+	return strings.Contains(text, "server exited")
+}
+
 func missingSession(text string) bool {
 	return strings.Contains(text, "can't find session") || strings.Contains(text, "no such session") || deadServer(text)
 }
@@ -63,7 +69,7 @@ func classify(err error, pane bool) error {
 	}
 	text := err.Error()
 	switch {
-	case pane && deadServer(text):
+	case pane && (deadServer(text) || serverWentWhileWaiting(text)):
 		return fmt.Errorf("%w: %s", ErrHostUnavailable, strings.TrimSpace(text))
 	case pane && missingPane(text):
 		return fmt.Errorf("%w: %s", ErrPaneGone, strings.TrimSpace(text))
