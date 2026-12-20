@@ -67,6 +67,9 @@ func act(t *testing.T, stationURL string, s sent) reply {
 	stations.set(auth.PairedStation{ID: aID, Name: "Station", URL: stationURL, Token: "fake-token-call-a"})
 	var out reply
 	r := &relay.Relay{Self: selfID, Stations: stations,
+		Links:     &links{list: [][]auth.FleetRef{{fleetOn(selfID, "alpha"), fleetOn(aID, "delta")}}},
+		Recents:   &recents{},
+		HasFleet:  func(key string) bool { return key == "alpha" },
 		StationOf: func(r *http.Request) string { return r.Header.Get("X-Test-Station") },
 		MergeGuard: func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

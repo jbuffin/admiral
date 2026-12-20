@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
 )
@@ -126,6 +127,7 @@ var guardedCalls = []guardedCall{
 	{guardedFleetActions[1], `{}`},
 	{route{http.MethodPost, "ships/saltpaw/merge"}, `{}`},
 	{route{http.MethodPost, "fleet-launch"}, `{"fleet":"their-work","autopilot":true,"auto_merge":true}`},
+	{route{http.MethodPost, "ships"}, `{"fleet":"alpha","harness":"claude","dir":"/srv/widget","text":"ahoy","autopilot":true,"auto_merge":true}`},
 }
 
 func TestAnOwnersRefusedMergeNamesTheStationThatMayNeedAnUpdate(t *testing.T) {
@@ -185,37 +187,56 @@ var crossingAutoMerge = []string{
 	`"auto_merge":false,"Auto_Merge":true`,
 }
 
-func wantAutoMergeRefusal(t *testing.T, bd *board, body string) {
-	t.Helper()
-	rec := bd.send(t, http.MethodPost, launchPath(bID), body, server.MergeTokenHeader, mergeToken)
-	if msg := wantError(t, rec, http.StatusBadRequest); !strings.Contains(strings.ToLower(msg), "merge") {
-		t.Errorf("error = %q, want it to say auto-merge is what is refused", msg)
+// wantsMergeToken is this station's merge guard: it lets a call through only with the merge token.
+func wantsMergeToken(r *relay.Relay) {
+	r.MergeGuard = func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.Header.Get(server.MergeTokenHeader) != mergeToken {
+				writeRefusal(w)
+				return
+			}
+			next.ServeHTTP(w, req)
+		})
 	}
 }
 
-func TestACrossingLaunchWithAutoMergeNeverReachesTheStation(t *testing.T) {
+func writeRefusal(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write([]byte(`{"error":"` + server.MergeRefusedMessage + `"}`))
+}
+
+func wantMergeRefusal(t *testing.T, bd *board, body string) {
+	t.Helper()
+	if rec := bd.send(t, http.MethodPost, launchPath(bID), body); rec.Code != http.StatusForbidden {
+		t.Errorf("answered %d %.200s, want 403 for a launch with auto-merge and no merge token", rec.Code, rec.Body)
+	}
+}
+
+func TestACrossingLaunchWithAutoMergeAndNoMergeTokenNeverReachesTheStation(t *testing.T) {
 	t.Parallel()
 	for _, fields := range crossingAutoMerge {
 		t.Run(fields, func(t *testing.T) {
 			t.Parallel()
 			b, l := launched(t), linkedToBarnacle()
-			bd := launchBoard(t, b, l)
-			wantAutoMergeRefusal(t, bd, `{"fleet":"alpha","harness":"claude","dir":"/srv/widget","text":"ahoy","autopilot":true,`+fields+`}`)
+			bd := launchBoard(t, b, l, wantsMergeToken)
+			wantMergeRefusal(t, bd, `{"fleet":"alpha","harness":"claude","dir":"/srv/widget","text":"ahoy","autopilot":true,`+fields+`}`)
 			b.none(t)
 			wantNoLocal(t, bd)
+			l.wantMade(t)
 		})
 	}
 }
 
-func TestACrossingOrderLaunchWithAutoMergeLeavesTheOrderLaunchable(t *testing.T) {
+func TestACrossingOrderLaunchWithAutoMergeAndNoMergeTokenLeavesTheOrderLaunchable(t *testing.T) {
 	t.Parallel()
 	for _, fields := range crossingAutoMerge {
 		t.Run(fields, func(t *testing.T) {
 			t.Parallel()
 			b := newStation(t, answers(http.StatusCreated, "application/json", shipStarted))
 			o := &ownOrders{order: sentOrder}
-			bd := orderBoard(t, b, o, linkedToBarnacle())
-			wantAutoMergeRefusal(t, bd, `{"fleet":"alpha","harness":"claude","dir":"/srv/widget","source":"gh","order_id":"7","autopilot":true,`+fields+`}`)
+			bd := orderBoard(t, b, o, linkedToBarnacle(), wantsMergeToken)
+			wantMergeRefusal(t, bd, `{"fleet":"alpha","harness":"claude","dir":"/srv/widget","source":"gh","order_id":"7","autopilot":true,`+fields+`}`)
 			b.none(t)
 			held := o.noted()
 			if len(held) != 0 && strings.Join(held, ",") != "claim,refused" {
@@ -229,14 +250,62 @@ func TestACrossingOrderLaunchWithAutoMergeLeavesTheOrderLaunchable(t *testing.T)
 	}
 }
 
-func TestACrossingLaunchWithAutoMergeOffIsForwarded(t *testing.T) {
+func TestACrossingLaunchWithAutoMergeAndTheMergeTokenIsForwardedWithoutTheToken(t *testing.T) {
+	t.Parallel()
+	for _, fields := range crossingAutoMerge {
+		t.Run(fields, func(t *testing.T) {
+			t.Parallel()
+			tokens := make(chan string, 1)
+			b := newStation(t, func(w http.ResponseWriter, r *http.Request) {
+				tokens <- r.Header.Get(server.MergeTokenHeader)
+				answers(http.StatusCreated, "application/json", started)(w, r)
+			})
+			bd := launchBoard(t, b, linkedToBarnacle(), wantsMergeToken)
+			body := `{"fleet":"alpha","harness":"claude","dir":"/srv/widget","text":"ahoy","autopilot":true,` + fields + `}`
+			rec := bd.send(t, http.MethodPost, launchPath(bID), body, server.MergeTokenHeader, mergeToken)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("answered %d %.200s, want the station's 201", rec.Code, rec.Body)
+			}
+			wantForwardedWith(t, b, "beta", launcher.MergeCheckedQuery+"=1")
+			if got := <-tokens; got != "" {
+				t.Errorf("the station got the merge token %q, want none", got)
+			}
+		})
+	}
+}
+
+// The forwarded body carries auto_merge true under the key the caller spelled.
+func TestACrossingLaunchWithAutoMergeForwardsItTurnedOn(t *testing.T) {
 	t.Parallel()
 	b := launched(t)
-	bd := launchBoard(t, b, linkedToBarnacle())
-	if rec := bd.launch(t, map[string]any{"auto_merge": false}); rec.Code != http.StatusCreated {
+	bd := launchBoard(t, b, linkedToBarnacle(), wantsMergeToken)
+	rec := bd.launch(t, map[string]any{"autopilot": true, "auto_merge": true}, server.MergeTokenHeader, mergeToken)
+	if rec.Code != http.StatusCreated {
 		t.Fatalf("answered %d %.200s, want the station's 201", rec.Code, rec.Body)
 	}
-	wantForwarded(t, b, "beta")
+	var got map[string]any
+	if err := json.Unmarshal([]byte(b.one(t).body), &got); err != nil || got["auto_merge"] != true || got["autopilot"] != true {
+		t.Errorf("the station got %v (%v), want auto_merge and autopilot true", got, err)
+	}
+}
+
+func TestACrossingLaunchWithoutAutoMergeNeedsNoMergeToken(t *testing.T) {
+	t.Parallel()
+	for name, extra := range map[string]map[string]any{
+		"no field":           {"autopilot": true},
+		"switched off":       {"autopilot": true, "auto_merge": false},
+		"every spelling off": {"autopilot": true, "auto_merge": false, "AUTO_MERGE": false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := launched(t)
+			bd := launchBoard(t, b, linkedToBarnacle(), wantsMergeToken)
+			if rec := bd.launch(t, extra); rec.Code != http.StatusCreated {
+				t.Fatalf("answered %d %.200s, want the station's 201", rec.Code, rec.Body)
+			}
+			wantForwarded(t, b, "beta")
+		})
+	}
 }
 
 func TestALaunchWithAutoMergeOnThisStationIsLeftToItsOwnGuard(t *testing.T) {

@@ -33,6 +33,9 @@ import (
 // FleetLaunchQuery marks a launch a paired station relays in this station's own fleet, so an order it names is this station's.
 const FleetLaunchQuery = "fleet_launch"
 
+// MergeCheckedQuery marks a launch with auto_merge that a paired station relays after checking its engineer's merge token; the owner trusts it only with this mark, since an older station relays the field unchecked.
+const MergeCheckedQuery = "merge_checked"
+
 // SentOrder is an order as its station sends it to the station that runs it.
 type SentOrder struct {
 	Text  string `json:"text"`

@@ -142,6 +142,12 @@ func calledOnce(t *testing.T, s *station) {
 // wantForwarded checks the one launch the station got, and that it named the station's fleet.
 func wantForwarded(t *testing.T, b *station, fleet string) {
 	t.Helper()
+	wantForwardedWith(t, b, fleet, "")
+}
+
+// wantForwardedWith is wantForwarded for a call that carries query.
+func wantForwardedWith(t *testing.T, b *station, fleet, query string) {
+	t.Helper()
 	if len(b.calls) == 0 {
 		t.Error("the station was not called")
 		return
@@ -152,8 +158,8 @@ func wantForwarded(t *testing.T, b *station, fleet string) {
 		t.Fatalf("the station got %q, want a JSON object", got.body)
 	}
 	if got.method != http.MethodPost || got.path != "/api/v1/ships" || got.authorization != "Bearer "+boardToken ||
-		got.cookie != "" || got.contentType != "application/json" {
-		t.Errorf("the station got %+v, want a POST of /api/v1/ships with its token alone", got)
+		got.cookie != "" || got.contentType != "application/json" || got.query != query {
+		t.Errorf("the station got %+v, want a POST of /api/v1/ships with its token alone and query %q", got, query)
 	}
 	for k, want := range map[string]string{"fleet": fleet, "harness": "claude", "dir": "/srv/widget", "text": "ahoy"} {
 		if body[k] != want {

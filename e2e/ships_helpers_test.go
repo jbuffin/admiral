@@ -406,6 +406,7 @@ type shipJSON struct {
 	PolledAt   string   `json:"polled_at"`
 	Stale      bool     `json:"stale"`
 	StopSince  string   `json:"stop_since"`
+	AutoMerge  bool     `json:"auto_merge"`
 
 	// Drafting is set on a drafting ship whose campaign is not followed yet; DraftingNotice says why a ref it wrote was not.
 	Drafting       bool   `json:"drafting"`

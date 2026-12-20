@@ -342,7 +342,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       model,
       effort: effortNow,
       autopilot: autopilot && autopilotReady,
-      autoMerge: !away && autoMerge,
+      autoMerge: autopilot && autopilotReady && autoMerge,
       resources: held,
       source: order?.source,
       orderId: order?.id,
@@ -515,14 +515,12 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
             </span>
           </label>
           {farDock && !autopilotReady ? <p class="note">{farDock.autopilot_reason}</p> : null}
-          {away ? null : (
-            <label class="check">
-              <input type="checkbox" checked={autoMerge} disabled={!autopilot} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
-              <span>
-                Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it and checks pass</span>
-              </span>
-            </label>
-          )}
+          <label class="check">
+            <input type="checkbox" checked={autoMerge} disabled={!(autopilot && autopilotReady)} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
+            <span>
+              Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it and checks pass</span>
+            </span>
+          </label>
           </>
           )}
           {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this ${order?.pr ? 'PR' : 'issue'}.` : error}</p> : null}
