@@ -128,6 +128,7 @@ func TestAnActorReachesOnlyTheRoutesAdmiralBotMayCall(t *testing.T) {
 			{"POST", "/inbox/p-1/i-1/answer", `{}`},
 			{"POST", "/ships/p-1/stop", ""},
 			{"POST", "/ships/p-1/dismiss", ""},
+			{"PUT", "/ships/p-1/auto-merge", `{"on":true}`},
 			{"POST", "/chat/campaign-commitments", `{"reference":"acme/widgets#20"}`},
 		} {
 			r := newRig(t)
@@ -208,6 +209,8 @@ func TestAnActorTouchingAnotherFleetIsRefusedByNamingIt(t *testing.T) {
 	for _, c := range []struct{ method, target, body string }{
 		{"POST", "/api/ships/w-1/stop", ""},
 		{"POST", "/api/ships/w-1/dismiss", ""},
+		{"PUT", "/api/ships/w-1/auto-merge", `{"on":true}`},
+		{"PUT", "/api/v1/ships/w-1/auto-merge", `{"on":true}`},
 		{"GET", "/api/ships/w-1/conversation", ""},
 		{"POST", "/api/inbox/w-1/i-1/answer", `{}`},
 		{"POST", "/api/ships", `{"fleet":"work"}`},

@@ -223,7 +223,7 @@ func TestAMalformedLineDoesNotKillTheServer(t *testing.T) {
 var wantTools = []string{
 	"add_order", "answer_item", "answer_stop", "ask_question", "commodore_status", "dismiss_ship", "draft_campaign", "draft_routine", "fix_commodore", "get_drafting_skill", "get_standing_orders", "hold_fire_on", "launch_ship", "list_campaigns", "list_cloneable_repos",
 	"list_crew", "list_docks", "list_inbox", "list_repos", "list_routines", "list_ships", "list_skills", "list_sources", "make_commitment", "message_ship", "next_prompt", "read_campaign", "read_conversation", "read_findings", "read_hold_fire", "read_outcomes",
-	"save_note", "stop_ship", "turn_routine_off", "wake_ship", "work_on_campaign",
+	"save_note", "set_ship_auto_merge", "stop_ship", "turn_routine_off", "wake_ship", "work_on_campaign",
 }
 
 func TestToolsListNamesEveryToolWithAnInputSchemaAndNoMore(t *testing.T) {
