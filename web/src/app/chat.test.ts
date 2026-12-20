@@ -200,9 +200,13 @@ describe('a commitment card', () => {
     expect(others).not.toContain(v.eyebrow);
   });
 
-  it("has no settings link on another station's fleet", () => {
-    const there = commitmentCardView(itemOf('aged'), { station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'harbor' });
-    expect(there.settingsHref).toBe('');
+  it("links an aged card on another station's fleet to that fleet's AdmiralBot page, not this station's", () => {
+    const station = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+    const there = commitmentCardView(itemOf('aged'), { station, key: 'harbor' }).settingsHref;
+    expect(there).toMatch(/^\/app\/preferences\/.*admiralbot$/);
+    expect(decodeURIComponent(there)).toContain(`${station}:harbor`);
+    expect(there).not.toBe(chatSettingsPath('harbor'));
+    expect(commitmentCardView(itemOf('launched'), { station, key: 'harbor' }).settingsHref).toBe('');
   });
 
   it('points an aged card to the fleet\'s AdmiralBot page, where Cancel is, and no other outcome', () => {

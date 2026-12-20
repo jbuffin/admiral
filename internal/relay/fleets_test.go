@@ -63,6 +63,7 @@ func fleetCalls() []fleetCall {
 		post("moored/refresh"),
 		put("sources/gh/orders/o1"), del("sources/gh/orders/o1"),
 		get("config"), get("fleets/their-work/repos"),
+		put("fleets/their-work"), put("default-fleet"),
 
 		get("fleets/their-work/crew"), get("fleets/their-work/crew/skills"), post("fleets/their-work/crew/draft"),
 		post("fleets/their-work/crew/members"), put("fleets/their-work/crew/members/ada"), del("fleets/their-work/crew/members/ada"),
@@ -238,10 +239,8 @@ func TestARouteOutsideTheFleetTableNeverReachesTheStation(t *testing.T) {
 	}
 	b.one(t)
 	for _, c := range []fleetCall{
-		{http.MethodPut, "fleets/their-work", `{}`},
 		{http.MethodPost, "sources", `{}`},
 		{http.MethodPut, "sources/gh/settings", `{}`},
-		{http.MethodPut, "default-fleet", `{}`},
 		{http.MethodPut, "campaigns/order", `{}`},
 		{http.MethodPost, "fleets/their-work/campaign-drafts", `{}`},
 		{http.MethodPost, "chat/questions", `{}`},

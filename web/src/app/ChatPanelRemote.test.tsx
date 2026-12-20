@@ -28,17 +28,15 @@ async function show(url: string, { phone = false, offline = undefined as Record<
 }
 const remote = `/app/chat?fleet=${AWAY}`;
 
-test.each([
-  ['its config cannot be read', (server: ReturnType<typeof stubServer>) => delete server.configs[STUDIO]],
-  ['its chat is off', (server: ReturnType<typeof stubServer>) => (server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { chat: chatOff })])],
-])('disables AdmiralBot settings on a remote fleet when %s', async (_, setup) => {
-  const page = await show(remote, { setup });
+test("opens AdmiralBot settings on a remote fleet's own Preferences when its chat is off", async () => {
+  const page = await show(remote, { setup: (server) => (server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { chat: chatOff })]) });
   await heading('Far harbor');
-  await vi.waitFor(() => expect(isDisabled(control('AdmiralBot settings'))).toBe(true));
+  await vi.waitFor(() => expect(isDisabled(control('AdmiralBot settings'))).toBe(false));
   fireEvent.click(control('AdmiralBot settings'));
-  await reason();
-  expect(page.router.loc.value.path).toBe('/app/chat');
-  for (const line of document.querySelectorAll('.chat-off p')) expect(line.textContent?.trim()).not.toBe('');
+  await vi.waitFor(() => expect(page.router.loc.value.path).toMatch(/^\/app\/preferences\//));
+  expect(page.router.loc.value.path).toContain(STUDIO);
+  expect(page.router.loc.value.path).toMatch(/admiralbot$/);
+  expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
 });
 
 test("disables Open terminal on a remote fleet's chat", async () => {
@@ -90,22 +88,19 @@ const at = '2026-01-02T03:04:05Z';
 const session = (...messages: unknown[]) => ({ fleet: 'zulu', running: true, state: 'idle', questions: [], messages });
 const aged = { id: 'm1', kind: 'commitment', text: 'ferry the quartz', at, card: { commitment: 'c1', outcome: 'aged' } };
 
-test.each([
-  ['online', true],
-  ['offline', false],
-])("shows Review in Preferences off on an aged commitment of another station's chat that is %s", async (_, online) => {
+test("opens Review in Preferences on an aged commitment of another station's chat on that fleet's AdmiralBot page", async () => {
   const page = await show(remote, {
     setup: (server) => {
-      server.stations = [studio({ online })];
       server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(aged);
     },
   });
   const review = await screen.findByText('Review in Preferences');
   const el = review.closest('a, button') as HTMLElement;
-  expect(isDisabled(el)).toBe(true);
+  expect(isDisabled(el)).toBe(false);
   fireEvent.click(el);
-  await reason();
-  expect(page.router.loc.value.path).toBe('/app/chat');
+  await vi.waitFor(() => expect(page.router.loc.value.path).toMatch(/^\/app\/preferences\//));
+  expect(page.router.loc.value.path).toContain(STUDIO);
+  expect(page.router.loc.value.path).toMatch(/admiralbot$/);
 });
 
 test("Stop on a launch card in another station's chat stops that station's ship", async () => {

@@ -47,6 +47,15 @@ export const studio = (extra: Record<string, unknown> = {}) =>
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+const merge = (into: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> => {
+  const out = { ...into };
+  for (const [k, v] of Object.entries(patch)) {
+    const old = out[k];
+    out[k] = v && typeof v === 'object' && !Array.isArray(v) && old && typeof old === 'object' ? merge(old as Record<string, unknown>, v as Record<string, unknown>) : v;
+  }
+  return out;
+};
+
 const deferred = () => {
   let release!: () => void;
   const promise = new Promise<void>((r) => (release = r));
@@ -62,6 +71,12 @@ export function stubServer() {
     stationsFail: false,
     /** Each station's relayed config; one not here answers 502, as an offline station's does. */
     configs: {} as Record<string, unknown[]>,
+    /** Each station's default fleet; one not here has none picked. */
+    defaults: {} as Record<string, string>,
+    /** The body of every PUT, by "PUT /path". */
+    puts: {} as Record<string, unknown[]>,
+    /** A PUT path the stub refuses, with its status and error. */
+    refuse: {} as Record<string, { status: number; error: string }>,
     holds: {} as Record<string, Promise<void>>,
     /** Bodies for paths the stub does not answer itself. */
     answers: {} as Record<string, unknown>,
@@ -77,13 +92,26 @@ export function stubServer() {
     const path = new URL(String(input), 'http://admiral.test').pathname;
     server.sent.push(`${init.method ?? 'GET'} ${path}`);
     await server.holds[path];
+    const view = (id: string) => ({ fleets: server.configs[id], default_fleet: server.defaults[id] ?? '', default_fleet_fallback: !server.defaults[id] });
+    const put = init.method === 'PUT' ? /^\/api\/v1\/stations\/([0-9a-f]{32})\/(fleets\/[^/]+|default-fleet)$/.exec(path) : null;
+    if (put) {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      (server.puts[`PUT ${path}`] ??= []).push(body);
+      const [, id, route] = put;
+      const refused = server.refuse[path];
+      if (refused) return json({ error: refused.error }, refused.status);
+      if (!server.configs[id]) return json({}, 502);
+      if (route === 'default-fleet') server.defaults[id] = String(body.fleet);
+      else server.configs[id] = server.configs[id].map((f) => ((f as { key: string }).key === route.slice('fleets/'.length) ? merge(f as Record<string, unknown>, body) : f));
+      return json(view(id));
+    }
     if (path in server.answers) return json(server.answers[path]);
     if (path === '/api/v1/version') return json({ station: { id: SELF, name: 'MacBook Pro' } });
     if (path === '/api/v1/stations') return server.stationsFail ? json({}, 500) : json({ self: { id: SELF, name: 'MacBook Pro' }, stations: server.stations });
     if (path === '/api/v1/ships') return json([]);
     if (path === '/api/v1/config') return json({ fleets: server.local, default_fleet: 'alpha', default_fleet_fallback: true });
     const relayed = /^\/api\/v1\/stations\/([0-9a-f]{32})\/config$/.exec(path);
-    if (relayed) return server.configs[relayed[1]] ? json({ fleets: server.configs[relayed[1]], default_fleet: '', default_fleet_fallback: true }) : json({}, 502);
+    if (relayed) return server.configs[relayed[1]] ? json(view(relayed[1])) : json({}, 502);
     if (path.endsWith('/session')) return json({ fleet: 'zulu', running: true, state: 'idle', questions: [], messages: [] });
     return json({}, 404);
   });
