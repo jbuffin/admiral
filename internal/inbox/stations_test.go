@@ -164,7 +164,7 @@ func TestStationsTheClassicUIAndTheRouteGetLocalItemsNamingNoStation(t *testing.
 	}
 }
 
-func TestAStationIsNotSentAdmiralsOwnItems(t *testing.T) {
+func TestAStationIsSentAdmiralsOwnItemsToo(t *testing.T) {
 	v := newStationInbox(t)
 	v.local("mine", 0)
 	writeItem(t, shipDir(t, v.home, inbox.AdmiralSession), "ours.json", question("ours", "2026-10-22T10:00:00Z"))
@@ -172,8 +172,8 @@ func TestAStationIsNotSentAdmiralsOwnItems(t *testing.T) {
 	if _, got := nextInbox(t, v.dial("/ws/v1", nil)); len(got) != 2 {
 		t.Fatalf("a window was sent %q, want both items", got)
 	}
-	if _, got := nextInbox(t, v.dial("/ws/v1", http.Header{"X-Test-Station": {otherStation}})); !slices.Equal(got, []string{"-/mine"}) {
-		t.Errorf("a station was sent %q, want only the ship's item", got)
+	if _, got := nextInbox(t, v.dial("/ws/v1", http.Header{"X-Test-Station": {otherStation}})); !slices.Equal(got, []string{"-/mine", "-/ours"}) {
+		t.Errorf("a station was sent %q, want the ship's item and Admiral's own", got)
 	}
 }
 

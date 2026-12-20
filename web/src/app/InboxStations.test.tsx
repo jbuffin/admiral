@@ -96,6 +96,14 @@ test('removing another station’s item posts to that station, and its folded ro
   await waitFor(() => expect(folded()).toContain('Studio'));
 });
 
+test('an Admiral-made item relayed from another station is listed with its station and opens its own Peek', async () => {
+  const item = { version: 1, station: STUDIO, session: '_admiral', id: 'rp-far', kind: 'routine_proposal', created: '2026-11-01T10:00:00Z', title: 'Far sweep wants to run' } as unknown as InboxItem;
+  await open('/app/inbox', [], [item]);
+  const row = screen.getByRole('link', { name: /Far sweep wants to run/ });
+  expect(row.textContent).toContain('Studio');
+  expect(row.getAttribute('href')).toBe(`/app/stations/${STUDIO}/inbox/_admiral/item/rp-far`);
+});
+
 test('another station’s stop is listed with its station, and a message from its Peek goes there', async () => {
   const path = `${relayed}/ships/s-stop/messages`;
   const server = await open('/app/inbox', [stop(STUDIO, 's-stop', 'Faraway')], [], { [path]: {} });

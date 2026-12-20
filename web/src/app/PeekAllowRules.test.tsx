@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Entry } from './inbox';
+import type { Entry, InboxItem } from './inbox';
 import { lockedBy } from './itemActions';
 import { AllowRulesBody } from './PeekAllowRules';
 import { Failure, useActing } from './PeekItem';
 import { thisStation } from './shipAddress';
+import { inboxItems } from './shipsLink';
 import { SELF, STUDIO } from './testStations';
 
 beforeEach(() => {
@@ -12,6 +13,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   thisStation.value = '';
+  inboxItems.value = [];
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -216,16 +218,19 @@ test('a refused card set reloads the item, keeps the decisions of cards still th
   expect(posts[1]).toEqual({ cards: { c1: { decision: 'add' }, c2: { decision: 'skip' } } });
 });
 
-test("a refused card set of another station's proposal shows the error and does not read this station's Inbox", async () => {
+test("a refused card set of another station's proposal shows its new card from the pushed feed, not this station's Inbox", async () => {
   const sent = serve(() => new Response(JSON.stringify({ error: 'card c2 has no decision' }), { status: 400 }));
   const e = { ...entry('ar-10', [claude('c1')]), station: STUDIO } as Entry;
+  const held = (station: string | undefined, cards: unknown[]) => ({ ...e.item, session: '_admiral', station, allow_rules: { fleet: 'zulu', cards } }) as unknown as InboxItem;
+  // This station holds an item of the same id that must not be read for it.
+  inboxItems.value = [held(undefined, [claude('x1')]), held(STUDIO, [claude('c1'), claude('c2', { rule: 'Bash(ls:*)' })])];
   render(<Proposal e={e} fold={vi.fn()} />);
   press('Add', card(1));
   fireEvent.click(send());
-  expect((await screen.findByRole('alert')).textContent).toContain('card c2 has no decision');
-  // The next render runs what the error queued before it.
-  press('Skip', card(1));
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  await screen.findByRole('status');
+  expect(screen.getByText('1 of 2 decided')).toBeTruthy();
+  expect(card(2)).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(sent.map((s) => s.path).filter((p) => p === '/api/v1/inbox')).toEqual([]);
 });
 

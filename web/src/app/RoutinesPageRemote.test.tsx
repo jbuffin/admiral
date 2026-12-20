@@ -65,4 +65,27 @@ describe("a run of another station's routine", () => {
     expect(link.getAttribute('href')).toMatch(new RegExp(`^/app/stations/${STUDIO}/ships/calm-otter(\\?|$)`));
     expect(screen.queryByText(/Nearby/)).toBeNull();
   });
+
+  describe('a proposal it made', () => {
+    const proposed = { id: 'run-2', at: '2026-01-02T03:04:05Z', routine: 'r1', outcome: 'proposed', tier: 'propose' };
+    const held = (station?: string) => ({ id: 'event-run-2', session: '_admiral', kind: 'event_proposal', station }) as never;
+
+    test("links to the item on that station, which this station's item of the same id doesn't hide", async () => {
+      const { server, ...page } = await show();
+      server.answers[`${ROUTINES}/r1/runs`] = { runs: [proposed] };
+      page.link.inboxItems.value = [held(), held(STUDIO)];
+      page.router.go('/app/routines/r1', `?fleet=${AWAY}`);
+      const link = await screen.findByRole('link', { name: 'Open the proposal' });
+      expect(link.getAttribute('href')).toMatch(new RegExp(`^/app/stations/${STUDIO}/inbox/_admiral/item/event-run-2(\\?|$)`));
+    });
+
+    test("has no link while only this station's Inbox holds an item of that id", async () => {
+      const { server, ...page } = await show();
+      server.answers[`${ROUTINES}/r1/runs`] = { runs: [proposed] };
+      page.link.inboxItems.value = [held()];
+      page.router.go('/app/routines/r1', `?fleet=${AWAY}`);
+      await screen.findByText(/proposal/i);
+      expect(screen.queryByRole('link', { name: 'Open the proposal' })).toBeNull();
+    });
+  });
 });

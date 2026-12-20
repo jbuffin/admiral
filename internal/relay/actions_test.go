@@ -130,6 +130,19 @@ var actionRoutes = []route{
 	{http.MethodPost, "inbox/saltpaw/q-1/findings"},
 	{http.MethodPost, "inbox/saltpaw/q-1/remove"},
 	{http.MethodPost, "inbox/_chat-saltpaw/q-1/remove"},
+	{http.MethodPost, "inbox/_admiral/n-1/answer"},
+	{http.MethodPost, "inbox/_admiral/n-1/remove"},
+	{http.MethodPost, "inbox/_admiral/n-1/crew-notes"},
+	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/note-1/dismiss"},
+	{http.MethodPost, "inbox/_admiral/n-1/consolidation"},
+	{http.MethodPost, "inbox/_admiral/n-1/crew-member"},
+	{http.MethodPost, "inbox/_admiral/n-1/mission"},
+	{http.MethodPost, "inbox/_admiral/n-1/allow-rules"},
+	{http.MethodPost, "inbox/_admiral/n-1/launch"},
+	{http.MethodPost, "inbox/_admiral/n-1/dismiss"},
+	{http.MethodPost, "inbox/_admiral/n-1/create"},
+	{http.MethodGet, "inbox/_admiral/n-1/event"},
+	{http.MethodGet, "inbox/_admiral/n-1/conversation"},
 }
 
 var mergeGuarded = []route{
@@ -201,14 +214,13 @@ func TestAMergingActionTheMergeGuardRefusesNeverReachesTheStation(t *testing.T) 
 func TestOnlyListedActionsAreForwarded(t *testing.T) {
 	t.Parallel()
 	for name, r := range map[string]route{
-		"an Admiral notice":      {http.MethodPost, "inbox/_admiral/q-1/answer"},
-		"removing a notice":      {http.MethodPost, "inbox/_admiral/q-1/remove"},
-		"a notice in capitals":   {http.MethodPost, "inbox/_ADMIRAL/q-1/remove"},
-		"the ship list":          {http.MethodGet, "ships"},
-		"the outcomes":           {http.MethodGet, "outcomes"},
-		"marking the Inbox seen": {http.MethodPost, "inbox/viewed"},
-		"a read sent as a write": {http.MethodPost, "ships/saltpaw/findings"},
-		"a write sent as a read": {http.MethodGet, "ships/saltpaw/stop"},
+		"a kind-specific route on a ship's item": {http.MethodPost, "inbox/saltpaw/q-1/no-such-action"},
+		"a ship-only route on Admiral's item":    {http.MethodPost, "inbox/_admiral/n-1/stop"},
+		"the ship list":                          {http.MethodGet, "ships"},
+		"the outcomes":                           {http.MethodGet, "outcomes"},
+		"marking the Inbox seen":                 {http.MethodPost, "inbox/viewed"},
+		"a read sent as a write":                 {http.MethodPost, "ships/saltpaw/findings"},
+		"a write sent as a read":                 {http.MethodGet, "ships/saltpaw/stop"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -223,10 +235,32 @@ func TestOnlyListedActionsAreForwarded(t *testing.T) {
 	}
 }
 
+func TestAShipRouteNamingAdmiralsOwnSessionIsRefused(t *testing.T) {
+	t.Parallel()
+	for name, r := range map[string]route{
+		"a ship action":          {http.MethodPost, "ships/_admiral/stop"},
+		"a ship read":            {http.MethodGet, "ships/_admiral/findings"},
+		"a ship in capitals":     {http.MethodGet, "ships/_ADMIRAL/pr"},
+		"a crew boat":            {http.MethodGet, "ships/_admiral/crew/x/conversation"},
+		"an item named _admiral": {http.MethodPost, "inbox/_admiral/_admiral/remove"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPeer(t, http.StatusOK, `{}`)
+			got := act(t, p.url, sent{method: r.method, path: under(aID, r.rest)})
+			if calls := p.got(); got.code != http.StatusNotFound || len(calls) != 0 || len(got.local) != 0 {
+				t.Errorf("answered %d %s (station %+v, local %+v), want 404 and nothing done", got.code, got.body, calls, got.local)
+			}
+		})
+	}
+}
+
 func TestAnActionForThisStationsOwnIDIsDoneHere(t *testing.T) {
 	t.Parallel()
 	for name, r := range map[string]route{
-		"an Inbox action": {http.MethodPost, "inbox/saltpaw/q-1/answer"},
+		"an Inbox action":                {http.MethodPost, "inbox/saltpaw/q-1/answer"},
+		"an Admiral-made item's action":  {http.MethodPost, "inbox/_admiral/n-1/launch"},
+		"an Admiral-made item's reading": {http.MethodGet, "inbox/_admiral/n-1/conversation"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -246,8 +280,9 @@ func TestAnActionForThisStationsOwnIDIsDoneHere(t *testing.T) {
 func TestAStationMayNotActThroughAnotherStation(t *testing.T) {
 	t.Parallel()
 	for name, path := range map[string]string{
-		"an Inbox action by own ID": under(selfID, "inbox/saltpaw/q-1/answer"),
-		"a merge with the token":    under(aID, "ships/saltpaw/merge"),
+		"an Inbox action by own ID":     under(selfID, "inbox/saltpaw/q-1/answer"),
+		"an Admiral-made item's launch": under(aID, "inbox/_admiral/n-1/launch"),
+		"a merge with the token":        under(aID, "ships/saltpaw/merge"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -303,6 +338,27 @@ func TestALargeAnswerFromTheStationArrivesWhole(t *testing.T) {
 	got := act(t, p.url, sent{method: http.MethodGet, path: under(aID, "ships/saltpaw/pr")})
 	if got.code != http.StatusOK || got.body != answer {
 		t.Errorf("answered %d with %d bytes, want 200 with all %d", got.code, len(got.body), len(answer))
+	}
+}
+
+func TestADraftingEndedConversationPageArrivesWholeAndOtherAnswersAreCapped(t *testing.T) {
+	t.Parallel()
+	page := `{"body":"` + strings.Repeat("a", 200<<10) + `"}`
+	for name, c := range map[string]struct {
+		rest string
+		code int
+	}{
+		"a conversation page": {"inbox/_admiral/n-1/conversation", http.StatusOK},
+		"an event":            {"inbox/_admiral/n-1/event", http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPeer(t, http.StatusOK, page)
+			got := act(t, p.url, sent{method: http.MethodGet, path: under(aID, c.rest)})
+			if got.code != c.code || (c.code == http.StatusOK && got.body != page) {
+				t.Errorf("answered %d with %d bytes, want %d", got.code, len(got.body), c.code)
+			}
+		})
 	}
 }
 
