@@ -374,6 +374,10 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		s.launchRequest(w, r, req)
 		return
 	}
+	if req.Drafting || req.Scout {
+		writeError(w, http.StatusBadRequest, "auto_merge: a drafting ship or a scout opens no pull request of its own to merge")
+		return
+	}
 	if !req.Autopilot {
 		writeError(w, http.StatusBadRequest, "auto_merge needs autopilot")
 		return
@@ -383,7 +387,11 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		s.launchRequest(w, r, req)
 		return
 	}
-	// only the merge token turns auto-merge on, as it alone merges
+	// AdmiralBot's request turns it on for its fleet's launch as for a campaign's; anyone else needs the merge token, as it alone merges
+	if _, ok := actor.FleetOf(r.Context()); ok {
+		s.launchRequest(w, r, req)
+		return
+	}
 	s.mergeGuarded(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.launchRequest(w, r, req) })).ServeHTTP(w, r)
 }
 

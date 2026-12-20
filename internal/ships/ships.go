@@ -601,7 +601,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/outcomes", s.serveOutcomes)
 	mux.HandleFunc("GET /api/ships/{session}/findings", s.serveFindings)
 	mux.Handle("POST /api/ships/{session}/merge", s.stationOrGuarded(http.HandlerFunc(s.serveMerge)))
-	mux.Handle("PUT /api/ships/{session}/auto-merge", s.stationOrGuarded(http.HandlerFunc(s.serveAutoMerge)))
+	mux.Handle("PUT /api/ships/{session}/auto-merge", s.autoMergeSwitch(http.HandlerFunc(s.serveAutoMerge)))
 	mux.Handle("POST /api/ships/{session}/update-branch", s.stationOrGuarded(http.HandlerFunc(s.serveUpdateBranch)))
 	mux.Handle("POST /api/ships/{session}/ready-for-review", s.stationOrGuarded(http.HandlerFunc(s.serveReadyForReview)))
 	mux.HandleFunc("GET /api/ships/{session}/stack", s.serveStackShape)
@@ -631,6 +631,18 @@ func (s *Service) stationOrGuarded(h http.Handler) http.Handler {
 			return
 		}
 		guarded.ServeHTTP(w, r)
+	})
+}
+
+// autoMergeSwitch also takes AdmiralBot's request without the merge token: the guard fenced it to its fleet's ships.
+func (s *Service) autoMergeSwitch(h http.Handler) http.Handler {
+	other := s.stationOrGuarded(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := actor.FleetOf(r.Context()); ok {
+			h.ServeHTTP(w, r)
+			return
+		}
+		other.ServeHTTP(w, r)
 	})
 }
 
