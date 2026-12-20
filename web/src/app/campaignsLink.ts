@@ -2,10 +2,11 @@ import { computed, effect, signal, untracked } from '@preact/signals';
 import { call, fetchCampaigns, followCampaign } from './api';
 import type { Campaign } from './campaign';
 import { activeFleetAddress, rememberFleet } from './fleets';
-import { refIn, type FleetAddress } from './fleetAddress';
+import { onStation, refIn, type FleetAddress } from './fleetAddress';
 import { campaignPath, go } from './router';
 import { otherStation } from './shipAddress';
 import { offlineStation, ships } from './shipsLink';
+import { needsUpdateReason, stationName } from './stations';
 
 export const campaignList = signal<Campaign[]>([]);
 // Other stations whose campaigns have been read, so an unread list isn't called empty.
@@ -64,26 +65,28 @@ export async function refreshCampaigns() {
   await Promise.all([readHere(), station && !offlineStation(station) ? readThere(station) : undefined]);
 }
 
-/** Shows the campaigns with these ids in this order at once and saves it, as the server does: in the slots they already hold. Answers the refusal, or null. */
-export async function reorderCampaigns(wanted: string[]): Promise<string | null> {
-  const here = campaignList.value.filter((c) => !c.station);
+/** Shows the campaigns with these ids in this order at once and saves it on their station, as the server does: in the slots they already hold. Answers the refusal, or null. */
+export async function reorderCampaigns(wanted: string[], station?: string): Promise<string | null> {
+  const here = campaignList.value.filter((c) => c.station === station);
   const byId = new Map(here.map((c) => [c.id, c]));
   // A campaign that ended or left during a drag is not sent.
   const ids = wanted.filter((id) => byId.has(id) && !byId.get(id)!.ended);
   let next = 0;
-  keep(undefined, here.map((c) => (ids.includes(c.id) ? byId.get(ids[next++]!)! : c)));
+  keep(station, here.map((c) => (ids.includes(c.id) ? byId.get(ids[next++]!)! : c)));
   writes++;
   unanswered++;
+  // A read that began before this order can't put the old one back.
+  if (station) applied.set(station, ++reads);
   // One at a time, so the server ends on the last order sent.
-  const sent = sending.then(() => call<{ campaigns: Campaign[] }>('PUT', '/campaigns/order', { ids }));
+  const sent = sending.then(() => call<{ campaigns: Campaign[] }>('PUT', onStation(station, '/campaigns/order'), { ids }));
   sending = sent;
   const r = await sent;
   unanswered--;
   if (!r.ok) {
     await refreshCampaigns();
-    return r.error;
+    return station && r.status === 404 ? needsUpdateReason(stationName(station)) : r.error;
   }
-  if (sending === sent) keep(undefined, r.data.campaigns);
+  if (sending === sent) keep(station, r.data.campaigns);
   return null;
 }
 

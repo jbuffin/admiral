@@ -96,6 +96,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "campaigns/create", maxAnswer: maxTree, slow: true},
 	{method: http.MethodPost, name: "campaigns/{id}/launch", slow: true},
 	{method: http.MethodPost, name: "campaigns/{id}/unfollow", maxAnswer: maxTree},
+	{method: http.MethodPut, name: "campaigns/order", maxAnswer: maxTree},
 	{method: http.MethodPut, name: "campaigns/{id}/max-ships", maxAnswer: maxTree},
 	{method: http.MethodPut, name: "campaigns/{id}/override", maxAnswer: maxTree},
 	{method: http.MethodPut, name: "campaigns/{id}/work-repo", maxAnswer: maxTree},
