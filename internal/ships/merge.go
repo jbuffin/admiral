@@ -210,7 +210,7 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 		s.RefreshMoored() // it may have merged
 		return refuseQuietly(http.StatusGatewayTimeout, err.Error())
 	case err != nil:
-		s.forgetMergeMethods(rec.Fleet, repo) // a repo that stopped allowing the method is learned again
+		s.forgetMergeMethods(rec.Fleet, repo, method) // a repo that stopped allowing the method is learned again
 		what := "pull request " + number
 		if stacked {
 			what = "stack " + strconv.Itoa(stackNumber)

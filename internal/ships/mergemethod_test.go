@@ -44,7 +44,7 @@ func newMethodRig(t *testing.T, mergeMethods string) *methodRig {
 	}
 	t.Cleanup(cfg.Close)
 	f.s.Launcher.Config = cfg.Current
-	f.s.SetMergeMethod = cfg.SetMergeMethod
+	f.s.SaveMergeMethod = cfg.SetMergeMethod
 	t.Cleanup(f.s.landings.Wait)
 	return &methodRig{mooredFixture: f, g: g, cfg: cfg}
 }
@@ -88,27 +88,28 @@ func TestAShipAndItsMergeActUseTheSavedMethodOnlyWhenTheRepoAllowsIt(t *testing.
 	for name, c := range map[string]struct {
 		saved   string   // merge_methods in the fleet's config
 		allowed []string // what GitHub allows
+		def     string   // GitHub's default
 		want    string   // the method the ship shows and the Merge act runs
 	}{
-		"saved and allowed":               {`{"acme/widgets":"squash"}`, []string{"merge", "squash"}, "squash"},
-		"saved but not allowed":           {`{"acme/widgets":"rebase"}`, []string{"merge", "squash"}, "merge"},
-		"nothing saved":                   {``, []string{"merge", "squash"}, "merge"},
-		"saved for another repo":          {`{"acme/gadgets":"squash"}`, []string{"merge", "squash"}, "merge"},
-		"saved in another case":           {`{"ACME/Widgets":"squash"}`, []string{"merge", "squash", "rebase"}, "squash"},
-		"saved, allowed, rebase vs merge": {`{"acme/widgets":"rebase"}`, []string{"merge", "squash", "rebase"}, "rebase"},
+		"saved and allowed":               {`{"acme/widgets":"squash"}`, []string{"merge", "squash"}, "merge", "squash"},
+		"saved but not allowed":           {`{"acme/widgets":"rebase"}`, []string{"merge", "squash"}, "squash", "squash"},
+		"nothing saved":                   {``, []string{"merge", "squash"}, "merge", "merge"},
+		"saved for another repo":          {`{"acme/gadgets":"squash"}`, []string{"merge", "squash"}, "merge", "merge"},
+		"saved in another case":           {`{"ACME/Widgets":"squash"}`, []string{"merge", "squash", "rebase"}, "merge", "squash"},
+		"saved, allowed, rebase vs merge": {`{"acme/widgets":"rebase"}`, []string{"merge", "squash", "rebase"}, "merge", "rebase"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newMethodRig(t, c.saved)
-			r.g.setMethods("merge", c.allowed...)
+			r.g.setMethods(c.def, c.allowed...)
 			session := r.polled(t, "Nelson", prSeven)
 
 			sh := r.shipOf(t, "Nelson")
 			if sh.MergeMethod != c.want {
 				t.Errorf("ship merge_method = %q, want %q", sh.MergeMethod, c.want)
 			}
-			if !slices.Equal(sh.MergeMethods, c.allowed) || sh.MergeMethodDefault != "merge" {
-				t.Errorf("ship merge_methods = %v, merge_method_default = %q, want %v and merge", sh.MergeMethods, sh.MergeMethodDefault, c.allowed)
+			if !slices.Equal(sh.MergeMethods, c.allowed) || sh.MergeMethodDefault != c.def {
+				t.Errorf("ship merge_methods = %v, merge_method_default = %q, want %v and %s", sh.MergeMethods, sh.MergeMethodDefault, c.allowed, c.def)
 			}
 
 			rec := r.post("/api/ships/" + session + "/merge")
@@ -139,20 +140,39 @@ func TestAShipShowsNoMergeMethodsUntilTheyAreKnown(t *testing.T) {
 func TestAutoMergeLandsWithTheSavedMethod(t *testing.T) {
 	t.Parallel()
 	r := newMethodRig(t, `{"acme/widgets":"squash"}`)
-	session := r.moorAuto(t, "Nelson", "work", prSeven)
+	r.moorAuto(t, "Nelson", "work", prSeven)
 
 	r.s.PollMoored(context.Background())
+	r.s.landings.Wait()
 
-	waitUntil(t, "the poll's merge", func() bool { return len(r.g.mergeLog()) > 0 })
-	waitUntil(t, "the merge to finish", func() bool {
-		if !r.s.startMerge(session) {
-			return false
-		}
-		r.s.endMerge(session)
-		return true
-	})
 	if want := "pr " + prSeven + " squash"; !slices.Equal(r.g.mergeLog(), []string{want}) {
 		t.Errorf("auto-merge ran %q, want %q though GitHub's default is merge", r.g.mergeLog(), want)
+	}
+}
+
+func TestAnAutoMergeRefusedForItsMethodTriesAgainWithTheDefaultOnTheNextPoll(t *testing.T) {
+	t.Parallel()
+	r := newMethodRig(t, `{"acme/widgets":"squash"}`)
+	r.g.mu.Lock()
+	r.g.mergeErr = errors.New("Squash merges are not allowed on this repository.")
+	r.g.mu.Unlock()
+	r.moorAuto(t, "Nelson", "work", prSeven)
+
+	r.s.PollMoored(context.Background())
+	r.s.landings.Wait()
+	if want := "pr " + prSeven + " squash"; !slices.Equal(r.g.mergeLog(), []string{want}) {
+		t.Fatalf("first attempt ran %q, want %q", r.g.mergeLog(), want)
+	}
+
+	r.g.mu.Lock()
+	r.g.mergeErr = nil
+	r.g.mu.Unlock()
+	r.g.setMethods("merge", "merge") // the repo stopped allowing squash; the PR's own status has not changed
+	r.s.PollMoored(context.Background())
+	r.s.landings.Wait()
+	want := []string{"pr " + prSeven + " squash", "pr " + prSeven + " merge"}
+	if got := r.g.mergeLog(); !slices.Equal(got, want) {
+		t.Errorf("merges = %q, want the default method tried after the refusal: %q", got, want)
 	}
 }
 
@@ -212,8 +232,12 @@ func TestPUTMergeMethodRefusesAMethodTheRepoDoesNotAllow(t *testing.T) {
 
 	for _, body := range []string{`{"method":"rebase"}`, `{"method":"fast-forward"}`, `{"method":7}`, `not json`} {
 		rec := r.put(session, body)
-		if rec.Code < 400 || rec.Code >= 500 || strings.TrimSpace(rec.Body.String()) == "" {
-			t.Errorf("PUT %s = %d %s, want a 4xx with a reason", body, rec.Code, rec.Body)
+		want := http.StatusConflict
+		if !strings.Contains(body, "rebase") {
+			want = http.StatusBadRequest
+		}
+		if rec.Code != want || strings.TrimSpace(rec.Body.String()) == "" {
+			t.Errorf("PUT %s = %d %s, want %d with a reason", body, rec.Code, rec.Body, want)
 		}
 	}
 	if s := r.saved(t); len(s) != 0 {
@@ -225,8 +249,8 @@ func TestPUTMergeMethodRefusesAShipThatIsNotMoored(t *testing.T) {
 	t.Parallel()
 	r := newMethodRig(t, "")
 	rec := r.put("no-such-ship", `{"method":"squash"}`)
-	if rec.Code < 400 || rec.Code >= 500 {
-		t.Errorf("PUT for a ship that is not moored = %d %s, want a 4xx", rec.Code, rec.Body)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("PUT for a ship that is not moored = %d %s, want 404", rec.Code, rec.Body)
 	}
 	if s := r.saved(t); len(s) != 0 {
 		t.Errorf("saved = %v, want none", s)

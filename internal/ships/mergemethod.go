@@ -2,6 +2,7 @@ package ships
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,7 +44,7 @@ func (s *Service) serveMergeMethod(w http.ResponseWriter, r *http.Request) {
 	if s.GitHub != nil {
 		gh = s.GitHub(rec.Fleet)
 	}
-	if gh == nil || s.SetMergeMethod == nil {
+	if gh == nil || s.SaveMergeMethod == nil {
 		writeError(w, http.StatusConflict, "the fleet has no GitHub source to read the repository's merge methods from")
 		return
 	}
@@ -58,10 +59,18 @@ func (s *Service) serveMergeMethod(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, repo+" does not allow "+method+" merges; it allows "+strings.Join(allowed, ", "))
 		return
 	}
-	if err := s.SetMergeMethod(rec.Fleet, repo, method); err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot save the merge method: "+err.Error())
+	if err := s.SaveMergeMethod(rec.Fleet, repo, method); err != nil {
+		switch {
+		case errors.Is(err, config.ErrConflict):
+			writeError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, config.ErrNoFleet):
+			writeError(w, http.StatusConflict, "fleet "+rec.Fleet+" is not in the config")
+		default:
+			writeError(w, http.StatusInternalServerError, "cannot save the merge method: "+err.Error())
+		}
 		return
 	}
+	s.retryAutoMerges(rec.Fleet, repo)
 	s.broadcast()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"merge_method":         effectiveMethod(s.Launcher.Config(), rec.Fleet, repo, rm),

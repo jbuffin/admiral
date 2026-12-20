@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/delay"
@@ -179,6 +180,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 				s.persistCarried(ctx, run.sess)
 			}
 		}
+		s.fetchMergeMethods(ctx, fleet, gh, byFleet[fleet]) // before the landings, so an auto-merge that a method refusal held back is tried this poll
 		campaigns := s.campaignSwitches(fleet)
 		for _, r := range byFleet[fleet] {
 			// Backfills a ship moored before the record was kept; before autoTargets, and whatever GitHub answered.
@@ -210,7 +212,6 @@ func (s *Service) PollMoored(ctx context.Context) {
 			}
 			s.decide(ctx, r, st, view)
 		}
-		s.fetchMergeMethods(ctx, fleet, gh, byFleet[fleet])
 	}
 	if changed {
 		s.broadcast()
@@ -527,7 +528,9 @@ func (s *Service) serveUnfollow(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusConflict, "ship "+session+" is "+status(sess, time.Now())+", and only a moored ship can stop following reviews")
 }
 
-func methodKey(fleet, nameWithOwner string) string { return fleet + "|" + nameWithOwner }
+func methodKey(fleet, nameWithOwner string) string {
+	return fleet + "|" + strings.ToLower(nameWithOwner)
+}
 
 // repoOfPRs is the repository of a record's PRs, the first one's.
 func repoOfPRs(prs []string) (string, bool) {
@@ -553,7 +556,15 @@ func (s *Service) fetchMergeMethods(ctx context.Context, fleet string, gh moor.G
 			continue
 		}
 		if def, allowed, err := gh.DefaultMergeMethod(ctx, repo); err == nil {
-			s.setMergeMethods(fleet, repo, repoMethods{def: def, allowed: allowed})
+			rm := repoMethods{def: def, allowed: allowed}
+			s.setMergeMethods(fleet, repo, rm)
+			s.mooredMu.Lock()
+			failed, wasFailed := s.failedMethods[methodKey(fleet, repo)]
+			delete(s.failedMethods, methodKey(fleet, repo))
+			s.mooredMu.Unlock()
+			if wasFailed && failed != effectiveMethod(s.Launcher.Config(), fleet, repo, rm) {
+				s.retryAutoMerges(fleet, repo)
+			}
 		}
 	}
 }
@@ -567,9 +578,24 @@ func (s *Service) setMergeMethods(fleet, repo string, rm repoMethods) {
 	s.mergeMethods[methodKey(fleet, repo)] = rm
 }
 
-// forgetMergeMethods drops what GitHub said of a repository, so the next poll asks again.
-func (s *Service) forgetMergeMethods(fleet, repo string) {
+// forgetMergeMethods drops what GitHub said of a repository, so the next poll asks again; failed is the method whose merge it refused.
+func (s *Service) forgetMergeMethods(fleet, repo, failed string) {
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	delete(s.mergeMethods, methodKey(fleet, repo))
+	if s.failedMethods == nil {
+		s.failedMethods = map[string]string{}
+	}
+	s.failedMethods[methodKey(fleet, repo)] = failed
+}
+
+// retryAutoMerges lets the poll try the auto-merges that failed under a method the repository now merges differently.
+func (s *Service) retryAutoMerges(fleet, repo string) {
+	s.mooredMu.Lock()
+	defer s.mooredMu.Unlock()
+	for _, r := range s.moored {
+		if got, ok := repoOfPRs(r.PRs); ok && r.Fleet == fleet && strings.EqualFold(got, repo) {
+			delete(s.autoFailed, r.Session)
+		}
+	}
 }

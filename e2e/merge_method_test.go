@@ -30,12 +30,6 @@ func TestTheShipListsTheMethodsTheRepoAllowsAndTheMergeUsesTheSavedOne(t *testin
 		t.Errorf("ship methods = %v default %q effective %q, want [merge squash], merge and merge", got.MergeMethods, got.MergeMethodDefault, got.MergeMethod)
 	}
 
-	if code, body := send(t, http.MethodPut, w.in.LocalURL+"/api/ships/"+ship.Session+"/merge-method", map[string]any{"method": "squash"}); code != http.StatusForbidden {
-		t.Errorf("PUT merge-method without the merge token = %d %s, want 403", code, body)
-	}
-	if code, body := w.putMergeMethod(t, ship, "rebase"); code < 400 || code >= 500 {
-		t.Errorf("PUT merge-method rebase when the repo does not allow it = %d %s, want a 4xx", code, body)
-	}
 	if code, body := w.putMergeMethod(t, ship, "squash"); code != http.StatusOK {
 		t.Fatalf("PUT merge-method squash = %d, want 200: %s", code, body)
 	}

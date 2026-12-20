@@ -151,8 +151,8 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 		t.Errorf("the relayed merge-method with no merge token = %d %s, want 403", code, body)
 	}
 	code, raw = through(t, http.MethodPut, methodPath, "", `{"method":"squash"}`, map[string]string{"X-Admiral-Merge-Token": wa.pageMergeToken(t)})
-	if code != http.StatusConflict && code != http.StatusBadRequest && code != http.StatusUnprocessableEntity {
-		t.Errorf("the relayed merge-method on a ship that is not moored = %d %s, want station B's own refusal", code, raw)
+	if code != http.StatusConflict || !strings.Contains(string(raw), "is not moored") {
+		t.Errorf("the relayed merge-method on a ship that is not moored = %d %s, want station B's 409 that the ship is not moored", code, raw)
 	}
 	socketShips(t, ships, "on station A", []string{idB + "/" + own.Session, idB + "/" + ship.Session}, func(m shipsMessage) bool {
 		for _, sh := range m.Ships {

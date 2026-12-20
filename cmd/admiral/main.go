@@ -959,7 +959,7 @@ func serve(args []string) error {
 	sourceService.StationOf = s.StationOf
 	chatService.MergeGuard = s.MergeGuard
 	chatService.StationOf = s.StationOf
-	shipService.SetMergeMethod = cfg.SetMergeMethod
+	shipService.SaveMergeMethod = cfg.SetMergeMethod
 	shipService.CampaignAutoMerge = func(fleet string) map[string]bool {
 		open, err := chatService.Notes().Commitments(fleet)
 		if err != nil {

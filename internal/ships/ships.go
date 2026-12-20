@@ -221,9 +221,9 @@ type Service struct {
 	MergeGuard func(http.Handler) http.Handler
 	// CampaignAutoMerge gives the ids of a fleet's open campaign commitments with auto-merge on; nil means none.
 	CampaignAutoMerge func(fleet string) map[string]bool
-	// SetMergeMethod saves a fleet's merge method for one repository; an empty method removes it. Nil refuses the route.
-	SetMergeMethod func(fleet, repo, method string) error
-	Orders         Orders
+	// SaveMergeMethod saves a fleet's merge method for one repository; an empty method removes it. Nil refuses the route.
+	SaveMergeMethod func(fleet, repo, method string) error
+	Orders          Orders
 	// OnChange must not block.
 	OnChange func()
 	// StationShips is the connected stations' ships, listed after this Admiral's own for every caller but a station.
@@ -376,11 +376,13 @@ type Service struct {
 	merging      map[string]bool        // by session: a merge is under way; under mooredMu
 	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
 	autoFailed map[string]map[string]moor.Status
-	autoLogged map[string]string // under mooredMu
-	autoMu     sync.Mutex        // orders a switch against a mooring
-	landings   sync.WaitGroup    // auto-merges under way
-	pollMu     sync.Mutex        // one poll at a time
-	wakeMu     sync.Mutex        // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
+	// failedMethods is, by fleet and repository, the method a merge failed with, until the next read of GitHub; under mooredMu
+	failedMethods map[string]string
+	autoLogged    map[string]string // under mooredMu
+	autoMu        sync.Mutex        // orders a switch against a mooring
+	landings      sync.WaitGroup    // auto-merges under way
+	pollMu        sync.Mutex        // one poll at a time
+	wakeMu        sync.Mutex        // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
 	// issueLocks holds the GitHub issues (by ClaimKey) with a launch under way, each with who holds it.
 	issueLocks map[string]string
 	chatLocks  map[string]string
