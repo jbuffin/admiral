@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
-import { MergeControl } from './PeekMerge';
+import { MergeControl, UpdateBranchControl } from './PeekMerge';
 import { loadStation } from './shipAddress';
 import { loadStations } from './stations';
 import { STUDIO, stubStations } from './testStations';
@@ -68,6 +68,32 @@ test('a merge the server answers 403 says Admiral restarted and offers Reload', 
   await waitFor(() => expect(onError).toHaveBeenLastCalledWith('Admiral restarted, reload to merge'));
 
   expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+});
+
+const remote = (session: string) => ({ ...ship(session), station: STUDIO }) as Ship;
+const POSTS = (calls: { path: string; method: string }[]) => calls.filter((c) => c.method === 'POST').map((c) => c.path);
+
+test("a merge on another station's ship asks that station for a poll, and not this one", async () => {
+  const calls = stub(() => new Response('{}', { status: 202 }));
+  const onMerged = vi.fn();
+  render(<MergeControl ship={remote('merge-far')} onMerged={onMerged} onError={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+  await waitFor(() => expect(onMerged).toHaveBeenCalledTimes(1));
+  expect(POSTS(calls)).toEqual([`/api/v1/stations/${STUDIO}/ships/merge-far/merge`, `/api/v1/stations/${STUDIO}/moored/refresh`]);
+});
+
+test("Update branch on another station's ship asks that station for a poll, and a local ship's asks this one", async () => {
+  const far = stub(() => new Response('{}', { status: 202 }));
+  const { unmount } = render(<UpdateBranchControl ship={remote('upd-far')} pr="https://github.com/acme/api/pull/8" onError={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Update branch' }));
+  await waitFor(() => expect(POSTS(far).at(-1)).toBe(`/api/v1/stations/${STUDIO}/moored/refresh`));
+  expect(POSTS(far)).not.toContain('/api/v1/moored/refresh');
+  unmount();
+
+  const near = stub(() => new Response('{}', { status: 202 }));
+  render(<UpdateBranchControl ship={ship('upd-near')} pr="https://github.com/acme/api/pull/8" onError={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Update branch' }));
+  await waitFor(() => expect(POSTS(near).at(-1)).toBe('/api/v1/moored/refresh'));
 });
 
 const TOKEN = 'fake-token-work-2';

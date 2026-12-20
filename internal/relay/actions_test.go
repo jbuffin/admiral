@@ -206,7 +206,6 @@ func TestOnlyListedActionsAreForwarded(t *testing.T) {
 		"a notice in capitals":   {http.MethodPost, "inbox/_ADMIRAL/q-1/remove"},
 		"the ship list":          {http.MethodGet, "ships"},
 		"the outcomes":           {http.MethodGet, "outcomes"},
-		"a moored refresh":       {http.MethodPost, "moored/refresh"},
 		"marking the Inbox seen": {http.MethodPost, "inbox/viewed"},
 		"a read sent as a write": {http.MethodPost, "ships/saltpaw/findings"},
 		"a write sent as a read": {http.MethodGet, "ships/saltpaw/stop"},
