@@ -537,7 +537,7 @@ func repoOfPRs(prs []string) (string, bool) {
 	return moor.RepoOf(prs[0])
 }
 
-// fetchMergeMethods asks GitHub once for each repository's default merge method; a failed ask is tried again by the next poll.
+// fetchMergeMethods asks GitHub once for each repository's default and allowed merge methods; a failed ask is tried again by the next poll.
 func (s *Service) fetchMergeMethods(ctx context.Context, fleet string, gh moor.GitHub, recs []moor.Record) {
 	asked := map[string]bool{}
 	for _, r := range recs {
@@ -552,17 +552,24 @@ func (s *Service) fetchMergeMethods(ctx context.Context, fleet string, gh moor.G
 		if known {
 			continue
 		}
-		if m, err := gh.DefaultMergeMethod(ctx, repo); err == nil {
-			s.setMergeMethod(fleet, repo, m)
+		if def, allowed, err := gh.DefaultMergeMethod(ctx, repo); err == nil {
+			s.setMergeMethods(fleet, repo, repoMethods{def: def, allowed: allowed})
 		}
 	}
 }
 
-func (s *Service) setMergeMethod(fleet, repo, method string) {
+func (s *Service) setMergeMethods(fleet, repo string, rm repoMethods) {
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	if s.mergeMethods == nil {
-		s.mergeMethods = map[string]string{}
+		s.mergeMethods = map[string]repoMethods{}
 	}
-	s.mergeMethods[methodKey(fleet, repo)] = method
+	s.mergeMethods[methodKey(fleet, repo)] = rm
+}
+
+// forgetMergeMethods drops what GitHub said of a repository, so the next poll asks again.
+func (s *Service) forgetMergeMethods(fleet, repo string) {
+	s.mooredMu.Lock()
+	defer s.mooredMu.Unlock()
+	delete(s.mergeMethods, methodKey(fleet, repo))
 }

@@ -18,42 +18,56 @@ import (
 // MergeTimeout is how long one merge may run before its result counts as unknown.
 var MergeTimeout = 2 * time.Minute
 
-// DefaultMergeMethod is the repository's default merge method as the viewer sees it: merge, squash or rebase.
-func (c *Client) DefaultMergeMethod(ctx context.Context, nameWithOwner string) (string, error) {
+// DefaultMergeMethod is the repository's default merge method as the viewer sees it (merge, squash or rebase), and the methods
+// the repository allows, in the order merge, squash, rebase.
+func (c *Client) DefaultMergeMethod(ctx context.Context, nameWithOwner string) (string, []string, error) {
 	owner, name, ok := strings.Cut(nameWithOwner, "/")
 	if !ok || owner == "" || name == "" {
-		return "", fmt.Errorf("%q is not a repository", nameWithOwner)
+		return "", nil, fmt.Errorf("%q is not a repository", nameWithOwner)
 	}
 	token, err := c.Token(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	q := fmt.Sprintf("query { repository(owner: %q, name: %q) { viewerDefaultMergeMethod } }", owner, name)
+	q := fmt.Sprintf("query { repository(owner: %q, name: %q) { viewerDefaultMergeMethod mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed } }", owner, name)
 	out, stderr, err := c.gh(ctx, []string{"api", "graphql", "--hostname", c.host, "-f", "query=" + q}, c.tokenVar(), token)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", nil, ctx.Err()
 		}
 		if errors.Is(err, errTimeout) || errors.Is(err, exec.ErrNotFound) {
-			return "", c.callFailed(err)
+			return "", nil, c.callFailed(err)
 		}
-		return "", fmt.Errorf("default merge method lookup failed: %s", strings.TrimPrefix(redact(strings.TrimSpace(stderr), token), "gh: "))
+		return "", nil, fmt.Errorf("default merge method lookup failed: %s", strings.TrimPrefix(redact(strings.TrimSpace(stderr), token), "gh: "))
 	}
 	var body struct {
 		Data struct {
 			Repository *struct {
 				Method string `json:"viewerDefaultMergeMethod"`
+				Merge  bool   `json:"mergeCommitAllowed"`
+				Squash bool   `json:"squashMergeAllowed"`
+				Rebase bool   `json:"rebaseMergeAllowed"`
 			} `json:"repository"`
 		} `json:"data"`
 	}
 	if json.Unmarshal([]byte(out), &body) != nil || body.Data.Repository == nil {
-		return "", errors.New("default merge method lookup failed: GitHub's answer was not understood")
+		return "", nil, errors.New("default merge method lookup failed: GitHub's answer was not understood")
 	}
-	switch m := strings.ToLower(body.Data.Repository.Method); m {
+	repo := body.Data.Repository
+	var allowed []string
+	for _, m := range []struct {
+		name string
+		ok   bool
+	}{{"merge", repo.Merge}, {"squash", repo.Squash}, {"rebase", repo.Rebase}} {
+		if m.ok {
+			allowed = append(allowed, m.name)
+		}
+	}
+	switch m := strings.ToLower(repo.Method); m {
 	case "merge", "squash", "rebase":
-		return m, nil
+		return m, allowed, nil
 	}
-	return "", fmt.Errorf("default merge method lookup failed: GitHub answered %q", body.Data.Repository.Method)
+	return "", nil, fmt.Errorf("default merge method lookup failed: GitHub answered %q", repo.Method)
 }
 
 // MergePR runs `gh pr merge URL --METHOD --match-head-commit HEAD`: no --admin and no --auto, so GitHub merges only what it

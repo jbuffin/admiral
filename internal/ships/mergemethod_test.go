@@ -159,8 +159,8 @@ func TestAutoMergeLandsWithTheSavedMethod(t *testing.T) {
 func TestPUTMergeMethodSavesItForTheFleetsRepoAndEveryShipOfItShowsIt(t *testing.T) {
 	t.Parallel()
 	r := newMethodRig(t, `{"acme/gadgets":"rebase"}`)
+	r.moor(t, "Hood", "work", prNine) // moored before the first poll loads the records
 	nelson := r.polled(t, "Nelson", prSeven)
-	r.moor(t, "Hood", "work", prNine)
 
 	rec := r.put(nelson, `{"method":"squash"}`)
 	if rec.Code != http.StatusOK {

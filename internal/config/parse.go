@@ -77,6 +77,7 @@ type Fleet struct {
 	Overridden    []string          // the Limits the fleet stores itself, as sentence field paths
 	DraftingSkill string            // drafting.skill; empty means no skill
 	CrewSharing   CrewSharing       // off, with no share repo or sources, unless config.json says otherwise
+	MergeMethods  map[string]string // <owner>/<repo> to merge, squash or rebase; a repo without an entry merges with its GitHub default
 }
 
 // CrewSharing is the fleet's crew sharing settings.
@@ -104,6 +105,7 @@ func (c *Config) clone() *Config {
 		f.Limits = f.Limits.Clone()
 		f.Overridden = slices.Clone(f.Overridden)
 		f.CrewSharing.Sources = slices.Clone(f.CrewSharing.Sources)
+		f.MergeMethods = maps.Clone(f.MergeMethods)
 		f.Harnesses = slices.Clone(f.Harnesses)
 		for j, h := range f.Harnesses {
 			h.Args = slices.Clone(h.Args)
@@ -400,6 +402,10 @@ func parseFleet(path, key string, raw json.RawMessage) (Fleet, error) {
 			if f.CrewSharing, err = parseCrewSharing(p, m.raw); err != nil {
 				return Fleet{}, err
 			}
+		case "merge_methods":
+			if f.MergeMethods, err = parseMergeMethods(p, m.raw); err != nil {
+				return Fleet{}, err
+			}
 		case "preset":
 			if f.Preset, err = parsePreset(p, m.raw); err != nil {
 				return Fleet{}, err
@@ -438,6 +444,38 @@ var repoRefRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 func ValidRepoRef(s string) bool {
 	owner, name, _ := strings.Cut(s, "/")
 	return repoRefRe.MatchString(s) && owner != "." && owner != ".." && name != "." && name != ".."
+}
+
+// ValidMergeMethod is whether s is one of GitHub's three merge methods.
+func ValidMergeMethod(s string) bool { return s == "merge" || s == "squash" || s == "rebase" }
+
+func parseMergeMethods(path string, raw json.RawMessage) (map[string]string, error) {
+	ms, err := members(path, raw)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	lower := map[string]bool{}
+	for _, m := range ms {
+		p := path + "." + m.key
+		if !ValidRepoRef(m.key) {
+			return nil, fmt.Errorf("%s: the key must be <owner>/<name>", p)
+		}
+		// GitHub ignores case in owner and repo names.
+		if lower[strings.ToLower(m.key)] {
+			return nil, fmt.Errorf("%s: %s is listed twice", p, m.key)
+		}
+		lower[strings.ToLower(m.key)] = true
+		method, err := str(p, m.raw)
+		if err != nil {
+			return nil, err
+		}
+		if !ValidMergeMethod(method) {
+			return nil, fmt.Errorf("%s: must be merge, squash or rebase, got %q", p, method)
+		}
+		out[m.key] = method
+	}
+	return out, nil
 }
 
 func parseCrewSharing(path string, raw json.RawMessage) (CrewSharing, error) {

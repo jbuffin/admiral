@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 )
@@ -209,6 +210,7 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 		s.RefreshMoored() // it may have merged
 		return refuseQuietly(http.StatusGatewayTimeout, err.Error())
 	case err != nil:
+		s.forgetMergeMethods(rec.Fleet, repo) // a repo that stopped allowing the method is learned again
 		what := "pull request " + number
 		if stacked {
 			what = "stack " + strconv.Itoa(stackNumber)
@@ -225,20 +227,38 @@ func (s *Service) merge(ctx context.Context, session string, t mergeTarget) ([]s
 	return merging, method, nil
 }
 
-// mergeMethod is the repository's default merge method, from the cache or else asked of GitHub.
+// repoMethods is what GitHub says of a repository: its default merge method and the methods it allows, in the order merge, squash, rebase.
+type repoMethods struct {
+	def     string
+	allowed []string
+}
+
+// effectiveMethod is the method a merge of the fleet's repository uses: the one the fleet saved when GitHub allows it, else GitHub's default.
+func effectiveMethod(cfg *config.Config, fleet, repo string, rm repoMethods) string {
+	if f, ok := cfg.Fleet(fleet); ok {
+		for saved, method := range f.MergeMethods {
+			if strings.EqualFold(saved, repo) && slices.Contains(rm.allowed, method) {
+				return method
+			}
+		}
+	}
+	return rm.def
+}
+
+// mergeMethod is the method a merge of the repository uses, from the cache or else asked of GitHub.
 func (s *Service) mergeMethod(ctx context.Context, gh moor.GitHub, fleet, repo string) (string, error) {
 	s.mooredMu.Lock()
-	m, ok := s.mergeMethods[methodKey(fleet, repo)]
+	rm, ok := s.mergeMethods[methodKey(fleet, repo)]
 	s.mooredMu.Unlock()
-	if ok {
-		return m, nil
+	if !ok {
+		def, allowed, err := gh.DefaultMergeMethod(ctx, repo)
+		if err != nil {
+			return "", err
+		}
+		rm = repoMethods{def: def, allowed: allowed}
+		s.setMergeMethods(fleet, repo, rm)
 	}
-	m, err := gh.DefaultMergeMethod(ctx, repo)
-	if err != nil {
-		return "", err
-	}
-	s.setMergeMethod(fleet, repo, m)
-	return m, nil
+	return effectiveMethod(s.Launcher.Config(), fleet, repo, rm), nil
 }
 
 func (s *Service) startMerge(session string) bool {
