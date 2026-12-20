@@ -833,7 +833,7 @@ export function CrewPage(props: CrewProps) {
 
 function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddress }) {
   // Import, Share and the update check reach GitHub and the checkout, so they stay on this station.
-  const own = localFleet(at);
+  const own = useMemo(() => localFleet(at), [at]);
   const [data, setData] = useState<CrewData | null>(null);
   const [failed, setFailed] = useState('');
   const [harness, setHarness] = useState('');
@@ -878,7 +878,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
       if (r.ok) setStates(r.data.updates ?? {});
       return true;
     },
-    [at, harness, checkRound],
+    [at, own, harness, checkRound],
     { everyMs: 1000 },
   );
 
