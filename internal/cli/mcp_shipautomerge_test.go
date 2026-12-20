@@ -22,14 +22,24 @@ func TestLaunchShipPassesAutoMergeOnlyWhenTheModelGivesIt(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("requests = %+v, want three", got)
 	}
-	if got[0].Body["auto_merge"] != true || got[0].Body["autopilot"] != true {
-		t.Errorf("body = %v, want auto_merge true on an autopilot launch", got[0].Body)
+	// the server answers calls concurrently, so requests are told apart by what they carry
+	seen := map[string]int{}
+	for _, g := range got {
+		v, ok := g.Body["auto_merge"]
+		switch {
+		case !ok:
+			seen["left out"]++
+		case v == true:
+			seen["true"]++
+			if g.Body["autopilot"] != true {
+				t.Errorf("body = %v, want auto_merge on an autopilot launch", g.Body)
+			}
+		case v == false:
+			seen["false"]++
+		}
 	}
-	if v, ok := got[1].Body["auto_merge"]; ok {
-		t.Errorf("body without the argument carries auto_merge %v, want it left out", v)
-	}
-	if got[2].Body["auto_merge"] != false {
-		t.Errorf("body = %v, want auto_merge false sent", got[2].Body)
+	if seen["left out"] != 1 || seen["true"] != 1 || seen["false"] != 1 {
+		t.Errorf("auto_merge across the three launches = %v, want one each of true, false and left out", seen)
 	}
 }
 
