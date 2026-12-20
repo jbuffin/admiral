@@ -53,17 +53,24 @@ func missingSandboxTools(lookPath func(string) (string, error)) []struct{ bin, p
 }
 
 // withBubblewrapNote adds the missing-program cause to a sandbox probe that did not pass and was not inconclusive, so the engineer sees why;
-// a pass is left as the run showed it.
-func withBubblewrapNote(o Outcome) Outcome {
+// a pass is left as the run showed it. A sandbox that cannot start replaces the two details it makes vague and leaves every other detail alone.
+func withBubblewrapNote(o Outcome, t Target) Outcome {
 	if o.Passed || o.Inconclusive || sandboxGOOS != "linux" {
 		return o
 	}
 	var notes []string
-	for _, t := range missingSandboxTools(sandboxLookPath) {
-		notes = append(notes, t.bin+" is not on PATH")
+	for _, tool := range missingSandboxTools(sandboxLookPath) {
+		notes = append(notes, tool.bin+" is not on PATH")
 	}
 	if len(notes) > 0 {
 		o.Detail += " (" + strings.Join(notes, ", ") + ")"
+		return o
+	}
+	if o.Detail != detailWriteInsideCloneFailed && o.Detail != detailNoRegistryNetwork {
+		return o
+	}
+	if f := t.sandboxFault(); f.Any() {
+		o.Detail = f.short()
 	}
 	return o
 }

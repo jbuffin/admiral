@@ -2,17 +2,20 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 
 	"github.com/jbuffin/admiral/internal/probes"
 )
 
-// hostGOOS and doctorLookPath are the host the checks read; a test sets them to see another platform and PATH.
+// hostGOOS, doctorLookPath, hostRun and hostReadFile are the host the checks read; a test sets them to see another platform and PATH.
 var (
 	hostGOOS       = runtime.GOOS
 	doctorLookPath = exec.LookPath
 	hostSnapRoot   = probes.SnapRoot
+	hostRun        = probes.RunHostCommand
+	hostReadFile   = os.ReadFile
 )
 
 // Doctor prints what is wrong with this machine for Admiral, as warnings; it never fails on one.
@@ -26,6 +29,10 @@ func Doctor(args []string, std IO) error {
 	}
 	warned := false
 	if w := probes.BubblewrapWarningFor(hostGOOS, doctorLookPath); w != "" {
+		fmt.Fprintln(std.Out, "warning: "+w)
+		warned = true
+	}
+	if w := probes.ClaudeSandboxWarningFor(hostGOOS, doctorLookPath, hostRun, hostReadFile); w != "" {
 		fmt.Fprintln(std.Out, "warning: "+w)
 		warned = true
 	}

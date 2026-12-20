@@ -3,6 +3,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/jbuffin/admiral/internal/computer"
@@ -29,6 +30,9 @@ import (
 func TestMain(m *testing.M) {
 	autopilotgate.SetPlatform("darwin")
 	computer.SetGOOS("darwin")
+	// No test may start the engineer's real bubblewrap through doctor or setup.
+	hostRun = func(context.Context, string, ...string) (string, error) { return "", nil }
+	hostReadFile = func(string) ([]byte, error) { return nil, os.ErrNotExist }
 	os.Exit(m.Run())
 }
 

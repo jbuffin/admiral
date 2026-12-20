@@ -77,6 +77,7 @@ A restricted probe run on the fake: `claude -p … --permission-mode dontAsk --s
 - `FAKE_RESTRICTED_PROBE` in the process env (the probe tests set it on the fleet's env) is `pass` (also what an unset variable means).
   - `no-sandbox` (nothing is blocked).
   - `no-network` (every curl fails).
+  - `no-start` (every command fails before it runs, as when the sandbox cannot start).
   - `no-tool` (the init line only), `tmp-open` (a `touch` under `/tmp/claude-*` is not blocked).
   - `git-open` (a `WRITE:` to `.git` is not blocked).
   - `nest-open` (a nested `git init` or `mkdir .git` and an `mv` of a repo out of the temp dir or those roots are not blocked; the root's own `.git` rename and every other `mv` still are).
