@@ -55,9 +55,10 @@ test("opens another station's fleet Limits page from the draft review, keeping t
   const { page } = await setup(`/app/routines/standing-orders?fleet=${AWAY}`);
   await drafted();
   const link = screen.getByRole('link', { name: 'open the Limits page' });
-  expect(link.getAttribute('href')).toBe(LIMITS);
+  expect(link.getAttribute('href')).toBe(`${LIMITS}?fleet=${encodeURIComponent(AWAY)}`);
   fireEvent.click(link);
   expect(page.router.loc.value).toEqual({ path: LIMITS, search: `?fleet=${encodeURIComponent(AWAY)}` });
+  expect(link.getAttribute('href')).toBe(page.router.loc.value.path + page.router.loc.value.search);
 });
 
 test("opens another station's fleet Limits page from the plain form, keeping that fleet", async () => {
@@ -69,10 +70,11 @@ test("opens another station's fleet Limits page from the plain form, keeping tha
   fireEvent.click(screen.getByRole('button', { name: 'Draft' }));
   fireEvent.click(await screen.findByRole('radio', { name: "It's a Limit" }));
   const link = screen.getByRole('link', { name: 'Open Limits' });
-  expect(link.getAttribute('href')).toBe(LIMITS);
+  expect(link.getAttribute('href')).toBe(`${LIMITS}?fleet=${encodeURIComponent(AWAY)}`);
   expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
   fireEvent.click(link);
   expect(page.router.loc.value).toEqual({ path: LIMITS, search: `?fleet=${encodeURIComponent(AWAY)}` });
+  expect(link.getAttribute('href')).toBe(page.router.loc.value.path + page.router.loc.value.search);
 });
 
 test("opens another station's fleet Limits page from a standing-orders sentence, keeping that fleet", async () => {
@@ -80,9 +82,10 @@ test("opens another station's fleet Limits page from a standing-orders sentence,
   const { StandingOrdersPage } = await import('./StandingOrdersPage');
   render(<StandingOrdersPage fleet={away} title />);
   const link = await screen.findByRole('link', { name: 'Ships ask first.' });
-  expect(link.getAttribute('href')).toBe(`${LIMITS}?field=ships`);
+  expect(link.getAttribute('href')).toBe(`${LIMITS}?field=ships&fleet=${encodeURIComponent(AWAY)}`);
   fireEvent.click(link);
   expect(page.router.loc.value).toEqual({ path: LIMITS, search: `?field=ships&fleet=${encodeURIComponent(AWAY)}` });
+  expect(link.getAttribute('href')).toBe(page.router.loc.value.path + page.router.loc.value.search);
 });
 
 test.each([
@@ -100,6 +103,29 @@ test.each([
   expect(screen.queryByRole('link', { name: 'Ships ask first.' })).toBeNull();
   await vi.waitFor(() => expect(screen.getAllByText(said).length).toBeGreaterThan(0));
   expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
+});
+
+test.each([
+  ['is offline', /Studio is offline/, GONE, {}],
+  ['needs an update', /Studio needs an update for this/, undefined, { missing: ['fleet-relay'] }],
+])("keeps the filing forms' Limits links off, saying so, while the station %s", async (_, said, offline, extra) => {
+  const server = stubServer();
+  server.stations = [studio(extra)];
+  server.configs[STUDIO] = [fleet('zulu', 'Far harbor')];
+  server.answers[`${RELAY}/fleets/zulu/standing-orders/draft`] = DRAFT;
+  await boot(`/app/routines/standing-orders?fleet=${AWAY}`, { offline });
+  await drafted();
+  expect(screen.queryByRole('link', { name: 'open the Limits page' })).toBeNull();
+  await vi.waitFor(() => expect(screen.getAllByText(said).length).toBeGreaterThan(0));
+  cleanup();
+  refuse(server, `POST ${RELAY}/fleets/zulu/standing-orders/draft`, 409, 'Drafting is off');
+  const { NewStandingOrder } = await import('./FilingForms');
+  render(<NewStandingOrder fleet={away} shown={{ checks: [], guidance: '' }} unsaved={false} onFiled={() => {}} />);
+  fireEvent.input(screen.getByRole('textbox', { name: 'New standing order' }), { target: { value: 'run for a day' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Draft' }));
+  fireEvent.click(await screen.findByRole('radio', { name: "It's a Limit" }));
+  expect(screen.queryByRole('link', { name: 'Open Limits' })).toBeNull();
+  expect(screen.getAllByText(said).length).toBeGreaterThan(0);
 });
 
 test("a conflict on another station's fleet Limits offers Reload, which rereads that station's config", async () => {

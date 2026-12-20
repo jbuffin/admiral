@@ -165,6 +165,17 @@ export const standingOrdersTab = (path: string): boolean => path.replace(/\/$/, 
 /** A fleet's Limits page, landing on one field when named. */
 export const limitsPath = (ref: string, field?: string): string => `/app/preferences/${encodeURIComponent(ref)}/limits${field ? `?field=${encodeURIComponent(field)}` : ''}`;
 
+/** A Limits link's URL, built once for its href and its navigation; `fleetSearch` is empty for this station's fleet. */
+export function limitsLink(ref: string, field: string | undefined, fleetSearch: string): { path: string; search: string; href: string } {
+  if (!fleetSearch) {
+    const path = limitsPath(ref, field);
+    return { path, search: '', href: path };
+  }
+  const path = limitsPath(ref);
+  const search = field ? `?field=${encodeURIComponent(field)}&${fleetSearch.slice(1)}` : fleetSearch;
+  return { path, search, href: path + search };
+}
+
 /** A fleet's allow rules and skipped proposals. */
 export const allowRulesPath = (fleetKey: string): string => `/app/preferences/${encodeURIComponent(fleetKey)}/allow-rules`;
 

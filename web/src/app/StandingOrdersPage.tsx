@@ -10,7 +10,7 @@ import { harnessName } from './harnessName';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
 import { RoutineTabs } from './RoutineTabs';
-import { go, limitsPath } from './router';
+import { go, limitsLink } from './router';
 import { canAddCheck, checkTooLong, guidanceTooLong, judgeGap, judgeOff, loosenedSentences, MAX_CHECKS, MAX_CHECK_RUNES, MAX_GUIDANCE_RUNES, NEEDS_JUDGE, ordersErrorTarget, ordersMessage, ordersPatch, runes, saveFailure, type Sentence } from './standingOrders';
 
 interface Orders {
@@ -183,9 +183,9 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
   const guidanceDirty = shown ? guidance !== shown.guidance : false;
   const adding = newCheck.trim();
   const sentences = shown?.sentences ?? [];
-  const link = (field: string) => limitsPath(refOf(fleet), field);
   const blocked = settingsReason(fleetAddress(fleet));
   const linkSearch = localFleet(fleetAddress(fleet)) ? '' : fleetSearch.value;
+  const link = (field: string) => limitsLink(refOf(fleet), field, linkSearch);
 
   return (
     <main class="panel crew routines standing-orders">
@@ -225,12 +225,12 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                     <Button variant="link" label={s.sentence} disabled />
                   ) : s.field ? (
                     <a
-                      href={link(s.field)}
+                      href={link(s.field).href}
                       onClick={(e) => {
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
                         e.preventDefault();
-                        if (linkSearch) go(limitsPath(refOf(fleet)), `?field=${encodeURIComponent(s.field)}&${linkSearch.slice(1)}`);
-                        else go(link(s.field), '');
+                        const to = link(s.field);
+                        go(to.path, to.search);
                       }}
                     >
                       {s.sentence}

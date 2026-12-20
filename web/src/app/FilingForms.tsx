@@ -6,7 +6,7 @@ import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { confirmFailure, confirmLabel, confirmOrdersBody, draftedCheckIndex, draftFailure, draftingOff, fieldWords, loosenedLines, joinGuidance, keptLimits, proseError, remainingLoosens, routineProblem, type Kept, type OrdersDraft } from './filing';
 import { adoptFleets, fleetSearch, reloadFleets, settingsReason } from './fleets';
 import { errorTarget, fieldMessage } from './fleetSettings';
-import { go, limitsPath } from './router';
+import { go, limitsLink } from './router';
 import { canAddCheck, checkTooLong, guidanceTooLong, MAX_CHECK_RUNES, MAX_GUIDANCE_RUNES, ordersErrorTarget, ordersMessage, runes, saveFailure, type Sentence, type StandingOrdersFields } from './standingOrders';
 import type { RoutineField, RoutineForm } from './routines';
 import { formOfRoutine, type Routine } from './routines';
@@ -67,8 +67,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
 
   const judge = capabilitiesOf(fleetAddress(fleet))?.judge;
   const blocked = settingsReason(fleetAddress(fleet));
-  const limitsLink = limitsPath(refOf(fleet));
-  const limitsSearch = localFleet(fleetAddress(fleet)) ? '' : fleetSearch.value;
+  const toLimits = limitsLink(refOf(fleet), undefined, localFleet(fleetAddress(fleet)) ? '' : fleetSearch.value);
   const plain = draftingOff(judge, offReason !== null);
   const reason = judge?.reason ?? offReason ?? '';
 
@@ -250,7 +249,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
                 <span class="note">{blocked}</span>
               </>
             ) : (
-              <Button label="Open Limits" href={limitsLink} onClick={linkTo(limitsLink, limitsSearch)} />
+              <Button label="Open Limits" href={toLimits.href} onClick={linkTo(toLimits.path, toLimits.search)} />
             )
           ) : (
             <Button label="Save" variant="primary" type="submit" busy={busy} disabled={!prose.trim() || tooLong} />
@@ -318,7 +317,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
                     <Button variant="link" label="open the Limits page" disabled /> ({blocked})
                   </>
                 ) : (
-                  <a class="touch-link" href={limitsLink} onClick={linkTo(limitsLink, limitsSearch)}>
+                  <a class="touch-link" href={toLimits.href} onClick={linkTo(toLimits.path, toLimits.search)}>
                     open the Limits page
                   </a>
                 )}

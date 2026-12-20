@@ -31,7 +31,7 @@ test("copies another station's standing orders to that station's other fleets, a
   await vi.waitFor(() => expect(capabilitiesLoaded.value).toBe(true));
   expect(screen.queryByRole('region', { name: 'Needs the judge' })).toBeNull();
   expect(button('Copy to another fleet').disabled).toBe(false);
-  expect(screen.getByRole('link', { name: 'Ships ask first.' }).getAttribute('href')).toBe(`/app/preferences/${STUDIO}%3Azulu/limits?field=ships`);
+  expect(screen.getByRole('link', { name: 'Ships ask first.' }).getAttribute('href')).toBe(`/app/preferences/${STUDIO}%3Azulu/limits?field=ships&fleet=zulu`);
   expect(screen.queryByText('Only on Studio itself')).toBeNull();
 
   fireEvent.click(button('Copy to another fleet'));
