@@ -97,7 +97,7 @@ export const reviews = (ship: Pick<Ship, 'prs'>): boolean => (ship.prs ?? []).so
 /** Whether the ship carries a PR it opened itself, which auto-merge could land. */
 export const hasOwnPR = (ship: Pick<Ship, 'prs'>): boolean => (ship.prs ?? []).some((p) => !p.reviewing);
 
-/** Where the ship's Auto-merge switch shows, exactly once: the PR tab for a ship of this station with a PR of its own, else under the head, except for a ship that only reviews. */
+/** Where the ship's Auto-merge switch shows, exactly once: the PR tab for a ship of this station with a PR of its own, else in the head, except for a ship that only reviews. */
 export const autoMergeInTab = (ship: Pick<Ship, 'prs'>, remote: boolean): boolean => !remote && hasOwnPR(ship);
 export const autoMergeInHead = (ship: Pick<Ship, 'prs'>, remote: boolean): boolean => !(reviews(ship) && !hasOwnPR(ship)) && (remote || !hasOwnPR(ship));
 

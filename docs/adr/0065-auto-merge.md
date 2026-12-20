@@ -52,4 +52,4 @@ AdmiralBot may set a ship's switch at launch (`launch_ship` with `auto_merge`) a
 
 2026-12-20: a launch that crosses to another station now carries `auto_merge`, behind the launching station's merge token, and the owner admits it only from a fleet launch or a launch the station marks as checked (`merge_checked`), so an older station that relays it unchecked gets the owner's own merge-guard 403.
 
-2026-12-20: the ship page shows the switch on every ship that can merge, under the ship head when it has no PR of its own yet and on every paired station's ship, and on the PR tab once it has one; a review-only ship shows none.
+2026-12-20: the ship page shows the switch on every ship that can merge, on the ship head's first line when it has no PR of its own yet and on every paired station's ship, and on the PR tab once it has one; a review-only ship shows none.
