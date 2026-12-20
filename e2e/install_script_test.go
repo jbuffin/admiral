@@ -297,6 +297,51 @@ func TestPackagingS3_LinuxPrintsTheInstallCommandForEachMissingDependency(t *tes
 	}
 }
 
+func TestPackagingS3_LinuxWarnsWhenCopilotIsASnapAndOnlyWarns(t *testing.T) {
+	g := linuxTarget(t, theRelease(t))
+	// readlink -f resolves macOS's /var symlink, so the root is resolved too.
+	snapRoot, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapTool := filepath.Join(snapRoot, "bin", "snap")
+	if err := os.MkdirAll(filepath.Dir(snapTool), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeExec(t, snapTool, "#!/bin/sh\nexit 0\n")
+	for _, c := range []struct {
+		name  string
+		snap  bool
+		extra func(deps string)
+	}{
+		{"a copilot that resolves into the snap root", true, func(deps string) {
+			if err := os.Symlink(snapTool, filepath.Join(deps, "copilot")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a plain copilot", false, func(deps string) { writeExec(t, filepath.Join(deps, "copilot"), "#!/bin/sh\nexit 0\n") }},
+		{"no copilot", false, func(string) {}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			deps := fakeDeps(t)
+			c.extra(deps)
+			prefix := filepath.Join(t.TempDir(), "prefix")
+			r := installRun{home: t.TempDir(), prefix: prefix, tarball: copyTarget(t, g),
+				path: asLinux(t, "x86_64", deps, filepath.Join(prefix, "bin")), env: []string{"ADMIRAL_SNAP_ROOT=" + snapRoot}}
+			_, errOut, code := r.run(t)
+			if code != 0 {
+				t.Fatalf("a snap copilot must warn, not fail: exit %d\n%s", code, errOut)
+			}
+			if got := strings.Contains(errOut, "copilot is installed as a snap"); got != c.snap {
+				t.Errorf("snap warning shown = %v, want %v:\n%s", got, c.snap, errOut)
+			}
+			if c.snap && !strings.Contains(errOut, "npm install -g @github/copilot") {
+				t.Errorf("the warning should name GitHub's install:\n%s", errOut)
+			}
+		})
+	}
+}
+
 func TestPackagingS3_LinuxRefusesAnArchitectureItHasNoTarballFor(t *testing.T) {
 	g := linuxTarget(t, theRelease(t))
 	r := installRun{home: t.TempDir(), prefix: filepath.Join(t.TempDir(), "prefix"), tarball: copyTarget(t, g),

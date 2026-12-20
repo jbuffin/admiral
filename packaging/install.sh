@@ -67,6 +67,18 @@ missing_packages() {
 	command -v socat >/dev/null 2>&1 || printf ' socat'
 }
 
+# copilot_snap_warning warns when the copilot on PATH is a snap (its resolved path is under the snap root, /snap unless a test says otherwise):
+# a strict snap can't run admiral or write to ~/.admiral, so it can't run Admiral's hooks or tools.
+copilot_snap_warning() {
+	snap_root=${ADMIRAL_SNAP_ROOT:-/snap}
+	cp=$(command -v copilot 2>/dev/null) || return 0
+	real=$(readlink -f "$cp" 2>/dev/null) || real=$cp
+	case "$cp $real" in
+	"$snap_root"/* | *" $snap_root"/*)
+		warn "copilot is installed as a snap ($cp), which can't run Admiral's hooks or tools. Install GitHub's Copilot CLI instead: npm install -g @github/copilot, or see https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli" ;;
+	esac
+}
+
 # install_hint prints the command that installs the missing packages, for the distro in os-release.
 install_hint() {
 	id= like=
@@ -139,6 +151,7 @@ main() {
 		python_pkg=python3
 		need=$(missing_packages)
 		[ -z "$need" ] || warn "missing:$need. Admiral needs them; run: $(install_hint)"
+		copilot_snap_warning
 	else
 		command -v tmux >/dev/null 2>&1 || warn "missing: tmux. Admiral needs it; run: brew install tmux"
 	fi

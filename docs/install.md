@@ -32,7 +32,7 @@ Admiral runs on Linux on amd64 and arm64, with `tmux` installed. CI tests it on 
    - Homebrew (Linuxbrew): `brew install jbuffin/admiral/admiral`. The formula also pulls in `tmux` and `python@3`.
    - The script: the `curl … | sh` line under [Install script](#install-script). It installs to `~/.local/bin`, so that folder must be on your `PATH`.
 2. Run `admiral setup`, then `admiral service install`. That writes the systemd user unit `~/.config/systemd/user/admiral.service` (under `$XDG_CONFIG_HOME` when set) and runs `systemctl --user daemon-reload`, `enable` and `restart`. Check it with `admiral service status`, and read the log at `~/.admiral/logs/admiral.log`. Open <http://127.0.0.1:7420> on that machine.
-3. Run `admiral doctor`. It prints a warning for what the machine lacks (today: bubblewrap and socat on Linux) and `no problems found` otherwise.
+3. Run `admiral doctor`. It prints a warning for what the machine lacks (today: bubblewrap and socat on Linux, and a Copilot installed as a snap) and `no problems found` otherwise.
 
 To upgrade, `brew upgrade admiral` or run the script again, then `systemctl --user restart admiral`.
 
@@ -51,6 +51,7 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 ### Where Linux differs
 
 - **tmux version.** On tmux older than 3.7, a browser that joins a pane that already turned bracketed paste on misses that mode, so its multi-line pastes go in unbracketed. On tmux older than 3.8, no focus reports reach the pane. Admiral keeps working on older tmux with these two gaps. Homebrew's tmux avoids both; Ubuntu 24.04's own package is 3.4 and has both.
+- **Copilot as a snap.** Admiral doesn't support the `copilot` snap: its strict confinement gives it a private `/tmp`, stops it writing to `~/.admiral` and stops it running `admiral`, so it can't run Admiral's hooks or tools. `admiral doctor`, `admiral setup` and `install.sh` warn when `copilot` resolves under `/snap/`. Install GitHub's Copilot CLI instead (`npm install -g @github/copilot`, or [GitHub's install guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)).
 - **Copilot sign-in on a headless machine.** Copilot keeps its login in the system keyring. With no keyring (a headless server) it writes the login as plaintext to `~/.copilot/config.json` (`authTokens`, keyed `<host>:<login>`, each entry an object with a `token`). Admiral's own Copilot runs (its probes and its chat) use the login in that file and drop `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` and `GITHUB_TOKEN`, as on a Mac. They get the token of the user Copilot last logged in as (else the only logged-in user) as `COPILOT_GITHUB_TOKEN` in that process's environment only: never a file, a log or a command line, and never a ship's, which reads its own login. If a run still finds Copilot signed out, run `copilot login` where Admiral runs.
 - **Starting at boot.** A user service runs while you're logged in. On a machine nobody logs in to, run `sudo loginctl enable-linger $USER` once; `admiral service install` prints this note and never runs it.
 - **Naming.** The app calls the machine a *computer* until the server has told it the platform.

@@ -29,6 +29,7 @@ func probeFleets(dir string, std IO) error {
 	for _, fleet := range cfg.Fleets {
 		for _, h := range fleet.Harnesses {
 			fmt.Fprintf(std.Out, "\nProbing %s in fleet %s\n", h.Name, fleet.Name)
+			fmt.Fprint(std.Out, copilotSnapNote(h))
 			rep, err := runner.Run(context.Background(), fleet, h.Name)
 			if err != nil {
 				fmt.Fprintf(std.Out, "  not probed: %v\n", err)
@@ -46,6 +47,18 @@ func probeFleets(dir string, std IO) error {
 		printAdvisor(std, fleet, capabilities.Open(dir))
 	}
 	return nil
+}
+
+// copilotSnapNote warns before a Copilot dock's probe results when the copilot it runs is a snap, so the failures below have a cause.
+func copilotSnapNote(h config.Harness) string {
+	if h.Name != "copilot" || !h.Found {
+		return ""
+	}
+	w := probes.CopilotSnapWarningFor(doctorGOOS, func(string) (string, error) { return h.Executable, nil }, doctorSnapRoot)
+	if w == "" {
+		return ""
+	}
+	return "  warning: " + w + "\n"
 }
 
 // loginHint names the command that signs claude in as the dock does when a probe found

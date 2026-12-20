@@ -188,3 +188,24 @@ func TestLoginHintDropsTheKeychainNoteOnLinux(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupNotesACopilotThatIsASnapBeforeItsProbeResults(t *testing.T) {
+	snapRoot, bin := realDir(t), t.TempDir()
+	target := filepath.Join(snapRoot, "snap")
+	testexe.Write(t, target, "#!/bin/sh\n")
+	link := filepath.Join(bin, "copilot")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	pg, ps := doctorGOOS, doctorSnapRoot
+	defer func() { doctorGOOS, doctorSnapRoot = pg, ps }()
+	doctorGOOS, doctorSnapRoot = "linux", snapRoot+"/"
+
+	got := copilotSnapNote(config.Harness{Name: "copilot", Executable: link, Found: true})
+	if !strings.Contains(got, "warning: copilot is installed as a snap") {
+		t.Errorf("note for a snap copilot = %q, want the snap warning", got)
+	}
+	if got := copilotSnapNote(config.Harness{Name: "claude", Executable: link, Found: true}); got != "" {
+		t.Errorf("note for claude = %q, want none", got)
+	}
+}
