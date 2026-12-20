@@ -339,7 +339,7 @@ export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCance
       }
       return true;
     },
-    [url],
+    [url, fleet],
     { everyMs: 1000, active: loading },
   );
   const confirm = async () => {
