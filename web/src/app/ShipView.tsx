@@ -307,6 +307,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
         <ShipRepo ship={ship} />
         <ShipOrder ship={ship} />
         <RunningClock ship={ship} />
+        {autoMergeInHead(ship, remote) ? <AutoMergeRow key={shipKey(ship)} ship={ship} compact reason={remote ? relayReason(ship.station) : undefined} say={tab !== 'Conversation'} /> : null}
         <ShipHeadActions ship={ship} editors={editors} phone={phone} wake={() => box.wake()} waking={box.waking} />
         {phone || remote ? null : <OpenInVSCodeNote ship={ship} editors={editors} />}
         <DraftingLine ship={ship} />
@@ -316,7 +317,6 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
         ) : null}
       </div>
       <UsageRow ship={ship} />
-      {autoMergeInHead(ship, remote) ? <AutoMergeRow key={shipKey(ship)} ship={ship} compact reason={remote ? relayReason(ship.station) : undefined} say={tab !== 'Conversation'} /> : null}
       {moored ? (
         <div class="moored-info">
           <p class="line">This ship is moored: its PRs are open and it has no session until it's woken.</p>
