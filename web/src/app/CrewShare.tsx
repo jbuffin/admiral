@@ -1,12 +1,14 @@
 import { useId, useRef, useState } from 'preact/hooks';
-import { call } from './api';
+import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, type CrewMember } from './crew';
-import type { LocalFleet } from './fleetAddress';
+import { type FleetAddress, type LocalFleet } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { LineDiff } from './LineDiff';
 import { MarkdownView } from './MarkdownView';
 import { githubPath, go } from './router';
+import { otherStation } from './shipAddress';
+import { stationName } from './stations';
 
 export interface Scan {
   state: string;
@@ -42,10 +44,16 @@ const isNoAccess = (r: { status?: number; code?: string }) => r.status === 403 &
 
 export const noScan = (scan: Scan) => scan.state === 'missing' || scan.state === 'too-old';
 
-export function scanLine(scan: Scan): string {
+/** The name of the station a fleet is on, or undefined on this one; the panels' facts about the machine are that station's. */
+export const stationOf = (fleet: FleetAddress): string | undefined => {
+  const id = otherStation(fleet);
+  return id ? stationName(id) : undefined;
+};
+
+export function scanLine(scan: Scan, station?: string): string {
   if (scan.state === 'clean') return 'Secret scan: nothing found.';
   if (scan.state === 'too-old') return 'Secret scan: not run, the installed gitleaks is too old.';
-  if (scan.state === 'missing') return 'Secret scan: not run, gitleaks is not installed.';
+  if (scan.state === 'missing') return `Secret scan: not run, gitleaks is not installed${station ? ` on ${station}` : ''}.`;
   return `Secret scan: ${scan.state}.`;
 }
 
@@ -65,7 +73,7 @@ export function ConnectGitHubLink({ fleet }: { fleet: LocalFleet }) {
   );
 }
 
-function RepoStep({ fleet, harness, login, onRepo }: { fleet: LocalFleet; harness: string; login: string; onRepo: (repo: string) => void }) {
+function RepoStep({ fleet, harness, login, onRepo }: { fleet: FleetAddress; harness: string; login: string; onRepo: (repo: string) => void }) {
   const [name, setName] = useState('admiral-crew');
   const [description, setDescription] = useState('Crew members published from Admiral');
   const [existing, setExisting] = useState('');
@@ -76,10 +84,11 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: LocalFleet; harnes
   const [readmeText, setReadmeText] = useState('');
   const id = useId();
   const owner = login || 'your-account';
+  const station = stationOf(fleet);
   // The README is templated on the server, so what shows is what will be written.
   usePollUntil(
     async (isLive) => {
-      const r = await call<{ readme: string }>('POST', crewApi(fleet, harness, '/sharing/repo'), { preview: true, owner, name: name.trim() });
+      const r = await call<{ readme: string }>('POST', crewApi(fleet, harness, '/sharing/repo'), { preview: true, owner, name: name.trim() }, undefined, relayBudget(fleet));
       if (isLive()) setReadmeText(r.ok ? r.data.readme : '');
       return true;
     },
@@ -90,7 +99,7 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: LocalFleet; harnes
     setBusy(true);
     setError('');
     setOffer('');
-    const r = await call<{ share_repo: string }>('POST', crewApi(fleet, harness, '/sharing/repo'), body);
+    const r = await call<{ share_repo: string }>('POST', crewApi(fleet, harness, '/sharing/repo'), body, undefined, relayBudget(fleet));
     setBusy(false);
     if (r.ok) return onRepo(r.data.share_repo);
     setError(r.error);
@@ -104,7 +113,7 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: LocalFleet; harnes
         if (!busy) void send({ name: name.trim(), description: description.trim(), private: isPrivate });
       }}
     >
-      <p class="note">Crew members are published to a GitHub repo you own. Admiral creates it under your account, or you can use one you have.</p>
+      <p class="note">{station ? `Crew members are published to a GitHub repo the fleet on ${station} owns. Admiral creates it under that fleet's GitHub account, or you can use one it has.` : 'Crew members are published to a GitHub repo you own. Admiral creates it under your account, or you can use one you have.'}</p>
       <div class="field crew-field">
         <span>Owner</span>
         <strong>{owner}</strong>
@@ -164,7 +173,7 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: LocalFleet; harnes
   );
 }
 
-function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { member: CrewMember; fleet: LocalFleet; harness: string; onDone: () => Promise<void>; onClose: () => void; onChoose: () => void }) {
+function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { member: CrewMember; fleet: FleetAddress; harness: string; onDone: () => Promise<void>; onClose: () => void; onChoose: () => void }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -172,11 +181,12 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
   const [skip, setSkip] = useState(false);
   const [busy, setBusy] = useState(false);
   const [commit, setCommit] = useState('');
+  const station = stationOf(fleet);
   const base = `/members/${encodeURIComponent(member.name)}/share`;
   // usePollUntil as a one-shot load: it runs while `loading` is true and a returned true ends it; the repo has no load hook of its own.
   usePollUntil(
     async (isLive) => {
-      const r = await call<Preview>('POST', crewApi(fleet, harness, `${base}/preview`));
+      const r = await call<Preview>('POST', crewApi(fleet, harness, `${base}/preview`), undefined, undefined, relayBudget(fleet));
       if (!isLive()) return true;
       setLoading(false);
       if (r.ok) {
@@ -200,7 +210,7 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
     if (!preview || busy) return;
     setBusy(true);
     setError('');
-    const r = await call<{ commit_url: string }>('POST', crewApi(fleet, harness, base), { sha256: preview.sha256, repo: preview.repo, private: preview.private, replaces_blob: preview.replaces_blob, ...(skip && { skip_secret_scan: true }) });
+    const r = await call<{ commit_url: string }>('POST', crewApi(fleet, harness, base), { sha256: preview.sha256, repo: preview.repo, private: preview.private, replaces_blob: preview.replaces_blob, ...(skip && { skip_secret_scan: true }) }, undefined, relayBudget(fleet));
     setBusy(false);
     if (r.ok) return setCommit(r.data.commit_url);
     setError(r.error);
@@ -242,11 +252,11 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
               <LineDiff before={preview.published_bytes} after={preview.bytes} />
             </>
           ) : null}
-          <p class="note">{scanLine(preview.scan)}</p>
+          <p class="note">{scanLine(preview.scan, station)}</p>
           {unscanned ? (
             <>
               <p class="note">
-                {preview.scan.install} <a href={GITLEAKS_DOCS} target="_blank" rel="noopener noreferrer">gitleaks install guide</a>
+                {station ? `On ${station}: ` : ''}{preview.scan.install} <a href={GITLEAKS_DOCS} target="_blank" rel="noopener noreferrer">gitleaks install guide</a>
               </p>
               <label class="check">
                 <input type="checkbox" checked={skip} onChange={(e) => setSkip((e.currentTarget as HTMLInputElement).checked)} />
@@ -273,7 +283,7 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
 }
 
 /** Shows exactly the file that would go to the share repo and publishes it; with no share repo it first creates or adopts one. It stands in for the member's facts, so the file shows once. */
-export function SharePanel({ member, fleet, harness, repo, login, onRepo, onPublished, onClose }: { member: CrewMember; fleet: LocalFleet; harness: string; repo: string; login: string; onRepo: (repo: string) => void; onPublished: () => Promise<void>; onClose: () => void }) {
+export function SharePanel({ member, fleet, harness, repo, login, onRepo, onPublished, onClose }: { member: CrewMember; fleet: FleetAddress; harness: string; repo: string; login: string; onRepo: (repo: string) => void; onPublished: () => Promise<void>; onClose: () => void }) {
   const [choosing, setChoosing] = useState(false);
   const done = async () => {
     await onPublished();
@@ -307,7 +317,7 @@ interface PublishedFile {
 }
 
 /** Takes the published file out of the share repo. It shows the file as GitHub holds it now, and deletes that blob, so a changed file is refused and reloaded. */
-export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCancel }: { name: string; fleet: LocalFleet; harness: string; onDone: () => Promise<void>; onGone: () => Promise<void>; onCancel: () => void }) {
+export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCancel }: { name: string; fleet: FleetAddress; harness: string; onDone: () => Promise<void>; onGone: () => Promise<void>; onCancel: () => void }) {
   const [file, setFile] = useState<PublishedFile | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -318,7 +328,7 @@ export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCance
   // One-shot load, as in the preview; setting `loading` again re-runs it after a 409.
   usePollUntil(
     async (isLive) => {
-      const r = await call<PublishedFile>('GET', url);
+      const r = await call<PublishedFile>('GET', url, undefined, undefined, relayBudget(fleet));
       if (!isLive()) return true;
       setLoading(false);
       if (r.ok) setFile(r.data);
@@ -336,7 +346,7 @@ export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCance
     if (!file || busy) return;
     setBusy(true);
     setError('');
-    const r = await call('DELETE', url, { blob: file.blob, repo: file.repo });
+    const r = await call('DELETE', url, { blob: file.blob, repo: file.repo }, undefined, relayBudget(fleet));
     setBusy(false);
     if (r.ok) return void (await onDone());
     if (r.status === 404) return void (await onGone());

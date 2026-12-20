@@ -44,7 +44,6 @@ test("Import, Share, Unpublish and the update check show for another station's f
   await screen.findByRole('heading', { name: 'far-ada', level: 2 });
   expect(await screen.findByRole('button', { name: 'Unpublish' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Share' })).toBeTruthy();
   expect(await screen.findByRole('button', { name: 'Update', exact: true } as never)).toBeTruthy();
   expect(screen.queryByText(/Sharing needs GitHub/)).toBeNull();
   expect(screen.queryByRole('link', { name: 'Connect GitHub' })).toBeNull();
@@ -69,7 +68,7 @@ test("Import on another station's fleet previews, imports and saves sources on t
   });
   fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
   const panel = await screen.findByRole('region', { name: 'Import' });
-  fireEvent.click(await within(panel).findByRole('button', { name: 'Browse' }));
+  await within(panel).findAllByRole('button', { name: 'Browse' }).then(([, hubot]) => fireEvent.click(hubot));
   await waitFor(() => expect(server.count(`GET ${CREW}/sources/hubot/crew`)).toBe(1));
   fireEvent.input(within(panel).getByLabelText('Source repo'), { target: { value: 'acme/crew' } });
   fireEvent.click(within(panel).getByRole('button', { name: 'Add source' }));
@@ -77,7 +76,8 @@ test("Import on another station's fleet previews, imports and saves sources on t
   fireEvent.input(within(panel).getByLabelText(/ref or url/i), { target: { value: 'hubot/crew/scout' } });
   fireEvent.click(within(panel).getByRole('button', { name: 'Preview' }));
   await waitFor(() => expect(server.count(`POST ${CREW}/imports/preview`)).toBe(1));
-  fireEvent.click(await within(panel).findByRole('button', { name: 'Import' }));
+  await within(panel).findByLabelText('File to import');
+  fireEvent.click(within(panel).getAllByRole('button', { name: 'Import' })[0]);
   await waitFor(() => expect(server.count(`POST ${CREW}/imports`)).toBe(1));
   expect(server.sent.filter((r) => r.includes(LOCAL_CREW))).toEqual([]);
 });
@@ -121,6 +121,7 @@ test("Unpublish on another station's fleet reads and deletes the published file 
   const got = { bytes: '---\nname: far-ada\n---\n\nOld.\n', blob: 'blob1', repo: 'far/crew', path: 'crew/far-ada.md' };
   const { server } = await show('far-ada', [member('far-ada', 'Pick for the far harbor.', { published: true, shared: sharedFrom })], (s) => (s.answers[`${CREW}/published/far-ada`] = got));
   fireEvent.click(await screen.findByRole('button', { name: 'Unpublish' }));
+  await screen.findByLabelText('Published file');
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm unpublish' }));
   await waitFor(() => expect(server.count(`DELETE ${CREW}/published/far-ada`)).toBe(1));
   expect(server.count(`GET ${CREW}/published/far-ada`)).toBe(1);

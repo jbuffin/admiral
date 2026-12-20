@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useReducer, useRef, useState, useMemo } from 'preact/hooks';
-import { call, type Dock, type Fleet, type Result } from './api';
+import { call, relayBudget, type Dock, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { CrewImport } from './CrewImport';
 import { ConnectGitHubLink, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
@@ -630,7 +630,7 @@ function Detail({ member, members, fleet, own, harness, docks, pageHarness, shar
   const builtIn = member.layer === 'built-in';
   const words = updateWords(member, states);
   const follows = attached(member);
-  const canUpdate = !!own && follows && words === 'Update available';
+  const canUpdate = follows && words === 'Update available';
   return (
     <article class="crew-detail">
       <header class="crew-head">
@@ -680,7 +680,7 @@ function Detail({ member, members, fleet, own, harness, docks, pageHarness, shar
             <Button label="Edit" disabled={busy || editing || detaching} onClick={() => (follows ? setDetaching(true) : setEditing(true))} />
             <Button label="Rename" disabled={busy} onClick={() => setRenaming(true)} />
             {sharing?.enabled && view?.connected && !member.shared && !member.sidecar_unreadable ? <Button label="Share" disabled={busy} onClick={() => setSharingOpen(true)} /> : null}
-            {own && member.published ? <Button label="Unpublish" disabled={busy || unpublishing} onClick={() => setUnpublishing(true)} /> : null}
+            {member.published ? <Button label="Unpublish" disabled={busy || unpublishing} onClick={() => setUnpublishing(true)} /> : null}
             {member.shared || member.sidecar_unreadable ? <Button label="Make mine" disabled={busy || makingMine} onClick={() => setMakingMine(true)} /> : null}
             <Button variant="danger" label="Delete" disabled={busy || confirming} onClick={() => setConfirming(true)} />
           </>
@@ -692,10 +692,10 @@ function Detail({ member, members, fleet, own, harness, docks, pageHarness, shar
           <ConnectGitHubLink fleet={own} />
         </p>
       ) : null}
-      {unpublishing && own ? (
+      {unpublishing ? (
         <UnpublishConfirm
           name={member.name}
-          fleet={own}
+          fleet={fleet}
           harness={harness}
           onCancel={() => setUnpublishing(false)}
           onDone={async () => {
@@ -717,7 +717,7 @@ function Detail({ member, members, fleet, own, harness, docks, pageHarness, shar
           </Actions>
         </div>
       ) : null}
-      {updating && follows && own ? <CrewUpdate name={member.name} fleet={own} harness={harness} reload={reload} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
+      {updating && follows ? <CrewUpdate name={member.name} fleet={fleet} harness={harness} reload={reload} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
       {makingMine ? (
         <div class="crew-confirm">
           <p>{member.shared ? `Stop tracking ${member.shared.owner}/${member.shared.repo}? This member will no longer get updates or show who shared it.` : 'Stop tracking where this member came from? This member will no longer get updates or show who shared it.'}</p>
@@ -736,8 +736,8 @@ function Detail({ member, members, fleet, own, harness, docks, pageHarness, shar
           </Actions>
         </div>
       ) : null}
-      {sharingOpen && own ? (
-        <SharePanel member={member} fleet={own} harness={harness} repo={shareRepo} login={view?.login ?? ''} onRepo={setMade} onPublished={reload} onClose={() => setSharingOpen(false)} />
+      {sharingOpen ? (
+        <SharePanel member={member} fleet={fleet} harness={harness} repo={shareRepo} login={view?.login ?? ''} onRepo={setMade} onPublished={reload} onClose={() => setSharingOpen(false)} />
       ) : editing ? (
         <EditForm member={member} members={members} fleet={fleet} harness={harness} docks={docks} pageHarness={pageHarness} onDone={() => setEditing(false)} onSaved={reload} />
       ) : (
@@ -832,7 +832,7 @@ export function CrewPage(props: CrewProps) {
 }
 
 function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddress }) {
-  // Import, Share and the update check are not relayed yet, so they show only on this station's fleet.
+  // Fleet GitHub Preferences are not relayed, so Connect GitHub shows only on this station's fleet.
   const own = useMemo(() => localFleet(at), [at]);
   const [data, setData] = useState<CrewData | null>(null);
   const [failed, setFailed] = useState('');
@@ -842,13 +842,18 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
 
   const [importing, setImporting] = useState(false);
   const [view, setView] = useState<SharingView | undefined>();
-  const sharingOn = !!own && !!fleet.crew_sharing?.enabled;
+  const sharingOn = !!fleet.crew_sharing?.enabled;
 
   const load = async () => {
     const mine = ++seq.current;
-    const [r, v] = await Promise.all([call<Record<string, unknown>>('GET', crewApi(at, harness)), sharingOn ? call<SharingView>('GET', crewApi(own, harness, '/sharing')) : null]);
+    // Sharing asks the station's gh, which can take longer than the member list, so the list doesn't wait for it.
+    if (sharingOn) {
+      void call<SharingView>('GET', crewApi(at, harness, '/sharing'), undefined, undefined, relayBudget(at)).then((v) => {
+        if (mine === seq.current) setView(v.ok ? v.data : undefined);
+      });
+    } else setView(undefined);
+    const r = await call<Record<string, unknown>>('GET', crewApi(at, harness));
     if (mine !== seq.current) return;
-    setView(v?.ok ? v.data : undefined);
     if (r.ok) {
       setData(normalizeCrew(r.data ?? {}));
       setFailed('');
@@ -860,25 +865,24 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
 
   // The page-open check; until it answers the list shows what the last check stored.
   const [states, setStates] = useState<UpdateStates | null>(null);
-  const [checking, setChecking] = useState(!!own);
+  const [checking, setChecking] = useState(true);
   // Bumped to check again after an update was applied.
   const [checkRound, setCheckRound] = useState(0);
   const checked = useRef('');
   usePollUntil(
     async (isLive) => {
-      if (!own) return true;
       const where = `${at.key}/${harness}`;
       // A new round of the same fleet keeps what is shown; another fleet or harness starts blank.
       if (!checked.current.startsWith(`${where}#`)) setStates(null);
       checked.current = `${where}#${checkRound}`;
       setChecking(true);
-      const r = await call<{ updates: UpdateStates | null }>('GET', crewApi(own, harness, '/updates'));
+      const r = await call<{ updates: UpdateStates | null }>('GET', crewApi(at, harness, '/updates'), undefined, undefined, relayBudget(at));
       if (!isLive()) return true;
       setChecking(false);
       if (r.ok) setStates(r.data.updates ?? {});
       return true;
     },
-    [at, own, harness, checkRound],
+    [at, harness, checkRound],
     { everyMs: 1000 },
   );
 
@@ -985,7 +989,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
               {dock}
               <div class="crew-toolbar-actions">
                 <Button label="Add crew" onClick={openAdd} />
-                {own ? <Button label="Import" onClick={() => setImporting((v) => !v)} /> : null}
+                <Button label="Import" onClick={() => setImporting((v) => !v)} />
                 <Button label="Consolidate crew notes" class="crew-consolidate" onClick={consolidate} />
               </div>
             </div>
@@ -999,7 +1003,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
               </p>
             )}
             {checking && data.members.some(attached) ? <p class="muted">Checking for updates</p> : null}
-            {importing && own ? <CrewImport fleet={own} harness={harness} reload={load} onClose={() => setImporting(false)} /> : null}
+            {importing ? <CrewImport fleet={at} harness={harness} reload={load} onClose={() => setImporting(false)} /> : null}
             {data.members.length === 0 && data.errors.length === 0 ? <p class="line">No crew members yet.</p> : null}
             <Group id="crew-fleet" title={groups[0].title} empty={data.errors.length > 0 ? '' : 'No fleet members yet.'} members={groups[0].members} selected={name} states={states} />
             <Group id="crew-built-in" title={groups[1].title} empty={data.errors.length > 0 ? '' : 'No built-in members here.'} members={groups[1].members} selected={name} states={states} />
@@ -1032,7 +1036,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
                 harness={harness}
                 docks={fleet.docks}
                 pageHarness={pageHarness}
-                sharing={own ? fleet.crew_sharing : undefined}
+                sharing={fleet.crew_sharing}
                 own={own}
                 view={view}
                 states={states}
