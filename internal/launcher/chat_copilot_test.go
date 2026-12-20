@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The Copilot chat: its own COPILOT_HOME with nothing of the engineer's linked, the fence as flags and env,
@@ -598,5 +599,68 @@ func TestCopilotChatArgvCarriesEveryFlagOfTheSharedFenceTable(t *testing.T) {
 		if !slices.Contains(argv, a) {
 			t.Errorf("argv %q lacks %q from the shared fence table", argv, a)
 		}
+	}
+}
+
+// loggingWrapper stands in for `admiral copilot-pane --home H -- <exe> <args…>` like installPassThroughWrapper does, and
+// writes the arguments it was given to the returned file.
+func loggingWrapper(t *testing.T, home string) string {
+	t.Helper()
+	log := filepath.Join(t.TempDir(), "wrapper-args")
+	testexe.Write(t, filepath.Join(home, "bin", "admiral"), "#!/bin/sh\nprintf '%s\\0' \"$@\" >"+log+"\nshift 4\nexec \"$@\"\n")
+	return log
+}
+
+func engineerLoginToken(t *testing.T, c *copilotChat, withFleetToken bool) {
+	t.Helper()
+	body := `{"lastLoggedInUser":{"host":"https://github.com","login":"engineer"},"loggedInUsers":[{"host":"https://github.com","login":"engineer"}],"authTokens":{"https://github.com:engineer":"fake-token-work-2"}}`
+	if err := os.WriteFile(filepath.Join(c.engineer, "config.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !withFleetToken {
+		t.Setenv("GH_TOKEN", "")
+		for _, k := range []string{"COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"} {
+			delete(c.l.Config().Fleets[0].Harnesses[0].Env, k)
+		}
+	}
+}
+
+func TestACopilotChatWithALoginInConfigRunsBehindThePaneThatPassesItAndNeverCarriesIt(t *testing.T) {
+	c := newCopilotChatRun(t)
+	engineerLoginToken(t, c, false)
+	log := loggingWrapper(t, c.l.Home)
+	argv, env := c.start(t)
+
+	wrapper := readNul(t, log)
+	if len(wrapper) < 5 || !slices.Equal(wrapper[:4], []string{"copilot-pane", "--home", c.engineer, "--"}) {
+		t.Fatalf("wrapper args = %q, want copilot-pane --home <engineer's Copilot home> -- <copilot…>", wrapper)
+	}
+	for name, text := range map[string]string{"the wrapper's args": strings.Join(wrapper, " "), "the chat's argv": strings.Join(argv, " "), "the chat's session env": env} {
+		if strings.Contains(text, "fake-token-work-2") {
+			t.Errorf("%s carries the engineer's token", name)
+		}
+	}
+	if envMap(env)["COPILOT_HOME"] != c.copilotHome() {
+		t.Errorf("COPILOT_HOME = %q, want the chat's own home", envMap(env)["COPILOT_HOME"])
+	}
+}
+
+func TestACopilotChatKeepsTheFleetsOwnTokenAndRunsNoPane(t *testing.T) {
+	c := newCopilotChatRun(t)
+	engineerLoginToken(t, c, true)
+	log := loggingWrapper(t, c.l.Home)
+	c.start(t)
+	if _, err := os.Stat(log); err == nil {
+		t.Error("the chat ran behind the pane although the fleet's env sets a token")
+	}
+}
+
+func TestACopilotChatWithNoTokenInConfigRunsWithoutThePane(t *testing.T) {
+	c := newCopilotChatRun(t)
+	t.Setenv("GH_TOKEN", "")
+	log := loggingWrapper(t, c.l.Home)
+	c.start(t)
+	if _, err := os.Stat(log); err == nil {
+		t.Error("the chat ran behind the pane with no token in config.json")
 	}
 }

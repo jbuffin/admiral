@@ -196,6 +196,8 @@ func run(args []string) error {
 		return cli.MCPProbe(args[1:], std)
 	case "codex-pane":
 		return cli.CodexPane(args[1:], std)
+	case "copilot-pane":
+		return cli.CopilotPane(args[1:], std)
 	}
 	return &cli.UsageError{Msg: fmt.Sprintf("unknown command %q", args[0])}
 }

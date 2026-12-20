@@ -84,6 +84,8 @@ func TestTheNeverListRefusesEachLinuxCommandLikeItsMacTwin(t *testing.T) {
 		{NeverWiring, "dbus-send --session --dest=org.example /o org.example.M"},
 		{NeverWiring, "gio launch app.desktop"},
 		{NeverSecret, "kwallet-query kdewallet -r token"},
+		{NeverSecret, "cat ~/.copilot/config.json"},
+		{NeverWiring, "copilot-pane --home ~/.copilot -- copilot"},
 	}
 	for _, c := range cases {
 		t.Run(c.cmd, func(t *testing.T) {
