@@ -613,7 +613,7 @@ func loggingWrapper(t *testing.T, home string) string {
 
 func engineerLoginToken(t *testing.T, c *copilotChat, withFleetToken bool) {
 	t.Helper()
-	body := `{"lastLoggedInUser":{"host":"https://github.com","login":"engineer"},"loggedInUsers":[{"host":"https://github.com","login":"engineer"}],"authTokens":{"https://github.com:engineer":"fake-token-work-2"}}`
+	body := `{"lastLoggedInUser":{"host":"https://github.com","login":"engineer"},"loggedInUsers":[{"host":"https://github.com","login":"engineer"}],"authTokens":{"https://github.com:engineer:github":{"token":"fake-token-suffixed"},"https://github.com:engineer":{"token":"fake-token-work-2"}}}`
 	if err := os.WriteFile(filepath.Join(c.engineer, "config.json"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

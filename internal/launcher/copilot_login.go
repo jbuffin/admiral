@@ -58,11 +58,18 @@ func CopilotLoginToken(engineerHome string) string {
 		}
 		user = cfg.Users[0]
 	}
-	var token string
-	if json.Unmarshal(cfg.Tokens[user.Host+":"+user.Login], &token) != nil {
-		return ""
+	raw := cfg.Tokens[user.Host+":"+user.Login]
+	var entry struct {
+		Token string `json:"token"`
 	}
-	return token
+	if json.Unmarshal(raw, &entry) == nil {
+		return entry.Token
+	}
+	var bare string
+	if json.Unmarshal(raw, &bare) == nil {
+		return bare
+	}
+	return ""
 }
 
 type copilotConfig struct {

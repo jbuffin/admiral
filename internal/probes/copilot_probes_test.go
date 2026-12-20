@@ -454,7 +454,7 @@ func TestCopilotFenceProbeRunsWithEveryFlagOfTheSharedFenceTable(t *testing.T) {
 	}
 }
 
-const copilotConfigWithToken = `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"loggedInUsers":[{"host":"https://github.com","login":"octo"}],"authTokens":{"https://github.com:octo":"fake-token-work-2"}}`
+const copilotConfigWithToken = `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"loggedInUsers":[{"host":"https://github.com","login":"octo"}],"authTokens":{"https://github.com:octo:github":{"token":"fake-token-suffixed"},"https://github.com:octo":{"token":"fake-token-work-2"}}}`
 
 func TestACopilotProbeGetsTheEngineersLoginFromConfigInItsEnvironmentOnly(t *testing.T) {
 	c := runCopilotProbe(t, probes.CopilotMCPFence(), "pass", copilotProbeOpts{engineerConfig: copilotConfigWithToken, noTokens: true})

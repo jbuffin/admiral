@@ -24,17 +24,18 @@ func TestTheLoginTokenIsTheLastLoggedInUsersFromConfig(t *testing.T) {
 	}{
 		{"the last logged-in user", `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},
 			"loggedInUsers":[{"host":"https://github.com","login":"other"},{"host":"https://github.com","login":"octo"}],
-			"authTokens":{"https://github.com:other":"fake-token-other","https://github.com:octo":"fake-token-work-2"}}`, "fake-token-work-2"},
-		{"comment lines before the JSON", "// User settings belong in settings.json.\n" + `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},
-			"authTokens":{"https://github.com:octo":"fake-token-work-2"}}`, "fake-token-work-2"},
+			"authTokens":{"https://github.com:other":{"token":"fake-token-other"},"https://github.com:octo":{"token":"fake-token-work-2"}}}`, "fake-token-work-2"},
+		{"comment lines before the JSON", "// User settings belong in settings.json.\n// This file is managed automatically.\n" + `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},
+			"authTokens":{"https://github.com:octo":{"token":"fake-token-work-2"}}}`, "fake-token-work-2"},
 		{"the only logged-in user when none was last", `{"loggedInUsers":[{"host":"https://github.com","login":"octo"}],
-			"authTokens":{"https://github.com:octo":"fake-token-work-2"}}`, "fake-token-work-2"},
+			"authTokens":{"https://github.com:octo":{"token":"fake-token-work-2"}}}`, "fake-token-work-2"},
+		{"an older bare string token", `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"authTokens":{"https://github.com:octo":"fake-token-work-2"}}`, "fake-token-work-2"},
 		{"the plain key, not the :github one", `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},
-			"authTokens":{"https://github.com:octo:github":"fake-token-suffixed","https://github.com:octo":"fake-token-work-2"}}`, "fake-token-work-2"},
+			"authTokens":{"https://github.com:octo:github":{"token":"fake-token-suffixed"},"https://github.com:octo":{"token":"fake-token-work-2"}}}`, "fake-token-work-2"},
 		{"only a :github key", `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},
-			"authTokens":{"https://github.com:octo:github":"fake-token-suffixed"}}`, ""},
-		{"two users and none last", `{"loggedInUsers":[{"host":"h","login":"a"},{"host":"h","login":"b"}],"authTokens":{"h:a":"fake-token-a","h:b":"fake-token-b"}}`, ""},
-		{"last user has no token", `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"authTokens":{"https://github.com:other":"fake-token-other"}}`, ""},
+			"authTokens":{"https://github.com:octo:github":{"token":"fake-token-suffixed"}}}`, ""},
+		{"two users and none last", `{"loggedInUsers":[{"host":"h","login":"a"},{"host":"h","login":"b"}],"authTokens":{"h:a":{"token":"fake-token-a"},"h:b":{"token":"fake-token-b"}}}`, ""},
+		{"last user has no token", `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"authTokens":{"https://github.com:other":{"token":"fake-token-other"}}}`, ""},
 		{"no authTokens, as on a Mac", `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"loggedInUsers":[{"host":"https://github.com","login":"octo"}]}`, ""},
 		{"a token that is not a string", `{"lastLoggedInUser":{"host":"h","login":"octo"},"authTokens":{"h:octo":{"nested":"fake-token-work-2"}}}`, ""},
 		{"not JSON", "{nope", ""},
@@ -50,8 +51,8 @@ func TestTheLoginTokenIsTheLastLoggedInUsersFromConfig(t *testing.T) {
 }
 
 func TestTheLoginHintComesOnlyOnLinuxForASignOutWithAUserInConfig(t *testing.T) {
-	signedIn := "// User settings belong in settings.json.\n" + `{"loggedInUsers":[{"host":"https://github.com","login":"octo"}]}`
-	withToken := `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"loggedInUsers":[{"host":"https://github.com","login":"octo"}],"authTokens":{"https://github.com:octo":"fake-token-work-2"}}`
+	signedIn := "// User settings belong in settings.json.\n// This file is managed automatically.\n" + `{"loggedInUsers":[{"host":"https://github.com","login":"octo"}]}`
+	withToken := `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"loggedInUsers":[{"host":"https://github.com","login":"octo"}],"authTokens":{"https://github.com:octo":{"token":"fake-token-work-2"}}}`
 	for _, c := range []struct {
 		name, goos, config, failure string
 		want                        bool

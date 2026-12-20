@@ -37,7 +37,7 @@ func copilotPaneHome(t *testing.T, config string) string {
 	return home
 }
 
-const paneConfig = `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"authTokens":{"https://github.com:octo":"fake-token-work-2"}}`
+const paneConfig = `{"lastLoggedInUser":{"host":"https://github.com","login":"octo"},"authTokens":{"https://github.com:octo:github":{"token":"fake-token-suffixed"},"https://github.com:octo":{"token":"fake-token-work-2"}}}`
 
 func TestCopilotPaneRunsCopilotWithTheEngineersTokenInItsEnvironmentOnly(t *testing.T) {
 	got := stubPaneExec(t)
