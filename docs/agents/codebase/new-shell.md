@@ -101,7 +101,7 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - `/app/chat`, `/app/campaigns`, `/app/routines`.
   - `/app/orders` opens on `?tab=<tab id>` when it names a tab, else on the fleet's saved default (`defaultTab` in `ordersView.ts`: the first source, GitHub first, whose `default_tab` is still a tab), else For you, else the first tab. Make default in the header saves the shown tab on the source that owns it (`defaultTarget`).
   - `/app/crew`, `/app/<source key>` and `/app/<source key>/<row id>` (a module's page, `ModulePage.tsx`; kept until the first `sources` message, then the inbox if no module of that key exists).
-  - `/app/preferences/<fleet key>/github`, which is local-only: another station's fleet shows "Only on <station> itself" (`GitHubPage.tsx` over the pure `githubViews.ts`: each change saves the whole settings through `PUT /api/sources/<key>`; the nav item shows a dot while gh is signed out).
+  - `/app/preferences/<fleet key>/github`, which is local-only: another station's fleet shows `Only on <station> itself` (`GitHubPage.tsx` over the pure `githubViews.ts`: each change saves the whole settings through `PUT /api/sources/<key>`; the nav item shows a dot while gh is signed out).
   - `/sources` (Plugin sources, no GitHub card).
   - `/fleet`, `/capabilities` and `/usage`, plus `/app/preferences/admiral/all-usage` for all fleets.
   - `/app/preferences/admiral/notifications` and `/app/preferences/admiral/remote` (bare `/app/preferences` redirects to the active fleet's, without changing `?fleet=`).
