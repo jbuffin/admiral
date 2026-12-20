@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,6 +118,9 @@ func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	}
 	if len(v.Capabilities) == 0 {
 		t.Errorf("capabilities = %v, want a non-empty array of server-feature names", v.Capabilities)
+	}
+	if !slices.Contains(v.Capabilities, "fleet-chat-bridge") {
+		t.Errorf("capabilities = %v, want fleet-chat-bridge, which says a station token may open a fleet's chat bridge socket", v.Capabilities)
 	}
 	for _, c := range v.Capabilities {
 		if c == "" {

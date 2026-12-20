@@ -79,6 +79,49 @@ func TestAStationTokenOpensTheShipsAndBridgeSocketsAndNoOther(t *testing.T) {
 	}
 }
 
+func TestAStationTokenOpensAFleetsChatBridgeSocketAndNoOtherStandIn(t *testing.T) {
+	g, _ := newStationRig(t)
+	token := g.pairStation()
+	for _, path := range []string{"/ws/chat/w/bridge", "/ws/v1/chat/w/bridge", "/ws/v1/chat/my-fleet_2/bridge"} {
+		if rec := stationUpgrade(t, g, path, token, stationBIP); rec.Code != 200 || rec.Body.String() != "station="+stationBID+" device=" {
+			t.Errorf("upgrade %s: %d %q, want it let through as station B", path, rec.Code, rec.Body)
+		}
+	}
+	for _, path := range []string{
+		"/ws/chat/bridge", "/ws/chat//bridge", "/ws/chat/w", "/ws/chat/w/", "/ws/chat/w/bridge/", "/ws/chat/w/bridge/extra",
+		"/ws/chat/w/bridge/crew/x", "/ws/chat/w/crew/x", "/ws/chat/w/other", "/ws/chat/w.x/bridge", "/ws/chat/./bridge",
+		"/ws/chat/../bridge", "/ws/v1/chat/../bridge", "/ws/chat/w%2Fx/bridge", "/ws/chat/w%20x/bridge", "/ws/chat/w%2Ebridge",
+		"/ws/v1/v1/chat/w/bridge", "/ws/chat", "/ws/chats/w/bridge",
+		"/ws/stations/" + stationBID + "/chat/w/bridge", "/ws/v1/stations/" + stationBID + "/chat/w/bridge",
+		"/ws/bridge/_chat-w", "/ws/v1/bridge/_chat-w", "/ws/v1/bridge/_chat", "/ws/v1/bridge/_setup",
+		"/ws/v1/bridge/_chat-w/crew/x", "/ws/v1/bridge/_setup/crew/x", "/ws/v1/bridge/_other",
+	} {
+		if rec := stationUpgrade(t, g, path, token, stationBIP); rec.Code != 401 {
+			t.Errorf("upgrade %s: %d %q, want 401", path, rec.Code, rec.Body)
+		}
+	}
+	// The path is for a station's token alone: another node, an unknown token and a removed station get nothing.
+	if rec := stationUpgrade(t, g, "/ws/v1/chat/w/bridge", "fake-token-unknown", stationBIP); rec.Code != 401 {
+		t.Errorf("an unknown token: %d, want 401", rec.Code)
+	}
+	if rec := g.local("DELETE", "/api/stations/"+stationBID, ""); rec.Code != 204 {
+		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
+	}
+	if rec := stationUpgrade(t, g, "/ws/v1/chat/w/bridge", token, stationBIP); rec.Code != 401 {
+		t.Errorf("a removed station's token: %d, want 401", rec.Code)
+	}
+}
+
+func TestRemovingAStationClosesTheChatBridgeSocketItOpened(t *testing.T) {
+	g, _ := newStationRig(t)
+	token := g.pairStation()
+	chat, _ := socketServer(t, g.a)(token, stationBIP, "/ws/v1/chat/w/bridge")
+	if rec := g.local("DELETE", "/api/stations/"+stationBID, ""); rec.Code != 204 {
+		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
+	}
+	wantClosed(t, chat, "a fleet's chat bridge socket after removal")
+}
+
 func TestADeviceTokenStillOpensTheStandInBridges(t *testing.T) {
 	g := newRig(t)
 	g.allow(alice)
