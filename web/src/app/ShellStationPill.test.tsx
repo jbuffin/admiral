@@ -115,26 +115,23 @@ test('on a phone a local ship’s head has the More actions menu', async () => {
   expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy();
 });
 
-test('another station’s ship’s route shows the ship view with its station, and no PR tab, inbox or editor', async () => {
+test('another station’s ship’s route shows the ship view with its station, its PR tab and Inbox, and no editor', async () => {
   wide();
   const server = stubStations(undefined, editors);
   await load();
-  // The inbox lists no remote items today; one here shows the rail and the cue are not rendered at all.
   inboxItems.value = [question(STUDIO, 'r-1')];
   inboxLoaded.value = true;
   show(`/app/stations/${STUDIO}/ships/r-1`, [ship(STUDIO, 'r-1', 'Faraway', offering)]);
-  expect(tabs(await boarded('Faraway'))).toEqual(['Conversation', 'Terminal', 'Agents']);
+  expect(tabs(await boarded('Faraway'))).toEqual(['Conversation', 'Terminal', 'PR1', 'Agents']);
   expect(within(main()).getByRole('textbox', { name: 'Message' })).toBeTruthy();
   expect(within(header('Faraway')).getByText('Studio')).toBeTruthy();
   await new Promise((r) => setTimeout(r));
   expect(within(main()).getAllByRole('switch', { name: 'Auto-merge' })).toHaveLength(1);
-  expect(within(main()).queryByRole('button', { name: /View PRs/ })).toBeNull();
-  expect(within(main()).queryByRole('link', { name: /Go to Inbox/ })).toBeNull();
-  expect(screen.queryByRole('complementary', { name: 'Inbox' })).toBeNull();
+  expect(screen.getByRole('complementary', { name: /Inbox/ })).toBeTruthy();
   expect(server.sent).not.toContain('GET /api/v1/editors');
 });
 
-test('a remote ship’s route asked to open on PR opens on Conversation', async () => {
+test('another station’s ship’s route asked to open on PR opens on PR', async () => {
   stubStations();
   await load();
   ships.value = [ship(STUDIO, 'r-2', 'Faraway', offering)];
@@ -142,7 +139,7 @@ test('a remote ship’s route asked to open on PR opens on Conversation', async 
   go(`/app/stations/${STUDIO}/ships/r-2`, '?fleet=zulu&tab=pr');
   render(<Shell />);
   const list = await boarded('Faraway');
-  expect(within(list).getByRole('tab', { selected: true }).textContent).toBe('Conversation');
+  expect(within(list).getByRole('tab', { selected: true }).textContent).toBe('PR1');
 });
 
 test.each([
