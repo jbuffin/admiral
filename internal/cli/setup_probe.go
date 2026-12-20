@@ -54,7 +54,7 @@ func copilotSnapNote(h config.Harness) string {
 	if h.Name != "copilot" || !h.Found {
 		return ""
 	}
-	w := probes.CopilotSnapWarningFor(doctorGOOS, func(string) (string, error) { return h.Executable, nil }, doctorSnapRoot)
+	w := probes.CopilotSnapWarningFor(hostGOOS, func(string) (string, error) { return h.Executable, nil }, hostSnapRoot)
 	if w == "" {
 		return ""
 	}

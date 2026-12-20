@@ -23,8 +23,8 @@ func TestDoctorWarnsWithoutBwrapOnLinuxAndStillSucceeds(t *testing.T) {
 		{"linux with both", "linux", []string{"bwrap", "socat"}, "no problems found"},
 		{"a Mac", "darwin", nil, "no problems found"},
 	} {
-		pg, pl := doctorGOOS, doctorLookPath
-		doctorGOOS = c.goos
+		pg, pl := hostGOOS, doctorLookPath
+		hostGOOS = c.goos
 		doctorLookPath = func(name string) (string, error) {
 			if slices.Contains(c.onPath, name) {
 				return "/usr/bin/" + name, nil
@@ -33,7 +33,7 @@ func TestDoctorWarnsWithoutBwrapOnLinuxAndStillSucceeds(t *testing.T) {
 		}
 		var out bytes.Buffer
 		err := Doctor(nil, IO{Out: &out, Err: &out})
-		doctorGOOS, doctorLookPath = pg, pl
+		hostGOOS, doctorLookPath = pg, pl
 		if err != nil || !strings.Contains(out.String(), c.want) {
 			t.Errorf("%s: err %v, output %q, want %q", c.name, err, out.String(), c.want)
 		}
@@ -48,9 +48,9 @@ func TestDoctorWarnsWhenCopilotIsASnap(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	pg, pl, ps := doctorGOOS, doctorLookPath, doctorSnapRoot
-	defer func() { doctorGOOS, doctorLookPath, doctorSnapRoot = pg, pl, ps }()
-	doctorGOOS, doctorSnapRoot = "linux", snapRoot+"/"
+	pg, pl, ps := hostGOOS, doctorLookPath, hostSnapRoot
+	defer func() { hostGOOS, doctorLookPath, hostSnapRoot = pg, pl, ps }()
+	hostGOOS, hostSnapRoot = "linux", snapRoot+"/"
 	doctorLookPath = func(name string) (string, error) {
 		if name == "copilot" {
 			return link, nil

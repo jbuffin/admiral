@@ -312,22 +312,35 @@ func TestPackagingS3_LinuxWarnsWhenCopilotIsASnapAndOnlyWarns(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		snap  bool
-		extra func(deps string)
+		extra func(deps string) (pathDirs []string)
 	}{
-		{"a copilot that resolves into the snap root", true, func(deps string) {
+		{"a copilot that resolves into the snap root", true, func(deps string) []string {
 			if err := os.Symlink(snapTool, filepath.Join(deps, "copilot")); err != nil {
 				t.Fatal(err)
 			}
+			return nil
 		}},
-		{"a plain copilot", false, func(deps string) { writeExec(t, filepath.Join(deps, "copilot"), "#!/bin/sh\nexit 0\n") }},
-		{"no copilot", false, func(string) {}},
+		{"the real layout: under the root, linking outside it", true, func(string) []string {
+			outside := filepath.Join(t.TempDir(), "snap")
+			writeExec(t, outside, "#!/bin/sh\nexit 0\n")
+			if err := os.Symlink(outside, filepath.Join(snapRoot, "bin", "copilot")); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Remove(filepath.Join(snapRoot, "bin", "copilot")) })
+			return []string{filepath.Join(snapRoot, "bin")}
+		}},
+		{"a plain copilot", false, func(deps string) []string {
+			writeExec(t, filepath.Join(deps, "copilot"), "#!/bin/sh\nexit 0\n")
+			return nil
+		}},
+		{"no copilot", false, func(string) []string { return nil }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			deps := fakeDeps(t)
-			c.extra(deps)
+			dirs := c.extra(deps)
 			prefix := filepath.Join(t.TempDir(), "prefix")
 			r := installRun{home: t.TempDir(), prefix: prefix, tarball: copyTarget(t, g),
-				path: asLinux(t, "x86_64", deps, filepath.Join(prefix, "bin")), env: []string{"ADMIRAL_SNAP_ROOT=" + snapRoot}}
+				path: asLinux(t, "x86_64", append([]string{deps, filepath.Join(prefix, "bin")}, dirs...)...), env: []string{"ADMIRAL_SNAP_ROOT=" + snapRoot}}
 			_, errOut, code := r.run(t)
 			if code != 0 {
 				t.Fatalf("a snap copilot must warn, not fail: exit %d\n%s", code, errOut)

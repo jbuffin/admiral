@@ -30,6 +30,13 @@ func TestTheSnapWarningFiresOnlyForACopilotThatResolvesIntoTheSnapRoot(t *testin
 	if err := os.Symlink(snapTool, under); err != nil {
 		t.Fatal(err)
 	}
+	// The real layout: <root>/bin/copilot links to a program outside the root.
+	outside := filepath.Join(bin, "outside-snap")
+	testexe.Write(t, outside, "#!/bin/sh\n")
+	realLayout := filepath.Join(snapRoot, "bin", "real-copilot")
+	if err := os.Symlink(outside, realLayout); err != nil {
+		t.Fatal(err)
+	}
 	found := func(p string) func(string) (string, error) {
 		return func(string) (string, error) { return p, nil }
 	}
@@ -42,6 +49,7 @@ func TestTheSnapWarningFiresOnlyForACopilotThatResolvesIntoTheSnapRoot(t *testin
 	}{
 		{"a symlink that resolves into the snap root", "linux", found(viaSnap), true},
 		{"a path under the snap root", "linux", found(under), true},
+		{"the real layout: under the root, linking outside it", "linux", found(realLayout), true},
 		{"a plain install", "linux", found(plain), false},
 		{"a snap on a Mac", "darwin", found(viaSnap), false},
 		{"no copilot on PATH", "linux", missing, false},
