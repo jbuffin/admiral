@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { Flag } from './Flag';
 import { harnessName } from './harnessName';
@@ -47,8 +47,13 @@ export function AllowRulesPage({ fleet }: { fleet: Fleet }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const wanted = useRef('');
+  wanted.current = `${address.station ?? ''}|${address.key}`;
+
   const load = async () => {
+    const asked = wanted.current;
     const r = await getAllowRules(address);
+    if (asked !== wanted.current) return; // the page moved to another fleet while this answer was on its way
     if (r.ok) setShown(r.data);
     setError(r.ok ? '' : r.error);
   };

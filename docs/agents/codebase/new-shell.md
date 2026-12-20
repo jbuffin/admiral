@@ -23,7 +23,7 @@ The shell's modules are in `web/src/app/`: `api.ts` (the only place that builds 
 - `gripReorder.ts` is the drag and arrow-key reorder the views list uses.
 - `cardDrag.ts` is the whole-card drag (press and hold on touch) and Alt+arrow reorder of the Campaigns page cards.
 - `sourceSettings.ts` holds the pure rules for which fields are JSON fields and what a save sends for a kept secret.
-- `UsagePage.tsx` with `fleetUsage.ts` is a fleet's Usage and the cross-fleet Usage page: per-harness figures split by spender, quota bars; money never summed.
+- `UsagePage.tsx` with `fleetUsage.ts` is a fleet's Usage and the cross-fleet Usage page: per-harness figures split by spender, quota bars; money never summed. A fleet's Usage on another station reads `usage?fleet=<key>` through the relay, in that station's periods.
 - `HarnessCapabilities.tsx` with `capabilities.ts` shows a fleet's harnesses and what each was probed to do, and under Codex and Copilot this station's Accepted risks row with Show, Withdraw and Review and accept.
 - `MissingCapability.tsx` is the one-line note that names a capability a harness lacks, with Check again, for any feature grayed out for it.
 - The Crew page is `CrewPage.tsx` (the member list by layer, the member detail at `/app/crew/<name>`, the edit form, rename sheet and notes) with `crew.ts` (the pure part: grouping, the PUT body, which input a 400 belongs beside, note scopes).
@@ -102,7 +102,7 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - `/app/orders` opens on `?tab=<tab id>` when it names a tab, else on the fleet's saved default (`defaultTab` in `ordersView.ts`: the first source, GitHub first, whose `default_tab` is still a tab), else For you, else the first tab. Make default in the header saves the shown tab on the source that owns it (`defaultTarget`).
   - `/app/crew`, `/app/<source key>` and `/app/<source key>/<row id>` (a module's page, `ModulePage.tsx`; kept until the first `sources` message, then the inbox if no module of that key exists).
   - `/app/preferences/<fleet key>/github` (`GitHubPage.tsx` over the pure `githubViews.ts`: each change saves the whole settings through `PUT /api/sources/<key>`; the nav item shows a dot while gh is signed out).
-  - Another station's fleet opens only the Fleet, AdmiralBot and Limits pages; every other fleet page shows `Only on <station> itself` and its nav item is disabled.
+  - Another station's fleet opens only the Fleet, AdmiralBot, Limits, Usage and Allow rules pages; every other fleet page shows `Only on <station> itself` and its nav item is disabled.
   - `/sources` (Plugin sources, no GitHub card).
   - `/fleet`, `/capabilities` and `/usage`, plus `/app/preferences/admiral/all-usage` for all fleets.
   - `/app/preferences/admiral/notifications` and `/app/preferences/admiral/remote` (bare `/app/preferences` redirects to the active fleet's, without changing `?fleet=`).

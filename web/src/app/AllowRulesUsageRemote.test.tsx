@@ -1,5 +1,5 @@
 // Another station's fleet: its Allow rules and Usage pages read and write that station.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { AllowRule, AllowRules, Fleet } from './api';
 import { AWAY, boot, fleet, stopAll, stubServer, STUDIO } from './testRemoteFleets';
@@ -30,6 +30,8 @@ async function seed(url = `/app/ships?fleet=${AWAY}`) {
   const rules: Record<string, AllowRules> = { far: { rules: [farRule], skipped: [farSkip] }, west: { rules: [westRule], skipped: [] } };
   const writes: string[] = [];
   const urls: string[] = [];
+  const held: { far?: Promise<void>; west?: Promise<void> } = {};
+  const read = { far: () => {} };
   const answers: Record<string, unknown> = { [far('usage')]: usage('claude', 150), '/api/v1/usage': usage('codex', 360) };
   const inner = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
@@ -45,6 +47,11 @@ async function seed(url = `/app/ships?fleet=${AWAY}`) {
         const from = rules[side];
         rules[side] = m[1] === '/remove' ? { ...from, rules: from.rules.filter((r) => !same(r, rule)) } : { ...from, skipped: from.skipped.filter((r) => !same(r, rule)) };
       }
+      if (side === 'far' && held.far) {
+        const gate = held.far;
+        return { ok: true, status: 200, text: async () => (await gate, read.far(), JSON.stringify(rules.far)) };
+      }
+      if (side === 'west' && held.west) await held.west;
       return json(rules[side]);
     }
     if (u.pathname === far('usage') || u.pathname === '/api/v1/usage') return json(answers[u.pathname]);
@@ -52,7 +59,7 @@ async function seed(url = `/app/ships?fleet=${AWAY}`) {
   });
   const page = await boot(url);
   await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
-  return { server, rules, writes, urls, page };
+  return { server, rules, writes, urls, page, held, read };
 }
 
 const farFleet = (): Fleet => ({ key: 'zulu', station: STUDIO, name: 'Far harbor' }) as Fleet;
@@ -86,12 +93,21 @@ test('removing a rule and then a skip writes each to that station and the list r
 });
 
 test('a page that moves between two fleets with one key on different stations rereads the new one', async () => {
-  const { urls } = await seed();
+  const { urls, held, read } = await seed();
+  let release = () => {};
+  held.far = new Promise<void>((resolve) => (release = resolve));
+  const consumed = new Promise<void>((resolve) => (read.far = resolve));
   const { AllowRulesPage } = await import('./AllowRulesPage');
   const { rerender } = render(<AllowRulesPage fleet={farFleet()} />);
-  await screen.findByText('Bash(far ship:*)');
+  await waitFor(() => expect(urls).toContain(`GET ${far('fleets/zulu/allow-rules')}`));
   rerender(<AllowRulesPage fleet={westFleet()} />);
   await screen.findByText('Bash(west ship:*)');
+  release();
+  await act(async () => {
+    await consumed;
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  expect(screen.getByText('Bash(west ship:*)')).toBeTruthy();
   expect(screen.queryByText('Bash(far ship:*)')).toBeNull();
   expect(urls).toContain('GET /api/v1/fleets/zulu/allow-rules');
 });
@@ -120,6 +136,21 @@ test('the Allow rules and Usage pages open from Preferences on that station\'s f
   expect(nav('Harness capabilities').getAttribute('aria-disabled')).toBe('true');
   expect(urls).toContain(`GET ${far('fleets/zulu/allow-rules')}`);
   expect(urls).toContain(`GET ${far('usage')}?fleet=zulu`);
+});
+
+test("switching from another station's zulu to this station's zulu drops the far rules while the local list loads", async () => {
+  const { page, held } = await seed();
+  const { Preferences } = await import('./Preferences');
+  page.router.go(`/app/preferences/${encodeURIComponent(AWAY)}/allow-rules`, `?fleet=${AWAY}`);
+  render(<Preferences phone={false} />);
+  await screen.findByText('Bash(far ship:*)');
+  let release = () => {};
+  held.west = new Promise<void>((resolve) => (release = resolve));
+  page.router.go('/app/preferences/zulu/allow-rules', '?fleet=zulu');
+  await waitFor(() => expect(screen.getByRole('group', { name: 'Westwind fleet' })).toBeTruthy());
+  expect(screen.queryByText('Bash(far ship:*)')).toBeNull();
+  release();
+  await screen.findByText('Bash(west ship:*)');
 });
 
 test("the cross-fleet Usage page stays this station's", async () => {
