@@ -142,6 +142,26 @@ describe('the campaigns kept', () => {
   });
 });
 
+test("a reorder on another station keeps this station's campaigns and saves only that station's order", async () => {
+  const page = await start();
+  const bodies = recordBodies();
+  page.campaigns.noteCampaign(camp('a', 'Local anchor'));
+  page.campaigns.noteCampaign(camp('b', 'Local buoy'));
+  page.campaigns.noteCampaign(camp('a', 'Far anchor'), STUDIO);
+  page.campaigns.noteCampaign(camp('f', 'Far buoy'), STUDIO);
+  page.server.answers[`${there(STUDIO)}/order`] = { campaigns: [camp('f', 'Far buoy'), camp('a', 'Far anchor')] };
+
+  await page.campaigns.reorderCampaigns(['f', 'a'], STUDIO);
+
+  expect(page.held()).toEqual(BOTH);
+  const order = (station?: string) => page.campaigns.campaignList.value.filter((c) => c.station === station).map((c) => c.id);
+  expect(order(STUDIO)).toEqual(['f', 'a']);
+  expect(order(undefined)).toEqual(['a', 'b']);
+  expect(page.server.sent).toContain(`PUT ${there(STUDIO)}/order`);
+  expect(page.server.sent).not.toContain('PUT /api/v1/campaigns/order');
+  expect(bodies[`${there(STUDIO)}/order`]).toEqual([{ ids: ['f', 'a'] }]);
+});
+
 const EMPTY = 'Follow a campaign with Add campaign, or with Follow on an order.';
 const titles = () => Array.from(document.querySelectorAll('.camp-card .camp-name')).map((e) => e.textContent);
 
@@ -154,6 +174,17 @@ async function showList() {
 
 const farBuoy = () => screen.getByRole('link', { name: /Far buoy/ });
 const lifted = () => document.querySelector('[data-lifted]');
+/** The JSON bodies sent, by path, from now on. */
+function recordBodies() {
+  const bodies: Record<string, unknown[]> = {};
+  const inner = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: string, init: RequestInit = {}) => {
+    const path = new URL(String(input), 'http://admiral.test').pathname;
+    if (typeof init.body === 'string') (bodies[path] ??= []).push(JSON.parse(init.body));
+    return inner(input, init);
+  });
+  return bodies;
+}
 const puts = (page: { server: { sent: string[] } }) => page.server.sent.filter((r) => r.startsWith('PUT '));
 
 describe("the list of another station's fleet", () => {
@@ -182,24 +213,26 @@ describe("the list of another station's fleet", () => {
     await vi.waitFor(() => expect(screen.getByText(EMPTY)).toBeTruthy());
   });
 
-  test('cannot be reordered, says only that station can, and sends no order', async () => {
+  test('is reordered by the keyboard, and saves only that fleet\'s ids on that station', async () => {
     const page = await showList();
+    const bodies = recordBodies();
+    page.server.answers[`${there(STUDIO)}/order`] = { campaigns: [camp('f', 'Far buoy'), camp('a', 'Far anchor')] };
     await page.campaigns.refreshCampaigns();
     await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
 
-    expect(document.querySelector('.camp-cards.sortable')).toBeNull();
     fireEvent.keyDown(farBuoy(), { key: 'ArrowUp', altKey: true });
 
-    await vi.waitFor(() => expect(screen.getByText(/Only on Studio itself/)).toBeTruthy());
-    expect(lifted()).toBeNull();
-    expect(titles()).toEqual(['Far anchor', 'Far buoy']);
-    expect(puts(page)).toEqual([]);
+    await vi.waitFor(() => expect(titles()).toEqual(['Far buoy', 'Far anchor']));
+    await vi.waitFor(() => expect(puts(page)).toEqual([`PUT ${there(STUDIO)}/order`]));
+    expect(bodies[`${there(STUDIO)}/order`]).toEqual([{ ids: ['f', 'a'] }]);
+    expect(screen.queryByText(/Only on/)).toBeNull();
   });
 
-  test.each(['mouse', 'touch'])('lifts no card on a %s press, and says only that station can', async (pointerType) => {
+  test.each(['mouse', 'touch'])('lifts a card on a %s press', async (pointerType) => {
     const page = await showList();
     await page.campaigns.refreshCampaigns();
     await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
+    expect(document.querySelector('.camp-cards.sortable')).not.toBeNull();
     const pointer = { pointerId: 7, isPrimary: true, button: 0, pointerType, clientX: 10, clientY: 10 };
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -207,13 +240,24 @@ describe("the list of another station's fleet", () => {
       // A mouse lifts by moving, a finger by holding still.
       if (pointerType === 'mouse') fireEvent.pointerMove(farBuoy(), { ...pointer, clientY: 40 });
       act(() => void vi.advanceTimersByTime(400));
-      expect(lifted()).toBeNull();
-      expect(screen.getByText(/Only on Studio itself/)).toBeTruthy();
-      fireEvent.pointerUp(farBuoy(), pointer);
-      expect(puts(page)).toEqual([]);
+      expect(lifted()).not.toBeNull();
+      expect(screen.queryByText(/Only on/)).toBeNull();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('on a station without the order route says it needs an update and puts the order back', async () => {
+    // A peer that relays fleets but predates the order route answers its PUT with a 404.
+    const page = await showList();
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
+
+    fireEvent.keyDown(farBuoy(), { key: 'ArrowUp', altKey: true });
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Studio needs an update for this');
+    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
+    expect(puts(page)).toEqual([`PUT ${there(STUDIO)}/order`]);
   });
 });
 
