@@ -58,11 +58,10 @@ func TestCopilotPaneRunsCopilotWithTheEngineersTokenInItsEnvironmentOnly(t *test
 	}
 }
 
-func TestCopilotPaneRunsCopilotWithoutATokenWhenConfigHasNoneOrTheEnvSetsOne(t *testing.T) {
+func TestCopilotPaneRunsCopilotWithoutATokenWhenConfigHasNone(t *testing.T) {
 	for name, c := range map[string]struct{ config, ghToken string }{
 		"no token in config": {`{"loggedInUsers":[{"login":"octo"}]}`, ""},
 		"no config":          {"", ""},
-		"the env sets one":   {paneConfig, "fake-token-ambient"},
 	} {
 		got := stubPaneExec(t)
 		t.Setenv("GH_TOKEN", c.ghToken)
@@ -86,5 +85,16 @@ func TestCopilotPaneRefusesAMissingHomeOrCommand(t *testing.T) {
 		if err := CopilotPane(args, IO{}); err == nil {
 			t.Errorf("args %q: no error", args)
 		}
+	}
+}
+
+func TestCopilotPaneRefusesAnUnknownFlagBeforeTheCommand(t *testing.T) {
+	got := stubPaneExec(t)
+	err := CopilotPane([]string{"--home", "/x", "--wat", "--", "/bin/copilot"}, IO{})
+	if err == nil || !strings.Contains(err.Error(), "usage: admiral copilot-pane") {
+		t.Errorf("error = %v, want the usage error", err)
+	}
+	if got.path != "" {
+		t.Error("an unknown flag still ran Copilot")
 	}
 }

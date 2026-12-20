@@ -345,14 +345,10 @@ func (l *Launcher) StartChat(key string) error {
 		if err := prepareCopilotChat(home, fleet.Key, nonce); err != nil {
 			return err
 		}
-		// Decided before the filter below drops the fleet's own token variables. The token itself is never put in env: tmux
-		// carries a session's env on its argv, so the pane's wrapper reads it from config.json and hands it to Copilot alone.
+		// The token itself is never put in env: tmux carries a session's env on its argv, so the pane's wrapper reads it from
+		// config.json and hands it to Copilot alone.
 		engineerHome := config.IdentityDir("copilot", dock.Env)
-		var kv []string
-		for k, v := range env {
-			kv = append(kv, k+"="+v)
-		}
-		paned := runtime.GOOS != "windows" && CopilotRunToken(engineerHome, kv) != ""
+		paned := runtime.GOOS != "windows" && CopilotLoginToken(engineerHome) != ""
 		// Another login, provider or config in the dock's env or Admiral's own would ride into a home of its own.
 		for k := range env {
 			if !CopilotEnvKept(k) {

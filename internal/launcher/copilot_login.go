@@ -4,27 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
-// CopilotTokenEnv is the variable Copilot reads a token from before any stored login.
+// CopilotTokenEnv is the variable Copilot reads a token from before any stored login. Admiral's own Copilot runs drop the
+// fleet's token variables and set this one from the engineer's config.json, as a Mac run takes the Keychain login.
 const CopilotTokenEnv = "COPILOT_GITHUB_TOKEN"
-
-// CopilotTokenNames are the variables Copilot reads a token from, ahead of any stored login.
-var CopilotTokenNames = []string{CopilotTokenEnv, "GH_TOKEN", "GITHUB_TOKEN"}
-
-// CopilotRunToken is the token a Copilot run in a home of its own gets in its process environment, or "": the engineer's
-// from config.json, unless the fleet's env (kv, as KEY=value) already sets one of Copilot's token variables.
-func CopilotRunToken(engineerHome string, kv []string) string {
-	for _, e := range kv {
-		k, v, _ := strings.Cut(e, "=")
-		if v != "" && slices.Contains(CopilotTokenNames, k) {
-			return ""
-		}
-	}
-	return CopilotLoginToken(engineerHome)
-}
 
 // CopilotLoginHint is the clause to add to a Copilot run that failed in a home of its own, or "". On Linux with no
 // Secret Service keyring Copilot keeps the login in the engineer's config.json, and Admiral hands a run its token

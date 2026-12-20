@@ -645,13 +645,19 @@ func TestACopilotChatWithALoginInConfigRunsBehindThePaneThatPassesItAndNeverCarr
 	}
 }
 
-func TestACopilotChatKeepsTheFleetsOwnTokenAndRunsNoPane(t *testing.T) {
+func TestACopilotChatTakesTheConfigLoginWhateverTokenTheFleetsEnvHolds(t *testing.T) {
 	c := newCopilotChatRun(t)
 	engineerLoginToken(t, c, true)
+	t.Setenv("GH_TOKEN", "fake-token-ambient")
 	log := loggingWrapper(t, c.l.Home)
-	c.start(t)
-	if _, err := os.Stat(log); err == nil {
-		t.Error("the chat ran behind the pane although the fleet's env sets a token")
+	_, env := c.start(t)
+	if _, err := os.Stat(log); err != nil {
+		t.Fatal("the chat did not run behind the pane although config.json holds a login")
+	}
+	for _, k := range []string{"COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"} {
+		if v := envMap(env)[k]; v != "" {
+			t.Errorf("the chat's session env carries %s=%q", k, v)
+		}
 	}
 }
 

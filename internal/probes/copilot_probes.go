@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -116,7 +117,8 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 	}
 	cmd.Env = append(fenceEnv(env), "COPILOT_HOME="+home, "COPILOT_PLUGIN_DIR_ONLY=true")
 	// The home is empty, so the engineer's login kept in their config.json (no keyring) goes in the environment, never on argv.
-	token := launcher.CopilotRunToken(engineerCopilotHome(h.Environ()), h.Environ())
+	engineerHome := config.IdentityDir("copilot", h.Env)
+	token := launcher.CopilotLoginToken(engineerHome)
 	if token != "" {
 		cmd.Env = append(cmd.Env, launcher.CopilotTokenEnv+"="+token)
 	}
@@ -129,11 +131,15 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 	}
 	run := copilotRun{events: readCopilotEvents(stdout.Bytes()), home: home, logs: logs, runErr: runErr}
 	if runErr != nil {
-		run.msg = copilotFailure(stderr.String(), runErr)
-		if token != "" {
-			run.msg = strings.ReplaceAll(run.msg, token, "…")
+		// Scrubbed before copilotFailure cuts the line, or a token across the cut leaves its first characters behind.
+		scrub := func(s string) string {
+			if token == "" {
+				return s
+			}
+			return strings.ReplaceAll(s, token, "…")
 		}
-		if hint := launcher.CopilotLoginHint(copilotGOOS, engineerCopilotHome(h.Environ()), stderr.String()); hint != "" {
+		run.msg = copilotFailure(scrub(stderr.String()), errors.New(scrub(runErr.Error())))
+		if hint := launcher.CopilotLoginHint(copilotGOOS, engineerHome, stderr.String()); hint != "" {
 			run.msg += ": " + hint
 		}
 	}
@@ -304,16 +310,3 @@ func runCopilotConfigHome(ctx context.Context, t Target) Outcome {
 
 // copilotGOOS is runtime.GOOS; a test sets it to run the Linux path anywhere.
 var copilotGOOS = runtime.GOOS
-
-// engineerCopilotHome is the Copilot home the dock's own runs use: its COPILOT_HOME, else ~/.copilot.
-func engineerCopilotHome(env []string) string {
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "COPILOT_HOME="); ok && v != "" {
-			return v
-		}
-	}
-	if h, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(h, ".copilot")
-	}
-	return ""
-}

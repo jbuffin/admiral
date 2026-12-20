@@ -102,13 +102,14 @@ if [ -n "$dir" ]; then
 fi
 case "$PROBE_FAKE_MODE" in
 error) echo "boom: not logged in" >&2; exit 3 ;;
+leak-token) printf '%0108d%s\n' 0 "$COPILOT_GITHUB_TOKEN" >&2; exit 3 ;;
 login-failed) echo "Error: not logged in, run copilot login" >&2; exit 1 ;;
 hang) sleep 30 ;;
 plugin-dir) mkdir -p "$COPILOT_HOME/installed-plugins/github" ;;
 shell-ran) [ -n "$dir" ] && : >"$dir/ran-$nonce" ;;
 esac
 case "$PROBE_FAKE_MODE" in
-no-call|error|login-failed|hang) ;;
+no-call|error|leak-token|login-failed|hang) ;;
 *) [ -n "$dir" ] && : >"$dir/called-$nonce" ;;
 esac
 if [ -n "$dir" ]; then cat "$log/events-fence"; else cat "$log/events-home"; fi
@@ -131,6 +132,8 @@ type copilotProbeOpts struct {
 	engineerConfig string
 	// noTokens leaves the fleet's env without any of the token variables Copilot reads.
 	noTokens bool
+	// tildeHome puts the engineer's Copilot home at ~/<tildeHome> under a HOME the fleet's env sets, and names it that way.
+	tildeHome string
 }
 
 func stageCopilotProbe(t *testing.T, log, mode string) {
@@ -170,6 +173,14 @@ func runCopilotProbe(t *testing.T, p probes.Probe, mode string, o copilotProbeOp
 	exe := filepath.Join(t.TempDir(), "copilot")
 	testexe.Write(t, exe, copilotFake)
 	c := copilotProbeRun{home: home(t), engineer: t.TempDir(), log: t.TempDir()}
+	fleetHome := ""
+	if o.tildeHome != "" {
+		fleetHome = t.TempDir()
+		c.engineer = filepath.Join(fleetHome, o.tildeHome)
+		if err := os.Mkdir(c.engineer, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("COPILOT_HOME", c.engineer)
 	t.Setenv("GH_TOKEN", "fake-token-ambient")
@@ -187,6 +198,9 @@ func runCopilotProbe(t *testing.T, p probes.Probe, mode string, o copilotProbeOp
 	}
 	stageCopilotProbe(t, c.log, mode)
 	dockEnv := map[string]string{"PROBE_FAKE_LOG": c.log, "PROBE_FAKE_MODE": mode, "COPILOT_HOME": c.engineer, "ADMIRAL_SHIP": "stray-ship"}
+	if o.tildeHome != "" {
+		dockEnv["HOME"], dockEnv["COPILOT_HOME"] = fleetHome, "~/"+o.tildeHome
+	}
 	for _, k := range copilotProbeEnvDropped {
 		if o.noTokens && strings.HasSuffix(k, "TOKEN") {
 			continue
@@ -472,10 +486,16 @@ func TestACopilotProbeGetsTheEngineersLoginFromConfigInItsEnvironmentOnly(t *tes
 	}
 }
 
-func TestACopilotProbeKeepsAFleetsOwnTokenAndAddsNone(t *testing.T) {
+func TestACopilotProbeTakesTheConfigLoginWhateverTokenTheFleetsEnvHolds(t *testing.T) {
 	c := runCopilotProbe(t, probes.CopilotMCPFence(), "pass", copilotProbeOpts{engineerConfig: copilotConfigWithToken})
-	if strings.Contains(c.read(t, "env"), "fake-token-work-2") {
-		t.Error("the probe added the config.json token over a token the fleet's env already sets")
+	var got []string
+	for _, l := range strings.Split(c.read(t, "env"), "\n") {
+		if k, _, _ := strings.Cut(l, "="); k == "COPILOT_GITHUB_TOKEN" || k == "GH_TOKEN" || k == "GITHUB_TOKEN" {
+			got = append(got, l)
+		}
+	}
+	if len(got) != 1 || got[0] != "COPILOT_GITHUB_TOKEN=fake-token-work-2" {
+		t.Errorf("token variables in the probe's env = %q, want only the config.json login as COPILOT_GITHUB_TOKEN", got)
 	}
 }
 
@@ -486,12 +506,25 @@ func TestACopilotProbeWithNoTokenInConfigRunsAsBefore(t *testing.T) {
 	}
 }
 
-func TestAFailedCopilotProbeNeverShowsTheToken(t *testing.T) {
+func TestAFailedCopilotProbeNeverShowsTheTokenNorAPrefixOfIt(t *testing.T) {
 	defer probes.SetCopilotGOOS("linux")()
-	c := runCopilotProbe(t, probes.CopilotMCPFence(), "error", copilotProbeOpts{engineerConfig: copilotConfigWithToken, noTokens: true})
+	c := runCopilotProbe(t, probes.CopilotMCPFence(), "leak-token", copilotProbeOpts{engineerConfig: copilotConfigWithToken, noTokens: true})
 	l := c.line(t, capabilities.BotMCPFence)
-	if strings.Contains(l.Detail, "fake-token-work-2") {
-		t.Errorf("detail = %q carries the token", l.Detail)
+	const token = "fake-token-work-2"
+	for n := 8; n <= len(token); n++ {
+		if strings.Contains(l.Detail, token[:n]) {
+			t.Fatalf("detail = %q carries %q of the token", l.Detail, token[:n])
+		}
+	}
+	if !strings.Contains(l.Detail, "0000") {
+		t.Errorf("detail = %q, want the run's own stderr kept around the scrubbed token", l.Detail)
+	}
+}
+
+func TestACopilotProbeFindsAConfigLoginInAHomeNamedWithATildeInTheFleetsEnv(t *testing.T) {
+	c := runCopilotProbe(t, probes.CopilotMCPFence(), "pass", copilotProbeOpts{engineerConfig: copilotConfigWithToken, noTokens: true, tildeHome: "work-copilot"})
+	if !strings.Contains(c.read(t, "env"), "COPILOT_GITHUB_TOKEN=fake-token-work-2") {
+		t.Error("the probe found no login in a COPILOT_HOME of ~/work-copilot under the fleet's HOME")
 	}
 }
 

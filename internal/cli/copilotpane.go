@@ -31,7 +31,7 @@ func CopilotPane(args []string, _ IO) error {
 		return usagef("%s", Usage("copilot-pane"))
 	}
 	env := os.Environ()
-	if token := launcher.CopilotRunToken(home, env); token != "" {
+	if token := launcher.CopilotLoginToken(home); token != "" {
 		env = append(env, launcher.CopilotTokenEnv+"="+token)
 	}
 	return execCopilot(command[0], command, env)
