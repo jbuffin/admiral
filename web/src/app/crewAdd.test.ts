@@ -44,7 +44,7 @@ describe('draftCrew', () => {
         );
       },
     );
-    const pending = draftCrew({ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' } as never, 'A quartermaster.');
+    const pending = draftCrew({ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' }, 'A quartermaster.');
     expect(fetched[0].url).toBe('/api/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/fleets/zulu/crew/draft');
     await vi.advanceTimersByTimeAsync(3 * 60_000 + 1000);
     expect(aborted).toBe(false);

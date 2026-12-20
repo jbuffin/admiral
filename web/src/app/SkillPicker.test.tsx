@@ -119,6 +119,6 @@ test("another station's fleet lists the skills installed on that station", async
       return new Response(JSON.stringify({ skills: [skill('far-skill', 'Installed there.', ['claude'])] }));
     }),
   );
-  render(<SkillPicker fleet={{ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' } as never} harness="" skills={[]} onChange={() => undefined} role="scribe" pickMeWhen="Pick for notes." members={[] as CrewMember[]} />);
+  render(<SkillPicker fleet={{ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' }} harness="" skills={[]} onChange={() => undefined} role="scribe" pickMeWhen="Pick for notes." members={[] as CrewMember[]} />);
   await waitFor(() => expect(urls).toEqual(['/api/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/fleets/zulu/crew/skills']));
 });

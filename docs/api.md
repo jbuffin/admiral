@@ -1804,12 +1804,12 @@ A client uses a fleet of a paired station through the station it opened. `<id>` 
 | Under | `GET` | Other methods |
 | --- | --- | --- |
 | `chat/<fleet>/` | `session`, `commitments`, `notes`, `instructions` | `POST` `messages`, `interrupt`, `new`, `restart`, `start`, `questions/<id>/answer`, `need-cards/<card>/answer`, `notes/<id>/promote`; `DELETE` `commitments/<id>`, `notes/<id>`; `PUT` `instructions`, `commitments/<id>/auto-merge` (merge-guarded) |
-| `fleets/<key>/` | `routines`, `routines/<id>/runs`, `routines/<id>/runs/<trigger>`, `routine-drafts/<id>`, `hold-fire`, `standing-orders`, `campaigns/search`, `repos` | `POST` `routines`, `routines/draft`, `routines/<id>/{on,off,mute}`, `routines/<id>/runs/<trigger>/{promote,undo}`, `hold-fire/{on,off}`, `standing-orders/{draft,copy}`, `campaigns/draft`; `PUT` `routines/<id>`, `standing-orders`; `DELETE` `routines/<id>` |
+| `fleets/<key>/` | `routines`, `routines/<id>/runs`, `routines/<id>/runs/<trigger>`, `routine-drafts/<id>`, `hold-fire`, `standing-orders`, `campaigns/search`, `repos`, `crew`, `crew/skills` | `POST` `routines`, `routines/draft`, `routines/<id>/{on,off,mute}`, `routines/<id>/runs/<trigger>/{promote,undo}`, `hold-fire/{on,off}`, `standing-orders/{draft,copy}`, `campaigns/draft`, `crew/{draft,members,notes,notes/consolidate}`, `crew/members/<name>/{customize,rename,make-mine}`; `PUT` `routines/<id>`, `standing-orders`, `crew/members/<name>`; `DELETE` `routines/<id>`, `crew/members/<name>` |
 | `campaigns` | `campaigns`, `campaigns/<id>` | `POST` `campaigns`, `campaigns/create`, `campaigns/<id>/{launch,unfollow}`; `PUT` `campaigns/<id>/{max-ships,override,work-repo}` |
 | `sources` | `sources`, `sources/<key>/{page,schema,repos,pr}`, `sources/<key>/rows/<id>`, `.../rows/<id>/actions/<action>/{launch,message}` | `POST` `.../rows/<id>/actions/<action>/{form,run,message}`, `sources/<key>/notices/<id>/actions/<action>/{form,run}`, `sources/<key>/{orders,refresh,page/refresh,search-count,connection/check}`, `sources/<key>/stack` (merge-guarded); `PUT` `sources/<key>/default-tab`; `PUT` and `DELETE` `sources/<key>/orders/<id>` |
 | other | `plugins/<name>/icon`, `config`, [`risk-acceptance`](#risk-acceptance) | `POST` `moored/refresh` ([the moored refresh](#post-apimooredrefresh-alias-post-apiv1mooredrefresh), answers 202); `POST` and `DELETE` `fleets/<key>/risk-acceptance/<harness>/<platform>` (merge-guarded) |
 
-No other route is relayed. Among those left out: the routes only AdmiralBot calls, fleet and source configuration, the default fleet, campaign order and global Hold fire.
+No other route is relayed. Among those left out: crew sharing, import, publish and update checks, the routes only AdmiralBot calls, fleet and source configuration, the default fleet, campaign order and global Hold fire.
 
 For a paired station, this Admiral calls it with that station's token and answers its status and body, as `application/json` with `X-Content-Type-Options: nosniff`; the station's `Cache-Control` is passed through. A plugin icon is the exception: a 200 `image/png` or `image/svg+xml` answer keeps its type and bytes, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `nosniff` and `Cache-Control: no-cache`, and a JSON error passes as above. The relayed icon is capped at 1 MiB; a larger one is a 502. For this station's own `<id>`, the local route answers, with its own limits.
 
@@ -1818,8 +1818,8 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | Limit | Value |
 | --- | --- |
 | Request body cap | 1 MiB; `GET` sends no body |
-| Answer cap | 128 MiB for `chat/<fleet>/session` and `sources/<key>/page`; 8 MiB for the `campaigns` routes that answer a campaign, `sources/<key>/pr` and `sources/<key>/rows/<id>`; 1 MiB otherwise |
-| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft`, `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `sources/<key>/stack` and the risk acceptance `POST`; 20 seconds otherwise |
+| Answer cap | 128 MiB for `chat/<fleet>/session` and `sources/<key>/page`; 8 MiB for `fleets/<key>/crew`, the `campaigns` routes that answer a campaign, `sources/<key>/pr` and `sources/<key>/rows/<id>`; 1 MiB otherwise |
+| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft` (crew included), `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `sources/<key>/stack` and the risk acceptance `POST`; 20 seconds otherwise |
 
 | Status | When |
 | --- | --- |

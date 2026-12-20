@@ -5,7 +5,6 @@ import { Actions, Button } from './Button';
 import { MarkdownView } from './MarkdownView';
 import { crewApi, type CrewData, normalizeCrew, splitNote } from './crew';
 import { call, SLOW_TIMEOUT_MS } from './api';
-import { localFleet } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { type Acting, Failure, itemKey } from './PeekItem';
 import { itemApi } from './shipAddress';
@@ -34,9 +33,7 @@ export function useCrewNotes(entry: Entry) {
   const [marks, setMarks] = useState<Record<string, SavedChange>>({});
   const [replacing, setReplacing] = useState<Record<string, Replacing>>({});
   const sent = useRef<{ answer: string; saved: SavedChange[] }>({ answer: '', saved: [] });
-  // The crew route is not relayed, so another station's saved lines can't be read.
-  const fleet = item.fleet ? localFleet({ station: entry.station, key: item.fleet }) : null;
-  const url = fleet ? crewApi(fleet, '') : '';
+  const url = item.fleet ? crewApi({ station: entry.station, key: item.fleet }, '') : '';
   const [read, setRead] = useState<CrewData | 'failed'>();
   // One read: the tick answers true, so nothing polls.
   usePollUntil(

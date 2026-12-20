@@ -6,7 +6,7 @@ import { CrewImport } from './CrewImport';
 import { ConnectGitHubLink, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
 import { CrewUpdate } from './CrewUpdate';
 import { Flag } from './Flag';
-import { fleetAddress, localFleet, type LocalFleet } from './fleetAddress';
+import { fleetAddress, fleetRef, localFleet, type FleetAddress, type LocalFleet } from './fleetAddress';
 import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { ModelSelect } from './LaunchPickers';
@@ -15,7 +15,6 @@ import { crewPath, go, loc } from './router';
 import { peekPath } from './shipAddress';
 import { Sheet } from './Sheet';
 import { SkillPicker } from './SkillPicker';
-import { onlyOn } from './stations';
 import {
   ADD_CREW_START,
   BASED_ON_ROLES,
@@ -164,7 +163,7 @@ function MemberEditor({
   onSaved,
 }: {
   label: string;
-  fleet: LocalFleet;
+  fleet: FleetAddress;
   /** The fleet's docks, and the page's selected harness, which lists the models for a member with no Harness of its own. */
   docks: Dock[];
   pageHarness: string;
@@ -324,7 +323,7 @@ function MemberEditor({
   );
 }
 
-function EditForm({ member, members, fleet, harness, docks, pageHarness, onDone, onSaved }: { member: CrewMember; members: CrewMember[]; fleet: LocalFleet; harness: string; docks: Dock[]; pageHarness: string; onDone: () => void; onSaved: () => Promise<void> }) {
+function EditForm({ member, members, fleet, harness, docks, pageHarness, onDone, onSaved }: { member: CrewMember; members: CrewMember[]; fleet: FleetAddress; harness: string; docks: Dock[]; pageHarness: string; onDone: () => void; onSaved: () => Promise<void> }) {
   return (
     <MemberEditor
       label={`Edit ${member.name}`}
@@ -348,7 +347,7 @@ function EditForm({ member, members, fleet, harness, docks, pageHarness, onDone,
 }
 
 /** Describe, draft, review: nothing reaches disk until the editor's Save. */
-function AddCrewPanel({ fleet, docks, pageHarness, members, onClose, onCreated }: { fleet: LocalFleet; docks: Dock[]; pageHarness: string; members: CrewMember[]; onClose: () => void; onCreated: (name: string) => Promise<void> }) {
+function AddCrewPanel({ fleet, docks, pageHarness, members, onClose, onCreated }: { fleet: FleetAddress; docks: Dock[]; pageHarness: string; members: CrewMember[]; onClose: () => void; onCreated: (name: string) => Promise<void> }) {
   const [s, send] = useReducer(addCrewStep, ADD_CREW_START);
   const abort = useRef<AbortController | null>(null);
   const textId = useId();
@@ -434,7 +433,7 @@ function AddCrewPanel({ fleet, docks, pageHarness, members, onClose, onCreated }
   );
 }
 
-function RenameSheet({ member, fleet, harness, onClose, onRenamed }: { member: CrewMember; fleet: LocalFleet; harness: string; onClose: () => void; onRenamed: (to: string) => Promise<void> }) {
+function RenameSheet({ member, fleet, harness, onClose, onRenamed }: { member: CrewMember; fleet: FleetAddress; harness: string; onClose: () => void; onRenamed: (to: string) => Promise<void> }) {
   const [to, setTo] = useState(member.name);
   const [carry, setCarry] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -546,7 +545,7 @@ function NoteItem({ pendingBase, text, scope, notes, mode, setMode, busy, error,
 }
 
 /** A member's notes by scope. Regions in the detail; plain headings under Unclaimed, so a scope name is one region at most. */
-function NoteScopes({ member, notes, regions, fleet, harness, reload }: { member: string; notes: Notes; regions: boolean; fleet: LocalFleet; harness: string; reload: () => Promise<void> }) {
+function NoteScopes({ member, notes, regions, fleet, harness, reload }: { member: string; notes: Notes; regions: boolean; fleet: FleetAddress; harness: string; reload: () => Promise<void> }) {
   const [open, setOpen] = useState<{ key: string; text: string; mode: NoteMode } | null>(null);
   const [busy, setBusy] = useState(false);
   const [raised, setRaised] = useState<{ message: string; seen: string } | null>(null);
@@ -585,7 +584,7 @@ function NoteScopes({ member, notes, regions, fleet, harness, reload }: { member
           <ul class="crew-notes">
             {s.notes.map((text, i) => {
               const mine = open?.key === s.key && open.text === text;
-              return <NoteItem pendingBase={['member', fleet.key, harness, member]} key={`${i}:${text}`} text={text} scope={s} notes={notes} mode={mine ? open!.mode : null} setMode={(m) => setOpen(m ? { key: s.key, text, mode: m } : null)} busy={busy} error={mine ? error : ''} run={run} />;
+              return <NoteItem pendingBase={['member', fleetRef(fleet), harness, member]} key={`${i}:${text}`} text={text} scope={s} notes={notes} mode={mine ? open!.mode : null} setMode={(m) => setOpen(m ? { key: s.key, text, mode: m } : null)} busy={busy} error={mine ? error : ''} run={run} />;
             })}
           </ul>
         );
@@ -605,7 +604,7 @@ function NoteScopes({ member, notes, regions, fleet, harness, reload }: { member
   );
 }
 
-function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, view, states, reload, afterUpdate, afterRename, afterDelete }: { member: CrewMember; members: CrewMember[]; fleet: LocalFleet; harness: string; docks: Dock[]; pageHarness: string; sharing?: Fleet['crew_sharing']; view?: SharingView; states: UpdateStates | null; reload: () => Promise<void>; afterUpdate: () => Promise<void>; afterRename: (to: string) => Promise<void>; afterDelete: () => Promise<void> }) {
+function Detail({ member, members, fleet, own, harness, docks, pageHarness, sharing, view, states, reload, afterUpdate, afterRename, afterDelete }: { member: CrewMember; members: CrewMember[]; fleet: FleetAddress; own: LocalFleet | null; harness: string; docks: Dock[]; pageHarness: string; sharing?: Fleet['crew_sharing']; view?: SharingView; states: UpdateStates | null; reload: () => Promise<void>; afterUpdate: () => Promise<void>; afterRename: (to: string) => Promise<void>; afterDelete: () => Promise<void> }) {
   // The fleet prop is stale after a repo is created here, so the new repo is kept beside it.
   const [made, setMade] = useState('');
   const shareRepo = made || view?.crew_sharing.share_repo || sharing?.share_repo || '';
@@ -631,7 +630,7 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
   const builtIn = member.layer === 'built-in';
   const words = updateWords(member, states);
   const follows = attached(member);
-  const canUpdate = follows && words === 'Update available';
+  const canUpdate = !!own && follows && words === 'Update available';
   return (
     <article class="crew-detail">
       <header class="crew-head">
@@ -674,29 +673,29 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
       ) : null}
       <Actions class="crew-actions">
         {builtIn ? (
-          <Button variant="primary" label="Customize for this fleet" pending={['member', fleet.key, harness, member.name, 'customize']} onClick={() => act(() => call('POST', crewApi(fleet, harness, `${path}/customize`)), reload)} />
+          <Button variant="primary" label="Customize for this fleet" pending={['member', fleetRef(fleet), harness, member.name, 'customize']} onClick={() => act(() => call('POST', crewApi(fleet, harness, `${path}/customize`)), reload)} />
         ) : (
           <>
             {canUpdate ? <Button label="Update" disabled={busy || updating} onClick={() => setUpdating(true)} /> : null}
             <Button label="Edit" disabled={busy || editing || detaching} onClick={() => (follows ? setDetaching(true) : setEditing(true))} />
             <Button label="Rename" disabled={busy} onClick={() => setRenaming(true)} />
             {sharing?.enabled && view?.connected && !member.shared && !member.sidecar_unreadable ? <Button label="Share" disabled={busy} onClick={() => setSharingOpen(true)} /> : null}
-            {member.published ? <Button label="Unpublish" disabled={busy || unpublishing} onClick={() => setUnpublishing(true)} /> : null}
+            {own && member.published ? <Button label="Unpublish" disabled={busy || unpublishing} onClick={() => setUnpublishing(true)} /> : null}
             {member.shared || member.sidecar_unreadable ? <Button label="Make mine" disabled={busy || makingMine} onClick={() => setMakingMine(true)} /> : null}
             <Button variant="danger" label="Delete" disabled={busy || confirming} onClick={() => setConfirming(true)} />
           </>
         )}
       </Actions>
-      {sharing?.enabled && view && !view.connected && !builtIn ? (
+      {own && sharing?.enabled && view && !view.connected && !builtIn ? (
         <p class="note">
           Sharing needs GitHub.{' '}
-          <ConnectGitHubLink fleet={fleet} />
+          <ConnectGitHubLink fleet={own} />
         </p>
       ) : null}
-      {unpublishing ? (
+      {unpublishing && own ? (
         <UnpublishConfirm
           name={member.name}
-          fleet={fleet}
+          fleet={own}
           harness={harness}
           onCancel={() => setUnpublishing(false)}
           onDone={async () => {
@@ -718,12 +717,12 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
           </Actions>
         </div>
       ) : null}
-      {updating && follows ? <CrewUpdate name={member.name} fleet={fleet} harness={harness} reload={reload} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
+      {updating && follows && own ? <CrewUpdate name={member.name} fleet={own} harness={harness} reload={reload} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
       {makingMine ? (
         <div class="crew-confirm">
           <p>{member.shared ? `Stop tracking ${member.shared.owner}/${member.shared.repo}? This member will no longer get updates or show who shared it.` : 'Stop tracking where this member came from? This member will no longer get updates or show who shared it.'}</p>
           <Actions class="crew-actions">
-            <Button variant="primary" label="Confirm" pending={['member', fleet.key, harness, member.name, 'make-mine']} onClick={() => act(() => call('POST', crewApi(fleet, harness, `${path}/make-mine`)), async () => { setMakingMine(false); await reload(); })} />
+            <Button variant="primary" label="Confirm" pending={['member', fleetRef(fleet), harness, member.name, 'make-mine']} onClick={() => act(() => call('POST', crewApi(fleet, harness, `${path}/make-mine`)), async () => { setMakingMine(false); await reload(); })} />
             <Button label="Cancel" onClick={() => setMakingMine(false)} />
           </Actions>
         </div>
@@ -732,13 +731,13 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
         <div class="crew-confirm">
           <p>{member.customized ? `Delete this fleet's ${member.name}? The built-in one takes its place.` : `Delete ${member.name}? Its notes stay under Unclaimed.`}</p>
           <Actions class="crew-actions">
-            <Button variant="danger" label="Confirm delete" pending={['member', fleet.key, harness, member.name, 'delete']} onClick={() => act(() => call('DELETE', crewApi(fleet, harness, path)), afterDelete)} />
+            <Button variant="danger" label="Confirm delete" pending={['member', fleetRef(fleet), harness, member.name, 'delete']} onClick={() => act(() => call('DELETE', crewApi(fleet, harness, path)), afterDelete)} />
             <Button label="Cancel" onClick={() => setConfirming(false)} />
           </Actions>
         </div>
       ) : null}
-      {sharingOpen ? (
-        <SharePanel member={member} fleet={fleet} harness={harness} repo={shareRepo} login={view?.login ?? ''} onRepo={setMade} onPublished={reload} onClose={() => setSharingOpen(false)} />
+      {sharingOpen && own ? (
+        <SharePanel member={member} fleet={own} harness={harness} repo={shareRepo} login={view?.login ?? ''} onRepo={setMade} onPublished={reload} onClose={() => setSharingOpen(false)} />
       ) : editing ? (
         <EditForm member={member} members={members} fleet={fleet} harness={harness} docks={docks} pageHarness={pageHarness} onDone={() => setEditing(false)} onSaved={reload} />
       ) : (
@@ -800,7 +799,7 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
   );
 }
 
-function Unclaimed({ data, fleet, harness, reload }: { data: CrewData; fleet: LocalFleet; harness: string; reload: () => Promise<void> }) {
+function Unclaimed({ data, fleet, harness, reload }: { data: CrewData; fleet: FleetAddress; harness: string; reload: () => Promise<void> }) {
   if (data.unclaimed.length === 0) return null;
   return (
     <section class="crew-group" aria-labelledby="crew-unclaimed">
@@ -825,21 +824,16 @@ interface CrewProps {
   phone: boolean;
 }
 
-/** Crew is not relayed, so another station's fleet must never reach this station's crew of the same key. */
 export function CrewPage(props: CrewProps) {
   const { key, station } = fleetAddress(props.fleet);
   // One object per fleet, so effects that read it run on a switch and not on every render.
-  const at = useMemo(() => localFleet({ key, station }), [key, station]);
-  if (at) return <OwnCrew {...props} at={at} />;
-  return (
-    <main class="panel crew">
-      {props.title ? <h1>Crew</h1> : null}
-      <p class="line">{onlyOn(station!)}</p>
-    </main>
-  );
+  const at = useMemo((): FleetAddress => (station ? { station, key } : { key }), [key, station]);
+  return <OwnCrew {...props} at={at} />;
 }
 
-function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet }) {
+function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddress }) {
+  // Import, Share and the update check reach GitHub and the checkout, so they stay on this station.
+  const own = localFleet(at);
   const [data, setData] = useState<CrewData | null>(null);
   const [failed, setFailed] = useState('');
   const [harness, setHarness] = useState('');
@@ -848,7 +842,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
 
   const [importing, setImporting] = useState(false);
   const [view, setView] = useState<SharingView | undefined>();
-  const sharingOn = !!fleet.crew_sharing?.enabled;
+  const sharingOn = !!own && !!fleet.crew_sharing?.enabled;
 
   const load = async () => {
     const mine = ++seq.current;
@@ -866,12 +860,13 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
 
   // The page-open check; until it answers the list shows what the last check stored.
   const [states, setStates] = useState<UpdateStates | null>(null);
-  const [checking, setChecking] = useState(true);
+  const [checking, setChecking] = useState(!!own);
   // Bumped to check again after an update was applied.
   const [checkRound, setCheckRound] = useState(0);
   const checked = useRef('');
   usePollUntil(
     async (isLive) => {
+      if (!own) return true;
       const where = `${at.key}/${harness}`;
       // A new round of the same fleet keeps what is shown; another fleet or harness starts blank.
       if (!checked.current.startsWith(`${where}#`)) setStates(null);
@@ -892,9 +887,9 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
   const consolidate = async () => {
     setConsolidated(null);
     const r = await call<{ id: string }>('POST', crewApi(at, '', '/notes/consolidate'), {});
-    if (!r.ok) setConsolidated({ fleet: at.key, error: r.error });
-    else if (r.data.id) go(peekPath({ session: '_admiral', item: r.data.id }), search);
-    else setConsolidated({ fleet: at.key });
+    if (!r.ok) setConsolidated({ fleet: fleetRef(at), error: r.error });
+    else if (r.data.id) go(peekPath({ station: at.station, session: '_admiral', item: r.data.id }), search);
+    else setConsolidated({ fleet: fleetRef(at) });
   };
 
   const adding = name === null && new URLSearchParams(loc.value.search).get('add') === '1';
@@ -990,11 +985,11 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
               {dock}
               <div class="crew-toolbar-actions">
                 <Button label="Add crew" onClick={openAdd} />
-                <Button label="Import" onClick={() => setImporting((v) => !v)} />
+                {own ? <Button label="Import" onClick={() => setImporting((v) => !v)} /> : null}
                 <Button label="Consolidate crew notes" class="crew-consolidate" onClick={consolidate} />
               </div>
             </div>
-            {consolidated?.fleet !== at.key ? null : consolidated.error ? (
+            {consolidated?.fleet !== fleetRef(at) ? null : consolidated.error ? (
               <p class="alert" role="alert">
                 {consolidated.error}
               </p>
@@ -1004,7 +999,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
               </p>
             )}
             {checking && data.members.some(attached) ? <p class="muted">Checking for updates</p> : null}
-            {importing ? <CrewImport fleet={at} harness={harness} reload={load} onClose={() => setImporting(false)} /> : null}
+            {importing && own ? <CrewImport fleet={own} harness={harness} reload={load} onClose={() => setImporting(false)} /> : null}
             {data.members.length === 0 && data.errors.length === 0 ? <p class="line">No crew members yet.</p> : null}
             <Group id="crew-fleet" title={groups[0].title} empty={data.errors.length > 0 ? '' : 'No fleet members yet.'} members={groups[0].members} selected={name} states={states} />
             <Group id="crew-built-in" title={groups[1].title} empty={data.errors.length > 0 ? '' : 'No built-in members here.'} members={groups[1].members} selected={name} states={states} />
@@ -1037,7 +1032,8 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: LocalFleet
                 harness={harness}
                 docks={fleet.docks}
                 pageHarness={pageHarness}
-                sharing={fleet.crew_sharing}
+                sharing={own ? fleet.crew_sharing : undefined}
+                own={own}
                 view={view}
                 states={states}
                 reload={load}
