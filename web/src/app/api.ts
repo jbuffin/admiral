@@ -217,8 +217,8 @@ export interface Ship {
   ready_up_to?: string;
   merge_method?: MergeMethod;
   // The methods the repository allows on GitHub and its default there; absent until known.
-  merge_methods?: string[];
-  merge_method_default?: string;
+  merge_methods?: MergeMethod[];
+  merge_method_default?: MergeMethod;
   url?: string;
   // The main link of a ship launched without an order, from its first prompt; it claims no issue.
   link?: string;

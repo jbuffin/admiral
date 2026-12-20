@@ -14,11 +14,15 @@ const STALE_UPDATE = 'Admiral restarted, reload to update the branch';
 
 const METHOD_LABELS: Record<MergeMethod, string> = { merge: 'Create a merge commit', squash: 'Squash and merge', rebase: 'Rebase and merge' };
 
-/** The repository's merge method as the ship shows it: a push that changes the ship's fields outranks the answer of the last choice. */
+type MergeFields = Pick<Ship, 'merge_method' | 'merge_methods' | 'merge_method_default'>;
+
+/** The repository's merge method as the ship shows it: a push that changes the ship's fields drops the answer of the last choice at once. */
 function useMergeFields(ship: Ship) {
   const pushed = `${ship.merge_method ?? ''}|${(ship.merge_methods ?? []).join()}|${ship.merge_method_default ?? ''}`;
-  const [saved, setSaved] = useState<{ pushed: string; fields: Pick<Ship, 'merge_method' | 'merge_methods' | 'merge_method_default'> } | null>(null);
-  return { fields: saved && saved.pushed === pushed ? saved.fields : ship, save: (fields: Pick<Ship, 'merge_method' | 'merge_methods' | 'merge_method_default'>) => setSaved({ pushed, fields }) };
+  const [saved, setSaved] = useState<{ pushed: string; fields: MergeFields } | null>(null);
+  // Dropped during render, so a push back to an earlier value can't bring the old answer back.
+  if (saved && saved.pushed !== pushed) setSaved(null);
+  return { fields: saved ? saved.fields : ship, save: (fields: MergeFields) => setSaved({ pushed, fields }) };
 }
 
 /** Merge for a ready ship with the method it will use: the ship's one PR, its whole stack (`stack`), or with `pr` that independent PR alone. The caller shows it only when the ship is ready, and shows the error it reports. */
@@ -31,12 +35,13 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
   const { fields, save } = useMergeFields(ship);
   const [methodError, setMethodError] = useState('');
   const pickId = useId();
-  const methods = (fields.merge_methods ?? []).filter((m): m is MergeMethod => m in METHOD_LABELS);
+  const methods = (fields.merge_methods ?? []).filter((m): m is MergeMethod => Object.hasOwn(METHOD_LABELS, m));
   const hint = mergeHint(fields.merge_method, stack);
   const behind = ship.station && needsUpdate(ship.station, 'mergeMethod') ? needsUpdateReason(stationName(ship.station)) : undefined;
   const choose = async (method: MergeMethod) => {
     setMethodError('');
-    const r = await setMergeMethod(ship, method);
+    // Choosing GitHub's own default goes back to following it.
+    const r = await setMergeMethod(ship, method === fields.merge_method_default ? '' : method);
     if (r.ok) return save(r.data);
     setMethodError(r.status === 403 ? 'Admiral restarted, reload to change the merge method' : r.error);
   };
@@ -61,9 +66,22 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
   return (
     <div class="peek-merge">
       <Button label="Merge" variant="primary" pending={['ship', shipKey(ship), 'merge', pr ?? '']} disabled={locked} reason={relayReason(ship.station)} onClick={merge} />
-      {methods.length > 1 ? (
+      {behind && fields.merge_method ? (
         <>
-          <select class="merge-method" aria-label="Merge method" id={pickId} value={fields.merge_method} disabled={!!behind || locked} onChange={(e) => void choose((e.target as HTMLSelectElement).value as MergeMethod)}>
+          <select class="merge-method" aria-label="Merge method" id={pickId} value={fields.merge_method} disabled>
+            <option value={fields.merge_method}>{METHOD_LABELS[fields.merge_method]}</option>
+          </select>
+          <span class="merge-hint">{behind}</span>
+          {hint ? <span class="merge-hint">{hint}</span> : null}
+        </>
+      ) : behind ? (
+        <>
+          {hint ? <span class="merge-hint">{hint}</span> : null}
+          <span class="merge-hint">{behind}</span>
+        </>
+      ) : methods.length > 1 ? (
+        <>
+          <select class="merge-method" aria-label="Merge method" id={pickId} value={fields.merge_method} disabled={locked} onChange={(e) => void choose((e.target as HTMLSelectElement).value as MergeMethod)}>
             {methods.map((m) => (
               <option key={m} value={m}>
                 {METHOD_LABELS[m]}
@@ -71,7 +89,6 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
               </option>
             ))}
           </select>
-          {behind ? <span class="merge-hint">{behind}</span> : null}
           {hint ? <span class="merge-hint">{hint}</span> : null}
         </>
       ) : only ? (

@@ -71,7 +71,8 @@ test('a merge the server answers 403 says Admiral restarted and offers Reload', 
 });
 
 const TOKEN = 'fake-token-work-2';
-const withMethods = (session: string, extra: Partial<Ship>) => ({ session, name: 'Zulu', merge_method: 'squash', merge_methods: ['merge', 'squash', 'rebase'], merge_method_default: 'merge', ...extra }) as Ship;
+const ALL = ['merge', 'squash', 'rebase'] as const satisfies Ship['merge_methods'];
+const withMethods = (session: string, extra: Partial<Ship>): Ship => ({ session, name: 'Zulu', merge_method: 'squash', merge_methods: [...ALL], merge_method_default: 'merge', ...extra }) as Ship;
 const picker = () => screen.getByRole('combobox', { name: 'Merge method' }) as HTMLSelectElement;
 
 type Put = { path: string; body: string; token: string };
@@ -104,7 +105,7 @@ test('the picker offers exactly the methods the repository allows, named as GitH
 });
 
 test('choosing a method sends one PUT with the method and the merge token, and the hint follows it', async () => {
-  const puts = serveMethod(({ method }) => new Response(JSON.stringify({ merge_method: method, merge_methods: ['merge', 'squash', 'rebase'], merge_method_default: 'merge' })));
+  const puts = serveMethod(({ method }) => new Response(JSON.stringify({ merge_method: method || 'merge', merge_methods: ALL, merge_method_default: 'merge' })));
   render(<MergeControl ship={withMethods('mm-choose', {})} onMerged={() => undefined} onError={() => undefined} />);
   expect(screen.getByText('squash')).toBeTruthy();
 
@@ -149,9 +150,10 @@ test('a ship on a station without the merge-method capability shows the picker d
   stubStations({ [STUDIO]: { name: 'Studio', online: true, missing: ['merge-method'] } });
   await loadStation();
   await loadStations();
-  render(<MergeControl ship={withMethods('mm-old', { station: STUDIO })} onMerged={() => undefined} onError={() => undefined} />);
+  render(<MergeControl ship={withMethods('mm-old', { station: STUDIO, merge_methods: undefined, merge_method_default: undefined })} onMerged={() => undefined} onError={() => undefined} />);
 
   expect(picker().disabled).toBe(true);
+  expect(within(picker()).getAllByRole('option').map((o) => o.textContent)).toEqual(['Squash and merge']);
   expect(screen.getByText('Studio needs an update for this')).toBeTruthy();
 });
 
@@ -164,4 +166,26 @@ test('a ship on a station that has the capability keeps the picker enabled', asy
 
   expect(picker().disabled).toBe(false);
   expect(screen.queryByText('Studio needs an update for this')).toBeNull();
+});
+
+test('choosing the repository\'s GitHub default sends an empty method, so the repository follows GitHub again', async () => {
+  const puts = serveMethod(() => new Response(JSON.stringify({ merge_method: 'merge', merge_methods: ALL, merge_method_default: 'merge' })));
+  render(<MergeControl ship={withMethods('mm-default', {})} onMerged={() => undefined} onError={() => undefined} />);
+
+  fireEvent.change(picker(), { target: { value: 'merge' } });
+
+  await waitFor(() => expect(picker().value).toBe('merge'));
+  expect(puts.map((p) => p.body)).toEqual([JSON.stringify({ method: '' })]);
+});
+
+test('an answer to a choice is dropped once the ship pushes a different method, even when a later push returns to the old one', async () => {
+  serveMethod(({ method }) => new Response(JSON.stringify({ merge_method: method, merge_methods: ALL, merge_method_default: 'merge' })));
+  const { rerender } = render(<MergeControl ship={withMethods('mm-aba', { merge_method: 'squash' })} onMerged={() => undefined} onError={() => undefined} />);
+  fireEvent.change(picker(), { target: { value: 'rebase' } });
+  await waitFor(() => expect(picker().value).toBe('rebase'));
+
+  rerender(<MergeControl ship={withMethods('mm-aba', { merge_method: 'merge' })} onMerged={() => undefined} onError={() => undefined} />);
+  await waitFor(() => expect(picker().value).toBe('merge'));
+  rerender(<MergeControl ship={withMethods('mm-aba', { merge_method: 'squash' })} onMerged={() => undefined} onError={() => undefined} />);
+  await waitFor(() => expect(picker().value).toBe('squash'));
 });

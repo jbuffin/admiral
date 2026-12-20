@@ -58,7 +58,7 @@ test.each([
   expect(sent.filter((s) => s.method === 'POST')).toEqual([]);
 });
 
-const allowed = { merge_methods: ['merge', 'squash', 'rebase'], merge_method_default: 'merge' };
+const allowed = { merge_methods: ['merge', 'squash', 'rebase'], merge_method_default: 'merge' } as const satisfies Partial<Ship>;
 const picker = () => screen.queryByRole('combobox', { name: 'Merge method' });
 
 test('a ship of one PR and a GitHub stack each offer the repository\'s merge methods beside Merge', async () => {
