@@ -286,7 +286,7 @@ function MoorRow({ ship, locked, onError, onBusy }: { ship: Ship; locked: boolea
 }
 
 /** The ship's Auto-merge switch; a `reason` turns it off, and `say` prints it where the page doesn't already; the saved answer shows until a ships push changes the flag, in case the push never comes. It keeps its own error so changing PR leaves it up. */
-export function AutoMergeRow({ ship, locked = false, onBusy, reason, say }: { ship: Ship; locked?: boolean; onBusy?: (busy: boolean) => void; reason?: string; say?: boolean }) {
+export function AutoMergeRow({ ship, locked = false, onBusy, reason, say, compact }: { ship: Ship; locked?: boolean; onBusy?: (busy: boolean) => void; reason?: string; say?: boolean; compact?: boolean }) {
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const busy = useRef(false);
@@ -322,7 +322,7 @@ export function AutoMergeRow({ ship, locked = false, onBusy, reason, say }: { sh
           <span id={labelId} class="label">
             Auto-merge
           </span>
-          <span id={hintId}>Merges PRs this ship opened, once GitHub allows it and checks pass.</span>
+          <span id={hintId} class={compact ? 'visually-hidden' : undefined}>Merges PRs this ship opened, once GitHub allows it and checks pass.</span>
         </div>
         <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} disabled={locked || !!reason} onClick={() => void toggle()}>
           <span class="track" aria-hidden="true" />
@@ -494,7 +494,7 @@ export function PRTab({ ship }: { ship: Ship }) {
       ) : null}
       <div class="pr-detail">
         <PRHeader ship={ship} url={current.url} detail={details[current.url]} failed={failed.has(current.url)} refresh={() => refresh(current.url)} />
-        {autoMergeInTab(ship) ? <AutoMergeRow key={shipKey(ship)} ship={ship} locked={acting} onBusy={setActing} /> : null}
+        {autoMergeInTab(ship, false) ? <AutoMergeRow key={shipKey(ship)} ship={ship} locked={acting} onBusy={setActing} /> : null}
         {markOne ? (
           <div class="fix-bar">
             <span class="fb-text">This PR is a draft.</span>

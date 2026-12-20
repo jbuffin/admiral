@@ -6,7 +6,7 @@ import { fleets, loaded } from './fleets';
 import { go, loc } from './router';
 import { Shell } from './Shell';
 import { loadStation, thisStation } from './shipAddress';
-import { ships, shipsLoaded } from './shipsLink';
+import { offline, ships, shipsLoaded } from './shipsLink';
 import { loadStations } from './stations';
 import { SELF, ship, STUDIO, stubStations } from './testStations';
 
@@ -20,6 +20,7 @@ beforeEach(() => {
   loaded.value = true;
 });
 afterEach(() => {
+  offline.value = {};
   document.querySelector('meta[name="admiral-merge-token"]')?.remove();
   thisStation.value = '';
   ships.value = [];
@@ -31,7 +32,7 @@ afterEach(() => {
 });
 
 type Put = { path: string; body: string; token: string };
-type Setup = { paired?: Parameters<typeof stubStations>[0]; put?: () => Response };
+type Setup = { paired?: Parameters<typeof stubStations>[0]; put?: () => Response; gone?: boolean };
 
 // Wraps the stubbed server so the auto-merge PUT is recorded with its body and merge token and answered by `put`.
 async function open(path: string, list: Ship[], search = '?fleet=zulu', setup: Setup = {}) {
@@ -52,7 +53,9 @@ async function open(path: string, list: Ship[], search = '?fleet=zulu', setup: S
   shipsLoaded.value = true;
   go(path, search);
   render(<Shell />);
-  await screen.findByRole('tablist', { name: /views$/ });
+  // An offline station's ship has the banner and no tabs.
+  if (setup.gone) await screen.findByText(/Studio is offline ·/);
+  else await screen.findByRole('tablist', { name: /views$/ });
   return puts;
 }
 
@@ -137,13 +140,10 @@ test('another station’s review-only ship shows no switch', async () => {
   expect(switches()).toHaveLength(0);
 });
 
-test('an offline station disables the switch, shows why and sends nothing', async () => {
-  const puts = await open(`/app/stations/${STUDIO}/ships/am-11`, [ship(STUDIO, 'am-11', 'Faraway', { auto_merge: false } as Partial<Ship>)], '?fleet=zulu', { paired: { [STUDIO]: { name: 'Studio', online: false } } });
-  const s = only();
-  expect(s.disabled).toBe(true);
-  expect(screen.getByText('Studio is offline')).toBeTruthy();
-  fireEvent.click(s);
-  expect(puts).toHaveLength(0);
+test('an offline station’s ship page has no switch', async () => {
+  offline.value = { [STUDIO]: {} };
+  await open(`/app/stations/${STUDIO}/ships/am-11`, [ship(STUDIO, 'am-11', 'Faraway', { auto_merge: false } as Partial<Ship>)], '?fleet=zulu', { gone: true });
+  expect(switches()).toHaveLength(0);
 });
 
 test('a station that needs an update disables the switch with that reason', async () => {
@@ -152,6 +152,22 @@ test('a station that needs an update disables the switch with that reason', asyn
   });
   expect(only().disabled).toBe(true);
   expect(screen.getByText('Studio needs an update for this')).toBeTruthy();
+});
+
+test('off the Conversation tab the needs-update switch prints its own reason', async () => {
+  await open(`/app/stations/${STUDIO}/ships/am-14`, [ship(STUDIO, 'am-14', 'Faraway', { auto_merge: false } as Partial<Ship>)], '?fleet=zulu&tab=agents', {
+    paired: { [STUDIO]: { name: 'Studio', online: true, missing: ['fleet-relay'] } },
+  });
+  expect(only().disabled).toBe(true);
+  expect(screen.getAllByText('Studio needs an update for this')).toHaveLength(1);
+});
+
+test('the head switch is one line: its hint stays as the description, not as visible text', async () => {
+  await open('/app/ships/am-15', [ship(SELF, 'am-15', 'Nearby', { auto_merge: false } as Partial<Ship>)]);
+  const s = only();
+  const hint = document.getElementById(s.getAttribute('aria-describedby') ?? '');
+  expect(hint?.textContent).toContain('Merges PRs this ship opened');
+  expect(hint?.classList.contains('visually-hidden')).toBe(true);
 });
 
 test('a relayed refusal, a 502 that the station may need an update, shows as the switch’s error', async () => {
