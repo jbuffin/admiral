@@ -127,7 +127,7 @@ release:
 		if [ "$$t" = '$(BIN_TARGET)' ]; then mkdir -p $(dir $(BIN)); cp $$stage/admiral $(BIN); fi; \
 		cp LICENSE $$stage/LICENSE; \
 		GOOS=$$os GOARCH=$$arch sh packaging/notices.sh > $$stage/THIRD_PARTY_NOTICES; \
-		COPYFILE_DISABLE=1 tar --owner 0 --group 0 --numeric-owner -czf $(DIST)/$$name.tar.gz -C $(DIST) $$name; \
+		sh packaging/make-tarball.sh $(DIST) $$name; \
 		if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi; \
 		(cd $(DIST) && $$sum $$name.tar.gz > $$name.tar.gz.sha256); \
 		rm -rf $$stage; \

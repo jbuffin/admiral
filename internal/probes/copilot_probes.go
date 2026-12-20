@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -60,7 +61,7 @@ type copilotEvent struct {
 	} `json:"data"`
 }
 
-// runCopilot runs `copilot -p` in a throwaway COPILOT_HOME with nothing in it (the login is in the Keychain or the Linux Secret Service keyring), hands what it
+// runCopilot runs `copilot -p` in a throwaway COPILOT_HOME with nothing in it (the login is in the Keychain, the Linux Secret Service keyring or, passed in the environment, the engineer's config.json), hands what it
 // saw to judge before the home is removed, and fails on its own for a run that hangs.
 //
 // In the chat's configuration (chat true) the run also carries Admiral's plugin (--plugin-dir) and the chat's
@@ -115,6 +116,12 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 		}
 	}
 	cmd.Env = append(fenceEnv(env), "COPILOT_HOME="+home, "COPILOT_PLUGIN_DIR_ONLY=true")
+	// The home is empty, so the engineer's login kept in their config.json (no keyring) goes in the environment, never on argv.
+	engineerHome := config.IdentityDir("copilot", h.Env)
+	token := launcher.CopilotLoginToken(engineerHome)
+	if token != "" {
+		cmd.Env = append(cmd.Env, launcher.CopilotTokenEnv+"="+token)
+	}
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -124,8 +131,15 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 	}
 	run := copilotRun{events: readCopilotEvents(stdout.Bytes()), home: home, logs: logs, runErr: runErr}
 	if runErr != nil {
-		run.msg = copilotFailure(stderr.String(), runErr)
-		if hint := launcher.CopilotLoginHint(copilotGOOS, engineerCopilotHome(h.Environ()), stderr.String()); hint != "" {
+		// Scrubbed before copilotFailure cuts the line, or a token across the cut leaves its first characters behind.
+		scrub := func(s string) string {
+			if token == "" {
+				return s
+			}
+			return strings.ReplaceAll(s, token, "…")
+		}
+		run.msg = copilotFailure(scrub(stderr.String()), errors.New(scrub(runErr.Error())))
+		if hint := launcher.CopilotLoginHint(copilotGOOS, engineerHome, stderr.String()); hint != "" {
 			run.msg += ": " + hint
 		}
 	}
@@ -296,16 +310,3 @@ func runCopilotConfigHome(ctx context.Context, t Target) Outcome {
 
 // copilotGOOS is runtime.GOOS; a test sets it to run the Linux path anywhere.
 var copilotGOOS = runtime.GOOS
-
-// engineerCopilotHome is the Copilot home the dock's own runs use: its COPILOT_HOME, else ~/.copilot.
-func engineerCopilotHome(env []string) string {
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "COPILOT_HOME="); ok && v != "" {
-			return v
-		}
-	}
-	if h, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(h, ".copilot")
-	}
-	return ""
-}

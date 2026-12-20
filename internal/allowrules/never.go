@@ -84,7 +84,7 @@ var neverList = slices.Concat(
 	nv(NeverWiring, "chmod", "chown", "chgrp", "chflags", "xattr", "setfacl", "umask", "launchctl", "systemctl", "systemd-run", "busctl", "gdbus", "dbus-send", "gio", "crontab",
 		"defaults", "git hook", "git init", "admiral setup", "admiral service", "admiral config", "admiral fleet",
 		"admiral pair", "admiral devices", "admiral hook", "admiral guard", "admiral mcp", "admiral statusline",
-		"admiral update", "admiral completion", "codex-pane", "gh extension install", "gh alias set", "gh config set"),
+		"admiral update", "admiral completion", "admiral codex-pane", "admiral copilot-pane", "gh extension install", "gh alias set", "gh config set"),
 )
 
 // interpreterStems catch the versioned names of interpreters, such as python3.12 or node22.

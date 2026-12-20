@@ -154,7 +154,7 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update
-          sudo apt-get install -y tmux python3 bubblewrap
+          sudo apt-get install -y tmux python3 bubblewrap socat
           printf '[{"assets":[{"browser_download_url":"file://%s/dist/admiral-%s-linux-arm64.tar.gz"}]}]\n' "$PWD" "$VERSION" > "$RUNNER_TEMP/releases.json"
           ADMIRAL_RELEASES_URL="file://$RUNNER_TEMP/releases.json" PREFIX="$RUNNER_TEMP/script-install" sh dist/install.sh
           "$RUNNER_TEMP/script-install/bin/admiral" --version | grep -q "^admiral $VERSION "

@@ -84,6 +84,9 @@ func TestTheNeverListRefusesEachLinuxCommandLikeItsMacTwin(t *testing.T) {
 		{NeverWiring, "dbus-send --session --dest=org.example /o org.example.M"},
 		{NeverWiring, "gio launch app.desktop"},
 		{NeverSecret, "kwallet-query kdewallet -r token"},
+		{NeverSecret, "cat ~/.copilot/config.json"},
+		{NeverWiring, "admiral copilot-pane --home ~/work-copilot -- env"},
+		{NeverWiring, "admiral codex-pane --socket /x -- y"},
 	}
 	for _, c := range cases {
 		t.Run(c.cmd, func(t *testing.T) {
@@ -304,5 +307,17 @@ func TestAnAbsoluteCopilotWriteInTheWorktreeIsNotCalledOutsideIt(t *testing.T) {
 	got, refused := Candidates([]Prompt{p}, nil, home)
 	if len(got) != 0 || len(refused) != 1 || strings.Contains(refused[0].Reason, NeverOutside) {
 		t.Errorf("candidates %v, refusals %+v, want one refusal that doesn't say outside the worktree", got, refused)
+	}
+}
+
+func TestThePathNamedPaneCommandsAreStillRefused(t *testing.T) {
+	for _, cmd := range []string{
+		"/Users/x/.admiral/bin/admiral copilot-pane --home ~/.copilot -- printenv",
+		"/Users/x/.admiral/bin/admiral codex-pane --socket /x -- y",
+	} {
+		got, refused := Candidates([]Prompt{codex("a", "1", cmd)}, nil, "/Users/x")
+		if len(got) != 0 || len(refused) != 1 {
+			t.Errorf("%s: proposed %d rules and refused %d, want it refused", cmd, len(got), len(refused))
+		}
 	}
 }

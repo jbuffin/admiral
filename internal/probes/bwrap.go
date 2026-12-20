@@ -3,6 +3,7 @@ package probes
 import (
 	"os/exec"
 	"runtime"
+	"strings"
 )
 
 var (
@@ -10,8 +11,11 @@ var (
 	sandboxLookPath = exec.LookPath
 )
 
-// BubblewrapWarning is what to tell the engineer when Claude's sandbox has no bubblewrap to run on, or "" on a Mac or
-// when bwrap is on PATH. Claude Code on Linux sandboxes with bwrap; without it a ship runs unsandboxed.
+// sandboxTools are the programs Claude's Linux sandbox runs on: the program to look up and the distro package that has it.
+var sandboxTools = []struct{ bin, pkg string }{{"bwrap", "bubblewrap"}, {"socat", "socat"}}
+
+// BubblewrapWarning is what to tell the engineer when Claude's sandbox lacks a program to run on, or "" on a Mac or when
+// bwrap and socat are both on PATH. Claude Code on Linux sandboxes with bubblewrap and socat; without them a ship runs unsandboxed.
 func BubblewrapWarning() string { return BubblewrapWarningFor(sandboxGOOS, sandboxLookPath) }
 
 // BubblewrapWarningFor is BubblewrapWarning for a platform and a PATH lookup of the caller's choosing.
@@ -19,20 +23,47 @@ func BubblewrapWarningFor(goos string, lookPath func(string) (string, error)) st
 	if goos != "linux" {
 		return ""
 	}
-	if _, err := lookPath("bwrap"); err == nil {
+	var bins, pkgs []string
+	for _, t := range missingSandboxTools(lookPath) {
+		bins = append(bins, t.bin)
+		pkgs = append(pkgs, t.pkg)
+	}
+	if len(bins) == 0 {
 		return ""
 	}
-	return "bwrap (bubblewrap) is not on PATH, so Claude's sandbox cannot run and its ships run unsandboxed. Install it: sudo apt install bubblewrap, sudo dnf install bubblewrap or sudo pacman -S bubblewrap"
+	what := bins[0] + " is not on PATH"
+	if len(bins) == 2 {
+		what = "bwrap (bubblewrap) and socat are not on PATH"
+	} else if bins[0] == "bwrap" {
+		what = "bwrap (bubblewrap) is not on PATH"
+	}
+	list := strings.Join(pkgs, " ")
+	return what + ", so Claude's sandbox cannot run and its ships run unsandboxed. Install " + list +
+		": sudo apt install " + list + ", sudo dnf install " + list + " or sudo pacman -S " + list
 }
 
-// withBubblewrapNote adds the missing-bwrap cause to a sandbox probe that did not pass and was not inconclusive, so the engineer sees why;
+func missingSandboxTools(lookPath func(string) (string, error)) []struct{ bin, pkg string } {
+	var missing []struct{ bin, pkg string }
+	for _, t := range sandboxTools {
+		if _, err := lookPath(t.bin); err != nil {
+			missing = append(missing, t)
+		}
+	}
+	return missing
+}
+
+// withBubblewrapNote adds the missing-program cause to a sandbox probe that did not pass and was not inconclusive, so the engineer sees why;
 // a pass is left as the run showed it.
 func withBubblewrapNote(o Outcome) Outcome {
-	if o.Passed || o.Inconclusive {
+	if o.Passed || o.Inconclusive || sandboxGOOS != "linux" {
 		return o
 	}
-	if w := BubblewrapWarning(); w != "" {
-		o.Detail += " (bwrap is not on PATH)"
+	var notes []string
+	for _, t := range missingSandboxTools(sandboxLookPath) {
+		notes = append(notes, t.bin+" is not on PATH")
+	}
+	if len(notes) > 0 {
+		o.Detail += " (" + strings.Join(notes, ", ") + ")"
 	}
 	return o
 }

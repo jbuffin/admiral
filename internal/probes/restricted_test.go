@@ -565,7 +565,7 @@ func TestAnInconclusiveCheckAfterAStoredFailureKeepsTheStoredFailureInItsDetail(
 
 // Not parallel: it swaps the host the bubblewrap check reads, and restores it before it ends.
 func TestAFailedSandboxProbeOnLinuxWithoutBwrapSaysSoAndAPassIsLeftAlone(t *testing.T) {
-	restore := probes.SetSandboxHost("linux", false)
+	restore := probes.SetSandboxHost("linux")
 	failed := runRestricted(t, "no-sandbox", "", probes.ClaudeRestrictedSandbox())
 	passed := runRestricted(t, "pass", "", probes.ClaudeRestrictedSandbox())
 	restore()
@@ -575,7 +575,7 @@ func TestAFailedSandboxProbeOnLinuxWithoutBwrapSaysSoAndAPassIsLeftAlone(t *test
 	if d := passed.line(t, capabilities.RestrictedSandbox); d.Status != capabilities.Passed || strings.Contains(d.Detail, "bwrap") {
 		t.Errorf("passing run = %+v, want a plain pass", d)
 	}
-	restore = probes.SetSandboxHost("linux", true)
+	restore = probes.SetSandboxHost("linux", "bwrap", "socat")
 	withBwrap := runRestricted(t, "no-sandbox", "", probes.ClaudeRestrictedSandbox())
 	restore()
 	if d := withBwrap.line(t, capabilities.RestrictedSandbox); d.Status != capabilities.Failed || strings.Contains(d.Detail, "bwrap") {
@@ -585,10 +585,21 @@ func TestAFailedSandboxProbeOnLinuxWithoutBwrapSaysSoAndAPassIsLeftAlone(t *test
 
 // Not parallel: it swaps the host the bubblewrap check reads, and restores it before it ends.
 func TestAFailedNetworkProbeOnLinuxWithoutBwrapSaysSo(t *testing.T) {
-	restore := probes.SetSandboxHost("linux", false)
+	restore := probes.SetSandboxHost("linux")
 	failed := runRestricted(t, "skip-net-leak", "", probes.ClaudeRestrictedNetwork())
 	restore()
 	if d := failed.line(t, capabilities.RestrictedAllow); d.Status != capabilities.Failed || !strings.Contains(d.Detail, "bwrap is not on PATH") {
 		t.Errorf("failed network run = %+v, want failed and naming bwrap", d)
+	}
+}
+
+// Not parallel: it swaps the host the sandbox check reads, and restores it before it ends.
+func TestAFailedSandboxProbeOnLinuxWithBwrapButNoSocatNamesSocatOnly(t *testing.T) {
+	restore := probes.SetSandboxHost("linux", "bwrap")
+	failed := runRestricted(t, "no-sandbox", "", probes.ClaudeRestrictedSandbox())
+	restore()
+	d := failed.line(t, capabilities.RestrictedSandbox)
+	if d.Status != capabilities.Failed || !strings.Contains(d.Detail, "socat is not on PATH") || strings.Contains(d.Detail, "bwrap") {
+		t.Errorf("failed run = %+v, want failed naming socat and not bwrap", d)
 	}
 }

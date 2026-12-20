@@ -64,7 +64,7 @@ A campaign follows a tracked issue and its sub-issues: it sorts them into ready,
 
 ## Requirements
 
-- An Apple silicon Mac, or a Linux machine (amd64 or arm64, tested on Ubuntu 24.04), with `tmux`. On a Mac: `brew install tmux`. On Linux, [Homebrew](https://brew.sh) installs it, or use your distro's package.
+- An Apple silicon Mac, or a Linux machine (amd64 or arm64, tested on Ubuntu 24.04), with `tmux`. On a Mac: `brew install tmux`. On Linux, [Homebrew](https://brew.sh) installs it, or use your distro's package. On Linux, Claude's sandbox also needs `bubblewrap` and `socat` (`sudo apt install bubblewrap socat`); without them Claude's ships run unsandboxed, and `admiral doctor` says so.
 - At least one harness, installed and signed in: Claude Code, Codex CLI or GitHub Copilot CLI.
 - Optional: the [Commodore](https://github.com/jbuffin/skills) skill, the default skill for a launch. Admiral offers to install it in `admiral setup` and in the launch dialog. To do it yourself, run `npx skills add jbuffin/skills`, or in Claude Code install the `jasonbuffin@jbuffinskills` plugin. Without it, you launch with another skill or none.
 

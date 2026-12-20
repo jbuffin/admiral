@@ -41,7 +41,7 @@ func systemPath(t *testing.T, extra ...string) string {
 		ents, _ := os.ReadDir(src)
 		for _, e := range ents {
 			n := e.Name()
-			if strings.HasPrefix(n, "python") || n == "tmux" || n == "brew" || n == "sudo" || n == "bwrap" {
+			if strings.HasPrefix(n, "python") || n == "tmux" || n == "brew" || n == "sudo" || n == "bwrap" || n == "socat" {
 				continue
 			}
 			if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
@@ -74,7 +74,7 @@ func copyRelease(t *testing.T, r release) (tarball string) {
 func fakeDeps(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, n := range []string{"tmux", "python3", "bwrap"} {
+	for _, n := range []string{"tmux", "python3", "bwrap", "socat"} {
 		writeExec(t, filepath.Join(dir, n), "#!/bin/sh\nexit 0\n")
 	}
 	return dir
@@ -262,7 +262,7 @@ func TestPackagingS3_LinuxPrintsTheInstallCommandForEachMissingDependency(t *tes
 		"arch":   {"ID=arch\n", "sudo pacman -S %s"},
 		"other":  {"ID=plan9\n", "package manager"},
 	}
-	pkgs := map[string]string{"tmux": "tmux", "python3": "python3", "bwrap": "bubblewrap"}
+	pkgs := map[string]string{"tmux": "tmux", "python3": "python3", "bwrap": "bubblewrap", "socat": "socat"}
 	for dname, d := range distros {
 		for missing, pkg := range pkgs {
 			t.Run(dname+"/"+missing, func(t *testing.T) {
