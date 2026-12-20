@@ -77,6 +77,9 @@ func fleetCalls() []fleetCall {
 		get("fleets/their-work/crew/sharing"), post("fleets/their-work/crew/sharing/repo"),
 		act("fleets/their-work/crew/members/ada/share/preview"), post("fleets/their-work/crew/members/ada/share"),
 		get("fleets/their-work/crew/published/ada"), delWith("fleets/their-work/crew/published/ada"),
+
+		get("fleets/their-work/allow-rules"), post("fleets/their-work/allow-rules/remove"), post("fleets/their-work/allow-rules/skipped/remove"),
+		get("usage?fleet=their-work"),
 	}
 }
 
