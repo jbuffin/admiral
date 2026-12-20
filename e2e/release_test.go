@@ -383,3 +383,37 @@ func TestPackagingS1_ALeadingVIsDropped(t *testing.T) {
 		t.Errorf("--version printed %q (exit %d), want version 9.8.7-test without the v", out, code)
 	}
 }
+
+// A tarball packed on a Mac must carry no extended attributes: GNU tar on Linux warns about each Apple one it cannot read.
+func TestPackagingTarballCarriesNoExtendedAttributes(t *testing.T) {
+	dist := t.TempDir()
+	stage := filepath.Join(dist, "admiral-0.0.0-test")
+	if err := os.Mkdir(stage, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(stage, "LICENSE")
+	if err := os.WriteFile(file, []byte("license\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plant := []string{"setfattr", "-n", "user.admiral.test", "-v", "x", file}
+	if runtime.GOOS == "darwin" {
+		plant = []string{"xattr", "-w", "com.example.admiral-test", "x", file}
+	}
+	if out, err := exec.Command(plant[0], plant[1:]...).CombinedOutput(); err != nil {
+		t.Skipf("cannot plant an extended attribute here, so the check would pass for nothing: %v: %s", err, out)
+	}
+
+	if out, err := exec.Command("sh", filepath.Join(repoRoot, "packaging", "make-tarball.sh"), dist, "admiral-0.0.0-test").CombinedOutput(); err != nil {
+		t.Fatalf("make-tarball.sh: %v\n%s", err, out)
+	}
+	for name, h := range tarEntries(t, filepath.Join(dist, "admiral-0.0.0-test.tar.gz")) {
+		if strings.HasPrefix(filepath.Base(name), "._") {
+			t.Errorf("%s is an AppleDouble entry", name)
+		}
+		for k := range h.PAXRecords {
+			if strings.HasPrefix(k, "LIBARCHIVE.") || strings.HasPrefix(k, "SCHILY.") || strings.Contains(strings.ToLower(k), "xattr") {
+				t.Errorf("%s carries the extended header %q", name, k)
+			}
+		}
+	}
+}
