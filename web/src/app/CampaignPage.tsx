@@ -513,7 +513,7 @@ function CampaignAutoMerge({ fleet, commitment, onSaved }: { fleet: FleetAddress
           <span id={labelId} class="label">
             Auto-merge
           </span>
-          <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it and checks pass.</span>
+          <span id={hintId}>Merges the PRs this campaign's ships opened, once GitHub allows it and checks pass. It uses each repository's merge method, which you set beside Merge on a ship's PR.</span>
         </div>
         <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} onClick={() => void toggle()}>
           <span class="track" aria-hidden="true" />

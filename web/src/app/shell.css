@@ -856,6 +856,12 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 
 .peek-merge { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .merge-hint { color: var(--color-muted); }
+.peek-merge .merge-method {
+  min-height: var(--shape-min-touch-target); max-width: 100%; padding: 0 30px 0 10px; font: inherit; color: var(--color-text);
+  border: 1px solid var(--color-line2); border-radius: var(--shape-radius-sm); appearance: none; -webkit-appearance: none;
+  background: var(--color-panel) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236B7684' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>") no-repeat right 10px center;
+}
+@media (pointer: coarse) { .peek-merge .merge-method { font-size: 16px; } }
 .panel.crew { min-width: 0; overflow-wrap: anywhere; }
 .crew-grid { display: block; }
 .crew-grid.split { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 24px; align-items: start; }
