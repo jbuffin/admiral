@@ -5,7 +5,7 @@ import { closeRemoteFleet, lastSources, offlineStation, onShipsMessage, onShipsO
 import { fleetPaint } from './fleetPaint';
 import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress, refIn, refOf } from './fleetAddress';
 import { isLocal, thisStation } from './shipAddress';
-import { needsUpdate, needsUpdateReason, pairedStations, stationName, stationsSettled, type ListedStation } from './stations';
+import { needsUpdate, needsUpdateReason, offlineReason, onlyOn, pairedStations, stationName, stationsSettled, type ListedStation } from './stations';
 import type { Limits } from './limitsForm';
 
 export { fleetPaint };
@@ -115,6 +115,13 @@ export function canOpenSettings(at: FleetAddress): boolean {
   if (isLocal(at)) return true;
   const station = at.station!;
   return !offlineStation(station) && !needsUpdate(station, 'openFleet') && pairedStations.value.some((s) => s.id === station);
+}
+
+/** Why the fleet's Preferences can't open, or undefined when they can. */
+export function settingsReason(at: FleetAddress): string | undefined {
+  if (canOpenSettings(at)) return undefined;
+  const station = at.station!;
+  return offlineStation(station) ? offlineReason(station) : needsUpdate(station, 'openFleet') ? needsUpdateReason(stationName(station)) : onlyOn(station);
 }
 
 /** Whether the fleet's station has sent its config, which AdmiralBot's own off screen needs before it links to settings. */

@@ -38,7 +38,9 @@ async function setup(url: string, offline?: typeof GONE) {
   server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { limits: { ceilings: { wall: 60 } } })];
   server.answers[`${RELAY}/fleets/zulu/standing-orders/draft`] = DRAFT;
   server.answers[`${RELAY}/fleets/zulu/standing-orders`] = ORDERS;
-  return { server, page: await boot(url, { offline }) };
+  const page = await boot(url, { offline });
+  await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+  return { server, page };
 }
 
 async function drafted() {
@@ -80,7 +82,7 @@ test("opens another station's fleet Limits page from a standing-orders sentence,
   const link = await screen.findByRole('link', { name: 'Ships ask first.' });
   expect(link.getAttribute('href')).toBe(`${LIMITS}?field=ships`);
   fireEvent.click(link);
-  expect(page.router.loc.value).toEqual({ path: LIMITS, search: `?fleet=${encodeURIComponent(AWAY)}` });
+  expect(page.router.loc.value).toEqual({ path: LIMITS, search: `?field=ships&fleet=${encodeURIComponent(AWAY)}` });
 });
 
 test.each([
@@ -103,6 +105,7 @@ test.each([
 test("a conflict on another station's fleet Limits offers Reload, which rereads that station's config", async () => {
   const { server, page } = await setup(`/app/routines/standing-orders?fleet=${AWAY}`);
   const here = page.fleets.fleets.value;
+  const local = server.count('GET /api/v1/config');
   refuse(server, `PUT ${RELAY}/fleets/zulu`, 409, 'conflict: the config file changed');
   fireEvent.click(await drafted());
   const reload = await screen.findByRole('button', { name: 'Reload' });
@@ -112,19 +115,20 @@ test("a conflict on another station's fleet Limits offers Reload, which rereads 
   await vi.waitFor(() => expect(server.count(`GET ${RELAY}/config`)).toBeGreaterThan(reads));
   await vi.waitFor(() => expect(page.fleets.remoteConfigs.value[STUDIO]?.find((f) => f.key === 'zulu')?.limits).toEqual({ ceilings: { wall: 90 } }));
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull());
-  expect(server.count('GET /api/v1/config')).toBe(0);
+  expect(server.count('GET /api/v1/config')).toBe(local);
   expect(page.fleets.fleets.value).toBe(here);
 });
 
 test("a conflict saving another station's orders offers the same Reload", async () => {
   const { server } = await setup(`/app/routines/standing-orders?fleet=${AWAY}`);
+  const local = server.count('GET /api/v1/config');
   refuse(server, `PUT ${RELAY}/fleets/zulu/standing-orders`, 409, 'conflict: the config file changed');
   fireEvent.click(await drafted());
   const reload = await screen.findByRole('button', { name: 'Reload' });
   const reads = server.count(`GET ${RELAY}/config`);
   fireEvent.click(reload);
   await vi.waitFor(() => expect(server.count(`GET ${RELAY}/config`)).toBeGreaterThan(reads));
-  expect(server.count('GET /api/v1/config')).toBe(0);
+  expect(server.count('GET /api/v1/config')).toBe(local);
 });
 
 test("a conflict on this station's fleet Limits still rereads this station's config on Reload", async () => {

@@ -334,6 +334,7 @@ test("saves another station's draft that changes Limits on that station", async 
   };
   server.answers[`${RELAY}/fleets/zulu/standing-orders`] = { checks: [], guidance: '' };
   const page = await boot(`/app/routines/standing-orders?fleet=${AWAY}`);
+  await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
   const here = page.fleets.fleets.value;
   const { NewStandingOrder } = await import('./FilingForms');
   render(<NewStandingOrder fleet={{ ...fleet('zulu', 'Far harbor'), station: STUDIO } as never} shown={{ checks: [], guidance: '' }} unsaved={false} onFiled={() => {}} />);
