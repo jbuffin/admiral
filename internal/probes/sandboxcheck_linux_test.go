@@ -35,7 +35,7 @@ func TestTheSandboxCheckAgreesWithTheRealBwrapOnThisHost(t *testing.T) {
 	}
 	label, _ := exec.CommandContext(ctx, bwrap, "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-user",
 		"cat", "/proc/self/attr/current").CombinedOutput()
-	t.Logf("nested step: err=%v output=%q; label inside bwrap: %q", nestedErr, out, label)
+	t.Logf("nested step worked: %v (err=%v output=%q); label inside bwrap: %q", nestedErr == nil, nestedErr, out, label)
 
 	var ran []string
 	record := func(ctx context.Context, name string, args ...string) (string, error) {
@@ -49,5 +49,16 @@ func TestTheSandboxCheckAgreesWithTheRealBwrapOnThisHost(t *testing.T) {
 	}
 	if (got != "") != (nestedErr != nil) {
 		t.Errorf("warning = %q, but the nested step's error is %v: the check must warn exactly when the step fails", got, nestedErr)
+	}
+	// The CI step that loads bwrap-userns-restrict sets this, so the warning branch is proven on a host that really denies the step.
+	if os.Getenv("ADMIRAL_EXPECT_SANDBOX_DENIED") != "" {
+		if nestedErr == nil {
+			t.Errorf("ADMIRAL_EXPECT_SANDBOX_DENIED is set but the nested step worked, so the profile did not take effect")
+		}
+		for _, want := range []string{"unpriv_bwrap", "bwrap-userns-restrict"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("warning = %q, want it to name %q", got, want)
+			}
+		}
 	}
 }
