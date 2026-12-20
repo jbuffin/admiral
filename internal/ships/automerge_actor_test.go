@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/launcher"
 )
 
 // asAdmiralBot is a request that carries the actor token's fleet and no merge token.
@@ -102,6 +103,7 @@ func TestAdmiralBotsLaunchWithAutoMergeNeedsNoMergeToken(t *testing.T) {
 func TestAutoMergeLaunchRefusesDraftingAndScoutForEveryCaller(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 3)
+	r.s.StationOf = func(req *http.Request) string { return req.Header.Get("X-Test-Station") }
 	mux := guardedMux(r.s)
 	for _, k := range []struct {
 		kind  string
@@ -115,6 +117,13 @@ func TestAutoMergeLaunchRefusesDraftingAndScoutForEveryCaller(t *testing.T) {
 			"AdmiralBot": func() *httptest.ResponseRecorder { return asAdmiralBot(mux, "work", "POST", "/api/ships", body) },
 			"the engineer": func() *httptest.ResponseRecorder {
 				return serveWithToken(mux, "POST", "/api/ships", body, "fake-token-merge")
+			},
+			// marked, so the station branch would admit it were drafting and scout not refused first
+			"a station's checked launch": func() *httptest.ResponseRecorder {
+				return serveAs(mux, "station-b", "POST", "/api/ships?"+launcher.MergeCheckedQuery+"=1", body, "")
+			},
+			"a station's fleet launch": func() *httptest.ResponseRecorder {
+				return serveAs(mux, "station-b", "POST", "/api/ships?"+launcher.FleetLaunchQuery+"=1", body, "")
 			},
 		} {
 			rec := send()

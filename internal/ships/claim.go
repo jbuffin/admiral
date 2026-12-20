@@ -382,8 +382,8 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "auto_merge needs autopilot")
 		return
 	}
-	// A station checks its merge token before relaying any launch that asks for auto-merge.
-	if station != "" {
+	// A station checks its merge token before a fleet launch, and before any other launch it marks as checked; an older one doesn't.
+	if station != "" && (r.URL.Query().Has(launcher.FleetLaunchQuery) || r.URL.Query().Has(launcher.MergeCheckedQuery)) {
 		s.launchRequest(w, r, req)
 		return
 	}

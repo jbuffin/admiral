@@ -48,11 +48,8 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	var launch http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.launchOn(w, req, station, route, body)
 	})
-	if route.merges {
-		// Checked before launchFor claims an order, so a refusal leaves it launchable.
-		launch = r.mergeGuarded(launch)
-	}
-	launch.ServeHTTP(w, req)
+	// Checked before launchFor claims an order, so a refusal leaves it launchable.
+	r.guardedIf(route.merges, launch).ServeHTTP(w, req)
 }
 
 func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.PairedStation, route stationRoute, body []byte) {
@@ -61,7 +58,12 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 		return
 	}
 	// A browser that goes away must not cut a launch short, or leave its ship without the link.
-	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, route, http.MethodPost, "/api/v1/ships", body)
+	path := "/api/v1/ships"
+	if route.merges {
+		// An older owner would take auto_merge from any station, so it is only trusted with the mark of a checked token.
+		path += "?" + launcher.MergeCheckedQuery + "=1"
+	}
+	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, route, http.MethodPost, path, body)
 	if claim != nil {
 		settle(claim, status, answer, ok)
 	}

@@ -175,7 +175,7 @@ func (r *Relay) serveFleetLaunch(w http.ResponseWriter, req *http.Request) {
 	}
 	route := launchRoute
 	route.merges = asked
-	var forward http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	forward := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// A browser that goes away must not cut a launch short.
 		status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, route, http.MethodPost, "/api/v1/ships?"+launcher.FleetLaunchQuery+"=1", body)
 		if !ok {
@@ -186,10 +186,7 @@ func (r *Relay) serveFleetLaunch(w http.ResponseWriter, req *http.Request) {
 		}
 		writeAnswer(w, status, answer)
 	})
-	if route.merges {
-		forward = r.mergeGuarded(forward)
-	}
-	forward.ServeHTTP(w, req)
+	r.guardedIf(route.merges, forward).ServeHTTP(w, req)
 }
 
 // serveFleetDirs reads the folders for such a launch; its order is on that station, so one may be named.

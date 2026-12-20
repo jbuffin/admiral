@@ -256,6 +256,14 @@ func (r *Relay) mergeGuarded(next http.Handler) http.Handler {
 	return r.MergeGuard(next)
 }
 
+// guardedIf is next behind the merge guard when merges.
+func (r *Relay) guardedIf(merges bool, next http.Handler) http.Handler {
+	if merges {
+		return r.mergeGuarded(next)
+	}
+	return next
+}
+
 // serveOwn answers a call addressed to this station's own ID from its own route.
 func (r *Relay) serveOwn(w http.ResponseWriter, req *http.Request, path, raw, unready string) {
 	if r.Local == nil {

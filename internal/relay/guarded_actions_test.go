@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
 )
@@ -265,7 +266,7 @@ func TestACrossingLaunchWithAutoMergeAndTheMergeTokenIsForwardedWithoutTheToken(
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("answered %d %.200s, want the station's 201", rec.Code, rec.Body)
 			}
-			wantForwarded(t, b, "beta")
+			wantForwardedWith(t, b, "beta", launcher.MergeCheckedQuery+"=1")
 			if got := <-tokens; got != "" {
 				t.Errorf("the station got the merge token %q, want none", got)
 			}

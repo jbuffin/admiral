@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/launcher"
 )
 
 // stationGuardedMux is a Service whose merge guard wants the merge token and whose station callers carry X-Test-Station.
@@ -53,10 +55,18 @@ func TestAPairedStationNeedsNoMergeTokenToActOnAShip(t *testing.T) {
 	}
 }
 
-func TestAPairedStationsLaunchNeedsNoMergeTokenForAutoMerge(t *testing.T) {
-	for name, path := range map[string]string{"a launch": "/api/ships", "a fleet launch": "/api/ships?fleet_launch=1"} {
+// Only a launch its station marks as checked, or a fleet launch, is trusted: an older station relays auto_merge unchecked.
+func TestAPairedStationsLaunchNeedsNoMergeTokenForAutoMergeOnlyWhenItChecked(t *testing.T) {
+	const checked = "/api/ships?" + launcher.MergeCheckedQuery + "=1"
+	const body = `{"fleet":"work","auto_merge":true,"autopilot":true}`
+	if got := serveAs(stationGuardedMux(t), "station-b", "POST", "/api/ships", body, ""); got.Code != http.StatusForbidden {
+		t.Errorf("a station's unmarked launch got %d %s, want 403", got.Code, got.Body)
+	}
+	if got := serveAs(stationGuardedMux(t), "", "POST", checked, body, ""); got.Code != http.StatusForbidden {
+		t.Errorf("a caller that is no station, with the mark, got %d %s, want 403", got.Code, got.Body)
+	}
+	for name, path := range map[string]string{"a checked launch": checked, "a fleet launch": "/api/ships?fleet_launch=1"} {
 		t.Run(name, func(t *testing.T) {
-			const body = `{"fleet":"work","auto_merge":true,"autopilot":true}`
 			// A mux each, so the first launch cannot change the second's answer.
 			want := serveAs(stationGuardedMux(t), "", "POST", path, body, "fake-token-merge")
 			mux := stationGuardedMux(t)
@@ -72,7 +82,7 @@ func TestAPairedStationsLaunchNeedsNoMergeTokenForAutoMerge(t *testing.T) {
 }
 
 func TestAPairedStationsLaunchWithAutoMergeStillNeedsAutopilot(t *testing.T) {
-	for name, path := range map[string]string{"a launch": "/api/ships", "a fleet launch": "/api/ships?fleet_launch=1"} {
+	for name, path := range map[string]string{"a checked launch": "/api/ships?" + launcher.MergeCheckedQuery + "=1", "a fleet launch": "/api/ships?fleet_launch=1"} {
 		t.Run(name, func(t *testing.T) {
 			rec := serveAs(stationGuardedMux(t), "station-b", "POST", path, `{"fleet":"work","auto_merge":true}`, "")
 			if rec.Code != http.StatusBadRequest {

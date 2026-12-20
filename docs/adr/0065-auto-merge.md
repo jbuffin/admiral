@@ -50,4 +50,4 @@ With paired stations, eight routes accept a paired station's token without the o
 
 AdmiralBot may set a ship's switch at launch (`launch_ship` with `auto_merge`) and on a running ship (`set_ship_auto_merge`) without the merge token, fenced to its own fleet's ships and only on the engineer's own words, as it sets a campaign's.
 
-2026-12-20: a launch that crosses to another station now carries `auto_merge`, behind the launching station's merge token, and the owner admits it from any station-relayed launch.
+2026-12-20: a launch that crosses to another station now carries `auto_merge`, behind the launching station's merge token, and the owner admits it only from a fleet launch or a launch the station marks as checked (`merge_checked`), so an older station that relays it unchecked gets the owner's own merge-guard 403.
