@@ -10,7 +10,7 @@ import { Sheet, useCancelFocus } from './Sheet';
 import { StackSheet } from './StackSheet';
 import { OpenPRs } from './OpenPRs';
 import { chooseStackDetail, actingWhile, defaultPR, feedbackBarText, fixLine, fixStackInBar, hasOwnDraft, headerChips, mergeFor, mergeReasonLines, ownOpen, prDot, prNumber, reviewMark, reviewState, reviewStackBar, showAnswerAll, showAnswerReview, stackBarAction, stackBarLine, tabOrder } from './prTab';
-import { hasOwnPR, MOOR_LINE, moorSheetParts, offersMoor, reReviewPlace, reviews, staleNote } from './moored';
+import { autoMergeInTab, MOOR_LINE, moorSheetParts, offersMoor, reReviewPlace, reviews, staleNote } from './moored';
 import { AnswerReviewSheet } from './AnswerReview';
 import { FixButton, FixSheet } from './Fix';
 import { ReReviewSheet } from './ReReview';
@@ -285,8 +285,8 @@ function MoorRow({ ship, locked, onError, onBusy }: { ship: Ship; locked: boolea
   );
 }
 
-/** The ship's Auto-merge switch; the saved answer shows until a ships push changes the flag, in case the push never comes. It keeps its own error so changing PR leaves it up. */
-function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; onBusy: (busy: boolean) => void }) {
+/** The ship's Auto-merge switch; a `reason` turns it off, and `say` prints it where the page doesn't already; the saved answer shows until a ships push changes the flag, in case the push never comes. It keeps its own error so changing PR leaves it up. */
+export function AutoMergeRow({ ship, locked = false, onBusy, reason, say }: { ship: Ship; locked?: boolean; onBusy?: (busy: boolean) => void; reason?: string; say?: boolean }) {
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const busy = useRef(false);
@@ -301,12 +301,12 @@ function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; o
   const toggle = async () => {
     if (busy.current) return;
     busy.current = true;
-    onBusy(true);
+    onBusy?.(true);
     setError('');
     setStale(false);
     const r = await setAutoMerge(ship, !on);
     busy.current = false;
-    onBusy(false);
+    onBusy?.(false);
     if (r.ok) {
       setAnswer((a) => ({ ...a, saved: r.data.auto_merge }));
       return;
@@ -324,10 +324,11 @@ function AutoMergeRow({ ship, locked, onBusy }: { ship: Ship; locked: boolean; o
           </span>
           <span id={hintId}>Merges PRs this ship opened, once GitHub allows it and checks pass.</span>
         </div>
-        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} disabled={locked} onClick={() => void toggle()}>
+        <button type="button" class="switch" role="switch" aria-checked={on} aria-labelledby={labelId} aria-describedby={hintId} disabled={locked || !!reason} onClick={() => void toggle()}>
           <span class="track" aria-hidden="true" />
         </button>
       </div>
+      {reason && say ? <p class="note">{reason}</p> : null}
       {error ? (
         <div class="peek-form">
           {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
@@ -493,7 +494,7 @@ export function PRTab({ ship }: { ship: Ship }) {
       ) : null}
       <div class="pr-detail">
         <PRHeader ship={ship} url={current.url} detail={details[current.url]} failed={failed.has(current.url)} refresh={() => refresh(current.url)} />
-        {hasOwnPR(ship) ? <AutoMergeRow key={shipKey(ship)} ship={ship} locked={acting} onBusy={setActing} /> : null}
+        {autoMergeInTab(ship) ? <AutoMergeRow key={shipKey(ship)} ship={ship} locked={acting} onBusy={setActing} /> : null}
         {markOne ? (
           <div class="fix-bar">
             <span class="fb-text">This PR is a draft.</span>

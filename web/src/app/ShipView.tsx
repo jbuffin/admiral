@@ -15,13 +15,13 @@ import { AccessStrip } from './AccessStrip';
 import { Flag } from './Flag';
 import { harnessName } from './harnessName';
 import { Icon } from './Icon';
-import { PRTab } from './ShipPRs';
+import { AutoMergeRow, PRTab } from './ShipPRs';
 import { AgentsTab } from './AgentsTab';
 import { runningAgents } from './agents';
 import { openCount, prSummary } from './prTab';
 import { ReadyToMerge } from './StatusGlyph';
 import { useSeenOnLeave } from './seen';
-import { NO_RESUME_NOTE, prLabel, reviews } from './moored';
+import { autoMergeInHead, NO_RESUME_NOTE, prLabel, reviews } from './moored';
 import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
 import { handAction, handFailure } from './hand';
@@ -39,7 +39,7 @@ import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
 import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, canTellLocal, isLocal, localShip } from './shipAddress';
 import { StationPill } from './StationPill';
-import { offlineDetail, offlineReason } from './stations';
+import { needsUpdate, offlineDetail, offlineReason, pairedStations, relayReason } from './stations';
 import { MooredPRs } from './MooredPRs';
 import { reasonWords } from './inboxRow';
 import { relativeTime } from './prSections';
@@ -316,6 +316,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
         ) : null}
       </div>
       <UsageRow ship={ship} />
+      {autoMergeInHead(ship, remote) ? <AutoMergeRow key={shipKey(ship)} ship={ship} reason={remote ? switchReason(ship.station) : undefined} say={!needsUpdate(ship.station ?? '')} /> : null}
       {moored ? (
         <div class="moored-info">
           <p class="line">This ship is moored: its PRs are open and it has no session until it's woken.</p>
@@ -385,6 +386,10 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
   );
 }
 
+// The stations list can say a station is offline before the ships feed does; needs-update is already printed beside the Composer.
+const switchReason = (station: string | undefined): string | undefined =>
+  relayReason(station) ?? (station && pairedStations.value.some((s) => s.id === station && !s.online) ? offlineReason(station) : undefined);
+
 // Only what the ship list last said: anything more would have to reach the offline station.
 function OfflineShip({ ship, title, gone }: { ship: Ship; title: boolean; gone: { seen?: string; reason?: string } }) {
   const now = useNow();
@@ -401,6 +406,7 @@ function OfflineShip({ ship, title, gone }: { ship: Ship; title: boolean; gone: 
       <div class="offline-info">
         <p class="offline-banner" role="status">{`${offlineReason(ship.station!)} · ${offlineDetail(gone)}`}</p>
         <p class="line">Last known: {GROUP_TITLES[ship.status as VisibleStatus] ?? 'Sailing off'}</p>
+        {autoMergeInHead(ship, true) ? <AutoMergeRow key={shipKey(ship)} ship={ship} reason={switchReason(ship.station)} say /> : null}
         {ship.prs?.length ? (
           <MooredPRs ship={ship} now={now} />
         ) : (
