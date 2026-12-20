@@ -1209,6 +1209,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .ship-view-head > .pr-auto { flex: 0 1 auto; margin-left: auto; border: 0; }
 .ship-view-head > .pr-auto .set { padding: 0; }
 .phone .ship-view-head > .pr-auto { order: 3; margin-left: 0; }
+.phone .ship-view-head > .pr-auto .label { position: fixed; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .pr-auto .peek-form { padding: 0 12px 8px; align-items: flex-start; }
 .stack-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: var(--shape-radius-md); font-size: var(--font-size-meta); color: var(--color-text2); }
 .chain-bar { flex: 1 1 0; min-width: 0; }
