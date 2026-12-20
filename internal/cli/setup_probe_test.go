@@ -190,22 +190,36 @@ func TestLoginHintDropsTheKeychainNoteOnLinux(t *testing.T) {
 }
 
 func TestSetupNotesACopilotThatIsASnapBeforeItsProbeResults(t *testing.T) {
-	snapRoot, bin := realDir(t), t.TempDir()
-	target := filepath.Join(snapRoot, "snap")
-	testexe.Write(t, target, "#!/bin/sh\n")
-	link := filepath.Join(bin, "copilot")
+	t.Setenv("HOME", t.TempDir())
+	// The real layout: <root>/bin/copilot links to a program outside the root.
+	snapRoot, outside := realDir(t), t.TempDir()
+	target := filepath.Join(outside, "snap")
+	testexe.Write(t, target, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 1.0.0; exit 0; fi\nexit 1\n")
+	if err := os.MkdirAll(filepath.Join(snapRoot, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(snapRoot, "bin", "copilot")
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	pg, ps := doctorGOOS, doctorSnapRoot
-	defer func() { doctorGOOS, doctorSnapRoot = pg, ps }()
-	doctorGOOS, doctorSnapRoot = "linux", snapRoot+"/"
+	pg, ps := hostGOOS, hostSnapRoot
+	defer func() { hostGOOS, hostSnapRoot = pg, ps }()
+	hostGOOS, hostSnapRoot = "linux", snapRoot+"/"
 
-	got := copilotSnapNote(config.Harness{Name: "copilot", Executable: link, Found: true})
-	if !strings.Contains(got, "warning: copilot is installed as a snap") {
-		t.Errorf("note for a snap copilot = %q, want the snap warning", got)
+	dir := t.TempDir()
+	cfg := `{"version":1,"fleets":{"work":{"name":"Work","copilot":{"executable":` + strconv.Quote(link) + `}}}}`
+	if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if got := copilotSnapNote(config.Harness{Name: "claude", Executable: link, Found: true}); got != "" {
-		t.Errorf("note for claude = %q, want none", got)
+	var out bytes.Buffer
+	if err := probeFleets(dir, IO{Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	header := strings.Index(got, "Probing copilot in fleet Work")
+	warn := strings.Index(got, "  warning: copilot is installed as a snap")
+	first := strings.Index(got, "  version ")
+	if header < 0 || warn < header || first < warn {
+		t.Errorf("output %q must print the snap warning after the Probing line and before the probe results", got)
 	}
 }
