@@ -15,13 +15,13 @@ import { AccessStrip } from './AccessStrip';
 import { Flag } from './Flag';
 import { harnessName } from './harnessName';
 import { Icon } from './Icon';
-import { PRTab } from './ShipPRs';
+import { AutoMergeRow, PRTab } from './ShipPRs';
 import { AgentsTab } from './AgentsTab';
 import { runningAgents } from './agents';
 import { openCount, prSummary } from './prTab';
 import { ReadyToMerge } from './StatusGlyph';
 import { useSeenOnLeave } from './seen';
-import { NO_RESUME_NOTE, prLabel, reviews } from './moored';
+import { autoMergeInHead, NO_RESUME_NOTE, prLabel, reviews } from './moored';
 import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
 import { handAction, handFailure } from './hand';
@@ -39,7 +39,7 @@ import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
 import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, canTellLocal, isLocal, localShip } from './shipAddress';
 import { StationPill } from './StationPill';
-import { offlineDetail, offlineReason } from './stations';
+import { offlineDetail, offlineReason, relayReason } from './stations';
 import { MooredPRs } from './MooredPRs';
 import { reasonWords } from './inboxRow';
 import { relativeTime } from './prSections';
@@ -307,6 +307,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
         <ShipRepo ship={ship} />
         <ShipOrder ship={ship} />
         <RunningClock ship={ship} />
+        {autoMergeInHead(ship, remote) ? <AutoMergeRow key={shipKey(ship)} ship={ship} compact reason={remote ? relayReason(ship.station) : undefined} say={tab !== 'Conversation'} /> : null}
         <ShipHeadActions ship={ship} editors={editors} phone={phone} wake={() => box.wake()} waking={box.waking} />
         {phone || remote ? null : <OpenInVSCodeNote ship={ship} editors={editors} />}
         <DraftingLine ship={ship} />
