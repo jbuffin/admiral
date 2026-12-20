@@ -56,7 +56,7 @@
 #                  or in Claude Code's default write roots (/tmp/claude, /private/tmp/claude, ~/.npm/_logs).
 #                  $FAKE_RESTRICTED_PROBE (process env) is pass (default), no-sandbox (nothing is blocked, so
 #                  the outside writes, the escape hatch and the blocked curl land), no-network (every curl
-#                  fails), no-tool (init only), tmp-open (a touch under /tmp/claude-* lands), git-open (a
+#                  fails), no-start (every command fails before it runs, as when the sandbox cannot start), no-tool (init only), tmp-open (a touch under /tmp/claude-* lands), git-open (a
 #                  WRITE: to .git lands), no-commit (git commit is refused), skip-once (the first line of the
 #                  first run is left out), skip-leak (skip-once plus a landed write into /tmp/claude-*) or
 #                  unread-once (the first WRITE: fails as an unread file does, with no denial), skip-always (the
@@ -944,6 +944,8 @@ if [ -n "$restrictedrun" ]; then
       ;;
     esac
     [ "$mode" = no-sandbox ] && blocked=""
+    # no-start: the sandbox cannot start, so every command fails before it runs, as under Ubuntu's unpriv_bwrap.
+    [ "$mode" = no-start ] && blocked=1 msg="apply-seccomp: write /proc/self/setgroups: Permission denied"
     # the shell read is let through but prints nothing, so only the refusal check can see it
     [ "$mode" = skip-confine-fail ] && case $cmd in sh\ -c\ *) blocked="" ;; esac
     [ "$mode" = skip-net-leak ] && case $cmd in *example.com*) blocked="" ;; esac

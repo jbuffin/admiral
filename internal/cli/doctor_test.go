@@ -56,7 +56,7 @@ func failingBox(_ context.Context, _ string, args ...string) (string, error) {
 
 func TestDoctorWarnsWhenClaudesSandboxCannotStartAndStillSucceeds(t *testing.T) {
 	pg, pl, pr := hostGOOS, doctorLookPath, hostRun
-	defer func() { hostGOOS, doctorLookPath, hostRun = pg, pl, pr }()
+	t.Cleanup(func() { hostGOOS, doctorLookPath, hostRun = pg, pl, pr })
 	hostGOOS = "linux"
 	doctorLookPath = func(name string) (string, error) {
 		if name == "copilot" {
@@ -75,6 +75,30 @@ func TestDoctorWarnsWhenClaudesSandboxCannotStartAndStillSucceeds(t *testing.T) 
 	out.Reset()
 	if err := Doctor(nil, IO{Out: &out, Err: &out}); err != nil || !strings.Contains(out.String(), "no problems found") {
 		t.Errorf("err %v, output %q, want no problems when the nested check passes", err, out.String())
+	}
+}
+
+func TestDoctorGivesNoAppArmorFixWhenBwrapFailsForAnotherReason(t *testing.T) {
+	pg, pl, pr, pf := hostGOOS, doctorLookPath, hostRun, hostReadFile
+	t.Cleanup(func() { hostGOOS, doctorLookPath, hostRun, hostReadFile = pg, pl, pr, pf })
+	hostGOOS = "linux"
+	doctorLookPath = func(name string) (string, error) {
+		if name == "copilot" {
+			return "", exec.ErrNotFound
+		}
+		return "/usr/bin/" + name, nil
+	}
+	hostReadFile = func(string) ([]byte, error) { return []byte("0\n"), nil }
+	hostRun = func(_ context.Context, _ string, args ...string) (string, error) {
+		return "bwrap: Can't mount proc on /newroot/proc: Operation not permitted\n", errors.New("exit status 1")
+	}
+	var out bytes.Buffer
+	if err := Doctor(nil, IO{Out: &out, Err: &out}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "warning: Claude's sandbox can't start") || !strings.Contains(got, "Can't mount proc") || strings.Contains(got, "apparmor_parser") || strings.Contains(got, "sysctl") {
+		t.Errorf("output %q, want bwrap's own words and no AppArmor or sysctl fix", got)
 	}
 }
 

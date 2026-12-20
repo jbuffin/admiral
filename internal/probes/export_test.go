@@ -3,6 +3,7 @@ package probes
 import (
 	"os/exec"
 	"slices"
+	"time"
 )
 
 // SetCopilotGOOS makes the Copilot probes take the path of another platform, and returns the undo.
@@ -30,4 +31,11 @@ func SetSandboxRunner(run SandboxRun) (restore func()) {
 	prev := sandboxRun
 	sandboxRun = run
 	return func() { sandboxRun = prev }
+}
+
+// SetSandboxTimeout caps each command of the sandbox check at d, and returns the undo.
+func SetSandboxTimeout(d time.Duration) (restore func()) {
+	prev := sandboxCheckTimeout
+	sandboxCheckTimeout = d
+	return func() { sandboxCheckTimeout = prev }
 }

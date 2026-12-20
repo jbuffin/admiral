@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -229,10 +230,16 @@ func TestSetupNotesAClaudeSandboxThatCannotStartOnceBeforeTheProbeResults(t *tes
 	exe := filepath.Join(t.TempDir(), "claude")
 	testexe.Write(t, exe, signedOutClaude)
 	pg, pl, pr := hostGOOS, doctorLookPath, hostRun
-	defer func() { hostGOOS, doctorLookPath, hostRun = pg, pl, pr }()
+	t.Cleanup(func() { hostGOOS, doctorLookPath, hostRun = pg, pl, pr })
 	hostGOOS = "linux"
 	doctorLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
-	hostRun = failingBox
+	nested := 0
+	hostRun = func(ctx context.Context, name string, args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "--map-root-user") {
+			nested++
+		}
+		return failingBox(ctx, name, args...)
+	}
 
 	dir := t.TempDir()
 	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + strconv.Quote(exe) + `}},"play":{"name":"Play","claude":{"executable":` + strconv.Quote(exe) + `}}}}`
@@ -249,6 +256,9 @@ func TestSetupNotesAClaudeSandboxThatCannotStartOnceBeforeTheProbeResults(t *tes
 	first := strings.Index(got, "  version ")
 	if header < 0 || warn < header || first < warn {
 		t.Errorf("output %q must print the sandbox warning after the Probing line and before the probe results", got)
+	}
+	if nested != 1 {
+		t.Errorf("the nested check ran %d times, want once for the whole setup run", nested)
 	}
 	if n := strings.Count(got, "Claude's sandbox can't start"); n != 1 {
 		t.Errorf("sandbox warning printed %d times in %q, want once for the machine", n, got)

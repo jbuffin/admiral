@@ -33,7 +33,10 @@ func probeFleets(dir string, std IO) error {
 			fmt.Fprint(std.Out, copilotSnapNote(h))
 			if h.Name == "claude" && h.Found && !sandboxNoted {
 				sandboxNoted = true
-				if w := probes.ClaudeSandboxWarningFor(hostGOOS, doctorLookPath, hostRun); w != "" {
+				fault := probes.SandboxFaultFor(hostGOOS, doctorLookPath, hostRun, hostReadFile)
+				// Once for the run: the probes reuse this answer instead of starting bwrap again.
+				runner.SetSandboxFault(fault)
+				if w := fault.Warning(); w != "" {
 					fmt.Fprintln(std.Out, "  warning: "+w)
 				}
 			}

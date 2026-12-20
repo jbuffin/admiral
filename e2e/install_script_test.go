@@ -355,53 +355,107 @@ func TestPackagingS3_LinuxWarnsWhenCopilotIsASnapAndOnlyWarns(t *testing.T) {
 	}
 }
 
-// fakeBwrap answers the three commands install.sh runs the way the engineer's Ubuntu 24.04 does: the user namespace opens, bwrap's
-// children are denied (the nested unshare fails), and the profile bwrap runs under is unpriv_bwrap. A host that allows it exits 0 for all.
-func fakeBwrap(t *testing.T, denied bool) string {
+// bwrapBehavior is how a fake bwrap answers install.sh's three commands: the nested unshare, bwrap's own start and the label read.
+type bwrapBehavior struct {
+	nested, own, label string // each a shell snippet that prints and exits; "" means exit 0
+}
+
+// fakeBwrap is a bwrap that logs its arguments to $BWRAP_LOG and answers as b says; the nested command is the one that names --map-root-user.
+func fakeBwrap(t *testing.T, b bwrapBehavior) string {
 	t.Helper()
-	body := "#!/bin/sh\nexit 0\n"
-	if denied {
-		body = "#!/bin/sh\ncase \"$*\" in\n*--map-root-user*) echo 'unshare: write failed /proc/self/uid_map: Operation not permitted' >&2; exit 1;;\n" +
-			"*attr/current*) echo 'bwrap//&unpriv_bwrap (enforce)'; exit 0;;\nesac\nexit 0\n"
+	or0 := func(s string) string {
+		if s == "" {
+			return "exit 0"
+		}
+		return s
 	}
+	body := "#!/bin/sh\necho \"$*\" >>\"$BWRAP_LOG\"\ncase \"$*\" in\n*--map-root-user*) " + or0(b.nested) + ";;\n*attr/current*) " + or0(b.label) + ";;\nesac\n" + or0(b.own) + "\n"
 	dir := t.TempDir()
 	writeExec(t, filepath.Join(dir, "bwrap"), body)
 	writeExec(t, filepath.Join(dir, "unshare"), "#!/bin/sh\nexit 0\n")
 	return dir
 }
 
+const (
+	nestedDenied = "echo 'unshare: write failed /proc/self/uid_map: Operation not permitted' >&2; exit 1"
+	unprivLabel  = "echo 'bwrap//&unpriv_bwrap (enforce)'; exit 0"
+	plainLabel   = "echo 'bwrap (unconfined)'; exit 0"
+	uidMapDenied = "echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1"
+	containerErr = "echo \"bwrap: Can't mount proc on /newroot/proc: Operation not permitted\" >&2; exit 1"
+	timedOut     = "exit 124"
+)
+
 func TestPackagingS3_LinuxWarnsWhenAppArmorStopsClaudesSandboxAndOnlyWarns(t *testing.T) {
 	g := linuxTarget(t, theRelease(t))
+	nothingAppArmor := []string{"apparmor_parser", "/etc/apparmor.d/disable/", "sysctl", "systemctl reload apparmor", "fully capable user namespace"}
 	for _, c := range []struct {
-		name         string
-		denied, unsh bool
-		warns        bool
+		name      string
+		bwrap     bwrapBehavior
+		noUnshare bool
+		restrict  string // the kernel's switch: "" is a file that does not exist
+		wants     []string
+		notWants  []string
 	}{
-		{"children denied under unpriv_bwrap", true, true, true},
-		{"the host allows the nested namespace", false, true, false},
-		{"no unshare to run the check with", true, false, false},
+		{name: "children denied under unpriv_bwrap", bwrap: bwrapBehavior{nested: nestedDenied, label: unprivLabel},
+			wants: []string{"bwrap-userns-restrict", "unpriv_bwrap", "sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap", "sudo systemctl reload apparmor",
+				"apparmor_parser -R", "any local program can then get a fully capable user namespace through bwrap"},
+			notWants: []string{"sysctl", "uid map"}},
+		{name: "children denied without the profile named", bwrap: bwrapBehavior{nested: nestedDenied, label: plainLabel},
+			wants:    []string{"bubblewrap's children can't", `bwrap says "unshare: write failed /proc/self/uid_map: Operation not permitted"`, "sandbox-troubleshooting for what stops"},
+			notWants: append([]string{"unpriv_bwrap", "bwrap-userns-restrict"}, nothingAppArmor...)},
+		{name: "bwrap's own start fails on a uid map", bwrap: bwrapBehavior{nested: nestedDenied, own: uidMapDenied}, restrict: "0",
+			wants: []string{"bubblewrap can't create a user namespace", `bwrap says "bwrap: setting up uid map: Permission denied"`, "sudo systemctl reload apparmor",
+				"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0", "sandbox-troubleshooting#apparmor-restriction-stops-bubblewrap"},
+			notWants: []string{"unpriv_bwrap"}},
+		{name: "bwrap's own start fails with the AppArmor switch on", bwrap: bwrapBehavior{nested: nestedDenied, own: containerErr}, restrict: "1",
+			wants: []string{"bubblewrap can't create a user namespace", "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"}},
+		{name: "bwrap's own start fails for an unrelated reason", bwrap: bwrapBehavior{nested: nestedDenied, own: containerErr}, restrict: "0",
+			wants:    []string{"bubblewrap failed to start", `bwrap says "bwrap: Can't mount proc on /newroot/proc: Operation not permitted"`, "sandbox-troubleshooting for what stops"},
+			notWants: append([]string{"unpriv_bwrap", "uid map"}, nothingAppArmor...)},
+		{name: "the host allows the nested namespace", bwrap: bwrapBehavior{}},
+		{name: "no unshare to run the check with", bwrap: bwrapBehavior{nested: nestedDenied, label: unprivLabel}, noUnshare: true},
+		{name: "the nested step hangs", bwrap: bwrapBehavior{nested: timedOut, own: uidMapDenied}, restrict: "1"},
+		{name: "bwrap's own start hangs", bwrap: bwrapBehavior{nested: nestedDenied, own: timedOut}, restrict: "1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			box := fakeBwrap(t, c.denied)
-			if !c.unsh {
+			box := fakeBwrap(t, c.bwrap)
+			if c.noUnshare {
 				if err := os.Remove(filepath.Join(box, "unshare")); err != nil {
 					t.Fatal(err)
 				}
 			}
+			restrictFile := filepath.Join(t.TempDir(), "apparmor_restrict_unprivileged_userns")
+			if c.restrict != "" {
+				if err := os.WriteFile(restrictFile, []byte(c.restrict+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			log := filepath.Join(t.TempDir(), "bwrap.log")
 			prefix := filepath.Join(t.TempDir(), "prefix")
 			r := installRun{home: t.TempDir(), prefix: prefix, tarball: copyTarget(t, g),
-				path: asLinux(t, "x86_64", box, fakeDeps(t), filepath.Join(prefix, "bin"))}
+				path: asLinux(t, "x86_64", box, fakeDeps(t), filepath.Join(prefix, "bin")),
+				env:  []string{"BWRAP_LOG=" + log, "ADMIRAL_APPARMOR_RESTRICT_FILE=" + restrictFile}}
 			_, errOut, code := r.run(t)
 			if code != 0 {
 				t.Fatalf("a sandbox that cannot start must warn, not fail: exit %d\n%s", code, errOut)
 			}
-			if got := strings.Contains(errOut, "Claude's sandbox can't start"); got != c.warns {
-				t.Errorf("sandbox warning shown = %v, want %v:\n%s", got, c.warns, errOut)
+			if got := strings.Contains(errOut, "Claude's sandbox can't start"); got != (c.wants != nil) {
+				t.Errorf("sandbox warning shown = %v, want %v:\n%s", got, c.wants != nil, errOut)
 			}
-			if c.warns {
-				for _, w := range []string{"bwrap-userns-restrict", "unpriv_bwrap", "sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap", "apparmor_parser -R"} {
-					if !strings.Contains(errOut, w) {
-						t.Errorf("the warning lacks %q:\n%s", w, errOut)
+			for _, w := range c.wants {
+				if !strings.Contains(errOut, w) {
+					t.Errorf("the warning lacks %q:\n%s", w, errOut)
+				}
+			}
+			for _, w := range c.notWants {
+				if strings.Contains(errOut, w) {
+					t.Errorf("the warning should not mention %q:\n%s", w, errOut)
+				}
+			}
+			if logged, _ := os.ReadFile(log); len(logged) > 0 {
+				for _, l := range strings.Split(strings.TrimSpace(string(logged)), "\n") {
+					if !strings.Contains(l, "--die-with-parent") {
+						t.Errorf("bwrap ran as %q, want --die-with-parent on every command", l)
 					}
 				}
 			}

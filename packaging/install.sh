@@ -8,8 +8,9 @@
 #                  tarball for this machine)
 # ADMIRAL_TARBALL  a local tarball to install instead; its checksum is the
 #                  file next to it with ".sha256" appended
-# ADMIRAL_RELEASES_URL, ADMIRAL_OS_RELEASE  test seams: where to read the release
-#                  list, and the os-release file that names the distro
+# ADMIRAL_RELEASES_URL, ADMIRAL_OS_RELEASE, ADMIRAL_APPARMOR_RESTRICT_FILE  test seams: where to read
+#                  the release list, the os-release file that names the distro, and the kernel's
+#                  AppArmor switch for unprivileged user namespaces
 set -eu
 
 repo=jbuffin/admiral
@@ -80,36 +81,57 @@ copilot_snap_warning() {
 }
 
 # bwrap_try runs bwrap with the host's files read-only and a user namespace of its own, the sandbox Claude Code builds first.
-# timeout caps a hung bwrap where the host has it; a Mac never gets here.
+# timeout caps a hung bwrap where the host has it, and --die-with-parent keeps what it started from outliving a killed bwrap.
 bwrap_try() {
 	if command -v timeout >/dev/null 2>&1; then
-		timeout 10 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user "$@"
+		timeout 10 bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --unshare-user "$@"
 	else
-		bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user "$@"
+		bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --unshare-user "$@"
 	fi
+}
+
+# bwrap_quote prints the first line of bwrap's output as a parenthetical, with control characters turned to spaces, or nothing.
+bwrap_quote() {
+	quoted=$(printf '%s\n' "$1" | LC_ALL=C tr -c '[:print:]\n' ' ' | sed -n '/[^[:space:]]/{s/^[[:space:]]*//;s/[[:space:]]*$//;p;q;}' | LC_ALL=C cut -c1-100)
+	[ -z "$quoted" ] || printf ' (bwrap says "%s")' "$quoted"
 }
 
 # claude_sandbox_warning warns when bwrap is installed but Claude's sandbox can't start under it: the step after bwrap's own
 # user namespace is a nested one, which Ubuntu's AppArmor profile bwrap-userns-restrict denies. It only warns, and never changes AppArmor.
+# The AppArmor fixes come only with evidence of AppArmor; any other failure gets bwrap's own words and the troubleshooting page.
 claude_sandbox_warning() {
 	command -v bwrap >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1 || return 0
 	rc=0
-	bwrap_try -- unshare --user --map-root-user true >/dev/null 2>&1 || rc=$?
+	nested_out=$(bwrap_try -- unshare --user --map-root-user true 2>&1) || rc=$?
 	# 124 is timeout's own: a hung bwrap shows nothing about the kernel.
 	[ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] || return 0
-	profile_docs=https://code.claude.com/docs/en/sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap
+	docs=https://code.claude.com/docs/en/sandbox-troubleshooting
+	profile_docs=$docs#add-an-apparmor-profile-for-bubblewrap
+	cost="any local program can then get a fully capable user namespace through bwrap, the kernel attack surface Ubuntu's restriction closes"
+	consequence="so restricted ships and Claude's sandbox probes fail"
 	rc=0
-	bwrap_try true >/dev/null 2>&1 || rc=$?
+	own_out=$(bwrap_try true 2>&1) || rc=$?
+	[ "$rc" -ne 124 ] || return 0
 	if [ "$rc" -ne 0 ]; then
-		warn "Claude's sandbox can't start: bubblewrap can't create a user namespace (setting up uid map: Permission denied), so restricted ships and Claude's sandbox probes fail. Fix: add the bwrap AppArmor profile from $profile_docs; if bubblewrap still can't start, run sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 (see https://code.claude.com/docs/en/sandbox-troubleshooting#apparmor-restriction-stops-bubblewrap); that lifts the restriction for every program until you restart"
+		apparmor=
+		case $own_out in *"uid map"*) apparmor=1 ;; esac
+		[ "$(cat "${ADMIRAL_APPARMOR_RESTRICT_FILE:-/proc/sys/kernel/apparmor_restrict_unprivileged_userns}" 2>/dev/null)" != 1 ] || apparmor=1
+		if [ -n "$apparmor" ]; then
+			warn "Claude's sandbox can't start: bubblewrap can't create a user namespace$(bwrap_quote "$own_out"), $consequence. Fix: add the bwrap AppArmor profile from $profile_docs and reload AppArmor (sudo systemctl reload apparmor); if bubblewrap still can't start, run sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 (see $docs#apparmor-restriction-stops-bubblewrap). Cost: with the profile, $cost; the sysctl lifts the restriction for every program until you restart."
+		else
+			warn "Claude's sandbox can't start: bubblewrap failed to start$(bwrap_quote "$own_out"), $consequence. See $docs for what stops bubblewrap on this system."
+		fi
 		return 0
 	fi
 	label=$(bwrap_try cat /proc/self/attr/current 2>/dev/null) || label=
-	cause="bubblewrap's children can't create a nested user namespace"
 	case "$label" in
-	*unpriv_bwrap*) cause="Ubuntu's AppArmor profile bwrap-userns-restrict denies capabilities to bubblewrap's children (they run as unpriv_bwrap)" ;;
+	*unpriv_bwrap*)
+		warn "Claude's sandbox can't start: Ubuntu's AppArmor profile bwrap-userns-restrict denies capabilities to bubblewrap's children (they run as unpriv_bwrap), $consequence. Fix: install the /etc/apparmor.d/bwrap profile from $profile_docs and reload AppArmor (sudo systemctl reload apparmor), then disable bwrap-userns-restrict (sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/ && sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict). Cost: $cost."
+		;;
+	*)
+		warn "Claude's sandbox can't start: bubblewrap's children can't create a nested user namespace$(bwrap_quote "$nested_out"), $consequence. See $docs for what stops bubblewrap on this system."
+		;;
 	esac
-	warn "Claude's sandbox can't start: $cause, so restricted ships and Claude's sandbox probes fail. Fix: install the /etc/apparmor.d/bwrap profile from $profile_docs and disable bwrap-userns-restrict (sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/ && sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict); this lifts the restriction for every program that uses bwrap."
 }
 
 # install_hint prints the command that installs the missing packages, for the distro in os-release.
