@@ -15,7 +15,7 @@ import { LaunchForm } from './LaunchDialog';
 import { forYouLinkText } from './orderDetail';
 import { watchPresence } from './presence';
 import { ToastRegion } from './ToastRegion';
-import { fleetRef } from './fleetAddress';
+import { fleetApi, fleetRef } from './fleetAddress';
 import { offlineStation, ships, shipsLoaded } from './shipsLink';
 import { ShellOverlays } from './ShellOverlays';
 import { call, iconSrc, type Ship } from './api';
@@ -114,9 +114,11 @@ function ShipsPanel({ surface, title }: { surface: Surface; title: boolean }) {
   const byRepo = !oneWorkRepo(groups.flatMap((g) => g.ships));
   const fleetKey = fleet?.key;
   // Fire and forget: the poller pushes the new chips over the ships socket.
+  const shownRef = activeFleetRef.value;
   useEffect(() => {
-    if (fleetKey) void call('POST', '/moored/refresh');
-  }, [fleetKey]);
+    const address = activeFleetAddress.value;
+    if (fleetKey && address) void call('POST', fleetApi(address, '/moored/refresh'));
+  }, [fleetKey, shownRef]);
   const [launching, setLaunching] = useState(false);
   const lost = fleet?.unavailable;
   const launch = fleet && (fleet.docks.length > 0 || lost) ? (

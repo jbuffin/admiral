@@ -88,6 +88,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "sources/{key}/orders"},
 	{method: http.MethodPost, name: "sources/{key}/stack", slow: true, merges: true},
 	{method: http.MethodPost, name: "sources/{key}/refresh"},
+	{method: http.MethodPost, name: "moored/refresh"},
 	{method: http.MethodPost, name: "sources/{key}/page/refresh"},
 	{method: http.MethodPost, name: "sources/{key}/search-count"},
 	{method: http.MethodPost, name: "sources/{key}/connection/check"},

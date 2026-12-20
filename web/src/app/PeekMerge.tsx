@@ -6,6 +6,7 @@ import { fleetSearch } from './fleets';
 import { MooredPRs } from './MooredPRs';
 import { mergeHint } from './moored';
 import { Failure } from './PeekItem';
+import { onStation } from './fleetAddress';
 import { go } from './router';
 import { shipPath, shipKey } from './shipAddress';
 
@@ -56,7 +57,7 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
     busy.current = false;
     onBusy?.(false);
     if (r.ok) {
-      void call('POST', '/moored/refresh');
+      void call('POST', onStation(ship.station, '/moored/refresh'));
       return onMerged();
     }
     const refused = r.status === 403;
@@ -116,7 +117,7 @@ export function UpdateBranchControl({ ship, pr, onError, locked = false, onBusy 
     busy.current = false;
     onBusy?.(false);
     if (r.ok) {
-      void call('POST', '/moored/refresh');
+      void call('POST', onStation(ship.station, '/moored/refresh'));
       return;
     }
     const refused = r.status === 403;
