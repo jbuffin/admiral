@@ -553,6 +553,11 @@ export function seedMergeMethod(a: Admiral, method: 'merge' | 'squash' | 'rebase
   writeFileSync(join(a.home, 'fakegh', 'default_merge_method'), method.toUpperCase() + '\n');
 }
 
+/** The methods the fake gh's repository allows; call before the ship moors. Unseeded, all three are allowed. */
+export function seedAllowedMergeMethods(a: Admiral, methods: Array<'merge' | 'squash' | 'rebase'>) {
+  writeFileSync(join(a.home, 'fakegh', 'allowed_merge_methods'), methods.join('\n') + '\n');
+}
+
 /** The fake gh holds every `gh pr merge` until the returned call releases it. */
 export function ghMergeHold(a: Admiral) {
   const gate = join(a.home, 'fakegh', 'pr_merge.hold');

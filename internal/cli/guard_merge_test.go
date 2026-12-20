@@ -286,6 +286,8 @@ func TestGuardRefusesAdmiralsOwnMergeRoutes(t *testing.T) {
 	for _, cmd := range []string{
 		`curl -X POST ` + host + `/api/ships/saltpaw/merge`,
 		`curl -XPUT ` + host + `/api/v1/ships/saltpaw/auto-merge -d '{"on":true}'`,
+		`curl -XPUT ` + host + `/api/v1/ships/saltpaw/merge-method -d '{"method":"squash"}'`,
+		`curl -XPUT ` + host + `/api/v1/stations/b2/ships/saltpaw/merge-method -d '{"method":""}'`,
 		`curl --json '{}' "$URL/api/v1/ships/$SHIP/update-branch"`,
 		`curl -d '{}' ` + host + `/api/v1/stations/b2/ships/saltpaw/ready-for-review`,
 		`sudo curl --request POST ` + host + `/api/stations/b2/ships/saltpaw/stack`,

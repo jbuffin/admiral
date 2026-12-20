@@ -77,6 +77,12 @@ func (g *fakeGH) mergeCalls() []mergeCall {
 // defaultMergeMethod steers the repository's default merge method the fake answers: MERGE, SQUASH or REBASE.
 func (g *fakeGH) defaultMergeMethod(m string) { g.t.Helper(); g.write("default_merge_method", m+"\n") }
 
+// allowedMergeMethods steers which methods the fake repository allows: any of "merge", "squash" and "rebase".
+func (g *fakeGH) allowedMergeMethods(methods ...string) {
+	g.t.Helper()
+	g.write("allowed_merge_methods", strings.Join(methods, "\n")+"\n")
+}
+
 // prReady makes the poll read the PR as open, approved, green and mergeable.
 func (g *fakeGH) prReady(url string) {
 	g.t.Helper()

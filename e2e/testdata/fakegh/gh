@@ -124,8 +124,11 @@
 #     graphql matches. Prints
 #     {"data":{"repository":{"viewerDefaultMergeMethod":"METHOD"}}} with METHOD
 #     from $FAKEGH_DIR/default_merge_method (MERGE, SQUASH or REBASE; none:
-#     MERGE). With $FAKEGH_DIR/default_merge_method.fail it exits 1 and prints
-#     that file on stderr. Every merge-flavored call also records $GH_REPO and
+#     MERGE). It also prints mergeCommitAllowed, squashMergeAllowed and
+#     rebaseMergeAllowed: all true with no $FAKEGH_DIR/allowed_merge_methods,
+#     else true only for the methods that file lists, one lowercase method
+#     (merge, squash or rebase) per line. With $FAKEGH_DIR/default_merge_method.fail
+#     it exits 1 and prints that file on stderr. Every merge-flavored call also records $GH_REPO and
 #     the working directory (see env and cwd above).
 #
 #   gh api graphql ...   (the PR tab's single-PR detail query)
@@ -581,7 +584,18 @@ api)
 			fi
 			dm=MERGE
 			[ -s "$FAKEGH_DIR/default_merge_method" ] && dm=$(cat "$FAKEGH_DIR/default_merge_method")
-			printf '{"data":{"repository":{"viewerDefaultMergeMethod":"%s"}}}\n' "$dm"
+			mc=true sq=true rb=true
+			if [ -e "$FAKEGH_DIR/allowed_merge_methods" ]; then
+				mc=false sq=false rb=false
+				while IFS= read -r am; do
+					case "$am" in
+					merge) mc=true ;;
+					squash) sq=true ;;
+					rebase) rb=true ;;
+					esac
+				done <"$FAKEGH_DIR/allowed_merge_methods"
+			fi
+			printf '{"data":{"repository":{"viewerDefaultMergeMethod":"%s","mergeCommitAllowed":%s,"squashMergeAllowed":%s,"rebaseMergeAllowed":%s}}}\n' "$dm" "$mc" "$sq" "$rb"
 			exit 0
 			;;
 		esac

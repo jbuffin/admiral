@@ -134,6 +134,7 @@ var actionRoutes = []route{
 var mergeGuarded = []route{
 	{http.MethodPost, "ships/saltpaw/merge"},
 	{http.MethodPut, "ships/saltpaw/auto-merge"},
+	{http.MethodPut, "ships/saltpaw/merge-method"},
 	{http.MethodPost, "ships/saltpaw/update-branch"},
 	{http.MethodPost, "ships/saltpaw/ready-for-review"},
 	{http.MethodPost, "ships/saltpaw/stack"},

@@ -421,6 +421,9 @@ type shipJSON struct {
 	ReadyUpTo   string `json:"ready_up_to"`
 	MergeMethod string `json:"merge_method"`
 
+	MergeMethods       []string `json:"merge_methods"`
+	MergeMethodDefault string   `json:"merge_method_default"`
+
 	Title   string `json:"title"`
 	URL     string `json:"url"`
 	Link    string `json:"link"`
