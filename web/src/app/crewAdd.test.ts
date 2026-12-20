@@ -9,6 +9,7 @@ const answer = (status: number, body: unknown) =>
   });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   fetched.length = 0;
 });
@@ -26,6 +27,30 @@ describe('draftCrew', () => {
     expect(fetched[0].url).toMatch(/\/fleets\/zulu\/crew\/draft$/);
     expect(fetched[0].init.method).toBe('POST');
     expect(JSON.parse(String(fetched[0].init.body))).toEqual({ description: 'A quartermaster.' });
+  });
+
+  it("posts another station's draft through that station and waits past the relay's three minutes for it", async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal(
+      'fetch',
+      (url: string, init: RequestInit) => {
+        fetched.push({ url, init });
+        return new Promise((_, reject) =>
+          init.signal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          }),
+        );
+      },
+    );
+    const pending = draftCrew({ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' } as never, 'A quartermaster.');
+    expect(fetched[0].url).toBe('/api/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/fleets/zulu/crew/draft');
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 1000);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await pending).toMatchObject({ ok: false, timedOut: true });
+    vi.useRealTimers();
   });
 
   it('stops the request when the caller aborts', async () => {

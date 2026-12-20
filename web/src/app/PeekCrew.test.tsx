@@ -644,13 +644,13 @@ test('a proposal that replaces a line is counted before a new one with that line
   expect(button('Send').disabled).toBe(true);
 });
 
-test("an item from another station says its saved lines couldn't be loaded, reads nothing and leaves Send to the server", async () => {
-  const over_cap = [{ member: 'ada', scope: 'fleet' }];
-  const e = { ...entry('cn-far', { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: two(), over_cap } }), station: 'other-mac' };
+test("a crew notes item from another station shows that station's saved crew notes", async () => {
+  const e = { ...entry('cn-far', { kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', notes: two() } }), station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2' };
+  serve(() => new Response('{}'), () => crewReply({ ada: { fleet: lines(2) } }));
   render(<Notes e={e} fold={vi.fn()} />);
-  expect(within(await panel('ada · Fleet')).getByText("Saved lines couldn't be loaded.")).toBeTruthy();
-  expect(gets).toEqual([]);
-  expect(screen.queryByText(LOADING)).toBeNull();
+  await ready();
+  expect(gets).toEqual(['/api/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/fleets/zulu/crew']);
+  expect(screen.queryByText("Saved lines couldn't be loaded.")).toBeNull();
   expect(button('Send').disabled).toBe(false);
 });
 

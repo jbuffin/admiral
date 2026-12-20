@@ -61,6 +61,12 @@ func fleetCalls() []fleetCall {
 		post("moored/refresh"),
 		put("sources/gh/orders/o1"), del("sources/gh/orders/o1"),
 		get("config"), get("fleets/their-work/repos"),
+
+		get("fleets/their-work/crew"), get("fleets/their-work/crew/skills"), post("fleets/their-work/crew/draft"),
+		post("fleets/their-work/crew/members"), put("fleets/their-work/crew/members/ada"), del("fleets/their-work/crew/members/ada"),
+		act("fleets/their-work/crew/members/ada/customize"), post("fleets/their-work/crew/members/ada/rename"),
+		act("fleets/their-work/crew/members/ada/make-mine"), post("fleets/their-work/crew/notes"),
+		act("fleets/their-work/crew/notes/consolidate"),
 	}
 }
 
@@ -256,6 +262,9 @@ func TestAFleetRouteRelaysABodyAsLargeAsTheStationReads(t *testing.T) {
 		{http.MethodPut, "fleets/w/standing-orders", 1 << 20},
 		{http.MethodPost, "campaigns", 1 << 20},
 		{http.MethodPost, "sources/gh/orders", 1 << 20},
+		{http.MethodPost, "fleets/w/crew/members", 1 << 20},
+		{http.MethodPut, "fleets/w/crew/members/ada", 1 << 20},
+		{http.MethodPost, "fleets/w/crew/draft", 1 << 20},
 		{http.MethodPost, "sources/gh/rows/row1/actions/go/run", 1 << 20},
 		{http.MethodPost, "sources/gh/notices/n1/actions/go/run", 1 << 20},
 		{http.MethodPost, "sources/gh/rows/row1/actions/go/message", 64 << 10},
@@ -286,7 +295,9 @@ func TestAFleetRouteTakesAnAnswerAsLargeAsTheStationGives(t *testing.T) {
 	}{
 		"a source page past the list cap": {"sources/gh/page", 2 << 20, http.StatusOK},
 		"a long chat session":             {"chat/w/session", 4 << 20, http.StatusOK},
+		"a crew past the list cap":        {"fleets/w/crew", 4 << 20, http.StatusOK},
 		"a list past its cap":             {"sources", 2 << 20, http.StatusBadGateway},
+		"a crew skills list past its cap": {"fleets/w/crew/skills", 2 << 20, http.StatusBadGateway},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -321,6 +332,7 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 		{http.MethodPost, "campaigns", `{}`},
 		{http.MethodPost, "campaigns/k1/launch", `{}`},
 		{http.MethodGet, "fleets/w/campaigns/search", ""},
+		{http.MethodPost, "fleets/w/crew/draft", `{}`},
 	} {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {
 			t.Parallel()
