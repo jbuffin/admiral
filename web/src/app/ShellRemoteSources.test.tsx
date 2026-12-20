@@ -219,8 +219,8 @@ test("launches from a row of another station's module through that station, and 
   const target = `${RELAY}/sources/deploys/rows/r1/actions/dock/launch`;
   const page = await remoteModule((server) => {
     server.answers[target] = { fleet: 'zulu', url: 'https://github.com/acme/api/issues/7' };
-    server.answers[`${RELAY}/fleets/zulu/fleet-launch/dirs`] = { entries: [{ path: '/far/repo', name: 'repo' }], selected: '/far/repo' };
-    server.answers[`${RELAY}/fleets/zulu/fleet-launch`] = { ship: { session: 'far-1' } };
+    server.answers[`${RELAY}/fleet-launch/dirs`] = { entries: [{ path: '/far/repo', name: 'repo' }], selected: '/far/repo' };
+    server.answers[`${RELAY}/fleet-launch`] = { ship: { session: 'far-1' } };
   });
   const button = within(await row()).getByRole('button', { name: 'Start ship' }) as HTMLButtonElement;
   expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(false);
@@ -231,7 +231,7 @@ test("launches from a row of another station's module through that station, and 
   const launch = within(form).getByRole('button', { name: 'Launch' }) as HTMLButtonElement;
   await vi.waitFor(() => expect(launch.disabled).toBe(false));
   fireEvent.click(launch);
-  await vi.waitFor(() => expect(page.server.count(`POST ${RELAY}/fleets/zulu/fleet-launch`)).toBe(1));
+  await vi.waitFor(() => expect(page.server.count(`POST ${RELAY}/fleet-launch`)).toBe(1));
   await vi.waitFor(() => expect(page.router.loc.value.path).toBe(`/app/stations/${STUDIO}/ships/far-1`));
   expect(strays(page.server)).toEqual([]);
   expect(page.server.sent.filter((r) => r.startsWith('POST /api/v1/ships'))).toEqual([]);

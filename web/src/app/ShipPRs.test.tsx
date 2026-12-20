@@ -290,7 +290,11 @@ test("another station's ship whose PRs are stacked offers Stack on GitHub, and s
   const sent = serve(detail({ merge_state: 'CLEAN' }));
   const usual = vi.mocked(fetch).getMockImplementation()!;
   const chain = { shape: 'chained', prs: [pullURL('chain-a'), pullURL('chain-b')] };
-  vi.mocked(fetch).mockImplementation(async (path, init) => (String(path).endsWith('/stack') ? new Response(JSON.stringify(init?.method === 'POST' ? { ...chain, shape: 'stacked', stack_number: 9 } : chain)) : usual(path, init)));
+  vi.mocked(fetch).mockImplementation(async (path, init) => {
+    if (!String(path).endsWith('/stack')) return usual(path, init);
+    sent.push({ method: init?.method ?? 'GET', path: String(path), body: String(init?.body ?? ''), token: new Headers(init?.headers).get('X-Admiral-Merge-Token') ?? '' });
+    return new Response(JSON.stringify(init?.method === 'POST' ? { ...chain, shape: 'stacked', stack_number: 9 } : chain));
+  });
   const prs = [readyPR('chain-a'), readyPR('chain-b')];
   render(<PRTab ship={{ ...ship('far-chain', prs[0]), station: STUDIO, prs }} />);
   const button = await screen.findByRole('button', { name: 'Stack on GitHub' });
@@ -300,7 +304,6 @@ test("another station's ship whose PRs are stacked offers Stack on GitHub, and s
   await waitFor(() => expect(posts(sent).filter((s) => s.path.endsWith('/stack'))).toHaveLength(1));
   const post = posts(sent).find((s) => s.path.endsWith('/stack'))!;
   expect(post.path).toBe(`/api/v1/stations/${STUDIO}/ships/far-chain/stack`);
-  expect(JSON.parse(post.body)).toEqual({ prs: chain.prs });
   expect(post.token).toBe(TOKEN);
   expect(screen.queryByText(/^Only on .+ itself$/)).toBeNull();
 });

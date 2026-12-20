@@ -18,6 +18,7 @@ import MarkdownIt from 'markdown-it';
 import type { Token } from 'markdown-it';
 import type { Ship } from './api';
 import { CHECK_PATH, COPY_PATH } from './copyIcon';
+import { refIn } from './fleetAddress';
 import { shipPath } from './shipAddress';
 
 for (const [name, lang] of Object.entries({ bash, css, diff, go, javascript, json, markdown, python, sql, swift, typescript, xml, yaml })) hljs.registerLanguage(name, lang);
@@ -70,7 +71,7 @@ function linkerOf(links: ShipLinks): Linker | null {
   const hrefs = new Map<string, string>();
   for (const s of links.ships) {
     const first = Date.parse(s.first_launched ?? s.launched);
-    if (s.via !== 'admiralbot' || s.fleet !== links.fleet || !s.name || !(first <= at) || hrefs.has(s.name)) continue;
+    if (s.via !== 'admiralbot' || refIn(s) !== links.fleet || !s.name || !(first <= at) || hrefs.has(s.name)) continue;
     hrefs.set(s.name, shipPath(s) + (links.search ?? ''));
   }
   if (hrefs.size === 0) return null;

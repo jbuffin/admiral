@@ -5,7 +5,7 @@ import { fleetAddress } from './fleetAddress';
 import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { NewStandingOrder } from './FilingForms';
 import { joinGuidance, type Kept } from './filing';
-import { fleets, loadFleets } from './fleets';
+import { fleets, loadFleets, loadRemoteConfig, remoteFleets } from './fleets';
 import { harnessName } from './harnessName';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
@@ -47,23 +47,14 @@ function NeedsJudge({ fleet }: { fleet: Fleet }) {
 }
 
 function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
-  const others = fleets.value.filter((f) => f.key !== fleet.key);
+  const { station } = fleetAddress(fleet);
+  const others = station ? remoteFleets.value.filter((f) => f.station === station && f.key !== fleet.key) : fleets.value.filter((f) => f.key !== fleet.key);
   const [open, setOpen] = useState(false);
   const [to, setTo] = useState(others[0]?.key ?? '');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
   const [done, setDone] = useState<{ name: string; loosened: string[] } | null>(null);
-  const { station } = fleetAddress(fleet);
-  // The list of targets is this station's, and the copy would run on the other one.
-  if (station) {
-    return (
-      <div class="orders-copy">
-        <Button label="Copy to another fleet" disabled />
-        <span class="note">{onlyOn(station)}</span>
-      </div>
-    );
-  }
   if (others.length === 0) return null;
   const target = others.find((f) => f.key === to) ?? others[0]!;
   const copy = async () => {
@@ -75,7 +66,7 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
     if (!r.ok) return setError({ message: saveFailure(r), status: r.status });
     setOpen(false);
     setDone({ name: target.name, loosened: loosenedSentences(r.data.loosens ?? [], r.data.sentences) });
-    void loadFleets();
+    void (station ? loadRemoteConfig(station) : loadFleets());
     onCopied();
   };
   return (

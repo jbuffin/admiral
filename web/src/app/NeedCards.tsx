@@ -13,7 +13,7 @@ import { blankDraft } from '../questions';
 import type { Entry, InboxItem } from './inbox';
 import type { NeedCard, ThreadItem } from './chat';
 import type { useChat } from './useChat';
-import { isLocal, localShip } from './shipAddress';
+import { otherStation, shipAt } from './shipAddress';
 import { fleetRef, type FleetAddress, refOf } from './fleetAddress';
 
 type Chat = ReturnType<typeof useChat>;
@@ -131,8 +131,8 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const reply = repliable(card) ? <ReplyBox id={item.id} chat={chat} placeholder={card.item_kind === 'stop' ? 'Or ask AdmiralBot about it' : 'Reply to AdmiralBot'} /> : null;
   const acting = useNeedActing(item.id, chat);
   const session = 'ship' in card ? card.ship : '_admiral';
-  // This station's Inbox and ships say nothing about another station's, whatever their names.
-  const joined = station ? undefined : inboxItems.value.find((i) => isLocal(i) && i.session === session && i.id === card.item);
+  // The same session on another station is another ship, so items and ships match by station too.
+  const joined = inboxItems.value.find((i) => otherStation(i) === otherStation({ station }) && i.session === session && i.id === card.item);
   const fleetName = openableFleets.value.find((f) => refOf(f) === ref)?.name || key;
   // A reread serves a new object for the same card; the body keeps its decisions only while the item it reads is the same one.
   const held = useRef(card);
@@ -140,7 +140,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const stable = held.current;
   const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', station, session, id: stable.item, item: itemOf(stable, joined, key), folded: null, since: 0, fleet: { key, name: fleetName, color: '' } }), [item.id, station, key, session, stable, joined, fleetName]);
   const title = markHidden(item.text).text;
-  const listed = station ? undefined : localShip(ships.value, session);
+  const listed = shipAt(ships.value, { station, session });
   const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
@@ -150,11 +150,11 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
     const open = listed ? (
       <Button
         label={`Open ship ${name}`}
-        href={shipPath({ session }) + fleetSearch.value}
+        href={shipPath({ station, session }) + fleetSearch.value}
         onClick={(e) => {
           if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
-          go(shipPath({ session }), fleetSearch.value);
+          go(shipPath({ station, session }), fleetSearch.value);
         }}
       >
         Open ship
@@ -221,7 +221,7 @@ export function NeedCardView({ item, chat, fleet }: { item: Need; chat: Chat; fl
   const { card } = item;
   if (card.state === 'open') return <OpenNeedCard item={item} chat={chat} fleet={fleet} />;
   const words = card.state === 'answered' ? ANSWERED[card.answered_in ?? 'chat'] : WORDS[card.state];
-  const name = 'ship' in card ? (fleet.station ? undefined : localShip(ships.value, card.ship)?.name) || card.ship : '';
+  const name = 'ship' in card ? shipAt(ships.value, { station: fleet.station, session: card.ship })?.name || card.ship : '';
   return (
     <div class="convo-card chat-card quiet">
       <p class="convo-card-title">{markHidden(item.text).text}</p>

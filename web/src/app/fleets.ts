@@ -91,7 +91,7 @@ const summaryFleet = (station: string, f: ListedStation['fleets'][number], place
 });
 
 // Each station's full fleet config, once its fleet has been opened.
-const remoteConfigs = signal<Record<string, Fleet[]>>({});
+export const remoteConfigs = signal<Record<string, Fleet[]>>({});
 
 /** Other stations' fleets, grouped by station name. */
 export const remoteFleets = computed<ShownFleet[]>(() =>
@@ -185,7 +185,8 @@ export const fleetSources = computed(() => shownSources.value.list);
 
 let configSeq = 0;
 
-async function loadRemoteConfig(station: string) {
+/** Reads another station's config again, after a change made through it. */
+export async function loadRemoteConfig(station: string) {
   const mine = ++configSeq;
   let answered: Fleet[] | null = null;
   try {

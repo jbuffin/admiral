@@ -48,7 +48,7 @@ import {
   type RoutineRun,
 } from './routines';
 import { inboxItems, ships } from './shipsLink';
-import { shipPath, peekPath, localShip } from './shipAddress';
+import { shipPath, peekPath, shipAt } from './shipAddress';
 
 const BEFORE: { value: Before; label: string }[] = [
   { value: 'report_only', label: 'Report only' },
@@ -129,7 +129,7 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
 
 // The run records the session slug; the ship's name is what the engineer knows it by, and a ship gone from the list keeps its slug's words.
 const slugName = (slug: string) => slug.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-const shipTitle = (session: string, text: string) => text.replace(session, localShip(ships.value, session)?.name ?? slugName(session));
+const shipTitle = (station: string | undefined, session: string, text: string) => text.replace(session, shipAt(ships.value, { station, session })?.name ?? slugName(session));
 
 // The proposal's Inbox item is named after the record; it links only while the Inbox still holds it.
 function ProposalLink({ id }: { id: string }) {
@@ -138,7 +138,7 @@ function ProposalLink({ id }: { id: string }) {
   return <a href={peekPath({ session: '_admiral', item }) + fleetSearch.value}>Open the proposal</a>;
 }
 
-function RecentRuns({ runs }: { runs: RoutineRun[] | null }) {
+function RecentRuns({ runs, station }: { runs: RoutineRun[] | null; station?: string }) {
   return (
     <section class="routine-runs" aria-labelledby="runs-head">
       <h2 id="runs-head" class="crew-add-head">
@@ -157,7 +157,7 @@ function RecentRuns({ runs }: { runs: RoutineRun[] | null }) {
               </time>
               {r.tier ? <span class="run-tier">{r.tier}</span> : null}
               {r.sender ? <span class="run-sender">{r.sender}</span> : null}
-              {l.ship ? <a href={shipPath({ session: l.ship }) + fleetSearch.value}>{shipTitle(l.ship, l.text)}</a> : <span>{l.text}</span>}
+              {l.ship ? <a href={shipPath({ station, session: l.ship }) + fleetSearch.value}>{shipTitle(station, l.ship, l.text)}</a> : <span>{l.text}</span>}
               {r.outcome === 'proposed' && r.tier ? <ProposalLink id={r.id} /> : null}
               {r.via === 'proposal' && !l.text.includes('proposal') ? <span class="muted"> via proposal</span> : null}
               {eventHref(r.event) ? (
@@ -754,7 +754,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
                   }}
                   onToggled={stored}
                 />
-                <RecentRuns runs={runs} />
+                <RecentRuns runs={runs} station={fleet.station} />
               </>
             ) : (
               <p class="line">Routine not found.</p>
