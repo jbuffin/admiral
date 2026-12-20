@@ -286,18 +286,23 @@ test('a switch refused for an old merge token says to reload', async () => {
   expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
 });
 
-test("another station's chain shows Stack on GitHub disabled with its reason, and stacks nothing", async () => {
+test("another station's ship whose PRs are stacked offers Stack on GitHub, and stacks through its station", async () => {
   const sent = serve(detail({ merge_state: 'CLEAN' }));
   const usual = vi.mocked(fetch).getMockImplementation()!;
-  vi.mocked(fetch).mockImplementation(async (path, init) => (String(path).endsWith('/stack') && init?.method !== 'POST' ? new Response(JSON.stringify({ shape: 'chained', prs: [pullURL('chain-a'), pullURL('chain-b')] })) : usual(path, init)));
+  const chain = { shape: 'chained', prs: [pullURL('chain-a'), pullURL('chain-b')] };
+  vi.mocked(fetch).mockImplementation(async (path, init) => (String(path).endsWith('/stack') ? new Response(JSON.stringify(init?.method === 'POST' ? { ...chain, shape: 'stacked', stack_number: 9 } : chain)) : usual(path, init)));
   const prs = [readyPR('chain-a'), readyPR('chain-b')];
   render(<PRTab ship={{ ...ship('far-chain', prs[0]), station: STUDIO, prs }} />);
   const button = await screen.findByRole('button', { name: 'Stack on GitHub' });
-  expect(button.getAttribute('aria-disabled')).toBe('true');
+  expect(button.getAttribute('aria-disabled')).not.toBe('true');
   fireEvent.click(button);
-  expect(screen.getByText(/^Only on .+ itself$/)).toBeTruthy();
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(posts(sent)).toHaveLength(0);
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Stack on GitHub' })).getByRole('button', { name: 'Stack on GitHub' }));
+  await waitFor(() => expect(posts(sent).filter((s) => s.path.endsWith('/stack'))).toHaveLength(1));
+  const post = posts(sent).find((s) => s.path.endsWith('/stack'))!;
+  expect(post.path).toBe(`/api/v1/stations/${STUDIO}/ships/far-chain/stack`);
+  expect(JSON.parse(post.body)).toEqual({ prs: chain.prs });
+  expect(post.token).toBe(TOKEN);
+  expect(screen.queryByText(/^Only on .+ itself$/)).toBeNull();
 });
 
 test('Answer all reviews refused for unaccepted risks opens the Accept sheet', async () => {

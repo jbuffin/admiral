@@ -215,14 +215,26 @@ test("messages the fleet's station about a row and links to that fleet's chat", 
   expect(strays(page.server)).toEqual([]);
 });
 
-test("shows Launch on a row off, as only the station itself can start it, and sends nothing", async () => {
-  const page = await remoteModule();
+test("launches from a row of another station's module through that station, and lands on its ship", async () => {
+  const target = `${RELAY}/sources/deploys/rows/r1/actions/dock/launch`;
+  const page = await remoteModule((server) => {
+    server.answers[target] = { fleet: 'zulu', url: 'https://github.com/acme/api/issues/7' };
+    server.answers[`${RELAY}/fleets/zulu/fleet-launch/dirs`] = { entries: [{ path: '/far/repo', name: 'repo' }], selected: '/far/repo' };
+    server.answers[`${RELAY}/fleets/zulu/fleet-launch`] = { ship: { session: 'far-1' } };
+  });
   const button = within(await row()).getByRole('button', { name: 'Start ship' }) as HTMLButtonElement;
-  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(false);
   fireEvent.click(button);
-  await vi.waitFor(() => expect(screen.getAllByText(ONLY).length).toBeGreaterThan(0));
-  expect(page.server.sent.filter((r) => r.includes('/actions/'))).toEqual([]);
-  expect(screen.queryByRole('dialog')).toBeNull();
+  const form = await screen.findByRole('dialog', { name: 'Launch' });
+  expect(page.server.count(`GET ${target}`)).toBe(1);
+  expect(screen.queryByText(ONLY)).toBeNull();
+  const launch = within(form).getByRole('button', { name: 'Launch' }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(launch.disabled).toBe(false));
+  fireEvent.click(launch);
+  await vi.waitFor(() => expect(page.server.count(`POST ${RELAY}/fleets/zulu/fleet-launch`)).toBe(1));
+  await vi.waitFor(() => expect(page.router.loc.value.path).toBe(`/app/stations/${STUDIO}/ships/far-1`));
+  expect(strays(page.server)).toEqual([]);
+  expect(page.server.sent.filter((r) => r.startsWith('POST /api/v1/ships'))).toEqual([]);
 });
 
 test("shows Restart off on a stopped module of another station, and sends nothing", async () => {

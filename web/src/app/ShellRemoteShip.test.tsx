@@ -1,12 +1,13 @@
 // Boarding another station's ship: what the message box and the terminal send goes to that station.
 import { act, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Ship } from './api';
+import type { InboxItem } from './inbox';
+import type { MooredPR, PRDetail, Ship } from './api';
 import { fleets, loaded } from './fleets';
 import { go, loc } from './router';
 import { Shell } from './Shell';
 import { loadStation, thisStation } from './shipAddress';
-import { ships, shipsFresh, shipsLoaded, watchShips } from './shipsLink';
+import { inboxItems, inboxLoaded, ships, shipsFresh, shipsLoaded, watchShips } from './shipsLink';
 import { loadStations } from './stations';
 import { FakeSocket, SELF, ship, STUDIO, stubStations } from './testStations';
 
@@ -29,6 +30,8 @@ afterEach(() => {
   vi.useRealTimers();
   thisStation.value = '';
   ships.value = [];
+  inboxItems.value = [];
+  inboxLoaded.value = false;
   shipsLoaded.value = false;
   shipsFresh.value = false;
   fleets.value = [];
@@ -195,4 +198,51 @@ test("on the phone another station's ship has Stop ship in its More actions menu
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop ship' }));
   await confirm('Stop ship');
   await vi.waitFor(() => expect(server.sent).toContain(`POST ${under('a-7')}/stop`));
+});
+
+const PR_URL = 'https://github.com/acme/api/pull/7';
+const readyPR: MooredPR = { url: PR_URL, state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'MERGEABLE', conflicts: false, behind: false, ready: true, merge_reasons: [] } as MooredPR;
+const prDetail = { number: 7, url: PR_URL, title: 'Add the far thing', body: '', state: 'OPEN', draft: false, head: 'thing', base: 'main', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'MERGEABLE', merge_state: 'CLEAN', failing_checks: [], reviews: [], requested: [], threads: [], comments: [], stack: null } as unknown as PRDetail;
+
+test("another station's ship with an open PR has the PR tab and a PR summary in its header, and the tab reads that station's PR", async () => {
+  const { server, local } = await board('pr-1', undefined, '', { faraway: { prs: [readyPR] }, routes: { [`${under('pr-1')}/pr`]: prDetail } });
+  expect(await screen.findByText(/Ready to merge/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: /^PR/ }));
+  expect(await screen.findByText('Add the far thing')).toBeTruthy();
+  expect(server.sent).toContain(`GET ${under('pr-1')}/pr`);
+  expect(local()).toEqual([]);
+});
+
+const waiting = (session: string, kind: 'question' | 'review', title: string) =>
+  ({
+    id: `${session}-i`,
+    station: STUDIO,
+    session,
+    name: 'Faraway',
+    kind,
+    title,
+    version: 1,
+    created: '2026-01-01T09:00:00Z',
+    ...(kind === 'question' ? { question: { questions: [{ id: 'p', text: title, options: [{ label: 'Yes' }] }] } } : { review: { summary: title } }),
+  }) as unknown as InboxItem;
+
+test("another station's ship with an open Inbox item shows the cue above its message box", async () => {
+  await board('ib-1');
+  inboxItems.value = [waiting('ib-1', 'review', 'Look at the far diff')];
+  inboxLoaded.value = true;
+  expect(await screen.findByText('Waiting on the Inbox')).toBeTruthy();
+  expect(screen.getByText(/Look at the far diff/)).toBeTruthy();
+  const go = screen.getByRole('link', { name: 'Go to Inbox' });
+  expect(go.getAttribute('href')).toMatch(new RegExp(`^/app/stations/${STUDIO}/inbox/ib-1/item/`));
+});
+
+test("another station's ship with an open question shows it in the ship's Inbox rail, and a same-session item of this station's is not there", async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  await board('ib-2');
+  const here = { ...waiting('ib-2', 'question', 'A question for here'), station: SELF, id: 'ib-2-here' };
+  inboxItems.value = [waiting('ib-2', 'question', 'A question out there'), here];
+  inboxLoaded.value = true;
+  const rail = (await screen.findByText(/^Inbox · Faraway/)).closest('aside') as HTMLElement;
+  expect(within(rail).getByText(/A question out there/)).toBeTruthy();
+  expect(within(rail).queryByText(/A question for here/)).toBeNull();
 });

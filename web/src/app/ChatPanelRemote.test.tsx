@@ -141,24 +141,56 @@ test("answers an allow-rules card on a remote fleet's chat at that station", asy
   await vi.waitFor(() => expect(posted(page.server)).toEqual([`POST /api/v1/stations/${STUDIO}/chat/zulu/need-cards/n1/answer`]));
 });
 
-test("a stop card on a remote fleet's chat shows no tail even when a local ship has that session", async () => {
-  const stop = { id: 's1', kind: 'need_card', text: 'Saltpaw finished its turn', at, card: { ship: 'saltpaw', item: 't1', item_kind: 'stop', answerable: true, state: 'open' } };
-  const ship = { session: 'saltpaw', name: 'Saltpaw', first_launched: at, status: 'working', tail: 'a local ship line' };
-  const page = await show(remote, {
-    setup: (server) => {
-      server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(stop);
-    },
-  });
-  page.link.ships.value = [ship as never];
+const stopCard = { id: 's1', kind: 'need_card', text: 'Saltpaw finished its turn', at, card: { ship: 'saltpaw', item: 't1', item_kind: 'stop', answerable: true, state: 'open' } };
+const sameSession = (extra: Record<string, unknown> = {}) => [ship(SELF, 'saltpaw', 'Nearby', { tail: 'a local ship line' }), ship(STUDIO, 'saltpaw', 'Faraway', { tail: 'the far ship line', ...extra })];
+
+test("a stop card on another station's fleet chat shows that station's ship's tail, never a same-session local ship's", async () => {
+  const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(stopCard)) });
+  page.link.ships.value = sameSession();
   const card = await vi.waitFor(() => {
     const el = document.querySelector('.chat-card') as HTMLElement;
     expect(el).not.toBeNull();
     return el;
   });
-  expect(page.link.ships.value[0]?.tail).toBe('a local ship line');
-  expect(card.textContent).toContain('Saltpaw finished its turn');
+  await vi.waitFor(() => expect(card.querySelector('.need-tail')?.textContent).toContain('the far ship line'));
   expect(card.textContent).not.toContain('a local ship line');
-  expect(card.querySelector('.need-tail')).toBeNull();
+});
+
+test("a stop card on another station's fleet chat opens that station's ship", async () => {
+  const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(stopCard)) });
+  page.link.ships.value = sameSession();
+  const open = await screen.findByRole('link', { name: 'Open ship Faraway' });
+  expect(open.getAttribute('href')).toMatch(new RegExp(`^/app/stations/${STUDIO}/ships/saltpaw(\\?|$)`));
+  fireEvent.click(open);
+  expect(page.router.loc.value.path).toBe(`/app/stations/${STUDIO}/ships/saltpaw`);
+});
+
+test("a closed card on another station's fleet chat names that station's ship, not a same-session local one", async () => {
+  const closed = { ...stopCard, card: { ...stopCard.card, state: 'answered', answered_in: 'chat' } };
+  const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(closed)) });
+  page.link.ships.value = sameSession();
+  await vi.waitFor(() => expect(screen.getByText('Faraway · Answered in the chat')).toBeTruthy());
+  expect(screen.queryByText(/Nearby/)).toBeNull();
+});
+
+describe("an AdmiralBot message on another station's fleet chat", () => {
+  const told = { id: 'a1', kind: 'message', role: 'assistant', text: 'Saltpaw is on it.', at: '2026-01-02T03:04:06Z' };
+  const bot = (station: string | undefined, session: string, extra: Record<string, unknown> = {}) => ship(station, session, 'Saltpaw', { via: 'admiralbot', fleet: 'zulu', launched: '2026-01-02T03:00:00Z', ...extra });
+
+  test("links that station's ship of that name to its ship view, and not a same-named local ship", async () => {
+    const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(told)) });
+    page.link.ships.value = [bot(SELF, 'near-1'), bot(STUDIO, 'far-1')];
+    const link = await screen.findByRole('link', { name: 'Saltpaw' });
+    expect(link.getAttribute('href')).toMatch(new RegExp(`^/app/stations/${STUDIO}/ships/far-1(\\?|$)`));
+    expect(document.querySelectorAll('a[href*="near-1"]')).toHaveLength(0);
+  });
+
+  test("does not link a local ship when only this station has a ship of that name", async () => {
+    const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(told)) });
+    page.link.ships.value = [bot(SELF, 'near-1')];
+    await screen.findByText(/is on it/);
+    expect(screen.queryByRole('link', { name: 'Saltpaw' })).toBeNull();
+  });
 });
 
 test("a Following card on a remote fleet's chat links the campaign in that fleet", async () => {
