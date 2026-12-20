@@ -832,7 +832,7 @@ export function CrewPage(props: CrewProps) {
 }
 
 function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddress }) {
-  // Import, Share and the update check reach GitHub and the checkout, so they stay on this station.
+  // Import, Share and the update check are not relayed yet, so they show only on this station's fleet.
   const own = useMemo(() => localFleet(at), [at]);
   const [data, setData] = useState<CrewData | null>(null);
   const [failed, setFailed] = useState('');
@@ -846,7 +846,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
 
   const load = async () => {
     const mine = ++seq.current;
-    const [r, v] = await Promise.all([call<Record<string, unknown>>('GET', crewApi(at, harness)), sharingOn ? call<SharingView>('GET', crewApi(at, harness, '/sharing')) : null]);
+    const [r, v] = await Promise.all([call<Record<string, unknown>>('GET', crewApi(at, harness)), sharingOn ? call<SharingView>('GET', crewApi(own, harness, '/sharing')) : null]);
     if (mine !== seq.current) return;
     setView(v?.ok ? v.data : undefined);
     if (r.ok) {
@@ -872,7 +872,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
       if (!checked.current.startsWith(`${where}#`)) setStates(null);
       checked.current = `${where}#${checkRound}`;
       setChecking(true);
-      const r = await call<{ updates: UpdateStates | null }>('GET', crewApi(at, harness, '/updates'));
+      const r = await call<{ updates: UpdateStates | null }>('GET', crewApi(own, harness, '/updates'));
       if (!isLive()) return true;
       setChecking(false);
       if (r.ok) setStates(r.data.updates ?? {});

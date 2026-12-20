@@ -64,6 +64,18 @@ describe('draftCrew', () => {
     ctl.abort();
     expect(await pending).toMatchObject({ ok: false, aborted: true });
   });
+
+  it("stops another station's request when the caller aborts", async () => {
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    );
+    const ctl = new AbortController();
+    const pending = draftCrew({ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' }, 'A quartermaster.', ctl.signal);
+    ctl.abort();
+    expect(await pending).toMatchObject({ ok: false, aborted: true });
+  });
 });
 
 describe('canDraft', () => {

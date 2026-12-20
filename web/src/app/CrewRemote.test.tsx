@@ -33,8 +33,11 @@ test("another station's crew lists that station's members, read from that statio
 });
 
 test("Import, Share and the update check stay off for another station's fleet", async () => {
-  const { server } = await show('far-ada');
+  const shared = { owner: 'far', repo: 'crew', commit: 'abc1234', tag: null, detached: false };
+  const { server } = await show('far-ada', [member('far-ada', 'Pick for the far harbor.', { published: true, shared })]);
   await screen.findByRole('heading', { name: 'far-ada', level: 2 });
+  expect(screen.queryByRole('button', { name: 'Unpublish' })).toBeNull();
+  expect(screen.queryByText(/Sharing needs GitHub/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
