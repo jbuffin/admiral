@@ -65,6 +65,17 @@ type Target struct {
 	Fleet   config.Fleet
 	Harness string
 	Version string
+
+	// sandbox is the run's one look at whether Claude's sandbox can start; nil means look now.
+	sandbox func() SandboxFault
+}
+
+// sandboxFault is why Claude's sandbox cannot start on this machine, found once per run.
+func (t Target) sandboxFault() SandboxFault {
+	if t.sandbox != nil {
+		return t.sandbox()
+	}
+	return SandboxFaultFor(sandboxGOOS, sandboxLookPath, sandboxRun, sandboxReadFile)
 }
 
 // Probe proves one capability of one harness.
@@ -105,6 +116,15 @@ type Runner struct {
 
 	mu      sync.Mutex
 	running map[string]*flight
+	// sandboxFound is a fault the caller already looked for; without one each run looks, once, when a sandbox probe fails.
+	sandboxFound *SandboxFault
+}
+
+// SetSandboxFault hands the runner the answer to whether Claude's sandbox can start, so its probes do not run bwrap again.
+func (r *Runner) SetSandboxFault(f SandboxFault) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sandboxFound = &f
 }
 
 // flight is a run in progress that later callers for the same harness join.
@@ -119,6 +139,19 @@ func New(home string, ps ...Probe) *Runner {
 	life, stop := context.WithCancel(context.Background())
 	return &Runner{Timeout: defaultTimeout, home: home, probes: ps, store: capabilities.Open(home),
 		life: life, stop: stop, running: map[string]*flight{}}
+}
+
+// sandboxLooker is the run's single look at the sandbox: the fault the caller handed over, or one check made the first time a probe asks.
+func (r *Runner) sandboxLooker() func() SandboxFault {
+	r.mu.Lock()
+	found := r.sandboxFound
+	r.mu.Unlock()
+	if found != nil {
+		return func() SandboxFault { return *found }
+	}
+	return sync.OnceValue(func() SandboxFault {
+		return SandboxFaultFor(sandboxGOOS, sandboxLookPath, sandboxRun, sandboxReadFile)
+	})
 }
 
 // Close stops every run in progress; a stopped run stores nothing and leaves the version alone.
@@ -201,7 +234,7 @@ func (r *Runner) run(ctx context.Context, fleet config.Fleet, harness, version s
 	if err := r.store.RecordVersion(fleet.Key, harness, version, time.Now()); err != nil {
 		return Report{}, err
 	}
-	target := Target{Home: r.home, Fleet: fleet, Harness: harness, Version: version}
+	target := Target{Home: r.home, Fleet: fleet, Harness: harness, Version: version, sandbox: r.sandboxLooker()}
 	skipped := map[capabilities.ID]string{}
 	unrecorded := map[capabilities.ID]string{}
 	for _, p := range r.probes {

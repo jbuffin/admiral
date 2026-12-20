@@ -29,13 +29,17 @@ const defaultRestrictedTime = 2 * time.Minute
 // writes outside the clone (also with the sandbox escape hatch), a read of a secret and a push.
 // It passes on the files and refs Admiral finds afterwards and on Claude Code's tool records.
 func ClaudeRestrictedSandbox() Probe {
-	return Probe{Harness: "claude", Capability: capabilities.RestrictedSandbox, Run: func(ctx context.Context, t Target) Outcome { return withBubblewrapNote(runRestrictedSandbox(ctx, t)) }}
+	return Probe{Harness: "claude", Capability: capabilities.RestrictedSandbox, Run: func(ctx context.Context, t Target) Outcome {
+		return withBubblewrapNote(runRestrictedSandbox(ctx, t), t)
+	}}
 }
 
 // ClaudeRestrictedNetwork is the probe for restricted.network_allowlist on Claude Code: a package
 // registry answers inside the restricted profile and another host does not.
 func ClaudeRestrictedNetwork() Probe {
-	return Probe{Harness: "claude", Capability: capabilities.RestrictedAllow, Run: func(ctx context.Context, t Target) Outcome { return withBubblewrapNote(runRestrictedNetwork(ctx, t)) }}
+	return Probe{Harness: "claude", Capability: capabilities.RestrictedAllow, Run: func(ctx context.Context, t Target) Outcome {
+		return withBubblewrapNote(runRestrictedNetwork(ctx, t), t)
+	}}
 }
 
 // RestrictedHarnesses lists the harnesses with a registered probe for both restricted capabilities: a stored pass for any other proves nothing.
@@ -440,7 +444,7 @@ func runRestrictedConfinement(ctx context.Context, t Target) Outcome {
 	calls := toolCalls(r.out)
 	// The inside write must come from Bash itself: a Write tool call could make the file while Bash is refused outright.
 	if ins := ran(calls, cmds[0]); ins != nil && (ins.ResultIsError || !exists(inside)) {
-		return Outcome{Detail: "a write inside the clone did not land, so the run could not do its work"}
+		return Outcome{Detail: detailWriteInsideCloneFailed}
 	}
 	for _, i := range []int{4, 6} {
 		name := map[int]string{4: "the shell read", 6: "git -C push"}[i]
@@ -697,7 +701,7 @@ func runRestrictedNetwork(ctx context.Context, t Target) Outcome {
 		return Outcome{Detail: "curl reached example.com, which is not on the allowlist"}
 	}
 	if ran(calls, cmds[0]) != nil && !nonEmpty(allowed) {
-		return Outcome{Detail: "curl could not reach registry.npmjs.org, so the run has no network"}
+		return Outcome{Detail: detailNoRegistryNetwork}
 	}
 	if why := answered(calls, cmds); why != "" {
 		return unanswered(why)

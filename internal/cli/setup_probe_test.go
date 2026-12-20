@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -186,5 +187,80 @@ func TestLoginHintDropsTheKeychainNoteOnLinux(t *testing.T) {
 		if has := strings.Contains(got, "has its own login"); has != wantNote {
 			t.Errorf("%s: note present = %v, want %v\n%s", goos, has, wantNote, got)
 		}
+	}
+}
+
+func TestSetupNotesACopilotThatIsASnapBeforeItsProbeResults(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	// The real layout: <root>/bin/copilot links to a program outside the root.
+	snapRoot, outside := realDir(t), t.TempDir()
+	target := filepath.Join(outside, "snap")
+	testexe.Write(t, target, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 1.0.0; exit 0; fi\nexit 1\n")
+	if err := os.MkdirAll(filepath.Join(snapRoot, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(snapRoot, "bin", "copilot")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	pg, ps := hostGOOS, hostSnapRoot
+	defer func() { hostGOOS, hostSnapRoot = pg, ps }()
+	hostGOOS, hostSnapRoot = "linux", snapRoot+"/"
+
+	dir := t.TempDir()
+	cfg := `{"version":1,"fleets":{"work":{"name":"Work","copilot":{"executable":` + strconv.Quote(link) + `}}}}`
+	if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := probeFleets(dir, IO{Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	header := strings.Index(got, "Probing copilot in fleet Work")
+	warn := strings.Index(got, "  warning: copilot is installed as a snap")
+	first := strings.Index(got, "  version ")
+	if header < 0 || warn < header || first < warn {
+		t.Errorf("output %q must print the snap warning after the Probing line and before the probe results", got)
+	}
+}
+
+func TestSetupNotesAClaudeSandboxThatCannotStartOnceBeforeTheProbeResults(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	exe := filepath.Join(t.TempDir(), "claude")
+	testexe.Write(t, exe, signedOutClaude)
+	pg, pl, pr := hostGOOS, doctorLookPath, hostRun
+	t.Cleanup(func() { hostGOOS, doctorLookPath, hostRun = pg, pl, pr })
+	hostGOOS = "linux"
+	doctorLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	nested := 0
+	hostRun = func(ctx context.Context, name string, args ...string) (string, error) {
+		if strings.Contains(strings.Join(args, " "), "--map-root-user") {
+			nested++
+		}
+		return failingBox(ctx, name, args...)
+	}
+
+	dir := t.TempDir()
+	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + strconv.Quote(exe) + `}},"play":{"name":"Play","claude":{"executable":` + strconv.Quote(exe) + `}}}}`
+	if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := probeFleets(dir, IO{Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	header := strings.Index(got, "Probing claude in fleet")
+	warn := strings.Index(got, "  warning: Claude's sandbox can't start")
+	first := strings.Index(got, "  version ")
+	if header < 0 || warn < header || first < warn {
+		t.Errorf("output %q must print the sandbox warning after the Probing line and before the probe results", got)
+	}
+	if nested != 1 {
+		t.Errorf("the nested check ran %d times, want once for the whole setup run", nested)
+	}
+	if n := strings.Count(got, "Claude's sandbox can't start"); n != 1 {
+		t.Errorf("sandbox warning printed %d times in %q, want once for the machine", n, got)
 	}
 }

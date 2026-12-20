@@ -26,9 +26,20 @@ func probeFleets(dir string, std IO) error {
 		return err
 	}
 	runner := probes.NewDefault(dir)
+	sandboxNoted := false
 	for _, fleet := range cfg.Fleets {
 		for _, h := range fleet.Harnesses {
 			fmt.Fprintf(std.Out, "\nProbing %s in fleet %s\n", h.Name, fleet.Name)
+			fmt.Fprint(std.Out, copilotSnapNote(h))
+			if h.Name == "claude" && h.Found && !sandboxNoted {
+				sandboxNoted = true
+				fault := probes.SandboxFaultFor(hostGOOS, doctorLookPath, hostRun, hostReadFile)
+				// Once for the run: the probes reuse this answer instead of starting bwrap again.
+				runner.SetSandboxFault(fault)
+				if w := fault.Warning(); w != "" {
+					fmt.Fprintln(std.Out, "  warning: "+w)
+				}
+			}
 			rep, err := runner.Run(context.Background(), fleet, h.Name)
 			if err != nil {
 				fmt.Fprintf(std.Out, "  not probed: %v\n", err)
@@ -46,6 +57,18 @@ func probeFleets(dir string, std IO) error {
 		printAdvisor(std, fleet, capabilities.Open(dir))
 	}
 	return nil
+}
+
+// copilotSnapNote warns before a Copilot dock's probe results when the copilot it runs is a snap, so the failures below have a cause.
+func copilotSnapNote(h config.Harness) string {
+	if h.Name != "copilot" || !h.Found {
+		return ""
+	}
+	w := probes.CopilotSnapWarningFor(hostGOOS, func(string) (string, error) { return h.Executable, nil }, hostSnapRoot)
+	if w == "" {
+		return ""
+	}
+	return "  warning: " + w + "\n"
 }
 
 // loginHint names the command that signs claude in as the dock does when a probe found
