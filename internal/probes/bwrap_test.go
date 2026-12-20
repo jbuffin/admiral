@@ -7,24 +7,34 @@ import (
 	"github.com/jbuffin/admiral/internal/probes"
 )
 
-func TestTheBubblewrapWarningNamesTheInstallOnlyOnLinuxWithoutBwrap(t *testing.T) {
+func TestTheSandboxWarningNamesWhicheverOfBwrapAndSocatIsMissingOnLinux(t *testing.T) {
 	for _, c := range []struct {
 		name, goos string
-		onPath     bool
-		warns      bool
+		onPath     []string
+		wants      []string
+		notWants   []string
 	}{
-		{"linux without bwrap", "linux", false, true},
-		{"linux with bwrap", "linux", true, false},
-		{"a Mac without bwrap", "darwin", false, false},
+		{"linux with neither", "linux", nil, []string{"bwrap", "socat", "apt install bubblewrap socat", "dnf install bubblewrap socat", "pacman -S bubblewrap socat"}, nil},
+		{"linux without socat", "linux", []string{"bwrap"}, []string{"socat", "apt install socat"}, []string{"bubblewrap"}},
+		{"linux without bwrap", "linux", []string{"socat"}, []string{"bwrap", "apt install bubblewrap"}, []string{"socat"}},
+		{"linux with both", "linux", []string{"bwrap", "socat"}, nil, nil},
+		{"a Mac with neither", "darwin", nil, nil, nil},
 	} {
-		restore := probes.SetSandboxHost(c.goos, c.onPath)
+		restore := probes.SetSandboxHost(c.goos, c.onPath...)
 		got := probes.BubblewrapWarning()
 		restore()
-		if (got != "") != c.warns {
-			t.Errorf("%s: warning = %q, want warning %v", c.name, got, c.warns)
+		if (got != "") != (c.wants != nil) {
+			t.Errorf("%s: warning = %q, want a warning %v", c.name, got, c.wants != nil)
 		}
-		if c.warns && !strings.Contains(got, "apt install bubblewrap") {
-			t.Errorf("%s: warning = %q, want an install command", c.name, got)
+		for _, w := range c.wants {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: warning = %q, want %q", c.name, got, w)
+			}
+		}
+		for _, w := range c.notWants {
+			if strings.Contains(got, w) {
+				t.Errorf("%s: warning = %q, should not mention %q", c.name, got, w)
+			}
 		}
 	}
 }

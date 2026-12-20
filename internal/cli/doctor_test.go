@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -10,18 +11,19 @@ import (
 func TestDoctorWarnsWithoutBwrapOnLinuxAndStillSucceeds(t *testing.T) {
 	for _, c := range []struct {
 		name, goos string
-		onPath     bool
+		onPath     []string
 		want       string
 	}{
-		{"linux without bwrap", "linux", false, "warning: bwrap"},
-		{"linux with bwrap", "linux", true, "no problems found"},
-		{"a Mac", "darwin", false, "no problems found"},
+		{"linux without bwrap", "linux", []string{"socat"}, "warning: bwrap"},
+		{"linux without socat", "linux", []string{"bwrap"}, "warning: socat"},
+		{"linux with both", "linux", []string{"bwrap", "socat"}, "no problems found"},
+		{"a Mac", "darwin", nil, "no problems found"},
 	} {
 		pg, pl := doctorGOOS, doctorLookPath
 		doctorGOOS = c.goos
-		doctorLookPath = func(string) (string, error) {
-			if c.onPath {
-				return "/usr/bin/bwrap", nil
+		doctorLookPath = func(name string) (string, error) {
+			if slices.Contains(c.onPath, name) {
+				return "/usr/bin/" + name, nil
 			}
 			return "", exec.ErrNotFound
 		}

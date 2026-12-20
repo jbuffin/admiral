@@ -64,6 +64,7 @@ missing_packages() {
 	command -v tmux >/dev/null 2>&1 || printf ' tmux'
 	command -v python3 >/dev/null 2>&1 || printf ' %s' "$python_pkg"
 	command -v bwrap >/dev/null 2>&1 || printf ' bubblewrap'
+	command -v socat >/dev/null 2>&1 || printf ' socat'
 }
 
 # install_hint prints the command that installs the missing packages, for the distro in os-release.

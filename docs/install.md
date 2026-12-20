@@ -15,7 +15,7 @@ Options go between the pipe and `sh`, as in `curl … | PREFIX=<dir> ADMIRAL_VER
 - `PREFIX=<dir>` puts the binary at `<dir>/bin/admiral` (default `~/.local`).
 - `ADMIRAL_VERSION=<x.y.z>` picks a release (default the newest one that carries a tarball for your platform).
 
-The script checks the tarball against its SHA-256 file before unpacking it. It runs on macOS (Apple silicon) and Linux (amd64 and arm64), and takes the newest release that carries a tarball for your platform. It warns when `tmux` is missing, and on Linux when `python3` or `bubblewrap` is, printing the command that installs each for your distro (it never runs it or `sudo`), and when the install folder isn't on your `PATH`; add it in `~/.zshrc`, for example `export PATH="$HOME/.local/bin:$PATH"`.
+The script checks the tarball against its SHA-256 file before unpacking it. It runs on macOS (Apple silicon) and Linux (amd64 and arm64), and takes the newest release that carries a tarball for your platform. It warns when `tmux` is missing, and on Linux when `python3`, `bubblewrap` or `socat` is, printing the command that installs each for your distro (it never runs it or `sudo`), and when the install folder isn't on your `PATH`; add it in `~/.zshrc`, for example `export PATH="$HOME/.local/bin:$PATH"`.
 
 To upgrade, run the script again with the same `PREFIX`, then restart the service:
 
@@ -32,7 +32,7 @@ Admiral runs on Linux on amd64 and arm64, with `tmux` installed. CI tests it on 
    - Homebrew (Linuxbrew): `brew install jbuffin/admiral/admiral`. The formula also pulls in `tmux` and `python@3`.
    - The script: the `curl … | sh` line under [Install script](#install-script). It installs to `~/.local/bin`, so that folder must be on your `PATH`.
 2. Run `admiral setup`, then `admiral service install`. That writes the systemd user unit `~/.config/systemd/user/admiral.service` (under `$XDG_CONFIG_HOME` when set) and runs `systemctl --user daemon-reload`, `enable` and `restart`. Check it with `admiral service status`, and read the log at `~/.admiral/logs/admiral.log`. Open <http://127.0.0.1:7420> on that machine.
-3. Run `admiral doctor`. It prints a warning for what the machine lacks (today: bubblewrap) and `no problems found` otherwise.
+3. Run `admiral doctor`. It prints a warning for what the machine lacks (today: bubblewrap and socat on Linux) and `no problems found` otherwise.
 
 To upgrade, `brew upgrade admiral` or run the script again, then `systemctl --user restart admiral`.
 
@@ -42,7 +42,7 @@ The script never runs a package manager or `sudo`. It warns, with the command fo
 
 - `tmux`: ships are tmux sessions, so Admiral can't run ships without it.
 - `python3`: Admiral itself never runs it. Order-source plugins that name `python3` as their command need it (the examples in [plugins](plugins.md) do), and the installer and the Homebrew formula ask for it so those plugins run, on a Mac as well.
-- `bubblewrap` (`bwrap`): Claude's sandbox needs it. Without it Claude's ships run unsandboxed, and `admiral doctor` says so.
+- `bubblewrap` (`bwrap`) and `socat`: Claude's sandbox on Linux runs on both ("Install bubblewrap and socat, two programs the Linux sandbox uses", in Claude Code's sandbox setup). Without either, Claude's ships run unsandboxed, and `admiral doctor` names the one that is missing.
 
 ### Risks to accept on Linux
 
