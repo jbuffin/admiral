@@ -40,12 +40,28 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
+	// Every spelling is sent on, so any one of them being true counts.
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(body, &fields)
+	route := launchRoute
+	route.merges = anyTrue(fields, "auto_merge")
+	var launch http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.launchOn(w, req, station, route, body)
+	})
+	if route.merges {
+		// Checked before launchFor claims an order, so a refusal leaves it launchable.
+		launch = r.mergeGuarded(launch)
+	}
+	launch.ServeHTTP(w, req)
+}
+
+func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.PairedStation, route stationRoute, body []byte) {
 	body, link, claim, ok := r.launchFor(w, station, body)
 	if !ok {
 		return
 	}
 	// A browser that goes away must not cut a launch short, or leave its ship without the link.
-	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, launchRoute, http.MethodPost, "/api/v1/ships", body)
+	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, route, http.MethodPost, "/api/v1/ships", body)
 	if claim != nil {
 		settle(claim, status, answer, ok)
 	}
@@ -142,9 +158,6 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		return refuse(http.StatusBadRequest, "a launch claiming issues runs only on this station for now")
 	case ordered && r.Orders == nil:
 		return refuse(http.StatusServiceUnavailable, "this station can't launch its orders on another station yet")
-	// Every spelling is sent on, so any one of them being true counts.
-	case anyTrue(fields, "auto_merge"):
-		return refuse(http.StatusBadRequest, "auto-merge can't be turned on for a ship launched on another station")
 	case !r.HasFleet(asked.Fleet):
 		return refuse(http.StatusNotFound, "this station has no fleet "+asked.Fleet)
 	}
