@@ -629,8 +629,8 @@ export const removeSource = (key: string) => call<unknown>('DELETE', ownSrc(key)
 export const addSource = (plugin: string, fleet: string) => call<Source>('POST', '/sources', { plugin, fleet });
 
 /** Saves the fleet fields in the body; the server answers the new config view. */
-export async function saveFleet(fleet: LocalFleet, body: Partial<Pick<Fleet, 'search_roots' | 'owners' | 'wake_reviewers' | 'clone_root' | 'color' | 'notify' | 'preset'>> | { crew_sharing: { enabled?: boolean; share_repo?: string } } | { limits: Record<string, unknown> } | { chat: Partial<Omit<FleetChat, 'on' | 'off_reason' | 'harnesses' | 'harness_options' | 'models' | 'efforts'>> }): Promise<Result<Fleet[]>> {
-  const r = await call<{ fleets?: Fleet[] | null }>('PUT', `/fleets/${encodeURIComponent(fleet.key)}`, body);
+export async function saveFleet(fleet: FleetAddress, body: Partial<Pick<Fleet, 'search_roots' | 'owners' | 'wake_reviewers' | 'clone_root' | 'color' | 'notify' | 'preset'>> | { crew_sharing: { enabled?: boolean; share_repo?: string } } | { limits: Record<string, unknown> } | { chat: Partial<Omit<FleetChat, 'on' | 'off_reason' | 'harnesses' | 'harness_options' | 'models' | 'efforts'>> }): Promise<Result<Fleet[]>> {
+  const r = await call<{ fleets?: Fleet[] | null }>('PUT', fleetApi(fleet, `/fleets/${encodeURIComponent(fleet.key)}`), body);
   return r.ok ? { ok: true, data: fleetsOf(r.data) } : r;
 }
 export interface FleetsView {
@@ -641,8 +641,8 @@ export interface FleetsView {
 }
 
 /** Makes a fleet the default; the server answers the new config view. */
-export async function saveDefaultFleet(fleet: LocalFleet): Promise<Result<FleetsView>> {
-  const r = await call<ViewBody>('PUT', '/default-fleet', { fleet: fleet.key });
+export async function saveDefaultFleet(fleet: FleetAddress): Promise<Result<FleetsView>> {
+  const r = await call<ViewBody>('PUT', fleetApi(fleet, '/default-fleet'), { fleet: fleet.key });
   return r.ok ? { ok: true, data: viewOf(r.data) } : r;
 }
 /** Sets the group's home station, or clears it with ""; the server answers the new config view. */

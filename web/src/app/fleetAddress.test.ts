@@ -102,7 +102,6 @@ export function types() {
   // @ts-expect-error another station's address is no local fleet
   const remote: LocalFleet = { station: OTHER, key: 'work' };
   void remote;
-  // @ts-expect-error a fleet's settings are saved only on this station
   void saveFleet({ station: OTHER, key: 'work' }, { notify: true });
   // @ts-expect-error a ref string is no local fleet
   void saveFleet(`${OTHER}:work`, { notify: true });

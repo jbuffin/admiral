@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { fleetAddress, isLocalFleet, refOf } from './fleetAddress';
-import { activeFleet, activeFleetRef, chooseFleet, fleetPaint, fleetPending, fleetSearch, listedFleets, loaded } from './fleets';
+import { activeFleet, activeFleetRef, canOpenSettings, chooseFleet, fleetPaint, fleetPending, fleetSearch, listedFleets, loaded } from './fleets';
 import { MenuItem } from './MoreMenu';
 import { StationChip } from './StationPill';
 import { loadStations, needsUpdate, needsUpdateReason, onlyOn, stationName } from './stations';
@@ -46,7 +46,7 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
   const openSettings = () => {
     if (!active) return;
     close(false);
-    go(fleetPath(active.key), fleetSearch.value);
+    go(fleetPath(refOf(active)), fleetSearch.value);
   };
 
   const items = (
@@ -92,7 +92,7 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
           icon={<Icon name="preferences" size={14} />}
           label={`${active.name} fleet settings`}
           onSelect={openSettings}
-          disabled={!!away}
+          disabled={!canOpenSettings(fleetAddress(active))}
           reason={away ? onlyOn(away) : undefined}
         />
       ) : null}

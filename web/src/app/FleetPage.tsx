@@ -2,9 +2,11 @@ import { useState } from 'preact/hooks';
 import { saveDefaultFleet, saveFleet, type Fleet } from './api';
 import { Button } from './Button';
 import { Flag } from './Flag';
-import { defaultFleet, fleetPaint, fleets, loadFleets, setFleetsView } from './fleets';
+import { adoptFleets, defaultFleet, fleetPaint, fleets, reloadFleets, remoteConfigs, remoteDefaults, setFleetsView, setRemoteConfig } from './fleets';
+import { isLocal } from './shipAddress';
+import { stationName } from './stations';
 import { errorTarget, fieldMessage, saveBody, validShareRepo, type FleetFields } from './fleetSettings';
-import { fleetAddress, localFleet } from './fleetAddress';
+import { fleetAddress } from './fleetAddress';
 
 const fieldsOf = (f: Fleet): FleetFields => ({ search_roots: f.search_roots, owners: f.owners, wake_reviewers: f.wake_reviewers, clone_root: f.clone_root, color: f.color, share_repo: f.crew_sharing?.share_repo ?? '' });
 
@@ -57,12 +59,11 @@ function SaveSwitch({ id, label, hint, on, body, fleet, onReload }: { id: string
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
   const toggle = async () => {
-    const local = localFleet(fleetAddress(fleet));
-    if (!local) return;
+    const at = fleetAddress(fleet);
     setBusy(true);
     setError(null);
-    const r = await saveFleet(local, body);
-    if (r.ok) fleets.value = r.data;
+    const r = await saveFleet(at, body);
+    if (r.ok) adoptFleets(at, r.data);
     else setError({ message: r.error, status: r.status });
     setBusy(false);
   };
@@ -96,19 +97,20 @@ function SaveSwitch({ id, label, hint, on, body, fleet, onReload }: { id: string
   );
 }
 
-// Saves at once like SaveSwitch: the default is one Admiral-wide value, so it never rides on the form's Save.
+// Saves at once like SaveSwitch: the default is one station-wide value, so it never rides on the form's Save.
 function DefaultFleetRow({ fleet, onReload }: { fleet: Fleet; onReload: () => Promise<void> }) {
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
-  const { key, fallback } = defaultFleet.value;
+  const at = fleetAddress(fleet);
+  const away = !isLocal(at) ? at.station! : null;
+  const { key, fallback } = away ? (remoteDefaults.value[away] ?? { key: '', fallback: true }) : defaultFleet.value;
   const isDefault = key === fleet.key;
-  const nameOf = (k: string) => fleets.value.find((f) => f.key === k)?.name || k;
+  const nameOf = (k: string) => (away ? (remoteConfigs.value[away] ?? []) : fleets.value).find((f) => f.key === k)?.name || k;
   const make = async () => {
-    const local = localFleet(fleetAddress(fleet));
-    if (!local) return;
     setError(null);
-    const r = await saveDefaultFleet(local);
+    const r = await saveDefaultFleet(at);
     if (r.ok) {
-      setFleetsView(r.data);
+      if (away) setRemoteConfig(away, r.data);
+      else setFleetsView(r.data);
     } else {
       setError({ message: r.error, status: r.status });
     }
@@ -116,7 +118,7 @@ function DefaultFleetRow({ fleet, onReload }: { fleet: Fleet; onReload: () => Pr
   return (
     <div class="set">
       <div class="t">
-        <span class="label">Default fleet</span>
+        <span class="label">{away ? `Default fleet on ${stationName(away)}` : 'Default fleet'}</span>
         <span>{isDefault ? `${nameOf(key)} is the default fleet.` : `The default fleet is ${nameOf(key)}.`}</span>
         {fallback ? <span>No default fleet is picked, or the picked one is gone, so the first fleet is the default.</span> : null}
         {error ? (
@@ -168,13 +170,12 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
   };
 
   const send = async () => {
-    const local = localFleet(fleetAddress(fleet));
-    if (!local) return;
+    const at = fleetAddress(fleet);
     setBusy(true);
     setError(null);
-    const r = await saveFleet(local, body);
+    const r = await saveFleet(at, body);
     if (r.ok) {
-      fleets.value = r.data;
+      adoptFleets(at, r.data);
       const f = r.data.find((x) => x.key === fleet.key);
       if (f) reset(f);
     } else {
@@ -190,8 +191,8 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
   };
 
   const reload = async () => {
-    await loadFleets();
-    const f = fleets.value.find((x) => x.key === fleet.key);
+    const list = await reloadFleets(fleetAddress(fleet));
+    const f = list.find((x) => x.key === fleet.key);
     if (f) reset(f);
     setError(null);
   };
@@ -303,7 +304,10 @@ export function FleetPage({ fleet }: { fleet: Fleet }) {
       <h2 class="section-title" id="docks-title">
         Docks
       </h2>
-      <p class="line">Docks and env are changed in <code>admiral setup</code>.</p>
+      <p class="line">
+        Docks and env are changed in <code>admiral setup</code>
+        {isLocal(fleetAddress(fleet)) ? '' : ` on ${stationName(fleet.station!)}`}.
+      </p>
       <ul class="docks box" aria-label="Docks">
         {fleet.docks.map((d) => (
           <li key={d.harness} class="dock">

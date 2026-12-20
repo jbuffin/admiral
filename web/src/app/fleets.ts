@@ -92,6 +92,8 @@ const summaryFleet = (station: string, f: ListedStation['fleets'][number], place
 
 // Each station's full fleet config, once its fleet has been opened.
 export const remoteConfigs = signal<Record<string, Fleet[]>>({});
+/** Each station's default fleet, as its config answered. */
+export const remoteDefaults = signal<Record<string, { key: string; fallback: boolean }>>({});
 
 /** Other stations' fleets, grouped by station name. */
 export const remoteFleets = computed<ShownFleet[]>(() =>
@@ -107,6 +109,16 @@ export const remoteFleets = computed<ShownFleet[]>(() =>
         }),
     ),
 );
+
+/** Whether the fleet's Preferences can open: this station's, or another's that is online, paired and current. */
+export function canOpenSettings(at: FleetAddress): boolean {
+  if (isLocal(at)) return true;
+  const station = at.station!;
+  return !offlineStation(station) && !needsUpdate(station, 'openFleet') && pairedStations.value.some((s) => s.id === station);
+}
+
+/** Whether the fleet's station has sent its config, which AdmiralBot's own off screen needs before it links to settings. */
+export const configRead = (at: FleetAddress): boolean => isLocal(at) || !!remoteConfigs.value[at.station!]?.some((f) => f.key === at.key);
 
 /** Every station's fleets, as the switcher lists them. */
 export const listedFleets = computed(() => [...fleets.value, ...remoteFleets.value]);
@@ -185,20 +197,54 @@ export const fleetSources = computed(() => shownSources.value.list);
 
 let configSeq = 0;
 
-/** Reads another station's config again, after a change made through it. */
-export async function loadRemoteConfig(station: string) {
+/** Reads another station's config again, after a change made through it; `any` reads a station that is not the shown fleet's, for a Preferences page. */
+export async function loadRemoteConfig(station: string, any = false) {
   const mine = ++configSeq;
-  let answered: Fleet[] | null = null;
+  let answered: FleetsView | null = null;
   try {
-    answered = (await fetchFleetsView(station)).fleets;
+    answered = await fetchFleetsView(station);
   } catch {
     /* offline or unreadable: the summary stands */
   }
-  if (mine !== configSeq || reachableStation.peek() !== station) return;
+  if (mine !== configSeq || (!any && reachableStation.peek() !== station)) return;
+  keepRemoteConfig(station, answered);
+}
+
+function keepRemoteConfig(station: string, view: { fleets: Fleet[]; default_fleet?: string; default_fleet_fallback?: boolean } | null) {
   const next = { ...remoteConfigs.peek() };
-  if (answered) next[station] = answered;
-  else delete next[station];
+  const defaults = { ...remoteDefaults.peek() };
+  if (view) {
+    next[station] = view.fleets;
+    // A save's answer without the default leaves the one held.
+    if (view.default_fleet !== undefined) defaults[station] = { key: view.default_fleet, fallback: !!view.default_fleet_fallback };
+  } else {
+    delete next[station];
+    delete defaults[station];
+  }
   remoteConfigs.value = next;
+  remoteDefaults.value = defaults;
+}
+
+/** The one writer for another station's config the page already holds, such as a save's answer; it also drops any older load still in flight. */
+export function setRemoteConfig(station: string, view: { fleets: Fleet[]; default_fleet?: string; default_fleet_fallback?: boolean }) {
+  configSeq++;
+  keepRemoteConfig(station, view);
+}
+
+/** Writes a save's answer where the fleet lives: this station's list, or its own station's config. */
+export function adoptFleets(at: FleetAddress, list: Fleet[]) {
+  if (isLocal(at)) fleets.value = list;
+  else setRemoteConfig(at.station!, { fleets: list });
+}
+
+/** Reads the fleet's station's config again and answers its fleets. */
+export async function reloadFleets(at: FleetAddress): Promise<Fleet[]> {
+  if (isLocal(at)) {
+    await loadFleets();
+    return fleets.value;
+  }
+  await loadRemoteConfig(at.station!, true);
+  return remoteConfigs.peek()[at.station!] ?? [];
 }
 
 /** Loads another station's config as its fleet opens, and tells the socket which one fleet is open. */

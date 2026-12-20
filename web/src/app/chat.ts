@@ -1,5 +1,5 @@
 import type { AllowRuleCard, Ship } from './api';
-import { localFleet, type FleetAddress } from './fleetAddress';
+import { fleetRef, type FleetAddress } from './fleetAddress';
 import type { InboxItem } from './inbox';
 import type { ReviewerFields } from './reviewerNote';
 import type { AnswerBody } from '../questions';
@@ -264,12 +264,11 @@ const childRef = (url: string): string => {
   return m ? `${m[1]}#${m[2]}` : url;
 };
 
-/** What a commitment card shows: a one-line outcome, the commitment's text, and the ship page it links to. Only this station's settings can be reviewed from here. */
+/** What a commitment card shows: a one-line outcome, the commitment's text, and the ship page it links to. */
 export function commitmentCardView(item: Extract<ThreadItem, { kind: 'commitment' }>, fleet?: FleetAddress): { eyebrow: string; text: string; reason: string; shipHref: string; settingsHref: string; childLabel: string } {
   const { outcome, ship, reason, child } = item.card;
   const eyebrow = { launched: 'AdmiralBot launched a ship', reminded: 'AdmiralBot reminds you', cant_run: "AdmiralBot can't run this", dropped: 'AdmiralBot dropped this', aged: 'Still want this?', ended: 'Campaign ended', too_large: 'Campaign too large to work on' }[outcome];
-  const local = fleet && localFleet(fleet);
-  const settingsHref = outcome === 'aged' && local ? chatSettingsPath(local.key) : '';
+  const settingsHref = outcome === 'aged' && fleet ? chatSettingsPath(fleetRef(fleet)) : '';
   return { eyebrow, text: item.text, reason: reason ?? '', shipHref: outcome === 'launched' && ship ? shipPath({ session: ship, station: fleet?.station }) : '', settingsHref, childLabel: child ? childRef(child) : '' };
 }
 

@@ -1,5 +1,5 @@
 // Another station's fleet in Preferences: its pages show that station's saved values and save them there.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { AWAY, boot, fleet, STUDIO, stopAll, stubServer } from './testRemoteFleets';
 
@@ -96,6 +96,7 @@ describe('the Fleet page', () => {
     const first = await openSettings();
     await field('Search root 1');
     const address = first.router.loc.value.path;
+    cleanup();
     stopAll();
 
     seed();
@@ -126,7 +127,7 @@ describe('the Fleet page', () => {
     const before = page.server.count(`GET ${peer('config')}`);
     fireEvent.click(reload);
     await vi.waitFor(() => expect(page.server.count(`GET ${peer('config')}`)).toBeGreaterThan(before));
-    expect(((await field('Search root 1')) as HTMLInputElement).value).toBe('~/moved');
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Search root 1' }) as HTMLInputElement).value).toBe('~/moved'));
     expect(page.server.count('GET /api/v1/config')).toBe(local);
     expect(localNames(page)).toEqual(['Homeport', 'Westwind']);
   });

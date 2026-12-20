@@ -39,6 +39,15 @@ test("opens AdmiralBot settings on a remote fleet's own Preferences when its cha
   expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
 });
 
+test('keeps AdmiralBot settings off on a remote fleet whose config cannot be read', async () => {
+  const page = await show(remote, { setup: (server) => delete server.configs[STUDIO] });
+  await heading('Far harbor');
+  await vi.waitFor(() => expect(isDisabled(control('AdmiralBot settings'))).toBe(true));
+  fireEvent.click(control('AdmiralBot settings'));
+  await reason();
+  expect(page.router.loc.value.path).toBe('/app/chat');
+});
+
 test("disables Open terminal on a remote fleet's chat", async () => {
   const page = await show(remote);
   await heading('Far harbor');

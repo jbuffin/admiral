@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { fetchRoutines, saveFleet, type Fleet } from './api';
-import { fleetAddress, localFleet } from './fleetAddress';
+import { fleetAddress } from './fleetAddress';
 import { Actions, Button } from './Button';
-import { fleets, loadFleets } from './fleets';
+import { adoptFleets, reloadFleets } from './fleets';
 import { errorTarget, fieldMessage } from './fleetSettings';
 import { LEVELS, limitsBody, normalizeLimits, reconcileLimits, type Ceiling, type Level, type Limits, type Restricted, type Window } from './limitsForm';
 import { saveFailure } from './standingOrders';
@@ -261,7 +261,6 @@ export function LimitsPage({ fleet }: { fleet: Fleet }) {
   );
 
   const adopt = (list: Fleet[]) => {
-    fleets.value = list;
     const f = list.find((x) => x.key === fleet.key);
     if (f) {
       const next = read(f);
@@ -271,19 +270,20 @@ export function LimitsPage({ fleet }: { fleet: Fleet }) {
     }
   };
   const send = async (patch: Parameters<typeof saveFleet>[1]) => {
-    const local = localFleet(fleetAddress(fleet));
-    if (!local) return false;
+    const at = fleetAddress(fleet);
     setBusy(true);
     setError(null);
-    const r = await saveFleet(local, patch);
-    if (r.ok) adopt(r.data);
+    const r = await saveFleet(at, patch);
+    if (r.ok) {
+      adoptFleets(at, r.data);
+      adopt(r.data);
+    }
     else setError({ message: saveFailure(r), status: r.status });
     setBusy(false);
     return r.ok;
   };
   const reload = async () => {
-    await loadFleets();
-    adopt(fleets.value);
+    adopt(await reloadFleets(fleetAddress(fleet)));
     setError(null);
     setStale(false);
   };

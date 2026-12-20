@@ -123,6 +123,8 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodGet, name: "plugins/{name}/icon", icon: true},
 
 	{method: http.MethodGet, name: "config"},
+	{method: http.MethodPut, name: "fleets/{key}"},
+	{method: http.MethodPut, name: "default-fleet"},
 	{method: http.MethodGet, name: "fleets/{key}/repos"},
 
 	{method: http.MethodGet, name: "risk-acceptance"},
