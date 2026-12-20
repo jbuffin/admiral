@@ -83,7 +83,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "hold-fire/on"},
 	{method: http.MethodPost, name: "hold-fire/off"},
 	{method: http.MethodPost, name: "worker-ships/stop", slow: true},
-	{method: http.MethodPost, name: "launch-orders/commodore", slow: true, wait: installTimeout},
+	{method: http.MethodPost, name: "launch-orders/commodore", wait: installTimeout},
 
 	{method: http.MethodGet, name: "fleets/{key}/standing-orders"},
 	{method: http.MethodPut, name: "fleets/{key}/standing-orders"},

@@ -2395,6 +2395,44 @@ test.each([
   expect(commodorePosts).toEqual([]);
 });
 
+test("a local install in flight is not this station's dock's: the same fleet key and harness on another station starts its own install there", async () => {
+  let finish!: () => void;
+  const held = new Promise<void>((r) => (finish = r));
+  serve({
+    skills: () => json(missing),
+    commodore: () => held.then(() => json(failedInstall, 502)),
+    remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: false, name: 'commodore', state: 'missing' } }) }) },
+  });
+  const { view } = open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Install Commodore' }));
+  await screen.findByRole('button', { name: /Installing/ });
+  expect(commodorePosts).toHaveLength(1);
+
+  view.rerender(<LaunchForm fleet={studioFleet} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  const remote = await screen.findByRole('button', { name: 'Install Commodore' });
+  expect(remote.getAttribute('aria-busy')).not.toBe('true');
+  expect(screen.queryByRole('button', { name: /Installing/ })).toBeNull();
+  expect(dialogText()).not.toContain('claude plugin install failed');
+  fireEvent.click(remote);
+  await waitFor(() => expect(relayedCommodorePosts).toEqual([{ station: STUDIO, body: { fleet: 'zulu', harness: 'claude', action: 'install' } }]));
+
+  finish();
+});
+
+test("another station that drops after its skills were read is not asked to install", async () => {
+  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: false, name: 'commodore', state: 'missing' } }) }) } });
+  onTestFinished(() => {
+    offline.value = {};
+  });
+  open(undefined, studioFleet);
+  await screen.findByRole('button', { name: 'Install Commodore' });
+  offline.value = { [STUDIO]: { reason: 'no answer for 2 minutes' } };
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Install Commodore' }).getAttribute('aria-disabled')).toBe('true'));
+  fireEvent.click(screen.getByRole('button', { name: 'Install Commodore' }));
+  expect(screen.getByRole('tooltip').textContent).toMatch(/ is offline$/);
+  expect(relayedCommodorePosts).toEqual([]);
+});
+
 test("in another station's fleet an unknown Commodore version keeps its note", async () => {
   serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: true, name: 'commodore', state: 'unknown-version', loose: true } }) }) } });
   open(undefined, studioFleet);

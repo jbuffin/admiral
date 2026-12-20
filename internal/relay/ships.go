@@ -22,7 +22,7 @@ const (
 	forwardTimeout = 20 * time.Second
 	// For slow routes: an answer captures the pane per question, a merge, review or moor gives gh minutes, and a wake launches a ship.
 	answerTimeout = 3 * time.Minute
-	// A Commodore install runs several plugin commands of up to five minutes each on the peer, and the browser gives up at ten.
+	// The peer caps a whole Commodore install at five minutes, and the browser gives up at ten.
 	installTimeout = 9 * time.Minute
 
 	maxAnswer = 64 << 10
@@ -41,7 +41,7 @@ type stationRoute struct {
 	maxBody      int64
 	maxAnswer    int64
 	slow         bool
-	wait         time.Duration // the answer timeout when a slow route's three minutes is too short
+	wait         time.Duration // the answer timeout for this route, whatever its slow flag says
 	merges       bool          // passes this station's merge guard first
 	icon         bool          // the answer is a plugin's image, not JSON
 	unready      string        // the 503 when this station has no routes of its own to serve it

@@ -365,7 +365,7 @@ func TestOnlyTheFourLaunchReadsAreRelayed(t *testing.T) {
 	}
 }
 
-// The peer runs an install for up to five minutes a command, so the relay waits longer than a slow route's three.
+// The peer caps an install at five minutes, so the relay waits longer than a slow route's three.
 func TestACommodoreInstallOnAnotherStationWaitsLongerThanASlowRoute(t *testing.T) {
 	t.Parallel()
 	const body = `{"fleet":"their-work","harness":"claude","action":"install"}`

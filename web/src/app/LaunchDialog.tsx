@@ -28,6 +28,7 @@ import { cap, CheckoutSelect, CLONE, DockPicker, ModelEffortPair, NO_DIR, Resour
 import { useSkillUses } from './hooks/skillUses';
 import { LaunchSkillPicker } from './LaunchSkillPicker';
 import { LaunchCommodoreOffer } from './LaunchCommodoreOffer';
+import { relayReason } from './stations';
 import { useCommodoreRun } from './useCommodoreRun';
 import { LaunchStationPicker } from './LaunchStationPicker';
 import { useLaunchStation, useStationResources, namedBy } from './useLaunchStation';
@@ -450,7 +451,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           ) : null}
           {campaign?.issues ? null : <LaunchSkillPicker answer={skills} uses={uses} value={skill} blank={!skills && !!campaign && !viewChoice(campaign.skill)} typed={typed} warning={warning} failure={skillsError ? `Couldn't load skills: ${skillsError}` : null} onType={type} onPick={pick} />}
 
-          {campaign?.issues || !skills || away ? null : <LaunchCommodoreOffer commodore={skills.commodore} run={commodoreRun.run} note={commodoreRun.note} onRun={(a) => void commodoreRun.start(a)} />}
+          {campaign?.issues || !skills || away ? null : <LaunchCommodoreOffer commodore={skills.commodore} run={commodoreRun.run} note={commodoreRun.note} onRun={(a) => void commodoreRun.start(a)} reason={relayReason(fleet.station)} />}
 
           {launchingAs && membersFailed ? <p class="note warn">{`Couldn't load crew members${away ? ` from ${away.name}` : ''}`}</p> : null}
           {launchingAs && memberViews.length > 0 ? (

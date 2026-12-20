@@ -17,9 +17,11 @@ interface Props {
   /** What the last good run came to. */
   note: CommodoreOutcome | null;
   onRun: (action: 'install' | 'update') => void;
+  /** Why the dock's station can't be asked right now. */
+  reason?: string;
 }
 
-export function LaunchCommodoreOffer({ commodore, run, note: done, onRun }: Props) {
+export function LaunchCommodoreOffer({ commodore, run, note: done, onRun, reason }: Props) {
   const busy = run?.status === 'running' || run?.status === 'refreshing';
   const note = commodoreNote(commodore);
   const action = commodoreAction(commodore.state);
@@ -33,7 +35,7 @@ export function LaunchCommodoreOffer({ commodore, run, note: done, onRun }: Prop
       ) : null}
       {action ? (
         <div>
-          <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} onClick={() => onRun(action)} />
+          <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} reason={reason} onClick={() => onRun(action)} />
         </div>
       ) : null}
       <CommodoreRunNotes run={run} note={done} />

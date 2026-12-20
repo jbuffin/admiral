@@ -487,7 +487,7 @@ func TestAHoldFireSwitchOnAnotherStationUsesTheShortTimeout(t *testing.T) {
 	}
 }
 
-func TestAllFleetsHoldFireAndStopAreNotRelayedForAStationCaller(t *testing.T) {
+func TestTheHoldFireStopAndCommodoreRoutesAreNotRelayedForAStationCaller(t *testing.T) {
 	t.Parallel()
 	for _, c := range []fleetCall{
 		{http.MethodPost, "hold-fire/on", ""},
