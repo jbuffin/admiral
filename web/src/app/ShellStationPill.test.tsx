@@ -127,6 +127,7 @@ test('another station’s ship’s route shows the ship view with its station, a
   expect(within(main()).getByRole('textbox', { name: 'Message' })).toBeTruthy();
   expect(within(header('Faraway')).getByText('Studio')).toBeTruthy();
   await new Promise((r) => setTimeout(r));
+  expect(within(main()).getAllByRole('switch', { name: 'Auto-merge' })).toHaveLength(1);
   expect(within(main()).queryByRole('button', { name: /View PRs/ })).toBeNull();
   expect(within(main()).queryByRole('link', { name: /Go to Inbox/ })).toBeNull();
   expect(screen.queryByRole('complementary', { name: 'Inbox' })).toBeNull();
