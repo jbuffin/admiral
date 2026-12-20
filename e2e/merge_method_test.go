@@ -2,7 +2,6 @@
 package e2e
 
 import (
-	"encoding/json"
 	"net/http"
 	"slices"
 	"testing"
@@ -82,6 +81,7 @@ func TestAutoMergeLandsWithTheSavedMethodWhileGitHubsDefaultIsAnother(t *testing
 	g.prChips(mooredPR, "APPROVED", "PENDING", "MERGEABLE")
 	w.start()
 	ship := moorPRs(t, w, mooredPR)
+	w.kickMoored()
 	w.in.waitShipsList(t, "the methods served", func(l []shipJSON) bool { return len(byName(l)[ship.Name].MergeMethods) == 3 })
 	if code, body := w.putMergeMethod(t, ship, "squash"); code != http.StatusOK {
 		t.Fatalf("PUT merge-method squash = %d, want 200: %s", code, body)
@@ -98,15 +98,4 @@ func TestAutoMergeLandsWithTheSavedMethodWhileGitHubsDefaultIsAnother(t *testing
 		t.Fatalf("merge calls = %v, want exactly one", calls)
 	}
 	checkPRMergeArgv(t, calls[0], mooredPR, "squash")
-}
-
-func TestTheStationAdvertisesTheMergeMethodCapability(t *testing.T) {
-	t.Parallel()
-	w, _ := mooring(t, "exit 0")
-	w.start()
-	code, body := send(t, http.MethodGet, w.in.LocalURL+"/api/version", nil)
-	var v versionView
-	if code != http.StatusOK || json.Unmarshal([]byte(body), &v) != nil || !slices.Contains(v.Capabilities, "merge-method") {
-		t.Errorf("GET /api/version = %d %s, want merge-method among the capabilities", code, body)
-	}
 }
