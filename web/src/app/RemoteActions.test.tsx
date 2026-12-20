@@ -34,31 +34,47 @@ const isOff = (el: HTMLElement) => el.getAttribute('aria-disabled') === 'true' |
 const posts = (server: Server) => server.sent.filter((r) => r.startsWith('POST ') && !r.endsWith('/inbox/viewed'));
 const toggles = () => document.querySelector('.holdfire-toggles') as HTMLElement;
 
-test.each([
-  ['online', true],
-  ['offline', false],
-])("shows the fleet's Stop worker-launched off on another station's fleet that is %s", async (_, online) => {
+const stopOf = () => within(toggles()).getByRole('button', { name: /^Stop all worker-launched( \(\d+\))?$/ });
+const stopAllOf = () => within(toggles()).getByRole('button', { name: /^Stop all worker-launched, all fleets/ });
+
+test("stops the worker-launched ships of another station's fleet on that station, after a confirm", async () => {
   const page = await show(`/app/routines?fleet=${AWAY}`, (server) => {
-    server.stations = [studio({ online })];
-    if (online) server.answers[`${RELAY}/fleets/zulu/hold-fire`] = HOLD;
-    else delete server.configs[STUDIO];
+    server.answers[`${RELAY}/fleets/zulu/hold-fire`] = HOLD;
+    server.answers[`${RELAY}/fleets/zulu/worker-ships/stop`] = { stopped: ['a', 'b'], failed: [] };
   });
-  await vi.waitFor(() => expect(within(toggles()).getByRole('button', { name: STOP })).toBeTruthy());
-  const stop = () => within(toggles()).getByRole('button', { name: STOP });
-  await vi.waitFor(() => expect(isOff(stop())).toBe(true));
-  const before = within(toggles()).queryAllByText(ONLY).length;
-  fireEvent.click(stop());
-  await vi.waitFor(() => expect(within(toggles()).getAllByText(ONLY).length).toBeGreaterThan(before));
+  await vi.waitFor(() => expect(stopOf().textContent).toBe('Stop all worker-launched (2)'));
+  expect(isOff(stopOf())).toBe(false);
+  fireEvent.click(stopOf());
+  expect(posts(page.server)).toEqual([]);
+  fireEvent.click(within(screen.getByRole('group', { name: 'Stop all worker-launched' })).getByRole('button', { name: 'Confirm stop' }));
+  await vi.waitFor(() => expect(screen.getByText('Stopped 2 ships')).toBeTruthy());
+  expect(posts(page.server)).toEqual([`POST ${RELAY}/fleets/zulu/worker-ships/stop`]);
+});
+
+test("shows the fleet's Stop worker-launched off on another station's fleet that is offline", async () => {
+  const page = await show(`/app/routines?fleet=${AWAY}`, (server) => {
+    server.stations = [studio({ online: false })];
+    delete server.configs[STUDIO];
+  });
+  await vi.waitFor(() => expect(isOff(stopOf())).toBe(true));
+  fireEvent.click(stopOf());
   expect(screen.queryByRole('group', { name: 'Stop all worker-launched' })).toBeNull();
   expect(posts(page.server)).toEqual([]);
 });
 
-test("offers no all-fleets Stop worker-launched on another station's fleet", async () => {
-  await show(`/app/routines?fleet=${AWAY}`, (server) => {
+test("stops every worker-launched ship on another station's fleet's station after a confirm that names it", async () => {
+  const page = await show(`/app/routines?fleet=${AWAY}`, (server) => {
     server.answers[`${RELAY}/fleets/zulu/hold-fire`] = HOLD;
+    server.answers[`${RELAY}/worker-ships/stop`] = { stopped: ['a', 'b', 'c'], failed: [] };
   });
-  await vi.waitFor(() => expect((screen.getByRole('switch', { name: 'Hold fire' }) as HTMLButtonElement).disabled).toBe(false));
-  expect(screen.queryByRole('button', { name: /^Stop all worker-launched, all fleets/ })).toBeNull();
+  await vi.waitFor(() => expect(stopAllOf().textContent).toBe('Stop all worker-launched, all fleets (5)'));
+  fireEvent.click(stopAllOf());
+  const confirm = screen.getByRole('group', { name: 'Stop all worker-launched' });
+  expect(within(confirm).getByText(/Studio/)).toBeTruthy();
+  expect(posts(page.server)).toEqual([]);
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm stop' }));
+  await vi.waitFor(() => expect(screen.getByText('Stopped 3 ships')).toBeTruthy());
+  expect(posts(page.server)).toEqual([`POST ${RELAY}/worker-ships/stop`]);
 });
 
 test("does not show a local fleet's stop result on another station's fleet of the same key", async () => {
@@ -72,7 +88,7 @@ test("does not show a local fleet's stop result on another station's fleet of th
   await vi.waitFor(() => expect(screen.getByText('Stopped 2 ships')).toBeTruthy());
 
   page.fleets.chooseFleet(AWAY);
-  await vi.waitFor(() => expect(screen.getByText(ONLY)).toBeTruthy());
+  await vi.waitFor(() => expect(page.server.count(`GET ${RELAY}/fleets/zulu/hold-fire`)).toBeGreaterThan(0));
   expect(screen.queryByText('Stopped 2 ships')).toBeNull();
 });
 
@@ -92,7 +108,7 @@ test("shows an all-fleets stop result on this station's other fleets, and not on
   await vi.waitFor(() => expect(screen.getByText('Stopped 2 ships')).toBeTruthy());
 
   page.fleets.chooseFleet(AWAY);
-  await vi.waitFor(() => expect(screen.getByText(ONLY)).toBeTruthy());
+  await vi.waitFor(() => expect(page.server.count(`GET ${RELAY}/fleets/zulu/hold-fire`)).toBeGreaterThan(0));
   expect(screen.queryByText('Stopped 2 ships')).toBeNull();
 });
 

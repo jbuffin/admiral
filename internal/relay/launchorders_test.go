@@ -3,6 +3,7 @@ package relay_test
 // Launch orders reads another station's lists through this one.
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -347,7 +348,6 @@ func TestADirsCallWithEmptyOrderFieldsIsForwarded(t *testing.T) {
 func TestOnlyTheFourLaunchReadsAreRelayed(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]launchRead{
-		"commodore install": {http.MethodPost, "commodore", "", `{"fleet":"work","harness":"claude","action":"install"}`},
 		"write the station": {http.MethodPost, "station", "", ""},
 		"read dirs":         {http.MethodGet, "dirs", "", ""},
 		"extra segment":     {http.MethodGet, "skills/extra", "", ""},
@@ -362,5 +362,33 @@ func TestOnlyTheFourLaunchReadsAreRelayed(t *testing.T) {
 				wantNoLocal(t, bd)
 			})
 		}
+	}
+}
+
+// The peer runs an install for up to five minutes a command, so the relay waits longer than a slow route's three.
+func TestACommodoreInstallOnAnotherStationWaitsLongerThanASlowRoute(t *testing.T) {
+	t.Parallel()
+	const body = `{"fleet":"their-work","harness":"claude","action":"install"}`
+	waited := func(method, path, body string) time.Duration {
+		b := okStation(t)
+		var got time.Duration
+		bd := newBoard(t, b, func(r *relay.Relay) {
+			r.Deadline = func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+				got = d
+				return context.WithCancel(parent)
+			}
+		})
+		if rec := bd.send(t, method, fleetPath(bID, path), body); rec.Code != http.StatusOK {
+			t.Fatalf("%s answered %d %.200s, want the station's 200", path, rec.Code, rec.Body)
+		}
+		b.one(t)
+		return got
+	}
+	if slow := waited(http.MethodPost, "fleets/w/crew/draft", "{}"); slow != 3*time.Minute {
+		t.Fatalf("a slow route waited %s, want 3m0s, so the install's wait is measured against it", slow)
+	}
+	// Under the browser's ten minutes, or its own timeout would answer before the relay's.
+	if got := waited(http.MethodPost, "launch-orders/commodore", body); got <= 3*time.Minute || got >= 10*time.Minute {
+		t.Errorf("the install waited %s, want over 3m0s and under 10m0s", got)
 	}
 }
