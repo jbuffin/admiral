@@ -223,3 +223,34 @@ func TestSetupNotesACopilotThatIsASnapBeforeItsProbeResults(t *testing.T) {
 		t.Errorf("output %q must print the snap warning after the Probing line and before the probe results", got)
 	}
 }
+
+func TestSetupNotesAClaudeSandboxThatCannotStartOnceBeforeTheProbeResults(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	exe := filepath.Join(t.TempDir(), "claude")
+	testexe.Write(t, exe, signedOutClaude)
+	pg, pl, pr := hostGOOS, doctorLookPath, hostRun
+	defer func() { hostGOOS, doctorLookPath, hostRun = pg, pl, pr }()
+	hostGOOS = "linux"
+	doctorLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	hostRun = failingBox
+
+	dir := t.TempDir()
+	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + strconv.Quote(exe) + `}},"play":{"name":"Play","claude":{"executable":` + strconv.Quote(exe) + `}}}}`
+	if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := probeFleets(dir, IO{Out: &out}); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	header := strings.Index(got, "Probing claude in fleet")
+	warn := strings.Index(got, "  warning: Claude's sandbox can't start")
+	first := strings.Index(got, "  version ")
+	if header < 0 || warn < header || first < warn {
+		t.Errorf("output %q must print the sandbox warning after the Probing line and before the probe results", got)
+	}
+	if n := strings.Count(got, "Claude's sandbox can't start"); n != 1 {
+		t.Errorf("sandbox warning printed %d times in %q, want once for the machine", n, got)
+	}
+}

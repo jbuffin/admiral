@@ -41,7 +41,7 @@ func systemPath(t *testing.T, extra ...string) string {
 		ents, _ := os.ReadDir(src)
 		for _, e := range ents {
 			n := e.Name()
-			if strings.HasPrefix(n, "python") || n == "tmux" || n == "brew" || n == "sudo" || n == "bwrap" || n == "socat" {
+			if strings.HasPrefix(n, "python") || n == "tmux" || n == "brew" || n == "sudo" || n == "bwrap" || n == "socat" || n == "unshare" {
 				continue
 			}
 			if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
@@ -350,6 +350,60 @@ func TestPackagingS3_LinuxWarnsWhenCopilotIsASnapAndOnlyWarns(t *testing.T) {
 			}
 			if c.snap && !strings.Contains(errOut, "npm install -g @github/copilot") {
 				t.Errorf("the warning should name GitHub's install:\n%s", errOut)
+			}
+		})
+	}
+}
+
+// fakeBwrap answers the three commands install.sh runs the way the engineer's Ubuntu 24.04 does: the user namespace opens, bwrap's
+// children are denied (the nested unshare fails), and the profile bwrap runs under is unpriv_bwrap. A host that allows it exits 0 for all.
+func fakeBwrap(t *testing.T, denied bool) string {
+	t.Helper()
+	body := "#!/bin/sh\nexit 0\n"
+	if denied {
+		body = "#!/bin/sh\ncase \"$*\" in\n*--map-root-user*) echo 'unshare: write failed /proc/self/uid_map: Operation not permitted' >&2; exit 1;;\n" +
+			"*attr/current*) echo 'bwrap//&unpriv_bwrap (enforce)'; exit 0;;\nesac\nexit 0\n"
+	}
+	dir := t.TempDir()
+	writeExec(t, filepath.Join(dir, "bwrap"), body)
+	writeExec(t, filepath.Join(dir, "unshare"), "#!/bin/sh\nexit 0\n")
+	return dir
+}
+
+func TestPackagingS3_LinuxWarnsWhenAppArmorStopsClaudesSandboxAndOnlyWarns(t *testing.T) {
+	g := linuxTarget(t, theRelease(t))
+	for _, c := range []struct {
+		name         string
+		denied, unsh bool
+		warns        bool
+	}{
+		{"children denied under unpriv_bwrap", true, true, true},
+		{"the host allows the nested namespace", false, true, false},
+		{"no unshare to run the check with", true, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			box := fakeBwrap(t, c.denied)
+			if !c.unsh {
+				if err := os.Remove(filepath.Join(box, "unshare")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prefix := filepath.Join(t.TempDir(), "prefix")
+			r := installRun{home: t.TempDir(), prefix: prefix, tarball: copyTarget(t, g),
+				path: asLinux(t, "x86_64", box, fakeDeps(t), filepath.Join(prefix, "bin"))}
+			_, errOut, code := r.run(t)
+			if code != 0 {
+				t.Fatalf("a sandbox that cannot start must warn, not fail: exit %d\n%s", code, errOut)
+			}
+			if got := strings.Contains(errOut, "Claude's sandbox can't start"); got != c.warns {
+				t.Errorf("sandbox warning shown = %v, want %v:\n%s", got, c.warns, errOut)
+			}
+			if c.warns {
+				for _, w := range []string{"bwrap-userns-restrict", "unpriv_bwrap", "sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap", "apparmor_parser -R"} {
+					if !strings.Contains(errOut, w) {
+						t.Errorf("the warning lacks %q:\n%s", w, errOut)
+					}
+				}
 			}
 		})
 	}

@@ -64,6 +64,18 @@ func withBubblewrapNote(o Outcome) Outcome {
 	}
 	if len(notes) > 0 {
 		o.Detail += " (" + strings.Join(notes, ", ") + ")"
+		return o
 	}
+	f, ok := sandboxFaultFor(sandboxGOOS, sandboxLookPath, sandboxRun)
+	if !ok {
+		return o
+	}
+	for _, v := range vagueSandboxDetails {
+		if strings.Contains(o.Detail, v) {
+			o.Detail = f.short()
+			return o
+		}
+	}
+	o.Detail = f.short() + " (" + o.Detail + ")"
 	return o
 }

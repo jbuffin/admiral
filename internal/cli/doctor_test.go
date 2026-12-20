@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +39,42 @@ func TestDoctorWarnsWithoutBwrapOnLinuxAndStillSucceeds(t *testing.T) {
 		if err != nil || !strings.Contains(out.String(), c.want) {
 			t.Errorf("%s: err %v, output %q, want %q", c.name, err, out.String(), c.want)
 		}
+	}
+}
+
+// failingBox is a bwrap whose nested user namespace is denied by AppArmor's unpriv_bwrap, as on Ubuntu 24.04.
+func failingBox(_ context.Context, _ string, args ...string) (string, error) {
+	joined := strings.Join(args, " ")
+	switch {
+	case strings.Contains(joined, "--map-root-user"):
+		return "unshare: write failed /proc/self/uid_map: Operation not permitted", errors.New("exit status 1")
+	case strings.Contains(joined, "attr/current"):
+		return "bwrap//&unpriv_bwrap (enforce)\n", nil
+	}
+	return "", nil
+}
+
+func TestDoctorWarnsWhenClaudesSandboxCannotStartAndStillSucceeds(t *testing.T) {
+	pg, pl, pr := hostGOOS, doctorLookPath, hostRun
+	defer func() { hostGOOS, doctorLookPath, hostRun = pg, pl, pr }()
+	hostGOOS = "linux"
+	doctorLookPath = func(name string) (string, error) {
+		if name == "copilot" {
+			return "", exec.ErrNotFound
+		}
+		return "/usr/bin/" + name, nil
+	}
+	hostRun = failingBox
+	var out bytes.Buffer
+	err := Doctor(nil, IO{Out: &out, Err: &out})
+	got := out.String()
+	if err != nil || !strings.Contains(got, "warning: Claude's sandbox can't start") || !strings.Contains(got, "bwrap-userns-restrict") || strings.Contains(got, "no problems found") {
+		t.Errorf("err %v, output %q, want the sandbox warning and no \"no problems found\"", err, got)
+	}
+	hostRun = func(context.Context, string, ...string) (string, error) { return "", nil }
+	out.Reset()
+	if err := Doctor(nil, IO{Out: &out, Err: &out}); err != nil || !strings.Contains(out.String(), "no problems found") {
+		t.Errorf("err %v, output %q, want no problems when the nested check passes", err, out.String())
 	}
 }
 

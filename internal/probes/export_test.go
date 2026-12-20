@@ -24,3 +24,10 @@ func SetSandboxHost(goos string, onPath ...string) (restore func()) {
 	}
 	return func() { sandboxGOOS, sandboxLookPath = pg, pl }
 }
+
+// SetSandboxRunner makes the sandbox check run its commands through run, and returns the undo.
+func SetSandboxRunner(run SandboxRun) (restore func()) {
+	prev := sandboxRun
+	sandboxRun = run
+	return func() { sandboxRun = prev }
+}

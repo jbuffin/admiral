@@ -79,6 +79,39 @@ copilot_snap_warning() {
 	esac
 }
 
+# bwrap_try runs bwrap with the host's files read-only and a user namespace of its own, the sandbox Claude Code builds first.
+# timeout caps a hung bwrap where the host has it; a Mac never gets here.
+bwrap_try() {
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 10 bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user "$@"
+	else
+		bwrap --ro-bind / / --dev /dev --proc /proc --unshare-user "$@"
+	fi
+}
+
+# claude_sandbox_warning warns when bwrap is installed but Claude's sandbox can't start under it: the step after bwrap's own
+# user namespace is a nested one, which Ubuntu's AppArmor profile bwrap-userns-restrict denies. It only warns, and never changes AppArmor.
+claude_sandbox_warning() {
+	command -v bwrap >/dev/null 2>&1 && command -v unshare >/dev/null 2>&1 || return 0
+	rc=0
+	bwrap_try -- unshare --user --map-root-user true >/dev/null 2>&1 || rc=$?
+	# 124 is timeout's own: a hung bwrap shows nothing about the kernel.
+	[ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] || return 0
+	profile_docs=https://code.claude.com/docs/en/sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap
+	rc=0
+	bwrap_try true >/dev/null 2>&1 || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		warn "Claude's sandbox can't start: bubblewrap can't create a user namespace (setting up uid map: Permission denied), so restricted ships and Claude's sandbox probes fail. Fix: add the bwrap AppArmor profile from $profile_docs; if bubblewrap still can't start, run sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 (see https://code.claude.com/docs/en/sandbox-troubleshooting#apparmor-restriction-stops-bubblewrap); that lifts the restriction for every program until you restart"
+		return 0
+	fi
+	label=$(bwrap_try cat /proc/self/attr/current 2>/dev/null) || label=
+	cause="bubblewrap's children can't create a nested user namespace"
+	case "$label" in
+	*unpriv_bwrap*) cause="Ubuntu's AppArmor profile bwrap-userns-restrict denies capabilities to bubblewrap's children (they run as unpriv_bwrap)" ;;
+	esac
+	warn "Claude's sandbox can't start: $cause, so restricted ships and Claude's sandbox probes fail. Fix: install the /etc/apparmor.d/bwrap profile from $profile_docs and disable bwrap-userns-restrict (sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/ && sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict); this lifts the restriction for every program that uses bwrap."
+}
+
 # install_hint prints the command that installs the missing packages, for the distro in os-release.
 install_hint() {
 	id= like=
@@ -151,6 +184,7 @@ main() {
 		python_pkg=python3
 		need=$(missing_packages)
 		[ -z "$need" ] || warn "missing:$need. Admiral needs them; run: $(install_hint)"
+		claude_sandbox_warning
 		copilot_snap_warning
 	else
 		command -v tmux >/dev/null 2>&1 || warn "missing: tmux. Admiral needs it; run: brew install tmux"

@@ -8,11 +8,12 @@ import (
 	"github.com/jbuffin/admiral/internal/probes"
 )
 
-// hostGOOS and doctorLookPath are the host the checks read; a test sets them to see another platform and PATH.
+// hostGOOS, doctorLookPath and hostRun are the host the checks read; a test sets them to see another platform and PATH.
 var (
 	hostGOOS       = runtime.GOOS
 	doctorLookPath = exec.LookPath
 	hostSnapRoot   = probes.SnapRoot
+	hostRun        = probes.RunHostCommand
 )
 
 // Doctor prints what is wrong with this machine for Admiral, as warnings; it never fails on one.
@@ -26,6 +27,10 @@ func Doctor(args []string, std IO) error {
 	}
 	warned := false
 	if w := probes.BubblewrapWarningFor(hostGOOS, doctorLookPath); w != "" {
+		fmt.Fprintln(std.Out, "warning: "+w)
+		warned = true
+	}
+	if w := probes.ClaudeSandboxWarningFor(hostGOOS, doctorLookPath, hostRun); w != "" {
 		fmt.Fprintln(std.Out, "warning: "+w)
 		warned = true
 	}
