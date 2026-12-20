@@ -46,6 +46,7 @@ test('keeps AdmiralBot settings off on a remote fleet whose config cannot be rea
   fireEvent.click(control('AdmiralBot settings'));
   await reason();
   expect(page.router.loc.value.path).toBe('/app/chat');
+  for (const line of document.querySelectorAll('.chat-off p')) expect(line.textContent?.trim()).not.toBe('');
 });
 
 test("disables Open terminal on a remote fleet's chat", async () => {

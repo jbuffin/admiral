@@ -133,6 +133,16 @@ test("opens another station's fleet settings on that fleet", async () => {
   expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
 });
 
+test("says why another station's fleet settings are off when that station is offline or needs an update", async () => {
+  const page = await open(`/app/ships?fleet=${AWAY}`);
+  const settings = await screen.findByRole('menuitem', { name: /Far harbor fleet settings/ });
+  page.link.offline.value = { [STUDIO]: { reason: 'no answer for 2 minutes' } };
+  await vi.waitFor(() => expect(isDisabled(settings)).toBe(true));
+  fireEvent.click(settings);
+  await vi.waitFor(() => expect(screen.getAllByText(/Studio is offline/).length).toBeGreaterThan(0));
+  expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
+});
+
 describe('on this station', () => {
   test("opens a local fleet's settings as before", async () => {
     const page = await open('/app/ships?fleet=zulu');

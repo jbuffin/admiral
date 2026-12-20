@@ -312,7 +312,7 @@ export function ChatSettingsPage({ fleet }: { fleet: Fleet }) {
           />
         ) : null}
         <div class="set actions">
-          <Button label="Save" variant="primary" disabled={!body} pending={['fleet', fleet.key, 'save-chat']} onClick={save} />
+          <Button label="Save" variant="primary" disabled={!body} pending={['fleet', fleetRef(fleetAddress(fleet)), 'save-chat']} onClick={save} />
         </div>
       </div>
       <Restart fleet={fleetAddress(fleet)} />

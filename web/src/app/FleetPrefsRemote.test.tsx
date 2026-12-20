@@ -1,7 +1,7 @@
 // Another station's fleet in Preferences: its pages show that station's saved values and save them there.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { AWAY, boot, fleet, STUDIO, stopAll, stubServer } from './testRemoteFleets';
+import { AWAY, boot, fleet, listed, STUDIO, stopAll, stubServer, studio } from './testRemoteFleets';
 
 afterEach(stopAll);
 
@@ -158,6 +158,61 @@ describe('the Fleet page', () => {
   });
 });
 
+describe("another station's config that is not the active fleet's", () => {
+  const address = `/app/preferences/${encodeURIComponent(AWAY)}/fleet?fleet=alpha`;
+  async function deepLink() {
+    const page = await boot(address);
+    const { Preferences } = await import('./Preferences');
+    await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+    render(<Preferences phone={false} />);
+    return page;
+  }
+
+  test('shows the station\'s error with Retry when its config cannot be read, and the values once Retry reads it', async () => {
+    const server = seed((s) => delete s.configs[STUDIO]);
+    await deepLink();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Studio');
+    expect(screen.queryByText(/Loading Far harbor/)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Search root 1' })).toBeNull();
+
+    server.configs[STUDIO] = [there()];
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await field('Search root 1')).value).toBe('~/far');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('loads both configs when the active fleet is on a third station', async () => {
+    const attic = 'c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4';
+    const server = seed((s) => {
+      s.stations = [studio(), listed(attic, 'Attic', [{ key: 'bravo', name: 'Attic bay', color: '#119911', ink: '#ffffff' }])];
+      s.configs[attic] = [fleet('bravo', 'Attic bay')];
+    });
+    const release = server.hold(`/api/v1/stations/${attic}/config`);
+    const page = await boot(`${address.replace('?fleet=alpha', '')}?fleet=${attic}:bravo`);
+    const { Preferences } = await import('./Preferences');
+    await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+    await vi.waitFor(() => expect(server.count(`GET /api/v1/stations/${attic}/config`)).toBe(1));
+    render(<Preferences phone={false} />);
+    await vi.waitFor(() => expect(server.count(`GET ${peer('config')}`)).toBe(1));
+    release();
+    expect((await field('Search root 1')).value).toBe('~/far');
+    await vi.waitFor(() => expect(page.fleets.remoteConfigs.value[attic]?.map((f) => f.key)).toEqual(['bravo']));
+  });
+
+  test('keeps the config it holds when a later reload fails, and says so', async () => {
+    const page = await openSettings((server) => (server.refuse[peer('fleets/zulu')] = { status: 409, error: 'conflict: the config file changed' }));
+    fireEvent.input(await field('Clone root'), { target: { value: '/srv/clones' } });
+    fireEvent.click(save());
+    const reload = await screen.findByRole('button', { name: 'Reload' });
+    delete page.server.configs[STUDIO];
+    fireEvent.click(reload);
+    await vi.waitFor(() => expect(page.server.count(`GET ${peer('config')}`)).toBeGreaterThan(1));
+    expect(page.fleets.remoteConfigs.value[STUDIO]?.map((f) => f.key)).toEqual(['zulu', 'yankee']);
+    expect(screen.getByRole('textbox', { name: 'Search root 1' })).toBeTruthy();
+  });
+});
+
 describe('the AdmiralBot page', () => {
   test("reads the station's chat, saves the change there and restarts its chat", async () => {
     const page = await openSettings();
@@ -218,5 +273,13 @@ describe('the navigation on its fleet', () => {
       await vi.waitFor(() => expect(screen.getAllByText(/Only on Studio itself/).length).toBeGreaterThan(0));
     }
     expect(screen.getByRole('textbox', { name: 'Search root 1' })).toBeTruthy();
+  });
+
+  test("marks only the remote group's Fleet link current when a local fleet shares its key", async () => {
+    await openSettings();
+    await field('Search root 1');
+    expect(nav('Fleet').getAttribute('aria-current')).toBe('page');
+    const local = screen.getByRole('group', { name: 'Westwind fleet' });
+    expect(within(local).getByRole('link', { name: 'Fleet' }).hasAttribute('aria-current')).toBe(false);
   });
 });

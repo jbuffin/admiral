@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { usePollUntil } from './hooks/poll';
 import { activeFleet, fleetPaint, fleetSearch, fleets, loaded, loadRemoteConfig, remoteConfigs, remoteFleets } from './fleets';
+import { Button } from './Button';
 import { InstallPage } from './InstallPrompts';
 import { allowRulesPath, capabilitiesPath, chatSettingsPath, fleetPath, githubPath, go, installPath, limitsPath, loc, notificationsPath, preferencesBare, preferencesFleet, preferencesPath, preferencesPage, remotePath, shipsSettingsPath, sourcesPath, stationsSettingsPath, usageAllPath, usagePath, type PreferencesPage } from './router';
 import { ShipsPage } from './ShipsPage';
@@ -18,7 +19,7 @@ import { GitHubPage, githubSource } from './GitHubPage';
 import { needsSignIn } from './githubViews';
 import type { Fleet } from './api';
 import { fleetAddress, fleetAddressOf, localFleet, refOf, type LocalFleet } from './fleetAddress';
-import { onlyOn, stationsSettled } from './stations';
+import { onlyOn, stationName, stationsSettled } from './stations';
 
 const TITLES: Record<PreferencesPage, string> = { fleet: 'Fleet', admiralbot: 'AdmiralBot', github: 'GitHub', sources: 'Plugin sources', capabilities: 'Harness capabilities', usage: 'Usage', 'all-usage': 'Usage', ships: 'Ships', remote: 'Remote access', stations: 'Stations', install: 'Install app', notifications: 'Notifications', limits: 'Limits and quiet hours', 'allow-rules': 'Allow rules' };
 
@@ -159,13 +160,16 @@ export function Preferences({ phone }: { phone: boolean }) {
   const fleet = station ? (awayRead ? away : undefined) : fleets.value.filter(isOwn).find((f) => refOf(f) === ref);
 
   const awayListed = !!away;
+  const [failure, setFailure] = useState<{ ref: string; text: string } | null>(null);
+  const failed = failure?.ref === ref ? failure.text : null;
   usePollUntil(
     async () => {
-      await loadRemoteConfig(station!, true);
+      const why = await loadRemoteConfig(station!, true);
+      if (why) setFailure({ ref: ref!, text: `Could not read ${stationName(station!)}'s settings (${why}).` });
       return true;
     },
-    [station],
-    { everyMs: 0, active: !!station && awayListed && !awayRead },
+    [station, ref],
+    { everyMs: 0, active: !!station && awayListed && !awayRead && !failed },
   );
 
   // On a phone the bare path is the list; otherwise bare and unknown paths open the active fleet's sources, else Remote access; signals are read at run time because a render can see the config half-loaded.
@@ -248,9 +252,21 @@ export function Preferences({ phone }: { phone: boolean }) {
                 <span class="dot" style={{ background: fleetPaint(away).fill }} aria-hidden="true" />
                 {away.name} fleet
               </p>
-              <p class="line" role="status">
-                Loading {away.name}…
-              </p>
+              {failed ? (
+                <>
+                  <p class="note error" role="alert">
+                    {failed}
+                  </p>
+                  <Button
+                    label="Retry"
+                    onClick={() => setFailure(null)}
+                  />
+                </>
+              ) : (
+                <p class="line" role="status">
+                  Loading {away.name}…
+                </p>
+              )}
             </>
           ) : null}
         </div>

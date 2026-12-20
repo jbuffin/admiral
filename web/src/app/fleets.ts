@@ -195,19 +195,24 @@ function sourcesOn(there: FleetAddress | null) {
 export const shownSources = computed(() => (fleetPending.value || (shownStation.value && !activeStation.value) ? { list: [], loaded: false } : sourcesOn(activeFleetAddress.value)));
 export const fleetSources = computed(() => shownSources.value.list);
 
-let configSeq = 0;
+// One sequence per station, so a newer load drops only an older answer for the same station.
+const configSeq: Record<string, number> = {};
+const bumpConfigSeq = (station: string) => (configSeq[station] = (configSeq[station] ?? 0) + 1);
 
-/** Reads another station's config again, after a change made through it; `any` reads a station that is not the shown fleet's, for a Preferences page. */
-export async function loadRemoteConfig(station: string, any = false) {
-  const mine = ++configSeq;
+/** Reads another station's config again, after a change made through it; `any` reads a station that is not the shown fleet's, for a Preferences page. Answers why it could not read, or null. */
+export async function loadRemoteConfig(station: string, any = false): Promise<string | null> {
+  const mine = bumpConfigSeq(station);
   let answered: FleetsView | null = null;
+  let failed: string | null = null;
   try {
     answered = await fetchFleetsView(station);
-  } catch {
-    /* offline or unreadable: the summary stands */
+  } catch (e) {
+    failed = e instanceof Error ? e.message : 'unreadable';
   }
-  if (mine !== configSeq || (!any && reachableStation.peek() !== station)) return;
-  keepRemoteConfig(station, answered);
+  if (mine !== configSeq[station] || (!any && reachableStation.peek() !== station)) return null;
+  // A page's own read keeps what is held on a failure and reports it; the shown fleet's load falls back to the summary.
+  if (answered || !any) keepRemoteConfig(station, answered);
+  return failed;
 }
 
 function keepRemoteConfig(station: string, view: { fleets: Fleet[]; default_fleet?: string; default_fleet_fallback?: boolean } | null) {
@@ -227,7 +232,7 @@ function keepRemoteConfig(station: string, view: { fleets: Fleet[]; default_flee
 
 /** The one writer for another station's config the page already holds, such as a save's answer; it also drops any older load still in flight. */
 export function setRemoteConfig(station: string, view: { fleets: Fleet[]; default_fleet?: string; default_fleet_fallback?: boolean }) {
-  configSeq++;
+  bumpConfigSeq(station);
   keepRemoteConfig(station, view);
 }
 
