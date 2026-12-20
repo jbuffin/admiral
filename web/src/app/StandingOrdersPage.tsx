@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { copyStandingOrders, fetchStandingOrders, saveStandingOrders, type Fleet } from './api';
-import { fleetAddress } from './fleetAddress';
+import { fleetAddress, fleetRef } from './fleetAddress';
 import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { NewStandingOrder } from './FilingForms';
 import { joinGuidance, type Kept } from './filing';
@@ -94,7 +94,7 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
         <div class="set confirm" role="group" aria-label={`Copy to ${target.name}`}>
           <p class="note">Copying replaces {target.name}’s Checks, Guidance, preset and Limits with this fleet’s.</p>
           <Actions class="routine-actions">
-            <Button label={`Replace ${target.name}’s`} variant="danger" pending={['fleet', fleet.key, 'copy-orders']} onClick={copy} />
+            <Button label={`Replace ${target.name}’s`} variant="danger" pending={['fleet', fleetRef(fleetAddress(fleet)), 'copy-orders']} onClick={copy} />
             <Button label="Cancel" onClick={() => setConfirm(false)} />
           </Actions>
         </div>
@@ -104,7 +104,7 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
           {error.status === 409 ? 'The config file changed or is invalid, so nothing was copied. ' : ''}
           {error.message}{' '}
           {error.status === 409 ? (
-            <Button label="Reload" onClick={() => { setError(null); void loadFleets(); onCopied(); }} />
+            <Button label="Reload" onClick={() => { setError(null); void (station ? loadRemoteConfig(station) : loadFleets()); onCopied(); }} />
           ) : null}
         </p>
       ) : null}

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Surface } from './surfaces';
 import { askedStudio, AWAY, boot, FakeSocket, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
 import { SELF, ship } from './testStations';
+import type { InboxItem } from './inbox';
 
 afterEach(stopAll);
 
@@ -173,6 +174,28 @@ test("a closed card on another station's fleet chat names that station's ship, n
   expect(screen.queryByText(/Nearby/)).toBeNull();
 });
 
+describe("a review card on another station's fleet chat", () => {
+  const reviewCard = { id: 'rv1', kind: 'need_card', text: 'Review the change', at, card: { ship: 'saltpaw', item: 'r1', item_kind: 'review', pr_url: 'https://github.com/acme/api/pull/7', state: 'open' } };
+  const item = (station: string) => ({ station, id: 'r1', session: 'saltpaw', name: 'Saltpaw', kind: 'review', title: 'Review', version: 1, created: at, review: { pr_url: 'https://github.com/acme/api/pull/7', summary: 'Tidy change, one nit.' } }) as unknown as InboxItem;
+  const open = (items: InboxItem[]) => async () => {
+    const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(reviewCard)) });
+    page.link.inboxItems.value = items;
+    await screen.findByText('Review the change');
+  };
+
+  test("shows that station's review summary", async () => {
+    await open([item(STUDIO)])();
+    await vi.waitFor(() => expect(screen.getByText(/Tidy change, one nit\./)).toBeTruthy());
+    expect(screen.queryByText('Details are in the Inbox')).toBeNull();
+  });
+
+  test("says the details are in the Inbox when only this station has an item of that session and id", async () => {
+    await open([item(SELF)])();
+    expect(await screen.findByText('Details are in the Inbox')).toBeTruthy();
+    expect(screen.queryByText(/Tidy change, one nit\./)).toBeNull();
+  });
+});
+
 describe("an AdmiralBot message on another station's fleet chat", () => {
   const told = { id: 'a1', kind: 'message', role: 'assistant', text: 'Saltpaw is on it.', at: '2026-01-02T03:04:06Z' };
   const bot = (station: string | undefined, session: string, extra: Record<string, unknown> = {}) => ship(station, session, 'Saltpaw', { via: 'admiralbot', fleet: 'zulu', launched: '2026-01-02T03:00:00Z', ...extra });
@@ -188,6 +211,13 @@ describe("an AdmiralBot message on another station's fleet chat", () => {
   test("does not link a local ship when only this station has a ship of that name", async () => {
     const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(told)) });
     page.link.ships.value = [bot(SELF, 'near-1')];
+    await screen.findByText(/is on it/);
+    expect(screen.queryByRole('link', { name: 'Saltpaw' })).toBeNull();
+  });
+
+  test("does not link another station's ship of that name on this station's fleet chat of the same key", async () => {
+    const page = await show('/app/chat?fleet=zulu', { setup: (server) => (server.answers['/api/v1/chat/zulu/session'] = session(told)) });
+    page.link.ships.value = [bot(STUDIO, 'far-1')];
     await screen.findByText(/is on it/);
     expect(screen.queryByRole('link', { name: 'Saltpaw' })).toBeNull();
   });
