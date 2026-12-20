@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { usePollUntil } from './hooks/poll';
 import { activeFleet, fleetPaint, fleetSearch, fleets, loaded, loadRemoteConfig, remoteConfigs, remoteFleets } from './fleets';
 import { InstallPage } from './InstallPrompts';
 import { allowRulesPath, capabilitiesPath, chatSettingsPath, fleetPath, githubPath, go, installPath, limitsPath, loc, notificationsPath, preferencesBare, preferencesFleet, preferencesPath, preferencesPage, remotePath, shipsSettingsPath, sourcesPath, stationsSettingsPath, usageAllPath, usagePath, type PreferencesPage } from './router';
@@ -157,9 +158,15 @@ export function Preferences({ phone }: { phone: boolean }) {
   const awayRead = !!station && !!remoteConfigs.value[station]?.some((f) => f.key === address!.key);
   const fleet = station ? (awayRead ? away : undefined) : fleets.value.filter(isOwn).find((f) => refOf(f) === ref);
 
-  useEffect(() => {
-    if (station && away && !awayRead) void loadRemoteConfig(station, true);
-  }, [station, !!away, awayRead]);
+  const awayListed = !!away;
+  usePollUntil(
+    async () => {
+      await loadRemoteConfig(station!, true);
+      return true;
+    },
+    [station],
+    { everyMs: 0, active: !!station && awayListed && !awayRead },
+  );
 
   // On a phone the bare path is the list; otherwise bare and unknown paths open the active fleet's sources, else Remote access; signals are read at run time because a render can see the config half-loaded.
   useEffect(() => {
@@ -168,7 +175,7 @@ export function Preferences({ phone }: { phone: boolean }) {
     // Settings are this station's, so another station's active fleet opens this one's first.
     const own = open && isOwn(open) ? open : fleets.value.find(isOwn);
     go(own ? sourcesPath(own.key) : remotePath, fleetSearch.value, true);
-  }, [loaded.value, fleets.value, ref, page, stationsSettled.value, !!away]);
+  }, [loaded.value, fleets.value, ref, page, stationsSettled.value, awayListed]);
 
   const list = phone && preferencesBare(loc.value.path);
   const Title = phone ? 'h2' : 'h1';
