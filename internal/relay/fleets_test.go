@@ -25,6 +25,8 @@ func fleetCalls() []fleetCall {
 	del := func(p string) fleetCall { return fleetCall{http.MethodDelete, p, ""} }
 	// act is a POST whose owning route reads no body.
 	act := func(p string) fleetCall { return fleetCall{http.MethodPost, p, ""} }
+	// delWith is a DELETE whose owning route reads a body.
+	delWith := func(p string) fleetCall { return fleetCall{http.MethodDelete, p, j} }
 	return []fleetCall{
 		get("chat/their-work/session"), get("chat/their-work/commitments"), get("chat/their-work/notes"), get("chat/their-work/instructions"),
 		post("chat/their-work/messages"), act("chat/their-work/interrupt"), act("chat/their-work/new"),
@@ -67,6 +69,13 @@ func fleetCalls() []fleetCall {
 		act("fleets/their-work/crew/members/ada/customize"), post("fleets/their-work/crew/members/ada/rename"),
 		act("fleets/their-work/crew/members/ada/make-mine"), post("fleets/their-work/crew/notes"),
 		act("fleets/their-work/crew/notes/consolidate"),
+
+		post("fleets/their-work/crew/imports/preview"), post("fleets/their-work/crew/imports"), put("fleets/their-work/crew/sources"),
+		get("fleets/their-work/crew/sources/acme/crew"), get("fleets/their-work/crew/updates"),
+		act("fleets/their-work/crew/members/ada/update/preview"), post("fleets/their-work/crew/members/ada/update"),
+		get("fleets/their-work/crew/sharing"), post("fleets/their-work/crew/sharing/repo"),
+		act("fleets/their-work/crew/members/ada/share/preview"), post("fleets/their-work/crew/members/ada/share"),
+		get("fleets/their-work/crew/published/ada"), delWith("fleets/their-work/crew/published/ada"),
 	}
 }
 
@@ -333,6 +342,18 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 		{http.MethodPost, "campaigns/k1/launch", `{}`},
 		{http.MethodGet, "fleets/w/campaigns/search", ""},
 		{http.MethodPost, "fleets/w/crew/draft", `{}`},
+		{http.MethodPost, "fleets/w/crew/imports/preview", `{}`},
+		{http.MethodPost, "fleets/w/crew/imports", `{}`},
+		{http.MethodGet, "fleets/w/crew/sources/acme/crew", ""},
+		{http.MethodGet, "fleets/w/crew/updates", ""},
+		{http.MethodPost, "fleets/w/crew/members/ada/update/preview", ""},
+		{http.MethodPost, "fleets/w/crew/members/ada/update", `{}`},
+		{http.MethodGet, "fleets/w/crew/sharing", ""},
+		{http.MethodPost, "fleets/w/crew/sharing/repo", `{}`},
+		{http.MethodPost, "fleets/w/crew/members/ada/share/preview", ""},
+		{http.MethodPost, "fleets/w/crew/members/ada/share", `{}`},
+		{http.MethodGet, "fleets/w/crew/published/ada", ""},
+		{http.MethodDelete, "fleets/w/crew/published/ada", `{}`},
 	} {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {
 			t.Parallel()
