@@ -3,19 +3,18 @@ import { call, createRoutine, deleteRoutine, fetchRoutineDraft, fetchRoutineRuns
 import { Actions, Button } from './Button';
 import { capabilitiesFailedOf, capabilitiesOf, loadCapabilities } from './capabilities';
 import { describeCron } from './cron';
-import { fleetAddress, localFleet, refOf } from './fleetAddress';
+import { fleetAddress, refOf } from './fleetAddress';
 import { DescribeRoutine, openedDraft } from './FilingForms';
 import { fleetSearch, fleetSources } from './fleets';
 import { holdFire, setHoldFire, stopResult, stopWorkerShips } from './holdFireLink';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
-import { OnlyThere } from './OnlyThere';
 import { CheckoutSelect, DockPicker, ModelEffortPair, ResourcesPicker, SkillSelect, skillOfValue, skillValue } from './LaunchPickers';
 import { useSkillUses } from './hooks/skillUses';
 import { sourcesForFleet, type SkillsAnswer, usedSkills } from './launchForm';
 import { normalizeLimits } from './limitsForm';
 import { RoutineTabs } from './RoutineTabs';
-import { onlyOn } from './stations';
+import { onlyOn, stationName } from './stations';
 import { go, loc, routineNewPath, routinePath } from './router';
 import {
   autopilotDocks,
@@ -75,8 +74,7 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
   const stop = async (scope: 'fleet' | 'all') => {
     setBusy(true);
     stopResult.value = null;
-    const local = localFleet(fleetAddress(fleet));
-    if (local) setError(await stopWorkerShips(local, scope));
+    setError(await stopWorkerShips(fleetAddress(fleet), scope));
     setBusy(false);
     setConfirming('');
   };
@@ -86,10 +84,9 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
     setError(await setHoldFire(fleetAddress(fleet), scope, !(scope === 'all' ? state.global.on : state.fleet.on)));
     setBusy(false);
   };
-  // Elsewhere the all-fleets switch only shows that station's hold, and no stop runs.
   const { station } = fleetAddress(fleet);
   const stopped = stopResult.value;
-  const result = stopped && (stopped.fleet === null ? !station : stopped.fleet === refOf(fleet)) ? stopped.text : '';
+  const result = stopped && (stopped.fleet === null ? stopped.station === station : stopped.fleet === refOf(fleet)) ? stopped.text : '';
   return (
     <div class="holdfire-toggles">
       {(['fleet', 'all'] as const).map((scope) => {
@@ -100,17 +97,16 @@ function HoldFireToggles({ fleet }: { fleet: Fleet }) {
             <Switch
               label={scope === 'all' ? 'Hold fire, all fleets' : 'Hold fire'}
               on={scope === 'all' ? !!state?.global.on : !!state?.fleet.on}
-              busy={busy || !state || (scope === 'all' && !!station)}
+              busy={busy || !state}
               onToggle={() => void flip(scope)}
             />
-            {scope === 'all' && station ? <span class="note">{onlyOn(station)}</span> : null}
-            {!station ? <Button label={label} disabled={busy || disabled} onClick={() => setConfirming(scope)} /> : scope === 'fleet' ? <OnlyThere label={label} station={station} /> : null}
+            <Button label={label} disabled={busy || disabled} onClick={() => setConfirming(scope)} />
           </span>
         );
       })}
-      {confirming && !station ? (
+      {confirming ? (
         <div class="confirm" role="group" aria-label="Stop all worker-launched">
-          <p class="line">{stopAllConfirm(confirming)}</p>
+          <p class="line">{stopAllConfirm(confirming, station && stationName(station))}</p>
           <Actions class="confirm-actions">
             <Button label="Confirm stop" variant="danger" pending={['fleet', refOf(fleet), 'stop-workers', confirming]} onClick={() => stop(confirming)} />
             <Button label="Cancel" onClick={() => setConfirming('')} />

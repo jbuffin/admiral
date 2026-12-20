@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, LAUNCH_TIMEOUT_MS } from './api';
-import type { LocalFleet } from './fleetAddress';
+import { fleetApi, type FleetAddress } from './fleetAddress';
+import { stationName } from './stations';
 import type { CommodoreRun } from './LaunchCommodoreOffer';
 import { commodoreFailed, commodoreSucceeded, type CommodoreDone, type CommodoreOutcome } from './commodoreOutcome';
 
@@ -17,10 +18,10 @@ function useByDock<T>() {
   return { map, now, put };
 }
 
-/** An install or update per dock (fleet and harness), so a result shows whenever the dialog is on the dock it was for and on no other. Never starts without a fleet of this station. */
-export function useCommodoreRun(local: LocalFleet | null, harness: string, button?: string) {
-  const fleet = local?.key;
-  const dock = `${fleet}\n${harness}`;
+/** An install or update per dock (fleet and harness), so a result shows whenever the dialog is on the dock it was for and on no other. Never starts without a fleet; on another station's fleet it runs there. */
+export function useCommodoreRun(address: FleetAddress | null, harness: string, button?: string) {
+  const fleet = address?.key;
+  const dock = `${address?.station ?? ''}\n${fleet}\n${harness}`;
   const dockNow = useRef(dock);
   dockNow.current = dock;
   const runs = useByDock<CommodoreRun>();
@@ -43,15 +44,15 @@ export function useCommodoreRun(local: LocalFleet | null, harness: string, butto
   }, [dock]);
 
   const start = async (action: CommodoreRun['action']) => {
-    if (!local) return;
+    if (!address) return;
     const d = dock;
     const cur = runs.now.current[d];
     if (cur && cur.status !== 'failed') return;
     runs.put(d, { action, status: 'running' });
     notes.put(d, undefined);
     delete noteNext.current[d];
-    const ask = { action, harness, fleet: fleet ?? '', button };
-    const r = await call<CommodoreDone>('POST', '/launch-orders/commodore', { fleet, harness, action }, undefined, { timeoutMs: LAUNCH_TIMEOUT_MS });
+    const ask = { action, harness, fleet: fleet ?? '', button, station: address.station && stationName(address.station) };
+    const r = await call<CommodoreDone>('POST', fleetApi(address, '/launch-orders/commodore'), { fleet, harness, action }, undefined, { timeoutMs: LAUNCH_TIMEOUT_MS });
     if (!r.ok) return runs.put(d, { action, status: 'failed', outcome: commodoreFailed(ask, r) });
     noteNext.current[d] = commodoreSucceeded(ask, r.data ?? { state: '' });
     if (dockNow.current !== d) return settle(d);

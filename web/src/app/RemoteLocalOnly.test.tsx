@@ -67,6 +67,8 @@ test("switches the fleet's and the all-fleets Hold fire on another station's fle
   expect(screen.queryByText('Only on Studio itself')).toBeNull();
   fireEvent.click(toggle('Hold fire, all fleets'));
   await vi.waitFor(() => expect(server.count(`POST /api/v1/stations/${STUDIO}/hold-fire/on`)).toBe(1));
+  // Both switches share one busy flag, so the second waits for the first to settle.
+  await vi.waitFor(() => expect(toggle('Hold fire').disabled).toBe(false));
   fireEvent.click(toggle('Hold fire'));
   await vi.waitFor(() => expect(server.count(`POST ${REMOTE}/hold-fire/on`)).toBe(1));
   expect(server.sent.filter((r) => r.startsWith('POST /api/v1/hold-fire'))).toEqual([]);

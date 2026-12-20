@@ -132,6 +132,11 @@ describe('a run that did not answer 200', () => {
     expect(o.next).toMatch(next);
   });
 
+  test("a missing harness on another station's dock names that station, not this machine", () => {
+    const o = commodoreFailed({ ...update, station: 'Studio' }, fail({ status: 502, code: 'no-executable' }));
+    expect(o.what).toBe("Claude Code isn't installed on Studio: Admiral found no claude executable for this dock, so nothing was updated.");
+  });
+
   test('the worry line says whether it is a real problem', () => {
     expect(commodoreFailed(update, fail({ status: 502, code: 'command-failed' })).worry).toMatch(/real problem/);
     expect(commodoreFailed(update, fail({ status: 409, code: 'busy' })).worry).toMatch(/^Nothing to worry about/);
