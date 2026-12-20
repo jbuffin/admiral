@@ -237,15 +237,18 @@ test("launches from a row of another station's module through that station, and 
   expect(page.server.sent.filter((r) => r.startsWith('POST /api/v1/ships'))).toEqual([]);
 });
 
-test("shows Restart off on a stopped module of another station, and sends nothing", async () => {
+test("restarts a stopped module of another station on that station", async () => {
+  const restart = `${RELAY}/sources/deploys/restart`;
   const page = await remoteModule((server) => {
     server.answers[`${RELAY}/sources/deploys/page`] = pageOf('Far release', { state: 'error', error: 'plugin crashed' });
+    server.answers[restart] = {};
   });
   const button = (await screen.findByRole('button', { name: 'Restart' })) as HTMLButtonElement;
-  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(false);
   fireEvent.click(button);
-  await vi.waitFor(() => expect(screen.getAllByText(ONLY).length).toBeGreaterThan(0));
-  expect(page.server.sent.filter((r) => r.includes('/restart'))).toEqual([]);
+  await vi.waitFor(() => expect(page.server.count(`POST ${restart}`)).toBe(1));
+  expect(screen.queryByText(ONLY)).toBeNull();
+  expect(page.server.sent.filter((r) => r.includes('/restart') && !r.includes(STUDIO))).toEqual([]);
 });
 
 // Lists that go by fleet key

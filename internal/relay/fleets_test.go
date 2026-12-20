@@ -62,6 +62,7 @@ func fleetCalls() []fleetCall {
 		post("sources/gh/search-count"), act("sources/gh/connection/check"),
 		post("moored/refresh"),
 		put("sources/gh/orders/o1"), del("sources/gh/orders/o1"),
+		get("sources/gh/settings"), put("sources/gh"), act("sources/gh/restart"), del("sources/gh"), post("sources"), get("plugins"),
 		get("config"), get("fleets/their-work/repos"),
 		put("fleets/their-work"), put("default-fleet"),
 
@@ -243,8 +244,7 @@ func TestARouteOutsideTheFleetTableNeverReachesTheStation(t *testing.T) {
 	}
 	b.one(t)
 	for _, c := range []fleetCall{
-		{http.MethodPost, "sources", `{}`},
-		{http.MethodPut, "sources/gh/settings", `{}`},
+		{http.MethodPut, "source-order", `{}`},
 		{http.MethodPut, "campaigns/order", `{}`},
 		{http.MethodPost, "fleets/their-work/campaign-drafts", `{}`},
 		{http.MethodPost, "chat/questions", `{}`},
@@ -274,6 +274,8 @@ func TestAFleetRouteRelaysABodyAsLargeAsTheStationReads(t *testing.T) {
 		{http.MethodPut, "fleets/w/standing-orders", 1 << 20},
 		{http.MethodPost, "campaigns", 1 << 20},
 		{http.MethodPost, "sources/gh/orders", 1 << 20},
+		{http.MethodPut, "sources/gh", 1 << 20},
+		{http.MethodPost, "sources", 1 << 20},
 		{http.MethodPost, "fleets/w/crew/members", 1 << 20},
 		{http.MethodPut, "fleets/w/crew/members/ada", 1 << 20},
 		{http.MethodPost, "fleets/w/crew/draft", 1 << 20},
