@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchShip, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks, fetchRiskAcceptance } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchShip, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks, fetchRiskAcceptance, setMergeMethod } from './api';
 import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
@@ -495,5 +495,43 @@ describe('a risk_unaccepted refusal', () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'Nobody has accepted Copilot\'s risks on this Mac in this fleet.', cause: 'risk_unaccepted', fleet: 'work', harness: 'copilot', platform: 'darwin' }), { status: 409 }));
     const r = await launchShip('/api/v1/ships', { fleet: 'work', harness: 'copilot' });
     expect(r).toMatchObject({ ok: false, status: 409, cause: 'risk_unaccepted', fleet: 'work', harness: 'copilot', platform: 'darwin' });
+  });
+});
+
+describe('setMergeMethod', () => {
+  const REMOTE = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+  function record() {
+    const seen: { url: string; method?: string; token?: string; body?: unknown }[] = [];
+    vi.stubGlobal('document', { querySelector: (q: string) => (q === 'meta[name="admiral-merge-token"]' ? { content: 'fake-merge-token' } : null) });
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      seen.push({ url, method: init.method, token: new Headers(init.headers).get('X-Admiral-Merge-Token') ?? undefined, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({ merge_method: 'rebase', merge_methods: ['merge', 'rebase'], merge_method_default: 'merge' }), { status: 200 });
+    });
+    return seen;
+  }
+
+  it('PUTs the method with the merge token to the ship, and answers the ship\'s merge fields', async () => {
+    const seen = record();
+    const r = await setMergeMethod({ session: 'mm-1' }, 'rebase');
+    expect(seen).toEqual([{ url: '/api/v1/ships/mm-1/merge-method', method: 'PUT', token: 'fake-merge-token', body: { method: 'rebase' } }]);
+    expect(r).toEqual({ ok: true, data: { merge_method: 'rebase', merge_methods: ['merge', 'rebase'], merge_method_default: 'merge' } });
+  });
+
+  it('sends an empty method to go back to the GitHub default', async () => {
+    const seen = record();
+    await setMergeMethod({ session: 'mm-2' }, '');
+    expect(seen[0]?.body).toEqual({ method: '' });
+  });
+
+  it('goes through the home station for a ship on another station', async () => {
+    const seen = record();
+    await setMergeMethod({ session: 'mm-3', station: REMOTE }, 'squash');
+    expect(seen).toEqual([{ url: `/api/v1/stations/${REMOTE}/ships/mm-3/merge-method`, method: 'PUT', token: 'fake-merge-token', body: { method: 'squash' } }]);
+  });
+
+  it('answers a refusal with its reason', async () => {
+    vi.stubGlobal('document', { querySelector: () => null });
+    answer(409, { error: 'the repository does not allow squash' });
+    expect(await setMergeMethod({ session: 'mm-4' }, 'squash')).toMatchObject({ ok: false, status: 409, error: 'the repository does not allow squash' });
   });
 });

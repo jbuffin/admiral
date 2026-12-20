@@ -1,7 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
-import { afterEach, expect, test, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import { MergeControl } from './PeekMerge';
+import { loadStation } from './shipAddress';
+import { loadStations } from './stations';
+import { STUDIO, stubStations } from './testStations';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -65,4 +68,100 @@ test('a merge the server answers 403 says Admiral restarted and offers Reload', 
   await waitFor(() => expect(onError).toHaveBeenLastCalledWith('Admiral restarted, reload to merge'));
 
   expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+});
+
+const TOKEN = 'fake-token-work-2';
+const withMethods = (session: string, extra: Partial<Ship>) => ({ session, name: 'Zulu', merge_method: 'squash', merge_methods: ['merge', 'squash', 'rebase'], merge_method_default: 'merge', ...extra }) as Ship;
+const picker = () => screen.getByRole('combobox', { name: 'Merge method' }) as HTMLSelectElement;
+
+type Put = { path: string; body: string; token: string };
+// A server that records each merge-method PUT with its merge token and answers it with `answer`.
+function serveMethod(answer: (body: { method: string }) => Response) {
+  const puts: Put[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit = {}) => {
+    if (init.method !== 'PUT' || !path.endsWith('/merge-method')) return new Response('{}', { status: 200 });
+    puts.push({ path, body: String(init.body ?? ''), token: new Headers(init.headers).get('X-Admiral-Merge-Token') ?? '' });
+    return answer(JSON.parse(String(init.body)));
+  }));
+  return puts;
+}
+
+beforeEach(() => {
+  const meta = document.createElement('meta');
+  meta.name = 'admiral-merge-token';
+  meta.content = TOKEN;
+  document.head.append(meta);
+});
+afterEach(() => document.querySelector('meta[name="admiral-merge-token"]')?.remove());
+
+test('the picker offers exactly the methods the repository allows, named as GitHub names them, and marks the default', () => {
+  serveMethod(() => new Response('{}'));
+  render(<MergeControl ship={withMethods('mm-pick', { merge_methods: ['merge', 'squash'] })} onMerged={() => undefined} onError={() => undefined} />);
+
+  const options = within(picker()).getAllByRole('option');
+  expect(options.map((o) => o.textContent)).toEqual([expect.stringMatching(/^Create a merge commit.*default/), 'Squash and merge']);
+  expect(picker().value).toBe('squash');
+});
+
+test('choosing a method sends one PUT with the method and the merge token, and the hint follows it', async () => {
+  const puts = serveMethod(({ method }) => new Response(JSON.stringify({ merge_method: method, merge_methods: ['merge', 'squash', 'rebase'], merge_method_default: 'merge' })));
+  render(<MergeControl ship={withMethods('mm-choose', {})} onMerged={() => undefined} onError={() => undefined} />);
+  expect(screen.getByText('squash')).toBeTruthy();
+
+  fireEvent.change(picker(), { target: { value: 'rebase' } });
+
+  await waitFor(() => expect(screen.getByText('rebase')).toBeTruthy());
+  expect(puts).toEqual([{ path: '/api/v1/ships/mm-choose/merge-method', body: JSON.stringify({ method: 'rebase' }), token: TOKEN }]);
+  expect(picker().value).toBe('rebase');
+  expect(screen.queryByText('squash')).toBeNull();
+});
+
+test('a method the server refuses shows its reason inline and leaves the hint and the choice as they were', async () => {
+  serveMethod(() => new Response(JSON.stringify({ error: 'the repository does not allow rebase' }), { status: 409 }));
+  const onError = vi.fn();
+  render(<MergeControl ship={withMethods('mm-refused', {})} onMerged={() => undefined} onError={onError} />);
+
+  fireEvent.change(picker(), { target: { value: 'rebase' } });
+
+  expect(await screen.findByText('the repository does not allow rebase')).toBeTruthy();
+  expect(screen.getByText('squash')).toBeTruthy();
+  expect(picker().value).toBe('squash');
+});
+
+test('a repository that allows one method shows it as plain text, with no picker', () => {
+  serveMethod(() => new Response('{}'));
+  render(<MergeControl ship={withMethods('mm-one', { merge_methods: ['squash'] })} onMerged={() => undefined} onError={() => undefined} />);
+
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByText(/Squash and merge/)).toBeTruthy();
+});
+
+test('until the allowed methods are known, the read-only hint shows and no picker', () => {
+  serveMethod(() => new Response('{}'));
+  render(<MergeControl ship={ship('mm-unknown')} onMerged={() => undefined} onError={() => undefined} />);
+
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByText('squash')).toBeTruthy();
+});
+
+test('a ship on a station without the merge-method capability shows the picker disabled with the needs-an-update reason', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  stubStations({ [STUDIO]: { name: 'Studio', online: true, missing: ['merge-method'] } });
+  await loadStation();
+  await loadStations();
+  render(<MergeControl ship={withMethods('mm-old', { station: STUDIO })} onMerged={() => undefined} onError={() => undefined} />);
+
+  expect(picker().disabled).toBe(true);
+  expect(screen.getByText('Studio needs an update for this')).toBeTruthy();
+});
+
+test('a ship on a station that has the capability keeps the picker enabled', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  stubStations({ [STUDIO]: { name: 'Studio', online: true, missing: [] } });
+  await loadStation();
+  await loadStations();
+  render(<MergeControl ship={withMethods('mm-new', { station: STUDIO })} onMerged={() => undefined} onError={() => undefined} />);
+
+  expect(picker().disabled).toBe(false);
+  expect(screen.queryByText('Studio needs an update for this')).toBeNull();
 });

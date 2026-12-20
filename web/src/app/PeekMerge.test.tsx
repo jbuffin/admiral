@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import { ShipMerge } from './PeekMerge';
@@ -56,4 +56,25 @@ test.each([
   expect(pointer.getAttribute('href')).toContain('tab=pr');
   expect(screen.queryByRole('button', { name: /^Merge/ })).toBeNull();
   expect(sent.filter((s) => s.method === 'POST')).toEqual([]);
+});
+
+const allowed = { merge_methods: ['merge', 'squash', 'rebase'], merge_method_default: 'merge' };
+const picker = () => screen.queryByRole('combobox', { name: 'Merge method' });
+
+test('a ship of one PR and a GitHub stack each offer the repository\'s merge methods beside Merge', async () => {
+  serve('stacked');
+  const { unmount } = render(<ShipMerge ship={{ ...ship('shipmerge-pick-one', 1), ...allowed }} onMerged={vi.fn()} onError={vi.fn()} />);
+  expect(within(picker()!).getAllByRole('option')).toHaveLength(3);
+  unmount();
+
+  render(<ShipMerge ship={{ ...ship('shipmerge-pick-stack', 2), ...allowed }} onMerged={vi.fn()} onError={vi.fn()} />);
+  await screen.findByText('squash · whole stack');
+  expect(within(picker()!).getAllByRole('option')).toHaveLength(3);
+});
+
+test('independent PRs have no picker here, only the pointer to the ship\'s PR tab', async () => {
+  serve('independent');
+  render(<ShipMerge ship={{ ...ship('shipmerge-pick-indep', 2), ...allowed }} onMerged={vi.fn()} onError={vi.fn()} />);
+  await screen.findByRole('link', { name: "Merge each PR from the ship's PR tab" });
+  expect(picker()).toBeNull();
 });
