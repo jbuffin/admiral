@@ -46,4 +46,6 @@ ADR 0034 said that if auto-merge were ever wanted, it would come back as a per-f
 
 With paired stations, eight routes accept a paired station's token without the owner's own merge guard, because the station the engineer opened has already applied its guard before forwarding: a ship's merge, auto-merge, update-branch, ready-for-review and stack write; a campaign commitment's auto-merge; a source's stack write; and a launch with `auto_merge`. The owner admits a station's `auto_merge` launch only as a fleet launch (`?fleet_launch=1`), and a launch that crosses to another station refuses `auto_merge` at the opened station. The stored peer token is therefore a merge credential on the owner. This is accepted. The best-effort check against a ship using it is the autopilot guard hook, which refuses a write to the first seven (`admiral_merge`) but cannot see `auto_merge` in a launch; its gaps are listed in `docs/agents/codebase/hooks-and-guard.md`.
 
-Amended 2026-12-20: AdmiralBot may set a ship's switch at launch (`launch_ship` with `auto_merge`) and on a running ship (`set_ship_auto_merge`) without the merge token, fenced to its own fleet's ships and only on the engineer's own words, as it sets a campaign's.
+## Amendment (2026-12-20)
+
+AdmiralBot may set a ship's switch at launch (`launch_ship` with `auto_merge`) and on a running ship (`set_ship_auto_merge`) without the merge token, fenced to its own fleet's ships and only on the engineer's own words, as it sets a campaign's.
