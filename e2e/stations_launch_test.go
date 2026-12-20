@@ -60,6 +60,10 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	gh := wb.newFakeGH()
 	path := fakeStationPath(t)
 	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb,
+		seed: func(_ *testing.T, home string) {
+			wb.home = home
+			wb.proveGuard("w")
+		},
 		env: func(*station, tailnetNode) []string { return []string{path} }})
 	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
 	// Each Admiral and its tmux live in the station's home, which the tmux helpers must use.
@@ -82,7 +86,13 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 		for k, v := range extra {
 			req[k] = v
 		}
-		return send(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/ships", req)
+		raw, _ := json.Marshal(req)
+		hdr := map[string]string{}
+		if req["auto_merge"] == true {
+			hdr["X-Admiral-Merge-Token"] = wa.pageMergeToken(t)
+		}
+		code, body := through(t, http.MethodPost, a.base()+"/api/v1/stations/"+idB+"/ships", "", string(raw), hdr)
+		return code, string(body)
 	}
 
 	// A launch in B's own fleet crosses nothing. It runs before the crossing launch below, while no link exists.
@@ -103,7 +113,7 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 
 	// Whatever launching fleet or station the browser names, the ship carries the asked fleet and A's own ID.
 	code, body = launch(map[string]any{"dir": wb.checkout("proj"), "station_fleet": "w", "link": true,
-		"launching_fleet": "forged", "launching_station": idB})
+		"launching_fleet": "forged", "launching_station": idB, "autopilot": true, "auto_merge": true})
 	if code != http.StatusCreated {
 		t.Fatalf("launch on station B through A = %d, want 201: %s", code, body)
 	}
@@ -113,6 +123,28 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	if _, err := wa.tmux("has-session", "-t", "="+ship.Session); err == nil {
 		t.Errorf("station A runs a session %s too", ship.Session)
 	}
+	// The launching station checked its merge token, so station B takes auto_merge without its own, and the relayed switch turns it off.
+	autoMergeOnB := func(want bool) func() (bool, string) {
+		return func() (bool, string) {
+			code, body := send(t, http.MethodGet, wb.in.LocalURL+"/api/ships", nil)
+			for _, sh := range decodeShips(t, body) {
+				if sh.Session == ship.Session {
+					return code == http.StatusOK && sh.AutoMerge == want, body
+				}
+			}
+			return false, body
+		}
+	}
+	eventually(t, "station B running the ship with auto-merge on", autoMergeOnB(true))
+	switchPath := a.base() + "/api/v1/stations/" + idB + "/ships/" + ship.Session + "/auto-merge"
+	if code, body := send(t, http.MethodPut, switchPath, map[string]any{"on": false}); code != http.StatusForbidden {
+		t.Errorf("the relayed auto-merge switch with no merge token = %d %s, want 403", code, body)
+	}
+	code, raw := through(t, http.MethodPut, switchPath, "", `{"on":false}`, map[string]string{"X-Admiral-Merge-Token": wa.pageMergeToken(t)})
+	if code != http.StatusOK {
+		t.Fatalf("the relayed auto-merge switch off = %d %s, want 200", code, raw)
+	}
+	eventually(t, "station B running the ship with auto-merge off", autoMergeOnB(false))
 	socketShips(t, ships, "on station A", []string{idB + "/" + own.Session, idB + "/" + ship.Session}, func(m shipsMessage) bool {
 		for _, sh := range m.Ships {
 			switch sh.Session {

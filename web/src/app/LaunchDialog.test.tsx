@@ -1478,32 +1478,35 @@ test('each dock of another station says whether its executable was found there, 
   expect(posts).toEqual([]);
 });
 
-test("another station gates Autopilot on its dock's readiness and says why, offers no Auto-merge and no Commodore install, and sends no merge token", async () => {
+test("another station gates Autopilot and Auto-merge on its dock's readiness and says why, offers no Commodore install, and sends no auto_merge or merge token while it is not ready", async () => {
   withToken();
   const why = 'autopilot is not proven on claude in fleet work';
   const posts = across({ station: view([farFleet('work', { docks: [farDock('claude', { autopilot_ready: false, autopilot_reason: why }), farDock('codex')] })]) });
   open();
   await ready();
   fireEvent.click(autopilotBox());
-  fireEvent.click(autoMergeBox());
 
   await onStudio();
   // Studio's default pick shows once its skills answered.
   await waitFor(() => expect(box().value).toContain('studio-only'));
   expect(autopilotBox().disabled).toBe(true);
+  expect(autoMergeBox().disabled).toBe(true);
   expect(dialogText()).toContain(why);
-  expect(screen.queryByRole('checkbox', { name: /^Auto-merge/ })).toBeNull();
   expect(installButton()).toBeNull();
 
   choose(/codex/i);
   await waitFor(() => expect(autopilotBox().disabled).toBe(false));
+  expect(autoMergeBox().disabled).toBe(false);
   expect(dialogText()).not.toContain(why);
+  fireEvent.click(autoMergeBox());
+  expect(autoMergeBox().checked).toBe(true);
   choose(/claude/i);
   await waitFor(() => expect(autopilotBox().disabled).toBe(true));
+  expect(autoMergeBox().disabled).toBe(true);
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
   expect(posts[0]!.autopilot).toBe(false);
-  expect(posts[0]).not.toHaveProperty('auto_merge');
+  expect(posts[0]!.auto_merge ?? false).toBe(false);
   const [, init] = vi.mocked(fetch).mock.calls.find(([p]) => String(p).endsWith(`/stations/${STUDIO}/ships`))!;
   expect(new Headers(init!.headers).get('X-Admiral-Merge-Token')).toBeNull();
 });
@@ -2281,7 +2284,7 @@ test("a local fleet's Auto-merge can be turned on under Autopilot", async () => 
   expect(onlyThere()).toEqual([]);
 });
 
-test('an Auto-merge ticked before another station is picked goes there with no auto_merge and no merge token', async () => {
+test('an Auto-merge ticked before another station is picked goes there with auto_merge and the merge token', async () => {
   withToken();
   const posts = across();
   open();
@@ -2289,11 +2292,12 @@ test('an Auto-merge ticked before another station is picked goes there with no a
   fireEvent.click(autopilotBox());
   fireEvent.click(autoMergeBox());
   await onStudio();
-  expect(screen.queryByRole('checkbox', { name: /^Auto-merge/ })).toBeNull();
+  expect(autoMergeBox().checked).toBe(true);
   await send(posts);
-  expect(posts[0].auto_merge ?? false).toBe(false);
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+  expect(posts[0]).toMatchObject({ autopilot: true, auto_merge: true });
   const [, init] = vi.mocked(fetch).mock.calls.find(([p, i]) => String(p).endsWith(`/stations/${STUDIO}/ships`) && i?.method === 'POST')!;
-  expect(new Headers(init!.headers).get('X-Admiral-Merge-Token')).toBeNull();
+  expect(new Headers(init!.headers).get('X-Admiral-Merge-Token')).toBe(TOKEN);
 });
 
 test("a launch in another station's fleet reports the ship with that station", async () => {

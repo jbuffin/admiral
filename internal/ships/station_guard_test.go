@@ -53,31 +53,31 @@ func TestAPairedStationNeedsNoMergeTokenToActOnAShip(t *testing.T) {
 	}
 }
 
-func TestAPairedStationCannotLaunchWithAutoMergeWithoutTheMergeToken(t *testing.T) {
-	mux := stationGuardedMux(t)
-	rec := serveAs(mux, "station-b", "POST", "/api/ships", `{"fleet":"work","auto_merge":true,"autopilot":true}`, "")
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("answered %d %s, want 403", rec.Code, rec.Body)
+func TestAPairedStationsLaunchNeedsNoMergeTokenForAutoMerge(t *testing.T) {
+	for name, path := range map[string]string{"a launch": "/api/ships", "a fleet launch": "/api/ships?fleet_launch=1"} {
+		t.Run(name, func(t *testing.T) {
+			const body = `{"fleet":"work","auto_merge":true,"autopilot":true}`
+			// A mux each, so the first launch cannot change the second's answer.
+			want := serveAs(stationGuardedMux(t), "", "POST", path, body, "fake-token-merge")
+			mux := stationGuardedMux(t)
+			if other := serveAs(mux, "", "POST", path, body, ""); other.Code != http.StatusForbidden {
+				t.Errorf("a caller that is no station and has no token got %d %s, want 403", other.Code, other.Body)
+			}
+			got := serveAs(mux, "station-b", "POST", path, body, "")
+			if got.Code != want.Code || got.Code == http.StatusForbidden {
+				t.Errorf("a station got %d %s, want the launch's own %d %s", got.Code, got.Body, want.Code, want.Body)
+			}
+		})
 	}
 }
 
-func TestAPairedStationsFleetLaunchNeedsNoMergeTokenForAutoMerge(t *testing.T) {
-	const path, body = "/api/ships?fleet_launch=1", `{"fleet":"work","auto_merge":true,"autopilot":true}`
-	// A mux each, so the first launch cannot change the second's answer.
-	want := serveAs(stationGuardedMux(t), "", "POST", path, body, "fake-token-merge")
-	mux := stationGuardedMux(t)
-	if other := serveAs(mux, "", "POST", path, body, ""); other.Code != http.StatusForbidden {
-		t.Errorf("a caller that is no station and has no token got %d %s, want 403", other.Code, other.Body)
-	}
-	got := serveAs(mux, "station-b", "POST", path, body, "")
-	if got.Code != want.Code || got.Code == http.StatusForbidden {
-		t.Errorf("a station got %d %s, want the launch's own %d %s", got.Code, got.Body, want.Code, want.Body)
-	}
-}
-
-func TestAPairedStationsFleetLaunchWithAutoMergeStillNeedsAutopilot(t *testing.T) {
-	rec := serveAs(stationGuardedMux(t), "station-b", "POST", "/api/ships?fleet_launch=1", `{"fleet":"work","auto_merge":true}`, "")
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("answered %d %s, want 400", rec.Code, rec.Body)
+func TestAPairedStationsLaunchWithAutoMergeStillNeedsAutopilot(t *testing.T) {
+	for name, path := range map[string]string{"a launch": "/api/ships", "a fleet launch": "/api/ships?fleet_launch=1"} {
+		t.Run(name, func(t *testing.T) {
+			rec := serveAs(stationGuardedMux(t), "station-b", "POST", path, `{"fleet":"work","auto_merge":true}`, "")
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("answered %d %s, want 400", rec.Code, rec.Body)
+			}
+		})
 	}
 }
