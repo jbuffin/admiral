@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -264,6 +265,21 @@ func (s *Service) serve(rw http.ResponseWriter, r *http.Request) {
 	// session it prefixes, so the check is on the exact name.
 	if _, ok := s.get(session); !ok {
 		notFound(rw, "ship")
+		return
+	}
+	s.serveBridge(rw, r, session, target{})
+}
+
+// serveChat joins a fleet's AdmiralBot terminal; the session is named here, never by the caller.
+func (s *Service) serveChat(rw http.ResponseWriter, r *http.Request) {
+	fleet := r.PathValue("fleet")
+	if !config.ValidFleetKey(fleet) {
+		notFound(rw, "chat session")
+		return
+	}
+	session := sessionhost.ChatSession(fleet)
+	if _, ok := s.get(session); !ok {
+		notFound(rw, "chat session")
 		return
 	}
 	s.serveBridge(rw, r, session, target{})

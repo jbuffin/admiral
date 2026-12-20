@@ -50,6 +50,7 @@ func New(sock string, sh Ships) *Service {
 func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /ws/bridge/{session}", s.serve)
 	mux.HandleFunc("GET /ws/bridge/{session}/crew/{name}", s.serveCrew)
+	mux.HandleFunc("GET /ws/chat/{fleet}/bridge", s.serveChat)
 	mux.HandleFunc("GET /api/setup", s.serveSetupStatus)
 	mux.HandleFunc("POST /api/setup", s.serveSetupStart)
 }

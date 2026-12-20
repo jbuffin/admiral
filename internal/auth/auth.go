@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/jbuffin/admiral/internal/computer"
+	"github.com/jbuffin/admiral/internal/config"
 	"mime"
 	"net"
 	"net/http"
@@ -183,13 +184,16 @@ func upgradesToWebSocket(r *http.Request) bool {
 }
 
 // Only the ships socket and a ship's or crew boat's bridge socket, on a plain path: an encoded one could route
-// elsewhere. A session starting "_" is a stand-in, a shell on this station rather than a ship.
+// elsewhere. A session starting "_" is a stand-in, a shell on this station rather than a ship; only a fleet's AdmiralBot has a path of its own.
 func stationMayUpgrade(r *http.Request) bool {
 	if r.URL.RawPath != "" {
 		return false
 	}
 	if r.URL.Path == "/ws" || r.URL.Path == "/ws/v1" {
 		return true
+	}
+	if fleet, ok := chatBridgeFleet(r.URL.Path); ok {
+		return config.ValidFleetKey(fleet)
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/ws/v1/bridge/")
 	if !ok {
@@ -201,6 +205,19 @@ func stationMayUpgrade(r *http.Request) bool {
 	}
 	ship := ok && parts[0] != "" && !strings.HasPrefix(parts[0], "_")
 	return ship && (len(parts) == 1 || len(parts) == 3 && parts[1] == "crew" && parts[2] != "")
+}
+
+// chatBridgeFleet is the key in a fleet's AdmiralBot bridge socket path, the one stand-in a station may open.
+func chatBridgeFleet(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, "/ws/v1/chat/")
+	if !ok {
+		rest, ok = strings.CutPrefix(path, "/ws/chat/")
+	}
+	if !ok {
+		return "", false
+	}
+	fleet, ok := strings.CutSuffix(rest, "/bridge")
+	return fleet, ok
 }
 
 func (a *Auth) Middleware(next http.Handler) http.Handler {

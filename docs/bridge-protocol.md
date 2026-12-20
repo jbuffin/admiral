@@ -19,16 +19,22 @@ A browser reaches a ship that runs on a paired station through the Admiral it op
 - **Messages are passed as they are,** text and binary, in order, in both directions. The opened station reads none of them, so everything on this page holds as it does on the ship's own station.
 - **One socket per browser.** Each browser socket has its own socket to the ship's station, so `join`, `resize`, `active` and `visible` stay per browser. Sizing follows the browser's size, and the latest active browser wins whether it is relayed or connected to the ship's station directly. The size of the relaying Mac plays no part.
 - **The ship's station is dialled first,** at `/ws/v1/bridge/...` with the station token as `Authorization: Bearer`, and the browser is upgraded only once it accepts. The browser's `Origin`, cookies and query are not forwarded.
-- **A station token opens** the bridge socket of that station's ships and crew boats, on an unescaped path. It never opens `_setup`, `_chat` or `_chat-<fleet>`, which are shells on that station, nor a relayed path. Removing the station or pairing it again closes the sockets it opened.
+- **A station token opens** the bridge socket of that station's ships and crew boats, on an unescaped path. It never opens `_setup`, `_chat` or `_chat-<fleet>` through the ship path, which are shells on that station, nor a relayed path. A fleet's AdmiralBot terminal opens only through the fleet path below. Removing the station or pairing it again closes the sockets it opened.
 - **Limits.** One message is at most 1 MiB from the browser and 16 MiB from the ship's station; a larger one ends the bridge socket. Nothing is queued: a side that reads slowly stalls the sender, and one that takes no message for 10 seconds is dropped.
 - **Closing.** When either side closes, the other gets the same code and reason (a close with no code becomes 1000). When either side drops without a close frame, the other is closed with 1001. When the paired station is removed, or its token or address changes, both sides are closed with 1001. The opened station never reconnects: the browser does, as above.
+
+## AdmiralBot's terminal on another station
+
+A fleet's AdmiralBot terminal on a paired station opens through `GET /ws/stations/<id>/chat/<fleet>/bridge` (also under `/ws/v1/`). It behaves as the ship's bridge socket does above, with the station's `GET /ws/v1/chat/<fleet>/bridge` behind it. That path takes only a fleet key (letters, digits, `_` and `-`), and the station builds the session name `_chat-<fleet>` itself, so a station token reaches no other stand-in, no ship and no crew boat through it. A key that is not valid, or a fleet whose chat session isn't running, gets 404. For this station's own `<id>`, its own `GET /ws/chat/<fleet>/bridge` answers. The ship path refuses every session starting `_` with 404 at the relay, so `_chat-<fleet>` goes only through the fleet path.
+
+A station without the `fleet-chat-bridge` capability answers this path 401, since its auth refuses before routing, and the relay turns that into 502. A page decides from the capability, because it can't read a failed handshake's status.
 
 A refused handshake is a plain HTTP answer with `{"error"}`:
 
 | Status | When |
 | --- | --- |
 | 401 | A paired station called, so a call is never relayed twice (auth answers with its HTML page, not `{"error"}`; the relay's own 403 is a second layer behind it) |
-| 404 | `<id>` is neither this station nor a paired one; `<session>` or `<name>` is `.` or `..`; or the ship's station has no such ship or crew boat |
+| 404 | `<id>` is neither this station nor a paired one; `<session>` or `<name>` is `.` or `..`; or the ship's station has no such ship or crew boat; `<session>` starts with `_`; or the fleet's station has no running chat session for `<fleet>` |
 | 426 | The request is not a WebSocket upgrade (the ship's station is not dialled) |
 | 502 | The ship's station is offline, answered 401 or 403 to the token, or redirected (redirects are not followed) |
 | 503 | The station hasn't finished joining; or `<id>` is this station and it cannot serve its ships yet |
