@@ -12,6 +12,7 @@ import (
 var (
 	doctorGOOS     = runtime.GOOS
 	doctorLookPath = exec.LookPath
+	doctorSnapRoot = probes.SnapRoot
 )
 
 // Doctor prints what is wrong with this machine for Admiral, as warnings; it never fails on one.
@@ -25,6 +26,10 @@ func Doctor(args []string, std IO) error {
 	}
 	warned := false
 	if w := probes.BubblewrapWarningFor(doctorGOOS, doctorLookPath); w != "" {
+		fmt.Fprintln(std.Out, "warning: "+w)
+		warned = true
+	}
+	if w := probes.CopilotSnapWarningFor(doctorGOOS, doctorLookPath, doctorSnapRoot); w != "" {
 		fmt.Fprintln(std.Out, "warning: "+w)
 		warned = true
 	}
