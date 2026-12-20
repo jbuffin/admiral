@@ -34,6 +34,12 @@ func (a *askedSockets) of(live ...string) func(string) []string {
 	}
 }
 
+func (a *askedSockets) reset() {
+	a.mu.Lock()
+	a.asked = nil
+	a.mu.Unlock()
+}
+
 func (a *askedSockets) sessions() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -73,7 +79,7 @@ func TestAFleetsChatRouteOpensItsChatSessionAndNoShip(t *testing.T) {
 func TestAFleetsChatRouteAnswers404ForAKeyThatNamesNoChat(t *testing.T) {
 	var asked askedSockets
 	s := New("station.sock", oneShip{})
-	s.Host, s.Sockets = chatHost{}, asked.of("_chat-w", "ship", "_setup", "_chat")
+	s.Host, s.Sockets = chatHost{}, asked.of("_chat-w", "_chat-w x", "ship", "_setup", "_chat")
 	mux := http.NewServeMux()
 	s.Routes(mux)
 	srv := httptest.NewServer(mux)
@@ -82,7 +88,7 @@ func TestAFleetsChatRouteAnswers404ForAKeyThatNamesNoChat(t *testing.T) {
 	if _, _, err := dialChat(t, srv, "/ws/chat/w/bridge"); err != nil {
 		t.Fatalf("the fleet that has a chat: %v", err)
 	}
-	asked.asked = nil
+	asked.reset()
 	for _, key := range []string{"other", "ship", "setup", "w.x", "w%20x", "w%2Fx", "%2E", "%2E%2E", "-", "w-"} {
 		if _, status, err := dialChat(t, srv, "/ws/chat/"+key+"/bridge"); err == nil || status != http.StatusNotFound {
 			t.Errorf("/ws/chat/%s/bridge: status %d (%v), want 404", key, status, err)
