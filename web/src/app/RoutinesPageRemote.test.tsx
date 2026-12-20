@@ -84,7 +84,7 @@ describe("a run of another station's routine", () => {
       server.answers[`${ROUTINES}/r1/runs`] = { runs: [proposed] };
       page.link.inboxItems.value = [held()];
       page.router.go('/app/routines/r1', `?fleet=${AWAY}`);
-      await screen.findByText(/proposal/i);
+      await screen.findByText(/^Proposed/);
       expect(screen.queryByRole('link', { name: 'Open the proposal' })).toBeNull();
     });
   });

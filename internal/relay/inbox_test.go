@@ -128,7 +128,7 @@ func TestAStationsAdmiralMadeItemsAreHeldAndCounted(t *testing.T) {
 		}
 	})
 	w := watch(t, f, nil)
-	w.waitItems(aID+"/n1", aID+"/n2", aID+"/q1")
+	w.waitItems(aID+"/n1", aID+"/q1", aID+"/n2")
 	w.waitAttention(attention.Remote{Station: aID, Count: 3,
 		Entries: [][]string{{"item:_admiral/n1"}, {"item:saltpaw/q1"}, {"item:_Admiral/n2"}}, Unread: []string{"stack:dory"}})
 }

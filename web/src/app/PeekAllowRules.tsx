@@ -8,6 +8,7 @@ import type { Acting } from './PeekItem';
 import { call, type AllowRuleCard } from './api';
 import { markHidden } from './crewItems';
 import { isLocal } from './shipAddress';
+import { inboxItems } from './shipsLink';
 
 type Decision = 'add' | 'skip';
 
@@ -30,16 +31,22 @@ export function AllowRulesBody({ entry, acting, fleet }: { entry: Entry; acting:
   }, [entry.item]);
   // A round can add a card after the page read the item: the server refuses the old card set and the item is read again.
   useEffect(() => {
-    // /inbox is this station's list, which never holds another station's item.
-    if (!isLocal({ station: entry.station })) return;
     if (!/^(card .+ has no decision|the item has no card .+)$/.test(acting.error)) return;
-    void call<{ items?: { id: string; allow_rules?: { cards?: AllowRuleCard[] } }[] }>('GET', '/inbox').then((r) => {
-      const next = r.ok ? (r.data.items ?? []).find((i) => i.id === entry.id)?.allow_rules?.cards : undefined;
+    const take = (next: AllowRuleCard[] | undefined) => {
       if (!next) return;
       setFresh(next);
       setStale(true);
       setDecisions((m) => Object.fromEntries(next.filter((c) => m[c.id]).map((c) => [c.id, m[c.id]!])));
       acting.clear();
+    };
+    // /inbox is this station's list, so another station's item is read from the pushed feed.
+    if (!isLocal({ station: entry.station })) {
+      const held = inboxItems.value.find((i) => i.id === entry.id && i.station === entry.station);
+      take((held?.allow_rules as { cards?: AllowRuleCard[] } | undefined)?.cards);
+      return;
+    }
+    void call<{ items?: { id: string; allow_rules?: { cards?: AllowRuleCard[] } }[] }>('GET', '/inbox').then((r) => {
+      take(r.ok ? (r.data.items ?? []).find((i) => i.id === entry.id)?.allow_rules?.cards : undefined);
     });
   }, [acting.error]);
   const off = acting.busy || acting.locked;
