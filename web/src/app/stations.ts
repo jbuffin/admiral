@@ -52,6 +52,7 @@ export const stationCapabilityFor = {
   openFleet: 'fleet-relay',
   launchHere: 'fleet-relay',
   relayedAction: 'fleet-relay',
+  mergeMethod: 'merge-method',
 } as const;
 
 export type StationFeature = keyof typeof stationCapabilityFor;
@@ -62,6 +63,7 @@ const capabilityLabels: Record<string, string> = {
   'station-status': 'Station status',
   'station-groups': 'Station groups',
   'fleet-links': 'Fleet links',
+  'merge-method': 'Merge method',
 };
 
 /** What a station lacks, as readable labels: names without a label, and station-load (a peer may lack it for good), are left out. */

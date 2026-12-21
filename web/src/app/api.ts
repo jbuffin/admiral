@@ -152,6 +152,8 @@ export interface FixOffer {
   command: string;
   problems: PRProblems[];
 }
+export type MergeMethod = 'merge' | 'squash' | 'rebase';
+
 export interface Ship {
   /** The 32-hex ID of the station the ship runs on. */
   station?: string;
@@ -213,7 +215,10 @@ export interface Ship {
   ready_seen?: boolean;
   auto_merge?: boolean;
   ready_up_to?: string;
-  merge_method?: 'merge' | 'squash' | 'rebase';
+  merge_method?: MergeMethod;
+  // The methods the repository allows on GitHub and its default there; absent until known.
+  merge_methods?: MergeMethod[];
+  merge_method_default?: MergeMethod;
   url?: string;
   // The main link of a ship launched without an order, from its first prompt; it claims no issue.
   link?: string;
@@ -461,6 +466,11 @@ const mergeToken = () => ({ 'X-Admiral-Merge-Token': document.querySelector<HTML
 /** Merges a moored ship's single PR, its whole stack, or with `pr` one independent PR by URL. The token is the one the server put in this page; it changes when Admiral restarts. */
 export function mergeShip(a: ShipAddress, pr?: string): Promise<Result<unknown>> {
   return call('POST', shipApi(a, '/merge'), pr ? { pr } : undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+}
+
+/** Chooses the merge method for the ship's repository; '' goes back to GitHub's default. Sends the merge token like Merge. */
+export function setMergeMethod(a: ShipAddress, method: MergeMethod | ''): Promise<Result<Pick<Ship, 'merge_method' | 'merge_methods' | 'merge_method_default'>>> {
+  return call('PUT', shipApi(a, '/merge-method'), { method }, mergeToken());
 }
 
 /** Turns auto-merge on or off for a ship. Sends the merge token like Merge. */

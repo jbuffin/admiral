@@ -1,6 +1,6 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import type { Admiral } from './fixtures';
-import { expectChipTone, ghMergeHold, launchMooredShip, mergeCalls, PR_BASE, prAnswer, prBehindStrictBase, prReview, readyOnTheServer, reRequestCalls, seedReviewedPR, readyToWake, RESUME, rowLink, seedMergeMethod, shipViewUrl, updateBranchCalls, viewPanel, viewTab, wakeButton, wokenPrompt, type LaunchedShip } from './shell';
+import { expectChipTone, ghMergeHold, launchMooredShip, mergeCalls, PR_BASE, prAnswer, prBehindStrictBase, prReview, readyOnTheServer, reRequestCalls, seedReviewedPR, readyToWake, RESUME, rowLink, seedAllowedMergeMethods, seedMergeMethod, shipViewUrl, updateBranchCalls, viewPanel, viewTab, wakeButton, wokenPrompt, type LaunchedShip } from './shell';
 
 type ShipRow = LaunchedShip & { status: string; prs?: { url: string; review: string; answer?: string }[] };
 
@@ -52,11 +52,12 @@ async function polledWithAnswer(a: Admiral, ship: LaunchedShip, number: number) 
  * tap; one tap records one `gh pr merge <url> --squash` and the ship sails off. On the phone the page also fits with no sideways scroll.
  */
 export async function mergeFromThePRTab(page: Page, a: Admiral, opts: { phone: boolean }) {
-  seedMergeMethod(a, 'squash');
+  seedMergeMethod(a, 'merge');
+  seedAllowedMergeMethods(a, ['merge', 'squash']);
   const releaseMerge = ghMergeHold(a);
   prAnswer(a, 7, { state: 'OPEN', review: 'APPROVED', checks: 'SUCCESS', mergeable: 'MERGEABLE' });
   const ship = await launchMooredShip(a, 7);
-  await readyOnTheServer(a, ship, 'squash');
+  await readyOnTheServer(a, ship, 'merge');
 
   // Until GitHub answers, the PR's detail area stays open with a spinner and the header claims no failure.
   let release!: () => void;
@@ -87,7 +88,20 @@ export async function mergeFromThePRTab(page: Page, a: Admiral, opts: { phone: b
     await expect(b).toBeInViewport();
     expect((await b.boundingBox())!.height, `${name} height`).toBeGreaterThanOrEqual(44);
   }
-  await expect(panel).toContainText('squash');
+  // The repository allows merge and squash, so the picker offers those two and marks GitHub's default; the hint follows each choice.
+  const hint = panel.locator('.merge-hint');
+  const method = panel.getByRole('combobox', { name: 'Merge method' });
+  await expect(method.locator('option')).toHaveText([/^Create a merge commit.*default/, 'Squash and merge']);
+  await expect(hint).toHaveText('merge commit');
+  await method.selectOption('squash');
+  await expect(hint).toHaveText('squash');
+  await method.selectOption('merge');
+  await expect(hint).toHaveText('merge commit');
+  await method.selectOption('squash');
+  await expect(hint).toHaveText('squash');
+  await expect.poll(async () => ((await listShips(a)).find((s) => s.session === ship.session) as { merge_method?: string } | undefined)?.merge_method).toBe('squash');
+  await expect(method).toBeInViewport();
+  expect((await method.boundingBox())!.height, 'Merge method height').toBeGreaterThanOrEqual(44);
   await expect(panel.getByRole('button', { name: /Merge up to/ })).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
   if (opts.phone) {
