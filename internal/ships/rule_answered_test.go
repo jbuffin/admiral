@@ -3,7 +3,6 @@ package ships
 // The needs-you stop of a Copilot prompt an allow rule answered.
 
 import (
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,25 +27,14 @@ func TestARuleAnswerClearsOnlyTheStopForAPermissionPrompt(t *testing.T) {
 func TestAPermissionStopForAPromptStillOpenStaysAfterARuleAnswered(t *testing.T) {
 	t.Parallel()
 	p := newAnswerPane(t, "copilot", nil)
-	var open atomic.Bool
-	checked := make(chan struct{}, 1)
-	p.s.PermissionOpen = func(string) bool {
-		if !open.Load() {
-			return false
-		}
-		select {
-		case checked <- struct{}{}:
-		default:
-		}
-		return true
-	}
-	tmuxtest.Go(t, p.s.Run)
-
+	open := false
+	p.s.PermissionOpen = func(string) bool { return open }
 	p.s.RuleAnswered("alpha")
-	open.Store(true) // the next prompt, one no rule covers
-	p.needsYou(permReason)
 
-	waitUntil(t, "the stop is checked against the open prompts", func() bool { return len(checked) == 1 })
+	open = true // the next prompt, one no rule covers
+	p.needsYou(permReason)
+	p.s.clearLateRuleStops()
+
 	if st := p.option("state"); st != "needs_you" {
 		t.Errorf("the state with a permission prompt open = %q, want needs_you", st)
 	}
