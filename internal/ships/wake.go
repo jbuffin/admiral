@@ -636,8 +636,7 @@ func (s *Service) serveAnswerReview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
 }
 
-// rereviewPrompt is Re-review's launch text: without the request, Commodore resumes its finished run and stops.
-// url stays alone on the first line, where the launcher takes an untitled ship's title from.
+// rereviewPrompt spells out the request, or Commodore resumes its finished run; url stays alone on line one, for titles.
 func rereviewPrompt(url string) string {
 	return url + `
 
