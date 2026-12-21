@@ -16,8 +16,8 @@ afterEach(() => {
   shipsLoaded.value = false;
   offline.value = {};
   thisStation.value = '';
-  capabilities.value = [];
-  capabilitiesLoaded.value = false;
+  capabilities.value = {};
+  capabilitiesLoaded.value = {};
   loc.value = { path: '/app/inbox', search: '' };
   vi.unstubAllGlobals();
 });
@@ -35,13 +35,14 @@ test('an offline station’s standing_by ship says when it last stopped', () => 
 
 test('the harness card counts a standing_by ship as running under the accepted risks', async () => {
   const harness = { harness: 'claude', version: '', detected_at: null, features: [] };
-  capabilities.value = [{ key: 'zulu', name: 'Westwind', harnesses: [harness], judge: { harness: null, reason: '' } }] as unknown as FleetCapabilities[];
-  capabilitiesLoaded.value = true;
+  const fleets = [{ key: 'zulu', name: 'Westwind', harnesses: [harness], judge: { harness: null, reason: '' } }] as unknown as FleetCapabilities[];
+  capabilities.value = { '': fleets };
+  capabilitiesLoaded.value = { '': true };
   ships.value = [ship(SELF, 's1', 'Dory', { status: 'standing_by' })];
   thisStation.value = SELF;
   const entry = { fleet: 'zulu', harness: 'claude', platform: 'darwin', risks: [{ id: 'r1', title: 'R', wording: 'w' }], record: { ids: ['r1'], version: '1', date: '2026-12-01' }, counts: true, new: [] };
   vi.stubGlobal('fetch', async (url: string) =>
-    new Response(JSON.stringify(url.includes('/risk-acceptance') ? { platform: 'darwin', entries: [entry] } : { fleets: capabilities.value }), { status: 200 }),
+    new Response(JSON.stringify(url.includes('/risk-acceptance') ? { platform: 'darwin', entries: [entry] } : { fleets }), { status: 200 }),
   );
   render(<HarnessCapabilities fleet={{ key: 'zulu', name: 'Westwind' } as Fleet} />);
   expect(await screen.findByText(/1 ship running/)).toBeTruthy();
