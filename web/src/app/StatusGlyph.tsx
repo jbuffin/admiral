@@ -10,6 +10,12 @@ const GLYPHS: Record<VisibleStatus | 'ready', preact.ComponentChildren> = {
       <path d="M8 4.8v3.8M8 11h0" stroke="#fff" stroke-width="1.7" stroke-linecap="round" />
     </>
   ),
+  standing_by: (
+    <g fill="none" stroke="currentColor">
+      <circle cx="8" cy="8" r="6.5" stroke-width="1.6" />
+      <path d="M6.3 5.6v4.8M9.7 5.6v4.8" stroke-width="1.7" stroke-linecap="round" />
+    </g>
+  ),
   underway: (
     <>
       <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" />

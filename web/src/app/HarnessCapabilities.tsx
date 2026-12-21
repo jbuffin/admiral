@@ -8,6 +8,7 @@ import { fetchRiskAcceptance, withdrawRisks, type Capability, type Fleet, type H
 import { RiskSheet, day, place } from './RiskSheet';
 import { Sheet } from './Sheet';
 import { isLocal } from './shipAddress';
+import { isRunning } from './shipList';
 import { ships } from './shipsLink';
 import { capabilitiesFailed, capabilitiesLoaded, capabilities, checkErrors, checkKey, checking, loadCapabilities, recheck } from './capabilities';
 
@@ -50,7 +51,7 @@ function AcceptedRow({ fleet, entry, reload }: { fleet: string; entry: RiskAccep
   const [sheet, setSheet] = useState<'withdraw' | 'accept' | null>(null);
   const h = harnessName(entry.harness);
   const where = place(entry.platform);
-  const running = ships.value.filter((s) => isLocal(s) && s.fleet === fleet && s.harness === entry.harness && (s.status === 'underway' || s.status === 'needs_you')).length;
+  const running = ships.value.filter((s) => isLocal(s) && s.fleet === fleet && s.harness === entry.harness && isRunning(s)).length;
   const record = entry.counts ? entry.record : null;
   const titles = record ? entry.risks.filter((r) => record.ids.includes(r.id)).map((r) => r.title) : [];
   const grew = !!entry.record && !entry.counts;

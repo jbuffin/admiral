@@ -11,6 +11,7 @@ import { Icon } from './Icon';
 import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
 import { MarkdownView } from './MarkdownView';
+import { renderRestrictedInline } from './markdown';
 import { isChatSession, Peek, peekKeys } from './Peek';
 import { pinnedPeek } from './riskPin';
 import { REMOVED_FOLD } from './itemActions';
@@ -59,7 +60,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
   const search = fleetSearch.value;
   const target: PeekTarget = targetOf(e);
   const href = peekHref?.(target) ?? peekPath(target);
-  const seen = e.type === 'stop' && !e.crew && e.ship?.seen === true;
+  const seen = (e.type === 'stop' || e.type === 'standing_by') && !e.crew && e.ship?.seen === true;
   const dim = offlineStation(e.station) ? ' offline' : '';
   const body = (
     <>
@@ -72,6 +73,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
         {titleLines(e, title, shipTitle).map((t, i) => (
           <span key={i} class="inbox-title"><InboxTitle entry={e} text={t} /> </span>
         ))}
+        {e.type === 'standing_by' && e.ship?.tail ? <span class="inbox-title inbox-tail" dangerouslySetInnerHTML={{ __html: renderRestrictedInline(e.ship.tail) }} /> : null}
         {ship?.order_id ? <span class="ship-order mono">{orderLabel(ship.order_id)} </span> : null}
         {fleet ? (
           <span class="inbox-fleet">

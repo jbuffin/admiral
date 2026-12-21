@@ -147,7 +147,7 @@ export function stackBarLine(shape: StackShape | null, conflictsWithBase?: strin
 /** What the bar offers beside its line: Stack on GitHub on a moored ship, the words for a ship still out, or nothing. */
 export function stackBarAction(shape: StackShape | null, status: ShipStatus): 'stack' | 'after-moor' | 'none' {
   if (shape?.shape !== 'chained' || shape.prs.length < 2) return 'none';
-  return status === 'moored' ? 'stack' : status === 'underway' || status === 'needs_you' ? 'after-moor' : 'none';
+  return status === 'moored' ? 'stack' : status === 'underway' || status === 'needs_you' || status === 'standing_by' ? 'after-moor' : 'none';
 }
 
 export interface MergeChoice {

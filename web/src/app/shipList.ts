@@ -9,12 +9,13 @@ export interface ShipGroup {
 
 export const GROUP_TITLES: Record<VisibleStatus, string> = {
   needs_you: 'Needs you',
+  standing_by: 'Standing by',
   underway: 'Underway',
   moored: 'Moored',
   anchored: 'Anchored',
 };
 
-const ORDER: VisibleStatus[] = ['needs_you', 'underway', 'moored', 'anchored'];
+const ORDER: VisibleStatus[] = ['needs_you', 'standing_by', 'underway', 'moored', 'anchored'];
 
 /** A fleet is on one station, and fleet keys of two stations are unrelated, so a ship belongs to a fleet by station and key together: the fleet it runs in, or the fleet that launched it across a link. */
 export function groupShips(ships: Ship[], fleetKey: string, station = ''): ShipGroup[] {
@@ -46,7 +47,7 @@ export function runningFor(launched: string, now: number): string {
 }
 
 /** A ship whose harness is still going: its clock runs from launch. */
-export const isRunning = (ship: Pick<Ship, 'status'>): boolean => ship.status === 'underway' || ship.status === 'needs_you';
+export const isRunning = (ship: Pick<Ship, 'status'>): boolean => ship.status === 'underway' || ship.status === 'needs_you' || ship.status === 'standing_by';
 
 /** A moored ship has no launch time on the wire; it has waited since it moored. */
 export function shipRowAge(ship: Ship, now: number): string {

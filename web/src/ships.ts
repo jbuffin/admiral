@@ -42,7 +42,7 @@ export interface WireShip {
   url: string;
   order_id: string;
   launched: string;
-  status: 'underway' | 'needs_you' | 'anchored' | 'sailing_off';
+  status: 'underway' | 'needs_you' | 'standing_by' | 'anchored' | 'sailing_off';
   exit_code: number | null;
   exit_signal: string | null;
   // Set only while the ship needs you: why (a validated code, `idle` and `unknown` included) and since when (RFC 3339).

@@ -190,8 +190,8 @@ function stackAgainOf(ship: Ship, layers: Order[], viewer: string | undefined): 
 /** What a ship's row asks of it; only a ship that works the shown station's order is asked anything. */
 const actionOf = (ship: Ship, order: Order, station?: string): RowAgain => (worksOrderOf(ship, station) ? againOf(ship, order) : null);
 
-/** Row order: ships that work the station's order before those only shown on it; in each, a moored ship whose PR needs you again, then needs_you, underway, moored. */
-const rankOf = (s: Ship, again: RowAgain | undefined, station?: string): number => (again ? 0 : ({ needs_you: 1, underway: 2, moored: 3 })[s.status as 'moored'] + (worksOrderOf(s, station) ? 0 : 3));
+/** Row order: ships that work the station's order before those only shown on it; in each, a moored ship whose PR needs you again, then needs_you, standing_by, underway, moored. */
+const rankOf = (s: Ship, again: RowAgain | undefined, station?: string): number => (again ? 0 : ({ needs_you: 1, standing_by: 2, underway: 3, moored: 4 })[s.status as 'moored'] + (worksOrderOf(s, station) ? 0 : 3));
 
 /** The live or moored ships of any station on an order, the one its row shows first; newest launch first within a rank. `station` is the one the order's source is on. */
 export function shipsOnOrder(ships: Ship[], order: Order, station?: string): Ship[] {
