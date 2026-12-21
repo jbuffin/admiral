@@ -636,9 +636,22 @@ func (s *Service) serveAnswerReview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
 }
 
+// rereviewPrompt is Re-review's launch text: without the request, Commodore resumes its finished run and stops.
+// url stays alone on the first line, where the launcher takes an untitled ship's title from.
+func rereviewPrompt(url string) string {
+	return url + `
+
+This is a re-review. The engineer is asking you to review the pull request or stack above again, because its author has responded since your last review or asked for another look.
+
+- This is a new review request, not a resume. If an earlier review run of yours says it is finished, don't stop there and don't republish its report: start a new review run under a new name.
+- First fetch the latest from GitHub: the current head commit of each pull request, and the commits, review comments and replies since your last review.
+- Review again against them: check whether each earlier finding was fixed or answered, and review the new commits for new problems.
+- Finish with your review and a new Admiral report for this round at $ADMIRAL_REPORT. Don't end without one. If nothing has changed since your last review, say so in that report, with each head commit you checked.`
+}
+
 // Rereview wakes a moored reviewing ship by hand with its Commodore skill on url, which must be one of the PRs
-// the record reviews or the stack its order named; the launcher builds the prompt from that URL and the Commodore
-// name the wake resolves, as a fresh launch does.
+// the record reviews or the stack its order named; the launcher puts the Commodore name the wake resolves in front
+// of rereviewPrompt(url).
 func (s *Service) Rereview(ctx context.Context, session, url string) (Ship, *launcher.Error) {
 	if lerr := s.AwaitHost(ctx); lerr != nil {
 		return Ship{}, lerr
@@ -653,7 +666,7 @@ func (s *Service) Rereview(ctx context.Context, session, url string) (Ship, *lau
 		}
 		return nil
 	}
-	return s.wakeWith(wakeOpts{check: check, noResume: true, text: url}, session, func(moor.Record) string { return "" }, "hand", url, viaOfCtx(ctx), s.handRoundStart)
+	return s.wakeWith(wakeOpts{check: check, noResume: true, text: rereviewPrompt(url)}, session, func(moor.Record) string { return "" }, "hand", url, viaOfCtx(ctx), s.handRoundStart)
 }
 
 func (s *Service) serveRereview(w http.ResponseWriter, r *http.Request) {
