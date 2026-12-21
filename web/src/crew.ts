@@ -1,4 +1,5 @@
 import type { WireCrew } from './ships';
+import { isRunning } from './app/shipList';
 
 // Pure, so the tests need no browser.
 
@@ -11,7 +12,7 @@ export function findCrew(list: { session: string; crew: WireCrew[] }[], session:
   return list.find((s) => s.session === session)?.crew?.find((c) => c.name === crew);
 }
 
-export const atSea = (s: { status: string }) => s.status === 'underway' || s.status === 'needs_you';
+export const atSea = isRunning;
 
 // A subagent's age: under a minute is "just started"; a start that does not parse shows none.
 export function age(start: string, now: number): string {

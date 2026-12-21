@@ -51,6 +51,7 @@ export function rowVerb(e: Entry): string {
     const rest = more.length === 0 ? '' : more.length === 1 ? ` and #${prNumber(more[0].url)}` : ` and ${more.length} more`;
     return `${first?.author ? `@${first.author} ` : ''}responded on #${first ? prNumber(first.url) : ''}${rest}`;
   }
+  if (e.type === 'standing_by') return 'is standing by';
   if (e.type === 'stop') return lower(reasonWords(e.crew?.reason ?? e.ship?.reason ?? ''));
   switch (e.item?.kind) {
     case 'question':

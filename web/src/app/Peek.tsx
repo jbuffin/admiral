@@ -93,7 +93,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const [review, setReview] = useState<ReviewUi>(blankReview);
   const [removing, setRemoving] = useState(false);
   const acting = useActing(entry, fold, lockedBy);
-  useSeenOnLeave(entry.type === 'stop' && !entry.crew ? ship : undefined, { relayed: true });
+  useSeenOnLeave((entry.type === 'stop' || entry.type === 'standing_by') && !entry.crew ? ship : undefined, { relayed: true });
   useReadySeenOnLeave(entry, ship);
   const findings = useFindings(entry);
   const crewNotes = useCrewNotes(entry);

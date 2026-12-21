@@ -2,7 +2,6 @@ import { batch, signal } from '@preact/signals';
 import { refIn } from './fleetAddress';
 import { probeShips, probeShipList, shipsSocketUrl, type Resource, type Ship, type Source } from './api';
 import { signedOut } from './session';
-import { shellStatus } from './standingBy';
 import type { ChatSnapshot } from './chat';
 import type { InboxItem } from './inbox';
 import { markPaired } from './pairing';
@@ -167,7 +166,7 @@ export function watchShips(): () => void {
       if (msg.type === 'ships') {
         // Together, so no view sees an offline station's ship as online and reaches for it.
         batch(() => {
-          ships.value = (msg.ships ?? []).map(shellStatus);
+          ships.value = msg.ships ?? [];
           offline.value = msg.offline ?? {};
           shipsLoaded.value = true;
           shipsFresh.value = true;

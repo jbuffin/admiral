@@ -1,4 +1,5 @@
 import type { FixOffer, MooredPR, PRDetail, PRStack, Ship, ShipStatus, StackShape } from './api';
+import { isRunning } from './shipList';
 import { isStackUrl, prChips, type ChipTone } from './moored';
 
 export type DetailTone = ChipTone | 'rev';
@@ -147,7 +148,7 @@ export function stackBarLine(shape: StackShape | null, conflictsWithBase?: strin
 /** What the bar offers beside its line: Stack on GitHub on a moored ship, the words for a ship still out, or nothing. */
 export function stackBarAction(shape: StackShape | null, status: ShipStatus): 'stack' | 'after-moor' | 'none' {
   if (shape?.shape !== 'chained' || shape.prs.length < 2) return 'none';
-  return status === 'moored' ? 'stack' : status === 'underway' || status === 'needs_you' ? 'after-moor' : 'none';
+  return status === 'moored' ? 'stack' : isRunning({ status }) ? 'after-moor' : 'none';
 }
 
 export interface MergeChoice {

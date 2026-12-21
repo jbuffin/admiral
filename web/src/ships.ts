@@ -1,6 +1,5 @@
 import { computed, effect, signal } from '@preact/signals';
 import type { CrewAccess } from './app/api';
-import { shellStatus } from './app/standingBy';
 import { config, type HarnessName } from './config';
 import { connectionState, onMessage } from './connection';
 import { FOOTPRINT, INSET, KEEP_OUT, REACH, placeShip, type PlacedShip } from './placement';
@@ -42,7 +41,7 @@ export interface WireShip {
   url: string;
   order_id: string;
   launched: string;
-  status: 'underway' | 'needs_you' | 'anchored' | 'sailing_off';
+  status: 'underway' | 'needs_you' | 'standing_by' | 'anchored' | 'sailing_off';
   exit_code: number | null;
   exit_signal: string | null;
   // Set only while the ship needs you: why (a validated code, `idle` and `unknown` included) and since when (RFC 3339).
@@ -126,7 +125,7 @@ function arrive(session: string): void {
 
 onMessage('ships', (msg: { ships: (Omit<WireShip, 'status'> & { status: WireShip['status'] | 'moored' })[] }) => {
   // This UI has no place for a moored ship: no state to draw.
-  const now = msg.ships.map(shellStatus).filter((s): s is WireShip => s.status !== 'moored');
+  const now = msg.ships.filter((s): s is WireShip => s.status !== 'moored');
   const before = new Map(ships.value.map((s) => [s.session, s]));
   const first = baseline;
   for (const s of now) {

@@ -1,6 +1,7 @@
 import type { CrewBoat, Ship } from './api';
 import { respondedPRs, reviews } from './moored';
 import { shipKey, type ShipAddress, thisStation } from './shipAddress';
+import { isRunning } from './shipList';
 
 // The Inbox queue of the new shell: items and needs-you stops across every fleet. It is pure: time comes in
 // as `now` and nothing here sets a timer or reads a signal.
@@ -56,7 +57,7 @@ export interface EntryFleet {
 
 export interface Entry {
   key: string;
-  type: 'item' | 'stop' | 'merge' | 'rereview';
+  type: 'item' | 'stop' | 'standing_by' | 'merge' | 'rereview';
   session: string;
   station?: string;
   id?: string;
@@ -83,6 +84,8 @@ export const crewKey = (a: ShipAddress, crew: string) => `stop:${shipKey(a)}/${c
 // The wire says needs_you/crew while only a crew boat waits, so the ship itself needs you on any other reason.
 // A stop the engineer has looked at stays listed, muted, until it is answered or the ship stops again.
 const needsYou = (s: Ship) => s.status === 'needs_you' && s.reason !== 'crew';
+// A plain stop: the turn ended and nothing waits on you, so it is a review rather than an answer.
+const standingBy = (s: Ship) => s.status === 'standing_by';
 // A crew boat that no longer asks: an answered boat whose next turn ended between two pushes goes straight to idle.
 const isBack = (c?: CrewBoat) => c?.status === 'underway' || c?.status === 'idle';
 // A sailing-off ship's session is about to die with its crew, so none of them waits on you.
@@ -97,7 +100,7 @@ const shipFleet = (s: Ship): EntryFleet => ({ key: s.fleet, name: s.fleet_name ?
 const itemFleet = (it: InboxItem): EntryFleet | undefined =>
   it.fleet === undefined ? undefined : { key: it.fleet, name: it.fleet_name ?? '', color: it.fleet_color ?? '' };
 
-const RANK: Record<Entry['type'], number> = { item: 0, stop: 1, merge: 2, rereview: 3 };
+const RANK: Record<Entry['type'], number> = { item: 0, stop: 1, standing_by: 2, merge: 3, rereview: 4 };
 
 const compare = (a: Entry, b: Entry) =>
   a.since - b.since ||
@@ -146,6 +149,10 @@ export function createInboxQueue() {
       if (needsYou(s) && !held.has(key)) {
         out.push({ key, type: 'stop', session: s.session, station: s.station, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
       }
+      // Keyed like a stop: a ship is never both, and Peek finds its entry by the stop key.
+      if (standingBy(s) && !held.has(key)) {
+        out.push({ key, type: 'standing_by', session: s.session, station: s.station, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
+      }
       const mk = mergeKey(s);
       if (readyToMerge(s) && !stillSeen(s, mk) && !merged.has(mk) && !held.has(mk)) {
         out.push({ key: mk, type: 'merge', session: s.session, station: s.station, ship: s, folded: null, since: mergeFirstSeen.get(mk) ?? 0, fleet: shipFleet(s) });
@@ -177,13 +184,13 @@ export function createInboxQueue() {
       // A needs-you stop whose ship, or crew boat, went back to underway (or for a boat, idle) folds; any other way out is silent.
       // A ship that needed you itself folds when the wire turns to underway or to needs_you/crew.
       for (const e of served) {
-        if (e.type !== 'stop' || held.has(e.key)) continue;
+        if ((e.type !== 'stop' && e.type !== 'standing_by') || held.has(e.key)) continue;
         const ship = ships.get(shipKey(e));
-        const sailing = ship?.status === 'underway' || ship?.status === 'needs_you';
+        const sailing = ship !== undefined && isRunning(ship);
         // A boat is answered whatever its ship's status, bar a ship that is sailing off or gone.
         const back = e.crew
           ? ship !== undefined && ship.status !== 'sailing_off' && isBack(ship.crew?.find((c) => c.name === e.crew!.name))
-          : sailing && !needsYou(ship!);
+          : sailing && (e.type === 'standing_by' ? ship!.status === 'underway' : !needsYou(ship!) && !standingBy(ship!));
         if (back) held.set(e.key, { entry: e, text: 'Back underway', until: now + HOLD_MS });
       }
       const live = new Set<string>();
@@ -205,8 +212,8 @@ export function createInboxQueue() {
           reReviewed.delete(rk);
         }
         const key = stopKey(s);
-        if (needsYou(s) && !stopFirstSeen.has(key)) stopFirstSeen.set(key, now);
-        if (!needsYou(s)) stopFirstSeen.delete(key);
+        if ((needsYou(s) || standingBy(s)) && !stopFirstSeen.has(key)) stopFirstSeen.set(key, now);
+        if (!needsYou(s) && !standingBy(s)) stopFirstSeen.delete(key);
         for (const c of waiting(s)) {
           const ck = crewKey(s, c.name);
           live.add(ck);

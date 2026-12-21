@@ -32,7 +32,7 @@ export function alertDestination(alert: Pick<Alert, 'target' | 'item' | 'crew' |
   if (alert.item !== undefined) return now.items.some((i) => (!canTellLocal([i]) || isLocal(i)) &&i.session === session && i.id === alert.item) ? peekPath({ session, item: alert.item }) : INBOX;
   if (alert.crew !== undefined) return ship?.crew?.some((b) => b.name === alert.crew && b.status === 'needs_you') ? peekPath({ session, crew: alert.crew }) : INBOX;
   if (alert.merge) return ship?.status === 'moored' && ship.stack_ready ? peekPath({ session, merge: true }) : INBOX;
-  return ship?.status === 'needs_you' ? peekPath({ session }) : INBOX;
+  return ship?.status === 'needs_you' || ship?.status === 'standing_by' ? peekPath({ session }) : INBOX;
 }
 
 /** The query a tap carries: the alert's own fleet, as the Inbox does for a ship's row. */

@@ -16,7 +16,8 @@ const BOAT_H = 33;
 function statusWords(s: WireShip): string {
   switch (s.status) {
     case 'underway':
-    case 'needs_you': // reads as underway: the classic view reacts to nothing
+    case 'needs_you':
+    case 'standing_by': // reads as underway: the classic view reacts to nothing
       return 'underway';
     case 'sailing_off':
       return 'sailing off';
@@ -36,7 +37,7 @@ function ShipView({ s }: { s: WireShip }) {
   const spot = spotOf(s);
   const label = (harnesses as Partial<typeof harnesses>)[s.harness]?.label ?? s.harness;
   // A ship that needs you reads as a working one: the classic view reacts to nothing.
-  const state = { underway: 'underway', needs_you: 'underway', anchored: 'anchored', sailing_off: 'sailing-off' }[s.status] as 'underway' | 'anchored' | 'sailing-off';
+  const state = { underway: 'underway', needs_you: 'underway', standing_by: 'underway', anchored: 'anchored', sailing_off: 'sailing-off' }[s.status] as 'underway' | 'anchored' | 'sailing-off';
   const cls = ['ship-slot', arrivals.value.has(s.session) && 'sail-in', s.status === 'sailing_off' && 'sail-off']
     .filter(Boolean)
     .join(' ');

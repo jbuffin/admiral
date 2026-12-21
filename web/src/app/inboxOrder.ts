@@ -40,8 +40,8 @@ export const toggleReviewOrder = review.toggle;
 export const chatOrder = chat.order;
 export const toggleChatOrder = chat.toggle;
 
-// What an entry asks of you: an answer to a stop, a question or a merge; the rest is a review.
-const needsAnswer = (e: Entry) => e.type !== 'item' || ANSWER.has(e.item!.kind);
+// What an entry asks of you: an answer to a stop, a question or a merge; the rest, a standing_by ship included, is a review.
+const needsAnswer = (e: Entry) => (e.type === 'item' ? ANSWER.has(e.item!.kind) : e.type !== 'standing_by');
 
 /** What the page's orders say about themselves, for the ship rail's title. */
 export const orderWords = () => `Needs an answer ${answerOrder.value} first, to review ${reviewOrder.value} first`;

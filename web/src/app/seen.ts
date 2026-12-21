@@ -8,7 +8,7 @@ import { chatPeekOf, peekOf, shipApi, shipKey, shipAt, isLocal, type ShipAddress
 
 /** The start of the stop the ship needs you for itself and that nobody has looked at yet. */
 export const unseenStop = (s: Ship | undefined): string | undefined =>
-  s?.status === 'needs_you' && s.reason !== 'crew' && !s.seen ? s.stop_since : undefined;
+  (s?.status === 'needs_you' || s?.status === 'standing_by') && s.reason !== 'crew' && !s.seen ? s.stop_since : undefined;
 
 // Both hooks register in a layout effect: Preact drops a passive effect, cleanup and all, when the view leaves before it ran.
 /** Marks the ship's latest stop seen when the view showing it closes. */

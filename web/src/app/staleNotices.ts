@@ -11,7 +11,7 @@ export function staleNotices<N extends { data: unknown }>(shown: N[], now: { shi
     const target = pushTargetOfData(n.data);
     if (target === null) return false;
     const shipStop = target.target === 'peek' && target.item === undefined && target.crew === undefined && !target.merge;
-    if (shipStop && now.ships.some((s) => isLocal(s) && s.session === target.session && s.status === 'needs_you' && s.seen)) return true;
+    if (shipStop && now.ships.some((s) => isLocal(s) && s.session === target.session && (s.status === 'needs_you' || s.status === 'standing_by') && s.seen)) return true;
     return alertDestination(target, now) === '/app/inbox';
   });
 }
