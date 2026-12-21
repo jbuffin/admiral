@@ -243,7 +243,7 @@ export function Preferences({ phone }: { phone: boolean }) {
                 <span class="dot" style={{ background: fleetPaint(fleet).fill }} aria-hidden="true" />
                 {fleet.name} fleet
               </p>
-              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : page === 'usage' ? <FleetUsagePage key={refOf(fleet)} fleet={fleetAddress(fleet)} phone={phone} /> : page === 'allow-rules' ? <AllowRulesPage key={refOf(fleet)} fleet={fleet} /> : page === 'sources' ? <OrderSources key={refOf(fleet)} fleet={fleet} /> : !isOwn(fleet) ? <p class="line">{onlyOn(fleet.station!)}.</p> : page === 'capabilities' ? <HarnessCapabilities key={fleet.key} fleet={fleet} /> : page === 'github' ? <GitHubPage key={fleet.key} fleet={fleet} /> : <OrderSources key={fleet.key} fleet={fleet} />}
+              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : page === 'usage' ? <FleetUsagePage key={refOf(fleet)} fleet={fleetAddress(fleet)} phone={phone} /> : page === 'allow-rules' ? <AllowRulesPage key={refOf(fleet)} fleet={fleet} /> : page === 'sources' ? <OrderSources key={refOf(fleet)} fleet={fleet} /> : !isOwn(fleet) ? <p class="line">{onlyOn(fleet.station!)}.</p> : page === 'capabilities' ? <HarnessCapabilities key={fleet.key} fleet={fleet} /> : <GitHubPage key={fleet.key} fleet={fleet} />}
             </>
           ) : away ? (
             <>

@@ -9,11 +9,12 @@ import { SettingsForm } from './SettingsForm';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function Badge({ source }: { source: Source }) {
+function Badge({ source, station }: { source: Source; station?: string }) {
   const [failed, setFailed] = useState(false);
+  const icon = iconSrc(source.icon_url, station);
   return (
     <span class="badge" aria-hidden="true">
-      {source.icon_url && !failed ? <img src={iconSrc(source.icon_url)} alt="" onError={() => setFailed(true)} /> : (source.name || source.key)[0].toUpperCase()}
+      {icon && !failed ? <img src={icon} alt="" onError={() => setFailed(true)} /> : (source.name || source.key)[0].toUpperCase()}
     </span>
   );
 }
@@ -39,7 +40,7 @@ function SourceCard({ source, station, version, reload, bump, restart }: { sourc
   return (
     <section class="source" aria-labelledby={titleId}>
       <header class="source-head">
-        <Badge source={source} />
+        <Badge source={source} station={station} />
         <div class="source-id">
           <h2 id={titleId}>{source.name || source.key}</h2>
           <span class="source-meta">
@@ -111,7 +112,7 @@ function AddSource({ fleet, onAdded }: { fleet: Fleet; onAdded: () => Promise<vo
   const show = async () => {
     setOpen(true);
     setError(null);
-    const r = await fetchPlugins(fleet.station);
+    const r = await fetchPlugins(otherStation(fleet));
     if (!r.ok) return setError(r.error);
     // Giving a fleet a GitHub source is not offered here yet.
     const list = r.data.filter((p) => p.valid && p.name !== 'github');

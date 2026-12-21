@@ -85,9 +85,12 @@ afterEach(() => {
 const strays = () => sent.filter((r) => /\/api\/v1\/(sources|plugins)/.test(r));
 const card = (name: string) => screen.getByRole('region', { name });
 
-test("lists the fleet's station's plugin sources and reads nothing from this station", async () => {
-  render(<OrderSources fleet={far} />);
-  await screen.findByRole('region', { name: 'farplug' });
+test("a plugin source's icon loads from its station, and a foreign icon URL renders no image", async () => {
+  sources = [plugin('farplug', { icon_url: '/api/plugins/farplug/icon' }), plugin('evil', { icon_url: 'https://attacker.example/p.png' })];
+  const { container } = render(<OrderSources fleet={far} />);
+  await screen.findByRole('region', { name: 'evil' });
+  const imgs = [...container.querySelectorAll('img')].map((i) => i.getAttribute('src'));
+  expect(imgs).toEqual([`${RELAY}/plugins/farplug/icon`]);
   expect(strays()).toEqual([]);
 });
 
@@ -151,6 +154,6 @@ test("Restart restarts the source on the station and follows its state there unt
   // The poll waits on the clock; step it until the station has been read as settled twice.
   for (let i = 0; i < 5; i++) await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
   expect(sent.filter((r) => r === `POST ${RELAY}/sources/farplug/restart`)).toHaveLength(1);
-  expect(readsAfterRestart).toBeGreaterThanOrEqual(3);
+  expect(within(card('farplug')).getByText('plugin · ok')).toBeTruthy();
   expect(strays()).toEqual([]);
 });

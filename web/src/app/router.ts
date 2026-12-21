@@ -77,12 +77,12 @@ export const usageAllPath = '/app/preferences/admiral/all-usage';
 export const installPath = '/app/preferences/admiral/install';
 export type PreferencesPage = (typeof PREFERENCES_PAGES)[number];
 
-export const sourcesPath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/sources`;
-
 export const githubPath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/github`;
 
 /** The Preferences paths of a fleet take its ref: the bare key on this station, `station:key` on another. */
 export const fleetPath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/fleet`;
+
+export const sourcesPath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/sources`;
 
 /** A fleet's Usage page; takes the fleet's ref. */
 export const usagePath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/usage`;
