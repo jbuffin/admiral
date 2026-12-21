@@ -1,0 +1,158 @@
+package allowrules
+
+// Which Copilot prompts an allow rule may answer on a running ship.
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+type copilotPrompt struct {
+	rules              []string
+	permission, prompt map[string]any
+}
+
+// shellPrompt is the pair of requests Copilot sends for a command with these identifiers, under these rules.
+func shellPrompt(rules []string, identifiers ...string) *copilotPrompt {
+	commands := []map[string]any{}
+	for _, id := range identifiers {
+		commands = append(commands, map[string]any{"identifier": id, "readOnly": false})
+	}
+	return &copilotPrompt{
+		rules: rules,
+		permission: map[string]any{"kind": "shell", "toolCallId": "t", "commands": commands, "hasParseErrors": false,
+			"hasWriteFileRedirection": false, "possibleUrls": []any{}},
+		prompt: map[string]any{"kind": "commands", "commandIdentifiers": identifiers, "toolCallId": "t"},
+	}
+}
+
+func writePrompt(rule, fileName string) *copilotPrompt {
+	return &copilotPrompt{
+		rules:      []string{rule},
+		permission: map[string]any{"kind": "write", "toolCallId": "t", "fileName": fileName},
+		prompt:     map[string]any{"kind": "write", "fileName": fileName, "toolCallId": "t"},
+	}
+}
+
+func (p *copilotPrompt) match(t *testing.T) (string, bool) {
+	t.Helper()
+	raw := func(v map[string]any) json.RawMessage {
+		if v == nil {
+			return nil
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	rules := make([]Rule, len(p.rules))
+	for i, r := range p.rules {
+		rules[i] = Rule{Harness: "copilot", Repo: "acme/widgets", Rule: r}
+	}
+	return Match(rules, raw(p.permission), raw(p.prompt), home, "alpha")
+}
+
+func TestARuleMatchesEveryCommandIdentifierByItsExactName(t *testing.T) {
+	cases := []struct {
+		name string
+		p    *copilotPrompt
+		want string // empty when more than one rule covers the prompt, so none is the one
+	}{
+		{"one command", shellPrompt([]string{"shell(make)"}, "make"), "shell(make)"},
+		{"a subcommand identifier", shellPrompt([]string{"shell(go test)"}, "go test"), "shell(go test)"},
+		{"each command under its own rule", shellPrompt([]string{"shell(make)", "shell(go test)"}, "go test", "make"), ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rule, ok := c.p.match(t)
+			if !ok || (c.want != "" && rule != c.want) {
+				t.Errorf("Match = %q, %v, want a match naming %q", rule, ok, c.want)
+			}
+		})
+	}
+}
+
+// Each case first matches as it stands, then must not after its one change.
+func TestAPromptNoRuleCoversIsLeftToThePerson(t *testing.T) {
+	makeCase := func() *copilotPrompt { return shellPrompt([]string{"shell(make)"}, "make") }
+	identifiers := func(ids ...string) func(*copilotPrompt) {
+		return func(p *copilotPrompt) {
+			q := shellPrompt(p.rules, ids...)
+			p.permission, p.prompt = q.permission, q.prompt
+		}
+	}
+	permission := func(field string, v any) func(*copilotPrompt) {
+		return func(p *copilotPrompt) { p.permission[field] = v }
+	}
+	cases := []struct {
+		name   string
+		change func(*copilotPrompt)
+	}{
+		{"the identifier only starts with the rule's words", identifiers("make check")},
+		{"the identifier only starts with the rule's letters", identifiers("makefoo")},
+		{"one identifier of two has no rule", identifiers("make", "go test")},
+		{"no identifier", identifiers()},
+		{"a redirection into a file", permission("hasWriteFileRedirection", true)},
+		{"the command did not parse", permission("hasParseErrors", true)},
+		{"the command names a URL", permission("possibleUrls", []any{map[string]any{"url": "https://example.com"}})},
+		{"the prompt asks about a path", func(p *copilotPrompt) { p.prompt["kind"] = "path" }},
+		{"a recovered prompt has no permission request", func(p *copilotPrompt) { p.permission = nil }},
+		{"a read request", permission("kind", "read")},
+		{"a url request", permission("kind", "url")},
+		{"an mcp request", permission("kind", "mcp")},
+		{"the rule is a prefix rule", func(p *copilotPrompt) { p.rules = []string{"shell(make:*)"} }},
+		{"the rule is a write rule", func(p *copilotPrompt) { p.rules = []string{"write(make)"} }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := makeCase()
+			if _, ok := p.match(t); !ok {
+				t.Fatal("the unchanged prompt did not match")
+			}
+			c.change(p)
+			if rule, ok := p.match(t); ok {
+				t.Errorf("Match = %q, want no match", rule)
+			}
+		})
+	}
+}
+
+// A rule edited into the store by hand has passed no never-list check, so the match makes its own.
+func TestANeverListedRuleAnswersNothing(t *testing.T) {
+	for _, id := range []string{"git push", "gh pr", "gh pr merge", "rm", "cat", "python3", "make (x)", "make; rm -rf /"} {
+		t.Run(id, func(t *testing.T) {
+			p := shellPrompt([]string{"shell(make)", "shell(" + id + ")"}, "make")
+			if _, ok := p.match(t); !ok {
+				t.Fatal("the prompt did not match beside the never-listed rule")
+			}
+			q := shellPrompt(p.rules, id)
+			if rule, ok := q.match(t); ok {
+				t.Errorf("Match = %q, want no match", rule)
+			}
+		})
+	}
+}
+
+func TestAWriteRuleMatchesOnlyItsOwnFileInTheShipsReportAndInbox(t *testing.T) {
+	own := home + "/reports/alpha.json"
+	rule := "write(" + own + ")"
+	if got, ok := writePrompt(rule, own).match(t); !ok || got != rule {
+		t.Fatalf("Match = %q, %v, want %q", got, ok, rule)
+	}
+	dotted := home + "/reports/../reports/alpha.json"
+	cases := map[string]*copilotPrompt{
+		"another file":            writePrompt(rule, home+"/reports/alpha.txt"),
+		"a path that climbs":      writePrompt("write("+dotted+")", dotted),
+		"a file outside":          writePrompt("write(/etc/hosts)", "/etc/hosts"),
+		"another ship's report":   writePrompt("write("+home+"/reports/beta.json)", home+"/reports/beta.json"),
+		"a shell rule, not write": writePrompt("shell("+own+")", own),
+	}
+	for name, p := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got, ok := p.match(t); ok {
+				t.Errorf("Match = %q, want no match", got)
+			}
+		})
+	}
+}

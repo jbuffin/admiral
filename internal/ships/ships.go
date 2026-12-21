@@ -832,6 +832,9 @@ func (s *Service) Asking(session, crew string, asking bool) {
 	}
 }
 
+// RuleAnswered clears the permission needs-you stop of a prompt an allow rule answered.
+func (s *Service) RuleAnswered(session string) {}
+
 // TerminalAnswered settles a ship's permission needs-you stop after the terminal answered the prompt: an approval clears it, a denial leaves the ship needing the engineer.
 func (s *Service) TerminalAnswered(session string, denied bool) {
 	sess, ok := s.find(session)

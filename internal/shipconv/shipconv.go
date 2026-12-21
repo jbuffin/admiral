@@ -65,6 +65,8 @@ type Service struct {
 
 	// TerminalAnswered is told when a permission prompt closes that Admiral did not answer.
 	TerminalAnswered func(session string, denied bool)
+	// RuleAnswered is told when an allow rule answered a permission prompt.
+	RuleAnswered func(session string)
 
 	// LiveFrame gets every frame an observer reads under the ship's or boat's key, for the live usage store; it must not block.
 	LiveFrame func(key string, frame []byte)
