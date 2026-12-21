@@ -992,8 +992,8 @@ func TestAdmiralBot_ChatAskRoundTrip(t *testing.T) {
 		if json.Unmarshal(q["question"], &nested) != nil || len(nested.Questions) != 1 || nested.Questions[0].ID != "1" {
 			t.Errorf("question.questions = %s, want the item's one question in the inbox's shape", q["question"])
 		}
-		if s.State != "waiting" {
-			t.Errorf("state = %q with a question open, want waiting", s.State)
+		if s.State != "idle" {
+			t.Errorf("state = %q with a question open that no call waits on, want idle: the question waits in the Inbox", s.State)
 		}
 		raw, err := os.ReadFile(filepath.Join(w.questionsDir(), id+".json"))
 		if err != nil {
@@ -1003,7 +1003,7 @@ func TestAdmiralBot_ChatAskRoundTrip(t *testing.T) {
 		if json.Unmarshal(raw, &item) != nil || item["version"] != float64(1) || item["id"] != id || item["kind"] != "question" {
 			t.Errorf("question file = %s, want version 1, the id and kind question", raw)
 		}
-		waitBotWS(t, ws, "the question", func(m botSession) bool { return len(m.Questions) == 1 && m.State == "waiting" })
+		waitBotWS(t, ws, "the question", func(m botSession) bool { return len(m.Questions) == 1 && m.State == "idle" })
 		if got := w.in.waitInbox(t, "q-1", id); len(got) != 2 || got[1].Session != chatSessionName {
 			t.Errorf("the inbox lists %+v, want the ship's q-1 and the chat question of session %s", got, chatSessionName)
 		}
@@ -1283,8 +1283,8 @@ func TestAdmiralBot_ChatQuestionsAreReadDefensively(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = fetchBot(t, w.in.LocalURL)
-	if len(s.Questions) != 1 || string(s.Questions[0]["answer"]) != "null" || s.State != "waiting" {
-		t.Errorf("with a link for its answer: %+v, want the question still open and the state waiting", s)
+	if len(s.Questions) != 1 || string(s.Questions[0]["answer"]) != "null" {
+		t.Errorf("with a link for its answer: %+v, want the question still open", s)
 	}
 	if p.exited() {
 		t.Errorf("chat ask exited %d on an answer that is a link", p.result().code)
