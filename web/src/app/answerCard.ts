@@ -1,9 +1,10 @@
-import type { CrewBoat, Item, Ship } from './api';
+import type { CrewBoat, CardField, Item, Ship } from './api';
 import type { Conversation } from './conversation';
 
 export type AnswerCard =
   | { kind: 'none' }
-  | { kind: 'terminal' }
+  | { kind: 'terminal'; why?: string }
+  | { kind: 'form'; reason: string; item: string; text: string; fields: CardField[] }
   | { kind: 'not_started'; dir: string }
   | { kind: 'permission'; tool: string; reason: string; call?: Item }
   | { kind: 'question'; reason: string; item: string; text: string; options: string[]; descriptions: string[]; questions: CardQuestion[] };
