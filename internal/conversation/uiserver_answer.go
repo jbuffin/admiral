@@ -5,6 +5,8 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 )
 
 type HandleKind string
@@ -161,6 +163,20 @@ func (r *ServerReader) Handle(toolCallID string) (AnswerHandle, bool) {
 	defer r.mu.Unlock()
 	h, ok := r.handles[r.handleCalls[toolCallID]]
 	return h, ok
+}
+
+// FormCalls names the tool calls whose form is open, so a change in it says a card's answer channel came or went.
+func (r *ServerReader) FormCalls() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var calls []string
+	for _, h := range r.handles {
+		if h.Kind == HandleElicitation {
+			calls = append(calls, h.ToolCallID+"/"+h.RequestID)
+		}
+	}
+	slices.Sort(calls)
+	return strings.Join(calls, ",")
 }
 
 func (r *ServerReader) HandleByRequest(requestID string) (AnswerHandle, bool) {
