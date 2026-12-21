@@ -194,7 +194,7 @@ export const INVISIBLE = /[\p{Cf}\u034F\u115F\u1160\u3164\uFFA0\u2800\uFE00-\uFE
 /** True when the restricted rendering of `src` leaves out or disguises some of its text: definitions, titles, empty or named links, character references and invisible characters. */
 export function hidesText(src: string): boolean {
   if (INVISIBLE.test(src)) return true;
-  const env: { references?: object } = {};
+  const env: Parameters<typeof restricted.parse>[1] = {};
   const hidden = (tokens: Token[]): boolean => {
     for (let i = 0; i < tokens.length; i++) {
       const t = tokens[i];
