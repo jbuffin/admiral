@@ -660,3 +660,55 @@ func TestAnswerInFlightWhenTheConnectionDropsCannotAnswer(t *testing.T) {
 		t.Errorf("outcome = %+v, want cannot, with a reason", o)
 	}
 }
+
+func TestAnswerOutcomeSaysWhetherTheAnswerMayHaveLandedOrItsPromptHadClosed(t *testing.T) {
+	accept := conversation.AcceptElicitation(map[string]any{"color": "blue"})
+	t.Run("a closed handle", func(t *testing.T) {
+		p, r, _, _ := attached(t)
+		p.recorded(rmAsked)
+		p.recorded(rmDone)
+		p.settle(r)
+		if o := outcome(t, answering(r, rmReq, conversation.ApproveOnce())); !o.Closed || o.Unsure {
+			t.Errorf("outcome = %+v, want closed and not unsure", o)
+		}
+	})
+	t.Run("an unknown request", func(t *testing.T) {
+		p, r, _, _ := attached(t)
+		p.settle(r)
+		if o := outcome(t, answering(r, "nope", accept)); o.Closed || o.Unsure {
+			t.Errorf("outcome = %+v, want neither flag", o)
+		}
+	})
+	for _, c := range []struct {
+		name   string
+		reply  map[string]any
+		unsure bool
+	}{
+		{"a JSON-RPC error", map[string]any{"error": map[string]any{"code": -32601, "message": "Method not found"}}, false},
+		{"a reply with no success", map[string]any{"result": map[string]any{}}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, r, _, _ := attached(t)
+			p.recorded(colorAsked)
+			p.settle(r)
+			result := answering(r, colorReq, accept)
+			call := p.next("session.ui.handlePendingElicitation")
+			c.reply["jsonrpc"], c.reply["id"] = "2.0", call["id"]
+			p.send(c.reply)
+			if o := outcome(t, result); o.Closed || o.Unsure != c.unsure {
+				t.Errorf("outcome = %+v, want unsure %v and not closed", o, c.unsure)
+			}
+		})
+	}
+	t.Run("a connection that drops after the send", func(t *testing.T) {
+		p, r, _, _ := attached(t)
+		p.recorded(colorAsked)
+		p.settle(r)
+		result := answering(r, colorReq, accept)
+		p.next("session.ui.handlePendingElicitation")
+		p.conn.Close()
+		if o := outcome(t, result); o.Closed || !o.Unsure {
+			t.Errorf("outcome = %+v, want unsure", o)
+		}
+	})
+}

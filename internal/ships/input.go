@@ -629,7 +629,7 @@ func (s *Service) answerKeys(ctx context.Context, t target, session string, req 
 		asking = reason == "bell"
 	}
 	if t.harness == "copilot" && reason == "notification:elicitation_dialog" {
-		return "", nil, "that is a dialog Copilot raised itself, with no keys recorded: answer in the terminal"
+		return "", nil, "Copilot's elicitation dialog has no recorded keys: answer in the terminal"
 	}
 	if !asking {
 		return "", nil, t.what + " is no longer asking that"
@@ -820,6 +820,12 @@ func listedOption(f conversation.Field, fields map[string]json.RawMessage) (int,
 		if c.Value == v {
 			return i + 1, ""
 		}
+	}
+	switch {
+	case len([]rune(v)) > conversation.MaxOtherRunes:
+		return 0, "Other text takes at most " + strconv.Itoa(conversation.MaxOtherRunes) + " characters"
+	case cleanOther(v) == "":
+		return 0, "the choice needs a value"
 	}
 	return 0, ""
 }

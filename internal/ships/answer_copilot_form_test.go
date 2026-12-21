@@ -601,7 +601,25 @@ func TestFormAnswerClearsNeedsYouAndALostRaceUndoesTheStopMark(t *testing.T) {
 	if code, body := p.post(`{"card":"question","reason":"question","item":"q","stop_id":"` + id + `","fields":` + goodFields + `}`); code != http.StatusOK {
 		t.Fatalf("the retry = %d %s, want 200", code, body)
 	}
+	if got := p.option("state"); got == "needs_you" {
+		t.Errorf("state after the server took the answer = %q, want needs-you cleared", got)
+	}
 	if got := p.option("reason"); got == "question" {
 		t.Errorf("reason after the server took the answer = %q, want needs-you cleared", got)
+	}
+}
+
+func TestSingleChoiceBlankOrOverlongOtherTextIsRefusedEvenWithNoHandle(t *testing.T) {
+	t.Parallel()
+	for name, value := range map[string]string{"blank": `"  "`, "empty": `""`, "over the cap": `"` + strings.Repeat("x", 501) + `"`} {
+		t.Run(name, func(t *testing.T) {
+			p := newAnswerPane(t, "copilot", []conversation.Item{choiceItem("q")})
+			withServer(p, "", conversation.AnswerOutcome{Status: conversation.Answered})
+			p.needsYou("question")
+			if code, body := p.post(formBody("q", `{"color":`+value+`}`)); code != http.StatusBadRequest {
+				t.Errorf("%s Other text with no handle = %d %.120s, want 400", name, code, body)
+			}
+			p.wantNoKeys()
+		})
 	}
 }
