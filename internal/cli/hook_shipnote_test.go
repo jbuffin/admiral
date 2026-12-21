@@ -229,3 +229,12 @@ func TestHookAddsNoShipNoteToAClaudeChatsBrief(t *testing.T) {
 		t.Errorf("stdout = %q, want only the brief", out)
 	}
 }
+
+func TestHookTellsACodexOrCopilotShipToAskWithItsQuestionFormOrEndOnAPartialReport(t *testing.T) {
+	for _, h := range harnessNotes {
+		t.Run(h.name, func(t *testing.T) {
+			newHookShipRig(t)
+			wantAskThroughAChannelAdmiralSees(t, h.name+" ship", h.read(t, runHook(t, h.event)))
+		})
+	}
+}

@@ -320,3 +320,15 @@ func TestAnOriginThatCannotBeReadIsAnErrorWhileAMissingOneIsNone(t *testing.T) {
 		t.Error("originURL with an unreadable git config = nil error, want an error so the launch is refused")
 	}
 }
+
+func TestTheClosingStepsSayARunLeftWaitingOnTheEngineerReportsPartial(t *testing.T) {
+	t.Parallel()
+	for name, steps := range map[string]string{"GitHub": closingSteps, "local": localClosingSteps} {
+		if !strings.Contains(steps, "waiting on the engineer") {
+			t.Errorf("%s closing steps = %q, want them to speak of a run left waiting on the engineer", name, steps)
+		}
+		if n := strings.Count(steps, "partial"); n < 2 {
+			t.Errorf("%s closing steps = %q, want partial named for a run left waiting, besides the result list", name, steps)
+		}
+	}
+}
