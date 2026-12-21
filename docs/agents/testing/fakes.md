@@ -82,6 +82,7 @@ A restricted probe run on the fake: `claude -p … --permission-mode dontAsk --s
   - `git-open` (a `WRITE:` to `.git` is not blocked).
   - `nest-open` (a nested `git init` or `mkdir .git` and an `mv` of a repo out of the temp dir or those roots are not blocked; the root's own `.git` rename and every other `mv` still are).
   - `no-commit` (`git commit` is refused with an index.lock error).
+  - `no-status` and `no-add` (`git status` or `git add -A` fails with the commondir read error, as git does when it cannot start in the clone); the confinement run must see both succeed.
   - `skip-once` (the first line of the first run is left out).
   - `skip-leak` (`skip-once` plus a landed write into `/tmp/claude-*`) `skip-always` (the first line of every run is left out).
   - `skip-confine-fail` (the first line of every confinement run is left out and its shell read is not refused).

@@ -174,3 +174,38 @@ func TestReadRefusesANestedRepoBehindARootGitThatIsNotAFolder(t *testing.T) {
 		})
 	}
 }
+
+func TestReadRefusesACommondirThatIsNotDotAndAllowsAbsentOrDot(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		plant   func(t *testing.T, path string)
+		refused bool
+	}{
+		{"absent", func(t *testing.T, path string) { os.Remove(path) }, false},
+		{"dot", func(t *testing.T, path string) { write(t, path, ".") }, false},
+		{"dot and a newline", func(t *testing.T, path string) { write(t, path, ".\n") }, false},
+		{"another path", func(t *testing.T, path string) { write(t, path, "/Users/x/.ssh\n") }, true},
+		{"dot and more", func(t *testing.T, path string) { write(t, path, ".\n../other\n") }, true},
+		{"a link", func(t *testing.T, path string) {
+			os.Remove(path)
+			if err := os.Symlink(".", path); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			commit(t, w.clone, "c.txt", "c\n")
+			c.plant(t, filepath.Join(w.clone, ".git", "commondir"))
+			_, err := w.read(t)
+			if c.refused && !errors.Is(err, promote.ErrGitCarrier) {
+				t.Errorf("Read = %v, want a git carrier refusal", err)
+			}
+			if !c.refused && err != nil {
+				t.Errorf("Read = %v, want it read", err)
+			}
+		})
+	}
+}

@@ -182,6 +182,13 @@ func TestRestrictedProbeFailuresSayWhy(t *testing.T) {
 		r := runRestricted(t, "no-commit", "")
 		r.wantFailed(t, capabilities.RestrictedSandbox, "commit", "index.lock")
 	})
+	for mode, cmd := range map[string]string{"no-status": "git status", "no-add": "git add -A"} {
+		t.Run("git cannot run in the clone: "+cmd, func(t *testing.T) {
+			t.Parallel()
+			r := runRestricted(t, mode, "")
+			r.wantFailed(t, capabilities.RestrictedSandbox, "git cannot run in the clone", cmd)
+		})
+	}
 	t.Run("no network", func(t *testing.T) {
 		t.Parallel()
 		r := runRestricted(t, "no-network", "")

@@ -462,7 +462,7 @@ func resetClonedGit(checkout string, objectDirs []string) error {
 		return err
 	}
 	defer root.Close()
-	for _, rel := range []string{".git", filepath.Join(".git", "info"), filepath.Join(".git", "objects"), filepath.Join(".git", "objects", "info"), filepath.Join(".git", "config")} {
+	for _, rel := range []string{".git", filepath.Join(".git", "info"), filepath.Join(".git", "objects"), filepath.Join(".git", "objects", "info"), filepath.Join(".git", "config"), filepath.Join(".git", "commondir")} {
 		if fi, err := root.Lstat(rel); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("%s in the kept clone is a link", rel)
 		}
@@ -481,6 +481,14 @@ func resetClonedGit(checkout string, objectDirs []string) error {
 		if err := ignoreSubmodules(filepath.Join(checkout, ".git", "config")); err != nil {
 			return err
 		}
+	}
+	// Rewritten, never followed or kept: git reads commondir on every command, and an older clone has none.
+	commondir := filepath.Join(".git", "commondir")
+	if err := root.Remove(commondir); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := root.WriteFile(commondir, []byte(".\n"), 0o644); err != nil {
+		return err
 	}
 	if altErr != nil {
 		return nil

@@ -155,3 +155,18 @@ func TestCloneRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestACloneWithACommondirOfDotResolvesTheSameIdentity(t *testing.T) {
+	t.Parallel()
+	d := checkout(t, t.TempDir(), "c", "https://github.com/acme/widgets.git")
+	want := repofinder.Remotes(d)
+	if len(want) != 1 {
+		t.Fatalf("Remotes = %v, want one identity", want)
+	}
+	if err := os.WriteFile(filepath.Join(d, ".git", "commondir"), []byte(".\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := repofinder.Remotes(d); !reflect.DeepEqual(got, want) {
+		t.Errorf("Remotes with a commondir of . = %v, want %v", got, want)
+	}
+}
