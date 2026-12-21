@@ -167,3 +167,28 @@ export async function settled(page: { fleets: { loaded: { value: boolean }; acti
     await Promise.resolve();
   });
 }
+
+/** Takes one route's requests off the stub so a test answers each by hand, in the order they came, and sees what each carried. */
+export function byHand(server: ReturnType<typeof stubServer>, method: string, path: string) {
+  const inner = globalThis.fetch;
+  const pending: { answer: (r: Response) => void; fail: () => void }[] = [];
+  const bodies: unknown[] = [];
+  let answered = 0;
+  vi.stubGlobal('fetch', (input: string, init: RequestInit = {}) => {
+    const at = new URL(String(input), 'http://admiral.test').pathname;
+    if ((init.method ?? 'GET') !== method || at !== path) return inner(input, init);
+    server.sent.push(`${method} ${at}`);
+    bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
+    return new Promise<Response>((answer, reject) => pending.push({ answer, fail: () => reject(new TypeError('Failed to fetch')) }));
+  });
+  const next = async () => {
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(answered));
+    return pending[answered++];
+  };
+  return {
+    bodies,
+    asked: () => pending.length,
+    answer: async (status: number, body: unknown) => (await next()).answer(json(body, status)),
+    down: async () => (await next()).fail(),
+  };
+}

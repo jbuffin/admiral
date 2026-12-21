@@ -84,7 +84,7 @@ func fleetCalls() []fleetCall {
 
 		get("fleets/their-work/allow-rules"), post("fleets/their-work/allow-rules/remove"), post("fleets/their-work/allow-rules/skipped/remove"),
 		get("usage?fleet=their-work"),
-		get("harness-capabilities"),
+		get("harness-capabilities"), post("harness-capabilities/check"),
 	}
 }
 
@@ -366,6 +366,7 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 		{http.MethodPost, "fleets/w/worker-ships/stop", ""},
 		{http.MethodPost, "worker-ships/stop", ""},
 		{http.MethodPost, "launch-orders/commodore", `{}`},
+		{http.MethodPost, "harness-capabilities/check", `{"fleet":"w","harness":"claude"}`},
 	} {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {
 			t.Parallel()
@@ -374,6 +375,17 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 				t.Errorf("answered %d %.200s, want the station's 200", rec.Code, rec.Body)
 			}
 		})
+	}
+}
+
+// The peer's probe run outlasts the relay's wait, so the 504 is the relay's and the page repeats the call to join the run.
+func TestAProbeRunThatOutlastsTheSlowBudgetIsAGatewayTimeout(t *testing.T) {
+	t.Parallel()
+	b := hangs(t)
+	bd := newBoard(t, b, func(r *relay.Relay) { r.AnswerTimeout, r.Deadline = picked, expiresOnArrival(t, b) })
+	wantError(t, bd.send(t, http.MethodPost, fleetPath(bID, "harness-capabilities/check"), `{"fleet":"w","harness":"claude"}`), http.StatusGatewayTimeout)
+	if got := calledWith(t, b); got == nil || got.method != http.MethodPost || got.path != "/api/v1/harness-capabilities/check" {
+		t.Errorf("the station got %+v, want the probe run", got)
 	}
 }
 
