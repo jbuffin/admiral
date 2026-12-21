@@ -1212,6 +1212,12 @@ export const boatUIServerCalls = (a: Admiral, ship: LaunchedShip, name: string) 
   return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
 };
 
+/** The ship's fake ui-server's `ui-server-calls`, as `boatUIServerCalls` reads a boat's, plus `disconnect` when a connection that had resumed closes. */
+export const shipUIServerCalls = (a: Admiral, ship: LaunchedShip) => {
+  const f = join(a.home, 'rec', ship.session, 'ui-server-calls');
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
+};
+
 /** The params of each `session.ui.handlePendingElicitation` the ship's fake ui-server was sent, a JSON line each in `ui-server-answers.jsonl`. */
 export const shipUIServerAnswers = (a: Admiral, ship: LaunchedShip) => {
   const f = join(a.home, 'rec', ship.session, 'ui-server-answers.jsonl');

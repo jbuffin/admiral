@@ -1429,10 +1429,12 @@ EOF5
 			esac
 			[ -n "$COPILOT_HOME" ] || { echo "form cue: COPILOT_HOME is unset" | tee "$d/events-error" >&2; exit 1; }
 			mkdir -p "$COPILOT_HOME/session-state/$sid"
+			printf '%s' "$arg" | jq -e '.toolCallId and .message and .requestedSchema' >/dev/null || { echo "form cue: not {toolCallId, message, requestedSchema} JSON" | tee "$d/events-error" >&2; exit 1; }
+			# Copilot's recorded copy of the schema has no top-level type, unlike the one its ui-server holds.
 			printf '%s' "$arg" | jq -c '
 			  {type: "tool.execution_start", id: ("fake-form-start-" + .toolCallId), parentId: null, timestamp: (now | todate),
 			   data: {toolCallId: .toolCallId, toolName: "ask_user", turnId: "0",
-			          arguments: {message: .message, requestedSchema: .requestedSchema}}}' >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
+			          arguments: {message: .message, requestedSchema: (.requestedSchema | del(.type))}}}' >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
 			printf '%s' "$arg" >"$d/form.json.tmp" && mv "$d/form.json.tmp" "$d/form.json"
 			;;
 		prompted)

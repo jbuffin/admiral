@@ -4,7 +4,7 @@ import json, os, signal, socket, sys, threading, time
 
 port, d, parent = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 log = threading.Lock()
-resumed = {}  # connection -> [its write lock, its session id], for the connections that did session.resume
+resumed = {}  # connection -> (its write lock, its session id), for the connections that did session.resume
 pending = []  # forms the pane has raised and nobody has answered
 
 
@@ -64,20 +64,25 @@ def serve(conn):
                           "pendingUserInputRequests": []}
             elif method == "session.ui.handlePendingElicitation":
                 params = msg["params"]
-                with log, open(os.path.join(d, "ui-server-answers.jsonl"), "a") as out:
-                    out.write(json.dumps({"requestId": params["requestId"], "result": params["result"]}) + "\n")
-                pending[:] = [p for p in pending if p["requestId"] != params["requestId"]]
-                result = {"success": True}
+                with log:
+                    with open(os.path.join(d, "ui-server-answers.jsonl"), "a") as out:
+                        out.write(json.dumps({"requestId": params["requestId"], "result": params["result"]}) + "\n")
+                    # Only a pending id is answered, and the check and the removal are one step: the real server answers a lost race with success false.
+                    known = any(p["requestId"] == params["requestId"] for p in pending)
+                    pending[:] = [p for p in pending if p["requestId"] != params["requestId"]]
+                result = {"success": known}
             with log, open(os.path.join(d, "ui-server-calls"), "a") as out:
                 out.write(line + "\n")
             send(conn, lock, {"jsonrpc": "2.0", "id": msg["id"], "result": result})
-            if method == "session.ui.handlePendingElicitation":
+            if method == "session.ui.handlePendingElicitation" and known:
                 push(event("elicitation.completed", {"requestId": params["requestId"], "action": params["result"]["action"],
                                                      "content": params["result"].get("content")}))
     except (EOFError, OSError):
         pass
     finally:
-        resumed.pop(conn, None)
+        if resumed.pop(conn, None):
+            with log, open(os.path.join(d, "ui-server-calls"), "a") as out:
+                out.write("disconnect\n")
         conn.close()
 
 
