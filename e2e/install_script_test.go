@@ -397,8 +397,8 @@ func TestPackagingS3_LinuxWarnsWhenAppArmorStopsClaudesSandboxAndOnlyWarns(t *te
 		notWants  []string
 	}{
 		{name: "children denied under unpriv_bwrap", bwrap: bwrapBehavior{nested: nestedDenied, label: unprivLabel},
-			wants: []string{"bwrap-userns-restrict", "unpriv_bwrap", "sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap", "sudo systemctl reload apparmor",
-				"apparmor_parser -R", "any local program can then get a fully capable user namespace through bwrap"},
+			wants: []string{"bwrap-userns-restrict", "unpriv_bwrap", "sandbox-troubleshooting#add-an-apparmor-profile-for-bubblewrap",
+				"apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict), then install", "sudo apparmor_parser -r /etc/apparmor.d/bwrap)", "any local program can then get a fully capable user namespace through bwrap"},
 			notWants: []string{"sysctl", "uid map"}},
 		{name: "children denied without the profile named", bwrap: bwrapBehavior{nested: nestedDenied, label: plainLabel},
 			wants:    []string{"bubblewrap's children can't", `bwrap says "unshare: write failed /proc/self/uid_map: Operation not permitted"`, "sandbox-troubleshooting for what stops"},

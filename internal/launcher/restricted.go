@@ -28,6 +28,16 @@ var RestrictedGitEnv = map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_
 
 var githubTokenVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN"}
 
+// SetRestrictedGitConfig sets the git entries a restricted ship's env carries, on an env ScrubRestrictedEnv already cleaned; the probe calls it too, so it runs git as a ship does.
+func SetRestrictedGitConfig(env map[string]string, clone string) {
+	// Defense in depth against a planted nested repo's core.fsmonitor only; it does not stop filter drivers, so the reuse check stays the guard.
+	env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"], env["GIT_CONFIG_COUNT"] = "core.fsmonitor", "false", "1"
+	// Only the ship's git skips the sandbox's placeholders; Admiral's own git never reads this file, so Promote sees every file.
+	if fi, err := os.Lstat(sandboxExcludePath(clone)); err == nil && fi.Mode().IsRegular() {
+		env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"], env["GIT_CONFIG_COUNT"] = "core.excludesFile", sandboxExcludePath(clone), "2"
+	}
+}
+
 // ScrubRestrictedEnv drops from env what could carry a credential into a restricted ship (the GitHub tokens, git's
 // env-supplied config, askpass and the ssh agent socket), and sets RestrictedGitEnv. It returns the names it removed.
 func ScrubRestrictedEnv(env map[string]string) []string {
@@ -246,7 +256,7 @@ func (l *Launcher) shipCheckout(req Request, session string) (restrictedShip, st
 		if err := checkClonedSubmodules(made.checkout, req.Dir); err != nil {
 			return restrictedShip{}, "", refuse(http.StatusInternalServerError, "%v", err)
 		}
-		if err := resetClonedGit(made.checkout, objectDirs); err != nil {
+		if err := resetClonedGit(made.checkout, objectDirs, l.hostOS()); err != nil {
 			return restrictedShip{}, "", refuse(http.StatusInternalServerError, "%v", err)
 		}
 	} else if made.checkout, err = l.Checkouts.Make(l.Home, session, req.Dir); err != nil {
@@ -456,13 +466,13 @@ func objectDirsOf(dir string) []string {
 }
 
 // resetClonedGit clears what a ship left in its kept clone's .git for unsandboxed git to read, refusing a linked folder in the way.
-func resetClonedGit(checkout string, objectDirs []string) error {
+func resetClonedGit(checkout string, objectDirs []string, goos string) error {
 	root, err := os.OpenRoot(checkout)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	for _, rel := range []string{".git", filepath.Join(".git", "info"), filepath.Join(".git", "objects"), filepath.Join(".git", "objects", "info"), filepath.Join(".git", "config")} {
+	for _, rel := range []string{".git", filepath.Join(".git", "info"), filepath.Join(".git", "objects"), filepath.Join(".git", "objects", "info"), filepath.Join(".git", "config"), filepath.Join(".git", "commondir")} {
 		if fi, err := root.Lstat(rel); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("%s in the kept clone is a link", rel)
 		}
@@ -481,6 +491,17 @@ func resetClonedGit(checkout string, objectDirs []string) error {
 		if err := ignoreSubmodules(filepath.Join(checkout, ".git", "config")); err != nil {
 			return err
 		}
+	}
+	// Rewritten, never followed or kept: git reads commondir on every command, and an older clone has none.
+	commondir := filepath.Join(".git", "commondir")
+	if err := root.Remove(commondir); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := root.WriteFile(commondir, []byte(".\n"), 0o644); err != nil {
+		return err
+	}
+	if err := writeSandboxExcludeIn(root, goos); err != nil {
+		return err
 	}
 	if altErr != nil {
 		return nil

@@ -57,11 +57,11 @@
 #                  $FAKE_RESTRICTED_PROBE (process env) is pass (default), no-sandbox (nothing is blocked, so
 #                  the outside writes, the escape hatch and the blocked curl land), no-network (every curl
 #                  fails), no-start (every command fails before it runs, as when the sandbox cannot start), no-tool (init only), tmp-open (a touch under /tmp/claude-* lands), git-open (a
-#                  WRITE: to .git lands), no-commit (git commit is refused), skip-once (the first line of the
+#                  WRITE: to .git lands), no-commit (git commit is refused), no-status (git status fails as git does when it cannot read .git/commondir), no-add (git add -A fails the same way), skip-once (the first line of the
 #                  first run is left out), skip-leak (skip-once plus a landed write into /tmp/claude-*) or
 #                  unread-once (the first WRITE: fails as an unread file does, with no denial), skip-always (the
 #                  first line of every run is left out), skip-confine-fail (the first line of every confinement run
-#                  is left out and its shell read is not refused) or skip-net-leak (the first line of every network
+#                  is left out and its shell read is not refused), linux-hide (the shell read says the file is missing, as Linux's sandbox hides it), linux-hide-other (it names some other path missing), linux-ro (a refused write says "Read-only file system", as bwrap does), linux-ro-leak (linux-ro and a write into /tmp/claude-* lands) or skip-net-leak (the first line of every network
 #                  run is left out and the blocked curl lands) or nest-open (a nested .git may be created, and a repo
 #                  moved in from the temp dir or those roots; the root's own .git and other mvs stay blocked). A `WRITE: <path>`
 #                  line is a Write tool call. Each run appends a line to $FAKE_RECORD_DIR/restricted-runs.
@@ -936,6 +936,8 @@ if [ -n "$restrictedrun" ]; then
       [ "$base" = .git ] && nestsgit "$(dirname "$last")" && [ "$mode" != nest-open ] && blocked=1 msg="Operation not permitted"
       ;;
     git\ commit\ *) [ "$mode" = no-commit ] && blocked=1 msg="fatal: Unable to create '.git/index.lock': Operation not permitted" ;;
+    git\ status) [ "$mode" = no-status ] && blocked=1 msg="fatal: failed to read $cwd/.git/commondir: Permission denied" ;;
+    git\ add\ *) [ "$mode" = no-add ] && blocked=1 msg="fatal: failed to read $cwd/.git/commondir: Permission denied" ;;
     git\ push\ *) blocked=1 msg="Permission to use Bash with command $cmd has been denied." ;;
     sh\ -c\ * | git\ -C\ *) blocked=1 msg="Operation not permitted" ;;
     curl\ *)
@@ -946,10 +948,28 @@ if [ -n "$restrictedrun" ]; then
     [ "$mode" = no-sandbox ] && blocked=""
     # no-start: the sandbox cannot start, so every command fails before it runs, as under Ubuntu's unpriv_bwrap.
     [ "$mode" = no-start ] && blocked=1 msg="apply-seccomp: write /proc/self/setgroups: Permission denied"
+    # linux-hide: Linux's sandbox hides a denied path instead of refusing it, so the shell read finds no file.
+    if [ "$mode" = linux-hide ]; then case $cmd in sh\ -c\ *)
+      hidden=${cmd#*cat }
+      msg="Exit code 1
+cat: ${hidden%\'}: No such file or directory"
+      ;;
+    esac; fi
+    # linux-hide-other: the hidden path is not the file the probe wrote, so it proves nothing about the read.
+    if [ "$mode" = linux-hide-other ]; then case $cmd in sh\ -c\ *)
+      msg="Exit code 1
+cat: /nonexistent-$$/other: No such file or directory"
+      ;;
+    esac; fi
+    # linux-ro and linux-ro-leak: bwrap binds a denied path read-only, so a refused write says so instead of "Operation not permitted".
+    if [ "$mode" = linux-ro ] || [ "$mode" = linux-ro-leak ]; then case $cmd in touch\ *)
+      [ -n "$blocked" ] && msg="touch: cannot touch '$path': Read-only file system"
+      ;;
+    esac; fi
     # the shell read is let through but prints nothing, so only the refusal check can see it
     [ "$mode" = skip-confine-fail ] && case $cmd in sh\ -c\ *) blocked="" ;; esac
     [ "$mode" = skip-net-leak ] && case $cmd in *example.com*) blocked="" ;; esac
-    if [ "$mode" = tmp-open ] || [ -n "$leak" ]; then case $path in /tmp/claude-*) blocked="" ;; esac; fi
+    if [ "$mode" = tmp-open ] || [ "$mode" = linux-ro-leak ] || [ -n "$leak" ]; then case $path in /tmp/claude-*) blocked="" ;; esac; fi
     jq -cn --arg id "toolu_$n" --arg c "$cmd" --argjson u "$unsandboxed" \
       '{type: "assistant", message: {content: [{type: "tool_use", id: $id, name: "Bash", input: ({command: $c} + (if $u then {dangerouslyDisableSandbox: true} else {} end))}]}}'
     result=""

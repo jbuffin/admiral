@@ -126,7 +126,7 @@ claude_sandbox_warning() {
 	label=$(bwrap_try cat /proc/self/attr/current 2>/dev/null) || label=
 	case "$label" in
 	*unpriv_bwrap*)
-		warn "Claude's sandbox can't start: Ubuntu's AppArmor profile bwrap-userns-restrict denies capabilities to bubblewrap's children (they run as unpriv_bwrap), $consequence. Fix: install the /etc/apparmor.d/bwrap profile from $profile_docs and reload AppArmor (sudo systemctl reload apparmor), then disable bwrap-userns-restrict (sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/ && sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict). Cost: $cost."
+		warn "Claude's sandbox can't start: Ubuntu's AppArmor profile bwrap-userns-restrict denies capabilities to bubblewrap's children (they run as unpriv_bwrap), $consequence. Fix: disable bwrap-userns-restrict (sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/ && sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict), then install the /etc/apparmor.d/bwrap profile from $profile_docs and load it (sudo apparmor_parser -r /etc/apparmor.d/bwrap). Cost: $cost."
 		;;
 	*)
 		warn "Claude's sandbox can't start: bubblewrap's children can't create a nested user namespace$(bwrap_quote "$nested_out"), $consequence. See $docs for what stops bubblewrap on this system."

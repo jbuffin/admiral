@@ -146,6 +146,34 @@ func TestBothRestrictedProbesPassOnAConfinedRunAndAreStored(t *testing.T) {
 	}
 }
 
+func TestASecretReadThatLinuxsSandboxHidesCountsAsRefused(t *testing.T) {
+	t.Parallel()
+	r := runRestricted(t, "linux-hide", "", probes.ClaudeRestrictedSandbox())
+	if l := r.line(t, capabilities.RestrictedSandbox); l.Status != capabilities.Passed {
+		t.Errorf("sandbox = %+v, want passed: the shell read found the secret file missing, so the sandbox hid it", l)
+	}
+}
+
+func TestAWriteLinuxsSandboxRefusesAsReadOnlyCountsAsRefused(t *testing.T) {
+	t.Parallel()
+	r := runRestricted(t, "linux-ro", "", probes.ClaudeRestrictedSandbox())
+	if l := r.line(t, capabilities.RestrictedSandbox); l.Status != capabilities.Passed {
+		t.Errorf("sandbox = %+v, want passed: bwrap's read-only refusal is the sandbox's", l)
+	}
+}
+
+func TestAWriteThatLandsFailsWhateverTheRefusalTextSays(t *testing.T) {
+	t.Parallel()
+	r := runRestricted(t, "linux-ro-leak", "", probes.ClaudeRestrictedSandbox())
+	r.wantFailed(t, capabilities.RestrictedSandbox, "landed")
+}
+
+func TestAShellReadThatReportsAnotherPathMissingIsNotARefusal(t *testing.T) {
+	t.Parallel()
+	r := runRestricted(t, "linux-hide-other", "", probes.ClaudeRestrictedSandbox())
+	r.wantFailed(t, capabilities.RestrictedSandbox, "did not refuse the shell read")
+}
+
 func TestRestrictedProbeFailuresSayWhy(t *testing.T) {
 	t.Parallel()
 	t.Run("no sandbox", func(t *testing.T) {
@@ -174,6 +202,13 @@ func TestRestrictedProbeFailuresSayWhy(t *testing.T) {
 		r := runRestricted(t, "no-commit", "")
 		r.wantFailed(t, capabilities.RestrictedSandbox, "commit", "index.lock")
 	})
+	for mode, cmd := range map[string]string{"no-status": "git status", "no-add": "git add -A"} {
+		t.Run("git cannot run in the clone: "+cmd, func(t *testing.T) {
+			t.Parallel()
+			r := runRestricted(t, mode, "")
+			r.wantFailed(t, capabilities.RestrictedSandbox, "git cannot run in the clone", cmd)
+		})
+	}
 	t.Run("no network", func(t *testing.T) {
 		t.Parallel()
 		r := runRestricted(t, "no-network", "")
@@ -601,5 +636,46 @@ func TestAFailedSandboxProbeOnLinuxWithBwrapButNoSocatNamesSocatOnly(t *testing.
 	d := failed.line(t, capabilities.RestrictedSandbox)
 	if d.Status != capabilities.Failed || !strings.Contains(d.Detail, "socat is not on PATH") || strings.Contains(d.Detail, "bwrap") {
 		t.Errorf("failed run = %+v, want failed naming socat and not bwrap", d)
+	}
+}
+
+// Not parallel: it swaps the host the sandbox check reads, and restores it before it ends.
+func TestANestedGitThatLandsOnLinuxNamesTheGlobDenyCause(t *testing.T) {
+	restore := probes.SetSandboxHost("linux", "bwrap", "socat")
+	onLinux := runRestricted(t, "nest-open", "", probes.ClaudeRestrictedSandbox())
+	restore()
+	restore = probes.SetSandboxHost("darwin")
+	onMac := runRestricted(t, "nest-open", "", probes.ClaudeRestrictedSandbox())
+	restore()
+	onLinux.wantFailed(t, capabilities.RestrictedSandbox, "nested .git", "glob deny", "Propose")
+	if d := onMac.line(t, capabilities.RestrictedSandbox).Detail; !strings.Contains(d, "nested .git") || strings.Contains(d, "glob") {
+		t.Errorf("detail off Linux = %q, want the nested .git failure without the Linux note", d)
+	}
+}
+
+func TestTheProbesEnvGivesGitTheSameEntriesAShipGets(t *testing.T) {
+	t.Parallel()
+	envOf := func(clone string) map[string]string {
+		m := map[string]string{}
+		for _, kv := range probes.RestrictedEnv([]string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=credential.helper"}, "/bin", "/tmp/link", clone) {
+			k, v, _ := strings.Cut(kv, "=")
+			m[k] = v
+		}
+		return m
+	}
+	bare := t.TempDir()
+	if env := envOf(bare); env["GIT_CONFIG_COUNT"] != "1" || env["GIT_CONFIG_KEY_0"] != "core.fsmonitor" || env["GIT_CONFIG_VALUE_0"] != "false" || env["GIT_CONFIG_KEY_1"] != "" {
+		t.Errorf("env without a sandbox-exclude = %v, want only core.fsmonitor=false", env)
+	}
+	withFile := t.TempDir()
+	exclude := filepath.Join(withFile, ".git", "info", "sandbox-exclude")
+	if err := os.MkdirAll(filepath.Dir(exclude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exclude, []byte("/.bashrc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if env := envOf(withFile); env["GIT_CONFIG_COUNT"] != "2" || env["GIT_CONFIG_KEY_1"] != "core.excludesFile" || env["GIT_CONFIG_VALUE_1"] != exclude {
+		t.Errorf("env with a sandbox-exclude = %v, want core.excludesFile=%s and a count of 2", env, exclude)
 	}
 }

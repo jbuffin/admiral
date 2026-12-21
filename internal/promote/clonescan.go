@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -36,6 +37,9 @@ func Carrier(reason, path string) error {
 // would treat as a nested repository or submodule, and a root .git that is not a real folder. Names match case-insensitively
 // because a checkout can sit on a case-folding disk; only the exact root .git folder is skipped.
 func ScanTree(clone string) error {
+	if err := checkCommondir(clone); err != nil {
+		return err
+	}
 	return filepath.WalkDir(clone, func(path string, d fs.DirEntry, err error) error {
 		rel, relErr := filepath.Rel(clone, path)
 		if relErr != nil {
@@ -64,6 +68,27 @@ func ScanTree(clone string) error {
 		}
 		return nil
 	})
+}
+
+// checkCommondir refuses a commondir other than "." (one trailing newline allowed); git follows it out of the clone. Absent is
+// allowed, as older clones have none.
+func checkCommondir(clone string) error {
+	if root, err := os.Lstat(filepath.Join(clone, ".git")); err != nil || !root.IsDir() {
+		return nil // the walk refuses a root .git that is not a folder
+	}
+	path := filepath.Join(clone, ".git", "commondir")
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !fi.Mode().IsRegular() {
+		return Carrier("a commondir that is not a plain file", ".git/commondir")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || (string(b) != "." && string(b) != ".\n") {
+		return Carrier("a commondir that is not .", ".git/commondir")
+	}
+	return nil
 }
 
 // CheckModes refuses a listing from ls-files -s -z or ls-tree -r -z with an entry whose mode is not a plain file or a symlink.

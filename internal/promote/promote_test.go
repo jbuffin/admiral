@@ -345,3 +345,22 @@ func TestVerifyRunsTheSameRefusalsAndReturnsTheMergeBase(t *testing.T) {
 		t.Errorf("Verify = %q, %v; want base %s and ErrHarness", base, err, w.b)
 	}
 }
+
+func TestAnUntrackedFileAtAPathLinuxsSandboxPlaceholdsIsCarriedByPromote(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	commit(t, dir, "a.txt", "a\n")
+	clone, err := launcher.GitCheckouts{GOOS: "linux"}.Make(t.TempDir(), session, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(clone, ".vscode", "settings.json"), "{}\n")
+	got, err := promote.Read(context.Background(), dir, clone, "admiral/"+session)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if !strings.Contains(got.Patch, ".vscode/settings.json") {
+		t.Errorf("Patch = %q, want it to carry the untracked .vscode/settings.json", got.Patch)
+	}
+}
