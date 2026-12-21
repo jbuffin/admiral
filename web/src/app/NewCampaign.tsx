@@ -7,7 +7,8 @@ import { openCampaign } from './campaignsLink';
 import { capabilitiesLoadedOf, capabilitiesOf, loadCapabilities } from './capabilities';
 import type { DraftingPick } from './draftingPick';
 import { draftingOff, MAX_PROSE_RUNES } from './filing';
-import type { LocalFleet } from './fleetAddress';
+import { fleetRef, type FleetAddress, type LocalFleet } from './fleetAddress';
+import { otherStation } from './shipAddress';
 import { CheckoutSelect, cap, DockPicker } from './LaunchPickers';
 import { accountForHost, type CreateBody, initialProject, projectChoices, safeHref, sourceHost, textCampaignNote, type Project } from './makeCampaign';
 import { runes } from './standingOrders';
@@ -219,7 +220,7 @@ export interface Filed {
 }
 
 interface ConfirmProps {
-  fleet: string;
+  fleet: FleetAddress;
   start: Confirmed;
   /** The parent issue a failed create already filed; kept above the step so a return to it can't file a second. */
   filed: Filed | null;
@@ -274,14 +275,14 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [repos, sources] = await Promise.all([fetchFleetRepos({ key: fleet }), fetchSources()]);
+      const [repos, sources] = await Promise.all([fetchFleetRepos(fleet), fetchSources(otherStation(fleet))]);
       if (!repos.ok) return live && setLoadError(repos.error);
       if (!sources.ok) return live && setLoadError(sources.error);
-      const github = sources.data.filter((s) => s.fleet === fleet && s.plugin === 'github');
+      const github = sources.data.filter((s) => s.fleet === fleet.key && s.plugin === 'github');
       const settled = await Promise.all(
         github.map(async (s) => ({
           key: s.key,
-          r: await fetchSettings({ key: s.key }),
+          r: await fetchSettings({ station: otherStation(fleet), key: s.key }),
         })),
       );
       if (!live) return;
@@ -297,7 +298,7 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
     return () => {
       live = false;
     };
-  }, [fleet]);
+  }, [fleetRef(fleet)]);
 
   const project = loaded?.projects.find((p) => p.id === repoId);
   const account = project && loaded ? accountForHost(loaded.accounts, project.host)?.account : undefined;
@@ -307,7 +308,7 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
     setCreating(true);
     onBusy(true);
     setError('');
-    const create: CreateBody = { repo: project.repo, host: project.host, fleet, title, body, issues: [] };
+    const create: CreateBody = { repo: project.repo, host: project.host, fleet: fleet.key, title, body, issues: [] };
     const r = onCreate ? await onCreate({ repo: project.repo, title, body }) : await createCampaign<Campaign>(create);
     if (!alive.current) return;
     onBusy(false);

@@ -3,7 +3,7 @@ import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, updateStateWords } from './crew';
 import { ConnectGitHubLink, noScan, type Scan, scanLine, stationOf, UnpublishConfirm, type SharingView } from './CrewShare';
-import { localFleet, type FleetAddress } from './fleetAddress';
+import { type FleetAddress } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { MarkdownView } from './MarkdownView';
 
@@ -55,7 +55,6 @@ export function ScanNote({ scan }: { scan: Scan }) {
 /** Previews a shared member by ref or URL, imports it, and manages the repos the fleet imports from. */
 export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAddress; harness: string; reload: () => Promise<void>; onClose: () => void }) {
   const id = useId();
-  const own = localFleet(fleet);
   const station = stationOf(fleet);
   const [view, setView] = useState<Sharing | null>(null);
   const [sources, setSources] = useState<string[]>([]);
@@ -155,7 +154,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
     <section class="crew-import" aria-label="Import">
       {view && !view.connected ? (
         <p class="note">
-          Connect GitHub (github.com) for this fleet first. {own ? <ConnectGitHubLink fleet={own} /> : null}
+          Connect GitHub (github.com) for this fleet first. <ConnectGitHubLink fleet={fleet} />
         </p>
       ) : (
         <>
