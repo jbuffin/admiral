@@ -39,6 +39,10 @@ func Match(rules []Rule, permissionRequest, promptRequest, approvalPolicy json.R
 		Commands []struct {
 			Identifier string `json:"identifier"`
 		} `json:"commands"`
+		Segments []struct {
+			Identifier string `json:"identifier"`
+			Unbound    *bool  `json:"hasUnboundExecutableContent"`
+		} `json:"commandSegments"`
 		Redirects    *bool             `json:"hasWriteFileRedirection"`
 		ParseErrors  *bool             `json:"hasParseErrors"`
 		PossibleURLs []json.RawMessage `json:"possibleUrls"`
@@ -60,8 +64,13 @@ func Match(rules []Rule, permissionRequest, promptRequest, approvalPolicy json.R
 	switch {
 	case req.Kind == "shell" && prompt.Kind == "commands":
 		// A request that leaves either flag out is one Admiral can't vouch for.
-		if req.Redirects == nil || *req.Redirects || req.ParseErrors == nil || *req.ParseErrors || len(req.PossibleURLs) > 0 || len(req.Commands) == 0 {
+		if req.Redirects == nil || *req.Redirects || req.ParseErrors == nil || *req.ParseErrors || len(req.PossibleURLs) > 0 || len(req.Commands) == 0 || len(req.Segments) == 0 {
 			return "", false
+		}
+		for _, seg := range req.Segments {
+			if seg.Unbound == nil || *seg.Unbound {
+				return "", false
+			}
 		}
 		for _, c := range req.Commands {
 			if !has("shell("+c.Identifier+")") || refuseIdentifier(c.Identifier, at) != "" {

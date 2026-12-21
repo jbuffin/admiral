@@ -16,16 +16,22 @@ type copilotPrompt struct {
 
 // shellPrompt is the pair of requests Copilot sends for a command with these identifiers, under these rules.
 func shellPrompt(rules []string, identifiers ...string) *copilotPrompt {
-	commands := []map[string]any{}
+	commands, segments := []map[string]any{}, []map[string]any{}
 	for _, id := range identifiers {
 		commands = append(commands, map[string]any{"identifier": id, "readOnly": false})
+		segments = append(segments, segment(id, id))
 	}
 	return &copilotPrompt{
 		rules: rules,
-		permission: map[string]any{"kind": "shell", "toolCallId": "t", "commands": commands, "hasParseErrors": false,
+		permission: map[string]any{"kind": "shell", "toolCallId": "t", "commands": commands, "commandSegments": segments, "hasParseErrors": false,
 			"hasWriteFileRedirection": false, "possibleUrls": []any{}},
 		prompt: map[string]any{"kind": "commands", "commandIdentifiers": identifiers, "toolCallId": "t"},
 	}
+}
+
+// segment is one command of a shell prompt, as the server splits it.
+func segment(identifier, text string) map[string]any {
+	return map[string]any{"identifier": identifier, "fullCommandText": text, "hasUnboundExecutableContent": false}
 }
 
 func writePrompt(rule, fileName string) *copilotPrompt {
@@ -56,11 +62,22 @@ func (p *copilotPrompt) match(t *testing.T) (string, bool) {
 }
 
 func TestARuleMatchesEveryCommandIdentifierByItsExactName(t *testing.T) {
+	// the shell request in the shape captured from a running Copilot
+	captured := shellPrompt([]string{"shell(make)"}, "make")
+	captured.permission = map[string]any{}
+	if err := json.Unmarshal([]byte(`{"kind":"shell","toolCallId":"t","fullCommandText":"make u3-final","shellType":"bash",
+		"commands":[{"identifier":"make","readOnly":false,"allowMatchIdentifier":null}],"hasParseErrors":false,
+		"commandSegments":[{"identifier":"make","fullCommandText":"make u3-final","allowMatchIdentifier":null,
+		"staticTokens":["make","u3-final"],"hasUnboundExecutableContent":false,"workingDirectory":"/tmp/work"}],
+		"possiblePaths":["u3-final"],"hasWriteFileRedirection":false,"possibleUrls":[]}`), &captured.permission); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		name string
 		p    *copilotPrompt
 		want string // empty when more than one rule covers the prompt, so none is the one
 	}{
+		{"a captured request", captured, "shell(make)"},
 		{"one command", shellPrompt([]string{"shell(make)"}, "make"), "shell(make)"},
 		{"a subcommand identifier", shellPrompt([]string{"shell(go test)"}, "go test"), "shell(go test)"},
 		{"each command under its own rule", shellPrompt([]string{"shell(make)", "shell(go test)"}, "go test", "make"), ""},
@@ -95,6 +112,12 @@ func TestAPromptNoRuleCoversIsLeftToThePerson(t *testing.T) {
 		{"the identifier only starts with the rule's letters", identifiers("makefoo")},
 		{"one identifier of two has no rule", identifiers("make", "go test")},
 		{"no identifier", identifiers()},
+		{"no command segments", permission("commandSegments", nil)},
+		{"an empty list of segments", permission("commandSegments", []any{})},
+		{"a segment with unbound executable content", permission("commandSegments",
+			[]any{segment("make", "make"), map[string]any{"identifier": "make", "fullCommandText": "make", "hasUnboundExecutableContent": true}})},
+		{"a segment that doesn't say whether it has unbound content", permission("commandSegments",
+			[]any{map[string]any{"identifier": "make", "fullCommandText": "make"}})},
 		{"a redirection into a file", permission("hasWriteFileRedirection", true)},
 		{"the command did not parse", permission("hasParseErrors", true)},
 		{"the command names a URL", permission("possibleUrls", []any{map[string]any{"url": "https://example.com"}})},

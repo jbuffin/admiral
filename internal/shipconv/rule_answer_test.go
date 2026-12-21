@@ -119,11 +119,13 @@ func (p *wirePeer) asks(requestID string, change map[string]any, identifiers ...
 
 // asksWith is asks with more fields on the event itself.
 func (p *wirePeer) asksWith(requestID string, change, event map[string]any, identifiers ...string) {
-	commands := []map[string]any{}
+	commands, segments := []map[string]any{}, []map[string]any{}
 	for _, id := range identifiers {
 		commands = append(commands, map[string]any{"identifier": id, "readOnly": false})
+		segments = append(segments, map[string]any{"identifier": id, "fullCommandText": id, "hasUnboundExecutableContent": false})
 	}
-	request := map[string]any{"kind": "shell", "toolCallId": callOf(requestID), "commands": commands, "hasParseErrors": false,
+	request := map[string]any{"kind": "shell", "toolCallId": callOf(requestID), "commands": commands,
+		"commandSegments": segments, "hasParseErrors": false,
 		"hasWriteFileRedirection": false, "possibleUrls": []any{}}
 	maps.Copy(request, change)
 	data := map[string]any{"requestId": requestID, "permissionRequest": request, "promptRequest": commandsPrompt(requestID, identifiers)}
