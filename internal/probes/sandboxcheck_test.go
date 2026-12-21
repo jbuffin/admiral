@@ -86,7 +86,7 @@ func TestTheClaudeSandboxWarningFollowsWhatTheChecksShow(t *testing.T) {
 		{name: "children denied under unpriv_bwrap", goos: "linux", onPath: []string{"bwrap", "unshare"},
 			box: boxRunner{nestedErr: denied, nestedOut: nestedDenied, label: "bwrap//&unpriv_bwrap (enforce)"},
 			wants: []string{"Claude's sandbox can't start", "bwrap-userns-restrict", "unpriv_bwrap", "restricted ships", "probes fail", profileDocs,
-				"sudo systemctl reload apparmor", "/etc/apparmor.d/disable/", "apparmor_parser -R",
+				"/etc/apparmor.d/disable/", "apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict), then install", "sudo apparmor_parser -r /etc/apparmor.d/bwrap)",
 				"any local program can then get a fully capable user namespace through bwrap", "the kernel attack surface"},
 			notWants: []string{"allowAllUnixSockets", "uid map", "sysctl"}},
 		{name: "children denied without the profile named", goos: "linux", onPath: []string{"bwrap", "unshare"},

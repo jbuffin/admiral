@@ -120,9 +120,10 @@ func SandboxFaultFor(goos string, lookPath func(string) (string, error), run San
 		return unexplained("bubblewrap's children can't create a nested user namespace" + quoted(nestedOut))
 	}
 	return SandboxFault{cause: "Ubuntu's AppArmor profile bwrap-userns-restrict denies capabilities to bubblewrap's children (they run as unpriv_bwrap)",
-		advice: "Fix: install the /etc/apparmor.d/bwrap profile from " + appArmorProfileDocs + " and reload AppArmor (sudo systemctl reload apparmor), " +
-			"then disable bwrap-userns-restrict (sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/ && " +
-			"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict). Cost: " + profileCost + "."}
+		// Both files name their profile bwrap, so removing the old one after loading the new one unloads both.
+		advice: "Fix: disable bwrap-userns-restrict (sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/ && " +
+			"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict), then install the /etc/apparmor.d/bwrap profile from " +
+			appArmorProfileDocs + " and load it (sudo apparmor_parser -r /etc/apparmor.d/bwrap). Cost: " + profileCost + "."}
 }
 
 // unexplained is a failure with no sign of AppArmor in it: bwrap's own words and the page that lists the causes, and no fix that weakens the machine.
