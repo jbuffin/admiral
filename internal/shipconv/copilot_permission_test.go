@@ -355,3 +355,17 @@ func TestAPromptThatLostTheRaceToTheTerminalIsReportedAsAnsweredThere(t *testing
 
 	wantTerminalCall(t, ch)
 }
+
+func TestATerminalAnswerLeavesTheStopWhileAnotherPermissionPromptIsOpen(t *testing.T) {
+	s, ch := openWithHook(t)
+	s.peer.permissionEvent("permission.requested", "req-1", "tc-1")
+	s.peer.permissionEvent("permission.requested", "req-2", "tc-2")
+	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
+	s.peer.settle(s.sub, "first")
+	wantNoMoreTerminalCalls(t, ch)
+
+	s.peer.permissionEvent("permission.completed", "req-2", "tc-2")
+	wantTerminalCall(t, ch)
+	s.peer.settle(s.sub, "second")
+	wantNoMoreTerminalCalls(t, ch)
+}
