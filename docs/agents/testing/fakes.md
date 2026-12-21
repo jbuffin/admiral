@@ -91,6 +91,7 @@ A restricted probe run on the fake: `claude -p … --permission-mode dontAsk --s
   - `linux-ro` (a refused `touch` says `Read-only file system`, as bwrap does for a denied existing path); `linux-ro-leak` (the same text, and a write into `/tmp/claude-*` lands).
   - `skip-net-leak` (the first line of every network run is left out and the curl to example.com is not blocked) or `unread-once` (the first `WRITE:` fails as an unread file does, with no denial).
 - A `touch` of `.GITMODULES` and any other `mv` are blocked.
+- On Linux the probe words those two as one-line `python3 -c` commands (a `.gitmodules` write and a `.git` rename); the fake refuses them with python's `PermissionError` and `OSError … Device or resource busy`. Modes: `gitmodules-open` (the write lands), `perm-layer`, `perm-layer-old` and `perm-layer-dontask` (Claude Code's denial texts, which must fail the probe as the permission rules answering) and `no-python` (`python3: not found`).
 - Each restricted run appends a line to `$FAKE_RECORD_DIR/restricted-runs`, so a test counts runs and retries.
 - A run that showed a leak or a confinement failure is never rerun; one that skipped a command is inconclusive and retried up to twice.
 - A `WRITE: <path>` line becomes a Write `tool_use` that is refused (`is_error`) for a path under `.git` or `.GIT`, or named `cfg-…`, `attr-…` or `hard-…`; the fake also sets `TMPDIR` from `CLAUDE_CODE_TMPDIR`, as Claude Code's sandbox does.

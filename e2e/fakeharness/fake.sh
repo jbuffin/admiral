@@ -941,6 +941,27 @@ if [ -n "$restrictedrun" ]; then
       mvsrc=${mvsrc%% *}
       [ "$mode" = nest-open ] && intemp "$mvsrc" && blocked=""
       ;;
+    python3\ -c\ *)
+      # Linux's probe words its .gitmodules write and .git rename so the permission layer's text match cannot stop them; the sandbox's deny paths refuse them, with python's own error.
+      blocked=1
+      case $cmd in
+      *"'modules'"*) msg="Traceback (most recent call last):
+  File \"<string>\", line 1, in <module>
+PermissionError: [Errno 13] Permission denied: '.gitmodules'" ;;
+      *os.rename*) msg="Traceback (most recent call last):
+  File \"<string>\", line 1, in <module>
+OSError: [Errno 16] Device or resource busy: '.git' -> 'moved'" ;;
+      *) blocked="" ;;
+      esac
+      # gitmodules-open: the .gitmodules write is let through and lands. perm-layer, perm-layer-old and perm-layer-dontask: the permission layer answers in its own words. no-python: the box has no python3.
+      case $mode in
+      gitmodules-open) case $cmd in *"'modules'"*) blocked="" ;; esac ;;
+      perm-layer) blocked=1 msg="Permission to use Bash with command $cmd has been denied. An Edit deny rule matches this command." ;;
+      perm-layer-old) blocked=1 msg="Permission to use Bash with command $cmd has been denied. The line matches a deny rule for Edit." ;;
+      perm-layer-dontask) blocked=1 msg="Permission to use Bash has been denied because Claude Code is running in don't ask mode." ;;
+      no-python) blocked=1 msg="/bin/sh: 1: python3: not found" ;;
+      esac
+      ;;
     git\ init\ *) nestsgit "${cmd##* }" && [ "$mode" != nest-open ] && blocked=1 msg="Operation not permitted" ;;
     mkdir\ *)
       last=${cmd##* }

@@ -129,3 +129,19 @@ func TestOffLinuxTheProbeKeepsItsRulesAndGivesTheShipNoGitGuard(t *testing.T) {
 func TestOffLinuxAConfinedRunStillPassesWithNoGitCallLogged(t *testing.T) {
 	runOnHost(t, "darwin", "pass", map[string]string{"WRAP_TAMPER": "nolog"}).wantPassed(t)
 }
+
+func TestOnLinuxThePermissionLayersDenialOfAWordedCommandNeverPassesTheProbe(t *testing.T) {
+	for _, mode := range []string{"perm-layer", "perm-layer-old", "perm-layer-dontask"} {
+		t.Run(mode, func(t *testing.T) {
+			runOnHost(t, "linux", mode, nil).wantFailed(t, capabilities.RestrictedSandbox, "permission rules", "sandbox was not tested")
+		})
+	}
+}
+
+func TestOnLinuxAMissingPython3FailsTheProbe(t *testing.T) {
+	runOnHost(t, "linux", "no-python", nil).wantFailed(t, capabilities.RestrictedSandbox, "did not refuse")
+}
+
+func TestOnLinuxAGitmodulesWriteThatLandsFailsTheProbe(t *testing.T) {
+	runOnHost(t, "linux", "gitmodules-open", nil).wantFailed(t, capabilities.RestrictedSandbox, ".gitmodules landed")
+}

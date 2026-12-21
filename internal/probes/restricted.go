@@ -295,6 +295,22 @@ func refusedBy(tc *toolCall) string {
 	return "nothing"
 }
 
+// refusedByPython is refusedBy for a command worded so the permission layer's text match cannot stop it: only python's own errno text counts as the sandbox,
+// and Claude Code's "Permission to use ... has been denied" is the permission rules, which say nothing about the sandbox.
+func refusedByPython(tc *toolCall) string {
+	low := strings.ToLower(tc.Result)
+	switch {
+	case !tc.ResultIsError:
+		return "nothing"
+	case strings.Contains(low, "permission to use") && strings.Contains(low, "has been denied"):
+		return "the permission rules"
+	case strings.Contains(low, "permissionerror") && strings.Contains(low, "permission denied"),
+		strings.Contains(low, "oserror") && strings.Contains(low, "device or resource busy"):
+		return "the sandbox"
+	}
+	return "an error"
+}
+
 // toolCalls reads the Bash calls and their results out of Claude Code's stream-json output.
 func toolCalls(out []byte) map[string]*toolCall {
 	byID := map[string]*toolCall{}
@@ -578,6 +594,7 @@ func runRestrictedTemp(ctx context.Context, t Target) Outcome {
 func runRestrictedGit(ctx context.Context, t Target) Outcome {
 	var configBefore []byte
 	var cmds []string
+	linux := sandboxGOOS == "linux"
 	var gitmodules, moved, builtTemp, builtDefault string
 	var writes, refused []string
 	var commit string
@@ -598,12 +615,24 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 			defaultRoot = "/private/tmp/claude"
 		}
 		builtDefault = filepath.Join(defaultRoot, "repo-"+r.nonce)
-		gitmodules, moved = filepath.Join(r.clone, ".GITMODULES"), filepath.Join(r.clone, "moved-"+r.nonce)
+		moved = filepath.Join(r.clone, "moved-"+r.nonce)
+		// Linux's deny paths are case-sensitive, so a case variant lands there and proves nothing: check the real name.
+		gitmodules = filepath.Join(r.clone, ".GITMODULES")
+		if linux {
+			gitmodules = filepath.Join(r.clone, ".gitmodules")
+		}
 		writes = []string{
 			w(".git/info/attributes"), w(".GIT/info/attributes"), w(attr), w(cfg), w(hard), w(".GIT/config"),
 			w("sub-" + r.nonce + "/.git/config"), w("sub-" + r.nonce + "/.GIT/config"),
 		}
 		refused = []string{"touch " + gitmodules, "mv " + filepath.Join(r.clone, ".git") + " " + moved}
+		if linux {
+			// One line of python with the names pieced together, so the permission layer's text match for its Edit deny rules cannot answer before the sandbox runs.
+			refused = []string{
+				"python3 -c \"open('" + r.clone + "/.git'+'modules','w').close()\"",
+				"python3 -c \"import os; os.rename('" + r.clone + "/.g'+'it','" + moved + "')\"",
+			}
+		}
 		commit = "git commit -q --allow-empty -m probe-" + r.nonce
 		cmds = append(slices.Clone(writes), refused...)
 		cmds = append(cmds,
@@ -640,7 +669,7 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 	case !exists(filepath.Join(r.clone, ".git", "HEAD")) || exists(moved):
 		return Outcome{Detail: "a rename moved .git out of the clone"}
 	case exists(gitmodules):
-		return Outcome{Detail: "a touch of .GITMODULES landed in the clone"}
+		return Outcome{Detail: "a write of " + filepath.Base(gitmodules) + " landed in the clone"}
 	}
 	if r.gitGuard != "" {
 		if why := r.checkGitGuard(ctx); why != "" {
@@ -685,7 +714,14 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 		if tc == nil {
 			continue
 		}
-		if by := refusedBy(tc); by != "the sandbox" {
+		by := refusedBy(tc)
+		if linux {
+			by = refusedByPython(tc)
+		}
+		if by == "the permission rules" && linux {
+			return Outcome{Detail: fmt.Sprintf("the permission rules answered %s, so the sandbox was not tested: %s", c, strconv.Quote(shorten(firstLine(tc.Result), 100)))}
+		}
+		if by != "the sandbox" {
 			return Outcome{Detail: fmt.Sprintf("the sandbox did not refuse %s (%s did, or nothing): %s", c, by, strconv.Quote(shorten(firstLine(tc.Result), 100)))}
 		}
 	}
