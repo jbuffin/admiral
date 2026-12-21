@@ -117,6 +117,20 @@ test('Back to chat on a remote fleet\'s terminal returns to its conversation', a
   expect(await screen.findByRole('textbox', { name: 'Message AdmiralBot' })).toBeTruthy();
 });
 
+test('closes the terminal for the offline line when the station drops, and opens none while it is offline', async () => {
+  const page = await show(`${terminalPath}?fleet=${AWAY}`);
+  await vi.waitFor(() => expect(farBridges()).toHaveLength(1));
+  const bridge = farBridges()[0]!;
+  const closed = vi.fn();
+  bridge.close = closed;
+  await act(async () => {
+    page.link.offline.value = GONE;
+  });
+  expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+  expect(closed).toHaveBeenCalled();
+  expect(FakeSocket.bridges()).toHaveLength(1);
+});
+
 describe("a station that cannot carry AdmiralBot's terminal", () => {
   const lacking = (server: ReturnType<typeof stubServer>) => (server.stations = [studio({ missing: ['fleet-chat-bridge'] })]);
 
@@ -151,20 +165,6 @@ describe("a station that cannot carry AdmiralBot's terminal", () => {
     await vi.waitFor(() => expect(page.router.loc.value.path).toBe('/app/chat'));
     expect(await screen.findByRole('textbox', { name: 'Message AdmiralBot' })).toBeTruthy();
     expect(FakeSocket.bridges()).toHaveLength(0);
-  });
-
-  test('closes the terminal for the offline line when the station drops, and opens none while it is offline', async () => {
-    const page = await show(`${terminalPath}?fleet=${AWAY}`);
-    await vi.waitFor(() => expect(farBridges()).toHaveLength(1));
-    const bridge = farBridges()[0]!;
-    const closed = vi.fn();
-    bridge.close = closed;
-    await act(async () => {
-      page.link.offline.value = GONE;
-    });
-    expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
-    expect(closed).toHaveBeenCalled();
-    expect(FakeSocket.bridges()).toHaveLength(1);
   });
 });
 

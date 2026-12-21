@@ -185,6 +185,12 @@ test('a station missing a capability keeps its row and shows Needs update with w
   expect(text(row('Studio'))).not.toContain('Needs update');
 });
 
+test('the Needs update badge names a station missing the AdmiralBot terminal', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['fleet-chat-bridge'] })]));
+  render(<Stations />);
+  expect((await findRow('Dock')).querySelector('.station-update')?.textContent).toBe('Needs update: AdmiralBot terminal');
+});
+
 test('the Needs update badge leaves out station-load, which a Windows station lacks for good', async () => {
   vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['station-load', 'fleet-relay'] })]));
   render(<Stations />);

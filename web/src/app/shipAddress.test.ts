@@ -1,6 +1,6 @@
 // A ship's routes, API paths and keys, for this station and another.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { addressOfKey, bridgeSocketPath, chatPeekOf, chatPeekPath, itemApi, loadStation, peekOf, peekPath, shipAddressOf, shipApi, shipKey, shipPath, thisStation } from './shipAddress';
+import { addressOfKey, bridgeSocketPath, chatPeekOf, chatBridgeSocketPath, chatPeekPath, itemApi, loadStation, peekOf, peekPath, shipAddressOf, shipApi, shipKey, shipPath, thisStation } from './shipAddress';
 
 const HERE = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 const THERE = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
@@ -126,6 +126,12 @@ describe('API and socket paths', () => {
     expect(bridgeSocketPath({ session: 's-abc' }, '')).toBe('/ws/v1/bridge/s-abc/crew/');
     expect(bridgeSocketPath(there)).toBe('/ws/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/bridge/s-abc');
     expect(bridgeSocketPath(there, 'mate')).toBe('/ws/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/bridge/s-abc/crew/mate');
+  });
+
+  it('builds AdmiralBot’s terminal socket, keeping the local path for a fleet addressed by this station', () => {
+    expect(chatBridgeSocketPath(undefined, 'alpha')).toBe('/ws/v1/bridge/_chat-alpha');
+    expect(chatBridgeSocketPath(HERE, 'alpha')).toBe('/ws/v1/bridge/_chat-alpha');
+    expect(chatBridgeSocketPath('b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', 'a b')).toBe('/ws/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/chat/a%20b/bridge');
   });
 });
 

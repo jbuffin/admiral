@@ -65,6 +65,7 @@ const capabilityLabels: Record<string, string> = {
   'station-groups': 'Station groups',
   'fleet-links': 'Fleet links',
   'merge-method': 'Merge method',
+  'fleet-chat-bridge': 'AdmiralBot terminal',
 };
 
 /** What a station lacks, as readable labels: names without a label, and station-load (a peer may lack it for good), are left out. */
