@@ -317,6 +317,16 @@ var checkCases = []check{
 		},
 	},
 	{
+		name: "closed-test-server",
+		hint: "for an offline address use testnet.DroppedURL (internal/testnet), not a closed httptest.Server: another test can take its freed port",
+		bad:  map[string]string{"internal/a_test.go": "package a\n\nfunc f() {\n\tsrv := httptest.NewServer(h)\n\tsrv.Close()\n}\n"},
+		want: "internal/a_test.go:4:",
+		clean: map[string]string{
+			"internal/a_test.go": "package a\n\nfunc f() {\n\tsrv := httptest.NewServer(h)\n\tt.Cleanup(srv.Close)\n\tother.Close()\n}\n",
+			"internal/b.go":      "package b\n\nfunc f() {\n\tsrv := httptest.NewServer(h)\n\tsrv.Close()\n}\n",
+		},
+	},
+	{
 		name: "install-scripts",
 		hint: "read each package's install script below, then add it to the list in scripts/checks/install-scripts.sh",
 		bad:  map[string]string{"web/package-lock.json": lockWith("node_modules/esbuild", "node_modules/evil")},
