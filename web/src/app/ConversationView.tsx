@@ -142,9 +142,11 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
   const [taken, setTaken] = useState<{ who: string; card: PermissionCard; note?: string } | null>(null);
   // Set before the first re-render, so a double tap sends once.
   const sending = useRef(false);
+  // A reply to an earlier tap must not unlock or relabel the one in flight now.
+  const attempt = useRef(0);
   const key = cardKey(card);
   const who = `${shipKey(ship)}/${crew ?? ''}`;
-  const answered = card.kind === 'permission' && taken?.who === who && (!card.call || card.call.id === taken.card.call?.id) ? taken : null;
+  const answered = card.kind === 'permission' && taken?.who === who && card.reason === taken.card.reason && (!card.call || card.call.id === taken.card.call?.id) ? taken : null;
   // A ref, so that letting go of the answered prompt after a failure does not itself reset the card.
   const keeping = useRef(false);
   keeping.current = !!answered;
@@ -202,15 +204,16 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
   const send = async (choice: string, body: object) => {
     if (sending.current) return;
     sending.current = true;
+    const mine = ++attempt.current;
     setTapped(choice);
     setError('');
-    const asking = card.kind === 'permission' ? card.call?.id : undefined;
-    if (card.kind === 'permission' && asking) setTaken({ who, card });
+    if (card.kind === 'permission' && card.call) setTaken({ who, card });
     const res = await request<{ outcome?: string; fallback?: string } | null>('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }));
+    if (attempt.current !== mine) return;
     if (res.ok) {
       const unsent = 'feedback' in body ? "; your feedback wasn't sent" : '';
       const note = res.data?.outcome === 'answered_in_terminal' ? 'Answered in the terminal' : res.data?.fallback ? `Sent as keys: ${res.data.fallback}${unsent}` : undefined;
-      if (note) setTaken((t) => (t && t.card.call?.id === asking ? { ...t, note } : t));
+      if (note) setTaken((t) => t && { ...t, note });
       return;
     }
     setTaken(null);

@@ -402,3 +402,37 @@ test('a card that loses its call while the answer is in flight stays as it was, 
   fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
   expect(fetchSpy).toHaveBeenCalledTimes(1);
 });
+
+test('a prompt with another reason that names no call is not taken for the answered one', async () => {
+  const bodies = answers({ answered: true });
+  const card = (tool: string, call?: Item): AnswerCard => ({ kind: 'permission', tool, reason: `permission:${tool}`, call });
+  const { rerender } = render(view(card('Bash', serverCall({ id: 'toolu_a', answerable: false })), 'card-reason'));
+
+  fireEvent.click(allowOnce());
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  rerender(view(card('Edit'), 'card-reason'));
+  expect(screen.getByText('Edit needs your permission')).toBeTruthy();
+  fireEvent.click(allowOnce());
+
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1]).toMatchObject({ reason: 'permission:Edit' });
+});
+
+test('a late failure for an earlier prompt does not unlock the answer in flight for the next one', async () => {
+  const settles: ((r: Response) => void)[] = [];
+  const fetchSpy = vi.fn(() => new Promise<Response>((resolve) => settles.push(resolve)));
+  vi.stubGlobal('fetch', fetchSpy);
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_a' })), 'card-late'));
+
+  fireEvent.click(allowOnce());
+  rerender(view(copilotAsking(serverCall({ id: 'toolu_b' })), 'card-late'));
+  fireEvent.click(allowOnce());
+  // A bare object reads in microtasks only, all drained by the next timer turn.
+  await act(async () => {
+    settles[0]({ ok: false, status: 409, text: async () => '{}' } as Response);
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  fireEvent.click(allowOnce());
+
+  expect(fetchSpy).toHaveBeenCalledTimes(2);
+});
