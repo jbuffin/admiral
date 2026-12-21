@@ -177,6 +177,8 @@ func executableWriteBad() map[string]string {
 		dir := []string{"cmd", "e2e", "internal/ships", "internal/probes"}[i%4]
 		files[fmt.Sprintf("%s/s%02d_test.go", dir, i+1)] = "package a\n\nvar _ = " + call + "\n"
 	}
+	// A helper package that tests import writes its fakes in a plain .go file.
+	files["internal/fakes/fakes.go"] = "package fakes\n\nvar _ = os.WriteFile(p, b, 0o7" + "00)\n\nfunc New(t testing.TB) {}\n\nimport \"testing\"\n"
 	return files
 }
 

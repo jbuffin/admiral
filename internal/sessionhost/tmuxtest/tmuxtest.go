@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Fake runs the real tmux, and only on a socket under its test's home.
@@ -76,9 +78,7 @@ func New(t testing.TB, home string) *Fake {
 		t.Fatal(err)
 	}
 	body := strings.NewReplacer("@HOME@", quote(home), "@TMUX@", quote(real)).Replace(script)
-	if err := os.WriteFile(f.Path, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, f.Path, body)
 	t.Cleanup(func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
