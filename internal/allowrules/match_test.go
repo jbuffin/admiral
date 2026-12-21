@@ -4,12 +4,14 @@ package allowrules
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 )
 
 type copilotPrompt struct {
 	rules              []string
 	permission, prompt map[string]any
+	policy             map[string]any // the event's approvalPolicy; nil sends none
 }
 
 // shellPrompt is the pair of requests Copilot sends for a command with these identifiers, under these rules.
@@ -50,7 +52,7 @@ func (p *copilotPrompt) match(t *testing.T) (string, bool) {
 	for i, r := range p.rules {
 		rules[i] = Rule{Harness: "copilot", Repo: "acme/widgets", Rule: r}
 	}
-	return Match(rules, raw(p.permission), raw(p.prompt), home, "alpha")
+	return Match(rules, raw(p.permission), raw(p.prompt), raw(p.policy), home, "alpha")
 }
 
 func TestARuleMatchesEveryCommandIdentifierByItsExactName(t *testing.T) {
@@ -154,5 +156,40 @@ func TestAWriteRuleMatchesOnlyItsOwnFileInTheShipsReportAndInbox(t *testing.T) {
 				t.Errorf("Match = %q, want no match", got)
 			}
 		})
+	}
+}
+
+func TestAPromptThatNeedsAPersonIsNotAnsweredByAnyRule(t *testing.T) {
+	prompts := map[string]func() *copilotPrompt{
+		"shell": func() *copilotPrompt { return shellPrompt([]string{"shell(make)"}, "make") },
+		"write": func() *copilotPrompt {
+			file := filepath.Join(home, "inbox", "alpha", "note.md")
+			return writePrompt("write("+file+")", file)
+		},
+	}
+	grant := map[string]any{"path": "/etc", "access": "readwrite"}
+	changes := map[string]func(*copilotPrompt){
+		"the host may not auto-approve": func(p *copilotPrompt) { p.policy = map[string]any{"hostAutoApprovalAllowed": false} },
+	}
+	for field, v := range map[string]any{"requestSandboxBypass": true, "requestSandboxPermissive": true,
+		"managedApprovalRequired": true, "sandboxPathGrant": grant} {
+		changes[field+" on the permission request"] = func(p *copilotPrompt) { p.permission[field] = v }
+		changes[field+" on the prompt request"] = func(p *copilotPrompt) { p.prompt[field] = v }
+	}
+	for kind, prompt := range prompts {
+		for name, change := range changes {
+			t.Run(kind+", "+name, func(t *testing.T) {
+				p := prompt()
+				p.policy = map[string]any{"hostAutoApprovalAllowed": true}
+				p.permission["requestSandboxBypass"], p.prompt["sandboxPathGrant"] = false, nil
+				if _, ok := p.match(t); !ok {
+					t.Fatal("the unchanged prompt did not match")
+				}
+				change(p)
+				if rule, ok := p.match(t); ok {
+					t.Errorf("Match = %q, want no match", rule)
+				}
+			})
+		}
 	}
 }

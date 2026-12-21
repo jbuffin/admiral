@@ -114,6 +114,11 @@ func commandsPrompt(requestID string, identifiers []string) map[string]any {
 
 // asks sends the prompt for a shell command with these identifiers; change edits its permission request.
 func (p *wirePeer) asks(requestID string, change map[string]any, identifiers ...string) {
+	p.asksWith(requestID, change, nil, identifiers...)
+}
+
+// asksWith is asks with more fields on the event itself.
+func (p *wirePeer) asksWith(requestID string, change, event map[string]any, identifiers ...string) {
 	commands := []map[string]any{}
 	for _, id := range identifiers {
 		commands = append(commands, map[string]any{"identifier": id, "readOnly": false})
@@ -121,9 +126,11 @@ func (p *wirePeer) asks(requestID string, change map[string]any, identifiers ...
 	request := map[string]any{"kind": "shell", "toolCallId": callOf(requestID), "commands": commands, "hasParseErrors": false,
 		"hasWriteFileRedirection": false, "possibleUrls": []any{}}
 	maps.Copy(request, change)
+	data := map[string]any{"requestId": requestID, "permissionRequest": request, "promptRequest": commandsPrompt(requestID, identifiers)}
+	maps.Copy(data, event)
 	p.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid, "event": map[string]any{
 		"type": "permission.requested", "ephemeral": true, "id": "ask-" + requestID, "timestamp": "2026-01-02T03:04:08.000Z", "parentId": nil,
-		"data": map[string]any{"requestId": requestID, "permissionRequest": request, "promptRequest": commandsPrompt(requestID, identifiers)}}}})
+		"data": data}}})
 }
 
 // decided reads the next permission answer, checks it is for requestID with result kind, and replies success.
@@ -188,6 +195,7 @@ func TestAPromptNoRuleMayAnswerIsLeftForThePerson(t *testing.T) {
 	peer.asks("req-1", nil, "go vet") // only a prefix rule covers it
 	peer.asks("req-2", nil, "git push")
 	peer.asks("req-3", map[string]any{"hasWriteFileRedirection": true}, "go test")
+	peer.asksWith("req-5", nil, map[string]any{"approvalPolicy": map[string]any{"hostAutoApprovalAllowed": false}}, "go test")
 	peer.asks("req-4", nil, "go test")
 
 	// The wire is in order, so an answer to an earlier prompt would be read first.

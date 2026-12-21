@@ -124,7 +124,7 @@ func (s *Service) answerByRule(ctx context.Context, l *uiLink, h conversation.An
 		log.Printf("admiral: allow rules of fleet %s: %v", sh.Fleet, err)
 		return
 	}
-	rule, ok := allowrules.Match(rules, h.PermissionRequest, h.PromptRequest, home, l.session)
+	rule, ok := allowrules.Match(rules, h.PermissionRequest, h.PromptRequest, h.ApprovalPolicy, home, l.session)
 	if !ok {
 		return
 	}

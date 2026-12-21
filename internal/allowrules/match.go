@@ -5,10 +5,35 @@ import (
 	"slices"
 )
 
-// Match is the allow rule that lets Admiral allow a Copilot prompt, given the two requests the ui-server sends for it.
+// needsPerson is what either request of a prompt can hold that no rule may answer past.
+type needsPerson struct {
+	SandboxBypass     *bool `json:"requestSandboxBypass"`
+	SandboxPermissive *bool `json:"requestSandboxPermissive"`
+	ManagedApproval   *bool `json:"managedApprovalRequired"`
+	SandboxPathGrant  any   `json:"sandboxPathGrant"`
+}
+
+func (n needsPerson) any() bool {
+	set := func(b *bool) bool { return b != nil && *b }
+	return set(n.SandboxBypass) || set(n.SandboxPermissive) || set(n.ManagedApproval) || n.SandboxPathGrant != nil
+}
+
+// hostMayApprove reads a prompt event's approvalPolicy. One left out leaves the checks on the requests to decide.
+func hostMayApprove(approvalPolicy json.RawMessage) bool {
+	var policy struct {
+		Allowed *bool `json:"hostAutoApprovalAllowed"`
+	}
+	if len(approvalPolicy) == 0 {
+		return true
+	}
+	return json.Unmarshal(approvalPolicy, &policy) == nil && (policy.Allowed == nil || *policy.Allowed)
+}
+
+// Match is the allow rule that lets Admiral allow a Copilot prompt, given what the ui-server's event sends for it.
 // A rule edited into the store by hand has passed no check, so each is judged against the never list again.
-func Match(rules []Rule, permissionRequest, promptRequest json.RawMessage, home, ship string) (string, bool) {
+func Match(rules []Rule, permissionRequest, promptRequest, approvalPolicy json.RawMessage, home, ship string) (string, bool) {
 	var req struct {
+		needsPerson
 		Kind     string `json:"kind"`
 		FileName string `json:"fileName"`
 		Commands []struct {
@@ -19,9 +44,13 @@ func Match(rules []Rule, permissionRequest, promptRequest json.RawMessage, home,
 		PossibleURLs []json.RawMessage `json:"possibleUrls"`
 	}
 	var prompt struct {
+		needsPerson
 		Kind string `json:"kind"`
 	}
 	if json.Unmarshal(permissionRequest, &req) != nil || json.Unmarshal(promptRequest, &prompt) != nil {
+		return "", false
+	}
+	if req.any() || prompt.any() || !hostMayApprove(approvalPolicy) {
 		return "", false
 	}
 	at := place{home: home, ship: ship}

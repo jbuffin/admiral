@@ -28,7 +28,8 @@ type AnswerHandle struct {
 	// A recovered permission has a PromptRequest only.
 	PermissionRequest json.RawMessage
 	PromptRequest     json.RawMessage
-	Question          string // a user input's, as are the two below
+	ApprovalPolicy    json.RawMessage // whether the server lets a host approve it unasked
+	Question          string          // a user input's, as are the two below
 	Choices           []string
 	AllowFreeform     bool
 }
@@ -256,6 +257,7 @@ type promptData struct {
 	ResolvedByHook    bool            `json:"resolvedByHook"`
 	PermissionRequest json.RawMessage `json:"permissionRequest"`
 	PromptRequest     json.RawMessage `json:"promptRequest"`
+	ApprovalPolicy    json.RawMessage `json:"approvalPolicy"`
 	Question          string          `json:"question"`
 	Choices           []string        `json:"choices"`
 	AllowFreeform     bool            `json:"allowFreeform"`
@@ -333,7 +335,7 @@ func (r *ServerReader) openHandle(kind HandleKind, d promptData) {
 	r.handlesMoved = true
 	r.handles[d.RequestID] = AnswerHandle{Kind: kind, RequestID: d.RequestID, ToolCallID: d.ToolCallID,
 		Message: d.Message, RequestedSchema: d.RequestedSchema,
-		PermissionRequest: d.PermissionRequest, PromptRequest: d.PromptRequest,
+		PermissionRequest: d.PermissionRequest, PromptRequest: d.PromptRequest, ApprovalPolicy: d.ApprovalPolicy,
 		Question: d.Question, Choices: d.Choices, AllowFreeform: d.AllowFreeform}
 	if d.ToolCallID != "" {
 		r.handleCalls[d.ToolCallID] = d.RequestID
