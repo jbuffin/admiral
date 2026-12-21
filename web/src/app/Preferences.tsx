@@ -15,7 +15,7 @@ import { HarnessCapabilities } from './HarnessCapabilities';
 import { LimitsPage } from './LimitsPage';
 import { AllowRulesPage } from './AllowRulesPage';
 import { OrderSources } from './OrderSources';
-import { GitHubPage, githubSource } from './GitHubPage';
+import { GitHubPage, useGitHubSource } from './GitHubPage';
 import { needsSignIn } from './githubViews';
 import type { Fleet } from './api';
 import { fleetAddress, fleetAddressOf, localFleet, refOf, type LocalFleet } from './fleetAddress';
@@ -68,6 +68,15 @@ function navFleets(ref: string | null): Fleet[] {
   return [...fleets.value.filter(isOwn), ...away.filter((f, i) => away.findIndex((x) => refOf(x) === refOf(f)) === i)];
 }
 
+function GitHubNavLink({ fleet, current }: { fleet: Fleet; current: boolean }) {
+  const src = useGitHubSource(fleetAddress(fleet));
+  return (
+    <NavLink path={githubPath(refOf(fleet))} current={current} dot={needsSignIn(src) ? { label: 'not signed in' } : undefined}>
+      GitHub
+    </NavLink>
+  );
+}
+
 function PreferencesNav({ current, page }: { current: string; page: PreferencesPage }) {
   return (
     <nav class="prefs-nav" aria-label="Preferences">
@@ -110,9 +119,7 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
             <NavLink path={chatSettingsPath(ref)} current={here && page === 'admiralbot'}>
               AdmiralBot
             </NavLink>
-            <NavLink path={githubPath(ref)} current={here && page === 'github'} dot={needsSignIn(githubSource(fleetAddress(f))) ? { label: 'not signed in' } : undefined}>
-              GitHub
-            </NavLink>
+            <GitHubNavLink fleet={f} current={here && page === 'github'} />
             <NavLink path={sourcesPath(ref)} current={here && page === 'sources'}>
               Plugin sources
             </NavLink>

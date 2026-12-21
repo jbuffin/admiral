@@ -7,7 +7,7 @@ import { openCampaign } from './campaignsLink';
 import { capabilitiesLoadedOf, capabilitiesOf, loadCapabilities } from './capabilities';
 import type { DraftingPick } from './draftingPick';
 import { draftingOff, MAX_PROSE_RUNES } from './filing';
-import { fleetRef, type FleetAddress, type LocalFleet } from './fleetAddress';
+import { type FleetAddress, type LocalFleet } from './fleetAddress';
 import { otherStation } from './shipAddress';
 import { CheckoutSelect, cap, DockPicker } from './LaunchPickers';
 import { accountForHost, type CreateBody, initialProject, projectChoices, safeHref, sourceHost, textCampaignNote, type Project } from './makeCampaign';
@@ -266,7 +266,6 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
   const parentMade = filed?.parent ?? '';
   const titleBox = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
-  const at = fleetRef(fleet);
   useEffect(() => () => void (alive.current = false), []);
 
   useEffect(() => {
@@ -299,7 +298,7 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
     return () => {
       live = false;
     };
-  }, [at]);
+  }, [fleet.station, fleet.key]);
 
   const project = loaded?.projects.find((p) => p.id === repoId);
   const account = project && loaded ? accountForHost(loaded.accounts, project.host)?.account : undefined;

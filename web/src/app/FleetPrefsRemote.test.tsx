@@ -182,6 +182,23 @@ describe("another station's config that is not the active fleet's", () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  test("reads that station's GitHub source for its page and nav dot while a local fleet is the active one", async () => {
+    const far = { key: 'github-zulu', name: 'GitHub', plugin: 'github', fleet: 'zulu', icon_url: '', has_schema: true, views: [], state: 'ok', error: null, warnings: [], connection: { state: 'signed_out', host: 'github.com', checked_at: '2026-12-17T10:00:00Z', fix: ['gh auth login'] } };
+    const server = seed((s) => {
+      s.answers[peer('sources')] = [far];
+      s.answers[peer('sources/github-zulu/settings')] = { name: 'GitHub', settings: { views: [] } };
+      s.answers[peer('sources/github-zulu/repos')] = { repos: [], owners: [], default: false, warnings: [] };
+    });
+    const page = await boot(address.replace('/fleet?', '/github?'));
+    const { Preferences } = await import('./Preferences');
+    await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+    render(<Preferences phone={false} />);
+    expect(await screen.findByText(/Not signed in to github.com/)).toBeTruthy();
+    expect(screen.queryByText(/has no GitHub source/)).toBeNull();
+    await vi.waitFor(() => expect(within(screen.getByRole('group', { name: 'Far harbor fleet' })).getByRole('img', { name: 'not signed in' })).toBeTruthy());
+    expect(server.sent.filter((r) => /\/api\/v1\/sources/.test(r) && !r.includes(STUDIO))).toEqual([]);
+  });
+
   test('loads both configs when the active fleet is on a third station', async () => {
     const attic = 'c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4';
     const server = seed((s) => {

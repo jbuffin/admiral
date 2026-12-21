@@ -3,6 +3,7 @@ import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, type CrewMember } from './crew';
 import { fleetRef, type FleetAddress } from './fleetAddress';
+import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { LineDiff } from './LineDiff';
 import { MarkdownView } from './MarkdownView';
@@ -62,11 +63,11 @@ export function ConnectGitHubLink({ fleet }: { fleet: FleetAddress }) {
   const path = githubPath(fleetRef(fleet));
   return (
     <a
-      href={path}
+      href={path + fleetSearch.value}
       onClick={(e) => {
         if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        go(path, '');
+        go(path, fleetSearch.value);
       }}
     >
       Connect GitHub

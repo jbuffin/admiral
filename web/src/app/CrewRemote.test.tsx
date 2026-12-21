@@ -56,9 +56,10 @@ test("Sharing needs GitHub on another station's fleet links Connect GitHub to th
   const { router } = await show('far-ada', [member('far-ada', 'Pick for the far harbor.')], (s) => (s.answers[`${CREW}/sharing`] = sharingView({ connected: false, login: '' })));
   expect(await screen.findByText(/Sharing needs GitHub/)).toBeTruthy();
   const link = screen.getByRole('link', { name: 'Connect GitHub' });
-  expect(link.getAttribute('href')).toBe(GITHUB_PAGE);
+  expect(link.getAttribute('href')).toBe(GITHUB_PAGE + `?fleet=${encodeURIComponent(AWAY)}`);
   fireEvent.click(link);
   expect(router.loc.value.path).toBe(GITHUB_PAGE);
+  expect(router.loc.value.search).toBe(`?fleet=${encodeURIComponent(AWAY)}`);
 });
 
 test("the Import panel on another station's fleet links Connect GitHub to that station's GitHub page", async () => {
@@ -67,9 +68,10 @@ test("the Import panel on another station's fleet links Connect GitHub to that s
   const panel = await screen.findByRole('region', { name: 'Import' });
   expect(await within(panel).findByText(/Connect GitHub \(github.com\) for this fleet first/)).toBeTruthy();
   const link = within(panel).getByRole('link', { name: 'Connect GitHub' });
-  expect(link.getAttribute('href')).toBe(GITHUB_PAGE);
+  expect(link.getAttribute('href')).toBe(GITHUB_PAGE + `?fleet=${encodeURIComponent(AWAY)}`);
   fireEvent.click(link);
   expect(router.loc.value.path).toBe(GITHUB_PAGE);
+  expect(router.loc.value.search).toBe(`?fleet=${encodeURIComponent(AWAY)}`);
   expect(server.sent.filter((r) => r.includes(LOCAL_CREW))).toEqual([]);
 });
 

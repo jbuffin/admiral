@@ -18,7 +18,7 @@ function serve() {
   const server = stubServer();
   for (const base of [PEER, '/api/v1']) {
     server.answers[`${base}/sources`] = [source];
-    server.answers[`${base}/fleets/zulu/repos`] = repos;
+    server.answers[`${base}/fleets/zulu/repos`] = base === PEER ? repos : { repos: [{ path: '/west/gadgets', name: 'gadgets', kind: 'checkout', remotes: ['github.com/west/gadgets'] }] };
     server.answers[`${base}/sources/${KEY}/settings`] = { name: 'GitHub', settings: { account: base === PEER ? 'farhand' : 'westhand', host: 'github.com' } };
   }
   server.answers[`${PEER}/fleets/zulu/campaigns/draft`] = { title: 'Far title', body: 'Far body' };
@@ -60,5 +60,7 @@ test("a campaign draft from another station's fleet reads that station's GitHub 
   await screen.findByRole('textbox', { name: 'Title' });
   await vi.waitFor(() => expect(server.count(`GET ${PEER}/sources`)).toBeGreaterThan(0));
   await vi.waitFor(() => expect(server.count(`GET ${PEER}/sources/${KEY}/settings`)).toBeGreaterThan(0));
+  expect(server.count(`GET ${PEER}/fleets/zulu/repos`)).toBeGreaterThan(0);
+  expect(server.sent.filter((r) => r.includes('/api/v1/fleets/zulu/repos'))).toEqual([]);
   expect(reads(server, '/api/v1').filter((r) => !r.includes(PEER))).toEqual([]);
 });
