@@ -32,7 +32,7 @@ func (p *wirePeer) permissionEvent(typ, requestID, callID string) {
 		"type": typ, "ephemeral": true, "id": typ + "-" + requestID, "timestamp": "2026-01-02T03:04:08.000Z", "parentId": nil, "data": data}}})
 }
 
-// recover answers the client's two recovery calls, giving pending as the permission prompts asked before it attached.
+// recoverWith answers the client's two recovery calls, giving pending as the permission prompts asked before it attached.
 func (p *wirePeer) recoverWith(pending []map[string]any) {
 	p.t.Helper()
 	for i := 0; i < 2; i++ {
@@ -53,6 +53,13 @@ func (p *wirePeer) barrier(sub *socket, text string) {
 	p.t.Helper()
 	p.delta("m-"+text, text)
 	sub.nextWith(text)
+}
+
+// settle is two barriers: the second proves the poll that read what came before the first has finished, hooks included.
+func (p *wirePeer) settle(sub *socket, text string) {
+	p.t.Helper()
+	p.barrier(sub, text+"-1")
+	p.barrier(sub, text+"-2")
 }
 
 // answerableID reads pushes until an item is pushed answerable, and gives its id.
@@ -148,7 +155,8 @@ func TestAPromptOpenedOverTheServerMarksItsCallAnswerableAndFindsItByThatItem(t 
 func TestAPromptAskedBeforeTheClientAttachedIsAnswerableToo(t *testing.T) {
 	pending := []map[string]any{{"requestId": "req-1", "request": map[string]any{"toolCallId": "tc-1"}}}
 	s := openPermissionShip(t, true, pending)
-	id := s.sub.answerableID()
+	s.peer.barrier(s.sub, "read") // the open may already have the call answerable, so no push is waited for
+	id := s.f.firstPageAnswerable(t, "pilot")
 
 	if h, ok := s.f.svc.OpenHandleOfItem("pilot", id); !ok || h.RequestID != "req-1" {
 		t.Errorf("OpenHandleOfItem(%q) = %+v, %v, want the recovered prompt req-1", id, h, ok)
@@ -172,7 +180,15 @@ func TestTheFirstPageMarksTheCallAnswerableWhileItsPromptIsOpen(t *testing.T) {
 	s.peer.permissionEvent("permission.requested", "req-1", "tc-1")
 	s.sub.answerableID() // the handle is open once the socket has been pushed the call
 
-	code, _, body := s.f.get("pilot", "")
+	if id := s.f.firstPageAnswerable(t, "pilot"); id != "ev-1" {
+		t.Errorf("the first page's answerable item = %q, want ev-1", id)
+	}
+}
+
+// firstPageAnswerable GETs ship's first page and gives the id of the item it marks answerable.
+func (f *fixture) firstPageAnswerable(t *testing.T, ship string) string {
+	t.Helper()
+	code, _, body := f.get(ship, "")
 	var page struct {
 		Items []struct {
 			ID   string `json:"id"`
@@ -185,11 +201,12 @@ func TestTheFirstPageMarksTheCallAnswerableWhileItsPromptIsOpen(t *testing.T) {
 		t.Fatalf("GET = %d %s", code, body)
 	}
 	for _, it := range page.Items {
-		if it.ID == "ev-1" && it.Tool != nil && it.Tool.Answerable {
-			return
+		if it.Tool != nil && it.Tool.Answerable {
+			return it.ID
 		}
 	}
-	t.Errorf("the first page = %s, want ev-1 answerable", body)
+	t.Fatalf("the first page = %s, want an answerable item", body)
+	return ""
 }
 
 func TestACallStopsBeingAnswerableWhenItsPromptCloses(t *testing.T) {
@@ -216,7 +233,7 @@ func TestACallStopsBeingAnswerableWhenTheConnectionDrops(t *testing.T) {
 	}
 }
 
-func TestACallInARecordedRoundIsFoundByItsRoundPrefixedItem(t *testing.T) {
+func TestACallInAShipWithRoundsIsFoundByItsRoundPrefixedItemOnTheSocketAndTheFirstPage(t *testing.T) {
 	f, r, home := copilotRounds(t)
 	r.hist["pilot-name"] = []moor.Round{copilotRound(t, home, 0, 1)}
 	path := copilotFile(t, home, sid)
@@ -241,6 +258,9 @@ func TestACallInARecordedRoundIsFoundByItsRoundPrefixedItem(t *testing.T) {
 	}
 	if h, ok := f.svc.OpenHandleOfItem("pilot", id); !ok || h.RequestID != "req-1" {
 		t.Errorf("OpenHandleOfItem(%q) = %+v, %v, want req-1", id, h, ok)
+	}
+	if page := f.firstPageAnswerable(t, "pilot"); page != "r1:ev-1" {
+		t.Errorf("the stitched first page's answerable item = %q, want r1:ev-1", page)
 	}
 }
 
@@ -290,7 +310,7 @@ func TestAPromptAnsweredInTheTerminalTellsTheShip(t *testing.T) {
 	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
 
 	wantTerminalCall(t, ch)
-	s.peer.barrier(s.sub, "after")
+	s.peer.settle(s.sub, "after")
 	wantNoMoreTerminalCalls(t, ch)
 }
 
@@ -314,11 +334,13 @@ func TestAPromptAdmiralAnsweredIsNotReportedAsAnsweredInTheTerminal(t *testing.T
 		t.Fatalf("outcome = %+v, want answered", o)
 	}
 	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
+	s.peer.settle(s.sub, "first")
+	wantNoMoreTerminalCalls(t, ch)
 	s.peer.permissionEvent("permission.requested", "req-2", "tc-1")
 	s.peer.permissionEvent("permission.completed", "req-2", "tc-1")
 
 	wantTerminalCall(t, ch) // req-2's: the only prompt the terminal answered
-	s.peer.barrier(s.sub, "after")
+	s.peer.settle(s.sub, "after")
 	wantNoMoreTerminalCalls(t, ch)
 }
 

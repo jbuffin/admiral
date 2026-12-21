@@ -282,7 +282,7 @@ type Service struct {
 	ServerHandle func(session, itemID string) (conversation.AnswerHandle, bool)
 	// ServerAnswer sends the engineer's answer to the ship's open request.
 	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
-	Outcomes  *outcomes.Writer
+	Outcomes     *outcomes.Writer
 	// originSlug reads a checkout's origin as owner/repo; nil reads it with git.
 	originSlug func(dir string) string
 	originMu   sync.Mutex

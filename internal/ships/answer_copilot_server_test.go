@@ -285,10 +285,12 @@ func TestAnAnswerThatCannotUseTheServerKeepsTheKeysPath(t *testing.T) {
 		setup func(r *serverRig)
 		item  string
 	}{
-		"no item":       {func(r *serverRig) {}, ""},
-		"no handle":     {func(r *serverRig) {}, "r1:other"},
-		"no hook":       {func(r *serverRig) { r.s.ServerHandle, r.s.ServerAnswer = nil, nil }, "r1:ev-1"},
-		"another kind":  {func(r *serverRig) { r.handles["r1:ev-1"] = conversation.AnswerHandle{Kind: conversation.HandleUserInput, RequestID: "req-1"} }, "r1:ev-1"},
+		"no item":   {func(r *serverRig) {}, ""},
+		"no handle": {func(r *serverRig) {}, "r1:other"},
+		"no hook":   {func(r *serverRig) { r.s.ServerHandle, r.s.ServerAnswer = nil, nil }, "r1:ev-1"},
+		"another kind": {func(r *serverRig) {
+			r.handles["r1:ev-1"] = conversation.AnswerHandle{Kind: conversation.HandleUserInput, RequestID: "req-1"}
+		}, "r1:ev-1"},
 		"a closed line": {func(r *serverRig) { delete(r.handles, "r1:ev-1") }, "r1:ev-1"},
 	}
 	for name, c := range cases {
@@ -384,7 +386,7 @@ func TestAnExitedShipGetsNoServerCall(t *testing.T) {
 
 func TestAPromptAnsweredInTheTerminalClearsOnlyAPermissionPromptStop(t *testing.T) {
 	t.Parallel()
-	p := newAnswerPane(t, "copilot", nil)
+	p := newServerRig(t)
 	p.needsYou("question")
 	p.s.TerminalAnswered("alpha")
 	if st, why := p.option("state"), p.reason(); st != "needs_you" || why != "question" {
@@ -394,5 +396,22 @@ func TestAPromptAnsweredInTheTerminalClearsOnlyAPermissionPromptStop(t *testing.
 	p.s.TerminalAnswered("alpha")
 	if st := p.option("state"); st != "working" {
 		t.Errorf("the pane's state after the clear = %q, want working", st)
+	}
+	if strings.Contains(p.logFile(), `"ev":"card"`) {
+		t.Errorf("the clear wrote a card event: %s", p.logFile())
+	}
+}
+
+func TestAPromptAnsweredOverTheServerIsNotLoggedAgainWhenItsCompletionIsReported(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.needsYou(permReason)
+	id := r.stopID()
+	r.prompted("req-1")
+	code, got := r.permission("allow", "r1:ev-1", "", id)
+	wantReply(t, code, got, map[string]any{"answered": true, "sent": "server"})
+	r.s.TerminalAnswered("alpha")
+	if n := strings.Count(r.logFile(), `"ev":"card"`); n != 1 {
+		t.Errorf("the log has %d card events after the completion, want the one the answer wrote: %s", n, r.logFile())
 	}
 }
