@@ -179,6 +179,9 @@ type fleetChat struct {
 	qAnswers map[string]cachedAnswer
 	qSig     string // the waiting set the Inbox was last told of
 
+	wmu     sync.Mutex     // the waiting calls below
+	waiters map[string]int // question ids an ask_question call is waiting on right now, in memory only
+
 	tq        turnState // the report-turn queue
 	th        threadState
 	resets    resetUsage
@@ -534,7 +537,7 @@ func (s *fleetChat) read(force, fresh bool) (Snapshot, error) {
 	s.followLocked()
 
 	snap := Snapshot{Running: true, State: mapState(sess.State, sess.Reason), Messages: st.flush.hide(st.served()), Questions: qs}
-	if unanswered(qs) {
+	if s.callWaiting(qs) {
 		snap.State = "waiting"
 	}
 	snap.Error, snap.NeedsTerminal = s.noteLocked()
@@ -968,8 +971,9 @@ func (s *fleetChat) serveInterrupt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "could not interrupt: "+err.Error())
 		return
 	}
-	// The turn is over, so the chat questions it was waiting on are too; the brief stays as it is.
-	s.withdraw()
+	// The turn is over, so no call is waiting on a question any more; the questions stay in the Inbox.
+	s.dropWaiters()
+	s.questionsChanged()
 	writeJSON(w, http.StatusOK, map[string]bool{"interrupted": true})
 }
 

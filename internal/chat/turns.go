@@ -15,9 +15,9 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// A queued turn is one message Admiral types into a fleet's chat by itself, and it can't act: while it runs the actor
-// guard refuses AdmiralBot's writes. Items wait for an idle chat, one at a time, and are never merged with the
-// engineer's own messages.
+// A queued turn is one message Admiral types into a fleet's chat by itself. Most can't act: while one runs the actor
+// guard refuses AdmiralBot's writes. An Answer turn can, since it carries the engineer's own answer. Items wait for an
+// idle chat, one at a time, and are never merged with the engineer's own messages.
 
 const (
 	turnsFile     = "turns.json"
@@ -30,6 +30,8 @@ const (
 type queuedTurn struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+	// Acts is set only by Admiral, from the engineer's answer; the text grants nothing.
+	Acts bool `json:"acts,omitempty"`
 }
 
 // turnState is one fleet's queue. Its gate state (active, started) is in memory only, so a restarted Admiral starts
@@ -46,6 +48,7 @@ type turnState struct {
 
 	activeID string // the id of the turn that is active
 	active   bool   // a turn was pasted and has not ended
+	acts     bool   // the active turn is one AdmiralBot may act in
 	started  bool   // its prompt hook has fired
 	pasteKey string // PromptKey just before the paste
 	runKey   string // PromptKey once the turn started
@@ -127,6 +130,10 @@ func (s *fleetChat) saveTurnsLocked(t *turnState) error {
 // EnqueueTurn queues a turn that can't act for the fleet's chat under a stable id; it only records, TurnTick delivers.
 // An id already queued or delivered queues nothing, so a re-posted event never types twice.
 func (s *Service) EnqueueTurn(fleet, id, text string) error {
+	return s.enqueueTurn(fleet, id, text, false)
+}
+
+func (s *Service) enqueueTurn(fleet, id, text string, acts bool) error {
 	if _, _, ok := s.Config().ChatFleet(fleet); !ok {
 		return fmt.Errorf("no fleet %s", fleet)
 	}
@@ -151,7 +158,7 @@ func (s *Service) EnqueueTurn(fleet, id, text string) error {
 				return
 			}
 		}
-		t.queue = append(t.queue, queuedTurn{ID: id, Text: text})
+		t.queue = append(t.queue, queuedTurn{ID: id, Text: text, Acts: acts})
 		if err = s.chat(fleet).saveTurnsLocked(t); err != nil {
 			t.queue = t.queue[:len(t.queue)-1]
 		}
@@ -170,15 +177,31 @@ func (s *Service) QueuedTurns(fleet string) []string {
 	return ids
 }
 
-// TurnCantAct counts from the paste, so a stalled loop or silent hook over-gates; the ship is who it may answer.
+// TurnCantAct counts from the paste, so a stalled loop or silent hook over-gates; the ship is who it may answer. An
+// Answer turn can act, so it never reads as one that can't.
 func (s *Service) TurnCantAct(fleet string) (bool, actor.ShipRef) {
 	running, to := false, actor.ShipRef{}
 	s.chat(fleet).turns(func(t *turnState) {
-		if running = t.active; running {
+		if running = t.active && !t.acts; running {
 			to = t.senders[t.activeID]
 		}
 	})
 	return running, to
+}
+
+// dropQueuedTurn removes a turn that is still queued, so a waiting call that already holds the answer is the only one that delivers it.
+func (s *fleetChat) dropQueuedTurn(id string) {
+	s.turns(func(t *turnState) {
+		for i, q := range t.queue {
+			if q.ID == id {
+				t.queue = append(t.queue[:i:i], t.queue[i+1:]...)
+				if err := s.saveTurnsLocked(t); err != nil {
+					log.Printf("admiral: chat %s: could not save the queue: %v", s.key, err)
+				}
+				return
+			}
+		}
+	})
 }
 
 // answersShip lets the turn queued under id message the ship it is about; the zero ship takes that back.
@@ -285,7 +308,7 @@ func (s *fleetChat) trackTurn() {
 	var how TurnEnd
 	s.turns(func(t *turnState) {
 		end := func(h TurnEnd) {
-			t.active, endedID, how = false, t.activeID, h
+			t.active, t.acts, endedID, how = false, false, t.activeID, h
 			delete(t.senders, t.activeID)
 		}
 		switch {
@@ -339,7 +362,7 @@ func (s *fleetChat) sendHolds() bool {
 	return false
 }
 
-// idleNow is whether the chat can take a turn: running, no turn and no unanswered question. The snapshot's state reads
+// idleNow is whether the chat can take a turn: running, no turn and no call waiting on a question. The snapshot's state reads
 // "no hook yet" as idle and lags the host, so the pane's own state is read too.
 func (s *fleetChat) idleNow() bool {
 	snap := s.current()
@@ -389,7 +412,7 @@ func (s *fleetChat) deliver(q queuedTurn) {
 		if n := len(t.delivered) - deliveredKeep; n > 0 {
 			t.delivered = t.delivered[n:]
 		}
-		t.active, t.activeID, t.started, t.pasteKey, t.runKey, t.pastedAt = true, q.ID, false, key, "", time.Now()
+		t.active, t.acts, t.activeID, t.started, t.pasteKey, t.runKey, t.pastedAt = true, q.Acts, q.ID, false, key, "", time.Now()
 		if err := s.saveTurnsLocked(t); err != nil {
 			log.Printf("admiral: chat %s: could not save the report queue: %v", s.key, err)
 		}

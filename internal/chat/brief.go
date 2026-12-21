@@ -132,7 +132,7 @@ func (s *fleetChat) renderBrief(ti tickInputs) {
 		case isProposal(q.Item.ID):
 			in.Proposals = append(in.Proposals, brief.Question{Text: proposalLine(st.commits, q.Item.ID), Asked: q.Item.Created})
 		default:
-			in.Questions = append(in.Questions, brief.Question{Text: questionTitle(q), Asked: q.Item.Created})
+			in.Questions = append(in.Questions, brief.Question{ID: q.Item.ID, Text: questionTitle(q), Asked: q.Item.Created})
 		}
 	}
 	for _, sh := range ti.ships {

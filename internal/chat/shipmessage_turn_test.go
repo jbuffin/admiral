@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/chatlog"
+	"github.com/jbuffin/admiral/internal/inbox"
 )
 
 func TestATypedShipMessageTurnNamesItsOwnTurnID(t *testing.T) {
@@ -32,5 +33,14 @@ func TestATypedShipMessageNeverReachesTheBriefAsTheEngineers(t *testing.T) {
 	got := r.brief("home")
 	if !strings.Contains(got, "ENGINEER-WORDS") || strings.Contains(got, "SHIP-WORDS") {
 		t.Errorf("brief = %q, want the engineer's message and none of the ship's", got)
+	}
+}
+
+func TestAnAnswerTurnNamesItsOwnTurnID(t *testing.T) {
+	t.Parallel()
+	it := inbox.Item{ID: "20260101T000000-ab12cd34"}
+	text := answerTurnText(it, []byte(`{"answers":{}}`))
+	if got := turnIDOf(text); got != "answer-20260101T000000-ab12cd34" {
+		t.Errorf("turnIDOf = %q, want the answer turn's own id", got)
 	}
 }

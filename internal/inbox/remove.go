@@ -10,6 +10,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // RemoveItem changes nothing on GitHub, and a removed item never resumes its
@@ -81,6 +82,10 @@ func (s *Service) dismissNotice(session, id string) error {
 
 func (s *Service) serveRemove(w http.ResponseWriter, r *http.Request) {
 	session, id := r.PathValue("session"), r.PathValue("id")
+	if s.RemoveChat != nil && sessionhost.IsChatSession(session) {
+		respond(w, session, id, ReviewResult{}, s.RemoveChat(session, id))
+		return
+	}
 	res, err := s.RemoveItem(session, id)
 	respond(w, session, id, res, err)
 }

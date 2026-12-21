@@ -114,8 +114,8 @@ func digestText(r Routine, turn string, from, to time.Time, sections []FactSecti
 	var b strings.Builder
 	b.WriteString(chat.DigestTurnHeader(r.Name, turn))
 	b.WriteString("Write the engineer a short summary of the facts below, with links where a fact has one. " +
-		"Don't repeat what a ship's report already told them. You may offer follow-up work, " +
-		"but do nothing until the engineer answers: every write you make in this turn is refused.\n")
+		"Don't repeat what a ship's report already told them. You may offer follow-up work with ask_question, " +
+		"which puts it in the engineer's Inbox; do nothing until they answer: every other write you make in this turn is refused.\n")
 	fmt.Fprintf(&b, "Window: %s to %s\n", from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339))
 	tail := ""
 	if d := r.Do.Digest; d != nil {

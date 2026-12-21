@@ -97,6 +97,8 @@ type Service struct {
 	ChatQuestions func() []Item
 	// AnswerChat answers a chat question where the chat keeps it; the inbox has no copy.
 	AnswerChat func(session, id string, req QuestionRequest) error
+	// RemoveChat dismisses a chat question where the chat keeps it, sending AdmiralBot no turn.
+	RemoveChat func(session, id string) error
 	// Now is the clock a routine proposal's expiry reads; nil is the wall clock.
 	Now func() time.Time
 	// OnChange runs after every change to the list is sent. It must not block.
