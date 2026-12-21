@@ -203,7 +203,7 @@ type Service struct {
 	answering sync.Map
 	// sentAnswers is what Admiral's own answers to Copilot permission items came to, by session and item, so a repeat never reaches the keys; a card answer is written under the pane's answer lock, a rule's answer without it.
 	sentAnswers sentAnswers
-	// ruled holds the panes a rule answered whose permission stop hasn't been seen yet.
+	// ruled holds, by pane a rule answered, until when a permission stop there is taken for that answer's.
 	ruled sync.Map
 	// returning holds the ships a Return to port step is running for.
 	returning sync.Map
