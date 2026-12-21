@@ -61,7 +61,7 @@ func (s *Service) runState(sess sessionhost.Session) *running {
 	}
 	rs := s.running[sess.Name]
 	if rs == nil || rs.launched != sess.Options["launched"] {
-		rs = &running{launched: sess.Options["launched"], rejected: map[string]bool{}, tries: map[string]int{}, sawOpen: map[string]bool{}, told: map[string]bool{}}
+		rs = newRunning(sess.Options["launched"])
 		s.running[sess.Name] = rs
 	}
 	return rs
@@ -224,6 +224,10 @@ func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status
 		}
 	}
 	return added
+}
+
+func newRunning(launched string) *running {
+	return &running{launched: launched, rejected: map[string]bool{}, tries: map[string]int{}, sawOpen: map[string]bool{}, told: map[string]bool{}}
 }
 
 // persistCarried writes the ship's carried and reviewed PRs to its session, so a restarted Admiral reads them back.
