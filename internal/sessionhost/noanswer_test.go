@@ -83,9 +83,9 @@ func TestATmuxThatNeverAnswersFailsNamingTheCommand(t *testing.T) {
 			dir, sock := tmuxRig(t, tmux)
 			fake := tmuxtest.New(t, dir)
 			ex := &expirer{}
-			srv := NewServer(fake.Path, sock).withWaitDelay(time.Millisecond).withBound(ex.bound)
-			// The client that starts tmux's server shares its output pipe with the forked server, so it needs the default WaitDelay.
-			if err := srv.withWaitDelay(0).withBound(nil).StartSession(SessionSpec{Name: "warm", Dir: dir, Argv: []string{"true"}, Anchor: true}); err != nil {
+			srv := NewServer(fake.Path, sock).withBound(ex.bound)
+			// Started first, so the timed call never waits on the pipe it would share with a server it forked.
+			if err := srv.withBound(nil).StartSession(SessionSpec{Name: "warm", Dir: dir, Argv: []string{"true"}, Anchor: true}); err != nil {
 				t.Fatal(err)
 			}
 			start := c.call(t, srv, dir)

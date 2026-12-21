@@ -43,9 +43,10 @@ if [ -e "$sock.linger" ]; then
 	(while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done) &
 	exit 0
 fi
+# A hang's sleeps keep off the call's pipes, so killing a hung call frees them at once.
 if [ -e "$sock.hang" ]; then
 	: >"$sock.blocked"
-	while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
+	while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05 </dev/null >/dev/null 2>&1; done
 fi
 for a in "$@"; do
 	if [ -f "$sock.fail-$a" ]; then cat "$sock.fail-$a" >&2; exit 1; fi
@@ -53,13 +54,13 @@ for a in "$@"; do
 		: >"$sock.blocked"
 		echo x >>"$sock.attempts-$a"
 		if [ -p "$sock.notify" ]; then echo x >"$sock.notify"; fi
-		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
+		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05 </dev/null >/dev/null 2>&1; done
 	fi
 done
 if [ -e "$sock.mute" ]; then
 	case " $* " in *" -C "*)
 		: >"$sock.blocked"
-		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done ;;
+		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05 </dev/null >/dev/null 2>&1; done ;;
 	esac
 fi
 exec @TMUX@ "$@"
