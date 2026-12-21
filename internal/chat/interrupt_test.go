@@ -162,8 +162,8 @@ func TestInterruptingAWorkingOrWaitingChatPressesEscapeOnceAndAnIdleOneNothing(t
 				interrupted(t, r.interrupt(), http.StatusOK, tc.did)
 				r.escapes(k, map[bool]int{true: 1, false: 0}[tc.did])
 				if tc.asks {
-					if got := r.answerState(id); got != "withdrawn" {
-						t.Errorf("its question reads %q, want withdrawn", got)
+					if got := r.answerState(id); got != "waiting" {
+						t.Errorf("its question reads %q, want waiting: an interrupt ends the turn and keeps the question in the Inbox", got)
 					}
 				}
 			})
@@ -180,8 +180,8 @@ func TestInterruptingKeepsTheChatRunningInItsSessionAndAnUnansweredProposalOpen(
 	proposal := r.proposal()
 	interrupted(t, r.interrupt(), http.StatusOK, true)
 	r.escapes(k, 1)
-	if got := r.answerState(id); got != "withdrawn" {
-		t.Errorf("its question reads %q, want withdrawn", got)
+	if got := r.answerState(id); got != "waiting" {
+		t.Errorf("its question reads %q, want waiting: an interrupt keeps it in the Inbox", got)
 	}
 	if !exists(proposal) {
 		t.Errorf("the unanswered proposal was withdrawn: the campaign runner owns it")

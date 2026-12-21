@@ -91,7 +91,7 @@ func (s *fleetChat) resetTick(now time.Time) {
 	}
 	key := s.PromptKey(s.key)
 	in := ResetInput{
-		Now: now, Running: true, State: snap.State, QuestionWaiting: unanswered(snap.Questions), IdleSince: idleSince,
+		Now: now, Running: true, State: snap.State, QuestionWaiting: s.callWaiting(snap.Questions), IdleSince: idleSince,
 		Threshold: fleet.Chat.ContextThreshold, LastReset: lastReset, ShortIdle: short, LongIdle: long,
 		TurnSinceReset: s.turnSinceReset(key),
 	}
@@ -226,7 +226,7 @@ func (s *fleetChat) flush(pane string) bool {
 			_, _ = s.refresh(true)
 			return true
 		}
-		if unanswered(s.questions(true)) {
+		if s.callWaiting(s.questions(true)) {
 			s.endFlush()
 			return false
 		}

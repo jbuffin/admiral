@@ -53,7 +53,7 @@ func ReportTurnText(c ShipCard, launchText, reportResult string, findingsKept bo
 		prs = strings.Join(urls, ", ")
 	}
 	var b strings.Builder
-	b.WriteString("[Report: " + oneLine(strings.NewReplacer("[", "(", "]", ")").Replace(c.Name), 80) + "] A ship you launched has reported back. You cannot act in this turn: write a short summary for the engineer, with links, and offer any follow-up work in plain text.\n\n")
+	b.WriteString("[Report: " + oneLine(strings.NewReplacer("[", "(", "]", ")").Replace(c.Name), 80) + "] A ship you launched has reported back. You cannot act in this turn: write a short summary for the engineer, with links, and offer any follow-up work with ask_question, which puts it in the engineer's Inbox, then end the turn.\n\n")
 	b.WriteString("card: " + c.id() + "\n")
 	b.WriteString("ship: " + oneLine(c.Ship, 120) + "\n")
 	b.WriteString("first launched: " + oneLine(c.FirstLaunched, 40) + "\n")

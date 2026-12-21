@@ -129,6 +129,7 @@ var actionRoutes = []route{
 	{http.MethodPost, "inbox/saltpaw/q-1/discard"},
 	{http.MethodPost, "inbox/saltpaw/q-1/findings"},
 	{http.MethodPost, "inbox/saltpaw/q-1/remove"},
+	{http.MethodPost, "inbox/_chat-saltpaw/q-1/remove"},
 }
 
 var mergeGuarded = []route{

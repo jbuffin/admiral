@@ -970,9 +970,10 @@ test.describe('installed app', () => {
 });
 
 // The fleets: harbor (Harborlight) and lagoon (Lagoonside) have their own AdmiralBot; alpha (Homeport) has no Claude Code dock.
-async function startChats(page: Page, admiral: Admiral) {
+// An idle chat gets a flush turn before New chat, and the fake Claude Code never ends one, so a journey that taps New chat bounds it.
+async function startChats(page: Page, admiral: Admiral, env: Record<string, string> = {}) {
   seedFleets(admiral, { live: true, chat: true });
-  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_CHAT_WATCH_EVERY: '50ms' } });
+  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_CHAT_WATCH_EVERY: '50ms', ...env } });
   return { watch: watchPage(page, admiral.url), main: page.getByRole('main') };
 }
 
@@ -1042,14 +1043,14 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
   expectCleanTraffic(watch);
 });
 
-test("a New chat keeps the history on the Chat surface and withdraws the open question, and each fleet's chat shows only its own", { tag: '@critical' }, async ({ page, admiral }) => {
+test("a New chat keeps the history on the Chat surface and the open question, still answerable, and each fleet's chat shows only its own", { tag: '@critical' }, async ({ page, admiral }) => {
   chatSays(admiral, 'harbor', [line.user('Where are the ships')]);
   chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
-  const { watch, main } = await startChats(page, admiral);
+  const { watch, main } = await startChats(page, admiral, { ADMIRAL_CHAT_FLUSH_WAIT: '500ms' });
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   await expect(main).toContainText('Where are the ships');
 
-  // A question still open when the chat starts anew is withdrawn: shown, quiet, with no controls.
+  // A question still open when the chat starts anew stays, with its controls.
   chatAsks(admiral, 'harbor', 'q2', 'Which branch?', ['main', 'next']);
   await expect(main).toContainText('Which branch?');
 
@@ -1057,8 +1058,8 @@ test("a New chat keeps the history on the Chat surface and withdraws the open qu
   await main.getByRole('button', { name: 'New chat', exact: true }).tap();
   await expect(main.getByText(/^New chat · /)).toHaveCount(1);
   await expect(main).toContainText('Where are the ships');
-  await expect(main).toContainText('Withdrawn');
-  await expect(main.getByRole('button', { name: 'Send answers' })).toHaveCount(0);
+  await expect(main).toContainText('Which branch?');
+  await expect(main.getByRole('button', { name: 'Send answers' })).toHaveCount(1);
   chatCleared(admiral, 'harbor');
   chatSays(admiral, 'harbor', [line.user('After the reset')], true);
   await expect(main).toContainText('After the reset');
@@ -1086,7 +1087,7 @@ test("a New chat keeps the history on the Chat surface and withdraws the open qu
   await expect(main.getByRole('textbox', { name: 'Message AdmiralBot' })).toHaveCount(0);
   // Leaving before the page's loads land makes WebKit log each one as an error.
   const loads = ['instructions', 'notes', 'commitments'].map((part) => page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/chat/alpha/${part}`));
-  await main.getByRole('link', { name: /AdmiralBot/ }).tap();
+  await main.getByRole('link', { name: 'AdmiralBot settings' }).tap();
   await expect(page).toHaveURL(/\/app\/preferences\/alpha\/admiralbot/);
   await Promise.all(loads);
   expectCleanTraffic(watch);
@@ -1286,7 +1287,7 @@ test("AdmiralBot's own waiting question is in the chat's rail, opens in Peek bes
   await admiral.start({ env: withFakeGh(admiral) });
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   const main = page.getByRole('main');
-  // Opening the chat starts it, and a start withdraws the questions waiting: ask once the start is over.
+  // Opening the chat starts it: ask once the start is over.
   await expect
     .poll(async () => ((await (await page.request.get(admiral.url + 'api/v1/chat/harbor/session')).json()) as { running?: boolean }).running)
     .toBe(true);

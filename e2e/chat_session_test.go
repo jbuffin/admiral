@@ -1062,9 +1062,9 @@ func TestChatSession_NewChatWhileATurnRunsClearsWithoutAFlush(t *testing.T) {
 	c.waitSession("a New chat marker", func(s chatSession) bool { return resetText(s.Messages) == "New chat" })
 }
 
-// Interrupt presses one Escape in the working chat, withdraws what it asked, shows the harness's own interrupted record,
+// Interrupt presses one Escape in the working chat, keeps what it asked in the Inbox, shows the harness's own interrupted record,
 // and does nothing once the turn has ended. The fake's `interrupted` cue writes that record once it reads the Escape.
-func TestChatSession_InterruptStopsTheTurnWithdrawsItsQuestionsAndShowsInterrupted(t *testing.T) {
+func TestChatSession_InterruptStopsTheTurnKeepsItsQuestionsAndShowsInterrupted(t *testing.T) {
 	t.Parallel()
 	c := newBotWorld(t, botOpts{})
 	w := c.world
@@ -1084,10 +1084,15 @@ func TestChatSession_InterruptStopsTheTurnWithdrawsItsQuestionsAndShowsInterrupt
 		t.Fatalf(`POST /api/chat/chat/interrupt = %d %s, want 200 {"interrupted":true}`, code, body)
 	}
 	c.waitStdin("\x1b")
-	w.expectExit(p.wait(), 4, "chat ask when Interrupt withdrew its question")
-	if s := fetchBot(t, w.in.LocalURL); len(s.Questions) != 0 || len(w.questionFiles()) != 0 {
-		t.Errorf("after Interrupt: questions %v, files %v, want none", fetchBot(t, w.in.LocalURL).ids(), w.questionFiles())
+	qs := fetchBot(t, w.in.LocalURL)
+	if len(qs.Questions) != 1 || len(w.questionFiles()) == 0 {
+		t.Fatalf("after Interrupt: questions %v, files %v, want the one question kept", qs.ids(), w.questionFiles())
 	}
+	// Dismissing ends the call; an answer would type a turn into the chat, which the idle check below reads.
+	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/inbox/_chat-chat/"+qs.ids()[0]+"/remove", nil); code/100 != 2 {
+		t.Fatalf("dismissing the question after Interrupt = %d: %s", code, body)
+	}
+	w.expectExit(p.wait(), 4, "chat ask after its question was dismissed")
 	s := c.waitSession("the interrupted entry", func(s chatSession) bool {
 		return len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Kind == "interrupted"
 	})

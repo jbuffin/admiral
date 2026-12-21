@@ -216,16 +216,12 @@ func (r *turnRig) answerQuestion(id string) {
 	}
 }
 
-func TestAnItemWaitsForAnOpenChatQuestionAndIsTypedOnceItIsAnswered(t *testing.T) {
+func TestAnItemIsTypedOnAnIdleChatWhileAnAsyncChatQuestionIsOpen(t *testing.T) {
 	t.Parallel()
 	r := newTurnRig(t, "claude")
-	id := r.askQuestion()
+	r.askQuestion()
 	r.enqueue("a", "REPORT-A")
-	r.hold("REPORT-A typed with a question open, or dropped from the queue", func() bool {
-		return r.typed("REPORT-A") != 0 || !sameIDs(r.queued(), "a")
-	})
-	r.answerQuestion(id)
-	r.tickUntil("REPORT-A typed after the answer", r.typedOnce("REPORT-A"))
+	r.tickUntil("REPORT-A typed with an async question open", r.typedOnce("REPORT-A"))
 }
 
 func TestTheSecondItemWaitsUntilTheFirstReportTurnHasEnded(t *testing.T) {

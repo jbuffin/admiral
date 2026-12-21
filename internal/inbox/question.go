@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,6 +23,18 @@ type QuestionError struct{ Msg string }
 func (e *QuestionError) Error() string { return e.Msg }
 
 func badQuestion(format string, a ...any) error { return &QuestionError{fmt.Sprintf(format, a...)} }
+
+// MaxQuestionContext is the most bytes of context a question may carry.
+const MaxQuestionContext = 2000
+
+// MaxOpenQuestions is the most unanswered questions a fleet's chat may hold at once.
+const MaxOpenQuestions = 20
+
+// campaignQuestionPrefix is the runner's own question id: it is exempt from the cap.
+const campaignQuestionPrefix = "campaign-"
+
+// askMu makes the count and the write of one question a single step, so two askers can't both take the last place.
+var askMu sync.Mutex
 
 // newQuestionID follows ADR 0016's id rule.
 func newQuestionID() (string, error) {
@@ -63,10 +77,14 @@ func WriteQuestionAs(root *os.Root, fleet, id string, body []byte) (string, erro
 	}
 	var in struct {
 		Title     string          `json:"title"`
+		Context   string          `json:"context"`
 		Questions json.RawMessage `json:"questions"`
 	}
 	if err := json.Unmarshal(body, &in); err != nil {
 		return "", badQuestion("the question is not valid JSON: %v", err)
+	}
+	if len(in.Context) > MaxQuestionContext {
+		return "", badQuestion("the context is over %d bytes", MaxQuestionContext)
 	}
 	if id == "" {
 		var err error
@@ -74,9 +92,13 @@ func WriteQuestionAs(root *os.Root, fleet, id string, body []byte) (string, erro
 			return "", err
 		}
 	}
-	item, err := json.Marshal(map[string]any{"version": 1, "id": id, "kind": KindQuestion,
+	fields := map[string]any{"version": 1, "id": id, "kind": KindQuestion,
 		"created": time.Now().UTC().Format(time.RFC3339), "title": in.Title,
-		"question": map[string]json.RawMessage{"questions": in.Questions}})
+		"question": map[string]json.RawMessage{"questions": in.Questions}}
+	if in.Context != "" {
+		fields["context"] = in.Context
+	}
+	item, err := json.Marshal(fields)
 	if err != nil {
 		return "", badQuestion("the question is not valid: %v", err)
 	}
@@ -91,6 +113,13 @@ func WriteQuestionAs(root *os.Root, fleet, id string, body []byte) (string, erro
 		return "", err
 	}
 	defer dir.Close()
+	if !strings.HasPrefix(id, campaignQuestionPrefix) {
+		askMu.Lock()
+		defer askMu.Unlock()
+		if n := openQuestions(dir); n >= MaxOpenQuestions {
+			return "", badQuestion("the engineer already has %d unanswered questions waiting in the Inbox; ask again once some are answered", n)
+		}
+	}
 	tmp := "." + id + ".json.tmp"
 	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -110,7 +139,29 @@ func WriteQuestionAs(root *os.Root, fleet, id string, body []byte) (string, erro
 	return id, nil
 }
 
-// QuestionExists is false once the question's file is gone: New chat withdrew it.
+// openQuestions counts the unanswered questions AdmiralBot asked, not the runner's proposals.
+func openQuestions(dir *os.Root) int {
+	f, err := dir.Open(".")
+	if err != nil {
+		return 0
+	}
+	names, _ := f.Readdirnames(-1)
+	f.Close()
+	have := map[string]bool{}
+	for _, n := range names {
+		have[n] = true
+	}
+	open := 0
+	for _, n := range names {
+		id, ok := strings.CutSuffix(n, ".json")
+		if ok && ValidID(id) && !strings.HasPrefix(id, campaignQuestionPrefix) && !have[AnswerName(id)] {
+			open++
+		}
+	}
+	return open
+}
+
+// QuestionExists is false once the question's file is gone: it was dismissed or expired.
 func QuestionExists(root *os.Root, fleet, id string) bool {
 	_, err := root.Lstat(filepath.Join("chat", fleet, "questions", id+".json"))
 	return err == nil

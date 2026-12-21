@@ -87,7 +87,8 @@ func (s *Service) Withdraw(fleet, id string) {
 	fc.qmu.Lock()
 	if dir, err := fc.openQuestions(); err == nil {
 		if labels := answerLabels(readAnswer(dir, id)); labels != "" {
-			fc.record(Snapshot{Questions: fc.questions(true)})
+			qs, _ := fc.cachedQuestions(true) // not questions(): an expiry would take qmu, which is held
+			fc.record(Snapshot{Questions: qs})
 			_, e := fc.history().Append(fleet, chatlog.Entry{ID: answeredPrefix + id, Kind: chatlog.KindAnswer, Text: labels})
 			fc.noteLogErr(e)
 		}

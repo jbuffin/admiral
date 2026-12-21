@@ -281,6 +281,15 @@ func TestAnActorCannotAnswerItsOwnChatsQuestionForTheEngineer(t *testing.T) {
 	}
 }
 
+func TestAnActorCannotRemoveItsOwnChatsQuestionFromTheInbox(t *testing.T) {
+	r := newRig(t)
+	r.g.ItemFleet = func(string, string) (string, bool) { return "personal", true }
+	rec := r.do("POST", "/api/inbox/_chat-personal/q-1/remove", ``, "tok-personal", local)
+	if rec.Code != 403 || r.reached != 0 {
+		t.Errorf("code %d, reached %d, body %q; want 403 and the handler not reached: only the engineer dismisses a chat question", rec.Code, r.reached, rec.Body)
+	}
+}
+
 func TestAnEngineersRequestIsNotFencedToAFleet(t *testing.T) {
 	r := newRig(t)
 	if c := r.do("POST", "/api/ships/w-1/stop", "", "", local).Code; c != 200 || r.reached != 1 {

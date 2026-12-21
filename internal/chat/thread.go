@@ -32,7 +32,7 @@ func DigestTurnHeader(name, turn string) string {
 	return "[Digest: " + name + "]\nturn: " + turn + "\n"
 }
 
-// turnIDOf is the turn id a pasted report, digest or ship message turn names, "" when the text is none of them.
+// turnIDOf is the turn id a pasted report, digest, ship message or answer turn names, "" when the text is none of them.
 func turnIDOf(text string) string {
 	re := reportCardRe
 	switch {
@@ -41,6 +41,8 @@ func turnIDOf(text string) string {
 		re = digestTurnRe
 	case strings.HasPrefix(strings.TrimSpace(text), shipMessageTurnStart):
 		re = shipMessageTurnRe
+	case strings.HasPrefix(strings.TrimSpace(text), answerTurnStart):
+		re = answerTurnRe
 	default:
 		return ""
 	}

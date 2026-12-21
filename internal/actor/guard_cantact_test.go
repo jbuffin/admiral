@@ -28,7 +28,6 @@ var writes = []struct{ method, path, body string }{
 	{"POST", "/api/ships/w-1/admiralbot-messages", `{"text":"hi"}`},
 	{"POST", "/api/ships/w-1/answer", `{}`},
 	{"POST", "/api/ships/w-1/wake", ""},
-	{"POST", "/api/chat/questions", `{}`},
 	{"POST", "/api/fleets/work/routines/r1/off", ""},
 	{"POST", "/api/fleets/work/routines/draft", `{}`},
 	{"POST", "/api/fleets/work/campaign-drafts", `{"repo":"acme/widgets","title":"T","body":"B"}`},
@@ -49,12 +48,24 @@ func TestEveryWriteIsRefusedForTheFleetWhoseTurnCantAct(t *testing.T) {
 			continue
 		}
 		body := rec.Body.String()
-		if !strings.Contains(body, `"error"`) || !strings.Contains(body, "plain text") {
-			t.Errorf("%s %s: body %q; want a JSON error that tells AdmiralBot to offer the action in plain text", w.method, w.path, body)
+		if !strings.Contains(body, `"error"`) || !strings.Contains(body, "can only read and talk") || !strings.Contains(body, "ask_question") || strings.Contains(body, "plain text") {
+			t.Errorf("%s %s: body %q; want a JSON error that says the turn can only read and talk and points at ask_question, not plain text", w.method, w.path, body)
 		}
 		if strings.Contains(strings.ToLower(body), "report") {
 			t.Errorf("%s %s: body %q names a report; the gate serves every turn that can't act", w.method, w.path, body)
 		}
+	}
+}
+
+func TestAskingAQuestionPassesWhileATurnCantActButNothingElseNewDoes(t *testing.T) {
+	r, running := cantActRig(t)
+	(*running)["work"] = true
+	if rec := r.do("POST", "/api/chat/questions", `{}`, "tok-work", local); rec.Code != http.StatusOK || r.reached != 1 {
+		t.Errorf("POST /api/chat/questions during a turn that can't act: %d %s, reached %d; want 200 and reached", rec.Code, rec.Body, r.reached)
+	}
+	r.reached = 0
+	if rec := r.do("POST", "/api/chat/notes", `{}`, "tok-work", local); rec.Code != http.StatusForbidden || r.reached != 0 {
+		t.Errorf("POST /api/chat/notes during a turn that can't act: %d, reached %d; want 403", rec.Code, r.reached)
 	}
 }
 

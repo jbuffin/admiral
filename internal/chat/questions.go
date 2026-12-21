@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"sort"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/chatlog"
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -130,14 +132,22 @@ func (s *fleetChat) scanQuestions() []Question {
 			delete(s.qAnswers, n)
 		}
 	}
-	// Proposals sort above time ids, so they are capped on their own and never crowd out AdmiralBot's questions.
-	var asked, proposed int
+	// Proposals sort above time ids, so they are capped on their own and never crowd out AdmiralBot's questions;
+	// answered questions are capped apart from unanswered ones, which the cap on asking keeps within maxQuestions.
+	var asked, answered, proposed int
+	var over []string // answered questions the listing leaves out, which expiry still owes a sweep
 	for _, id := range ids {
 		n := &asked
-		if isProposal(id) {
+		switch {
+		case isProposal(id):
 			n = &proposed
+		case here[inbox.AnswerName(id)]:
+			n = &answered
 		}
 		if *n == maxQuestions {
+			if n == &answered {
+				over = append(over, id)
+			}
 			continue
 		}
 		it := s.questionItem(dir, id)
@@ -147,6 +157,7 @@ func (s *fleetChat) scanQuestions() []Question {
 		*n++
 		out = append(out, Question{Item: *it, Answer: s.answerOf(dir, id)})
 	}
+	s.qOver = over
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i].Item, out[j].Item
 		if !a.Created.Equal(b.Created) {
@@ -238,14 +249,91 @@ func readAnswer(dir *os.Root, id string) json.RawMessage {
 	return out
 }
 
-// The directory is read under cmu, not under mu.
+// The directory is read under cmu, not under mu. A fresh read also removes the questions that have expired.
 func (s *fleetChat) questions(fresh bool) []Question {
+	qs, scanned := s.cachedQuestions(fresh)
+	if scanned && s.expire(qs) {
+		qs, _ = s.cachedQuestions(true)
+	}
+	return qs
+}
+
+func (s *fleetChat) cachedQuestions(fresh bool) ([]Question, bool) {
 	s.cmu.Lock()
 	defer s.cmu.Unlock()
-	if fresh || s.qs == nil || time.Since(s.qAt) >= questionEvery {
+	scanned := fresh || s.qs == nil || time.Since(s.qAt) >= questionEvery
+	if scanned {
 		s.qs, s.qAt = s.scanQuestions(), time.Now()
 	}
-	return append([]Question{}, s.qs...)
+	return append([]Question{}, s.qs...), scanned
+}
+
+// questionLife is how long a question stays, counted from when it was asked or, once answered, from its answer.
+const questionLife = 7 * 24 * time.Hour
+
+// expire removes the questions past their life and reports whether it removed any. A campaign proposal is the runner's.
+func (s *fleetChat) expire(qs []Question) bool {
+	now := s.now()
+	var gone []string
+	for _, q := range qs {
+		if isProposal(q.Item.ID) {
+			continue
+		}
+		from := q.Item.Created
+		if len(q.Answer) > 0 {
+			var a answerFile
+			if json.Unmarshal(q.Answer, &a) == nil {
+				if at, err := time.Parse(time.RFC3339, a.Answered); err == nil {
+					from = at
+				}
+			}
+		}
+		if !now.Before(from.Add(questionLife)) {
+			gone = append(gone, q.Item.ID)
+		}
+	}
+	s.cmu.Lock()
+	over := s.qOver
+	s.cmu.Unlock()
+	s.qmu.Lock()
+	dir, err := s.openQuestions()
+	if err != nil {
+		s.qmu.Unlock()
+		return false
+	}
+	for _, id := range over {
+		var a answerFile
+		if json.Unmarshal(readAnswer(dir, id), &a) != nil {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, a.Answered); err == nil && !now.Before(at.Add(questionLife)) {
+			gone = append(gone, id)
+		}
+	}
+	if len(gone) == 0 {
+		dir.Close()
+		s.qmu.Unlock()
+		return false
+	}
+	{
+		s.record(Snapshot{Questions: qs})
+		for _, id := range gone {
+			s.dropQuestionFiles(dir, id)
+		}
+		dir.Close()
+	}
+	s.qmu.Unlock()
+	return true
+}
+
+// dropQuestionFiles removes a question and its answer, first logging an answer the engineer gave so the chat's card keeps it. The caller holds qmu.
+func (s *fleetChat) dropQuestionFiles(dir *os.Root, id string) {
+	if labels := answerLabels(readAnswer(dir, id)); labels != "" {
+		_, e := s.history().Append(s.key, chatlog.Entry{ID: answeredPrefix + id, Kind: chatlog.KindAnswer, Text: labels})
+		s.noteLogErr(e)
+	}
+	_ = dir.Remove(id + ".json")
+	_ = dir.Remove(inbox.AnswerName(id))
 }
 
 // proposalPrefix marks a question Admiral itself asks about a campaign child: the runner owns it, so it
@@ -254,6 +342,7 @@ const proposalPrefix = "campaign-"
 
 func isProposal(id string) bool { return strings.HasPrefix(id, proposalPrefix) }
 
+// unanswered is whether any of AdmiralBot's own questions is still open; a proposal is the runner's.
 func unanswered(qs []Question) bool {
 	for _, q := range qs {
 		if len(q.Answer) == 0 && !isProposal(q.Item.ID) {
@@ -263,8 +352,56 @@ func unanswered(qs []Question) bool {
 	return false
 }
 
-// WithdrawQuestions removes one fleet's chat questions, as a new chat session for it starts, then renders the brief
-// the session's SessionStart will read.
+// callWaiting is whether an ask_question call is waiting on a question that is still unanswered: only such a question
+// holds the chat as waiting, and an asynchronous one waits in the Inbox without holding anything.
+func (s *fleetChat) callWaiting(qs []Question) bool {
+	if !unanswered(qs) {
+		return false
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	for _, q := range qs {
+		if len(q.Answer) == 0 && !isProposal(q.Item.ID) && s.waiters[q.Item.ID] > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// waitOn registers a call that is waiting on the question until the returned func runs. The generation lets a call
+// tell that an Interrupt or New chat has forgotten it since.
+func (s *fleetChat) waitOn(id string) (release func(), gen uint64) {
+	s.wmu.Lock()
+	if s.waiters == nil {
+		s.waiters = map[string]int{}
+	}
+	s.waiters[id]++
+	gen = s.wgen
+	s.wmu.Unlock()
+	return func() {
+		s.wmu.Lock()
+		defer s.wmu.Unlock()
+		if s.wgen != gen {
+			return
+		}
+		if s.waiters[id] > 1 {
+			s.waiters[id]--
+		} else {
+			delete(s.waiters, id)
+		}
+	}, gen
+}
+
+// dropWaiters forgets every waiting call: the turn that asked is over, so a caller still polling holds nothing.
+func (s *fleetChat) dropWaiters() {
+	s.wmu.Lock()
+	s.waiters = nil
+	s.wgen++
+	s.wmu.Unlock()
+}
+
+// WithdrawQuestions ends what a new chat session for the fleet leaves behind, as it starts: the answered questions go
+// and the unanswered ones stay in the Inbox. It then renders the brief the session's SessionStart will read.
 func (s *Service) WithdrawQuestions(key string) {
 	fc := s.chat(key)
 	fc.withdrawAndRender(fc.harness())
@@ -278,21 +415,21 @@ func (s *fleetChat) withdrawAndRender(harness string) {
 	}
 }
 
-// A waiting `admiral chat ask` sees its question gone and exits 4.
 func (s *fleetChat) withdraw() {
+	s.dropWaiters()
 	s.qmu.Lock()
-	defer s.qmu.Unlock()
-	// A second pass after the first: a question renamed in while the listing was
-	// being removed is withdrawn too.
-	s.removeAll()
-	s.removeAll()
+	// A second pass after the first: a question answered while the listing was being removed goes too.
+	s.removeAnswered()
+	s.removeAnswered()
+	s.qmu.Unlock()
 	s.cmu.Lock()
 	s.qs, s.qAt = nil, time.Time{}
 	s.cmu.Unlock()
 	s.questionsChanged()
 }
 
-func (s *fleetChat) removeAll() {
+// removeAnswered removes every answered question, as the old chat's cards. An unanswered one is the engineer's to answer or dismiss.
+func (s *fleetChat) removeAnswered() {
 	dir, err := s.openQuestions()
 	if err != nil {
 		return
@@ -309,12 +446,53 @@ func (s *fleetChat) removeAll() {
 		here[n] = true
 	}
 	for _, n := range names {
-		// An unanswered proposal is the runner's to withdraw; one the runner never cleared after its answer goes.
-		if id, ok := strings.CutSuffix(n, ".json"); ok && isProposal(n) && !strings.HasSuffix(n, ".answer.json") && !here[inbox.AnswerName(id)] {
+		id, ok := strings.CutSuffix(n, ".json")
+		if !ok || !inbox.ValidID(strings.TrimSuffix(id, ".answer")) {
 			continue
 		}
-		_ = dir.Remove(n)
+		if base, isAnswer := strings.CutSuffix(id, ".answer"); isAnswer {
+			_ = dir.Remove(n)
+			_ = dir.Remove(base + ".json")
+		} else if here[inbox.AnswerName(id)] {
+			_ = dir.Remove(n)
+		}
 	}
+}
+
+// RemoveQuestion dismisses a chat question from the Inbox: it is removed and AdmiralBot is sent no turn.
+func (s *Service) RemoveQuestion(session, id string) error {
+	key, ok := sessionhost.ChatFleetOfSession(session)
+	if !ok || !inbox.ValidID(id) {
+		return inbox.ErrNotFound
+	}
+	fc, err := s.chatFor(key)
+	switch {
+	case err == nil:
+	case err.Status == http.StatusNotFound:
+		return inbox.ErrNotFound
+	default:
+		return &inbox.RefusedError{Msg: err.Msg}
+	}
+	fc.qmu.Lock()
+	dir, derr := fc.openQuestions()
+	if derr != nil {
+		fc.qmu.Unlock()
+		return inbox.ErrNotFound
+	}
+	_, serr := dir.Lstat(id + ".json")
+	if serr == nil && !isProposal(id) {
+		fc.dropQuestionFiles(dir, id)
+	} else {
+		serr = inbox.ErrNotFound
+	}
+	dir.Close()
+	fc.qmu.Unlock()
+	if serr != nil {
+		return inbox.ErrNotFound
+	}
+	fc.questions(true)
+	fc.broadcast()
+	return nil
 }
 
 // WaitingQuestions are the unanswered questions of every fleet whose chat is on, as inbox items.
@@ -354,7 +532,8 @@ func (s *Service) AnswerQuestion(session, id string, req inbox.QuestionRequest) 
 	}
 }
 
-// answer writes no outcome record and queues no resume text: the chat is not a ship.
+// answer writes no outcome record: the chat is not a ship. A question AdmiralBot asked queues an Answer turn, under qmu so
+// a waiting call that reads the answer finds the turn already queued and can drop it.
 func (s *fleetChat) answer(id string, req inbox.QuestionRequest) error {
 	s.qmu.Lock()
 	err := func() error {
@@ -363,9 +542,20 @@ func (s *fleetChat) answer(id string, req inbox.QuestionRequest) error {
 			return inbox.ErrNotFound
 		}
 		defer dir.Close()
-		return inbox.WriteAnswerFile(dir, s.name(), id, inbox.KindQuestion, func(it inbox.Item) (any, error) {
+		var asked inbox.Item
+		err = inbox.WriteAnswerFile(dir, s.name(), id, inbox.KindQuestion, func(it inbox.Item) (any, error) {
+			asked = it
 			return inbox.BuildQuestionAnswer(it, req)
 		})
+		if err != nil || isProposal(id) {
+			return err
+		}
+		if raw := readAnswer(dir, id); raw != nil {
+			if qerr := s.queueAnswerTurn(asked, raw); qerr != nil {
+				log.Printf("admiral: chat %s: answer turn for %s: %v", s.key, id, qerr)
+			}
+		}
+		return nil
 	}()
 	s.qmu.Unlock()
 	if err == nil {

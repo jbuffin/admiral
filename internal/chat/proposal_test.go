@@ -174,7 +174,7 @@ func TestAProposalShowsInTheChatButDoesNotMakeItWaitOnAnAnswer(t *testing.T) {
 	}
 }
 
-func TestANewChatWithdrawsAdmiralBotsQuestionsButKeepsAProposal(t *testing.T) {
+func TestANewChatKeepsAdmiralBotsUnansweredQuestionsAndAProposal(t *testing.T) {
 	t.Parallel()
 	r := newBriefRig(t)
 	own := r.post(t, "/api/chat/questions", askBody, "home")
@@ -182,8 +182,8 @@ func TestANewChatWithdrawsAdmiralBotsQuestionsButKeepsAProposal(t *testing.T) {
 	_ = json.Unmarshal(own.Body.Bytes(), &asked)
 	propose(t, r, "home")
 	r.WithdrawQuestions("home")
-	if _, err := os.Stat(r.questionPath("home", asked.ID)); !os.IsNotExist(err) {
-		t.Errorf("AdmiralBot's question survived a new chat: %v", err)
+	if _, err := os.Stat(r.questionPath("home", asked.ID)); err != nil {
+		t.Errorf("AdmiralBot's unanswered question was removed by a new chat: %v", err)
 	}
 	if _, err := os.Stat(r.questionPath("home", propID)); err != nil {
 		t.Errorf("the proposal was removed by a new chat: %v", err)

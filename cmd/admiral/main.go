@@ -663,6 +663,7 @@ func serve(args []string) error {
 	}
 	inboxService.ChatQuestions = chatService.WaitingQuestions
 	inboxService.AnswerChat = chatService.AnswerQuestion
+	inboxService.RemoveChat = chatService.RemoveQuestion
 	if err := chatService.RemoveOldLayout(); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: chat: %v\n", err)
 	}

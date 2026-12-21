@@ -483,6 +483,16 @@ func TestADigestKeepsWhatItReadAgainstOnlyOnceItsRunIsRecordedQueuedOrNothingNew
 	}
 }
 
+func TestTheDigestTurnSaysToAskThroughAskQuestionNotInPlainText(t *testing.T) {
+	h, _ := digestHarness(t)
+	h.digest(nil)
+	h.tickAt(at(0, 9, 0))
+	text := h.wantTurns(1)[0].text
+	if !strings.Contains(text, "ask_question") || strings.Contains(text, "plain text") {
+		t.Errorf("digest turn does not point follow-up questions at ask_question:\n%s", text)
+	}
+}
+
 func TestTheEngineersWholeExtraWordsReachTheTurnInFullEvenWithFullFactSectionsAndMultiByteText(t *testing.T) {
 	extra := strings.Repeat("海", 1000)
 	h, f := digestHarness(t)

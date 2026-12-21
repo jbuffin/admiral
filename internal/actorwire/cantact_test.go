@@ -33,8 +33,8 @@ func TestTheServersGuardRefusesWritesDuringATurnThatCantActForThatFleetOnly(t *t
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	if rec := as("work", "POST", "/api/chat/notes"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "plain text") {
-		t.Errorf("work's note during its turn: %d %s; want 403 with the plain-text hint", rec.Code, rec.Body)
+	if rec := as("work", "POST", "/api/chat/notes"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "ask_question") {
+		t.Errorf("work's note during its turn: %d %s; want 403 that points at ask_question", rec.Code, rec.Body)
 	}
 	// a report, scout or digest turn must not turn a campaign's auto-merge on
 	before := reached

@@ -192,7 +192,7 @@ test('on a portrait iPad Peek replaces the list instead of squeezing beside it, 
 test("AdmiralBot's waiting question shows in the Inbox as AdmiralBot's, is answered from Peek, leaves the Inbox, and the fleet's chat shows the answer", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true });
   await admiral.start({ env: withFakeGh(admiral) });
-  // Opening the chat later must not start a session: a start withdraws the questions waiting, answered ones too.
+  // Opening the chat later must not start a session: a start removes the answered questions.
   await page.request.post(admiral.url + 'api/v1/chat/harbor/start');
   await expect
     .poll(async () => ((await (await page.request.get(admiral.url + 'api/v1/chat/harbor/session')).json()) as { running?: boolean }).running)
@@ -212,7 +212,7 @@ test("AdmiralBot's waiting question shows in the Inbox as AdmiralBot's, is answe
   await row.getByRole('link').tap();
   const peek = peekOf(page);
   await expect(peek).toContainText('Which panel?');
-  // Withdrawing one chat question is not specified, so Peek offers no Remove.
+  // A chat question is dismissed from the Inbox list, not from Peek, so Peek offers no Remove.
   await expect(peek.getByRole('button', { name: 'Remove from inbox' })).toHaveCount(0);
   await peek.getByRole('radio', { name: 'Freeform' }).tap();
   await peek.getByRole('button', { name: 'Send answers' }).tap();
@@ -228,12 +228,11 @@ test("AdmiralBot's waiting question shows in the Inbox as AdmiralBot's, is answe
   await expect(page.getByRole('main')).toContainText('You answered: Freeform');
 });
 
-test("a chat question withdrawn while its Peek is open stays open on a plain notice, with Send answers off and Back working", async ({ page, admiral }) => {
+test("a chat question dismissed while its Peek is open stays open on a plain notice, with Send answers off and Back working", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true });
   chatSays(admiral, 'harbor', [line.user('Hello harbor')]);
   await admiral.start({ env: withFakeGh(admiral) });
-  // Starting a chat withdraws the fleet's questions, so the chat is running before the question is asked.
-  const chat = await page.context().newPage();
+    const chat = await page.context().newPage();
   await chat.goto(admiral.url + 'app/chat?fleet=harbor');
   await expect(chat.getByRole('main')).toContainText('Hello harbor');
   await expect(chat.getByRole('main').getByRole('button', { name: 'Open terminal', exact: true })).toHaveCount(1);
@@ -246,9 +245,8 @@ test("a chat question withdrawn while its Peek is open stays open on a plain not
   const peek = peekOf(page);
   await peek.getByRole('radio', { name: 'Freeform' }).tap();
 
-  // New chat withdraws the question; the Inbox push tells the open Peek.
-  await chat.getByRole('main').getByRole('button', { name: 'New chat', exact: true }).tap();
-  await expect(chat.getByRole('main').getByText(/^New chat · /)).toHaveCount(1);
+  // Dismissing the question removes it; the Inbox push tells the open Peek.
+  expect((await page.request.post(admiral.url + 'api/v1/inbox/_chat-harbor/q1/remove')).ok()).toBe(true);
   const send = peek.getByRole('button', { name: 'Send answers' });
   await expect(peek.getByRole('alert')).toHaveText('AdmiralBot withdrew this question.');
   await expect(send).toBeDisabled();

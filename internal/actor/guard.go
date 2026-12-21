@@ -35,7 +35,8 @@ const (
 	campaign
 	launch
 	fleetKey // the first "*" is a fleet key, which must be the actor's own
-	reply    // a ship route, and the one write a turn that can't act may make, to the ship it answers
+	reply    // a ship route, and a write a turn that can't act may make, to the ship it answers
+	ask      // a question for the engineer's Inbox: the other write a turn that can't act may make
 )
 
 // allowed is every route AdmiralBot may call, as the method and the path's segments after /api; "*" matches one segment.
@@ -63,7 +64,7 @@ var allowed = []struct {
 	{"POST", []string{"ships", "*", "wake"}, ship},
 	{"PUT", []string{"ships", "*", "auto-merge"}, ship},
 	{"GET", []string{"outcomes"}, plain},
-	{"POST", []string{"chat", "questions"}, plain},
+	{"POST", []string{"chat", "questions"}, ask},
 	{"GET", []string{"chat", "questions", "*", "answer"}, plain},
 	{"GET", []string{"fleets", "*", "routines"}, fleetKey},
 	{"GET", []string{"fleets", "*", "standing-orders"}, fleetKey},
@@ -119,11 +120,15 @@ func (g *Guard) Middleware(next http.Handler) http.Handler {
 		ctx := WithFleet(r.Context(), fleet)
 		if r.Method != http.MethodGet && g.TurnCantAct != nil {
 			if cant, to := g.TurnCantAct(fleet); cant {
-				if args.kind != reply || to.Session == "" || args.ids[0] != to.Session {
-					refuse(w, http.StatusForbidden, "this turn can only read and talk, so AdmiralBot can't act now: offer the action to the engineer in plain text instead")
+				asking := args.kind == ask
+				answering := args.kind == reply && to.Session != "" && args.ids[0] == to.Session
+				if !asking && !answering {
+					refuse(w, http.StatusForbidden, "this turn can only read and talk, so AdmiralBot can't act now: offer the action to the engineer with ask_question instead, which puts it in their Inbox")
 					return
 				}
-				ctx = WithAnswerable(ctx, to)
+				if answering {
+					ctx = WithAnswerable(ctx, to)
+				}
 			}
 		}
 		r.Header.Del(Header)

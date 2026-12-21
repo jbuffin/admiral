@@ -143,7 +143,7 @@ func scoutGroupText(trigger ShipCard, group []ScoutReport, share int) string {
 		head = oneLine(strings.NewReplacer("[", "(", "]", ")").Replace(group[0].Card.Name), 80)
 	}
 	var b strings.Builder
-	b.WriteString("[Report: " + head + "] Scouts you launched have reported back. You cannot act in this turn: write a short summary for the engineer, with links, and offer any follow-up work in plain text.\n\n")
+	b.WriteString("[Report: " + head + "] Scouts you launched have reported back. You cannot act in this turn: write a short summary for the engineer, with links, and offer any follow-up work with ask_question, which puts it in the engineer's Inbox, then end the turn.\n\n")
 	b.WriteString("card: " + trigger.id() + "\n\n")
 	for _, s := range group {
 		c := s.Card

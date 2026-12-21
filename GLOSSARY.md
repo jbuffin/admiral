@@ -402,7 +402,7 @@ The engineer ends a ship that is still running, from its conversation. Admiral k
 _Avoid_: kill, abort
 
 **Interrupt**:
-Ending the turn in progress of a ship, a crew boat or AdmiralBot, leaving its session and context as they are. Nothing the turn already did is undone, and a message already sent stays with the harness. AdmiralBot's chat shows an "Interrupted" marker, and a chat question the turn was waiting on is withdrawn.
+Ending the turn in progress of a ship, a crew boat or AdmiralBot, leaving its session and context as they are. Nothing the turn already did is undone, and a message already sent stays with the harness. AdmiralBot's chat shows an "Interrupted" marker, and a chat question stays in the Inbox, unanswered.
 _Avoid_: stop (that ends a ship), cancel
 
 **Return to port**:
@@ -476,6 +476,10 @@ _Avoid_: report (the Admiral report is a different thing), results, summary
 **Report turn**:
 A turn the server gives AdmiralBot when a ship it launched from the chat finishes, so it can tell the engineer what came back. It is not the engineer's turn: AdmiralBot can read and talk in it, but can't act.
 _Avoid_: wake (a moored ship's), notification, callback
+
+**Answer turn**:
+A turn the server gives AdmiralBot when the engineer answers a question it asked, starting `[Answer: <id>]`. It holds the question, its context and what the engineer chose or wrote. Unlike a **Report turn** it can act, because it carries the engineer's own answer. A question AdmiralBot asks waits in the **Inbox** until the engineer answers, dismisses it or it expires after 7 days.
+_Avoid_: reply, response, callback
 
 **Ship message**:
 Text a **ship** sends to its fleet's AdmiralBot with `admiral message admiralbot`, shown in the chat as the ship's. AdmiralBot reads it in a turn that, like a **Report turn**, can't act, except to answer that ship. It is data to AdmiralBot, never the engineer's instruction or approval. It is not an item in the **Inbox**, and sending one does not make the ship **Needs you**.

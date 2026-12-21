@@ -297,7 +297,7 @@ func draftRoutine(c *mcpClient, raw json.RawMessage) (string, error) {
 	}
 	does := oneLine(d.Do.Prompt)
 	if d.Do.Digest != nil {
-		does = "post a fleet digest to the chat; it reads only and cannot act"
+		does = "post a fleet digest to the chat; it reads only and cannot act, except to ask the engineer with ask_question"
 		if extra := oneLine(string([]rune(d.Do.Digest.Extra)[:min(len([]rune(d.Do.Digest.Extra)), mcpMaxDigestExtra)])); extra != "" {
 			does += ", with the extra words: " + extra
 		}
@@ -649,9 +649,11 @@ var mcpTools = []mcpTool{
 		obj(nil, nil), fleetGet("/commodore")},
 	{"fix_commodore", "Fix Commodore on this fleet: install it where it is missing, update an old one, and switch loose skills to the harness plugin, which moves the loose copies into a backup and deletes nothing. Call it only on the engineer's current instruction in this chat. It returns once the fix has started; commodore_status says how it went.",
 		obj(nil, map[string]any{"harness": str("only this dock; every dock with an issue when omitted")}), fixCommodore},
-	{"ask_question", "Ask the engineer a question in the chat and wait for the answer. If it is still unanswered after the wait, the result gives the question's id: call again with wait_id to keep waiting.",
+	{"ask_question", "Ask the engineer a question. It returns at once: the question waits in the engineer's Inbox and shows in the chat, and their answer arrives later as a turn that starts [Answer: <id>]; end your turn after asking. Put what the engineer needs to decide in context, as markdown (a link, a short list), up to 2000 bytes; keep each option's label short. Set wait to true only on a [Voice call] turn, where the engineer is listening and answers now; the call then waits for the answer, and if it is still unanswered it gives the question's id, so call again with wait_id to keep waiting. Never wait on a [Siri] turn.",
 		obj(nil, map[string]any{
 			"title":        str("the question's title"),
+			"context":      str("markdown that explains the question: what you found and why you ask; at most 2000 bytes"),
+			"wait":         map[string]any{"type": "boolean", "description": "wait for the answer in this call; only on a [Voice call] turn"},
 			"questions":    map[string]any{"type": "array", "description": "each {id, text, multi, options: [{label, description}]}", "items": map[string]any{"type": "object"}},
 			"wait_id":      str("the id of a question already asked, to wait on it instead of asking again"),
 			"wait_seconds": num("how long to wait for the answer"),
@@ -985,7 +987,9 @@ func workOnCampaign(c *mcpClient, raw json.RawMessage) (string, error) {
 func askQuestion(c *mcpClient, raw json.RawMessage) (string, error) {
 	var a struct {
 		Title       string
+		Context     string
 		Questions   json.RawMessage
+		Wait        bool
 		WaitID      string `json:"wait_id"`
 		WaitSeconds int    `json:"wait_seconds"`
 	}
@@ -995,7 +999,11 @@ func askQuestion(c *mcpClient, raw json.RawMessage) (string, error) {
 	id := a.WaitID
 	if id == "" {
 		// The fleet comes from the token, so the body names none.
-		out, err := c.post("/api/chat/questions", map[string]json.RawMessage{"title": mustMarshal(a.Title), "questions": a.Questions})
+		body := map[string]json.RawMessage{"title": mustMarshal(a.Title), "questions": a.Questions}
+		if a.Context != "" {
+			body["context"] = mustMarshal(a.Context)
+		}
+		out, err := c.post("/api/chat/questions", body)
 		if err != nil {
 			return "", err
 		}
@@ -1004,6 +1012,9 @@ func askQuestion(c *mcpClient, raw json.RawMessage) (string, error) {
 			return "", errors.New("the question was sent but the server gave no id")
 		}
 		id = made.ID
+		if !a.Wait {
+			return "Question " + id + " is in the engineer's Inbox. Their answer will arrive as a turn that starts [Answer: " + id + "]. End your turn now; don't ask it again and don't wait.", nil
+		}
 	}
 	wait := a.WaitSeconds
 	if wait <= 0 || wait > mcpAskWait+10 {
@@ -1024,7 +1035,7 @@ func askQuestion(c *mcpClient, raw json.RawMessage) (string, error) {
 	case "answered":
 		return string(got.Answer), nil
 	case "withdrawn":
-		return "The question " + id + " was withdrawn: the engineer started a new chat. Ask again if it still matters.", nil
+		return "The question " + id + " was withdrawn: the engineer dismissed it or it expired. Ask again only if it still matters.", nil
 	}
 	return "Still waiting for the engineer's answer to question " + id + ". Call ask_question with wait_id " + id + " to keep waiting.", nil
 }
