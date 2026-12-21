@@ -216,3 +216,46 @@ func TestAPromptThatNeedsAPersonIsNotAnsweredByAnyRule(t *testing.T) {
 		}
 	}
 }
+
+// A rule names a command's identifier, so the never list's arguments are judged on the text it runs as.
+func TestACommandIsAlsoJudgedAsItWouldRun(t *testing.T) {
+	cases := []struct {
+		identifier, text string
+		answered         bool
+	}{
+		{"git log", "git log --oneline -5", true},
+		{"go test", `go test -run '^TestA$' ./...`, true},
+		{"make", "make -j4 check", true},
+		{"git log", "git log -1 --output=out.txt", false},
+		{"git log", "git log --output out.txt", false},
+		{"git log", "git -C dir log --output=out.txt", false},
+		{"git log", "git -c core.pager=touch log", false},
+		{"git log", "/usr/bin/GIT log --output=out.txt", false},
+		{"make", `make --eval='x:;touch y'`, false},
+		{"make", "X=1 make", false},
+		{"make", "make $(cat targets)", false},
+		{"make", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.text, func(t *testing.T) {
+			p := shellPrompt([]string{"shell(" + c.identifier + ")"}, c.identifier)
+			p.permission["commandSegments"] = []any{segment(c.identifier, c.text)}
+			if rule, ok := p.match(t); ok != c.answered {
+				t.Errorf("Match = %q, %v, want %v", rule, ok, c.answered)
+			}
+		})
+	}
+}
+
+func TestEveryCommandOfAPromptNeedsItsTextRead(t *testing.T) {
+	p := shellPrompt([]string{"shell(make)", "shell(go test)"}, "make", "go test")
+	for _, segments := range [][]any{
+		{segment("make", "make")},
+		{segment("make", "make"), segment("go test", "go test"), segment("go vet", "go vet")},
+	} {
+		p.permission["commandSegments"] = segments
+		if rule, ok := p.match(t); ok {
+			t.Errorf("Match with segments %v = %q, want no match", segments, rule)
+		}
+	}
+}

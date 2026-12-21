@@ -41,6 +41,7 @@ func Match(rules []Rule, permissionRequest, promptRequest, approvalPolicy json.R
 		} `json:"commands"`
 		Segments []struct {
 			Identifier string `json:"identifier"`
+			Text       string `json:"fullCommandText"`
 			Unbound    *bool  `json:"hasUnboundExecutableContent"`
 		} `json:"commandSegments"`
 		Redirects    *bool             `json:"hasWriteFileRedirection"`
@@ -67,15 +68,23 @@ func Match(rules []Rule, permissionRequest, promptRequest, approvalPolicy json.R
 		if req.Redirects == nil || *req.Redirects || req.ParseErrors == nil || *req.ParseErrors || len(req.PossibleURLs) > 0 || len(req.Commands) == 0 || len(req.Segments) == 0 {
 			return "", false
 		}
-		for _, seg := range req.Segments {
-			if seg.Unbound == nil || *seg.Unbound {
-				return "", false
-			}
-		}
+		named := map[string]bool{}
 		for _, c := range req.Commands {
 			if !has("shell("+c.Identifier+")") || refuseIdentifier(c.Identifier, at) != "" {
 				return "", false
 			}
+			named[c.Identifier] = true
+		}
+		read := map[string]bool{}
+		for _, seg := range req.Segments {
+			// A segment of a command no rule was asked about is as unknown as a command whose text never came.
+			if seg.Unbound == nil || *seg.Unbound || !named[seg.Identifier] || refuseCommandText(seg.Text) != "" {
+				return "", false
+			}
+			read[seg.Identifier] = true
+		}
+		if len(read) != len(named) {
+			return "", false
 		}
 		return "shell(" + req.Commands[0].Identifier + ")", true
 	case req.Kind == "write" && prompt.Kind == "write":
