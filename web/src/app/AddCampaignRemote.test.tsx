@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { Entry } from './inbox';
-import { dock, fleet, listed, STUDIO, stopAll, studio, stubServer, boot } from './testRemoteFleets';
+import { dock, fleet, GONE, listed, STUDIO, stopAll, studio, stubServer, boot } from './testRemoteFleets';
 
 afterEach(() => {
   cleanup();
@@ -22,7 +22,7 @@ interface Sent {
 }
 
 // A station Studio whose zulu fleet has a claude dock, with every route the modal reads stubbed on both stations.
-async function start(opts: { station?: ReturnType<typeof listed>; configured?: boolean } = {}) {
+async function start(opts: { station?: ReturnType<typeof listed>; configured?: boolean; offline?: Record<string, { reason?: string }> } = {}) {
   const server = stubServer();
   server.stations = [opts.station ?? studio()];
   server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
@@ -44,7 +44,7 @@ async function start(opts: { station?: ReturnType<typeof listed>; configured?: b
   on('/sources', [github]);
   on('/sources/github/settings', { name: 'github', settings: { account: 'octo-far', host: 'github.com' } });
   on('/campaigns/create', { id: 'camp-9', fleet: 'zulu', title: 'Pool work', progress: { closed: 0, total: 0 }, counts: {}, ended: false });
-  const page = await boot(`/app/campaigns?fleet=${STUDIO}:zulu`);
+  const page = await boot(`/app/campaigns?fleet=${STUDIO}:zulu`, { offline: opts.offline });
   // An offline or outdated station's config is never read, so only a working one is waited on.
   if (opts.configured !== false) await vi.waitFor(() => expect(page.fleets.remoteConfigs.value[STUDIO]).toBeTruthy());
   const { AddCampaign } = await import('./AddCampaign');
@@ -126,14 +126,17 @@ describe("another station's fleet", () => {
   });
 
   test.each([
-    ['is offline', { online: false, reason: 'no answer for 2 minutes' }, 'Studio is offline'],
-    ['needs an update', { missing: ['fleet-relay'] }, 'Studio needs an update for this'],
-  ])('a station that %s keeps Start a new campaign off and says why', async (_, extra, reason) => {
-    await start({ station: studio(extra), configured: false });
-    const row = (await startRow()) as HTMLButtonElement;
-    expect(row.disabled).toBe(true);
-    expect(`${row.title} ${document.body.textContent}`).toContain(reason);
+    ['is offline', { station: studio({ online: false, reason: 'no answer for 2 minutes' }), offline: GONE }, 'Studio is offline'],
+    ['needs an update', { station: studio({ missing: ['fleet-relay'] }) }, 'Studio needs an update for this'],
+  ])('a station that %s keeps Start a new campaign off and a tap says why', async (_, opts, reason) => {
+    const { sentTo, bodies } = await start({ ...opts, configured: false });
+    expect(screen.queryByText(reason)).toBeNull();
+    fireEvent.click(await startRow());
+    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'What is this campaign for?' })).toBeNull();
     expect(screen.queryByText(/Only on/)).toBeNull();
+    expect(sentTo('POST', `${there}/fleet-launch`)).toEqual([]);
+    expect(bodies.filter((b) => b.path.endsWith('/drafting') || b.path.includes('fleet-launch'))).toEqual([]);
   });
 });
 

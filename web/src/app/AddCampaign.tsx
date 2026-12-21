@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { searchCampaigns } from './api';
 import { followReference } from './campaignsLink';
+import { Button } from './Button';
 import { Icon } from './Icon';
 import { isReference } from './makeCampaign';
 import { useDraftingPick, saveDraftingSkill } from './draftingPick';
 import { fleetSearch } from './fleets';
 import type { FleetAddress } from './fleetAddress';
-import { listedOffline, offlineReason, relayReason } from './stations';
+import { relayReason } from './stations';
 import { go } from './router';
 import { ConfirmStep, TextStep, type Confirmed, type Filed } from './NewCampaign';
 import { shipPath } from './shipAddress';
@@ -60,7 +61,7 @@ function Group({ caption, hits, busy, onPick }: { caption: string; hits: Hit[]; 
 export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: () => void }) {
   // A config reload hands in a new object for the same fleet, which must not restart the search.
   const address = useMemo(() => ({ station: fleet.station, key: fleet.key }), [fleet.station, fleet.key]);
-  const away = address.station && listedOffline(address.station) ? offlineReason(address.station) : relayReason(address.station);
+  const away = relayReason(address.station);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState('');
@@ -144,10 +145,10 @@ export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: 
               <Group caption="Open parent issues in this fleet" hits={list} busy={busy} onPick={pick} />
             )}
             {typed && hits && list.length === 0 && !error ? <p class="note">No issue in this fleet matches.</p> : null}
-            <button type="button" class="ac-row ac-new" disabled={busy || !!away} title={away} onClick={startNew}>
+            <Button class="ac-row ac-new" disabled={busy} reason={away} onClick={startNew}>
               <Icon name="plus" size={16} />
               <span>{typed ? `Start a new campaign: '${q.trim()}'` : 'Start a new campaign'}</span>
-            </button>
+            </Button>
           </div>
         ) : step === 'text' ? (
           <TextStep
