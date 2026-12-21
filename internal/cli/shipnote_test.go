@@ -279,3 +279,26 @@ func TestShipNoteLeavesTheContextOutWhenItsFileIsALinkTooBigOrAnotherShipsOrOuts
 		})
 	}
 }
+
+// wantAskThroughAChannelAdmiralSees checks the key words of the standing-by safety net, not its sentences.
+func wantAskThroughAChannelAdmiralSees(t *testing.T, who, note string) {
+	t.Helper()
+	for _, want := range []string{"AskUserQuestion", "question", `"result": "partial"`, `"version": 2`, "$ADMIRAL_REPORT", "Standing by"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("%s note %q does not say %q", who, note, want)
+		}
+	}
+	if strings.Contains(note, "ADMIRAL_INBOX") {
+		t.Errorf("%s note %q names the inbox file, which a ship has no command to write", who, note)
+	}
+}
+
+func TestShipNoteTellsAShipToAskWithItsQuestionPromptOrEndOnAPartialReport(t *testing.T) {
+	for _, eventShip := range []string{"", "1"} {
+		t.Run("event ship "+eventShip, func(t *testing.T) {
+			t.Setenv("ADMIRAL_EVENT_SHIP", eventShip)
+			note := shipNoteContext(t, newShipNoteRig(t, "saltpaw-ii").run(t, sessionStartPayload))
+			wantAskThroughAChannelAdmiralSees(t, "ship", note)
+		})
+	}
+}
