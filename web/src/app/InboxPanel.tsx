@@ -11,7 +11,6 @@ import { Icon } from './Icon';
 import { useSubscribe } from './hooks/subscribe';
 import { InboxTitle } from './InboxTitle';
 import { MarkdownView } from './MarkdownView';
-import { renderRestrictedInline } from './markdown';
 import { isChatSession, Peek, peekKeys } from './Peek';
 import { pinnedPeek } from './riskPin';
 import { REMOVED_FOLD } from './itemActions';
@@ -73,7 +72,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
         {titleLines(e, title, shipTitle).map((t, i) => (
           <span key={i} class="inbox-title"><InboxTitle entry={e} text={t} /> </span>
         ))}
-        {e.type === 'standing_by' && e.ship?.tail ? <span class="inbox-title inbox-tail" dangerouslySetInnerHTML={{ __html: renderRestrictedInline(e.ship.tail) }} /> : null}
+        {e.type === 'standing_by' && e.ship?.tail ? <span class="inbox-title inbox-tail">{e.ship.tail} </span> : null}
         {ship?.order_id ? <span class="ship-order mono">{orderLabel(ship.order_id)} </span> : null}
         {fleet ? (
           <span class="inbox-fleet">

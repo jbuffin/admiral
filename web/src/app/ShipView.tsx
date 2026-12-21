@@ -415,12 +415,7 @@ function OfflineShip({ ship, title, gone }: { ship: Ship; title: boolean; gone: 
             ),
           )
         )}
-        {ship.status === 'standing_by' ? (
-          <p class="line">
-            Standing by
-            {ship.stop_since ? ` since ${new Date(ship.stop_since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}
-          </p>
-        ) : null}
+        {ship.status === 'standing_by' && ship.stop_since ? <p class="line">{`Last stop: ${relativeTime(ship.stop_since, now)}`}</p> : null}
         {ship.status === 'needs_you' && ship.reason ? (
           <p class="line">
             {`Last Needs you: ${ship.reason === 'crew' ? 'A crew boat is waiting on you' : reasonWords(ship.reason)}`}

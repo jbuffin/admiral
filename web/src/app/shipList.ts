@@ -47,7 +47,7 @@ export function runningFor(launched: string, now: number): string {
 }
 
 /** A ship whose harness is still going: its clock runs from launch. */
-export const isRunning = (ship: Pick<Ship, 'status'>): boolean => ship.status === 'underway' || ship.status === 'needs_you' || ship.status === 'standing_by';
+export const isRunning = (ship: { status: string }): boolean => ship.status === 'underway' || ship.status === 'needs_you' || ship.status === 'standing_by';
 
 /** A moored ship has no launch time on the wire; it has waited since it moored. */
 export function shipRowAge(ship: Ship, now: number): string {

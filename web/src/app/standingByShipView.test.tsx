@@ -22,7 +22,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('an offline station’s standing_by ship says it is standing by since its stop', () => {
+test('an offline station’s standing_by ship says when it last stopped', () => {
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
   thisStation.value = SELF;
   offline.value = { [STUDIO]: {} };
@@ -30,7 +30,7 @@ test('an offline station’s standing_by ship says it is standing by since its s
   shipsLoaded.value = true;
   loc.value = { path: `/app/stations/${STUDIO}/ships/s1`, search: '' };
   render(<Shell />);
-  expect(screen.getByText(/^Standing by since /)).toBeTruthy();
+  expect(screen.getByText(/^Last stop: /)).toBeTruthy();
 });
 
 test('the harness card counts a standing_by ship as running under the accepted risks', async () => {

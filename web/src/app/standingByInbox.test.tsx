@@ -1,5 +1,8 @@
 /** A standing_by ship's Inbox entry: its queue, its group, its row and its fold. */
 import { render, screen } from '@testing-library/preact';
+import { peekKey } from './peekLink';
+import { usePeekEntry } from './InboxPanel';
+import { shipsLoaded } from './shipsLink';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
 import { createInboxQueue, type Entry } from './inbox';
@@ -60,5 +63,47 @@ describe('row', () => {
     row(entry({ seen: true }));
     expect(screen.getByRole('link').classList.contains('inbox-seen')).toBe(true);
     expect(screen.getByText(/seen/i)).toBeTruthy();
+  });
+});
+
+describe('peek', () => {
+  it('opens the Peek of a standing_by row at its own path', () => {
+    shipsLoaded.value = true;
+    const q = sync([ship('s1', 'standing_by')]);
+    let opened: string | undefined;
+    const Probe = () => {
+      opened = usePeekEntry({ session: 's1' }, q.entries(), q, () => {}, () => {}).open?.type;
+      return null;
+    };
+    render(<Probe />);
+    expect(opened).toBe('standing_by');
+  });
+
+  it('keys every entry type by what peekKey rebuilds from its target', () => {
+    const q = sync([
+      ship('s1', 'standing_by'),
+      ship('s2', 'needs_you'),
+      ship('s3', 'moored', { stack_ready: true, moored_at: '2026-12-01T10:00:00Z', prs: [] }),
+      ship('s4', 'needs_you', { reason: 'crew', crew: [{ name: 'boat', status: 'needs_you' }] as Ship['crew'] }),
+    ]);
+    q.sync({ items: [{ id: 'i1', session: 's5', kind: 'question', created: new Date(T0).toISOString() } as never], ships: q.entries().map((e) => e.ship!).filter((s, i, a) => a.indexOf(s) === i) }, T0);
+    const targetOf = (e: Entry) => ({ session: e.session, ...(e.type === 'merge' ? { merge: true as const } : e.type === 'rereview' ? { rereview: true as const } : e.type === 'item' ? { item: e.id } : e.crew ? { crew: e.crew.name } : {}) });
+    const all = q.entries();
+    expect(new Set(all.map((e) => e.type))).toContain('standing_by');
+    for (const e of all) expect(peekKey(targetOf(e)), e.key).toBe(e.key);
+  });
+});
+
+describe('preview', () => {
+  it('shows a tail with a link and inline code as plain text, with nothing to follow or press inside the row', () => {
+    const e = {
+      key: 'stop:s1', type: 'standing_by', session: 's1', folded: null, since: 0, fleet: { key: 'a', name: 'A', color: '#a' },
+      ship: ship('s1', 'standing_by', { name: 'Dory', tail: 'Opened https://github.com/o/r/pull/9 and ran `make check`.\nAll green.' }),
+    } as unknown as Entry;
+    const { container } = render(<ul><Row e={e} now={0} phone={false} selected={false} fold={vi.fn()} /></ul>);
+    const link = screen.getByRole('link');
+    expect(link.querySelectorAll('a, [role=button], br')).toHaveLength(0);
+    expect(link.textContent).toContain('`make check`');
+    expect(container.querySelectorAll('a')).toHaveLength(1);
   });
 });

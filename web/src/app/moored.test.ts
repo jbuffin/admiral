@@ -216,6 +216,12 @@ describe('shipsOnOrder', () => {
 
     const askingAgain = (over: Partial<Ship> = {}) => on('theirs', { url: issue, station: STUDIO, status: 'moored', stack_ready: true, prs: [pr({ reviewing: true, responded: true })], fix: { pr: url } as Ship['fix'], ...over });
 
+    it('lists a moored ship that works the order before a needs_you ship that is only shown on it', () => {
+      thisStation.value = SELF;
+      const ships = [on('shown', { url: issue, station: STUDIO, status: 'needs_you' }), on('works', { url: issue, station: SELF, status: 'moored' })];
+      expect(names(shipsOnOrder(ships, order({ url: issue })))).toEqual(['works', 'shown']);
+    });
+
     it("counts another station's ship, whether or not it was launched from this station's order", () => {
       thisStation.value = SELF;
       const ships = [on('sent', { url: issue, station: STUDIO, order_station: SELF }), on('theirs', { url: issue, station: STUDIO })];

@@ -1,4 +1,5 @@
 import type { Item, Ship } from './api';
+import { isRunning } from './shipList';
 
 export interface BoxState {
   enabled: boolean;
@@ -18,7 +19,7 @@ export const NOT_STARTED_BOX_NOTE = 'Not started: answer it in the terminal (Ope
 /** Whether the message box takes a message, and what it says when it does not. */
 export function boxState(ship: Pick<Ship, 'status' | 'exit_code' | 'exit_signal' | 'stopped_by'> & { reason?: string }): BoxState {
   if (ship.status === 'needs_you' && ship.reason === 'not_started') return { enabled: false, note: NOT_STARTED_BOX_NOTE };
-  if (ship.status === 'underway' || ship.status === 'needs_you' || ship.status === 'standing_by') return { enabled: true };
+  if (isRunning(ship)) return { enabled: true };
   if (ship.status === 'anchored') {
     // An anchored ship always exited with an error: a non-zero code, or no code and a signal.
     const stopped = wallClockNote(ship);

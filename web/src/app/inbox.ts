@@ -1,6 +1,7 @@
 import type { CrewBoat, Ship } from './api';
 import { respondedPRs, reviews } from './moored';
 import { shipKey, type ShipAddress, thisStation } from './shipAddress';
+import { isRunning } from './shipList';
 
 // The Inbox queue of the new shell: items and needs-you stops across every fleet. It is pure: time comes in
 // as `now` and nothing here sets a timer or reads a signal.
@@ -76,7 +77,6 @@ export const HOLD_MS = 5000;
 
 export const itemKey = (a: ShipAddress, id: string) => `item:${shipKey(a)}/${id}`;
 export const stopKey = (a: ShipAddress) => `stop:${shipKey(a)}`;
-export const standingByKey = (a: ShipAddress) => `standing_by:${shipKey(a)}`;
 export const mergeKey = (a: ShipAddress) => `merge:${shipKey(a)}`;
 export const rereviewKey = (a: ShipAddress) => `rereview:${shipKey(a)}`;
 export const crewKey = (a: ShipAddress, crew: string) => `stop:${shipKey(a)}/${crew}`;
@@ -149,9 +149,9 @@ export function createInboxQueue() {
       if (needsYou(s) && !held.has(key)) {
         out.push({ key, type: 'stop', session: s.session, station: s.station, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
       }
-      const sk = standingByKey(s);
-      if (standingBy(s) && !held.has(sk)) {
-        out.push({ key: sk, type: 'standing_by', session: s.session, station: s.station, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(sk) ?? 0), fleet: shipFleet(s) });
+      // Keyed like a stop: a ship is never both, and Peek finds its entry by the stop key.
+      if (standingBy(s) && !held.has(key)) {
+        out.push({ key, type: 'standing_by', session: s.session, station: s.station, ship: s, folded: null, since: Date.parse(s.stop_since ?? '') || (stopFirstSeen.get(key) ?? 0), fleet: shipFleet(s) });
       }
       const mk = mergeKey(s);
       if (readyToMerge(s) && !stillSeen(s, mk) && !merged.has(mk) && !held.has(mk)) {
@@ -186,7 +186,7 @@ export function createInboxQueue() {
       for (const e of served) {
         if ((e.type !== 'stop' && e.type !== 'standing_by') || held.has(e.key)) continue;
         const ship = ships.get(shipKey(e));
-        const sailing = ship?.status === 'underway' || ship?.status === 'needs_you' || ship?.status === 'standing_by';
+        const sailing = ship !== undefined && isRunning(ship);
         // A boat is answered whatever its ship's status, bar a ship that is sailing off or gone.
         const back = e.crew
           ? ship !== undefined && ship.status !== 'sailing_off' && isBack(ship.crew?.find((c) => c.name === e.crew!.name))
@@ -212,11 +212,8 @@ export function createInboxQueue() {
           reReviewed.delete(rk);
         }
         const key = stopKey(s);
-        if (needsYou(s) && !stopFirstSeen.has(key)) stopFirstSeen.set(key, now);
-        if (!needsYou(s)) stopFirstSeen.delete(key);
-        const sbk = standingByKey(s);
-        if (standingBy(s) && !stopFirstSeen.has(sbk)) stopFirstSeen.set(sbk, now);
-        if (!standingBy(s)) stopFirstSeen.delete(sbk);
+        if ((needsYou(s) || standingBy(s)) && !stopFirstSeen.has(key)) stopFirstSeen.set(key, now);
+        if (!needsYou(s) && !standingBy(s)) stopFirstSeen.delete(key);
         for (const c of waiting(s)) {
           const ck = crewKey(s, c.name);
           live.add(ck);
