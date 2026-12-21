@@ -795,12 +795,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			env[k] = v
 		}
 		if l.hostOS() == "linux" {
-			// Absolute, or a relative home would resolve against the clone, which the ship can write.
-			home, err := filepath.Abs(l.Home)
-			if err != nil {
-				return nil, refuse(http.StatusInternalServerError, "could not install the git guard: %v", err)
-			}
-			dir, err := InstallGitGuard(home)
+			dir, err := InstallGitGuard(l.Home)
 			if err != nil {
 				return nil, refuse(http.StatusInternalServerError, "could not install the git guard: %v", err)
 			}

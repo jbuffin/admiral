@@ -211,22 +211,25 @@ func TestARestrictedLaunchOnLinuxPutsTheGitGuardFirstOnPathAheadOfHomeBin(t *tes
 	}
 }
 
-func TestARestrictedLaunchOnLinuxWithARelativeHomePutsAnAbsoluteGitGuardDirFirstOnPath(t *testing.T) {
-	needShell(t)
-	t.Parallel()
-	p := newPinRig(t, nil)
-	wd, err := os.Getwd()
+func TestInstallGitGuardWithARelativeHomeReturnsAnAbsoluteDirWhereTheGuardIsInstalled(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	dir, err := InstallGitGuard("rel-home")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rel, err := filepath.Rel(wd, p.home)
-	if err != nil || filepath.IsAbs(rel) {
-		t.Skipf("no relative path from %s to %s", wd, p.home)
+	if !filepath.IsAbs(dir) {
+		t.Errorf("dir = %q, want an absolute path", dir)
 	}
-	p.l.Home = rel
-	path := p.pathOfRestrictedLaunch(t, "linux")
-	if len(path) == 0 || !filepath.IsAbs(path[0]) || path[0] != filepath.Join(p.home, "restricted", "git-guard") {
-		t.Errorf("PATH = %q, want the absolute git guard dir %s first", path, filepath.Join(p.home, "restricted", "git-guard"))
+	if _, err := os.Stat(filepath.Join(dir, "git")); err != nil {
+		t.Errorf("the git guard is not installed in %s: %v", dir, err)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(root, "rel-home", "restricted", "git-guard"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := filepath.EvalSymlinks(dir); got != want {
+		t.Errorf("dir = %q, want %q", got, want)
 	}
 }
 

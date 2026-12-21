@@ -81,6 +81,11 @@ func GitGuardDir(home string) string { return filepath.Join(home, "restricted", 
 // InstallGitGuard writes the git guard, a `git` that refuses every call, under home and returns its directory.
 // On Linux a restricted ship has it first on PATH, because the sandbox does not stop a nested .git there and git outside the sandbox must never run in the clone.
 func InstallGitGuard(home string) (string, error) {
+	// Absolute, or a relative home would resolve against the clone, which the ship can write.
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return "", err
+	}
 	dir := GitGuardDir(home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
