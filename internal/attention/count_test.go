@@ -50,7 +50,7 @@ func TestCount(t *testing.T) {
 		{"every non-notice kind counts", nil, []inbox.Item{question, review, notice}, 2},
 		{"a notice never counts", nil, []inbox.Item{notice}, 0},
 		{"a standing-by ship does not count", []ships.Ship{standingBy("a")}, nil, 0},
-		{"a standing-by ship beside a needs-you stop and a question counts only those", []ships.Ship{standingBy("a"), stop("b", "idle")}, []inbox.Item{question}, 2},
+		{"a standing-by ship beside a needs-you stop and a question counts only those", []ships.Ship{standingBy("a"), stop("b", "stop")}, []inbox.Item{question}, 2},
 		{"a seen stop still counts", []ships.Ship{seen}, nil, 1},
 		{"a ship needing you for its crew counts only its waiting boats", []ships.Ship{crewHolder}, nil, 2},
 		{"a waiting boat on an underway ship counts", []ships.Ship{underwayWithBoat}, nil, 1},

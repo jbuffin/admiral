@@ -270,7 +270,7 @@ func TestFollowRefusedOnASocketWithoutABearerToken(t *testing.T) {
 func TestFollowWithNullAfterGetsTheCountAndNoReplay(t *testing.T) {
 	r := newFollowRig(t)
 	r.ask("Dory")
-	r.w.Ships([]ships.Ship{needsYou("Dory", "idle"), working("Nemo")}) // moves on: a clear for the question, count 1 for the idle ship
+	r.w.Ships([]ships.Ship{needsYou("Dory", "stop"), working("Nemo")}) // moves on: a clear for the question, count 1 for the stop
 	conn := r.dial(true)
 	r.follow(conn, nil, "")
 	m := r.wantNext(conn, "attention")
@@ -540,15 +540,15 @@ func TestAFollowerGetsOneMessagePerChangeOfTheCount(t *testing.T) {
 	if m := r.wantNext(live, "push"); m.num("attention") != 1 {
 		t.Fatalf("push %v, want attention 1", m)
 	}
-	// An idle ship counts and never pushes: only the count moves.
-	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), needsYou("Nemo", "idle")})
+	// A stop that needs you counts and never pushes: only the count moves.
+	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), needsYou("Nemo", "stop")})
 	if m := r.wantNext(live, "attention"); m.num("count") != 2 {
 		t.Fatalf("got %v, want the count 2 as the very next message", m)
 	}
 	// Nothing changed in the count: a snapshot says nothing.
-	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), needsYou("Nemo", "idle")})
+	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), needsYou("Nemo", "stop")})
 	// The clear carries the count, and no attention follows it.
-	r.w.Ships([]ships.Ship{working("Dory"), needsYou("Nemo", "idle")})
+	r.w.Ships([]ships.Ship{working("Dory"), needsYou("Nemo", "stop")})
 	if m := r.wantNext(live, "push_clear"); m.num("attention") != 1 {
 		t.Fatalf("clear %v, want attention 1", m)
 	}
@@ -583,7 +583,7 @@ func TestBeforeTheShipsAndInboxAreKnownAFollowerGetsNoCountNotEvenAFalseZero(t *
 		t.Errorf("reset %v carries a count before ready", reset)
 	}
 	r.ready.Store(true)
-	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), needsYou("Nemo", "idle")})
+	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), needsYou("Nemo", "stop")})
 	if m := r.wantNext(conn, "attention"); m.num("count") != 2 {
 		t.Errorf("got %v, want the count 2 once ready", m)
 	}
@@ -648,10 +648,10 @@ func TestANullFollowBeforeReadySendsNothingUntilTheCountIsKnown(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the server never handled the follow")
 	}
-	// An idle ship moves the count and pushes nothing; before ready it must not reach the follower either.
-	r.w.Ships([]ships.Ship{working("Dory"), needsYou("Nemo", "idle")})
+	// A stop that needs you moves the count and pushes nothing; before ready it must not reach the follower either.
+	r.w.Ships([]ships.Ship{working("Dory"), needsYou("Nemo", "stop")})
 	r.ready.Store(true)
-	r.w.Ships([]ships.Ship{needsYou("Dory", "idle"), needsYou("Nemo", "idle")})
+	r.w.Ships([]ships.Ship{needsYou("Dory", "stop"), needsYou("Nemo", "stop")})
 	if m := r.wantNext(conn, "attention"); m.num("count") != 2 {
 		t.Fatalf("got %v, want the count 2 as the first message once ready", m)
 	}

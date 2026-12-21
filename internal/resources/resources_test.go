@@ -67,6 +67,8 @@ func TestUnitsHeld(t *testing.T) {
 		{"nothing", phone, nil, 0, 0, 0, []resources.Holder{}, true},
 		{"a needs-you ship", phone, []ships.Ship{hold("a", ships.StatusNeedsYou, "phone")}, 0, 0, 1,
 			[]resources.Holder{{Kind: "ship", Session: "a"}}, false},
+		{"a standing-by ship", phone, []ships.Ship{hold("a", "standing_by", "phone")}, 0, 0, 1,
+			[]resources.Holder{{Kind: "ship", Session: "a"}}, false},
 		{"anchored and sailing-off ships hold nothing", phone,
 			[]ships.Ship{hold("a", ships.StatusAnchored, "phone"), hold("b", ships.StatusSailingOff, "phone")}, 0, 0, 0,
 			[]resources.Holder{}, true},
