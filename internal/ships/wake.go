@@ -389,7 +389,9 @@ func (s *Service) dropMoored(session, launched string) []string {
 			s.running = map[string]*running{}
 		}
 		kept := slices.DeleteFunc(slices.Clone(r.Reviewing), func(u string) bool { return !slices.Contains(r.PRs, u) })
-		s.running[session] = &running{launched: launched, rejected: map[string]bool{}, tries: map[string]int{}, poll: s.mooredPolls[session], reviewing: kept}
+		rs := newRunning(launched)
+		rs.poll, rs.reviewing = s.mooredPolls[session], kept
+		s.running[session] = rs
 		delete(s.mooredPolls, session)
 		s.forgetReadySeen(session)
 		return kept

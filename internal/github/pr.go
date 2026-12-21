@@ -76,7 +76,7 @@ const (
 
 var actor = "author { __typename login }"
 
-var prFields = fmt.Sprintf(`state author { __typename login } createdAt reviewDecision mergeable statusCheckRollup { state } headRefOid headRefName mergeStateStatus isDraft number
+var prFields = fmt.Sprintf(`state author { __typename login } createdAt reviewDecision mergeable statusCheckRollup { state } headRefOid headRefName mergeStateStatus isDraft number mergeCommit { oid }
  baseRef { branchProtectionRule { requiresStrictStatusChecks } rules(first: 20) { nodes { type parameters { ... on RequiredStatusChecksParameters { strictRequiredStatusChecksPolicy } } } } }
  reviews(last: %d) { nodes { id commit { oid } %s state submittedAt body url comments { totalCount } } }
  reviewThreads(last: %d) { nodes { id comments(last: %d) { nodes { id %s createdAt body url } } } }
@@ -186,15 +186,18 @@ type stateCount struct {
 }
 
 type prNode struct {
-	State             string    `json:"state"`
-	Author            *gqlActor `json:"author"`
-	CreatedAt         time.Time `json:"createdAt"`
-	ReviewDecision    string    `json:"reviewDecision"`
-	Mergeable         string    `json:"mergeable"`
-	MergeStateStatus  string    `json:"mergeStateStatus"`
-	IsDraft           bool      `json:"isDraft"`
-	HeadRefOid        string    `json:"headRefOid"`
-	HeadRefName       string    `json:"headRefName"`
+	State            string    `json:"state"`
+	Author           *gqlActor `json:"author"`
+	CreatedAt        time.Time `json:"createdAt"`
+	ReviewDecision   string    `json:"reviewDecision"`
+	Mergeable        string    `json:"mergeable"`
+	MergeStateStatus string    `json:"mergeStateStatus"`
+	IsDraft          bool      `json:"isDraft"`
+	HeadRefOid       string    `json:"headRefOid"`
+	HeadRefName      string    `json:"headRefName"`
+	MergeCommit      *struct {
+		Oid string `json:"oid"`
+	} `json:"mergeCommit"`
 	StatusCheckRollup *struct {
 		State    string `json:"state"`
 		Contexts *struct {
@@ -269,6 +272,9 @@ func cut(s string) string {
 func (n *prNode) status() moor.Status {
 	st := moor.Status{State: n.State, Review: n.ReviewDecision, Mergeable: n.Mergeable, MergeState: n.MergeStateStatus, Head: n.HeadRefOid, HeadBranch: n.HeadRefName, Draft: n.IsDraft,
 		Author: n.Author.actor().Login, CreatedAt: n.CreatedAt}
+	if n.MergeCommit != nil {
+		st.MergeCommit = n.MergeCommit.Oid
+	}
 	if n.StatusCheckRollup != nil {
 		st.Checks = n.StatusCheckRollup.State
 	}
