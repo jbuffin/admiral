@@ -1212,6 +1212,15 @@ export const boatUIServerCalls = (a: Admiral, ship: LaunchedShip, name: string) 
   return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
 };
 
+/** The params of each `session.ui.handlePendingElicitation` the ship's fake ui-server was sent, a JSON line each in `ui-server-answers.jsonl`. */
+export const shipUIServerAnswers = (a: Admiral, ship: LaunchedShip) => {
+  const f = join(a.home, 'rec', ship.session, 'ui-server-answers.jsonl');
+  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { result: { action: string; content?: Record<string, unknown> } }) : [];
+};
+
+/** Whether the ship's fake ui-server holds a form it was handed by the `form` cue (it writes `form-pending` once it does). */
+export const shipFormPending = (a: Admiral, ship: LaunchedShip) => existsSync(join(a.home, 'rec', ship.session, 'form-pending'));
+
 type BoatJSON = { name: string; status: string; conversation: boolean; role?: string; exit_code: number | null };
 
 /** The boat's row on the ships API. */
