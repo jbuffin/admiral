@@ -1,0 +1,11 @@
+# Two stations in a test
+
+How a test starts two stations on the fake tailnet and calls one from the other. The fake `tailscale` itself is in [`fakes.md`](fakes.md).
+
+A test of one station reaching another uses `startStations` (`e2e/stations_helpers_test.go`): two Admirals started with Tailscale mode on, each with its own home, port and `FAKETS_DIR`, DNS name and tailnet IP, listing the other under `Peer` and resolving it with whois. Both are logged in as `tsLogin` unless a `stationSpec` says otherwise, and each allows both logins. An e2e build reaches a peer at the URL `ADMIRAL_STATION_TEST_PEERS` (`<dns name>=<url>,…`) gives its DNS name, in place of `https://<dns name>` (`cmd/admiral/station_peers_e2e.go`); `startStations` sets it on both stations, each pointed at the other's front; a `stationSpec.env` entry for it overrides that, because the last value wins. Its homes are short directories under `/tmp`, because a `t.TempDir` home can put `tmux.sock` past macOS's socket path limit, where tmux fails while Admiral keeps running.
+
+Requests go through `serveFront(t, upstream, caller)`, a loopback proxy standing in for the `tailscale serve` in front of `upstream`: it stamps `X-Forwarded-For` with the caller's tailnet IP and, for an untagged caller, `Tailscale-User-Login` and `Tailscale-User-Name`, after dropping any the client sent. A device token works only on the route it was paired on, so pair through the front (`pairThrough`).
+
+In Playwright, a test made with `test` from `web/e2e/stations.ts` takes the `stations` fixture: the `admiral` instance is station A, `stations.b` is a second one with its own home and tmux socket, and `stations.id` is B's station id. Both are started, on the fake tailnet (`fakeTailscale(a, node)`), seeded with `seedFleets` live (B keeps only zulu, so a launch there has one fleet to choose), paired, and B is named `STATION_B`, because two Admirals on one Mac default to the same name. The calls between them cross a Node front per direction, which does what `serveFront` does, WebSocket upgrades included.
+
+A Linux runner has its own, shorter risk list. An e2e build's station reads its risk acceptance as the platform in `ADMIRAL_RISK_TEST_PLATFORM` (`cmd/admiral/risk_platform_e2e.go`); set it on B with `test.use({ riskPlatformB: 'darwin' })`. It doesn't move `autopilotgate`'s platform.
