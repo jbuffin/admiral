@@ -3,6 +3,7 @@ import type { Conversation } from './conversation';
 
 export type AnswerCard =
   | { kind: 'none' }
+  /** `why` is always set for a Copilot question, so the engineer is never sent to the terminal without a reason. */
   | { kind: 'terminal'; why?: string }
   | { kind: 'form'; reason: string; item: string; text: string; fields: CardField[] }
   | { kind: 'not_started'; dir: string }
@@ -62,10 +63,32 @@ function questionCard(reason: string, conv: Conversation, harness: string): Answ
   return { kind: 'question', reason, item: first.id, text: first.text, options: first.options, descriptions: first.descriptions, questions };
 }
 
+const WHY_SHAPE = "This question has a shape Admiral can't show yet";
+const WHY_EARLIER = 'Asked in an earlier turn';
+const SINGLE_CHOICE_MAX = 9;
+
+// A Copilot question is a form when its schema has fields; one choice field of a few choices keeps the single-choice card.
+function copilotQuestion(r: string, conv: Conversation): AnswerCard {
+  const turn = conv.items.slice(currentTurnStart(conv.items));
+  const newest = turn.filter((i) => i.kind === 'question' && i.question?.pending).pop();
+  if (!newest) return conv.items.some((i) => i.kind === 'question' && i.question?.pending) ? { kind: 'terminal', why: WHY_EARLIER } : { kind: 'terminal', why: WHY_SHAPE };
+  const q = newest.question!;
+  const fields = q.fields ?? [];
+  if (fields.length === 0) return r === 'question' ? questionCard(r, conv, 'copilot') : { kind: 'terminal', why: WHY_SHAPE };
+  const call = turn.filter((i) => i.kind === 'question' && callOf(i.id) === callOf(newest.id));
+  if (call.length > 1 || call.some((i) => !i.question?.pending)) return { kind: 'terminal', why: WHY_SHAPE };
+  if (q.unanswerable) return { kind: 'terminal', why: q.unanswerable };
+  if (fields.length === 1 && fields[0].kind === 'choice' && (fields[0].choices?.length ?? 0) <= SINGLE_CHOICE_MAX) return questionCard(r, conv, 'copilot');
+  return { kind: 'form', reason: r, item: newest.id, text: q.text, fields };
+}
+
 // Copilot's reasons carry no tool name. Its permission event names the call; without one the card previews the one call still open in the current turn.
 function copilotCard(r: string, conv: Conversation): AnswerCard {
-  if (r === 'question') return questionCard(r, conv, 'copilot');
-  if (r !== 'notification:permission_prompt') return { kind: 'terminal' };
+  if (r === 'question' || r === 'notification:elicitation_dialog') {
+    const card = copilotQuestion(r, conv);
+    return card.kind === 'terminal' && !card.why ? { kind: 'terminal', why: WHY_SHAPE } : card;
+  }
+  if (r !== 'notification:permission_prompt') return { kind: 'terminal', why: WHY_SHAPE };
   const open = conv.items.slice(currentTurnStart(conv.items)).filter((i) => i.kind === 'tool_call' && !i.tool?.done);
   const named = open.find((i) => i.tool?.approving);
   if (named?.tool) return { kind: 'permission', tool: named.tool.name, reason: r, call: named };

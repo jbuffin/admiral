@@ -1,6 +1,6 @@
 import type { ComponentChildren as ReactNode } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { call as post, relayBudget, shipUrl, SLOW_TIMEOUT_MS, type Item } from "./api";
+import { call as post, relayBudget, shipUrl, SLOW_TIMEOUT_MS, type CardField, type Item } from "./api";
 import type { AnswerCard, CardQuestion } from "./answerCard";
 import { Actions, Button } from "./Button";
 import { MarkdownView } from "./MarkdownView";
@@ -411,6 +411,323 @@ function Answering({
   );
 }
 
+/** What a form field holds: the raw values picked (a boolean's is "true" or "false") and its one free-text box (Other, a text or a number). */
+interface Value {
+  picks: string[];
+  text: string;
+}
+interface FormDraft {
+  values: Record<string, Value>;
+  refused: string;
+}
+const formDrafts = new Map<string, FormDraft>();
+
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const isChoice = (f: CardField) => f.kind === "choice" || f.kind === "choices";
+const empty = (f: CardField, v: Value) =>
+  f.kind === "boolean" ? v.picks.length === 0 : v.picks.length === 0 && v.text.trim() === "";
+const validNumber = (f: CardField, t: string) =>
+  NUMBER.test(t.trim()) && (!f.integer || Number.isInteger(Number(t)));
+const valid = (f: CardField, v: Value) =>
+  f.kind === "number"
+    ? validNumber(f, v.text)
+    : f.kind === "unknown"
+      ? false
+      : !empty(f, v);
+// An optional field left empty is not sent; a required one must be valid.
+const fieldOk = (f: CardField, v: Value) =>
+  empty(f, v) ? !f.required : valid(f, v);
+
+const answerOf = (f: CardField, v: Value): unknown => {
+  const other = v.text.trim();
+  switch (f.kind) {
+    case "choice":
+      return other || v.picks[0];
+    case "choices":
+      return other ? [...v.picks, other] : v.picks;
+    case "boolean":
+      return v.picks[0] === "true";
+    case "number":
+      return Number(v.text);
+    default:
+      return v.text;
+  }
+};
+
+const labelOf = (f: CardField, value: string) =>
+  f.kind === "boolean"
+    ? value === "true"
+      ? "Yes"
+      : "No"
+    : (f.choices?.find((c) => c.value === value)?.label ?? value);
+
+/** What the refused answer said, as plain text the engineer can paste into the terminal. */
+const formAnswerText = (fields: CardField[], values: Record<string, Value>) =>
+  fields
+    .filter((f) => !empty(f, values[f.name]))
+    .map((f) => {
+      const a = answerOf(f, values[f.name]);
+      const shown = Array.isArray(a)
+        ? a.map((x) => labelOf(f, String(x))).join(", ")
+        : f.kind === "choice"
+          ? labelOf(f, String(a))
+          : f.kind === "boolean"
+            ? labelOf(f, String(a))
+            : String(a);
+      return `${f.title ?? f.name}: ${shown}`;
+    })
+    .join("\n");
+
+const blankValues = (fields: CardField[]) =>
+  Object.fromEntries(fields.map((f) => [f.name, { picks: [], text: "" }]));
+
+function FieldControl({
+  f,
+  v,
+  busy,
+  update,
+}: {
+  f: CardField;
+  v: Value;
+  busy: boolean;
+  update: (v: Value) => void;
+}) {
+  const name = f.title ?? f.name;
+  if (f.kind === "text")
+    return (
+      <textarea
+        class="q-text-input"
+        aria-label={name}
+        rows={3}
+        maxLength={4000}
+        value={v.text}
+        disabled={busy}
+        onInput={(e) => update({ ...v, text: e.currentTarget.value })}
+      />
+    );
+  if (f.kind === "number")
+    return (
+      <input
+        type="text"
+        inputMode={f.integer ? "numeric" : "decimal"}
+        class="q-other-input"
+        aria-label={name}
+        value={v.text}
+        disabled={busy}
+        onInput={(e) => update({ ...v, text: e.currentTarget.value })}
+      />
+    );
+  const several = f.kind === "choices";
+  const options =
+    f.kind === "boolean"
+      ? [
+          { value: "true", label: "Yes" },
+          { value: "false", label: "No" },
+        ]
+      : (f.choices ?? []);
+  const toggle = (value: string) =>
+    several
+      ? update({
+          ...v,
+          picks: v.picks.includes(value)
+            ? v.picks.filter((x) => x !== value)
+            : [...v.picks, value],
+        })
+      : update({ picks: [value], text: "" });
+  return (
+    <div
+      class="q-options"
+      role={several ? "group" : "radiogroup"}
+      aria-label={name}
+    >
+      {options.map((o) => {
+        const on = v.picks.includes(o.value);
+        return (
+          <button
+            key={o.value}
+            type="button"
+            class={`card-option${on ? " on" : ""}`}
+            role={several ? "checkbox" : "radio"}
+            aria-checked={on}
+            disabled={busy}
+            onClick={() => toggle(o.value)}
+          >
+            <span>{o.label}</span>
+          </button>
+        );
+      })}
+      {isChoice(f) ? (
+        <div class="q-other">
+          <input
+            type="text"
+            class="q-other-input"
+            placeholder="Other…"
+            aria-label="Other answer"
+            maxLength={500}
+            value={v.text}
+            disabled={busy}
+            onInput={(e) =>
+              update({
+                text: e.currentTarget.value,
+                picks:
+                  several || e.currentTarget.value.trim() === "" ? v.picks : [],
+              })
+            }
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A pending Copilot form: the message once, every field on one page, then one request with the whole answer. */
+function FormAnswering({
+  card,
+  ship,
+  crew,
+  openTerminal,
+}: {
+  card: Extract<AnswerCard, { kind: "form" }>;
+  ship: ShipAddress;
+  crew?: string;
+  openTerminal?: () => void;
+}) {
+  const dk = `${shipKey(ship)}|${crew ?? ""}|${card.reason}:${card.item}`;
+  const fresh = (): FormDraft => ({
+    values: blankValues(card.fields),
+    refused: "",
+  });
+  const [d, setD] = useState<FormDraft>(() => formDrafts.get(dk) ?? fresh());
+  const [busy, setBusy] = useState(false);
+  // How the server said the question left the card: answered at the terminal, or not answerable from here.
+  const [left, setLeft] = useState<{ answered: boolean; why: string } | null>(
+    null,
+  );
+  const sending = useRef(false);
+  const commit = (n: FormDraft) => {
+    formDrafts.set(dk, n);
+    setD(n);
+  };
+  const { values, refused } = d;
+  const ready = card.fields.every((f) => fieldOk(f, values[f.name]));
+  const send = async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    const fields = Object.fromEntries(
+      card.fields
+        .filter((f) => !empty(f, values[f.name]))
+        .map((f) => [f.name, answerOf(f, values[f.name])]),
+    );
+    const res = await post(
+      "POST",
+      `${shipUrl(ship, crew)}/answer`,
+      { card: "question", reason: card.reason, item: card.item, fields },
+      undefined,
+      relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }),
+    );
+    if (res.ok) {
+      formDrafts.delete(dk);
+      return;
+    }
+    if (res.code === "answered_in_terminal" || res.code === "answer_in_terminal") {
+      formDrafts.delete(dk);
+      setLeft({ answered: res.code === "answered_in_terminal", why: res.error });
+      return;
+    }
+    sending.current = false;
+    setBusy(false);
+    commit({ ...(formDrafts.get(dk) ?? d), refused: res.error });
+  };
+  if (left?.answered)
+    return (
+      <div class="convo-card q-card q-record">
+        <MarkdownView variant="restricted" src={card.text} class="q-text" />
+        <p class="muted q-note" role="status">
+          Answered in the terminal
+        </p>
+      </div>
+    );
+  if (left)
+    return (
+      <FormRecord
+        text={card.text}
+        fields={card.fields}
+        note={left.why}
+        openTerminal={openTerminal}
+      />
+    );
+  return (
+    <div class={`convo-card q-card${refused ? " q-refused" : ""}`}>
+      {refused ? (
+        <>
+          <p class="muted q-note" role="alert">
+            {refused}
+          </p>
+          <Kept text={formAnswerText(card.fields, values)} />
+        </>
+      ) : null}
+      <MarkdownView variant="restricted" src={card.text} class="q-text" />
+      {card.fields.map((f) => (
+        <div key={f.name} class="q-block">
+          <span class="q-chip">{f.title ?? f.name}</span>
+          <FieldControl
+            f={f}
+            v={values[f.name]}
+            busy={busy}
+            update={(v) =>
+              commit({ ...d, values: { ...values, [f.name]: v } })
+            }
+          />
+        </div>
+      ))}
+      <Actions class="card-actions">
+        <Button
+          label="Send"
+          busy={busy}
+          disabled={busy || !ready}
+          onClick={() => void send()}
+        />
+        {refused && openTerminal ? (
+          <Button label="Open terminal" onClick={openTerminal} />
+        ) : null}
+      </Actions>
+    </div>
+  );
+}
+
+/** A form the card cannot take: its message and fields listed, and the one line saying why. */
+function FormRecord({
+  text,
+  fields,
+  note,
+  openTerminal,
+}: {
+  text: string;
+  fields: CardField[];
+  note: string;
+  openTerminal?: () => void;
+}) {
+  return (
+    <div class="convo-card q-card q-record">
+      <MarkdownView variant="restricted" src={text} class="q-text" />
+      {fields.map((f) => (
+        <div key={f.name} class="q-block">
+          <span class="q-chip">{f.title ?? f.name}</span>
+        </div>
+      ))}
+      <div class="card-actions">
+        <p class="muted q-note" role="alert">
+          {note}
+        </p>
+        {openTerminal ? (
+          <Button label="Open terminal" onClick={openTerminal} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function Record({
   views,
   note,
@@ -463,5 +780,10 @@ export function QuestionCall({
         openTerminal={openTerminal}
       />
     );
+  const q = items[0].question;
+  if (card.kind === "form" && card.item === items[0].id)
+    return <FormAnswering key={`${shipKey(ship)}|${crew ?? ""}|${card.reason}:${card.item}`} card={card} ship={ship} crew={crew} openTerminal={openTerminal} />;
+  if (card.kind === "terminal" && card.why && q?.pending && q.fields && q.unanswerable === card.why)
+    return <FormRecord text={q.text} fields={q.fields} note={card.why} openTerminal={openTerminal} />;
   return <Record views={questionCallView(items)} openTerminal={openTerminal} />;
 }

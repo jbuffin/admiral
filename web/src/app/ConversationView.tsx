@@ -167,7 +167,8 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
     [held, asked, conversation],
     { everyMs: CHECK_MS, active: !!held && !!asked },
   );
-  if (card.kind === 'none' || gone === key) return null;
+  // A form is answered on its own transcript card.
+  if (card.kind === 'none' || card.kind === 'form' || gone === key) return null;
   if (card.kind === 'not_started')
     return (
       <Card title="This session hasn't started">
@@ -180,6 +181,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
   if (card.kind === 'terminal')
     return (
       <Card title="Answer this in the terminal">
+        {card.why ? <p class="muted q-note" role="alert">{card.why}</p> : null}
         {openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
       </Card>
     );
@@ -285,10 +287,12 @@ export function ConversationView(props: { conv: Conversation; harness: string; a
   const { card, ship, crew, openTerminal } = props;
   // A state that has its own Open terminal card needs no second one; a permission card needs no transcript.
   const shown: AnswerCard = card.kind === 'terminal' && props.conv.state !== 'ok' ? { kind: 'none' } : card;
+  // An unanswerable form's own card says why, so the terminal card would repeat it.
+  const repeats = shown.kind === 'terminal' && !!shown.why && props.conv.items.some((i) => i.question?.pending && i.question.unanswerable === shown.why);
   return (
     <>
       <ConversationBody conv={props.conv} harness={props.harness} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} footer={props.footer} card={shown} ship={ship} crew={crew} openTerminal={openTerminal} loadOlder={props.loadOlder} />
-      <AnswerCardView card={shown} ship={ship} crew={crew} openTerminal={openTerminal} />
+      <AnswerCardView card={repeats ? { kind: 'none' } : shown} ship={ship} crew={crew} openTerminal={openTerminal} />
     </>
   );
 }
