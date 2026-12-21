@@ -328,6 +328,8 @@ func TestChatFleets_TwoChatsStayApart(t *testing.T) {
 		fleetSpec{key: "alpha", model: "opus", effort: "high"},
 		fleetSpec{key: "beta", model: "haiku", effort: ""})
 	a, b := chats["alpha"], chats["beta"]
+	// An idle chat gets a flush before New chat clears it, and the fake never ends one.
+	w.extra = append(w.extra, "ADMIRAL_CHAT_FLUSH_WAIT=500ms")
 	w.start()
 	ws := dialWS(t, w.in.instance)
 	a.start()
@@ -444,11 +446,15 @@ func TestChatFleets_TwoChatsStayApart(t *testing.T) {
 		if pa.exited() {
 			t.Fatalf("alpha's chat ask ended after an answer on the wrong fleet")
 		}
-		// Beta's New chat withdraws beta's questions and leaves alpha's.
+		// Beta's New chat leaves both fleets' unanswered questions, and beta's call keeps waiting for its answer.
 		pb := b.w.botStart(b.w.botEnvFor("beta", "ADMIRAL_PORT="+b.w.in.Port), askStdin("Beta asks"), "chat", "ask")
 		waitFleetQuestions(t, b, pb, 1)
 		b.newChat()
-		b.w.expectExit(pb.wait(), 4, "beta's chat ask when beta's New chat withdrew its question")
+		idb := waitFleetQuestions(t, b, pb, 1).ids()[0]
+		if code, body := send(t, http.MethodPost, b.url("questions/"+idb+"/answer"), botAnswer("Freeform")); code/100 != 2 {
+			t.Fatalf("answering beta's question after its New chat = %d: %s", code, body)
+		}
+		b.w.expectExit(pb.wait(), 0, "beta's chat ask after its answer that came past a New chat")
 		if got := fetchBotFleet(t, a).ids(); len(got) != 1 || got[0] != id {
 			t.Errorf("after beta's New chat alpha lists %v, want its question %s", got, id)
 		}

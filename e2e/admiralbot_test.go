@@ -1176,12 +1176,12 @@ func TestAdmiralBot_ChatAskWorksOnFilesAlone(t *testing.T) {
 	})
 }
 
-// New chat withdraws every question, answered or not, whether the session is
-// reset or ended and started again.
-func TestAdmiralBot_NewChatWithdrawsChatQuestions(t *testing.T) {
+// New chat keeps an unanswered question, and so does a fresh session, and the call waiting on it still gets its answer.
+func TestAdmiralBot_NewChatKeepsUnansweredChatQuestions(t *testing.T) {
 	t.Parallel()
 	c := newBotWorld(t, botOpts{})
 	w := c.world
+	w.extra = append(w.extra, "ADMIRAL_CHAT_FLUSH_WAIT=500ms") // the fake never ends the flush an idle chat gets
 	// New chat needs the chat's transcript recorded (a SessionStart), or it would
 	// type /clear into the trust dialog.
 	w.writeCue(sessionStartCue(filepath.Join(c.cfgDir, "projects", "p", "t.jsonl"), "startup"))
@@ -1190,33 +1190,48 @@ func TestAdmiralBot_NewChatWithdrawsChatQuestions(t *testing.T) {
 	c.start()
 	waitQuestions(t, w.in.LocalURL, nil, "the chat started (its transcript recorded)", func(s botSession) bool { return s.Running && s.Error == "" })
 
-	p := w.botStart(w.botEnv(), askStdin("Will be withdrawn"), "chat", "ask")
+	p := w.botStart(w.botEnv(), askStdin("Will be kept"), "chat", "ask")
 	waitQuestions(t, w.in.LocalURL, p, "the question", hasQuestions(1))
 	waitBotWS(t, ws, "the question", func(m botSession) bool { return len(m.Questions) == 1 })
 
 	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/chat/chat/new", nil); code != http.StatusOK {
 		t.Fatalf("POST /api/chat/chat/new = %d, want 200: %s", code, body)
 	}
-	r := p.wait()
-	w.expectExit(r, 4, "chat ask when New chat withdrew its question")
-	if s := fetchBot(t, w.in.LocalURL); len(s.Questions) != 0 {
-		t.Errorf("right after New chat: questions %v, want none", s.ids())
+	if s := fetchBot(t, w.in.LocalURL); len(s.Questions) != 1 || len(w.questionFiles()) == 0 {
+		t.Errorf("right after New chat: questions %v, files %v, want the one question kept", s.ids(), w.questionFiles())
 	}
-	waitBotWS(t, ws, "no questions", hasQuestions(0))
-	if got := w.questionFiles(); len(got) != 0 {
-		t.Errorf("New chat left %v in chat/questions", got)
+	openQuestions := func(s botSession) (ids []string) {
+		for _, q := range s.Questions {
+			if string(q["answer"]) == "null" {
+				ids = append(ids, qStr(q, "id"))
+			}
+		}
+		return ids
 	}
+	answerOpen := func(why string) {
+		t.Helper()
+		ids := openQuestions(fetchBot(t, w.in.LocalURL))
+		if len(ids) != 1 {
+			t.Fatalf("%s: open questions %v, want one", why, ids)
+		}
+		if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/chat/chat/questions/"+ids[0]+"/answer", botAnswer("Freeform")); code/100 != 2 {
+			t.Fatalf("answering %s = %d: %s", why, code, body)
+		}
+	}
+	answerOpen("after New chat")
+	w.expectExit(p.wait(), 0, "chat ask after an answer that came past a New chat")
 
-	// Starting a fresh session after the old one ended withdraws them too.
-	p2 := w.botStart(w.botEnv(), askStdin("Withdrawn by a fresh start"), "chat", "ask")
-	waitQuestions(t, w.in.LocalURL, p2, "the second question", hasQuestions(1))
+	// A fresh session after the old one ended keeps an unanswered question too.
+	p2 := w.botStart(w.botEnv(), askStdin("Kept by a fresh start"), "chat", "ask")
+	waitQuestions(t, w.in.LocalURL, p2, "the second question", func(s botSession) bool { return len(openQuestions(s)) == 1 })
 	w.mustTmux("kill-session", "-t", "="+chatSessionName)
 	waitQuestions(t, w.in.LocalURL, nil, "the chat no longer running", func(s botSession) bool { return !s.Running })
 	c.start()
-	w.expectExit(p2.wait(), 4, "chat ask when a fresh session withdrew its question")
-	if s := fetchBot(t, w.in.LocalURL); len(s.Questions) != 0 || len(w.questionFiles()) != 0 {
-		t.Errorf("after a fresh start: questions %v, files %v, want none", s.ids(), w.questionFiles())
-	}
+	waitQuestions(t, w.in.LocalURL, nil, "the chat started again with its question", func(s botSession) bool {
+		return s.Running && s.Error == "" && len(openQuestions(s)) == 1
+	})
+	answerOpen("after a fresh start")
+	w.expectExit(p2.wait(), 0, "chat ask after an answer that came past a fresh start")
 }
 
 // A link, an oversized file and a link or an oversized file standing in for an

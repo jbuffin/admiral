@@ -87,6 +87,8 @@ func TestChatInbox_ListsAndAnswersAFleetsQuestion(t *testing.T) {
 	// Two ordinary items around the chat questions in time, from a session that is no ship.
 	seedItem(t, filepath.Join(w.home, "inbox", "shipx"), "0-early", questionItem("0-early", "2020-01-01T00:00:00Z"))
 	seedItem(t, filepath.Join(w.home, "inbox", "shipx"), "z-late", questionItem("z-late", "2099-01-01T00:00:00Z"))
+	// An idle chat gets a flush before New chat clears it, and the fake never ends one.
+	w.extra = append(w.extra, "ADMIRAL_CHAT_FLUSH_WAIT=500ms")
 	w.start()
 	ws := dialWS(t, w.in.instance)
 	a.start()
@@ -193,18 +195,14 @@ func TestChatInbox_ListsAndAnswersAFleetsQuestion(t *testing.T) {
 		}
 	})
 
-	t.Run("New chat withdraws the question from the inbox and an answer for it is refused with a reason", func(t *testing.T) {
+	t.Run("New chat leaves the question in the inbox and an answer for it still reaches the waiting call", func(t *testing.T) {
 		w := w.at(t)
 		b.at(t).newChat()
-		w.expectExit(pb.wait(), 4, "beta's chat ask when New chat withdrew its question")
-		waitChatInbox(t, w, "beta's question gone", func(items []inboxItem) bool { return !inboxHas(idb)(items) })
-		code, body := w.in.answer(t, chatSessionFor("beta"), idb, botAnswer("Freeform"))
-		if code != http.StatusNotFound || errMessage(body) == "" {
-			t.Errorf("answering a withdrawn question = %d %s, want 404 with a reason", code, body)
+		waitChatInbox(t, w, "beta's question kept", inboxHas(idb))
+		if code, body := w.in.answer(t, chatSessionFor("beta"), idb, botAnswer("Freeform")); code/100 != 2 {
+			t.Fatalf("answering beta's question after New chat = %d, want 2xx: %s", code, body)
 		}
-		if names := dirNames(b.questionsDir()); len(names) != 0 {
-			t.Errorf("the refused answer left %v in beta's questions", names)
-		}
+		w.expectExit(pb.wait(), 0, "beta's chat ask after an answer that came past a New chat")
 	})
 }
 
