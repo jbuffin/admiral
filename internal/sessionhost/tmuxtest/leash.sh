@@ -14,10 +14,19 @@ if [ -f "$dir/.leash-pids" ]; then
 		case "$(ps -o args= -p "$pid" 2>/dev/null)" in "$argv0"*) kill -9 "$pid" 2>/dev/null ;; esac
 	done <"$dir/.leash-pids"
 fi
-find "$dir" -type s 2>/dev/null | while read -r sock; do "$tmux" -S "$sock" kill-server 2>/dev/null; done
-# A server whose socket is gone still names it with -S. SIGTERM, not -9: tmux then hangs up its panes on the way out,
-# where a server killed outright leaves them running.
-pkill -TERM -f -- "-S $dir/" 2>/dev/null
+# Each kill-server is bounded: a server that stopped answering would hold it forever, and the pkill below ends it.
+find "$dir" -type s 2>/dev/null | while read -r sock; do
+	"$tmux" -S "$sock" kill-server 2>/dev/null &
+	client=$!
+	# && so a sleep ended by the pkill below never kills a pid that wait already reaped.
+	(sleep 10 && kill -9 "$client" 2>/dev/null) &
+	bound=$!
+	wait "$client"
+	pkill -P "$bound" 2>/dev/null; kill "$bound" 2>/dev/null
+done
+# A server whose socket is gone still names it with -S. -9: a stuck server never handles TERM, and kill-server above
+# already hung up the panes of every server that answered.
+pkill -KILL -f -- "-S $dir/" 2>/dev/null
 real=$(cd "$dir" 2>/dev/null && pwd -P)
-[ -n "$real" ] && [ "$real" != "$dir" ] && pkill -TERM -f -- "-S $real/" 2>/dev/null
+[ -n "$real" ] && [ "$real" != "$dir" ] && pkill -KILL -f -- "-S $real/" 2>/dev/null
 rm -rf "$dir"
