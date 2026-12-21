@@ -29,4 +29,6 @@ func (w *world) waitShipCount(what string, pred func(shipJSON) bool, n int) []sh
 	})
 }
 
-func live(s shipJSON) bool { return s.Status == "underway" || s.Status == "needs_you" || s.Status == "standing_by" }
+func live(s shipJSON) bool {
+	return s.Status == "underway" || s.Status == "needs_you" || s.Status == "standing_by"
+}
