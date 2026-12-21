@@ -39,6 +39,8 @@ Find elements by role and accessible name, as a person would, and assert what sh
 - Stub `fetch` or mock `./api` in every test. happy-dom's `fetch` is real, and no test touches a network.
 - Module-level state (the skills cache, global signals) persists within a file. Reset it with `vi.resetModules` or give each test its own inputs, so no test depends on order.
 - Never import `src/app/main.tsx` (CSS, router, WebSockets, the service worker). A component that reads a global store or opens a WebSocket (`Shell`, `ShipView`) is covered by E2E or by its view model in Vitest.
+- With fake timers, a real `Response` body settles on `await vi.advanceTimersByTimeAsync(0)` (see `UpdateBadge.test.tsx`).
+- A Preact controlled `<select>` goes back to its stored value only on a re-render. When a change leaves the signal and state as they were, the select keeps the user's pick, so a test answers the already-stored value to see it.
 - happy-dom has no layout and no real touch. Whether a thing fits, scrolls sideways, sits under a sheet or takes a tap stays in Playwright.
 
 ### Playwright and E2E
@@ -90,6 +92,8 @@ The Ubuntu runner image is pinned (`macos-latest` is the one image that is not),
 
 The Go e2e suite has one clock, `go test -timeout` (`E2E_TIMEOUT`, 20m). A request or wait has no budget of its own: it blocks on `testCtx(t)`, which ends shortly before that deadline, so a slow machine is slow but not red. Wait with `eventually` or `until` in `e2e/deadline_test.go`. A test that hangs fails near the deadline after logging every live Admiral's stderr and goroutine stacks (they get SIGQUIT), and a watchdog does the same just before the binary's timeout panic. Keep a fixed time only where Admiral's own timeout is the behavior under test, set short through its variable below.
 
+A Go e2e wait that is meant to stay red runs until `testCtx` ends: the binary's deadline minus `testMargin`, 45 s (`e2e/deadline_test.go`). Run such a test under a short `-timeout` just over 45 s.
+
 The e2e harness shortens Admiral's production delays through environment variables that take a Go duration (`internal/delay`):
 
 - `ADMIRAL_WAKE_DEBOUNCE` (10 min): how long the newest waking event must have waited before a moored ship wakes. The e2e sets it small and writes the review's `submittedAt` just after the ship moors (`fakeGH.prEvents`).
@@ -118,6 +122,9 @@ Tests sit at two seams. `e2e/` (Go) starts `bin/admiral` and drives it over HTTP
 - Run `make` and `evidence.sh` from the repo root: `evidence.sh` runs in the shell's current directory, and from `web/` `make e2e` finds the `e2e` directory and does nothing, while `make build` fails with "No rule to make target".
 - `make e2e` runs the Go e2e (`go test ./e2e/...`) and then `npm --prefix web run e2e`. It is not a step before a push: pull request checks run both (see "The merge gate" in [`AGENTS.md`](../../AGENTS.md)).
 - `go build -tags e2e -trimpath -o bin/admiral ./cmd/admiral` builds an e2e binary without the web build, because `web/dist/.gitkeep` is tracked (`//go:embed all:dist`, `web/embed.go`). It embeds a stale or empty UI, so it serves the Go e2e only, not `npm --prefix web run e2e`.
+- Run the web tools through their npm scripts: `npm --prefix web run test -- <files>` and `npm --prefix web run lint`. From the repo root, `npm --prefix web exec -- vitest run <file>` skips `web/vitest.config.ts` (no happy-dom, projects or setupFiles) and finds no tests, and `exec eslint <path>` fails because ESLint finds no `eslint.config.*` there.
+- Callers of `startAdmiral` in `e2e/` run `t.Parallel()`, and `t.Setenv` panics in a parallel test, so pass the variables through its variadic `env ...string`, which is appended last. The `t.Setenv` HOME that `hermeticEnv` passes through is for a caller that is not parallel.
+- `web/playwright.config.ts` has `testDir: './e2e'` and no git filter, so an untracked spec under `web/e2e/` runs in `make e2e` in that worktree.
 - Packages with many tests keep their setup in `new*Rig` helpers; read the package's test files for one before building your own. `internal/routines` has `newRig` (`routines_test.go`) for Store tests and `newHarness` (`scheduler_test.go`) for scheduler, events, digest and quota tests. `internal/ships` has `newWakeRig(t, maxShips)` (`wake_tmux_test.go`), its method `mustLaunch(t, mod)` (`launchkey_test.go`) and `outcomeLines(t, home, ship, event)` (`actor_test.go`).
 
 The push path is tested against `internal/push/pushtest` (a fake TLS push service, a subscriber that decrypts per RFC 8291 and a VAPID verifier). Unit tests hand the sender that service's client. The Go e2e starts `bin/admiral` with `ADMIRAL_PUSH_TEST_ROOTS=<path to a PEM file holding the fake's certificate>`, which only a `-tags e2e` build honors (`make build` does; `make release` does not, and a packaging test checks the release lacks the name), and which also lifts the refusal of loopback destinations for that run.

@@ -30,6 +30,10 @@ The shell's modules are in `web/src/app/`: `api.ts` (the only place that builds 
 - Member text and notes are untrusted and render as text.
 - The generator also writes the gitignored `shell-tokens.ts` (the fleet sequence length and the harness placeholder letters), and `npm run dev` runs both generators first.
 
+The harness flag (`Flag`, `web/src/app/Flag.tsx`) renders `<img src={logoUrl(harness)}>` and falls back to the `HARNESS_PLACEHOLDERS` letters. `LogoFlag` (`web/src/Logos.tsx`) is the old UI's SVG pennant, and nothing under `web/src/app/` imports it.
+
+Base `.btn` in `web/src/app/shell.css` gets `min-height: var(--shape-min-touch-target)` under `@media (pointer: coarse)`. `.btn.quiet` sets only background, border and color, so it keeps that minimum, and a `Button` needs no coarse-pointer rule of its own unless a parent rule overrides `min-height`.
+
 The Ships page groups the active fleet's ships as Needs you, Underway, Moored, then Anchored (`shipList.ts`).
 
 - A moored row (`Shell.tsx`, chips and labels in `moored.ts`) shows each PR's link and chips from `prs`, how long the ship has waited from `moored_at`, a quiet "last checked" when the poll is stale, and Wake, Dismiss and Don't follow reviews buttons (Wake posts the wake route with no text and is off with a reason when `no_resume` is true; the row's name links to the ship view, the buttons sit outside the link).
@@ -127,6 +131,7 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - `fleets` holds this station's only, for settings pages and anything that writes. `listedFleets` (what the switcher shows) and `openableFleets` (what can be shown: less the fleets of an online station missing `fleet-relay`) add the others.
   - The switcher lists this station's fleets, then each other station's together, in station-name order. A fleet keeps its own color when `color` and `ink` are both `#rrggbb`; otherwise it takes its place within its station's group as `color_index`. A station that needs an update has its fleets disabled, with `<Station> needs an update for this`.
   - Another station's fleet carries `StationChip` in the switcher row and on the switcher button: the station pill's look, never the fleet color, titled `On <name>`, or `<name> is offline` and dashed. An offline station's fleet still opens. Page headers keep the dot and name, with no chip.
+  - Order rows and the order pane gate on `offlineStation(station)`, the same ships-message signal (`msg.offline` in `shipsLink.ts`) that `StationPill` and `StationChip` both read.
   - Opening one sends `fleet_open` on the ships socket (again after each reconnect) and `fleet_close` on leaving it, one fleet at a time, and reads that station's config (again on each socket open). Until the config answers, or when it cannot be read, a placeholder made from the station list draws the surfaces: no docks, so no Launch.
   - If the open fleet's station then needs an update or leaves the list, `activeFleet` keeps it, with `unavailable` set to the reason: no docks, Launch disabled, chat off with the reason in place, nothing read or watched, until the person switches.
   - This station's sources, orders, modules and capabilities are never a remote fleet's, whatever its key: read them through `fleetSources` and `capabilitiesOf`.
