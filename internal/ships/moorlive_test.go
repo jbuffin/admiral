@@ -362,6 +362,8 @@ func TestAReturningShipIsStoppedNotMooredWhenItsCleanUpTurnEnds(t *testing.T) {
 	}
 	r.turn(t, "needs_you", "stop")
 	waitUntil(t, "the clean-up prompt at the ship's prompt", func() bool { return strings.Contains(r.pane(t), "Return to port") })
+	// Admiral marks the pane working after it types the prompt, which would overwrite a turn set before.
+	waitUntil(t, "the clean-up prompt marked sent", func() bool { return r.options(t, "saltpaw")["returning"] == "sent" })
 	r.turn(t, "working", "")
 	r.turn(t, "needs_you", "stop")
 	r.gone(t, "the ship to be stopped")
